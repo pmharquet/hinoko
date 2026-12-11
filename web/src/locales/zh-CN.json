@@ -23,7 +23,8 @@
     "network": "网络与域名",
     "backups": "备份",
     "security": "安全",
-    "settings": "设置"
+    "settings": "设置",
+    "profile": "个人资料"
   },
   "navGroups": {
     "infrastructure": "基础设施"
@@ -168,5 +169,50 @@
   "format": {
     "uptimeDays": "{{days}}天 {{hours}}小时 {{minutes}}分钟",
     "uptimeHours": "{{hours}}小时 {{minutes}}分钟"
+  },
+  "profile": {
+    "save": "保存",
+    "saved": "已保存。",
+    "account": {
+      "title": "账号",
+      "memberSince": "注册于 {{date}}",
+      "taken": "该用户名已被占用。",
+      "invalid": "请输入 1–256 个字符的用户名。"
+    },
+    "language": {
+      "title": "语言",
+      "hint": "保存在你的账号中，在所有设备上都会生效。"
+    },
+    "password": {
+      "title": "密码",
+      "hint": "修改密码后，你的其他会话都会退出登录。",
+      "current": "当前密码",
+      "new": "新密码",
+      "confirm": "确认新密码",
+      "submit": "修改密码",
+      "changed": "密码已修改，你的其他会话已退出登录。"
+    },
+    "sessions": {
+      "title": "会话",
+      "hint": "已登录你账号的设备。",
+      "unknownDevice": "未知设备",
+      "thisDevice": "当前设备",
+      "details": "登录于 {{created}} · 最近活动：{{seen}} · {{expires}} 过期",
+      "signOut": "退出登录",
+      "signOutOthers": "退出其他所有会话"
+    },
+    "delete": {
+      "title": "删除账号",
+      "hint": "删除你的账号并退出其所有会话。此操作无法撤销。",
+      "lastAccount": "这是 Hub 唯一的账号，无法删除：删除后 Hub 会回到初始设置，任何能访问它的人都可以占用它。",
+      "confirm": "输入 {{username}} 以确认",
+      "mismatch": "用户名不一致。",
+      "submit": "删除我的账号"
+    },
+    "errors": {
+      "tooMany": "密码错误次数过多，请几分钟后再试。",
+      "generic": "出错了（{{message}}）。",
+      "wrongPassword": "密码错误。"
+    }
   }
 }

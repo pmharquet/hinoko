@@ -23,7 +23,8 @@
     "network": "Netzwerk & Domains",
     "backups": "Backups",
     "security": "Sicherheit",
-    "settings": "Einstellungen"
+    "settings": "Einstellungen",
+    "profile": "Profil"
   },
   "navGroups": {
     "infrastructure": "Infrastruktur"
@@ -173,5 +174,50 @@
   "format": {
     "uptimeDays": "{{days}}\u00a0T {{hours}}\u00a0h {{minutes}}\u00a0min",
     "uptimeHours": "{{hours}}\u00a0h {{minutes}}\u00a0min"
+  },
+  "profile": {
+    "save": "Speichern",
+    "saved": "Gespeichert.",
+    "account": {
+      "title": "Konto",
+      "memberSince": "Mitglied seit {{date}}.",
+      "taken": "Dieser Benutzername ist bereits vergeben.",
+      "invalid": "Gib einen Benutzernamen mit 1 bis 256 Zeichen ein."
+    },
+    "language": {
+      "title": "Sprache",
+      "hint": "Wird in deinem Konto gespeichert und gilt so auf all deinen Geräten."
+    },
+    "password": {
+      "title": "Passwort",
+      "hint": "Eine Änderung meldet alle anderen Sitzungen ab.",
+      "current": "Aktuelles Passwort",
+      "new": "Neues Passwort",
+      "confirm": "Neues Passwort bestätigen",
+      "submit": "Passwort ändern",
+      "changed": "Passwort geändert. Deine anderen Sitzungen wurden abgemeldet."
+    },
+    "sessions": {
+      "title": "Sitzungen",
+      "hint": "Geräte, die bei deinem Konto angemeldet sind.",
+      "unknownDevice": "Unbekanntes Gerät",
+      "thisDevice": "Dieses Gerät",
+      "details": "Angemeldet am {{created}} · aktiv {{seen}} · läuft ab am {{expires}}",
+      "signOut": "Abmelden",
+      "signOutOthers": "Alle anderen Sitzungen abmelden"
+    },
+    "delete": {
+      "title": "Konto löschen",
+      "hint": "Löscht dein Konto und meldet alle seine Sitzungen ab. Das lässt sich nicht rückgängig machen.",
+      "lastAccount": "Dies ist das einzige Konto des Hubs und kann nicht gelöscht werden: Der Hub würde zur Ersteinrichtung zurückkehren, und jeder, der ihn erreicht, könnte ihn übernehmen.",
+      "confirm": "Gib zur Bestätigung {{username}} ein",
+      "mismatch": "Der Benutzername stimmt nicht überein.",
+      "submit": "Mein Konto löschen"
+    },
+    "errors": {
+      "tooMany": "Zu viele falsche Passwörter. Versuche es in ein paar Minuten erneut.",
+      "generic": "Etwas ist schiefgelaufen ({{message}}).",
+      "wrongPassword": "Falsches Passwort."
+    }
   }
 }

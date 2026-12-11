@@ -23,7 +23,8 @@
     "network": "Réseau & domaines",
     "backups": "Sauvegardes",
     "security": "Sécurité",
-    "settings": "Paramètres"
+    "settings": "Paramètres",
+    "profile": "Profil"
   },
   "navGroups": {
     "infrastructure": "Infrastructure"
@@ -173,5 +174,50 @@
   "format": {
     "uptimeDays": "{{days}}\u00a0j {{hours}}\u00a0h {{minutes}}\u00a0min",
     "uptimeHours": "{{hours}}\u00a0h {{minutes}}\u00a0min"
+  },
+  "profile": {
+    "save": "Enregistrer",
+    "saved": "Enregistré.",
+    "account": {
+      "title": "Compte",
+      "memberSince": "Membre depuis le {{date}}.",
+      "taken": "Ce nom d’utilisateur est déjà pris.",
+      "invalid": "Saisis un nom d’utilisateur de 1 à 256 caractères."
+    },
+    "language": {
+      "title": "Langue",
+      "hint": "Enregistrée sur ton compte, elle te suit sur tous tes appareils."
+    },
+    "password": {
+      "title": "Mot de passe",
+      "hint": "Le changer déconnecte toutes tes autres sessions.",
+      "current": "Mot de passe actuel",
+      "new": "Nouveau mot de passe",
+      "confirm": "Confirmer le nouveau mot de passe",
+      "submit": "Changer le mot de passe",
+      "changed": "Mot de passe changé. Tes autres sessions ont été déconnectées."
+    },
+    "sessions": {
+      "title": "Sessions",
+      "hint": "Les appareils connectés à ton compte.",
+      "unknownDevice": "Appareil inconnu",
+      "thisDevice": "Cet appareil",
+      "details": "Connecté le {{created}} · actif {{seen}} · expire le {{expires}}",
+      "signOut": "Déconnecter",
+      "signOutOthers": "Déconnecter toutes les autres sessions"
+    },
+    "delete": {
+      "title": "Supprimer le compte",
+      "hint": "Supprime ton compte et déconnecte toutes ses sessions. C’est irréversible.",
+      "lastAccount": "C’est le seul compte du hub, il ne peut pas être supprimé\u00a0: le hub reviendrait à la configuration initiale, et n’importe qui pouvant y accéder pourrait se l’approprier.",
+      "confirm": "Tape {{username}} pour confirmer",
+      "mismatch": "Le nom d’utilisateur ne correspond pas.",
+      "submit": "Supprimer mon compte"
+    },
+    "errors": {
+      "tooMany": "Trop de mots de passe incorrects. Réessaie dans quelques minutes.",
+      "generic": "Une erreur est survenue ({{message}}).",
+      "wrongPassword": "Mot de passe incorrect."
+    }
   }
 }

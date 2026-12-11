@@ -5,6 +5,7 @@ import { AuthGate } from './components/AuthGate'
 import { ALL_NAV_ITEMS } from './components/nav'
 import { OverviewPage } from './pages/OverviewPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
+import { ProfilePage } from './pages/ProfilePage'
 
 const rootRoute = createRootRoute({ component: AuthGate })
 
@@ -12,6 +13,12 @@ const overviewRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
   component: OverviewPage,
+})
+
+const profileRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'profil',
+  component: ProfilePage,
 })
 
 const sectionRoute = createRoute({
@@ -37,7 +44,7 @@ const sectionRoute = createRoute({
 })
 
 export const router = createRouter({
-  routeTree: rootRoute.addChildren([overviewRoute, sectionRoute]),
+  routeTree: rootRoute.addChildren([overviewRoute, profileRoute, sectionRoute]),
   defaultPreload: 'intent',
 })
 

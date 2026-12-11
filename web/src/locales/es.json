@@ -23,7 +23,8 @@
     "network": "Red y dominios",
     "backups": "Copias de seguridad",
     "security": "Seguridad",
-    "settings": "Ajustes"
+    "settings": "Ajustes",
+    "profile": "Perfil"
   },
   "navGroups": {
     "infrastructure": "Infraestructura"
@@ -173,5 +174,50 @@
   "format": {
     "uptimeDays": "{{days}}\u00a0d {{hours}}\u00a0h {{minutes}}\u00a0min",
     "uptimeHours": "{{hours}}\u00a0h {{minutes}}\u00a0min"
+  },
+  "profile": {
+    "save": "Guardar",
+    "saved": "Guardado.",
+    "account": {
+      "title": "Cuenta",
+      "memberSince": "Miembro desde el {{date}}.",
+      "taken": "Este nombre de usuario ya está en uso.",
+      "invalid": "Escribe un nombre de usuario de 1 a 256 caracteres."
+    },
+    "language": {
+      "title": "Idioma",
+      "hint": "Se guarda en tu cuenta, así te acompaña en todos tus dispositivos."
+    },
+    "password": {
+      "title": "Contraseña",
+      "hint": "Al cambiarla se cierran todas tus otras sesiones.",
+      "current": "Contraseña actual",
+      "new": "Nueva contraseña",
+      "confirm": "Confirmar la nueva contraseña",
+      "submit": "Cambiar la contraseña",
+      "changed": "Contraseña cambiada. Se han cerrado tus otras sesiones."
+    },
+    "sessions": {
+      "title": "Sesiones",
+      "hint": "Dispositivos con sesión iniciada en tu cuenta.",
+      "unknownDevice": "Dispositivo desconocido",
+      "thisDevice": "Este dispositivo",
+      "details": "Inicio de sesión: {{created}} · activo {{seen}} · caduca el {{expires}}",
+      "signOut": "Cerrar sesión",
+      "signOutOthers": "Cerrar todas las demás sesiones"
+    },
+    "delete": {
+      "title": "Eliminar la cuenta",
+      "hint": "Elimina tu cuenta y cierra todas sus sesiones. No se puede deshacer.",
+      "lastAccount": "Es la única cuenta del hub, así que no se puede eliminar: el hub volvería a la configuración inicial y cualquiera que pudiera acceder a él podría apropiárselo.",
+      "confirm": "Escribe {{username}} para confirmar",
+      "mismatch": "El nombre de usuario no coincide.",
+      "submit": "Eliminar mi cuenta"
+    },
+    "errors": {
+      "tooMany": "Demasiadas contraseñas incorrectas. Vuelve a intentarlo en unos minutos.",
+      "generic": "Algo ha fallado ({{message}}).",
+      "wrongPassword": "Contraseña incorrecta."
+    }
   }
 }

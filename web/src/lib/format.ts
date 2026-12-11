@@ -36,6 +36,8 @@ export function useFormat() {
     const relative = new Intl.RelativeTimeFormat(locale, { style: 'short', numeric: 'always' })
     const time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' })
     const day = new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric' })
+    const date = new Intl.DateTimeFormat(locale, { dateStyle: 'long' })
+    const dateTime = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' })
 
     return {
       /** "12.3" */
@@ -68,6 +70,10 @@ export function useFormat() {
         if (s < 86_400) return relative.format(-Math.floor(s / 3_600), 'hour')
         return relative.format(-Math.floor(s / 86_400), 'day')
       },
+      /** "December 11, 2026" */
+      date: (iso: string) => date.format(new Date(iso)),
+      /** "Dec 11, 2026, 3:08 PM" */
+      dateTime: (iso: string) => dateTime.format(new Date(iso)),
       /** A chart tick: the time, or the day for long periods. */
       clock: (iso: string, withDay: boolean) => (withDay ? day : time).format(new Date(iso)),
       greeting: (name: string, date = new Date()) => {

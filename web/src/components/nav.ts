@@ -10,6 +10,7 @@ import {
   Shield,
   SquareTerminal,
   Database,
+  UserRound,
 } from 'lucide-react'
 import type en from '../locales/en.json'
 
@@ -48,4 +49,7 @@ export const NAV_SECTIONS: { title?: keyof typeof en.navGroups; items: NavItem[]
 
 export const SETTINGS_ITEM: NavItem = { section: 'parametres', key: 'settings', icon: Settings }
 
-export const ALL_NAV_ITEMS: NavItem[] = [...NAV_SECTIONS.flatMap((s) => s.items), SETTINGS_ITEM]
+/** Reached from the user name at the bottom of the sidebar. */
+export const PROFILE_ITEM: NavItem = { section: 'profil', key: 'profile', icon: UserRound }
+
+export const ALL_NAV_ITEMS: NavItem[] = [...NAV_SECTIONS.flatMap((s) => s.items), SETTINGS_ITEM, PROFILE_ITEM]
