@@ -72,7 +72,7 @@ export function AuthPage({ setup }: { setup: boolean }) {
               autoComplete="new-password"
               required
             />
-            {mismatch && <span className="text-[11px] text-attention">Les mots de passe diffèrent.</span>}
+            {mismatch && <span className="text-[11px] text-attention">Les mots de passe sont différents.</span>}
           </label>
         )}
 
