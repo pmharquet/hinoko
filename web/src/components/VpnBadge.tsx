@@ -1,15 +1,17 @@
 import { ShieldCheck } from 'lucide-react'
 import { useVpnStatus } from '../api/vpn'
-import type { ServerSummary } from '../api/types'
 import { StatusPill } from './StatusPill'
 
-/** State of a server's WireGuard tunnel; nothing when VPN mode is off or the server has no peer. */
-export function TunnelPill({ server }: { server: ServerSummary }) {
-  if (server.tunnel_up === undefined) return null
-  return server.tunnel_up ? (
-    <StatusPill tone="ok" flame bare>Tunnel VPN actif</StatusPill>
+/** State of a server's WireGuard tunnel, shown in the server card's facts. */
+export function TunnelState({ up }: { up: boolean }) {
+  return up ? (
+    <StatusPill tone="ok" flame bare>
+      <span className="font-normal text-fg">Tunnel actif</span>
+    </StatusPill>
   ) : (
-    <StatusPill tone="attention" flame bare>Tunnel VPN coupé</StatusPill>
+    <StatusPill tone="attention" flame bare>
+      <span className="font-normal text-fg">Tunnel coupé</span>
+    </StatusPill>
   )
 }
 

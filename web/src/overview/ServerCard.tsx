@@ -1,10 +1,11 @@
+import type { ReactNode } from 'react'
 import { Server, SquareTerminal } from 'lucide-react'
 import type { ServerSummary } from '../api/types'
 import { Dropdown } from '../components/Dropdown'
 import { Panel } from '../components/Panel'
 import { PixelFlame } from '../components/PixelFlame'
 import { StatusPill } from '../components/StatusPill'
-import { TunnelPill } from '../components/VpnBadge'
+import { TunnelState } from '../components/VpnBadge'
 import { TONE_HEX } from '../lib/tones'
 import { formatUptime, toGb } from '../lib/format'
 
@@ -46,21 +47,21 @@ export function ServerCard({
           )}
           {server.online ? <StatusPill tone="ok" flame>En ligne</StatusPill> : <StatusPill tone="panne" flame>Hors ligne</StatusPill>}
         </div>
-        {/* The tunnel state sits on the facts line, which truncates, so it never adds a row. */}
-        <p className="mt-[2px] flex min-w-0 items-center gap-2 text-[11px] text-muted">
-          <span className="truncate">
-            {server.os}
-            {server.ip && ` · ${server.ip}`}
-          </span>
-          <TunnelPill server={server} />
+        <p className="mt-[2px] text-[11px] text-muted">
+          {server.os}
+          {server.ip && ` · ${server.ip}`}
         </p>
       </div>
 
       {/* Below `xl` the facts drop to a second row under the name. */}
-      <div className="col-span-3 row-start-2 grid grid-cols-2 gap-4 sm:grid-cols-3 xl:col-span-1 xl:col-start-3 xl:row-start-1">
+      {/* With VPN mode on, the tunnel state is a fourth column, so the grid keeps its rows. */}
+      <div
+        className={`col-span-3 row-start-2 grid grid-cols-2 gap-4 xl:col-span-1 xl:col-start-3 xl:row-start-1 ${server.tunnel_up === undefined ? 'sm:grid-cols-3' : 'sm:grid-cols-4'}`}
+      >
         <Fact label="Hôte" value={server.hostname} />
         <Fact label="Configuration" value={`${server.cpu_cores} vCPU / ${Math.round(toGb(server.memory_total))} Go RAM`} />
         <Fact label="Uptime" value={server.latest ? formatUptime(server.latest.uptime_secs) : '—'} />
+        {server.tunnel_up !== undefined && <Fact label="VPN" value={<TunnelState up={server.tunnel_up} />} />}
       </div>
 
       <button
@@ -77,7 +78,7 @@ export function ServerCard({
   )
 }
 
-function Fact({ label, value }: { label: string; value: string }) {
+function Fact({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="min-w-0">
       <p className="text-[11px] uppercase text-muted">{label}</p>
