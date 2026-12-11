@@ -1,12 +1,12 @@
-import { Copy } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import type { ServersState } from '../api/hub'
 import { TONE_HEX } from '../lib/tones'
 import { PixelFlame } from './PixelFlame'
 
 const SEEN_KEY = 'hinoko:boot-seen'
-/** From the mock-up's "Écran d’allumage": waiting state, lit state, auto close. */
-const LIGHT_AFTER_MS = 2400
-const CLOSE_AFTER_MS = 5000
+/** From the mock-up's "Écran d’allumage": waiting state, then lit state, then auto close. */
+const MIN_WAIT_MS = 1200
+const CLOSE_AFTER_MS = 2600
 const FADE_MS = 400
 
 function shouldShow() {
@@ -18,13 +18,20 @@ function shouldShow() {
   }
 }
 
-/** "Allumage" splash: shown once per browser session, never with reduced motion. */
-export function BootSplash() {
+/**
+ * "Allumage" splash: shown once per browser session, never with reduced motion.
+ * It only turns lit once the hub reports a server online; with demo data it says so.
+ */
+export function BootSplash({ state }: { state: ServersState | undefined }) {
   // Decided at first render so the overlay is there from the first paint.
   const [visible, setVisible] = useState(shouldShow)
-  const [lit, setLit] = useState(false)
+  const [waited, setWaited] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const dialogRef = useRef<HTMLDivElement>(null)
+
+  const online = state && !state.demo ? state.servers.filter((s) => s.online).length : 0
+  const resolved = waited && state !== undefined
+  const lit = resolved && online > 0
 
   useEffect(() => {
     if (!visible) return
@@ -34,9 +41,15 @@ export function BootSplash() {
       // Private mode: the splash may come back on reload, which is harmless.
     }
     dialogRef.current?.focus()
-    const timers = [setTimeout(() => setLit(true), LIGHT_AFTER_MS), setTimeout(() => setLeaving(true), CLOSE_AFTER_MS)]
-    return () => timers.forEach(clearTimeout)
+    const t = setTimeout(() => setWaited(true), MIN_WAIT_MS)
+    return () => clearTimeout(t)
   }, [visible])
+
+  useEffect(() => {
+    if (!visible || !resolved) return
+    const t = setTimeout(() => setLeaving(true), CLOSE_AFTER_MS)
+    return () => clearTimeout(t)
+  }, [visible, resolved])
 
   useEffect(() => {
     if (!leaving) return
@@ -46,6 +59,13 @@ export function BootSplash() {
 
   if (!visible) return null
   const dismiss = () => setLeaving(true)
+
+  const title = lit ? 'Ton foyer est allumé' : 'Allume ton foyer'
+  const status = !resolved
+    ? 'Hinoko cherche ses agents…'
+    : lit
+      ? `${online} serveur${online > 1 ? 's' : ''} en ligne. Hinoko veille sur ${online > 1 ? 'eux' : 'lui'}.`
+      : 'Aucun agent connecté pour l’instant : données de démo.'
 
   return (
     <div
@@ -79,13 +99,14 @@ export function BootSplash() {
         </div>
 
         <h2 id="boot-title" className="text-center font-brand text-[26px] font-bold tracking-[-0.3px]">
-          {lit ? 'Ton foyer est allumé' : 'Allume ton foyer'}
+          {title}
         </h2>
-        <p role="status" className="max-w-[40ch] text-balance text-center text-[13px] text-muted">
-          {lit ? 'Hinoko veille désormais sur ton serveur.' : 'Lance cette commande sur ton serveur. Hinoko s’allume dès que l’agent répond.'}
+        <p role="status" className="flex max-w-[40ch] items-center gap-2 text-balance text-center text-[13px] text-muted">
+          {!resolved && <span aria-hidden="true" className="size-[6px] animate-pulse rounded-full bg-braise" />}
+          {status}
         </p>
 
-        {lit ? (
+        {resolved && (
           <button
             type="button"
             autoFocus
@@ -94,17 +115,6 @@ export function BootSplash() {
           >
             Voir mon foyer
           </button>
-        ) : (
-          <>
-            <div className="flex items-center gap-[10px] rounded-lg border border-line bg-bg px-[14px] py-3">
-              <code className="font-mono text-[12px]">curl -fsSL [ton-domaine]/install.sh | sh</code>
-              <Copy aria-hidden="true" className="size-[14px] text-muted" />
-            </div>
-            <div className="flex items-center gap-2 text-[12px] text-muted">
-              <span aria-hidden="true" className="size-[6px] animate-pulse rounded-full bg-braise" />
-              En attente de l’agent…
-            </div>
-          </>
         )}
       </div>
     </div>

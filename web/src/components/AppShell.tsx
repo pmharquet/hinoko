@@ -52,7 +52,7 @@ export function AppShell() {
 
   return (
     <div className="flex min-h-screen">
-      <BootSplash />
+      <BootSplash state={data} />
       <Sidebar state={data} open={menuOpen} onSearch={openPalette} />
       {paletteOpen && <CommandPalette state={data} onClose={() => setPaletteOpen(false)} />}
       {menuOpen && (
