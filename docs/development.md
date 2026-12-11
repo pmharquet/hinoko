@@ -27,6 +27,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace          # also regenerates web/src/api/types
 npm --prefix web run lint
+npm --prefix web run check:locales   # same keys, plural forms and placeholders in every locale
 npm --prefix web run build
 ```
 
@@ -38,6 +39,7 @@ npm --prefix web run build
 | `crates/hub/migrations` | SQLx migrations, applied at start; never edit an applied one |
 | `crates/agent` | collects facts and metrics with sysinfo, streams them to the hub |
 | `crates/protocol` | types shared by hub and agent, exported to TypeScript with ts-rs |
-| `web/src` | React app: `api/` client and generated types, `pages/`, `overview/`, `components/` |
+| `web/src` | React app: `api/` client and generated types, `pages/`, `overview/`, `components/`, `i18n/` setup |
+| `web/src/locales` | UI messages, one file per locale; `en.json` types the keys |
 
 Contribution workflow and project rules: [AGENTS.md](../AGENTS.md).
