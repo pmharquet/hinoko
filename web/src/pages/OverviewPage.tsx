@@ -12,6 +12,7 @@ import { ServerCard } from '../overview/ServerCard'
 import { PixelFlame } from '../components/PixelFlame'
 import { Rise } from '../components/Rise'
 import { StatusPill } from '../components/StatusPill'
+import { VpnIndicator } from '../components/VpnBadge'
 
 export function OverviewPage() {
   const { data, isPending } = useServers()
@@ -67,6 +68,7 @@ export function OverviewPage() {
           <PixelFlame color={TONE_HEX[server.online ? 'ok' : 'panne']} />
           Agent v{server.agent_version} {server.online ? 'connecté' : 'déconnecté'}
           <span>· Actualisation toutes les 5 secondes</span>
+          <VpnIndicator />
         </p>
         <p>{data.demo ? 'Interface de démonstration' : `${data.servers.length} serveur${data.servers.length > 1 ? 's' : ''}`}</p>
       </footer>

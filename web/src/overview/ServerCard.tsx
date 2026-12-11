@@ -4,6 +4,7 @@ import { Dropdown } from '../components/Dropdown'
 import { Panel } from '../components/Panel'
 import { PixelFlame } from '../components/PixelFlame'
 import { StatusPill } from '../components/StatusPill'
+import { TunnelPill } from '../components/VpnBadge'
 import { TONE_HEX } from '../lib/tones'
 import { formatUptime, toGb } from '../lib/format'
 
@@ -44,6 +45,7 @@ export function ServerCard({
             <span className="font-medium">{server.name}</span>
           )}
           {server.online ? <StatusPill tone="ok" flame>En ligne</StatusPill> : <StatusPill tone="panne" flame>Hors ligne</StatusPill>}
+          <TunnelPill server={server} />
         </div>
         <p className="mt-[2px] text-[11px] text-muted">
           {server.os}
