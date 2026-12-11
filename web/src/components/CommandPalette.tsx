@@ -1,6 +1,7 @@
 import { useNavigate } from '@tanstack/react-router'
 import { CornerDownLeft, Database, type LucideIcon, Power, Rocket, Search, Server, SquareTerminal } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { ServerSummary } from '../api/types'
 import { isApple } from '../lib/platform'
 import { TONE_HEX } from '../lib/tones'
@@ -8,9 +9,11 @@ import { useScrollLock } from '../lib/useScrollLock'
 import { ALL_NAV_ITEMS } from './nav'
 import { PixelFlame } from './PixelFlame'
 
+type Group = 'actions' | 'goTo'
+
 interface Command {
   id: string
-  group: 'Actions' | 'Aller à'
+  group: Group
   label: string
   icon: LucideIcon
   /** Right-hand hint: a shortcut or what the target is. */
@@ -21,18 +24,19 @@ interface Command {
 }
 
 // Actions need hub support that does not exist yet: listed, but not runnable.
-const ACTIONS: Command[] = [
-  { id: 'deploy', group: 'Actions', label: 'Déployer un projet', icon: Rocket },
-  { id: 'restart', group: 'Actions', label: 'Redémarrer un conteneur', icon: Power },
-  { id: 'ssh', group: 'Actions', label: 'Ouvrir le terminal SSH', icon: SquareTerminal, hint: isApple ? '⌘ T' : 'Ctrl T' },
-  { id: 'backup', group: 'Actions', label: 'Lancer une sauvegarde', icon: Database },
-]
+const ACTIONS = [
+  { id: 'deploy', icon: Rocket },
+  { id: 'restart', icon: Power },
+  { id: 'ssh', icon: SquareTerminal, hint: isApple ? '⌘ T' : 'Ctrl T' },
+  { id: 'backup', icon: Database },
+] as const
 
 const normalize = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 
 /** ⌘K / Ctrl+K palette: jump to a server or page. */
 export function CommandPalette({ servers, onClose }: { servers: ServerSummary[] | undefined; onClose: () => void }) {
   useScrollLock(true)
+  const { t } = useTranslation()
   const navigate = useNavigate()
   const listId = useId()
   const [query, setQuery] = useState('')
@@ -50,15 +54,16 @@ export function CommandPalette({ servers, onClose }: { servers: ServerSummary[] 
   )
 
   const commands = useMemo<Command[]>(() => {
+    const actions: Command[] = ACTIONS.map((a) => ({ ...a, group: 'actions', label: t(`palette.actions.${a.id}`) }))
     const goTo: Command[] = [
-      ...(servers ?? []).map((s) => ({ id: `server-${s.id}`, group: 'Aller à' as const, label: s.name, icon: Server, hint: 'Serveur', to: '/serveurs', search: { serveur: s.id } })),
-      ...ALL_NAV_ITEMS.map((i) => ({ id: `page-${i.label}`, group: 'Aller à' as const, label: i.label, icon: i.icon, hint: 'Page', to: i.section ? `/${i.section}` : '/' })),
+      ...(servers ?? []).map((s) => ({ id: `server-${s.id}`, group: 'goTo' as const, label: s.name, icon: Server, hint: t('palette.hints.server'), to: '/serveurs', search: { serveur: s.id } })),
+      ...ALL_NAV_ITEMS.map((i) => ({ id: `page-${i.key}`, group: 'goTo' as const, label: t(`nav.${i.key}`), icon: i.icon, hint: t('palette.hints.page'), to: i.section ? `/${i.section}` : '/' })),
     ]
     const q = normalize(query.trim())
     // Pages only show up once a search is typed, to keep the default list short.
-    if (!q) return [...ACTIONS, ...goTo.filter((c) => !c.id.startsWith('page-'))]
-    return [...ACTIONS, ...goTo].filter((c) => normalize(`${c.label} ${c.hint ?? ''}`).includes(q))
-  }, [servers, query])
+    if (!q) return [...actions, ...goTo.filter((c) => !c.id.startsWith('page-'))]
+    return [...actions, ...goTo].filter((c) => normalize(`${c.label} ${c.hint ?? ''}`).includes(q))
+  }, [servers, query, t])
 
   const runnable = commands.filter((c) => c.to)
   const current = runnable[Math.min(active, runnable.length - 1)]
@@ -100,7 +105,7 @@ export function CommandPalette({ servers, onClose }: { servers: ServerSummary[] 
     }
   }
 
-  const groups = (['Actions', 'Aller à'] as const).map((g) => ({ title: g, items: commands.filter((c) => c.group === g) })).filter((g) => g.items.length)
+  const groups = (['actions', 'goTo'] as const).map((g) => ({ id: g, title: t(`palette.groups.${g}`), items: commands.filter((c) => c.group === g) })).filter((g) => g.items.length)
 
   return (
     <div className="fixed inset-0 z-50 flex justify-center px-4 pt-[120px] max-sm:pt-16">
@@ -109,7 +114,7 @@ export function CommandPalette({ servers, onClose }: { servers: ServerSummary[] 
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Palette de commandes"
+        aria-label={t('palette.label')}
         className="relative flex max-h-[min(560px,calc(100dvh-160px))] w-full max-w-[560px] animate-pop flex-col self-start overflow-hidden rounded-xl border border-[#3a3340] bg-panel shadow-2xl shadow-black/50"
         onKeyDown={onKeyDown}
       >
@@ -118,7 +123,7 @@ export function CommandPalette({ servers, onClose }: { servers: ServerSummary[] 
           <input
             autoFocus
             role="combobox"
-            aria-label="Rechercher une commande"
+            aria-label={t('palette.inputLabel')}
             aria-haspopup="listbox"
             aria-autocomplete="list"
             aria-expanded="true"
@@ -129,16 +134,16 @@ export function CommandPalette({ servers, onClose }: { servers: ServerSummary[] 
               setQuery(e.target.value)
               setActive(0)
             }}
-            placeholder="Tape une commande ou cherche un serveur…"
+            placeholder={t('palette.placeholder')}
             className="min-w-0 flex-1 bg-transparent text-[13px] text-fg outline-none placeholder:text-muted"
           />
-          <kbd className="rounded-[5px] border border-[#3a3340] px-[6px] py-[2px] font-sans text-[10.5px] text-muted">Échap</kbd>
+          <kbd className="rounded-[5px] border border-[#3a3340] px-[6px] py-[2px] font-sans text-[10.5px] text-muted">{t('palette.escape')}</kbd>
         </div>
 
-        <div id={listId} role="listbox" aria-label="Commandes" className="overflow-y-auto overscroll-contain">
-          {groups.length === 0 && <p className="border-t border-line px-[18px] py-6 text-center text-muted">Aucun résultat pour « {query} »</p>}
+        <div id={listId} role="listbox" aria-label={t('palette.list')} className="overflow-y-auto overscroll-contain">
+          {groups.length === 0 && <p className="border-t border-line px-[18px] py-6 text-center text-muted">{t('palette.noResults', { query })}</p>}
           {groups.map((group) => (
-            <div key={group.title} role="group" aria-label={group.title} className="flex flex-col gap-[2px] border-t border-line p-2">
+            <div key={group.id} role="group" aria-label={group.title} className="flex flex-col gap-[2px] border-t border-line p-2">
               <p className="px-[10px] pt-[6px] pb-1 text-[11px] font-medium text-muted">{group.title}</p>
               {group.items.map((c) => {
                 const selected = c === current
@@ -158,7 +163,7 @@ export function CommandPalette({ servers, onClose }: { servers: ServerSummary[] 
                     {selected ? (
                       <CornerDownLeft className="size-[13px] text-muted" />
                     ) : (
-                      <span className="text-[11px] text-muted">{c.to ? c.hint : 'Bientôt'}</span>
+                      <span className="text-[11px] text-muted">{c.to ? c.hint : t('common.soon')}</span>
                     )}
                   </div>
                 )
@@ -168,7 +173,7 @@ export function CommandPalette({ servers, onClose }: { servers: ServerSummary[] 
         </div>
 
         <div className="flex items-center gap-2 border-t border-line bg-[#110f14] px-4 py-[10px] text-[11px] text-muted">
-          <span className="flex-1">↑ ↓ pour naviguer · ⏎ pour lancer</span>
+          <span className="flex-1">{t('palette.footer')}</span>
           <PixelFlame color={TONE_HEX.braise} />
           <span className="font-brand text-fg">hinoko</span>
         </div>

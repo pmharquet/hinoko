@@ -1,5 +1,7 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useLogin, useSetup } from '../api/auth'
+import { LanguageSelect } from '../components/LanguageSelect'
 import { PixelFlame } from '../components/PixelFlame'
 import { TONE_HEX } from '../lib/tones'
 
@@ -7,6 +9,7 @@ const MIN_PASSWORD = 8
 
 /** Sign-in form, or the first-run form creating the admin account. */
 export function AuthPage({ setup }: { setup: boolean }) {
+  const { t } = useTranslation()
   const login = useLogin()
   const create = useSetup()
   const mutation = setup ? create : login
@@ -27,19 +30,19 @@ export function AuthPage({ setup }: { setup: boolean }) {
     'rounded-md border border-line bg-bg px-3 py-2 text-fg outline-none transition-colors focus:border-braise'
 
   return (
-    <main className="grid min-h-screen place-items-center px-4">
+    <main className="flex min-h-screen flex-col items-center justify-center gap-4 px-4">
       <form onSubmit={submit} className="flex w-full max-w-[360px] flex-col gap-4 rounded-xl border border-line bg-panel p-7">
         <div className="flex items-center gap-2">
           <PixelFlame color={TONE_HEX.braise} scale={2} />
           <span className="font-brand text-[20px] leading-none">hinoko</span>
         </div>
         <div>
-          <h1 className="text-[20px] font-semibold">{setup ? 'Créer le compte administrateur' : 'Connexion'}</h1>
-          {setup && <p className="mt-1 text-[11px] text-muted">Première utilisation : choisissez vos identifiants.</p>}
+          <h1 className="text-[20px] font-semibold">{setup ? t('auth.setupTitle') : t('auth.signInTitle')}</h1>
+          {setup && <p className="mt-1 text-[11px] text-muted">{t('auth.setupHint')}</p>}
         </div>
 
         <label className="flex flex-col gap-1">
-          <span className="text-[11px] text-muted">Nom d’utilisateur</span>
+          <span className="text-[11px] text-muted">{t('auth.username')}</span>
           <input
             className={field}
             value={username}
@@ -50,7 +53,7 @@ export function AuthPage({ setup }: { setup: boolean }) {
           />
         </label>
         <label className="flex flex-col gap-1">
-          <span className="text-[11px] text-muted">Mot de passe</span>
+          <span className="text-[11px] text-muted">{t('auth.password')}</span>
           <input
             className={field}
             type="password"
@@ -59,11 +62,11 @@ export function AuthPage({ setup }: { setup: boolean }) {
             autoComplete={setup ? 'new-password' : 'current-password'}
             required
           />
-          {tooShort && <span className="text-[11px] text-attention">{MIN_PASSWORD} caractères minimum.</span>}
+          {tooShort && <span className="text-[11px] text-attention">{t('auth.minLength', { count: MIN_PASSWORD })}</span>}
         </label>
         {setup && (
           <label className="flex flex-col gap-1">
-            <span className="text-[11px] text-muted">Confirmer le mot de passe</span>
+            <span className="text-[11px] text-muted">{t('auth.confirm')}</span>
             <input
               className={field}
               type="password"
@@ -72,13 +75,13 @@ export function AuthPage({ setup }: { setup: boolean }) {
               autoComplete="new-password"
               required
             />
-            {mismatch && <span className="text-[11px] text-attention">Les mots de passe sont différents.</span>}
+            {mismatch && <span className="text-[11px] text-attention">{t('auth.mismatch')}</span>}
           </label>
         )}
 
         {mutation.isError && (
           <p role="alert" className="text-[11px] text-panne">
-            {setup ? 'Création impossible' : 'Identifiants incorrects'} ({mutation.error.message}).
+            {t(setup ? 'auth.setupFailed' : 'auth.signInFailed', { message: mutation.error.message })}
           </p>
         )}
 
@@ -87,9 +90,10 @@ export function AuthPage({ setup }: { setup: boolean }) {
           disabled={invalid || mutation.isPending}
           className="rounded-md bg-braise px-3 py-2 font-medium text-bg transition-opacity disabled:opacity-50"
         >
-          {setup ? 'Créer le compte' : 'Se connecter'}
+          {setup ? t('auth.create') : t('auth.signIn')}
         </button>
       </form>
+      <LanguageSelect className="px-2 py-1 text-[11px] text-muted hover:text-fg" />
     </main>
   )
 }

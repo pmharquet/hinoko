@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { ServerSummary } from '../api/types'
 import { TONE_HEX } from '../lib/tones'
 import { PixelFlame } from './PixelFlame'
@@ -23,6 +24,7 @@ function shouldShow() {
  * It only turns lit once the hub reports a server online.
  */
 export function BootSplash({ servers, failed }: { servers: ServerSummary[] | undefined; failed: boolean }) {
+  const { t } = useTranslation()
   // Decided at first render so the overlay is there from the first paint.
   const [visible, setVisible] = useState(shouldShow)
   const [waited, setWaited] = useState(false)
@@ -60,14 +62,14 @@ export function BootSplash({ servers, failed }: { servers: ServerSummary[] | und
   if (!visible) return null
   const dismiss = () => setLeaving(true)
 
-  const title = lit ? 'Ton foyer est allumé' : 'Allume ton foyer'
+  const title = lit ? t('boot.titleLit') : t('boot.titleWaiting')
   const status = !resolved
-    ? 'hinoko cherche ses agents…'
+    ? t('boot.searching')
     : lit
-      ? `${online} serveur${online > 1 ? 's' : ''} en ligne. hinoko veille sur ${online > 1 ? 'eux' : 'lui'}.`
+      ? t('boot.online', { count: online })
       : failed
-        ? 'Impossible de joindre le hub pour l’instant.'
-        : 'Aucun agent connecté pour l’instant.'
+        ? t('boot.unreachable')
+        : t('boot.noAgent')
 
   return (
     <div
@@ -115,7 +117,7 @@ export function BootSplash({ servers, failed }: { servers: ServerSummary[] | und
             onClick={dismiss}
             className="cursor-pointer rounded-lg bg-braise px-[18px] py-[10px] text-[13px] font-semibold text-[#1a0d05]"
           >
-            Voir mon foyer
+            {t('boot.open')}
           </button>
         )}
       </div>
