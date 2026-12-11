@@ -29,7 +29,7 @@ cp .env.example .env   # then set HINOKO_AGENT_TOKEN (openssl rand -hex 32)
 docker compose up -d --build
 ```
 
-Open http://localhost:8080. The compose file starts Postgres, the hub and an agent for the local machine.
+Open http://localhost:8080. The compose file starts Postgres, the hub and an agent for the local machine. On first visit the UI asks you to create the admin account; setup is only possible while no account exists.
 
 ### Add another server
 
@@ -77,10 +77,11 @@ npm --prefix web run build
 | `HINOKO_AGENT_TOKEN` | hub, agent | required, 16+ characters |
 | `HINOKO_BIND` | hub | `0.0.0.0:8080` |
 | `HINOKO_WEB_DIR` | hub | `web/dist` |
+| `HINOKO_SECURE_COOKIE` | hub | `false`; set `true` behind HTTPS so the session cookie is `Secure` |
 | `HINOKO_HUB_URL` | agent | required |
 | `HINOKO_SERVER_NAME` | agent | hostname |
 | `RUST_LOG` | both | `info` |
 
 ## Security status
 
-This is an early scaffold. The web UI and its API have **no authentication yet**: do not expose the hub port to the internet. Agents share one token; per-server tokens are planned.
+The web UI and `/api/*` require a login (accounts in Postgres, Argon2id password hashes, HTTP-only `SameSite=Strict` session cookie, only the SHA-256 of the session token stored). Over HTTPS, set `HINOKO_SECURE_COOKIE=true`. There is no login rate limiting yet, so put the hub behind a reverse proxy before exposing it to the internet. Agents share one token; per-server tokens are planned.
