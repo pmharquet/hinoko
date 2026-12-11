@@ -21,6 +21,8 @@ export function useServers() {
   return useQuery({
     queryKey: serversKey,
     queryFn: async (): Promise<ServersState> => {
+      // `?demo` in the URL forces demo data, e.g. to compare with the mock-up.
+      if (new URLSearchParams(location.search).has('demo')) return { servers: demoServers(), demo: true }
       try {
         const servers = await getJson<ServerSummary[]>('/api/servers')
         if (servers.length > 0) return { servers, demo: false }

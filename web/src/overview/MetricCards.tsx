@@ -4,6 +4,7 @@ import { useMetrics } from '../api/hub'
 import type { MetricPoint, ServerSummary } from '../api/types'
 import { BarHistory } from '../components/BarHistory'
 import { Panel } from '../components/Panel'
+import { toSlots } from '../lib/buckets'
 import { oneDecimal, percent, toGb, toMbPerSec } from '../lib/format'
 
 const HISTORY_BUCKETS = 32
@@ -14,7 +15,7 @@ interface Card {
   value: string
   unit: string
   note: string
-  history: number[]
+  history: (number | null)[]
   from: string
   to: string
   delta?: number
@@ -23,7 +24,8 @@ interface Card {
 export function MetricCards({ server, demo }: { server: ServerSummary; demo: boolean }) {
   const { data: points = [] } = useMetrics(server, demo, '1h', HISTORY_BUCKETS)
   const s = server.latest
-  const series = (f: (p: MetricPoint) => number) => (points.length ? points.map(f) : [0])
+  const slots = toSlots(points, '1h', HISTORY_BUCKETS)
+  const series = (f: (p: MetricPoint) => number) => slots.map((s) => (s.point ? f(s.point) : null))
   const cpuAvg = points.length ? points.reduce((sum, p) => sum + p.cpu, 0) / points.length : 0
 
   const cards: Card[] = [

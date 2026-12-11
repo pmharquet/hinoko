@@ -66,7 +66,7 @@ function NavLink({ item, count }: { item: NavItem; count?: number }) {
       params={item.section ? { section: item.section } : {}}
       className="flex items-center gap-3 rounded-md px-[10px] py-[9px] text-[11.5px] text-muted transition-colors hover:text-fg"
       activeProps={{ className: 'bg-line/60 font-medium !text-fg' }}
-      activeOptions={{ exact: true }}
+      activeOptions={{ exact: true, includeSearch: false }}
     >
       <Icon className="size-[14px]" strokeWidth={1.75} />
       <span className="flex-1">{item.label}</span>

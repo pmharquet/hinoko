@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMetrics } from '../api/hub'
 import type { MetricPoint, MetricRange, ServerSummary } from '../api/types'
 import { Panel } from '../components/Panel'
+import { toSlots } from '../lib/buckets'
 import { formatClock, percent } from '../lib/format'
 
 const RANGES: { value: MetricRange; label: string }[] = [
@@ -31,8 +32,11 @@ export function ResourceChart({ server, demo }: { server: ServerSummary; demo: b
   const value = (p: MetricPoint) =>
     series === 'cpu' ? p.cpu : series === 'mem' ? percent(p.mem_used, server.memory_total) : (p.net / netMax) * 100
   const color = SERIES.find((s) => s.key === series)!.color
-  const highlightFrom = points.length - Math.round(points.length / 6)
-  const ticks = points.length > 1 ? Array.from({ length: TICKS }, (_, i) => points[Math.round((i * (points.length - 1)) / (TICKS - 1))]) : []
+  // The whole period is always drawn; slots without data show as stubs.
+  const slots = toSlots(points, range, BUCKETS)
+  const highlightFrom = slots.length - Math.round(slots.length / 6)
+  const label = (ts: number) => formatClock(new Date(ts).toISOString(), range === '7d')
+  const ticks = Array.from({ length: TICKS }, (_, i) => slots[Math.round((i * (slots.length - 1)) / (TICKS - 1))].ts)
 
   return (
     <Panel className="flex flex-col gap-5 px-5 py-5">
@@ -75,28 +79,31 @@ export function ResourceChart({ server, demo }: { server: ServerSummary; demo: b
           ))}
         </div>
         <div className="flex flex-1 flex-col gap-4">
-          {points.length === 0 ? (
-            <p className="grid h-[130px] place-items-center text-muted">Pas encore de mesures sur cette période.</p>
-          ) : (
-            <div className="flex h-[130px] items-end gap-px sm:gap-[3px]">
-              {points.map((p, i) => (
+          <div className="relative flex h-[130px] items-end gap-px sm:gap-[3px]">
+            {slots.map((slot, i) =>
+              slot.point ? (
                 <span
-                  key={p.ts}
-                  title={`${formatClock(p.ts, range === '7d')} · ${value(p).toFixed(1)} %`}
+                  key={slot.ts}
+                  title={`${label(slot.ts)} · ${value(slot.point).toFixed(1)} %`}
                   className="flex-1 rounded-t-[1px]"
                   style={{
-                    height: `${Math.max(1, value(p))}%`,
+                    height: `${Math.max(3, value(slot.point))}%`,
                     background: i >= highlightFrom ? color : '#3b3341',
                   }}
                 />
-              ))}
-            </div>
-          )}
+              ) : (
+                <span key={slot.ts} title={`${label(slot.ts)} · aucune mesure`} className="h-[4%] flex-1 rounded-t-[1px] bg-[#3b3341]/70" />
+              ),
+            )}
+            {points.length === 0 && (
+              <p className="absolute inset-0 grid place-items-center text-muted">Pas encore de mesures sur cette période.</p>
+            )}
+          </div>
           <div className="flex justify-between text-[11px] text-muted">
-            {ticks.map((p, i) => (
+            {ticks.map((ts, i) => (
               // Every other label only on narrow screens, so they never overlap.
-              <span key={p.ts} className={i % 2 === 1 ? 'hidden sm:inline' : undefined}>
-                {formatClock(p.ts, range === '7d')}
+              <span key={ts} className={i % 2 === 1 ? 'hidden sm:inline' : undefined}>
+                {label(ts)}
               </span>
             ))}
           </div>
