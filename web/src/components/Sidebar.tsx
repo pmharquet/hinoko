@@ -46,14 +46,17 @@ export function Sidebar({ state, open }: { state: ServersState | undefined; open
 
       <div className="flex-1" />
 
-      {/* Same spacing as the menu items above. */}
       <div className="flex flex-col gap-[6px]">
-        <AgentStatus state={state} />
         <NavLink item={SETTINGS_ITEM} />
-        <div className="flex items-center gap-3 border-t border-line px-[10px] pt-[10px]">
-          <span className="grid size-7 place-items-center rounded-full bg-line text-[10px]">{demoUser.name.slice(0, 2).toUpperCase()}</span>
-          <span className="flex-1 font-medium">{demoUser.name}</span>
-          <Ellipsis className="size-4 text-muted" />
+        <div className="flex items-center gap-3 border-t border-line px-[10px] pt-3">
+          <span className="grid size-7 shrink-0 place-items-center rounded-full bg-line text-[10px]">
+            {demoUser.name.slice(0, 2).toUpperCase()}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-medium">{demoUser.name}</p>
+            <SyncStatus state={state} />
+          </div>
+          <Ellipsis className="size-4 shrink-0 text-muted" />
         </div>
       </div>
     </nav>
@@ -77,7 +80,8 @@ function NavLink({ item, count }: { item: NavItem; count?: number }) {
   )
 }
 
-function AgentStatus({ state }: { state: ServersState | undefined }) {
+/** One line under the account name: last sync, or how many servers are offline. */
+function SyncStatus({ state }: { state: ServersState | undefined }) {
   const now = useNow()
   const servers = state?.servers ?? []
   const offline = servers.filter((s) => !s.online).length
@@ -85,15 +89,20 @@ function AgentStatus({ state }: { state: ServersState | undefined }) {
     .map((s) => s.latest?.ts ?? s.last_seen)
     .sort()
     .at(-1)
-  const ok = offline === 0
+  const ok = offline === 0 && lastSync !== undefined
+  const text = !lastSync
+    ? 'Aucun agent connecté'
+    : offline > 0
+      ? `${offline} serveur${offline > 1 ? 's' : ''} hors ligne`
+      : `Synchro ${formatAgo(state?.demo ? new Date(now - 5_000).toISOString() : lastSync, now)}`
 
   return (
-    <div className="flex flex-col gap-1 rounded-lg border border-line px-3 py-[10px]">
-      <p className={`flex items-center gap-2 text-[11px] ${ok ? 'text-ok' : 'text-attention'}`}>
-        <span className={`size-[6px] rounded-full ${ok ? 'bg-ok' : 'bg-attention'}`} />
-        {ok ? 'Tous les systèmes actifs' : `${offline} serveur${offline > 1 ? 's' : ''} hors ligne`}
-      </p>
-      <p className="text-[11px] text-muted">{lastSync ? `Dernière synchro ${formatAgo(state?.demo ? new Date(now - 5_000).toISOString() : lastSync, now)}` : 'Aucun agent connecté'}</p>
-    </div>
+    <p
+      title={ok ? 'Tous les systèmes actifs' : text}
+      className={`flex items-center gap-[6px] text-[11px] ${ok ? 'text-muted' : 'text-attention'}`}
+    >
+      <span className={`size-[6px] shrink-0 rounded-full ${ok ? 'bg-ok' : 'bg-attention'}`} />
+      <span className="truncate">{text}</span>
+    </p>
   )
 }
