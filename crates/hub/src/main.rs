@@ -2,6 +2,7 @@
 
 mod agents;
 mod api;
+mod auth;
 mod db;
 mod live;
 mod state;
@@ -37,6 +38,7 @@ async fn main() -> anyhow::Result<()> {
         .unwrap_or_else(|_| "0.0.0.0:8080".into())
         .parse()
         .context("HINOKO_BIND is not a valid socket address")?;
+    let secure_cookie = env_flag("HINOKO_SECURE_COOKIE")?;
     let web_dir = PathBuf::from(env::var("HINOKO_WEB_DIR").unwrap_or_else(|_| "web/dist".into()));
 
     let pool = PgPoolOptions::new()
@@ -50,13 +52,13 @@ async fn main() -> anyhow::Result<()> {
         .await
         .context("migrations failed")?;
 
-    let state = AppState::new(pool, agent_token);
-    tokio::spawn(prune_metrics(state.clone()));
+    let state = AppState::new(pool, agent_token, secure_cookie);
+    tokio::spawn(prune_expired(state.clone()));
 
     let spa = ServeDir::new(&web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
     let app = Router::new()
         .route("/healthz", get(|| async { "ok" }))
-        .nest("/api", api::router())
+        .nest("/api", api::router(state.clone()))
         .fallback_service(spa)
         .layer(TraceLayer::new_for_http())
         .with_state(state);
@@ -69,7 +71,20 @@ async fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn prune_metrics(state: AppState) {
+/// Boolean environment variable: unset or empty is false.
+fn env_flag(name: &str) -> anyhow::Result<bool> {
+    match env::var(name)
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "" | "0" | "false" => Ok(false),
+        "1" | "true" => Ok(true),
+        other => bail!("{name} must be true or false, got {other:?}"),
+    }
+}
+
+async fn prune_expired(state: AppState) {
     let mut tick = tokio::time::interval(Duration::from_secs(3_600));
     loop {
         tick.tick().await;
@@ -77,6 +92,11 @@ async fn prune_metrics(state: AppState) {
             Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old metrics"),
             Ok(_) => {}
             Err(err) => tracing::warn!(%err, "metrics pruning failed"),
+        }
+        match auth::prune_sessions(&state.db, chrono::Utc::now()).await {
+            Ok(n) if n > 0 => tracing::info!(rows = n, "pruned expired sessions"),
+            Ok(_) => {}
+            Err(err) => tracing::warn!(%err, "session pruning failed"),
         }
     }
 }
