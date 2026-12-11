@@ -22,9 +22,9 @@ const sectionRoute = createRoute({
   component: function SectionPage() {
     const { section } = sectionRoute.useParams()
     const { serveur } = sectionRoute.useSearch()
-    const { data } = useServers()
+    const { data: servers } = useServers()
     const item = ALL_NAV_ITEMS.find((i) => i.section === section)
-    const selected = section === 'serveurs' ? data?.servers.find((s) => s.id === serveur) : undefined
+    const selected = section === 'serveurs' ? servers?.find((s) => s.id === serveur) : undefined
     return <PlaceholderPage title={item?.label ?? 'Page introuvable'} detail={selected && `Serveur sélectionné : ${selected.name}`} />
   },
 })

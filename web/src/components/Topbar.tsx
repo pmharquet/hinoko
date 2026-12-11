@@ -2,23 +2,23 @@ import { useRouterState } from '@tanstack/react-router'
 import { Bell, Layers, Menu, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useUsername } from '../api/auth'
-import type { ServersState } from '../api/hub'
+import type { ServerSummary } from '../api/types'
 import { ALL_NAV_ITEMS } from './nav'
 import { StatusPill } from './StatusPill'
 
 export function Topbar({
-  state,
+  servers,
   menuOpen,
   onToggleMenu,
 }: {
-  state: ServersState | undefined
+  servers: ServerSummary[] | undefined
   menuOpen: boolean
   onToggleMenu: () => void
 }) {
   const path = useRouterState({ select: (s) => s.location.pathname })
   const section = path.replace(/^\//, '')
   const page = ALL_NAV_ITEMS.find((i) => (i.section ?? '') === section)?.label ?? 'Page introuvable'
-  const offline = state?.servers.filter((s) => !s.online).length ?? 0
+  const offline = servers?.filter((s) => !s.online).length ?? 0
   const scrolled = useScrolled()
   const username = useUsername()
 

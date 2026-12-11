@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ServersState } from '../api/hub'
+import type { ServerSummary } from '../api/types'
 import { TONE_HEX } from '../lib/tones'
 import { PixelFlame } from './PixelFlame'
 
@@ -20,17 +20,17 @@ function shouldShow() {
 
 /**
  * "Allumage" splash: shown once per browser session, never with reduced motion.
- * It only turns lit once the hub reports a server online; with demo data it says so.
+ * It only turns lit once the hub reports a server online.
  */
-export function BootSplash({ state }: { state: ServersState | undefined }) {
+export function BootSplash({ servers, failed }: { servers: ServerSummary[] | undefined; failed: boolean }) {
   // Decided at first render so the overlay is there from the first paint.
   const [visible, setVisible] = useState(shouldShow)
   const [waited, setWaited] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const dialogRef = useRef<HTMLDivElement>(null)
 
-  const online = state && !state.demo ? state.servers.filter((s) => s.online).length : 0
-  const resolved = waited && state !== undefined
+  const online = servers?.filter((s) => s.online).length ?? 0
+  const resolved = waited && (servers !== undefined || failed)
   const lit = resolved && online > 0
 
   useEffect(() => {
@@ -65,7 +65,9 @@ export function BootSplash({ state }: { state: ServersState | undefined }) {
     ? 'Hinoko cherche ses agents…'
     : lit
       ? `${online} serveur${online > 1 ? 's' : ''} en ligne. Hinoko veille sur ${online > 1 ? 'eux' : 'lui'}.`
-      : 'Aucun agent connecté pour l’instant : données de démo.'
+      : failed
+        ? 'Impossible de joindre le hub pour l’instant.'
+        : 'Aucun agent connecté pour l’instant.'
 
   return (
     <div

@@ -1,8 +1,7 @@
 import { useNavigate } from '@tanstack/react-router'
-import { Box, CornerDownLeft, Database, type LucideIcon, Power, Rocket, Search, Server, SquareTerminal } from 'lucide-react'
+import { CornerDownLeft, Database, type LucideIcon, Power, Rocket, Search, Server, SquareTerminal } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { demoProjects } from '../api/demo'
-import type { ServersState } from '../api/hub'
+import type { ServerSummary } from '../api/types'
 import { isApple } from '../lib/platform'
 import { TONE_HEX } from '../lib/tones'
 import { useScrollLock } from '../lib/useScrollLock'
@@ -21,20 +20,18 @@ interface Command {
   search?: Record<string, string>
 }
 
-const PROJECT_HINT = { online: 'Projet en ligne', idle: 'Projet en veille', deploying: 'Déploiement', failed: 'Projet en panne' }
-
 // Actions need hub support that does not exist yet: listed, but not runnable.
 const ACTIONS: Command[] = [
-  { id: 'deploy', group: 'Actions', label: 'Déployer orbit-web', icon: Rocket },
-  { id: 'restart', group: 'Actions', label: 'Redémarrer api-gateway', icon: Power },
+  { id: 'deploy', group: 'Actions', label: 'Déployer un projet', icon: Rocket },
+  { id: 'restart', group: 'Actions', label: 'Redémarrer un conteneur', icon: Power },
   { id: 'ssh', group: 'Actions', label: 'Ouvrir le terminal SSH', icon: SquareTerminal, hint: isApple ? '⌘ T' : 'Ctrl T' },
   { id: 'backup', group: 'Actions', label: 'Lancer une sauvegarde', icon: Database },
 ]
 
 const normalize = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 
-/** ⌘K / Ctrl+K palette: jump to a server, project or page. */
-export function CommandPalette({ state, onClose }: { state: ServersState | undefined; onClose: () => void }) {
+/** ⌘K / Ctrl+K palette: jump to a server or page. */
+export function CommandPalette({ servers, onClose }: { servers: ServerSummary[] | undefined; onClose: () => void }) {
   useScrollLock(true)
   const navigate = useNavigate()
   const listId = useId()
@@ -54,15 +51,14 @@ export function CommandPalette({ state, onClose }: { state: ServersState | undef
 
   const commands = useMemo<Command[]>(() => {
     const goTo: Command[] = [
-      ...(state?.servers ?? []).map((s) => ({ id: `server-${s.id}`, group: 'Aller à' as const, label: s.name, icon: Server, hint: 'Serveur', to: '/serveurs', search: { serveur: s.id } })),
-      ...demoProjects.map((p) => ({ id: `project-${p.name}`, group: 'Aller à' as const, label: p.name, icon: Box, hint: PROJECT_HINT[p.status], to: '/projets' })),
+      ...(servers ?? []).map((s) => ({ id: `server-${s.id}`, group: 'Aller à' as const, label: s.name, icon: Server, hint: 'Serveur', to: '/serveurs', search: { serveur: s.id } })),
       ...ALL_NAV_ITEMS.map((i) => ({ id: `page-${i.label}`, group: 'Aller à' as const, label: i.label, icon: i.icon, hint: 'Page', to: i.section ? `/${i.section}` : '/' })),
     ]
     const q = normalize(query.trim())
     // Pages only show up once a search is typed, to keep the default list short.
     if (!q) return [...ACTIONS, ...goTo.filter((c) => !c.id.startsWith('page-'))]
     return [...ACTIONS, ...goTo].filter((c) => normalize(`${c.label} ${c.hint ?? ''}`).includes(q))
-  }, [state, query])
+  }, [servers, query])
 
   const runnable = commands.filter((c) => c.to)
   const current = runnable[Math.min(active, runnable.length - 1)]
@@ -133,7 +129,7 @@ export function CommandPalette({ state, onClose }: { state: ServersState | undef
               setQuery(e.target.value)
               setActive(0)
             }}
-            placeholder="Tape une commande ou cherche un projet…"
+            placeholder="Tape une commande ou cherche un serveur…"
             className="min-w-0 flex-1 bg-transparent text-[13px] text-fg outline-none placeholder:text-muted"
           />
           <kbd className="rounded-[5px] border border-[#3a3340] px-[6px] py-[2px] font-sans text-[10.5px] text-muted">Échap</kbd>
