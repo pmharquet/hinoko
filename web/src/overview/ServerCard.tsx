@@ -38,6 +38,7 @@ export function ServerCard({
                 icon: <PixelFlame color={TONE_HEX[s.online ? 'ok' : 'panne']} />,
               }))}
               className="font-medium"
+              iconInTrigger={false}
             />
           ) : (
             <span className="font-medium">{server.name}</span>
