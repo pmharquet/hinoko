@@ -27,6 +27,7 @@ services:
     environment:
       DATABASE_URL: postgres://hinoko:${POSTGRES_PASSWORD:-hinoko}@db:5432/hinoko
       HINOKO_SECURE_COOKIE: ${HINOKO_SECURE_COOKIE:-false}
+      HINOKO_TRUST_PROXY: ${HINOKO_TRUST_PROXY:-false}
       RUST_LOG: ${RUST_LOG:-info}
     ports:
       - "${HINOKO_PORT:-8080}:8080"

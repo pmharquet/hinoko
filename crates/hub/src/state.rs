@@ -25,6 +25,11 @@ pub struct AppState {
     pub vpn: Option<Arc<Vpn>>,
     /// Wrong passwords on sensitive account actions (password change, deletion).
     pub password_throttle: Arc<crate::auth::PasswordThrottle>,
+    /// Failed sign-ins per client address.
+    pub sign_in_throttle: Arc<crate::auth::SignInThrottle>,
+    /// A reverse proxy in front of the hub sets `X-Forwarded-For`: the client
+    /// address is read from it rather than from the TCP peer.
+    pub trust_proxy: bool,
 }
 
 impl AppState {
@@ -40,7 +45,14 @@ impl AppState {
             online: Arc::default(),
             vpn: None,
             password_throttle: Arc::default(),
+            sign_in_throttle: Arc::default(),
+            trust_proxy: false,
         }
+    }
+
+    pub fn with_trust_proxy(mut self, trust_proxy: bool) -> Self {
+        self.trust_proxy = trust_proxy;
+        self
     }
 
     pub fn with_vpn(mut self, vpn: Option<Arc<Vpn>>) -> Self {
