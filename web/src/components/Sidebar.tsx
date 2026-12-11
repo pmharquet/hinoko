@@ -46,13 +46,15 @@ export function Sidebar({ state, open }: { state: ServersState | undefined; open
 
       <div className="flex-1" />
 
-      <AgentStatus state={state} />
-      <NavLink item={SETTINGS_ITEM} />
-
-      <div className="flex items-center gap-3 border-t border-line px-2 pt-5">
-        <span className="grid size-7 place-items-center rounded-full bg-line text-[10px]">{demoUser.name.slice(0, 2).toUpperCase()}</span>
-        <span className="flex-1 font-medium">{demoUser.name}</span>
-        <Ellipsis className="size-4 text-muted" />
+      {/* Same spacing as the menu items above. */}
+      <div className="flex flex-col gap-[6px]">
+        <AgentStatus state={state} />
+        <NavLink item={SETTINGS_ITEM} />
+        <div className="flex items-center gap-3 border-t border-line px-[10px] pt-[10px]">
+          <span className="grid size-7 place-items-center rounded-full bg-line text-[10px]">{demoUser.name.slice(0, 2).toUpperCase()}</span>
+          <span className="flex-1 font-medium">{demoUser.name}</span>
+          <Ellipsis className="size-4 text-muted" />
+        </div>
       </div>
     </nav>
   )
@@ -64,7 +66,7 @@ function NavLink({ item, count }: { item: NavItem; count?: number }) {
     <Link
       to={item.section ? '/$section' : '/'}
       params={item.section ? { section: item.section } : {}}
-      className="flex items-center gap-3 rounded-md px-[10px] py-[9px] text-[11.5px] text-muted transition-colors hover:text-fg"
+      className="flex items-center gap-3 rounded-md px-[10px] py-[9px] text-[11.5px] text-muted transition-colors duration-400 hover:bg-[#23252c] hover:text-fg"
       activeProps={{ className: 'bg-line/60 font-medium !text-fg' }}
       activeOptions={{ exact: true, includeSearch: false }}
     >
