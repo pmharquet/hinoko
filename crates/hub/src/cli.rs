@@ -28,13 +28,23 @@ pub enum Command {
 #[derive(Subcommand)]
 pub enum TokenCommand {
     /// Issue the token of a new server and print it once (with its VPN config in VPN mode).
-    Create { server_name: String },
+    Create {
+        server_name: String,
+        /// In VPN mode, issue no VPN peer: the agent reaches the hub another way.
+        #[arg(long)]
+        no_vpn: bool,
+    },
     /// List tokens (the tokens themselves are never stored).
     List,
     /// Revoke a server's token (and remove its VPN peer); its agent is disconnected within seconds.
     Revoke { server_name: String },
     /// Replace a server's token with a new one, printed once (with new VPN keys in VPN mode).
-    Rotate { server_name: String },
+    Rotate {
+        server_name: String,
+        /// In VPN mode, issue no new VPN keys and remove the server's peer.
+        #[arg(long)]
+        no_vpn: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -60,7 +70,10 @@ pub async fn run_token(
     vpn: Option<&vpn::Config>,
 ) -> anyhow::Result<()> {
     match command {
-        TokenCommand::Create { server_name } => {
+        TokenCommand::Create {
+            server_name,
+            no_vpn,
+        } => {
             let name = valid_name(&server_name)?;
             let token = tokens::generate()?;
             if tokens::create(db, name, &tokens::hash(&token))
@@ -70,7 +83,7 @@ pub async fn run_token(
                 anyhow::bail!("{name} already has a token; use `token rotate {name}`");
             }
             print_token(name, &token);
-            if let Some(vpn) = vpn {
+            if let Some(vpn) = vpn.filter(|_| !no_vpn) {
                 print_server_peer(db, vpn, name).await?;
             }
         }
@@ -108,7 +121,10 @@ pub async fn run_token(
                 println!("Its VPN peer is removed too.");
             }
         }
-        TokenCommand::Rotate { server_name } => {
+        TokenCommand::Rotate {
+            server_name,
+            no_vpn,
+        } => {
             let name = valid_name(&server_name)?;
             let token = tokens::generate()?;
             if !tokens::rotate(db, name, &tokens::hash(&token)).await? {
@@ -116,11 +132,18 @@ pub async fn run_token(
             }
             print_token(name, &token);
             println!("The previous token no longer works; update the agent with the new one.");
-            if let Some(vpn) = vpn {
-                print_server_peer(db, vpn, name).await?;
-                println!(
-                    "The previous VPN keys no longer work; replace the config on that server."
-                );
+            match vpn {
+                Some(vpn) if !no_vpn => {
+                    print_server_peer(db, vpn, name).await?;
+                    println!(
+                        "The previous VPN keys no longer work; replace the config on that server."
+                    );
+                }
+                _ => {
+                    if vpn::store::remove(db, name, PeerKind::Server).await? {
+                        println!("Its VPN peer is removed.");
+                    }
+                }
             }
         }
     }
@@ -232,7 +255,12 @@ mod tests {
         let cli = Cli::parse_from(["hinoko-hub", "token", "create", "web-1"]);
         assert!(matches!(
             cli.command,
-            Some(Command::Token(TokenCommand::Create { server_name })) if server_name == "web-1"
+            Some(Command::Token(TokenCommand::Create { server_name, no_vpn: false })) if server_name == "web-1"
+        ));
+        let cli = Cli::parse_from(["hinoko-hub", "token", "rotate", "local", "--no-vpn"]);
+        assert!(matches!(
+            cli.command,
+            Some(Command::Token(TokenCommand::Rotate { no_vpn: true, .. }))
         ));
         let cli = Cli::parse_from(["hinoko-hub", "token", "list"]);
         assert!(matches!(
