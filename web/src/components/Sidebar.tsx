@@ -1,16 +1,18 @@
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
-import { Ellipsis, Search } from 'lucide-react'
+import { ChevronsUpDown, Ellipsis, Search, Settings } from 'lucide-react'
 import { demoProjectCount, demoUser } from '../api/demo'
 import type { ServersState } from '../api/hub'
 import { formatAgo } from '../lib/format'
 import { paletteShortcut } from '../lib/platform'
 import { useNow } from '../lib/useNow'
-import { NAV_SECTIONS, type NavItem, SETTINGS_ITEM } from './nav'
+import { Menu } from './Dropdown'
+import { NAV_SECTIONS, type NavItem } from './nav'
 import { PixelFlame } from './PixelFlame'
 import { TONE_HEX } from '../lib/tones'
 
 export function Sidebar({ state, open, onSearch }: { state: ServersState | undefined; open: boolean; onSearch: () => void }) {
+  const navigate = useNavigate()
   const counts = { projects: demoProjectCount, servers: state?.servers.length ?? 0 }
   const scroller = useRef<HTMLDivElement>(null)
   const [edges, setEdges] = useState({ top: false, bottom: false })
@@ -36,7 +38,7 @@ export function Sidebar({ state, open, onSearch }: { state: ServersState | undef
     <nav
       id="navigation"
       aria-label="Navigation principale"
-      className={`fixed inset-y-0 left-0 z-40 flex h-dvh w-[220px] shrink-0 flex-col border-r border-line bg-panel transition-transform duration-200 lg:sticky lg:top-0 lg:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}
+      className={`fixed inset-y-0 left-0 z-40 flex h-dvh w-[250px] shrink-0 flex-col border-r border-line bg-panel transition-transform duration-200 lg:sticky lg:top-0 lg:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}
     >
       <div className="flex shrink-0 flex-col gap-[26px] px-[14px] pb-3 pt-6">
       <div className="flex items-center gap-2 px-2">
@@ -45,12 +47,24 @@ export function Sidebar({ state, open, onSearch }: { state: ServersState | undef
         <span className="text-[10px] tracking-wide text-muted">BETA</span>
       </div>
 
-      <div className="-mt-2 flex items-center gap-3 rounded-lg border border-line px-[10px] py-[10px]">
-        <span className="grid size-[22px] place-items-center rounded-md bg-ok/15 text-[11px] font-semibold text-ok">
+      <Menu
+        label="Espace de travail"
+        className="-mt-2 w-full gap-3 rounded-lg border border-line px-[10px] py-[10px] text-left transition-colors duration-400 hover:bg-[#23252c]"
+        items={[
+          {
+            id: 'settings',
+            label: 'Paramètres',
+            icon: <Settings className="size-[14px]" strokeWidth={1.75} />,
+            onSelect: () => void navigate({ to: '/$section', params: { section: 'parametres' } }),
+          },
+        ]}
+      >
+        <span className="grid size-[22px] shrink-0 place-items-center rounded-md bg-ok/15 text-[11px] font-semibold text-ok">
           {demoUser.workspace[0]}
         </span>
-        <span className="font-medium">{demoUser.workspace}</span>
-      </div>
+        <span className="min-w-0 flex-1 truncate font-medium">{demoUser.workspace}</span>
+        <ChevronsUpDown aria-hidden="true" className="size-[14px] shrink-0 text-muted" />
+      </Menu>
 
       <button
         type="button"
@@ -81,7 +95,6 @@ export function Sidebar({ state, open, onSearch }: { state: ServersState | undef
       </div>
 
       <div className="flex shrink-0 flex-col gap-[6px] px-[14px] pb-6 pt-3">
-        <NavLink item={SETTINGS_ITEM} />
         <div className="flex items-center gap-3 border-t border-line px-[10px] pt-3">
           <span className="grid size-7 shrink-0 place-items-center rounded-full bg-line text-[10px]">
             {demoUser.name.slice(0, 2).toUpperCase()}

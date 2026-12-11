@@ -1,7 +1,10 @@
-import { ChevronDown, Server, SquareTerminal } from 'lucide-react'
+import { Server, SquareTerminal } from 'lucide-react'
 import type { ServerSummary } from '../api/types'
+import { Dropdown } from '../components/Dropdown'
 import { Panel } from '../components/Panel'
+import { PixelFlame } from '../components/PixelFlame'
 import { StatusPill } from '../components/StatusPill'
+import { TONE_HEX } from '../lib/tones'
 import { formatUptime, toGb } from '../lib/format'
 
 export function ServerCard({
@@ -25,21 +28,17 @@ export function ServerCard({
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           {servers.length > 1 ? (
-            <label className="relative flex items-center font-medium">
-              <span className="sr-only">Serveur affiché</span>
-              <select
-                value={server.id}
-                onChange={(e) => onSelect(e.target.value)}
-                className="appearance-none bg-transparent pr-5 font-medium outline-none"
-              >
-                {servers.map((s) => (
-                  <option key={s.id} value={s.id} className="bg-panel">
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="pointer-events-none absolute right-0 size-3 text-muted" />
-            </label>
+            <Dropdown
+              label="Serveur affiché"
+              value={server.id}
+              onChange={onSelect}
+              options={servers.map((s) => ({
+                value: s.id,
+                label: s.name,
+                icon: <PixelFlame color={TONE_HEX[s.online ? 'ok' : 'panne']} />,
+              }))}
+              className="font-medium"
+            />
           ) : (
             <span className="font-medium">{server.name}</span>
           )}
