@@ -36,6 +36,7 @@ It only stops to ask when the request is ambiguous enough to change the outcome,
 - Branch from `dev` (main development branch) and target `dev` with the PR.
 - Long-lived branches are reserved: `dev`, `main`; never recreate them as working branches.
 - One branch = one topic. An unrelated topic found along the way goes into another branch or an issue.
+- Merged branches are deleted automatically on GitHub. Locally, after `git fetch --prune`, delete working branches whose upstream is gone (`[gone]` in `git branch -vv`) with `git branch -d`; never `-D` a branch that is not merged.
 
 ### Pull requests
 
