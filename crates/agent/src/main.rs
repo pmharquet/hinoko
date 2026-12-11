@@ -2,8 +2,8 @@
 //!
 //! Configuration (environment):
 //! - `HINOKO_HUB_URL`: hub agent endpoint, e.g. `wss://hinoko.example.com/api/agent`
-//! - `HINOKO_AGENT_TOKEN`: shared secret, same value as on the hub
-//! - `HINOKO_SERVER_NAME`: name shown in the UI (defaults to the hostname)
+//! - `HINOKO_AGENT_TOKEN`: this server's own token, issued by `hinoko-hub token create`
+//! - `HINOKO_SERVER_NAME`: informational only, the hub names the server after its token
 
 mod collector;
 
@@ -42,7 +42,7 @@ async fn main() -> anyhow::Result<()> {
     let mut backoff = Duration::from_secs(1);
     loop {
         tokio::select! {
-            result = run(&config, &mut collector) => {
+            result = run(&config, &mut collector, &mut backoff) => {
                 match result {
                     Ok(()) => tracing::warn!("hub closed the connection"),
                     Err(err) => tracing::warn!("connection lost: {err:#}"),
@@ -56,7 +56,13 @@ async fn main() -> anyhow::Result<()> {
     }
 }
 
-async fn run(config: &Config, collector: &mut Collector) -> anyhow::Result<()> {
+/// One connection to the hub; resets `backoff` once connected, so a hub
+/// restart is followed by a quick reconnect rather than the last long delay.
+async fn run(
+    config: &Config,
+    collector: &mut Collector,
+    backoff: &mut Duration,
+) -> anyhow::Result<()> {
     let mut request = config.hub_url.as_str().into_client_request()?;
     request.headers_mut().insert(
         "Authorization",
@@ -65,6 +71,7 @@ async fn run(config: &Config, collector: &mut Collector) -> anyhow::Result<()> {
     let (ws, _) = tokio_tungstenite::connect_async(request)
         .await
         .context("cannot reach hub")?;
+    *backoff = Duration::from_secs(1);
     let (mut tx, mut rx) = ws.split();
 
     let hello = collector.hello(config.name.clone());

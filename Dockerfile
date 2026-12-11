@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
-# Targets: `hub` (API + web UI) and `agent` (metrics collector).
+# Targets: `hub` (API + web UI) and `agent` (metrics collector);
+# `rust-dev` and `web-dev` for docker-compose.dev.yml.
 
 FROM node:22-alpine AS web
 WORKDIR /web
@@ -24,6 +25,19 @@ RUN cargo chef cook --release --recipe-path recipe.json
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 RUN cargo build --release --bin hinoko-hub --bin hinoko-agent
+
+# Development images, used by docker-compose.dev.yml: `docker compose watch`
+# syncs source changes in, and cargo's target dir lives in a volume.
+FROM rust:1-slim-trixie AS rust-dev
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY crates crates
+
+FROM node:22-alpine AS web-dev
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web/ ./
 
 FROM gcr.io/distroless/cc-debian13:nonroot AS hub
 COPY --from=builder /src/target/release/hinoko-hub /usr/local/bin/hinoko-hub
