@@ -1,0 +1,76 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/jetbrains-mono';
+@import '@fontsource/zen-maru-gothic/latin-500.css';
+
+/* Design tokens, taken from the Framer mock-up. */
+@theme {
+  --color-bg: #0d0b0f;
+  --color-panel: #141117;
+  --color-line: #2a2430;
+  --color-fg: #f3eae0;
+  --color-muted: #9a8fa3;
+  --color-ok: #5fd98a;
+  --color-braise: #ff6a1f;
+  --color-veille: #7fb2ff;
+  --color-encours: #ae82ff;
+  --color-surveiller: #ffd15c;
+  --color-attention: #ff9a2e;
+  --color-panne: #ff5a52;
+
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+  --font-brand: 'Zen Maru Gothic', var(--font-sans);
+
+  /* Appear effect of the mock-up's page blocks. */
+  --animate-rise: rise 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(16px);
+    }
+  }
+
+  /* Command palette: backdrop fade and panel pop. */
+  --animate-fade: fade 0.15s ease-out both;
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+  }
+  --animate-pop: pop 0.2s cubic-bezier(0.34, 1.4, 0.64, 1) both;
+  @keyframes pop {
+    from {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-rise,
+  .animate-fade,
+  .animate-pop {
+    animation: none;
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-bg font-sans text-fg antialiased;
+    font-size: 12px;
+    line-height: 1.5;
+    letter-spacing: -0.02em;
+    font-feature-settings: 'cv03', 'cv04', 'cv09', 'cv11';
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-braise/70;
+  }
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
