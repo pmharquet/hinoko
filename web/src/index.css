@@ -1,0 +1,44 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/jetbrains-mono';
+@import '@fontsource/zen-maru-gothic/latin-500.css';
+
+/* Design tokens, taken from the Framer mock-up. */
+@theme {
+  --color-bg: #0d0b0f;
+  --color-panel: #141117;
+  --color-line: #2a2430;
+  --color-fg: #f3eae0;
+  --color-muted: #9a8fa3;
+  --color-ok: #5fd98a;
+  --color-braise: #ff6a1f;
+  --color-veille: #7fb2ff;
+  --color-encours: #ae82ff;
+  --color-surveiller: #ffd15c;
+  --color-attention: #ff9a2e;
+  --color-panne: #ff5a52;
+
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+  --font-brand: 'Zen Maru Gothic', var(--font-sans);
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-bg font-sans text-fg antialiased;
+    font-size: 12px;
+    line-height: 1.5;
+    letter-spacing: -0.02em;
+    font-feature-settings: 'cv03', 'cv04', 'cv09', 'cv11';
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-braise/70;
+  }
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}

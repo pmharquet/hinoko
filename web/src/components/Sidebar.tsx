@@ -1,0 +1,93 @@
+import { Link } from '@tanstack/react-router'
+import { Ellipsis, Search } from 'lucide-react'
+import { demoProjectCount, demoUser } from '../api/demo'
+import type { ServersState } from '../api/hub'
+import { formatAgo } from '../lib/format'
+import { useNow } from '../lib/useNow'
+import { Logo } from './Logo'
+import { NAV_SECTIONS, type NavItem, SETTINGS_ITEM } from './nav'
+
+export function Sidebar({ state }: { state: ServersState | undefined }) {
+  const counts = { projects: demoProjectCount, servers: state?.servers.length ?? 0 }
+
+  return (
+    <nav aria-label="Navigation principale" className="sticky top-0 flex h-screen w-[220px] shrink-0 flex-col gap-[26px] border-r border-line bg-panel px-[14px] py-6">
+      <div className="flex items-center gap-2 px-2">
+        <Logo />
+        <span className="font-brand text-[20px] leading-none tracking-normal">hinoko</span>
+        <span className="text-[10px] tracking-wide text-muted">BETA</span>
+      </div>
+
+      <div className="-mt-2 flex items-center gap-3 rounded-lg border border-line px-[10px] py-[10px]">
+        <span className="grid size-[22px] place-items-center rounded-md bg-ok/15 text-[11px] font-semibold text-ok">
+          {demoUser.workspace[0]}
+        </span>
+        <span className="font-medium">{demoUser.workspace}</span>
+      </div>
+
+      <button type="button" className="-my-2 flex items-center gap-2 rounded-md px-[10px] py-2 text-muted hover:text-fg">
+        <Search className="size-[14px]" />
+        <span className="flex-1 text-left">Rechercher…</span>
+        <kbd className="font-sans text-[11px]">⌘ K</kbd>
+      </button>
+
+      {NAV_SECTIONS.map((section) => (
+        <div key={section.title ?? 'main'} className="flex flex-col gap-[6px]">
+          {section.title && <p className="mb-1 px-0 text-[11px] font-medium uppercase text-muted">{section.title}</p>}
+          {section.items.map((item) => (
+            <NavLink key={item.label} item={item} count={item.count && counts[item.count]} />
+          ))}
+        </div>
+      ))}
+
+      <div className="flex-1" />
+
+      <AgentStatus state={state} />
+      <NavLink item={SETTINGS_ITEM} />
+
+      <div className="flex items-center gap-3 border-t border-line px-2 pt-5">
+        <span className="grid size-7 place-items-center rounded-full bg-line text-[10px]">{demoUser.name.slice(0, 2).toUpperCase()}</span>
+        <span className="flex-1 font-medium">{demoUser.name}</span>
+        <Ellipsis className="size-4 text-muted" />
+      </div>
+    </nav>
+  )
+}
+
+function NavLink({ item, count }: { item: NavItem; count?: number }) {
+  const Icon = item.icon
+  return (
+    <Link
+      to={item.section ? '/$section' : '/'}
+      params={item.section ? { section: item.section } : {}}
+      className="flex items-center gap-3 rounded-md px-[10px] py-[9px] text-[11.5px] text-muted transition-colors hover:text-fg"
+      activeProps={{ className: 'bg-line/60 font-medium !text-fg' }}
+      activeOptions={{ exact: true }}
+    >
+      <Icon className="size-[14px]" strokeWidth={1.75} />
+      <span className="flex-1">{item.label}</span>
+      {count !== undefined && <span className="text-[10.5px] text-muted">{count}</span>}
+    </Link>
+  )
+}
+
+function AgentStatus({ state }: { state: ServersState | undefined }) {
+  const now = useNow()
+  const servers = state?.servers ?? []
+  const offline = servers.filter((s) => !s.online).length
+  const lastSync = servers
+    .map((s) => s.latest?.ts ?? s.last_seen)
+    .sort()
+    .at(-1)
+  const ok = offline === 0
+
+  return (
+    <div className="flex flex-col gap-1 rounded-lg border border-line px-3 py-[10px]">
+      <p className={`flex items-center gap-2 text-[11px] ${ok ? 'text-ok' : 'text-attention'}`}>
+        <span className={`size-[6px] rounded-full ${ok ? 'bg-ok' : 'bg-attention'}`} />
+        {ok ? 'Tous les systèmes actifs' : `${offline} serveur${offline > 1 ? 's' : ''} hors ligne`}
+      </p>
+      <p className="text-[11px] text-muted">{lastSync ? `Dernière synchro ${formatAgo(state?.demo ? new Date(now - 5_000).toISOString() : lastSync, now)}` : 'Aucun agent connecté'}</p>
+    </div>
+  )
+}
