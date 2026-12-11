@@ -4,7 +4,9 @@
 #
 # - hub and agent run `cargo run` in a Rust image; a change in their crate is
 #   synced into the container, which restarts and rebuilds incrementally
-#   (cargo's target dir is kept in a volume per service).
+#   (cargo's target dir is kept in a volume per service). Sources are also
+#   synced when watch starts, so a container never mixes crates from an older
+#   image with newer synced ones.
 # - the hub runs the protocol tests first: they regenerate the TypeScript types
 #   into web/src/api/types (bind mount), which the web container picks up.
 # - web runs Vite with hot module reload on http://localhost:5173.
@@ -25,8 +27,8 @@ services:
     develop:
       watch:
         - { path: ./Cargo.lock, action: rebuild }
-        - { path: ./crates/hub, target: /src/crates/hub, action: sync+restart }
-        - { path: ./crates/protocol, target: /src/crates/protocol, action: sync+restart }
+        - { path: ./crates/hub, target: /src/crates/hub, action: sync+restart, initial_sync: true }
+        - { path: ./crates/protocol, target: /src/crates/protocol, action: sync+restart, initial_sync: true }
 
   agent:
     build:
@@ -47,8 +49,11 @@ services:
     develop:
       watch:
         - { path: ./Cargo.lock, action: rebuild }
-        - { path: ./crates/agent, target: /src/crates/agent, action: sync+restart }
-        - { path: ./crates/protocol, target: /src/crates/protocol, action: sync+restart }
+        - { path: ./crates/agent, target: /src/crates/agent, action: sync+restart, initial_sync: true }
+        - { path: ./crates/protocol, target: /src/crates/protocol, action: sync+restart, initial_sync: true }
+        # The command builds the hub to issue the token: keep its crate in step
+        # with protocol, without restarting the agent on every hub edit.
+        - { path: ./crates/hub, target: /src/crates/hub, action: sync, initial_sync: true }
 
   web:
     build:
