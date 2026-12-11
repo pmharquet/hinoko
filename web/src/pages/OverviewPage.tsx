@@ -7,6 +7,7 @@ import { MetricCards } from '../overview/MetricCards'
 import { ProjectsSection } from '../overview/ProjectsSection'
 import { ResourceChart } from '../overview/ResourceChart'
 import { ServerCard } from '../overview/ServerCard'
+import { Rise } from '../components/Rise'
 import { StatusPill } from '../components/StatusPill'
 
 export function OverviewPage() {
@@ -22,7 +23,7 @@ export function OverviewPage() {
 
   return (
     <div className="flex flex-col gap-6 px-4 pt-7 pb-6 sm:px-6 lg:px-9 lg:pt-9">
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <Rise index={0} className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-[26px] leading-[1.3] font-semibold">
             {greeting()} {demoUser.name}
@@ -38,18 +39,25 @@ export function OverviewPage() {
             </StatusPill>
           </span>
         )}
-      </div>
+      </Rise>
 
-      <ServerCard server={server} servers={data.servers} onSelect={setSelectedId} />
-      <MetricCards server={server} demo={data.demo} />
+      <Rise index={1}>
+        <ServerCard server={server} servers={data.servers} onSelect={setSelectedId} />
+      </Rise>
+      <Rise index={2}>
+        <MetricCards server={server} demo={data.demo} />
+      </Rise>
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_306px]">
+      <Rise index={3} className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_306px]">
         <ResourceChart server={server} demo={data.demo} />
         <ActivityPanel />
-      </div>
+      </Rise>
 
-      <ProjectsSection />
+      <Rise index={4}>
+        <ProjectsSection />
+      </Rise>
 
+      <Rise index={5}>
       <footer className="flex flex-wrap items-center justify-between gap-2 pt-2 text-[11px] text-muted">
         <p className="flex flex-wrap items-center gap-x-2">
           <span className={`size-[6px] rounded-full ${server.online ? 'bg-ok' : 'bg-panne'}`} />
@@ -58,6 +66,7 @@ export function OverviewPage() {
         </p>
         <p>{data.demo ? 'Interface de démonstration' : `${data.servers.length} serveur${data.servers.length > 1 ? 's' : ''}`}</p>
       </footer>
+      </Rise>
     </div>
   )
 }
