@@ -4,8 +4,9 @@ import { demoProjectCount, demoUser } from '../api/demo'
 import type { ServersState } from '../api/hub'
 import { formatAgo } from '../lib/format'
 import { useNow } from '../lib/useNow'
-import { Logo } from './Logo'
 import { NAV_SECTIONS, type NavItem, SETTINGS_ITEM } from './nav'
+import { PixelFlame } from './PixelFlame'
+import { TONE_HEX } from '../lib/tones'
 
 export function Sidebar({ state, open }: { state: ServersState | undefined; open: boolean }) {
   const counts = { projects: demoProjectCount, servers: state?.servers.length ?? 0 }
@@ -17,7 +18,7 @@ export function Sidebar({ state, open }: { state: ServersState | undefined; open
       className={`fixed inset-y-0 left-0 z-40 flex h-dvh w-[220px] shrink-0 flex-col gap-[26px] overflow-y-auto overscroll-contain border-r border-line bg-panel px-[14px] py-6 transition-transform duration-200 lg:sticky lg:top-0 lg:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}
     >
       <div className="flex items-center gap-2 px-2">
-        <Logo />
+        <PixelFlame color={TONE_HEX.braise} scale={2} />
         <span className="font-brand text-[20px] leading-none tracking-normal">hinoko</span>
         <span className="text-[10px] tracking-wide text-muted">BETA</span>
       </div>
