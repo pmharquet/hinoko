@@ -38,8 +38,6 @@ export function useAuth() {
     queryKey: authKey,
     retry: false,
     queryFn: async (): Promise<AuthState> => {
-      // `?demo` in the URL forces demo mode, like for the servers.
-      if (new URLSearchParams(location.search).has('demo')) return { kind: 'demo', username: demoUser.name }
       try {
         const status = await request<AuthStatus>('/api/auth/status')
         if (status.user) return { kind: 'user', username: status.user.username }
