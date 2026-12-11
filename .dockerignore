@@ -1,0 +1,6 @@
+.git
+.claude
+target
+web/node_modules
+web/dist
+.env
