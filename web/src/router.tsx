@@ -1,10 +1,10 @@
 import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
-import { AppShell } from './components/AppShell'
+import { AuthGate } from './components/AuthGate'
 import { ALL_NAV_ITEMS } from './components/nav'
 import { OverviewPage } from './pages/OverviewPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
 
-const rootRoute = createRootRoute({ component: AppShell })
+const rootRoute = createRootRoute({ component: AuthGate })
 
 const overviewRoute = createRoute({
   getParentRoute: () => rootRoute,

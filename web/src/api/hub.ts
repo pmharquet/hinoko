@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
+import { authKey, HttpError } from './auth'
 import { demoMetricPoints, demoServers } from './demo'
 import type { LiveEvent, MetricPoint, MetricRange, ServerSummary } from './types'
 
@@ -11,13 +12,14 @@ export interface ServersState {
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(path, { headers: { Accept: 'application/json' } })
-  if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`)
+  if (!res.ok) throw new HttpError(`${path}: HTTP ${res.status}`, res.status)
   return (await res.json()) as T
 }
 
 const serversKey = ['servers'] as const
 
 export function useServers() {
+  const queryClient = useQueryClient()
   return useQuery({
     queryKey: serversKey,
     queryFn: async (): Promise<ServersState> => {
@@ -26,7 +28,12 @@ export function useServers() {
       try {
         const servers = await getJson<ServerSummary[]>('/api/servers')
         if (servers.length > 0) return { servers, demo: false }
-      } catch {
+      } catch (err) {
+        // Session expired: back to the login form rather than demo data.
+        if (err instanceof HttpError && err.status === 401) {
+          void queryClient.invalidateQueries({ queryKey: authKey })
+          throw err
+        }
         // Hub unreachable: fall through to demo data.
       }
       return { servers: demoServers(), demo: true }

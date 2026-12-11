@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
-import { Ellipsis, Search } from 'lucide-react'
+import { LogOut, Search } from 'lucide-react'
+import { useAuth, useLogout, useUsername } from '../api/auth'
 import { demoProjectCount, demoUser } from '../api/demo'
 import type { ServersState } from '../api/hub'
 import { formatAgo } from '../lib/format'
@@ -10,6 +11,9 @@ import { PixelFlame } from './PixelFlame'
 import { TONE_HEX } from '../lib/tones'
 
 export function Sidebar({ state, open, onSearch }: { state: ServersState | undefined; open: boolean; onSearch: () => void }) {
+  const { data: auth } = useAuth()
+  const username = useUsername()
+  const logout = useLogout()
   const counts = { projects: demoProjectCount, servers: state?.servers.length ?? 0 }
 
   return (
@@ -57,13 +61,24 @@ export function Sidebar({ state, open, onSearch }: { state: ServersState | undef
         <NavLink item={SETTINGS_ITEM} />
         <div className="flex items-center gap-3 border-t border-line px-[10px] pt-3">
           <span className="grid size-7 shrink-0 place-items-center rounded-full bg-line text-[10px]">
-            {demoUser.name.slice(0, 2).toUpperCase()}
+            {username.slice(0, 2).toUpperCase()}
           </span>
           <div className="min-w-0 flex-1">
-            <p className="truncate font-medium">{demoUser.name}</p>
+            <p className="truncate font-medium">{username}</p>
             <SyncStatus state={state} />
           </div>
-          <Ellipsis className="size-4 shrink-0 text-muted" />
+          {auth?.kind === 'user' && (
+            <button
+              type="button"
+              aria-label="Se déconnecter"
+              title="Se déconnecter"
+              disabled={logout.isPending}
+              onClick={() => logout.mutate()}
+              className="shrink-0 text-muted transition-colors hover:text-fg"
+            >
+              <LogOut className="size-4" />
+            </button>
+          )}
         </div>
       </div>
     </nav>
