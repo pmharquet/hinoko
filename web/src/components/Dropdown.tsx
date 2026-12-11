@@ -22,6 +22,7 @@ export function Dropdown<V extends string = string>({
   label,
   className = '',
   panelClassName = '',
+  iconInTrigger = true,
 }: {
   value: V
   onChange: (value: V) => void
@@ -31,6 +32,8 @@ export function Dropdown<V extends string = string>({
   /** Extra classes for the trigger button. */
   className?: string
   panelClassName?: string
+  /** Repeat the selected option's icon in the trigger (off when the status is shown next to it). */
+  iconInTrigger?: boolean
 }) {
   const labelId = useId()
   const valueId = useId()
@@ -53,7 +56,7 @@ export function Dropdown<V extends string = string>({
         <span id={labelId} className="sr-only">
           {label}
         </span>
-        {selected?.icon}
+        {iconInTrigger && selected?.icon}
         <span id={valueId} className="truncate">
           {selected?.label}
         </span>
