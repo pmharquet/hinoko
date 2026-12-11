@@ -37,6 +37,7 @@ It only stops to ask when the request is ambiguous enough to change the outcome,
 - Long-lived branches are reserved: `dev`, `main`; never recreate them as working branches.
 - One branch = one topic. An unrelated topic found along the way goes into another branch or an issue.
 - Merged branches are deleted automatically on GitHub. Locally, after `git fetch --prune`, delete working branches whose upstream is gone (`[gone]` in `git branch -vv`) with `git branch -d`; never `-D` a branch that is not merged.
+- Local `dev` never stays behind `origin/dev`. Every time you switch to it (in particular after deleting a merged working branch), run `git pull --ff-only`; after any `git fetch` while on another branch, fast-forward it with `git fetch origin dev:dev`. If a fast-forward is impossible, report the divergence instead of merging or resetting.
 
 ### Pull requests
 
