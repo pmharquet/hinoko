@@ -30,10 +30,27 @@
       transform: translateY(16px);
     }
   }
+
+  /* Command palette: backdrop fade and panel pop. */
+  --animate-fade: fade 0.15s ease-out both;
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+  }
+  --animate-pop: pop 0.2s cubic-bezier(0.34, 1.4, 0.64, 1) both;
+  @keyframes pop {
+    from {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-rise {
+  .animate-rise,
+  .animate-fade,
+  .animate-pop {
     animation: none;
   }
 }

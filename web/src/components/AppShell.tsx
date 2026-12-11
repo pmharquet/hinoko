@@ -1,6 +1,8 @@
 import { Outlet, useRouterState } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { useLiveUpdates, useServers } from '../api/hub'
+import { useScrollLock } from '../lib/useScrollLock'
+import { CommandPalette } from './CommandPalette'
 import { Particles } from './Particles'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
@@ -23,22 +25,34 @@ export function AppShell() {
     const desktop = window.matchMedia('(min-width: 1024px)')
     const onResize = () => desktop.matches && setOpenOn(null)
     desktop.addEventListener('change', onResize)
-    // Lock the page behind the drawer; the scrollbar gutter avoids a layout jump.
-    const root = document.documentElement
-    const previous = { overflow: root.style.overflow, gutter: root.style.scrollbarGutter }
-    root.style.overflow = 'hidden'
-    root.style.scrollbarGutter = 'stable'
     return () => {
       window.removeEventListener('keydown', onKey)
       desktop.removeEventListener('change', onResize)
-      root.style.overflow = previous.overflow
-      root.style.scrollbarGutter = previous.gutter
     }
   }, [menuOpen])
+  useScrollLock(menuOpen)
+
+  // ⌘K on Apple, Ctrl+K elsewhere (both accepted) toggles the command palette.
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const openPalette = () => {
+    setOpenOn(null)
+    setPaletteOpen(true)
+  }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'k' || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return
+      e.preventDefault()
+      setOpenOn(null)
+      setPaletteOpen((open) => !open)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   return (
     <div className="flex min-h-screen">
-      <Sidebar state={data} open={menuOpen} />
+      <Sidebar state={data} open={menuOpen} onSearch={openPalette} />
+      {paletteOpen && <CommandPalette state={data} onClose={() => setPaletteOpen(false)} />}
       {menuOpen && (
         <div aria-hidden="true" className="fixed inset-0 z-30 touch-none bg-black/60 lg:hidden" onClick={() => setMenuOpen(false)} />
       )}

@@ -3,12 +3,13 @@ import { Ellipsis, Search } from 'lucide-react'
 import { demoProjectCount, demoUser } from '../api/demo'
 import type { ServersState } from '../api/hub'
 import { formatAgo } from '../lib/format'
+import { paletteShortcut } from '../lib/platform'
 import { useNow } from '../lib/useNow'
 import { NAV_SECTIONS, type NavItem, SETTINGS_ITEM } from './nav'
 import { PixelFlame } from './PixelFlame'
 import { TONE_HEX } from '../lib/tones'
 
-export function Sidebar({ state, open }: { state: ServersState | undefined; open: boolean }) {
+export function Sidebar({ state, open, onSearch }: { state: ServersState | undefined; open: boolean; onSearch: () => void }) {
   const counts = { projects: demoProjectCount, servers: state?.servers.length ?? 0 }
 
   return (
@@ -30,10 +31,15 @@ export function Sidebar({ state, open }: { state: ServersState | undefined; open
         <span className="font-medium">{demoUser.workspace}</span>
       </div>
 
-      <button type="button" className="-my-2 flex items-center gap-2 rounded-md px-[10px] py-2 text-muted hover:text-fg">
+      <button
+        type="button"
+        onClick={onSearch}
+        aria-haspopup="dialog"
+        aria-keyshortcuts="Meta+K Control+K"
+        className="-my-2 flex items-center gap-2 rounded-md px-[10px] py-2 text-muted transition-colors duration-400 hover:bg-[#23252c] hover:text-fg">
         <Search className="size-[14px]" />
         <span className="flex-1 text-left">Rechercher…</span>
-        <kbd className="font-sans text-[11px]">⌘ K</kbd>
+        <kbd className="font-sans text-[11px]">{paletteShortcut}</kbd>
       </button>
 
       {NAV_SECTIONS.map((section) => (
