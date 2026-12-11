@@ -31,6 +31,14 @@ npm --prefix web run check:locales   # same keys, plural forms and placeholders 
 npm --prefix web run build
 ```
 
+Tests that need Postgres are marked `#[ignore]`. To run them, point `DATABASE_URL` at a server where the user may create databases (each test gets its own), for example a throwaway container:
+
+```sh
+docker run -d --rm --name hinoko-test-db -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD=test postgres:18-alpine
+DATABASE_URL=postgres://postgres:test@127.0.0.1:55432/postgres cargo test --workspace -- --include-ignored
+docker stop hinoko-test-db
+```
+
 ## Layout
 
 | Path | Contents |
