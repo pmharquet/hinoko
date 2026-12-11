@@ -32,7 +32,7 @@ docker compose run --rm hub token create local   # prints the token once
 docker compose up -d
 ```
 
-Open http://localhost:8080. The compose file starts Postgres, the hub and an agent for the local machine. Until a token is set the `agent` container keeps retrying and the hub rejects it.
+Open http://localhost:8080. The compose file starts Postgres, the hub and an agent for the local machine. Until a token is set the `agent` container keeps retrying and the hub rejects it. On first visit the UI asks you to create the admin account; setup is only possible while no account exists.
 
 ### Add another server
 
@@ -95,10 +95,11 @@ npm --prefix web run build
 | `HINOKO_AGENT_TOKEN` | agent | required, the server's own token |
 | `HINOKO_BIND` | hub | `0.0.0.0:8080` |
 | `HINOKO_WEB_DIR` | hub | `web/dist` |
+| `HINOKO_SECURE_COOKIE` | hub | `false`; set `true` behind HTTPS so the session cookie is `Secure` |
 | `HINOKO_HUB_URL` | agent | required |
 | `HINOKO_SERVER_NAME` | agent | informational (the token names the server) |
 | `RUST_LOG` | both | `info` |
 
 ## Security status
 
-This is an early scaffold. The web UI and its API have **no authentication yet**: do not expose the hub port to the internet. Agents authenticate with one revocable token per server.
+The web UI and `/api/*` require a login (accounts in Postgres, Argon2id password hashes, HTTP-only `SameSite=Strict` session cookie, only the SHA-256 of the session token stored). Over HTTPS, set `HINOKO_SECURE_COOKIE=true`. There is no login rate limiting yet, so put the hub behind a reverse proxy before exposing it to the internet. Agents authenticate with one revocable token per server.

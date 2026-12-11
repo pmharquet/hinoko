@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { demoProjects, demoUser } from '../api/demo'
+import { useUsername } from '../api/auth'
+import { demoProjects } from '../api/demo'
 import { useServers } from '../api/hub'
 import { greeting } from '../lib/format'
 import { TONE_HEX } from '../lib/tones'
@@ -14,6 +15,7 @@ import { StatusPill } from '../components/StatusPill'
 
 export function OverviewPage() {
   const { data, isPending } = useServers()
+  const username = useUsername()
   const [selectedId, setSelectedId] = useState<string>()
 
   if (isPending || !data) return <p className="px-4 py-10 text-muted sm:px-6 lg:px-9">Chargement…</p>
@@ -28,7 +30,7 @@ export function OverviewPage() {
       <Rise index={0} className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-[26px] leading-[1.3] font-semibold">
-            {greeting()} {demoUser.name}
+            {greeting()} {username}
           </h1>
           <p className="mt-2 text-[11px] text-muted">
             Tout brûle bien depuis {days} jours · {online} projets en ligne, {idle} en veille.

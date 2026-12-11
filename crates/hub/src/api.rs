@@ -4,6 +4,7 @@ use axum::{
     Json, Router,
     extract::{Path, Query, State},
     http::StatusCode,
+    middleware,
     response::{IntoResponse, Response},
     routing::get,
 };
@@ -11,22 +12,48 @@ use hinoko_protocol::{MetricPoint, MetricRange, ServerSummary};
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::{agents, db, live, state::AppState};
+use crate::{agents, auth, db, live, state::AppState};
 
-pub fn router() -> Router<AppState> {
-    Router::new()
+/// Everything but `/auth/*` and `/agent` requires a session.
+pub fn router(state: AppState) -> Router<AppState> {
+    let protected = Router::new()
         .route("/servers", get(list_servers))
         .route("/servers/{id}", get(get_server))
         .route("/servers/{id}/metrics", get(get_metrics))
-        .route("/agent", get(agents::connect))
         .route("/live", get(live::connect))
+        .route_layer(middleware::from_fn_with_state(state, auth::require_session));
+    Router::new()
+        .merge(protected)
+        .merge(auth::router())
+        .route("/agent", get(agents::connect))
 }
 
 pub struct ApiError(StatusCode, String);
 
 impl ApiError {
+    pub fn new(status: StatusCode, message: impl Into<String>) -> Self {
+        Self(status, message.into())
+    }
+
     fn not_found() -> Self {
-        Self(StatusCode::NOT_FOUND, "not found".into())
+        Self::new(StatusCode::NOT_FOUND, "not found")
+    }
+
+    pub fn bad_request(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, message)
+    }
+
+    pub fn unauthorized() -> Self {
+        Self::unauthorized_with("authentication required")
+    }
+
+    pub fn unauthorized_with(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::UNAUTHORIZED, message)
+    }
+
+    pub fn internal(err: impl std::fmt::Display) -> Self {
+        tracing::error!(%err, "internal error");
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal error")
     }
 }
 
@@ -75,4 +102,53 @@ async fn get_metrics(
     Ok(Json(
         db::metric_points(&state.db, id, range, buckets).await?,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::{body::Body, http::Request};
+    use tower::ServiceExt;
+
+    use super::*;
+
+    /// A state whose pool never connects: enough for requests rejected before any query.
+    fn app() -> Router {
+        let pool = sqlx::PgPool::connect_lazy("postgres://invalid@127.0.0.1:1/none").unwrap();
+        let state = AppState::new(pool, false);
+        Router::new()
+            .nest("/api", router(state.clone()))
+            .with_state(state)
+    }
+
+    async fn status_of(method: &str, uri: &str) -> StatusCode {
+        let req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .body(Body::empty())
+            .unwrap();
+        app().oneshot(req).await.unwrap().status()
+    }
+
+    #[tokio::test]
+    async fn data_routes_require_a_session() {
+        for uri in [
+            "/api/servers",
+            "/api/servers/00000000-0000-4000-8000-000000000001",
+            "/api/servers/00000000-0000-4000-8000-000000000001/metrics",
+            "/api/live",
+        ] {
+            assert_eq!(
+                status_of("GET", uri).await,
+                StatusCode::UNAUTHORIZED,
+                "{uri}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn agent_endpoint_keeps_its_own_auth() {
+        // Not behind the session middleware: it is routed and does its own bearer check.
+        let status = status_of("GET", "/api/agent").await;
+        assert_ne!(status, StatusCode::NOT_FOUND);
+    }
 }
