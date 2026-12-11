@@ -179,9 +179,17 @@
       "taken": "该用户名已被占用。",
       "invalid": "请输入 1–256 个字符的用户名。"
     },
-    "language": {
-      "title": "语言",
-      "hint": "保存在你的账号中，在所有设备上都会生效。"
+    "preferences": {
+      "title": "显示偏好",
+      "hint": "保存在你的账户中，在所有设备上同步生效。日期以 UTC 存储，显示时再进行换算。",
+      "preview": "预览：{{value}}",
+      "timeZone": "时区",
+      "dateFormat": "日期格式",
+      "timeFormat": "时间格式",
+      "browserZone": "跟随浏览器（{{zone}}）",
+      "byLanguage": "跟随语言（{{example}}）",
+      "h24": "24 小时制（{{example}}）",
+      "h12": "12 小时制（{{example}}）"
     },
     "password": {
       "title": "密码",

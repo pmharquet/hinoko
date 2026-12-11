@@ -1,12 +1,13 @@
-import { type FormEvent, type ReactNode, useState } from 'react'
+import { type FormEvent, type ReactNode, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HttpError } from '../api/auth'
 import { useChangePassword, useDeleteAccount, useProfile, useRevokeSessions, useSessions, useUpdateProfile } from '../api/me'
-import type { Profile } from '../api/types'
+import type { DateFormat, Preferences, Profile, TimeFormat } from '../api/types'
+import { Dropdown } from '../components/Dropdown'
 import { HubError } from '../components/HubError'
 import { LanguageSelect } from '../components/LanguageSelect'
 import { Panel } from '../components/Panel'
-import { useFormat } from '../lib/format'
+import { dateTimeFormats, useFormat } from '../lib/format'
 import { useNow } from '../lib/useNow'
 
 const MIN_PASSWORD = 8
@@ -28,9 +29,7 @@ export function ProfilePage() {
     <div className="flex flex-col gap-6 px-4 pt-7 pb-10 sm:px-6 lg:px-9 lg:pt-9">
       <h1 className="text-[26px] leading-[1.3] font-semibold">{t('nav.profile')}</h1>
       <AccountSection profile={profile} />
-      <Section title={t('profile.language.title')} hint={t('profile.language.hint')}>
-        <LanguageSelect className="self-start rounded-md border border-line px-3 py-2" />
-      </Section>
+      <PreferencesSection preferences={profile.preferences} />
       <PasswordSection />
       <SessionsSection />
       <DeleteSection profile={profile} />
@@ -126,6 +125,108 @@ function AccountSection({ profile }: { profile: Profile }) {
           {t('profile.save')}
         </button>
       </form>
+    </Section>
+  )
+}
+
+const AUTO = 'auto'
+const DATE_FORMATS: DateFormat[] = ['dmy', 'mdy', 'ymd']
+const TIME_FORMATS: TimeFormat[] = ['h24', 'h12']
+/** Shown in the format choices: a day above 12 and an afternoon hour tell the orders and clocks apart. */
+const SAMPLE = new Date('2026-01-31T15:45:00Z')
+const SETTING = 'w-full rounded-md border border-line bg-bg px-3 py-2 text-left'
+
+/** Every IANA zone the browser knows, UTC first, with its offset today. */
+function timeZones() {
+  const today = new Date()
+  const zones = ['UTC', ...Intl.supportedValuesOf('timeZone').filter((z) => z !== 'UTC')]
+  return zones.map((zone) => {
+    const offset =
+      new Intl.DateTimeFormat('en', { timeZone: zone, timeZoneName: 'shortOffset' })
+        .formatToParts(today)
+        .find((p) => p.type === 'timeZoneName')
+        ?.value.replace('GMT', 'UTC') ?? ''
+    return { zone, label: zone.replaceAll('_', ' '), offset }
+  })
+}
+
+function Setting({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <span className="text-[11px] text-muted">{label}</span>
+      {children}
+    </div>
+  )
+}
+
+function PreferencesSection({ preferences }: { preferences: Preferences }) {
+  const { t, i18n } = useTranslation()
+  const format = useFormat()
+  const errorText = useErrorText()
+  const save = useUpdateProfile()
+  const now = useNow(30_000)
+  const locale = i18n.resolvedLanguage ?? 'en'
+  const zones = useMemo(() => timeZones(), [])
+  const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  // Examples in UTC, so they show the same sample whatever the chosen zone.
+  const sample = (prefs: Partial<Omit<Preferences, 'locale'>>) =>
+    dateTimeFormats(locale, { time_zone: 'UTC', date_format: null, time_format: null, ...prefs })
+
+  return (
+    <Section
+      title={t('profile.preferences.title')}
+      hint={`${t('profile.preferences.hint')} ${t('profile.preferences.preview', { value: format.dateTime(now) })}`}
+    >
+      <div className="grid max-w-[560px] gap-4 sm:grid-cols-2">
+        <Setting label={t('language.label')}>
+          <LanguageSelect className={SETTING} />
+        </Setting>
+        <Setting label={t('profile.preferences.timeZone')}>
+          <Dropdown<string>
+            label={t('profile.preferences.timeZone')}
+            value={preferences.time_zone ?? AUTO}
+            onChange={(v) => save.mutate({ time_zone: v === AUTO ? null : v })}
+            options={[
+              { value: AUTO, label: t('profile.preferences.browserZone', { zone: browserZone.replaceAll('_', ' ') }) },
+              ...zones.map((z) => ({
+                value: z.zone,
+                label: z.label,
+                hint: <span className="shrink-0 text-[11px] text-muted tabular-nums">{z.offset}</span>,
+              })),
+            ]}
+            className={SETTING}
+            panelClassName="max-h-72"
+          />
+        </Setting>
+        <Setting label={t('profile.preferences.dateFormat')}>
+          <Dropdown<DateFormat | typeof AUTO>
+            label={t('profile.preferences.dateFormat')}
+            value={preferences.date_format ?? AUTO}
+            onChange={(v) => save.mutate({ date_format: v === AUTO ? null : v })}
+            options={[
+              { value: AUTO, label: t('profile.preferences.byLanguage', { example: sample({}).date(SAMPLE) }) },
+              ...DATE_FORMATS.map((f) => ({ value: f, label: sample({ date_format: f }).date(SAMPLE) })),
+            ]}
+            className={SETTING}
+          />
+        </Setting>
+        <Setting label={t('profile.preferences.timeFormat')}>
+          <Dropdown<TimeFormat | typeof AUTO>
+            label={t('profile.preferences.timeFormat')}
+            value={preferences.time_format ?? AUTO}
+            onChange={(v) => save.mutate({ time_format: v === AUTO ? null : v })}
+            options={[
+              { value: AUTO, label: t('profile.preferences.byLanguage', { example: sample({}).time(SAMPLE) }) },
+              ...TIME_FORMATS.map((f) => ({
+                value: f,
+                label: t(`profile.preferences.${f}`, { example: sample({ time_format: f }).time(SAMPLE) }),
+              })),
+            ]}
+            className={SETTING}
+          />
+        </Setting>
+      </div>
+      <Outcome error={errorText(save.error)} />
     </Section>
   )
 }

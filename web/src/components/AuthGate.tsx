@@ -12,7 +12,7 @@ export function AuthGate() {
   const { data, isError, isFetching, refetch } = useAuth()
   // The language saved on the account wins over this browser's choice; with
   // none saved, the browser's choice stays.
-  const accountLocale = data?.kind === 'user' ? data.locale : null
+  const accountLocale = data?.kind === 'user' ? data.preferences.locale : null
   useEffect(() => {
     if (isLocale(accountLocale)) setLocale(accountLocale)
   }, [accountLocale])

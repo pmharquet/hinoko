@@ -184,9 +184,17 @@
       "taken": "This username is already taken.",
       "invalid": "Enter a username of 1 to 256 characters."
     },
-    "language": {
-      "title": "Language",
-      "hint": "Saved on your account, so it follows you on every device."
+    "preferences": {
+      "title": "Display preferences",
+      "hint": "Saved on your account, they follow you on every device. Dates are stored in UTC and converted for display.",
+      "preview": "Preview: {{value}}",
+      "timeZone": "Time zone",
+      "dateFormat": "Date format",
+      "timeFormat": "Time format",
+      "browserZone": "Browser’s ({{zone}})",
+      "byLanguage": "Language default ({{example}})",
+      "h24": "24-hour ({{example}})",
+      "h12": "12-hour ({{example}})"
     },
     "password": {
       "title": "Password",

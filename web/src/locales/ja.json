@@ -179,9 +179,17 @@
       "taken": "このユーザー名はすでに使われています。",
       "invalid": "ユーザー名は 1〜256 文字で入力してください。"
     },
-    "language": {
-      "title": "言語",
-      "hint": "アカウントに保存され、どのデバイスでも同じ言語で表示されます。"
+    "preferences": {
+      "title": "表示設定",
+      "hint": "アカウントに保存され、すべてのデバイスで共有されます。日時は UTC で保存され、表示時に変換されます。",
+      "preview": "プレビュー：{{value}}",
+      "timeZone": "タイムゾーン",
+      "dateFormat": "日付の形式",
+      "timeFormat": "時刻の形式",
+      "browserZone": "ブラウザーの設定（{{zone}}）",
+      "byLanguage": "言語に合わせる（{{example}}）",
+      "h24": "24 時間制（{{example}}）",
+      "h12": "12 時間制（{{example}}）"
     },
     "password": {
       "title": "パスワード",

@@ -184,9 +184,17 @@
       "taken": "Dieser Benutzername ist bereits vergeben.",
       "invalid": "Gib einen Benutzernamen mit 1 bis 256 Zeichen ein."
     },
-    "language": {
-      "title": "Sprache",
-      "hint": "Wird in deinem Konto gespeichert und gilt so auf all deinen Geräten."
+    "preferences": {
+      "title": "Anzeigeeinstellungen",
+      "hint": "Sie werden in deinem Konto gespeichert und gelten auf all deinen Geräten. Datumsangaben werden in UTC gespeichert und für die Anzeige umgerechnet.",
+      "preview": "Vorschau: {{value}}",
+      "timeZone": "Zeitzone",
+      "dateFormat": "Datumsformat",
+      "timeFormat": "Zeitformat",
+      "browserZone": "Wie im Browser ({{zone}})",
+      "byLanguage": "Wie in der Sprache ({{example}})",
+      "h24": "24-Stunden ({{example}})",
+      "h12": "12-Stunden ({{example}})"
     },
     "password": {
       "title": "Passwort",

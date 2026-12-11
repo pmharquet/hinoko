@@ -184,9 +184,17 @@
       "taken": "Ce nom d’utilisateur est déjà pris.",
       "invalid": "Saisis un nom d’utilisateur de 1 à 256 caractères."
     },
-    "language": {
-      "title": "Langue",
-      "hint": "Enregistrée sur ton compte, elle te suit sur tous tes appareils."
+    "preferences": {
+      "title": "Préférences d’affichage",
+      "hint": "Enregistrées sur ton compte, elles te suivent sur tous tes appareils. Les dates sont stockées en UTC et converties à l’affichage.",
+      "preview": "Aperçu\u00a0: {{value}}",
+      "timeZone": "Fuseau horaire",
+      "dateFormat": "Format de date",
+      "timeFormat": "Format de l’heure",
+      "browserZone": "Celui du navigateur ({{zone}})",
+      "byLanguage": "Selon la langue ({{example}})",
+      "h24": "24\u00a0heures ({{example}})",
+      "h12": "12\u00a0heures ({{example}})"
     },
     "password": {
       "title": "Mot de passe",
