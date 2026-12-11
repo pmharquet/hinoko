@@ -2,6 +2,7 @@ import { Outlet, useRouterState } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { useLiveUpdates, useServers } from '../api/hub'
 import { useScrollLock } from '../lib/useScrollLock'
+import { BootSplash } from './BootSplash'
 import { CommandPalette } from './CommandPalette'
 import { Particles } from './Particles'
 import { Sidebar } from './Sidebar'
@@ -51,6 +52,7 @@ export function AppShell() {
 
   return (
     <div className="flex min-h-screen">
+      <BootSplash state={data} />
       <Sidebar state={data} open={menuOpen} onSearch={openPalette} />
       {paletteOpen && <CommandPalette state={data} onClose={() => setPaletteOpen(false)} />}
       {menuOpen && (
