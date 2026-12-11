@@ -21,8 +21,8 @@ interface Card {
   delta?: number
 }
 
-export function MetricCards({ server, demo }: { server: ServerSummary; demo: boolean }) {
-  const { data: points = [] } = useMetrics(server, demo, '1h', HISTORY_BUCKETS)
+export function MetricCards({ server }: { server: ServerSummary }) {
+  const { data: points = [] } = useMetrics(server, '1h', HISTORY_BUCKETS)
   const s = server.latest
   const slots = toSlots(points, '1h', HISTORY_BUCKETS)
   const series = (f: (p: MetricPoint) => number) => slots.map((s) => (s.point ? f(s.point) : null))

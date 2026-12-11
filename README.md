@@ -20,7 +20,7 @@ The little fire that watches over any server and its projects at a glance, and l
 
 Agents open the connection, so monitored servers need no inbound port. Each agent sends a `hello` with its facts, then a metrics sample every 5 s. The hub stores samples for 8 days and pushes them live to the browser.
 
-While no agent has registered (or the hub is unreachable), the UI shows demo data and a *Données de démo* badge. Projects, activity and the user name are demo data for now.
+The UI only shows real data: an unreachable hub shows an error with a retry, and while no agent has registered the overview explains how to add one. Projects and activity are not served by the hub yet and show as coming soon.
 
 ## Run with Docker
 
