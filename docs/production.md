@@ -35,6 +35,7 @@ Edit `.env`:
 | `POSTGRES_PASSWORD` | a long random password, e.g. the output of `openssl rand -hex 24`; set it before the first start, the database is created with it |
 | `HINOKO_SECURE_COOKIE` | `true` behind HTTPS, so the session cookie is only sent over TLS |
 | `HINOKO_PORT` | `127.0.0.1:8080`: only the reverse proxy on this machine reaches the hub |
+| `HINOKO_TRUST_PROXY` | `true` behind the reverse proxy, so failed sign-ins are limited per visitor rather than all counted as the proxy's; leave `false` for VPN only |
 | `HINOKO_SERVER_NAME` | informational name of this machine's agent |
 
 Start the database and the hub, issue the token of this machine's agent, then start everything:
@@ -56,6 +57,8 @@ hinoko.example.com {
 	reverse_proxy 127.0.0.1:8080
 }
 ```
+
+Caddy sends the visitor's address in `X-Forwarded-For`, which the hub reads with `HINOKO_TRUST_PROXY=true`: after 10 failed sign-ins in 15 minutes, an address gets `429 Too Many Requests` until the window ends.
 
 Then `systemctl reload caddy` and open `https://hinoko.example.com`. On the first visit the UI asks you to create the admin account; this is only possible while no account exists, so do it right away.
 

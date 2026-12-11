@@ -106,6 +106,7 @@
     "mismatch": "Les mots de passe sont différents.",
     "setupFailed": "Création impossible ({{message}}).",
     "signInFailed": "Identifiants incorrects ({{message}}).",
+    "tooManyAttempts": "Trop de tentatives échouées. Réessaie dans quelques minutes.",
     "create": "Créer le compte",
     "signIn": "Se connecter"
   },

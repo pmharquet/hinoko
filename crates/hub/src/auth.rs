@@ -7,6 +7,7 @@
 
 use std::{
     collections::HashMap,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     sync::Mutex,
     time::{Duration, Instant},
 };
@@ -16,8 +17,8 @@ use argon2::{
     password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString, rand_core::OsRng},
 };
 use axum::{
-    Json, Router,
-    extract::{Request, State},
+    Extension, Json, Router,
+    extract::{ConnectInfo, Request, State, connect_info::Connected},
     http::{HeaderMap, StatusCode, header},
     middleware::Next,
     response::{IntoResponse, Response},
@@ -42,6 +43,11 @@ const MAX_FIELD_LEN: usize = 256;
 /// Wrong passwords allowed per user on sensitive account actions, per window.
 const MAX_PASSWORD_FAILURES: u32 = 5;
 const PASSWORD_FAILURE_WINDOW: Duration = Duration::from_secs(15 * 60);
+/// Failed sign-ins allowed per client address, per window.
+const MAX_SIGN_IN_FAILURES: u32 = 10;
+const SIGN_IN_FAILURE_WINDOW: Duration = Duration::from_secs(15 * 60);
+/// Past this many tracked addresses, the expired ones are dropped.
+const MAX_TRACKED_CLIENTS: usize = 10_000;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -298,6 +304,122 @@ impl PasswordThrottle {
     }
 }
 
+/// Counts failed sign-ins per client address, and refuses further attempts
+/// from that address for a while once there are too many.
+///
+/// Failures count the same whether the username exists or not, so the limit
+/// reveals nothing about accounts. They are kept per username so that a
+/// successful sign-in clears only that username's failures: signing in to
+/// one's own account does not buy more guesses on another one. There is no
+/// per-account limit, which would let anyone lock a real user out.
+#[derive(Default)]
+pub struct SignInThrottle {
+    clients: Mutex<HashMap<IpAddr, SignInFailures>>,
+}
+
+struct SignInFailures {
+    since: Instant,
+    by_username: HashMap<String, u32>,
+}
+
+impl SignInThrottle {
+    /// 429 while the address has used up its attempts.
+    pub fn check(&self, client: IpAddr) -> Result<(), ApiError> {
+        self.check_at(client, Instant::now())
+    }
+
+    fn check_at(&self, client: IpAddr, now: Instant) -> Result<(), ApiError> {
+        let mut clients = self.clients.lock().expect("throttle lock poisoned");
+        match clients.get(&client) {
+            Some(f) if now.duration_since(f.since) >= SIGN_IN_FAILURE_WINDOW => {
+                clients.remove(&client);
+                Ok(())
+            }
+            Some(f) if f.by_username.values().sum::<u32>() >= MAX_SIGN_IN_FAILURES => {
+                tracing::warn!(%client, "sign-in refused: too many failures");
+                Err(ApiError::new(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "too many failed sign-ins, try again later",
+                ))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    pub fn failed(&self, client: IpAddr, username: &str) {
+        self.failed_at(client, username, Instant::now());
+    }
+
+    fn failed_at(&self, client: IpAddr, username: &str, now: Instant) {
+        let mut clients = self.clients.lock().expect("throttle lock poisoned");
+        if clients.len() >= MAX_TRACKED_CLIENTS {
+            clients.retain(|_, f| now.duration_since(f.since) < SIGN_IN_FAILURE_WINDOW);
+        }
+        let failures = clients.entry(client).or_insert_with(|| SignInFailures {
+            since: now,
+            by_username: HashMap::new(),
+        });
+        // Bounded: an address stops being counted once it is refused.
+        let username: String = username.chars().take(MAX_FIELD_LEN).collect();
+        *failures.by_username.entry(username).or_default() += 1;
+    }
+
+    pub fn succeeded(&self, client: IpAddr, username: &str) {
+        let mut clients = self.clients.lock().expect("throttle lock poisoned");
+        if let Some(failures) = clients.get_mut(&client) {
+            failures.by_username.remove(username);
+            if failures.by_username.is_empty() {
+                clients.remove(&client);
+            }
+        }
+    }
+}
+
+/// The TCP peer of a connection, for both of the hub's listeners.
+#[derive(Debug, Clone, Copy)]
+pub struct ClientAddr(pub SocketAddr);
+
+impl Connected<axum::serve::IncomingStream<'_, tokio::net::TcpListener>> for ClientAddr {
+    fn connect_info(stream: axum::serve::IncomingStream<'_, tokio::net::TcpListener>) -> Self {
+        Self(*stream.remote_addr())
+    }
+}
+
+impl Connected<axum::serve::IncomingStream<'_, crate::vpn::TunnelOnly>> for ClientAddr {
+    fn connect_info(stream: axum::serve::IncomingStream<'_, crate::vpn::TunnelOnly>) -> Self {
+        Self(*stream.remote_addr())
+    }
+}
+
+/// The address a request comes from: the TCP peer or, behind a trusted
+/// reverse proxy (`HINOKO_TRUST_PROXY`), the last `X-Forwarded-For` entry,
+/// the one the proxy appended itself. IPv6 addresses are grouped by /64, the
+/// block a single host usually gets.
+pub fn client_address(trust_proxy: bool, headers: &HeaderMap, peer: Option<IpAddr>) -> IpAddr {
+    let forwarded = trust_proxy
+        .then(|| {
+            headers
+                .get_all("x-forwarded-for")
+                .iter()
+                .filter_map(|v| v.to_str().ok())
+                .flat_map(|v| v.split(','))
+                .next_back()
+        })
+        .flatten()
+        .and_then(|v| v.trim().parse::<IpAddr>().ok());
+    match forwarded.or(peer) {
+        Some(IpAddr::V6(v6)) => match v6.to_ipv4_mapped() {
+            Some(v4) => IpAddr::V4(v4),
+            None => {
+                let s = v6.segments();
+                IpAddr::V6(Ipv6Addr::new(s[0], s[1], s[2], s[3], 0, 0, 0, 0))
+            }
+        },
+        Some(v4) => v4,
+        None => IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+    }
+}
+
 /// Checks the signed-in user's password before a sensitive action: 403 when
 /// wrong, 429 after too many wrong attempts.
 pub async fn confirm_password(
@@ -450,9 +572,16 @@ async fn setup(
 
 async fn login(
     State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<ClientAddr>>>,
     headers: HeaderMap,
     Json(creds): Json<Credentials>,
 ) -> Result<Response, ApiError> {
+    let peer = peer.map(|Extension(ConnectInfo(ClientAddr(addr)))| addr.ip());
+    let client = client_address(state.trust_proxy, &headers, peer);
+    // Before the password check: a refused address costs no Argon2 work.
+    state.sign_in_throttle.check(client)?;
+    let username = creds.username.trim();
+
     #[derive(sqlx::FromRow)]
     struct Row {
         id: Uuid,
@@ -465,7 +594,7 @@ async fn login(
         "SELECT id, username, password_hash, locale, time_zone, date_format, time_format \
          FROM users WHERE username = $1",
     )
-    .bind(creds.username.trim())
+    .bind(username)
     .fetch_optional(&state.db)
     .await?;
     // Verify against a dummy hash for unknown users, so timing does not reveal them.
@@ -476,6 +605,7 @@ async fn login(
     let ok = verify_blocking(creds.password, hash).await?;
     match row {
         Some(row) if ok => {
+            state.sign_in_throttle.succeeded(client, username);
             let token = create_session(&state.db, row.id, device_from(&headers)).await?;
             let user = UserInfo {
                 username: row.username,
@@ -483,7 +613,11 @@ async fn login(
             };
             Ok(signed_in(&state, &token, user))
         }
-        _ => Err(ApiError::unauthorized_with("invalid username or password")),
+        _ => {
+            state.sign_in_throttle.failed(client, username);
+            tracing::info!(%client, "failed sign-in");
+            Err(ApiError::unauthorized_with("invalid username or password"))
+        }
     }
 }
 
@@ -572,6 +706,142 @@ mod tests {
         throttle.failed_at(bob, start);
         throttle.succeeded(bob);
         assert!(throttle.failures.lock().unwrap().get(&bob).is_none());
+    }
+
+    #[test]
+    fn throttles_failed_sign_ins_per_address() {
+        let throttle = SignInThrottle::default();
+        let (attacker, other): (IpAddr, IpAddr) = (
+            "203.0.113.7".parse().unwrap(),
+            "198.51.100.2".parse().unwrap(),
+        );
+        let start = Instant::now();
+        // Known and unknown usernames count the same.
+        for i in 0..MAX_SIGN_IN_FAILURES {
+            assert!(throttle.check_at(attacker, start).is_ok());
+            let username = if i % 2 == 0 { "admin" } else { "nobody" };
+            throttle.failed_at(attacker, username, start);
+        }
+        assert_eq!(
+            throttle
+                .check_at(attacker, start)
+                .unwrap_err()
+                .into_response()
+                .status(),
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        // Other addresses, the real user's included, are not affected.
+        assert!(throttle.check_at(other, start).is_ok());
+        // The window ends, and so does the block.
+        assert!(
+            throttle
+                .check_at(attacker, start + SIGN_IN_FAILURE_WINDOW)
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn a_sign_in_clears_only_its_own_username() {
+        let throttle = SignInThrottle::default();
+        let client: IpAddr = "203.0.113.7".parse().unwrap();
+        let start = Instant::now();
+        throttle.failed_at(client, "alice", start);
+        throttle.failed_at(client, "alice", start);
+        throttle.failed_at(client, "bob", start);
+        throttle.succeeded(client, "alice");
+        let total: u32 = throttle.clients.lock().unwrap()[&client]
+            .by_username
+            .values()
+            .sum();
+        assert_eq!(total, 1);
+        throttle.succeeded(client, "bob");
+        assert!(throttle.clients.lock().unwrap().is_empty());
+    }
+
+    /// `POST /api/auth/login` from `client`.
+    async fn login_from(hub: &Router, client: &str, username: &str, password: &str) -> StatusCode {
+        use tower::ServiceExt;
+        let body = serde_json::json!({ "username": username, "password": password });
+        let mut req = Request::builder()
+            .method("POST")
+            .uri("/api/auth/login")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(axum::body::Body::from(body.to_string()))
+            .unwrap();
+        let addr = SocketAddr::new(client.parse().unwrap(), 50_000);
+        req.extensions_mut().insert(ConnectInfo(ClientAddr(addr)));
+        hub.clone().oneshot(req).await.unwrap().status()
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn failed_sign_ins_are_throttled(pool: PgPool) {
+        let state = AppState::new(pool.clone(), false);
+        let hub: Router = Router::new()
+            .nest("/api", crate::api::router(state.clone()))
+            .with_state(state);
+        let (attacker, user) = ("203.0.113.7", "198.51.100.2");
+        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, 'alice', $2)")
+            .bind(Uuid::new_v4())
+            .bind(hash_password("correct horse").unwrap())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        // A successful sign-in starts the count over: twice just under the
+        // limit, with a sign-in in between, is never refused.
+        for _ in 0..2 {
+            for _ in 0..MAX_SIGN_IN_FAILURES - 1 {
+                let status = login_from(&hub, user, "alice", "typo").await;
+                assert_eq!(status, StatusCode::UNAUTHORIZED);
+            }
+            let status = login_from(&hub, user, "alice", "correct horse").await;
+            assert_eq!(status, StatusCode::OK);
+        }
+
+        // Unknown and known usernames are counted alike.
+        for i in 0..MAX_SIGN_IN_FAILURES {
+            let username = if i % 2 == 0 { "alice" } else { "nobody" };
+            let status = login_from(&hub, attacker, username, "guess").await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED);
+        }
+        for username in ["alice", "nobody"] {
+            let status = login_from(&hub, attacker, username, "guess").await;
+            assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        }
+        // Even the right password is refused from that address, so guessing
+        // cannot go on; the real user, from elsewhere, still signs in.
+        let status = login_from(&hub, attacker, "alice", "correct horse").await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        let status = login_from(&hub, user, "alice", "correct horse").await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    #[test]
+    fn reads_the_client_address() {
+        let peer: IpAddr = "172.18.0.1".parse().unwrap();
+        let mut headers = HeaderMap::new();
+        headers.append("x-forwarded-for", "10.0.0.9, 203.0.113.7".parse().unwrap());
+        headers.append("x-forwarded-for", "198.51.100.2".parse().unwrap());
+        // Without a trusted proxy the header is ignored: anyone can send it.
+        assert_eq!(client_address(false, &headers, Some(peer)), peer);
+        // Behind one, the last entry is the address the proxy saw.
+        assert_eq!(
+            client_address(true, &headers, Some(peer)),
+            "198.51.100.2".parse::<IpAddr>().unwrap()
+        );
+        assert_eq!(client_address(true, &HeaderMap::new(), Some(peer)), peer);
+        // IPv6 hosts are grouped by /64; IPv4-mapped addresses are IPv4.
+        let v6 = "2001:db8:1:2:aaaa:bbbb:cccc:dddd".parse().unwrap();
+        assert_eq!(
+            client_address(false, &HeaderMap::new(), Some(v6)),
+            "2001:db8:1:2::".parse::<IpAddr>().unwrap()
+        );
+        let mapped = "::ffff:203.0.113.7".parse().unwrap();
+        assert_eq!(
+            client_address(false, &HeaderMap::new(), Some(mapped)),
+            "203.0.113.7".parse::<IpAddr>().unwrap()
+        );
     }
 
     #[test]

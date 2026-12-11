@@ -106,6 +106,7 @@
     "mismatch": "As senhas não coincidem.",
     "setupFailed": "Não foi possível criar a conta ({{message}}).",
     "signInFailed": "Usuário ou senha incorretos ({{message}}).",
+    "tooManyAttempts": "Muitas tentativas sem sucesso. Tente de novo em alguns minutos.",
     "create": "Criar conta",
     "signIn": "Entrar"
   },

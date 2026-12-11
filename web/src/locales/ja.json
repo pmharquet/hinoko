@@ -103,6 +103,7 @@
     "mismatch": "パスワードが一致しません。",
     "setupFailed": "アカウントを作成できませんでした（{{message}}）。",
     "signInFailed": "ユーザー名またはパスワードが違います（{{message}}）。",
+    "tooManyAttempts": "ログインの失敗が多すぎます。数分後にもう一度お試しください。",
     "create": "アカウントを作成",
     "signIn": "ログイン"
   },

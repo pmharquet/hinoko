@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useLogin, useSetup } from '../api/auth'
+import { HttpError, useLogin, useSetup } from '../api/auth'
 import { LanguageSelect } from '../components/LanguageSelect'
 import { PixelFlame } from '../components/PixelFlame'
 import { TONE_HEX } from '../lib/tones'
@@ -81,7 +81,9 @@ export function AuthPage({ setup }: { setup: boolean }) {
 
         {mutation.isError && (
           <p role="alert" className="text-[11px] text-panne">
-            {t(setup ? 'auth.setupFailed' : 'auth.signInFailed', { message: mutation.error.message })}
+            {mutation.error instanceof HttpError && mutation.error.status === 429
+              ? t('auth.tooManyAttempts')
+              : t(setup ? 'auth.setupFailed' : 'auth.signInFailed', { message: mutation.error.message })}
           </p>
         )}
 

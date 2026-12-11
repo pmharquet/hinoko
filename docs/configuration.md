@@ -12,6 +12,7 @@ Set them in `.env` (see `.env.example`); Docker Compose passes them to the conta
 | `HINOKO_BIND` | hub | `0.0.0.0:8080` |
 | `HINOKO_WEB_DIR` | hub | `web/dist` |
 | `HINOKO_SECURE_COOKIE` | hub | `false`; `true` behind HTTPS so the session cookie is `Secure` |
+| `HINOKO_TRUST_PROXY` | hub | `false`; `true` when a reverse proxy is the only way to reach the hub: the client address (used to limit failed sign-ins) is then the last `X-Forwarded-For` entry. Never with a hub reachable directly, where anyone could send that header |
 | `HINOKO_HUB_URL` | agent | required, e.g. `wss://hinoko.example.com/api/agent` |
 | `HINOKO_AGENT_TOKEN` | agent | required, the server's own token |
 | `HINOKO_SERVER_NAME` | agent | informational (the token names the server) |

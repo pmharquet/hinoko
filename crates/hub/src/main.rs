@@ -47,6 +47,7 @@ async fn main() -> anyhow::Result<()> {
         .parse()
         .context("HINOKO_BIND is not a valid socket address")?;
     let secure_cookie = env_flag("HINOKO_SECURE_COOKIE")?;
+    let trust_proxy = env_flag("HINOKO_TRUST_PROXY")?;
     let web_dir = PathBuf::from(env::var("HINOKO_WEB_DIR").unwrap_or_else(|_| "web/dist".into()));
     let vpn_config = vpn::Config::from_env(bind.port())?;
 
@@ -79,7 +80,9 @@ async fn main() -> anyhow::Result<()> {
         .as_ref()
         .filter(|v| v.config.only)
         .map(|v| Arc::new(v.config.clone()));
-    let state = AppState::new(pool, secure_cookie).with_vpn(vpn);
+    let state = AppState::new(pool, secure_cookie)
+        .with_vpn(vpn)
+        .with_trust_proxy(trust_proxy);
     tokio::spawn(prune_expired(state.clone()));
 
     let spa = ServeDir::new(&web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
@@ -87,7 +90,10 @@ async fn main() -> anyhow::Result<()> {
         .route("/healthz", get(|| async { "ok" }))
         .nest("/api", api::router(state.clone()))
         .fallback_service(spa);
-    let app = app.layer(TraceLayer::new_for_http()).with_state(state);
+    let app = app
+        .layer(TraceLayer::new_for_http())
+        .with_state(state)
+        .into_make_service_with_connect_info::<auth::ClientAddr>();
 
     let listener = tokio::net::TcpListener::bind(bind).await?;
     tracing::info!(%bind, "hub listening");
