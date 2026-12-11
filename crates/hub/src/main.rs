@@ -34,8 +34,8 @@ async fn main() -> anyhow::Result<()> {
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
 
-    let database_url = env::var("DATABASE_URL").context("DATABASE_URL is not set")?;
     let cli = Cli::parse();
+    let database_url = env::var("DATABASE_URL").context("DATABASE_URL is not set")?;
     let bind: SocketAddr = env::var("HINOKO_BIND")
         .unwrap_or_else(|_| "0.0.0.0:8080".into())
         .parse()
