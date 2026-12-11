@@ -8,11 +8,11 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
-use hinoko_protocol::{MetricPoint, MetricRange, ServerSummary};
+use hinoko_protocol::{MetricPoint, MetricRange, ServerSummary, VpnStatus};
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::{agents, auth, db, live, state::AppState};
+use crate::{agents, auth, db, live, state::AppState, vpn::Vpn};
 
 /// Everything but `/auth/*` and `/agent` requires a session.
 pub fn router(state: AppState) -> Router<AppState> {
@@ -21,6 +21,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/servers/{id}", get(get_server))
         .route("/servers/{id}/metrics", get(get_metrics))
         .route("/live", get(live::connect))
+        .route("/vpn", get(vpn_status))
         .route_layer(middleware::from_fn_with_state(state, auth::require_session));
     Router::new()
         .merge(protected)
@@ -71,8 +72,9 @@ impl IntoResponse for ApiError {
 }
 
 async fn list_servers(State(state): State<AppState>) -> Result<Json<Vec<ServerSummary>>, ApiError> {
+    let servers = db::list_servers(&state.db, |id| state.is_online(id)).await?;
     Ok(Json(
-        db::list_servers(&state.db, |id| state.is_online(id)).await?,
+        servers.into_iter().map(|s| state.with_tunnel(s)).collect(),
     ))
 }
 
@@ -82,8 +84,12 @@ async fn get_server(
 ) -> Result<Json<ServerSummary>, ApiError> {
     db::get_server(&state.db, id, state.is_online(id))
         .await?
-        .map(Json)
+        .map(|s| Json(state.with_tunnel(s)))
         .ok_or_else(ApiError::not_found)
+}
+
+async fn vpn_status(State(state): State<AppState>) -> Json<VpnStatus> {
+    Json(Vpn::status(state.vpn.as_deref()))
 }
 
 #[derive(Deserialize)]
@@ -136,6 +142,7 @@ mod tests {
             "/api/servers/00000000-0000-4000-8000-000000000001",
             "/api/servers/00000000-0000-4000-8000-000000000001/metrics",
             "/api/live",
+            "/api/vpn",
         ] {
             assert_eq!(
                 status_of("GET", uri).await,

@@ -1,0 +1,42 @@
+# Optional VPN mode: the hub runs a WireGuard interface and agents (and admin
+# devices) reach it through the tunnel. Off unless this file is added:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.vpn.yml up -d
+#
+# Open the UDP port (HINOKO_VPN_LISTEN_PORT, 51820 by default) on the hub's
+# firewall, and set HINOKO_VPN_ENDPOINT in .env. See README, "VPN mode".
+
+services:
+  hub:
+    build:
+      context: .
+      target: hub-vpn
+    image: hinoko-hub-vpn
+    # Only what is needed to manage the WireGuard interface.
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN]
+    environment:
+      HINOKO_VPN: "true"
+      HINOKO_VPN_LISTEN_PORT: ${HINOKO_VPN_LISTEN_PORT:-51820}
+      HINOKO_VPN_ADDRESS: ${HINOKO_VPN_ADDRESS:-10.73.0.1/24}
+      HINOKO_VPN_ENDPOINT: ${HINOKO_VPN_ENDPOINT:-}
+      HINOKO_VPN_ONLY: ${HINOKO_VPN_ONLY:-false}
+      # The bundled agent reaches the hub over the `local-agent` network below,
+      # outside the tunnel: let it through in VPN-only mode.
+      HINOKO_VPN_ALLOW: ${HINOKO_VPN_ALLOW:-${HINOKO_VPN_LOCAL_SUBNET:-10.199.73.0/29}}
+    ports:
+      - "${HINOKO_VPN_LISTEN_PORT:-51820}:${HINOKO_VPN_LISTEN_PORT:-51820}/udp"
+    networks: [default, local-agent]
+
+  agent:
+    # Talks to the hub only, on a network nothing else can reach it from.
+    networks: [local-agent]
+
+networks:
+  local-agent:
+    internal: true
+    ipam:
+      config:
+        # Outside Docker's default pools (172.17-31.x, 192.168.x), so it does
+        # not collide with other networks. Change it if it does on your host.
+        - subnet: ${HINOKO_VPN_LOCAL_SUBNET:-10.199.73.0/29}

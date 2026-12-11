@@ -3,10 +3,12 @@ use std::{
     sync::{Arc, RwLock},
 };
 
-use hinoko_protocol::LiveEvent;
+use hinoko_protocol::{LiveEvent, ServerSummary};
 use sqlx::PgPool;
 use tokio::sync::broadcast;
 use uuid::Uuid;
+
+use crate::vpn::Vpn;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -19,6 +21,8 @@ pub struct AppState {
     pub live: broadcast::Sender<LiveEvent>,
     /// Servers with an agent connected right now.
     pub online: Arc<RwLock<HashSet<Uuid>>>,
+    /// The embedded WireGuard interface, when VPN mode is on.
+    pub vpn: Option<Arc<Vpn>>,
 }
 
 impl AppState {
@@ -32,7 +36,19 @@ impl AppState {
                 .into(),
             live,
             online: Arc::default(),
+            vpn: None,
         }
+    }
+
+    pub fn with_vpn(mut self, vpn: Option<Arc<Vpn>>) -> Self {
+        self.vpn = vpn;
+        self
+    }
+
+    /// Adds what the database does not know: the state of the server's tunnel.
+    pub fn with_tunnel(&self, mut server: ServerSummary) -> ServerSummary {
+        server.tunnel_up = self.vpn.as_ref().and_then(|v| v.tunnel_up(&server.name));
+        server
     }
 
     pub fn is_online(&self, id: Uuid) -> bool {

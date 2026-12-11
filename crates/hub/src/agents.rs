@@ -60,6 +60,7 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
     state.set_online(server_id, true);
     if let Ok(Some(server)) = db::get_server(&state.db, server_id, true).await {
         tracing::info!(name = %server.name, "agent connected");
+        let server = state.with_tunnel(server);
         state.publish(LiveEvent::ServerOnline { server });
     }
 

@@ -51,6 +51,7 @@ impl ServerRow {
             online,
             last_seen: self.last_seen,
             latest,
+            tunnel_up: None,
         }
     }
 }
