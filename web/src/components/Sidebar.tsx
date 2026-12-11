@@ -16,7 +16,7 @@ export function Sidebar({ state, open, onSearch }: { state: ServersState | undef
     <nav
       id="navigation"
       aria-label="Navigation principale"
-      className={`fixed inset-y-0 left-0 z-40 flex h-dvh w-[220px] shrink-0 flex-col gap-[26px] overflow-y-auto overscroll-contain border-r border-line bg-panel px-[14px] py-6 transition-transform duration-200 lg:sticky lg:top-0 lg:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}
+      className={`fixed inset-y-0 left-0 z-40 flex h-dvh w-[250px] shrink-0 flex-col gap-[26px] overflow-y-auto overscroll-contain border-r border-line bg-panel px-[14px] py-6 transition-transform duration-200 lg:sticky lg:top-0 lg:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}
     >
       <div className="flex items-center gap-2 px-2">
         <PixelFlame color={TONE_HEX.braise} scale={2} />
