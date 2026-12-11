@@ -114,7 +114,7 @@ mod tests {
     /// A state whose pool never connects: enough for requests rejected before any query.
     fn app() -> Router {
         let pool = sqlx::PgPool::connect_lazy("postgres://invalid@127.0.0.1:1/none").unwrap();
-        let state = AppState::new(pool, "t".repeat(16), false);
+        let state = AppState::new(pool, false);
         Router::new()
             .nest("/api", router(state.clone()))
             .with_state(state)

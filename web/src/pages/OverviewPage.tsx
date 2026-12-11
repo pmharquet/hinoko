@@ -3,11 +3,13 @@ import { useUsername } from '../api/auth'
 import { demoProjects } from '../api/demo'
 import { useServers } from '../api/hub'
 import { greeting } from '../lib/format'
+import { TONE_HEX } from '../lib/tones'
 import { ActivityPanel } from '../overview/ActivityPanel'
 import { MetricCards } from '../overview/MetricCards'
 import { ProjectsSection } from '../overview/ProjectsSection'
 import { ResourceChart } from '../overview/ResourceChart'
 import { ServerCard } from '../overview/ServerCard'
+import { PixelFlame } from '../components/PixelFlame'
 import { Rise } from '../components/Rise'
 import { StatusPill } from '../components/StatusPill'
 
@@ -62,7 +64,7 @@ export function OverviewPage() {
       <Rise index={5}>
       <footer className="flex flex-wrap items-center justify-between gap-2 pt-2 text-[11px] text-muted">
         <p className="flex flex-wrap items-center gap-x-2">
-          <span className={`size-[6px] rounded-full ${server.online ? 'bg-ok' : 'bg-panne'}`} />
+          <PixelFlame color={TONE_HEX[server.online ? 'ok' : 'panne']} />
           Agent v{server.agent_version} {server.online ? 'connecté' : 'déconnecté'}
           <span>· Actualisation toutes les 5 secondes</span>
         </p>

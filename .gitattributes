@@ -1,0 +1,3 @@
+# LF everywhere, also on Windows checkouts: sqlx checksums migrations byte for
+# byte, and ts-rs writes the generated types with LF.
+* text=auto eol=lf

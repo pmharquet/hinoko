@@ -1,4 +1,5 @@
 import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
+import { useServers } from './api/hub'
 import { AuthGate } from './components/AuthGate'
 import { ALL_NAV_ITEMS } from './components/nav'
 import { OverviewPage } from './pages/OverviewPage'
@@ -15,10 +16,16 @@ const overviewRoute = createRoute({
 const sectionRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '$section',
+  // `?serveur=<id>` selects a server on the servers page (set by the command palette).
+  validateSearch: (search: Record<string, unknown>): { serveur?: string } =>
+    typeof search.serveur === 'string' ? { serveur: search.serveur } : {},
   component: function SectionPage() {
     const { section } = sectionRoute.useParams()
+    const { serveur } = sectionRoute.useSearch()
+    const { data } = useServers()
     const item = ALL_NAV_ITEMS.find((i) => i.section === section)
-    return <PlaceholderPage title={item?.label ?? 'Page introuvable'} />
+    const selected = section === 'serveurs' ? data?.servers.find((s) => s.id === serveur) : undefined
+    return <PlaceholderPage title={item?.label ?? 'Page introuvable'} detail={selected && `Serveur sélectionné : ${selected.name}`} />
   },
 })
 

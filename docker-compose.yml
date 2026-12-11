@@ -26,7 +26,6 @@ services:
     restart: unless-stopped
     environment:
       DATABASE_URL: postgres://hinoko:${POSTGRES_PASSWORD:-hinoko}@db:5432/hinoko
-      HINOKO_AGENT_TOKEN: ${HINOKO_AGENT_TOKEN:?set HINOKO_AGENT_TOKEN in .env}
       HINOKO_SECURE_COOKIE: ${HINOKO_SECURE_COOKIE:-false}
       RUST_LOG: ${RUST_LOG:-info}
     ports:
@@ -43,7 +42,8 @@ services:
     restart: unless-stopped
     environment:
       HINOKO_HUB_URL: ws://hub:8080/api/agent
-      HINOKO_AGENT_TOKEN: ${HINOKO_AGENT_TOKEN:?set HINOKO_AGENT_TOKEN in .env}
+      # Issued by `docker compose run --rm hub token create local` (see README).
+      HINOKO_AGENT_TOKEN: ${HINOKO_AGENT_TOKEN:-}
       HINOKO_SERVER_NAME: ${HINOKO_SERVER_NAME:-local}
       RUST_LOG: ${RUST_LOG:-info}
     # See the host's processes and uptime rather than the container's.

@@ -11,7 +11,6 @@ use uuid::Uuid;
 #[derive(Clone)]
 pub struct AppState {
     pub db: PgPool,
-    pub agent_token: Arc<str>,
     /// Whether the session cookie gets the `Secure` flag (HTTPS only).
     pub secure_cookie: bool,
     /// Password hash checked for unknown usernames, so login timing does not leak them.
@@ -23,11 +22,10 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(db: PgPool, agent_token: String, secure_cookie: bool) -> Self {
+    pub fn new(db: PgPool, secure_cookie: bool) -> Self {
         let (live, _) = broadcast::channel(256);
         Self {
             db,
-            agent_token: agent_token.into(),
             secure_cookie,
             dummy_hash: crate::auth::hash_password("hinoko-dummy-password")
                 .expect("argon2 hashing failed")

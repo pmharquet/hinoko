@@ -105,8 +105,8 @@ pub async fn get_server(
     Ok(row.map(|r| r.into_summary(online)))
 }
 
-/// Creates the server on first contact, refreshes its facts afterwards.
-pub async fn upsert_server(db: &PgPool, hello: &AgentHello) -> sqlx::Result<Uuid> {
+/// Creates the server on first contact (under `name`, the one its token is issued for), refreshes its facts afterwards.
+pub async fn upsert_server(db: &PgPool, name: &str, hello: &AgentHello) -> sqlx::Result<Uuid> {
     sqlx::query_scalar(
         r"
         INSERT INTO servers (id, name, hostname, os, ip, cpu_cores, memory_total, disk_total, agent_version, last_seen)
@@ -120,7 +120,7 @@ pub async fn upsert_server(db: &PgPool, hello: &AgentHello) -> sqlx::Result<Uuid
         ",
     )
     .bind(Uuid::new_v4())
-    .bind(&hello.name)
+    .bind(name)
     .bind(&hello.hostname)
     .bind(&hello.os)
     .bind(&hello.ip)

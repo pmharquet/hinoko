@@ -1,6 +1,6 @@
 import { useNavigate } from '@tanstack/react-router'
 import { Box, CornerDownLeft, Database, type LucideIcon, Power, Rocket, Search, Server, SquareTerminal } from 'lucide-react'
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { demoProjects } from '../api/demo'
 import type { ServersState } from '../api/hub'
 import { isApple } from '../lib/platform'
@@ -18,6 +18,7 @@ interface Command {
   hint?: string
   /** Missing for actions the hub cannot run yet. */
   to?: string
+  search?: Record<string, string>
 }
 
 const PROJECT_HINT = { online: 'Projet en ligne', idle: 'Projet en veille', deploying: 'Déploiement', failed: 'Projet en panne' }
@@ -39,10 +40,21 @@ export function CommandPalette({ state, onClose }: { state: ServersState | undef
   const listId = useId()
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
+  const dialogRef = useRef<HTMLDivElement>(null)
+
+  // Give focus back to what opened the palette (search button or page) on close.
+  // (read at render: autoFocus moves focus to the input before effects run)
+  const [opener] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null))
+  useEffect(
+    () => () => {
+      if (opener?.isConnected) opener.focus()
+    },
+    [opener],
+  )
 
   const commands = useMemo<Command[]>(() => {
     const goTo: Command[] = [
-      ...(state?.servers ?? []).map((s) => ({ id: `server-${s.id}`, group: 'Aller à' as const, label: s.name, icon: Server, hint: 'Serveur', to: '/serveurs' })),
+      ...(state?.servers ?? []).map((s) => ({ id: `server-${s.id}`, group: 'Aller à' as const, label: s.name, icon: Server, hint: 'Serveur', to: '/serveurs', search: { serveur: s.id } })),
       ...demoProjects.map((p) => ({ id: `project-${p.name}`, group: 'Aller à' as const, label: p.name, icon: Box, hint: PROJECT_HINT[p.status], to: '/projets' })),
       ...ALL_NAV_ITEMS.map((i) => ({ id: `page-${i.label}`, group: 'Aller à' as const, label: i.label, icon: i.icon, hint: 'Page', to: i.section ? `/${i.section}` : '/' })),
     ]
@@ -58,12 +70,27 @@ export function CommandPalette({ state, onClose }: { state: ServersState | undef
   const run = (command: Command | undefined) => {
     if (!command?.to) return
     onClose()
-    void navigate({ to: command.to })
+    void navigate({ to: command.to, search: command.search })
   }
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (e.key === 'Tab') {
+      // Focus trap: the dialog's focusable elements are the input and nothing else
+      // worth tabbing to, so keep focus on whatever is focusable inside it.
+      const focusable = dialogRef.current?.querySelectorAll<HTMLElement>('input, button, [href], [tabindex]:not([tabindex="-1"])')
+      if (!focusable?.length) return e.preventDefault()
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault()
+        last.focus()
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault()
+        first.focus()
+      }
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
+      if (runnable.length === 0) return
       const step = e.key === 'ArrowDown' ? 1 : -1
       const next = (runnable.indexOf(current) + step + runnable.length) % runnable.length
       setActive(next)
@@ -83,6 +110,7 @@ export function CommandPalette({ state, onClose }: { state: ServersState | undef
     <div className="fixed inset-0 z-50 flex justify-center px-4 pt-[120px] max-sm:pt-16">
       <div aria-hidden="true" className="absolute inset-0 animate-fade bg-[#08060a]/60" onClick={onClose} />
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Palette de commandes"
@@ -94,6 +122,9 @@ export function CommandPalette({ state, onClose }: { state: ServersState | undef
           <input
             autoFocus
             role="combobox"
+            aria-label="Rechercher une commande"
+            aria-haspopup="listbox"
+            aria-autocomplete="list"
             aria-expanded="true"
             aria-controls={listId}
             aria-activedescendant={current ? `${listId}-${current.id}` : undefined}
