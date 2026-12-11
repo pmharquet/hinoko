@@ -3,22 +3,26 @@ import { Bell, Layers, Menu, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useUsername } from '../api/auth'
 import type { ServerSummary } from '../api/types'
+import { formatAgo } from '../lib/format'
+import { useNow } from '../lib/useNow'
 import { ALL_NAV_ITEMS } from './nav'
 import { StatusPill } from './StatusPill'
 
 export function Topbar({
   servers,
+  failed,
   menuOpen,
   onToggleMenu,
 }: {
   servers: ServerSummary[] | undefined
+  /** The server list could not be fetched. */
+  failed: boolean
   menuOpen: boolean
   onToggleMenu: () => void
 }) {
   const path = useRouterState({ select: (s) => s.location.pathname })
   const section = path.replace(/^\//, '')
   const page = ALL_NAV_ITEMS.find((i) => (i.section ?? '') === section)?.label ?? 'Page introuvable'
-  const offline = servers?.filter((s) => !s.online).length ?? 0
   const scrolled = useScrolled()
   const username = useUsername()
 
@@ -42,16 +46,36 @@ export function Topbar({
       <span className="hidden px-2 text-muted sm:inline">/</span>
       <span className="min-w-0 truncate font-medium">{page}</span>
       <div className="flex-1" />
-      {offline === 0 ? (
-        <StatusPill tone="ok" flame>Tout brûle bien</StatusPill>
-      ) : (
-        <StatusPill tone="attention" flame>{offline} hors ligne</StatusPill>
-      )}
+      <GlobalStatus servers={servers} failed={failed} />
       <button type="button" aria-label="Notifications" className="ml-2 text-muted hover:text-fg sm:ml-4">
         <Bell className="size-4" strokeWidth={1.75} />
       </button>
       <span className="ml-3 grid size-6 place-items-center rounded-full bg-line text-[10px]">{username[0]?.toUpperCase()}</span>
     </header>
+  )
+}
+
+/** The one place that sums up the servers' status, in the same flame style as each server's own. */
+function GlobalStatus({ servers, failed }: { servers: ServerSummary[] | undefined; failed: boolean }) {
+  const now = useNow(10_000)
+  if (!servers) return failed ? <StatusPill tone="panne" flame>Hub injoignable</StatusPill> : null
+  if (servers.length === 0) return <StatusPill tone="veille" flame>Aucun serveur</StatusPill>
+
+  const offline = servers.filter((s) => !s.online).length
+  const lastSync = servers
+    .map((s) => s.latest?.ts ?? s.last_seen)
+    .sort()
+    .at(-1)
+  return (
+    <span title={lastSync && `Dernière synchro ${formatAgo(lastSync, now)}`}>
+      {offline === 0 ? (
+        <StatusPill tone="ok" flame>Tout brûle bien</StatusPill>
+      ) : (
+        <StatusPill tone="panne" flame>
+          {offline} hors ligne
+        </StatusPill>
+      )}
+    </span>
   )
 }
 
