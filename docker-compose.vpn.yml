@@ -23,7 +23,7 @@ services:
       HINOKO_VPN_ONLY: ${HINOKO_VPN_ONLY:-false}
       # The bundled agent reaches the hub over the `local-agent` network below,
       # outside the tunnel: let it through in VPN-only mode.
-      HINOKO_VPN_ALLOW: ${HINOKO_VPN_ALLOW:-172.30.73.0/29}
+      HINOKO_VPN_ALLOW: ${HINOKO_VPN_ALLOW:-${HINOKO_VPN_LOCAL_SUBNET:-10.199.73.0/29}}
     ports:
       - "${HINOKO_VPN_LISTEN_PORT:-51820}:${HINOKO_VPN_LISTEN_PORT:-51820}/udp"
     networks: [default, local-agent]
@@ -37,4 +37,6 @@ networks:
     internal: true
     ipam:
       config:
-        - subnet: 172.30.73.0/29
+        # Outside Docker's default pools (172.17-31.x, 192.168.x), so it does
+        # not collide with other networks. Change it if it does on your host.
+        - subnet: ${HINOKO_VPN_LOCAL_SUBNET:-10.199.73.0/29}
