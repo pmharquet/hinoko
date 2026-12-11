@@ -9,8 +9,8 @@ import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
 
 export function AppShell() {
-  const { data } = useServers()
-  useLiveUpdates(data !== undefined && !data.demo)
+  const { data: servers, isError } = useServers()
+  useLiveUpdates(servers !== undefined)
 
   // Below `lg` the sidebar is a drawer. It stays open only on the page where
   // it was opened, so navigating closes it.
@@ -52,16 +52,16 @@ export function AppShell() {
 
   return (
     <div className="flex min-h-screen">
-      <BootSplash state={data} />
-      <Sidebar state={data} open={menuOpen} onSearch={openPalette} />
-      {paletteOpen && <CommandPalette state={data} onClose={() => setPaletteOpen(false)} />}
+      <BootSplash servers={servers} failed={isError} />
+      <Sidebar servers={servers} open={menuOpen} onSearch={openPalette} />
+      {paletteOpen && <CommandPalette servers={servers} onClose={() => setPaletteOpen(false)} />}
       {menuOpen && (
         <div aria-hidden="true" className="fixed inset-0 z-30 touch-none bg-black/60 lg:hidden" onClick={() => setMenuOpen(false)} />
       )}
       <main className="relative min-w-0 flex-1 overflow-clip">
         <Particles className="pointer-events-none absolute inset-x-0 top-0 h-[420px] w-full opacity-45 [filter:hue-rotate(-12deg)_saturate(2.6)_sepia(1)] [mask-image:linear-gradient(180deg,#000,transparent)]" />
         <div className="relative">
-          <Topbar state={data} menuOpen={menuOpen} onToggleMenu={() => setMenuOpen(!menuOpen)} />
+          <Topbar servers={servers} menuOpen={menuOpen} onToggleMenu={() => setMenuOpen(!menuOpen)} />
           <div className="mx-auto max-w-[1220px]">
             <Outlet />
           </div>

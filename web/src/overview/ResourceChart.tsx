@@ -23,10 +23,10 @@ const SERIES: { key: Series; label: string; color: string }[] = [
 const BUCKETS = 72
 const TICKS = 7
 
-export function ResourceChart({ server, demo }: { server: ServerSummary; demo: boolean }) {
+export function ResourceChart({ server }: { server: ServerSummary }) {
   const [range, setRange] = useState<MetricRange>('24h')
   const [series, setSeries] = useState<Series>('cpu')
-  const { data: points = [] } = useMetrics(server, demo, range, BUCKETS)
+  const { data: points = [] } = useMetrics(server, range, BUCKETS)
 
   const netMax = Math.max(...points.map((p) => p.net), 1)
   const value = (p: MetricPoint) =>

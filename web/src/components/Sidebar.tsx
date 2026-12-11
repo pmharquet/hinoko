@@ -2,8 +2,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { ChevronsUpDown, LogOut, Search, Settings } from 'lucide-react'
 import { useAuth, useLogout, useUsername } from '../api/auth'
-import { demoProjectCount, demoUser } from '../api/demo'
-import type { ServersState } from '../api/hub'
+import type { ServerSummary } from '../api/types'
 import { formatAgo } from '../lib/format'
 import { paletteShortcut } from '../lib/platform'
 import { useNow } from '../lib/useNow'
@@ -12,12 +11,16 @@ import { NAV_SECTIONS, type NavItem } from './nav'
 import { PixelFlame } from './PixelFlame'
 import { TONE_HEX } from '../lib/tones'
 
-export function Sidebar({ state, open, onSearch }: { state: ServersState | undefined; open: boolean; onSearch: () => void }) {
+/** Shown until workspaces exist on the hub. */
+const WORKSPACE = 'Espace de travail'
+
+export function Sidebar({ servers, open, onSearch }: { servers: ServerSummary[] | undefined; open: boolean; onSearch: () => void }) {
   const navigate = useNavigate()
   const { data: auth } = useAuth()
   const username = useUsername()
   const logout = useLogout()
-  const counts = { projects: demoProjectCount, servers: state?.servers.length ?? 0 }
+  // Projects have no backend yet: no count.
+  const counts: Partial<Record<'projects' | 'servers', number>> = { servers: servers?.length }
   const scroller = useRef<HTMLDivElement>(null)
   const [edges, setEdges] = useState({ top: false, bottom: false })
 
@@ -52,7 +55,7 @@ export function Sidebar({ state, open, onSearch }: { state: ServersState | undef
       </div>
 
       <Menu
-        label="Espace de travail"
+        label={WORKSPACE}
         className="-mt-2 w-full gap-3 rounded-lg border border-line px-[10px] py-[10px] text-left transition-colors duration-400 hover:bg-[#23252c]"
         items={[
           {
@@ -64,9 +67,9 @@ export function Sidebar({ state, open, onSearch }: { state: ServersState | undef
         ]}
       >
         <span className="grid size-[22px] shrink-0 place-items-center rounded-md bg-ok/15 text-[11px] font-semibold text-ok">
-          {demoUser.workspace[0]}
+          {WORKSPACE[0]}
         </span>
-        <span className="min-w-0 flex-1 truncate font-medium">{demoUser.workspace}</span>
+        <span className="min-w-0 flex-1 truncate font-medium">{WORKSPACE}</span>
         <ChevronsUpDown aria-hidden="true" className="size-[14px] shrink-0 text-muted" />
       </Menu>
 
@@ -105,7 +108,7 @@ export function Sidebar({ state, open, onSearch }: { state: ServersState | undef
           </span>
           <div className="min-w-0 flex-1">
             <p className="truncate font-medium">{username}</p>
-            <SyncStatus state={state} />
+            <SyncStatus servers={servers} />
           </div>
           {auth?.kind === 'user' && (
             <button
@@ -143,9 +146,8 @@ function NavLink({ item, count }: { item: NavItem; count?: number }) {
 }
 
 /** One line under the account name: last sync, or how many servers are offline. */
-function SyncStatus({ state }: { state: ServersState | undefined }) {
+function SyncStatus({ servers = [] }: { servers: ServerSummary[] | undefined }) {
   const now = useNow()
-  const servers = state?.servers ?? []
   const offline = servers.filter((s) => !s.online).length
   const lastSync = servers
     .map((s) => s.latest?.ts ?? s.last_seen)
@@ -156,7 +158,7 @@ function SyncStatus({ state }: { state: ServersState | undefined }) {
     ? 'Aucun agent connecté'
     : offline > 0
       ? `${offline} serveur${offline > 1 ? 's' : ''} hors ligne`
-      : `Synchro ${formatAgo(state?.demo ? new Date(now - 5_000).toISOString() : lastSync, now)}`
+      : `Synchro ${formatAgo(lastSync, now)}`
 
   return (
     <p

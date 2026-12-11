@@ -1,10 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { demoUser } from './demo'
 import type { AuthStatus, Credentials, UserInfo } from './types'
 
-/** Who is looking at the UI: a hub user, nobody yet, or the demo (no hub reachable). */
+/** Who is looking at the UI: a hub user, or nobody yet (first account to create, or signed out). */
 export type AuthState =
-  | { kind: 'demo'; username: string }
   | { kind: 'setup' }
   | { kind: 'anonymous' }
   | { kind: 'user'; username: string }
@@ -37,15 +35,11 @@ export function useAuth() {
   return useQuery({
     queryKey: authKey,
     retry: false,
+    // Fails when the hub is unreachable: the auth gate then shows an error with a retry.
     queryFn: async (): Promise<AuthState> => {
-      try {
-        const status = await request<AuthStatus>('/api/auth/status')
-        if (status.user) return { kind: 'user', username: status.user.username }
-        return { kind: status.setup_required ? 'setup' : 'anonymous' }
-      } catch {
-        // Hub unreachable (or not a hub): demo mode.
-        return { kind: 'demo', username: demoUser.name }
-      }
+      const status = await request<AuthStatus>('/api/auth/status')
+      if (status.user) return { kind: 'user', username: status.user.username }
+      return { kind: status.setup_required ? 'setup' : 'anonymous' }
     },
   })
 }
@@ -53,7 +47,7 @@ export function useAuth() {
 /** Name shown in the sidebar and the greeting. */
 export function useUsername(): string {
   const { data } = useAuth()
-  return data && 'username' in data ? data.username : demoUser.name
+  return data?.kind === 'user' ? data.username : ''
 }
 
 function useSignIn(path: '/api/auth/login' | '/api/auth/setup') {
