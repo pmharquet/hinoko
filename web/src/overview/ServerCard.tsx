@@ -26,7 +26,8 @@ export function ServerCard({
       </span>
 
       <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-2">
+        {/* One row whatever the name's length: the name truncates, the pill stays. */}
+        <div className="flex min-w-0 items-center gap-2">
           {servers.length > 1 ? (
             <Dropdown
               label="Serveur affiché"
@@ -41,11 +42,13 @@ export function ServerCard({
               iconInTrigger={false}
             />
           ) : (
-            <span className="font-medium">{server.name}</span>
+            <span className="min-w-0 truncate font-medium" title={server.name}>
+              {server.name}
+            </span>
           )}
           {server.online ? <StatusPill tone="ok" flame>En ligne</StatusPill> : <StatusPill tone="panne" flame>Hors ligne</StatusPill>}
         </div>
-        <p className="mt-[2px] text-[11px] text-muted">
+        <p className="mt-[2px] truncate text-[11px] text-muted">
           {server.os}
           {server.ip && ` · ${server.ip}`}
         </p>
