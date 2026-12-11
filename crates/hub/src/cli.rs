@@ -159,7 +159,7 @@ pub async fn run_vpn(
     match command {
         PeerCommand::Add { name } => {
             let Some(vpn) = vpn else {
-                anyhow::bail!("VPN mode is off: set HINOKO_VPN=true (see README)");
+                anyhow::bail!("VPN mode is off: set HINOKO_VPN=true (see docs/vpn.md)");
             };
             let name = valid_name(&name)?;
             if vpn::store::exists(db, name).await? {
