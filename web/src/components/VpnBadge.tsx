@@ -7,9 +7,9 @@ import { StatusPill } from './StatusPill'
 export function TunnelPill({ server }: { server: ServerSummary }) {
   if (server.tunnel_up === undefined) return null
   return server.tunnel_up ? (
-    <StatusPill tone="ok">Tunnel VPN actif</StatusPill>
+    <StatusPill tone="ok" flame>Tunnel VPN actif</StatusPill>
   ) : (
-    <StatusPill tone="attention">Tunnel VPN coupé</StatusPill>
+    <StatusPill tone="attention" flame>Tunnel VPN coupé</StatusPill>
   )
 }
 
