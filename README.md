@@ -24,6 +24,8 @@ The UI only shows real data: an unreachable hub shows an error with a retry, and
 
 ## Run with Docker
 
+For a production install (HTTPS, firewall, other servers, VPN configs, updates, backups), follow [docs/production.md](docs/production.md).
+
 ```sh
 cp .env.example .env
 docker compose up -d --build db hub
