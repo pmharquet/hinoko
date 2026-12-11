@@ -75,7 +75,7 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
                     Ok(true) => {}
                     Ok(false) => {
                         tracing::info!(name = %grant.server_name, "agent token revoked, disconnecting");
-                                                break;
+                        break;
                     }
                     Err(err) => tracing::warn!(%err, "cannot revalidate agent token"),
                 }
