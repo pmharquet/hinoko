@@ -141,8 +141,78 @@ pub enum LiveEvent {
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct UserInfo {
     pub username: String,
-    /// UI language saved on the account; `None` follows the browser.
+    pub preferences: Preferences,
+}
+
+/// Display preferences saved on the account. `None` follows the browser
+/// (language, time zone) or the language (date and time formats).
+///
+/// Timestamps always travel and are stored in UTC; these only change how the
+/// web UI displays them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct Preferences {
+    /// UI language, one of the web UI's locales.
     pub locale: Option<String>,
+    /// IANA time zone, e.g. `Europe/Paris`.
+    pub time_zone: Option<String>,
+    pub date_format: Option<DateFormat>,
+    pub time_format: Option<TimeFormat>,
+}
+
+/// Order of a numeric date.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum DateFormat {
+    /// 31/01/2026
+    Dmy,
+    /// 01/31/2026
+    Mdy,
+    /// 2026-01-31
+    Ymd,
+}
+
+/// 12- or 24-hour clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum TimeFormat {
+    H12,
+    H24,
+}
+
+impl DateFormat {
+    pub const ALL: [Self; 3] = [Self::Dmy, Self::Mdy, Self::Ymd];
+
+    /// The value stored in the database and sent over the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Dmy => "dmy",
+            Self::Mdy => "mdy",
+            Self::Ymd => "ymd",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|f| f.as_str() == value)
+    }
+}
+
+impl TimeFormat {
+    pub const ALL: [Self; 2] = [Self::H12, Self::H24];
+
+    /// The value stored in the database and sent over the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::H12 => "h12",
+            Self::H24 => "h24",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|f| f.as_str() == value)
+    }
 }
 
 /// Answer of `GET /api/auth/status`.
@@ -168,8 +238,7 @@ pub struct Credentials {
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct Profile {
     pub username: String,
-    /// UI language saved on the account; `None` follows the browser.
-    pub locale: Option<String>,
+    pub preferences: Preferences,
     pub created_at: DateTime<Utc>,
     /// This is the hub's only account: deleting it is refused, since the hub
     /// would go back to first-run setup and be claimable by anyone.
@@ -191,6 +260,30 @@ pub struct ProfileUpdate {
     )]
     #[ts(optional)]
     pub locale: Option<Option<String>>,
+    /// `null` goes back to the browser's time zone.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[ts(optional)]
+    pub time_zone: Option<Option<String>>,
+    /// `null` goes back to the language's format.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[ts(optional)]
+    pub date_format: Option<Option<DateFormat>>,
+    /// `null` goes back to the language's format.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[ts(optional)]
+    pub time_format: Option<Option<TimeFormat>>,
 }
 
 /// Tells a field sent as `null` (`Some(None)`) from a missing one (`None`).
@@ -277,6 +370,11 @@ mod tests {
         assert_eq!(update.locale, None);
         let update: ProfileUpdate = serde_json::from_str(r#"{"locale":"fr"}"#).unwrap();
         assert_eq!(update.locale, Some(Some("fr".into())));
+        let update: ProfileUpdate =
+            serde_json::from_str(r#"{"date_format":"ymd","time_format":null}"#).unwrap();
+        assert_eq!(update.date_format, Some(Some(DateFormat::Ymd)));
+        assert_eq!(update.time_format, Some(None));
+        assert!(serde_json::from_str::<ProfileUpdate>(r#"{"time_format":"h36"}"#).is_err());
     }
 
     fn serde_json_like<T: Serialize>(value: &T) -> String {

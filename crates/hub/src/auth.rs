@@ -24,7 +24,7 @@ use axum::{
     routing::{get, post},
 };
 use chrono::{DateTime, Utc};
-use hinoko_protocol::{AuthStatus, Credentials, UserInfo};
+use hinoko_protocol::{AuthStatus, Credentials, DateFormat, Preferences, TimeFormat, UserInfo};
 use rand::RngCore;
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
@@ -56,9 +56,30 @@ pub fn router() -> Router<AppState> {
 pub struct CurrentUser {
     pub id: Uuid,
     pub username: String,
-    pub locale: Option<String>,
+    pub preferences: Preferences,
     /// Public id of the session the request was made with.
     pub session_id: Uuid,
+}
+
+/// The preference columns of `users`, read with `#[sqlx(flatten)]`.
+#[derive(Debug, sqlx::FromRow)]
+pub struct PreferenceRow {
+    locale: Option<String>,
+    time_zone: Option<String>,
+    date_format: Option<String>,
+    time_format: Option<String>,
+}
+
+impl From<PreferenceRow> for Preferences {
+    fn from(row: PreferenceRow) -> Self {
+        Preferences {
+            locale: row.locale,
+            time_zone: row.time_zone,
+            // The table's CHECK constraints keep these parseable.
+            date_format: row.date_format.as_deref().and_then(DateFormat::parse),
+            time_format: row.time_format.as_deref().and_then(TimeFormat::parse),
+        }
+    }
 }
 
 // ---------------------------------------------------------------- passwords
@@ -157,29 +178,38 @@ pub async fn create_session(
 }
 
 pub async fn user_for_token(db: &PgPool, token: &str) -> Result<Option<CurrentUser>, sqlx::Error> {
-    type Row = (Uuid, DateTime<Utc>, Uuid, String, Option<String>);
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        session_id: Uuid,
+        last_seen_at: DateTime<Utc>,
+        user_id: Uuid,
+        username: String,
+        #[sqlx(flatten)]
+        preferences: PreferenceRow,
+    }
     let row: Option<Row> = sqlx::query_as(
-        "SELECT s.id, s.last_seen_at, u.id, u.username, u.locale \
+        "SELECT s.id AS session_id, s.last_seen_at, u.id AS user_id, u.username, \
+         u.locale, u.time_zone, u.date_format, u.time_format \
          FROM sessions s JOIN users u ON u.id = s.user_id \
          WHERE s.token_hash = $1 AND s.expires_at > now()",
     )
     .bind(hash_token(token))
     .fetch_optional(db)
     .await?;
-    let Some((session_id, last_seen_at, id, username, locale)) = row else {
+    let Some(row) = row else {
         return Ok(None);
     };
-    if Utc::now() - last_seen_at > LAST_SEEN_GRANULARITY {
+    if Utc::now() - row.last_seen_at > LAST_SEEN_GRANULARITY {
         sqlx::query("UPDATE sessions SET last_seen_at = now() WHERE id = $1")
-            .bind(session_id)
+            .bind(row.session_id)
             .execute(db)
             .await?;
     }
     Ok(Some(CurrentUser {
-        id,
-        username,
-        locale,
-        session_id,
+        id: row.user_id,
+        username: row.username,
+        preferences: row.preferences.into(),
+        session_id: row.session_id,
     }))
 }
 
@@ -325,7 +355,7 @@ async fn status(
         setup_required,
         user: user.map(|u| UserInfo {
             username: u.username,
-            locale: u.locale,
+            preferences: u.preferences,
         }),
     }))
 }
@@ -413,7 +443,7 @@ async fn setup(
         &token,
         UserInfo {
             username,
-            locale: None,
+            preferences: Preferences::default(),
         },
     ))
 }
@@ -423,21 +453,35 @@ async fn login(
     headers: HeaderMap,
     Json(creds): Json<Credentials>,
 ) -> Result<Response, ApiError> {
-    let row: Option<(Uuid, String, String, Option<String>)> =
-        sqlx::query_as("SELECT id, username, password_hash, locale FROM users WHERE username = $1")
-            .bind(creds.username.trim())
-            .fetch_optional(&state.db)
-            .await?;
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        id: Uuid,
+        username: String,
+        password_hash: String,
+        #[sqlx(flatten)]
+        preferences: PreferenceRow,
+    }
+    let row: Option<Row> = sqlx::query_as(
+        "SELECT id, username, password_hash, locale, time_zone, date_format, time_format \
+         FROM users WHERE username = $1",
+    )
+    .bind(creds.username.trim())
+    .fetch_optional(&state.db)
+    .await?;
     // Verify against a dummy hash for unknown users, so timing does not reveal them.
     let hash = match &row {
-        Some((_, _, hash, _)) => hash.clone(),
+        Some(row) => row.password_hash.clone(),
         None => state.dummy_hash.to_string(),
     };
     let ok = verify_blocking(creds.password, hash).await?;
     match row {
-        Some((id, username, _, locale)) if ok => {
-            let token = create_session(&state.db, id, device_from(&headers)).await?;
-            Ok(signed_in(&state, &token, UserInfo { username, locale }))
+        Some(row) if ok => {
+            let token = create_session(&state.db, row.id, device_from(&headers)).await?;
+            let user = UserInfo {
+                username: row.username,
+                preferences: row.preferences.into(),
+            };
+            Ok(signed_in(&state, &token, user))
         }
         _ => Err(ApiError::unauthorized_with("invalid username or password")),
     }

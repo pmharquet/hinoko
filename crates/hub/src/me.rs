@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use crate::{
     api::ApiError,
-    auth::{self, CurrentUser},
+    auth::{self, CurrentUser, PreferenceRow},
     state::AppState,
 };
 
@@ -42,15 +42,24 @@ pub fn router() -> Router<AppState> {
 }
 
 async fn load_profile(state: &AppState, user_id: Uuid) -> Result<Profile, ApiError> {
-    let (username, locale, created_at): (String, Option<String>, DateTime<Utc>) =
-        sqlx::query_as("SELECT username, locale, created_at FROM users WHERE id = $1")
-            .bind(user_id)
-            .fetch_one(&state.db)
-            .await?;
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        username: String,
+        created_at: DateTime<Utc>,
+        #[sqlx(flatten)]
+        preferences: PreferenceRow,
+    }
+    let row: Row = sqlx::query_as(
+        "SELECT username, created_at, locale, time_zone, date_format, time_format \
+         FROM users WHERE id = $1",
+    )
+    .bind(user_id)
+    .fetch_one(&state.db)
+    .await?;
     Ok(Profile {
-        username,
-        locale,
-        created_at,
+        username: row.username,
+        preferences: row.preferences.into(),
+        created_at: row.created_at,
         last_account: auth::user_count(&state.db).await? <= 1,
     })
 }
@@ -77,6 +86,16 @@ async fn update_profile(
     {
         return Err(ApiError::bad_request("unsupported locale"));
     }
+    if let Some(Some(time_zone)) = &update.time_zone {
+        let known: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = $1)")
+                .bind(time_zone)
+                .fetch_one(&state.db)
+                .await?;
+        if !known {
+            return Err(ApiError::bad_request("unknown time zone"));
+        }
+    }
 
     let mut tx = state.db.begin().await?;
     if let Some(username) = username {
@@ -92,9 +111,26 @@ async fn update_profile(
                 _ => err.into(),
             })?;
     }
-    if let Some(locale) = update.locale {
-        sqlx::query("UPDATE users SET locale = $1 WHERE id = $2")
-            .bind(locale)
+    // Each preference changes only when sent; `null` clears it.
+    let preferences = [
+        ("UPDATE users SET locale = $1 WHERE id = $2", update.locale),
+        (
+            "UPDATE users SET time_zone = $1 WHERE id = $2",
+            update.time_zone,
+        ),
+        (
+            "UPDATE users SET date_format = $1 WHERE id = $2",
+            update.date_format.map(|f| f.map(|f| f.as_str().to_owned())),
+        ),
+        (
+            "UPDATE users SET time_format = $1 WHERE id = $2",
+            update.time_format.map(|f| f.map(|f| f.as_str().to_owned())),
+        ),
+    ];
+    for (sql, value) in preferences {
+        let Some(value) = value else { continue };
+        sqlx::query(sql)
+            .bind(value)
             .bind(user.id)
             .execute(&mut *tx)
             .await?;
@@ -323,7 +359,7 @@ mod tests {
         let (status, profile) = call(&hub, "GET", "/api/me", &token, None).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(profile["username"], "alice");
-        assert_eq!(profile["locale"], Value::Null);
+        assert_eq!(profile["preferences"]["locale"], Value::Null);
         assert_eq!(profile["last_account"], false);
 
         let (status, _) = call(
@@ -364,11 +400,11 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(profile["username"], "alicia");
-        assert_eq!(profile["locale"], "ja");
+        assert_eq!(profile["preferences"]["locale"], "ja");
 
         // `null` resets the language; a missing field leaves it alone.
         let (_, profile) = call(&hub, "PATCH", "/api/me", &token, Some(json!({}))).await;
-        assert_eq!(profile["locale"], "ja");
+        assert_eq!(profile["preferences"]["locale"], "ja");
         let (_, profile) = call(
             &hub,
             "PATCH",
@@ -377,7 +413,66 @@ mod tests {
             Some(json!({ "locale": null })),
         )
         .await;
-        assert_eq!(profile["locale"], Value::Null);
+        assert_eq!(profile["preferences"]["locale"], Value::Null);
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn saves_the_display_preferences(pool: PgPool) {
+        let hub = hub(&pool);
+        let alice = create_user(&pool, "alice").await;
+        let token = sign_in(&pool, alice).await;
+
+        for bad in [
+            json!({ "time_zone": "Mars/Olympus" }),
+            json!({ "date_format": "dym" }),
+            json!({ "time_format": "h36" }),
+        ] {
+            let (status, _) = call(&hub, "PATCH", "/api/me", &token, Some(bad.clone())).await;
+            assert!(status.is_client_error(), "{bad} was accepted");
+        }
+
+        let (status, profile) = call(
+            &hub,
+            "PATCH",
+            "/api/me",
+            &token,
+            Some(json!({ "time_zone": "Asia/Tokyo", "date_format": "ymd", "time_format": "h24" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let expected = json!({
+            "locale": null,
+            "time_zone": "Asia/Tokyo",
+            "date_format": "ymd",
+            "time_format": "h24",
+        });
+        assert_eq!(profile["preferences"], expected);
+
+        // The session status carries them too, so the UI applies them on sign-in.
+        let req = Request::builder()
+            .uri("/api/auth/status")
+            .header(header::COOKIE, format!("{}={token}", auth::COOKIE_NAME))
+            .body(Body::empty())
+            .unwrap();
+        let res = hub.clone().oneshot(req).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let status: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(status["user"]["preferences"], expected);
+
+        let (_, profile) = call(
+            &hub,
+            "PATCH",
+            "/api/me",
+            &token,
+            Some(json!({ "time_zone": null, "time_format": null })),
+        )
+        .await;
+        assert_eq!(profile["preferences"]["time_zone"], Value::Null);
+        assert_eq!(profile["preferences"]["date_format"], "ymd");
+        assert_eq!(profile["preferences"]["time_format"], Value::Null);
     }
 
     #[sqlx::test]
