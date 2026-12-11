@@ -1,0 +1,177 @@
+{
+  "meta": {
+    "description": "Monitoring für Server und Projekte."
+  },
+  "common": {
+    "loading": "Wird geladen…",
+    "retry": "Erneut versuchen",
+    "retrying": "Neuer Versuch…",
+    "soon": "Bald",
+    "comingSoon": "Bald verfügbar"
+  },
+  "language": {
+    "label": "Sprache",
+    "browserDefault": "Browsersprache"
+  },
+  "nav": {
+    "overview": "Übersicht",
+    "projects": "Projekte",
+    "servers": "Server",
+    "deployments": "Deployments",
+    "activity": "Aktivität",
+    "logs": "Logs",
+    "network": "Netzwerk & Domains",
+    "backups": "Backups",
+    "security": "Sicherheit",
+    "settings": "Einstellungen"
+  },
+  "navGroups": {
+    "infrastructure": "Infrastruktur"
+  },
+  "shell": {
+    "notFound": "Seite nicht gefunden",
+    "workspace": "Arbeitsbereich",
+    "mainNav": "Hauptnavigation",
+    "openMenu": "Menü öffnen",
+    "closeMenu": "Menü schließen",
+    "notifications": "Benachrichtigungen",
+    "search": "Suchen…",
+    "signOut": "Abmelden"
+  },
+  "status": {
+    "hubUnreachable": "Hub nicht erreichbar",
+    "noServers": "Keine Server",
+    "allGood": "Alle Feuer brennen",
+    "offline_one": "{{count}} offline",
+    "offline_other": "{{count}} offline",
+    "lastSync": "Letzte Synchronisierung {{ago}}",
+    "online": "Online",
+    "offlineServer": "Offline",
+    "tunnelUp": "Tunnel aktiv",
+    "tunnelDown": "Tunnel getrennt",
+    "vpnOnly": "Nur VPN",
+    "vpnOn": "VPN aktiv",
+    "hubAddress": "Hub erreichbar unter {{address}}"
+  },
+  "hubError": {
+    "body": "Der hinoko-Hub ist nicht erreichbar. Prüfe, ob er läuft und erreichbar ist, und versuche es dann erneut."
+  },
+  "boot": {
+    "titleLit": "Dein Feuer brennt",
+    "titleWaiting": "Entfache dein Feuer",
+    "searching": "hinoko sucht seine Agents…",
+    "online_one": "{{count}} Server online. hinoko behält ihn im Blick.",
+    "online_other": "{{count}} Server online. hinoko behält sie im Blick.",
+    "unreachable": "Der Hub ist gerade nicht erreichbar.",
+    "noAgent": "Noch kein Agent verbunden.",
+    "open": "Zu meinem Feuer"
+  },
+  "palette": {
+    "label": "Befehlspalette",
+    "inputLabel": "Befehl suchen",
+    "placeholder": "Befehl eingeben oder Server suchen…",
+    "escape": "Esc",
+    "list": "Befehle",
+    "noResults": "Keine Ergebnisse für „{{query}}“",
+    "footer": "↑ ↓ zum Navigieren · ⏎ zum Ausführen",
+    "groups": {
+      "actions": "Aktionen",
+      "goTo": "Gehe zu"
+    },
+    "hints": {
+      "server": "Server",
+      "page": "Seite"
+    },
+    "actions": {
+      "deploy": "Projekt deployen",
+      "restart": "Container neu starten",
+      "ssh": "SSH-Terminal öffnen",
+      "backup": "Backup starten"
+    }
+  },
+  "placeholder": {
+    "soon": "Dieser Bereich ist bald verfügbar.",
+    "selectedServer": "Ausgewählter Server: {{name}}"
+  },
+  "auth": {
+    "setupTitle": "Admin-Konto erstellen",
+    "signInTitle": "Anmelden",
+    "setupHint": "Erster Start: Wähle deine Zugangsdaten.",
+    "username": "Benutzername",
+    "password": "Passwort",
+    "confirm": "Passwort bestätigen",
+    "minLength_one": "Mindestens {{count}} Zeichen.",
+    "minLength_other": "Mindestens {{count}} Zeichen.",
+    "mismatch": "Die Passwörter stimmen nicht überein.",
+    "setupFailed": "Konto konnte nicht erstellt werden ({{message}}).",
+    "signInFailed": "Benutzername oder Passwort falsch ({{message}}).",
+    "create": "Konto erstellen",
+    "signIn": "Anmelden"
+  },
+  "overview": {
+    "greetingDay": "Hallo {{name}}",
+    "greetingEvening": "Guten Abend, {{name}}",
+    "agentConnected": "Agent v{{version}} verbunden",
+    "agentDisconnected": "Agent v{{version}} getrennt",
+    "refresh": "Aktualisierung alle 5 Sekunden",
+    "serverCount_one": "{{count}} Server",
+    "serverCount_other": "{{count}} Server"
+  },
+  "activity": {
+    "title": "Letzte Aktivität",
+    "empty": "Noch keine Aktivität.",
+    "soon": "Deployments, Backups und Neustarts erscheinen hier – bald verfügbar."
+  },
+  "projects": {
+    "title": "Deine Projekte",
+    "soon": "Projekte kommen bald und werden hier angezeigt."
+  },
+  "noServers": {
+    "title": "Noch keine Server",
+    "hint": "Füge einen ersten Agent hinzu, um dein Feuer zu entfachen.",
+    "step1": "Erstelle auf dem Hub das Token des Servers (es wird nur einmal angezeigt):",
+    "step2": "Starte auf dem Server den Agent mit diesem Token:",
+    "exampleName": "mein-server",
+    "tokenPlaceholder": "token",
+    "footer": "Der Server erscheint hier, sobald sich sein Agent verbindet."
+  },
+  "metrics": {
+    "cpu": "CPU",
+    "memory": "Arbeitsspeicher",
+    "storage": "Speicherplatz",
+    "network": "Netzwerk",
+    "cores_one": "{{count}} Kern verfügbar",
+    "cores_other": "{{count}} Kerne verfügbar",
+    "ofTotal": "/ {{total}}",
+    "memoryUsed": "{{percent}} des Arbeitsspeichers belegt",
+    "diskUsed": "{{percent}} der Festplatte belegt",
+    "netDetail": "{{rx}} eingehend · {{tx}} ausgehend"
+  },
+  "chart": {
+    "title": "Ressourcennutzung",
+    "period": "Zeitraum",
+    "series": "Messreihe",
+    "noData": "keine Messung",
+    "empty": "Noch keine Messungen in diesem Zeitraum.",
+    "ranges": {
+      "1h": "1\u00a0h",
+      "6h": "6\u00a0h",
+      "24h": "24\u00a0h",
+      "7d": "7\u00a0T"
+    }
+  },
+  "server": {
+    "selected": "Angezeigter Server",
+    "host": "Host",
+    "config": "Konfiguration",
+    "configValue": "{{cores}} vCPU / {{memory}} RAM",
+    "uptime": "Laufzeit",
+    "vpn": "VPN",
+    "terminal": "Terminal",
+    "terminalSoon": "Terminal (bald verfügbar)"
+  },
+  "format": {
+    "uptimeDays": "{{days}}\u00a0T {{hours}}\u00a0h {{minutes}}\u00a0min",
+    "uptimeHours": "{{hours}}\u00a0h {{minutes}}\u00a0min"
+  }
+}

@@ -1,4 +1,5 @@
 import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 import { useServers } from './api/hub'
 import { AuthGate } from './components/AuthGate'
 import { ALL_NAV_ITEMS } from './components/nav'
@@ -20,12 +21,18 @@ const sectionRoute = createRoute({
   validateSearch: (search: Record<string, unknown>): { serveur?: string } =>
     typeof search.serveur === 'string' ? { serveur: search.serveur } : {},
   component: function SectionPage() {
+    const { t } = useTranslation()
     const { section } = sectionRoute.useParams()
     const { serveur } = sectionRoute.useSearch()
     const { data: servers } = useServers()
     const item = ALL_NAV_ITEMS.find((i) => i.section === section)
     const selected = section === 'serveurs' ? servers?.find((s) => s.id === serveur) : undefined
-    return <PlaceholderPage title={item?.label ?? 'Page introuvable'} detail={selected && `Serveur sélectionné : ${selected.name}`} />
+    return (
+      <PlaceholderPage
+        title={item ? t(`nav.${item.key}`) : t('shell.notFound')}
+        detail={selected && t('placeholder.selectedServer', { name: selected.name })}
+      />
+    )
   },
 })
 

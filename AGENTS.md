@@ -29,12 +29,23 @@ The agent maintains this list itself; it does not wait to be asked.
 ### Development environment
 
 - Keep the dev loop in Docker (`docker compose -f docker-compose.yml -f docker-compose.dev.yml up --watch`); never make the user rebuild images to see a change, and never move the dev loop out of Docker. Why: explicit user requirement. (#14)
+- Before handing over a change, check that the dev stack serves it (e.g. the new files exist in `hinoko-web-1`); if it runs without `--watch`, restart it with `docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build --watch` in the user's terminal. Why: the user tested the i18n branch on a stack started without watch and saw none of the changes.
 - Never edit a migration once it is on `dev`: add a new one. Keep migration files LF. Why: sqlx checksums the file bytes, so an edited or CRLF copy makes the hub refuse to start on an existing database.
 
 ### Workflow
 
 - Create an issue for every bug the user reports, even when you fix it right away, and link it from the PR. Why: the user asked for it after a fix shipped without one. (#27)
 - Remove temporary worktrees as soon as their branch is pushed. Why: the user tests branches in the main checkout, and a branch held by a worktree cannot be checked out there.
+
+## Translations
+
+The web UI ships in 7 locales: `en` (fallback), `fr`, `zh-CN`, `pt-BR`, `es`, `de`, `ja`.
+
+- **No hardcoded UI text**: every user-facing string (labels, buttons, placeholders, `aria-label`, `title`, toasts, errors, empty states) goes through the i18n layer.
+- **Every change is translated**: a change that adds or modifies a user-facing string updates all 7 message files in the same commit. A key that is no longer used is removed from all of them. Never leave a locale missing a key or holding a copy of the English text.
+- **Translate meaning, not words**: write what a native speaker would expect to read in that UI, not a word-for-word rendering of the source. Adapt idioms, word order and tone; keep the same term for the same concept across the whole UI; reuse established terms for technical words (server, container, log) rather than inventing literal ones.
+- **Fit the layout and the language's rules**: watch text length (German and French run longer), use the library's plural and interpolation features instead of string concatenation, follow each language's typography (non-breaking spaces before `:` `;` `?` `!` in French, full-width punctuation in Chinese and Japanese).
+- **Check before the PR**: open the changed screens in at least one long-text locale (`de`) and one CJK locale (`ja` or `zh-CN`) to catch overflow and truncation.
 
 ## Git workflow
 

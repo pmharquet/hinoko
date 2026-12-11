@@ -1,9 +1,10 @@
 import { useRouterState } from '@tanstack/react-router'
 import { Bell, Layers, Menu, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useUsername } from '../api/auth'
 import type { ServerSummary } from '../api/types'
-import { formatAgo } from '../lib/format'
+import { useFormat } from '../lib/format'
 import { useNow } from '../lib/useNow'
 import { ALL_NAV_ITEMS } from './nav'
 import { StatusPill } from './StatusPill'
@@ -20,9 +21,11 @@ export function Topbar({
   menuOpen: boolean
   onToggleMenu: () => void
 }) {
+  const { t } = useTranslation()
   const path = useRouterState({ select: (s) => s.location.pathname })
   const section = path.replace(/^\//, '')
-  const page = ALL_NAV_ITEMS.find((i) => (i.section ?? '') === section)?.label ?? 'Page introuvable'
+  const item = ALL_NAV_ITEMS.find((i) => (i.section ?? '') === section)
+  const page = item ? t(`nav.${item.key}`) : t('shell.notFound')
   const scrolled = useScrolled()
   const username = useUsername()
 
@@ -33,7 +36,7 @@ export function Topbar({
     >
       <button
         type="button"
-        aria-label={menuOpen ? 'Fermer le menu' : 'Ouvrir le menu'}
+        aria-label={menuOpen ? t('shell.closeMenu') : t('shell.openMenu')}
         aria-expanded={menuOpen}
         aria-controls="navigation"
         onClick={onToggleMenu}
@@ -42,12 +45,12 @@ export function Topbar({
         {menuOpen ? <X className="size-4" /> : <Menu className="size-4" />}
       </button>
       <Layers className="hidden size-4 text-muted sm:block" strokeWidth={1.75} />
-      <span className="hidden text-[11px] text-muted sm:inline">Workspace</span>
+      <span className="hidden text-[11px] text-muted sm:inline">{t('shell.workspace')}</span>
       <span className="hidden px-2 text-muted sm:inline">/</span>
       <span className="min-w-0 truncate font-medium">{page}</span>
       <div className="flex-1" />
       <GlobalStatus servers={servers} failed={failed} />
-      <button type="button" aria-label="Notifications" className="ml-2 text-muted hover:text-fg sm:ml-4">
+      <button type="button" aria-label={t('shell.notifications')} className="ml-2 text-muted hover:text-fg sm:ml-4">
         <Bell className="size-4" strokeWidth={1.75} />
       </button>
       <span className="ml-3 grid size-6 place-items-center rounded-full bg-line text-[10px]">{username[0]?.toUpperCase()}</span>
@@ -57,9 +60,11 @@ export function Topbar({
 
 /** The one place that sums up the servers' status, in the same flame style as each server's own. */
 function GlobalStatus({ servers, failed }: { servers: ServerSummary[] | undefined; failed: boolean }) {
+  const { t } = useTranslation()
+  const format = useFormat()
   const now = useNow(10_000)
-  if (!servers) return failed ? <StatusPill tone="panne" flame>Hub injoignable</StatusPill> : null
-  if (servers.length === 0) return <StatusPill tone="veille" flame>Aucun serveur</StatusPill>
+  if (!servers) return failed ? <StatusPill tone="panne" flame>{t('status.hubUnreachable')}</StatusPill> : null
+  if (servers.length === 0) return <StatusPill tone="veille" flame>{t('status.noServers')}</StatusPill>
 
   const offline = servers.filter((s) => !s.online).length
   const lastSync = servers
@@ -67,12 +72,12 @@ function GlobalStatus({ servers, failed }: { servers: ServerSummary[] | undefine
     .sort()
     .at(-1)
   return (
-    <span title={lastSync && `Dernière synchro ${formatAgo(lastSync, now)}`}>
+    <span title={lastSync && t('status.lastSync', { ago: format.ago(lastSync, now) })}>
       {offline === 0 ? (
-        <StatusPill tone="ok" flame>Tout brûle bien</StatusPill>
+        <StatusPill tone="ok" flame>{t('status.allGood')}</StatusPill>
       ) : (
         <StatusPill tone="panne" flame>
-          {offline} hors ligne
+          {t('status.offline', { count: offline })}
         </StatusPill>
       )}
     </span>

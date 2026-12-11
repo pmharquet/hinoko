@@ -1,19 +1,21 @@
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { ChevronsUpDown, LogOut, Search, Settings } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { useAuth, useLogout, useUsername } from '../api/auth'
 import type { ServerSummary } from '../api/types'
 import { paletteShortcut } from '../lib/platform'
 import { Menu } from './Dropdown'
+import { LanguageSelect } from './LanguageSelect'
 import { NAV_SECTIONS, type NavItem } from './nav'
 import { PixelFlame } from './PixelFlame'
 import { TONE_HEX } from '../lib/tones'
 
-/** Shown until workspaces exist on the hub. */
-const WORKSPACE = 'Espace de travail'
-
 export function Sidebar({ servers, open, onSearch }: { servers: ServerSummary[] | undefined; open: boolean; onSearch: () => void }) {
+  const { t } = useTranslation()
   const navigate = useNavigate()
+  // Shown until workspaces exist on the hub.
+  const workspace = t('shell.workspace')
   const { data: auth } = useAuth()
   const username = useUsername()
   const logout = useLogout()
@@ -42,7 +44,7 @@ export function Sidebar({ servers, open, onSearch }: { servers: ServerSummary[] 
   return (
     <nav
       id="navigation"
-      aria-label="Navigation principale"
+      aria-label={t('shell.mainNav')}
       className={`fixed inset-y-0 left-0 z-40 flex h-dvh w-[250px] shrink-0 flex-col border-r border-line bg-panel transition-transform duration-200 lg:sticky lg:top-0 lg:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}
     >
       <div className="flex shrink-0 flex-col gap-[26px] px-[14px] pb-3 pt-6">
@@ -53,21 +55,21 @@ export function Sidebar({ servers, open, onSearch }: { servers: ServerSummary[] 
       </div>
 
       <Menu
-        label={WORKSPACE}
+        label={workspace}
         className="-mt-2 w-full gap-3 rounded-lg border border-line px-[10px] py-[10px] text-left transition-colors duration-400 hover:bg-[#23252c]"
         items={[
           {
             id: 'settings',
-            label: 'Paramètres',
+            label: t('nav.settings'),
             icon: <Settings className="size-[14px]" strokeWidth={1.75} />,
             onSelect: () => void navigate({ to: '/$section', params: { section: 'parametres' } }),
           },
         ]}
       >
         <span className="grid size-[22px] shrink-0 place-items-center rounded-md bg-ok/15 text-[11px] font-semibold text-ok">
-          {WORKSPACE[0]}
+          {workspace[0]}
         </span>
-        <span className="min-w-0 flex-1 truncate font-medium">{WORKSPACE}</span>
+        <span className="min-w-0 flex-1 truncate font-medium">{workspace}</span>
         <ChevronsUpDown aria-hidden="true" className="size-[14px] shrink-0 text-muted" />
       </Menu>
 
@@ -78,7 +80,7 @@ export function Sidebar({ servers, open, onSearch }: { servers: ServerSummary[] 
         aria-keyshortcuts="Meta+K Control+K"
         className="-my-2 flex items-center gap-2 rounded-md px-[10px] py-2 text-muted transition-colors duration-400 hover:bg-[#23252c] hover:text-fg">
         <Search className="size-[14px]" />
-        <span className="flex-1 text-left">Rechercher…</span>
+        <span className="flex-1 text-left">{t('shell.search')}</span>
         <kbd className="font-sans text-[11px]">{paletteShortcut}</kbd>
       </button>
       </div>
@@ -90,9 +92,9 @@ export function Sidebar({ servers, open, onSearch }: { servers: ServerSummary[] 
         <div className="flex flex-col gap-[26px] py-3">
           {NAV_SECTIONS.map((section) => (
             <div key={section.title ?? 'main'} className="flex flex-col gap-[6px]">
-              {section.title && <p className="mb-1 px-0 text-[11px] font-medium uppercase text-muted">{section.title}</p>}
+              {section.title && <p className="mb-1 px-0 text-[11px] font-medium uppercase text-muted">{t(`navGroups.${section.title}`)}</p>}
               {section.items.map((item) => (
-                <NavLink key={item.label} item={item} count={item.count && counts[item.count]} />
+                <NavLink key={item.key} item={item} count={item.count && counts[item.count]} />
               ))}
             </div>
           ))}
@@ -100,6 +102,7 @@ export function Sidebar({ servers, open, onSearch }: { servers: ServerSummary[] 
       </div>
 
       <div className="flex shrink-0 flex-col gap-[6px] px-[14px] pb-6 pt-3">
+        <LanguageSelect className="mb-1 px-[10px] py-[6px] text-[11.5px] text-muted transition-colors duration-400 hover:bg-[#23252c] hover:text-fg" />
         <div className="flex items-center gap-3 border-t border-line px-[10px] pt-3">
           <span className="grid size-7 shrink-0 place-items-center rounded-full bg-line text-[10px]">
             {username.slice(0, 2).toUpperCase()}
@@ -108,8 +111,8 @@ export function Sidebar({ servers, open, onSearch }: { servers: ServerSummary[] 
           {auth?.kind === 'user' && (
             <button
               type="button"
-              aria-label="Se déconnecter"
-              title="Se déconnecter"
+              aria-label={t('shell.signOut')}
+              title={t('shell.signOut')}
               disabled={logout.isPending}
               onClick={() => logout.mutate()}
               className="shrink-0 text-muted transition-colors hover:text-fg"
@@ -124,6 +127,7 @@ export function Sidebar({ servers, open, onSearch }: { servers: ServerSummary[] 
 }
 
 function NavLink({ item, count }: { item: NavItem; count?: number }) {
+  const { t } = useTranslation()
   const Icon = item.icon
   return (
     <Link
@@ -134,7 +138,7 @@ function NavLink({ item, count }: { item: NavItem; count?: number }) {
       activeOptions={{ exact: true, includeSearch: false }}
     >
       <Icon className="size-[14px]" strokeWidth={1.75} />
-      <span className="flex-1">{item.label}</span>
+      <span className="flex-1">{t(`nav.${item.key}`)}</span>
       {count !== undefined && <span className="text-[10.5px] text-muted">{count}</span>}
     </Link>
   )

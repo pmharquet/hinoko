@@ -1,0 +1,172 @@
+{
+  "meta": {
+    "description": "服务器与项目监控。"
+  },
+  "common": {
+    "loading": "加载中…",
+    "retry": "重试",
+    "retrying": "正在重试…",
+    "soon": "即将推出",
+    "comingSoon": "即将推出"
+  },
+  "language": {
+    "label": "语言",
+    "browserDefault": "跟随浏览器"
+  },
+  "nav": {
+    "overview": "概览",
+    "projects": "项目",
+    "servers": "服务器",
+    "deployments": "部署",
+    "activity": "动态",
+    "logs": "日志",
+    "network": "网络与域名",
+    "backups": "备份",
+    "security": "安全",
+    "settings": "设置"
+  },
+  "navGroups": {
+    "infrastructure": "基础设施"
+  },
+  "shell": {
+    "notFound": "页面不存在",
+    "workspace": "工作区",
+    "mainNav": "主导航",
+    "openMenu": "打开菜单",
+    "closeMenu": "关闭菜单",
+    "notifications": "通知",
+    "search": "搜索…",
+    "signOut": "退出登录"
+  },
+  "status": {
+    "hubUnreachable": "无法连接 Hub",
+    "noServers": "暂无服务器",
+    "allGood": "炉火正旺",
+    "offline_other": "{{count}} 台离线",
+    "lastSync": "上次同步：{{ago}}",
+    "online": "在线",
+    "offlineServer": "离线",
+    "tunnelUp": "隧道已连接",
+    "tunnelDown": "隧道已断开",
+    "vpnOnly": "仅限 VPN",
+    "vpnOn": "VPN 已启用",
+    "hubAddress": "Hub 地址：{{address}}"
+  },
+  "hubError": {
+    "body": "无法连接 hinoko Hub。请确认它已启动且可以访问，然后重试。"
+  },
+  "boot": {
+    "titleLit": "你的炉火已点燃",
+    "titleWaiting": "点燃你的炉火",
+    "searching": "hinoko 正在寻找它的代理…",
+    "online_other": "{{count}} 台服务器在线，hinoko 正在守护它们。",
+    "unreachable": "暂时无法连接 Hub。",
+    "noAgent": "暂无已连接的代理。",
+    "open": "查看我的炉火"
+  },
+  "palette": {
+    "label": "命令面板",
+    "inputLabel": "搜索命令",
+    "placeholder": "输入命令或搜索服务器…",
+    "escape": "Esc",
+    "list": "命令",
+    "noResults": "没有与“{{query}}”匹配的结果",
+    "footer": "↑ ↓ 选择 · ⏎ 执行",
+    "groups": {
+      "actions": "操作",
+      "goTo": "跳转到"
+    },
+    "hints": {
+      "server": "服务器",
+      "page": "页面"
+    },
+    "actions": {
+      "deploy": "部署项目",
+      "restart": "重启容器",
+      "ssh": "打开 SSH 终端",
+      "backup": "开始备份"
+    }
+  },
+  "placeholder": {
+    "soon": "此功能即将推出。",
+    "selectedServer": "已选服务器：{{name}}"
+  },
+  "auth": {
+    "setupTitle": "创建管理员账号",
+    "signInTitle": "登录",
+    "setupHint": "首次使用：请设置登录凭据。",
+    "username": "用户名",
+    "password": "密码",
+    "confirm": "确认密码",
+    "minLength_other": "至少 {{count}} 个字符。",
+    "mismatch": "两次输入的密码不一致。",
+    "setupFailed": "无法创建账号（{{message}}）。",
+    "signInFailed": "用户名或密码错误（{{message}}）。",
+    "create": "创建账号",
+    "signIn": "登录"
+  },
+  "overview": {
+    "greetingDay": "{{name}}，你好",
+    "greetingEvening": "{{name}}，晚上好",
+    "agentConnected": "代理 v{{version}} 已连接",
+    "agentDisconnected": "代理 v{{version}} 已断开",
+    "refresh": "每 5 秒刷新一次",
+    "serverCount_other": "{{count}} 台服务器"
+  },
+  "activity": {
+    "title": "最近动态",
+    "empty": "暂无动态。",
+    "soon": "部署、备份和重启记录将显示在这里，敬请期待。"
+  },
+  "projects": {
+    "title": "你的项目",
+    "soon": "项目功能即将推出，届时会显示在这里。"
+  },
+  "noServers": {
+    "title": "暂无服务器",
+    "hint": "添加第一个代理，点燃你的炉火。",
+    "step1": "在 Hub 上创建该服务器的令牌（仅显示一次）：",
+    "step2": "在服务器上使用此令牌启动代理：",
+    "exampleName": "my-server",
+    "tokenPlaceholder": "令牌",
+    "footer": "代理连接后，服务器就会出现在这里。"
+  },
+  "metrics": {
+    "cpu": "CPU",
+    "memory": "内存",
+    "storage": "存储",
+    "network": "网络",
+    "cores_other": "{{count}} 个可用核心",
+    "ofTotal": "/ {{total}}",
+    "memoryUsed": "内存使用率 {{percent}}",
+    "diskUsed": "磁盘使用率 {{percent}}",
+    "netDetail": "入站 {{rx}} · 出站 {{tx}}"
+  },
+  "chart": {
+    "title": "资源使用情况",
+    "period": "时间范围",
+    "series": "指标",
+    "noData": "无数据",
+    "empty": "该时间段内暂无数据。",
+    "ranges": {
+      "1h": "1小时",
+      "6h": "6小时",
+      "24h": "24小时",
+      "7d": "7天"
+    }
+  },
+  "server": {
+    "selected": "当前服务器",
+    "host": "主机",
+    "config": "配置",
+    "configValue": "{{cores}} vCPU / {{memory}} 内存",
+    "uptime": "运行时间",
+    "vpn": "VPN",
+    "terminal": "终端",
+    "terminalSoon": "终端（即将推出）"
+  },
+  "format": {
+    "uptimeDays": "{{days}}天 {{hours}}小时 {{minutes}}分钟",
+    "uptimeHours": "{{hours}}小时 {{minutes}}分钟"
+  }
+}

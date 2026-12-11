@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Server, SquareTerminal } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import type { ServerSummary } from '../api/types'
 import { Dropdown } from '../components/Dropdown'
 import { Panel } from '../components/Panel'
@@ -7,7 +8,7 @@ import { PixelFlame } from '../components/PixelFlame'
 import { StatusPill } from '../components/StatusPill'
 import { TunnelState } from '../components/VpnBadge'
 import { TONE_HEX } from '../lib/tones'
-import { formatUptime, toGb } from '../lib/format'
+import { useFormat } from '../lib/format'
 
 export function ServerCard({
   server,
@@ -18,6 +19,8 @@ export function ServerCard({
   servers: ServerSummary[]
   onSelect: (id: string) => void
 }) {
+  const { t } = useTranslation()
+  const format = useFormat()
   return (
     <Panel
       id="serveur"
@@ -34,7 +37,7 @@ export function ServerCard({
         <div className="flex min-w-0 items-center gap-2">
           {servers.length > 1 ? (
             <Dropdown
-              label="Serveur affiché"
+              label={t('server.selected')}
               value={server.id}
               onChange={onSelect}
               options={servers.map((s) => ({
@@ -50,7 +53,15 @@ export function ServerCard({
               {server.name}
             </span>
           )}
-          {server.online ? <StatusPill tone="ok" flame>En ligne</StatusPill> : <StatusPill tone="panne" flame>Hors ligne</StatusPill>}
+          {server.online ? (
+            <StatusPill tone="ok" flame>
+              {t('status.online')}
+            </StatusPill>
+          ) : (
+            <StatusPill tone="panne" flame>
+              {t('status.offlineServer')}
+            </StatusPill>
+          )}
         </div>
         <p className="mt-[2px] truncate text-[11px] text-muted">
           {server.os}
@@ -64,21 +75,21 @@ export function ServerCard({
           From `xl` the row sits between the name and the Terminal button: the same
           space also goes on both ends, so the last fact does not touch the button. */}
       <div className="col-span-3 row-start-2 grid grid-cols-2 gap-4 sm:flex sm:justify-between sm:gap-6 xl:col-span-1 xl:col-start-3 xl:row-start-1 xl:justify-evenly xl:gap-[15px]">
-        <Fact label="Hôte" value={server.hostname} />
-        <Fact label="Configuration" value={`${server.cpu_cores} vCPU / ${Math.round(toGb(server.memory_total))} Go RAM`} />
-        <Fact label="Uptime" value={server.latest ? formatUptime(server.latest.uptime_secs) : '—'} />
-        {server.tunnel_up !== undefined && <Fact label="VPN" value={<TunnelState up={server.tunnel_up} />} />}
+        <Fact label={t('server.host')} value={server.hostname} />
+        <Fact label={t('server.config')} value={t('server.configValue', { cores: server.cpu_cores, memory: format.gigabytes(server.memory_total) })} />
+        <Fact label={t('server.uptime')} value={server.latest ? format.uptime(server.latest.uptime_secs) : '—'} />
+        {server.tunnel_up !== undefined && <Fact label={t('server.vpn')} value={<TunnelState up={server.tunnel_up} />} />}
       </div>
 
       <button
         type="button"
         disabled
-        title="Bientôt disponible"
-        aria-label="Terminal (bientôt disponible)"
+        title={t('common.comingSoon')}
+        aria-label={t('server.terminalSoon')}
         className="col-start-3 row-start-1 flex items-center gap-2 rounded-md border border-line px-3 py-[7px] font-medium disabled:cursor-not-allowed xl:col-start-4"
       >
         <SquareTerminal className="size-4" strokeWidth={1.5} />
-        <span className="hidden sm:inline">Terminal</span>
+        <span className="hidden sm:inline">{t('server.terminal')}</span>
       </button>
     </Panel>
   )

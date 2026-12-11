@@ -11,37 +11,41 @@ import {
   SquareTerminal,
   Database,
 } from 'lucide-react'
+import type en from '../locales/en.json'
+
+/** Key of the page's label under `nav` in the message files. */
+export type NavKey = keyof typeof en.nav
 
 export interface NavItem {
   /** URL segment; the overview has none. */
   section?: string
-  label: string
+  key: NavKey
   icon: LucideIcon
   /** Which count to show next to the label. */
   count?: 'projects' | 'servers'
 }
 
-export const NAV_SECTIONS: { title?: string; items: NavItem[] }[] = [
+export const NAV_SECTIONS: { title?: keyof typeof en.navGroups; items: NavItem[] }[] = [
   {
     items: [
-      { label: 'Vue d’ensemble', icon: Layers },
-      { section: 'projets', label: 'Projets', icon: FolderClosed, count: 'projects' },
-      { section: 'serveurs', label: 'Serveurs', icon: Server, count: 'servers' },
-      { section: 'deploiements', label: 'Déploiements', icon: Boxes },
-      { section: 'activite', label: 'Activité', icon: Activity },
-      { section: 'logs', label: 'Logs', icon: SquareTerminal },
+      { key: 'overview', icon: Layers },
+      { section: 'projets', key: 'projects', icon: FolderClosed, count: 'projects' },
+      { section: 'serveurs', key: 'servers', icon: Server, count: 'servers' },
+      { section: 'deploiements', key: 'deployments', icon: Boxes },
+      { section: 'activite', key: 'activity', icon: Activity },
+      { section: 'logs', key: 'logs', icon: SquareTerminal },
     ],
   },
   {
-    title: 'Infrastructure',
+    title: 'infrastructure',
     items: [
-      { section: 'reseau', label: 'Réseau & domaines', icon: Globe },
-      { section: 'sauvegardes', label: 'Sauvegardes', icon: Database },
-      { section: 'securite', label: 'Sécurité', icon: Shield },
+      { section: 'reseau', key: 'network', icon: Globe },
+      { section: 'sauvegardes', key: 'backups', icon: Database },
+      { section: 'securite', key: 'security', icon: Shield },
     ],
   },
 ]
 
-export const SETTINGS_ITEM: NavItem = { section: 'parametres', label: 'Paramètres', icon: Settings }
+export const SETTINGS_ITEM: NavItem = { section: 'parametres', key: 'settings', icon: Settings }
 
 export const ALL_NAV_ITEMS: NavItem[] = [...NAV_SECTIONS.flatMap((s) => s.items), SETTINGS_ITEM]
