@@ -71,7 +71,7 @@ export function MetricCards({ server, demo }: { server: ServerSummary; demo: boo
   ]
 
   return (
-    <div className="grid grid-cols-4 gap-[14px]">
+    <div className="grid grid-cols-1 gap-[14px] sm:grid-cols-2 xl:grid-cols-4">
       {cards.map((c) => (
         <Panel key={c.label} className="flex flex-col gap-3 px-[18px] py-4">
           <div className="flex items-center gap-2 text-[11px] text-muted">

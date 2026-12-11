@@ -14,13 +14,16 @@ export function ServerCard({
   onSelect: (id: string) => void
 }) {
   return (
-    <Panel id="serveur" className="flex items-center gap-[15px] px-5 py-[17px]">
+    <Panel
+      id="serveur"
+      className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-[15px] gap-y-4 px-5 py-[17px] xl:grid-cols-[auto_minmax(220px,1fr)_minmax(0,3fr)_auto]"
+    >
       <span className="grid size-[38px] place-items-center rounded-lg border border-line">
         <Server className="size-5" strokeWidth={1.5} />
       </span>
 
-      <div className="w-[235px]">
-        <div className="flex items-center gap-2">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
           {servers.length > 1 ? (
             <label className="relative flex items-center font-medium">
               <span className="sr-only">Serveur affiché</span>
@@ -48,18 +51,22 @@ export function ServerCard({
         </p>
       </div>
 
-      <Fact label="Hôte" value={server.hostname} />
-      <Fact label="Configuration" value={`${server.cpu_cores} vCPU / ${Math.round(toGb(server.memory_total))} Go RAM`} />
-      <Fact label="Uptime" value={server.latest ? formatUptime(server.latest.uptime_secs) : '—'} />
+      {/* Below `xl` the facts drop to a second row under the name. */}
+      <div className="col-span-3 row-start-2 grid grid-cols-2 gap-4 sm:grid-cols-3 xl:col-span-1 xl:col-start-3 xl:row-start-1">
+        <Fact label="Hôte" value={server.hostname} />
+        <Fact label="Configuration" value={`${server.cpu_cores} vCPU / ${Math.round(toGb(server.memory_total))} Go RAM`} />
+        <Fact label="Uptime" value={server.latest ? formatUptime(server.latest.uptime_secs) : '—'} />
+      </div>
 
       <button
         type="button"
         disabled
         title="Bientôt disponible"
-        className="ml-auto flex items-center gap-2 rounded-md border border-line px-3 py-[7px] font-medium disabled:cursor-not-allowed"
+        aria-label="Terminal (bientôt disponible)"
+        className="col-start-3 row-start-1 flex items-center gap-2 rounded-md border border-line px-3 py-[7px] font-medium disabled:cursor-not-allowed xl:col-start-4"
       >
         <SquareTerminal className="size-4" strokeWidth={1.5} />
-        Terminal
+        <span className="hidden sm:inline">Terminal</span>
       </button>
     </Panel>
   )
@@ -67,9 +74,9 @@ export function ServerCard({
 
 function Fact({ label, value }: { label: string; value: string }) {
   return (
-    <div className="w-[242px]">
+    <div className="min-w-0">
       <p className="text-[11px] uppercase text-muted">{label}</p>
-      <p className="mt-[2px]">{value}</p>
+      <p className="mt-[2px] truncate">{value}</p>
     </div>
   )
 }

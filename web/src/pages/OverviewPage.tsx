@@ -13,7 +13,7 @@ export function OverviewPage() {
   const { data, isPending } = useServers()
   const [selectedId, setSelectedId] = useState<string>()
 
-  if (isPending || !data) return <p className="px-9 py-10 text-muted">Chargement…</p>
+  if (isPending || !data) return <p className="px-4 py-10 text-muted sm:px-6 lg:px-9">Chargement…</p>
 
   const server = data.servers.find((s) => s.id === selectedId) ?? data.servers[0]
   const online = demoProjects.filter((p) => p.status === 'online').length
@@ -21,8 +21,8 @@ export function OverviewPage() {
   const days = Math.floor((server.latest?.uptime_secs ?? 0) / 86_400)
 
   return (
-    <div className="flex flex-col gap-6 px-9 pt-9 pb-6">
-      <div className="flex items-start justify-between">
+    <div className="flex flex-col gap-6 px-4 pt-7 pb-6 sm:px-6 lg:px-9 lg:pt-9">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-[26px] leading-[1.3] font-semibold">
             {greeting()} {demoUser.name}
@@ -43,15 +43,15 @@ export function OverviewPage() {
       <ServerCard server={server} servers={data.servers} onSelect={setSelectedId} />
       <MetricCards server={server} demo={data.demo} />
 
-      <div className="grid grid-cols-[1fr_306px] gap-6">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_306px]">
         <ResourceChart server={server} demo={data.demo} />
         <ActivityPanel />
       </div>
 
       <ProjectsSection />
 
-      <footer className="flex items-center justify-between pt-2 text-[11px] text-muted">
-        <p className="flex items-center gap-2">
+      <footer className="flex flex-wrap items-center justify-between gap-2 pt-2 text-[11px] text-muted">
+        <p className="flex flex-wrap items-center gap-x-2">
           <span className={`size-[6px] rounded-full ${server.online ? 'bg-ok' : 'bg-panne'}`} />
           Agent v{server.agent_version} {server.online ? 'connecté' : 'déconnecté'}
           <span>· Actualisation toutes les 5 secondes</span>

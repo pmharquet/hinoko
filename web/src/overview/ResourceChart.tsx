@@ -36,7 +36,7 @@ export function ResourceChart({ server, demo }: { server: ServerSummary; demo: b
 
   return (
     <Panel className="flex flex-col gap-5 px-5 py-5">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-[14px] font-medium">Utilisation des ressources</h2>
         <div role="group" aria-label="Période" className="flex rounded-md border border-line p-[3px]">
           {RANGES.map((r) => (
@@ -78,7 +78,7 @@ export function ResourceChart({ server, demo }: { server: ServerSummary; demo: b
           {points.length === 0 ? (
             <p className="grid h-[130px] place-items-center text-muted">Pas encore de mesures sur cette période.</p>
           ) : (
-            <div className="flex h-[130px] items-end gap-[3px]">
+            <div className="flex h-[130px] items-end gap-px sm:gap-[3px]">
               {points.map((p, i) => (
                 <span
                   key={p.ts}
@@ -93,8 +93,11 @@ export function ResourceChart({ server, demo }: { server: ServerSummary; demo: b
             </div>
           )}
           <div className="flex justify-between text-[11px] text-muted">
-            {ticks.map((p) => (
-              <span key={p.ts}>{formatClock(p.ts, range === '7d')}</span>
+            {ticks.map((p, i) => (
+              // Every other label only on narrow screens, so they never overlap.
+              <span key={p.ts} className={i % 2 === 1 ? 'hidden sm:inline' : undefined}>
+                {formatClock(p.ts, range === '7d')}
+              </span>
             ))}
           </div>
         </div>

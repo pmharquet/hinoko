@@ -1,4 +1,5 @@
-import { Outlet } from '@tanstack/react-router'
+import { Outlet, useRouterState } from '@tanstack/react-router'
+import { useEffect, useState } from 'react'
 import { useLiveUpdates, useServers } from '../api/hub'
 import { Particles } from './Particles'
 import { Sidebar } from './Sidebar'
@@ -8,14 +9,32 @@ export function AppShell() {
   const { data } = useServers()
   useLiveUpdates(data !== undefined && !data.demo)
 
+  // Below `lg` the sidebar is a drawer. It stays open only on the page where
+  // it was opened, so navigating closes it.
+  const path = useRouterState({ select: (s) => s.location.pathname })
+  const [openOn, setOpenOn] = useState<string | null>(null)
+  const menuOpen = openOn === path
+  const setMenuOpen = (open: boolean) => setOpenOn(open ? path : null)
+  useEffect(() => {
+    if (!menuOpen) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpenOn(null)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [menuOpen])
+
   return (
-    <div className="mx-auto flex min-h-screen max-w-[1600px]">
-      <Sidebar state={data} />
+    <div className="flex min-h-screen">
+      <Sidebar state={data} open={menuOpen} />
+      {menuOpen && (
+        <div aria-hidden="true" className="fixed inset-0 z-30 bg-black/60 lg:hidden" onClick={() => setMenuOpen(false)} />
+      )}
       <main className="relative min-w-0 flex-1 overflow-clip">
-        <Particles className="pointer-events-none absolute inset-x-0 top-0 h-[420px] opacity-45 [mask-image:linear-gradient(180deg,#000,transparent)]" />
+        <Particles className="pointer-events-none absolute inset-x-0 top-0 h-[420px] w-full opacity-45 [filter:hue-rotate(-12deg)_saturate(2.6)_sepia(1)] [mask-image:linear-gradient(180deg,#000,transparent)]" />
         <div className="relative">
-          <Topbar state={data} />
-          <Outlet />
+          <Topbar state={data} menuOpen={menuOpen} onToggleMenu={() => setMenuOpen(!menuOpen)} />
+          <div className="mx-auto max-w-[1220px]">
+            <Outlet />
+          </div>
         </div>
       </main>
     </div>

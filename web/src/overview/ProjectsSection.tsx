@@ -22,7 +22,7 @@ export function ProjectsSection() {
           Tous les projets <Layers className="size-[14px]" strokeWidth={1.5} />
         </Link>
       </div>
-      <div className="grid grid-cols-3 gap-[14px]">
+      <div className="grid grid-cols-1 gap-[14px] md:grid-cols-2 xl:grid-cols-3">
         {demoProjects.map((p) => (
           <Panel key={p.name} className="flex flex-col px-[18px] py-[18px]">
             <div className="flex items-start gap-3">
