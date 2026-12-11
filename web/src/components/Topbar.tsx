@@ -1,5 +1,6 @@
 import { useRouterState } from '@tanstack/react-router'
 import { Bell, Layers, Menu, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { demoUser } from '../api/demo'
 import type { ServersState } from '../api/hub'
 import { ALL_NAV_ITEMS } from './nav'
@@ -18,9 +19,13 @@ export function Topbar({
   const section = path.replace(/^\//, '')
   const page = ALL_NAV_ITEMS.find((i) => (i.section ?? '') === section)?.label ?? 'Page introuvable'
   const offline = state?.servers.filter((s) => !s.online).length ?? 0
+  const scrolled = useScrolled()
 
   return (
-    <header className="flex h-16 items-center gap-3 border-b border-line px-4 sm:px-6 lg:px-9">
+    // Sticky; transparent at the top so the particles show through, solid once the page scrolls.
+    <header
+      className={`sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-line px-4 transition-colors sm:px-6 lg:px-9 ${scrolled ? 'bg-bg/85 backdrop-blur-md' : 'bg-transparent'}`}
+    >
       <button
         type="button"
         aria-label={menuOpen ? 'Fermer le menu' : 'Ouvrir le menu'}
@@ -47,4 +52,14 @@ export function Topbar({
       <span className="ml-3 grid size-6 place-items-center rounded-full bg-line text-[10px]">{demoUser.name[0]}</span>
     </header>
   )
+}
+
+function useScrolled() {
+  const [scrolled, setScrolled] = useState(() => window.scrollY > 0)
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 0)
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+  return scrolled
 }
