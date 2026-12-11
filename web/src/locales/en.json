@@ -106,6 +106,7 @@
     "mismatch": "The passwords don’t match.",
     "setupFailed": "Couldn’t create the account ({{message}}).",
     "signInFailed": "Wrong username or password ({{message}}).",
+    "tooManyAttempts": "Too many failed attempts. Try again in a few minutes.",
     "create": "Create account",
     "signIn": "Sign in"
   },

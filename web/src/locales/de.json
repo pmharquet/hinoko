@@ -106,6 +106,7 @@
     "mismatch": "Die Passwörter stimmen nicht überein.",
     "setupFailed": "Konto konnte nicht erstellt werden ({{message}}).",
     "signInFailed": "Benutzername oder Passwort falsch ({{message}}).",
+    "tooManyAttempts": "Zu viele fehlgeschlagene Versuche. Versuche es in ein paar Minuten erneut.",
     "create": "Konto erstellen",
     "signIn": "Anmelden"
   },
