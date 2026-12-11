@@ -19,14 +19,28 @@ export function AppShell() {
     if (!menuOpen) return
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpenOn(null)
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    // The drawer only exists below `lg`: close it if the window grows past that.
+    const desktop = window.matchMedia('(min-width: 1024px)')
+    const onResize = () => desktop.matches && setOpenOn(null)
+    desktop.addEventListener('change', onResize)
+    // Lock the page behind the drawer; the scrollbar gutter avoids a layout jump.
+    const root = document.documentElement
+    const previous = { overflow: root.style.overflow, gutter: root.style.scrollbarGutter }
+    root.style.overflow = 'hidden'
+    root.style.scrollbarGutter = 'stable'
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      desktop.removeEventListener('change', onResize)
+      root.style.overflow = previous.overflow
+      root.style.scrollbarGutter = previous.gutter
+    }
   }, [menuOpen])
 
   return (
     <div className="flex min-h-screen">
       <Sidebar state={data} open={menuOpen} />
       {menuOpen && (
-        <div aria-hidden="true" className="fixed inset-0 z-30 bg-black/60 lg:hidden" onClick={() => setMenuOpen(false)} />
+        <div aria-hidden="true" className="fixed inset-0 z-30 touch-none bg-black/60 lg:hidden" onClick={() => setMenuOpen(false)} />
       )}
       <main className="relative min-w-0 flex-1 overflow-clip">
         <Particles className="pointer-events-none absolute inset-x-0 top-0 h-[420px] w-full opacity-45 [filter:hue-rotate(-12deg)_saturate(2.6)_sepia(1)] [mask-image:linear-gradient(180deg,#000,transparent)]" />
