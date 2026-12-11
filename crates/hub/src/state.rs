@@ -23,6 +23,8 @@ pub struct AppState {
     pub online: Arc<RwLock<HashSet<Uuid>>>,
     /// The embedded WireGuard interface, when VPN mode is on.
     pub vpn: Option<Arc<Vpn>>,
+    /// Wrong passwords on sensitive account actions (password change, deletion).
+    pub password_throttle: Arc<crate::auth::PasswordThrottle>,
 }
 
 impl AppState {
@@ -37,6 +39,7 @@ impl AppState {
             live,
             online: Arc::default(),
             vpn: None,
+            password_throttle: Arc::default(),
         }
     }
 

@@ -3,4 +3,8 @@
 /**
  * The signed-in user, as shown by the web UI.
  */
-export type UserInfo = { username: string, };
+export type UserInfo = { username: string, 
+/**
+ * UI language saved on the account; `None` follows the browser.
+ */
+locale: string | null, };

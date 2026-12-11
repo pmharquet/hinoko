@@ -141,6 +141,8 @@ pub enum LiveEvent {
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct UserInfo {
     pub username: String,
+    /// UI language saved on the account; `None` follows the browser.
+    pub locale: Option<String>,
 }
 
 /// Answer of `GET /api/auth/status`.
@@ -159,6 +161,75 @@ pub struct AuthStatus {
 pub struct Credentials {
     pub username: String,
     pub password: String,
+}
+
+/// Answer of `GET /api/me` and `PATCH /api/me`: the signed-in user's account.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct Profile {
+    pub username: String,
+    /// UI language saved on the account; `None` follows the browser.
+    pub locale: Option<String>,
+    pub created_at: DateTime<Utc>,
+    /// This is the hub's only account: deleting it is refused, since the hub
+    /// would go back to first-run setup and be claimable by anyone.
+    pub last_account: bool,
+}
+
+/// Body of `PATCH /api/me`: only the fields present change.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ProfileUpdate {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub username: Option<String>,
+    /// `null` goes back to the browser's language.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[ts(optional)]
+    pub locale: Option<Option<String>>,
+}
+
+/// Tells a field sent as `null` (`Some(None)`) from a missing one (`None`).
+fn present<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
+/// Body of `POST /api/me/password`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct PasswordChange {
+    pub current_password: String,
+    pub new_password: String,
+}
+
+/// Body of `DELETE /api/me`: the password, and the username typed again.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct AccountDeletion {
+    pub password: String,
+    pub username: String,
+}
+
+/// One of the signed-in user's sessions, in `GET /api/me/sessions`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct SessionInfo {
+    pub id: Uuid,
+    pub created_at: DateTime<Utc>,
+    pub last_seen_at: DateTime<Utc>,
+    pub expires_at: DateTime<Utc>,
+    /// Browser and OS, e.g. "Firefox · Windows"; `None` when unknown.
+    pub device: Option<String>,
+    /// The session making this request.
+    pub current: bool,
 }
 
 /// Answer of `GET /api/vpn`.
@@ -195,6 +266,17 @@ mod tests {
     #[test]
     fn range_uses_short_names() {
         assert_eq!(serde_json_like(&MetricRange::Day), r#""24h""#);
+    }
+
+    #[test]
+    fn profile_update_tells_null_from_missing() {
+        let update: ProfileUpdate = serde_json::from_str(r#"{"locale":null}"#).unwrap();
+        assert_eq!(update.locale, Some(None));
+        assert_eq!(update.username, None);
+        let update: ProfileUpdate = serde_json::from_str(r#"{"username":"a"}"#).unwrap();
+        assert_eq!(update.locale, None);
+        let update: ProfileUpdate = serde_json::from_str(r#"{"locale":"fr"}"#).unwrap();
+        assert_eq!(update.locale, Some(Some("fr".into())));
     }
 
     fn serde_json_like<T: Serialize>(value: &T) -> String {

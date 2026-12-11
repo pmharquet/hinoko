@@ -6,6 +6,7 @@ mod auth;
 mod cli;
 mod db;
 mod live;
+mod me;
 mod state;
 mod tokens;
 mod vpn;
