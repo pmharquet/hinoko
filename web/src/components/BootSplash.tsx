@@ -62,9 +62,9 @@ export function BootSplash({ servers, failed }: { servers: ServerSummary[] | und
 
   const title = lit ? 'Ton foyer est allumé' : 'Allume ton foyer'
   const status = !resolved
-    ? 'Hinoko cherche ses agents…'
+    ? 'hinoko cherche ses agents…'
     : lit
-      ? `${online} serveur${online > 1 ? 's' : ''} en ligne. Hinoko veille sur ${online > 1 ? 'eux' : 'lui'}.`
+      ? `${online} serveur${online > 1 ? 's' : ''} en ligne. hinoko veille sur ${online > 1 ? 'eux' : 'lui'}.`
       : failed
         ? 'Impossible de joindre le hub pour l’instant.'
         : 'Aucun agent connecté pour l’instant.'
