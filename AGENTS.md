@@ -22,6 +22,10 @@ The agent maintains this list itself; it does not wait to be asked.
 - Show server and project statuses with the pixel flame in the status tone (red for offline), never a plain dot. Why: the flame is the status language of the UI. (#13)
 - Show a given status once per view: not both next to an item and in its status pill, and the global servers' status only in the top bar. Why: duplicated statuses were reported twice. (#17, #27)
 
+### Security
+
+- Refuse unauthorized or out-of-tunnel access silently: no message, product name, version or hint that a VPN or a hinoko hub is there (e.g. close the connection instead of answering `403` with an explanation). Why: a security layer must not advertise what it protects. (#31)
+
 ### Development environment
 
 - Keep the dev loop in Docker (`docker compose -f docker-compose.yml -f docker-compose.dev.yml up --watch`); never make the user rebuild images to see a change, and never move the dev loop out of Docker. Why: explicit user requirement. (#14)
