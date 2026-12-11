@@ -21,13 +21,15 @@ export function ServerCard({
   return (
     <Panel
       id="serveur"
-      className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-[15px] gap-y-4 px-5 py-[17px] xl:grid-cols-[auto_minmax(220px,1fr)_minmax(0,3fr)_auto]"
+      className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-[15px] gap-y-4 px-5 py-[17px] xl:grid-cols-[auto_minmax(0,max-content)_minmax(0,1fr)_auto]"
     >
       <span className="grid size-[38px] place-items-center rounded-lg border border-line">
         <Server className="size-5" strokeWidth={1.5} />
       </span>
 
-      <div className="min-w-0">
+      {/* From `xl` the name column is as wide as its content (up to 320px), so no
+          empty space adds up before the evenly spaced facts. */}
+      <div className="min-w-0 xl:max-w-[320px]">
         <div className="flex flex-wrap items-center gap-2">
           {servers.length > 1 ? (
             <Dropdown
