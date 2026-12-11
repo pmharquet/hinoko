@@ -1,3 +1,41 @@
+## Project rules
+
+Rules learned along the way, from the user's corrections and from past mistakes. They apply to every task, before personal habits or defaults. When a rule and a request from the user conflict, say so in one sentence and follow the user.
+
+### Adding or updating a rule
+
+The agent maintains this list itself; it does not wait to be asked.
+
+- **When**: the user corrects you or points out a mistake; you notice a mistake of your own that could happen again; a decision is settled (in an issue, a review, the chat) that later tasks must follow.
+- **How**: one line, imperative, concrete and checkable, followed by its reason and source: `- Do X. Why: … (#N)`. Put it under the matching topic, or add a topic if none fits. Look for an existing rule first and update it rather than add a near-duplicate.
+- **Where it lands**: in the same PR as the fix when the rule comes from that task; otherwise in its own `docs(agents): …` PR. Mention the new or changed rule in your reply to the user.
+- **Never** remove or weaken a rule unless the user asks. A rule that looks outdated is reported, not edited.
+- Rules are written in English like the rest of this file; UI strings are quoted in French, as they appear.
+
+### Product and copy
+
+- Write the product name "hinoko" in lowercase in every UI text, even at the start of a sentence, like the logo. Why: brand consistency. (#33)
+- Show only real data in the UI: no mock or demo data. When there is nothing yet, show an empty or "bientôt disponible" state. Why: fake data hid real failures. (#24)
+
+### UI and design
+
+- Show server and project statuses with the pixel flame in the status tone (red for offline), never a plain dot. Why: the flame is the status language of the UI. (#13)
+- Show a given status once per view: not both next to an item and in its status pill, and the global servers' status only in the top bar. Why: duplicated statuses were reported twice. (#17, #27)
+
+### Security
+
+- Refuse unauthorized or out-of-tunnel access silently: no message, product name, version or hint that a VPN or a hinoko hub is there (e.g. close the connection instead of answering `403` with an explanation). Why: a security layer must not advertise what it protects. (#31)
+
+### Development environment
+
+- Keep the dev loop in Docker (`docker compose -f docker-compose.yml -f docker-compose.dev.yml up --watch`); never make the user rebuild images to see a change, and never move the dev loop out of Docker. Why: explicit user requirement. (#14)
+- Never edit a migration once it is on `dev`: add a new one. Keep migration files LF. Why: sqlx checksums the file bytes, so an edited or CRLF copy makes the hub refuse to start on an existing database.
+
+### Workflow
+
+- Create an issue for every bug the user reports, even when you fix it right away, and link it from the PR. Why: the user asked for it after a fix shipped without one. (#27)
+- Remove temporary worktrees as soon as their branch is pushed. Why: the user tests branches in the main checkout, and a branch held by a worktree cannot be checked out there.
+
 ## Git workflow
 
 **Autonomy on an assigned task**: the agent carries the task through from start to finish without asking for intermediate confirmation. It does the following on its own, without waiting for approval:
