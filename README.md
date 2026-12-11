@@ -64,20 +64,20 @@ Servers that already existed before tokens (matched by name) keep their history:
 
 ## Develop
 
-Requirements: Rust (stable), Node 22, Docker.
+Requirements: Docker (Rust stable and Node 22 only to run the checks below locally).
 
 ```sh
-node scripts/dev.mjs
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --watch
 ```
 
-One command, with live reload and no image build:
+Everything runs in Docker with live reload; no image is rebuilt on code changes:
 
-- Postgres runs in Docker, published on `127.0.0.1:5432` by `docker-compose.dev.yml` (`HINOKO_DEV_DB_PORT` to change it). The compose `hub` and `agent` containers are stopped so the native ones can use port 8080.
-- The hub and an agent named `dev` run natively (`cargo run`) and restart a few seconds after a change in their crate; the agent gets a fresh token at each start.
+- `hub` and `agent` run `cargo run` in a Rust image. A change in their crate is synced into the container, which restarts and rebuilds incrementally (about 4 s from save to the agent being back). Cargo's target dir is kept in a volume per service, so only the first start compiles everything.
+- The agent reports as server `dev`, with a token rotated at each start.
 - A change in `crates/protocol` also regenerates the TypeScript types in `web/src/api/types`.
-- The UI runs on Vite at http://localhost:5173 with hot module reload; it proxies `/api` to the hub.
+- `web` runs Vite on http://localhost:5173 with hot module reload; it proxies `/api` to the hub.
 
-Ctrl+C stops everything but Postgres. Docker builds (`docker compose up --build`) are only needed to check the production images.
+A change to `Cargo.lock` or `web/package-lock.json` rebuilds the matching image. Ctrl+C stops the stack; `docker compose up -d --build` goes back to the production images.
 Checks:
 
 ```sh
