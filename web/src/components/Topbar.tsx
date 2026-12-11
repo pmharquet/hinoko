@@ -44,7 +44,7 @@ export function Topbar({
       {offline === 0 ? (
         <StatusPill tone="ok" flame>Tout brûle bien</StatusPill>
       ) : (
-        <StatusPill tone="attention">{offline} hors ligne</StatusPill>
+        <StatusPill tone="attention" flame>{offline} hors ligne</StatusPill>
       )}
       <button type="button" aria-label="Notifications" className="ml-2 text-muted hover:text-fg sm:ml-4">
         <Bell className="size-4" strokeWidth={1.75} />
