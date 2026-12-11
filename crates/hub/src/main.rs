@@ -13,7 +13,7 @@ mod vpn;
 use std::{env, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 
 use anyhow::{Context, bail};
-use axum::{Router, middleware, routing::get};
+use axum::{Router, routing::get};
 use clap::Parser;
 use sqlx::postgres::PgPoolOptions;
 use tower_http::{
@@ -79,23 +79,27 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(prune_expired(state.clone()));
 
     let spa = ServeDir::new(&web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
-    let mut app = Router::new()
+    let app = Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .nest("/api", api::router(state.clone()))
         .fallback_service(spa);
-    if let Some(config) = vpn_only {
-        app = app.layer(middleware::from_fn_with_state(config, vpn::require_tunnel));
-    }
     let app = app.layer(TraceLayer::new_for_http()).with_state(state);
 
     let listener = tokio::net::TcpListener::bind(bind).await?;
     tracing::info!(%bind, "hub listening");
-    axum::serve(
-        listener,
-        app.into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .with_graceful_shutdown(shutdown_signal())
-    .await?;
+    match vpn_only {
+        // Connections from outside the tunnel are closed unanswered.
+        Some(config) => {
+            axum::serve(vpn::TunnelOnly::new(listener, config), app)
+                .with_graceful_shutdown(shutdown_signal())
+                .await?
+        }
+        None => {
+            axum::serve(listener, app)
+                .with_graceful_shutdown(shutdown_signal())
+                .await?
+        }
+    }
     Ok(())
 }
 

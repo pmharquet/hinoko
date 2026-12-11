@@ -4,8 +4,8 @@
 //! interface with `ip` and `wg` (wireguard-tools), applies the peers stored in
 //! Postgres, and re-applies them every few seconds so that peers added or
 //! removed by the CLI (another process, often another container) take effect
-//! without a restart. With `HINOKO_VPN_ONLY`, requests that do not come through
-//! the tunnel are refused.
+//! without a restart. With `HINOKO_VPN_ONLY`, connections that do not come
+//! through the tunnel are closed without an answer.
 
 pub mod keys;
 pub mod net;
@@ -14,22 +14,18 @@ pub mod wg;
 
 use std::{
     collections::HashMap,
-    env,
+    env, io,
     net::{IpAddr, SocketAddr},
     sync::{Arc, RwLock},
     time::Duration,
 };
 
 use anyhow::{Context, bail};
-use axum::{
-    extract::{ConnectInfo, Request, State},
-    http::StatusCode,
-    middleware::Next,
-    response::{IntoResponse, Response},
-};
+use axum::serve::Listener;
 use chrono::{DateTime, Utc};
 use hinoko_protocol::VpnStatus;
 use sqlx::PgPool;
+use tokio::net::{TcpListener, TcpStream};
 
 pub use self::net::Ipv4Net;
 use self::store::PeerKind;
@@ -226,28 +222,39 @@ async fn sync_once(
     Ok(())
 }
 
-/// Middleware of VPN-only mode: refuses requests from outside the tunnel.
+/// Listener of VPN-only mode: a connection from outside the tunnel is closed
+/// as soon as it is accepted, before anything is read or written, so the port
+/// reveals nothing about what listens behind it (no status, no banner).
 /// It looks at the TCP peer address, so a reverse proxy in front of the hub
 /// must itself reach it through an allowed network.
-pub async fn require_tunnel(
-    State(config): State<Arc<Config>>,
-    request: Request,
-    next: Next,
-) -> Response {
-    let peer = request
-        .extensions()
-        .get::<ConnectInfo<SocketAddr>>()
-        .map(|ConnectInfo(addr)| addr.ip());
-    match peer {
-        Some(ip) if config.allows(ip) => next.run(request).await,
-        _ => {
-            tracing::debug!(?peer, "refused: not through the VPN");
-            (
-                StatusCode::FORBIDDEN,
-                "this hub is only reachable through its VPN",
-            )
-                .into_response()
+pub struct TunnelOnly {
+    inner: TcpListener,
+    config: Arc<Config>,
+}
+
+impl TunnelOnly {
+    pub fn new(inner: TcpListener, config: Arc<Config>) -> Self {
+        Self { inner, config }
+    }
+}
+
+impl Listener for TunnelOnly {
+    type Io = TcpStream;
+    type Addr = SocketAddr;
+
+    async fn accept(&mut self) -> (TcpStream, SocketAddr) {
+        loop {
+            let (stream, addr) = Listener::accept(&mut self.inner).await;
+            if self.config.allows(addr.ip()) {
+                return (stream, addr);
+            }
+            tracing::debug!(%addr, "connection closed: not through the VPN");
+            drop(stream);
         }
+    }
+
+    fn local_addr(&self) -> io::Result<SocketAddr> {
+        Listener::local_addr(&self.inner)
     }
 }
 
@@ -284,8 +291,7 @@ pub async fn issue_peer(
 
 #[cfg(test)]
 mod tests {
-    use axum::{Router, body::Body, middleware, routing::get};
-    use tower::ServiceExt;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     use super::*;
 
@@ -380,28 +386,26 @@ mod tests {
         }
     }
 
-    async fn status_from(peer: Option<&str>) -> StatusCode {
-        let c = Arc::new(config(&[("HINOKO_VPN", "true")]).unwrap().unwrap());
-        let app = Router::new()
-            .route("/", get(|| async { "ok" }))
-            .layer(middleware::from_fn_with_state(c, require_tunnel));
-        let mut req = Request::builder().uri("/").body(Body::empty()).unwrap();
-        if let Some(peer) = peer {
-            let addr: SocketAddr = peer.parse().unwrap();
-            req.extensions_mut().insert(ConnectInfo(addr));
-        }
-        app.oneshot(req).await.unwrap().status()
-    }
-
     #[tokio::test]
-    async fn middleware_refuses_traffic_outside_the_tunnel() {
-        assert_eq!(status_from(Some("10.73.0.2:5000")).await, StatusCode::OK);
-        assert_eq!(
-            status_from(Some("203.0.113.7:5000")).await,
-            StatusCode::FORBIDDEN
-        );
-        // No peer address known: fail closed.
-        assert_eq!(status_from(None).await, StatusCode::FORBIDDEN);
+    async fn listener_serves_allowed_peers() {
+        let c = Arc::new(config(&[("HINOKO_VPN", "true")]).unwrap().unwrap());
+        let mut listener = TunnelOnly::new(TcpListener::bind("127.0.0.1:0").await.unwrap(), c);
+        let addr = Listener::local_addr(&listener).unwrap();
+        let client = tokio::spawn(async move {
+            let mut stream = TcpStream::connect(addr).await.unwrap();
+            stream.write_all(b"ping").await.unwrap();
+            let mut reply = [0; 4];
+            stream.read_exact(&mut reply).await.unwrap();
+            reply
+        });
+        // Loopback is allowed: the connection is handed to the server.
+        let (mut stream, peer) = Listener::accept(&mut listener).await;
+        assert!(peer.ip().is_loopback());
+        let mut buf = [0; 4];
+        stream.read_exact(&mut buf).await.unwrap();
+        stream.write_all(b"pong").await.unwrap();
+        assert_eq!(&buf, b"ping");
+        assert_eq!(&client.await.unwrap(), b"pong");
     }
 
     #[test]
