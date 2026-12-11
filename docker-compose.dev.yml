@@ -1,0 +1,73 @@
+# Development, with live reload and no image rebuild on code changes:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --watch
+#
+# - hub and agent run `cargo run` in a Rust image; a change in their crate is
+#   synced into the container, which restarts and rebuilds incrementally
+#   (cargo's target dir is kept in a volume per service).
+# - the hub runs the protocol tests first: they regenerate the TypeScript types
+#   into web/src/api/types (bind mount), which the web container picks up.
+# - web runs Vite with hot module reload on http://localhost:5173.
+# - the agent reports as server "dev" with a token rotated at each start.
+
+services:
+  hub:
+    build:
+      context: .
+      target: rust-dev
+    image: hinoko-hub-dev
+    restart: "no"
+    command: sh -c "cargo test -q -p hinoko-protocol && exec cargo run -p hinoko-hub"
+    volumes:
+      - hub-target:/src/target
+      - cargo-registry:/usr/local/cargo/registry
+      - ./web/src/api/types:/src/web/src/api/types
+    develop:
+      watch:
+        - { path: ./Cargo.lock, action: rebuild }
+        - { path: ./crates/hub, target: /src/crates/hub, action: sync+restart }
+        - { path: ./crates/protocol, target: /src/crates/protocol, action: sync+restart }
+
+  agent:
+    build:
+      context: .
+      target: rust-dev
+    image: hinoko-agent-dev
+    restart: "no"
+    # A fresh token at each start, so there is nothing to keep in sync.
+    command: >-
+      sh -c 'token=$$( (cargo run -q -p hinoko-hub -- token create dev || cargo run -q -p hinoko-hub -- token rotate dev) | grep -o "hk_[0-9a-f]*")
+      && HINOKO_AGENT_TOKEN=$$token exec cargo run -p hinoko-agent'
+    environment:
+      DATABASE_URL: postgres://hinoko:${POSTGRES_PASSWORD:-hinoko}@db:5432/hinoko
+      HINOKO_SERVER_NAME: dev
+    volumes:
+      - agent-target:/src/target
+      - cargo-registry:/usr/local/cargo/registry
+    develop:
+      watch:
+        - { path: ./Cargo.lock, action: rebuild }
+        - { path: ./crates/agent, target: /src/crates/agent, action: sync+restart }
+        - { path: ./crates/protocol, target: /src/crates/protocol, action: sync+restart }
+
+  web:
+    build:
+      context: .
+      target: web-dev
+    image: hinoko-web-dev
+    command: npm run dev -- --host 0.0.0.0 --port 5173 --strictPort
+    environment:
+      HINOKO_HUB_PROXY: http://hub:8080
+    ports:
+      - "5173:5173"
+    depends_on:
+      - hub
+    develop:
+      watch:
+        - { path: ./web/package-lock.json, action: rebuild }
+        - { path: ./web, target: /web, action: sync, ignore: [node_modules/, dist/] }
+
+volumes:
+  hub-target:
+  agent-target:
+  cargo-registry:

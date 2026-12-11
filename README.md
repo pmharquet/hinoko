@@ -64,20 +64,20 @@ Servers that already existed before tokens (matched by name) keep their history:
 
 ## Develop
 
-Requirements: Rust (stable), Node 22, Docker.
+Requirements: Docker (Rust stable and Node 22 only to run the checks below locally).
 
 ```sh
-docker compose up -d db                       # Postgres only
-export DATABASE_URL=postgres://hinoko:hinoko@localhost:5432/hinoko   # needs the db port published, see below
-cargo run -p hinoko-hub                       # API on :8080
-cargo run -p hinoko-hub -- token create local # once; prints the agent token
-export HINOKO_AGENT_TOKEN=<token>
-HINOKO_HUB_URL=ws://localhost:8080/api/agent cargo run -p hinoko-agent
-npm --prefix web install && npm --prefix web run dev   # UI on :5173, proxies /api to :8080
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --watch
 ```
 
-To reach the compose Postgres from the host, add `ports: ["5432:5432"]` to the `db` service in a `docker-compose.override.yml`.
+Everything runs in Docker with live reload; no image is rebuilt on code changes:
 
+- `hub` and `agent` run `cargo run` in a Rust image. A change in their crate is synced into the container, which restarts and rebuilds incrementally (about 4 s from save to the agent being back). Cargo's target dir is kept in a volume per service, so only the first start compiles everything.
+- The agent reports as server `dev`, with a token rotated at each start.
+- A change in `crates/protocol` also regenerates the TypeScript types in `web/src/api/types`.
+- `web` runs Vite on http://localhost:5173 with hot module reload; it proxies `/api` to the hub.
+
+A change to `Cargo.lock` or `web/package-lock.json` rebuilds the matching image. Ctrl+C stops the stack; `docker compose up -d --build` goes back to the production images.
 Checks:
 
 ```sh
