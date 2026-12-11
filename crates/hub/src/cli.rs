@@ -166,8 +166,19 @@ pub async fn run_vpn(
                 anyhow::bail!("a VPN peer named {name} already exists");
             }
             let peer = vpn::issue_peer(db, vpn, name, PeerKind::Device).await?;
-            print_peer_conf(vpn, name, &peer);
-            println!(
+            // Only the config goes to stdout, so it can be redirected to a file:
+            // `docker compose run --rm -T hub vpn peer add laptop > laptop.conf`.
+            eprintln!(
+                "WireGuard config for {name}, tunnel address {} (shown only once, it holds the private key):",
+                peer.address
+            );
+            print!("{}", peer.conf);
+            if vpn.endpoint.is_none() {
+                eprintln!(
+                    "HINOKO_VPN_ENDPOINT is not set: replace the Endpoint placeholder with the hub's public host and UDP port."
+                );
+            }
+            eprintln!(
                 "Import it in the WireGuard app of that device, then open http://{}:{}.",
                 vpn.address.addr, vpn.http_port
             );

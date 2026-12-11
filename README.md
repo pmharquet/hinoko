@@ -77,7 +77,7 @@ Requirements on the hub machine: a Linux kernel with WireGuard (5.6+, or `modpro
    ```
 
    In VPN mode `token create` (and `token rotate`) also allocates the server a tunnel address and prints a ready-to-use WireGuard config, once (only its public key is stored). `token revoke` removes the peer as well. The bundled local agent reaches the hub over an internal Docker network instead, so issue its token with `token create local --no-vpn`.
-3. On that server, install `wireguard-tools`, save the config as `/etc/wireguard/hinoko.conf` and run `systemctl enable --now wg-quick@hinoko`. Only the hub's tunnel address is routed through the tunnel. Then run the agent against the hub's tunnel address (the container's port `8080`, whatever `HINOKO_PORT` is):
+3. On that server, install `wireguard-tools` and save the printed config (from `[Interface]` to `PersistentKeepalive = 25`) as `/etc/wireguard/hinoko.conf`, readable by root only (`chmod 600`), then run `systemctl enable --now wg-quick@hinoko`; `wg show hinoko` should list a recent handshake. Only the hub's tunnel address is routed through the tunnel. Then run the agent against the hub's tunnel address (the container's port `8080`, whatever `HINOKO_PORT` is):
 
    ```sh
    docker run -d --name hinoko-agent --restart unless-stopped --pid host \
@@ -87,7 +87,16 @@ Requirements on the hub machine: a Linux kernel with WireGuard (5.6+, or `modpro
    ```
 
    WireGuard already encrypts the traffic, so plain `ws://` is fine inside the tunnel.
-4. To reach the UI through the tunnel from a laptop or phone, add it as a device peer and import the printed config in its WireGuard app, then open `http://10.73.0.1:8080`:
+4. To reach the UI through the tunnel from a laptop or phone, add it as a device peer. The command prints only the config on stdout (explanations go to stderr), so write it straight to a file; `-T` keeps the two streams apart:
+
+   ```sh
+   docker compose -f docker-compose.yml -f docker-compose.vpn.yml run --rm -T hub vpn peer add laptop > laptop.conf
+   ```
+
+   - **Laptop** (Windows, macOS, Linux): copy `laptop.conf` to it (e.g. `scp`), then in the WireGuard app choose *Import tunnel(s) from file* and *Activate*; on Linux use `wg-quick up ./laptop.conf`.
+   - **Phone**: show the config as a QR code on the hub (`qrencode -t ansiutf8 < phone.conf`, package `qrencode`) and scan it from the WireGuard app (*+* > *Scan from QR code*).
+   - Then open `http://10.73.0.1:8080` (the hub's tunnel address) and delete the `.conf` file: it holds the device's private key, which the hub does not keep.
+   - **Lost config**: it cannot be shown again. Remove the peer and add it again for a device; for a server, `token rotate <server>` issues a new token and a new config.
 
    | Command | Effect |
    | --- | --- |

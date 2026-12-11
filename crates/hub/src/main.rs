@@ -32,8 +32,11 @@ const RETENTION: chrono::Duration = chrono::Duration::days(8);
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // Logs go to stderr, so that CLI output on stdout can be redirected to a
+    // file (e.g. `vpn peer add laptop > laptop.conf`).
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .with_writer(std::io::stderr)
         .init();
 
     let cli = Cli::parse();
