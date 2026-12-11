@@ -23,7 +23,8 @@
     "network": "Network & domains",
     "backups": "Backups",
     "security": "Security",
-    "settings": "Settings"
+    "settings": "Settings",
+    "profile": "Profile"
   },
   "navGroups": {
     "infrastructure": "Infrastructure"
@@ -173,5 +174,58 @@
   "format": {
     "uptimeDays": "{{days}}d {{hours}}h {{minutes}}m",
     "uptimeHours": "{{hours}}h {{minutes}}m"
+  },
+  "profile": {
+    "save": "Save",
+    "saved": "Saved.",
+    "account": {
+      "title": "Account",
+      "memberSince": "Member since {{date}}.",
+      "taken": "This username is already taken.",
+      "invalid": "Enter a username of 1 to 256 characters."
+    },
+    "preferences": {
+      "title": "Display preferences",
+      "hint": "They follow you on every device.",
+      "preview": "Preview: {{value}}",
+      "timeZone": "Time zone",
+      "dateFormat": "Date format",
+      "timeFormat": "Time format",
+      "browserZone": "Browser’s ({{zone}})",
+      "byLanguage": "Language default ({{example}})",
+      "h24": "24-hour ({{example}})",
+      "h12": "12-hour ({{example}})"
+    },
+    "password": {
+      "title": "Password",
+      "hint": "Changing it signs out all your other sessions.",
+      "current": "Current password",
+      "new": "New password",
+      "confirm": "Confirm the new password",
+      "submit": "Change password",
+      "changed": "Password changed. Your other sessions have been signed out."
+    },
+    "sessions": {
+      "title": "Sessions",
+      "hint": "Devices signed in to your account.",
+      "unknownDevice": "Unknown device",
+      "thisDevice": "This device",
+      "details": "Signed in {{created}} · active {{seen}} · expires {{expires}}",
+      "signOut": "Sign out",
+      "signOutOthers": "Sign out all other sessions"
+    },
+    "delete": {
+      "title": "Delete account",
+      "hint": "Deletes your account and signs out all its sessions. This can’t be undone.",
+      "lastAccount": "This is the hub’s only account, so it can’t be deleted: the hub would go back to first-run setup, and anyone who can reach it could claim it.",
+      "confirm": "Type {{username}} to confirm",
+      "mismatch": "The username doesn’t match.",
+      "submit": "Delete my account"
+    },
+    "errors": {
+      "tooMany": "Too many wrong passwords. Try again in a few minutes.",
+      "generic": "Something went wrong ({{message}}).",
+      "wrongPassword": "Wrong password."
+    }
   }
 }

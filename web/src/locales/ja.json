@@ -23,7 +23,8 @@
     "network": "ネットワークとドメイン",
     "backups": "バックアップ",
     "security": "セキュリティ",
-    "settings": "設定"
+    "settings": "設定",
+    "profile": "プロフィール"
   },
   "navGroups": {
     "infrastructure": "インフラ"
@@ -168,5 +169,58 @@
   "format": {
     "uptimeDays": "{{days}}日 {{hours}}時間 {{minutes}}分",
     "uptimeHours": "{{hours}}時間 {{minutes}}分"
+  },
+  "profile": {
+    "save": "保存",
+    "saved": "保存しました。",
+    "account": {
+      "title": "アカウント",
+      "memberSince": "{{date}} から利用中",
+      "taken": "このユーザー名はすでに使われています。",
+      "invalid": "ユーザー名は 1〜256 文字で入力してください。"
+    },
+    "preferences": {
+      "title": "表示設定",
+      "hint": "すべてのデバイスに適用されます。",
+      "preview": "プレビュー：{{value}}",
+      "timeZone": "タイムゾーン",
+      "dateFormat": "日付の形式",
+      "timeFormat": "時刻の形式",
+      "browserZone": "ブラウザーの設定（{{zone}}）",
+      "byLanguage": "言語に合わせる（{{example}}）",
+      "h24": "24 時間制（{{example}}）",
+      "h12": "12 時間制（{{example}}）"
+    },
+    "password": {
+      "title": "パスワード",
+      "hint": "変更すると、ほかのセッションはすべてログアウトされます。",
+      "current": "現在のパスワード",
+      "new": "新しいパスワード",
+      "confirm": "新しいパスワード（確認）",
+      "submit": "パスワードを変更",
+      "changed": "パスワードを変更しました。ほかのセッションはログアウトされました。"
+    },
+    "sessions": {
+      "title": "セッション",
+      "hint": "このアカウントにログインしているデバイスです。",
+      "unknownDevice": "不明なデバイス",
+      "thisDevice": "このデバイス",
+      "details": "ログイン：{{created}} · 最終利用：{{seen}} · 有効期限：{{expires}}",
+      "signOut": "ログアウト",
+      "signOutOthers": "ほかのセッションをすべてログアウト"
+    },
+    "delete": {
+      "title": "アカウントの削除",
+      "hint": "アカウントを削除し、そのセッションをすべてログアウトします。この操作は元に戻せません。",
+      "lastAccount": "ハブで唯一のアカウントのため削除できません。削除するとハブが初期設定に戻り、アクセスできる人なら誰でも乗っ取れる状態になります。",
+      "confirm": "確認のため {{username}} と入力してください",
+      "mismatch": "ユーザー名が一致しません。",
+      "submit": "アカウントを削除"
+    },
+    "errors": {
+      "tooMany": "パスワードの誤りが多すぎます。数分後にもう一度お試しください。",
+      "generic": "エラーが発生しました（{{message}}）。",
+      "wrongPassword": "パスワードが違います。"
+    }
   }
 }

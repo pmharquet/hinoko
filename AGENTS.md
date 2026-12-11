@@ -32,6 +32,10 @@ The agent maintains this list itself; it does not wait to be asked.
 - Before handing over a change, check that the dev stack serves it (e.g. the new files exist in `hinoko-web-1`); if it runs without `--watch`, restart it with `docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build --watch` in the user's terminal. Why: the user tested the i18n branch on a stack started without watch and saw none of the changes.
 - Never edit a migration once it is on `dev`: add a new one. Keep migration files LF. Why: sqlx checksums the file bytes, so an edited or CRLF copy makes the hub refuse to start on an existing database.
 
+### Data
+
+- Store and send every timestamp in UTC (`TIMESTAMPTZ`, `DateTime<Utc>`, RFC 3339 with `Z`); convert to the user's time zone only when displaying, through `useFormat`. Why: the user asked for UTC everywhere so offsets stay simple; time zone and formats are display preferences on the account.
+
 ### Workflow
 
 - Create an issue for every bug the user reports, even when you fix it right away, and link it from the PR. Why: the user asked for it after a fix shipped without one. (#27)

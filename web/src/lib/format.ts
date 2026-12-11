@@ -1,5 +1,7 @@
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useAuth } from '../api/auth'
+import type { Preferences } from '../api/types'
 
 const GB = 1024 ** 3
 const MB = 1024 ** 2
@@ -10,10 +12,63 @@ export const toGb = (bytes: number) => bytes / GB
 
 export const toMbPerSec = (bytes: number) => bytes / MB
 
-/** Formatters bound to the active locale; components using them re-render when it changes. */
+const HOUR_CYCLE = { h12: 'h12', h24: 'h23' } as const
+
+/**
+ * Date and time formatters for a locale and the account's display preferences
+ * (time zone, date order, 12/24-hour clock); without them, the browser's time
+ * zone and the language's formats. Timestamps come from the hub in UTC.
+ */
+export function dateTimeFormats(locale: string, prefs: Omit<Preferences, 'locale'> | null) {
+  const timeZone = prefs?.time_zone ?? undefined
+  const hourCycle = prefs?.time_format ? HOUR_CYCLE[prefs.time_format] : undefined
+  const order = prefs?.date_format ?? null
+
+  const time = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit', hourCycle, timeZone })
+  const day = new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', timeZone })
+  const long = new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone })
+  const withTime = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', hourCycle, timeZone })
+  const numeric = new Intl.DateTimeFormat('en', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone })
+  const hour = new Intl.DateTimeFormat('en', { hour: 'numeric', hourCycle: 'h23', timeZone })
+
+  /** The date in the chosen order: "31/01/2026", "01/31/2026", "2026-01-31". */
+  const ordered = (d: Date) => {
+    const parts = numeric.formatToParts(d)
+    const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? ''
+    const [y, m, dd] = [get('year'), get('month'), get('day')]
+    if (order === 'mdy') return `${m}/${dd}/${y}`
+    if (order === 'ymd') return `${y}-${m}-${dd}`
+    return `${dd}/${m}/${y}`
+  }
+
+  return {
+    /** "December 11, 2026", or "11/12/2026" with a chosen order. */
+    date: (d: Date) => (order ? ordered(d) : long.format(d)),
+    /** "Dec 11, 2026, 3:08 PM", or "11/12/2026 15:08" with a chosen order. */
+    dateTime: (d: Date) => (order ? `${ordered(d)} ${time.format(d)}` : withTime.format(d)),
+    /** "15:08", "3:08 PM" */
+    time: (d: Date) => time.format(d),
+    /** "Fri 11", for chart ticks over long periods. */
+    day: (d: Date) => day.format(d),
+    /** Hour of the day (0–23) in the chosen time zone. */
+    hour: (d: Date) => Number(hour.format(d)) % 24,
+  }
+}
+
+/** The display preferences of the signed-in user, `null` when signed out. */
+export function usePreferences(): Preferences | null {
+  const { data } = useAuth()
+  return data?.kind === 'user' ? data.preferences : null
+}
+
+/**
+ * Formatters bound to the active locale and the account's display preferences;
+ * components using them re-render when either changes.
+ */
 export function useFormat() {
   const { t, i18n } = useTranslation()
   const locale = i18n.resolvedLanguage ?? 'en'
+  const prefs = usePreferences()
 
   return useMemo(() => {
     const oneDecimal = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
@@ -34,8 +89,7 @@ export function useFormat() {
       maximumFractionDigits: 1,
     })
     const relative = new Intl.RelativeTimeFormat(locale, { style: 'short', numeric: 'always' })
-    const time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' })
-    const day = new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric' })
+    const dates = dateTimeFormats(locale, prefs)
 
     return {
       /** "12.3" */
@@ -68,12 +122,16 @@ export function useFormat() {
         if (s < 86_400) return relative.format(-Math.floor(s / 3_600), 'hour')
         return relative.format(-Math.floor(s / 86_400), 'day')
       },
+      /** "December 11, 2026" */
+      date: (iso: string | number) => dates.date(new Date(iso)),
+      /** "Dec 11, 2026, 3:08 PM" */
+      dateTime: (iso: string | number) => dates.dateTime(new Date(iso)),
       /** A chart tick: the time, or the day for long periods. */
-      clock: (iso: string, withDay: boolean) => (withDay ? day : time).format(new Date(iso)),
+      clock: (iso: string, withDay: boolean) => (withDay ? dates.day : dates.time)(new Date(iso)),
       greeting: (name: string, date = new Date()) => {
-        const h = date.getHours()
+        const h = dates.hour(date)
         return h >= 18 || h < 5 ? t('overview.greetingEvening', { name }) : t('overview.greetingDay', { name })
       },
     }
-  }, [locale, t])
+  }, [locale, prefs, t])
 }

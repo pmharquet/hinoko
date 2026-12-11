@@ -12,7 +12,7 @@ use hinoko_protocol::{MetricPoint, MetricRange, ServerSummary, VpnStatus};
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::{agents, auth, db, live, state::AppState, vpn::Vpn};
+use crate::{agents, auth, db, live, me, state::AppState, vpn::Vpn};
 
 /// Everything but `/auth/*` and `/agent` requires a session.
 pub fn router(state: AppState) -> Router<AppState> {
@@ -22,6 +22,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/servers/{id}/metrics", get(get_metrics))
         .route("/live", get(live::connect))
         .route("/vpn", get(vpn_status))
+        .merge(me::router())
         .route_layer(middleware::from_fn_with_state(state, auth::require_session));
     Router::new()
         .merge(protected)
@@ -143,11 +144,33 @@ mod tests {
             "/api/servers/00000000-0000-4000-8000-000000000001/metrics",
             "/api/live",
             "/api/vpn",
+            "/api/me",
+            "/api/me/sessions",
         ] {
             assert_eq!(
                 status_of("GET", uri).await,
                 StatusCode::UNAUTHORIZED,
                 "{uri}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn account_actions_require_a_session() {
+        for (method, uri) in [
+            ("PATCH", "/api/me"),
+            ("DELETE", "/api/me"),
+            ("POST", "/api/me/password"),
+            ("DELETE", "/api/me/sessions"),
+            (
+                "DELETE",
+                "/api/me/sessions/00000000-0000-4000-8000-000000000001",
+            ),
+        ] {
+            assert_eq!(
+                status_of(method, uri).await,
+                StatusCode::UNAUTHORIZED,
+                "{method} {uri}"
             );
         }
     }

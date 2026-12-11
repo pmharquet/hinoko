@@ -16,6 +16,19 @@ jobs:
   rust:
     name: Rust
     runs-on: ubuntu-latest
+    services:
+      # For the tests that need a database (marked `#[ignore]`, run with --include-ignored).
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -25,7 +38,9 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # Tests regenerate the TypeScript types under web/src/api/types via ts-rs.
-      - run: cargo test --workspace
+      - run: cargo test --workspace -- --include-ignored
+        env:
+          DATABASE_URL: postgres://postgres:test@localhost:5432/postgres
       - name: Check generated types are up to date
         run: |
           git diff --exit-code -- web/src/api/types || {

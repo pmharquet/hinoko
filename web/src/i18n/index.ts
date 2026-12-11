@@ -25,7 +25,7 @@ export const LOCALE_NAMES: Record<Locale, string> = {
 
 const STORAGE_KEY = 'hinoko:locale'
 
-const isLocale = (value: unknown): value is Locale => LOCALES.includes(value as Locale)
+export const isLocale = (value: unknown): value is Locale => LOCALES.includes(value as Locale)
 
 /** First supported locale among BCP 47 tags (exact match, then same language), else `en`. */
 export function matchLocale(tags: readonly string[]): Locale {

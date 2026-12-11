@@ -6,7 +6,6 @@ import { useAuth, useLogout, useUsername } from '../api/auth'
 import type { ServerSummary } from '../api/types'
 import { paletteShortcut } from '../lib/platform'
 import { Menu } from './Dropdown'
-import { LanguageSelect } from './LanguageSelect'
 import { NAV_SECTIONS, type NavItem } from './nav'
 import { PixelFlame } from './PixelFlame'
 import { TONE_HEX } from '../lib/tones'
@@ -102,12 +101,17 @@ export function Sidebar({ servers, open, onSearch }: { servers: ServerSummary[] 
       </div>
 
       <div className="flex shrink-0 flex-col gap-[6px] px-[14px] pb-6 pt-3">
-        <LanguageSelect className="mb-1 px-[10px] py-[6px] text-[11.5px] text-muted transition-colors duration-400 hover:bg-[#23252c] hover:text-fg" />
-        <div className="flex items-center gap-3 border-t border-line px-[10px] pt-3">
-          <span className="grid size-7 shrink-0 place-items-center rounded-full bg-line text-[10px]">
-            {username.slice(0, 2).toUpperCase()}
-          </span>
-          <p className="min-w-0 flex-1 truncate font-medium">{username}</p>
+        <div className="flex items-center gap-1 border-t border-line pt-3">
+          <Link
+            to="/profil"
+            className="flex min-w-0 flex-1 items-center gap-3 rounded-md px-[10px] py-1 transition-colors duration-400 hover:bg-[#23252c]"
+            activeProps={{ className: 'bg-line/60' }}
+          >
+            <span className="grid size-7 shrink-0 place-items-center rounded-full bg-line text-[10px]">
+              {username.slice(0, 2).toUpperCase()}
+            </span>
+            <span className="min-w-0 flex-1 truncate font-medium">{username}</span>
+          </Link>
           {auth?.kind === 'user' && (
             <button
               type="button"
@@ -115,7 +119,7 @@ export function Sidebar({ servers, open, onSearch }: { servers: ServerSummary[] 
               title={t('shell.signOut')}
               disabled={logout.isPending}
               onClick={() => logout.mutate()}
-              className="shrink-0 text-muted transition-colors hover:text-fg"
+              className="shrink-0 px-2 text-muted transition-colors hover:text-fg"
             >
               <LogOut className="size-4" />
             </button>

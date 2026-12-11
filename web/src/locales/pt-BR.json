@@ -23,7 +23,8 @@
     "network": "Rede e domínios",
     "backups": "Backups",
     "security": "Segurança",
-    "settings": "Configurações"
+    "settings": "Configurações",
+    "profile": "Perfil"
   },
   "navGroups": {
     "infrastructure": "Infraestrutura"
@@ -173,5 +174,58 @@
   "format": {
     "uptimeDays": "{{days}}\u00a0d {{hours}}\u00a0h {{minutes}}\u00a0min",
     "uptimeHours": "{{hours}}\u00a0h {{minutes}}\u00a0min"
+  },
+  "profile": {
+    "save": "Salvar",
+    "saved": "Salvo.",
+    "account": {
+      "title": "Conta",
+      "memberSince": "Membro desde {{date}}.",
+      "taken": "Este nome de usuário já está em uso.",
+      "invalid": "Digite um nome de usuário de 1 a 256 caracteres."
+    },
+    "preferences": {
+      "title": "Preferências de exibição",
+      "hint": "Valem em todos os seus dispositivos.",
+      "preview": "Prévia: {{value}}",
+      "timeZone": "Fuso horário",
+      "dateFormat": "Formato de data",
+      "timeFormat": "Formato de hora",
+      "browserZone": "O do navegador ({{zone}})",
+      "byLanguage": "Conforme o idioma ({{example}})",
+      "h24": "24 horas ({{example}})",
+      "h12": "12 horas ({{example}})"
+    },
+    "password": {
+      "title": "Senha",
+      "hint": "Ao alterá-la, todas as suas outras sessões são encerradas.",
+      "current": "Senha atual",
+      "new": "Nova senha",
+      "confirm": "Confirmar a nova senha",
+      "submit": "Alterar senha",
+      "changed": "Senha alterada. Suas outras sessões foram encerradas."
+    },
+    "sessions": {
+      "title": "Sessões",
+      "hint": "Dispositivos conectados à sua conta.",
+      "unknownDevice": "Dispositivo desconhecido",
+      "thisDevice": "Este dispositivo",
+      "details": "Entrou em {{created}} · ativo {{seen}} · expira em {{expires}}",
+      "signOut": "Encerrar",
+      "signOutOthers": "Encerrar todas as outras sessões"
+    },
+    "delete": {
+      "title": "Excluir conta",
+      "hint": "Exclui sua conta e encerra todas as sessões dela. Não é possível desfazer.",
+      "lastAccount": "Esta é a única conta do hub, por isso não pode ser excluída: o hub voltaria à configuração inicial, e qualquer pessoa com acesso a ele poderia assumi-lo.",
+      "confirm": "Digite {{username}} para confirmar",
+      "mismatch": "O nome de usuário não confere.",
+      "submit": "Excluir minha conta"
+    },
+    "errors": {
+      "tooMany": "Muitas senhas incorretas. Tente novamente em alguns minutos.",
+      "generic": "Algo deu errado ({{message}}).",
+      "wrongPassword": "Senha incorreta."
+    }
   }
 }
