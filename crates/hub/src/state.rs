@@ -11,7 +11,6 @@ use uuid::Uuid;
 #[derive(Clone)]
 pub struct AppState {
     pub db: PgPool,
-    pub agent_token: Arc<str>,
     /// Fan-out of live events to connected web clients.
     pub live: broadcast::Sender<LiveEvent>,
     /// Servers with an agent connected right now.
@@ -19,11 +18,10 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(db: PgPool, agent_token: String) -> Self {
+    pub fn new(db: PgPool) -> Self {
         let (live, _) = broadcast::channel(256);
         Self {
             db,
-            agent_token: agent_token.into(),
             live,
             online: Arc::default(),
         }

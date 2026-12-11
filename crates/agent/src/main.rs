@@ -2,8 +2,8 @@
 //!
 //! Configuration (environment):
 //! - `HINOKO_HUB_URL`: hub agent endpoint, e.g. `wss://hinoko.example.com/api/agent`
-//! - `HINOKO_AGENT_TOKEN`: shared secret, same value as on the hub
-//! - `HINOKO_SERVER_NAME`: name shown in the UI (defaults to the hostname)
+//! - `HINOKO_AGENT_TOKEN`: this server's own token, issued by `hinoko-hub token create`
+//! - `HINOKO_SERVER_NAME`: informational only, the hub names the server after its token
 
 mod collector;
 
