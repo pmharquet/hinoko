@@ -8,11 +8,12 @@ mod db;
 mod live;
 mod state;
 mod tokens;
+mod vpn;
 
-use std::{env, net::SocketAddr, path::PathBuf, time::Duration};
+use std::{env, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 
 use anyhow::{Context, bail};
-use axum::{Router, routing::get};
+use axum::{Router, middleware, routing::get};
 use clap::Parser;
 use sqlx::postgres::PgPoolOptions;
 use tower_http::{
@@ -43,6 +44,7 @@ async fn main() -> anyhow::Result<()> {
         .context("HINOKO_BIND is not a valid socket address")?;
     let secure_cookie = env_flag("HINOKO_SECURE_COOKIE")?;
     let web_dir = PathBuf::from(env::var("HINOKO_WEB_DIR").unwrap_or_else(|_| "web/dist".into()));
+    let vpn_config = vpn::Config::from_env(bind.port())?;
 
     let pool = PgPoolOptions::new()
         .max_connections(10)
@@ -55,36 +57,56 @@ async fn main() -> anyhow::Result<()> {
         .await
         .context("migrations failed")?;
 
-    if let Some(Command::Token(command)) = cli.command {
-        return cli::run_token(&pool, command).await;
+    match cli.command {
+        Some(Command::Token(command)) => {
+            return cli::run_token(&pool, command, vpn_config.as_ref()).await;
+        }
+        Some(Command::Vpn(command)) => {
+            return cli::run_vpn(&pool, command, vpn_config.as_ref()).await;
+        }
+        None => {}
     }
 
-    let state = AppState::new(pool, secure_cookie);
+    let vpn = match vpn_config {
+        Some(config) => Some(vpn::start(pool.clone(), config).await?),
+        None => None,
+    };
+    let vpn_only = vpn
+        .as_ref()
+        .filter(|v| v.config.only)
+        .map(|v| Arc::new(v.config.clone()));
+    let state = AppState::new(pool, secure_cookie).with_vpn(vpn);
     tokio::spawn(prune_expired(state.clone()));
 
     let spa = ServeDir::new(&web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
-    let app = Router::new()
+    let mut app = Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .nest("/api", api::router(state.clone()))
-        .fallback_service(spa)
-        .layer(TraceLayer::new_for_http())
-        .with_state(state);
+        .fallback_service(spa);
+    if let Some(config) = vpn_only {
+        app = app.layer(middleware::from_fn_with_state(config, vpn::require_tunnel));
+    }
+    let app = app.layer(TraceLayer::new_for_http()).with_state(state);
 
     let listener = tokio::net::TcpListener::bind(bind).await?;
     tracing::info!(%bind, "hub listening");
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await?;
     Ok(())
 }
 
 /// Boolean environment variable: unset or empty is false.
 fn env_flag(name: &str) -> anyhow::Result<bool> {
-    match env::var(name)
-        .unwrap_or_default()
-        .to_ascii_lowercase()
-        .as_str()
-    {
+    parse_flag(name, &env::var(name).unwrap_or_default())
+}
+
+/// Value of the boolean variable `name`: empty is false.
+pub(crate) fn parse_flag(name: &str, value: &str) -> anyhow::Result<bool> {
+    match value.trim().to_ascii_lowercase().as_str() {
         "" | "0" | "false" => Ok(false),
         "1" | "true" => Ok(true),
         other => bail!("{name} must be true or false, got {other:?}"),

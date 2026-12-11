@@ -3,7 +3,10 @@
 use clap::{Parser, Subcommand};
 use sqlx::PgPool;
 
-use crate::tokens;
+use crate::{
+    tokens,
+    vpn::{self, store::PeerKind},
+};
 
 #[derive(Parser)]
 #[command(name = "hinoko-hub", version, about)]
@@ -17,21 +20,45 @@ pub enum Command {
     /// Manage the agent tokens (one per server).
     #[command(subcommand)]
     Token(TokenCommand),
+    /// Manage the VPN (only with HINOKO_VPN=true).
+    #[command(subcommand)]
+    Vpn(VpnCommand),
 }
 
 #[derive(Subcommand)]
 pub enum TokenCommand {
-    /// Issue the token of a new server and print it once.
+    /// Issue the token of a new server and print it once (with its VPN config in VPN mode).
     Create { server_name: String },
     /// List tokens (the tokens themselves are never stored).
     List,
-    /// Revoke a server's token; its agent is disconnected within seconds.
+    /// Revoke a server's token (and remove its VPN peer); its agent is disconnected within seconds.
     Revoke { server_name: String },
-    /// Replace a server's token with a new one, printed once.
+    /// Replace a server's token with a new one, printed once (with new VPN keys in VPN mode).
     Rotate { server_name: String },
 }
 
-pub async fn run_token(db: &PgPool, command: TokenCommand) -> anyhow::Result<()> {
+#[derive(Subcommand)]
+pub enum VpnCommand {
+    /// VPN peers that are not servers: admin machines reaching the UI.
+    #[command(subcommand)]
+    Peer(PeerCommand),
+}
+
+#[derive(Subcommand)]
+pub enum PeerCommand {
+    /// Add a device and print its WireGuard config once.
+    Add { name: String },
+    /// Remove a device; its tunnel stops within seconds.
+    Remove { name: String },
+    /// List every peer, servers included.
+    List,
+}
+
+pub async fn run_token(
+    db: &PgPool,
+    command: TokenCommand,
+    vpn: Option<&vpn::Config>,
+) -> anyhow::Result<()> {
     match command {
         TokenCommand::Create { server_name } => {
             let name = valid_name(&server_name)?;
@@ -43,6 +70,9 @@ pub async fn run_token(db: &PgPool, command: TokenCommand) -> anyhow::Result<()>
                 anyhow::bail!("{name} already has a token; use `token rotate {name}`");
             }
             print_token(name, &token);
+            if let Some(vpn) = vpn {
+                print_server_peer(db, vpn, name).await?;
+            }
         }
         TokenCommand::List => {
             let all = tokens::list(db).await?;
@@ -73,6 +103,10 @@ pub async fn run_token(db: &PgPool, command: TokenCommand) -> anyhow::Result<()>
                 anyhow::bail!("{name} has no active token");
             }
             println!("Token of {name} revoked; its agent will be disconnected within seconds.");
+            // Whether VPN mode is on now or not: a revoked server keeps no tunnel.
+            if vpn::store::remove(db, name, PeerKind::Server).await? {
+                println!("Its VPN peer is removed too.");
+            }
         }
         TokenCommand::Rotate { server_name } => {
             let name = valid_name(&server_name)?;
@@ -82,9 +116,91 @@ pub async fn run_token(db: &PgPool, command: TokenCommand) -> anyhow::Result<()>
             }
             print_token(name, &token);
             println!("The previous token no longer works; update the agent with the new one.");
+            if let Some(vpn) = vpn {
+                print_server_peer(db, vpn, name).await?;
+                println!(
+                    "The previous VPN keys no longer work; replace the config on that server."
+                );
+            }
         }
     }
     Ok(())
+}
+
+pub async fn run_vpn(
+    db: &PgPool,
+    command: VpnCommand,
+    vpn: Option<&vpn::Config>,
+) -> anyhow::Result<()> {
+    let VpnCommand::Peer(command) = command;
+    match command {
+        PeerCommand::Add { name } => {
+            let Some(vpn) = vpn else {
+                anyhow::bail!("VPN mode is off: set HINOKO_VPN=true (see README)");
+            };
+            let name = valid_name(&name)?;
+            if vpn::store::exists(db, name).await? {
+                anyhow::bail!("a VPN peer named {name} already exists");
+            }
+            let peer = vpn::issue_peer(db, vpn, name, PeerKind::Device).await?;
+            print_peer_conf(vpn, name, &peer);
+            println!(
+                "Import it in the WireGuard app of that device, then open http://{}:{}.",
+                vpn.address.addr, vpn.http_port
+            );
+        }
+        PeerCommand::Remove { name } => {
+            let name = valid_name(&name)?;
+            if !vpn::store::remove(db, name, PeerKind::Device).await? {
+                anyhow::bail!(
+                    "no device peer named {name} (a server's peer goes away with `token revoke`)"
+                );
+            }
+            println!("Peer {name} removed; its tunnel stops within seconds.");
+        }
+        PeerCommand::List => {
+            let peers = vpn::store::peers(db).await?;
+            if peers.is_empty() {
+                println!("No VPN peers.");
+            }
+            for p in peers {
+                println!(
+                    "{:<24} {:<7} {:<15} created {}",
+                    p.name,
+                    p.kind,
+                    p.address,
+                    p.created_at.format("%F %T UTC")
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn print_server_peer(db: &PgPool, vpn: &vpn::Config, name: &str) -> anyhow::Result<()> {
+    let peer = vpn::issue_peer(db, vpn, name, PeerKind::Server).await?;
+    print_peer_conf(vpn, name, &peer);
+    println!(
+        "Then point its agent at the hub through the tunnel:\n  HINOKO_HUB_URL=ws://{}:{}/api/agent",
+        vpn.address.addr, vpn.http_port
+    );
+    Ok(())
+}
+
+fn print_peer_conf(vpn: &vpn::Config, name: &str, peer: &vpn::IssuedPeer) {
+    println!(
+        "\nWireGuard config for {name}, tunnel address {} (shown only once, it holds the private key):\n",
+        peer.address
+    );
+    println!("{}", peer.conf);
+    if vpn.endpoint.is_none() {
+        println!(
+            "HINOKO_VPN_ENDPOINT is not set: replace the Endpoint placeholder with the hub's public host and UDP port."
+        );
+    }
+    println!(
+        "On a Linux host: save it as /etc/wireguard/hinoko.conf, then `systemctl enable --now wg-quick@hinoko`."
+    );
 }
 
 fn valid_name(name: &str) -> anyhow::Result<&str> {
@@ -124,6 +240,21 @@ mod tests {
             Some(Command::Token(TokenCommand::List))
         ));
         assert!(Cli::try_parse_from(["hinoko-hub", "token", "revoke"]).is_err());
+    }
+
+    #[test]
+    fn parses_vpn_peer_commands() {
+        let cli = Cli::parse_from(["hinoko-hub", "vpn", "peer", "add", "laptop"]);
+        assert!(matches!(
+            cli.command,
+            Some(Command::Vpn(VpnCommand::Peer(PeerCommand::Add { name }))) if name == "laptop"
+        ));
+        let cli = Cli::parse_from(["hinoko-hub", "vpn", "peer", "list"]);
+        assert!(matches!(
+            cli.command,
+            Some(Command::Vpn(VpnCommand::Peer(PeerCommand::List)))
+        ));
+        assert!(Cli::try_parse_from(["hinoko-hub", "vpn", "peer", "remove"]).is_err());
     }
 
     #[test]
