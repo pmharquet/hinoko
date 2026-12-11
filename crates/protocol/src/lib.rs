@@ -75,6 +75,11 @@ pub struct ServerSummary {
     pub online: bool,
     pub last_seen: DateTime<Utc>,
     pub latest: Option<MetricSample>,
+    /// Whether the server's WireGuard tunnel to the hub is up (recent
+    /// handshake). Absent when VPN mode is off or the server has no peer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tunnel_up: Option<bool>,
 }
 
 /// One bucket of aggregated metrics, used by charts.
@@ -154,6 +159,18 @@ pub struct AuthStatus {
 pub struct Credentials {
     pub username: String,
     pub password: String,
+}
+
+/// Answer of `GET /api/vpn`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct VpnStatus {
+    /// The hub runs its embedded WireGuard interface.
+    pub enabled: bool,
+    /// The hub refuses requests that do not come through the tunnel.
+    pub vpn_only: bool,
+    /// The hub's address inside the tunnel, when enabled.
+    pub hub_address: Option<String>,
 }
 
 #[cfg(test)]

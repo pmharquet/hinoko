@@ -4,4 +4,9 @@ import type { MetricSample } from "./MetricSample";
 /**
  * A server as listed by the hub API.
  */
-export type ServerSummary = { id: string, name: string, hostname: string, os: string, ip: string | null, cpu_cores: number, memory_total: number, disk_total: number, agent_version: string, online: boolean, last_seen: string, latest: MetricSample | null, };
+export type ServerSummary = { id: string, name: string, hostname: string, os: string, ip: string | null, cpu_cores: number, memory_total: number, disk_total: number, agent_version: string, online: boolean, last_seen: string, latest: MetricSample | null, 
+/**
+ * Whether the server's WireGuard tunnel to the hub is up (recent
+ * handshake). Absent when VPN mode is off or the server has no peer.
+ */
+tunnel_up?: boolean, };

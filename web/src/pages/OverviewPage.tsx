@@ -12,6 +12,7 @@ import { ServerCard } from '../overview/ServerCard'
 import { HubError } from '../components/HubError'
 import { PixelFlame } from '../components/PixelFlame'
 import { Rise } from '../components/Rise'
+import { VpnIndicator } from '../components/VpnBadge'
 
 export function OverviewPage() {
   const { data: servers, isPending, isError, isFetching, refetch } = useServers()
@@ -67,6 +68,7 @@ export function OverviewPage() {
           <PixelFlame color={TONE_HEX[server.online ? 'ok' : 'panne']} />
           Agent v{server.agent_version} {server.online ? 'connecté' : 'déconnecté'}
           <span>· Actualisation toutes les 5 secondes</span>
+          <VpnIndicator />
         </p>
         <p>{`${servers.length} serveur${servers.length > 1 ? 's' : ''}`}</p>
       </footer>

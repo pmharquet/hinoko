@@ -8,7 +8,7 @@ export function HubError({ onRetry, retrying }: { onRetry: () => void; retrying:
       <PixelFlame color={TONE_HEX.panne} scale={4} />
       <h1 className="text-[20px] font-semibold">Hub injoignable</h1>
       <p className="text-balance text-muted">
-        Impossible de joindre le hub Hinoko. Vérifie qu’il est démarré et accessible, puis réessaie.
+        Impossible de joindre le hub hinoko. Vérifie qu’il est démarré et accessible, puis réessaie.
       </p>
       <button
         type="button"
