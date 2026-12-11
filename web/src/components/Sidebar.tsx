@@ -3,9 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronsUpDown, LogOut, Search, Settings } from 'lucide-react'
 import { useAuth, useLogout, useUsername } from '../api/auth'
 import type { ServerSummary } from '../api/types'
-import { formatAgo } from '../lib/format'
 import { paletteShortcut } from '../lib/platform'
-import { useNow } from '../lib/useNow'
 import { Menu } from './Dropdown'
 import { NAV_SECTIONS, type NavItem } from './nav'
 import { PixelFlame } from './PixelFlame'
@@ -106,10 +104,7 @@ export function Sidebar({ servers, open, onSearch }: { servers: ServerSummary[] 
           <span className="grid size-7 shrink-0 place-items-center rounded-full bg-line text-[10px]">
             {username.slice(0, 2).toUpperCase()}
           </span>
-          <div className="min-w-0 flex-1">
-            <p className="truncate font-medium">{username}</p>
-            <SyncStatus servers={servers} />
-          </div>
+          <p className="min-w-0 flex-1 truncate font-medium">{username}</p>
           {auth?.kind === 'user' && (
             <button
               type="button"
@@ -142,31 +137,5 @@ function NavLink({ item, count }: { item: NavItem; count?: number }) {
       <span className="flex-1">{item.label}</span>
       {count !== undefined && <span className="text-[10.5px] text-muted">{count}</span>}
     </Link>
-  )
-}
-
-/** One line under the account name: last sync, or how many servers are offline. */
-function SyncStatus({ servers = [] }: { servers: ServerSummary[] | undefined }) {
-  const now = useNow()
-  const offline = servers.filter((s) => !s.online).length
-  const lastSync = servers
-    .map((s) => s.latest?.ts ?? s.last_seen)
-    .sort()
-    .at(-1)
-  const ok = offline === 0 && lastSync !== undefined
-  const text = !lastSync
-    ? 'Aucun agent connecté'
-    : offline > 0
-      ? `${offline} serveur${offline > 1 ? 's' : ''} hors ligne`
-      : `Synchro ${formatAgo(lastSync, now)}`
-
-  return (
-    <p
-      title={ok ? 'Tous les systèmes actifs' : text}
-      className={`flex items-center gap-[6px] text-[11px] ${ok ? 'text-muted' : 'text-attention'}`}
-    >
-      <span className={`size-[6px] shrink-0 rounded-full ${ok ? 'bg-ok' : 'bg-attention'}`} />
-      <span className="truncate">{text}</span>
-    </p>
   )
 }
