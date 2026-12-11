@@ -131,6 +131,31 @@ pub enum LiveEvent {
     },
 }
 
+/// The signed-in user, as shown by the web UI.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct UserInfo {
+    pub username: String,
+}
+
+/// Answer of `GET /api/auth/status`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct AuthStatus {
+    /// No account exists yet: the first-run setup form must be shown.
+    pub setup_required: bool,
+    /// The user behind the session cookie, if any.
+    pub user: Option<UserInfo>,
+}
+
+/// Body of `POST /api/auth/setup` and `POST /api/auth/login`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct Credentials {
+    pub username: String,
+    pub password: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
