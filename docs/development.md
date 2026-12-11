@@ -1,0 +1,43 @@
+# Development
+
+Requirements: Docker. Rust stable and Node 22 only to run the checks locally.
+
+## Run
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --watch
+```
+
+Everything runs in Docker with live reload; no image is rebuilt on code changes.
+
+- **web**: Vite on http://localhost:5173 with hot module reload, proxying `/api` to the hub.
+- **hub** and **agent**: `cargo run` in a Rust image. A change in their crate is synced into the container, which rebuilds incrementally and restarts (about 4 s). Cargo's target dir is kept in a volume per service, so only the first start compiles everything.
+- The agent reports as server `dev`, with a token rotated at each start.
+- A change in `crates/protocol` regenerates the TypeScript types in `web/src/api/types`.
+- A change to `Cargo.lock` or `web/package-lock.json` rebuilds the matching image.
+
+Ctrl+C stops the stack; `docker compose up -d --build` goes back to the production images.
+
+## Checks
+
+The same as the CI:
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace          # also regenerates web/src/api/types
+npm --prefix web run lint
+npm --prefix web run build
+```
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `crates/hub` | Axum server: REST API, WebSockets, auth, metrics storage, CLI, VPN |
+| `crates/hub/migrations` | SQLx migrations, applied at start; never edit an applied one |
+| `crates/agent` | collects facts and metrics with sysinfo, streams them to the hub |
+| `crates/protocol` | types shared by hub and agent, exported to TypeScript with ts-rs |
+| `web/src` | React app: `api/` client and generated types, `pages/`, `overview/`, `components/` |
+
+Contribution workflow and project rules: [AGENTS.md](../AGENTS.md).

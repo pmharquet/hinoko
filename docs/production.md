@@ -1,6 +1,6 @@
 # Running hinoko in production
 
-This guide installs hinoko on a Linux server (a VPS for instance), puts it behind HTTPS, connects other servers, and covers updates and backups. The [README](../README.md) describes the architecture and every setting.
+This guide installs hinoko on a Linux server (a VPS for instance), puts it behind HTTPS, connects other servers, and covers updates and backups. Every setting is listed in [Configuration](configuration.md).
 
 ## How it fits together
 
@@ -89,11 +89,11 @@ docker run -d --name hinoko-agent --restart unless-stopped --pid host \
   hinoko-agent
 ```
 
-The server appears in the UI within seconds. `token list`, `token revoke <server>` and `token rotate <server>` manage the tokens (see the README).
+The server appears in the UI within seconds. `token list`, `token revoke <server>` and `token rotate <server>` manage the tokens (see [Configuration](configuration.md#tokens)).
 
 ## VPN mode
 
-With VPN mode the hub runs a WireGuard interface; servers and your own devices reach it through the tunnel, and with `HINOKO_VPN_ONLY=true` the hub silently drops every connection from outside it. The [README](../README.md#vpn-mode-optional) explains every setting; in short:
+With VPN mode the hub runs a WireGuard interface; servers and your own devices reach it through the tunnel, and with `HINOKO_VPN_ONLY=true` the hub silently drops every connection from outside it. [VPN mode](vpn.md) explains how it works; in short:
 
 1. In `.env`: `HINOKO_VPN_ENDPOINT=hinoko.example.com:51820` (the public address of the UDP port) and, for VPN only, `HINOKO_VPN_ONLY=true`. Keep `HINOKO_PORT=127.0.0.1:8080`. VPN only and the reverse proxy do not mix (the proxy's connections do not come through the tunnel): in that setup, skip Caddy and close `80`/`443`.
 2. Every command now takes the VPN compose file too. To save typing, put it in `.env`: `COMPOSE_FILE=docker-compose.yml:docker-compose.vpn.yml`, then plain `docker compose …` uses both files.

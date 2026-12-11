@@ -1,5 +1,5 @@
 # Hub + Postgres + an agent watching the machine that runs them.
-# Other servers only run the agent, pointed at this hub (see README).
+# Other servers only run the agent, pointed at this hub (see docs/production.md).
 name: hinoko
 
 services:
@@ -42,7 +42,7 @@ services:
     restart: unless-stopped
     environment:
       HINOKO_HUB_URL: ws://hub:8080/api/agent
-      # Issued by `docker compose run --rm hub token create local` (see README).
+      # Issued by `docker compose run --rm hub token create local` (see README, "Quick start").
       HINOKO_AGENT_TOKEN: ${HINOKO_AGENT_TOKEN:-}
       HINOKO_SERVER_NAME: ${HINOKO_SERVER_NAME:-local}
       RUST_LOG: ${RUST_LOG:-info}

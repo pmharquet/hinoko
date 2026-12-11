@@ -4,7 +4,7 @@
 #   docker compose -f docker-compose.yml -f docker-compose.vpn.yml up -d
 #
 # Open the UDP port (HINOKO_VPN_LISTEN_PORT, 51820 by default) on the hub's
-# firewall, and set HINOKO_VPN_ENDPOINT in .env. See README, "VPN mode".
+# firewall, and set HINOKO_VPN_ENDPOINT in .env. See docs/vpn.md.
 
 services:
   hub:
