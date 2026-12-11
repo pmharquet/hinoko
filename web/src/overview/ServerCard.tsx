@@ -54,10 +54,9 @@ export function ServerCard({
       </div>
 
       {/* Below `xl` the facts drop to a second row under the name. */}
-      {/* With VPN mode on, the tunnel state is a fourth column, so the grid keeps its rows. */}
-      <div
-        className={`col-span-3 row-start-2 grid grid-cols-2 gap-4 xl:col-span-1 xl:col-start-3 xl:row-start-1 ${server.tunnel_up === undefined ? 'sm:grid-cols-3' : 'sm:grid-cols-4'}`}
-      >
+      {/* Phones: an aligned 2-column grid. Wider: one row, each fact as wide as its
+          content and the space between them equal (also with VPN mode's fourth fact). */}
+      <div className="col-span-3 row-start-2 grid grid-cols-2 gap-4 sm:flex sm:justify-between sm:gap-6 xl:col-span-1 xl:col-start-3 xl:row-start-1">
         <Fact label="Hôte" value={server.hostname} />
         <Fact label="Configuration" value={`${server.cpu_cores} vCPU / ${Math.round(toGb(server.memory_total))} Go RAM`} />
         <Fact label="Uptime" value={server.latest ? formatUptime(server.latest.uptime_secs) : '—'} />
