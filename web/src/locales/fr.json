@@ -186,7 +186,7 @@
     },
     "preferences": {
       "title": "Préférences d’affichage",
-      "hint": "Enregistrées sur ton compte, elles te suivent sur tous tes appareils. Les dates sont stockées en UTC et converties à l’affichage.",
+      "hint": "Elles te suivent sur tous tes appareils.",
       "preview": "Aperçu\u00a0: {{value}}",
       "timeZone": "Fuseau horaire",
       "dateFormat": "Format de date",

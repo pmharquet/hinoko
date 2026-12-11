@@ -186,7 +186,7 @@
     },
     "preferences": {
       "title": "Anzeigeeinstellungen",
-      "hint": "Sie werden in deinem Konto gespeichert und gelten auf all deinen Geräten. Datumsangaben werden in UTC gespeichert und für die Anzeige umgerechnet.",
+      "hint": "Sie gelten auf all deinen Geräten.",
       "preview": "Vorschau: {{value}}",
       "timeZone": "Zeitzone",
       "dateFormat": "Datumsformat",

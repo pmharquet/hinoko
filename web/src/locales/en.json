@@ -186,7 +186,7 @@
     },
     "preferences": {
       "title": "Display preferences",
-      "hint": "Saved on your account, they follow you on every device. Dates are stored in UTC and converted for display.",
+      "hint": "They follow you on every device.",
       "preview": "Preview: {{value}}",
       "timeZone": "Time zone",
       "dateFormat": "Date format",

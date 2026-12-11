@@ -173,10 +173,7 @@ function PreferencesSection({ preferences }: { preferences: Preferences }) {
     dateTimeFormats(locale, { time_zone: 'UTC', date_format: null, time_format: null, ...prefs })
 
   return (
-    <Section
-      title={t('profile.preferences.title')}
-      hint={`${t('profile.preferences.hint')} ${t('profile.preferences.preview', { value: format.dateTime(now) })}`}
-    >
+    <Section title={t('profile.preferences.title')} hint={t('profile.preferences.hint')}>
       <div className="grid max-w-[560px] gap-4 sm:grid-cols-2">
         <Setting label={t('language.label')}>
           <LanguageSelect className={SETTING} />
@@ -226,6 +223,7 @@ function PreferencesSection({ preferences }: { preferences: Preferences }) {
           />
         </Setting>
       </div>
+      <p className="text-[12px] text-muted">{t('profile.preferences.preview', { value: format.dateTime(now) })}</p>
       <Outcome error={errorText(save.error)} />
     </Section>
   )

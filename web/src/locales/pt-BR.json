@@ -186,7 +186,7 @@
     },
     "preferences": {
       "title": "Preferências de exibição",
-      "hint": "Ficam salvas na sua conta e acompanham você em todos os dispositivos. As datas são armazenadas em UTC e convertidas na exibição.",
+      "hint": "Valem em todos os seus dispositivos.",
       "preview": "Prévia: {{value}}",
       "timeZone": "Fuso horário",
       "dateFormat": "Formato de data",

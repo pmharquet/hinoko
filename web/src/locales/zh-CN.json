@@ -181,7 +181,7 @@
     },
     "preferences": {
       "title": "显示偏好",
-      "hint": "保存在你的账户中，在所有设备上同步生效。日期以 UTC 存储，显示时再进行换算。",
+      "hint": "在你的所有设备上生效。",
       "preview": "预览：{{value}}",
       "timeZone": "时区",
       "dateFormat": "日期格式",
