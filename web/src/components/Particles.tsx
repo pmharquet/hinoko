@@ -78,7 +78,8 @@ export function Particles({ className }: { className?: string }) {
     gl.useProgram(program)
 
     // One triangle covering the viewport.
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
+    const buffer = gl.createBuffer()
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
     const pos = gl.getAttribLocation(program, 'a_pos')
     gl.enableVertexAttribArray(pos)
@@ -112,7 +113,10 @@ export function Particles({ className }: { className?: string }) {
     return () => {
       cancelAnimationFrame(frame)
       observer.disconnect()
-      gl.getExtension('WEBGL_lose_context')?.loseContext()
+      // Free GPU objects but keep the context: React may mount again on the
+      // same canvas (StrictMode), and a lost context cannot compile shaders.
+      gl.deleteBuffer(buffer)
+      gl.deleteProgram(program)
     }
   }, [])
 
