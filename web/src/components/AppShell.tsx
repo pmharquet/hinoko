@@ -61,7 +61,7 @@ export function AppShell() {
       <main className="relative min-w-0 flex-1 overflow-clip">
         <Particles className="pointer-events-none absolute inset-x-0 top-0 h-[420px] w-full opacity-45 [filter:hue-rotate(-12deg)_saturate(2.6)_sepia(1)] [mask-image:linear-gradient(180deg,#000,transparent)]" />
         <div className="relative">
-          <Topbar servers={servers} menuOpen={menuOpen} onToggleMenu={() => setMenuOpen(!menuOpen)} />
+          <Topbar servers={servers} failed={isError} menuOpen={menuOpen} onToggleMenu={() => setMenuOpen(!menuOpen)} />
           <div className="mx-auto max-w-[1220px]">
             <Outlet />
           </div>

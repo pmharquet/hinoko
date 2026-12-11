@@ -28,11 +28,6 @@ export function OverviewPage() {
       <h1 className="text-[26px] leading-[1.3] font-semibold">
         {greeting()} {username}
       </h1>
-      {server && (
-        <p className="mt-2 text-[11px] text-muted">
-          Tout brûle bien depuis {Math.floor((server.latest?.uptime_secs ?? 0) / 86_400)} jours.
-        </p>
-      )}
     </Rise>
   )
 
