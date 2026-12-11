@@ -76,7 +76,7 @@ Requirements on the hub machine: a Linux kernel with WireGuard (5.6+, or `modpro
    docker compose -f docker-compose.yml -f docker-compose.vpn.yml run --rm hub token create production-02
    ```
 
-   In VPN mode `token create` (and `token rotate`) also allocates the server a tunnel address and prints a ready-to-use WireGuard config, once (only its public key is stored). `token revoke` removes the peer as well.
+   In VPN mode `token create` (and `token rotate`) also allocates the server a tunnel address and prints a ready-to-use WireGuard config, once (only its public key is stored). `token revoke` removes the peer as well. The bundled local agent reaches the hub over an internal Docker network instead, so issue its token with `token create local --no-vpn`.
 3. On that server, install `wireguard-tools`, save the config as `/etc/wireguard/hinoko.conf` and run `systemctl enable --now wg-quick@hinoko`. Only the hub's tunnel address is routed through the tunnel. Then run the agent against the hub's tunnel address (the container's port `8080`, whatever `HINOKO_PORT` is):
 
    ```sh
@@ -97,7 +97,7 @@ Requirements on the hub machine: a Linux kernel with WireGuard (5.6+, or `modpro
 
 Peers added or removed by the CLI are applied by the running hub within 5 s, and all of them are applied again at each start. The UI shows *VPN actif* in the overview footer and, on each server, whether its tunnel is up (a handshake in the last 3 minutes).
 
-**Tunnel only.** With `HINOKO_VPN_ONLY=true` the hub answers `403` to UI, API and agent requests whose source address is not in the tunnel subnet, except loopback and the networks in `HINOKO_VPN_ALLOW` (the VPN compose file sets it to the internal network of the bundled local agent; keep that network in the list if you change it). The check is on the TCP peer address: a reverse proxy in front of the hub would have to reach it through an allowed network. To stop listening on the public interface altogether, also publish the HTTP port on loopback only with `HINOKO_PORT=127.0.0.1:8080`.
+**Tunnel only.** With `HINOKO_VPN_ONLY=true` the hub answers `403` to UI, API and agent requests whose source address is not in the tunnel subnet, except loopback and the networks in `HINOKO_VPN_ALLOW` (the VPN compose file sets it to `HINOKO_VPN_LOCAL_SUBNET`, `10.199.73.0/29`, the internal network of the bundled local agent; keep that network in the list if you set it). The check is on the TCP peer address: a reverse proxy in front of the hub would have to reach it through an allowed network. To stop listening on the public interface altogether, also publish the HTTP port on loopback only with `HINOKO_PORT=127.0.0.1:8080`.
 
 **Turning it off.** Start the stack without `-f docker-compose.vpn.yml` (`docker compose up -d`). The hub then runs without the interface, ignores the stored peers and listens as before; switch the agents back to the public URL first. Peers and the hub key stay in the database (`vpn_peers`, `vpn_hub`) for when it is turned on again; close the UDP port.
 
@@ -144,6 +144,7 @@ npm --prefix web run build
 | `HINOKO_VPN_ENDPOINT` | hub CLI | public `host:port` written into peer configs |
 | `HINOKO_VPN_ONLY` | hub | `false`; `true` refuses requests from outside the tunnel |
 | `HINOKO_VPN_ALLOW` | hub | extra CIDRs let through in VPN-only mode, comma-separated |
+| `HINOKO_VPN_LOCAL_SUBNET` | `docker-compose.vpn.yml` | `10.199.73.0/29`, network between the hub and the bundled agent |
 
 ## Security status
 
