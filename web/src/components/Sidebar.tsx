@@ -6,7 +6,6 @@ import { useAuth, useLogout, useUsername } from '../api/auth'
 import type { ServerSummary } from '../api/types'
 import { paletteShortcut } from '../lib/platform'
 import { Menu } from './Dropdown'
-import { LanguageSelect } from './LanguageSelect'
 import { NAV_SECTIONS, type NavItem } from './nav'
 import { PixelFlame } from './PixelFlame'
 import { TONE_HEX } from '../lib/tones'
@@ -102,7 +101,6 @@ export function Sidebar({ servers, open, onSearch }: { servers: ServerSummary[] 
       </div>
 
       <div className="flex shrink-0 flex-col gap-[6px] px-[14px] pb-6 pt-3">
-        <LanguageSelect className="mb-1 px-[10px] py-[6px] text-[11.5px] text-muted transition-colors duration-400 hover:bg-[#23252c] hover:text-fg" />
         <div className="flex items-center gap-1 border-t border-line pt-3">
           <Link
             to="/profil"
