@@ -2,14 +2,17 @@
 
 mod agents;
 mod api;
+mod cli;
 mod db;
 mod live;
 mod state;
+mod tokens;
 
 use std::{env, net::SocketAddr, path::PathBuf, time::Duration};
 
-use anyhow::{Context, bail};
+use anyhow::Context;
 use axum::{Router, routing::get};
+use clap::Parser;
 use sqlx::postgres::PgPoolOptions;
 use tower_http::{
     services::{ServeDir, ServeFile},
@@ -17,7 +20,10 @@ use tower_http::{
 };
 use tracing_subscriber::EnvFilter;
 
-use crate::state::AppState;
+use crate::{
+    cli::{Cli, Command},
+    state::AppState,
+};
 
 /// Metrics older than this are deleted.
 const RETENTION: chrono::Duration = chrono::Duration::days(8);
@@ -29,10 +35,7 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let database_url = env::var("DATABASE_URL").context("DATABASE_URL is not set")?;
-    let agent_token = env::var("HINOKO_AGENT_TOKEN").unwrap_or_default();
-    if agent_token.len() < 16 {
-        bail!("HINOKO_AGENT_TOKEN must be set to at least 16 characters");
-    }
+    let cli = Cli::parse();
     let bind: SocketAddr = env::var("HINOKO_BIND")
         .unwrap_or_else(|_| "0.0.0.0:8080".into())
         .parse()
@@ -50,7 +53,11 @@ async fn main() -> anyhow::Result<()> {
         .await
         .context("migrations failed")?;
 
-    let state = AppState::new(pool, agent_token);
+    if let Some(Command::Token(command)) = cli.command {
+        return cli::run_token(&pool, command).await;
+    }
+
+    let state = AppState::new(pool);
     tokio::spawn(prune_metrics(state.clone()));
 
     let spa = ServeDir::new(&web_dir).fallback(ServeFile::new(web_dir.join("index.html")));

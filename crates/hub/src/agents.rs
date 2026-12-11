@@ -1,7 +1,8 @@
 //! WebSocket endpoint agents connect to.
 //!
-//! Protocol: the agent authenticates with `Authorization: Bearer <token>`,
-//! sends one `hello` message, then a `metrics` message per sample.
+//! Protocol: the agent authenticates with `Authorization: Bearer <token>`, its
+//! own per-server token (see `tokens`), then sends one `hello` message, then a
+//! `metrics` message per sample.
 
 use axum::{
     extract::{
@@ -13,27 +14,43 @@ use axum::{
 };
 use futures_util::StreamExt;
 use hinoko_protocol::{AgentMessage, LiveEvent};
+use std::time::Duration;
+
 use uuid::Uuid;
 
-use crate::{db, state::AppState};
+use crate::{
+    db,
+    state::AppState,
+    tokens::{self, Grant},
+};
+
+/// How often a live connection checks that its token is still valid.
+const REVALIDATE_EVERY: Duration = Duration::from_secs(3);
 
 pub async fn connect(
     State(state): State<AppState>,
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
-    let token = headers
+    let Some(token) = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "));
-    if !token.is_some_and(|t| constant_time_eq(t.as_bytes(), state.agent_token.as_bytes())) {
+        .and_then(tokens::from_bearer)
+    else {
         return StatusCode::UNAUTHORIZED.into_response();
+    };
+    match tokens::authenticate(&state.db, token).await {
+        Ok(Some(grant)) => ws.on_upgrade(move |socket| handle(socket, state, grant)),
+        Ok(None) => StatusCode::UNAUTHORIZED.into_response(),
+        Err(err) => {
+            tracing::error!(%err, "cannot check agent token");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
     }
-    ws.on_upgrade(move |socket| handle(socket, state))
 }
 
-async fn handle(mut socket: WebSocket, state: AppState) {
-    let server_id = match wait_hello(&mut socket, &state).await {
+async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
+    let server_id = match wait_hello(&mut socket, &state, &grant).await {
         Ok(id) => id,
         Err(err) => {
             tracing::warn!(%err, "agent handshake failed");
@@ -46,7 +63,26 @@ async fn handle(mut socket: WebSocket, state: AppState) {
         state.publish(LiveEvent::ServerOnline { server });
     }
 
-    while let Some(msg) = socket.next().await {
+    // The token is re-checked periodically so that a revocation or rotation
+    // done from another process (the CLI) cuts this connection within seconds.
+    let mut revalidate = tokio::time::interval(REVALIDATE_EVERY);
+    revalidate.tick().await;
+    loop {
+        let msg = tokio::select! {
+            msg = socket.next() => msg,
+            _ = revalidate.tick() => {
+                match tokens::is_valid(&state.db, &grant).await {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        tracing::info!(name = %grant.server_name, "agent token revoked, disconnecting");
+                                                break;
+                    }
+                    Err(err) => tracing::warn!(%err, "cannot revalidate agent token"),
+                }
+                continue;
+            }
+        };
+        let Some(msg) = msg else { break };
         let text = match msg {
             Ok(Message::Text(text)) => text,
             Ok(Message::Close(_)) | Err(_) => break,
@@ -70,8 +106,12 @@ async fn handle(mut socket: WebSocket, state: AppState) {
     tracing::info!(%server_id, "agent disconnected");
 }
 
-async fn wait_hello(socket: &mut WebSocket, state: &AppState) -> anyhow::Result<Uuid> {
-    let first = tokio::time::timeout(std::time::Duration::from_secs(10), socket.next())
+async fn wait_hello(
+    socket: &mut WebSocket,
+    state: &AppState,
+    grant: &Grant,
+) -> anyhow::Result<Uuid> {
+    let first = tokio::time::timeout(Duration::from_secs(10), socket.next())
         .await
         .map_err(|_| anyhow::anyhow!("no hello within 10 s"))?
         .ok_or_else(|| anyhow::anyhow!("closed before hello"))??;
@@ -79,23 +119,13 @@ async fn wait_hello(socket: &mut WebSocket, state: &AppState) -> anyhow::Result<
         anyhow::bail!("first message is not text");
     };
     match serde_json::from_str::<AgentMessage>(&text)? {
-        AgentMessage::Hello(hello) => Ok(db::upsert_server(&state.db, &hello).await?),
+        AgentMessage::Hello(hello) => {
+            // The token decides which server this is, whatever name the agent claims.
+            if hello.name != grant.server_name {
+                tracing::debug!(claimed = %hello.name, "agent name ignored, using the token's server");
+            }
+            Ok(db::upsert_server(&state.db, &grant.server_name, &hello).await?)
+        }
         AgentMessage::Metrics(_) => anyhow::bail!("metrics sent before hello"),
-    }
-}
-
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
-}
-
-#[cfg(test)]
-mod tests {
-    use super::constant_time_eq;
-
-    #[test]
-    fn compares_tokens() {
-        assert!(constant_time_eq(b"abc", b"abc"));
-        assert!(!constant_time_eq(b"abc", b"abd"));
-        assert!(!constant_time_eq(b"abc", b"abcd"));
     }
 }
