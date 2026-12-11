@@ -45,11 +45,14 @@ export function ServerCard({
             <span className="font-medium">{server.name}</span>
           )}
           {server.online ? <StatusPill tone="ok" flame>En ligne</StatusPill> : <StatusPill tone="panne" flame>Hors ligne</StatusPill>}
-          <TunnelPill server={server} />
         </div>
-        <p className="mt-[2px] text-[11px] text-muted">
-          {server.os}
-          {server.ip && ` · ${server.ip}`}
+        {/* The tunnel state sits on the facts line, which truncates, so it never adds a row. */}
+        <p className="mt-[2px] flex min-w-0 items-center gap-2 text-[11px] text-muted">
+          <span className="truncate">
+            {server.os}
+            {server.ip && ` · ${server.ip}`}
+          </span>
+          <TunnelPill server={server} />
         </p>
       </div>
 
