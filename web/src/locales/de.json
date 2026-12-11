@@ -154,10 +154,10 @@
     "noData": "keine Messung",
     "empty": "Noch keine Messungen in diesem Zeitraum.",
     "ranges": {
-      "1h": "1 h",
-      "6h": "6 h",
-      "24h": "24 h",
-      "7d": "7 T"
+      "1h": "1\u00a0h",
+      "6h": "6\u00a0h",
+      "24h": "24\u00a0h",
+      "7d": "7\u00a0T"
     }
   },
   "server": {
@@ -171,7 +171,7 @@
     "terminalSoon": "Terminal (bald verfügbar)"
   },
   "format": {
-    "uptimeDays": "{{days}} T {{hours}} h {{minutes}} min",
-    "uptimeHours": "{{hours}} h {{minutes}} min"
+    "uptimeDays": "{{days}}\u00a0T {{hours}}\u00a0h {{minutes}}\u00a0min",
+    "uptimeHours": "{{hours}}\u00a0h {{minutes}}\u00a0min"
   }
 }
