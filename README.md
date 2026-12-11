@@ -67,17 +67,17 @@ Servers that already existed before tokens (matched by name) keep their history:
 Requirements: Rust (stable), Node 22, Docker.
 
 ```sh
-docker compose up -d db                       # Postgres only
-export DATABASE_URL=postgres://hinoko:hinoko@localhost:5432/hinoko   # needs the db port published, see below
-cargo run -p hinoko-hub                       # API on :8080
-cargo run -p hinoko-hub -- token create local # once; prints the agent token
-export HINOKO_AGENT_TOKEN=<token>
-HINOKO_HUB_URL=ws://localhost:8080/api/agent cargo run -p hinoko-agent
-npm --prefix web install && npm --prefix web run dev   # UI on :5173, proxies /api to :8080
+node scripts/dev.mjs
 ```
 
-To reach the compose Postgres from the host, add `ports: ["5432:5432"]` to the `db` service in a `docker-compose.override.yml`.
+One command, with live reload and no image build:
 
+- Postgres runs in Docker, published on `127.0.0.1:5432` by `docker-compose.dev.yml` (`HINOKO_DEV_DB_PORT` to change it). The compose `hub` and `agent` containers are stopped so the native ones can use port 8080.
+- The hub and an agent named `dev` run natively (`cargo run`) and restart a few seconds after a change in their crate; the agent gets a fresh token at each start.
+- A change in `crates/protocol` also regenerates the TypeScript types in `web/src/api/types`.
+- The UI runs on Vite at http://localhost:5173 with hot module reload; it proxies `/api` to the hub.
+
+Ctrl+C stops everything but Postgres. Docker builds (`docker compose up --build`) are only needed to check the production images.
 Checks:
 
 ```sh

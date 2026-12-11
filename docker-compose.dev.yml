@@ -1,0 +1,6 @@
+# Development only, used by `node scripts/dev.mjs`: publishes Postgres on
+# localhost so the hub and the agent can run natively with live reload.
+services:
+  db:
+    ports:
+      - "127.0.0.1:${HINOKO_DEV_DB_PORT:-5432}:5432"
