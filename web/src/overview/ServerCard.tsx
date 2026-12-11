@@ -43,7 +43,7 @@ export function ServerCard({
           ) : (
             <span className="font-medium">{server.name}</span>
           )}
-          {server.online ? <StatusPill tone="ok" flame>En ligne</StatusPill> : <StatusPill tone="panne">Hors ligne</StatusPill>}
+          {server.online ? <StatusPill tone="ok" flame>En ligne</StatusPill> : <StatusPill tone="panne" flame>Hors ligne</StatusPill>}
         </div>
         <p className="mt-[2px] text-[11px] text-muted">
           {server.os}
