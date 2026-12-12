@@ -975,6 +975,7 @@ pub(crate) mod tests {
             compose_project: None,
             local_key: None,
             gate: false,
+            tunnel: false,
         };
         crate::db::upsert_server(db, "web", &hello).await.unwrap()
     }

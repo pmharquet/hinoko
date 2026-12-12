@@ -21,10 +21,11 @@
 //! proxy serves.
 //!
 //! Protected domains are exposed like the hub: with `HINOKO_VPN_ONLY`, the
-//! proxy closes them to everyone (no route, no certificate), since it does
-//! not tell tunnel visitors from the others.
+//! proxy closes them to everyone (no route, no certificate), but for the
+//! visitors the hub relays from its tunnel (`vpn::relay`); they sign in on
+//! the hub's tunnel address.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, net::Ipv4Addr};
 
 use axum::{
     Extension, Json, Router,
@@ -48,8 +49,9 @@ use crate::{
     activity::{self, Entry},
     api::ApiError,
     auth::{self, CurrentUser},
-    domain_check::{covering_wildcard, normalize_hostname},
-    domains, proxy,
+    domain_check::{Reach, covering_wildcard, normalize_hostname},
+    domains,
+    proxy::{self, Capabilities},
     state::AppState,
 };
 
@@ -101,7 +103,7 @@ async fn set(
     .fetch_optional(&mut *tx)
     .await?;
     let (server_id, was_enabled, was_open) = current.ok_or_else(ApiError::not_found)?;
-    if body.enabled && !was_enabled && state.public_url.is_none() {
+    if body.enabled && !was_enabled && sign_in_origin(&state).is_none() {
         return Err(ApiError::code(StatusCode::CONFLICT, "no_public_url"));
     }
     sqlx::query("UPDATE projects SET gate_enabled = $2, gate_open_paths = $3 WHERE id = $1")
@@ -159,13 +161,24 @@ async fn gate_of(state: &AppState, project_id: Uuid) -> sqlx::Result<Option<Proj
     .bind(project_id)
     .fetch_optional(&state.db)
     .await?;
-    Ok(row.map(|(server_id, enabled, open_paths)| ProjectGate {
+    let Some((server_id, enabled, open_paths)) = row else {
+        return Ok(None);
+    };
+    let connected = state.agent(server_id).is_some();
+    let can = state.proxies.capabilities(server_id);
+    let tunnel_only = tunnel_only(state);
+    let tunnel_closed = tunnel_only
+        && connected
+        && can.tunnel
+        && tunnel_path(state, server_id, can).await?.is_none();
+    Ok(Some(ProjectGate {
         project_id,
         enabled,
         open_paths,
-        sign_in_url: public_origin(state),
-        tunnel_only: tunnel_only(state),
-        agent_outdated: state.agent(server_id).is_some() && !state.proxies.has_gate(server_id),
+        sign_in_url: sign_in_origin(state),
+        tunnel_only,
+        tunnel_closed,
+        agent_outdated: connected && (!can.gate || (tunnel_only && !can.tunnel)),
     }))
 }
 
@@ -278,9 +291,6 @@ async fn issue_code(
     user: &CurrentUser,
     target: &Target,
 ) -> sqlx::Result<Option<String>> {
-    if tunnel_only(state) {
-        return Ok(None);
-    }
     let Some((project_id, _)) = protected_project(&state.db, &target.host).await? else {
         return Ok(None);
     };
@@ -419,7 +429,7 @@ async fn check(
     host: &str,
     token: &str,
 ) -> sqlx::Result<GateAnswer> {
-    if !is_token(token) || tunnel_only(state) {
+    if !is_token(token) {
         return Ok(GateAnswer::Denied);
     }
     let username: Option<String> = sqlx::query_scalar(
@@ -491,7 +501,7 @@ async fn redeem(
     };
     // Still a domain of the project the proxy protects.
     let protected = protected_project(&state.db, &row.hostname).await?;
-    if tunnel_only(state) || protected.map(|(p, _)| p) != Some(row.project_id) {
+    if protected.map(|(p, _)| p) != Some(row.project_id) {
         return Ok(GateAnswer::Denied);
     }
     let token = random_token();
@@ -562,12 +572,26 @@ async fn journal(db: &PgPool, username: &str, project_id: Uuid, host: &str, visi
 pub struct RouteGates {
     /// Its agent can: an older one would serve protected domains to anyone.
     pub supported: bool,
-    /// Protected domains are closed to everyone (`HINOKO_VPN_ONLY`).
+    /// Protected domains are closed to everyone (`HINOKO_VPN_ONLY`)...
     pub closed: bool,
+    /// ...but for the visitors the hub relays from its tunnel, this way;
+    /// none: closed to them too.
+    pub tunnel: Option<TunnelPath>,
     /// Where visitors who are not signed in go.
     pub entry: Option<String>,
     /// The open paths of each protected project of the server.
     pub open_paths: HashMap<Uuid, Vec<String>>,
+}
+
+/// How the hub relays tunnel visitors to a server's proxy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TunnelPath {
+    /// Where the hub reaches the proxy.
+    pub dial: Ipv4Addr,
+    /// The hub's address as the proxy sees it.
+    pub relay: Ipv4Addr,
+    /// The tunnel's subnet, in CIDR notation.
+    pub subnet: String,
 }
 
 pub async fn route_gates(state: &AppState, server_id: Uuid) -> sqlx::Result<RouteGates> {
@@ -577,30 +601,82 @@ pub async fn route_gates(state: &AppState, server_id: Uuid) -> sqlx::Result<Rout
     .bind(server_id)
     .fetch_all(&state.db)
     .await?;
+    let can = state.proxies.capabilities(server_id);
+    let closed = tunnel_only(state);
+    let tunnel = if closed && can.tunnel {
+        tunnel_path(state, server_id, can).await?
+    } else {
+        None
+    };
     Ok(RouteGates {
-        supported: state.proxies.has_gate(server_id),
-        closed: tunnel_only(state),
-        entry: public_origin(state).map(|origin| format!("{origin}/api/gate/authorize")),
+        supported: can.gate,
+        closed,
+        tunnel,
+        entry: sign_in_origin(state).map(|origin| format!("{origin}/api/gate/authorize")),
         open_paths: rows.into_iter().collect(),
     })
 }
 
-/// The hub's public origin (`HINOKO_PUBLIC_URL`), e.g. `https://hinoko.example.com`:
-/// where visitors of protected domains sign in.
-fn public_origin(state: &AppState) -> Option<String> {
+/// How the hub reaches the proxy of a server from its tunnel: the server's
+/// peer address; for the hub's own machine, whose agent is no peer, the
+/// gateway of the hub's container. None in other cases, or when the hub
+/// answers outside its tunnel too.
+async fn tunnel_path(
+    state: &AppState,
+    server_id: Uuid,
+    can: Capabilities,
+) -> sqlx::Result<Option<TunnelPath>> {
+    let Some(vpn) = state.vpn.as_ref().filter(|v| v.config.only) else {
+        return Ok(None);
+    };
+    let address = vpn.config.address;
+    let subnet = format!("{}/{}", address.network(), address.prefix);
+    let peer: Option<String> = sqlx::query_scalar(
+        "SELECT v.address FROM vpn_peers v JOIN servers s ON s.name = v.name
+         WHERE s.id = $1 AND v.kind = 'server'",
+    )
+    .bind(server_id)
+    .fetch_optional(&state.db)
+    .await?;
+    if let Some(dial) = peer.and_then(|a| a.parse().ok()) {
+        return Ok(Some(TunnelPath {
+            dial,
+            relay: address.addr,
+            subnet,
+        }));
+    }
+    Ok(vpn.local.filter(|_| can.local).map(|local| TunnelPath {
+        dial: local.dial,
+        relay: local.source,
+        subnet,
+    }))
+}
+
+/// Where visitors of protected domains sign in: in tunnel-only mode the
+/// hub's tunnel address, which is the one they reach; else its public origin
+/// (`HINOKO_PUBLIC_URL`), e.g. `https://hinoko.example.com`.
+fn sign_in_origin(state: &AppState) -> Option<String> {
+    if let Some(vpn) = state.vpn.as_ref().filter(|v| v.config.only) {
+        return Some(format!(
+            "http://{}:{}",
+            vpn.config.address.addr, vpn.config.http_port
+        ));
+    }
     state
         .public_url
         .as_ref()
         .map(|url| url.origin().ascii_serialization())
 }
 
-/// Whether the domain is closed to everyone, so that its check skips HTTPS.
-pub async fn is_closed(state: &AppState, domain_id: Uuid) -> bool {
+/// How the hub can check the domain: from outside, or only its name when it
+/// is closed to everyone; through the relay of the tunnel when its proxy
+/// serves it there.
+pub async fn reach(state: &AppState, domain_id: Uuid) -> Reach {
     if !tunnel_only(state) {
-        return false;
+        return Reach::Public;
     }
-    sqlx::query_scalar(
-        "SELECT p.gate_enabled AND s.proxy_enabled
+    let row: Option<(bool, Uuid)> = sqlx::query_as(
+        "SELECT p.gate_enabled AND s.proxy_enabled, s.id
          FROM domains d JOIN projects p ON p.id = d.project_id JOIN servers s ON s.id = p.server_id
          WHERE d.id = $1",
     )
@@ -608,8 +684,27 @@ pub async fn is_closed(state: &AppState, domain_id: Uuid) -> bool {
     .fetch_optional(&state.db)
     .await
     .ok()
-    .flatten()
-    .unwrap_or(false)
+    .flatten();
+    let Some((true, server_id)) = row else {
+        return Reach::Public;
+    };
+    let relayed = state
+        .vpn
+        .as_ref()
+        .filter(|vpn| vpn.routes.serves(server_id));
+    let Some(vpn) = relayed else {
+        return Reach::Closed;
+    };
+    match crate::vpn::ca::root(&state.db).await {
+        Ok(root) => Reach::Tunnel {
+            relay: vpn.config.address.addr,
+            root: root.certificate,
+        },
+        Err(err) => {
+            tracing::warn!(%err, "the tunnel's root certificate cannot be read");
+            Reach::Closed
+        }
+    }
 }
 
 // ---------------------------------------------------------------- helpers

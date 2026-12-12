@@ -37,13 +37,21 @@ pub struct PeerConf<'a> {
     pub hub_address: Ipv4Addr,
     /// Public `host:port` of the hub's WireGuard port.
     pub endpoint: &'a str,
+    /// The peer resolves names with the hub (devices: it answers the
+    /// protected domains it relays, and passes the rest on).
+    pub dns: bool,
 }
 
 /// Only the hub's address is routed through the tunnel: the peer's other
 /// traffic is untouched.
 pub fn peer_conf(c: &PeerConf<'_>) -> String {
+    let dns = if c.dns {
+        format!("DNS = {}\n", c.hub_address)
+    } else {
+        String::new()
+    };
     format!(
-        "[Interface]\nPrivateKey = {}\nAddress = {}/32\n\n[Peer]\nPublicKey = {}\nEndpoint = {}\nAllowedIPs = {}/32\nPersistentKeepalive = 25\n",
+        "[Interface]\nPrivateKey = {}\nAddress = {}/32\n{dns}\n[Peer]\nPublicKey = {}\nEndpoint = {}\nAllowedIPs = {}/32\nPersistentKeepalive = 25\n",
         c.private_key, c.address, c.hub_public_key, c.endpoint, c.hub_address
     )
 }
@@ -170,6 +178,7 @@ mod tests {
             hub_public_key: "hubpub=",
             hub_address: Ipv4Addr::new(10, 73, 0, 1),
             endpoint: "hub.example.com:51820",
+            dns: false,
         });
         assert_eq!(
             conf,
@@ -177,6 +186,21 @@ mod tests {
              \n[Peer]\nPublicKey = hubpub=\nEndpoint = hub.example.com:51820\n\
              AllowedIPs = 10.73.0.1/32\nPersistentKeepalive = 25\n"
         );
+    }
+
+    #[test]
+    fn points_a_device_at_the_hubs_resolver() {
+        let conf = peer_conf(&PeerConf {
+            private_key: "peerpriv=",
+            address: Ipv4Addr::new(10, 73, 0, 4),
+            hub_public_key: "hubpub=",
+            hub_address: Ipv4Addr::new(10, 73, 0, 1),
+            endpoint: "hub.example.com:51820",
+            dns: true,
+        });
+        assert!(conf.starts_with(
+            "[Interface]\nPrivateKey = peerpriv=\nAddress = 10.73.0.4/32\nDNS = 10.73.0.1\n\n[Peer]\n"
+        ));
     }
 
     #[test]

@@ -57,6 +57,10 @@ pub struct AgentHello {
     /// since an older one would serve them to anyone.
     #[serde(default)]
     pub gate: bool,
+    /// The agent serves protected routes inside the hub's tunnel
+    /// (`RouteGate::tunnel`): an older one keeps them closed.
+    #[serde(default)]
+    pub tunnel: bool,
 }
 
 /// One measurement of a server's resources.
@@ -1971,6 +1975,11 @@ pub struct RouteGate {
     /// hub only answers inside its tunnel, and so do protected domains.
     #[serde(default)]
     pub closed: bool,
+    /// Closed, but served to the visitors the hub relays from its tunnel
+    /// (`ProxyConfig::tunnel`). Sent along with `closed`, which an agent
+    /// without the tunnel keeps to.
+    #[serde(default)]
+    pub tunnel: bool,
 }
 
 /// What a server's reverse proxy should be, as the hub wants it.
@@ -1984,6 +1993,42 @@ pub struct ProxyConfig {
     /// entry, with the page asked for in `url`. None: they are refused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gate_url: Option<String>,
+    /// How the routes of `RouteGate::tunnel` are served; none: they stay closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tunnel: Option<ProxyTunnel>,
+}
+
+/// How a server's proxy serves protected routes inside the hub's tunnel. The
+/// hub relays the visitors of those names from its tunnel to the proxy,
+/// telling who each one is with a PROXY protocol header.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProxyTunnel {
+    /// The address the hub's connections come from: PROXY headers are read
+    /// from it alone.
+    pub relay: String,
+    /// The tunnel's subnet (`10.73.0.0/24`): the visitors who are served.
+    pub subnet: String,
+    /// The certificates of those names, from the hub's own authority: no
+    /// public authority is asked for them.
+    pub certificates: Vec<TunnelCertificate>,
+}
+
+/// A certificate of the hub's authority for one name (or wildcard).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TunnelCertificate {
+    pub hostname: String,
+    /// PEM.
+    pub certificate: String,
+    /// PEM (PKCS#8).
+    pub key: String,
+}
+
+impl std::fmt::Debug for TunnelCertificate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TunnelCertificate")
+            .field("hostname", &self.hostname)
+            .finish_non_exhaustive()
+    }
 }
 
 /// How a server's reverse proxy is, as its agent sees it.
@@ -2103,10 +2148,16 @@ pub struct ProjectGate {
     /// None: the gate cannot be turned on.
     pub sign_in_url: Option<String>,
     /// The hub only answers inside its tunnel (`HINOKO_VPN_ONLY`): protected
-    /// domains are closed to everyone outside it.
+    /// domains are closed to everyone outside it, and opened inside it.
     pub tunnel_only: bool,
+    /// Tunnel-only, and the hub cannot reach the project's server through
+    /// the tunnel (no VPN peer, and not the hub's own machine): its protected
+    /// domains stay closed to everyone.
+    #[serde(default)]
+    pub tunnel_closed: bool,
     /// The agent of the project's server is connected and too old for the
-    /// gate: until it is updated, its proxy leaves protected domains out.
+    /// gate (tunnel-only: for serving it inside the tunnel): until it is
+    /// updated, its proxy leaves protected domains out (keeps them closed).
     pub agent_outdated: bool,
 }
 
@@ -2490,6 +2541,7 @@ mod tests {
                         gate: None,
                     }],
                     gate_url: None,
+                    tunnel: None,
                 },
             },
         };
@@ -2542,12 +2594,16 @@ mod tests {
             gate: Some(RouteGate {
                 open_paths: vec!["/health".into()],
                 closed: false,
+                tunnel: false,
             }),
         };
         assert_eq!(
             serde_json_like(&route),
-            r#"{"hostname":"app.example.com","port":8080,"gate":{"open_paths":["/health"],"closed":false}}"#
+            r#"{"hostname":"app.example.com","port":8080,"gate":{"open_paths":["/health"],"closed":false,"tunnel":false}}"#
         );
+        // An older hub says nothing of the tunnel: closed stays closed.
+        let gate: RouteGate = serde_json::from_str(r#"{"open_paths":[],"closed":true}"#).unwrap();
+        assert!(gate.closed && !gate.tunnel);
         // An older hub sends neither the gate nor its entry.
         let config: ProxyConfig = serde_json::from_str(
             r#"{"enabled":true,"routes":[{"hostname":"a.example.com","port":1}]}"#,
@@ -2555,12 +2611,14 @@ mod tests {
         .unwrap();
         assert_eq!(config.routes[0].gate, None);
         assert_eq!(config.gate_url, None);
+        assert_eq!(config.tunnel, None);
         // An older agent does not say it has the gate.
         let hello: AgentHello = serde_json::from_str(
             r#"{"name":"n","hostname":"h","os":"Linux","ip":null,"cpu_cores":1,"memory_total":1,"disk_total":1,"agent_version":"0.1.0"}"#,
         )
         .unwrap();
         assert!(!hello.gate);
+        assert!(!hello.tunnel);
 
         let ask = AgentMessage::Gate {
             id: 5,

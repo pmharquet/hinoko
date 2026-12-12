@@ -30,4 +30,9 @@ local_key: string | null,
  * (`ProxyRoute::gate`): a hub sends them only to an agent that says so,
  * since an older one would serve them to anyone.
  */
-gate: boolean, };
+gate: boolean, 
+/**
+ * The agent serves protected routes inside the hub's tunnel
+ * (`RouteGate::tunnel`): an older one keeps them closed.
+ */
+tunnel: boolean, };

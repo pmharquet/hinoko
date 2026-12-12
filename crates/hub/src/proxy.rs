@@ -15,10 +15,12 @@
 //! activity journal once per distinct error.
 //!
 //! The domains of a project whose sign-in gate is on are routed through it
-//! (`ProxyRoute::gate`, see `gate`), only by an agent that has it.
+//! (`ProxyRoute::gate`, see `gate`), only by an agent that has it. In
+//! tunnel-only mode they are closed, but for the visitors the hub relays
+//! from its tunnel (`vpn::relay`), with certificates of its own authority.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -31,7 +33,7 @@ use axum::{
 use hinoko_protocol::{
     ActivityKind, AgentReply, AgentRequest, DomainOverlap, DomainProblem, LiveEvent, OverlapKind,
     PortHolder, ProxyConfig, ProxyDomain, ProxyError, ProxyOverview, ProxyPublication, ProxyRoute,
-    ProxySetting, ProxyState, ProxyStatus, RouteGate,
+    ProxySetting, ProxyState, ProxyStatus, ProxyTunnel, RouteGate,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -44,6 +46,7 @@ use crate::{
     domains,
     gate::{self, RouteGates},
     state::{AgentLink, AppState, RequestError},
+    vpn::{ca, relay::Target},
 };
 
 /// Longest wait for the agent to apply a change: pulling Caddy's image on a
@@ -146,9 +149,10 @@ fn routes(ordered: &[ProxyDomain], gates: &RouteGates) -> Vec<ProxyRoute> {
         .filter(|d| d.publication == ProxyPublication::Published)
         .filter(|d| !d.protected || gates.supported)
         .filter_map(|d| {
+            let tunnel = gates.closed && gates.tunnel.is_some();
             let gate = d.protected.then(|| RouteGate {
-                // Closed: nothing is served, open or not.
-                open_paths: if gates.closed {
+                // Closed: nothing is served, open or not; but inside the tunnel.
+                open_paths: if gates.closed && !tunnel {
                     Vec::new()
                 } else {
                     gates
@@ -158,6 +162,7 @@ fn routes(ordered: &[ProxyDomain], gates: &RouteGates) -> Vec<ProxyRoute> {
                         .unwrap_or_default()
                 },
                 closed: gates.closed,
+                tunnel,
             });
             Some(ProxyRoute {
                 hostname: d.hostname.clone(),
@@ -168,17 +173,72 @@ fn routes(ordered: &[ProxyDomain], gates: &RouteGates) -> Vec<ProxyRoute> {
         .collect()
 }
 
-/// What the agent should make of the proxy, from the server's overview.
+/// What the agent should make of the proxy, from the server's overview; the
+/// certificates of the names served inside the tunnel come later
+/// (`tunnel_names`).
 fn desired(overview: &ProxyOverview, gates: &RouteGates) -> ProxyConfig {
     if !overview.enabled {
         return ProxyConfig::default();
     }
     let routes = routes(&overview.domains, gates);
     let gated = routes.iter().any(|r| r.gate.is_some());
+    let relayed = routes
+        .iter()
+        .any(|r| r.gate.as_ref().is_some_and(|g| g.tunnel));
     ProxyConfig {
         enabled: true,
+        tunnel: gates
+            .tunnel
+            .as_ref()
+            .filter(|_| relayed)
+            .map(|path| ProxyTunnel {
+                relay: path.relay.to_string(),
+                subnet: path.subnet.clone(),
+                certificates: Vec::new(),
+            }),
         routes,
         gate_url: gates.entry.clone().filter(|_| gated),
+    }
+}
+
+/// The names the proxy serves inside the tunnel.
+fn tunnel_names(config: &ProxyConfig) -> Vec<String> {
+    config
+        .routes
+        .iter()
+        .filter(|r| r.gate.as_ref().is_some_and(|g| g.tunnel))
+        .map(|r| r.hostname.clone())
+        .collect()
+}
+
+/// The certificates of the names served inside the tunnel, and where the
+/// hub's relay sends them; without certificates they stay closed.
+async fn with_tunnel(
+    state: &AppState,
+    server_id: Uuid,
+    gates: &RouteGates,
+    config: &mut ProxyConfig,
+) {
+    let names = tunnel_names(config);
+    if let Some(tunnel) = config.tunnel.as_mut() {
+        match ca::certificates(&state.db, &names).await {
+            Ok(certificates) => tunnel.certificates = certificates,
+            Err(err) => {
+                tracing::warn!(%err, %server_id, "cannot issue the tunnel's certificates");
+                config.tunnel = None;
+            }
+        }
+    }
+    if let Some(vpn) = &state.vpn {
+        let target = config
+            .tunnel
+            .as_ref()
+            .zip(gates.tunnel.as_ref())
+            .map(|(_, path)| Target {
+                dial: path.dial,
+                hostnames: names,
+            });
+        vpn.routes.set(server_id, target);
     }
 }
 
@@ -191,8 +251,19 @@ pub struct Proxies {
     /// Working out a server's routes and sending them, one at a time, so that
     /// the agent gets them in the order the changes were made.
     sending: tokio::sync::Mutex<()>,
-    /// The servers whose connected agent has the sign-in gate.
-    gates: Mutex<HashSet<Uuid>>,
+    /// What the connected agent of each server can do.
+    agents: Mutex<HashMap<Uuid, Capabilities>>,
+}
+
+/// What the connected agent of a server can do with its proxy.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Capabilities {
+    /// The sign-in gate (`AgentHello::gate`).
+    pub gate: bool,
+    /// Protected routes served inside the tunnel (`AgentHello::tunnel`).
+    pub tunnel: bool,
+    /// It runs on the hub's own machine.
+    pub local: bool,
 }
 
 #[derive(Debug, Default)]
@@ -227,21 +298,22 @@ impl Proxies {
             .remove(&server_id);
     }
 
-    /// Whether the connected agent of the server has the sign-in gate.
-    pub fn has_gate(&self, server_id: Uuid) -> bool {
-        self.gates
+    /// What the connected agent of the server can do; nothing when none is.
+    pub fn capabilities(&self, server_id: Uuid) -> Capabilities {
+        self.agents
             .lock()
             .expect("proxies lock poisoned")
-            .contains(&server_id)
+            .get(&server_id)
+            .copied()
+            .unwrap_or_default()
     }
 
-    fn set_gate(&self, server_id: Uuid, gate: bool) {
-        let mut gates = self.gates.lock().expect("proxies lock poisoned");
-        if gate {
-            gates.insert(server_id);
-        } else {
-            gates.remove(&server_id);
-        }
+    fn set_capabilities(&self, server_id: Uuid, can: Option<Capabilities>) {
+        let mut agents = self.agents.lock().expect("proxies lock poisoned");
+        match can {
+            Some(can) => agents.insert(server_id, can),
+            None => agents.remove(&server_id),
+        };
     }
 
     /// Keeps what the agent said, unless it already said something newer.
@@ -281,7 +353,12 @@ pub async fn sync(state: &AppState, server_id: Uuid, force: bool) -> Option<Prox
     let turn = state.proxies.sending.lock().await;
     let mut overview = match overview(state, server_id).await {
         Ok(Some(overview)) => overview,
-        Ok(None) => return None,
+        Ok(None) => {
+            if let Some(vpn) = &state.vpn {
+                vpn.routes.set(server_id, None);
+            }
+            return None;
+        }
         Err(err) => {
             tracing::warn!(%err, %server_id, "cannot work out the proxy's routes");
             return None;
@@ -294,7 +371,8 @@ pub async fn sync(state: &AppState, server_id: Uuid, force: bool) -> Option<Prox
             return None;
         }
     };
-    let config = desired(&overview, &gates);
+    let mut config = desired(&overview, &gates);
+    with_tunnel(state, server_id, &gates, &mut config).await;
     let sent = state.agent(server_id).and_then(|link| {
         let changed = state.proxies.with(server_id, |r| {
             if !force && r.sent.as_ref() == Some(&config) {
@@ -363,18 +441,21 @@ pub async fn reported(state: &AppState, server_id: Uuid, seq: u64, status: Proxy
 }
 
 /// The server's agent connected: it knows nothing of what the previous
-/// connection sent, so it gets the whole state again. `gate`: it has the
-/// sign-in gate.
-pub async fn connected(state: &AppState, server_id: Uuid, gate: bool) {
+/// connection sent, so it gets the whole state again.
+pub async fn connected(state: &AppState, server_id: Uuid, can: Capabilities) {
     state.proxies.forget(server_id);
-    state.proxies.set_gate(server_id, gate);
+    state.proxies.set_capabilities(server_id, Some(can));
     sync(state, server_id, true).await;
 }
 
-/// The server's agent disconnected: how its proxy is, is unknown.
+/// The server's agent disconnected: how its proxy is, is unknown, and its
+/// gate cannot let anyone in: the hub stops relaying to it.
 pub async fn disconnected(state: &AppState, server_id: Uuid) {
     state.proxies.forget(server_id);
-    state.proxies.set_gate(server_id, false);
+    state.proxies.set_capabilities(server_id, None);
+    if let Some(vpn) = &state.vpn {
+        vpn.routes.set(server_id, None);
+    }
     publish(state, server_id).await;
 }
 
@@ -643,6 +724,7 @@ mod tests {
         let mut gates = RouteGates {
             supported: true,
             closed: false,
+            tunnel: None,
             entry: Some("https://hinoko.example.com/api/gate/authorize".into()),
             open_paths: HashMap::from([(project, vec!["/health".to_owned()])]),
         };
@@ -651,7 +733,8 @@ mod tests {
             config.routes[0].gate,
             Some(RouteGate {
                 open_paths: vec!["/health".into()],
-                closed: false
+                closed: false,
+                tunnel: false,
             })
         );
         assert_eq!(config.routes[1].gate, None);
@@ -667,9 +750,38 @@ mod tests {
             config.routes[0].gate,
             Some(RouteGate {
                 open_paths: Vec::new(),
-                closed: true
+                closed: true,
+                tunnel: false,
             })
         );
+
+        // Tunnel-only, and the hub relays its visitors: served to them alone,
+        // open paths included.
+        gates.tunnel = Some(gate::TunnelPath {
+            dial: "10.73.0.2".parse().unwrap(),
+            relay: "10.73.0.1".parse().unwrap(),
+            subnet: "10.73.0.0/24".into(),
+        });
+        let config = desired(&overview, &gates);
+        assert_eq!(
+            config.routes[0].gate,
+            Some(RouteGate {
+                open_paths: vec!["/health".into()],
+                closed: true,
+                tunnel: true,
+            })
+        );
+        assert_eq!(config.routes[1].gate, None);
+        assert_eq!(
+            config.tunnel,
+            Some(ProxyTunnel {
+                relay: "10.73.0.1".into(),
+                subnet: "10.73.0.0/24".into(),
+                certificates: Vec::new(),
+            })
+        );
+        assert_eq!(tunnel_names(&config), ["admin.example.com"]);
+        gates.tunnel = None;
 
         // An older agent would serve it to anyone: it is left out.
         gates.supported = false;
@@ -842,7 +954,15 @@ mod tests {
         state.attach_agent(server_id, link.clone());
 
         // Disabled: the agent learns it on connect, with no routes.
-        connected(&state, server_id, true).await;
+        connected(
+            &state,
+            server_id,
+            Capabilities {
+                gate: true,
+                ..Capabilities::default()
+            },
+        )
+        .await;
         let (first, config) = next_config(&mut agent).unwrap();
         assert_eq!(config, ProxyConfig::default());
         let stopped = ProxyStatus {

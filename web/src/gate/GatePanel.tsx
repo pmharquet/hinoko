@@ -11,6 +11,8 @@ import { useApiError } from '../lib/apiError'
 import { CODE, CONFIRM, DANGER, FIELD, SECONDARY } from '../lib/styles'
 
 const strong = { b: <span className="font-medium text-fg" /> }
+/** The root certificate devices of the tunnel trust, to install. */
+const rootLink = { a: <a href="/api/vpn/ca.crt" download className="underline decoration-dotted underline-offset-2 hover:text-braise" /> }
 
 /** The hinoko sign-in in front of the project's domains: on or off, and the paths left open. */
 export function GatePanel({ project }: { project: ProjectSummary }) {
@@ -26,7 +28,7 @@ export function GatePanel({ project }: { project: ProjectSummary }) {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h2 className="text-[14px] font-medium">{t('gate.title')}</h2>
         {gate?.enabled && (
-          <StatusPill tone={gate.tunnel_only || gate.agent_outdated ? 'attention' : 'ok'} flame>
+          <StatusPill tone={gate.tunnel_closed || gate.agent_outdated ? 'attention' : 'ok'} flame>
             {t('gate.on')}
           </StatusPill>
         )}
@@ -56,9 +58,10 @@ function Body({ project, gate }: { project: ProjectSummary; gate: ProjectGate })
   const { t } = useTranslation()
   const { data: domains } = useDomains()
   const routed = domains?.some((d) => d.project_id === project.id && d.proxy === 'published')
-  const notes: { key: 'gate.tunnelOnly' | 'gate.agentOutdated' | 'gate.notRouted'; tone: string }[] = []
+  const notes: { key: 'gate.tunnelOnly' | 'gate.tunnelClosed' | 'gate.agentOutdated' | 'gate.notRouted'; tone: string }[] = []
   if (gate.enabled) {
-    if (gate.tunnel_only) notes.push({ key: 'gate.tunnelOnly', tone: 'text-attention' })
+    if (gate.tunnel_closed) notes.push({ key: 'gate.tunnelClosed', tone: 'text-attention' })
+    else if (gate.tunnel_only) notes.push({ key: 'gate.tunnelOnly', tone: 'text-muted' })
     if (gate.agent_outdated) notes.push({ key: 'gate.agentOutdated', tone: 'text-panne' })
     if (domains && !routed) notes.push({ key: 'gate.notRouted', tone: 'text-muted' })
   }
@@ -75,7 +78,7 @@ function Body({ project, gate }: { project: ProjectSummary; gate: ProjectGate })
       )}
       {notes.map((n) => (
         <p key={n.key} role={n.tone === 'text-panne' ? 'alert' : undefined} className={`border-t border-line px-5 py-3 ${n.tone}`}>
-          {t(n.key)}
+          <Trans i18nKey={n.key} components={rootLink} />
         </p>
       ))}
       <OpenPaths project={project} gate={gate} />

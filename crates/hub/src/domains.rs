@@ -251,9 +251,10 @@ fn valid_port(port: Option<u16>) -> Result<Option<u16>, ApiError> {
 async fn run_check(state: &AppState, id: Uuid, target: &Target) -> Result<DomainSummary, ApiError> {
     let addresses = server_addresses(state, target.server_id).await;
     let before = get_domain(&state.db, id).await?;
-    // A domain closed outside the tunnel has no HTTPS to check from here.
-    let https = !gate::is_closed(state, id).await;
-    let mut result = domain_check::check(&target.hostname, &addresses, https).await;
+    // A domain closed to everyone has no HTTPS to check; inside the tunnel,
+    // it is checked through the hub's relay.
+    let reach = gate::reach(state, id).await;
+    let mut result = domain_check::check(&target.hostname, &addresses, reach).await;
     if let Some(port) = target.port() {
         result.port = Some(port_check(state, target.server_id, port).await);
     }
@@ -1512,6 +1513,7 @@ mod tests {
             compose_project: None,
             local_key: None,
             gate: false,
+            tunnel: false,
         };
         crate::db::upsert_server(db, "db", &hello).await.unwrap()
     }

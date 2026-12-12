@@ -18,11 +18,18 @@ open_paths: Array<string>,
 sign_in_url: string | null, 
 /**
  * The hub only answers inside its tunnel (`HINOKO_VPN_ONLY`): protected
- * domains are closed to everyone outside it.
+ * domains are closed to everyone outside it, and opened inside it.
  */
 tunnel_only: boolean, 
 /**
+ * Tunnel-only, and the hub cannot reach the project's server through
+ * the tunnel (no VPN peer, and not the hub's own machine): its protected
+ * domains stay closed to everyone.
+ */
+tunnel_closed: boolean, 
+/**
  * The agent of the project's server is connected and too old for the
- * gate: until it is updated, its proxy leaves protected domains out.
+ * gate (tunnel-only: for serving it inside the tunnel): until it is
+ * updated, its proxy leaves protected domains out (keeps them closed).
  */
 agent_outdated: boolean, };

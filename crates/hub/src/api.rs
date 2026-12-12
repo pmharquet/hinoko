@@ -3,7 +3,7 @@
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
-    http::StatusCode,
+    http::{StatusCode, header},
     middleware,
     response::{IntoResponse, Response},
     routing::get,
@@ -30,6 +30,7 @@ pub fn router(state: AppState) -> Router<AppState> {
             )),
         )
         .route("/vpn", get(vpn_status))
+        .route("/vpn/ca.crt", get(vpn_root))
         .merge(activity::router())
         .merge(me::router())
         .merge(security::router())
@@ -116,6 +117,28 @@ impl IntoResponse for ApiError {
 
 async fn vpn_status(State(state): State<AppState>) -> Json<VpnStatus> {
     Json(Vpn::status(state.vpn.as_deref()))
+}
+
+/// The root certificate devices trust to open protected domains inside the
+/// tunnel (see `vpn::ca`), to install: made on first use.
+async fn vpn_root(State(state): State<AppState>) -> Result<Response, ApiError> {
+    if state.vpn.is_none() {
+        return Err(ApiError::not_found());
+    }
+    let root = crate::vpn::ca::root(&state.db)
+        .await
+        .map_err(ApiError::internal)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/x-x509-ca-cert"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"hinoko-tunnel.crt\"",
+            ),
+        ],
+        root.certificate,
+    )
+        .into_response())
 }
 
 #[derive(Deserialize)]
