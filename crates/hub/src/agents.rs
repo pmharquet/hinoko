@@ -22,7 +22,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::{
-    activity, db, deployments, projects,
+    activity, containers, db, deployments, projects,
     state::{AgentLink, AppState},
     tokens::{self, Grant},
 };
@@ -123,6 +123,9 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
             }
             Ok(AgentMessage::Logs { stream, lines }) => link.feed_logs(stream, lines),
             Ok(AgentMessage::LogsEnded { stream, reason }) => link.end_logs(stream, reason),
+            Ok(AgentMessage::ContainerRestarts { restarts }) => {
+                containers::auto_restarted(&state, server_id, restarts).await;
+            }
             Ok(AgentMessage::Reply { id, reply }) => link.resolve(id, reply),
             Ok(AgentMessage::Hello(_)) => tracing::debug!("ignoring repeated hello"),
             Err(err) => tracing::warn!(%err, "invalid agent message"),

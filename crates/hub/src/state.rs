@@ -47,6 +47,8 @@ pub struct AppState {
     /// volume they share): only that agent's hinoko install becomes the
     /// built-in project.
     pub local_key_file: Option<Arc<std::path::Path>>,
+    /// Automatic container restarts told in the activity journal.
+    pub restarts: Arc<crate::containers::RestartJournal>,
 }
 
 impl AppState {
@@ -66,6 +68,7 @@ impl AppState {
             sign_in_throttle: Arc::default(),
             trust_proxy: false,
             local_key_file: None,
+            restarts: Arc::default(),
         }
     }
 

@@ -4,11 +4,20 @@
 //!
 //! A project's containers are those Compose started from its folder: their
 //! `com.docker.compose.project.working_dir` label is the project's path.
+//!
+//! Starts, stops and restarts go to the activity journal, and so do the
+//! restarts done by Docker itself (restart policies), which the agent reports:
+//! at most one entry per container and `QUIET`, so a container restarting in a
+//! loop does not flood the journal.
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{
         Path, Query, State, WebSocketUpgrade,
         ws::{Message, WebSocket},
@@ -20,14 +29,18 @@ use axum::{
 use chrono::{DateTime, Utc};
 use futures_util::future::join_all;
 use hinoko_protocol::{
-    AgentError, AgentReply, AgentRequest, ContainerAction, ContainerInfo, ContainerList,
-    ContainerLogEvent, LogsEnd, MAX_LOG_TAIL, is_container_name, paths,
+    ActivityKind, AgentError, AgentReply, AgentRequest, AutoRestart, ContainerAction,
+    ContainerInfo, ContainerList, ContainerLogEvent, LogsEnd, MAX_LOG_TAIL, is_container_name,
+    paths,
 };
 use serde::Deserialize;
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    activity::{self, Entry},
     api::ApiError,
+    auth::CurrentUser,
     projects::{self, REQUEST_TIMEOUT},
     state::{AgentLink, AppState, LogFeed, RequestError},
 };
@@ -36,6 +49,9 @@ use crate::{
 const ACTION_TIMEOUT: Duration = Duration::from_secs(200);
 /// Lines of a log read back before following it, unless asked otherwise.
 const DEFAULT_TAIL: u32 = 200;
+/// Shortest time between two journal entries about a container's automatic
+/// restarts; those in between are counted in the next one.
+const QUIET: Duration = Duration::from_secs(60 * 60);
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -57,11 +73,24 @@ async fn list(
 
 async fn act(
     State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
     Path((server_id, container, action)): Path<(Uuid, String, ContainerAction)>,
 ) -> Result<Json<ContainerInfo>, ApiError> {
     let container = valid_container(container)?;
     let link = projects::connected(&state, server_id)?;
-    Ok(Json(run(&link, container, action).await?))
+    let container = run(&link, container, action).await?;
+    let kind = match action {
+        ContainerAction::Start => ActivityKind::ContainerStarted,
+        ContainerAction::Stop => ActivityKind::ContainerStopped,
+        ContainerAction::Restart => ActivityKind::ContainerRestarted,
+    };
+    let project = project_at(&state.db, server_id, container.working_dir.as_deref()).await;
+    let entry = Entry::new(kind)
+        .server(server_id)
+        .user(user.id)
+        .detail("container", &container.name);
+    activity::record(&state, with_project(entry, project)).await;
+    Ok(Json(container))
 }
 
 /// The containers of the project, from its server.
@@ -79,6 +108,7 @@ async fn project_containers(
 /// Restarts every container of the project, all at once.
 async fn restart_project(
     State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ContainerList>, ApiError> {
     let project = projects::get_project(&state.db, id)
@@ -96,11 +126,24 @@ async fn restart_project(
     let restarts = own
         .into_iter()
         .map(|c| run(&link, c.id, ContainerAction::Restart));
-    let mut containers = join_all(restarts)
+    let (restarted, failed): (Vec<_>, Vec<_>) = join_all(restarts)
         .await
         .into_iter()
-        .collect::<Result<Vec<_>, _>>()?;
+        .partition(Result::is_ok);
+    let mut containers: Vec<_> = restarted.into_iter().filter_map(Result::ok).collect();
     containers.sort_by(|a, b| a.name.cmp(&b.name));
+    if !containers.is_empty() {
+        let names: Vec<_> = containers.iter().map(|c| c.name.as_str()).collect();
+        let entry = Entry::new(ActivityKind::ContainerRestarted)
+            .server(project.server_id)
+            .project(project.id)
+            .user(user.id)
+            .detail("container", names.join(", "));
+        activity::record(&state, entry).await;
+    }
+    if let Some(Err(err)) = failed.into_iter().next() {
+        return Err(err);
+    }
     Ok(Json(ContainerList {
         docker: true,
         containers,
@@ -135,7 +178,80 @@ async fn logs(
     }))
 }
 
+/// Records the restarts Docker did by itself, as the agent saw them.
+pub async fn auto_restarted(state: &AppState, server_id: Uuid, restarts: Vec<AutoRestart>) {
+    for restart in restarts {
+        let Some(count) =
+            state
+                .restarts
+                .admit(server_id, &restart.container, restart.count, Instant::now())
+        else {
+            continue;
+        };
+        let project = project_at(&state.db, server_id, restart.working_dir.as_deref()).await;
+        let entry = Entry::new(ActivityKind::ContainerAutoRestarted)
+            .server(server_id)
+            .detail("container", &restart.container)
+            .detail("count", count);
+        activity::record(state, with_project(entry, project)).await;
+    }
+}
+
+/// When the journal last told of each container's automatic restarts, and
+/// how many it has not told yet.
+#[derive(Default)]
+pub struct RestartJournal {
+    told: Mutex<HashMap<(Uuid, String), Told>>,
+}
+
+struct Told {
+    at: Instant,
+    untold: u32,
+}
+
+impl RestartJournal {
+    /// How many restarts of the container to record now (those just seen and
+    /// those held back), if it was not recorded within `QUIET`.
+    fn admit(&self, server_id: Uuid, container: &str, count: u32, now: Instant) -> Option<u32> {
+        let mut told = self.told.lock().expect("restart journal lock poisoned");
+        let key = (server_id, container.to_owned());
+        if let Some(last) = told.get_mut(&key) {
+            if now.duration_since(last.at) < QUIET {
+                last.untold = last.untold.saturating_add(count);
+                return None;
+            }
+            let total = last.untold.saturating_add(count);
+            *last = Told { at: now, untold: 0 };
+            return Some(total);
+        }
+        // Forget containers quiet for long; their held-back restarts are old news.
+        told.retain(|_, t| now.duration_since(t.at) < QUIET * 24);
+        told.insert(key, Told { at: now, untold: 0 });
+        Some(count)
+    }
+}
+
 // ---------------------------------------------------------------- helpers
+
+/// The project whose folder Compose started the container from, if any.
+async fn project_at(db: &PgPool, server_id: Uuid, working_dir: Option<&str>) -> Option<Uuid> {
+    let dir = paths::normalize(working_dir?)?;
+    sqlx::query_scalar("SELECT id FROM projects WHERE server_id = $1 AND path = $2")
+        .bind(server_id)
+        .bind(dir)
+        .fetch_optional(db)
+        .await
+        .inspect_err(|err| tracing::warn!(%err, "cannot find a container's project"))
+        .ok()
+        .flatten()
+}
+
+fn with_project(entry: Entry, project: Option<Uuid>) -> Entry {
+    match project {
+        Some(id) => entry.project(id),
+        None => entry,
+    }
+}
 
 fn valid_container(container: String) -> Result<String, ApiError> {
     if is_container_name(&container) {
@@ -355,8 +471,38 @@ mod tests {
         (state, seen)
     }
 
+    /// No database: the journal fails at once (it never fails the action).
     fn lazy_pool() -> PgPool {
-        PgPool::connect_lazy("postgres://invalid@127.0.0.1:1/none").unwrap()
+        sqlx::postgres::PgPoolOptions::new()
+            .acquire_timeout(Duration::from_millis(50))
+            .connect_lazy("postgres://invalid@127.0.0.1:1/none")
+            .unwrap()
+    }
+
+    fn user() -> Extension<CurrentUser> {
+        Extension(CurrentUser {
+            id: Uuid::new_v4(),
+            username: "ada".into(),
+            preferences: hinoko_protocol::Preferences::default(),
+            session_id: Uuid::new_v4(),
+        })
+    }
+
+    #[test]
+    fn tells_a_restart_loop_once_in_a_while() {
+        let journal = RestartJournal::default();
+        let (server, start) = (Uuid::new_v4(), Instant::now());
+        assert_eq!(journal.admit(server, "api", 1, start), Some(1));
+        for minute in 1..60 {
+            let at = start + Duration::from_secs(minute * 60);
+            assert_eq!(journal.admit(server, "api", 1, at), None);
+        }
+        // Another container, or the same name on another server, has its own pace.
+        assert_eq!(journal.admit(server, "db", 2, start), Some(2));
+        assert_eq!(journal.admit(Uuid::new_v4(), "api", 1, start), Some(1));
+        // After the quiet time: the restarts held back come with the new one.
+        assert_eq!(journal.admit(server, "api", 1, start + QUIET), Some(60));
+        assert_eq!(journal.admit(server, "api", 1, start + QUIET), None);
     }
 
     fn status(err: ApiError) -> StatusCode {
@@ -417,7 +563,9 @@ mod tests {
             },
         });
         let path = |name: &str| Path((id, name.to_owned(), ContainerAction::Restart));
-        let Json(web) = act(State(state.clone()), path("web")).await.unwrap();
+        let Json(web) = act(State(state.clone()), user(), path("web"))
+            .await
+            .unwrap();
         assert_eq!(web.name, "web");
         assert!(matches!(
             seen.recv().await,
@@ -426,10 +574,14 @@ mod tests {
                 ..
             })
         ));
-        let missing = act(State(state.clone()), path("gone")).await.unwrap_err();
+        let missing = act(State(state.clone()), user(), path("gone"))
+            .await
+            .unwrap_err();
         assert_eq!(status(missing), StatusCode::NOT_FOUND);
         // Refused before reaching the agent.
-        let invalid = act(State(state), path("../images")).await.unwrap_err();
+        let invalid = act(State(state), user(), path("../images"))
+            .await
+            .unwrap_err();
         assert_eq!(status(invalid), StatusCode::NOT_FOUND);
         seen.recv().await.unwrap();
         assert!(seen.try_recv().is_err());
@@ -473,9 +625,16 @@ mod tests {
             .unwrap();
         assert_eq!(own.containers.len(), 2);
 
-        let Json(restarted) = restart_project(State(state.clone()), Path(app))
+        let Extension(ada) = user();
+        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, 'ada', '!')")
+            .bind(ada.id)
+            .execute(&db)
             .await
             .unwrap();
+        let Json(restarted) =
+            restart_project(State(state.clone()), Extension(ada.clone()), Path(app))
+                .await
+                .unwrap();
         let names: Vec<_> = restarted
             .containers
             .iter()
@@ -493,9 +652,42 @@ mod tests {
         assert_eq!(restarts, ["app-db-1-id", "app-web-1-id"]);
 
         let empty = project("/srv/empty").await;
-        let refused = restart_project(State(state), Path(empty))
+        let refused = restart_project(State(state.clone()), Extension(ada), Path(empty))
             .await
             .unwrap_err();
         assert_eq!(status(refused), StatusCode::CONFLICT);
+
+        // One entry for the click, about the project, by its user.
+        let entries: Vec<(String, Option<Uuid>, Option<String>, String)> = sqlx::query_as(
+            "SELECT kind, project_id, username, details->>'container' FROM activity ORDER BY id",
+        )
+        .fetch_all(&db)
+        .await
+        .unwrap();
+        assert_eq!(
+            entries,
+            [(
+                "container_restarted".to_owned(),
+                Some(app),
+                Some("ada".to_owned()),
+                "app-db-1, app-web-1".to_owned()
+            )]
+        );
+
+        // Docker's own restarts: told, then held back while it keeps restarting.
+        let crash = || AutoRestart {
+            container: "app-web-1".into(),
+            working_dir: Some("/srv/app".into()),
+            count: 1,
+        };
+        auto_restarted(&state, server_id, vec![crash()]).await;
+        auto_restarted(&state, server_id, vec![crash(), crash()]).await;
+        let auto: Vec<(Option<Uuid>, Option<String>, String)> = sqlx::query_as(
+            "SELECT project_id, username, details->>'count' FROM activity WHERE kind = 'container_auto_restarted'",
+        )
+        .fetch_all(&db)
+        .await
+        .unwrap();
+        assert_eq!(auto, [(Some(app), None, "1".to_owned())]);
     }
 }
