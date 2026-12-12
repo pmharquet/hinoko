@@ -99,7 +99,9 @@
       "notReady": "项目尚未就绪",
       "serverOffline": "服务器离线",
       "noCommands": "没有部署命令",
-      "running": "正在部署"
+      "running": "正在部署",
+      "checking": "正在检查…",
+      "noContainers": "没有容器"
     },
     "pick": {
       "project": "搜索项目…",

@@ -101,7 +101,9 @@
       "notReady": "Projekt nicht bereit",
       "serverOffline": "Server offline",
       "noCommands": "Keine Deployment-Befehle",
-      "running": "Deployment läuft"
+      "running": "Deployment läuft",
+      "checking": "Wird geprüft…",
+      "noContainers": "Keine Container"
     },
     "pick": {
       "project": "Projekt suchen…",

@@ -101,7 +101,9 @@
       "notReady": "Projeto não está pronto",
       "serverOffline": "Servidor offline",
       "noCommands": "Sem comandos de implantação",
-      "running": "Implantação em andamento"
+      "running": "Implantação em andamento",
+      "checking": "Verificando…",
+      "noContainers": "Nenhum contêiner"
     },
     "pick": {
       "project": "Procure um projeto…",

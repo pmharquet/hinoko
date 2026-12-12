@@ -99,7 +99,9 @@
       "notReady": "プロジェクトの準備ができていません",
       "serverOffline": "サーバーがオフライン",
       "noCommands": "デプロイコマンドがありません",
-      "running": "デプロイ実行中"
+      "running": "デプロイ実行中",
+      "checking": "確認中…",
+      "noContainers": "コンテナがありません"
     },
     "pick": {
       "project": "プロジェクトを検索…",

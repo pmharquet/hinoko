@@ -101,7 +101,9 @@
       "notReady": "Proyecto no listo",
       "serverOffline": "Servidor sin conexión",
       "noCommands": "Sin comandos de despliegue",
-      "running": "Despliegue en curso"
+      "running": "Despliegue en curso",
+      "checking": "Comprobando…",
+      "noContainers": "Sin contenedores"
     },
     "pick": {
       "project": "Busca un proyecto…",
