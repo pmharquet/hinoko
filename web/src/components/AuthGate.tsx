@@ -6,6 +6,16 @@ import { AuthPage } from '../pages/AuthPage'
 import { AppShell } from './AppShell'
 import { HubError } from './HubError'
 
+/**
+ * Where to go once signed in (`?next=`): a path of the hub, never another
+ * site (`//host`, a backslash, or a control character browsers drop).
+ */
+function nextPath(): string | null {
+  const next = new URLSearchParams(window.location.search).get('next')
+  if (!next?.startsWith('/') || next.startsWith('//') || next.includes('\\')) return null
+  return [...next].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f) ? null : next
+}
+
 /** Shows the app only with a real session; the login or setup form, or the hub error, otherwise. */
 export function AuthGate() {
   const { t } = useTranslation()
@@ -16,8 +26,12 @@ export function AuthGate() {
   useEffect(() => {
     if (isLocale(accountLocale)) setLocale(accountLocale)
   }, [accountLocale])
+  const next = data?.kind === 'user' ? nextPath() : null
+  useEffect(() => {
+    if (next) window.location.assign(next)
+  }, [next])
   if (isError) return <HubError onRetry={() => void refetch()} retrying={isFetching} />
-  if (!data) return <p className="px-4 py-10 text-muted sm:px-6 lg:px-9">{t('common.loading')}</p>
+  if (!data || next) return <p className="px-4 py-10 text-muted sm:px-6 lg:px-9">{t('common.loading')}</p>
   if (data.kind === 'setup' || data.kind === 'anonymous') return <AuthPage setup={data.kind === 'setup'} />
   return <AppShell />
 }
