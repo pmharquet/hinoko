@@ -25,8 +25,8 @@ use axum::{
         Path, Query, State, WebSocketUpgrade,
         ws::{Message, WebSocket},
     },
-    http::{HeaderMap, StatusCode, header},
-    response::{IntoResponse, Response},
+    middleware,
+    response::Response,
     routing::get,
 };
 use hinoko_protocol::{
@@ -54,8 +54,16 @@ const MAX_MESSAGE: usize = 64 * 1024;
 const MAX_COLS: u16 = 1_000;
 const MAX_ROWS: u16 = 500;
 
-pub fn router() -> Router<AppState> {
-    Router::new().route("/servers/{id}/terminal", get(connect))
+pub fn router(state: AppState) -> Router<AppState> {
+    // The session cookie goes with any request to the hub's host: only its own
+    // pages may open a shell with it.
+    Router::new().route(
+        "/servers/{id}/terminal",
+        get(connect).layer(middleware::from_fn_with_state(
+            state,
+            auth::require_same_origin,
+        )),
+    )
 }
 
 /// What the agent said about a terminal.
@@ -143,14 +151,8 @@ async fn connect(
     Extension(user): Extension<CurrentUser>,
     Path(server_id): Path<Uuid>,
     Query(size): Query<Size>,
-    headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
-    // The session cookie goes with any request to the hub's host: only its own
-    // pages may open a shell with it.
-    if !same_origin(&headers, state.trust_proxy) {
-        return StatusCode::FORBIDDEN.into_response();
-    }
     let (cols, rows) = clamp(size.cols.unwrap_or(80), size.rows.unwrap_or(24));
     ws.max_message_size(MAX_MESSAGE)
         .max_frame_size(MAX_MESSAGE)
@@ -159,37 +161,6 @@ async fn connect(
 
 fn clamp(cols: u16, rows: u16) -> (u16, u16) {
     (cols.clamp(1, MAX_COLS), rows.clamp(1, MAX_ROWS))
-}
-
-/// Whether a WebSocket upgrade comes from a page of this hub: the `Origin` a
-/// browser sends must name the host the request was sent to (as the reverse
-/// proxy received it, with `HINOKO_TRUST_PROXY`).
-fn same_origin(headers: &HeaderMap, trust_proxy: bool) -> bool {
-    let value = |name| headers.get(name).and_then(|v| v.to_str().ok());
-    let Some((scheme, origin)) = value(header::ORIGIN).and_then(|o| o.split_once("://")) else {
-        return false;
-    };
-    let host = trust_proxy
-        .then(|| value(header::HeaderName::from_static("x-forwarded-host")))
-        .flatten()
-        // The first host when proxies added theirs.
-        .map(|h| h.split(',').next().unwrap_or_default())
-        .or_else(|| value(header::HOST));
-    let Some(host) = host else {
-        return false;
-    };
-    let normalize = |authority: &str| {
-        let authority = authority.trim().to_ascii_lowercase();
-        let default_port = match scheme.to_ascii_lowercase().as_str() {
-            "https" => ":443",
-            _ => ":80",
-        };
-        authority
-            .strip_suffix(default_port)
-            .map(str::to_owned)
-            .unwrap_or(authority)
-    };
-    !origin.is_empty() && normalize(origin) == normalize(host)
 }
 
 /// One terminal, from the browser's connection to its end.
@@ -309,66 +280,7 @@ async fn pump(
 
 #[cfg(test)]
 mod tests {
-    use axum::http::HeaderValue;
-
     use super::*;
-
-    fn headers(pairs: &[(&'static str, &str)]) -> HeaderMap {
-        let mut headers = HeaderMap::new();
-        for (name, value) in pairs {
-            headers.insert(*name, HeaderValue::from_str(value).unwrap());
-        }
-        headers
-    }
-
-    #[test]
-    fn accepts_only_pages_of_the_hub() {
-        let same = |pairs: &[(&'static str, &str)]| same_origin(&headers(pairs), false);
-        assert!(same(&[
-            ("origin", "http://localhost:5173"),
-            ("host", "localhost:5173")
-        ]));
-        assert!(same(&[
-            ("origin", "https://Hinoko.example.com"),
-            ("host", "hinoko.example.com:443")
-        ]));
-        assert!(same(&[
-            ("origin", "http://10.73.0.1:8080"),
-            ("host", "10.73.0.1:8080")
-        ]));
-        assert!(!same(&[
-            ("origin", "https://evil.example"),
-            ("host", "hinoko.example.com")
-        ]));
-        assert!(!same(&[
-            ("origin", "https://hinoko.example.com.evil"),
-            ("host", "hinoko.example.com")
-        ]));
-        assert!(!same(&[
-            ("origin", "http://localhost:5174"),
-            ("host", "localhost:5173")
-        ]));
-        assert!(!same(&[("origin", "null"), ("host", "localhost")]));
-        assert!(!same(&[("host", "localhost")]), "no origin");
-        assert!(!same(&[("origin", "http://localhost")]), "no host");
-    }
-
-    #[test]
-    fn reads_the_proxy_s_host_only_when_trusted() {
-        let pairs = [
-            ("origin", "https://hinoko.example.com"),
-            ("host", "127.0.0.1:8080"),
-            ("x-forwarded-host", "hinoko.example.com"),
-        ];
-        assert!(same_origin(&headers(&pairs), true));
-        assert!(!same_origin(&headers(&pairs), false));
-        let spoofed = [
-            ("origin", "https://evil.example"),
-            ("host", "hinoko.example.com"),
-            ("x-forwarded-host", "evil.example"),
-        ];
-        assert!(!same_origin(&headers(&spoofed), false));
-    }
 
     #[test]
     fn limits_terminals_per_server() {
