@@ -1,6 +1,7 @@
 import type { useNavigate } from '@tanstack/react-router'
 import { Database, type LucideIcon, Power, Rocket, SquareTerminal } from 'lucide-react'
-import type { DeploymentSummary, ProjectSummary, ServerSummary } from '../api/types'
+import type { BackupSummary, DeploymentSummary, ProjectSummary, ServerSummary } from '../api/types'
+import { backupBlock, isRunning } from './backup'
 import { deployBlock } from './deploy'
 
 /**
@@ -34,12 +35,14 @@ export interface PaletteContext {
   servers: ServerSummary[]
   /** The latest deployments across projects. */
   deployments: DeploymentSummary[]
+  /** Every project's backups. */
+  backups: BackupSummary[]
 }
 
 export type Navigate = ReturnType<typeof useNavigate>
 
 /** Key of a reason under `palette.reasons`. */
-export type Reason = 'notReady' | 'serverOffline' | 'noCommands' | 'running'
+export type Reason = 'notReady' | 'serverOffline' | 'noCommands' | 'running' | 'backupRunning'
 
 interface Base {
   id: ActionId
@@ -68,7 +71,18 @@ export const ACTIONS: PaletteAction[] = [
   },
   { id: 'restart', icon: Power, target: 'project' },
   { id: 'ssh', icon: SquareTerminal, target: 'server' },
-  { id: 'backup', icon: Database, target: 'project' },
+  {
+    id: 'backup',
+    icon: Database,
+    target: 'project',
+    available: (project, { servers, backups }) =>
+      backupBlock(
+        project,
+        servers.find((s) => s.id === project.server_id),
+        backups.some((b) => b.project_id === project.id && isRunning(b)),
+      ),
+    run: (project, navigate) => void navigate({ to: '/projets/$projectId', params: { projectId: project.id }, search: { backup: true } }),
+  },
 ]
 
 /** Whether the action can run at all yet (otherwise it is listed as "Soon"). */
