@@ -92,7 +92,7 @@
     "actions": {
       "deploy": "部署项目",
       "restart": "重启容器",
-      "ssh": "打开 SSH 终端",
+      "ssh": "打开终端",
       "backup": "开始备份"
     },
     "reasons": {
@@ -232,8 +232,26 @@
     "configValue": "{{cores}} vCPU / {{memory}} 内存",
     "uptime": "运行时间",
     "vpn": "VPN",
-    "terminal": "终端",
-    "terminalSoon": "终端（即将推出）"
+    "terminal": "终端"
+  },
+  "terminal": {
+    "open": "在 {{name}} 上打开终端",
+    "offline": "{{name}} 已离线，恢复上线前无法使用终端。",
+    "title": "终端 · {{name}}",
+    "root": "服务器上的 root shell：所有命令都以 root 身份运行。",
+    "connecting": "正在连接…",
+    "close": "关闭终端并结束其 shell",
+    "reconnect": "重新连接",
+    "shortcuts": "选中文本后按 {{copy}} 复制 · 按 {{paste}} 粘贴",
+    "ended": {
+      "exited": "Shell 已退出。",
+      "exitedWithCode": "Shell 已退出，退出码为 {{code}}。",
+      "serverOffline": "服务器已离线。",
+      "tooMany": "这台服务器打开的终端已达上限。请先关闭一个，再重新连接。",
+      "failed": "无法启动 shell。",
+      "signedOut": "你的会话已结束，请重新登录后再打开终端。",
+      "disconnected": "与 Hub 的连接已断开。"
+    }
   },
   "format": {
     "uptimeDays": "{{days}}天 {{hours}}小时 {{minutes}}分钟",

@@ -1,6 +1,7 @@
 import type { useNavigate } from '@tanstack/react-router'
 import { Database, type LucideIcon, Power, Rocket, SquareTerminal } from 'lucide-react'
 import type { DeploymentSummary, ProjectSummary, ServerSummary } from '../api/types'
+import { openTerminal } from '../terminal/openTerminal'
 import { deployBlock } from './deploy'
 
 /**
@@ -67,7 +68,14 @@ export const ACTIONS: PaletteAction[] = [
     run: (project, navigate) => void navigate({ to: '/projets/$projectId', params: { projectId: project.id }, search: { deploy: true } }),
   },
   { id: 'restart', icon: Power, target: 'project' },
-  { id: 'ssh', icon: SquareTerminal, target: 'server' },
+  {
+    id: 'ssh',
+    icon: SquareTerminal,
+    target: 'server',
+    available: (server) => (server.online ? undefined : 'serverOffline'),
+    // Opens the terminal panel over the current page: nothing runs until one types in it.
+    run: (server) => openTerminal(server.id),
+  },
   { id: 'backup', icon: Database, target: 'project' },
 ]
 

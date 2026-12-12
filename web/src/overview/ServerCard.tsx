@@ -9,6 +9,7 @@ import { StatusPill } from '../components/StatusPill'
 import { TunnelState } from '../components/VpnBadge'
 import { TONE_HEX } from '../lib/tones'
 import { useFormat } from '../lib/format'
+import { openTerminal } from '../terminal/openTerminal'
 
 export function ServerCard({
   server,
@@ -83,10 +84,11 @@ export function ServerCard({
 
       <button
         type="button"
-        disabled
-        title={t('common.comingSoon')}
-        aria-label={t('server.terminalSoon')}
-        className="col-start-3 row-start-1 flex items-center gap-2 rounded-md border border-line px-3 py-[7px] font-medium disabled:cursor-not-allowed xl:col-start-4"
+        disabled={!server.online}
+        onClick={() => openTerminal(server.id)}
+        title={server.online ? undefined : t('terminal.offline', { name: server.name })}
+        aria-label={t(server.online ? 'terminal.open' : 'terminal.offline', { name: server.name })}
+        className="col-start-3 row-start-1 flex items-center gap-2 rounded-md border border-line px-3 py-[7px] font-medium transition-colors enabled:hover:bg-[#23252c] disabled:cursor-not-allowed disabled:opacity-50 xl:col-start-4"
       >
         <SquareTerminal className="size-4" strokeWidth={1.5} />
         <span className="hidden sm:inline">{t('server.terminal')}</span>

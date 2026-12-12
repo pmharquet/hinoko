@@ -94,7 +94,7 @@
     "actions": {
       "deploy": "Projekt deployen",
       "restart": "Container neu starten",
-      "ssh": "SSH-Terminal öffnen",
+      "ssh": "Terminal öffnen",
       "backup": "Backup starten"
     },
     "reasons": {
@@ -238,8 +238,26 @@
     "configValue": "{{cores}} vCPU / {{memory}} RAM",
     "uptime": "Laufzeit",
     "vpn": "VPN",
-    "terminal": "Terminal",
-    "terminalSoon": "Terminal (bald verfügbar)"
+    "terminal": "Terminal"
+  },
+  "terminal": {
+    "open": "Terminal auf {{name}} öffnen",
+    "offline": "{{name}} ist offline: kein Terminal, bis der Server wieder da ist.",
+    "title": "Terminal · {{name}}",
+    "root": "Root-Shell auf dem Server: Jeder Befehl läuft als root.",
+    "connecting": "Verbinden…",
+    "close": "Terminal schließen und seine Shell beenden",
+    "reconnect": "Neu verbinden",
+    "shortcuts": "Text markieren, dann {{copy}} zum Kopieren · {{paste}} zum Einfügen",
+    "ended": {
+      "exited": "Die Shell wurde beendet.",
+      "exitedWithCode": "Die Shell wurde mit Code {{code}} beendet.",
+      "serverOffline": "Der Server ist offline gegangen.",
+      "tooMany": "Auf diesem Server sind bereits so viele Terminals offen wie erlaubt. Schließe eines und verbinde dich dann neu.",
+      "failed": "Die Shell konnte nicht gestartet werden.",
+      "signedOut": "Deine Sitzung ist beendet: Melde dich erneut an, um ein Terminal zu öffnen.",
+      "disconnected": "Die Verbindung zum Hub wurde unterbrochen."
+    }
   },
   "format": {
     "uptimeDays": "{{days}}\u00a0T {{hours}}\u00a0h {{minutes}}\u00a0min",
