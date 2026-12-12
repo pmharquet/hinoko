@@ -10,7 +10,7 @@ import { Dialog } from '../components/Dialog'
 import { Panel } from '../components/Panel'
 import { StatusPill } from '../components/StatusPill'
 import { useApiError } from '../lib/apiError'
-import { DEPLOYMENT_TONE, suggestedCommands } from '../lib/deploy'
+import { DEPLOYMENT_TONE, suggestedCommands, useOpenDeployment } from '../lib/deploy'
 import { useFormat } from '../lib/format'
 import { BUTTON, CODE, FIELD, SECONDARY } from '../lib/styles'
 import { useNow } from '../lib/useNow'
@@ -249,9 +249,7 @@ function toRows(commands: string[]): Row[] {
 
 function History({ project, deployments }: { project: ProjectSummary; deployments?: DeploymentSummary[] }) {
   const { t } = useTranslation()
-  // `undefined`: follow the running deployment, if any; `null`: none open.
-  const [open, setOpen] = useState<string | null>()
-  const shown = open === undefined ? deployments?.find((d) => d.status === 'running')?.id : open
+  const [shown, toggle] = useOpenDeployment(deployments)
 
   return (
     <div className="flex flex-col gap-3">
@@ -264,7 +262,7 @@ function History({ project, deployments }: { project: ProjectSummary; deployment
         ) : (
           <ol className="flex flex-col">
             {deployments.map((d) => (
-              <DeploymentRow key={d.id} deployment={d} open={shown === d.id} onToggle={() => setOpen(shown === d.id ? null : d.id)} />
+              <DeploymentRow key={d.id} deployment={d} open={shown === d.id} onToggle={() => toggle(d.id)} />
             ))}
           </ol>
         )}

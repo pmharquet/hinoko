@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { DeploymentSummary } from '../api/types'
 import type { Tone } from './tones'
 
@@ -18,4 +19,18 @@ export const DEPLOYMENT_TONE: Record<DeploymentSummary['status'], Tone> = {
   running: 'encours',
   succeeded: 'ok',
   failed: 'panne',
+}
+
+/**
+ * Which deployment shows its output: the running one, followed until opened or closed by hand,
+ * and kept open once it ends so its output stays in view.
+ */
+export function useOpenDeployment(deployments: DeploymentSummary[] | undefined) {
+  // `undefined`: follow the running deployment; `null`: none open.
+  const [open, setOpen] = useState<string | null>()
+  const [followed, setFollowed] = useState<string>()
+  const running = deployments?.find((d) => d.status === 'running')?.id
+  if (running && running !== followed) setFollowed(running)
+  const shown = open === undefined ? (running ?? followed) : open
+  return [shown, (id: string) => setOpen(shown === id ? null : id)] as const
 }
