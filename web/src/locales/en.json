@@ -139,7 +139,40 @@
   "activity": {
     "title": "Recent activity",
     "empty": "No activity yet.",
-    "soon": "Deployments, backups and restarts will show up here: coming soon."
+    "emptyFiltered": "No activity matches these filters.",
+    "viewAll": "View all",
+    "loadMore": "Load more",
+    "markAllRead": "Mark all as read",
+    "unread": "New",
+    "bellUnread_one": "Notifications, {{count}} unread",
+    "bellUnread_other": "Notifications, {{count}} unread",
+    "filters": {
+      "server": "Server",
+      "project": "Project",
+      "kind": "Event",
+      "allServers": "All servers",
+      "allProjects": "All projects",
+      "allKinds": "All events"
+    },
+    "kinds": {
+      "deployment_started": "Deployment started",
+      "deployment_succeeded": "Deployment succeeded",
+      "deployment_failed": "Deployment failed",
+      "server_added": "Server added",
+      "server_removed": "Server removed",
+      "server_online": "Server online",
+      "server_offline": "Server offline",
+      "project_added": "Project added",
+      "project_removed": "Project removed",
+      "project_renamed": "Project renamed",
+      "project_version_changed": "Version switched",
+      "project_track_changed": "Tracking changed"
+    },
+    "detail": {
+      "target": "to {{target}}",
+      "trackBranch": "follows the branch",
+      "trackRelease": "follows releases {{pattern}}"
+    }
   },
   "projects": {
     "title": "Your projects",
