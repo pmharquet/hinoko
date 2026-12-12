@@ -5,6 +5,9 @@
 //! A project's containers are those Compose started from its folder: their
 //! `com.docker.compose.project.working_dir` label is the project's path.
 //!
+//! A log is followed only from the hub's own pages (`Origin` checked), and
+//! ends within `REVALIDATE_EVERY` of its session being signed out or revoked.
+//!
 //! Starts, stops and restarts go to the activity journal, and so do the
 //! restarts done by Docker itself (restart policies), which the agent reports:
 //! at most one entry per container and `QUIET`, so a container restarting in a
@@ -23,6 +26,7 @@ use axum::{
         ws::{Message, WebSocket},
     },
     http::StatusCode,
+    middleware,
     response::Response,
     routing::{get, post},
 };
@@ -40,7 +44,7 @@ use uuid::Uuid;
 use crate::{
     activity::{self, Entry},
     api::ApiError,
-    auth::CurrentUser,
+    auth::{self, CurrentUser},
     projects::{self, REQUEST_TIMEOUT},
     state::{AgentLink, AppState, LogFeed, RequestError},
 };
@@ -49,14 +53,24 @@ use crate::{
 const ACTION_TIMEOUT: Duration = Duration::from_secs(200);
 /// Lines of a log read back before following it, unless asked otherwise.
 const DEFAULT_TAIL: u32 = 200;
+/// How often a followed log checks that its session is still signed in.
+const REVALIDATE_EVERY: Duration = Duration::from_secs(3);
 /// Shortest time between two journal entries about a container's automatic
 /// restarts; those in between are counted in the next one.
 const QUIET: Duration = Duration::from_secs(60 * 60);
 
-pub fn router() -> Router<AppState> {
+pub fn router(state: AppState) -> Router<AppState> {
     Router::new()
         .route("/servers/{id}/containers", get(list))
-        .route("/servers/{id}/containers/{container}/logs", get(logs))
+        // The session cookie goes with any request to the hub's host: only its
+        // own pages may follow a log with it.
+        .route(
+            "/servers/{id}/containers/{container}/logs",
+            get(logs).layer(middleware::from_fn_with_state(
+                state,
+                auth::require_same_origin,
+            )),
+        )
         .route("/servers/{id}/containers/{container}/{action}", post(act))
         .route("/projects/{id}/containers", get(project_containers))
         .route("/projects/{id}/restart", post(restart_project))
@@ -161,6 +175,7 @@ struct LogsQuery {
 /// the browser leaves or the log ends.
 async fn logs(
     State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
     Path((server_id, container)): Path<(Uuid, String)>,
     Query(q): Query<LogsQuery>,
     ws: WebSocketUpgrade,
@@ -174,8 +189,24 @@ async fn logs(
             tail,
             since: q.since,
         };
-        follow(socket, state.agent(server_id), request).await;
+        let signed_out = session_ended(&state.db, user.session_id);
+        follow(socket, state.agent(server_id), request, signed_out).await;
     }))
+}
+
+/// Resolves once the session `id` no longer holds: a sign-out, a revocation,
+/// the account's removal or its expiry.
+async fn session_ended(db: &PgPool, id: Uuid) {
+    let mut revalidate = tokio::time::interval(REVALIDATE_EVERY);
+    revalidate.tick().await;
+    loop {
+        revalidate.tick().await;
+        match auth::session_is_active(db, id).await {
+            Ok(true) => {}
+            Ok(false) => return,
+            Err(err) => tracing::warn!(%err, "cannot revalidate a followed log's session"),
+        }
+    }
 }
 
 /// Records the restarts Docker did by itself, as the agent saw them.
@@ -348,12 +379,14 @@ impl Drop for Following {
 }
 
 /// Asks the agent to follow the log (`request` for a stream id), then relays
-/// its lines to the browser.
+/// its lines to the browser, until `signed_out` resolves at the latest.
 async fn follow(
     mut socket: WebSocket,
     link: Option<Arc<AgentLink>>,
     request: impl FnOnce(u64) -> AgentRequest,
+    signed_out: impl Future<Output = ()>,
 ) {
+    tokio::pin!(signed_out);
     let Some(link) = link else {
         return end(socket, LogsEnd::ServerOffline).await;
     };
@@ -367,6 +400,7 @@ async fn follow(
     let reply = tokio::select! {
         reply = link.request(request(stream), REQUEST_TIMEOUT) => reply,
         () = left(&mut socket) => return,
+        () = &mut signed_out => return end(socket, LogsEnd::SignedOut).await,
     };
     match reply {
         Ok(AgentReply::Following) => {}
@@ -393,6 +427,7 @@ async fn follow(
                 None => return end(socket, LogsEnd::ServerOffline).await,
             },
             () = left(&mut socket) => return,
+            () = &mut signed_out => return end(socket, LogsEnd::SignedOut).await,
         }
     }
 }
@@ -689,5 +724,79 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(auto, [(Some(app), None, "1".to_owned())]);
+    }
+
+    /// A user with a session: its id and its cookie's token.
+    async fn signed_in(db: &PgPool) -> (Uuid, String) {
+        let user = Uuid::new_v4();
+        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, 'alice', 'x')")
+            .bind(user)
+            .execute(db)
+            .await
+            .unwrap();
+        let token = auth::create_session(db, user, None).await.unwrap();
+        let session = sqlx::query_scalar("SELECT id FROM sessions WHERE user_id = $1")
+            .bind(user)
+            .fetch_one(db)
+            .await
+            .unwrap();
+        (session, token)
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn refuses_logs_to_other_origins(db: PgPool) {
+        use axum::{body::Body, http::Request, http::header};
+        use tower::ServiceExt;
+
+        let state = AppState::new(db.clone(), false);
+        let hub: Router = Router::new()
+            .nest("/api", crate::api::router(state.clone()))
+            .with_state(state);
+        let (_, token) = signed_in(&db).await;
+        let status = |origin: Option<&'static str>| {
+            let (hub, token) = (hub.clone(), token.clone());
+            async move {
+                let uri = format!("/api/servers/{}/containers/web/logs", Uuid::new_v4());
+                let mut req = Request::get(uri)
+                    .header(header::HOST, "hinoko.example.com")
+                    .header(header::COOKIE, format!("{}={token}", auth::COOKIE_NAME));
+                if let Some(origin) = origin {
+                    req = req.header(header::ORIGIN, origin);
+                }
+                hub.oneshot(req.body(Body::empty()).unwrap())
+                    .await
+                    .unwrap()
+                    .status()
+            }
+        };
+        assert_eq!(status(None).await, StatusCode::FORBIDDEN);
+        assert_eq!(
+            status(Some("https://other.example.com")).await,
+            StatusCode::FORBIDDEN
+        );
+        // From the hub's own page the request reaches the WebSocket upgrade,
+        // which a plain request cannot complete.
+        assert_ne!(
+            status(Some("https://hinoko.example.com")).await,
+            StatusCode::FORBIDDEN
+        );
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn a_followed_log_ends_with_its_session(db: PgPool) {
+        let (session, _) = signed_in(&db).await;
+        let ended = session_ended(&db, session);
+        tokio::pin!(ended);
+        let still = tokio::time::timeout(REVALIDATE_EVERY + Duration::from_millis(500), &mut ended);
+        assert!(still.await.is_err(), "a signed-in session keeps the log");
+        sqlx::query("DELETE FROM sessions WHERE id = $1")
+            .bind(session)
+            .execute(&db)
+            .await
+            .unwrap();
+        let gone = tokio::time::timeout(REVALIDATE_EVERY * 2, &mut ended);
+        assert!(gone.await.is_ok(), "signing out ends the log");
     }
 }

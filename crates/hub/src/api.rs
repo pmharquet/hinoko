@@ -35,7 +35,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(projects::router())
         .merge(deployments::router())
         .merge(servers::router())
-        .merge(containers::router())
+        .merge(containers::router(state.clone()))
         .merge(domains::router())
         .merge(settings::router())
         .merge(users::router())

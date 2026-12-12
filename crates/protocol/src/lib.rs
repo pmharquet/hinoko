@@ -601,6 +601,8 @@ pub enum LogsEnd {
     Busy,
     /// Reading the log failed.
     Failed,
+    /// The follower's session ended (signed out, revoked or expired).
+    SignedOut,
 }
 
 /// Messages of `GET /api/servers/{id}/containers/{container}/logs`, a

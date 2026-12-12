@@ -810,7 +810,8 @@
       "no_docker": "Docker indisponible",
       "busy": "Trop de logs suivis",
       "failed": "Lecture interrompue",
-      "disconnected": "Connexion perdue"
+      "disconnected": "Connexion perdue",
+      "signed_out": "Session terminée"
     }
   }
 }

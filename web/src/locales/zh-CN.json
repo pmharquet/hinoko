@@ -789,7 +789,8 @@
       "no_docker": "Docker 不可用",
       "busy": "跟踪的日志过多",
       "failed": "日志读取中断",
-      "disconnected": "连接已断开"
+      "disconnected": "连接已断开",
+      "signed_out": "会话已结束"
     }
   }
 }

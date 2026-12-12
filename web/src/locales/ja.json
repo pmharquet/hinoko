@@ -789,7 +789,8 @@
       "no_docker": "Docker を利用できません",
       "busy": "追跡中のログが多すぎます",
       "failed": "ログが中断されました",
-      "disconnected": "接続が切れました"
+      "disconnected": "接続が切れました",
+      "signed_out": "セッションが終了しました"
     }
   }
 }

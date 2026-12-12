@@ -3,4 +3,4 @@
 /**
  * Why a followed container log ended.
  */
-export type LogsEnd = "stopped" | "server_offline" | "not_found" | "no_docker" | "busy" | "failed";
+export type LogsEnd = "stopped" | "server_offline" | "not_found" | "no_docker" | "busy" | "failed" | "signed_out";
