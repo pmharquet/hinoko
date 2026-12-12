@@ -27,7 +27,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use uuid::Uuid;
 
 use crate::{
-    docker::{self, Docker, Volume},
+    compose::{self, Compose, Volume},
     files::{Failure, HostFs},
 };
 
@@ -89,7 +89,7 @@ pub async fn backup(
     let mut detail = None;
     if !stack {
         folder_only = Some(FolderOnly::OwnStack);
-    } else if let Some(docker) = Docker::connect(fs).await {
+    } else if let Some(docker) = Compose::connect(fs).await {
         match docker.compose_project(path).await {
             Ok(None) => {}
             Ok(Some(compose)) => {
@@ -97,7 +97,7 @@ pub async fn backup(
                     .volumes(&compose)
                     .await
                     .map_err(|e| failed("cannot list the project's Docker volumes", e))?;
-                volumes.retain(|v| docker::is_volume_name(&v.name));
+                volumes.retain(|v| compose::is_volume_name(&v.name));
                 compose_project = Some(compose.name);
             }
             Err(message) => {
@@ -188,7 +188,7 @@ pub async fn restore(
     };
 
     let docker = if stack {
-        Docker::connect(fs).await
+        Compose::connect(fs).await
     } else {
         None
     };
@@ -643,7 +643,7 @@ fn read_manifest(file: &Path) -> io::Result<Manifest> {
     if let Some(bad) = manifest
         .volumes
         .iter()
-        .find(|v| !docker::is_volume_name(&v.name))
+        .find(|v| !compose::is_volume_name(&v.name))
     {
         return Err(invalid(format!("invalid volume name {:?}", bad.name)));
     }

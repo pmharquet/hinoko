@@ -13,8 +13,8 @@
 
 mod backups;
 mod collector;
+mod compose;
 mod deploy;
-mod docker;
 mod files;
 mod git;
 mod install;

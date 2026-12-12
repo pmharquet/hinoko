@@ -1,5 +1,5 @@
-//! The server's Docker, for the volumes and containers of a project's Compose
-//! stack.
+//! A project's Compose stack (its volumes and containers), through the server's
+//! `docker` command line.
 //!
 //! Like deployment commands, `docker` runs on the server: in a `chroot` into its
 //! root when the agent runs in a container (see `deploy`), else the agent's own.
@@ -49,12 +49,12 @@ pub struct ComposeProject {
     pub volumes: Vec<String>,
 }
 
-pub struct Docker<'a> {
+pub struct Compose<'a> {
     fs: &'a HostFs,
     chroot: bool,
 }
 
-impl<'a> Docker<'a> {
+impl<'a> Compose<'a> {
     /// The server's Docker, when its daemon answers.
     pub async fn connect(fs: &'a HostFs) -> Option<Self> {
         let docker = Self {
