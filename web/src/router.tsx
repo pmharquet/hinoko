@@ -49,9 +49,13 @@ const projectsRoute = createRoute({
 const projectRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'projets/$projectId',
+  // `deploy`: open the deployment confirmation on arrival (set by the command palette, cleared once used).
+  validateSearch: (search: Record<string, unknown>): { deploy?: true } => (search.deploy === true || search.deploy === 'true' ? { deploy: true } : {}),
   component: function ProjectRoute() {
     const { projectId } = projectRoute.useParams()
-    return <ProjectPage key={projectId} id={projectId} />
+    const { deploy } = projectRoute.useSearch()
+    const navigate = projectRoute.useNavigate()
+    return <ProjectPage key={projectId} id={projectId} confirmDeploy={!!deploy} onConfirmDeploy={() => void navigate({ search: {}, replace: true })} />
   },
 })
 

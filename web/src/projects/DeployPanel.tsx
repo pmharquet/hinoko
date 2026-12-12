@@ -10,18 +10,32 @@ import { Dialog } from '../components/Dialog'
 import { Panel } from '../components/Panel'
 import { StatusPill } from '../components/StatusPill'
 import { useApiError } from '../lib/apiError'
-import { DEPLOYMENT_TONE, suggestedCommands, useOpenDeployment } from '../lib/deploy'
+import { DEPLOYMENT_TONE, deployBlock, suggestedCommands, useOpenDeployment } from '../lib/deploy'
 import { useFormat } from '../lib/format'
 import { BUTTON, CODE, FIELD, SECONDARY } from '../lib/styles'
 import { useNow } from '../lib/useNow'
 
 /** What deploying the project runs, a way to run it, and its latest runs. */
-export function DeployPanel({ project, server }: { project: ProjectSummary; server: ServerSummary | undefined }) {
+export function DeployPanel({
+  project,
+  server,
+  confirmOnMount,
+  onConfirmed,
+}: {
+  project: ProjectSummary
+  server: ServerSummary | undefined
+  /** Open the confirmation on arrival (when the project can be deployed); `onConfirmed` is called once it was handled. */
+  confirmOnMount?: boolean
+  onConfirmed?: () => void
+}) {
   const { t } = useTranslation()
-  const usable = project.state === 'ready' && project.found && !!server?.online
   const { data: deployments } = useDeployments(project.id)
   const running = deployments?.find((d) => d.status === 'running')
-  const [confirming, setConfirming] = useState(false)
+  const blocked = deployBlock(project, server, !!running)
+  const [confirming, setConfirming] = useState(() => !!confirmOnMount && !blocked)
+  useEffect(() => {
+    if (confirmOnMount) onConfirmed?.()
+  }, [confirmOnMount, onConfirmed])
 
   return (
     <section className="flex flex-col gap-4">
@@ -31,7 +45,7 @@ export function DeployPanel({ project, server }: { project: ProjectSummary; serv
         <button
           type="button"
           className={`${SECONDARY} flex items-center gap-2`}
-          disabled={!usable || project.commands.length === 0 || !!running}
+          disabled={!!blocked}
           title={project.commands.length === 0 ? t('deploy.noCommandsYet') : undefined}
           onClick={() => setConfirming(true)}
         >
