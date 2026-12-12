@@ -25,7 +25,9 @@ use axum::{
     routing::{get, post},
 };
 use chrono::{DateTime, Utc};
-use hinoko_protocol::{AuthStatus, Credentials, DateFormat, Preferences, TimeFormat, UserInfo};
+use hinoko_protocol::{
+    AuthStatus, Credentials, DateFormat, Preferences, ThrottledClient, TimeFormat, UserInfo,
+};
 use rand::RngCore;
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
@@ -48,6 +50,11 @@ const MAX_SIGN_IN_FAILURES: u32 = 10;
 const SIGN_IN_FAILURE_WINDOW: Duration = Duration::from_secs(15 * 60);
 /// Past this many tracked addresses, the expired ones are dropped.
 const MAX_TRACKED_CLIENTS: usize = 10_000;
+/// Longest username and user agent kept in the sign-in journal.
+const JOURNAL_USERNAME_LEN: usize = 64;
+const JOURNAL_USER_AGENT_LEN: usize = 200;
+/// How long the sign-in journal is kept.
+const JOURNAL_RETENTION: chrono::Duration = chrono::Duration::days(90);
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -227,6 +234,47 @@ pub async fn prune_sessions(db: &PgPool, now: DateTime<Utc>) -> Result<u64, sqlx
         .rows_affected())
 }
 
+/// Adds an attempt to the sign-in journal; the password is never passed here.
+/// A journal failure must not block signing in, so it is only logged. Attempts
+/// refused by the throttle are not recorded: an attacker could fill the table.
+async fn record_sign_in(
+    db: &PgPool,
+    client: IpAddr,
+    username: &str,
+    headers: &HeaderMap,
+    success: bool,
+) {
+    let user_agent = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .map(|ua| truncate(ua, JOURNAL_USER_AGENT_LEN));
+    let res = sqlx::query(
+        "INSERT INTO sign_in_attempts (username, client, user_agent, success) \
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(truncate(username, JOURNAL_USERNAME_LEN))
+    .bind(client.to_string())
+    .bind(user_agent)
+    .bind(success)
+    .execute(db)
+    .await;
+    if let Err(err) = res {
+        tracing::warn!(%err, "could not record a sign-in attempt");
+    }
+}
+
+fn truncate(text: &str, max_chars: usize) -> String {
+    text.chars().take(max_chars).collect()
+}
+
+pub async fn prune_sign_ins(db: &PgPool, now: DateTime<Utc>) -> Result<u64, sqlx::Error> {
+    Ok(sqlx::query("DELETE FROM sign_in_attempts WHERE at <= $1")
+        .bind(now - JOURNAL_RETENTION)
+        .execute(db)
+        .await?
+        .rows_affected())
+}
+
 /// Browser and OS from a `User-Agent`, e.g. "Firefox · Windows": enough to
 /// recognise a session, without storing the full fingerprint.
 pub fn device_from(headers: &HeaderMap) -> Option<String> {
@@ -362,6 +410,31 @@ impl SignInThrottle {
         // Bounded: an address stops being counted once it is refused.
         let username: String = username.chars().take(MAX_FIELD_LEN).collect();
         *failures.by_username.entry(username).or_default() += 1;
+    }
+
+    /// The addresses refused right now, for the security page.
+    pub fn refused(&self) -> Vec<ThrottledClient> {
+        self.refused_at(Instant::now())
+    }
+
+    fn refused_at(&self, now: Instant) -> Vec<ThrottledClient> {
+        let clients = self.clients.lock().expect("throttle lock poisoned");
+        let mut refused: Vec<_> = clients
+            .iter()
+            .filter_map(|(client, f)| {
+                let elapsed = now.duration_since(f.since);
+                let failures = f.by_username.values().sum::<u32>();
+                (elapsed < SIGN_IN_FAILURE_WINDOW && failures >= MAX_SIGN_IN_FAILURES).then(|| {
+                    ThrottledClient {
+                        client: client.to_string(),
+                        failures,
+                        retry_after_secs: (SIGN_IN_FAILURE_WINDOW - elapsed).as_secs(),
+                    }
+                })
+            })
+            .collect();
+        refused.sort_by_key(|c| std::cmp::Reverse(c.retry_after_secs));
+        refused
     }
 
     pub fn succeeded(&self, client: IpAddr, username: &str) {
@@ -603,6 +676,8 @@ async fn login(
         None => state.dummy_hash.to_string(),
     };
     let ok = verify_blocking(creds.password, hash).await?;
+    let success = ok && row.is_some();
+    record_sign_in(&state.db, client, username, &headers, success).await;
     match row {
         Some(row) if ok => {
             state.sign_in_throttle.succeeded(client, username);
@@ -683,6 +758,31 @@ mod tests {
         assert_eq!(device(android).as_deref(), Some("Chrome · Android"));
         assert_eq!(device("something else"), None);
         assert_eq!(device_from(&HeaderMap::new()), None);
+    }
+
+    #[test]
+    fn lists_only_the_refused_addresses() {
+        let throttle = SignInThrottle::default();
+        let (blocked, fine) = (
+            IpAddr::V4(Ipv4Addr::new(203, 0, 113, 1)),
+            IpAddr::V4(Ipv4Addr::new(203, 0, 113, 2)),
+        );
+        let start = Instant::now();
+        for _ in 0..MAX_SIGN_IN_FAILURES {
+            throttle.failed_at(blocked, "alice", start);
+        }
+        throttle.failed_at(fine, "alice", start);
+        let later = start + Duration::from_secs(60);
+        let refused = throttle.refused_at(later);
+        assert_eq!(refused.len(), 1);
+        assert_eq!(refused[0].client, "203.0.113.1");
+        assert_eq!(refused[0].failures, MAX_SIGN_IN_FAILURES);
+        assert_eq!(refused[0].retry_after_secs, 15 * 60 - 60);
+        assert!(
+            throttle
+                .refused_at(start + SIGN_IN_FAILURE_WINDOW)
+                .is_empty()
+        );
     }
 
     #[test]
