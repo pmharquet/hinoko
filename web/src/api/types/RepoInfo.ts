@@ -24,4 +24,25 @@ dirty: boolean,
 /**
  * Main framework or language, guessed from the files, e.g. "Next.js".
  */
-stack: string | null, };
+stack: string | null, 
+/**
+ * Commits the branch is behind its remote counterpart, as of the last fetch.
+ */
+behind: number | null, 
+/**
+ * The release checked out: the newest tag on the current commit.
+ */
+tag: string | null, 
+/**
+ * When following releases: the newest tag matching the pattern, when it is
+ * newer than `tag` (none when up to date).
+ */
+latest: string | null, 
+/**
+ * Last successful fetch from `origin`.
+ */
+fetched_at: string | null, 
+/**
+ * Why the last fetch failed; cleared by the next success.
+ */
+fetch_error: string | null, };

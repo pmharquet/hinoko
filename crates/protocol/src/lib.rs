@@ -9,6 +9,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 pub mod paths;
+pub mod refs;
 
 /// Interval between two metric samples sent by an agent, in seconds.
 pub const SAMPLE_INTERVAL_SECS: u64 = 5;
@@ -84,6 +85,46 @@ pub struct WatchedProject {
     pub id: Uuid,
     /// Absolute path on the server.
     pub path: String,
+    #[serde(default)]
+    pub track: ProjectTrack,
+}
+
+/// How a project follows its repository's remote.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum ProjectTrack {
+    /// The checked-out branch, compared with its counterpart on `origin`.
+    #[default]
+    Branch,
+    /// Releases: the newest tag matching `pattern` (`*` and `?` wildcards),
+    /// in version order (see [`refs`]).
+    Release {
+        pattern: String,
+        /// Skip pre-releases (`v2.0.0-rc.1`).
+        stable_only: bool,
+    },
+}
+
+/// What to check out in a project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum CheckoutTarget {
+    /// A branch of `origin` (created locally if needed).
+    Branch { name: String },
+    /// A tag, as a detached HEAD.
+    Tag { name: String },
+}
+
+/// The branches and tags of a project's `origin` remote.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct RemoteRefs {
+    /// Alphabetical.
+    pub branches: Vec<String>,
+    /// Newest version first.
+    pub tags: Vec<String>,
 }
 
 /// What the hub can ask an agent. Paths are absolute paths on the server.
@@ -98,6 +139,21 @@ pub enum AgentRequest {
     Clone { url: String, path: String },
     /// The last `limit` commits of the repository at `path`.
     Log { path: String, limit: u32 },
+    /// The branches and tags of the repository's `origin` remote.
+    Refs { path: String },
+    /// Fetches from `origin` now, then reports the repository.
+    Fetch {
+        path: String,
+        project: Uuid,
+        track: ProjectTrack,
+    },
+    /// Switches the repository to a branch or a tag (refused with local changes).
+    Checkout {
+        path: String,
+        project: Uuid,
+        target: CheckoutTarget,
+        track: ProjectTrack,
+    },
 }
 
 /// Answer of an agent to an `AgentRequest`.
@@ -107,6 +163,7 @@ pub enum AgentReply {
     Dir { listing: DirListing },
     Repo { repo: Option<RepoInfo> },
     Log { commits: Vec<CommitInfo> },
+    Refs { refs: RemoteRefs },
     Error { code: AgentError, message: String },
 }
 
@@ -121,6 +178,10 @@ pub enum AgentError {
     InvalidPath,
     InvalidUrl,
     NotARepository,
+    /// The working tree has uncommitted changes.
+    Dirty,
+    /// No such branch or tag on the remote.
+    UnknownRef,
     /// git ran and failed; the message holds what it printed.
     Git,
     Other,
@@ -148,6 +209,22 @@ pub struct RepoInfo {
     pub dirty: bool,
     /// Main framework or language, guessed from the files, e.g. "Next.js".
     pub stack: Option<String>,
+    /// Commits the branch is behind its remote counterpart, as of the last fetch.
+    #[serde(default)]
+    pub behind: Option<u32>,
+    /// The release checked out: the newest tag on the current commit.
+    #[serde(default)]
+    pub tag: Option<String>,
+    /// When following releases: the newest tag matching the pattern, when it is
+    /// newer than `tag` (none when up to date).
+    #[serde(default)]
+    pub latest: Option<String>,
+    /// Last successful fetch from `origin`.
+    #[serde(default)]
+    pub fetched_at: Option<DateTime<Utc>>,
+    /// Why the last fetch failed; cleared by the next success.
+    #[serde(default)]
+    pub fetch_error: Option<String>,
 }
 
 /// One commit.
@@ -234,6 +311,7 @@ pub struct ProjectSummary {
     /// When the agent last reported on the project.
     pub checked_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
+    pub track: ProjectTrack,
 }
 
 /// Body of `PATCH /api/projects/{id}`: a new display name. The folder on the
