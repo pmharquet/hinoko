@@ -196,6 +196,45 @@
     "uptimeDays": "{{days}}日 {{hours}}時間 {{minutes}}分",
     "uptimeHours": "{{hours}}時間 {{minutes}}分"
   },
+  "settings": {
+    "workspace": {
+      "title": "ワークスペース",
+      "hint": "名前はサイドバー、トップバー、ブラウザのタブに表示されます。",
+      "name": "名前",
+      "invalid": "64文字以内の名前を入力してください。"
+    },
+    "members": {
+      "title": "メンバー",
+      "hint": "このハブにサインインできるすべての人です。",
+      "you": "あなた",
+      "details": "作成日 {{created}} · 最終アクティビティ：{{active}}",
+      "never": "なし",
+      "rights": "すべてのアカウントに同じ権限があり、サーバーでroot権限のコマンドを実行することもできます。",
+      "add": "メンバーを追加",
+      "addTitle": "メンバーを追加",
+      "addHint": "このパスワードでサインインし、プロフィールから変更できます。",
+      "initialPassword": "初期パスワード",
+      "create": "アカウントを作成",
+      "remove": "削除",
+      "removeTitle": "{{username}} を削除",
+      "removeHint": "{{username}} はすべての場所からサインアウトされ、アクセスできなくなります。確認のため、あなたのパスワードを入力してください。",
+      "yourPassword": "あなたのパスワード",
+      "gone": "このアカウントは既に存在しません。"
+    },
+    "data": {
+      "title": "データ",
+      "hint_other": "メトリクスは {{count}} 日間保存され、その後削除されます。",
+      "retention": "メトリクスの保存期間（日数、{{min}}～{{max}}）",
+      "range": "{{min}}～{{max}} の整数で日数を入力してください。"
+    },
+    "about": {
+      "title": "バージョン情報",
+      "hint": "ハブより古いエージェントは更新してください。",
+      "hub": "ハブのバージョン",
+      "noServers": "サーバーはまだありません。",
+      "outdated": "ハブより古いバージョンです（{{version}}）"
+    }
+  },
   "profile": {
     "save": "保存",
     "saved": "保存しました。",
