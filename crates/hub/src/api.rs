@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::{
     activity, agents, auth, db, deployments, domains, live, me, projects, security, servers,
-    settings, state::AppState, users, vpn::Vpn,
+    settings, state::AppState, terminal, users, vpn::Vpn,
 };
 
 /// Everything but `/auth/*` and `/agent` requires a session.
@@ -32,6 +32,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(domains::router())
         .merge(settings::router())
         .merge(users::router())
+        .merge(terminal::router())
         .route_layer(middleware::from_fn_with_state(state, auth::require_session));
     Router::new()
         .merge(protected)
@@ -169,6 +170,7 @@ mod tests {
             "/api/settings",
             "/api/settings/about",
             "/api/users",
+            "/api/servers/00000000-0000-4000-8000-000000000001/terminal",
         ] {
             assert_eq!(
                 status_of("GET", uri).await,

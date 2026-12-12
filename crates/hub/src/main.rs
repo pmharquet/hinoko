@@ -16,6 +16,7 @@ mod security;
 mod servers;
 mod settings;
 mod state;
+mod terminal;
 mod tokens;
 mod users;
 mod vpn;

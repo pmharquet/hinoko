@@ -94,7 +94,7 @@
     "actions": {
       "deploy": "Deploy a project",
       "restart": "Restart a container",
-      "ssh": "Open the SSH terminal",
+      "ssh": "Open a terminal",
       "backup": "Run a backup"
     },
     "reasons": {
@@ -174,7 +174,8 @@
       "sign_ins_throttled": "Sign-ins blocked",
       "domain_down": "Domain down",
       "domain_up": "Domain back up",
-      "domain_cert_expiring": "Certificate expiring"
+      "domain_cert_expiring": "Certificate expiring",
+      "terminal_opened": "Terminal opened"
     },
     "detail": {
       "target": "to {{target}}",
@@ -245,8 +246,26 @@
     "configValue": "{{cores}} vCPU / {{memory}} RAM",
     "uptime": "Uptime",
     "vpn": "VPN",
-    "terminal": "Terminal",
-    "terminalSoon": "Terminal (coming soon)"
+    "terminal": "Terminal"
+  },
+  "terminal": {
+    "open": "Open a terminal on {{name}}",
+    "offline": "{{name}} is offline: no terminal until it is back.",
+    "title": "Terminal · {{name}}",
+    "root": "Root shell on the server: every command runs as root.",
+    "connecting": "Connecting…",
+    "close": "Close the terminal and end its shell",
+    "reconnect": "Reconnect",
+    "shortcuts": "Select text, then {{copy}} to copy · {{paste}} to paste",
+    "ended": {
+      "exited": "The shell exited.",
+      "exitedWithCode": "The shell exited with code {{code}}.",
+      "serverOffline": "The server went offline.",
+      "tooMany": "This server already has as many terminals open as allowed. Close one, then reconnect.",
+      "failed": "The shell could not start.",
+      "signedOut": "Your session ended: sign in again to open a terminal.",
+      "disconnected": "The connection to the hub was lost."
+    }
   },
   "format": {
     "uptimeDays": "{{days}}d {{hours}}h {{minutes}}m",

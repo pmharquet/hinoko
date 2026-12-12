@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { useLiveUpdates, useServers } from '../api/hub'
 import { useWorkspaceName } from '../api/settings'
 import { useScrollLock } from '../lib/useScrollLock'
+import { TerminalHost } from '../terminal/TerminalHost'
 import { BootSplash } from './BootSplash'
 import { CommandPalette } from './CommandPalette'
 import { Particles } from './Particles'
@@ -60,6 +61,7 @@ export function AppShell() {
       <BootSplash servers={servers} failed={isError} />
       <Sidebar servers={servers} open={menuOpen} onSearch={openPalette} />
       {paletteOpen && <CommandPalette servers={servers} onClose={() => setPaletteOpen(false)} />}
+      <TerminalHost servers={servers} />
       {menuOpen && (
         <div aria-hidden="true" className="fixed inset-0 z-30 touch-none bg-black/60 lg:hidden" onClick={() => setMenuOpen(false)} />
       )}

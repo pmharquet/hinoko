@@ -18,6 +18,7 @@ mod install;
 mod network;
 mod projects;
 mod stack;
+mod terminal;
 
 use std::{env, path::PathBuf, sync::Arc, time::Duration};
 
@@ -28,7 +29,7 @@ use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest, http::HeaderValue};
 use tracing_subscriber::EnvFilter;
 
-use crate::{collector::Collector, files::HostFs, projects::Watchlist};
+use crate::{collector::Collector, files::HostFs, projects::Watchlist, terminal::Terminals};
 
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
 /// Interval between two reads of the host's network.
@@ -113,8 +114,11 @@ async fn run(
     .await?;
 
     // Everything sent to the hub goes through one channel: metrics, scan
-    // reports and replies to requests, which are answered in their own tasks.
+    // reports, replies to requests, which are answered in their own tasks, and
+    // terminal output, which each terminal's window bounds.
     let (out, mut outgoing) = mpsc::unbounded_channel::<AgentMessage>();
+    // Handled here, in the order they come: a terminal exists before its input.
+    let mut terminals = Terminals::new(config.fs.clone(), out.clone());
     let watchlist = Arc::new(Watchlist::default());
     let scanner = {
         let (watchlist, fs, out) = (watchlist.clone(), config.fs.clone(), out.clone());
@@ -154,6 +158,11 @@ async fn run(
                             let _ = out.send(AgentMessage::Reply { id, reply });
                         });
                     }
+                    Ok(HubMessage::TerminalOpen { session, cols, rows }) => terminals.open(session, cols, rows),
+                    Ok(HubMessage::TerminalInput { session, data }) => terminals.input(session, data),
+                    Ok(HubMessage::TerminalResize { session, cols, rows }) => terminals.resize(session, cols, rows),
+                    Ok(HubMessage::TerminalAck { session }) => terminals.ack(session),
+                    Ok(HubMessage::TerminalClose { session }) => terminals.close(session),
                     Err(err) => tracing::warn!(%err, "invalid hub message"),
                 },
                 Some(Ok(_)) => {}
@@ -161,6 +170,8 @@ async fn run(
         }
     };
     drop(scanner);
+    // The hub is gone: so are its terminals' shells.
+    drop(terminals);
     result
 }
 

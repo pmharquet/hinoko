@@ -83,16 +83,85 @@ pub enum AgentMessage {
         id: u64,
         reply: AgentReply,
     },
+    /// The shell of a terminal the hub opened is running.
+    TerminalOpened {
+        session: Uuid,
+    },
+    /// What a terminal's shell printed, as raw bytes. Counts against the
+    /// terminal's window (see [`TERMINAL_WINDOW`]).
+    TerminalOutput {
+        session: Uuid,
+        #[serde(with = "base64_bytes")]
+        data: Vec<u8>,
+    },
+    /// A terminal's shell ended (`exit_code` is none when it was killed by a
+    /// signal), or could not start (`error`). Nothing follows.
+    TerminalExit {
+        session: Uuid,
+        exit_code: Option<i32>,
+        error: Option<String>,
+    },
 }
+
+/// Output messages of a terminal the agent sends ahead of the hub's
+/// `TerminalAck`s: once that many wait, it stops reading the shell's output,
+/// so a flood or a slow browser holds the shell back instead of filling memory.
+pub const TERMINAL_WINDOW: usize = 16;
 
 /// Messages the hub sends to an agent over its WebSocket.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum HubMessage {
     /// The projects the agent scans and reports on; replaces the previous list.
-    Watch { projects: Vec<WatchedProject> },
+    Watch {
+        projects: Vec<WatchedProject>,
+    },
     /// A request the agent answers with `AgentMessage::Reply` and the same `id`.
-    Request { id: u64, request: AgentRequest },
+    Request {
+        id: u64,
+        request: AgentRequest,
+    },
+    /// Opens a terminal: a root shell on the server in a terminal of `cols` ×
+    /// `rows`. The agent answers `TerminalOpened`, or `TerminalExit` with an error.
+    TerminalOpen {
+        session: Uuid,
+        cols: u16,
+        rows: u16,
+    },
+    /// Keystrokes for a terminal's shell, as raw bytes.
+    TerminalInput {
+        session: Uuid,
+        #[serde(with = "base64_bytes")]
+        data: Vec<u8>,
+    },
+    TerminalResize {
+        session: Uuid,
+        cols: u16,
+        rows: u16,
+    },
+    /// The browser took one more `TerminalOutput`: the agent may send another.
+    TerminalAck {
+        session: Uuid,
+    },
+    /// Ends a terminal: the agent hangs up its shell, then kills it.
+    TerminalClose {
+        session: Uuid,
+    },
+}
+
+/// Raw bytes as a base64 string, for the binary data of JSON messages.
+mod base64_bytes {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+
+    pub fn serialize<S: Serializer>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&STANDARD.encode(bytes))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        STANDARD.decode(text).map_err(D::Error::custom)
+    }
 }
 
 /// A project the agent keeps an eye on.
@@ -678,6 +747,7 @@ pub enum ActivityKind {
     MemberAdded,
     MemberRemoved,
     WorkspaceRenamed,
+    TerminalOpened,
 }
 
 impl ActivityKind {
@@ -704,6 +774,7 @@ impl ActivityKind {
             Self::MemberAdded => "member_added",
             Self::MemberRemoved => "member_removed",
             Self::WorkspaceRenamed => "workspace_renamed",
+            Self::TerminalOpened => "terminal_opened",
         }
     }
 }
@@ -743,6 +814,52 @@ pub struct ActivityPage {
 pub struct ActivityUnread {
     #[ts(type = "number")]
     pub count: i64,
+}
+
+/// Text messages the web client sends on a terminal's WebSocket
+/// (`/api/servers/{id}/terminal`); keystrokes go as binary messages.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum TerminalCommand {
+    /// The terminal now shows `cols` × `rows` characters.
+    Resize { cols: u16, rows: u16 },
+    /// One more output message was written to the screen: the shell may send
+    /// another (see [`TERMINAL_WINDOW`]).
+    Ack,
+}
+
+/// Text messages the hub sends on a terminal's WebSocket; the shell's output
+/// comes as binary messages.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum TerminalEvent {
+    /// The terminal is over; the hub closes the WebSocket next.
+    Ended {
+        reason: TerminalEnd,
+        /// With `Exited`: the shell's exit code, none when it was killed.
+        exit_code: Option<i32>,
+        /// With `Failed`: what went wrong, in the agent's words.
+        detail: Option<String>,
+    },
+}
+
+/// Why a terminal ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum TerminalEnd {
+    /// The shell exited.
+    Exited,
+    /// The server is offline, or went offline meanwhile.
+    ServerOffline,
+    /// The server already has as many terminals open as the hub allows.
+    TooMany,
+    /// The shell could not start, or the agent did not answer.
+    Failed,
+    /// The session was signed out or revoked.
+    SignedOut,
 }
 
 /// The signed-in user, as shown by the web UI.
@@ -1286,6 +1403,43 @@ mod tests {
                 }
             }
         ));
+    }
+
+    #[test]
+    fn terminal_bytes_travel_as_base64() {
+        let msg = HubMessage::TerminalInput {
+            session: Uuid::nil(),
+            data: vec![0, 0x1b, b'[', 0xff],
+        };
+        let json = serde_json_like(&msg);
+        assert_eq!(
+            json,
+            r#"{"type":"terminal_input","session":"00000000-0000-0000-0000-000000000000","data":"ABtb/w=="}"#
+        );
+        let back: HubMessage = serde_json::from_str(&json).unwrap();
+        assert!(
+            matches!(back, HubMessage::TerminalInput { data, .. } if data == [0, 0x1b, b'[', 0xff])
+        );
+        let bad = r#"{"type":"terminal_output","session":"00000000-0000-0000-0000-000000000000","data":"not base64!"}"#;
+        assert!(serde_json::from_str::<AgentMessage>(bad).is_err());
+    }
+
+    #[test]
+    fn terminal_web_messages_are_tagged() {
+        let resize: TerminalCommand =
+            serde_json::from_str(r#"{"type":"resize","cols":80,"rows":24}"#).unwrap();
+        assert_eq!(resize, TerminalCommand::Resize { cols: 80, rows: 24 });
+        let ack: TerminalCommand = serde_json::from_str(r#"{"type":"ack"}"#).unwrap();
+        assert_eq!(ack, TerminalCommand::Ack);
+        let ended = TerminalEvent::Ended {
+            reason: TerminalEnd::ServerOffline,
+            exit_code: None,
+            detail: None,
+        };
+        assert_eq!(
+            serde_json_like(&ended),
+            r#"{"type":"ended","reason":"server_offline","exit_code":null,"detail":null}"#
+        );
     }
 
     #[test]

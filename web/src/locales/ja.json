@@ -92,7 +92,7 @@
     "actions": {
       "deploy": "プロジェクトをデプロイ",
       "restart": "コンテナを再起動",
-      "ssh": "SSH ターミナルを開く",
+      "ssh": "ターミナルを開く",
       "backup": "バックアップを実行"
     },
     "reasons": {
@@ -169,7 +169,8 @@
       "sign_ins_throttled": "サインインをブロック",
       "domain_down": "ドメインが停止",
       "domain_up": "ドメインが復旧",
-      "domain_cert_expiring": "証明書の期限が間近"
+      "domain_cert_expiring": "証明書の期限が間近",
+      "terminal_opened": "ターミナルを起動"
     },
     "detail": {
       "target": "{{target}} へ",
@@ -239,8 +240,26 @@
     "configValue": "{{cores}} vCPU / {{memory}} RAM",
     "uptime": "稼働時間",
     "vpn": "VPN",
-    "terminal": "ターミナル",
-    "terminalSoon": "ターミナル（近日公開）"
+    "terminal": "ターミナル"
+  },
+  "terminal": {
+    "open": "{{name}} でターミナルを開く",
+    "offline": "{{name}} はオフラインです。復帰するまでターミナルは使えません。",
+    "title": "ターミナル · {{name}}",
+    "root": "サーバー上の root シェルです。すべてのコマンドが root で実行されます。",
+    "connecting": "接続中…",
+    "close": "ターミナルを閉じてシェルを終了",
+    "reconnect": "再接続",
+    "shortcuts": "テキストを選択して {{copy}} でコピー · {{paste}} で貼り付け",
+    "ended": {
+      "exited": "シェルが終了しました。",
+      "exitedWithCode": "シェルがコード {{code}} で終了しました。",
+      "serverOffline": "サーバーがオフラインになりました。",
+      "tooMany": "このサーバーで開けるターミナルの上限に達しています。いずれかを閉じてから再接続してください。",
+      "failed": "シェルを起動できませんでした。",
+      "signedOut": "セッションが終了しました。ターミナルを開くには再度サインインしてください。",
+      "disconnected": "ハブとの接続が切れました。"
+    }
   },
   "format": {
     "uptimeDays": "{{days}}日 {{hours}}時間 {{minutes}}分",

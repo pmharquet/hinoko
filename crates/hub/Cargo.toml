@@ -31,4 +31,5 @@ x25519-dalek = { version = "3.0.0", features = ["static_secrets"] }
 x509-parser = "0.18.1"
 
 [dev-dependencies]
+tokio-tungstenite = "0.30.0"
 tower = { version = "0.5", features = ["util"] }

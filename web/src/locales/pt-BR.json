@@ -94,7 +94,7 @@
     "actions": {
       "deploy": "Fazer deploy de um projeto",
       "restart": "Reiniciar um contêiner",
-      "ssh": "Abrir o terminal SSH",
+      "ssh": "Abrir um terminal",
       "backup": "Iniciar um backup"
     },
     "reasons": {
@@ -174,7 +174,8 @@
       "sign_ins_throttled": "Logins bloqueados",
       "domain_down": "Domínio fora do ar",
       "domain_up": "Domínio de volta",
-      "domain_cert_expiring": "Certificado perto de expirar"
+      "domain_cert_expiring": "Certificado perto de expirar",
+      "terminal_opened": "Terminal aberto"
     },
     "detail": {
       "target": "para {{target}}",
@@ -245,8 +246,26 @@
     "configValue": "{{cores}} vCPU / {{memory}} RAM",
     "uptime": "Tempo ativo",
     "vpn": "VPN",
-    "terminal": "Terminal",
-    "terminalSoon": "Terminal (disponível em breve)"
+    "terminal": "Terminal"
+  },
+  "terminal": {
+    "open": "Abrir um terminal em {{name}}",
+    "offline": "{{name}} está offline: sem terminal até ele voltar.",
+    "title": "Terminal · {{name}}",
+    "root": "Shell root no servidor: todo comando roda como root.",
+    "connecting": "Conectando…",
+    "close": "Fechar o terminal e encerrar o shell",
+    "reconnect": "Reconectar",
+    "shortcuts": "Selecione o texto e use {{copy}} para copiar · {{paste}} para colar",
+    "ended": {
+      "exited": "O shell foi encerrado.",
+      "exitedWithCode": "O shell foi encerrado com o código {{code}}.",
+      "serverOffline": "O servidor ficou offline.",
+      "tooMany": "Este servidor já tem o máximo de terminais abertos permitido. Feche um e reconecte.",
+      "failed": "Não foi possível iniciar o shell.",
+      "signedOut": "Sua sessão terminou: entre novamente para abrir um terminal.",
+      "disconnected": "A conexão com o hub foi perdida."
+    }
   },
   "format": {
     "uptimeDays": "{{days}}\u00a0d {{hours}}\u00a0h {{minutes}}\u00a0min",
