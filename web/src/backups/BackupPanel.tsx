@@ -207,10 +207,10 @@ function ScheduleEditor({ project, schedule }: { project: ProjectSummary; schedu
           </span>
         )}
       </div>
-      <p className="text-[11.5px] text-muted">
-        {frequency === 'off' ? t('backups.schedule.offHelp') : t('backups.schedule.help', { zone, count: keepValid ? keepValue : saved.keep })}
-        {!changed && schedule?.next_run && ` ${t('backups.schedule.next', { date: format.dateTime(schedule.next_run) })}`}
-      </p>
+      <div className="flex flex-col gap-1 text-[11.5px] text-muted">
+        <p>{frequency === 'off' ? t('backups.schedule.offHelp') : t('backups.schedule.help', { zone, count: keepValid ? keepValue : saved.keep })}</p>
+        {!changed && schedule?.next_run && <p className="text-fg">{t('backups.schedule.next', { date: format.dateTime(schedule.next_run) })}</p>}
+      </div>
       {save.isError && (
         <p role="alert" className="text-panne">
           {errorText(save.error)}

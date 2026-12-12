@@ -88,7 +88,7 @@ function ProjectBackups({
           <Link to="/projets/$projectId" params={{ projectId: project.id }} className="truncate font-medium hover:text-braise">
             {project.name}
           </Link>
-          <span className="truncate text-[11.5px] text-muted">
+          <span className="text-[11.5px] text-muted">
             {[
               server?.name,
               scheduleText(schedule),
