@@ -13,7 +13,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
-    activity, agents, auth, db, deployments, live, me, projects, servers, settings,
+    activity, agents, auth, db, deployments, live, me, projects, security, servers, settings,
     state::AppState, users, vpn::Vpn,
 };
 
@@ -25,6 +25,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/vpn", get(vpn_status))
         .merge(activity::router())
         .merge(me::router())
+        .merge(security::router())
         .merge(projects::router())
         .merge(deployments::router())
         .merge(servers::router())

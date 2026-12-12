@@ -169,7 +169,9 @@
       "project_track_changed": "Seguimiento modificado",
       "member_added": "Miembro añadido",
       "member_removed": "Miembro quitado",
-      "workspace_renamed": "Espacio de trabajo renombrado"
+      "workspace_renamed": "Espacio de trabajo renombrado",
+      "session_revoked": "Sesión cerrada",
+      "sign_ins_throttled": "Inicios de sesión bloqueados"
     },
     "detail": {
       "target": "a {{target}}",
@@ -567,5 +569,55 @@
     "noneAnywhere": "Aún no hay despliegues. Los proyectos se despliegan desde su página, en la sección Despliegue.",
     "reorder": "Mover el comando {{n}}",
     "reorderHint": "Arrastra para reordenar, o usa las flechas arriba y abajo del teclado"
+  },
+  "security": {
+    "signIns": {
+      "title": "Registro de inicios de sesión",
+      "hint": "Los últimos 100 intentos de inicio de sesión, correctos o no. Las contraseñas nunca se guardan.",
+      "empty": "Aún no hay intentos de inicio de sesión registrados.",
+      "success": "Sesión iniciada",
+      "failure": "Fallido",
+      "refused": "Direcciones rechazadas ahora",
+      "failures_one": "{{count}} inicio de sesión fallido",
+      "failures_other": "{{count}} inicios de sesión fallidos",
+      "retryIn": "reintento en {{minutes}} min",
+      "noUsername": "(nombre de usuario vacío)",
+      "unknownAgent": "Navegador desconocido"
+    },
+    "sessions": {
+      "title": "Sesiones",
+      "hint": "Todos los dispositivos con sesión iniciada, en todas las cuentas. Cerrar una sesión también cierra su conexión en vivo en pocos segundos."
+    },
+    "tokens": {
+      "title": "Tokens de los agentes",
+      "hint": "Un token por servidor. Solo se guarda su hash. Sustituir un token desconecta al agente.",
+      "empty": "Aún no hay tokens de servidor.",
+      "issued": "Emitido {{date}}",
+      "rotated": "sustituido {{date}}",
+      "lastUsed": "último uso {{when}}",
+      "neverUsed": "sin usar desde entonces",
+      "active": "Activo",
+      "revoked": "Revocado",
+      "rotate": "Sustituir"
+    },
+    "hardening": {
+      "title": "Refuerzo de seguridad",
+      "hint": "Cómo está configurado este hub. Estos ajustes provienen de variables de entorno y no se cambian aquí.",
+      "on": "Activado",
+      "off": "Desactivado",
+      "docs": "Documentación: {{file}}",
+      "vpn": {
+        "title": "VPN",
+        "body": "Los agentes y los navegadores llegan al hub por un túnel WireGuard cifrado. En el modo solo túnel, cualquier otra petición se descarta."
+      },
+      "cookie": {
+        "title": "Cookie de sesión segura",
+        "body": "La cookie de sesión solo se envía por HTTPS (HINOKO_SECURE_COOKIE). Actívala en cuanto el hub se sirva por HTTPS."
+      },
+      "proxy": {
+        "title": "Proxy inverso de confianza",
+        "body": "La dirección de un cliente se lee de X-Forwarded-For para limitar los inicios de sesión fallidos (HINOKO_TRUST_PROXY). Solo para un hub accesible únicamente a través de un proxy inverso."
+      }
+    }
   }
 }

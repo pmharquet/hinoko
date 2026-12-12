@@ -10,6 +10,7 @@ mod deployments;
 mod live;
 mod me;
 mod projects;
+mod security;
 mod servers;
 mod settings;
 mod state;
@@ -172,6 +173,11 @@ async fn prune_expired(state: AppState) {
             Ok(n) if n > 0 => tracing::info!(rows = n, "pruned expired sessions"),
             Ok(_) => {}
             Err(err) => tracing::warn!(%err, "session pruning failed"),
+        }
+        match auth::prune_sign_ins(&state.db, chrono::Utc::now()).await {
+            Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old sign-in attempts"),
+            Ok(_) => {}
+            Err(err) => tracing::warn!(%err, "sign-in journal pruning failed"),
         }
     }
 }
