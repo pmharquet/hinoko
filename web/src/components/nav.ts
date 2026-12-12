@@ -30,8 +30,8 @@ export const NAV_SECTIONS: { title?: keyof typeof en.navGroups; items: NavItem[]
   {
     items: [
       { key: 'overview', icon: Layers },
-      { section: 'projets', key: 'projects', icon: FolderClosed, count: 'projects' },
       { section: 'serveurs', key: 'servers', icon: Server, count: 'servers' },
+      { section: 'projets', key: 'projects', icon: FolderClosed, count: 'projects' },
       { section: 'deploiements', key: 'deployments', icon: Boxes },
       { section: 'activite', key: 'activity', icon: Activity },
       { section: 'logs', key: 'logs', icon: SquareTerminal },

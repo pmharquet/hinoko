@@ -7,7 +7,9 @@
     "retry": "Reintentar",
     "retrying": "Reintentando…",
     "soon": "Pronto",
-    "comingSoon": "Disponible pronto"
+    "comingSoon": "Disponible pronto",
+    "close": "Cerrar",
+    "cancel": "Cancelar"
   },
   "language": {
     "label": "Idioma",
@@ -70,7 +72,7 @@
   "palette": {
     "label": "Paleta de comandos",
     "inputLabel": "Buscar un comando",
-    "placeholder": "Escribe un comando o busca un servidor…",
+    "placeholder": "Escribe un comando o busca un servidor o proyecto…",
     "escape": "Esc",
     "list": "Comandos",
     "noResults": "No hay resultados para «{{query}}»",
@@ -81,7 +83,8 @@
     },
     "hints": {
       "server": "Servidor",
-      "page": "Página"
+      "page": "Página",
+      "project": "Proyecto"
     },
     "actions": {
       "deploy": "Desplegar un proyecto",
@@ -91,8 +94,7 @@
     }
   },
   "placeholder": {
-    "soon": "Esta sección llegará pronto.",
-    "selectedServer": "Servidor seleccionado: {{name}}"
+    "soon": "Esta sección llegará pronto."
   },
   "auth": {
     "setupTitle": "Crear la cuenta de administrador",
@@ -126,7 +128,25 @@
   },
   "projects": {
     "title": "Tus proyectos",
-    "soon": "Los proyectos llegarán pronto: aparecerán aquí."
+    "all": "Todos los proyectos",
+    "add": "Añadir un proyecto",
+    "empty": "Aún no hay proyectos",
+    "emptyHint": "Un proyecto es un repositorio git en uno de tus servidores: elige uno que ya esté ahí o clónalo.",
+    "filter": "Servidor",
+    "allServers": "Todos los servidores",
+    "noneOnServer": "No hay proyectos en este servidor.",
+    "open": "Abrir",
+    "remove": "Quitar de hinoko",
+    "menu": "Acciones de {{name}}",
+    "removeTitle": "Quitar el proyecto",
+    "removeBody": "¿Quitar <b>{{name}}</b> de hinoko?",
+    "removeHint": "hinoko deja de seguirlo. Sus archivos se quedan en el servidor, en {{path}}.",
+    "removeConfirm": "Quitar",
+    "noCommit": "Aún no hay commits",
+    "detached": "HEAD separado",
+    "cloningHint": "El repositorio aparecerá aquí cuando termine de clonarse.",
+    "back": "Todos los proyectos",
+    "notFound": "Este proyecto no existe o se ha quitado."
   },
   "noServers": {
     "title": "Todavía no hay servidores",
@@ -228,5 +248,81 @@
       "generic": "Algo ha fallado ({{message}}).",
       "wrongPassword": "Contraseña incorrecta."
     }
+  },
+  "projectStatus": {
+    "cloning": "Clonando…",
+    "cloneFailed": "Error al clonar",
+    "serverOffline": "Servidor sin conexión",
+    "missing": "No encontrado",
+    "modified": "Modificado",
+    "clean": "Limpio"
+  },
+  "project": {
+    "server": "Servidor",
+    "branch": "Rama",
+    "stack": "Tecnología",
+    "remote": "Remoto",
+    "noRemote": "Ninguno",
+    "added": "Añadido",
+    "gitOutput": "Respuesta de git",
+    "cloneFailedHint": "Quita el proyecto y vuelve a intentarlo cuando el problema esté resuelto.",
+    "missing": "Ya no hay ningún repositorio git en esta ruta: puede que se haya movido o borrado. Se muestra el último estado conocido.",
+    "commits": "Commits recientes",
+    "commitsOffline": "El servidor está sin conexión: sus commits aparecerán cuando vuelva.",
+    "commitsUnavailable": "Ahora mismo no se pueden leer los commits."
+  },
+  "servers": {
+    "back": "Todos los servidores",
+    "notFound": "Este servidor no existe.",
+    "lastSeen": "Visto {{ago}}",
+    "noProjectsHint": "Elige un repositorio git en {{name}} o clona uno allí.",
+    "noProjectsOffline": "No hay proyectos en este servidor. Podrás añadirlos cuando vuelva a estar en línea."
+  },
+  "addProject": {
+    "title": "Añadir un proyecto",
+    "mode": "Forma de añadirlo",
+    "existing": "Repositorio existente",
+    "clone": "Clonar un repositorio",
+    "existingHint": "Explora los archivos del servidor y abre un repositorio git.",
+    "cloneHint": "Elige una carpeta del servidor: el repositorio se clonará en una carpeta nueva dentro de ella.",
+    "server": "Servidor",
+    "url": "URL del repositorio",
+    "repository": "Repositorio",
+    "location": "Ubicación",
+    "isRepo": "Repositorio git: {{path}}",
+    "notRepo": "Esta carpeta no es un repositorio git: abre una marcada con «git».",
+    "name": "Nombre",
+    "folder": "Nombre de la carpeta nueva",
+    "cloneInto": "Se clonará en {{path}}",
+    "submitExisting": "Añadir proyecto",
+    "submitClone": "Clonar",
+    "noServer": "No hay ningún servidor en línea: inicia un agente para añadir un proyecto."
+  },
+  "files": {
+    "label": "Carpetas",
+    "path": "Ruta",
+    "go": "Ir",
+    "breadcrumb": "Carpeta actual",
+    "parent": "Carpeta superior",
+    "empty": "No hay carpetas aquí.",
+    "truncated": "Demasiadas carpetas: solo se muestran las primeras. Escribe una ruta para ir más allá.",
+    "showHidden_one": "Mostrar {{count}} carpeta oculta",
+    "showHidden_other": "Mostrar carpetas ocultas ({{count}})"
+  },
+  "errors": {
+    "server_offline": "El servidor está sin conexión.",
+    "not_found": "Esta carpeta no existe.",
+    "not_a_directory": "Esto no es una carpeta.",
+    "permission_denied": "El agente no tiene permiso para leer esta carpeta.",
+    "path_exists": "Ya existe una carpeta con este nombre aquí.",
+    "invalid_path": "Escribe una ruta absoluta que empiece por /.",
+    "invalid_url": "Escribe la URL de un repositorio (https://…, ssh://… o git@host:ruta).",
+    "invalid_name": "Escribe un nombre de 1 a 100 caracteres, sin barras.",
+    "not_a_repository": "Esta carpeta no es un repositorio git.",
+    "already_added": "Este repositorio ya es un proyecto.",
+    "git_failed": "git ha fallado: {{detail}}",
+    "agent_failed": "El agente no ha podido hacerlo.",
+    "timeout": "El servidor ha tardado demasiado en responder.",
+    "generic": "Algo ha fallado ({{message}})."
   }
 }

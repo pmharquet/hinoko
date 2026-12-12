@@ -7,7 +7,9 @@
     "retry": "Try again",
     "retrying": "Retrying…",
     "soon": "Soon",
-    "comingSoon": "Coming soon"
+    "comingSoon": "Coming soon",
+    "close": "Close",
+    "cancel": "Cancel"
   },
   "language": {
     "label": "Language",
@@ -70,7 +72,7 @@
   "palette": {
     "label": "Command palette",
     "inputLabel": "Search for a command",
-    "placeholder": "Type a command or search for a server…",
+    "placeholder": "Type a command or search for a server or project…",
     "escape": "Esc",
     "list": "Commands",
     "noResults": "No results for “{{query}}”",
@@ -81,7 +83,8 @@
     },
     "hints": {
       "server": "Server",
-      "page": "Page"
+      "page": "Page",
+      "project": "Project"
     },
     "actions": {
       "deploy": "Deploy a project",
@@ -91,8 +94,7 @@
     }
   },
   "placeholder": {
-    "soon": "This section is coming soon.",
-    "selectedServer": "Selected server: {{name}}"
+    "soon": "This section is coming soon."
   },
   "auth": {
     "setupTitle": "Create the admin account",
@@ -126,7 +128,25 @@
   },
   "projects": {
     "title": "Your projects",
-    "soon": "Projects are coming soon: they’ll show up here."
+    "all": "All projects",
+    "add": "Add a project",
+    "empty": "No projects yet",
+    "emptyHint": "A project is a git repository on one of your servers: pick one that’s already there, or clone one.",
+    "filter": "Server",
+    "allServers": "All servers",
+    "noneOnServer": "No projects on this server.",
+    "open": "Open",
+    "remove": "Remove from hinoko",
+    "menu": "Actions for {{name}}",
+    "removeTitle": "Remove the project",
+    "removeBody": "Remove <b>{{name}}</b> from hinoko?",
+    "removeHint": "hinoko stops following it. Its files stay on the server, in {{path}}.",
+    "removeConfirm": "Remove",
+    "noCommit": "No commits yet",
+    "detached": "Detached HEAD",
+    "cloningHint": "The repository will show up here once it’s cloned.",
+    "back": "All projects",
+    "notFound": "This project doesn’t exist, or it was removed."
   },
   "noServers": {
     "title": "No servers yet",
@@ -228,5 +248,81 @@
       "generic": "Something went wrong ({{message}}).",
       "wrongPassword": "Wrong password."
     }
+  },
+  "projectStatus": {
+    "cloning": "Cloning…",
+    "cloneFailed": "Clone failed",
+    "serverOffline": "Server offline",
+    "missing": "Not found",
+    "modified": "Modified",
+    "clean": "Clean"
+  },
+  "project": {
+    "server": "Server",
+    "branch": "Branch",
+    "stack": "Stack",
+    "remote": "Remote",
+    "noRemote": "None",
+    "added": "Added",
+    "gitOutput": "What git said",
+    "cloneFailedHint": "Remove the project, then try again once the problem is fixed.",
+    "missing": "There’s no git repository at this path anymore: it may have been moved or deleted. The last known state is shown.",
+    "commits": "Recent commits",
+    "commitsOffline": "The server is offline: its commits will show up when it’s back.",
+    "commitsUnavailable": "Commits can’t be read right now."
+  },
+  "servers": {
+    "back": "All servers",
+    "notFound": "This server doesn’t exist.",
+    "lastSeen": "Last seen {{ago}}",
+    "noProjectsHint": "Pick a git repository on {{name}}, or clone one there.",
+    "noProjectsOffline": "No projects on this server. You can add some once it’s back online."
+  },
+  "addProject": {
+    "title": "Add a project",
+    "mode": "How to add it",
+    "existing": "Existing repository",
+    "clone": "Clone a repository",
+    "existingHint": "Browse the server’s files and open a git repository.",
+    "cloneHint": "Choose a folder on the server: the repository is cloned into a new folder inside it.",
+    "server": "Server",
+    "url": "Repository URL",
+    "repository": "Repository",
+    "location": "Location",
+    "isRepo": "Git repository: {{path}}",
+    "notRepo": "This folder isn’t a git repository: open one marked “git”.",
+    "name": "Name",
+    "folder": "Name of the new folder",
+    "cloneInto": "Cloned into {{path}}",
+    "submitExisting": "Add project",
+    "submitClone": "Clone",
+    "noServer": "No server is online: start an agent to add a project."
+  },
+  "files": {
+    "label": "Folders",
+    "path": "Path",
+    "go": "Go",
+    "breadcrumb": "Current folder",
+    "parent": "Parent folder",
+    "empty": "No folders here.",
+    "truncated": "Too many folders: only the first ones are shown. Type a path to go further.",
+    "showHidden_one": "Show {{count}} hidden folder",
+    "showHidden_other": "Show hidden folders ({{count}})"
+  },
+  "errors": {
+    "server_offline": "The server is offline.",
+    "not_found": "This folder doesn’t exist.",
+    "not_a_directory": "This isn’t a folder.",
+    "permission_denied": "The agent isn’t allowed to read this folder.",
+    "path_exists": "A folder with this name already exists here.",
+    "invalid_path": "Enter an absolute path, starting with /.",
+    "invalid_url": "Enter a repository URL (https://…, ssh://… or git@host:path).",
+    "invalid_name": "Enter a name of 1 to 100 characters, without slashes.",
+    "not_a_repository": "This folder isn’t a git repository.",
+    "already_added": "This repository is already a project.",
+    "git_failed": "git failed: {{detail}}",
+    "agent_failed": "The agent couldn’t do it.",
+    "timeout": "The server took too long to answer.",
+    "generic": "Something went wrong ({{message}})."
   }
 }

@@ -27,6 +27,7 @@ export function NoServers() {
           <span>{t('noServers.step2')}</span>
           <code className={code}>
             {`docker run -d --name hinoko-agent --restart unless-stopped --pid host \\
+  -v /:/host -e HINOKO_HOST_ROOT=/host \\
   -e HINOKO_HUB_URL=${hubUrl} \\
   -e HINOKO_AGENT_TOKEN=<${t('noServers.tokenPlaceholder')}> \\
   hinoko-agent`}

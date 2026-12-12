@@ -8,15 +8,11 @@ import { HubError } from '../components/HubError'
 import { LanguageSelect } from '../components/LanguageSelect'
 import { Panel } from '../components/Panel'
 import { dateTimeFormats, useFormat } from '../lib/format'
+import { BUTTON, FIELD, SECONDARY } from '../lib/styles'
 import { useNow } from '../lib/useNow'
 
 const MIN_PASSWORD = 8
 
-const FIELD = 'rounded-md border border-line bg-bg px-3 py-2 text-fg outline-none transition-colors focus:border-braise'
-const BUTTON =
-  'self-start rounded-md bg-braise px-3 py-2 font-medium text-bg transition-opacity disabled:cursor-default disabled:opacity-50'
-const SECONDARY =
-  'shrink-0 rounded-md border border-line px-3 py-[6px] text-[12px] transition-colors hover:bg-[#23252c] disabled:cursor-default disabled:opacity-50'
 
 export function ProfilePage() {
   const { t } = useTranslation()

@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { authKey, HttpError } from './auth'
-import type { LiveEvent, MetricPoint, MetricRange, ServerSummary } from './types'
+import { projectsKey } from './projects'
+import type { LiveEvent, MetricPoint, MetricRange, ProjectSummary, ServerSummary } from './types'
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(path, { headers: { Accept: 'application/json' } })
@@ -63,6 +64,15 @@ export function useLiveUpdates(enabled: boolean) {
               s.id === event.server_id ? { ...s, online: true, last_seen: event.sample.ts, latest: event.sample } : s,
             ),
           )
+        } else if (event.type === 'project_updated') {
+          const { project } = event
+          queryClient.setQueryData<ProjectSummary[]>(projectsKey, (projects) =>
+            projects?.some((p) => p.id === project.id)
+              ? projects.map((p) => (p.id === project.id ? project : p))
+              : projects && [...projects, project],
+          )
+        } else if (event.type === 'project_removed') {
+          queryClient.setQueryData<ProjectSummary[]>(projectsKey, (projects) => projects?.filter((p) => p.id !== event.project_id))
         } else {
           void queryClient.invalidateQueries({ queryKey: serversKey })
         }
