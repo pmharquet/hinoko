@@ -167,6 +167,9 @@
       "project_renamed": "Projeto renomeado",
       "project_version_changed": "Versão alterada",
       "project_track_changed": "Acompanhamento alterado",
+      "member_added": "Membro adicionado",
+      "member_removed": "Membro removido",
+      "workspace_renamed": "Espaço de trabalho renomeado",
       "session_revoked": "Sessão encerrada",
       "sign_ins_throttled": "Logins bloqueados"
     },
@@ -245,6 +248,46 @@
   "format": {
     "uptimeDays": "{{days}}\u00a0d {{hours}}\u00a0h {{minutes}}\u00a0min",
     "uptimeHours": "{{hours}}\u00a0h {{minutes}}\u00a0min"
+  },
+  "settings": {
+    "workspace": {
+      "title": "Espaço de trabalho",
+      "hint": "O nome aparece na barra lateral, na barra superior e na aba do navegador.",
+      "name": "Nome",
+      "invalid": "Informe um nome com até 64 caracteres."
+    },
+    "members": {
+      "title": "Membros",
+      "hint": "Todas as pessoas que podem entrar neste hub.",
+      "you": "Você",
+      "details": "Criado em {{created}} · ativo {{active}}",
+      "never": "nunca",
+      "rights": "Todas as contas têm os mesmos direitos, inclusive o de executar comandos como root nos servidores.",
+      "add": "Adicionar membro",
+      "addTitle": "Adicionar membro",
+      "addHint": "A pessoa entra com esta senha e pode alterá-la no próprio perfil.",
+      "initialPassword": "Senha inicial",
+      "create": "Criar conta",
+      "remove": "Remover",
+      "removeTitle": "Remover {{username}}",
+      "removeHint": "{{username}} será desconectado de todos os dispositivos e perderá o acesso. Informe sua senha para confirmar.",
+      "yourPassword": "Sua senha",
+      "gone": "Esta conta não existe mais."
+    },
+    "data": {
+      "title": "Dados",
+      "hint_one": "As métricas são mantidas por {{count}} dia e depois excluídas.",
+      "hint_other": "As métricas são mantidas por {{count}} dias e depois excluídas.",
+      "retention": "Retenção das métricas (dias, de {{min}} a {{max}})",
+      "range": "Informe um número inteiro de dias, de {{min}} a {{max}}."
+    },
+    "about": {
+      "title": "Sobre",
+      "hint": "Agentes mais antigos que o hub devem ser atualizados.",
+      "hub": "Versão do hub",
+      "noServers": "Nenhum servidor ainda.",
+      "outdated": "Mais antigo que o hub ({{version}})"
+    }
   },
   "profile": {
     "save": "Salvar",

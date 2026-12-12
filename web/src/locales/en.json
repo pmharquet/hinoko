@@ -167,6 +167,9 @@
       "project_renamed": "Project renamed",
       "project_version_changed": "Version switched",
       "project_track_changed": "Tracking changed",
+      "member_added": "Member added",
+      "member_removed": "Member removed",
+      "workspace_renamed": "Workspace renamed",
       "session_revoked": "Session signed out",
       "sign_ins_throttled": "Sign-ins blocked"
     },
@@ -245,6 +248,46 @@
   "format": {
     "uptimeDays": "{{days}}d {{hours}}h {{minutes}}m",
     "uptimeHours": "{{hours}}h {{minutes}}m"
+  },
+  "settings": {
+    "workspace": {
+      "title": "Workspace",
+      "hint": "Its name appears in the sidebar, the top bar and the browser tab.",
+      "name": "Name",
+      "invalid": "Enter a name of up to 64 characters."
+    },
+    "members": {
+      "title": "Members",
+      "hint": "Everyone who can sign in to this hub.",
+      "you": "You",
+      "details": "Created {{created}} · last active {{active}}",
+      "never": "never",
+      "rights": "Every account has the same rights, including running commands as root on the servers.",
+      "add": "Add a member",
+      "addTitle": "Add a member",
+      "addHint": "They sign in with this password and can change it from their profile.",
+      "initialPassword": "Initial password",
+      "create": "Create account",
+      "remove": "Remove",
+      "removeTitle": "Remove {{username}}",
+      "removeHint": "{{username}} will be signed out everywhere and lose access. Enter your password to confirm.",
+      "yourPassword": "Your password",
+      "gone": "This account no longer exists."
+    },
+    "data": {
+      "title": "Data",
+      "hint_one": "Metrics are kept for {{count}} day, then deleted.",
+      "hint_other": "Metrics are kept for {{count}} days, then deleted.",
+      "retention": "Metrics retention (days, {{min}} to {{max}})",
+      "range": "Enter a whole number of days from {{min}} to {{max}}."
+    },
+    "about": {
+      "title": "About",
+      "hint": "Agents older than the hub should be updated.",
+      "hub": "Hub version",
+      "noServers": "No servers yet.",
+      "outdated": "Older than the hub ({{version}})"
+    }
   },
   "profile": {
     "save": "Save",

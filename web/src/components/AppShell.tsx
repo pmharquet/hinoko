@@ -1,6 +1,7 @@
 import { Outlet, useRouterState } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { useLiveUpdates, useServers } from '../api/hub'
+import { useWorkspaceName } from '../api/settings'
 import { useScrollLock } from '../lib/useScrollLock'
 import { BootSplash } from './BootSplash'
 import { CommandPalette } from './CommandPalette'
@@ -11,6 +12,10 @@ import { Topbar } from './Topbar'
 export function AppShell() {
   const { data: servers, isError } = useServers()
   useLiveUpdates(servers !== undefined)
+  const workspace = useWorkspaceName()
+  useEffect(() => {
+    document.title = `${workspace} · hinoko`
+  }, [workspace])
 
   // Below `lg` the sidebar is a drawer. It stays open only on the page where
   // it was opened, so navigating closes it.

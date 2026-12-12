@@ -1,4 +1,4 @@
-import { CheckCircle2, CircleAlert, FolderMinus, FolderPlus, GitBranch, LogOut, Pencil, Power, PowerOff, Rocket, Route, ServerCog, ShieldAlert, type LucideIcon } from 'lucide-react'
+import { CheckCircle2, CircleAlert, FolderMinus, FolderPlus, GitBranch, LogOut, Pencil, Power, PowerOff, Rocket, Route, ServerCog, ShieldAlert, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import type { ActivityEntry, ActivityKind } from '../api/types'
 import type { Tone } from '../lib/tones'
@@ -35,6 +35,9 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
   project_version_changed: { icon: GitBranch, tone: 'encours', detail: change },
   session_revoked: { icon: LogOut, tone: 'attention', detail: (e) => (e.details.device ? `${e.details.username} · ${e.details.device}` : e.details.username) },
   sign_ins_throttled: { icon: ShieldAlert, tone: 'panne', detail: (e) => e.details.client },
+  member_added: { icon: UserPlus, tone: 'veille', detail: (e) => e.details.username },
+  member_removed: { icon: UserMinus, tone: 'attention', detail: (e) => e.details.username },
+  workspace_renamed: { icon: Pencil, tone: 'veille', detail: change },
   project_track_changed: {
     icon: Route,
     tone: 'veille',

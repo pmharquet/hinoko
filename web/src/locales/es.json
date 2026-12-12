@@ -167,6 +167,9 @@
       "project_renamed": "Proyecto renombrado",
       "project_version_changed": "Versión cambiada",
       "project_track_changed": "Seguimiento modificado",
+      "member_added": "Miembro añadido",
+      "member_removed": "Miembro quitado",
+      "workspace_renamed": "Espacio de trabajo renombrado",
       "session_revoked": "Sesión cerrada",
       "sign_ins_throttled": "Inicios de sesión bloqueados"
     },
@@ -245,6 +248,46 @@
   "format": {
     "uptimeDays": "{{days}}\u00a0d {{hours}}\u00a0h {{minutes}}\u00a0min",
     "uptimeHours": "{{hours}}\u00a0h {{minutes}}\u00a0min"
+  },
+  "settings": {
+    "workspace": {
+      "title": "Espacio de trabajo",
+      "hint": "Su nombre aparece en la barra lateral, la barra superior y la pestaña del navegador.",
+      "name": "Nombre",
+      "invalid": "Introduce un nombre de 64 caracteres como máximo."
+    },
+    "members": {
+      "title": "Miembros",
+      "hint": "Todas las personas que pueden iniciar sesión en este hub.",
+      "you": "Tú",
+      "details": "Creada el {{created}} · activa {{active}}",
+      "never": "nunca",
+      "rights": "Todas las cuentas tienen los mismos derechos, incluido el de ejecutar comandos como root en los servidores.",
+      "add": "Añadir miembro",
+      "addTitle": "Añadir miembro",
+      "addHint": "Inicia sesión con esta contraseña y puede cambiarla desde su perfil.",
+      "initialPassword": "Contraseña inicial",
+      "create": "Crear cuenta",
+      "remove": "Quitar",
+      "removeTitle": "Quitar a {{username}}",
+      "removeHint": "{{username}} cerrará sesión en todas partes y perderá el acceso. Introduce tu contraseña para confirmar.",
+      "yourPassword": "Tu contraseña",
+      "gone": "Esta cuenta ya no existe."
+    },
+    "data": {
+      "title": "Datos",
+      "hint_one": "Las métricas se conservan {{count}} día y después se eliminan.",
+      "hint_other": "Las métricas se conservan {{count}} días y después se eliminan.",
+      "retention": "Conservación de métricas (días, de {{min}} a {{max}})",
+      "range": "Introduce un número entero de días, de {{min}} a {{max}}."
+    },
+    "about": {
+      "title": "Acerca de",
+      "hint": "Los agentes más antiguos que el hub deben actualizarse.",
+      "hub": "Versión del hub",
+      "noServers": "Aún no hay servidores.",
+      "outdated": "Más antiguo que el hub ({{version}})"
+    }
   },
   "profile": {
     "save": "Guardar",

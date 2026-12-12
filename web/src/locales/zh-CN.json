@@ -162,6 +162,9 @@
       "project_renamed": "项目已重命名",
       "project_version_changed": "版本已切换",
       "project_track_changed": "跟踪方式已更改",
+      "member_added": "成员已添加",
+      "member_removed": "成员已移除",
+      "workspace_renamed": "工作区已重命名",
       "session_revoked": "会话已注销",
       "sign_ins_throttled": "登录已被拦截"
     },
@@ -239,6 +242,45 @@
   "format": {
     "uptimeDays": "{{days}}天 {{hours}}小时 {{minutes}}分钟",
     "uptimeHours": "{{hours}}小时 {{minutes}}分钟"
+  },
+  "settings": {
+    "workspace": {
+      "title": "工作区",
+      "hint": "名称会显示在侧边栏、顶部栏和浏览器标签页中。",
+      "name": "名称",
+      "invalid": "请输入不超过 64 个字符的名称。"
+    },
+    "members": {
+      "title": "成员",
+      "hint": "所有可以登录此 hub 的人。",
+      "you": "你",
+      "details": "创建于 {{created}} · 最近活动：{{active}}",
+      "never": "从未",
+      "rights": "所有账户权限相同，包括在服务器上以 root 身份执行命令。",
+      "add": "添加成员",
+      "addTitle": "添加成员",
+      "addHint": "对方使用此密码登录，并可在个人资料中修改。",
+      "initialPassword": "初始密码",
+      "create": "创建账户",
+      "remove": "移除",
+      "removeTitle": "移除 {{username}}",
+      "removeHint": "{{username}} 将在所有设备上退出登录并失去访问权限。请输入你的密码以确认。",
+      "yourPassword": "你的密码",
+      "gone": "此账户已不存在。"
+    },
+    "data": {
+      "title": "数据",
+      "hint_other": "指标会保留 {{count}} 天，之后删除。",
+      "retention": "指标保留时间（天，{{min}} 至 {{max}}）",
+      "range": "请输入 {{min}} 到 {{max}} 之间的整数天数。"
+    },
+    "about": {
+      "title": "关于",
+      "hint": "版本低于 hub 的 agent 应当更新。",
+      "hub": "Hub 版本",
+      "noServers": "暂无服务器。",
+      "outdated": "低于 hub（{{version}}）"
+    }
   },
   "profile": {
     "save": "保存",
