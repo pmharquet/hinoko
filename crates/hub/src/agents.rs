@@ -116,6 +116,7 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
             Ok(AgentMessage::Projects { projects }) => {
                 projects::apply_reports(&state, server_id, projects).await;
             }
+            Ok(AgentMessage::Network(facts)) => state.set_network(server_id, facts),
             Ok(AgentMessage::DeployLog { deployment, text }) => {
                 deployments::append(&state, server_id, deployment, &text).await;
             }

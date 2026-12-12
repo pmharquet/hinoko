@@ -6,6 +6,8 @@ mod auth;
 mod cli;
 mod db;
 mod deployments;
+mod domain_check;
+mod domains;
 mod live;
 mod me;
 mod projects;
@@ -104,6 +106,7 @@ async fn main() -> anyhow::Result<()> {
                 .map(std::path::PathBuf::from),
         );
     tokio::spawn(prune_expired(state.clone()));
+    tokio::spawn(domains::run_checks(state.clone()));
 
     let spa = ServeDir::new(&web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
     let app = Router::new()
