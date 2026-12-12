@@ -123,9 +123,9 @@ async fn run(
                 Some(Ok(Message::Text(text))) => match serde_json::from_str::<HubMessage>(&text) {
                     Ok(HubMessage::Watch { projects }) => watchlist.replace(projects).await,
                     Ok(HubMessage::Request { id, request }) => {
-                        let (fs, out) = (config.fs.clone(), out.clone());
+                        let (fs, out, watchlist) = (config.fs.clone(), out.clone(), watchlist.clone());
                         tokio::spawn(async move {
-                            let reply = projects::answer(&fs, request).await;
+                            let reply = projects::answer(&fs, &watchlist, request).await;
                             let _ = out.send(AgentMessage::Reply { id, reply });
                         });
                     }
