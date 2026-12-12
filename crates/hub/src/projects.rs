@@ -15,8 +15,8 @@ use axum::{
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     AgentError, AgentReply, AgentRequest, CloneProject, CommitInfo, DirListing, HubMessage,
-    LiveEvent, NewProject, ProjectReport, ProjectState, ProjectSummary, RepoInfo, WatchedProject,
-    paths,
+    LiveEvent, NewProject, ProjectReport, ProjectState, ProjectSummary, RenameProject, RepoInfo,
+    WatchedProject, paths,
 };
 use serde::Deserialize;
 use sqlx::{FromRow, PgPool};
@@ -39,7 +39,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/projects", get(list).post(add))
         .route("/projects/clone", axum::routing::post(clone))
-        .route("/projects/{id}", get(get_one).delete(remove))
+        .route("/projects/{id}", get(get_one).patch(rename).delete(remove))
         .route("/projects/{id}/commits", get(commits))
         .route("/servers/{id}/files", get(files))
 }
@@ -174,6 +174,22 @@ async fn clone(
 }
 
 /// Stops tracking a project; its files stay on the server.
+/// Changes the name shown in hinoko; the folder on the server is not touched.
+async fn rename(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<RenameProject>,
+) -> Result<Json<ProjectSummary>, ApiError> {
+    let name = valid_name(&body.name)?;
+    let project = rename_project(&state.db, id, &name)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    state.publish(LiveEvent::ProjectUpdated {
+        project: project.clone(),
+    });
+    Ok(Json(project))
+}
+
 async fn remove(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
@@ -367,6 +383,18 @@ async fn list_projects(db: &PgPool) -> sqlx::Result<Vec<ProjectSummary>> {
         .fetch_all(db)
         .await?;
     Ok(rows.into_iter().map(ProjectRow::into_summary).collect())
+}
+
+async fn rename_project(db: &PgPool, id: Uuid, name: &str) -> sqlx::Result<Option<ProjectSummary>> {
+    let updated = sqlx::query("UPDATE projects SET name = $2 WHERE id = $1")
+        .bind(id)
+        .bind(name)
+        .execute(db)
+        .await?;
+    if updated.rows_affected() == 0 {
+        return Ok(None);
+    }
+    get_project(db, id).await
 }
 
 async fn get_project(db: &PgPool, id: Uuid) -> sqlx::Result<Option<ProjectSummary>> {
@@ -610,6 +638,27 @@ mod tests {
         let other = Uuid::new_v4();
         assert!(
             apply_report(&db, other, report(Some(r)))
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn renames_only_the_display_name(db: PgPool) {
+        let server_id = server(&db).await;
+        let project = insert_project(&db, server_id, "app", "/srv/app", ProjectState::Ready, None)
+            .await
+            .unwrap();
+        let renamed = rename_project(&db, project.id, "Front office")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(renamed.name, "Front office");
+        assert_eq!(renamed.path, "/srv/app");
+        assert!(
+            rename_project(&db, Uuid::new_v4(), "x")
                 .await
                 .unwrap()
                 .is_none()
