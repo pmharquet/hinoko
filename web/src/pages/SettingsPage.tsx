@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { AppsSection } from '../apps/AppsSection'
 import { useAbout, useCreateMember, useDeleteMember, useMembers, useSettings, useUpdateSettings } from '../api/settings'
 import type { Member, Settings } from '../api/types'
 import { Dialog } from '../components/Dialog'
@@ -27,6 +28,7 @@ export function SettingsPage() {
       <WorkspaceSection settings={settings} />
       <MembersSection />
       <RequirementSection settings={settings} />
+      <AppsSection />
       <DataSection settings={settings} />
       <AboutSection />
     </div>
