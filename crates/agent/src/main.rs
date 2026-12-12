@@ -37,6 +37,8 @@ struct Config {
     fs: HostFs,
     /// The hinoko checkout on this server, when this agent runs from it.
     install_dir: Option<String>,
+    /// Proves to the hub that this agent runs next to it (see `install`).
+    local_key: Option<String>,
 }
 
 #[tokio::main]
@@ -54,6 +56,7 @@ async fn main() -> anyhow::Result<()> {
             env::var("HINOKO_HOST_ROOT").unwrap_or_else(|_| "/".into()),
         )),
         install_dir: None,
+        local_key: install::write_local_key(),
     };
     config.install_dir = install::detect(&config.fs).await;
     if let Some(dir) = &config.install_dir {
@@ -98,6 +101,7 @@ async fn run(
 
     let mut hello = collector.hello(config.name.clone());
     hello.install_dir.clone_from(&config.install_dir);
+    hello.local_key.clone_from(&config.local_key);
     tracing::info!(name = %hello.name, url = %config.hub_url, "connected to hub");
     tx.send(Message::text(serde_json::to_string(&AgentMessage::Hello(
         hello,

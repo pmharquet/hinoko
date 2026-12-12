@@ -153,7 +153,17 @@ async fn wait_hello(
                 tracing::debug!(claimed = %hello.name, "agent name ignored, using the token's server");
             }
             let server_id = db::upsert_server(&state.db, &grant.server_name, &hello).await?;
-            Ok((server_id, hello.install_dir))
+            // Only this hub's own agent can make its install the built-in
+            // project: another server running hinoko is just another server.
+            let install_dir = if state.is_local_agent(hello.local_key.as_deref()) {
+                hello.install_dir
+            } else {
+                if hello.install_dir.is_some() {
+                    tracing::debug!(server = %grant.server_name, "hinoko install of another machine ignored");
+                }
+                None
+            };
+            Ok((server_id, install_dir))
         }
         _ => anyhow::bail!("message sent before hello"),
     }
