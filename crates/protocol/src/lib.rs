@@ -833,6 +833,83 @@ pub struct VpnStatus {
     pub hub_address: Option<String>,
 }
 
+/// Answer of `GET /api/settings`: hub-wide settings.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct Settings {
+    /// `None` until one is chosen: the UI shows its own default.
+    pub workspace_name: Option<String>,
+    /// How long metrics are kept before being deleted.
+    pub metrics_retention_days: u32,
+    pub metrics_retention_min_days: u32,
+    pub metrics_retention_max_days: u32,
+}
+
+/// Body of `PATCH /api/settings`: only the fields present change.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct SettingsUpdate {
+    /// `null` (or blank) goes back to the default name.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[ts(optional)]
+    pub workspace_name: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub metrics_retention_days: Option<u32>,
+}
+
+/// An account, in `GET /api/users`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct Member {
+    pub id: Uuid,
+    pub username: String,
+    pub created_at: DateTime<Utc>,
+    /// Last request of any of its sessions; `None` when it has none left.
+    pub last_active: Option<DateTime<Utc>>,
+    /// The signed-in account itself.
+    pub current: bool,
+}
+
+/// Body of `POST /api/users`: a new account and its initial password.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct NewMember {
+    pub username: String,
+    pub password: String,
+}
+
+/// Body of `DELETE /api/users/{id}`: the signed-in user's own password.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct MemberDeletion {
+    pub password: String,
+}
+
+/// An agent's version, in `GET /api/settings/about`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct AgentVersion {
+    pub server_id: Uuid,
+    pub name: String,
+    pub version: String,
+    pub online: bool,
+    /// Older than the hub.
+    pub outdated: bool,
+}
+
+/// Answer of `GET /api/settings/about`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct About {
+    pub hub_version: String,
+    pub agents: Vec<AgentVersion>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
