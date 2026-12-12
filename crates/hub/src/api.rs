@@ -12,7 +12,9 @@ use hinoko_protocol::{MetricPoint, MetricRange, VpnStatus};
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::{agents, auth, db, live, me, projects, servers, state::AppState, vpn::Vpn};
+use crate::{
+    agents, auth, db, deployments, live, me, projects, servers, state::AppState, vpn::Vpn,
+};
 
 /// Everything but `/auth/*` and `/agent` requires a session.
 pub fn router(state: AppState) -> Router<AppState> {
@@ -22,6 +24,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/vpn", get(vpn_status))
         .merge(me::router())
         .merge(projects::router())
+        .merge(deployments::router())
         .merge(servers::router())
         .route_layer(middleware::from_fn_with_state(state, auth::require_session));
     Router::new()
@@ -152,6 +155,9 @@ mod tests {
             "/api/servers/00000000-0000-4000-8000-000000000001/files",
             "/api/servers/pending",
             "/api/projects/00000000-0000-4000-8000-000000000001/refs",
+            "/api/projects/00000000-0000-4000-8000-000000000001/deployments",
+            "/api/deployments/00000000-0000-4000-8000-000000000001/log",
+            "/api/deployments",
         ] {
             assert_eq!(
                 status_of("GET", uri).await,
@@ -189,6 +195,14 @@ mod tests {
             (
                 "POST",
                 "/api/projects/00000000-0000-4000-8000-000000000001/fetch",
+            ),
+            (
+                "POST",
+                "/api/projects/00000000-0000-4000-8000-000000000001/deploy",
+            ),
+            (
+                "PUT",
+                "/api/projects/00000000-0000-4000-8000-000000000001/commands",
             ),
             (
                 "POST",

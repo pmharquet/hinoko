@@ -360,7 +360,11 @@
     "dirty": "Der Ordner hat nicht committete Änderungen: Committe oder verwirf sie zuerst auf dem Server.",
     "unknown_ref": "Diesen Branch oder Tag gibt es im Remote-Repository nicht.",
     "invalid_pattern": "Gib ein Muster ohne Leerzeichen mit höchstens 100 Zeichen ein (z. B. v*).",
-    "builtin_project": "Das Projekt von hinoko selbst lässt sich nicht entfernen."
+    "builtin_project": "Das Projekt von hinoko selbst lässt sich nicht entfernen.",
+    "deploy_running": "Für dieses Projekt läuft bereits eine Bereitstellung.",
+    "nothing_to_deploy": "Dieses Projekt hat noch keine Bereitstellungsbefehle.",
+    "project_unavailable": "Das Projekt ist gerade nicht auf seinem Server.",
+    "invalid_commands": "Jeder Befehl passt in eine Zeile, höchstens 2.000 Zeichen und höchstens 30 Befehle."
   },
   "addServer": {
     "title": "Server hinzufügen",
@@ -420,7 +424,6 @@
     "switchConfirm": "Zu {{name}} wechseln",
     "warning": "Die Dateien in <code>{{path}}</code> auf <b>{{server}}</b> werden durch die von <b>{{name}}</b> ersetzt.",
     "warningSafe": "hinoko lehnt ab, wenn der Ordner nicht committete Änderungen hat: Lokal geht nichts verloren.",
-    "warningRedeploy": "Die Anwendung wird nicht neu bereitgestellt: Starte sie bei Bedarf selbst neu.",
     "pickBranch": "Branch wählen",
     "branchHelp": "hinoko vergleicht diesen Branch mit dem gleichnamigen Branch im Remote und zeigt, wie viele Commits er zurückliegt.",
     "releaseHelp": "hinoko meldet das neueste Release unter den Tags, die zum Muster passen.",
@@ -431,6 +434,52 @@
       "unreachable": "Prüfung fehlgeschlagen: Das Remote ist nicht erreichbar.",
       "timeout": "Prüfung fehlgeschlagen: Das Remote hat nicht rechtzeitig geantwortet.",
       "other": "Prüfung fehlgeschlagen. Für die Meldung von git mit der Maus darüberfahren."
-    }
+    },
+    "andDeploy_one": "Danach bereitstellen (den Befehl des Projekts ausführen)",
+    "andDeploy_other": "Danach bereitstellen (die {{count}} Befehle des Projekts ausführen)",
+    "noDeploy": "Nur die Dateien ändern sich: Füge unten Bereitstellungsbefehle hinzu, um auch die Anwendung neu zu starten."
+  },
+  "deploy": {
+    "title": "Bereitstellung",
+    "deploy": "Bereitstellen",
+    "running": "Wird bereitgestellt…",
+    "noCommandsYet": "Noch keine Befehle: Füge die hinzu, die das Projekt online bringen.",
+    "commandsHelp": "Laufen der Reihe nach als root auf <b>{{server}}</b> in <code>{{path}}</code>. Der erste fehlgeschlagene Befehl bricht die Bereitstellung ab.",
+    "selfUpdateHelp": "hinoko aktualisiert sich aus einem temporären Container (hinoko-self-update), der den Neustart von Hub und Agent überdauert: Verfolge den Neubau mit docker logs -f hinoko-self-update auf dem Server.",
+    "commandPlaceholder": "z. B. docker compose up -d --build",
+    "command": "Befehl {{n}}",
+    "moveUp": "Nach oben",
+    "moveDown": "Nach unten",
+    "removeCommand": "Diesen Befehl entfernen",
+    "addCommand": "Befehl hinzufügen",
+    "suggestion": "Vorschlag für den erkannten Stack ({{stack}}): Prüfe ihn vor dem Speichern.",
+    "save": "Befehle speichern",
+    "history": "Verlauf",
+    "noDeployment": "Noch keine Bereitstellung.",
+    "seconds": "{{s}} s",
+    "minutes": "{{m}} min {{s}} s",
+    "redeploy": "Erneute Bereitstellung",
+    "logUnavailable": "Die Ausgabe kann nicht gelesen werden.",
+    "waiting": "Warte auf Ausgabe…",
+    "emptyLog": "Keine Ausgabe.",
+    "confirmTitle": "{{name}} bereitstellen?",
+    "confirmBody": "Diese Befehle laufen als root auf <b>{{server}}</b> in <code>{{path}}</code>:",
+    "status": {
+      "running": "Läuft",
+      "succeeded": "Erfolgreich",
+      "failed": "Fehlgeschlagen"
+    },
+    "error": {
+      "checkout_failed": "Der Versionswechsel ist fehlgeschlagen (siehe Ausgabe).",
+      "command_failed": "Befehl {{n}} ist fehlgeschlagen (Exit-Code {{code}}).",
+      "server_offline": "Der Server ist offline gegangen.",
+      "timed_out": "Hat zu lange gedauert.",
+      "interrupted": "Durch einen Neustart von hinoko unterbrochen.",
+      "agent_failed": "Der Agent konnte die Befehle nicht ausführen."
+    },
+    "openProject": "{{name}} öffnen",
+    "runningCount_one": "{{count}} läuft",
+    "runningCount_other": "{{count}} laufen",
+    "noneAnywhere": "Noch keine Bereitstellung. Projekte werden auf ihrer Seite im Bereich Bereitstellung bereitgestellt."
   }
 }

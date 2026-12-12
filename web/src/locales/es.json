@@ -360,7 +360,11 @@
     "dirty": "La carpeta tiene cambios sin commitear: haz commit o descártalos primero en el servidor.",
     "unknown_ref": "Esta rama o tag no existe en el repositorio remoto.",
     "invalid_pattern": "Escribe un patrón sin espacios, de 100 caracteres como máximo (por ejemplo v*).",
-    "builtin_project": "El proyecto de hinoko no se puede quitar."
+    "builtin_project": "El proyecto de hinoko no se puede quitar.",
+    "deploy_running": "Ya hay un despliegue de este proyecto en curso.",
+    "nothing_to_deploy": "Este proyecto aún no tiene comandos de despliegue.",
+    "project_unavailable": "El proyecto no está en su servidor en este momento.",
+    "invalid_commands": "Cada comando ocupa una línea, como máximo 2000 caracteres, y 30 comandos como máximo."
   },
   "addServer": {
     "title": "Añadir un servidor",
@@ -420,7 +424,6 @@
     "switchConfirm": "Cambiar a {{name}}",
     "warning": "Los archivos de <code>{{path}}</code> en <b>{{server}}</b> se sustituirán por los de <b>{{name}}</b>.",
     "warningSafe": "hinoko se niega si la carpeta tiene cambios sin commitear: no se pierde nada local.",
-    "warningRedeploy": "La aplicación no se vuelve a desplegar: reiníciala tú si hace falta.",
     "pickBranch": "Elegir una rama",
     "branchHelp": "hinoko compara esta rama con la misma rama del remoto y muestra cuántos commits va por detrás.",
     "releaseHelp": "hinoko indica la release más reciente entre los tags que coinciden con el patrón.",
@@ -431,6 +434,52 @@
       "unreachable": "Falló la comprobación: no se puede acceder al remoto.",
       "timeout": "Falló la comprobación: el remoto no respondió a tiempo.",
       "other": "Falló la comprobación. Pasa el cursor para ver el mensaje de git."
-    }
+    },
+    "andDeploy_one": "Después desplegar (ejecutar el comando del proyecto)",
+    "andDeploy_other": "Después desplegar (ejecutar los {{count}} comandos del proyecto)",
+    "noDeploy": "Solo cambian los archivos: añade comandos de despliegue más abajo para reiniciar también la aplicación."
+  },
+  "deploy": {
+    "title": "Despliegue",
+    "deploy": "Desplegar",
+    "running": "Desplegando…",
+    "noCommandsYet": "Aún no hay comandos: añade los que ponen el proyecto en línea.",
+    "commandsHelp": "Se ejecutan en orden, como root en <b>{{server}}</b>, en <code>{{path}}</code>. El primero que falla detiene el despliegue.",
+    "selfUpdateHelp": "hinoko se actualiza desde un contenedor temporal (hinoko-self-update) que sobrevive al reinicio del hub y del agente: sigue la reconstrucción con docker logs -f hinoko-self-update en el servidor.",
+    "commandPlaceholder": "por ejemplo docker compose up -d --build",
+    "command": "Comando {{n}}",
+    "moveUp": "Subir",
+    "moveDown": "Bajar",
+    "removeCommand": "Quitar este comando",
+    "addCommand": "Añadir un comando",
+    "suggestion": "Sugerencia según la tecnología detectada ({{stack}}): revísala antes de guardar.",
+    "save": "Guardar los comandos",
+    "history": "Historial",
+    "noDeployment": "Aún no hay despliegues.",
+    "seconds": "{{s}} s",
+    "minutes": "{{m}} min {{s}} s",
+    "redeploy": "Nuevo despliegue",
+    "logUnavailable": "No se puede leer la salida.",
+    "waiting": "Esperando la salida…",
+    "emptyLog": "Sin salida.",
+    "confirmTitle": "¿Desplegar {{name}}?",
+    "confirmBody": "Estos comandos se ejecutarán como root en <b>{{server}}</b>, en <code>{{path}}</code>:",
+    "status": {
+      "running": "En curso",
+      "succeeded": "Correcto",
+      "failed": "Fallido"
+    },
+    "error": {
+      "checkout_failed": "Falló el cambio de versión (consulta la salida).",
+      "command_failed": "El comando {{n}} falló (código {{code}}).",
+      "server_offline": "El servidor se desconectó.",
+      "timed_out": "Tardó demasiado.",
+      "interrupted": "Interrumpido por un reinicio de hinoko.",
+      "agent_failed": "El agente no pudo ejecutar los comandos."
+    },
+    "openProject": "Abrir {{name}}",
+    "runningCount_one": "{{count}} en curso",
+    "runningCount_other": "{{count}} en curso",
+    "noneAnywhere": "Aún no hay despliegues. Los proyectos se despliegan desde su página, en la sección Despliegue."
   }
 }

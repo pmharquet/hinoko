@@ -21,7 +21,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::{
-    db, projects,
+    db, deployments, projects,
     state::{AgentLink, AppState},
     tokens::{self, Grant},
 };
@@ -115,6 +115,9 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
             }
             Ok(AgentMessage::Projects { projects }) => {
                 projects::apply_reports(&state, server_id, projects).await;
+            }
+            Ok(AgentMessage::DeployLog { deployment, text }) => {
+                deployments::append(&state, server_id, deployment, &text).await;
             }
             Ok(AgentMessage::Reply { id, reply }) => link.resolve(id, reply),
             Ok(AgentMessage::Hello(_)) => tracing::debug!("ignoring repeated hello"),

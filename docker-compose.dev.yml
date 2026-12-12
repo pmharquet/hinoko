@@ -50,6 +50,9 @@ services:
       HINOKO_SERVER_NAME: dev
       # The built-in hinoko project: a clone the agent can fetch and switch.
       HINOKO_INSTALL_DIR: /srv/hinoko-dev
+      # The "server" is a bare volume, without a system to chroot into: deployment
+      # commands run in this container (git, sh, cargo; no docker).
+      HINOKO_DEPLOY_CHROOT: "false"
     volumes:
       - agent-target:/src/target
       - cargo-registry:/usr/local/cargo/registry

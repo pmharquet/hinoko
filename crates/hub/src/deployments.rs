@@ -1,0 +1,536 @@
+//! Deployments: switching a project to a branch or release, then running its
+//! commands on its server, with the output kept and streamed live.
+
+use std::time::Duration;
+
+use axum::{
+    Extension, Json, Router,
+    extract::{Path, State},
+    http::StatusCode,
+    routing::{get, post},
+};
+use chrono::{DateTime, Utc};
+use hinoko_protocol::{
+    AgentReply, AgentRequest, CheckoutTarget, DeploymentError, DeploymentLog, DeploymentStatus,
+    DeploymentSummary, LiveEvent, ProjectReport, ProjectState, ProjectSummary, StartDeployment,
+};
+use sqlx::{FromRow, PgPool};
+use uuid::Uuid;
+
+use crate::{
+    api::ApiError,
+    auth::CurrentUser,
+    projects::{self, connected},
+    state::{AppState, RequestError},
+};
+
+/// Deployments kept per project, newest first.
+const KEPT: i64 = 20;
+/// Deployments listed across all projects.
+const LATEST: i64 = 50;
+/// Longest log kept, in bytes; output beyond is dropped.
+const MAX_LOG: i32 = 512 * 1024;
+/// Longest wait for a switch of version (fetch included).
+const CHECKOUT_TIMEOUT: Duration = Duration::from_secs(150);
+
+macro_rules! select {
+    ($rest:literal) => {
+        concat!(
+            r"
+            SELECT d.id, d.project_id, d.status, d.target, u.username AS started_by,
+                   d.started_at, d.finished_at, d.error, d.failed_command, d.exit_code
+            FROM deployments d LEFT JOIN users u ON u.id = d.started_by ",
+            $rest
+        )
+    };
+}
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/projects/{id}/deploy", post(start))
+        .route("/deployments", get(latest))
+        .route("/projects/{id}/deployments", get(list))
+        .route("/deployments/{id}/log", get(log))
+}
+
+async fn start(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<StartDeployment>,
+) -> Result<(StatusCode, Json<DeploymentSummary>), ApiError> {
+    let project = projects::get_project(&state.db, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    if project.state != ProjectState::Ready || !project.found {
+        return Err(ApiError::code(StatusCode::CONFLICT, "project_unavailable"));
+    }
+    if body.target.is_none() && project.commands.is_empty() {
+        return Err(ApiError::code(StatusCode::BAD_REQUEST, "nothing_to_deploy"));
+    }
+    connected(&state, project.server_id)?;
+    let target = body.target.as_ref().map(|t| match t {
+        CheckoutTarget::Branch { name } | CheckoutTarget::Tag { name } => name.clone(),
+    });
+    let deployment = insert(&state.db, project.id, target.as_deref(), user.id)
+        .await?
+        .ok_or_else(|| ApiError::code(StatusCode::CONFLICT, "deploy_running"))?;
+    state.publish(LiveEvent::DeploymentUpdated {
+        deployment: deployment.clone(),
+    });
+    tokio::spawn(run(state.clone(), project, body.target, deployment.id));
+    Ok((StatusCode::ACCEPTED, Json(deployment)))
+}
+
+async fn list(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Vec<DeploymentSummary>>, ApiError> {
+    let rows: Vec<DeploymentRow> = sqlx::query_as(select!(
+        "WHERE d.project_id = $1 ORDER BY d.started_at DESC LIMIT $2"
+    ))
+    .bind(id)
+    .bind(KEPT)
+    .fetch_all(&state.db)
+    .await?;
+    Ok(Json(
+        rows.into_iter().map(DeploymentRow::into_summary).collect(),
+    ))
+}
+
+/// The latest deployments of every project, newest first.
+async fn latest(State(state): State<AppState>) -> Result<Json<Vec<DeploymentSummary>>, ApiError> {
+    let rows: Vec<DeploymentRow> = sqlx::query_as(select!("ORDER BY d.started_at DESC LIMIT $1"))
+        .bind(LATEST)
+        .fetch_all(&state.db)
+        .await?;
+    Ok(Json(
+        rows.into_iter().map(DeploymentRow::into_summary).collect(),
+    ))
+}
+
+async fn log(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<DeploymentLog>, ApiError> {
+    let log: Option<String> = sqlx::query_scalar("SELECT log FROM deployments WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&state.db)
+        .await?;
+    Ok(Json(DeploymentLog {
+        log: log.ok_or_else(ApiError::not_found)?,
+    }))
+}
+
+/// What a deployment ended with.
+struct Outcome {
+    error: Option<DeploymentError>,
+    failed_command: Option<u32>,
+    exit_code: Option<i32>,
+}
+
+impl Outcome {
+    fn failed(error: DeploymentError) -> Self {
+        Self {
+            error: Some(error),
+            failed_command: None,
+            exit_code: None,
+        }
+    }
+}
+
+/// Carries a deployment out, in the background.
+async fn run(state: AppState, project: ProjectSummary, target: Option<CheckoutTarget>, id: Uuid) {
+    let outcome = steps(&state, &project, target, id).await;
+    match finish(&state.db, id, &outcome).await {
+        Ok(Some(deployment)) => state.publish(LiveEvent::DeploymentUpdated { deployment }),
+        Ok(None) => {}
+        Err(err) => tracing::warn!(%err, "cannot store the end of a deployment"),
+    }
+}
+
+async fn steps(
+    state: &AppState,
+    project: &ProjectSummary,
+    target: Option<CheckoutTarget>,
+    id: Uuid,
+) -> Outcome {
+    let Some(link) = state.agent(project.server_id) else {
+        return Outcome::failed(DeploymentError::ServerOffline);
+    };
+    if let Some(target) = target {
+        let line = match &target {
+            CheckoutTarget::Branch { name } => {
+                format!("$ git switch {name} && git merge --ff-only\n")
+            }
+            CheckoutTarget::Tag { name } => format!("$ git checkout {name}\n"),
+        };
+        append(state, project.server_id, id, &line).await;
+        let request = AgentRequest::Checkout {
+            path: project.path.clone(),
+            project: project.id,
+            target,
+            track: project.track.clone(),
+        };
+        match link.request(request, CHECKOUT_TIMEOUT).await {
+            Ok(AgentReply::Repo { repo }) => {
+                let report = ProjectReport {
+                    id: project.id,
+                    repo,
+                };
+                projects::apply_reports(state, project.server_id, vec![report]).await;
+            }
+            Ok(AgentReply::Error { message, .. }) => {
+                append(state, project.server_id, id, &format!("{message}\n")).await;
+                return Outcome::failed(DeploymentError::CheckoutFailed);
+            }
+            Ok(_) => return Outcome::failed(DeploymentError::AgentFailed),
+            Err(err) => return Outcome::failed(request_error(err)),
+        }
+    }
+    if project.commands.is_empty() {
+        return Outcome::success();
+    }
+    let request = AgentRequest::Deploy {
+        deployment: id,
+        path: project.path.clone(),
+        commands: project.commands.clone(),
+    };
+    // Each command may take the agent's own limit; a little more for the rest.
+    let count = u32::try_from(project.commands.len()).unwrap_or(u32::MAX);
+    let timeout = deploy_timeout(count);
+    match link.request(request, timeout).await {
+        Ok(AgentReply::Deployed { failed: None }) => Outcome::success(),
+        Ok(AgentReply::Deployed {
+            failed: Some(failure),
+        }) => Outcome {
+            error: Some(DeploymentError::CommandFailed),
+            failed_command: Some(failure.command),
+            exit_code: failure.exit_code,
+        },
+        Ok(AgentReply::Error { message, .. }) => {
+            append(state, project.server_id, id, &format!("{message}\n")).await;
+            Outcome::failed(DeploymentError::AgentFailed)
+        }
+        Ok(_) => Outcome::failed(DeploymentError::AgentFailed),
+        Err(err) => Outcome::failed(request_error(err)),
+    }
+}
+
+impl Outcome {
+    /// Everything went through.
+    fn success() -> Self {
+        Self {
+            error: None,
+            failed_command: None,
+            exit_code: None,
+        }
+    }
+}
+
+fn deploy_timeout(commands: u32) -> Duration {
+    // Mirrors the agent's limit per command (30 min).
+    Duration::from_secs(30 * 60) * commands + Duration::from_secs(60)
+}
+
+fn request_error(err: RequestError) -> DeploymentError {
+    match err {
+        RequestError::Disconnected => DeploymentError::ServerOffline,
+        RequestError::TimedOut => DeploymentError::TimedOut,
+    }
+}
+
+/// Adds output to a running deployment of one of `server_id`'s projects, and
+/// streams it to the web UI.
+pub async fn append(state: &AppState, server_id: Uuid, deployment: Uuid, text: &str) {
+    let project: Result<Option<Uuid>, _> = sqlx::query_scalar(
+        r"
+        UPDATE deployments d
+        SET log = CASE WHEN octet_length(d.log) + octet_length($3) > $4 THEN d.log ELSE d.log || $3 END
+        FROM projects p
+        WHERE d.id = $1 AND d.project_id = p.id AND p.server_id = $2 AND d.status = 'running'
+        RETURNING d.project_id",
+    )
+    .bind(deployment)
+    .bind(server_id)
+    .bind(text)
+    .bind(MAX_LOG)
+    .fetch_optional(&state.db)
+    .await;
+    match project {
+        Ok(Some(project_id)) => state.publish(LiveEvent::DeploymentLog {
+            deployment_id: deployment,
+            project_id,
+            text: text.to_owned(),
+        }),
+        Ok(None) => {}
+        Err(err) => tracing::warn!(%err, "cannot store deployment output"),
+    }
+}
+
+/// Marks the deployments that were running when the hub stopped as failed.
+pub async fn interrupt_running(db: &PgPool) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE deployments SET status = 'failed', error = 'interrupted', finished_at = now() WHERE status = 'running'",
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------- database
+
+#[derive(FromRow)]
+struct DeploymentRow {
+    id: Uuid,
+    project_id: Uuid,
+    status: String,
+    target: Option<String>,
+    started_by: Option<String>,
+    started_at: DateTime<Utc>,
+    finished_at: Option<DateTime<Utc>>,
+    error: Option<String>,
+    failed_command: Option<i32>,
+    exit_code: Option<i32>,
+}
+
+impl DeploymentRow {
+    fn into_summary(self) -> DeploymentSummary {
+        DeploymentSummary {
+            id: self.id,
+            project_id: self.project_id,
+            status: parse(&self.status).unwrap_or(DeploymentStatus::Failed),
+            target: self.target,
+            started_by: self.started_by,
+            started_at: self.started_at,
+            finished_at: self.finished_at,
+            error: self.error.as_deref().and_then(parse),
+            failed_command: self.failed_command.and_then(|c| u32::try_from(c).ok()),
+            exit_code: self.exit_code,
+        }
+    }
+}
+
+/// A snake_case enum from its stored name.
+fn parse<T: serde::de::DeserializeOwned>(name: &str) -> Option<T> {
+    serde_json::from_value(serde_json::Value::String(name.to_owned())).ok()
+}
+
+fn name<T: serde::Serialize>(value: &T) -> String {
+    serde_json::to_value(value)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
+/// A new running deployment; none while another one runs for the project.
+async fn insert(
+    db: &PgPool,
+    project_id: Uuid,
+    target: Option<&str>,
+    user_id: Uuid,
+) -> sqlx::Result<Option<DeploymentSummary>> {
+    let id = Uuid::new_v4();
+    let inserted = sqlx::query(
+        "INSERT INTO deployments (id, project_id, status, target, started_by) VALUES ($1, $2, 'running', $3, $4)",
+    )
+    .bind(id)
+    .bind(project_id)
+    .bind(target)
+    .bind(user_id)
+    .execute(db)
+    .await;
+    match inserted {
+        Err(sqlx::Error::Database(err)) if err.is_unique_violation() => return Ok(None),
+        other => other?,
+    };
+    // Only the latest few are kept.
+    sqlx::query(
+        r"
+        DELETE FROM deployments WHERE project_id = $1 AND id NOT IN (
+            SELECT id FROM deployments WHERE project_id = $1 ORDER BY started_at DESC LIMIT $2
+        )",
+    )
+    .bind(project_id)
+    .bind(KEPT)
+    .execute(db)
+    .await?;
+    get_deployment(db, id).await
+}
+
+async fn get_deployment(db: &PgPool, id: Uuid) -> sqlx::Result<Option<DeploymentSummary>> {
+    let row: Option<DeploymentRow> = sqlx::query_as(select!("WHERE d.id = $1"))
+        .bind(id)
+        .fetch_optional(db)
+        .await?;
+    Ok(row.map(DeploymentRow::into_summary))
+}
+
+async fn finish(
+    db: &PgPool,
+    id: Uuid,
+    outcome: &Outcome,
+) -> sqlx::Result<Option<DeploymentSummary>> {
+    let status = if outcome.error.is_some() {
+        DeploymentStatus::Failed
+    } else {
+        DeploymentStatus::Succeeded
+    };
+    sqlx::query(
+        r"
+        UPDATE deployments
+        SET status = $2, error = $3, failed_command = $4, exit_code = $5, finished_at = now()
+        WHERE id = $1 AND status = 'running'",
+    )
+    .bind(id)
+    .bind(name(&status))
+    .bind(outcome.error.as_ref().map(name))
+    .bind(outcome.failed_command.and_then(|c| i32::try_from(c).ok()))
+    .bind(outcome.exit_code)
+    .execute(db)
+    .await?;
+    get_deployment(db, id).await
+}
+
+#[cfg(test)]
+mod tests {
+    use hinoko_protocol::ProjectState;
+
+    use super::*;
+
+    async fn project(db: &PgPool) -> (Uuid, Uuid) {
+        let server_id = projects::tests::server(db).await;
+        let project_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO projects (id, server_id, name, path, state) VALUES ($1, $2, 'app', '/srv/app', $3)",
+        )
+        .bind(project_id)
+        .bind(server_id)
+        .bind(ProjectState::Ready.as_str())
+        .execute(db)
+        .await
+        .unwrap();
+        let user_id = Uuid::new_v4();
+        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, 'ada', '!')")
+            .bind(user_id)
+            .execute(db)
+            .await
+            .unwrap();
+        (project_id, user_id)
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn runs_one_deployment_at_a_time(db: PgPool) {
+        let (project_id, user_id) = project(&db).await;
+        let first = insert(&db, project_id, Some("v1.0.0"), user_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(first.status, DeploymentStatus::Running);
+        assert_eq!(first.started_by.as_deref(), Some("ada"));
+        assert!(
+            insert(&db, project_id, None, user_id)
+                .await
+                .unwrap()
+                .is_none()
+        );
+
+        let failed = Outcome {
+            error: Some(DeploymentError::CommandFailed),
+            failed_command: Some(1),
+            exit_code: Some(2),
+        };
+        let done = finish(&db, first.id, &failed).await.unwrap().unwrap();
+        assert_eq!(
+            (done.status, done.error, done.failed_command, done.exit_code),
+            (
+                DeploymentStatus::Failed,
+                Some(DeploymentError::CommandFailed),
+                Some(1),
+                Some(2)
+            )
+        );
+        assert!(done.finished_at.is_some());
+        assert!(
+            insert(&db, project_id, None, user_id)
+                .await
+                .unwrap()
+                .is_some()
+        );
+
+        let state = AppState::new(db.clone(), false);
+        let Json(all) = latest(State(state)).await.unwrap();
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[1].id, first.id);
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn keeps_the_latest_deployments(db: PgPool) {
+        let (project_id, user_id) = project(&db).await;
+        for _ in 0..KEPT + 3 {
+            let d = insert(&db, project_id, None, user_id)
+                .await
+                .unwrap()
+                .unwrap();
+            finish(&db, d.id, &Outcome::success()).await.unwrap();
+        }
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM deployments")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(count, KEPT);
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn interrupts_what_ran_before_a_restart(db: PgPool) {
+        let (project_id, user_id) = project(&db).await;
+        let d = insert(&db, project_id, None, user_id)
+            .await
+            .unwrap()
+            .unwrap();
+        interrupt_running(&db).await.unwrap();
+        let d = get_deployment(&db, d.id).await.unwrap().unwrap();
+        assert_eq!(
+            (d.status, d.error),
+            (DeploymentStatus::Failed, Some(DeploymentError::Interrupted))
+        );
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn appends_output_of_the_server_s_own_running_deployments(db: PgPool) {
+        let (project_id, user_id) = project(&db).await;
+        let server_id: Uuid = sqlx::query_scalar("SELECT server_id FROM projects")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        let state = AppState::new(db.clone(), false);
+        let d = insert(&db, project_id, None, user_id)
+            .await
+            .unwrap()
+            .unwrap();
+        append(&state, server_id, d.id, "$ ls\n").await;
+        append(&state, Uuid::new_v4(), d.id, "intruder\n").await;
+        finish(&db, d.id, &Outcome::success()).await.unwrap();
+        append(&state, server_id, d.id, "late\n").await;
+        let log: String = sqlx::query_scalar("SELECT log FROM deployments")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(log, "$ ls\n");
+    }
+
+    #[test]
+    fn stores_enums_by_name() {
+        assert_eq!(name(&DeploymentStatus::Succeeded), "succeeded");
+        assert_eq!(name(&DeploymentError::CommandFailed), "command_failed");
+        assert_eq!(
+            parse::<DeploymentError>("server_offline"),
+            Some(DeploymentError::ServerOffline)
+        );
+        assert_eq!(parse::<DeploymentStatus>("bogus"), None);
+    }
+}

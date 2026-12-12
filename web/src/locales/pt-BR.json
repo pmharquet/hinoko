@@ -360,7 +360,11 @@
     "dirty": "A pasta tem alterações sem commit: faça commit ou descarte-as no servidor primeiro.",
     "unknown_ref": "Esta branch ou tag não existe no repositório remoto.",
     "invalid_pattern": "Digite um padrão sem espaços, com até 100 caracteres (por exemplo v*).",
-    "builtin_project": "O projeto do próprio hinoko não pode ser removido."
+    "builtin_project": "O projeto do próprio hinoko não pode ser removido.",
+    "deploy_running": "Já há uma implantação deste projeto em andamento.",
+    "nothing_to_deploy": "Este projeto ainda não tem comandos de implantação.",
+    "project_unavailable": "O projeto não está no servidor no momento.",
+    "invalid_commands": "Cada comando cabe em uma linha, com até 2.000 caracteres, e no máximo 30 comandos."
   },
   "addServer": {
     "title": "Adicionar servidor",
@@ -420,7 +424,6 @@
     "switchConfirm": "Mudar para {{name}}",
     "warning": "Os arquivos de <code>{{path}}</code> em <b>{{server}}</b> serão substituídos pelos de <b>{{name}}</b>.",
     "warningSafe": "O hinoko recusa se a pasta tiver alterações sem commit: nada local é perdido.",
-    "warningRedeploy": "A aplicação não é reimplantada: reinicie-a você mesmo se precisar.",
     "pickBranch": "Escolher uma branch",
     "branchHelp": "O hinoko compara esta branch com a mesma branch do remoto e mostra quantos commits ela está atrás.",
     "releaseHelp": "O hinoko indica a release mais recente entre as tags que correspondem ao padrão.",
@@ -431,6 +434,52 @@
       "unreachable": "A verificação falhou: o remoto está inacessível.",
       "timeout": "A verificação falhou: o remoto não respondeu a tempo.",
       "other": "A verificação falhou. Passe o mouse para ver a mensagem do git."
-    }
+    },
+    "andDeploy_one": "Depois implantar (executar o comando do projeto)",
+    "andDeploy_other": "Depois implantar (executar os {{count}} comandos do projeto)",
+    "noDeploy": "Só os arquivos mudam: adicione comandos de implantação abaixo para reiniciar também a aplicação."
+  },
+  "deploy": {
+    "title": "Implantação",
+    "deploy": "Implantar",
+    "running": "Implantando…",
+    "noCommandsYet": "Ainda não há comandos: adicione os que colocam o projeto no ar.",
+    "commandsHelp": "Executados em ordem, como root em <b>{{server}}</b>, em <code>{{path}}</code>. O primeiro que falhar interrompe a implantação.",
+    "selfUpdateHelp": "O hinoko se atualiza a partir de um contêiner temporário (hinoko-self-update), que sobrevive ao reinício do hub e do agente: acompanhe a reconstrução com docker logs -f hinoko-self-update no servidor.",
+    "commandPlaceholder": "por exemplo docker compose up -d --build",
+    "command": "Comando {{n}}",
+    "moveUp": "Mover para cima",
+    "moveDown": "Mover para baixo",
+    "removeCommand": "Remover este comando",
+    "addCommand": "Adicionar um comando",
+    "suggestion": "Sugestão para a tecnologia detectada ({{stack}}): confira antes de salvar.",
+    "save": "Salvar os comandos",
+    "history": "Histórico",
+    "noDeployment": "Nenhuma implantação ainda.",
+    "seconds": "{{s}} s",
+    "minutes": "{{m}} min {{s}} s",
+    "redeploy": "Reimplantação",
+    "logUnavailable": "Não foi possível ler a saída.",
+    "waiting": "Aguardando a saída…",
+    "emptyLog": "Sem saída.",
+    "confirmTitle": "Implantar {{name}}?",
+    "confirmBody": "Estes comandos serão executados como root em <b>{{server}}</b>, em <code>{{path}}</code>:",
+    "status": {
+      "running": "Em andamento",
+      "succeeded": "Concluída",
+      "failed": "Falhou"
+    },
+    "error": {
+      "checkout_failed": "A troca de versão falhou (veja a saída).",
+      "command_failed": "O comando {{n}} falhou (código {{code}}).",
+      "server_offline": "O servidor ficou offline.",
+      "timed_out": "Demorou demais.",
+      "interrupted": "Interrompida por um reinício do hinoko.",
+      "agent_failed": "O agente não conseguiu executar os comandos."
+    },
+    "openProject": "Abrir {{name}}",
+    "runningCount_one": "{{count}} em andamento",
+    "runningCount_other": "{{count}} em andamento",
+    "noneAnywhere": "Nenhuma implantação ainda. Os projetos são implantados pela própria página, na seção Implantação."
   }
 }

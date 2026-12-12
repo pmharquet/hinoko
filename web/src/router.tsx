@@ -2,6 +2,7 @@ import { createRootRoute, createRoute, createRouter } from '@tanstack/react-rout
 import { useTranslation } from 'react-i18next'
 import { AuthGate } from './components/AuthGate'
 import { ALL_NAV_ITEMS } from './components/nav'
+import { DeploymentsPage } from './pages/DeploymentsPage'
 import { OverviewPage } from './pages/OverviewPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
 import { ProfilePage } from './pages/ProfilePage'
@@ -54,6 +55,12 @@ const projectRoute = createRoute({
   },
 })
 
+const deploymentsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'deploiements',
+  component: DeploymentsPage,
+})
+
 const sectionRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '$section',
@@ -73,6 +80,7 @@ export const router = createRouter({
     serverRoute,
     projectsRoute,
     projectRoute,
+    deploymentsRoute,
     sectionRoute,
   ]),
   defaultPreload: 'intent',

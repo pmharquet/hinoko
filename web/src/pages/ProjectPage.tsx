@@ -15,6 +15,7 @@ import { projectStatus } from '../lib/projectStatus'
 import { useNow } from '../lib/useNow'
 import { Monogram } from '../projects/ProjectCard'
 import { ProjectMenu } from '../projects/ProjectMenu'
+import { DeployPanel } from '../projects/DeployPanel'
 import { VersionLabel } from '../projects/VersionLabel'
 import { VersionPanel } from '../projects/VersionPanel'
 
@@ -121,7 +122,13 @@ export function ProjectPage({ id }: { id: string }) {
         </Rise>
       )}
 
-      <Rise index={4}>
+      {project.state !== 'cloning' && (
+        <Rise index={4}>
+          <DeployPanel project={project} server={server} />
+        </Rise>
+      )}
+
+      <Rise index={5}>
         <Commits project={project} server={server} />
       </Rise>
     </div>
