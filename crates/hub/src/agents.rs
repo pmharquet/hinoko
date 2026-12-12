@@ -120,6 +120,12 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
                 deployments::append(&state, server_id, deployment, &text).await;
             }
             Ok(AgentMessage::Reply { id, reply }) => link.resolve(id, reply),
+            // No terminal is opened yet.
+            Ok(
+                AgentMessage::TerminalOpened { .. }
+                | AgentMessage::TerminalOutput { .. }
+                | AgentMessage::TerminalExit { .. },
+            ) => {}
             Ok(AgentMessage::Hello(_)) => tracing::debug!("ignoring repeated hello"),
             Err(err) => tracing::warn!(%err, "invalid agent message"),
         }
