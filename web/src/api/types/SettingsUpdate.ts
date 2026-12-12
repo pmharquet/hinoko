@@ -7,4 +7,4 @@ export type SettingsUpdate = {
 /**
  * `null` (or blank) goes back to the default name.
  */
-workspace_name?: string | null, metrics_retention_days?: number, };
+workspace_name?: string | null, metrics_retention_days?: number, require_two_factor?: boolean, };

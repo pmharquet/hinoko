@@ -11,4 +11,8 @@ last_active: string | null,
 /**
  * The signed-in account itself.
  */
-current: boolean, };
+current: boolean, 
+/**
+ * The account has two-factor authentication on.
+ */
+two_factor: boolean, };

@@ -10,6 +10,9 @@ use uuid::Uuid;
 
 pub mod paths;
 pub mod refs;
+pub mod two_factor;
+
+pub use two_factor::*;
 
 /// Interval between two metric samples sent by an agent, in seconds.
 pub const SAMPLE_INTERVAL_SECS: u64 = 5;
@@ -1211,6 +1214,17 @@ pub enum ActivityKind {
     DomainPortChanged,
     SessionRevoked,
     SignInsThrottled,
+    /// `username` is whose account it is; by the account itself, or by another
+    /// one for `TwoFactorReset`.
+    TwoFactorEnabled,
+    TwoFactorDisabled,
+    TwoFactorReset,
+    RecoveryCodesRegenerated,
+    /// A recovery code was used to sign in (`remaining`: codes left).
+    RecoveryCodeUsed,
+    /// The workspace now requires, or no longer requires, two-factor
+    /// authentication (`required`: `true` or `false`).
+    TwoFactorRequirementChanged,
     MemberAdded,
     MemberRemoved,
     WorkspaceRenamed,
@@ -1255,6 +1269,12 @@ impl ActivityKind {
             Self::DomainPortChanged => "domain_port_changed",
             Self::SessionRevoked => "session_revoked",
             Self::SignInsThrottled => "sign_ins_throttled",
+            Self::TwoFactorEnabled => "two_factor_enabled",
+            Self::TwoFactorDisabled => "two_factor_disabled",
+            Self::TwoFactorReset => "two_factor_reset",
+            Self::RecoveryCodesRegenerated => "recovery_codes_regenerated",
+            Self::RecoveryCodeUsed => "recovery_code_used",
+            Self::TwoFactorRequirementChanged => "two_factor_requirement_changed",
             Self::MemberAdded => "member_added",
             Self::MemberRemoved => "member_removed",
             Self::WorkspaceRenamed => "workspace_renamed",
@@ -1963,6 +1983,9 @@ pub struct SignInAttempt {
     /// The `User-Agent` header, truncated.
     pub user_agent: Option<String>,
     pub success: bool,
+    /// What the attempt was about: the password, or the second factor that
+    /// follows a right password.
+    pub step: SignInStep,
 }
 
 /// A client address currently refused for too many failed sign-ins.
@@ -2031,6 +2054,8 @@ pub struct Settings {
     pub metrics_retention_days: u32,
     pub metrics_retention_min_days: u32,
     pub metrics_retention_max_days: u32,
+    /// Every account must have two-factor authentication.
+    pub require_two_factor: bool,
 }
 
 /// Body of `PATCH /api/settings`: only the fields present change.
@@ -2048,6 +2073,9 @@ pub struct SettingsUpdate {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub metrics_retention_days: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub require_two_factor: Option<bool>,
 }
 
 /// An account, in `GET /api/users`.
@@ -2061,6 +2089,8 @@ pub struct Member {
     pub last_active: Option<DateTime<Utc>>,
     /// The signed-in account itself.
     pub current: bool,
+    /// The account has two-factor authentication on.
+    pub two_factor: bool,
 }
 
 /// Body of `POST /api/users`: a new account and its initial password.
