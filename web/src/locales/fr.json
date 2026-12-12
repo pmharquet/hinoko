@@ -117,7 +117,7 @@
   "auth": {
     "setupTitle": "Créer le compte administrateur",
     "signInTitle": "Connexion",
-    "setupHint": "Première utilisation\u00a0: choisissez vos identifiants.",
+    "setupHint": "Première utilisation\u00a0: choisis tes identifiants.",
     "username": "Nom d’utilisateur",
     "password": "Mot de passe",
     "confirm": "Confirmer le mot de passe",
@@ -197,7 +197,7 @@
     }
   },
   "projects": {
-    "title": "Vos projets",
+    "title": "Tes projets",
     "all": "Tous les projets",
     "add": "Ajouter un projet",
     "empty": "Aucun projet pour l’instant",
@@ -289,12 +289,12 @@
       "title": "Espace de travail",
       "hint": "Son nom apparaît dans la barre latérale, la barre du haut et l’onglet du navigateur.",
       "name": "Nom",
-      "invalid": "Saisissez un nom de 64 caractères au plus."
+      "invalid": "Saisis un nom de 64 caractères au plus."
     },
     "members": {
       "title": "Membres",
       "hint": "Toutes les personnes qui peuvent se connecter à ce hub.",
-      "you": "Vous",
+      "you": "Toi",
       "details": "Créé le {{created}} · actif {{active}}",
       "never": "jamais",
       "rights": "Tous les comptes ont les mêmes droits, y compris celui d’exécuter des commandes en root sur les serveurs.",
@@ -305,8 +305,8 @@
       "create": "Créer le compte",
       "remove": "Retirer",
       "removeTitle": "Retirer {{username}}",
-      "removeHint": "{{username}} sera déconnecté partout et perdra l’accès. Saisissez votre mot de passe pour confirmer.",
-      "yourPassword": "Votre mot de passe",
+      "removeHint": "{{username}} sera déconnecté partout et perdra l’accès. Saisis ton mot de passe pour confirmer.",
+      "yourPassword": "Ton mot de passe",
       "gone": "Ce compte n’existe plus."
     },
     "data": {
@@ -314,7 +314,7 @@
       "hint_one": "Les métriques sont conservées {{count}} jour, puis supprimées.",
       "hint_other": "Les métriques sont conservées {{count}} jours, puis supprimées.",
       "retention": "Conservation des métriques (jours, de {{min}} à {{max}})",
-      "range": "Saisissez un nombre entier de jours, de {{min}} à {{max}}."
+      "range": "Saisis un nombre entier de jours, de {{min}} à {{max}}."
     },
     "about": {
       "title": "À propos",
@@ -488,7 +488,7 @@
     "nothing_to_deploy": "Ce projet n’a pas encore de commandes de déploiement.",
     "project_unavailable": "Le projet n’est pas sur son serveur en ce moment.",
     "invalid_commands": "Chaque commande tient sur une ligne, 2 000 caractères au plus, et 30 commandes au maximum.",
-    "invalid_domain": "Saisissez un nom de domaine public comme exemple.fr, sans https:// ni chemin.",
+    "invalid_domain": "Saisis un nom de domaine public comme exemple.fr, sans https:// ni chemin.",
     "domain_taken": "Ce domaine est déjà utilisé par un projet.",
     "too_many_domains": "Un projet peut avoir 20 domaines au maximum.",
     "no_docker": "Docker n’est pas disponible sur ce serveur.",
@@ -690,7 +690,7 @@
   },
   "domains": {
     "title": "Domaines",
-    "none": "Aucun domaine pour l’instant. Ajoutez l’adresse à laquelle ce projet est joignable.",
+    "none": "Aucun domaine pour l’instant. Ajoute l’adresse à laquelle ce projet est joignable.",
     "hostname": "Nom de domaine",
     "placeholder": "exemple.fr",
     "add": "Ajouter",
@@ -721,7 +721,7 @@
     "certDetail": "{{issuer}}, jusqu’au {{date}}"
   },
   "network": {
-    "noDomains": "Aucun domaine pour l’instant. Ajoutez-les depuis la page d’un projet.",
+    "noDomains": "Aucun domaine pour l’instant. Ajoute-les depuis la page d’un projet.",
     "servers": "Serveurs",
     "noServers": "Aucun serveur pour l’instant.",
     "updatedAgo": "Mis à jour {{ago}}",
