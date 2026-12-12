@@ -694,7 +694,8 @@
     "server_error": "O site respondeu com um erro de servidor (5xx).",
     "not_pointing_to_server": "O nome aponta para um lugar diferente do servidor do projeto.",
     "cert_expiring": "O certificado expira em menos de 14 dias.",
-    "port_not_listening": "Nada está escutando na porta {{port}} do servidor."
+    "port_not_listening": "Nada está escutando na porta {{port}} do servidor.",
+    "port_other_project": "A porta {{port}} é publicada por <b>{{container}}</b>, um contêiner do projeto <a>{{project}}</a>."
   },
   "domains": {
     "title": "Domínios",
@@ -767,6 +768,7 @@
     "onName": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) também cobre este nome: o nome exato tem prioridade.",
     "onWildcard": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) também é coberto por este curinga: esse nome exato tem prioridade.",
     "redundant": "Já coberto por <b>{{name}}</b>, com o mesmo projeto e a mesma porta: este nome não acrescenta nada.",
+    "portShared": "<a>{{project}}</a> também leva à porta {{port}} deste servidor (<b>{{name}}</b>): uma porta é a entrada de um único projeto.",
     "sameProject": "mesmo projeto",
     "otherProject": "outro projeto",
     "port": "porta {{port}}",

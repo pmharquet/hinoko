@@ -87,19 +87,45 @@ export function DomainProblems({ domain }: { domain: DomainSummary }) {
   return (
     <ul className={`flex flex-col gap-[2px] text-[11.5px] ${domain.status === 'down' ? 'text-panne' : 'text-attention'}`}>
       {domain.problems.map((problem) => (
-        <li key={problem}>{t(`domainProblem.${problem}`, { port: domain.port ?? '' })}</li>
+        <li key={problem}>{problem === 'port_other_project' ? <OtherProjectPort domain={domain} /> : t(`domainProblem.${problem}`, { port: domain.port ?? '' })}</li>
       ))}
     </ul>
   )
 }
 
-/** The other domains covering names of this one (a wildcard and a name right below it), with their project and port. */
+/** The domain's port is published by a container of another project: which one, with a link to it. */
+function OtherProjectPort({ domain }: { domain: DomainSummary }) {
+  const { t } = useTranslation()
+  const { data: projects = [] } = useProjects()
+  const found = domain.check?.port
+  const projectId = found?.container_project
+  const project = projects.find((p) => p.id === projectId)?.name ?? t('domainOverlap.otherProject')
+  const link = projectId ? <ProjectLink projectId={projectId} /> : <span />
+  return (
+    <Trans
+      i18nKey="domainProblem.port_other_project"
+      values={{ port: domain.port ?? '', container: found?.container ?? '', project }}
+      components={{ b: <b className="font-mono font-medium" />, a: link }}
+    />
+  )
+}
+
+/** Another project, named inside a sentence. */
+function ProjectLink({ projectId, children }: { projectId: string; children?: React.ReactNode }) {
+  return (
+    <Link to="/projets/$projectId" params={{ projectId }} className="underline decoration-dotted underline-offset-2 hover:text-braise">
+      {children}
+    </Link>
+  )
+}
+
+/** The other domains this one collides with, with their project and port: covering the same names (a wildcard and a name right below it), or leading to the same port of the server from another project. */
 export function DomainOverlaps({ domain }: { domain: DomainSummary }) {
   if (domain.overlaps.length === 0) return null
   return (
     <ul className="flex flex-col gap-[2px] text-[11.5px] text-attention">
       {domain.overlaps.map((overlap) => (
-        <li key={overlap.domain_id}>
+        <li key={`${overlap.kind}-${overlap.domain_id}`}>
           <Overlap domain={domain} overlap={overlap} />
         </li>
       ))}
@@ -112,8 +138,12 @@ function Overlap({ domain, overlap }: { domain: DomainSummary; overlap: DomainOv
   const { data: projects = [] } = useProjects()
   const sameProject = overlap.project_id === domain.project_id
   const project = sameProject ? t('domainOverlap.sameProject') : (projects.find((p) => p.id === overlap.project_id)?.name ?? t('domainOverlap.otherProject'))
+  const link = sameProject ? <span /> : <ProjectLink projectId={overlap.project_id} />
+  const components = { b: <b className="font-mono font-medium" />, a: link }
+  if (overlap.kind === 'port_shared') {
+    return <Trans i18nKey="domainOverlap.portShared" values={{ name: overlap.hostname, project, port: overlap.port ?? '' }} components={components} />
+  }
   const port = overlap.port === null ? t('domainOverlap.noPort') : t('domainOverlap.port', { port: overlap.port })
   const key = overlap.kind === 'redundant' ? 'domainOverlap.redundant' : isWildcard(domain.hostname) ? 'domainOverlap.onWildcard' : 'domainOverlap.onName'
-  const link = sameProject ? <span /> : <Link to="/projets/$projectId" params={{ projectId: overlap.project_id }} className="underline decoration-dotted underline-offset-2 hover:text-braise" />
-  return <Trans i18nKey={key} values={{ name: overlap.hostname, project, port }} components={{ b: <b className="font-mono font-medium" />, a: link }} />
+  return <Trans i18nKey={key} values={{ name: overlap.hostname, project, port }} components={components} />
 }

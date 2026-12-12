@@ -694,7 +694,8 @@
     "server_error": "The site answered with a server error (5xx).",
     "not_pointing_to_server": "The name points somewhere other than the project’s server.",
     "cert_expiring": "The certificate expires within 14 days.",
-    "port_not_listening": "Nothing listens on port {{port}} on the server."
+    "port_not_listening": "Nothing listens on port {{port}} on the server.",
+    "port_other_project": "Port {{port}} is published by <b>{{container}}</b>, a container of the project <a>{{project}}</a>."
   },
   "domains": {
     "title": "Domains",
@@ -767,6 +768,7 @@
     "onName": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) also covers this name: the exact name takes precedence.",
     "onWildcard": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) is also covered by this wildcard: that exact name takes precedence.",
     "redundant": "Already covered by <b>{{name}}</b>, with the same project and port: this name adds nothing.",
+    "portShared": "<a>{{project}}</a> also leads to port {{port}} of this server (<b>{{name}}</b>): a port is the entry point of one project only.",
     "sameProject": "same project",
     "otherProject": "another project",
     "port": "port {{port}}",

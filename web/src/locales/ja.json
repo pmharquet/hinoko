@@ -678,7 +678,8 @@
     "server_error": "サイトがサーバーエラー（5xx）を返しました。",
     "not_pointing_to_server": "この名前はプロジェクトのサーバー以外を指しています。",
     "cert_expiring": "証明書の有効期限まで 14 日を切っています。",
-    "port_not_listening": "サーバーのポート {{port}} で待ち受けているものがありません。"
+    "port_not_listening": "サーバーのポート {{port}} で待ち受けているものがありません。",
+    "port_other_project": "ポート {{port}} は、プロジェクト <a>{{project}}</a> のコンテナ <b>{{container}}</b> が公開しています。"
   },
   "domains": {
     "title": "ドメイン",
@@ -750,6 +751,7 @@
     "onName": "<b>{{name}}</b>（<a>{{project}}</a>、{{port}}）もこの名前に一致します。完全一致の名前が優先されます。",
     "onWildcard": "<b>{{name}}</b>（<a>{{project}}</a>、{{port}}）もこのワイルドカードに含まれます。その完全一致の名前が優先されます。",
     "redundant": "同じプロジェクトとポートの <b>{{name}}</b> にすでに含まれています。この名前は追加しても効果がありません。",
+    "portShared": "<a>{{project}}</a> もこのサーバーのポート {{port}} を使っています（<b>{{name}}</b>）。1 つのポートは 1 つのプロジェクト専用の入口です。",
     "sameProject": "同じプロジェクト",
     "otherProject": "別のプロジェクト",
     "port": "ポート {{port}}",

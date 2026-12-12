@@ -678,7 +678,8 @@
     "server_error": "网站返回了服务器错误（5xx）。",
     "not_pointing_to_server": "该域名没有指向项目所在的服务器。",
     "cert_expiring": "证书将在 14 天内到期。",
-    "port_not_listening": "服务器上没有程序监听端口 {{port}}。"
+    "port_not_listening": "服务器上没有程序监听端口 {{port}}。",
+    "port_other_project": "端口 {{port}} 由 <b>{{container}}</b> 发布，它是项目 <a>{{project}}</a> 的容器。"
   },
   "domains": {
     "title": "域名",
@@ -750,6 +751,7 @@
     "onName": "<b>{{name}}</b>（<a>{{project}}</a>，{{port}}）也涵盖此名称：以精确名称为准。",
     "onWildcard": "<b>{{name}}</b>（<a>{{project}}</a>，{{port}}）也在此通配符范围内：以该精确名称为准。",
     "redundant": "已被 <b>{{name}}</b> 涵盖，且项目和端口相同：此名称没有额外作用。",
+    "portShared": "<a>{{project}}</a> 也指向此服务器的端口 {{port}}（<b>{{name}}</b>）：一个端口只能作为一个项目的入口。",
     "sameProject": "同一项目",
     "otherProject": "其他项目",
     "port": "端口 {{port}}",
