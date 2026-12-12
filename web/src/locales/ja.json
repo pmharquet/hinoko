@@ -170,6 +170,12 @@
       "workspace_renamed": "ワークスペース名を変更しました",
       "session_revoked": "セッションを終了",
       "sign_ins_throttled": "サインインをブロック",
+      "two_factor_enabled": "2 段階認証をオンにしました",
+      "two_factor_disabled": "2 段階認証をオフにしました",
+      "two_factor_reset": "2 段階認証をリセットしました",
+      "recovery_codes_regenerated": "新しいリカバリーコードを生成しました",
+      "recovery_code_used": "リカバリーコードでログインしました",
+      "two_factor_requirement_changed": "2 段階認証の必須設定を変更しました",
       "domain_down": "ドメインが停止",
       "domain_up": "ドメインが復旧",
       "domain_cert_expiring": "証明書の期限が間近",
@@ -203,7 +209,10 @@
       "restarts_other": "再起動 {{count}} 回",
       "port": "ポート {{port}}",
       "noPort": "ポートなし",
-      "portChange": "{{domain}} · {{from}} → {{to}}"
+      "portChange": "{{domain}} · {{from}} → {{to}}",
+      "recoveryLeft_other": "残り {{count}} 個",
+      "twoFactorRequired": "すべてのアカウントで必須",
+      "twoFactorOptional": "必須ではなくなりました"
     }
   },
   "projects": {
@@ -631,7 +640,8 @@
       "failures_other": "サインイン失敗 {{count}} 回",
       "retryIn": "{{minutes}} 分後に再試行可能",
       "noUsername": "（ユーザー名なし）",
-      "unknownAgent": "不明なブラウザー"
+      "unknownAgent": "不明なブラウザー",
+      "failureSecondFactor": "コードが違います"
     },
     "sessions": {
       "title": "セッション",
@@ -667,6 +677,81 @@
         "title": "信頼するリバースプロキシ",
         "body": "サインイン失敗を制限するため、クライアントのアドレスを X-Forwarded-For から読み取ります（HINOKO_TRUST_PROXY）。リバースプロキシ経由でしか到達できないハブでのみ使用します。"
       }
+    }
+  },
+  "twoFactor": {
+    "title": "2 段階認証",
+    "hint": "パスワードの後に、認証アプリが生成するワンタイムコードを求めます。",
+    "off": "2 段階認証はオフです。",
+    "on": "2 段階認証は {{date}} からオンになっています。",
+    "recoveryLeft_other": "リカバリーコードは残り {{count}} 個です。",
+    "start": "設定する",
+    "turnOff": "オフにする",
+    "newCodes": "新しいリカバリーコード",
+    "requiredNote": "ワークスペースで 2 段階認証が必須になっているため、オフにできません。",
+    "setup": {
+      "scan": "認証アプリ（Aegis、2FAS、Google Authenticator など）でこの QR コードを読み取ってください。",
+      "qrAlt": "認証アプリで読み取る QR コード",
+      "secretHint": "読み取れませんか？ 代わりにこのシークレットキーをアプリに入力してください。",
+      "secretLabel": "シークレットキー",
+      "confirm": "オンにするため、アプリに表示されたコード",
+      "submit": "オンにする"
+    },
+    "code": {
+      "label": "コード",
+      "recoveryLabel": "リカバリーコード",
+      "appOrRecovery": "アプリのコード、またはリカバリーコード"
+    },
+    "wrongCode": "コードが正しくありません。アプリに今表示されているコードを確認してください。",
+    "codeUsed": "このコードはすでに使われています。次のコードをお待ちください。",
+    "recoveryCodes": {
+      "title": "リカバリーコード",
+      "hint": "スマートフォンとは別の安全な場所に保管してください。認証アプリを失った場合に、各コードを 1 回だけ使えます。再表示はされません。",
+      "label": "リカバリーコード",
+      "done": "保存しました"
+    },
+    "disable": {
+      "title": "2 段階認証をオフにする",
+      "hint": "アカウントはパスワードだけで保護されます。パスワードと現在のコードを入力してください。",
+      "submit": "オフにする"
+    },
+    "regenerate": {
+      "title": "新しいリカバリーコード",
+      "hint": "古いコードは使えなくなります。パスワードと現在のコードを入力してください。",
+      "submit": "生成する"
+    },
+    "signIn": {
+      "title": "2 段階認証",
+      "hint": "認証アプリに表示されているコードを入力してください。",
+      "recoveryHint": "リカバリーコードを 1 つ入力してください。各コードは 1 回だけ使えます。",
+      "useRecovery": "リカバリーコードを使う",
+      "useApp": "認証アプリを使う",
+      "verify": "確認",
+      "back": "ログインに戻る",
+      "expired": "このログインは期限切れです。もう一度パスワードを入力してください。",
+      "setupTitle": "2 段階認証を設定する",
+      "setupHint": "ワークスペースで必須になっています。設定してログインを完了してください。"
+    },
+    "members": {
+      "on": "2 段階認証オン",
+      "reset": "2 段階認証をリセット",
+      "resetTitle": "{{username}} の 2 段階認証をリセット",
+      "resetHint": "{{username}} はパスワードだけでログインし、あらためて設定できます。認証アプリとリカバリーコードを両方失ったときに使います。確認のため、あなた自身のパスワードを入力してください。",
+      "resetSubmit": "リセット"
+    },
+    "require": {
+      "title": "2 段階認証の必須化",
+      "hint": "すべてのアカウントに 2 段階認証を使わせます。",
+      "label": "すべてのアカウントに 2 段階認証を必須にする",
+      "effect": "未設定のアカウントは、次回のログイン時に他の操作より先に設定する必要があります。すでに開いているセッションはそのままです。",
+      "needFirst": "まずプロフィールで自分の 2 段階認証を設定してください。"
+    },
+    "security": {
+      "hint": "パスワードの後にコードを求めるアカウントです。",
+      "required": "ワークスペースがすべてのアカウントに必須としています。",
+      "optional": "必須ではありません。アカウントごとに選べます。",
+      "on": "オン",
+      "off": "オフ"
     }
   },
   "domainStatus": {

@@ -11,6 +11,7 @@ use axum::{
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     AccountSession, ActivityKind, AgentTokenInfo, Hardening, SignInAttempt, SignInJournal,
+    SignInStep,
 };
 use uuid::Uuid;
 
@@ -34,9 +35,9 @@ pub fn router() -> Router<AppState> {
 }
 
 async fn sign_ins(State(state): State<AppState>) -> Result<Json<SignInJournal>, ApiError> {
-    type Row = (DateTime<Utc>, String, String, Option<String>, bool);
+    type Row = (DateTime<Utc>, String, String, Option<String>, bool, String);
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT at, username, client, user_agent, success FROM sign_in_attempts \
+        "SELECT at, username, client, user_agent, success, step FROM sign_in_attempts \
          ORDER BY at DESC, id DESC LIMIT $1",
     )
     .bind(JOURNAL_LIMIT)
@@ -46,12 +47,13 @@ async fn sign_ins(State(state): State<AppState>) -> Result<Json<SignInJournal>, 
         attempts: rows
             .into_iter()
             .map(
-                |(at, username, client, user_agent, success)| SignInAttempt {
+                |(at, username, client, user_agent, success, step)| SignInAttempt {
                     at,
                     username,
                     client,
                     user_agent,
                     success,
+                    step: SignInStep::parse(&step),
                 },
             )
             .collect(),

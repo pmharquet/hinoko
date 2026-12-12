@@ -51,13 +51,13 @@ const MAX_FIELD_LEN: usize = 256;
 const MAX_PASSWORD_FAILURES: u32 = 5;
 const PASSWORD_FAILURE_WINDOW: Duration = Duration::from_secs(15 * 60);
 /// Failed sign-ins allowed per client address, per window.
-const MAX_SIGN_IN_FAILURES: u32 = 10;
+pub(crate) const MAX_SIGN_IN_FAILURES: u32 = 10;
 const SIGN_IN_FAILURE_WINDOW: Duration = Duration::from_secs(15 * 60);
 /// Past this many tracked addresses, the expired ones are dropped.
 const MAX_TRACKED_CLIENTS: usize = 10_000;
 /// Longest username and user agent kept in the sign-in journal.
-const JOURNAL_USERNAME_LEN: usize = 64;
-const JOURNAL_USER_AGENT_LEN: usize = 200;
+pub(crate) const JOURNAL_USERNAME_LEN: usize = 64;
+pub(crate) const JOURNAL_USER_AGENT_LEN: usize = 200;
 /// How long the sign-in journal is kept.
 const JOURNAL_RETENTION: chrono::Duration = chrono::Duration::days(90);
 
@@ -133,7 +133,7 @@ pub async fn verify_blocking(password: String, hash: String) -> Result<bool, Api
 
 // ------------------------------------------------------------------- tokens
 
-fn new_token() -> String {
+pub(crate) fn new_token() -> String {
     let mut bytes = [0u8; 32];
     rand::rng().fill_bytes(&mut bytes);
     hex(&bytes)
@@ -279,7 +279,7 @@ async fn record_sign_in(
     }
 }
 
-fn truncate(text: &str, max_chars: usize) -> String {
+pub(crate) fn truncate(text: &str, max_chars: usize) -> String {
     text.chars().take(max_chars).collect()
 }
 
@@ -644,7 +644,7 @@ fn validate(creds: &Credentials) -> Result<(), ApiError> {
     validate_password(&creds.password)
 }
 
-fn signed_in(state: &AppState, token: &str, user: UserInfo) -> Response {
+pub(crate) fn signed_in(state: &AppState, token: &str, user: UserInfo) -> Response {
     (
         [(
             header::SET_COOKIE,
@@ -743,8 +743,16 @@ async fn login(
     };
     let ok = verify_blocking(creds.password, hash).await?;
     let success = ok && row.is_some();
-    record_sign_in(&state.db, client, username, &headers, success).await;
+    // A second factor still to give: the sign-in is not over, no session yet.
+    let second_step = match &row {
+        Some(row) if ok => crate::twofactor::challenge(&state, row.id).await?,
+        _ => None,
+    };
+    if second_step.is_none() {
+        record_sign_in(&state.db, client, username, &headers, success).await;
+    }
     match row {
+        Some(_) if second_step.is_some() => Ok(second_step.expect("checked just above")),
         Some(row) if ok => {
             state.sign_in_throttle.succeeded(client, username);
             let token = create_session(&state.db, row.id, device_from(&headers)).await?;
