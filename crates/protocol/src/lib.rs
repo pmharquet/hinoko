@@ -39,6 +39,11 @@ pub struct AgentHello {
     /// hub follows it as the built-in hinoko project.
     #[serde(default)]
     pub install_dir: Option<String>,
+    /// The Compose project this agent's own container belongs to: the
+    /// containers of that project are the built-in project's, wherever
+    /// Compose ran from. Counts like `install_dir`.
+    #[serde(default)]
+    pub compose_project: Option<String>,
     /// The key this agent wrote in the volume it shares with its hub: when the
     /// hub reads the same one there, the agent runs next to it, and only then
     /// does `install_dir` count.
@@ -532,6 +537,8 @@ pub struct AutoRestart {
     /// Its name.
     pub container: String,
     pub working_dir: Option<String>,
+    #[serde(default)]
+    pub compose_project: Option<String>,
     /// Restarts since the previous check.
     pub count: u32,
 }
@@ -1811,6 +1818,21 @@ pub struct About {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hello_compose_project_is_optional() {
+        let hello = |extra: &str| {
+            format!(
+                r#"{{"name":"n","hostname":"h","os":"Linux","ip":null,"cpu_cores":1,"memory_total":1,"disk_total":1,"agent_version":"0.1.0"{extra}}}"#
+            )
+        };
+        // An older agent does not send it.
+        let old: AgentHello = serde_json::from_str(&hello("")).unwrap();
+        assert_eq!(old.compose_project, None);
+        let new: AgentHello =
+            serde_json::from_str(&hello(r#","compose_project":"hinoko""#)).unwrap();
+        assert_eq!(new.compose_project.as_deref(), Some("hinoko"));
+    }
 
     #[test]
     fn agent_message_is_tagged() {

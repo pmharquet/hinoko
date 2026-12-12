@@ -14,6 +14,12 @@ name: string, hostname: string, os: string, ip: string | null, cpu_cores: number
  */
 install_dir: string | null, 
 /**
+ * The Compose project this agent's own container belongs to: the
+ * containers of that project are the built-in project's, wherever
+ * Compose ran from. Counts like `install_dir`.
+ */
+compose_project: string | null, 
+/**
  * The key this agent wrote in the volume it shares with its hub: when the
  * hub reads the same one there, the agent runs next to it, and only then
  * does `install_dir` count.

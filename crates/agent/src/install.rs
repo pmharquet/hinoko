@@ -4,6 +4,8 @@
 
 use std::{path::Path, time::Duration};
 
+use hinoko_protocol::ContainerInfo;
+
 use crate::{
     docker::Docker,
     files::{self, HostFs},
@@ -44,20 +46,31 @@ pub async fn detect(fs: &HostFs, docker: &Docker) -> Option<String> {
     files::is_repo(&fs.resolve(&dir).ok()?).then_some(dir)
 }
 
+/// The Compose project of the container this agent runs in: its containers
+/// are hinoko's own, even when Compose ran from another folder than the
+/// install.
+pub async fn compose_project(docker: &Docker) -> Option<String> {
+    own_container(docker).await?.compose_project
+}
+
 /// The Compose working directory of the container this agent runs in, asked
 /// from the server's Docker daemon.
 async fn compose_dir(docker: &Docker) -> Option<String> {
+    server_path(own_container(docker).await?.working_dir?)
+}
+
+/// This agent's own container, asked from the server's Docker daemon.
+async fn own_container(docker: &Docker) -> Option<ContainerInfo> {
     // A container's hostname is its short id, unless set otherwise.
     let id = std::fs::read_to_string("/etc/hostname").ok()?;
     let id = id.trim();
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_hexdigit()) {
         return None;
     }
-    let container = tokio::time::timeout(Duration::from_secs(5), docker.get(id))
+    tokio::time::timeout(Duration::from_secs(5), docker.get(id))
         .await
         .ok()?
-        .ok()?;
-    server_path(container.working_dir?)
+        .ok()
 }
 
 /// A Linux server's path; Docker Desktop's would be the developer's own (`C:\…`).

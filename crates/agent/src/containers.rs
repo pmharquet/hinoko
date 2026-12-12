@@ -81,6 +81,7 @@ impl RestartWatch {
                 (c.restart_count > before).then(|| AutoRestart {
                     container: c.name.clone(),
                     working_dir: c.working_dir.clone(),
+                    compose_project: c.compose_project.clone(),
                     count: c.restart_count - before,
                 })
             })
@@ -305,11 +306,13 @@ mod tests {
                 AutoRestart {
                     container: "a-name".into(),
                     working_dir: Some("/srv/app".into()),
+                    compose_project: None,
                     count: 2
                 },
                 AutoRestart {
                     container: "b-name".into(),
                     working_dir: Some("/srv/app".into()),
+                    compose_project: None,
                     count: 1
                 },
             ]
