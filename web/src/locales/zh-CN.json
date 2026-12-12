@@ -161,7 +161,8 @@
       "project_removed": "已移除项目",
       "project_renamed": "项目已重命名",
       "project_version_changed": "版本已切换",
-      "project_track_changed": "跟踪方式已更改"
+      "project_track_changed": "跟踪方式已更改",
+      "terminal_opened": "已打开终端"
     },
     "detail": {
       "target": "切换到 {{target}}",

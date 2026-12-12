@@ -161,7 +161,8 @@
       "project_removed": "プロジェクトを削除",
       "project_renamed": "プロジェクト名を変更",
       "project_version_changed": "バージョンを切り替え",
-      "project_track_changed": "追跡設定を変更"
+      "project_track_changed": "追跡設定を変更",
+      "terminal_opened": "ターミナルを起動"
     },
     "detail": {
       "target": "{{target}} へ",

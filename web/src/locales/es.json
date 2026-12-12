@@ -166,7 +166,8 @@
       "project_removed": "Proyecto eliminado",
       "project_renamed": "Proyecto renombrado",
       "project_version_changed": "Versión cambiada",
-      "project_track_changed": "Seguimiento modificado"
+      "project_track_changed": "Seguimiento modificado",
+      "terminal_opened": "Terminal abierto"
     },
     "detail": {
       "target": "a {{target}}",

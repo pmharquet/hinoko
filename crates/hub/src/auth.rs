@@ -219,6 +219,17 @@ pub async fn user_for_token(db: &PgPool, token: &str) -> Result<Option<CurrentUs
     }))
 }
 
+/// Whether the session `id` still holds: a sign-out, a revocation, the
+/// account's removal or its expiry ends it.
+pub async fn session_is_active(db: &PgPool, id: Uuid) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM sessions WHERE id = $1 AND expires_at > now())",
+    )
+    .bind(id)
+    .fetch_one(db)
+    .await
+}
+
 pub async fn prune_sessions(db: &PgPool, now: DateTime<Utc>) -> Result<u64, sqlx::Error> {
     Ok(sqlx::query("DELETE FROM sessions WHERE expires_at <= $1")
         .bind(now)

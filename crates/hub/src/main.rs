@@ -12,6 +12,7 @@ mod me;
 mod projects;
 mod servers;
 mod state;
+mod terminal;
 mod tokens;
 mod vpn;
 

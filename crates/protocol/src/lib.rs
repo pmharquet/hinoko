@@ -728,6 +728,8 @@ pub enum ActivityKind {
     ProjectRenamed,
     ProjectVersionChanged,
     ProjectTrackChanged,
+    /// Someone opened a terminal on the server.
+    TerminalOpened,
 }
 
 impl ActivityKind {
@@ -746,6 +748,7 @@ impl ActivityKind {
             Self::ProjectRenamed => "project_renamed",
             Self::ProjectVersionChanged => "project_version_changed",
             Self::ProjectTrackChanged => "project_track_changed",
+            Self::TerminalOpened => "terminal_opened",
         }
     }
 }

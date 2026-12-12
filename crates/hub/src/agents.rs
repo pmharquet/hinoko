@@ -23,6 +23,7 @@ use uuid::Uuid;
 use crate::{
     activity, db, deployments, projects,
     state::{AgentLink, AppState},
+    terminal::FromAgent,
     tokens::{self, Grant},
 };
 
@@ -121,12 +122,24 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
                 deployments::append(&state, server_id, deployment, &text).await;
             }
             Ok(AgentMessage::Reply { id, reply }) => link.resolve(id, reply),
-            // No terminal is opened yet.
-            Ok(
-                AgentMessage::TerminalOpened { .. }
-                | AgentMessage::TerminalOutput { .. }
-                | AgentMessage::TerminalExit { .. },
-            ) => {}
+            Ok(AgentMessage::TerminalOpened { session }) => {
+                state
+                    .terminals
+                    .deliver(server_id, session, FromAgent::Opened);
+            }
+            Ok(AgentMessage::TerminalOutput { session, data }) => {
+                state
+                    .terminals
+                    .deliver(server_id, session, FromAgent::Output(data));
+            }
+            Ok(AgentMessage::TerminalExit {
+                session,
+                exit_code,
+                error,
+            }) => {
+                let exit = FromAgent::Exit { exit_code, error };
+                state.terminals.deliver(server_id, session, exit);
+            }
             Ok(AgentMessage::Hello(_)) => tracing::debug!("ignoring repeated hello"),
             Err(err) => tracing::warn!(%err, "invalid agent message"),
         }

@@ -166,7 +166,8 @@
       "project_removed": "Project removed",
       "project_renamed": "Project renamed",
       "project_version_changed": "Version switched",
-      "project_track_changed": "Tracking changed"
+      "project_track_changed": "Tracking changed",
+      "terminal_opened": "Terminal opened"
     },
     "detail": {
       "target": "to {{target}}",
