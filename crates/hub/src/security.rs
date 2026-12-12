@@ -34,9 +34,17 @@ pub fn router() -> Router<AppState> {
 }
 
 async fn sign_ins(State(state): State<AppState>) -> Result<Json<SignInJournal>, ApiError> {
-    type Row = (DateTime<Utc>, String, String, Option<String>, bool);
+    type Row = (
+        DateTime<Utc>,
+        String,
+        String,
+        Option<String>,
+        bool,
+        Option<Uuid>,
+        Option<String>,
+    );
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT at, username, client, user_agent, success FROM sign_in_attempts \
+        "SELECT at, username, client, user_agent, success, project_id, host FROM sign_in_attempts \
          ORDER BY at DESC, id DESC LIMIT $1",
     )
     .bind(JOURNAL_LIMIT)
@@ -46,12 +54,14 @@ async fn sign_ins(State(state): State<AppState>) -> Result<Json<SignInJournal>, 
         attempts: rows
             .into_iter()
             .map(
-                |(at, username, client, user_agent, success)| SignInAttempt {
+                |(at, username, client, user_agent, success, project_id, host)| SignInAttempt {
                     at,
                     username,
                     client,
                     user_agent,
                     success,
+                    project_id,
+                    host,
                 },
             )
             .collect(),
