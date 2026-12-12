@@ -401,6 +401,7 @@ mod tests {
             disk_total: 1,
             agent_version: "test".into(),
             install_dir: None,
+            compose_project: None,
             local_key: None,
         };
         let id = db::upsert_server(&db, "web", &hello).await.unwrap();
