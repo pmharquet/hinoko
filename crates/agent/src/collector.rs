@@ -41,6 +41,7 @@ impl Collector {
             install_dir: None,
             compose_project: None,
             local_key: None,
+            gate: true,
         }
     }
 

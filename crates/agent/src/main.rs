@@ -22,6 +22,7 @@ mod containers;
 mod deploy;
 mod docker;
 mod files;
+mod gate;
 mod git;
 mod install;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -45,6 +46,7 @@ use crate::{
     containers::{LogStreams, RestartWatch},
     docker::Docker,
     files::HostFs,
+    gate::Gate,
     projects::Watchlist,
     proxy::Proxy,
     terminal::Terminals,
@@ -70,6 +72,8 @@ struct Config {
     restarts: Arc<std::sync::Mutex<RestartWatch>>,
     /// The reverse proxy, across connections.
     proxy: Arc<Proxy>,
+    /// The sign-in gate of the proxy's protected routes, across connections.
+    gate: Arc<Gate>,
 }
 
 #[tokio::main]
@@ -80,6 +84,7 @@ async fn main() -> anyhow::Result<()> {
     let fs = HostFs::new(PathBuf::from(
         env::var("HINOKO_HOST_ROOT").unwrap_or_else(|_| "/".into()),
     ));
+    let gate = Arc::new(Gate::default());
     let mut config = Config {
         hub_url: env::var("HINOKO_HUB_URL").context("HINOKO_HUB_URL is not set")?,
         token: env::var("HINOKO_AGENT_TOKEN").context("HINOKO_AGENT_TOKEN is not set")?,
@@ -87,7 +92,12 @@ async fn main() -> anyhow::Result<()> {
             .ok()
             .filter(|n| !n.trim().is_empty()),
         docker: Docker::new(fs.clone()),
-        proxy: Arc::new(Proxy::new(Docker::new(fs.clone()), fs.clone())),
+        proxy: Arc::new(Proxy::new(
+            Docker::new(fs.clone()),
+            fs.clone(),
+            gate.clone(),
+        )),
+        gate,
         fs,
         install_dir: None,
         compose_project: None,
@@ -154,6 +164,7 @@ async fn run(
     // terminal output, which each terminal's window bounds; container logs
     // through their own, bounded.
     let (out, mut outgoing) = mpsc::unbounded_channel::<AgentMessage>();
+    config.gate.connected(out.clone());
     // Handled here, in the order they come: a terminal exists before its input.
     let mut terminals = Terminals::new(config.fs.clone(), out.clone());
     let (logs_out, mut logs_in) = mpsc::channel::<AgentMessage>(containers::LOG_QUEUE);
@@ -230,6 +241,7 @@ async fn run(
                             let _ = out.send(AgentMessage::Reply { id, reply });
                         });
                     }
+                    Ok(HubMessage::Gate { id, answer }) => config.gate.answered(id, answer),
                     Ok(HubMessage::StopLogs { stream }) => logs.stop(stream),
                     Ok(HubMessage::TerminalOpen { session, cols, rows }) => terminals.open(session, cols, rows),
                     Ok(HubMessage::TerminalInput { session, data }) => terminals.input(session, data),
@@ -243,6 +255,7 @@ async fn run(
         }
     };
     drop(scanner);
+    config.gate.disconnected();
     // The hub is gone: so are its terminals' shells.
     drop(terminals);
     drop(restart_watch);

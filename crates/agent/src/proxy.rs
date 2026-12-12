@@ -15,6 +15,12 @@
 //! (on-demand), once Caddy's own loopback endpoint says it is declared.
 //! Requests for any other name get no answer, and no response says what
 //! answered (no `Server` header).
+//!
+//! A protected route (`ProxyRoute::gate`) asks the agent's sign-in gate
+//! (`gate`, on a socket in that folder) about each request but those of its
+//! open paths, and passes the user on in `X-Hinoko-User`, which no visitor
+//! can send. A closed one is treated as a name not routed: no certificate,
+//! no answer.
 
 use std::{
     path::Path,
@@ -26,8 +32,9 @@ use std::{
 };
 
 use hinoko_protocol::{
-    AgentError, AgentMessage, AgentReply, ContainerState, PortHolder, ProxyConfig, ProxyError,
-    ProxyRoute, ProxyState, ProxyStatus, TransportProtocol,
+    AgentError, AgentMessage, AgentReply, ContainerState, GATE_CALLBACK, GATE_COOKIE,
+    GATE_USER_HEADER, PortHolder, ProxyConfig, ProxyError, ProxyRoute, ProxyState, ProxyStatus,
+    RouteGate, TransportProtocol,
 };
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -35,6 +42,7 @@ use tokio::sync::mpsc;
 use crate::{
     docker::{Details, Docker, Mount},
     files::{Failure, HostFs},
+    gate::{self, Gate},
     install,
 };
 
@@ -92,10 +100,12 @@ pub struct Proxy {
     last: Mutex<Option<ProxyStatus>>,
     /// One change, or look, at a time.
     busy: tokio::sync::Mutex<()>,
+    /// The sign-in gate of protected routes.
+    gate: Arc<Gate>,
 }
 
 impl Proxy {
-    pub fn new(docker: Docker, fs: HostFs) -> Self {
+    pub fn new(docker: Docker, fs: HostFs, gate: Arc<Gate>) -> Self {
         let image = std::env::var("HINOKO_PROXY_IMAGE")
             .ok()
             .map(|i| i.trim().to_owned())
@@ -109,6 +119,7 @@ impl Proxy {
             wanted: Mutex::new(None),
             last: Mutex::new(None),
             busy: tokio::sync::Mutex::new(()),
+            gate,
         }
     }
 
@@ -153,6 +164,7 @@ impl Proxy {
     async fn apply(&self, config: ProxyConfig) -> (u64, ProxyStatus) {
         let _busy = self.busy.lock().await;
         *self.wanted.lock().expect("proxy lock poisoned") = Some(config.clone());
+        self.gate.set_entry(config.gate_url.clone());
         let status = self.make(&config).await;
         if let Some(error) = &status.error {
             tracing::warn!(?error, "reverse proxy");
@@ -220,6 +232,18 @@ impl Proxy {
                 },
                 None => stopped(),
             };
+        }
+        let gated = config
+            .routes
+            .iter()
+            .any(|r| r.gate.as_ref().is_some_and(|g| !g.closed));
+        if gated {
+            let dir = self.fs.root().join(DATA_DIR);
+            if let Err(err) = self.gate.listen(&dir) {
+                return failed(ProxyError::Docker {
+                    message: format!("{}: {err}", dir.join(gate::SOCKET).display()),
+                });
+            }
         }
         let caddy = caddy_config(&config.routes, &PORTS);
         match existing {
@@ -530,7 +554,7 @@ fn admin_listen() -> String {
 /// one left that could stop it from starting goes: its socket, and the last
 /// configuration it saved (the routes are loaded right after).
 fn prepare(dir: &Path) -> std::io::Result<()> {
-    for sub in ["data", "config", "admin"] {
+    for sub in ["data", "config", "admin", "gate"] {
         let path = dir.join(sub);
         std::fs::create_dir_all(&path)?;
         restrict(&path);
@@ -549,7 +573,7 @@ fn prepare(dir: &Path) -> std::io::Result<()> {
 
 /// Makes a file or folder of the proxy's readable by its owner alone.
 #[cfg(unix)]
-fn restrict(path: &Path) {
+pub(crate) fn restrict(path: &Path) {
     use std::os::unix::fs::PermissionsExt;
     let Ok(meta) = std::fs::metadata(path) else {
         return;
@@ -564,7 +588,7 @@ fn restrict(path: &Path) {
 }
 
 #[cfg(not(unix))]
-fn restrict(_path: &Path) {}
+pub(crate) fn restrict(_path: &Path) {}
 
 /// Waits for Caddy's admin socket to answer.
 async fn wait_for(socket: &Path) -> bool {
@@ -616,8 +640,13 @@ enum Load {
 /// Caddy's configuration: see the module's comment. `routes` come in the
 /// order they are matched, exact names first.
 pub fn caddy_config(routes: &[ProxyRoute], ports: &Ports) -> Value {
-    let (exact, wildcards): (Vec<&ProxyRoute>, Vec<&ProxyRoute>) =
+    let (all_exact, all_wildcards): (Vec<&ProxyRoute>, Vec<&ProxyRoute>) =
         routes.iter().partition(|r| !r.hostname.starts_with("*."));
+    // Closed routes are names not routed, but for a name they would cover.
+    let (closed, exact): (Vec<&ProxyRoute>, Vec<&ProxyRoute>) =
+        all_exact.iter().partition(|r| is_closed(r));
+    let (closed_wildcards, wildcards): (Vec<&ProxyRoute>, Vec<&ProxyRoute>) =
+        all_wildcards.iter().partition(|r| is_closed(r));
     let hosts: Vec<&str> = exact
         .iter()
         .chain(&wildcards)
@@ -625,31 +654,49 @@ pub fn caddy_config(routes: &[ProxyRoute], ports: &Ports) -> Value {
         .collect();
 
     // No answer at all, not even an error page, for a name not routed.
-    let abort = json!({ "handle": [{ "handler": "static_response", "abort": true }] });
+    let abort_handler = json!({ "handler": "static_response", "abort": true });
+    let abort = json!({ "handle": [abort_handler] });
     let hide = |deferred: bool| {
         json!({
             "handler": "headers",
             "response": { "delete": ["Server", "Via"], "deferred": deferred },
         })
     };
-    let mut https_routes: Vec<Value> = exact
+    let https_routes: Vec<Value> = all_exact
         .iter()
-        .chain(&wildcards)
+        .chain(&all_wildcards)
         .map(|r| {
+            if is_closed(r) {
+                return json!({
+                    "match": [{ "host": [r.hostname] }],
+                    "handle": [abort_handler],
+                    "terminal": true,
+                });
+            }
+            let app = json!({
+                "handler": "reverse_proxy",
+                "upstreams": [{ "dial": format!("127.0.0.1:{}", r.port) }],
+            });
+            let handle = match &r.gate {
+                Some(gate) => gated(gate, app),
+                None => app,
+            };
             json!({
                 "match": [{ "host": [r.hostname] }],
                 "handle": [
-                    hide(true),
                     {
-                        "handler": "reverse_proxy",
-                        "upstreams": [{ "dial": format!("127.0.0.1:{}", r.port) }],
+                        "handler": "headers",
+                        // Only the gate says who the user is.
+                        "request": { "delete": [GATE_USER_HEADER] },
+                        "response": { "delete": ["Server", "Via"], "deferred": true },
                     },
+                    handle,
                 ],
                 "terminal": true,
             })
         })
+        .chain([abort.clone()])
         .collect();
-    https_routes.push(abort.clone());
 
     let mut http_routes = Vec::new();
     if !hosts.is_empty() {
@@ -668,12 +715,22 @@ pub fn caddy_config(routes: &[ProxyRoute], ports: &Ports) -> Value {
     }
     http_routes.push(abort);
 
+    let mut automatic_https = json!({ "disable_redirects": true });
+    let closed_names: Vec<&str> = closed
+        .iter()
+        .chain(&closed_wildcards)
+        .map(|r| r.hostname.as_str())
+        .collect();
+    if !closed_names.is_empty() {
+        // Matched to be dropped, not to get a certificate.
+        automatic_https["skip"] = json!(closed_names);
+    }
     let mut servers = json!({
         "https": {
             "listen": [format!(":{}", ports.https)],
             "tls_connection_policies": [{}],
             // The redirects are the `http` server's, for routed names alone.
-            "automatic_https": { "disable_redirects": true },
+            "automatic_https": automatic_https,
             "routes": https_routes,
             // A failure (an upstream that does not answer) says no more.
             "errors": {
@@ -708,7 +765,7 @@ pub fn caddy_config(routes: &[ProxyRoute], ports: &Ports) -> Value {
                 },
             },
         });
-        servers["permission"] = permission_server(&exact, &wildcards, ports.permission);
+        servers["permission"] = permission_server(&exact, &wildcards, &closed, ports.permission);
     }
 
     let mut apps = json!({
@@ -729,12 +786,31 @@ pub fn caddy_config(routes: &[ProxyRoute], ports: &Ports) -> Value {
     })
 }
 
+/// Closed to everyone: see `RouteGate::closed`.
+fn is_closed(route: &ProxyRoute) -> bool {
+    route.gate.as_ref().is_some_and(|g| g.closed)
+}
+
 /// The loopback server Caddy asks before getting a certificate on demand:
 /// 200 for a declared name or a name one label under a declared wildcard,
-/// 403 otherwise.
-fn permission_server(exact: &[&ProxyRoute], wildcards: &[&ProxyRoute], port: u16) -> Value {
+/// 403 otherwise, and for a `closed` name under one.
+fn permission_server(
+    exact: &[&ProxyRoute],
+    wildcards: &[&ProxyRoute],
+    closed: &[&ProxyRoute],
+    port: u16,
+) -> Value {
     let allowed = json!({ "handler": "static_response", "status_code": 200 });
+    let refused = json!({ "handler": "static_response", "status_code": 403 });
     let mut routes = Vec::new();
+    if !closed.is_empty() {
+        let names: Vec<&str> = closed.iter().map(|r| r.hostname.as_str()).collect();
+        routes.push(json!({
+            "match": [{ "path": ["/allowed"], "query": { "domain": names } }],
+            "handle": [refused],
+            "terminal": true,
+        }));
+    }
     if !exact.is_empty() {
         let names: Vec<&str> = exact.iter().map(|r| r.hostname.as_str()).collect();
         routes.push(json!({
@@ -760,12 +836,98 @@ fn permission_server(exact: &[&ProxyRoute], wildcards: &[&ProxyRoute], port: u16
         "handle": [allowed],
         "terminal": true,
     }));
-    routes.push(json!({ "handle": [{ "handler": "static_response", "status_code": 403 }] }));
+    routes.push(json!({ "handle": [refused] }));
     json!({
         "listen": [format!("127.0.0.1:{port}")],
         "automatic_https": { "disable": true },
         "routes": routes,
     })
+}
+
+/// What a protected route does, `app` being the route to its port: the
+/// callback path goes to the gate; open paths go to `app`; anything else
+/// goes to `app` once the gate let it through, with the user it said. The
+/// gate's cookie stays between the browser and the proxy.
+fn gated(gate: &RouteGate, app: Value) -> Value {
+    let dial = json!([{ "dial": format!("unix/{MOUNTED_AT}/{}", gate::SOCKET) }]);
+    let strip_cookie = json!({
+        "handler": "headers",
+        "request": {
+            "replace": {
+                "Cookie": [
+                    { "search_regexp": format!(r";\s*{GATE_COOKIE}=[^;]*"), "replace": "" },
+                    { "search_regexp": format!(r"^\s*{GATE_COOKIE}=[^;]*(;\s*)?"), "replace": "" },
+                ],
+            },
+        },
+    });
+    let mut routes = vec![json!({
+        "match": [{ "path": [GATE_CALLBACK] }],
+        "handle": [{
+            "handler": "reverse_proxy",
+            "upstreams": dial,
+            "rewrite": { "uri": "/callback" },
+            "headers": {
+                "request": {
+                    "set": {
+                        "X-Forwarded-Host": ["{http.request.host}"],
+                        "X-Forwarded-For": ["{http.request.remote.host}"],
+                    },
+                },
+            },
+        }],
+        "terminal": true,
+    })];
+    if !gate.open_paths.is_empty() {
+        let paths: Vec<String> = gate
+            .open_paths
+            .iter()
+            .flat_map(|p| [p.clone(), format!("{p}/*")])
+            .collect();
+        routes.push(json!({
+            "match": [{ "path": paths }],
+            "handle": [strip_cookie.clone(), app.clone()],
+            "terminal": true,
+        }));
+    }
+    // Caddy's `forward_auth`, written out: a 2xx lets the request through
+    // with the user; anything else is the answer.
+    let user = format!("{{http.reverse_proxy.header.{GATE_USER_HEADER}}}");
+    routes.push(json!({
+        "handle": [
+            {
+                "handler": "reverse_proxy",
+                "upstreams": dial,
+                "rewrite": { "method": "GET", "uri": "/check" },
+                "headers": {
+                    "request": {
+                        "set": {
+                            "X-Forwarded-Host": ["{http.request.host}"],
+                            "X-Forwarded-Method": ["{http.request.method}"],
+                            "X-Forwarded-Uri": ["{http.request.uri}"],
+                        },
+                    },
+                },
+                "handle_response": [{
+                    "match": { "status_code": [2] },
+                    "routes": [
+                        { "handle": [{ "handler": "vars" }] },
+                        { "handle": [{ "handler": "headers", "request": { "delete": [GATE_USER_HEADER] } }] },
+                        {
+                            "match": [{ "not": [{ "vars": { user.clone(): [""] } }] }],
+                            "handle": [{
+                                "handler": "headers",
+                                "request": { "set": { GATE_USER_HEADER: [user] } },
+                            }],
+                        },
+                    ],
+                }],
+            },
+            strip_cookie,
+            app,
+        ],
+    }));
+    json!({ "handler": "subroute", "routes": routes })
 }
 
 fn regex_escape(text: &str) -> String {
@@ -905,6 +1067,17 @@ mod tests {
         ProxyRoute {
             hostname: hostname.into(),
             port,
+            gate: None,
+        }
+    }
+
+    fn protected(hostname: &str, port: u16, open_paths: &[&str], closed: bool) -> ProxyRoute {
+        ProxyRoute {
+            gate: Some(RouteGate {
+                open_paths: open_paths.iter().map(|p| (*p).to_owned()).collect(),
+                closed,
+            }),
+            ..route(hostname, port)
         }
     }
 
@@ -992,7 +1165,11 @@ mod tests {
         {
             assert_eq!(
                 route["handle"][0],
-                json!({ "handler": "headers", "response": { "delete": ["Server", "Via"], "deferred": true } })
+                json!({
+                    "handler": "headers",
+                    "request": { "delete": ["X-Hinoko-User"] },
+                    "response": { "delete": ["Server", "Via"], "deferred": true },
+                })
             );
         }
         assert_eq!(
@@ -1037,6 +1214,145 @@ mod tests {
         assert_eq!(
             config["apps"]["pki"]["certificate_authorities"]["local"]["install_trust"],
             false
+        );
+    }
+
+    #[test]
+    fn asks_the_gate_in_front_of_a_protected_route() {
+        let config = caddy_config(
+            &[
+                protected(
+                    "admin.example.com",
+                    8080,
+                    &["/health", "/api/public"],
+                    false,
+                ),
+                route("www.example.com", 3000),
+            ],
+            &PORTS,
+        );
+        let routes = &config["apps"]["http"]["servers"]["https"]["routes"];
+        let gated = &routes[0]["handle"][1];
+        assert_eq!(gated["handler"], "subroute");
+        let inner = gated["routes"].as_array().unwrap();
+        assert_eq!(inner.len(), 3);
+        let socket = json!([{ "dial": "unix//hinoko/gate/gate.sock" }]);
+
+        // The callback path is the gate's: the app never sees it.
+        assert_eq!(
+            inner[0]["match"],
+            json!([{ "path": ["/.hinoko/callback"] }])
+        );
+        assert_eq!(inner[0]["handle"][0]["upstreams"], socket);
+        assert_eq!(
+            inner[0]["handle"][0]["rewrite"],
+            json!({ "uri": "/callback" })
+        );
+        assert_eq!(inner[0]["terminal"], true);
+
+        // Open paths, and what is below them, go straight to the app.
+        assert_eq!(
+            inner[1]["match"],
+            json!([{ "path": ["/health", "/health/*", "/api/public", "/api/public/*"] }])
+        );
+        assert_eq!(
+            inner[1]["handle"][1]["upstreams"][0]["dial"],
+            "127.0.0.1:8080"
+        );
+
+        // Anything else: the gate first, then the app with the user.
+        let check = &inner[2]["handle"][0];
+        assert!(inner[2].get("match").is_none());
+        assert_eq!(check["upstreams"], socket);
+        assert_eq!(
+            check["rewrite"],
+            json!({ "method": "GET", "uri": "/check" })
+        );
+        assert_eq!(
+            check["headers"]["request"]["set"]["X-Forwarded-Uri"],
+            json!(["{http.request.uri}"])
+        );
+        assert_eq!(
+            check["handle_response"][0]["match"],
+            json!({ "status_code": [2] })
+        );
+        assert_eq!(
+            check["handle_response"][0]["routes"][2]["handle"][0]["request"]["set"],
+            json!({ "X-Hinoko-User": ["{http.reverse_proxy.header.X-Hinoko-User}"] })
+        );
+        let cookie = &inner[2]["handle"][1]["request"]["replace"]["Cookie"];
+        assert_eq!(cookie.as_array().unwrap().len(), 2);
+        assert_eq!(
+            inner[2]["handle"][2]["upstreams"][0]["dial"],
+            "127.0.0.1:8080"
+        );
+
+        // Visitors cannot say who they are, protected or not.
+        for route in &routes.as_array().unwrap()[..2] {
+            assert_eq!(
+                route["handle"][0]["request"]["delete"],
+                json!(["X-Hinoko-User"])
+            );
+        }
+        assert_eq!(routes[1]["handle"][1]["handler"], "reverse_proxy");
+        // Still routed and certified like any name.
+        assert_eq!(
+            config["apps"]["tls"]["certificates"]["automate"],
+            json!(["admin.example.com", "www.example.com"])
+        );
+    }
+
+    #[test]
+    fn closes_a_closed_route_like_a_name_not_routed() {
+        let config = caddy_config(
+            &[
+                protected("admin.example.com", 8080, &["/health"], true),
+                route("www.example.com", 3000),
+                route("*.example.com", 4000),
+                protected("*.internal.example", 5000, &[], true),
+            ],
+            &PORTS,
+        );
+        let https = &config["apps"]["http"]["servers"]["https"];
+        let routes = https["routes"].as_array().unwrap();
+        // Dropped before the wildcard above it could take it.
+        assert_eq!(
+            routes[0]["match"],
+            json!([{ "host": ["admin.example.com"] }])
+        );
+        assert_eq!(
+            routes[0]["handle"],
+            json!([{ "handler": "static_response", "abort": true }])
+        );
+        assert_eq!(routes[3]["handle"], routes[0]["handle"]);
+        assert!(!config.to_string().contains("gate.sock"));
+        // No certificate: not automated, nor on demand.
+        assert_eq!(
+            https["automatic_https"]["skip"],
+            json!(["admin.example.com", "*.internal.example"])
+        );
+        let tls = &config["apps"]["tls"];
+        assert_eq!(tls["certificates"]["automate"], json!(["www.example.com"]));
+        assert_eq!(
+            tls["automation"]["policies"][0]["subjects"],
+            json!(["*.example.com"])
+        );
+        let permission = config["apps"]["http"]["servers"]["permission"]["routes"]
+            .as_array()
+            .unwrap();
+        assert_eq!(
+            permission[0]["match"][0]["query"]["domain"],
+            json!(["admin.example.com"])
+        );
+        assert_eq!(permission[0]["handle"][0]["status_code"], 403);
+        assert_eq!(
+            permission[1]["match"][0]["query"]["domain"],
+            json!(["www.example.com"])
+        );
+        // Nor a redirect on port 80.
+        assert_eq!(
+            config["apps"]["http"]["servers"]["http"]["routes"][0]["match"][0]["host"],
+            json!(["www.example.com", "*.example.com"])
         );
     }
 
