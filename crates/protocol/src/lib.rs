@@ -1187,6 +1187,8 @@ pub enum LiveEvent {
 ///   `error` on failure.
 /// - `ProxyFailed`: `error`, the kind of `ProxyError`, and `message`, what
 ///   Docker or Caddy said or who holds the ports, when there is one.
+/// - apps (OpenID Connect clients): `app`, the app's name; `AppAccessRevoked`
+///   adds `username`, the account whose access was revoked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/api/types/")]
@@ -1229,6 +1231,15 @@ pub enum ActivityKind {
     ProxyDisabled,
     /// Once per distinct error, while the proxy should run.
     ProxyFailed,
+    AppAdded,
+    AppRemoved,
+    AppEnabled,
+    AppDisabled,
+    AppSecretRotated,
+    /// An account signed in to an app, once per hub session.
+    AppSignedIn,
+    /// From the security page.
+    AppAccessRevoked,
 }
 
 impl ActivityKind {
@@ -1270,6 +1281,13 @@ impl ActivityKind {
             Self::ProxyEnabled => "proxy_enabled",
             Self::ProxyDisabled => "proxy_disabled",
             Self::ProxyFailed => "proxy_failed",
+            Self::AppAdded => "app_added",
+            Self::AppRemoved => "app_removed",
+            Self::AppEnabled => "app_enabled",
+            Self::AppDisabled => "app_disabled",
+            Self::AppSecretRotated => "app_secret_rotated",
+            Self::AppSignedIn => "app_signed_in",
+            Self::AppAccessRevoked => "app_access_revoked",
         }
     }
 }
@@ -2019,6 +2037,93 @@ pub struct Hardening {
     pub secure_cookie: bool,
     /// `HINOKO_TRUST_PROXY`: the client address is read from `X-Forwarded-For`.
     pub trust_proxy: bool,
+}
+
+/// An app that signs in with hinoko accounts: an OpenID Connect client, in
+/// `GET /api/oidc/apps`. Its id is its client id.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct OidcApp {
+    pub id: Uuid,
+    pub name: String,
+    /// Runs in the browser: it has no secret and must use PKCE.
+    pub public: bool,
+    /// Where accounts are sent back after signing in; matched exactly.
+    pub redirect_uris: Vec<String>,
+    /// Where the app may send accounts back after signing out of hinoko.
+    pub post_logout_redirect_uris: Vec<String>,
+    /// The app gets refresh tokens, to stay signed in past its access token.
+    pub refresh_tokens: bool,
+    pub project_id: Option<Uuid>,
+    /// A disabled app cannot sign anyone in; its tokens are revoked.
+    pub enabled: bool,
+    pub created_at: DateTime<Utc>,
+    pub secret_rotated_at: Option<DateTime<Utc>>,
+    /// The last time it signed someone in or used a token.
+    pub last_used_at: Option<DateTime<Utc>>,
+}
+
+/// Answer of `GET /api/oidc/apps`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct OidcApps {
+    /// The issuer, from `HINOKO_PUBLIC_URL`; `None` while the provider is off.
+    pub issuer: Option<String>,
+    pub apps: Vec<OidcApp>,
+}
+
+/// Body of `POST /api/oidc/apps`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct NewOidcApp {
+    pub name: String,
+    pub public: bool,
+    pub redirect_uris: Vec<String>,
+    #[serde(default)]
+    pub post_logout_redirect_uris: Vec<String>,
+    #[serde(default)]
+    pub refresh_tokens: bool,
+    #[serde(default)]
+    pub project_id: Option<Uuid>,
+}
+
+/// Body of `PUT /api/oidc/apps/{id}`: everything but whether the app is
+/// public, which stays as created.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct OidcAppUpdate {
+    pub name: String,
+    pub redirect_uris: Vec<String>,
+    pub post_logout_redirect_uris: Vec<String>,
+    pub refresh_tokens: bool,
+    pub project_id: Option<Uuid>,
+    pub enabled: bool,
+}
+
+/// Answer of creating an app or replacing its secret: the secret is shown
+/// this once, only its hash is kept. `None` for a public app.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct OidcAppSecret {
+    pub app: OidcApp,
+    pub client_secret: Option<String>,
+}
+
+/// What an app holds for an account, given in one of its hub sessions, in
+/// `GET /api/security/app-tokens`. Signing that session out revokes it.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct AppToken {
+    pub id: Uuid,
+    pub app_id: Uuid,
+    pub app_name: String,
+    pub username: String,
+    /// The device of the hub session the app was signed in from.
+    pub device: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub last_used_at: DateTime<Utc>,
+    /// It includes a refresh token.
+    pub refresh: bool,
 }
 
 /// Answer of `GET /api/settings`: hub-wide settings.

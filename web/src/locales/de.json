@@ -192,7 +192,14 @@
       "backup_restore_failed": "Wiederherstellung fehlgeschlagen",
       "proxy_enabled": "Reverse-Proxy aktiviert",
       "proxy_disabled": "Reverse-Proxy deaktiviert",
-      "proxy_failed": "Reverse-Proxy fehlgeschlagen"
+      "proxy_failed": "Reverse-Proxy fehlgeschlagen",
+      "app_added": "App hinzugefügt",
+      "app_removed": "App entfernt",
+      "app_enabled": "App aktiviert",
+      "app_disabled": "App deaktiviert",
+      "app_secret_rotated": "App-Geheimnis ersetzt",
+      "app_signed_in": "Bei einer App angemeldet",
+      "app_access_revoked": "App-Zugriff widerrufen"
     },
     "detail": {
       "target": "auf {{target}}",

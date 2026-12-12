@@ -192,7 +192,14 @@
       "backup_restore_failed": "Restauración fallida",
       "proxy_enabled": "Proxy inverso activado",
       "proxy_disabled": "Proxy inverso desactivado",
-      "proxy_failed": "Fallo del proxy inverso"
+      "proxy_failed": "Fallo del proxy inverso",
+      "app_added": "Aplicación añadida",
+      "app_removed": "Aplicación eliminada",
+      "app_enabled": "Aplicación activada",
+      "app_disabled": "Aplicación desactivada",
+      "app_secret_rotated": "Secreto de aplicación sustituido",
+      "app_signed_in": "Inicio de sesión en una aplicación",
+      "app_access_revoked": "Acceso de aplicación revocado"
     },
     "detail": {
       "target": "a {{target}}",

@@ -192,7 +192,14 @@
       "backup_restore_failed": "Restore failed",
       "proxy_enabled": "Reverse proxy enabled",
       "proxy_disabled": "Reverse proxy disabled",
-      "proxy_failed": "Reverse proxy failed"
+      "proxy_failed": "Reverse proxy failed",
+      "app_added": "App added",
+      "app_removed": "App removed",
+      "app_enabled": "App enabled",
+      "app_disabled": "App disabled",
+      "app_secret_rotated": "App secret replaced",
+      "app_signed_in": "Signed in to an app",
+      "app_access_revoked": "App access revoked"
     },
     "detail": {
       "target": "to {{target}}",

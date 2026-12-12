@@ -187,7 +187,14 @@
       "backup_restore_failed": "復元に失敗",
       "proxy_enabled": "リバースプロキシを有効化",
       "proxy_disabled": "リバースプロキシを無効化",
-      "proxy_failed": "リバースプロキシが失敗"
+      "proxy_failed": "リバースプロキシが失敗",
+      "app_added": "アプリを追加しました",
+      "app_removed": "アプリを削除しました",
+      "app_enabled": "アプリを有効化",
+      "app_disabled": "アプリを無効化",
+      "app_secret_rotated": "アプリのシークレットを置き換えました",
+      "app_signed_in": "アプリにログイン",
+      "app_access_revoked": "アプリのアクセスを失効"
     },
     "detail": {
       "target": "{{target}} へ",
