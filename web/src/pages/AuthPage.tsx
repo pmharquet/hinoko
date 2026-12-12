@@ -7,14 +7,6 @@ import { TONE_HEX } from '../lib/tones'
 
 const MIN_PASSWORD = 8
 
-/** Where to go once signed in (`?next=`, e.g. an app signing in with hinoko): only a path of this hub. */
-function nextPath(): string | null {
-  const next = new URLSearchParams(window.location.search).get('next')
-  if (!next || !next.startsWith('/') || next.startsWith('//') || next.includes('\\')) return null
-  const url = new URL(next, window.location.origin)
-  return url.origin === window.location.origin ? url.pathname + url.search + url.hash : null
-}
-
 /** Sign-in form, or the first-run form creating the admin account. */
 export function AuthPage({ setup }: { setup: boolean }) {
   const { t } = useTranslation()
@@ -31,16 +23,7 @@ export function AuthPage({ setup }: { setup: boolean }) {
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!invalid)
-      mutation.mutate(
-        { username: username.trim(), password },
-        {
-          onSuccess: () => {
-            const next = nextPath()
-            if (next) window.location.assign(next)
-          },
-        },
-      )
+    if (!invalid) mutation.mutate({ username: username.trim(), password })
   }
 
   const field =
