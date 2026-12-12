@@ -38,16 +38,20 @@ export interface PaletteContext {
   deployments: DeploymentSummary[]
   /** Every project's backups. */
   backups: BackupSummary[]
+  /** How many containers each project has, by id; only loaded for actions that `need` it, undefined until known. */
+  containers?: Record<string, number>
 }
 
 export type Navigate = ReturnType<typeof useNavigate>
 
 /** Key of a reason under `palette.reasons`. */
-export type Reason = 'notReady' | 'serverOffline' | 'noCommands' | 'running' | 'backupRunning'
+export type Reason = 'notReady' | 'serverOffline' | 'noCommands' | 'running' | 'checking' | 'noContainers' | 'backupRunning'
 
 interface Base {
   id: ActionId
   icon: LucideIcon
+  /** Data loaded only once the action is picked, being costly (asks every server). */
+  needs?: 'containers'
 }
 export type PaletteAction = {
   [K in TargetKind]: Base & {
@@ -70,7 +74,18 @@ export const ACTIONS: PaletteAction[] = [
       ),
     run: (project, navigate) => void navigate({ to: '/projets/$projectId', params: { projectId: project.id }, search: { deploy: true } }),
   },
-  { id: 'restart', icon: Power, target: 'project' },
+  {
+    id: 'restart',
+    icon: Power,
+    target: 'project',
+    needs: 'containers',
+    available: (project, { servers, containers }) => {
+      if (!servers.find((s) => s.id === project.server_id)?.online) return 'serverOffline'
+      if (!containers) return 'checking'
+      return containers[project.id] ? undefined : 'noContainers'
+    },
+    run: (project, navigate) => void navigate({ to: '/projets/$projectId', params: { projectId: project.id }, search: { restart: true } }),
+  },
   {
     id: 'ssh',
     icon: SquareTerminal,

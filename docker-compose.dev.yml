@@ -14,7 +14,9 @@
 #   "server files" are a volume, holding a clone of hinoko (the built-in
 #   project); clone public repositories into /srv to try others. The checkout
 #   itself is not mounted there: a bind mount over the watched crates would
-#   stop compose from syncing them.
+#   stop compose from syncing them. The machine's Docker socket is mounted
+#   where the server's would be, so the containers and logs pages show the
+#   containers running on it (hinoko's own among them).
 
 services:
   hub:
@@ -60,6 +62,8 @@ services:
       - cargo-registry:/usr/local/cargo/registry
       # Replaces the host's root of docker-compose.yml.
       - dev-host:/host
+      # The machine's Docker, as the agent finds a server's (not a watched path).
+      - /var/run/docker.sock:/host/var/run/docker.sock
     develop:
       watch:
         - { path: ./Cargo.lock, action: rebuild }

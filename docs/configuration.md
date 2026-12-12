@@ -18,6 +18,7 @@ Set them in `.env` (see `.env.example`); Docker Compose passes them to the conta
 | `HINOKO_SERVER_NAME` | agent | informational (the token names the server) |
 | `HINOKO_HOST_ROOT` | agent | `/`; where the server's root is mounted in the agent's container (`/host` in the compose files), for projects and the file browser |
 | `HINOKO_BACKUP_DIR` | agent | `/var/backups/hinoko`; the folder of the server, outside every project, where [project backups](production.md#backups) are written |
+| `HINOKO_DOCKER_SOCKET` | agent | the Docker socket of the mounted root (`/var/run/docker.sock`, else `/run/docker.sock`); the path of another one, for containers and logs |
 | `RUST_LOG` | hub, agent | `info` |
 
 VPN mode ([details](vpn.md)):

@@ -100,6 +100,8 @@
       "serverOffline": "サーバーがオフライン",
       "noCommands": "デプロイコマンドがありません",
       "running": "デプロイ実行中",
+      "checking": "確認中…",
+      "noContainers": "コンテナがありません",
       "backupRunning": "バックアップ実行中"
     },
     "pick": {
@@ -172,6 +174,10 @@
       "domain_up": "ドメインが復旧",
       "domain_cert_expiring": "証明書の期限が間近",
       "terminal_opened": "ターミナルを起動",
+      "container_started": "コンテナを起動",
+      "container_stopped": "コンテナを停止",
+      "container_restarted": "コンテナを再起動",
+      "container_auto_restarted": "コンテナが自動で再起動",
       "backup_succeeded": "バックアップ完了",
       "backup_failed": "バックアップに失敗",
       "backup_restored": "バックアップを復元",
@@ -180,7 +186,8 @@
     "detail": {
       "target": "{{target}} へ",
       "trackBranch": "ブランチを追跡",
-      "trackRelease": "リリース {{pattern}} を追跡"
+      "trackRelease": "リリース {{pattern}} を追跡",
+      "restarts_other": "再起動 {{count}} 回"
     }
   },
   "projects": {
@@ -475,6 +482,11 @@
     "invalid_domain": "example.com のような公開ドメイン名を入力してください。https:// やパスは付けません。",
     "domain_taken": "このドメインはすでにプロジェクトで使われています。",
     "too_many_domains": "1 つのプロジェクトに追加できるドメインは最大 20 件です。",
+    "no_docker": "このサーバーでは Docker を利用できません。",
+    "docker_failed": "Docker に拒否されました：{{detail}}",
+    "container_not_found": "このコンテナは存在しません（または削除されました）。",
+    "no_containers": "このプロジェクトには再起動するコンテナがありません。",
+    "too_many_logs": "このサーバーで追跡中のログが多すぎます。いずれかを閉じてから、もう一度お試しください。",
     "backup_running": "このプロジェクトのバックアップまたは復元はすでに実行中です。",
     "backup_unavailable": "このバックアップは復元できません。失敗したか、アーカイブが存在しません。",
     "confirmation_mismatch": "入力した名前がプロジェクト名と一致しません。",
@@ -707,6 +719,89 @@
     "protocol": "プロトコル",
     "address": "アドレス",
     "process": "プロセス"
+  },
+  "containers": {
+    "title": "コンテナ",
+    "openLogs": "ログを見る",
+    "logs": "ログ",
+    "restartAll": "すべて再起動",
+    "empty": "コンテナがありません",
+    "emptyServer": "このサーバーで Docker により作成されたコンテナがここに表示されます。",
+    "emptyProject": "Docker Compose が {{path}} から起動したコンテナがここに表示されます。",
+    "noDocker": "Docker を利用できません",
+    "noDockerHint": "エージェントがこのサーバーの Docker に接続できません。Docker をインストールするか、ソケット（/var/run/docker.sock）にエージェントがアクセスできるようにしてください。",
+    "serverOffline": "サーバーがオンラインに戻ると、コンテナが再び表示されます。",
+    "busy": "処理中…",
+    "menu": "{{name}} の操作",
+    "upSince": "{{ago}}に起動",
+    "downSince": "{{ago}}に停止",
+    "createdAgo": "{{ago}}に作成",
+    "restarts_other": "再起動 {{count}} 回",
+    "status": {
+      "running": "実行中",
+      "starting": "起動中",
+      "unhealthy": "異常",
+      "restarting": "再起動中",
+      "paused": "一時停止中",
+      "created": "作成済み",
+      "removing": "削除中",
+      "dead": "使用不可",
+      "exited": "停止",
+      "failed": "終了（コード {{code}}）"
+    },
+    "actions": {
+      "start": "起動",
+      "stop": "停止",
+      "restart": "再起動"
+    },
+    "pending": {
+      "stop": "停止中…",
+      "restart": "再起動中…"
+    },
+    "confirm": {
+      "stopTitle": "{{name}} を停止しますか？",
+      "stopBody": "<b>{{name}}</b> は再び起動するまで停止したままになり、その間は提供しているサービスを利用できません。",
+      "restartTitle": "{{name}} を再起動しますか？",
+      "restartBody": "<b>{{name}}</b> を停止してから再び起動します。その間、提供しているサービスは一時的に利用できません。",
+      "restartAllTitle": "{{name}} を再起動しますか？",
+      "restartAllBody_other": "<b>{{name}}</b> の {{count}} 個のコンテナを同時に停止してから再び起動します。その間、プロジェクトは一時的に利用できません。"
+    }
+  },
+  "logs": {
+    "server": "サーバー",
+    "container": "コンテナ",
+    "pickServer": "サーバーを選択",
+    "pickContainer": "コンテナを選択",
+    "pickContainerHint_other": "このサーバーには {{count}} 個のコンテナがあります。ログをリアルタイムで追うコンテナを選んでください。",
+    "unknownServer": "サーバーが見つかりません",
+    "noServers": "サーバーがありません",
+    "noServersHint": "サーバーを追加すると、そのコンテナのログを追えます。",
+    "filter": "行を絞り込む",
+    "filterPlaceholder": "絞り込み…",
+    "of": "{{name}} のログ",
+    "live": "ライブ",
+    "connecting": "接続中…",
+    "paused": "一時停止中",
+    "pause": "一時停止",
+    "follow": "追跡",
+    "followWaiting_other": "追跡（新しい行 {{count}} 件）",
+    "resume": "再開",
+    "clear": "クリア",
+    "empty": "まだ行がありません。",
+    "noMatch": "絞り込みに一致する行はありません。",
+    "stderr": "エラー出力：",
+    "dropped_other": "{{count}} 行をスキップしました。ブラウザーの処理が追いつきませんでした。",
+    "capped": "最新の {{max, number}} 行のみ保持されます。",
+    "ended": {
+      "stopped": "コンテナが停止",
+      "server_offline": "サーバーがオフライン",
+      "not_found": "コンテナが見つかりません",
+      "no_docker": "Docker を利用できません",
+      "busy": "追跡中のログが多すぎます",
+      "failed": "ログが中断されました",
+      "disconnected": "接続が切れました",
+      "signed_out": "セッションが終了しました"
+    }
   },
   "backups": {
     "title": "バックアップ",

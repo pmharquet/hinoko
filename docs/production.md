@@ -152,6 +152,14 @@ rsync -a root@server:/var/backups/hinoko/ ./hinoko-backups/
 
 Deleting a backup in hinoko deletes its archive; removing a project leaves its archives on the server, to delete by hand.
 
+### Containers and logs
+
+The agent reaches the server's Docker through the socket of the mounted root (`/var/run/docker.sock`; `HINOKO_DOCKER_SOCKET` names another one), so `-v /:/host` is all it needs. A server's page lists its containers, stopped ones included, with their state, image, ports and restarts; each can be started, stopped or restarted. A project's page lists the containers Docker Compose started from its folder (their `com.docker.compose.project.working_dir` label is the project's path) and restarts them all at once; the command palette's **Restart a container** does the same.
+
+The **Logs** page follows a container's output live (`/logs?server=…&container=…` links to one): its last lines, then the new ones, with the error output highlighted, a filter and a pause. When the container stops, the log ends, and it follows again once the container is back. Up to 16 logs are followed at once per server.
+
+Starts, stops and restarts done from hinoko appear in the activity journal, and so do the restarts Docker does by itself (restart policy), checked every 30 seconds: one entry per container and per hour at most, counting the restarts in between, so a container crashing in a loop does not flood the journal.
+
 ## Terminal
 
 The **Terminal** button of a server (on its card and on its page) or the palette's **Open a terminal** opens a shell on that server in the browser, through the agent's own connection to the hub: no SSH port to open, no key to hand out.
@@ -249,4 +257,5 @@ To move to a new machine: install as above with the same `POSTGRES_PASSWORD`, st
 - **The hub restarts in a loop**: `docker compose logs hub`. "migration … was previously applied but is missing" means the running image is older than the database: rebuild it with `docker compose up -d --build`.
 - **An agent does not show up**: `docker logs hinoko-agent` on that server. A rejected token means it was revoked or rotated; "cannot reach hub" means a wrong `HINOKO_HUB_URL` or, in VPN mode, a tunnel that is down (`wg show hinoko`).
 - **"The agent isn't allowed to read this folder" or no folders in the file browser**: the agent runs without the host's files. Recreate its container with `-v /:/host -e HINOKO_HOST_ROOT=/host` (see [Add a server](#add-a-server)).
+- **"Docker isn't available" on a server's containers**: the agent cannot reach the Docker socket. Check that Docker runs there and that the agent has the server's root (`-v /:/host -e HINOKO_HOST_ROOT=/host`), or set `HINOKO_DOCKER_SOCKET` to the socket's path inside the agent's container.
 - **The UI is unreachable in VPN-only mode**: that is expected outside the tunnel (the connection is closed without an answer). Activate the device's tunnel and use `http://10.73.0.1:8080`.

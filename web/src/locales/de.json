@@ -102,6 +102,8 @@
       "serverOffline": "Server offline",
       "noCommands": "Keine Deployment-Befehle",
       "running": "Deployment läuft",
+      "checking": "Wird geprüft…",
+      "noContainers": "Keine Container",
       "backupRunning": "Backup läuft"
     },
     "pick": {
@@ -177,6 +179,10 @@
       "domain_up": "Domain wieder erreichbar",
       "domain_cert_expiring": "Zertifikat läuft bald ab",
       "terminal_opened": "Terminal geöffnet",
+      "container_started": "Container gestartet",
+      "container_stopped": "Container gestoppt",
+      "container_restarted": "Container neu gestartet",
+      "container_auto_restarted": "Container automatisch neu gestartet",
       "backup_succeeded": "Backup abgeschlossen",
       "backup_failed": "Backup fehlgeschlagen",
       "backup_restored": "Backup wiederhergestellt",
@@ -185,7 +191,9 @@
     "detail": {
       "target": "auf {{target}}",
       "trackBranch": "folgt dem Branch",
-      "trackRelease": "folgt den Releases {{pattern}}"
+      "trackRelease": "folgt den Releases {{pattern}}",
+      "restarts_one": "{{count}} Neustart",
+      "restarts_other": "{{count}} Neustarts"
     }
   },
   "projects": {
@@ -483,6 +491,11 @@
     "invalid_domain": "Gib einen öffentlichen Domainnamen wie beispiel.de ein, ohne https:// und ohne Pfad.",
     "domain_taken": "Diese Domain wird bereits von einem Projekt verwendet.",
     "too_many_domains": "Ein Projekt kann höchstens 20 Domains haben.",
+    "no_docker": "Docker ist auf diesem Server nicht verfügbar.",
+    "docker_failed": "Docker hat abgelehnt: {{detail}}",
+    "container_not_found": "Diesen Container gibt es nicht (mehr).",
+    "no_containers": "Dieses Projekt hat keine Container zum Neustarten.",
+    "too_many_logs": "Auf diesem Server werden zu viele Logs verfolgt: Schließe eines und versuche es erneut.",
     "backup_running": "Für dieses Projekt läuft bereits ein Backup oder eine Wiederherstellung.",
     "backup_unavailable": "Dieses Backup kann nicht wiederhergestellt werden: Es ist fehlgeschlagen oder sein Archiv existiert nicht mehr.",
     "confirmation_mismatch": "Der eingegebene Name stimmt nicht mit dem des Projekts überein.",
@@ -722,6 +735,94 @@
     "protocol": "Protokoll",
     "address": "Adresse",
     "process": "Prozess"
+  },
+  "containers": {
+    "title": "Container",
+    "openLogs": "Logs ansehen",
+    "logs": "Logs",
+    "restartAll": "Alle neu starten",
+    "empty": "Keine Container",
+    "emptyServer": "Container, die auf diesem Server mit Docker erstellt werden, erscheinen hier.",
+    "emptyProject": "Container, die Docker Compose aus {{path}} startet, erscheinen hier.",
+    "noDocker": "Docker ist nicht verfügbar",
+    "noDockerHint": "Der Agent erreicht Docker auf diesem Server nicht. Installiere Docker oder mach seinen Socket (/var/run/docker.sock) für den Agent zugänglich.",
+    "serverOffline": "Die Container erscheinen wieder, sobald der Server online ist.",
+    "busy": "Läuft…",
+    "menu": "Aktionen für {{name}}",
+    "upSince": "Gestartet {{ago}}",
+    "downSince": "Gestoppt {{ago}}",
+    "createdAgo": "Erstellt {{ago}}",
+    "restarts_one": "{{count}}-mal neu gestartet",
+    "restarts_other": "{{count}}-mal neu gestartet",
+    "status": {
+      "running": "Läuft",
+      "starting": "Startet",
+      "unhealthy": "Fehlerhaft",
+      "restarting": "Startet neu",
+      "paused": "Pausiert",
+      "created": "Erstellt",
+      "removing": "Wird entfernt",
+      "dead": "Defekt",
+      "exited": "Gestoppt",
+      "failed": "Beendet mit Code {{code}}"
+    },
+    "actions": {
+      "start": "Starten",
+      "stop": "Stoppen",
+      "restart": "Neu starten"
+    },
+    "pending": {
+      "stop": "Wird gestoppt…",
+      "restart": "Wird neu gestartet…"
+    },
+    "confirm": {
+      "stopTitle": "{{name}} stoppen?",
+      "stopBody": "<b>{{name}}</b> bleibt gestoppt, bis du ihn wieder startest: Was er bereitstellt, ist so lange nicht verfügbar.",
+      "restartTitle": "{{name}} neu starten?",
+      "restartBody": "<b>{{name}}</b> wird gestoppt und wieder gestartet: Was er bereitstellt, ist kurz nicht verfügbar.",
+      "restartAllTitle": "{{name}} neu starten?",
+      "restartAllBody_one": "Der Container von <b>{{name}}</b> wird gestoppt und wieder gestartet: Das Projekt ist kurz nicht verfügbar.",
+      "restartAllBody_other": "Die {{count}} Container von <b>{{name}}</b> werden gleichzeitig gestoppt und wieder gestartet: Das Projekt ist kurz nicht verfügbar."
+    }
+  },
+  "logs": {
+    "server": "Server",
+    "container": "Container",
+    "pickServer": "Server wählen",
+    "pickContainer": "Container wählen",
+    "pickContainerHint_one": "{{count}} Container auf diesem Server: Wähle ihn, um sein Log live zu verfolgen.",
+    "pickContainerHint_other": "{{count}} Container auf diesem Server: Wähle einen, um sein Log live zu verfolgen.",
+    "unknownServer": "Server nicht gefunden",
+    "noServers": "Keine Server",
+    "noServersHint": "Füge einen Server hinzu, um die Logs seiner Container zu verfolgen.",
+    "filter": "Zeilen filtern",
+    "filterPlaceholder": "Filtern…",
+    "of": "Log von {{name}}",
+    "live": "Live",
+    "connecting": "Verbinde…",
+    "paused": "Pausiert",
+    "pause": "Pausieren",
+    "follow": "Verfolgen",
+    "followWaiting_one": "Verfolgen ({{count}} neue Zeile)",
+    "followWaiting_other": "Verfolgen ({{count}} neue Zeilen)",
+    "resume": "Fortsetzen",
+    "clear": "Leeren",
+    "empty": "Noch keine Zeilen.",
+    "noMatch": "Keine Zeile passt zum Filter.",
+    "stderr": "Fehlerausgabe:",
+    "dropped_one": "{{count}} Zeile übersprungen: Der Browser kam nicht hinterher.",
+    "dropped_other": "{{count}} Zeilen übersprungen: Der Browser kam nicht hinterher.",
+    "capped": "Nur die letzten {{max, number}} Zeilen werden behalten.",
+    "ended": {
+      "stopped": "Container gestoppt",
+      "server_offline": "Server offline",
+      "not_found": "Container nicht gefunden",
+      "no_docker": "Docker nicht verfügbar",
+      "busy": "Zu viele Logs verfolgt",
+      "failed": "Log unterbrochen",
+      "disconnected": "Verbindung verloren",
+      "signed_out": "Sitzung beendet"
+    }
   },
   "backups": {
     "title": "Backups",

@@ -6,6 +6,7 @@ mod api;
 mod auth;
 mod backups;
 mod cli;
+mod containers;
 mod db;
 mod deployments;
 mod domain_check;

@@ -102,6 +102,8 @@
       "serverOffline": "Serveur hors ligne",
       "noCommands": "Aucune commande de déploiement",
       "running": "Déploiement en cours",
+      "checking": "Vérification…",
+      "noContainers": "Aucun conteneur",
       "backupRunning": "Sauvegarde en cours"
     },
     "pick": {
@@ -177,6 +179,10 @@
       "domain_up": "Domaine de nouveau joignable",
       "domain_cert_expiring": "Certificat bientôt expiré",
       "terminal_opened": "Terminal ouvert",
+      "container_started": "Conteneur démarré",
+      "container_stopped": "Conteneur arrêté",
+      "container_restarted": "Conteneur redémarré",
+      "container_auto_restarted": "Conteneur redémarré automatiquement",
       "backup_succeeded": "Sauvegarde terminée",
       "backup_failed": "Sauvegarde échouée",
       "backup_restored": "Sauvegarde restaurée",
@@ -185,7 +191,9 @@
     "detail": {
       "target": "vers {{target}}",
       "trackBranch": "suit la branche",
-      "trackRelease": "suit les versions {{pattern}}"
+      "trackRelease": "suit les versions {{pattern}}",
+      "restarts_one": "{{count}} redémarrage",
+      "restarts_other": "{{count}} redémarrages"
     }
   },
   "projects": {
@@ -483,6 +491,11 @@
     "invalid_domain": "Saisissez un nom de domaine public comme exemple.fr, sans https:// ni chemin.",
     "domain_taken": "Ce domaine est déjà utilisé par un projet.",
     "too_many_domains": "Un projet peut avoir 20 domaines au maximum.",
+    "no_docker": "Docker n’est pas disponible sur ce serveur.",
+    "docker_failed": "Docker a refusé\u00a0: {{detail}}",
+    "container_not_found": "Ce conteneur n’existe pas (ou plus).",
+    "no_containers": "Ce projet n’a aucun conteneur à redémarrer.",
+    "too_many_logs": "Trop de logs sont suivis sur ce serveur\u00a0: fermes-en un, puis réessaie.",
     "backup_running": "Une sauvegarde ou une restauration de ce projet est déjà en cours.",
     "backup_unavailable": "Cette sauvegarde ne peut pas être restaurée\u00a0: elle a échoué, ou son archive n’existe plus.",
     "confirmation_mismatch": "Le nom saisi ne correspond pas à celui du projet.",
@@ -722,6 +735,94 @@
     "protocol": "Protocole",
     "address": "Adresse",
     "process": "Processus"
+  },
+  "containers": {
+    "title": "Conteneurs",
+    "openLogs": "Voir les logs",
+    "logs": "Logs",
+    "restartAll": "Tout redémarrer",
+    "empty": "Aucun conteneur",
+    "emptyServer": "Les conteneurs créés avec Docker sur ce serveur apparaissent ici.",
+    "emptyProject": "Les conteneurs que Docker Compose démarre depuis {{path}} apparaissent ici.",
+    "noDocker": "Docker n’est pas disponible",
+    "noDockerHint": "L’agent ne joint pas Docker sur ce serveur. Installe Docker, ou rends son socket (/var/run/docker.sock) accessible à l’agent.",
+    "serverOffline": "Les conteneurs réapparaîtront quand le serveur sera de nouveau en ligne.",
+    "busy": "En cours…",
+    "menu": "Actions pour {{name}}",
+    "upSince": "Démarré {{ago}}",
+    "downSince": "Arrêté {{ago}}",
+    "createdAgo": "Créé {{ago}}",
+    "restarts_one": "Redémarré {{count}} fois",
+    "restarts_other": "Redémarré {{count}} fois",
+    "status": {
+      "running": "En marche",
+      "starting": "Démarrage",
+      "unhealthy": "Défaillant",
+      "restarting": "Redémarrage",
+      "paused": "En pause",
+      "created": "Créé",
+      "removing": "Suppression",
+      "dead": "Hors d’usage",
+      "exited": "Arrêté",
+      "failed": "Arrêté (code {{code}})"
+    },
+    "actions": {
+      "start": "Démarrer",
+      "stop": "Arrêter",
+      "restart": "Redémarrer"
+    },
+    "pending": {
+      "stop": "Arrêt…",
+      "restart": "Redémarrage…"
+    },
+    "confirm": {
+      "stopTitle": "Arrêter {{name}}\u00a0?",
+      "stopBody": "<b>{{name}}</b> reste arrêté jusqu’à ce que tu le redémarres\u00a0: ce qu’il sert est indisponible en attendant.",
+      "restartTitle": "Redémarrer {{name}}\u00a0?",
+      "restartBody": "<b>{{name}}</b> s’arrête puis redémarre\u00a0: ce qu’il sert est indisponible un instant.",
+      "restartAllTitle": "Redémarrer {{name}}\u00a0?",
+      "restartAllBody_one": "Le conteneur de <b>{{name}}</b> s’arrête puis redémarre\u00a0: le projet est indisponible un instant.",
+      "restartAllBody_other": "Les {{count}} conteneurs de <b>{{name}}</b> s’arrêtent puis redémarrent, tous en même temps\u00a0: le projet est indisponible un instant."
+    }
+  },
+  "logs": {
+    "server": "Serveur",
+    "container": "Conteneur",
+    "pickServer": "Choisis un serveur",
+    "pickContainer": "Choisis un conteneur",
+    "pickContainerHint_one": "{{count}} conteneur sur ce serveur\u00a0: choisis-le pour suivre ses logs en direct.",
+    "pickContainerHint_other": "{{count}} conteneurs sur ce serveur\u00a0: choisis-en un pour suivre ses logs en direct.",
+    "unknownServer": "Serveur introuvable",
+    "noServers": "Aucun serveur",
+    "noServersHint": "Ajoute un serveur pour suivre les logs de ses conteneurs.",
+    "filter": "Filtrer les lignes",
+    "filterPlaceholder": "Filtrer…",
+    "of": "Logs de {{name}}",
+    "live": "En direct",
+    "connecting": "Connexion…",
+    "paused": "En pause",
+    "pause": "Pause",
+    "follow": "Suivre",
+    "followWaiting_one": "Suivre ({{count}} nouvelle ligne)",
+    "followWaiting_other": "Suivre ({{count}} nouvelles lignes)",
+    "resume": "Reprendre",
+    "clear": "Effacer",
+    "empty": "Aucune ligne pour l’instant.",
+    "noMatch": "Aucune ligne ne correspond au filtre.",
+    "stderr": "Sortie d’erreur\u00a0:",
+    "dropped_one": "{{count}} ligne sautée\u00a0: le navigateur n’a pas suivi le rythme.",
+    "dropped_other": "{{count}} lignes sautées\u00a0: le navigateur n’a pas suivi le rythme.",
+    "capped": "Seules les {{max, number}} dernières lignes sont gardées.",
+    "ended": {
+      "stopped": "Conteneur arrêté",
+      "server_offline": "Serveur hors ligne",
+      "not_found": "Conteneur introuvable",
+      "no_docker": "Docker indisponible",
+      "busy": "Trop de logs suivis",
+      "failed": "Lecture interrompue",
+      "disconnected": "Connexion perdue",
+      "signed_out": "Session terminée"
+    }
   },
   "backups": {
     "title": "Sauvegardes",

@@ -113,6 +113,13 @@ pub async fn answer(
             },
             Err(failure) => Err(failure),
         },
+        // Answered by `containers`.
+        AgentRequest::Containers
+        | AgentRequest::Container { .. }
+        | AgentRequest::FollowLogs { .. } => Err(Failure::new(
+            hinoko_protocol::AgentError::Other,
+            "not a project request",
+        )),
     };
     result.unwrap_or_else(|Failure { code, message }| AgentReply::Error { code, message })
 }

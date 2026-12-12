@@ -7,6 +7,7 @@ import { useCommits, useProjects } from '../api/projects'
 import type { ProjectSummary, ServerSummary } from '../api/types'
 import { HubError } from '../components/HubError'
 import { Panel } from '../components/Panel'
+import { ProjectContainers } from '../containers/ContainerSections'
 import { Rise } from '../components/Rise'
 import { StatusPill } from '../components/StatusPill'
 import { BackupPanel } from '../backups/BackupPanel'
@@ -21,15 +22,17 @@ import { DeployPanel } from '../projects/DeployPanel'
 import { VersionLabel } from '../projects/VersionLabel'
 import { VersionPanel } from '../projects/VersionPanel'
 
-/** `confirmDeploy`, `confirmBackup`: open the deployment or backup confirmation on arrival; `onConfirmed` is called once it did. */
+/** `confirmDeploy`, `confirmRestart`, `confirmBackup`: open the deployment, restart or backup confirmation on arrival; `onConfirmed` is called once it did. */
 export function ProjectPage({
   id,
   confirmDeploy,
+  confirmRestart,
   confirmBackup,
   onConfirmed,
 }: {
   id: string
   confirmDeploy?: boolean
+  confirmRestart?: boolean
   confirmBackup?: boolean
   onConfirmed?: () => void
 }) {
@@ -141,17 +144,23 @@ export function ProjectPage({
         </Rise>
       )}
 
-      <Rise index={5}>
+      {project.state !== 'cloning' && (
+        <Rise index={5}>
+          <ProjectContainers project={project} server={server} confirmOnMount={confirmRestart} onConfirmed={onConfirmed} />
+        </Rise>
+      )}
+
+      <Rise index={6}>
         <DomainsPanel project={project} />
       </Rise>
 
       {project.state !== 'cloning' && (
-        <Rise index={6}>
+        <Rise index={7}>
           <BackupPanel project={project} server={server} confirmOnMount={confirmBackup} onConfirmed={onConfirmed} />
         </Rise>
       )}
 
-      <Rise index={7}>
+      <Rise index={8}>
         <Commits project={project} server={server} />
       </Rise>
     </div>

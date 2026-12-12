@@ -6,6 +6,7 @@ import { ALL_NAV_ITEMS } from './components/nav'
 import { ActivityPage } from './pages/ActivityPage'
 import { BackupsPage } from './pages/BackupsPage'
 import { DeploymentsPage } from './pages/DeploymentsPage'
+import { LogsPage } from './pages/LogsPage'
 import { NetworkPage } from './pages/NetworkPage'
 import { OverviewPage } from './pages/OverviewPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
@@ -61,17 +62,27 @@ const projectsRoute = createRoute({
 const projectRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'projets/$projectId',
-  // `deploy`, `backup`: open the deployment or backup confirmation on arrival (set by the command palette, cleared once used).
-  validateSearch: (search: Record<string, unknown>): { deploy?: true; backup?: true } => ({
-    ...(search.deploy === true || search.deploy === 'true' ? { deploy: true as const } : {}),
-    ...(search.backup === true || search.backup === 'true' ? { backup: true as const } : {}),
+  // `deploy`, `restart`, `backup`: open the deployment, restart or backup confirmation on arrival (set by the command palette, cleared once used).
+  validateSearch: (search: Record<string, unknown>): { deploy?: true; restart?: true; backup?: true } => ({
+    ...(search.deploy === true || search.deploy === 'true' ? { deploy: true } : {}),
+    ...(search.restart === true || search.restart === 'true' ? { restart: true } : {}),
+    ...(search.backup === true || search.backup === 'true' ? { backup: true } : {}),
   }),
   component: function ProjectRoute() {
     const { projectId } = projectRoute.useParams()
-    const { deploy, backup } = projectRoute.useSearch()
+    const { deploy, restart, backup } = projectRoute.useSearch()
     const navigate = projectRoute.useNavigate()
     const onConfirmed = useCallback(() => void navigate({ search: {}, replace: true }), [navigate])
-    return <ProjectPage key={projectId} id={projectId} confirmDeploy={!!deploy} confirmBackup={!!backup} onConfirmed={onConfirmed} />
+    return (
+      <ProjectPage
+        key={projectId}
+        id={projectId}
+        confirmDeploy={!!deploy}
+        confirmRestart={!!restart}
+        confirmBackup={!!backup}
+        onConfirmed={onConfirmed}
+      />
+    )
   },
 })
 
@@ -79,6 +90,20 @@ const deploymentsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'deploiements',
   component: DeploymentsPage,
+})
+
+const logsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'logs',
+  // A server and one of its containers: `/logs?server=…&container=…`.
+  validateSearch: (search: Record<string, unknown>): { server?: string; container?: string } => ({
+    ...(typeof search.server === 'string' && search.server ? { server: search.server } : {}),
+    ...(typeof search.container === 'string' && search.container ? { container: search.container } : {}),
+  }),
+  component: function LogsRoute() {
+    const { server, container } = logsRoute.useSearch()
+    return <LogsPage server={server} container={container} />
+  },
 })
 
 const networkRoute = createRoute({
@@ -126,6 +151,7 @@ export const router = createRouter({
     projectsRoute,
     projectRoute,
     deploymentsRoute,
+    logsRoute,
     networkRoute,
     activityRoute,
     backupsRoute,
