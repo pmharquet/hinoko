@@ -51,6 +51,8 @@ use crate::{
 
 /// Longest wait for a start, stop or restart: a bit more than the agent's own.
 const ACTION_TIMEOUT: Duration = Duration::from_secs(200);
+/// Longest wait for the containers wanted on the side (`of_server_or_none`).
+const LOOKUP_TIMEOUT: Duration = Duration::from_secs(10);
 /// Lines of a log read back before following it, unless asked otherwise.
 const DEFAULT_TAIL: u32 = 200;
 /// How often a followed log checks that its session is still signed in.
@@ -289,6 +291,18 @@ fn valid_container(container: String) -> Result<String, ApiError> {
         Ok(container)
     } else {
         Err(ApiError::code(StatusCode::NOT_FOUND, "container_not_found"))
+    }
+}
+
+/// The server's containers for a look that may come back empty-handed: none
+/// when its agent is offline, slow, or has no Docker.
+pub async fn of_server_or_none(state: &AppState, server_id: Uuid) -> Vec<ContainerInfo> {
+    let Some(link) = state.agent(server_id) else {
+        return Vec::new();
+    };
+    match link.request(AgentRequest::Containers, LOOKUP_TIMEOUT).await {
+        Ok(AgentReply::Containers { containers }) => containers,
+        _ => Vec::new(),
     }
 }
 

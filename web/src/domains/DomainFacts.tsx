@@ -57,7 +57,7 @@ export function DomainProblems({ domain }: { domain: DomainSummary }) {
   return (
     <ul className={`flex flex-col gap-[2px] text-[11.5px] ${domain.status === 'down' ? 'text-panne' : 'text-attention'}`}>
       {domain.problems.map((problem) => (
-        <li key={problem}>{t(`domainProblem.${problem}`)}</li>
+        <li key={problem}>{t(`domainProblem.${problem}`, { port: domain.port ?? '' })}</li>
       ))}
     </ul>
   )

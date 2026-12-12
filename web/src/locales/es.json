@@ -178,6 +178,9 @@
       "domain_down": "Dominio caído",
       "domain_up": "Dominio de nuevo accesible",
       "domain_cert_expiring": "Certificado a punto de caducar",
+      "domain_added": "Dominio añadido",
+      "domain_removed": "Dominio quitado",
+      "domain_port_changed": "Puerto del dominio cambiado",
       "terminal_opened": "Terminal abierto",
       "container_started": "Contenedor iniciado",
       "container_stopped": "Contenedor detenido",
@@ -193,7 +196,10 @@
       "trackBranch": "sigue la rama",
       "trackRelease": "sigue las versiones {{pattern}}",
       "restarts_one": "{{count}} reinicio",
-      "restarts_other": "{{count}} reinicios"
+      "restarts_other": "{{count}} reinicios",
+      "port": "puerto {{port}}",
+      "noPort": "sin puerto",
+      "portChange": "{{domain}} · {{from}} → {{to}}"
     }
   },
   "projects": {
@@ -686,7 +692,8 @@
     "request_failed": "No se ha podido leer la respuesta del sitio.",
     "server_error": "El sitio ha respondido con un error del servidor (5xx).",
     "not_pointing_to_server": "El nombre apunta a un lugar distinto del servidor del proyecto.",
-    "cert_expiring": "El certificado caduca en menos de 14 días."
+    "cert_expiring": "El certificado caduca en menos de 14 días.",
+    "port_not_listening": "Nada escucha en el puerto {{port}} del servidor."
   },
   "domains": {
     "title": "Dominios",

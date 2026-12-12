@@ -9,7 +9,10 @@ use std::{
 };
 
 use chrono::{DateTime, Utc};
-use hinoko_protocol::{CertificateInfo, DomainCheck, DomainProblem, DomainStatus, HttpsCheck};
+use hinoko_protocol::{
+    CertificateInfo, ContainerInfo, ContainerState, DomainCheck, DomainProblem,
+    DomainRefusalReason, DomainStatus, HttpsCheck, ListeningPort, PortCheck, TransportProtocol,
+};
 use rustls::{
     ClientConfig, DigitallySignedStruct, Error as TlsError, RootCertStore, SignatureScheme,
     client::{
@@ -50,6 +53,19 @@ const INTERNAL: [&str; 10] = [
     "arpa",
 ];
 
+/// Prefix of the random name a wildcard is checked through.
+const PROBE_PREFIX: &str = "hinoko-check-";
+
+/// A label of a domain name: letters, digits and inner hyphens.
+fn is_label(label: &str) -> bool {
+    (1..=63).contains(&label.len())
+        && label
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        && !label.starts_with('-')
+        && !label.ends_with('-')
+}
+
 /// A domain name as stored: lowercase, at least two labels, letters, digits and
 /// hyphens only (punycode for international names). No scheme, port, path,
 /// address or name that only exists inside a network.
@@ -59,13 +75,7 @@ pub fn normalize_hostname(input: &str) -> Option<String> {
         return None;
     }
     let labels: Vec<&str> = host.split('.').collect();
-    let label_ok = |l: &&str| {
-        (1..=63).contains(&l.len())
-            && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-            && !l.starts_with('-')
-            && !l.ends_with('-')
-    };
-    if labels.len() < 2 || !labels.iter().all(label_ok) {
+    if labels.len() < 2 || !labels.iter().all(|l| is_label(l)) {
         return None;
     }
     // `10.0.0.1` has digits only in its last label: it is an address.
@@ -79,31 +89,147 @@ pub fn normalize_hostname(input: &str) -> Option<String> {
     (!internal).then_some(host)
 }
 
-/// Checks `hostname`; `server_addresses` are those of the project's server.
+/// The names of a list typed by a user: split on commas, spaces and new
+/// lines, lowercase, each once, in their order.
+pub fn parse_list(input: &str) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for name in input.split(|c: char| c == ',' || c.is_whitespace()) {
+        let name = name.to_ascii_lowercase();
+        if !name.is_empty() && !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
+}
+
+/// A name of a list as stored, or why it cannot be. Either a public domain
+/// name (`normalize_hostname`), or a wildcard: `*` as the whole leftmost
+/// label, above such a name that is not a public suffix (`*.example.com`,
+/// never `*.com` nor `*.co.uk`).
+pub fn validate(name: &str) -> Result<String, DomainRefusalReason> {
+    let name = name.trim().to_ascii_lowercase();
+    if !name.contains('*') {
+        return normalize_hostname(&name).ok_or(DomainRefusalReason::Invalid);
+    }
+    if name == "*" {
+        return Err(DomainRefusalReason::WildcardTooBroad);
+    }
+    let Some(base) = name.strip_prefix("*.").filter(|b| !b.contains('*')) else {
+        return Err(DomainRefusalReason::WildcardMisplaced);
+    };
+    if name.len() > 253 {
+        return Err(DomainRefusalReason::Invalid);
+    }
+    let Some(base) = normalize_hostname(base) else {
+        // `*.com`: a top-level domain on its own.
+        let top_level = is_label(base)
+            && !base.bytes().all(|b| b.is_ascii_digit())
+            && !INTERNAL.contains(&base);
+        return Err(if top_level {
+            DomainRefusalReason::WildcardTooBroad
+        } else {
+            DomainRefusalReason::Invalid
+        });
+    };
+    // No registrable domain: the name is a public suffix (`co.uk`, `github.io`).
+    if psl::domain(base.as_bytes()).is_none() {
+        return Err(DomainRefusalReason::WildcardTooBroad);
+    }
+    Ok(format!("*.{base}"))
+}
+
+/// The name under a wildcard (`example.com` for `*.example.com`).
+pub fn wildcard_base(hostname: &str) -> Option<&str> {
+    hostname.strip_prefix("*.")
+}
+
+/// The wildcard that covers `hostname`, one label deep: `*.example.com` for
+/// `a.example.com` (not for `example.com` nor `a.b.example.com`); none for a
+/// wildcard.
+pub fn covering_wildcard(hostname: &str) -> Option<String> {
+    if wildcard_base(hostname).is_some() {
+        return None;
+    }
+    let (_, parent) = hostname.split_once('.')?;
+    Some(format!("*.{parent}"))
+}
+
+/// The name a check looks up for `hostname`: a random one right below a
+/// wildcard (`hinoko-check-1a2b3c4d.example.com`), none for a plain name.
+pub fn probe_name(hostname: &str) -> Option<String> {
+    let base = wildcard_base(hostname)?;
+    Some(format!(
+        "{PROBE_PREFIX}{:08x}.{base}",
+        rand::random::<u32>()
+    ))
+}
+
+/// Checks `hostname`; `server_addresses` are those of the project's server. A
+/// wildcard is checked through a random name it covers.
 pub async fn check(hostname: &str, server_addresses: &[IpAddr]) -> DomainCheck {
     let checked_at = Utc::now();
-    let (addresses, dns_error) = resolve(hostname).await;
+    let probe = probe_name(hostname);
+    let name = probe.as_deref().unwrap_or(hostname);
+    let (addresses, dns_error) = resolve(name).await;
     let points_to_server = (!addresses.is_empty() && !server_addresses.is_empty())
         .then(|| addresses.iter().any(|a| server_addresses.contains(a)));
     let (https, certificate) = if addresses.is_empty() {
         (None, None)
     } else {
-        let (https, certificate) = probe(hostname, &addresses).await;
+        let (https, certificate) = probe_https(name, &addresses).await;
         (Some(https), certificate)
     };
     DomainCheck {
         checked_at,
+        probe,
         addresses: addresses.iter().map(ToString::to_string).collect(),
         points_to_server,
         dns_error,
         https,
         certificate,
+        port: None,
+    }
+}
+
+/// What the server does with `port`: whether something listens on it among
+/// the TCP sockets its agent reported (`None` while it reported none), and the
+/// running container publishing it, if any. Docker can publish a port without
+/// a listening socket on the host (no userland proxy): the container counts.
+pub fn port_check(
+    port: u16,
+    listening: Option<&[ListeningPort]>,
+    containers: &[ContainerInfo],
+) -> PortCheck {
+    let container = containers
+        .iter()
+        .find(|c| {
+            c.state == ContainerState::Running
+                && c.ports
+                    .iter()
+                    .any(|p| p.public == Some(port) && p.protocol == "tcp")
+        })
+        .map(|c| c.name.clone());
+    // An empty list means the agent could not read the host's sockets.
+    let socket = listening.filter(|l| !l.is_empty()).map(|l| {
+        l.iter()
+            .any(|s| s.protocol == TransportProtocol::Tcp && s.port == port)
+    });
+    PortCheck {
+        port,
+        listening: if container.is_some() {
+            Some(true)
+        } else {
+            socket
+        },
+        container,
     }
 }
 
 /// How a check's findings add up: the status and everything that is wrong.
+/// `port` is the domain's port now: a check made for another one says nothing about it.
 pub fn evaluate(
     check: Option<&DomainCheck>,
+    port: Option<u16>,
     now: DateTime<Utc>,
 ) -> (DomainStatus, Vec<DomainProblem>) {
     let Some(check) = check else {
@@ -127,6 +253,12 @@ pub fn evaluate(
     }
     if check.points_to_server == Some(false) {
         attention.push(DomainProblem::NotPointingToServer);
+    }
+    if let Some(found) = &check.port
+        && Some(found.port) == port
+        && found.listening == Some(false)
+    {
+        attention.push(DomainProblem::PortNotListening);
     }
     let status = if !down.is_empty() {
         DomainStatus::Down
@@ -180,7 +312,10 @@ fn dns_problem(message: &str) -> DomainProblem {
 // ------------------------------------------------------------ HTTPS and TLS
 
 /// Connects to the first address that answers, then asks `GET /`.
-async fn probe(hostname: &str, addresses: &[IpAddr]) -> (HttpsCheck, Option<CertificateInfo>) {
+async fn probe_https(
+    hostname: &str,
+    addresses: &[IpAddr],
+) -> (HttpsCheck, Option<CertificateInfo>) {
     let mut problem = DomainProblem::ConnectFailed;
     for addr in addresses.iter().take(MAX_ADDRESSES) {
         let started = Instant::now();
@@ -432,6 +567,7 @@ mod tests {
     ) -> DomainCheck {
         let mut check = DomainCheck {
             checked_at: at(0),
+            probe: None,
             addresses: vec!["203.0.113.5".into()],
             points_to_server: Some(true),
             dns_error: None,
@@ -447,9 +583,198 @@ mod tests {
                 valid: true,
                 error: None,
             }),
+            port: None,
         };
         tweak(&mut check);
         check
+    }
+
+    #[test]
+    fn splits_a_list_on_commas_spaces_and_new_lines() {
+        assert_eq!(
+            parse_list("Exemple.com, *.exemple.com exemple.fr\ntest.exemple.fr"),
+            [
+                "exemple.com",
+                "*.exemple.com",
+                "exemple.fr",
+                "test.exemple.fr"
+            ]
+        );
+        assert_eq!(
+            parse_list(" a.example.com,,\r\n\tb.example.com ,A.EXAMPLE.COM "),
+            ["a.example.com", "b.example.com"],
+            "trimmed, lowercase, each once"
+        );
+        assert!(parse_list(" ,\n ").is_empty());
+    }
+
+    #[test]
+    fn accepts_a_wildcard_above_a_registrable_name() {
+        for (name, stored) in [
+            ("*.exemple.com", "*.exemple.com"),
+            ("*.Example.CO.UK", "*.example.co.uk"),
+            ("*.app.example.com", "*.app.example.com"),
+            ("exemple.fr", "exemple.fr"),
+        ] {
+            assert_eq!(validate(name), Ok(stored.into()), "{name}");
+        }
+    }
+
+    #[test]
+    fn refuses_misplaced_and_too_broad_wildcards() {
+        use DomainRefusalReason::*;
+        for (name, reason) in [
+            ("*.com", WildcardTooBroad),
+            ("*.co.uk", WildcardTooBroad),
+            ("*.github.io", WildcardTooBroad),
+            ("*", WildcardTooBroad),
+            ("a.*.exemple.com", WildcardMisplaced),
+            ("**.exemple.com", WildcardMisplaced),
+            ("*exemple.com", WildcardMisplaced),
+            ("*.*.exemple.com", WildcardMisplaced),
+            ("exemple.*", WildcardMisplaced),
+            ("*.", Invalid),
+            ("*.localhost", Invalid),
+            ("*.nas.local", Invalid),
+            ("*.10.0.0.1", Invalid),
+            ("*.1", Invalid),
+            ("https://exemple.com", Invalid),
+            ("exemple", Invalid),
+        ] {
+            assert_eq!(validate(name), Err(reason), "{name}");
+        }
+        let long = format!("*.{}.com", "a.".repeat(125));
+        assert_eq!(validate(&long), Err(Invalid), "longer than 253");
+    }
+
+    #[test]
+    fn a_wildcard_covers_one_label_below_it() {
+        assert_eq!(
+            covering_wildcard("a.exemple.com").as_deref(),
+            Some("*.exemple.com")
+        );
+        assert_eq!(
+            covering_wildcard("a.b.exemple.com").as_deref(),
+            Some("*.b.exemple.com"),
+            "not *.exemple.com"
+        );
+        assert_eq!(
+            covering_wildcard("exemple.com").as_deref(),
+            Some("*.com"),
+            "a wildcard that cannot exist"
+        );
+        assert_eq!(covering_wildcard("*.exemple.com"), None);
+    }
+
+    #[test]
+    fn checks_a_wildcard_through_a_random_name_below_it() {
+        let probe = probe_name("*.exemple.com").unwrap();
+        let label = probe.strip_suffix(".exemple.com").unwrap();
+        let random = label.strip_prefix(PROBE_PREFIX).unwrap();
+        assert_eq!(random.len(), 8);
+        assert!(random.bytes().all(|b| b.is_ascii_hexdigit()));
+        assert_eq!(covering_wildcard(&probe).as_deref(), Some("*.exemple.com"));
+        assert_ne!(probe, probe_name("*.exemple.com").unwrap());
+        assert_eq!(probe_name("exemple.com"), None);
+    }
+
+    fn socket(protocol: TransportProtocol, port: u16) -> ListeningPort {
+        ListeningPort {
+            protocol,
+            address: "0.0.0.0".into(),
+            port,
+            process: None,
+            pid: None,
+        }
+    }
+
+    fn container(name: &str, state: ContainerState, public: u16) -> ContainerInfo {
+        ContainerInfo {
+            id: name.into(),
+            name: name.into(),
+            image: "nginx".into(),
+            state,
+            health: None,
+            exit_code: None,
+            ports: vec![hinoko_protocol::ContainerPort {
+                private: 80,
+                public: Some(public),
+                ip: Some("0.0.0.0".into()),
+                protocol: "tcp".into(),
+            }],
+            compose_project: None,
+            compose_service: None,
+            working_dir: None,
+            restart_count: 0,
+            created_at: at(0),
+            started_at: None,
+            finished_at: None,
+        }
+    }
+
+    #[test]
+    fn tells_whether_the_port_is_listened_on_and_by_which_container() {
+        let sockets = [
+            socket(TransportProtocol::Tcp, 22),
+            socket(TransportProtocol::Udp, 8080),
+        ];
+        let web = container("web-1", ContainerState::Running, 8443);
+        let stopped = container("old-1", ContainerState::Exited, 8080);
+
+        let nothing = port_check(8080, Some(&sockets), std::slice::from_ref(&stopped));
+        assert_eq!(
+            (nothing.listening, nothing.container),
+            (Some(false), None),
+            "UDP and stopped containers do not count"
+        );
+        let ssh = port_check(22, Some(&sockets), &[]);
+        assert_eq!((ssh.listening, ssh.container), (Some(true), None));
+        let published = port_check(8443, Some(&sockets), &[stopped, web]);
+        assert_eq!(
+            (published.listening, published.container.as_deref()),
+            (Some(true), Some("web-1"))
+        );
+        assert_eq!(port_check(8080, None, &[]).listening, None, "not reported");
+        assert_eq!(
+            port_check(8080, Some(&[]), &[]).listening,
+            None,
+            "unreadable"
+        );
+    }
+
+    #[test]
+    fn a_port_nothing_listens_on_needs_attention() {
+        let silent = check_with(Some(80), |c| {
+            c.port = Some(PortCheck {
+                port: 8080,
+                listening: Some(false),
+                container: None,
+            })
+        });
+        assert_eq!(
+            evaluate(Some(&silent), Some(8080), at(0)),
+            (
+                DomainStatus::Attention,
+                vec![DomainProblem::PortNotListening]
+            )
+        );
+        assert_eq!(
+            evaluate(Some(&silent), Some(3000), at(0)).0,
+            DomainStatus::Ok,
+            "checked for the port it had before"
+        );
+        assert_eq!(evaluate(Some(&silent), None, at(0)).0, DomainStatus::Ok);
+        let unknown = check_with(Some(80), |c| {
+            c.port = Some(PortCheck {
+                port: 8080,
+                listening: None,
+                container: None,
+            })
+        });
+        assert_eq!(
+            evaluate(Some(&unknown), Some(8080), at(0)).0,
+            DomainStatus::Ok
+        );
     }
 
     #[test]
@@ -505,31 +830,34 @@ mod tests {
 
     #[test]
     fn an_unchecked_domain_is_pending() {
-        assert_eq!(evaluate(None, at(0)), (DomainStatus::Pending, vec![]));
+        assert_eq!(evaluate(None, None, at(0)), (DomainStatus::Pending, vec![]));
     }
 
     #[test]
     fn a_healthy_domain_is_ok() {
         let check = check_with(Some(80), |_| {});
-        assert_eq!(evaluate(Some(&check), at(0)), (DomainStatus::Ok, vec![]));
+        assert_eq!(
+            evaluate(Some(&check), None, at(0)),
+            (DomainStatus::Ok, vec![])
+        );
     }
 
     #[test]
     fn a_certificate_expiring_within_14_days_needs_attention() {
         let soon = check_with(Some(13), |_| {});
         assert_eq!(
-            evaluate(Some(&soon), at(0)),
+            evaluate(Some(&soon), None, at(0)),
             (DomainStatus::Attention, vec![DomainProblem::CertExpiring])
         );
         let later = check_with(Some(15), |_| {});
-        assert_eq!(evaluate(Some(&later), at(0)).0, DomainStatus::Ok);
+        assert_eq!(evaluate(Some(&later), None, at(0)).0, DomainStatus::Ok);
     }
 
     #[test]
     fn a_name_pointing_elsewhere_needs_attention() {
         let check = check_with(Some(80), |c| c.points_to_server = Some(false));
         assert_eq!(
-            evaluate(Some(&check), at(0)),
+            evaluate(Some(&check), None, at(0)),
             (
                 DomainStatus::Attention,
                 vec![DomainProblem::NotPointingToServer]
@@ -537,7 +865,7 @@ mod tests {
         );
         // Unknown server addresses are not a problem.
         let unknown = check_with(Some(80), |c| c.points_to_server = None);
-        assert_eq!(evaluate(Some(&unknown), at(0)).0, DomainStatus::Ok);
+        assert_eq!(evaluate(Some(&unknown), None, at(0)).0, DomainStatus::Ok);
     }
 
     #[test]
@@ -549,7 +877,7 @@ mod tests {
             c.https = None;
         });
         assert_eq!(
-            evaluate(Some(&no_dns), at(0)),
+            evaluate(Some(&no_dns), None, at(0)),
             (DomainStatus::Down, vec![DomainProblem::DnsNotFound])
         );
         let refused = check_with(None, |c| {
@@ -560,12 +888,12 @@ mod tests {
             });
         });
         assert_eq!(
-            evaluate(Some(&refused), at(0)),
+            evaluate(Some(&refused), None, at(0)),
             (DomainStatus::Down, vec![DomainProblem::ConnectFailed])
         );
         let broken = check_with(Some(80), |c| c.https.as_mut().unwrap().status = Some(502));
         assert_eq!(
-            evaluate(Some(&broken), at(0)),
+            evaluate(Some(&broken), None, at(0)),
             (DomainStatus::Down, vec![DomainProblem::ServerError])
         );
         // A 404 or a redirect is an answer.
@@ -573,7 +901,7 @@ mod tests {
             let answered = check_with(Some(80), |c| {
                 c.https.as_mut().unwrap().status = Some(status)
             });
-            assert_eq!(evaluate(Some(&answered), at(0)).0, DomainStatus::Ok);
+            assert_eq!(evaluate(Some(&answered), None, at(0)).0, DomainStatus::Ok);
         }
     }
 
@@ -586,7 +914,7 @@ mod tests {
             c.points_to_server = Some(false);
         });
         assert_eq!(
-            evaluate(Some(&check), at(0)),
+            evaluate(Some(&check), None, at(0)),
             (
                 DomainStatus::Down,
                 vec![

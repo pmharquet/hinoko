@@ -1,4 +1,4 @@
-import { ArchiveRestore, CheckCircle2, CircleAlert, Database, Globe, FolderMinus, FolderPlus, GitBranch, LogOut, Pencil, Play, Power, PowerOff, Rocket, RotateCw, Route, ServerCog, ShieldAlert, Square, SquareTerminal, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
+import { ArchiveRestore, CheckCircle2, CircleAlert, Database, Globe, FolderMinus, FolderPlus, GitBranch, LogOut, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCw, Route, ServerCog, ShieldAlert, Square, SquareTerminal, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import type { ActivityEntry, ActivityKind, BackupError } from '../api/types'
 import i18n from '../i18n'
@@ -15,6 +15,9 @@ interface KindView {
 
 /** Why a backup or restore failed, from its `error`. */
 const backupError = (entry: ActivityEntry, t: TFunction) => (entry.details.error ? t(`backups.error.${entry.details.error as BackupError}`) : undefined)
+
+/** A domain's port in an entry: `port 8080`, or none. */
+const port = (value: string | undefined, t: TFunction) => (value ? t('activity.detail.port', { port: value }) : t('activity.detail.noPort'))
 
 const change = (entry: ActivityEntry) => {
   const { from, to } = entry.details
@@ -41,6 +44,13 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
   domain_down: { icon: Globe, tone: 'panne', detail: (e) => e.details.domain },
   domain_up: { icon: Globe, tone: 'ok', detail: (e) => e.details.domain },
   domain_cert_expiring: { icon: ShieldAlert, tone: 'attention', detail: (e) => e.details.domain },
+  domain_added: { icon: Globe, tone: 'veille', detail: (e, t) => (e.details.port ? `${e.details.domain} · ${port(e.details.port, t)}` : e.details.domain) },
+  domain_removed: { icon: Globe, tone: 'attention', detail: (e) => e.details.domain },
+  domain_port_changed: {
+    icon: Plug,
+    tone: 'veille',
+    detail: (e, t) => t('activity.detail.portChange', { domain: e.details.domain, from: port(e.details.from, t), to: port(e.details.to, t) }),
+  },
   session_revoked: { icon: LogOut, tone: 'attention', detail: (e) => (e.details.device ? `${e.details.username} · ${e.details.device}` : e.details.username) },
   sign_ins_throttled: { icon: ShieldAlert, tone: 'panne', detail: (e) => e.details.client },
   member_added: { icon: UserPlus, tone: 'veille', detail: (e) => e.details.username },

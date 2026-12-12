@@ -3,4 +3,4 @@
 /**
  * Why a domain is not simply ok.
  */
-export type DomainProblem = "dns_not_found" | "dns_timeout" | "dns_failed" | "connect_failed" | "connect_timeout" | "tls_failed" | "cert_invalid" | "request_timeout" | "request_failed" | "server_error" | "not_pointing_to_server" | "cert_expiring";
+export type DomainProblem = "dns_not_found" | "dns_timeout" | "dns_failed" | "connect_failed" | "connect_timeout" | "tls_failed" | "cert_invalid" | "request_timeout" | "request_failed" | "server_error" | "not_pointing_to_server" | "cert_expiring" | "port_not_listening";

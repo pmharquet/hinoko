@@ -173,6 +173,9 @@
       "domain_down": "域名无法访问",
       "domain_up": "域名已恢复访问",
       "domain_cert_expiring": "证书即将到期",
+      "domain_added": "已添加域名",
+      "domain_removed": "已移除域名",
+      "domain_port_changed": "已更改域名端口",
       "terminal_opened": "已打开终端",
       "container_started": "容器已启动",
       "container_stopped": "容器已停止",
@@ -187,7 +190,10 @@
       "target": "切换到 {{target}}",
       "trackBranch": "跟踪分支",
       "trackRelease": "跟踪发布版本 {{pattern}}",
-      "restarts_other": "重启 {{count}} 次"
+      "restarts_other": "重启 {{count}} 次",
+      "port": "端口 {{port}}",
+      "noPort": "无端口",
+      "portChange": "{{domain}} · {{from}} → {{to}}"
     }
   },
   "projects": {
@@ -670,7 +676,8 @@
     "request_failed": "无法读取网站的响应。",
     "server_error": "网站返回了服务器错误（5xx）。",
     "not_pointing_to_server": "该域名没有指向项目所在的服务器。",
-    "cert_expiring": "证书将在 14 天内到期。"
+    "cert_expiring": "证书将在 14 天内到期。",
+    "port_not_listening": "服务器上没有程序监听端口 {{port}}。"
   },
   "domains": {
     "title": "域名",

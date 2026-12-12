@@ -1152,7 +1152,8 @@ pub enum LiveEvent {
 /// - `ProjectTrackChanged`: `track` (`branch` or the release pattern);
 /// - containers: `container` (names, comma-separated, when a whole project is
 ///   restarted); `ContainerAutoRestarted` adds `count`, the restarts it tells of;
-/// - domain kinds: `domain` (the host name).
+/// - domain kinds: `domain` (the host name); `DomainAdded` adds `port` when
+///   it has one, `DomainPortChanged` `from` and `to` (each absent for none).
 /// - backups: `size` in bytes on success, `trigger` (`manual` or `scheduled`),
 ///   `error` on failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -1174,6 +1175,9 @@ pub enum ActivityKind {
     DomainDown,
     DomainUp,
     DomainCertExpiring,
+    DomainAdded,
+    DomainRemoved,
+    DomainPortChanged,
     SessionRevoked,
     SignInsThrottled,
     MemberAdded,
@@ -1211,6 +1215,9 @@ impl ActivityKind {
             Self::DomainDown => "domain_down",
             Self::DomainUp => "domain_up",
             Self::DomainCertExpiring => "domain_cert_expiring",
+            Self::DomainAdded => "domain_added",
+            Self::DomainRemoved => "domain_removed",
+            Self::DomainPortChanged => "domain_port_changed",
             Self::SessionRevoked => "session_revoked",
             Self::SignInsThrottled => "sign_ins_throttled",
             Self::MemberAdded => "member_added",
@@ -1561,11 +1568,62 @@ pub struct ServerNetwork {
     pub facts: NetworkFacts,
 }
 
-/// Body of `POST /api/projects/{id}/domains`.
+/// Body of `POST /api/projects/{id}/domains`: added all together, or none.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
-pub struct NewDomain {
+pub struct NewDomains {
+    /// One or more names, separated by commas, spaces or new lines.
+    /// `*.example.com` covers every name one label below `example.com`.
+    #[serde(alias = "hostname")]
+    pub hostnames: String,
+    /// The port of the project's server they all lead to.
+    #[serde(default)]
+    pub port: Option<u16>,
+}
+
+/// Body of `PUT /api/domains/{id}/port`; none to clear it.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DomainPort {
+    pub port: Option<u16>,
+}
+
+/// Answer (422) to a `POST /api/projects/{id}/domains` of which a name was
+/// refused: nothing was added.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DomainsRefused {
+    /// Always `domains_refused`.
+    pub error: String,
+    /// Each refused name, in the order of the list.
+    pub refused: Vec<DomainRefusal>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DomainRefusal {
+    /// The name as it was read from the list (lowercase).
     pub hostname: String,
+    pub reason: DomainRefusalReason,
+    /// The project that already has the name (`taken`).
+    pub project_id: Option<Uuid>,
+}
+
+/// Why a name of a list of domains was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum DomainRefusalReason {
+    /// Not a public domain name.
+    Invalid,
+    /// A `*` other than the whole leftmost label (`a.*.example.com`, `*example.com`).
+    WildcardMisplaced,
+    /// A wildcard right above a public suffix (`*.com`, `*.co.uk`).
+    WildcardTooBroad,
+    /// A project already has this name.
+    Taken,
+    /// Over the most domains a project can have.
+    TooMany,
 }
 
 /// A domain of a project and the result of its last check.
@@ -1574,14 +1632,44 @@ pub struct NewDomain {
 pub struct DomainSummary {
     pub id: Uuid,
     pub project_id: Uuid,
+    /// A name, or a wildcard (`*.example.com`) covering every name one label below.
     pub hostname: String,
     /// The domain shown under the project's name.
     pub primary: bool,
+    /// The port of the project's server it leads to: the entry point it is for.
+    pub port: Option<u16>,
     pub created_at: DateTime<Utc>,
     pub status: DomainStatus,
     /// What is wrong, when `status` is not ok.
     pub problems: Vec<DomainProblem>,
     pub check: Option<DomainCheck>,
+    /// The domains of any project that cover the same names: a wildcard and
+    /// a name right below it. Warnings, they leave `status` as it is.
+    pub overlaps: Vec<DomainOverlap>,
+}
+
+/// Another domain covering names of this one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DomainOverlap {
+    pub kind: OverlapKind,
+    /// The other domain.
+    pub domain_id: Uuid,
+    pub hostname: String,
+    pub project_id: Uuid,
+    pub port: Option<u16>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum OverlapKind {
+    /// A wildcard and a name it covers lead to two projects or ports: for
+    /// that name, the exact one wins. On both domains.
+    Overlap,
+    /// On a name only: the wildcard covering it leads to the same project and
+    /// port, so the name adds nothing.
+    Redundant,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -1619,6 +1707,8 @@ pub enum DomainProblem {
     NotPointingToServer,
     /// Attention: the certificate expires within 14 days.
     CertExpiring,
+    /// Attention: nothing listens on the domain's port on the server.
+    PortNotListening,
 }
 
 /// What one check of a domain found.
@@ -1626,6 +1716,9 @@ pub enum DomainProblem {
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct DomainCheck {
     pub checked_at: DateTime<Utc>,
+    /// The name looked up in place of a wildcard: a random one right below it.
+    #[serde(default)]
+    pub probe: Option<String>,
     /// The A and AAAA records.
     pub addresses: Vec<String>,
     /// Whether one of them is an address of the project's server; unknown when the server's addresses are.
@@ -1635,6 +1728,20 @@ pub struct DomainCheck {
     /// The HTTPS request; absent when the name has no address.
     pub https: Option<HttpsCheck>,
     pub certificate: Option<CertificateInfo>,
+    /// The domain's port on the server, when it has one.
+    #[serde(default)]
+    pub port: Option<PortCheck>,
+}
+
+/// What the server does with a domain's port.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct PortCheck {
+    pub port: u16,
+    /// Something listens on it (TCP); unknown until the server reported its network.
+    pub listening: Option<bool>,
+    /// The running container that publishes it, when Docker says one does.
+    pub container: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

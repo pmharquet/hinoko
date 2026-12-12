@@ -178,6 +178,9 @@
       "domain_down": "Domain down",
       "domain_up": "Domain back up",
       "domain_cert_expiring": "Certificate expiring",
+      "domain_added": "Domain added",
+      "domain_removed": "Domain removed",
+      "domain_port_changed": "Domain port changed",
       "terminal_opened": "Terminal opened",
       "container_started": "Container started",
       "container_stopped": "Container stopped",
@@ -193,7 +196,10 @@
       "trackBranch": "follows the branch",
       "trackRelease": "follows releases {{pattern}}",
       "restarts_one": "{{count}} restart",
-      "restarts_other": "{{count}} restarts"
+      "restarts_other": "{{count}} restarts",
+      "port": "port {{port}}",
+      "noPort": "no port",
+      "portChange": "{{domain}} · {{from}} → {{to}}"
     }
   },
   "projects": {
@@ -686,7 +692,8 @@
     "request_failed": "The site’s answer couldn’t be read.",
     "server_error": "The site answered with a server error (5xx).",
     "not_pointing_to_server": "The name points somewhere other than the project’s server.",
-    "cert_expiring": "The certificate expires within 14 days."
+    "cert_expiring": "The certificate expires within 14 days.",
+    "port_not_listening": "Nothing listens on port {{port}} on the server."
   },
   "domains": {
     "title": "Domains",

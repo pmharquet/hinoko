@@ -2,11 +2,16 @@
 import type { CertificateInfo } from "./CertificateInfo";
 import type { DomainProblem } from "./DomainProblem";
 import type { HttpsCheck } from "./HttpsCheck";
+import type { PortCheck } from "./PortCheck";
 
 /**
  * What one check of a domain found.
  */
 export type DomainCheck = { checked_at: string, 
+/**
+ * The name looked up in place of a wildcard: a random one right below it.
+ */
+probe: string | null, 
 /**
  * The A and AAAA records.
  */
@@ -22,4 +27,8 @@ dns_error: DomainProblem | null,
 /**
  * The HTTPS request; absent when the name has no address.
  */
-https: HttpsCheck | null, certificate: CertificateInfo | null, };
+https: HttpsCheck | null, certificate: CertificateInfo | null, 
+/**
+ * The domain's port on the server, when it has one.
+ */
+port: PortCheck | null, };
