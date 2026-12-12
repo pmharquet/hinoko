@@ -1,15 +1,15 @@
 import { useNavigate } from '@tanstack/react-router'
-import { Ellipsis, FolderOpen, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { Ellipsis, FolderOpen, Pencil, Trash2 } from 'lucide-react'
+import { type FormEvent, useId, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import { useRemoveProject } from '../api/projects'
+import { useRemoveProject, useRenameProject } from '../api/projects'
 import type { ProjectSummary } from '../api/types'
 import { Dialog } from '../components/Dialog'
 import { Menu } from '../components/Dropdown'
 import { useApiError } from '../lib/apiError'
-import { SECONDARY } from '../lib/styles'
+import { BUTTON, DANGER, FIELD, SECONDARY } from '../lib/styles'
 
-/** The "…" menu of a project: open it, or stop tracking it. */
+/** The "…" menu of a project: open it, rename it, or stop tracking it. */
 export function ProjectMenu({
   project,
   open = true,
@@ -25,7 +25,7 @@ export function ProjectMenu({
 }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const [confirming, setConfirming] = useState(false)
+  const [action, setAction] = useState<'rename' | 'remove' | null>(null)
   const items = [
     ...(open
       ? [
@@ -38,10 +38,16 @@ export function ProjectMenu({
         ]
       : []),
     {
+      id: 'rename',
+      label: t('projects.rename'),
+      icon: <Pencil className="size-[14px]" strokeWidth={1.75} />,
+      onSelect: () => setAction('rename'),
+    },
+    {
       id: 'remove',
       label: t('projects.remove'),
       icon: <Trash2 className="size-[14px]" strokeWidth={1.75} />,
-      onSelect: () => setConfirming(true),
+      onSelect: () => setAction('remove'),
     },
   ]
   return (
@@ -49,8 +55,54 @@ export function ProjectMenu({
       <Menu label={t('projects.menu', { name: project.name })} items={items} className={`size-7 text-muted hover:text-fg ${className}`}>
         <Ellipsis className="size-[15px]" />
       </Menu>
-      {confirming && <RemoveDialog project={project} onClose={() => setConfirming(false)} onRemoved={onRemoved} />}
+      {action === 'rename' && <RenameDialog project={project} onClose={() => setAction(null)} />}
+      {action === 'remove' && <RemoveDialog project={project} onClose={() => setAction(null)} onRemoved={onRemoved} />}
     </>
+  )
+}
+
+function RenameDialog({ project, onClose }: { project: ProjectSummary; onClose: () => void }) {
+  const { t } = useTranslation()
+  const errorText = useApiError()
+  const fieldId = useId()
+  const [name, setName] = useState(project.name)
+  const rename = useRenameProject(project.id)
+  const changed = name.trim() && name.trim() !== project.name
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    if (changed) rename.mutate({ name: name.trim() }, { onSuccess: onClose })
+  }
+
+  return (
+    <Dialog title={t('projects.renameTitle')} onClose={onClose} className="max-w-[460px]">
+      <form onSubmit={submit} className="flex flex-col gap-3">
+        <label htmlFor={fieldId} className="text-[12px] text-muted">
+          {t('addProject.name')}
+        </label>
+        <input
+          id={fieldId}
+          className={FIELD}
+          value={name}
+          maxLength={100}
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(e) => {
+            setName(e.target.value)
+            rename.reset()
+          }}
+        />
+        <p className="text-[11.5px] text-muted">{t('projects.renameHint', { path: project.path })}</p>
+        {rename.isError && (
+          <p role="alert" className="text-panne">
+            {errorText(rename.error)}
+          </p>
+        )}
+        <button type="submit" className={`${BUTTON} mt-1`} disabled={!changed || rename.isPending}>
+          {t('common.save')}
+        </button>
+      </form>
+    </Dialog>
   )
 }
 
@@ -71,7 +123,7 @@ function RemoveDialog({ project, onClose, onRemoved }: { project: ProjectSummary
           <button
             type="button"
             disabled={remove.isPending}
-            className="rounded-md bg-panne px-3 py-[6px] text-[12px] font-medium text-bg disabled:opacity-50"
+            className={DANGER}
             // Not `mutate`'s own callbacks: removing the project from the cache
             // unmounts this dialog before they would run.
             onClick={() =>

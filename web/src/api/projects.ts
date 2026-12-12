@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { request } from './auth'
-import type { CloneProject, CommitInfo, DirListing, NewProject, ProjectSummary } from './types'
+import type { CloneProject, CommitInfo, DirListing, NewProject, ProjectSummary, RenameProject } from './types'
 
 export const projectsKey = ['projects'] as const
 
@@ -51,6 +51,16 @@ function useSaveProject<T>(path: string) {
 
 export const useAddProject = () => useSaveProject<NewProject>('/api/projects')
 export const useCloneProject = () => useSaveProject<CloneProject>('/api/projects/clone')
+
+/** Changes the name shown in hinoko; the folder on the server keeps its name. */
+export function useRenameProject(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: RenameProject) => request<ProjectSummary>(`/api/projects/${id}`, json('PATCH', body)),
+    onSuccess: (project) =>
+      queryClient.setQueryData<ProjectSummary[]>(projectsKey, (projects) => projects?.map((p) => (p.id === project.id ? project : p))),
+  })
+}
 
 /** Stops tracking a project; its files stay on the server. */
 export function useRemoveProject() {

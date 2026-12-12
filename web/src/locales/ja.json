@@ -13,7 +13,8 @@
     "download": "ダウンロード",
     "copy": "コピー",
     "copied": "コピーしました",
-    "copyNamed": "{{name}} をコピー"
+    "copyNamed": "{{name}} をコピー",
+    "save": "保存"
   },
   "language": {
     "label": "言語",
@@ -146,7 +147,10 @@
     "detached": "デタッチされた HEAD",
     "cloningHint": "クローンが完了すると、ここにリポジトリが表示されます。",
     "back": "すべてのプロジェクト",
-    "notFound": "このプロジェクトは存在しないか、削除されました。"
+    "notFound": "このプロジェクトは存在しないか、削除されました。",
+    "rename": "名前を変更",
+    "renameTitle": "プロジェクト名を変更",
+    "renameHint": "変わるのは hinoko での表示名だけです。サーバー上のフォルダーは {{path}} のままです。"
   },
   "noServers": {
     "title": "サーバーはまだありません",
@@ -287,7 +291,6 @@
     "rename": "名前を変更",
     "renameTitle": "サーバー名を変更",
     "renameHint": "エージェントの接続とトークンはそのままです。サーバー側の変更は不要です。",
-    "save": "保存",
     "rotate": "新しいトークン",
     "rotateTitle": "{{name}} のトークンを置き換えますか？",
     "rotatedTitle": "{{name}} の新しいトークン",

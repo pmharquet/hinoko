@@ -13,7 +13,8 @@
     "download": "Baixar",
     "copy": "Copiar",
     "copied": "Copiado",
-    "copyNamed": "Copiar {{name}}"
+    "copyNamed": "Copiar {{name}}",
+    "save": "Salvar"
   },
   "language": {
     "label": "Idioma",
@@ -150,7 +151,10 @@
     "detached": "HEAD desanexado",
     "cloningHint": "O repositório vai aparecer aqui quando terminar de ser clonado.",
     "back": "Todos os projetos",
-    "notFound": "Este projeto não existe ou foi removido."
+    "notFound": "Este projeto não existe ou foi removido.",
+    "rename": "Renomear",
+    "renameTitle": "Renomear o projeto",
+    "renameHint": "Só o nome exibido no hinoko muda: a pasta continua sendo {{path}} no servidor."
   },
   "noServers": {
     "title": "Nenhum servidor ainda",
@@ -292,7 +296,6 @@
     "rename": "Renomear",
     "renameTitle": "Renomear o servidor",
     "renameHint": "O agente mantém a conexão e o token: não é preciso mudar nada no servidor.",
-    "save": "Salvar",
     "rotate": "Novo token",
     "rotateTitle": "Substituir o token de {{name}}?",
     "rotatedTitle": "Novo token para {{name}}",

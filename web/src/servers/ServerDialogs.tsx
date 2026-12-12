@@ -48,7 +48,7 @@ export function RenameServerDialog({ server, onClose }: { server: ServerSummary;
           </p>
         )}
         <button type="submit" className={`${BUTTON} mt-1`} disabled={!changed || rename.isPending}>
-          {t('servers.save')}
+          {t('common.save')}
         </button>
       </form>
     </Dialog>

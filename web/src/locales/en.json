@@ -13,7 +13,8 @@
     "download": "Download",
     "copy": "Copy",
     "copied": "Copied",
-    "copyNamed": "Copy {{name}}"
+    "copyNamed": "Copy {{name}}",
+    "save": "Save"
   },
   "language": {
     "label": "Language",
@@ -150,7 +151,10 @@
     "detached": "Detached HEAD",
     "cloningHint": "The repository will show up here once it’s cloned.",
     "back": "All projects",
-    "notFound": "This project doesn’t exist, or it was removed."
+    "notFound": "This project doesn’t exist, or it was removed.",
+    "rename": "Rename",
+    "renameTitle": "Rename the project",
+    "renameHint": "Only the name shown in hinoko changes: the folder stays {{path}} on the server."
   },
   "noServers": {
     "title": "No servers yet",
@@ -292,7 +296,6 @@
     "rename": "Rename",
     "renameTitle": "Rename the server",
     "renameHint": "The agent keeps its connection and token: nothing to change on the server.",
-    "save": "Save",
     "rotate": "New token",
     "rotateTitle": "Replace the token of {{name}}?",
     "rotatedTitle": "New token for {{name}}",

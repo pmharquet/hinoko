@@ -13,7 +13,8 @@
     "download": "Télécharger",
     "copy": "Copier",
     "copied": "Copié",
-    "copyNamed": "Copier {{name}}"
+    "copyNamed": "Copier {{name}}",
+    "save": "Enregistrer"
   },
   "language": {
     "label": "Langue",
@@ -150,7 +151,10 @@
     "detached": "HEAD détachée",
     "cloningHint": "Le dépôt apparaîtra ici une fois cloné.",
     "back": "Tous les projets",
-    "notFound": "Ce projet n’existe pas, ou il a été retiré."
+    "notFound": "Ce projet n’existe pas, ou il a été retiré.",
+    "rename": "Renommer",
+    "renameTitle": "Renommer le projet",
+    "renameHint": "Seul le nom affiché dans hinoko change\u00a0: le dossier reste {{path}} sur le serveur."
   },
   "noServers": {
     "title": "Aucun serveur pour l’instant",
@@ -292,7 +296,6 @@
     "rename": "Renommer",
     "renameTitle": "Renommer le serveur",
     "renameHint": "L’agent garde sa connexion et son jeton\u00a0: rien à changer sur le serveur.",
-    "save": "Enregistrer",
     "rotate": "Nouveau jeton",
     "rotateTitle": "Remplacer le jeton de {{name}}\u00a0?",
     "rotatedTitle": "Nouveau jeton pour {{name}}",

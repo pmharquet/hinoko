@@ -13,7 +13,8 @@
     "download": "下载",
     "copy": "复制",
     "copied": "已复制",
-    "copyNamed": "复制 {{name}}"
+    "copyNamed": "复制 {{name}}",
+    "save": "保存"
   },
   "language": {
     "label": "语言",
@@ -146,7 +147,10 @@
     "detached": "分离的 HEAD",
     "cloningHint": "克隆完成后，仓库会显示在这里。",
     "back": "全部项目",
-    "notFound": "该项目不存在或已被移除。"
+    "notFound": "该项目不存在或已被移除。",
+    "rename": "重命名",
+    "renameTitle": "重命名项目",
+    "renameHint": "只会更改 hinoko 中显示的名称，服务器上的文件夹仍为 {{path}}。"
   },
   "noServers": {
     "title": "暂无服务器",
@@ -287,7 +291,6 @@
     "rename": "重命名",
     "renameTitle": "重命名服务器",
     "renameHint": "代理会保持连接和令牌不变，服务器上无需任何改动。",
-    "save": "保存",
     "rotate": "新令牌",
     "rotateTitle": "替换 {{name}} 的令牌？",
     "rotatedTitle": "{{name}} 的新令牌",
