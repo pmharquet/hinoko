@@ -1156,6 +1156,9 @@ mod tests {
             let mut header = Header::new_gnu();
             header.set_entry_type(*kind);
             header.set_mode(if kind.is_dir() { 0o755 } else { 0o644 });
+            header.set_uid(0);
+            header.set_gid(0);
+            header.set_mtime(0);
             let old = header.as_old_mut();
             old.name[..name.len()].copy_from_slice(name.as_bytes());
             let link = kind.is_symlink() || kind.is_hard_link();
