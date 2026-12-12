@@ -62,6 +62,7 @@ The agent maintains this list itself; it does not wait to be asked.
 
 - Create an issue for every bug the user reports, even when you fix it right away, and link it from the PR. Why: the user asked for it after a fix shipped without one. (#27)
 - Remove temporary worktrees as soon as their branch is pushed. Why: the user tests branches in the main checkout, and a branch held by a worktree cannot be checked out there.
+- Open every PR against `dev` with `Closes #N` for each issue it solves: never base a PR on another working branch, and when work is split into several PRs, split the issue too instead of writing `Part of #N`. Why: such PRs closed no issue and their branches were linked to none (#88, #91, #92). (#96)
 
 ## Translations
 
