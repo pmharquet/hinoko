@@ -55,7 +55,7 @@ pub async fn connect(
 }
 
 async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
-    let (server_id, install_dir, compose_project, has_gate) =
+    let (server_id, install_dir, compose_project, can) =
         match wait_hello(&mut socket, &state, &grant).await {
             Ok(hello) => hello,
             Err(err) => {
@@ -78,7 +78,7 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
         state.publish(LiveEvent::ServerOnline { server });
         activity::server_connected(&state, server_id).await;
     }
-    proxy::connected(&state, server_id, has_gate).await;
+    proxy::connected(&state, server_id, can).await;
 
     // The token is re-checked periodically so that a revocation or rotation
     // done from another process (the CLI) cuts this connection within seconds.
@@ -191,7 +191,7 @@ async fn wait_hello(
     socket: &mut WebSocket,
     state: &AppState,
     grant: &Grant,
-) -> anyhow::Result<(Uuid, Option<String>, Option<String>, bool)> {
+) -> anyhow::Result<(Uuid, Option<String>, Option<String>, proxy::Capabilities)> {
     let first = tokio::time::timeout(Duration::from_secs(10), socket.next())
         .await
         .map_err(|_| anyhow::anyhow!("no hello within 10 s"))?
@@ -208,8 +208,8 @@ async fn wait_hello(
             let server_id = db::upsert_server(&state.db, &grant.server_name, &hello).await?;
             // Only this hub's own agent can make its install the built-in
             // project: another server running hinoko is just another server.
-            let (install_dir, compose_project) = if state.is_local_agent(hello.local_key.as_deref())
-            {
+            let local = state.is_local_agent(hello.local_key.as_deref());
+            let (install_dir, compose_project) = if local {
                 (hello.install_dir, hello.compose_project)
             } else {
                 if hello.install_dir.is_some() {
@@ -217,7 +217,12 @@ async fn wait_hello(
                 }
                 (None, None)
             };
-            Ok((server_id, install_dir, compose_project, hello.gate))
+            let can = proxy::Capabilities {
+                gate: hello.gate,
+                tunnel: hello.tunnel,
+                local,
+            };
+            Ok((server_id, install_dir, compose_project, can))
         }
         _ => anyhow::bail!("message sent before hello"),
     }

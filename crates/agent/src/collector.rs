@@ -42,6 +42,7 @@ impl Collector {
             compose_project: None,
             local_key: None,
             gate: true,
+            tunnel: true,
         }
     }
 

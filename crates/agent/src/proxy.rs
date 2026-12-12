@@ -20,7 +20,11 @@
 //! (`gate`, on a socket in that folder) about each request but those of its
 //! open paths, and passes the user on in `X-Hinoko-User`, which no visitor
 //! can send. A closed one is treated as a name not routed: no certificate,
-//! no answer.
+//! no answer; unless it is served inside the hub's tunnel (`ProxyConfig::tunnel`):
+//! then it is served, with the hub's certificate, to the connections the hub
+//! relays alone. Those come with a PROXY protocol header saying who the
+//! visitor is, read only from the hub's address; anyone else asking for that
+//! name gets no certificate, and no answer.
 
 use std::{
     path::Path,
@@ -34,7 +38,7 @@ use std::{
 use hinoko_protocol::{
     AgentError, AgentMessage, AgentReply, ContainerState, GATE_CALLBACK, GATE_COOKIE,
     GATE_USER_HEADER, PortHolder, ProxyConfig, ProxyError, ProxyRoute, ProxyState, ProxyStatus,
-    RouteGate, TransportProtocol,
+    ProxyTunnel, RouteGate, TransportProtocol,
 };
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -59,6 +63,10 @@ const DATA_DIR: &str = "var/lib/hinoko/proxy";
 const MOUNTED_AT: &str = "/hinoko";
 /// Caddy's admin socket, relative to that folder.
 const ADMIN_SOCKET: &str = "admin/caddy.sock";
+/// The tag of the certificates of names served inside the hub's tunnel.
+const TUNNEL_TAG: &str = "hinoko-tunnel";
+/// A tag no certificate has: what visitors outside the tunnel get for them.
+const NO_CERTIFICATE_TAG: &str = "hinoko-none";
 /// The ports it listens on.
 pub const PORTS: Ports = Ports {
     http: 80,
@@ -233,10 +241,11 @@ impl Proxy {
                 None => stopped(),
             };
         }
+        let tunnel = config.tunnel.as_ref();
         let gated = config
             .routes
             .iter()
-            .any(|r| r.gate.as_ref().is_some_and(|g| !g.closed));
+            .any(|r| r.gate.is_some() && (!is_closed(r) || is_relayed(r, tunnel)));
         if gated {
             let dir = self.fs.root().join(DATA_DIR);
             if let Err(err) = self.gate.listen(&dir) {
@@ -245,7 +254,7 @@ impl Proxy {
                 });
             }
         }
-        let caddy = caddy_config(&config.routes, &PORTS);
+        let caddy = caddy_config(&config.routes, tunnel, &PORTS);
         match existing {
             Some(container) if !is_ours(&container) => failed(ProxyError::NameTaken),
             Some(container)
@@ -639,7 +648,7 @@ enum Load {
 
 /// Caddy's configuration: see the module's comment. `routes` come in the
 /// order they are matched, exact names first.
-pub fn caddy_config(routes: &[ProxyRoute], ports: &Ports) -> Value {
+pub fn caddy_config(routes: &[ProxyRoute], tunnel: Option<&ProxyTunnel>, ports: &Ports) -> Value {
     let (all_exact, all_wildcards): (Vec<&ProxyRoute>, Vec<&ProxyRoute>) =
         routes.iter().partition(|r| !r.hostname.starts_with("*."));
     // Closed routes are names not routed, but for a name they would cover.
@@ -662,38 +671,50 @@ pub fn caddy_config(routes: &[ProxyRoute], ports: &Ports) -> Value {
             "response": { "delete": ["Server", "Via"], "deferred": deferred },
         })
     };
+    let served = |r: &ProxyRoute, from: Option<&str>| {
+        let mut matcher = json!({ "host": [r.hostname] });
+        if let Some(subnet) = from {
+            matcher["remote_ip"] = json!({ "ranges": [subnet] });
+        }
+        let app = json!({
+            "handler": "reverse_proxy",
+            "upstreams": [{ "dial": format!("127.0.0.1:{}", r.port) }],
+        });
+        let handle = match &r.gate {
+            Some(gate) => gated(gate, app),
+            None => app,
+        };
+        json!({
+            "match": [matcher],
+            "handle": [
+                {
+                    "handler": "headers",
+                    // Only the gate says who the user is.
+                    "request": { "delete": [GATE_USER_HEADER] },
+                    "response": { "delete": ["Server", "Via"], "deferred": true },
+                },
+                handle,
+            ],
+            "terminal": true,
+        })
+    };
     let https_routes: Vec<Value> = all_exact
         .iter()
         .chain(&all_wildcards)
-        .map(|r| {
-            if is_closed(r) {
-                return json!({
-                    "match": [{ "host": [r.hostname] }],
-                    "handle": [abort_handler],
-                    "terminal": true,
-                });
+        .flat_map(|r| {
+            if !is_closed(r) {
+                return vec![served(r, None)];
             }
-            let app = json!({
-                "handler": "reverse_proxy",
-                "upstreams": [{ "dial": format!("127.0.0.1:{}", r.port) }],
-            });
-            let handle = match &r.gate {
-                Some(gate) => gated(gate, app),
-                None => app,
-            };
-            json!({
+            // Not even a wildcard below it answers for that name.
+            let closed = json!({
                 "match": [{ "host": [r.hostname] }],
-                "handle": [
-                    {
-                        "handler": "headers",
-                        // Only the gate says who the user is.
-                        "request": { "delete": [GATE_USER_HEADER] },
-                        "response": { "delete": ["Server", "Via"], "deferred": true },
-                    },
-                    handle,
-                ],
+                "handle": [abort_handler],
                 "terminal": true,
-            })
+            });
+            match tunnel.filter(|_| is_relayed(r, tunnel)) {
+                Some(tunnel) => vec![served(r, Some(&tunnel.subnet)), closed],
+                None => vec![closed],
+            }
         })
         .chain([abort.clone()])
         .collect();
@@ -725,10 +746,31 @@ pub fn caddy_config(routes: &[ProxyRoute], ports: &Ports) -> Value {
         // Matched to be dropped, not to get a certificate.
         automatic_https["skip"] = json!(closed_names);
     }
+    let relayed: Vec<&str> = closed
+        .iter()
+        .chain(&closed_wildcards)
+        .filter(|r| is_relayed(r, tunnel))
+        .map(|r| r.hostname.as_str())
+        .collect();
+    let policies = match tunnel.filter(|_| !relayed.is_empty()) {
+        Some(tunnel) => json!([
+            {
+                "match": { "sni": relayed, "remote_ip": { "ranges": [tunnel.subnet] } },
+                "certificate_selection": { "any_tag": [TUNNEL_TAG] },
+            },
+            // Anyone else asking for those names gets no certificate.
+            {
+                "match": { "sni": relayed },
+                "certificate_selection": { "any_tag": [NO_CERTIFICATE_TAG] },
+            },
+            {},
+        ]),
+        None => json!([{}]),
+    };
     let mut servers = json!({
         "https": {
             "listen": [format!(":{}", ports.https)],
-            "tls_connection_policies": [{}],
+            "tls_connection_policies": policies,
             // The redirects are the `http` server's, for routed names alone.
             "automatic_https": automatic_https,
             "routes": https_routes,
@@ -747,12 +789,33 @@ pub fn caddy_config(routes: &[ProxyRoute], ports: &Ports) -> Value {
             "routes": http_routes,
         },
     });
+    if let Some(tunnel) = tunnel.filter(|_| !relayed.is_empty()) {
+        // Who the visitor is, from the hub alone; others send TLS straight away.
+        servers["https"]["listener_wrappers"] = json!([
+            {
+                "wrapper": "proxy_protocol",
+                "timeout": "5s",
+                "allow": [format!("{}/32", tunnel.relay)],
+                "fallback_policy": "skip",
+            },
+            { "wrapper": "tls" },
+        ]);
+    }
 
     let mut tls = json!({});
     if !exact.is_empty() {
         // Named outright: a wildcard above them would otherwise take them.
         let names: Vec<&str> = exact.iter().map(|r| r.hostname.as_str()).collect();
         tls["certificates"] = json!({ "automate": names });
+    }
+    if let Some(tunnel) = tunnel.filter(|_| !relayed.is_empty()) {
+        let loaded: Vec<Value> = tunnel
+            .certificates
+            .iter()
+            .filter(|c| relayed.contains(&c.hostname.as_str()))
+            .map(|c| json!({ "certificate": c.certificate, "key": c.key, "tags": [TUNNEL_TAG] }))
+            .collect();
+        tls["certificates"]["load_pem"] = json!(loaded);
     }
     if !wildcards.is_empty() {
         let subjects: Vec<&str> = wildcards.iter().map(|r| r.hostname.as_str()).collect();
@@ -789,6 +852,11 @@ pub fn caddy_config(routes: &[ProxyRoute], ports: &Ports) -> Value {
 /// Closed to everyone: see `RouteGate::closed`.
 fn is_closed(route: &ProxyRoute) -> bool {
     route.gate.as_ref().is_some_and(|g| g.closed)
+}
+
+/// Closed, but served to the visitors the hub relays: see `RouteGate::tunnel`.
+fn is_relayed(route: &ProxyRoute, tunnel: Option<&ProxyTunnel>) -> bool {
+    tunnel.is_some() && route.gate.as_ref().is_some_and(|g| g.closed && g.tunnel)
 }
 
 /// The loopback server Caddy asks before getting a certificate on demand:
@@ -1076,6 +1144,7 @@ mod tests {
             gate: Some(RouteGate {
                 open_paths: open_paths.iter().map(|p| (*p).to_owned()).collect(),
                 closed,
+                tunnel: false,
             }),
             ..route(hostname, port)
         }
@@ -1088,6 +1157,7 @@ mod tests {
                 route("api.example.org", 3000),
                 route("*.example.com", 4000),
             ],
+            None,
             &PORTS,
         )
     }
@@ -1229,6 +1299,7 @@ mod tests {
                 ),
                 route("www.example.com", 3000),
             ],
+            None,
             &PORTS,
         );
         let routes = &config["apps"]["http"]["servers"]["https"]["routes"];
@@ -1311,6 +1382,7 @@ mod tests {
                 route("*.example.com", 4000),
                 protected("*.internal.example", 5000, &[], true),
             ],
+            None,
             &PORTS,
         );
         let https = &config["apps"]["http"]["servers"]["https"];
@@ -1356,16 +1428,150 @@ mod tests {
         );
     }
 
+    fn relayed(hostname: &str, port: u16) -> ProxyRoute {
+        ProxyRoute {
+            gate: Some(RouteGate {
+                open_paths: vec!["/health".into()],
+                closed: true,
+                tunnel: true,
+            }),
+            ..route(hostname, port)
+        }
+    }
+
+    fn tunnel() -> ProxyTunnel {
+        let cert = |hostname: &str| hinoko_protocol::TunnelCertificate {
+            hostname: hostname.into(),
+            certificate: format!("CERT {hostname}"),
+            key: format!("KEY {hostname}"),
+        };
+        ProxyTunnel {
+            relay: "10.73.0.1".into(),
+            subnet: "10.73.0.0/24".into(),
+            certificates: vec![cert("admin.example.com"), cert("*.internal.example")],
+        }
+    }
+
+    #[test]
+    fn serves_a_relayed_route_to_the_hubs_visitors_alone() {
+        let routes = [
+            relayed("admin.example.com", 8080),
+            route("www.example.com", 3000),
+            route("*.example.com", 4000),
+            relayed("*.internal.example", 5000),
+        ];
+        let tunnel = tunnel();
+        let config = caddy_config(&routes, Some(&tunnel), &PORTS);
+        let https = &config["apps"]["http"]["servers"]["https"];
+        let served = https["routes"].as_array().unwrap();
+        // Through the gate, for the tunnel's addresses; dropped for anyone
+        // else, before the wildcard above it could take it.
+        assert_eq!(
+            served[0]["match"],
+            json!([{ "host": ["admin.example.com"], "remote_ip": { "ranges": ["10.73.0.0/24"] } }])
+        );
+        assert!(served[0].to_string().contains("gate.sock"));
+        assert_eq!(
+            served[1]["match"],
+            json!([{ "host": ["admin.example.com"] }])
+        );
+        assert_eq!(
+            served[1]["handle"],
+            json!([{ "handler": "static_response", "abort": true }])
+        );
+        assert_eq!(served[4]["match"][0]["host"], json!(["*.internal.example"]));
+        assert_eq!(served[5]["handle"], served[1]["handle"]);
+
+        // Its certificate to the tunnel's addresses, none to anyone else.
+        assert_eq!(
+            https["tls_connection_policies"],
+            json!([
+                {
+                    "match": {
+                        "sni": ["admin.example.com", "*.internal.example"],
+                        "remote_ip": { "ranges": ["10.73.0.0/24"] },
+                    },
+                    "certificate_selection": { "any_tag": ["hinoko-tunnel"] },
+                },
+                {
+                    "match": { "sni": ["admin.example.com", "*.internal.example"] },
+                    "certificate_selection": { "any_tag": ["hinoko-none"] },
+                },
+                {},
+            ])
+        );
+        let loaded = &config["apps"]["tls"]["certificates"]["load_pem"];
+        assert_eq!(loaded.as_array().unwrap().len(), 2);
+        assert_eq!(
+            loaded[0],
+            json!({ "certificate": "CERT admin.example.com", "key": "KEY admin.example.com", "tags": ["hinoko-tunnel"] })
+        );
+        // From the hub's certificates only: no public authority is asked.
+        assert_eq!(
+            https["automatic_https"]["skip"],
+            json!(["admin.example.com", "*.internal.example"])
+        );
+        assert_eq!(
+            config["apps"]["tls"]["certificates"]["automate"],
+            json!(["www.example.com"])
+        );
+        // Who the visitor is, from the hub alone.
+        assert_eq!(
+            https["listener_wrappers"],
+            json!([
+                {
+                    "wrapper": "proxy_protocol",
+                    "timeout": "5s",
+                    "allow": ["10.73.0.1/32"],
+                    "fallback_policy": "skip",
+                },
+                { "wrapper": "tls" },
+            ])
+        );
+        // Nor a redirect on port 80, nor on-demand certificates.
+        assert_eq!(
+            config["apps"]["http"]["servers"]["http"]["routes"][0]["match"][0]["host"],
+            json!(["www.example.com", "*.example.com"])
+        );
+        let permission = config["apps"]["http"]["servers"]["permission"]["routes"]
+            .as_array()
+            .unwrap();
+        // The closed name under a wildcard is refused; the closed wildcard
+        // is not among those allowed.
+        assert_eq!(
+            permission[0]["match"][0]["query"]["domain"],
+            json!(["admin.example.com"])
+        );
+        assert_eq!(permission[0]["handle"][0]["status_code"], 403);
+        assert!(!permission.last().unwrap().to_string().contains("internal"));
+
+        // Without the hub's tunnel, they stay closed.
+        let closed = caddy_config(&routes, None, &PORTS);
+        let https = &closed["apps"]["http"]["servers"]["https"];
+        assert_eq!(
+            https["routes"][0]["match"],
+            json!([{ "host": ["admin.example.com"] }])
+        );
+        assert_eq!(https["tls_connection_policies"], json!([{}]));
+        assert!(https.get("listener_wrappers").is_none());
+        assert!(
+            closed["apps"]["tls"]["certificates"]
+                .get("load_pem")
+                .is_none()
+        );
+        assert!(!closed.to_string().contains("gate.sock"));
+    }
+
     #[test]
     fn without_wildcards_has_no_on_demand_endpoint() {
-        let config = caddy_config(&[route("app.example.com", 8080)], &PORTS);
+        let config = caddy_config(&[route("app.example.com", 8080)], None, &PORTS);
         assert!(
             config["apps"]["http"]["servers"]
                 .get("permission")
                 .is_none()
         );
         assert!(config["apps"]["tls"].get("automation").is_none());
-        let empty = caddy_config(&[], &PORTS);
+        let empty = caddy_config(&[], None, &PORTS);
         assert!(empty["apps"].get("tls").is_none());
         assert_eq!(
             empty["apps"]["http"]["servers"]["http"]["routes"],
@@ -1381,6 +1587,7 @@ mod tests {
     fn allows_one_label_under_several_wildcards() {
         let config = caddy_config(
             &[route("*.a-b.example", 1), route("*.example.org", 2)],
+            None,
             &PORTS,
         );
         let routes = &config["apps"]["http"]["servers"]["permission"]["routes"];

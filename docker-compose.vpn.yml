@@ -12,9 +12,11 @@ services:
       context: .
       target: hub-vpn
     image: hinoko-hub-vpn
-    # Only what is needed to manage the WireGuard interface.
+    # Only what is needed: managing the WireGuard interface, and listening on
+    # ports 53 (the tunnel's resolver) and 443 (the relay of protected
+    # domains) of its tunnel address.
     cap_drop: [ALL]
-    cap_add: [NET_ADMIN]
+    cap_add: [NET_ADMIN, NET_BIND_SERVICE]
     environment:
       HINOKO_VPN: "true"
       HINOKO_VPN_LISTEN_PORT: ${HINOKO_VPN_LISTEN_PORT:-51820}

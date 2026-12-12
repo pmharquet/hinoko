@@ -12,4 +12,10 @@ open_paths: Array<string>,
  * Closed to every visitor: no route, no certificate, no answer. The
  * hub only answers inside its tunnel, and so do protected domains.
  */
-closed: boolean, };
+closed: boolean, 
+/**
+ * Closed, but served to the visitors the hub relays from its tunnel
+ * (`ProxyConfig::tunnel`). Sent along with `closed`, which an agent
+ * without the tunnel keeps to.
+ */
+tunnel: boolean, };

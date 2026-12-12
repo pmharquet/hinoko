@@ -3,7 +3,7 @@
 //! always ends; what went wrong is a `DomainProblem`, never an error.
 
 use std::{
-    net::IpAddr,
+    net::{IpAddr, Ipv4Addr},
     sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
@@ -19,7 +19,7 @@ use rustls::{
         WebPkiServerVerifier,
         danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
     },
-    pki_types::{CertificateDer, ServerName, UnixTime},
+    pki_types::{CertificateDer, ServerName, UnixTime, pem::PemObject},
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -165,20 +165,48 @@ pub fn probe_name(hostname: &str) -> Option<String> {
     ))
 }
 
+/// How the hub can reach a domain to check it (see `gate::reach`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reach {
+    /// From outside, like any visitor.
+    Public,
+    /// Closed to everyone: only its addresses are looked up.
+    Closed,
+    /// Served inside the tunnel alone: through the hub's relay, at its tunnel
+    /// address (what the tunnel's resolver answers), with a certificate of
+    /// the tunnel's root (PEM).
+    Tunnel { relay: Ipv4Addr, root: String },
+}
+
 /// Checks `hostname`; `server_addresses` are those of the project's server. A
-/// wildcard is checked through a random name it covers. Without `https`, only
-/// its addresses are: the proxy closes it to the hub (see `gate`).
-pub async fn check(hostname: &str, server_addresses: &[IpAddr], https: bool) -> DomainCheck {
+/// wildcard is checked through a random name it covers.
+pub async fn check(hostname: &str, server_addresses: &[IpAddr], reach: Reach) -> DomainCheck {
     let checked_at = Utc::now();
     let probe = probe_name(hostname);
     let name = probe.as_deref().unwrap_or(hostname);
+    if let Reach::Tunnel { relay, root } = &reach {
+        // Its public records do not matter: devices resolve it with the hub.
+        let (https, certificate) =
+            probe_https(name, &[IpAddr::V4(*relay)], tunnel_roots(root)).await;
+        return DomainCheck {
+            checked_at,
+            probe,
+            addresses: vec![relay.to_string()],
+            points_to_server: None,
+            dns_error: None,
+            https: Some(https),
+            certificate,
+            port: None,
+        };
+    }
+    let https = reach == Reach::Public;
     let (addresses, dns_error) = resolve(name).await;
     let points_to_server = (!addresses.is_empty() && !server_addresses.is_empty())
         .then(|| addresses.iter().any(|a| server_addresses.contains(a)));
     let (https, certificate) = if addresses.is_empty() || !https {
         (None, None)
     } else {
-        let (https, certificate) = probe_https(name, &addresses).await;
+        let (https, certificate) = probe_https(name, &addresses, roots()).await;
         (Some(https), certificate)
     };
     DomainCheck {
@@ -322,10 +350,12 @@ fn dns_problem(message: &str) -> DomainProblem {
 
 // ------------------------------------------------------------ HTTPS and TLS
 
-/// Connects to the first address that answers, then asks `GET /`.
+/// Connects to the first address that answers, then asks `GET /`; the
+/// certificate is checked against `roots`.
 async fn probe_https(
     hostname: &str,
     addresses: &[IpAddr],
+    roots: Arc<RootCertStore>,
 ) -> (HttpsCheck, Option<CertificateInfo>) {
     let mut problem = DomainProblem::ConnectFailed;
     for addr in addresses.iter().take(MAX_ADDRESSES) {
@@ -341,7 +371,7 @@ async fn probe_https(
                 continue;
             }
         };
-        let (outcome, certificate) = talk(hostname, stream, started).await;
+        let (outcome, certificate) = talk(hostname, stream, started, roots.clone()).await;
         let https = match outcome {
             Ok((status, latency)) => HttpsCheck {
                 status: Some(status),
@@ -372,8 +402,9 @@ async fn talk(
     hostname: &str,
     stream: TcpStream,
     started: Instant,
+    roots: Arc<RootCertStore>,
 ) -> (Result<(u16, u32), DomainProblem>, Option<CertificateInfo>) {
-    let recorder = Arc::new(Recorder::new());
+    let recorder = Arc::new(Recorder::new(roots));
     let outcome = async {
         let name = ServerName::try_from(hostname.to_string())
             .map_err(|_| DomainProblem::TlsFailed)?;
@@ -435,6 +466,19 @@ fn provider() -> Arc<rustls::crypto::CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
 
+/// The tunnel's root alone (PEM): what its devices trust for its names.
+fn tunnel_roots(root: &str) -> Arc<RootCertStore> {
+    let mut store = RootCertStore::empty();
+    let added =
+        CertificateDer::from_pem_slice(root.as_bytes()).is_ok_and(|der| store.add(der).is_ok());
+    if added {
+        Arc::new(store)
+    } else {
+        // Unreadable: the public roots, which vouch for none of its names.
+        roots()
+    }
+}
+
 fn roots() -> Arc<RootCertStore> {
     static ROOTS: OnceLock<Arc<RootCertStore>> = OnceLock::new();
     ROOTS
@@ -468,11 +512,12 @@ struct Recorder {
 }
 
 impl Recorder {
-    fn new() -> Self {
+    /// Checks certificates against `roots`, which are never empty.
+    fn new(roots: Arc<RootCertStore>) -> Self {
         let provider = provider();
-        let inner = WebPkiServerVerifier::builder_with_provider(roots(), provider)
+        let inner = WebPkiServerVerifier::builder_with_provider(roots, provider)
             .build()
-            .expect("the bundled roots are not empty");
+            .expect("the roots are not empty");
         Self {
             inner,
             seen: Mutex::new(None),

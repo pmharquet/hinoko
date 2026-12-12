@@ -62,6 +62,8 @@ pub enum VpnCommand {
     /// VPN peers that are not servers: admin machines reaching the UI.
     #[command(subcommand)]
     Peer(PeerCommand),
+    /// Print the root certificate devices trust to open protected domains inside the tunnel.
+    Ca,
 }
 
 #[derive(Subcommand)]
@@ -181,7 +183,21 @@ pub async fn run_vpn(
     command: VpnCommand,
     vpn: Option<&vpn::Config>,
 ) -> anyhow::Result<()> {
-    let VpnCommand::Peer(command) = command;
+    let command = match command {
+        VpnCommand::Peer(command) => command,
+        VpnCommand::Ca => {
+            if vpn.is_none() {
+                anyhow::bail!("VPN mode is off: set HINOKO_VPN=true (see docs/vpn.md)");
+            }
+            // Only the certificate goes to stdout:
+            // `docker compose run --rm -T hub vpn ca > hinoko-tunnel.crt`.
+            print!("{}", vpn::ca::root(db).await?.certificate);
+            eprintln!(
+                "Install it on each device as a trusted root (see docs/vpn.md), to open protected domains inside the tunnel."
+            );
+            return Ok(());
+        }
+    };
     match command {
         PeerCommand::Add { name } => {
             let Some(vpn) = vpn else {
@@ -208,6 +224,11 @@ pub async fn run_vpn(
                 "Import it in the WireGuard app of that device, then open http://{}:{}.",
                 vpn.address.addr, vpn.http_port
             );
+            if vpn.only {
+                eprintln!(
+                    "To open protected domains inside the tunnel, the device also trusts the root certificate of `vpn ca`."
+                );
+            }
         }
         PeerCommand::Remove { name } => {
             let name = valid_name(&name)?;
@@ -330,6 +351,8 @@ mod tests {
             Some(Command::Vpn(VpnCommand::Peer(PeerCommand::List)))
         ));
         assert!(Cli::try_parse_from(["hinoko-hub", "vpn", "peer", "remove"]).is_err());
+        let cli = Cli::parse_from(["hinoko-hub", "vpn", "ca"]);
+        assert!(matches!(cli.command, Some(Command::Vpn(VpnCommand::Ca))));
     }
 
     #[test]

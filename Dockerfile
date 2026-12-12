@@ -55,7 +55,8 @@ ENTRYPOINT ["/usr/local/bin/hinoko-hub"]
 
 # Hub for VPN mode (docker-compose.vpn.yml): same binary, plus `ip` and `wg`
 # to drive its kernel WireGuard interface. It runs as root because `ip` drops
-# file capabilities for other users; the compose file grants it NET_ADMIN only.
+# file capabilities for other users; the compose file grants it NET_ADMIN and
+# NET_BIND_SERVICE only.
 FROM debian:trixie-slim AS hub-vpn
 RUN apt-get update \
     && apt-get install -y --no-install-recommends iproute2 wireguard-tools \
