@@ -6,4 +6,4 @@ import type { ServerSummary } from "./ServerSummary";
 /**
  * Events the hub pushes to web clients over `/api/live`.
  */
-export type LiveEvent = { "type": "metrics", server_id: string, sample: MetricSample, } | { "type": "server_online", server: ServerSummary, } | { "type": "server_offline", server_id: string, } | { "type": "project_updated", project: ProjectSummary, } | { "type": "project_removed", project_id: string, };
+export type LiveEvent = { "type": "metrics", server_id: string, sample: MetricSample, } | { "type": "server_online", server: ServerSummary, } | { "type": "server_offline", server_id: string, } | { "type": "server_removed", server_id: string, } | { "type": "project_updated", project: ProjectSummary, } | { "type": "project_removed", project_id: string, };

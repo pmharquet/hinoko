@@ -282,6 +282,47 @@ pub struct ServerSummary {
     pub tunnel_up: Option<bool>,
 }
 
+/// A server whose token is issued but whose agent never connected yet.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct PendingServer {
+    pub name: String,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Body of `POST /api/servers` (add) and `PATCH /api/servers/{id}` (rename).
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ServerName {
+    pub name: String,
+}
+
+/// What a server's agent needs to connect, shown once: at creation or when
+/// its token is replaced. The hub keeps neither the token nor the private key.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ServerCredentials {
+    pub name: String,
+    pub token: String,
+    /// The agent endpoint through the tunnel, when the server has a VPN peer;
+    /// otherwise the agent uses the hub's public address.
+    pub hub_url: Option<String>,
+    pub vpn: Option<VpnPeerConfig>,
+}
+
+/// A freshly issued WireGuard config for a server.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct VpnPeerConfig {
+    /// The server's address inside the tunnel.
+    pub address: String,
+    /// The `wg-quick` config, private key included.
+    pub config: String,
+    /// Whether the config still holds a placeholder for the hub's public
+    /// endpoint (`HINOKO_VPN_ENDPOINT` is not set).
+    pub endpoint_missing: bool,
+}
+
 /// One bucket of aggregated metrics, used by charts.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
@@ -332,6 +373,9 @@ pub enum LiveEvent {
         server: ServerSummary,
     },
     ServerOffline {
+        server_id: Uuid,
+    },
+    ServerRemoved {
         server_id: Uuid,
     },
     ProjectUpdated {
