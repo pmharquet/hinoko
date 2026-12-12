@@ -24,4 +24,10 @@ compose_project: string | null,
  * hub reads the same one there, the agent runs next to it, and only then
  * does `install_dir` count.
  */
-local_key: string | null, };
+local_key: string | null, 
+/**
+ * The agent puts hinoko's sign-in in front of protected routes
+ * (`ProxyRoute::gate`): a hub sends them only to an agent that says so,
+ * since an older one would serve them to anyone.
+ */
+gate: boolean, };

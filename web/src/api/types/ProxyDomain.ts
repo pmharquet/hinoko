@@ -4,4 +4,8 @@ import type { ProxyPublication } from "./ProxyPublication";
 /**
  * A domain of a server's projects, as its reverse proxy sees it.
  */
-export type ProxyDomain = { domain_id: string, project_id: string, hostname: string, port: number | null, publication: ProxyPublication, };
+export type ProxyDomain = { domain_id: string, project_id: string, hostname: string, port: number | null, publication: ProxyPublication, 
+/**
+ * Its project asks for a hinoko sign-in (`ProjectGate`).
+ */
+protected: boolean, };

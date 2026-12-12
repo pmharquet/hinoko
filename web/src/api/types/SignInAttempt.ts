@@ -15,4 +15,9 @@ client: string,
 /**
  * The `User-Agent` header, truncated.
  */
-user_agent: string | null, success: boolean, };
+user_agent: string | null, success: boolean, 
+/**
+ * A sign-in through a project's gate: the project, while it exists,
+ * and the protected domain signed in to.
+ */
+project_id: string | null, host: string | null, };
