@@ -356,6 +356,10 @@
       "redirectHint": "Eine pro Zeile, genau so, wie die App sie sendet, z. B. https://grafana.example.com/login/generic_oauth.",
       "logoutUris": "Weiterleitungs-URIs nach der Abmeldung (optional)",
       "logoutHint": "Wohin die App den Browser nach der Abmeldung bei hinoko schicken darf. Eine pro Zeile.",
+      "backchannelUri": "Back-Channel-Logout-URI (optional)",
+      "backchannelHint": "Adresse, die hinoko von Server zu Server aufruft, wenn eine hinoko-Sitzung endet, damit die App ihre eigene beendet. Eine vollständige http://- oder https://-Adresse.",
+      "backchannelSession": "Die App verlangt die Sitzungs-ID (sid)",
+      "backchannelSessionHint": "Aktiviere das, wenn die App den Claim sid im Logout-Token erwartet.",
       "public": "Öffentliche App, ohne Geheimnis",
       "publicHint": "Für eine App, die vollständig im Browser läuft und kein Geheimnis bewahren kann: Sie muss PKCE verwenden. Lässt sich später nicht ändern.",
       "refreshTokens": "Refresh-Token",
@@ -583,6 +587,7 @@
     "restore_running": "Für dieses Projekt läuft eine Wiederherstellung: Warte, bis sie abgeschlossen ist.",
     "invalid_app_name": "Gib einen Namen mit 1 bis 64 Zeichen ein.",
     "invalid_redirect_uri": "Verwende vollständige http://- oder https://-Adressen ohne # und Leerzeichen, höchstens 10 pro Liste; die App braucht mindestens eine Weiterleitungs-URI.",
+    "invalid_backchannel_logout_uri": "Verwende für die Back-Channel-Logout-URI eine vollständige http://- oder https://-Adresse ohne # und Leerzeichen.",
     "unknown_project": "Dieses Projekt existiert nicht mehr.",
     "public_app": "Eine öffentliche App hat kein Geheimnis, das sich ersetzen ließe."
   },
