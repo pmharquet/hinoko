@@ -240,7 +240,8 @@ impl Docker {
             inspect.id,
             tail.min(MAX_LOG_TAIL)
         );
-        if let Some(since) = since {
+        // Docker counts a line written at `since` in; after it, a nanosecond later.
+        if let Some(since) = since.map(|s| s + chrono::Duration::nanoseconds(1)) {
             let _ = write!(
                 path,
                 "&since={}.{:09}",
@@ -827,6 +828,63 @@ mod tests {
         std::fs::write(root.join("run/docker.sock"), "").unwrap();
         assert_eq!(docker.socket(), root.join("run/docker.sock"));
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Against a real Docker: `HINOKO_TEST_CONTAINER` names a running
+    /// container that logs a line a second; it is restarted.
+    #[cfg(unix)]
+    #[tokio::test]
+    #[ignore = "needs Docker and HINOKO_TEST_CONTAINER"]
+    async fn drives_a_real_docker() {
+        let name = std::env::var("HINOKO_TEST_CONTAINER").unwrap();
+        let docker = Docker::new(HostFs::new("/".into()));
+        let listed = docker.list().await.unwrap();
+        let before = listed.iter().find(|c| c.name == name).expect("listed");
+        assert_eq!(before.state, ContainerState::Running);
+
+        async fn next(log: &mut LogReader) -> Vec<LogLine> {
+            tokio::time::timeout(Duration::from_secs(10), log.next())
+                .await
+                .expect("lines in time")
+                .expect("not ended")
+                .expect("read")
+        }
+        let mut log = docker.follow(&name, 3, None).await.unwrap();
+        let lines = next(&mut log).await;
+        assert!(
+            !lines.is_empty() && lines.iter().all(|l| l.ts.is_some()),
+            "{lines:?}"
+        );
+        let more = next(&mut log).await;
+        assert!(more[0].ts > lines.last().unwrap().ts, "new lines follow");
+
+        let restarted = docker.act(&name, ContainerAction::Restart).await.unwrap();
+        assert_eq!(restarted.state, ContainerState::Running);
+        assert!(restarted.started_at > before.started_at);
+        // The log of the stopped run ends.
+        let ended = tokio::time::timeout(Duration::from_secs(30), async {
+            while let Some(result) = log.next().await {
+                result.unwrap();
+            }
+        })
+        .await;
+        assert!(ended.is_ok());
+
+        let since = restarted.started_at;
+        let mut resumed = docker.follow(&name, MAX_LOG_TAIL, since).await.unwrap();
+        let lines = next(&mut resumed).await;
+        assert!(
+            lines.iter().all(|l| l.ts > since),
+            "only the new run: {lines:?}"
+        );
+        assert_eq!(
+            docker
+                .follow("hinoko-surely-missing", 1, None)
+                .await
+                .err()
+                .map(|f| f.code),
+            Some(AgentError::NotFound)
+        );
     }
 
     #[tokio::test]
