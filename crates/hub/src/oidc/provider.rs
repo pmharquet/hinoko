@@ -60,7 +60,6 @@ pub fn router() -> Router<AppState> {
         .merge(for_apps)
 }
 
-/// An answer for an unexpected failure; details go to the log only.
 /// Ends the hub session `grant` was given in, if `app` holds it, and tells the
 /// apps signed in from that session. Whether there was a session to end.
 async fn end_session_of(state: &AppState, grant: Uuid, app: Uuid) -> sqlx::Result<bool> {
@@ -85,6 +84,7 @@ async fn end_session_of(state: &AppState, grant: Uuid, app: Uuid) -> sqlx::Resul
     Ok(ended > 0)
 }
 
+/// An answer for an unexpected failure; details go to the log only.
 fn internal(err: impl std::fmt::Display) -> Response {
     tracing::error!(%err, "OpenID Connect provider error");
     (

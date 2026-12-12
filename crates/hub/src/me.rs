@@ -221,7 +221,7 @@ async fn revoke_session(
         ));
     }
     let mut tx = state.db.begin().await?;
-    // Only the user's own session: another account's yields nothing.
+    // Another account's session is not deleted below, and nobody is told.
     let apps = logout::collect(&mut *tx, &Ended::Session(id)).await?;
     let deleted = sqlx::query("DELETE FROM sessions WHERE id = $1 AND user_id = $2")
         .bind(id)
