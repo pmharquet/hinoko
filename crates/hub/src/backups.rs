@@ -1268,11 +1268,18 @@ mod tests {
             run_due(&state, at(day)).await.unwrap();
             wait_until_idle(&db).await;
         }
-        let kept: Vec<(String, String)> =
-            sqlx::query_as("SELECT trigger, status FROM backups ORDER BY started_at")
+        // Pruning follows the backup, in its task: wait for the row to go.
+        let mut kept: Vec<(String, String)> = Vec::new();
+        for _ in 0..250 {
+            kept = sqlx::query_as("SELECT trigger, status FROM backups ORDER BY started_at")
                 .fetch_all(&db)
                 .await
                 .unwrap();
+            if kept.iter().filter(|(t, _)| t == "scheduled").count() <= 2 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
         assert_eq!(
             kept.iter().filter(|(t, _)| t == "scheduled").count(),
             2,
