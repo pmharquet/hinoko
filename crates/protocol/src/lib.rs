@@ -71,6 +71,8 @@ pub enum AgentMessage {
     Projects {
         projects: Vec<ProjectReport>,
     },
+    /// The server's addresses and listening ports, sent on connect and when they change.
+    Network(NetworkFacts),
     /// Output of a running deployment's commands, in arrival order.
     DeployLog {
         deployment: Uuid,
@@ -88,16 +90,85 @@ pub enum AgentMessage {
         id: u64,
         reply: AgentReply,
     },
+    /// The shell of a terminal the hub opened is running.
+    TerminalOpened {
+        session: Uuid,
+    },
+    /// What a terminal's shell printed, as raw bytes. Counts against the
+    /// terminal's window (see [`TERMINAL_WINDOW`]).
+    TerminalOutput {
+        session: Uuid,
+        #[serde(with = "base64_bytes")]
+        data: Vec<u8>,
+    },
+    /// A terminal's shell ended (`exit_code` is none when it was killed by a
+    /// signal), or could not start (`error`). Nothing follows.
+    TerminalExit {
+        session: Uuid,
+        exit_code: Option<i32>,
+        error: Option<String>,
+    },
 }
+
+/// Output messages of a terminal the agent sends ahead of the hub's
+/// `TerminalAck`s: once that many wait, it stops reading the shell's output,
+/// so a flood or a slow browser holds the shell back instead of filling memory.
+pub const TERMINAL_WINDOW: usize = 16;
 
 /// Messages the hub sends to an agent over its WebSocket.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum HubMessage {
     /// The projects the agent scans and reports on; replaces the previous list.
-    Watch { projects: Vec<WatchedProject> },
+    Watch {
+        projects: Vec<WatchedProject>,
+    },
     /// A request the agent answers with `AgentMessage::Reply` and the same `id`.
-    Request { id: u64, request: AgentRequest },
+    Request {
+        id: u64,
+        request: AgentRequest,
+    },
+    /// Opens a terminal: a root shell on the server in a terminal of `cols` ×
+    /// `rows`. The agent answers `TerminalOpened`, or `TerminalExit` with an error.
+    TerminalOpen {
+        session: Uuid,
+        cols: u16,
+        rows: u16,
+    },
+    /// Keystrokes for a terminal's shell, as raw bytes.
+    TerminalInput {
+        session: Uuid,
+        #[serde(with = "base64_bytes")]
+        data: Vec<u8>,
+    },
+    TerminalResize {
+        session: Uuid,
+        cols: u16,
+        rows: u16,
+    },
+    /// The browser took one more `TerminalOutput`: the agent may send another.
+    TerminalAck {
+        session: Uuid,
+    },
+    /// Ends a terminal: the agent hangs up its shell, then kills it.
+    TerminalClose {
+        session: Uuid,
+    },
+}
+
+/// Raw bytes as a base64 string, for the binary data of JSON messages.
+mod base64_bytes {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+
+    pub fn serialize<S: Serializer>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&STANDARD.encode(bytes))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        STANDARD.decode(text).map_err(D::Error::custom)
+    }
 }
 
 /// A project the agent keeps an eye on.
@@ -819,6 +890,14 @@ pub enum LiveEvent {
         project_id: Uuid,
         text: String,
     },
+    /// A project's domain was added, changed or checked.
+    DomainUpdated {
+        domain: DomainSummary,
+    },
+    DomainRemoved {
+        domain_id: Uuid,
+        project_id: Uuid,
+    },
     /// A new entry of the activity journal.
     Activity {
         entry: ActivityEntry,
@@ -853,6 +932,7 @@ pub enum LiveEvent {
 /// - deployments: `target` (branch or tag, when switched), `error` on failure;
 /// - `ProjectVersionChanged`: `from` and `to` (a branch or a release);
 /// - `ProjectTrackChanged`: `track` (`branch` or the release pattern);
+/// - domain kinds: `domain` (the host name).
 /// - backups: `size` in bytes on success, `trigger` (`manual` or `scheduled`),
 ///   `error` on failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -871,6 +951,15 @@ pub enum ActivityKind {
     ProjectRenamed,
     ProjectVersionChanged,
     ProjectTrackChanged,
+    DomainDown,
+    DomainUp,
+    DomainCertExpiring,
+    SessionRevoked,
+    SignInsThrottled,
+    MemberAdded,
+    MemberRemoved,
+    WorkspaceRenamed,
+    TerminalOpened,
     BackupSucceeded,
     BackupFailed,
     BackupRestored,
@@ -893,6 +982,15 @@ impl ActivityKind {
             Self::ProjectRenamed => "project_renamed",
             Self::ProjectVersionChanged => "project_version_changed",
             Self::ProjectTrackChanged => "project_track_changed",
+            Self::DomainDown => "domain_down",
+            Self::DomainUp => "domain_up",
+            Self::DomainCertExpiring => "domain_cert_expiring",
+            Self::SessionRevoked => "session_revoked",
+            Self::SignInsThrottled => "sign_ins_throttled",
+            Self::MemberAdded => "member_added",
+            Self::MemberRemoved => "member_removed",
+            Self::WorkspaceRenamed => "workspace_renamed",
+            Self::TerminalOpened => "terminal_opened",
             Self::BackupSucceeded => "backup_succeeded",
             Self::BackupFailed => "backup_failed",
             Self::BackupRestored => "backup_restored",
@@ -936,6 +1034,52 @@ pub struct ActivityPage {
 pub struct ActivityUnread {
     #[ts(type = "number")]
     pub count: i64,
+}
+
+/// Text messages the web client sends on a terminal's WebSocket
+/// (`/api/servers/{id}/terminal`); keystrokes go as binary messages.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum TerminalCommand {
+    /// The terminal now shows `cols` × `rows` characters.
+    Resize { cols: u16, rows: u16 },
+    /// One more output message was written to the screen: the shell may send
+    /// another (see [`TERMINAL_WINDOW`]).
+    Ack,
+}
+
+/// Text messages the hub sends on a terminal's WebSocket; the shell's output
+/// comes as binary messages.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum TerminalEvent {
+    /// The terminal is over; the hub closes the WebSocket next.
+    Ended {
+        reason: TerminalEnd,
+        /// With `Exited`: the shell's exit code, none when it was killed.
+        exit_code: Option<i32>,
+        /// With `Failed`: what went wrong, in the agent's words.
+        detail: Option<String>,
+    },
+}
+
+/// Why a terminal ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum TerminalEnd {
+    /// The shell exited.
+    Exited,
+    /// The server is offline, or went offline meanwhile.
+    ServerOffline,
+    /// The server already has as many terminals open as the hub allows.
+    TooMany,
+    /// The shell could not start, or the agent did not answer.
+    Failed,
+    /// The session was signed out or revoked.
+    SignedOut,
 }
 
 /// The signed-in user, as shown by the web UI.
@@ -1139,6 +1283,301 @@ pub struct VpnStatus {
     pub hub_address: Option<String>,
 }
 
+/// A server's network, as its agent sees the host.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct NetworkFacts {
+    pub interfaces: Vec<NetInterface>,
+    /// Listening TCP sockets and bound UDP sockets, by protocol then port.
+    pub listening: Vec<ListeningPort>,
+}
+
+/// A network interface of the host and its addresses (loopback and link-local left out).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct NetInterface {
+    pub name: String,
+    pub addresses: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum TransportProtocol {
+    Tcp,
+    Udp,
+}
+
+/// A socket the host listens on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ListeningPort {
+    pub protocol: TransportProtocol,
+    /// The address it is bound to (`0.0.0.0`, `::`, `127.0.0.1`...).
+    pub address: String,
+    pub port: u16,
+    /// The program holding the socket, when it could be found.
+    pub process: Option<String>,
+    pub pid: Option<u32>,
+}
+
+/// What the hub knows about a server's network.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ServerNetwork {
+    pub server_id: Uuid,
+    /// When the agent reported it.
+    pub updated_at: DateTime<Utc>,
+    pub facts: NetworkFacts,
+}
+
+/// Body of `POST /api/projects/{id}/domains`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct NewDomain {
+    pub hostname: String,
+}
+
+/// A domain of a project and the result of its last check.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DomainSummary {
+    pub id: Uuid,
+    pub project_id: Uuid,
+    pub hostname: String,
+    /// The domain shown under the project's name.
+    pub primary: bool,
+    pub created_at: DateTime<Utc>,
+    pub status: DomainStatus,
+    /// What is wrong, when `status` is not ok.
+    pub problems: Vec<DomainProblem>,
+    pub check: Option<DomainCheck>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum DomainStatus {
+    /// Not checked yet.
+    Pending,
+    Ok,
+    /// Reachable, but needs a look: certificate expiring soon, DNS not pointing to the server.
+    Attention,
+    Down,
+}
+
+/// Why a domain is not simply ok.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum DomainProblem {
+    /// Down: the name has no address.
+    DnsNotFound,
+    DnsTimeout,
+    DnsFailed,
+    ConnectFailed,
+    ConnectTimeout,
+    /// Down: the TLS handshake failed.
+    TlsFailed,
+    /// Down: the certificate is expired, for another name or not trusted.
+    CertInvalid,
+    RequestTimeout,
+    RequestFailed,
+    /// Down: the site answered with a 5xx status.
+    ServerError,
+    /// Attention: the name points somewhere else than the project's server.
+    NotPointingToServer,
+    /// Attention: the certificate expires within 14 days.
+    CertExpiring,
+}
+
+/// What one check of a domain found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DomainCheck {
+    pub checked_at: DateTime<Utc>,
+    /// The A and AAAA records.
+    pub addresses: Vec<String>,
+    /// Whether one of them is an address of the project's server; unknown when the server's addresses are.
+    pub points_to_server: Option<bool>,
+    /// Why the name could not be resolved.
+    pub dns_error: Option<DomainProblem>,
+    /// The HTTPS request; absent when the name has no address.
+    pub https: Option<HttpsCheck>,
+    pub certificate: Option<CertificateInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct HttpsCheck {
+    /// The HTTP status of `GET /`, not followed through redirects.
+    pub status: Option<u16>,
+    /// Why there is no status.
+    pub error: Option<DomainProblem>,
+    /// From connecting to the first byte of the answer.
+    pub latency_ms: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct CertificateInfo {
+    /// Who issued it (organization, else common name).
+    pub issuer: String,
+    pub not_before: DateTime<Utc>,
+    pub not_after: DateTime<Utc>,
+    /// Trusted, matching the name and not expired.
+    pub valid: bool,
+    /// What the verification said when it is not valid.
+    pub error: Option<String>,
+}
+
+/// One sign-in attempt of the journal, in `GET /api/security/sign-ins`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct SignInAttempt {
+    pub at: DateTime<Utc>,
+    /// The username that was tried (truncated), never the password.
+    pub username: String,
+    /// The client address, as the sign-in limit counts it.
+    pub client: String,
+    /// The `User-Agent` header, truncated.
+    pub user_agent: Option<String>,
+    pub success: bool,
+}
+
+/// A client address currently refused for too many failed sign-ins.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ThrottledClient {
+    pub client: String,
+    pub failures: u32,
+    /// Seconds until the address may try again.
+    pub retry_after_secs: u32,
+}
+
+/// Answer of `GET /api/security/sign-ins`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct SignInJournal {
+    /// The latest attempts, newest first.
+    pub attempts: Vec<SignInAttempt>,
+    pub throttled: Vec<ThrottledClient>,
+}
+
+/// A session of any account, in `GET /api/security/sessions`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct AccountSession {
+    pub id: Uuid,
+    pub username: String,
+    pub created_at: DateTime<Utc>,
+    pub last_seen_at: DateTime<Utc>,
+    pub expires_at: DateTime<Utc>,
+    pub device: Option<String>,
+    /// The session making this request.
+    pub current: bool,
+}
+
+/// The agent token of a server, in `GET /api/security/tokens`. The token
+/// itself is never stored, only its hash.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct AgentTokenInfo {
+    pub server_name: String,
+    pub created_at: DateTime<Utc>,
+    pub rotated_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<DateTime<Utc>>,
+    /// The last time an agent connected with it; `None` if never since issued or rotated.
+    pub last_used: Option<DateTime<Utc>>,
+}
+
+/// Answer of `GET /api/security/hardening`: how the hub is configured.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct Hardening {
+    /// `HINOKO_SECURE_COOKIE`: the session cookie is only sent over HTTPS.
+    pub secure_cookie: bool,
+    /// `HINOKO_TRUST_PROXY`: the client address is read from `X-Forwarded-For`.
+    pub trust_proxy: bool,
+}
+
+/// Answer of `GET /api/settings`: hub-wide settings.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct Settings {
+    /// `None` until one is chosen: the UI shows its own default.
+    pub workspace_name: Option<String>,
+    /// How long metrics are kept before being deleted.
+    pub metrics_retention_days: u32,
+    pub metrics_retention_min_days: u32,
+    pub metrics_retention_max_days: u32,
+}
+
+/// Body of `PATCH /api/settings`: only the fields present change.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct SettingsUpdate {
+    /// `null` (or blank) goes back to the default name.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[ts(optional)]
+    pub workspace_name: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub metrics_retention_days: Option<u32>,
+}
+
+/// An account, in `GET /api/users`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct Member {
+    pub id: Uuid,
+    pub username: String,
+    pub created_at: DateTime<Utc>,
+    /// Last request of any of its sessions; `None` when it has none left.
+    pub last_active: Option<DateTime<Utc>>,
+    /// The signed-in account itself.
+    pub current: bool,
+}
+
+/// Body of `POST /api/users`: a new account and its initial password.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct NewMember {
+    pub username: String,
+    pub password: String,
+}
+
+/// Body of `DELETE /api/users/{id}`: the signed-in user's own password.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct MemberDeletion {
+    pub password: String,
+}
+
+/// An agent's version, in `GET /api/settings/about`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct AgentVersion {
+    pub server_id: Uuid,
+    pub name: String,
+    pub version: String,
+    pub online: bool,
+    /// Older than the hub.
+    pub outdated: bool,
+}
+
+/// Answer of `GET /api/settings/about`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct About {
+    pub hub_version: String,
+    pub agents: Vec<AgentVersion>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1184,6 +1623,43 @@ mod tests {
                 }
             }
         ));
+    }
+
+    #[test]
+    fn terminal_bytes_travel_as_base64() {
+        let msg = HubMessage::TerminalInput {
+            session: Uuid::nil(),
+            data: vec![0, 0x1b, b'[', 0xff],
+        };
+        let json = serde_json_like(&msg);
+        assert_eq!(
+            json,
+            r#"{"type":"terminal_input","session":"00000000-0000-0000-0000-000000000000","data":"ABtb/w=="}"#
+        );
+        let back: HubMessage = serde_json::from_str(&json).unwrap();
+        assert!(
+            matches!(back, HubMessage::TerminalInput { data, .. } if data == [0, 0x1b, b'[', 0xff])
+        );
+        let bad = r#"{"type":"terminal_output","session":"00000000-0000-0000-0000-000000000000","data":"not base64!"}"#;
+        assert!(serde_json::from_str::<AgentMessage>(bad).is_err());
+    }
+
+    #[test]
+    fn terminal_web_messages_are_tagged() {
+        let resize: TerminalCommand =
+            serde_json::from_str(r#"{"type":"resize","cols":80,"rows":24}"#).unwrap();
+        assert_eq!(resize, TerminalCommand::Resize { cols: 80, rows: 24 });
+        let ack: TerminalCommand = serde_json::from_str(r#"{"type":"ack"}"#).unwrap();
+        assert_eq!(ack, TerminalCommand::Ack);
+        let ended = TerminalEvent::Ended {
+            reason: TerminalEnd::ServerOffline,
+            exit_code: None,
+            detail: None,
+        };
+        assert_eq!(
+            serde_json_like(&ended),
+            r#"{"type":"ended","reason":"server_offline","exit_code":null,"detail":null}"#
+        );
     }
 
     #[test]

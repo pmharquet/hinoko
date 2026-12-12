@@ -92,7 +92,7 @@
     "actions": {
       "deploy": "プロジェクトをデプロイ",
       "restart": "コンテナを再起動",
-      "ssh": "SSH ターミナルを開く",
+      "ssh": "ターミナルを開く",
       "backup": "バックアップを実行"
     },
     "reasons": {
@@ -163,6 +163,15 @@
       "project_renamed": "プロジェクト名を変更",
       "project_version_changed": "バージョンを切り替え",
       "project_track_changed": "追跡設定を変更",
+      "member_added": "メンバーを追加しました",
+      "member_removed": "メンバーを削除しました",
+      "workspace_renamed": "ワークスペース名を変更しました",
+      "session_revoked": "セッションを終了",
+      "sign_ins_throttled": "サインインをブロック",
+      "domain_down": "ドメインが停止",
+      "domain_up": "ドメインが復旧",
+      "domain_cert_expiring": "証明書の期限が間近",
+      "terminal_opened": "ターミナルを起動",
       "backup_succeeded": "バックアップ完了",
       "backup_failed": "バックアップに失敗",
       "backup_restored": "バックアップを復元",
@@ -236,12 +245,69 @@
     "configValue": "{{cores}} vCPU / {{memory}} RAM",
     "uptime": "稼働時間",
     "vpn": "VPN",
-    "terminal": "ターミナル",
-    "terminalSoon": "ターミナル（近日公開）"
+    "terminal": "ターミナル"
+  },
+  "terminal": {
+    "open": "{{name}} でターミナルを開く",
+    "offline": "{{name}} はオフラインです。復帰するまでターミナルは使えません。",
+    "title": "ターミナル · {{name}}",
+    "root": "サーバー上の root シェルです。すべてのコマンドが root で実行されます。",
+    "connecting": "接続中…",
+    "close": "ターミナルを閉じてシェルを終了",
+    "reconnect": "再接続",
+    "shortcuts": "テキストを選択して {{copy}} でコピー · {{paste}} で貼り付け",
+    "ended": {
+      "exited": "シェルが終了しました。",
+      "exitedWithCode": "シェルがコード {{code}} で終了しました。",
+      "serverOffline": "サーバーがオフラインになりました。",
+      "tooMany": "このサーバーで開けるターミナルの上限に達しています。いずれかを閉じてから再接続してください。",
+      "failed": "シェルを起動できませんでした。",
+      "signedOut": "セッションが終了しました。ターミナルを開くには再度サインインしてください。",
+      "disconnected": "ハブとの接続が切れました。"
+    }
   },
   "format": {
     "uptimeDays": "{{days}}日 {{hours}}時間 {{minutes}}分",
     "uptimeHours": "{{hours}}時間 {{minutes}}分"
+  },
+  "settings": {
+    "workspace": {
+      "title": "ワークスペース",
+      "hint": "名前はサイドバー、トップバー、ブラウザのタブに表示されます。",
+      "name": "名前",
+      "invalid": "64文字以内の名前を入力してください。"
+    },
+    "members": {
+      "title": "メンバー",
+      "hint": "このハブにサインインできるすべての人です。",
+      "you": "あなた",
+      "details": "作成日 {{created}} · 最終アクティビティ：{{active}}",
+      "never": "なし",
+      "rights": "すべてのアカウントに同じ権限があり、サーバーでroot権限のコマンドを実行することもできます。",
+      "add": "メンバーを追加",
+      "addTitle": "メンバーを追加",
+      "addHint": "このパスワードでサインインし、プロフィールから変更できます。",
+      "initialPassword": "初期パスワード",
+      "create": "アカウントを作成",
+      "remove": "削除",
+      "removeTitle": "{{username}} を削除",
+      "removeHint": "{{username}} はすべての場所からサインアウトされ、アクセスできなくなります。確認のため、あなたのパスワードを入力してください。",
+      "yourPassword": "あなたのパスワード",
+      "gone": "このアカウントは既に存在しません。"
+    },
+    "data": {
+      "title": "データ",
+      "hint_other": "メトリクスは {{count}} 日間保存され、その後削除されます。",
+      "retention": "メトリクスの保存期間（日数、{{min}}～{{max}}）",
+      "range": "{{min}}～{{max}} の整数で日数を入力してください。"
+    },
+    "about": {
+      "title": "バージョン情報",
+      "hint": "ハブより古いエージェントは更新してください。",
+      "hub": "ハブのバージョン",
+      "noServers": "サーバーはまだありません。",
+      "outdated": "ハブより古いバージョンです（{{version}}）"
+    }
   },
   "profile": {
     "save": "保存",
@@ -406,6 +472,9 @@
     "nothing_to_deploy": "このプロジェクトにはまだデプロイ用のコマンドがありません。",
     "project_unavailable": "プロジェクトは現在サーバー上にありません。",
     "invalid_commands": "各コマンドは 1 行、2,000 文字以内で、最大 30 件までです。",
+    "invalid_domain": "example.com のような公開ドメイン名を入力してください。https:// やパスは付けません。",
+    "domain_taken": "このドメインはすでにプロジェクトで使われています。",
+    "too_many_domains": "1 つのプロジェクトに追加できるドメインは最大 20 件です。",
     "backup_running": "このプロジェクトのバックアップまたは復元はすでに実行中です。",
     "backup_unavailable": "このバックアップは復元できません。失敗したか、アーカイブが存在しません。",
     "confirmation_mismatch": "入力した名前がプロジェクト名と一致しません。",
@@ -521,6 +590,123 @@
     "noneAnywhere": "まだデプロイはありません。各プロジェクトのページの「デプロイ」セクションからデプロイできます。",
     "reorder": "コマンド {{n}} を移動",
     "reorderHint": "ドラッグするか、上下の矢印キーで並べ替えます"
+  },
+  "security": {
+    "signIns": {
+      "title": "サインインの記録",
+      "hint": "成功・失敗を問わず、直近 100 件のサインイン試行。パスワードは記録されません。",
+      "empty": "サインインの試行はまだ記録されていません。",
+      "success": "サインイン済み",
+      "failure": "失敗",
+      "refused": "現在拒否されているアドレス",
+      "failures_other": "サインイン失敗 {{count}} 回",
+      "retryIn": "{{minutes}} 分後に再試行可能",
+      "noUsername": "（ユーザー名なし）",
+      "unknownAgent": "不明なブラウザー"
+    },
+    "sessions": {
+      "title": "セッション",
+      "hint": "すべてのアカウントでサインイン中のデバイス。セッションを終了すると、そのライブ接続も数秒以内に閉じられます。"
+    },
+    "tokens": {
+      "title": "エージェントのトークン",
+      "hint": "サーバーごとに 1 つのトークン。保存されるのはハッシュ値だけです。トークンを置き換えると、エージェントは切断されます。",
+      "empty": "サーバーのトークンはまだありません。",
+      "issued": "発行 {{date}}",
+      "rotated": "置き換え {{date}}",
+      "lastUsed": "最終使用 {{when}}",
+      "neverUsed": "それ以降は未使用",
+      "active": "有効",
+      "revoked": "失効",
+      "rotate": "置き換える"
+    },
+    "hardening": {
+      "title": "セキュリティ強化",
+      "hint": "このハブの設定状況です。これらは環境変数で設定するもので、ここでは変更できません。",
+      "on": "オン",
+      "off": "オフ",
+      "docs": "ドキュメント：{{file}}",
+      "vpn": {
+        "title": "VPN",
+        "body": "エージェントとブラウザーは、暗号化された WireGuard トンネル経由でハブに接続します。トンネル専用モードでは、それ以外のリクエストは破棄されます。"
+      },
+      "cookie": {
+        "title": "セキュアなセッション Cookie",
+        "body": "セッション Cookie は HTTPS でのみ送信されます（HINOKO_SECURE_COOKIE）。ハブを HTTPS で公開したらすぐにオンにしてください。"
+      },
+      "proxy": {
+        "title": "信頼するリバースプロキシ",
+        "body": "サインイン失敗を制限するため、クライアントのアドレスを X-Forwarded-For から読み取ります（HINOKO_TRUST_PROXY）。リバースプロキシ経由でしか到達できないハブでのみ使用します。"
+      }
+    }
+  },
+  "domainStatus": {
+    "pending": "未確認",
+    "ok": "到達可能",
+    "attention": "要確認",
+    "down": "停止中"
+  },
+  "domainProblem": {
+    "dns_not_found": "この名前はどのアドレスにも解決されません。",
+    "dns_timeout": "DNS の問い合わせがタイムアウトしました。",
+    "dns_failed": "DNS の問い合わせに失敗しました。",
+    "connect_failed": "443 番ポートに接続できません。接続が拒否されたか、経路がありません。",
+    "connect_timeout": "443 番ポートへの接続がタイムアウトしました。",
+    "tls_failed": "TLS ハンドシェイクに失敗しました。",
+    "cert_invalid": "証明書が無効です。期限切れ、別のドメイン向け、または信頼されていません。",
+    "request_timeout": "サイトが時間内に応答しませんでした。",
+    "request_failed": "サイトの応答を読み取れませんでした。",
+    "server_error": "サイトがサーバーエラー（5xx）を返しました。",
+    "not_pointing_to_server": "この名前はプロジェクトのサーバー以外を指しています。",
+    "cert_expiring": "証明書の有効期限まで 14 日を切っています。"
+  },
+  "domains": {
+    "title": "ドメイン",
+    "none": "ドメインはまだありません。このプロジェクトにアクセスするアドレスを追加してください。",
+    "hostname": "ドメイン名",
+    "placeholder": "example.com",
+    "add": "追加",
+    "adding": "確認中…",
+    "primary": "プライマリ",
+    "makePrimary": "プライマリにする",
+    "makePrimaryNamed": "{{name}} をプライマリドメインにする",
+    "recheck": "今すぐ確認",
+    "recheckNamed": "{{name}} を今すぐ確認",
+    "remove": "削除",
+    "removeNamed": "{{name}} を削除",
+    "removeTitle": "ドメインを削除",
+    "removeBody": "<b>{{name}}</b> の確認をやめますか？サーバー側は何も変わりません。",
+    "removeConfirm": "削除",
+    "checkedAgo": "{{ago}}に確認",
+    "notChecked": "未確認です。",
+    "factDns": "DNS",
+    "factServer": "サーバー",
+    "factHttps": "HTTPS",
+    "factCertificate": "証明書",
+    "noAddress": "アドレスなし",
+    "moreAddresses": "+{{n}}",
+    "pointsYes": "プロジェクトのサーバーを指しています",
+    "pointsNo": "別の場所を指しています",
+    "pointsUnknown": "サーバーのアドレス不明",
+    "http": "HTTP {{code}} · {{ms}} ms",
+    "noAnswer": "応答なし",
+    "certDetail": "{{issuer}}、{{date}} まで"
+  },
+  "network": {
+    "noDomains": "ドメインはまだありません。プロジェクトのページから追加してください。",
+    "servers": "サーバー",
+    "noServers": "サーバーはまだありません。",
+    "updatedAgo": "{{ago}}に更新",
+    "noFacts": "このサーバーはまだネットワーク情報を報告していません。",
+    "addresses": "アドレス",
+    "noAddresses": "報告されたアドレスはありません。",
+    "otherInterface": "その他",
+    "listening": "待ち受けポート",
+    "noPorts": "待ち受けポートが見つかりません。",
+    "port": "ポート",
+    "protocol": "プロトコル",
+    "address": "アドレス",
+    "process": "プロセス"
   },
   "backups": {
     "title": "バックアップ",

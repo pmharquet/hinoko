@@ -7,12 +7,15 @@ use std::{
     time::Duration,
 };
 
-use hinoko_protocol::{AgentReply, AgentRequest, HubMessage, LiveEvent, ServerSummary};
+use chrono::Utc;
+use hinoko_protocol::{
+    AgentReply, AgentRequest, HubMessage, LiveEvent, NetworkFacts, ServerNetwork, ServerSummary,
+};
 use sqlx::PgPool;
-use tokio::sync::{broadcast, mpsc, oneshot};
+use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use uuid::Uuid;
 
-use crate::vpn::Vpn;
+use crate::{terminal::Terminals, vpn::Vpn};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -27,6 +30,10 @@ pub struct AppState {
     pub online: Arc<RwLock<HashSet<Uuid>>>,
     /// The connection to each connected agent, to send it messages.
     pub agents: Arc<RwLock<HashMap<Uuid, Arc<AgentLink>>>>,
+    /// What each agent last reported about its server's network.
+    pub network: Arc<RwLock<HashMap<Uuid, ServerNetwork>>>,
+    /// The terminals browsers have open on the servers.
+    pub terminals: Arc<Terminals>,
     /// The embedded WireGuard interface, when VPN mode is on.
     pub vpn: Option<Arc<Vpn>>,
     /// Wrong passwords on sensitive account actions (password change, deletion).
@@ -54,6 +61,8 @@ impl AppState {
             live,
             online: Arc::default(),
             agents: Arc::default(),
+            network: Arc::default(),
+            terminals: Arc::default(),
             vpn: None,
             password_throttle: Arc::default(),
             sign_in_throttle: Arc::default(),
@@ -132,6 +141,31 @@ impl AppState {
         }
     }
 
+    /// Keeps what the agent of `server_id` reports about its network.
+    pub fn set_network(&self, server_id: Uuid, facts: NetworkFacts) {
+        self.network.write().expect("network lock poisoned").insert(
+            server_id,
+            ServerNetwork {
+                server_id,
+                updated_at: Utc::now(),
+                facts,
+            },
+        );
+    }
+
+    /// The network of every server that reported one, by server.
+    pub fn networks(&self) -> Vec<ServerNetwork> {
+        let mut all: Vec<_> = self
+            .network
+            .read()
+            .expect("network lock poisoned")
+            .values()
+            .cloned()
+            .collect();
+        all.sort_by_key(|n| n.server_id);
+        all
+    }
+
     /// Sends a live event; having no subscriber is not an error.
     pub fn publish(&self, event: LiveEvent) {
         let _ = self.live.send(event);
@@ -152,6 +186,8 @@ pub struct AgentLink {
     outgoing: mpsc::UnboundedSender<HubMessage>,
     pending: Mutex<HashMap<u64, oneshot::Sender<AgentReply>>>,
     next_id: AtomicU64,
+    /// Becomes true when the connection is gone.
+    closed: watch::Sender<bool>,
 }
 
 impl AgentLink {
@@ -160,6 +196,7 @@ impl AgentLink {
             outgoing,
             pending: Mutex::default(),
             next_id: AtomicU64::new(1),
+            closed: watch::Sender::new(false),
         }
     }
 
@@ -214,6 +251,12 @@ impl AgentLink {
     /// outgoing receiver is dropped, so no new request can start waiting.
     pub fn close(&self) {
         self.pending.lock().expect("pending lock poisoned").clear();
+        self.closed.send_replace(true);
+    }
+
+    /// Waits until the connection is gone (see [`Self::close`]).
+    pub async fn closed(&self) {
+        let _ = self.closed.subscribe().wait_for(|closed| *closed).await;
     }
 
     fn forget(&self, id: u64) {

@@ -66,7 +66,7 @@ pub async fn run(
     Ok(None)
 }
 
-/// Whether commands run in a chroot into the server's root.
+/// Whether commands (and terminals) run in a chroot into the server's root.
 pub fn use_chroot(root: &Path) -> bool {
     let wanted = std::env::var("HINOKO_DEPLOY_CHROOT")
         .map(|v| !matches!(v.trim(), "0" | "false" | "no"))
@@ -74,8 +74,8 @@ pub fn use_chroot(root: &Path) -> bool {
     wanted && root != Path::new("/")
 }
 
-/// The agent's settings and credentials, kept from the commands it runs.
-fn is_secret(name: &str) -> bool {
+/// The agent's settings and credentials, kept from the commands and shells it runs.
+pub fn is_secret(name: &str) -> bool {
     name.starts_with("HINOKO_") || name == "DATABASE_URL"
 }
 

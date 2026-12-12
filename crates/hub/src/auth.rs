@@ -25,13 +25,20 @@ use axum::{
     routing::{get, post},
 };
 use chrono::{DateTime, Utc};
-use hinoko_protocol::{AuthStatus, Credentials, DateFormat, Preferences, TimeFormat, UserInfo};
+use hinoko_protocol::{
+    ActivityKind, AuthStatus, Credentials, DateFormat, Preferences, ThrottledClient, TimeFormat,
+    UserInfo,
+};
 use rand::RngCore;
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::{api::ApiError, state::AppState};
+use crate::{
+    activity::{self, Entry},
+    api::ApiError,
+    state::AppState,
+};
 
 pub const COOKIE_NAME: &str = "hinoko_session";
 /// How long a session stays valid after login.
@@ -48,6 +55,11 @@ const MAX_SIGN_IN_FAILURES: u32 = 10;
 const SIGN_IN_FAILURE_WINDOW: Duration = Duration::from_secs(15 * 60);
 /// Past this many tracked addresses, the expired ones are dropped.
 const MAX_TRACKED_CLIENTS: usize = 10_000;
+/// Longest username and user agent kept in the sign-in journal.
+const JOURNAL_USERNAME_LEN: usize = 64;
+const JOURNAL_USER_AGENT_LEN: usize = 200;
+/// How long the sign-in journal is kept.
+const JOURNAL_RETENTION: chrono::Duration = chrono::Duration::days(90);
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -219,9 +231,61 @@ pub async fn user_for_token(db: &PgPool, token: &str) -> Result<Option<CurrentUs
     }))
 }
 
+/// Whether the session `id` still holds: a sign-out, a revocation, the
+/// account's removal or its expiry ends it.
+pub async fn session_is_active(db: &PgPool, id: Uuid) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM sessions WHERE id = $1 AND expires_at > now())",
+    )
+    .bind(id)
+    .fetch_one(db)
+    .await
+}
+
 pub async fn prune_sessions(db: &PgPool, now: DateTime<Utc>) -> Result<u64, sqlx::Error> {
     Ok(sqlx::query("DELETE FROM sessions WHERE expires_at <= $1")
         .bind(now)
+        .execute(db)
+        .await?
+        .rows_affected())
+}
+
+/// Adds an attempt to the sign-in journal; the password is never passed here.
+/// A journal failure must not block signing in, so it is only logged. Attempts
+/// refused by the throttle are not recorded: an attacker could fill the table.
+async fn record_sign_in(
+    db: &PgPool,
+    client: IpAddr,
+    username: &str,
+    headers: &HeaderMap,
+    success: bool,
+) {
+    let user_agent = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .map(|ua| truncate(ua, JOURNAL_USER_AGENT_LEN));
+    let res = sqlx::query(
+        "INSERT INTO sign_in_attempts (username, client, user_agent, success) \
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(truncate(username, JOURNAL_USERNAME_LEN))
+    .bind(client.to_string())
+    .bind(user_agent)
+    .bind(success)
+    .execute(db)
+    .await;
+    if let Err(err) = res {
+        tracing::warn!(%err, "could not record a sign-in attempt");
+    }
+}
+
+fn truncate(text: &str, max_chars: usize) -> String {
+    text.chars().take(max_chars).collect()
+}
+
+pub async fn prune_sign_ins(db: &PgPool, now: DateTime<Utc>) -> Result<u64, sqlx::Error> {
+    Ok(sqlx::query("DELETE FROM sign_in_attempts WHERE at <= $1")
+        .bind(now - JOURNAL_RETENTION)
         .execute(db)
         .await?
         .rows_affected())
@@ -346,11 +410,12 @@ impl SignInThrottle {
         }
     }
 
-    pub fn failed(&self, client: IpAddr, username: &str) {
-        self.failed_at(client, username, Instant::now());
+    /// Counts a failure; `true` when it is the one that gets the address refused.
+    pub fn failed(&self, client: IpAddr, username: &str) -> bool {
+        self.failed_at(client, username, Instant::now())
     }
 
-    fn failed_at(&self, client: IpAddr, username: &str, now: Instant) {
+    fn failed_at(&self, client: IpAddr, username: &str, now: Instant) -> bool {
         let mut clients = self.clients.lock().expect("throttle lock poisoned");
         if clients.len() >= MAX_TRACKED_CLIENTS {
             clients.retain(|_, f| now.duration_since(f.since) < SIGN_IN_FAILURE_WINDOW);
@@ -362,6 +427,35 @@ impl SignInThrottle {
         // Bounded: an address stops being counted once it is refused.
         let username: String = username.chars().take(MAX_FIELD_LEN).collect();
         *failures.by_username.entry(username).or_default() += 1;
+        failures.by_username.values().sum::<u32>() == MAX_SIGN_IN_FAILURES
+    }
+
+    /// The addresses refused right now, for the security page.
+    pub fn refused(&self) -> Vec<ThrottledClient> {
+        self.refused_at(Instant::now())
+    }
+
+    fn refused_at(&self, now: Instant) -> Vec<ThrottledClient> {
+        let clients = self.clients.lock().expect("throttle lock poisoned");
+        let mut refused: Vec<_> = clients
+            .iter()
+            .filter_map(|(client, f)| {
+                let elapsed = now.duration_since(f.since);
+                let failures = f.by_username.values().sum::<u32>();
+                (elapsed < SIGN_IN_FAILURE_WINDOW && failures >= MAX_SIGN_IN_FAILURES).then(|| {
+                    ThrottledClient {
+                        client: client.to_string(),
+                        failures,
+                        retry_after_secs: u32::try_from(
+                            (SIGN_IN_FAILURE_WINDOW - elapsed).as_secs(),
+                        )
+                        .unwrap_or(u32::MAX),
+                    }
+                })
+            })
+            .collect();
+        refused.sort_by_key(|c| std::cmp::Reverse(c.retry_after_secs));
+        refused
     }
 
     pub fn succeeded(&self, client: IpAddr, username: &str) {
@@ -460,6 +554,51 @@ pub async fn require_session(
         Ok(None) => ApiError::unauthorized().into_response(),
         Err(err) => ApiError::from(err).into_response(),
     }
+}
+
+/// Whether a WebSocket upgrade comes from a page of this hub: the `Origin` a
+/// browser sends must name the host the request was sent to (as the reverse
+/// proxy received it, with `HINOKO_TRUST_PROXY`).
+pub fn same_origin(headers: &HeaderMap, trust_proxy: bool) -> bool {
+    let value = |name| headers.get(name).and_then(|v| v.to_str().ok());
+    let Some((scheme, origin)) = value(header::ORIGIN).and_then(|o| o.split_once("://")) else {
+        return false;
+    };
+    let host = trust_proxy
+        .then(|| value(header::HeaderName::from_static("x-forwarded-host")))
+        .flatten()
+        // The first host when proxies added theirs.
+        .map(|h| h.split(',').next().unwrap_or_default())
+        .or_else(|| value(header::HOST));
+    let Some(host) = host else {
+        return false;
+    };
+    let normalize = |authority: &str| {
+        let authority = authority.trim().to_ascii_lowercase();
+        let default_port = match scheme.to_ascii_lowercase().as_str() {
+            "https" => ":443",
+            _ => ":80",
+        };
+        authority
+            .strip_suffix(default_port)
+            .map(str::to_owned)
+            .unwrap_or(authority)
+    };
+    !origin.is_empty() && normalize(origin) == normalize(host)
+}
+
+/// Refuses, with a bare `403`, a browser WebSocket upgrade that does not come
+/// from a page of this hub (see [`same_origin`]). The session cookie is
+/// `SameSite=Strict`, but a sibling host of the same site would still send it.
+pub async fn require_same_origin(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    if !same_origin(req.headers(), state.trust_proxy) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    next.run(req).await
 }
 
 // ----------------------------------------------------------------- handlers
@@ -603,6 +742,8 @@ async fn login(
         None => state.dummy_hash.to_string(),
     };
     let ok = verify_blocking(creds.password, hash).await?;
+    let success = ok && row.is_some();
+    record_sign_in(&state.db, client, username, &headers, success).await;
     match row {
         Some(row) if ok => {
             state.sign_in_throttle.succeeded(client, username);
@@ -614,8 +755,18 @@ async fn login(
             Ok(signed_in(&state, &token, user))
         }
         _ => {
-            state.sign_in_throttle.failed(client, username);
+            let refused = state.sign_in_throttle.failed(client, username);
             tracing::info!(%client, "failed sign-in");
+            if refused {
+                // Once per throttling, not per attempt.
+                activity::record(
+                    &state,
+                    Entry::new(ActivityKind::SignInsThrottled)
+                        .detail("client", client)
+                        .detail("failures", MAX_SIGN_IN_FAILURES),
+                )
+                .await;
+            }
             Err(ApiError::unauthorized_with("invalid username or password"))
         }
     }
@@ -633,7 +784,66 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<Res
 
 #[cfg(test)]
 mod tests {
+    use axum::http::HeaderValue;
+
     use super::*;
+
+    fn origin_headers(pairs: &[(&'static str, &str)]) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        for (name, value) in pairs {
+            headers.insert(*name, HeaderValue::from_str(value).unwrap());
+        }
+        headers
+    }
+
+    #[test]
+    fn accepts_only_pages_of_the_hub() {
+        let same = |pairs: &[(&'static str, &str)]| same_origin(&origin_headers(pairs), false);
+        assert!(same(&[
+            ("origin", "http://localhost:5173"),
+            ("host", "localhost:5173")
+        ]));
+        assert!(same(&[
+            ("origin", "https://Hinoko.example.com"),
+            ("host", "hinoko.example.com:443")
+        ]));
+        assert!(same(&[
+            ("origin", "http://10.73.0.1:8080"),
+            ("host", "10.73.0.1:8080")
+        ]));
+        assert!(!same(&[
+            ("origin", "https://evil.example"),
+            ("host", "hinoko.example.com")
+        ]));
+        assert!(!same(&[
+            ("origin", "https://hinoko.example.com.evil"),
+            ("host", "hinoko.example.com")
+        ]));
+        assert!(!same(&[
+            ("origin", "http://localhost:5174"),
+            ("host", "localhost:5173")
+        ]));
+        assert!(!same(&[("origin", "null"), ("host", "localhost")]));
+        assert!(!same(&[("host", "localhost")]), "no origin");
+        assert!(!same(&[("origin", "http://localhost")]), "no host");
+    }
+
+    #[test]
+    fn reads_the_proxy_s_host_only_when_trusted() {
+        let pairs = [
+            ("origin", "https://hinoko.example.com"),
+            ("host", "127.0.0.1:8080"),
+            ("x-forwarded-host", "hinoko.example.com"),
+        ];
+        assert!(same_origin(&origin_headers(&pairs), true));
+        assert!(!same_origin(&origin_headers(&pairs), false));
+        let spoofed = [
+            ("origin", "https://evil.example"),
+            ("host", "hinoko.example.com"),
+            ("x-forwarded-host", "evil.example"),
+        ];
+        assert!(!same_origin(&origin_headers(&spoofed), false));
+    }
 
     #[test]
     fn password_roundtrip() {
@@ -683,6 +893,43 @@ mod tests {
         assert_eq!(device(android).as_deref(), Some("Chrome · Android"));
         assert_eq!(device("something else"), None);
         assert_eq!(device_from(&HeaderMap::new()), None);
+    }
+
+    #[test]
+    fn reports_the_failure_that_gets_an_address_refused_once() {
+        let throttle = SignInThrottle::default();
+        let client = IpAddr::V4(Ipv4Addr::new(203, 0, 113, 3));
+        let now = Instant::now();
+        let results: Vec<bool> = (0..MAX_SIGN_IN_FAILURES + 2)
+            .map(|_| throttle.failed_at(client, "alice", now))
+            .collect();
+        assert_eq!(results.iter().filter(|r| **r).count(), 1);
+        assert!(results[MAX_SIGN_IN_FAILURES as usize - 1]);
+    }
+
+    #[test]
+    fn lists_only_the_refused_addresses() {
+        let throttle = SignInThrottle::default();
+        let (blocked, fine) = (
+            IpAddr::V4(Ipv4Addr::new(203, 0, 113, 1)),
+            IpAddr::V4(Ipv4Addr::new(203, 0, 113, 2)),
+        );
+        let start = Instant::now();
+        for _ in 0..MAX_SIGN_IN_FAILURES {
+            throttle.failed_at(blocked, "alice", start);
+        }
+        throttle.failed_at(fine, "alice", start);
+        let later = start + Duration::from_secs(60);
+        let refused = throttle.refused_at(later);
+        assert_eq!(refused.len(), 1);
+        assert_eq!(refused[0].client, "203.0.113.1");
+        assert_eq!(refused[0].failures, MAX_SIGN_IN_FAILURES);
+        assert_eq!(refused[0].retry_after_secs, 15 * 60 - 60);
+        assert!(
+            throttle
+                .refused_at(start + SIGN_IN_FAILURE_WINDOW)
+                .is_empty()
+        );
     }
 
     #[test]

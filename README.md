@@ -4,6 +4,7 @@ The little fire that watches over your servers and their projects at a glance, a
 
 - **Live overview** of every server: CPU, memory, disk, network and uptime, pushed to the browser every 5 seconds, with 8 days of history.
 - **Projects**: the git repositories on your servers, picked in a file browser or cloned from a URL, with their branch, last commit and uncommitted changes.
+- **Terminal** in the browser: a root shell on any server, through its agent's connection (no SSH port to open).
 - **Lightweight agents** that connect out to the hub: monitored servers need no inbound port.
 - **Private by design**: login required, one revocable token per server, and an optional WireGuard VPN that hides the hub from the internet.
 - **Self-hosted** with Docker Compose: one hub, one Postgres, one agent per server.
