@@ -856,7 +856,9 @@ pub enum LiveEvent {
 /// The `details` of an entry hold what the message needs, per kind:
 /// - deployments: `target` (branch or tag, when switched), `error` on failure;
 /// - `ProjectVersionChanged`: `from` and `to` (a branch or a release);
-/// - `ProjectTrackChanged`: `track` (`branch` or the release pattern).
+/// - `ProjectTrackChanged`: `track` (`branch` or the release pattern);
+/// - containers: `container` (names, comma-separated, when a whole project is
+///   restarted); `ContainerAutoRestarted` adds `count`, the restarts it tells of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/api/types/")]
