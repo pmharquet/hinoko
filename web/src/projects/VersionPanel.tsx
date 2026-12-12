@@ -1,6 +1,7 @@
 import { GitBranch, RefreshCw, Tag } from 'lucide-react'
 import { useId, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { useStartDeployment } from '../api/deployments'
 import { useCheckout, useFetchProject, useRefs, useSetTrack } from '../api/projects'
 import type { CheckoutTarget, ProjectSummary, ServerSummary } from '../api/types'
 import { Dialog } from '../components/Dialog'
@@ -261,6 +262,13 @@ function CheckoutDialog({
   const { t } = useTranslation()
   const errorText = useApiError()
   const checkout = useCheckout(project.id)
+  const deploy = useStartDeployment(project.id)
+  const deployId = useId()
+  // With commands, the switch is followed by a deployment unless unticked.
+  const [andDeploy, setAndDeploy] = useState(project.commands.length > 0)
+  const pending = checkout.isPending || deploy.isPending
+  const failure = checkout.error ?? deploy.error
+  const confirm = () => (andDeploy ? deploy.mutate({ target }, { onSuccess: onClose }) : checkout.mutate(target, { onSuccess: onClose }))
   const same = target.kind === 'branch' && target.name === project.repo?.branch
   return (
     <Dialog
@@ -275,10 +283,10 @@ function CheckoutDialog({
           <button
             type="button"
             className="rounded-md bg-surveiller px-3 py-[6px] text-[12px] font-medium text-bg disabled:cursor-default disabled:opacity-50"
-            disabled={checkout.isPending}
-            onClick={() => checkout.mutate(target, { onSuccess: onClose })}
+            disabled={pending}
+            onClick={confirm}
           >
-            {checkout.isPending ? t('version.switching') : same ? t('version.pullConfirm') : t('version.switchConfirm', { name: target.name })}
+            {pending ? t('version.switching') : same ? t('version.pullConfirm') : t('version.switchConfirm', { name: target.name })}
           </button>
         </>
       }
@@ -292,10 +300,17 @@ function CheckoutDialog({
           />
         </p>
         <p className="text-muted">{t('version.warningSafe')}</p>
-        <p className="text-muted">{t('version.warningRedeploy')}</p>
-        {checkout.isError && (
+        {project.commands.length > 0 ? (
+          <label htmlFor={deployId} className="mt-1 flex items-start gap-2">
+            <input id={deployId} type="checkbox" className="mt-[3px] accent-braise" checked={andDeploy} onChange={(e) => setAndDeploy(e.target.checked)} />
+            <span>{t('version.andDeploy', { count: project.commands.length })}</span>
+          </label>
+        ) : (
+          <p className="text-muted">{t('version.noDeploy')}</p>
+        )}
+        {failure && (
           <p role="alert" className="mt-1 text-panne">
-            {errorText(checkout.error)}
+            {errorText(failure)}
           </p>
         )}
       </div>

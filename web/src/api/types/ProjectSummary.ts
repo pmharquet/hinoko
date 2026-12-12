@@ -30,4 +30,8 @@ checked_at: string | null, created_at: string, track: ProjectTrack,
 /**
  * hinoko's own checkout, added by hinoko: it cannot be removed.
  */
-builtin: boolean, };
+builtin: boolean, 
+/**
+ * What deploying runs, in order, in the project folder on the server.
+ */
+commands: Array<string>, };

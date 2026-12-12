@@ -354,7 +354,11 @@
     "dirty": "文件夹有未提交的更改：请先在服务器上提交或撤销它们。",
     "unknown_ref": "远程仓库中不存在此分支或标签。",
     "invalid_pattern": "请输入不含空格、最多 100 个字符的模式（例如 v*）。",
-    "builtin_project": "hinoko 自身的项目无法移除。"
+    "builtin_project": "hinoko 自身的项目无法移除。",
+    "deploy_running": "此项目已有部署正在进行。",
+    "nothing_to_deploy": "此项目还没有部署命令。",
+    "project_unavailable": "项目当前不在其服务器上。",
+    "invalid_commands": "每条命令占一行，最多 2000 个字符，最多 30 条命令。"
   },
   "addServer": {
     "title": "添加服务器",
@@ -410,7 +414,6 @@
     "switchConfirm": "切换到 {{name}}",
     "warning": "<b>{{server}}</b> 上 <code>{{path}}</code> 中的文件将被替换为 <b>{{name}}</b> 的内容。",
     "warningSafe": "如果文件夹有未提交的更改，hinoko 会拒绝操作：本地内容不会丢失。",
-    "warningRedeploy": "应用不会重新部署：如有需要，请自行重启。",
     "pickBranch": "选择分支",
     "branchHelp": "hinoko 会将此分支与远程的同名分支比较，并显示落后的提交数。",
     "releaseHelp": "hinoko 会在匹配模式的标签中提示最新的发布版本。",
@@ -421,6 +424,50 @@
       "unreachable": "检查失败：无法连接远程。",
       "timeout": "检查失败：远程未及时响应。",
       "other": "检查失败。将鼠标悬停可查看 git 的消息。"
-    }
+    },
+    "andDeploy_other": "然后部署（执行项目的 {{count}} 条命令）",
+    "noDeploy": "只会更改文件：如需同时重启应用，请在下方添加部署命令。"
+  },
+  "deploy": {
+    "title": "部署",
+    "deploy": "部署",
+    "running": "正在部署…",
+    "noCommandsYet": "还没有命令：请添加让项目上线的命令。",
+    "commandsHelp": "以 root 身份在 <b>{{server}}</b> 的 <code>{{path}}</code> 中按顺序执行。任一命令失败即停止部署。",
+    "selfUpdateHelp": "hinoko 通过一个临时容器（hinoko-self-update）更新自身，该容器在中心和代理重启后仍会继续运行：可在服务器上用 docker logs -f hinoko-self-update 查看重建过程。",
+    "commandPlaceholder": "例如 docker compose up -d --build",
+    "command": "命令 {{n}}",
+    "removeCommand": "移除此命令",
+    "addCommand": "添加命令",
+    "suggestion": "根据检测到的技术栈（{{stack}}）给出的建议：保存前请检查。",
+    "save": "保存命令",
+    "history": "历史",
+    "noDeployment": "还没有部署记录。",
+    "seconds": "{{s}} 秒",
+    "minutes": "{{m}} 分 {{s}} 秒",
+    "redeploy": "重新部署",
+    "logUnavailable": "无法读取输出。",
+    "waiting": "正在等待输出…",
+    "emptyLog": "没有输出。",
+    "confirmTitle": "部署 {{name}}？",
+    "confirmBody": "以下命令将以 root 身份在 <b>{{server}}</b> 的 <code>{{path}}</code> 中执行：",
+    "status": {
+      "running": "进行中",
+      "succeeded": "成功",
+      "failed": "失败"
+    },
+    "error": {
+      "checkout_failed": "切换版本失败（见输出）。",
+      "command_failed": "命令 {{n}} 失败（退出码 {{code}}）。",
+      "server_offline": "服务器已离线。",
+      "timed_out": "耗时过长。",
+      "interrupted": "因 hinoko 重启而中断。",
+      "agent_failed": "代理无法执行这些命令。"
+    },
+    "openProject": "打开 {{name}}",
+    "runningCount_other": "{{count}} 个进行中",
+    "noneAnywhere": "还没有部署记录。可在各项目页面的“部署”部分进行部署。",
+    "reorder": "移动命令 {{n}}",
+    "reorderHint": "拖动以调整顺序，或使用键盘上下方向键"
   }
 }

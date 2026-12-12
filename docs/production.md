@@ -122,7 +122,17 @@ Each project follows either a **branch** or **releases**, chosen in the **Versio
 - **Branch**: the checked-out branch, compared with the same branch on `origin`. The branch shows `+N` when it is N commits behind; **Get the commits** moves it forward (fast-forward only). Another branch of the remote can be picked from the list.
 - **Releases**: the newest git tag matching a pattern (`v*`, `v1.*`; `*` stands for any characters, `?` for one), in version order (`v1.10` after `v1.9`), stable versions only unless unticked (`v2.0.0-rc.1` is a pre-release). A newer matching tag shows as `↑ v0.3.0`; **Install** checks out a tag (also an older one, to roll back). GitHub and GitLab releases are git tags, so any git host works.
 
-The agent fetches each project from its remote every 10 minutes (**Check** does it at once), so it needs the same access as for a clone. Switching is refused while the folder has uncommitted changes, so nothing local is lost. Switching changes the files only: restart the application yourself for now.
+The agent fetches each project from its remote every 10 minutes (**Check** does it at once), so it needs the same access as for a clone. Switching is refused while the folder has uncommitted changes, so nothing local is lost. Switching changes the files only, unless the project has deployment commands (below): the confirmation then offers to deploy right after.
+
+### Deployment
+
+Each project has an ordered list of **commands**, edited in the **Deployment** section of its page (prefilled from the detected stack, e.g. `docker compose up -d --build`, until saved). A script of the repository is run like any command (`./deploy.sh`). **Deploy** runs them, and so does switching version with "then deploy" ticked:
+
+- they run one after the other, in the project folder, **as root on the server**: the agent `chroot`s into the server's root it has mounted, so `docker compose` and the rest are the server's own, with its paths. They run in a login shell, with root's usual environment (its profile, e.g. `~/.cargo/bin` added by rustup). Every hinoko account can edit and run them.
+- the first command that fails (non-zero exit code, or 30 minutes without finishing) stops the deployment;
+- the output appears live and is kept, with who started it, for the last 20 deployments of the project. One deployment runs at a time per project.
+
+The built-in **hinoko** project deploys by running `docker compose up -d --build` from a temporary container, `hinoko-self-update`, which outlives the hub and agent it recreates: its deployment is marked successful once that container has started, and `docker logs -f hinoko-self-update` on the server follows the rebuild.
 
 ## VPN mode
 

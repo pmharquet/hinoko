@@ -354,7 +354,11 @@
     "dirty": "フォルダーに未コミットの変更があります。先にサーバー上でコミットするか取り消してください。",
     "unknown_ref": "このブランチまたはタグはリモートリポジトリにありません。",
     "invalid_pattern": "空白を含まない 100 文字以内のパターンを入力してください（例：v*）。",
-    "builtin_project": "hinoko 自身のプロジェクトは削除できません。"
+    "builtin_project": "hinoko 自身のプロジェクトは削除できません。",
+    "deploy_running": "このプロジェクトのデプロイはすでに実行中です。",
+    "nothing_to_deploy": "このプロジェクトにはまだデプロイ用のコマンドがありません。",
+    "project_unavailable": "プロジェクトは現在サーバー上にありません。",
+    "invalid_commands": "各コマンドは 1 行、2,000 文字以内で、最大 30 件までです。"
   },
   "addServer": {
     "title": "サーバーを追加",
@@ -410,7 +414,6 @@
     "switchConfirm": "{{name}} に切り替える",
     "warning": "<b>{{server}}</b> の <code>{{path}}</code> のファイルが <b>{{name}}</b> の内容に置き換わります。",
     "warningSafe": "フォルダーに未コミットの変更があると hinoko は実行しません。ローカルの変更は失われません。",
-    "warningRedeploy": "アプリケーションは再デプロイされません。必要に応じてご自身で再起動してください。",
     "pickBranch": "ブランチを選択",
     "branchHelp": "hinoko はこのブランチをリモートの同じブランチと比較し、遅れているコミット数を表示します。",
     "releaseHelp": "hinoko はパターンに一致するタグのうち、最新のリリースをお知らせします。",
@@ -421,6 +424,50 @@
       "unreachable": "確認に失敗しました：リモートに接続できません。",
       "timeout": "確認に失敗しました：リモートが時間内に応答しませんでした。",
       "other": "確認に失敗しました。カーソルを合わせると git のメッセージを表示します。"
-    }
+    },
+    "andDeploy_other": "続けてデプロイする（プロジェクトの {{count}} 件のコマンドを実行）",
+    "noDeploy": "変更されるのはファイルだけです。アプリケーションも再起動するには、下でデプロイ用のコマンドを追加してください。"
+  },
+  "deploy": {
+    "title": "デプロイ",
+    "deploy": "デプロイ",
+    "running": "デプロイ中…",
+    "noCommandsYet": "まだコマンドがありません。プロジェクトを公開するコマンドを追加してください。",
+    "commandsHelp": "<b>{{server}}</b> 上の <code>{{path}}</code> で、root として順番に実行されます。失敗したコマンドがあるとそこでデプロイを中止します。",
+    "selfUpdateHelp": "hinoko は一時コンテナー（hinoko-self-update）から自身を更新します。このコンテナーはハブとエージェントの再起動後も動き続けます。再ビルドの様子はサーバーで docker logs -f hinoko-self-update で確認できます。",
+    "commandPlaceholder": "例：docker compose up -d --build",
+    "command": "コマンド {{n}}",
+    "removeCommand": "このコマンドを削除",
+    "addCommand": "コマンドを追加",
+    "suggestion": "検出された技術（{{stack}}）に基づく提案です。保存する前に確認してください。",
+    "save": "コマンドを保存",
+    "history": "履歴",
+    "noDeployment": "まだデプロイはありません。",
+    "seconds": "{{s}} 秒",
+    "minutes": "{{m}} 分 {{s}} 秒",
+    "redeploy": "再デプロイ",
+    "logUnavailable": "出力を読み込めません。",
+    "waiting": "出力を待っています…",
+    "emptyLog": "出力はありません。",
+    "confirmTitle": "{{name}} をデプロイしますか？",
+    "confirmBody": "次のコマンドが <b>{{server}}</b> 上の <code>{{path}}</code> で root として実行されます：",
+    "status": {
+      "running": "実行中",
+      "succeeded": "成功",
+      "failed": "失敗"
+    },
+    "error": {
+      "checkout_failed": "バージョンの切り替えに失敗しました（出力を参照）。",
+      "command_failed": "コマンド {{n}} が失敗しました（終了コード {{code}}）。",
+      "server_offline": "サーバーがオフラインになりました。",
+      "timed_out": "時間がかかりすぎました。",
+      "interrupted": "hinoko の再起動で中断されました。",
+      "agent_failed": "エージェントがコマンドを実行できませんでした。"
+    },
+    "openProject": "{{name}} を開く",
+    "runningCount_other": "{{count}} 件実行中",
+    "noneAnywhere": "まだデプロイはありません。各プロジェクトのページの「デプロイ」セクションからデプロイできます。",
+    "reorder": "コマンド {{n}} を移動",
+    "reorderHint": "ドラッグするか、上下の矢印キーで並べ替えます"
   }
 }

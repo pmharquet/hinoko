@@ -360,7 +360,11 @@
     "dirty": "The folder has uncommitted changes: commit or discard them on the server first.",
     "unknown_ref": "This branch or tag doesn’t exist on the remote repository.",
     "invalid_pattern": "Enter a pattern without spaces, up to 100 characters (e.g. v*).",
-    "builtin_project": "hinoko’s own project can’t be removed."
+    "builtin_project": "hinoko’s own project can’t be removed.",
+    "deploy_running": "A deployment of this project is already running.",
+    "nothing_to_deploy": "This project has no deployment commands yet.",
+    "project_unavailable": "The project isn’t on its server right now.",
+    "invalid_commands": "Each command fits on one line, up to 2,000 characters, 30 commands at most."
   },
   "addServer": {
     "title": "Add a server",
@@ -420,7 +424,6 @@
     "switchConfirm": "Switch to {{name}}",
     "warning": "The files in <code>{{path}}</code> on <b>{{server}}</b> will be replaced with those of <b>{{name}}</b>.",
     "warningSafe": "hinoko refuses if the folder has uncommitted changes: nothing local is lost.",
-    "warningRedeploy": "The application isn’t redeployed: restart it yourself if needed.",
     "pickBranch": "Choose a branch",
     "branchHelp": "hinoko compares this branch with the same branch on the remote and shows how many commits it is behind.",
     "releaseHelp": "hinoko points out the newest release among the tags matching the pattern.",
@@ -431,6 +434,52 @@
       "unreachable": "Check failed: the remote can’t be reached.",
       "timeout": "Check failed: the remote didn’t answer in time.",
       "other": "Check failed. Hover for git’s message."
-    }
+    },
+    "andDeploy_one": "Then deploy (run the project’s command)",
+    "andDeploy_other": "Then deploy (run the project’s {{count}} commands)",
+    "noDeploy": "Only the files change: add deployment commands below to restart the application too."
+  },
+  "deploy": {
+    "title": "Deployment",
+    "deploy": "Deploy",
+    "running": "Deploying…",
+    "noCommandsYet": "No commands yet: add the ones that put the project online.",
+    "commandsHelp": "Run in order, as root on <b>{{server}}</b>, in <code>{{path}}</code>. The first one that fails stops the deployment.",
+    "selfUpdateHelp": "hinoko updates itself from a temporary container (hinoko-self-update) that outlives the hub and agent it restarts: follow the rebuild with docker logs -f hinoko-self-update on the server.",
+    "commandPlaceholder": "e.g. docker compose up -d --build",
+    "command": "Command {{n}}",
+    "removeCommand": "Remove this command",
+    "addCommand": "Add a command",
+    "suggestion": "Suggested for the detected stack ({{stack}}): check it before saving.",
+    "save": "Save the commands",
+    "history": "History",
+    "noDeployment": "No deployment yet.",
+    "seconds": "{{s}} s",
+    "minutes": "{{m}} min {{s}} s",
+    "redeploy": "Redeployment",
+    "logUnavailable": "The output can’t be read.",
+    "waiting": "Waiting for output…",
+    "emptyLog": "No output.",
+    "confirmTitle": "Deploy {{name}}?",
+    "confirmBody": "These commands will run as root on <b>{{server}}</b>, in <code>{{path}}</code>:",
+    "status": {
+      "running": "Running",
+      "succeeded": "Succeeded",
+      "failed": "Failed"
+    },
+    "error": {
+      "checkout_failed": "Switching version failed (see the output).",
+      "command_failed": "Command {{n}} failed (exit code {{code}}).",
+      "server_offline": "The server went offline.",
+      "timed_out": "Took too long.",
+      "interrupted": "Interrupted by a restart of hinoko.",
+      "agent_failed": "The agent couldn’t run the commands."
+    },
+    "openProject": "Open {{name}}",
+    "runningCount_one": "{{count}} running",
+    "runningCount_other": "{{count}} running",
+    "noneAnywhere": "No deployment yet. Projects deploy from their page, in the Deployment section.",
+    "reorder": "Move command {{n}}",
+    "reorderHint": "Drag to reorder, or use the up and down arrow keys"
   }
 }

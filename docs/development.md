@@ -12,7 +12,7 @@ Everything runs in Docker with live reload; no image is rebuilt on code changes.
 
 - **web**: Vite on http://localhost:5173 with hot module reload, proxying `/api` to the hub.
 - **hub** and **agent**: `cargo run` in a Rust image. A change in their crate is synced into the container, which rebuilds incrementally and restarts (about 4 s). Cargo's target dir is kept in a volume per service, so only the first start compiles everything.
-- The agent reports as server `dev`, with a token rotated at each start. Its server files are a volume, with this repository mounted read-only at `/srv/hinoko`: add it as an existing project, or clone a public repository into `/srv`, to try projects.
+- The agent reports as server `dev`, with a token rotated at each start. Its server files are a volume holding a clone of hinoko at `/srv/hinoko-dev`, the built-in project; clone a public repository into `/srv` (`docker exec hinoko-agent-1 git clone <url> /host/srv/<name>`) and add it as an existing project to try others. Deployment commands run in the agent's container there, with its tools (git, cargo; no docker).
 - A change in `crates/protocol` regenerates the TypeScript types in `web/src/api/types`.
 - A change to `Cargo.lock` or `web/package-lock.json` rebuilds the matching image.
 

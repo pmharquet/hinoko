@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { request } from './auth'
-import type { CheckoutTarget, CloneProject, CommitInfo, DirListing, NewProject, ProjectSummary, ProjectTrack, RemoteRefs, RenameProject } from './types'
+import type { CheckoutTarget, CloneProject, DeployCommands, CommitInfo, DirListing, NewProject, ProjectSummary, ProjectTrack, RemoteRefs, RenameProject } from './types'
 
 export const projectsKey = ['projects'] as const
 
@@ -73,6 +73,8 @@ function useProjectAction<T>(path: string, method: string) {
   })
 }
 
+/** Sets what deploying the project runs. */
+export const useSetCommands = (id: string) => useProjectAction<DeployCommands>(`/api/projects/${id}/commands`, 'PUT')
 export const useSetTrack = (id: string) => useProjectAction<ProjectTrack>(`/api/projects/${id}/track`, 'PUT')
 /** Fetches from the remote now. */
 export const useFetchProject = (id: string) => useProjectAction<void>(`/api/projects/${id}/fetch`, 'POST')

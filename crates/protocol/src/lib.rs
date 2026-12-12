@@ -66,6 +66,11 @@ pub enum AgentMessage {
     Projects {
         projects: Vec<ProjectReport>,
     },
+    /// Output of a running deployment's commands, in arrival order.
+    DeployLog {
+        deployment: Uuid,
+        text: String,
+    },
     /// Answer to the hub's request `id`.
     Reply {
         id: u64,
@@ -158,17 +163,49 @@ pub enum AgentRequest {
         target: CheckoutTarget,
         track: ProjectTrack,
     },
+    /// Runs `commands` one after the other in the folder at `path`, as root on
+    /// the server, streaming their output as `DeployLog`; stops at the first
+    /// that fails.
+    Deploy {
+        deployment: Uuid,
+        path: String,
+        commands: Vec<String>,
+    },
 }
 
 /// Answer of an agent to an `AgentRequest`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AgentReply {
-    Dir { listing: DirListing },
-    Repo { repo: Option<RepoInfo> },
-    Log { commits: Vec<CommitInfo> },
-    Refs { refs: RemoteRefs },
-    Error { code: AgentError, message: String },
+    Dir {
+        listing: DirListing,
+    },
+    Repo {
+        repo: Option<RepoInfo>,
+    },
+    Log {
+        commits: Vec<CommitInfo>,
+    },
+    Refs {
+        refs: RemoteRefs,
+    },
+    /// A deployment's commands ran: all of them, or up to `failed`.
+    Deployed {
+        failed: Option<CommandFailure>,
+    },
+    Error {
+        code: AgentError,
+        message: String,
+    },
+}
+
+/// The command of a deployment that failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommandFailure {
+    /// Its position in the list, from 0.
+    pub command: u32,
+    /// Its exit code; none when it was stopped (timeout, signal).
+    pub exit_code: Option<i32>,
 }
 
 /// Why an agent could not carry out a request.
@@ -342,6 +379,8 @@ pub struct ProjectSummary {
     pub track: ProjectTrack,
     /// hinoko's own checkout, added by hinoko: it cannot be removed.
     pub builtin: bool,
+    /// What deploying runs, in order, in the project folder on the server.
+    pub commands: Vec<String>,
 }
 
 /// Body of `PATCH /api/projects/{id}`: a new display name. The folder on the
@@ -350,6 +389,78 @@ pub struct ProjectSummary {
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct RenameProject {
     pub name: String,
+}
+
+/// Body of `PUT /api/projects/{id}/commands`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DeployCommands {
+    pub commands: Vec<String>,
+}
+
+/// Body of `POST /api/projects/{id}/deploy`: switch first to `target`, if
+/// given, then run the project's commands.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct StartDeployment {
+    #[serde(default)]
+    #[ts(optional)]
+    pub target: Option<CheckoutTarget>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum DeploymentStatus {
+    Running,
+    Succeeded,
+    Failed,
+}
+
+/// Why a deployment failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum DeploymentError {
+    /// Switching to the target failed (local changes, unknown ref, git).
+    CheckoutFailed,
+    /// A command exited with an error or was stopped.
+    CommandFailed,
+    /// The server went offline meanwhile.
+    ServerOffline,
+    /// The commands ran longer than allowed.
+    TimedOut,
+    /// The hub restarted meanwhile.
+    Interrupted,
+    /// The agent could not run the commands (folder missing…).
+    AgentFailed,
+}
+
+/// One run of a project's deployment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DeploymentSummary {
+    pub id: Uuid,
+    pub project_id: Uuid,
+    pub status: DeploymentStatus,
+    /// The branch or tag switched to first, if any.
+    pub target: Option<String>,
+    /// Who started it; none once their account is gone.
+    pub started_by: Option<String>,
+    pub started_at: DateTime<Utc>,
+    pub finished_at: Option<DateTime<Utc>>,
+    pub error: Option<DeploymentError>,
+    /// With `CommandFailed`: which command (from 0) and its exit code.
+    pub failed_command: Option<u32>,
+    pub exit_code: Option<i32>,
+}
+
+/// The output of a deployment: git's then each command's, each command
+/// introduced by a `$ command` line.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DeploymentLog {
+    pub log: String,
 }
 
 /// Body of `POST /api/projects`: a repository already on the server.
@@ -483,6 +594,8 @@ impl MetricRange {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/api/types/")]
+// Events are built, serialized and dropped: their size does not matter.
+#[allow(clippy::large_enum_variant)]
 pub enum LiveEvent {
     Metrics {
         server_id: Uuid,
@@ -502,6 +615,15 @@ pub enum LiveEvent {
     },
     ProjectRemoved {
         project_id: Uuid,
+    },
+    DeploymentUpdated {
+        deployment: DeploymentSummary,
+    },
+    /// More output of a running deployment.
+    DeploymentLog {
+        deployment_id: Uuid,
+        project_id: Uuid,
+        text: String,
     },
 }
 

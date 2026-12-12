@@ -10,6 +10,7 @@
 //!   hinoko project; found from the agent's own Compose project when unset
 
 mod collector;
+mod deploy;
 mod files;
 mod git;
 mod install;
@@ -136,7 +137,7 @@ async fn run(
                     Ok(HubMessage::Request { id, request }) => {
                         let (fs, out, watchlist) = (config.fs.clone(), out.clone(), watchlist.clone());
                         tokio::spawn(async move {
-                            let reply = projects::answer(&fs, &watchlist, request).await;
+                            let reply = projects::answer(&fs, &watchlist, &out, request).await;
                             let _ = out.send(AgentMessage::Reply { id, reply });
                         });
                     }

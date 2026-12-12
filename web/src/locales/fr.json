@@ -360,7 +360,11 @@
     "dirty": "Le dossier a des modifications non commitées\u00a0: commite-les ou annule-les d’abord sur le serveur.",
     "unknown_ref": "Cette branche ou ce tag n’existe pas sur le dépôt distant.",
     "invalid_pattern": "Saisis un motif sans espace, de 100 caractères au plus (par exemple v*).",
-    "builtin_project": "Le projet de hinoko lui-même ne peut pas être retiré."
+    "builtin_project": "Le projet de hinoko lui-même ne peut pas être retiré.",
+    "deploy_running": "Un déploiement de ce projet est déjà en cours.",
+    "nothing_to_deploy": "Ce projet n’a pas encore de commandes de déploiement.",
+    "project_unavailable": "Le projet n’est pas sur son serveur en ce moment.",
+    "invalid_commands": "Chaque commande tient sur une ligne, 2 000 caractères au plus, et 30 commandes au maximum."
   },
   "addServer": {
     "title": "Ajouter un serveur",
@@ -420,7 +424,6 @@
     "switchConfirm": "Passer sur {{name}}",
     "warning": "Les fichiers de <code>{{path}}</code> sur <b>{{server}}</b> vont être remplacés par ceux de <b>{{name}}</b>.",
     "warningSafe": "hinoko refuse si le dossier a des modifications non commitées\u00a0: rien de local n’est perdu.",
-    "warningRedeploy": "L’application n’est pas redéployée\u00a0: relance-la toi-même si besoin.",
     "pickBranch": "Choisir une branche",
     "branchHelp": "hinoko compare cette branche à celle du dépôt distant et indique le nombre de commits de retard.",
     "releaseHelp": "hinoko signale la release la plus récente parmi les tags qui correspondent au motif.",
@@ -431,6 +434,52 @@
       "unreachable": "Échec de la vérification\u00a0: le dépôt distant est injoignable.",
       "timeout": "Échec de la vérification\u00a0: le dépôt distant n’a pas répondu à temps.",
       "other": "Échec de la vérification. Survole pour voir le message de git."
-    }
+    },
+    "andDeploy_one": "Puis déployer (lancer la commande du projet)",
+    "andDeploy_other": "Puis déployer (lancer les {{count}} commandes du projet)",
+    "noDeploy": "Seuls les fichiers changent\u00a0: ajoute des commandes de déploiement plus bas pour relancer aussi l’application."
+  },
+  "deploy": {
+    "title": "Déploiement",
+    "deploy": "Déployer",
+    "running": "Déploiement en cours…",
+    "noCommandsYet": "Aucune commande pour l’instant\u00a0: ajoute celles qui mettent le projet en ligne.",
+    "commandsHelp": "Exécutées dans l’ordre, en root sur <b>{{server}}</b>, dans <code>{{path}}</code>. La première qui échoue arrête le déploiement.",
+    "selfUpdateHelp": "hinoko se met à jour depuis un conteneur temporaire (hinoko-self-update), qui survit au redémarrage du hub et de l’agent\u00a0: suis la reconstruction avec docker logs -f hinoko-self-update sur le serveur.",
+    "commandPlaceholder": "par exemple docker compose up -d --build",
+    "command": "Commande {{n}}",
+    "removeCommand": "Retirer cette commande",
+    "addCommand": "Ajouter une commande",
+    "suggestion": "Suggestion d’après la techno détectée ({{stack}})\u00a0: vérifie-la avant d’enregistrer.",
+    "save": "Enregistrer les commandes",
+    "history": "Historique",
+    "noDeployment": "Aucun déploiement pour l’instant.",
+    "seconds": "{{s}} s",
+    "minutes": "{{m}} min {{s}} s",
+    "redeploy": "Redéploiement",
+    "logUnavailable": "Impossible de lire la sortie.",
+    "waiting": "En attente de la sortie…",
+    "emptyLog": "Aucune sortie.",
+    "confirmTitle": "Déployer {{name}}\u00a0?",
+    "confirmBody": "Ces commandes vont s’exécuter en root sur <b>{{server}}</b>, dans <code>{{path}}</code>\u00a0:",
+    "status": {
+      "running": "En cours",
+      "succeeded": "Réussi",
+      "failed": "Échoué"
+    },
+    "error": {
+      "checkout_failed": "Le changement de version a échoué (voir la sortie).",
+      "command_failed": "La commande {{n}} a échoué (code {{code}}).",
+      "server_offline": "Le serveur s’est déconnecté.",
+      "timed_out": "Trop long.",
+      "interrupted": "Interrompu par un redémarrage de hinoko.",
+      "agent_failed": "L’agent n’a pas pu lancer les commandes."
+    },
+    "openProject": "Ouvrir {{name}}",
+    "runningCount_one": "{{count}} en cours",
+    "runningCount_other": "{{count}} en cours",
+    "noneAnywhere": "Aucun déploiement pour l’instant. Les projets se déploient depuis leur page, section Déploiement.",
+    "reorder": "Déplacer la commande {{n}}",
+    "reorderHint": "Glisser pour réordonner, ou flèches haut et bas du clavier"
   }
 }

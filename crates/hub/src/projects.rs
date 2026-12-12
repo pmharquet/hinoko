@@ -14,9 +14,9 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
-    AgentError, AgentReply, AgentRequest, CheckoutTarget, CloneProject, CommitInfo, DirListing,
-    HubMessage, LiveEvent, NewProject, ProjectReport, ProjectState, ProjectSummary, ProjectTrack,
-    RemoteRefs, RenameProject, RepoInfo, WatchedProject, paths,
+    AgentError, AgentReply, AgentRequest, CheckoutTarget, CloneProject, CommitInfo, DeployCommands,
+    DirListing, HubMessage, LiveEvent, NewProject, ProjectReport, ProjectState, ProjectSummary,
+    ProjectTrack, RemoteRefs, RenameProject, RepoInfo, WatchedProject, paths,
 };
 use serde::Deserialize;
 use sqlx::{FromRow, PgPool};
@@ -34,6 +34,15 @@ const CLONE_TIMEOUT: Duration = Duration::from_secs(31 * 60);
 /// Commits shown on a project's page.
 const LOG_LIMIT: u32 = 30;
 const MAX_NAME: usize = 100;
+/// Most deployment commands per project, and longest one, in characters.
+const MAX_COMMANDS: usize = 30;
+const MAX_COMMAND: usize = 2_000;
+/// What the built-in hinoko project deploys with: Compose, from a detached
+/// container that outlives the agent and hub it recreates (also in migration 0010).
+const SELF_UPDATE: [&str; 2] = [
+    "docker rm -f hinoko-self-update >/dev/null 2>&1 || true",
+    r#"docker run -d --name hinoko-self-update -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:$PWD" -w "$PWD" docker:cli compose up -d --build --remove-orphans"#,
+];
 /// Longest tag pattern, in characters.
 const MAX_PATTERN: usize = 100;
 /// Longest wait for a fetch or a checkout (the agent gives git 60 s per network step).
@@ -49,6 +58,7 @@ pub fn router() -> Router<AppState> {
         .route("/projects/{id}/track", axum::routing::put(set_track))
         .route("/projects/{id}/fetch", axum::routing::post(fetch))
         .route("/projects/{id}/checkout", axum::routing::post(checkout))
+        .route("/projects/{id}/commands", axum::routing::put(set_commands))
         .route("/servers/{id}/files", get(files))
 }
 
@@ -281,6 +291,22 @@ async fn set_track(
     Ok(Json(project))
 }
 
+/// Sets what deploying the project runs.
+async fn set_commands(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<DeployCommands>,
+) -> Result<Json<ProjectSummary>, ApiError> {
+    let commands = valid_commands(body.commands)?;
+    let project = save_commands(&state.db, id, &commands)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    state.publish(LiveEvent::ProjectUpdated {
+        project: project.clone(),
+    });
+    Ok(Json(project))
+}
+
 /// Fetches from the remote now, rather than at the next periodic fetch.
 async fn fetch(
     State(state): State<AppState>,
@@ -361,7 +387,7 @@ async fn files(
 
 // ---------------------------------------------------------------- agents
 
-fn connected(state: &AppState, server_id: Uuid) -> Result<std::sync::Arc<AgentLink>, ApiError> {
+pub fn connected(state: &AppState, server_id: Uuid) -> Result<std::sync::Arc<AgentLink>, ApiError> {
     state
         .agent(server_id)
         .ok_or_else(|| ApiError::code(StatusCode::CONFLICT, "server_offline"))
@@ -415,6 +441,24 @@ fn valid_name(name: &str) -> Result<String, ApiError> {
         return Err(ApiError::code(StatusCode::BAD_REQUEST, "invalid_name"));
     }
     Ok(name.to_owned())
+}
+
+/// Trimmed commands, none empty; single lines of a sensible length.
+fn valid_commands(commands: Vec<String>) -> Result<Vec<String>, ApiError> {
+    let invalid = || ApiError::code(StatusCode::BAD_REQUEST, "invalid_commands");
+    if commands.len() > MAX_COMMANDS {
+        return Err(invalid());
+    }
+    commands
+        .into_iter()
+        .map(|c| c.trim().to_owned())
+        .filter(|c| !c.is_empty())
+        .map(|c| {
+            let ok = c.chars().count() <= MAX_COMMAND
+                && !c.chars().any(|ch| ch.is_control() && ch != '\t');
+            if ok { Ok(c) } else { Err(invalid()) }
+        })
+        .collect()
 }
 
 fn valid_track(track: ProjectTrack) -> Result<ProjectTrack, ApiError> {
@@ -501,6 +545,7 @@ struct ProjectRow {
     created_at: DateTime<Utc>,
     track: Option<String>,
     builtin: bool,
+    commands: Vec<String>,
 }
 
 fn parse_track(track: Option<&str>) -> ProjectTrack {
@@ -524,6 +569,7 @@ impl ProjectRow {
             created_at: self.created_at,
             track: parse_track(self.track.as_deref()),
             builtin: self.builtin,
+            commands: self.commands,
         }
     }
 }
@@ -531,7 +577,7 @@ impl ProjectRow {
 /// The columns read into a `ProjectRow`.
 macro_rules! columns {
     () => {
-        "id, server_id, name, path, state, error, found, repo::text AS repo, checked_at, created_at, track::text AS track, builtin"
+        "id, server_id, name, path, state, error, found, repo::text AS repo, checked_at, created_at, track::text AS track, builtin, deploy_commands AS commands"
     };
 }
 
@@ -585,7 +631,23 @@ async fn save_track(
     Ok(row.map(ProjectRow::into_summary))
 }
 
-async fn get_project(db: &PgPool, id: Uuid) -> sqlx::Result<Option<ProjectSummary>> {
+async fn save_commands(
+    db: &PgPool,
+    id: Uuid,
+    commands: &[String],
+) -> sqlx::Result<Option<ProjectSummary>> {
+    let row: Option<ProjectRow> = sqlx::query_as(concat!(
+        "UPDATE projects SET deploy_commands = $2 WHERE id = $1 RETURNING ",
+        columns!()
+    ))
+    .bind(id)
+    .bind(commands)
+    .fetch_optional(db)
+    .await?;
+    Ok(row.map(ProjectRow::into_summary))
+}
+
+pub async fn get_project(db: &PgPool, id: Uuid) -> sqlx::Result<Option<ProjectSummary>> {
     let row: Option<ProjectRow> = sqlx::query_as(select!("WHERE id = $1"))
         .bind(id)
         .fetch_optional(db)
@@ -683,11 +745,17 @@ async fn ensure_builtin(
         .execute(&mut *tx)
         .await?;
     let adopted: Option<ProjectRow> = sqlx::query_as(concat!(
-        "UPDATE projects SET builtin = true WHERE server_id = $1 AND path = $2 RETURNING ",
+        r"
+        UPDATE projects
+        SET builtin = true,
+            deploy_commands = CASE WHEN deploy_commands = '{}' THEN $3 ELSE deploy_commands END
+        WHERE server_id = $1 AND path = $2
+        RETURNING ",
         columns!()
     ))
     .bind(server_id)
     .bind(path)
+    .bind(SELF_UPDATE)
     .fetch_optional(&mut *tx)
     .await?;
     let row = match adopted {
@@ -695,8 +763,8 @@ async fn ensure_builtin(
         None => {
             sqlx::query_as(concat!(
                 r"
-                INSERT INTO projects (id, server_id, name, path, state, track, builtin)
-                VALUES ($1, $2, 'hinoko', $3, 'ready', $4::jsonb, true)
+                INSERT INTO projects (id, server_id, name, path, state, track, builtin, deploy_commands)
+                VALUES ($1, $2, 'hinoko', $3, 'ready', $4::jsonb, true, $5)
                 RETURNING ",
                 columns!()
             ))
@@ -704,6 +772,7 @@ async fn ensure_builtin(
             .bind(server_id)
             .bind(path)
             .bind(serde_json::to_string(&builtin_track()).ok())
+            .bind(SELF_UPDATE)
             .fetch_one(&mut *tx)
             .await?
         }
@@ -795,13 +864,13 @@ pub async fn fail_interrupted_clones(db: &PgPool) -> sqlx::Result<u64> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use axum::response::IntoResponse;
     use hinoko_protocol::AgentHello;
 
     use super::*;
 
-    async fn server(db: &PgPool) -> Uuid {
+    pub(crate) async fn server(db: &PgPool) -> Uuid {
         let hello = AgentHello {
             name: "web".into(),
             hostname: "web".into(),
@@ -931,6 +1000,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(added.builtin);
+        assert_eq!(added.commands, SELF_UPDATE);
         assert_eq!(
             (added.name.as_str(), &added.track),
             ("hinoko", &builtin_track())
@@ -988,6 +1058,19 @@ mod tests {
             remove(State(state), Path(other.id)).await.unwrap(),
             StatusCode::NO_CONTENT
         );
+    }
+
+    #[test]
+    fn validates_commands() {
+        let ok = valid_commands(vec![
+            "  npm ci ".into(),
+            String::new(),
+            "npm run build".into(),
+        ]);
+        assert_eq!(ok.unwrap(), ["npm ci", "npm run build"]);
+        assert!(valid_commands(vec!["a\nb".into()]).is_err());
+        assert!(valid_commands(vec!["x".repeat(MAX_COMMAND + 1)]).is_err());
+        assert!(valid_commands(vec!["ls".into(); MAX_COMMANDS + 1]).is_err());
     }
 
     #[test]

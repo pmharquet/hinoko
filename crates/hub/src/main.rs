@@ -5,6 +5,7 @@ mod api;
 mod auth;
 mod cli;
 mod db;
+mod deployments;
 mod live;
 mod me;
 mod projects;
@@ -63,6 +64,9 @@ async fn main() -> anyhow::Result<()> {
         .run(&pool)
         .await
         .context("migrations failed")?;
+    deployments::interrupt_running(&pool)
+        .await
+        .context("cannot close interrupted deployments")?;
 
     match cli.command {
         Some(Command::Token(command)) => {

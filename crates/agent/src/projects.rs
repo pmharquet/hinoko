@@ -9,12 +9,14 @@ use std::{
 
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
-    AgentReply, AgentRequest, FetchError, ProjectReport, ProjectTrack, RepoInfo, WatchedProject,
+    AgentMessage, AgentReply, AgentRequest, FetchError, ProjectReport, ProjectTrack, RepoInfo,
+    WatchedProject,
 };
-use tokio::sync::{Mutex, Notify};
+use tokio::sync::{Mutex, Notify, mpsc};
 use uuid::Uuid;
 
 use crate::{
+    deploy,
     files::{Failure, HostFs},
     git,
 };
@@ -24,7 +26,12 @@ const SCAN_EVERY: Duration = Duration::from_secs(15);
 /// Interval between two fetches of a project from its remote.
 const FETCH_EVERY: Duration = Duration::from_secs(10 * 60);
 
-pub async fn answer(fs: &HostFs, watchlist: &Watchlist, request: AgentRequest) -> AgentReply {
+pub async fn answer(
+    fs: &HostFs,
+    watchlist: &Watchlist,
+    out: &mpsc::UnboundedSender<AgentMessage>,
+    request: AgentRequest,
+) -> AgentReply {
     let result = match request {
         AgentRequest::ListDir { path } => fs
             .list_dir(&path)
@@ -68,6 +75,13 @@ pub async fn answer(fs: &HostFs, watchlist: &Watchlist, request: AgentRequest) -
             }
             Err(failure) => Err(failure),
         },
+        AgentRequest::Deploy {
+            deployment,
+            path,
+            commands,
+        } => deploy::run(fs, deployment, &path, &commands, out)
+            .await
+            .map(|failed| AgentReply::Deployed { failed }),
         AgentRequest::Checkout {
             path,
             project,
