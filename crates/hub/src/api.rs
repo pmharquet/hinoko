@@ -12,7 +12,7 @@ use hinoko_protocol::{MetricPoint, MetricRange, ServerSummary, VpnStatus};
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::{agents, auth, db, live, me, state::AppState, vpn::Vpn};
+use crate::{agents, auth, db, live, me, projects, state::AppState, vpn::Vpn};
 
 /// Everything but `/auth/*` and `/agent` requires a session.
 pub fn router(state: AppState) -> Router<AppState> {
@@ -23,6 +23,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/live", get(live::connect))
         .route("/vpn", get(vpn_status))
         .merge(me::router())
+        .merge(projects::router())
         .route_layer(middleware::from_fn_with_state(state, auth::require_session));
     Router::new()
         .merge(protected)
@@ -30,14 +31,27 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/agent", get(agents::connect))
 }
 
-pub struct ApiError(StatusCode, String);
+/// An error answer: `{ "error": <message or code>, "detail"?: <text> }`.
+#[derive(Debug)]
+pub struct ApiError(StatusCode, String, Option<String>);
 
 impl ApiError {
     pub fn new(status: StatusCode, message: impl Into<String>) -> Self {
-        Self(status, message.into())
+        Self(status, message.into(), None)
     }
 
-    fn not_found() -> Self {
+    /// An error the web UI recognizes by its `code` (e.g. `server_offline`).
+    pub fn code(status: StatusCode, code: &'static str) -> Self {
+        Self::new(status, code)
+    }
+
+    /// Adds a free-form explanation, such as what git printed.
+    pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
+        self.2 = Some(detail.into());
+        self
+    }
+
+    pub fn not_found() -> Self {
         Self::new(StatusCode::NOT_FOUND, "not found")
     }
 
@@ -62,13 +76,17 @@ impl ApiError {
 impl From<sqlx::Error> for ApiError {
     fn from(err: sqlx::Error) -> Self {
         tracing::error!(%err, "database error");
-        Self(StatusCode::INTERNAL_SERVER_ERROR, "database error".into())
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "database error")
     }
 }
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (self.0, Json(serde_json::json!({ "error": self.1 }))).into_response()
+        let body = match self.2 {
+            Some(detail) => serde_json::json!({ "error": self.1, "detail": detail }),
+            None => serde_json::json!({ "error": self.1 }),
+        };
+        (self.0, Json(body)).into_response()
     }
 }
 
@@ -146,6 +164,10 @@ mod tests {
             "/api/vpn",
             "/api/me",
             "/api/me/sessions",
+            "/api/projects",
+            "/api/projects/00000000-0000-4000-8000-000000000001",
+            "/api/projects/00000000-0000-4000-8000-000000000001/commits",
+            "/api/servers/00000000-0000-4000-8000-000000000001/files",
         ] {
             assert_eq!(
                 status_of("GET", uri).await,
@@ -165,6 +187,12 @@ mod tests {
             (
                 "DELETE",
                 "/api/me/sessions/00000000-0000-4000-8000-000000000001",
+            ),
+            ("POST", "/api/projects"),
+            ("POST", "/api/projects/clone"),
+            (
+                "DELETE",
+                "/api/projects/00000000-0000-4000-8000-000000000001",
             ),
         ] {
             assert_eq!(
