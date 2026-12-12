@@ -1,18 +1,18 @@
 import { type FormEvent, type ReactNode, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { HttpError } from '../api/auth'
 import { useChangePassword, useDeleteAccount, useProfile, useRevokeSessions, useSessions, useUpdateProfile } from '../api/me'
 import type { DateFormat, Preferences, Profile, TimeFormat } from '../api/types'
 import { Dropdown } from '../components/Dropdown'
+import { Field, Note, Outcome, Section } from '../components/FormParts'
 import { HubError } from '../components/HubError'
 import { LanguageSelect } from '../components/LanguageSelect'
-import { Panel } from '../components/Panel'
+import { SessionItem } from '../components/SessionItem'
 import { dateTimeFormats, useFormat } from '../lib/format'
 import { BUTTON, FIELD, SECONDARY } from '../lib/styles'
+import { useErrorText } from '../lib/useErrorText'
 import { useNow } from '../lib/useNow'
 
 const MIN_PASSWORD = 8
-
 
 export function ProfilePage() {
   const { t } = useTranslation()
@@ -31,58 +31,6 @@ export function ProfilePage() {
       <DeleteSection profile={profile} />
     </div>
   )
-}
-
-function Section({ title, hint, danger, children }: { title: string; hint?: string; danger?: boolean; children: ReactNode }) {
-  return (
-    <Panel className={`flex max-w-[720px] flex-col gap-4 px-5 py-5 ${danger ? 'border-panne/40' : ''}`}>
-      <div>
-        <h2 className={`text-[14px] font-medium ${danger ? 'text-panne' : ''}`}>{title}</h2>
-        {hint && <p className="mt-1 text-[12px] text-muted">{hint}</p>}
-      </div>
-      {children}
-    </Panel>
-  )
-}
-
-function Field({ label, children, note }: { label: string; children: ReactNode; note?: ReactNode }) {
-  return (
-    <label className="flex max-w-[360px] flex-col gap-1">
-      <span className="text-[11px] text-muted">{label}</span>
-      {children}
-      {note}
-    </label>
-  )
-}
-
-const Note = ({ children }: { children: ReactNode }) => <span className="text-[11px] text-attention">{children}</span>
-
-/** Result of the last submission: an error, or a confirmation. */
-function Outcome({ error, success }: { error?: string | null; success?: string | null }) {
-  if (error)
-    return (
-      <p role="alert" className="text-[12px] text-panne">
-        {error}
-      </p>
-    )
-  if (success)
-    return (
-      <p role="status" className="text-[12px] text-ok">
-        {success}
-      </p>
-    )
-  return null
-}
-
-/** The message for a failed request: by HTTP status, else a generic one with the hub's message. */
-function useErrorText() {
-  const { t } = useTranslation()
-  return (error: Error | null, byStatus: Partial<Record<number, string>> = {}) => {
-    if (!error) return null
-    const status = error instanceof HttpError ? error.status : 0
-    if (status === 429) return t('profile.errors.tooMany')
-    return byStatus[status] ?? t('profile.errors.generic', { message: error.message })
-  }
 }
 
 function AccountSection({ profile }: { profile: Profile }) {
@@ -280,7 +228,6 @@ function PasswordSection() {
 
 function SessionsSection() {
   const { t } = useTranslation()
-  const format = useFormat()
   const errorText = useErrorText()
   const now = useNow(30_000)
   const { data: sessions, error } = useSessions()
@@ -294,28 +241,18 @@ function SessionsSection() {
       ) : (
         <ul className="flex flex-col divide-y divide-line rounded-md border border-line">
           {sessions.map((s) => (
-            <li key={s.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-              <div className="min-w-0 flex-1">
-                <p className="flex flex-wrap items-center gap-2 font-medium">
-                  <span className="truncate">{s.device ?? t('profile.sessions.unknownDevice')}</span>
-                  {s.current && (
-                    <span className="rounded-md bg-ok/12 px-2 py-[2px] text-[11px] font-medium text-ok">{t('profile.sessions.thisDevice')}</span>
-                  )}
-                </p>
-                <p className="mt-[2px] text-[11px] text-muted">
-                  {t('profile.sessions.details', {
-                    created: format.dateTime(s.created_at),
-                    seen: format.ago(s.last_seen_at, now),
-                    expires: format.date(s.expires_at),
-                  })}
-                </p>
-              </div>
-              {!s.current && (
-                <button type="button" className={SECONDARY} disabled={revoke.isPending} onClick={() => revoke.mutate(s.id)}>
-                  {t('profile.sessions.signOut')}
-                </button>
-              )}
-            </li>
+            <SessionItem
+              key={s.id}
+              session={s}
+              now={now}
+              action={
+                !s.current && (
+                  <button type="button" className={SECONDARY} disabled={revoke.isPending} onClick={() => revoke.mutate(s.id)}>
+                    {t('profile.sessions.signOut')}
+                  </button>
+                )
+              }
+            />
           ))}
         </ul>
       )}

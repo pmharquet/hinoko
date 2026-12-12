@@ -167,6 +167,11 @@
       "project_renamed": "Projekt umbenannt",
       "project_version_changed": "Version gewechselt",
       "project_track_changed": "Nachverfolgung geändert",
+      "member_added": "Mitglied hinzugefügt",
+      "member_removed": "Mitglied entfernt",
+      "workspace_renamed": "Arbeitsbereich umbenannt",
+      "session_revoked": "Sitzung beendet",
+      "sign_ins_throttled": "Anmeldungen blockiert",
       "domain_down": "Domain nicht erreichbar",
       "domain_up": "Domain wieder erreichbar",
       "domain_cert_expiring": "Zertifikat läuft bald ab"
@@ -246,6 +251,46 @@
   "format": {
     "uptimeDays": "{{days}}\u00a0T {{hours}}\u00a0h {{minutes}}\u00a0min",
     "uptimeHours": "{{hours}}\u00a0h {{minutes}}\u00a0min"
+  },
+  "settings": {
+    "workspace": {
+      "title": "Arbeitsbereich",
+      "hint": "Der Name erscheint in der Seitenleiste, der oberen Leiste und im Browser-Tab.",
+      "name": "Name",
+      "invalid": "Gib einen Namen mit höchstens 64 Zeichen ein."
+    },
+    "members": {
+      "title": "Mitglieder",
+      "hint": "Alle, die sich an diesem Hub anmelden können.",
+      "you": "Du",
+      "details": "Erstellt am {{created}} · zuletzt aktiv {{active}}",
+      "never": "nie",
+      "rights": "Alle Konten haben dieselben Rechte, auch das Ausführen von Befehlen als root auf den Servern.",
+      "add": "Mitglied hinzufügen",
+      "addTitle": "Mitglied hinzufügen",
+      "addHint": "Die Person meldet sich mit diesem Passwort an und kann es im eigenen Profil ändern.",
+      "initialPassword": "Startpasswort",
+      "create": "Konto erstellen",
+      "remove": "Entfernen",
+      "removeTitle": "{{username}} entfernen",
+      "removeHint": "{{username}} wird überall abgemeldet und verliert den Zugriff. Gib zur Bestätigung dein Passwort ein.",
+      "yourPassword": "Dein Passwort",
+      "gone": "Dieses Konto existiert nicht mehr."
+    },
+    "data": {
+      "title": "Daten",
+      "hint_one": "Metriken werden {{count}} Tag aufbewahrt und danach gelöscht.",
+      "hint_other": "Metriken werden {{count}} Tage aufbewahrt und danach gelöscht.",
+      "retention": "Aufbewahrung der Metriken (Tage, {{min}} bis {{max}})",
+      "range": "Gib eine ganze Zahl von Tagen zwischen {{min}} und {{max}} ein."
+    },
+    "about": {
+      "title": "Info",
+      "hint": "Agents, die älter als der Hub sind, sollten aktualisiert werden.",
+      "hub": "Hub-Version",
+      "noServers": "Noch keine Server.",
+      "outdated": "Älter als der Hub ({{version}})"
+    }
   },
   "profile": {
     "save": "Speichern",
@@ -530,6 +575,56 @@
     "noneAnywhere": "Noch keine Bereitstellung. Projekte werden auf ihrer Seite im Bereich Bereitstellung bereitgestellt.",
     "reorder": "Befehl {{n}} verschieben",
     "reorderHint": "Zum Umsortieren ziehen oder die Pfeiltasten nach oben und unten verwenden"
+  },
+  "security": {
+    "signIns": {
+      "title": "Anmeldeprotokoll",
+      "hint": "Die letzten 100 Anmeldeversuche, erfolgreich oder nicht. Passwörter werden nie gespeichert.",
+      "empty": "Noch keine Anmeldeversuche aufgezeichnet.",
+      "success": "Angemeldet",
+      "failure": "Fehlgeschlagen",
+      "refused": "Aktuell abgewiesene Adressen",
+      "failures_one": "{{count}} fehlgeschlagene Anmeldung",
+      "failures_other": "{{count}} fehlgeschlagene Anmeldungen",
+      "retryIn": "erneut möglich in {{minutes}} Min.",
+      "noUsername": "(leerer Benutzername)",
+      "unknownAgent": "Unbekannter Browser"
+    },
+    "sessions": {
+      "title": "Sitzungen",
+      "hint": "Alle angemeldeten Geräte aller Konten. Wird eine Sitzung beendet, schließt auch ihre Live-Verbindung innerhalb weniger Sekunden."
+    },
+    "tokens": {
+      "title": "Agent-Token",
+      "hint": "Ein Token pro Server. Nur sein Hash wird gespeichert. Wird ein Token ersetzt, trennt sich der Agent.",
+      "empty": "Noch keine Server-Token.",
+      "issued": "Ausgestellt {{date}}",
+      "rotated": "ersetzt {{date}}",
+      "lastUsed": "zuletzt verwendet {{when}}",
+      "neverUsed": "seitdem nicht verwendet",
+      "active": "Aktiv",
+      "revoked": "Widerrufen",
+      "rotate": "Ersetzen"
+    },
+    "hardening": {
+      "title": "Absicherung",
+      "hint": "So ist dieser Hub konfiguriert. Die Einstellungen stammen aus Umgebungsvariablen und werden hier nicht geändert.",
+      "on": "An",
+      "off": "Aus",
+      "docs": "Dokumentation: {{file}}",
+      "vpn": {
+        "title": "VPN",
+        "body": "Agents und Browser erreichen den Hub über einen verschlüsselten WireGuard-Tunnel. Im reinen Tunnelmodus wird jede andere Anfrage verworfen."
+      },
+      "cookie": {
+        "title": "Sicheres Sitzungs-Cookie",
+        "body": "Das Sitzungs-Cookie wird nur über HTTPS gesendet (HINOKO_SECURE_COOKIE). Aktivieren, sobald der Hub per HTTPS ausgeliefert wird."
+      },
+      "proxy": {
+        "title": "Vertrauenswürdiger Reverse-Proxy",
+        "body": "Die Adresse eines Clients wird aus X-Forwarded-For gelesen, um fehlgeschlagene Anmeldungen zu begrenzen (HINOKO_TRUST_PROXY). Nur für einen Hub, der ausschließlich über einen Reverse-Proxy erreichbar ist."
+      }
+    }
   },
   "domainStatus": {
     "pending": "Noch nicht geprüft",

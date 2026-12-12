@@ -162,6 +162,11 @@
       "project_renamed": "プロジェクト名を変更",
       "project_version_changed": "バージョンを切り替え",
       "project_track_changed": "追跡設定を変更",
+      "member_added": "メンバーを追加しました",
+      "member_removed": "メンバーを削除しました",
+      "workspace_renamed": "ワークスペース名を変更しました",
+      "session_revoked": "セッションを終了",
+      "sign_ins_throttled": "サインインをブロック",
       "domain_down": "ドメインが停止",
       "domain_up": "ドメインが復旧",
       "domain_cert_expiring": "証明書の期限が間近"
@@ -240,6 +245,45 @@
   "format": {
     "uptimeDays": "{{days}}日 {{hours}}時間 {{minutes}}分",
     "uptimeHours": "{{hours}}時間 {{minutes}}分"
+  },
+  "settings": {
+    "workspace": {
+      "title": "ワークスペース",
+      "hint": "名前はサイドバー、トップバー、ブラウザのタブに表示されます。",
+      "name": "名前",
+      "invalid": "64文字以内の名前を入力してください。"
+    },
+    "members": {
+      "title": "メンバー",
+      "hint": "このハブにサインインできるすべての人です。",
+      "you": "あなた",
+      "details": "作成日 {{created}} · 最終アクティビティ：{{active}}",
+      "never": "なし",
+      "rights": "すべてのアカウントに同じ権限があり、サーバーでroot権限のコマンドを実行することもできます。",
+      "add": "メンバーを追加",
+      "addTitle": "メンバーを追加",
+      "addHint": "このパスワードでサインインし、プロフィールから変更できます。",
+      "initialPassword": "初期パスワード",
+      "create": "アカウントを作成",
+      "remove": "削除",
+      "removeTitle": "{{username}} を削除",
+      "removeHint": "{{username}} はすべての場所からサインアウトされ、アクセスできなくなります。確認のため、あなたのパスワードを入力してください。",
+      "yourPassword": "あなたのパスワード",
+      "gone": "このアカウントは既に存在しません。"
+    },
+    "data": {
+      "title": "データ",
+      "hint_other": "メトリクスは {{count}} 日間保存され、その後削除されます。",
+      "retention": "メトリクスの保存期間（日数、{{min}}～{{max}}）",
+      "range": "{{min}}～{{max}} の整数で日数を入力してください。"
+    },
+    "about": {
+      "title": "バージョン情報",
+      "hint": "ハブより古いエージェントは更新してください。",
+      "hub": "ハブのバージョン",
+      "noServers": "サーバーはまだありません。",
+      "outdated": "ハブより古いバージョンです（{{version}}）"
+    }
   },
   "profile": {
     "save": "保存",
@@ -517,6 +561,55 @@
     "noneAnywhere": "まだデプロイはありません。各プロジェクトのページの「デプロイ」セクションからデプロイできます。",
     "reorder": "コマンド {{n}} を移動",
     "reorderHint": "ドラッグするか、上下の矢印キーで並べ替えます"
+  },
+  "security": {
+    "signIns": {
+      "title": "サインインの記録",
+      "hint": "成功・失敗を問わず、直近 100 件のサインイン試行。パスワードは記録されません。",
+      "empty": "サインインの試行はまだ記録されていません。",
+      "success": "サインイン済み",
+      "failure": "失敗",
+      "refused": "現在拒否されているアドレス",
+      "failures_other": "サインイン失敗 {{count}} 回",
+      "retryIn": "{{minutes}} 分後に再試行可能",
+      "noUsername": "（ユーザー名なし）",
+      "unknownAgent": "不明なブラウザー"
+    },
+    "sessions": {
+      "title": "セッション",
+      "hint": "すべてのアカウントでサインイン中のデバイス。セッションを終了すると、そのライブ接続も数秒以内に閉じられます。"
+    },
+    "tokens": {
+      "title": "エージェントのトークン",
+      "hint": "サーバーごとに 1 つのトークン。保存されるのはハッシュ値だけです。トークンを置き換えると、エージェントは切断されます。",
+      "empty": "サーバーのトークンはまだありません。",
+      "issued": "発行 {{date}}",
+      "rotated": "置き換え {{date}}",
+      "lastUsed": "最終使用 {{when}}",
+      "neverUsed": "それ以降は未使用",
+      "active": "有効",
+      "revoked": "失効",
+      "rotate": "置き換える"
+    },
+    "hardening": {
+      "title": "セキュリティ強化",
+      "hint": "このハブの設定状況です。これらは環境変数で設定するもので、ここでは変更できません。",
+      "on": "オン",
+      "off": "オフ",
+      "docs": "ドキュメント：{{file}}",
+      "vpn": {
+        "title": "VPN",
+        "body": "エージェントとブラウザーは、暗号化された WireGuard トンネル経由でハブに接続します。トンネル専用モードでは、それ以外のリクエストは破棄されます。"
+      },
+      "cookie": {
+        "title": "セキュアなセッション Cookie",
+        "body": "セッション Cookie は HTTPS でのみ送信されます（HINOKO_SECURE_COOKIE）。ハブを HTTPS で公開したらすぐにオンにしてください。"
+      },
+      "proxy": {
+        "title": "信頼するリバースプロキシ",
+        "body": "サインイン失敗を制限するため、クライアントのアドレスを X-Forwarded-For から読み取ります（HINOKO_TRUST_PROXY）。リバースプロキシ経由でしか到達できないハブでのみ使用します。"
+      }
+    }
   },
   "domainStatus": {
     "pending": "未確認",

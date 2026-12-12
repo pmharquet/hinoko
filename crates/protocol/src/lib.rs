@@ -673,6 +673,11 @@ pub enum ActivityKind {
     DomainDown,
     DomainUp,
     DomainCertExpiring,
+    SessionRevoked,
+    SignInsThrottled,
+    MemberAdded,
+    MemberRemoved,
+    WorkspaceRenamed,
 }
 
 impl ActivityKind {
@@ -694,6 +699,11 @@ impl ActivityKind {
             Self::DomainDown => "domain_down",
             Self::DomainUp => "domain_up",
             Self::DomainCertExpiring => "domain_cert_expiring",
+            Self::SessionRevoked => "session_revoked",
+            Self::SignInsThrottled => "sign_ins_throttled",
+            Self::MemberAdded => "member_added",
+            Self::MemberRemoved => "member_removed",
+            Self::WorkspaceRenamed => "workspace_renamed",
         }
     }
 }
@@ -1082,6 +1092,153 @@ pub struct CertificateInfo {
     pub valid: bool,
     /// What the verification said when it is not valid.
     pub error: Option<String>,
+}
+
+/// One sign-in attempt of the journal, in `GET /api/security/sign-ins`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct SignInAttempt {
+    pub at: DateTime<Utc>,
+    /// The username that was tried (truncated), never the password.
+    pub username: String,
+    /// The client address, as the sign-in limit counts it.
+    pub client: String,
+    /// The `User-Agent` header, truncated.
+    pub user_agent: Option<String>,
+    pub success: bool,
+}
+
+/// A client address currently refused for too many failed sign-ins.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ThrottledClient {
+    pub client: String,
+    pub failures: u32,
+    /// Seconds until the address may try again.
+    pub retry_after_secs: u32,
+}
+
+/// Answer of `GET /api/security/sign-ins`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct SignInJournal {
+    /// The latest attempts, newest first.
+    pub attempts: Vec<SignInAttempt>,
+    pub throttled: Vec<ThrottledClient>,
+}
+
+/// A session of any account, in `GET /api/security/sessions`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct AccountSession {
+    pub id: Uuid,
+    pub username: String,
+    pub created_at: DateTime<Utc>,
+    pub last_seen_at: DateTime<Utc>,
+    pub expires_at: DateTime<Utc>,
+    pub device: Option<String>,
+    /// The session making this request.
+    pub current: bool,
+}
+
+/// The agent token of a server, in `GET /api/security/tokens`. The token
+/// itself is never stored, only its hash.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct AgentTokenInfo {
+    pub server_name: String,
+    pub created_at: DateTime<Utc>,
+    pub rotated_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<DateTime<Utc>>,
+    /// The last time an agent connected with it; `None` if never since issued or rotated.
+    pub last_used: Option<DateTime<Utc>>,
+}
+
+/// Answer of `GET /api/security/hardening`: how the hub is configured.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct Hardening {
+    /// `HINOKO_SECURE_COOKIE`: the session cookie is only sent over HTTPS.
+    pub secure_cookie: bool,
+    /// `HINOKO_TRUST_PROXY`: the client address is read from `X-Forwarded-For`.
+    pub trust_proxy: bool,
+}
+
+/// Answer of `GET /api/settings`: hub-wide settings.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct Settings {
+    /// `None` until one is chosen: the UI shows its own default.
+    pub workspace_name: Option<String>,
+    /// How long metrics are kept before being deleted.
+    pub metrics_retention_days: u32,
+    pub metrics_retention_min_days: u32,
+    pub metrics_retention_max_days: u32,
+}
+
+/// Body of `PATCH /api/settings`: only the fields present change.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct SettingsUpdate {
+    /// `null` (or blank) goes back to the default name.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[ts(optional)]
+    pub workspace_name: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub metrics_retention_days: Option<u32>,
+}
+
+/// An account, in `GET /api/users`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct Member {
+    pub id: Uuid,
+    pub username: String,
+    pub created_at: DateTime<Utc>,
+    /// Last request of any of its sessions; `None` when it has none left.
+    pub last_active: Option<DateTime<Utc>>,
+    /// The signed-in account itself.
+    pub current: bool,
+}
+
+/// Body of `POST /api/users`: a new account and its initial password.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct NewMember {
+    pub username: String,
+    pub password: String,
+}
+
+/// Body of `DELETE /api/users/{id}`: the signed-in user's own password.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct MemberDeletion {
+    pub password: String,
+}
+
+/// An agent's version, in `GET /api/settings/about`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct AgentVersion {
+    pub server_id: Uuid,
+    pub name: String,
+    pub version: String,
+    pub online: bool,
+    /// Older than the hub.
+    pub outdated: bool,
+}
+
+/// Answer of `GET /api/settings/about`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct About {
+    pub hub_version: String,
+    pub agents: Vec<AgentVersion>,
 }
 
 #[cfg(test)]

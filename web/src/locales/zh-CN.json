@@ -162,6 +162,11 @@
       "project_renamed": "项目已重命名",
       "project_version_changed": "版本已切换",
       "project_track_changed": "跟踪方式已更改",
+      "member_added": "成员已添加",
+      "member_removed": "成员已移除",
+      "workspace_renamed": "工作区已重命名",
+      "session_revoked": "会话已注销",
+      "sign_ins_throttled": "登录已被拦截",
       "domain_down": "域名无法访问",
       "domain_up": "域名已恢复访问",
       "domain_cert_expiring": "证书即将到期"
@@ -240,6 +245,45 @@
   "format": {
     "uptimeDays": "{{days}}天 {{hours}}小时 {{minutes}}分钟",
     "uptimeHours": "{{hours}}小时 {{minutes}}分钟"
+  },
+  "settings": {
+    "workspace": {
+      "title": "工作区",
+      "hint": "名称会显示在侧边栏、顶部栏和浏览器标签页中。",
+      "name": "名称",
+      "invalid": "请输入不超过 64 个字符的名称。"
+    },
+    "members": {
+      "title": "成员",
+      "hint": "所有可以登录此 hub 的人。",
+      "you": "你",
+      "details": "创建于 {{created}} · 最近活动：{{active}}",
+      "never": "从未",
+      "rights": "所有账户权限相同，包括在服务器上以 root 身份执行命令。",
+      "add": "添加成员",
+      "addTitle": "添加成员",
+      "addHint": "对方使用此密码登录，并可在个人资料中修改。",
+      "initialPassword": "初始密码",
+      "create": "创建账户",
+      "remove": "移除",
+      "removeTitle": "移除 {{username}}",
+      "removeHint": "{{username}} 将在所有设备上退出登录并失去访问权限。请输入你的密码以确认。",
+      "yourPassword": "你的密码",
+      "gone": "此账户已不存在。"
+    },
+    "data": {
+      "title": "数据",
+      "hint_other": "指标会保留 {{count}} 天，之后删除。",
+      "retention": "指标保留时间（天，{{min}} 至 {{max}}）",
+      "range": "请输入 {{min}} 到 {{max}} 之间的整数天数。"
+    },
+    "about": {
+      "title": "关于",
+      "hint": "版本低于 hub 的 agent 应当更新。",
+      "hub": "Hub 版本",
+      "noServers": "暂无服务器。",
+      "outdated": "低于 hub（{{version}}）"
+    }
   },
   "profile": {
     "save": "保存",
@@ -517,6 +561,55 @@
     "noneAnywhere": "还没有部署记录。可在各项目页面的“部署”部分进行部署。",
     "reorder": "移动命令 {{n}}",
     "reorderHint": "拖动以调整顺序，或使用键盘上下方向键"
+  },
+  "security": {
+    "signIns": {
+      "title": "登录记录",
+      "hint": "最近 100 次登录尝试，无论成功与否。密码绝不会被记录。",
+      "empty": "尚无登录尝试记录。",
+      "success": "已登录",
+      "failure": "失败",
+      "refused": "当前被拒绝的地址",
+      "failures_other": "{{count}} 次登录失败",
+      "retryIn": "{{minutes}} 分钟后可重试",
+      "noUsername": "（用户名为空）",
+      "unknownAgent": "未知浏览器"
+    },
+    "sessions": {
+      "title": "会话",
+      "hint": "所有账户中已登录的设备。注销某个会话后，其实时连接也会在几秒内关闭。"
+    },
+    "tokens": {
+      "title": "代理令牌",
+      "hint": "每台服务器一个令牌，仅存储其哈希值。更换令牌会断开代理。",
+      "empty": "暂无服务器令牌。",
+      "issued": "签发于 {{date}}",
+      "rotated": "更换于 {{date}}",
+      "lastUsed": "最近使用：{{when}}",
+      "neverUsed": "此后未使用",
+      "active": "有效",
+      "revoked": "已吊销",
+      "rotate": "更换"
+    },
+    "hardening": {
+      "title": "安全加固",
+      "hint": "此中心的配置情况。这些设置来自环境变量，无法在此处修改。",
+      "on": "已开启",
+      "off": "未开启",
+      "docs": "文档：{{file}}",
+      "vpn": {
+        "title": "VPN",
+        "body": "代理和浏览器通过加密的 WireGuard 隧道访问中心。在仅限隧道模式下，其他请求都会被丢弃。"
+      },
+      "cookie": {
+        "title": "安全会话 Cookie",
+        "body": "会话 Cookie 仅通过 HTTPS 发送（HINOKO_SECURE_COOKIE）。中心启用 HTTPS 后请立即开启。"
+      },
+      "proxy": {
+        "title": "受信任的反向代理",
+        "body": "从 X-Forwarded-For 读取客户端地址，以限制失败的登录次数（HINOKO_TRUST_PROXY）。仅适用于只能通过反向代理访问的中心。"
+      }
+    }
   },
   "domainStatus": {
     "pending": "尚未检查",
