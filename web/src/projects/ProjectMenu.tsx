@@ -43,12 +43,17 @@ export function ProjectMenu({
       icon: <Pencil className="size-[14px]" strokeWidth={1.75} />,
       onSelect: () => setAction('rename'),
     },
-    {
-      id: 'remove',
-      label: t('projects.remove'),
-      icon: <Trash2 className="size-[14px]" strokeWidth={1.75} />,
-      onSelect: () => setAction('remove'),
-    },
+    // hinoko's own project stays: it is how the platform keeps itself up to date.
+    ...(project.builtin
+      ? []
+      : [
+          {
+            id: 'remove',
+            label: t('projects.remove'),
+            icon: <Trash2 className="size-[14px]" strokeWidth={1.75} />,
+            onSelect: () => setAction('remove'),
+          },
+        ]),
   ]
   return (
     <>

@@ -359,7 +359,8 @@
     "invalid_server_name": "Digite um nome de 1 a 64 caracteres.",
     "dirty": "A pasta tem alterações sem commit: faça commit ou descarte-as no servidor primeiro.",
     "unknown_ref": "Esta branch ou tag não existe no repositório remoto.",
-    "invalid_pattern": "Digite um padrão sem espaços, com até 100 caracteres (por exemplo v*)."
+    "invalid_pattern": "Digite um padrão sem espaços, com até 100 caracteres (por exemplo v*).",
+    "builtin_project": "O projeto do próprio hinoko não pode ser removido."
   },
   "addServer": {
     "title": "Adicionar servidor",

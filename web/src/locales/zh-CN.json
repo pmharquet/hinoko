@@ -353,7 +353,8 @@
     "invalid_server_name": "请输入 1 到 64 个字符的名称。",
     "dirty": "文件夹有未提交的更改：请先在服务器上提交或撤销它们。",
     "unknown_ref": "远程仓库中不存在此分支或标签。",
-    "invalid_pattern": "请输入不含空格、最多 100 个字符的模式（例如 v*）。"
+    "invalid_pattern": "请输入不含空格、最多 100 个字符的模式（例如 v*）。",
+    "builtin_project": "hinoko 自身的项目无法移除。"
   },
   "addServer": {
     "title": "添加服务器",

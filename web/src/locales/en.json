@@ -359,7 +359,8 @@
     "invalid_server_name": "Enter a name of 1 to 64 characters.",
     "dirty": "The folder has uncommitted changes: commit or discard them on the server first.",
     "unknown_ref": "This branch or tag doesn’t exist on the remote repository.",
-    "invalid_pattern": "Enter a pattern without spaces, up to 100 characters (e.g. v*)."
+    "invalid_pattern": "Enter a pattern without spaces, up to 100 characters (e.g. v*).",
+    "builtin_project": "hinoko’s own project can’t be removed."
   },
   "addServer": {
     "title": "Add a server",

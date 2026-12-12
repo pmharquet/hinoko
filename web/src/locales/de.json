@@ -359,7 +359,8 @@
     "invalid_server_name": "Gib einen Namen mit 1 bis 64 Zeichen ein.",
     "dirty": "Der Ordner hat nicht committete Änderungen: Committe oder verwirf sie zuerst auf dem Server.",
     "unknown_ref": "Diesen Branch oder Tag gibt es im Remote-Repository nicht.",
-    "invalid_pattern": "Gib ein Muster ohne Leerzeichen mit höchstens 100 Zeichen ein (z. B. v*)."
+    "invalid_pattern": "Gib ein Muster ohne Leerzeichen mit höchstens 100 Zeichen ein (z. B. v*).",
+    "builtin_project": "Das Projekt von hinoko selbst lässt sich nicht entfernen."
   },
   "addServer": {
     "title": "Server hinzufügen",

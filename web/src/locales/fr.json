@@ -359,7 +359,8 @@
     "invalid_server_name": "Saisis un nom de 1 à 64 caractères.",
     "dirty": "Le dossier a des modifications non commitées\u00a0: commite-les ou annule-les d’abord sur le serveur.",
     "unknown_ref": "Cette branche ou ce tag n’existe pas sur le dépôt distant.",
-    "invalid_pattern": "Saisis un motif sans espace, de 100 caractères au plus (par exemple v*)."
+    "invalid_pattern": "Saisis un motif sans espace, de 100 caractères au plus (par exemple v*).",
+    "builtin_project": "Le projet de hinoko lui-même ne peut pas être retiré."
   },
   "addServer": {
     "title": "Ajouter un serveur",
