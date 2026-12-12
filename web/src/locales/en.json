@@ -998,6 +998,7 @@
     "disable": "Disable",
     "disabling": "Disabling…",
     "offline": "The reverse proxy shows up again once the server is back online.",
+    "noAnswer": "The agent didn’t answer: it may be older than the hub. Update it, then try again.",
     "intro": "Serve this server’s domains over HTTPS: hinoko runs Caddy on its ports 80 and 443 and routes each domain to its port.",
     "noDomains": "No domain on this server’s projects yet. Add domains with a port from a project’s page: they’re routed right away.",
     "routes_one": "{{count}} route",

@@ -998,6 +998,7 @@
     "disable": "Désactiver",
     "disabling": "Désactivation…",
     "offline": "L’état du proxy inverse réapparaît dès que le serveur est de nouveau en ligne.",
+    "noAnswer": "L’agent n’a pas répondu\u00a0: il est peut-être plus ancien que le hub. Mets-le à jour, puis réessaie.",
     "intro": "Sers les domaines de ce serveur en HTTPS\u00a0: hinoko fait tourner Caddy sur ses ports 80 et 443 et dirige chaque domaine vers son port.",
     "noDomains": "Aucun domaine sur les projets de ce serveur pour l’instant. Ajoute des domaines avec un port depuis la page d’un projet\u00a0: ils sont routés aussitôt.",
     "routes_one": "{{count}} route",

@@ -970,6 +970,7 @@
     "disable": "停用",
     "disabling": "正在停用…",
     "offline": "服务器重新上线后，会再次显示反向代理的状态。",
+    "noAnswer": "Agent 没有响应：它的版本可能比 Hub 旧。请更新后重试。",
     "intro": "通过 HTTPS 提供此服务器的域名：hinoko 在其 80 和 443 端口上运行 Caddy，并将每个域名转发到对应的端口。",
     "noDomains": "此服务器的项目还没有域名。请在项目页面添加带端口的域名，添加后会立即路由。",
     "routes_other": "{{count}} 条路由",

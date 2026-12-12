@@ -15,10 +15,11 @@ import type { Tone } from '../lib/tones'
 
 type StateKey = 'applying' | 'running' | 'stopped' | 'failed' | 'unavailable'
 
-/** The proxy's state as its pill shows it: what the agent said, or that a change is on its way. */
-function stateOf(proxy: ProxyOverview): { tone: Tone; key: StateKey } {
+/** The proxy's state as its pill shows it: what the agent said, or that a change is on its way; none when the agent did not answer. */
+function stateOf(proxy: ProxyOverview): { tone: Tone; key: StateKey } | null {
   const { status } = proxy
-  if (proxy.applying || !status) return { tone: 'encours', key: 'applying' }
+  if (proxy.applying) return { tone: 'encours', key: 'applying' }
+  if (!status) return null
   switch (status.state) {
     case 'running':
       // A change it refused: it keeps the routes it had.
@@ -42,8 +43,8 @@ export function ProxyPanel({ server }: { server: ServerSummary }) {
   const online = server.online
   const state = proxy && online ? stateOf(proxy) : null
   const status = online ? proxy?.status : null
-  const canEnable = status?.state !== 'unavailable'
-  const retry = !!proxy?.enabled && !proxy.applying && !!status?.error
+  // Failed, or no answer at all: the same setting, sent again.
+  const retry = !!proxy && !proxy.applying && (status ? proxy.enabled && !!status.error : true)
 
   return (
     <section className="flex flex-col gap-4">
@@ -57,13 +58,13 @@ export function ProxyPanel({ server }: { server: ServerSummary }) {
         {status?.state === 'running' && status.image && <span className="truncate font-mono text-[11px] text-muted">{status.image}</span>}
         <span className="flex-1" />
         {proxy && online && retry && (
-          <button type="button" className={`${SECONDARY} flex items-center gap-2`} disabled={set.isPending} onClick={() => set.mutate(true)}>
+          <button type="button" className={`${SECONDARY} flex items-center gap-2`} disabled={set.isPending} onClick={() => set.mutate(proxy.enabled)}>
             <RotateCw className={`size-[12px] ${set.isPending ? 'animate-spin' : ''}`} />
             {t('common.retry')}
           </button>
         )}
         {proxy && online && (
-          <button type="button" className={SECONDARY} disabled={!proxy.enabled && !canEnable} onClick={() => setConfirming(true)}>
+          <button type="button" className={SECONDARY} onClick={() => setConfirming(true)}>
             {proxy.enabled ? t('proxy.disable') : t('proxy.enable')}
           </button>
         )}
@@ -91,6 +92,7 @@ function Body({ proxy, online }: { proxy: ProxyOverview; online: boolean }) {
   const { t } = useTranslation()
   if (!online) return <p className="px-5 py-4 text-muted">{t('proxy.offline')}</p>
   const { status } = proxy
+  if (!status && !proxy.applying) return <p className="px-5 py-4 text-muted">{t('proxy.noAnswer')}</p>
   const published = proxy.domains.filter((d) => d.publication === 'published')
   const others = proxy.domains.filter((d) => d.publication !== 'published')
   return (
