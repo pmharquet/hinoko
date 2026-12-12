@@ -7,7 +7,7 @@ Rules learned along the way, from the user's corrections and from past mistakes.
 The agent maintains this list itself; it does not wait to be asked.
 
 - **When**: the user corrects you or points out a mistake; you notice a mistake of your own that could happen again; a decision is settled (in an issue, a review, the chat) that later tasks must follow.
-- **How**: one line, imperative, concrete and checkable, followed by its reason and source: `- Do X. Why: … (#N)`. Put it under the matching topic, or add a topic if none fits. Look for an existing rule first and update it rather than add a near-duplicate.
+- **How**: one line, imperative, concrete and checkable, followed by its reason and a single source: `- Do X. Why: … (#N)`, not a list of every issue involved. Put it under the matching topic, or add a topic if none fits. Look for an existing rule first and update it rather than add a near-duplicate.
 - **Where it lands**: in the same PR as the fix when the rule comes from that task; otherwise in its own `docs(agents): …` PR. Mention the new or changed rule in your reply to the user.
 - **Never** remove or weaken a rule unless the user asks. A rule that looks outdated is reported, not edited.
 - Rules are written in English like the rest of this file; UI strings are quoted in French, as they appear.
@@ -38,6 +38,7 @@ The agent maintains this list itself; it does not wait to be asked.
 ### Security
 
 - Refuse unauthorized or out-of-tunnel access silently: no message, product name, version or hint that a VPN or a hinoko hub is there (e.g. close the connection instead of answering `403` with an explanation). Why: a security layer must not advertise what it protects. (#31)
+- Expose a project domain protected by the hinoko sign-in exactly like the hub: in tunnel-only mode (`HINOKO_VPN_ONLY=true`) close it to visitors outside the tunnel without any answer; otherwise it may show the hinoko sign-in. Why: user decision on the project sign-in gate. (#86)
 
 ### Development environment
 
@@ -61,6 +62,7 @@ The agent maintains this list itself; it does not wait to be asked.
 
 - Create an issue for every bug the user reports, even when you fix it right away, and link it from the PR. Why: the user asked for it after a fix shipped without one. (#27)
 - Remove temporary worktrees as soon as their branch is pushed. Why: the user tests branches in the main checkout, and a branch held by a worktree cannot be checked out there.
+- Open every PR against `dev` with `Closes #N` for each issue it solves: never base a PR on another working branch, and when work is split into several PRs, split the issue too instead of writing `Part of #N`. Why: such a PR closes no issue and its branch is linked to none. (#96)
 
 ## Translations
 
