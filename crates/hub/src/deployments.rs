@@ -11,13 +11,15 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
-    AgentReply, AgentRequest, CheckoutTarget, DeploymentError, DeploymentLog, DeploymentStatus,
-    DeploymentSummary, LiveEvent, ProjectReport, ProjectState, ProjectSummary, StartDeployment,
+    ActivityKind, AgentReply, AgentRequest, CheckoutTarget, DeploymentError, DeploymentLog,
+    DeploymentStatus, DeploymentSummary, LiveEvent, ProjectReport, ProjectState, ProjectSummary,
+    StartDeployment,
 };
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
 use crate::{
+    activity::{self, Entry},
     api::ApiError,
     auth::CurrentUser,
     projects::{self, connected},
@@ -78,7 +80,15 @@ async fn start(
     state.publish(LiveEvent::DeploymentUpdated {
         deployment: deployment.clone(),
     });
-    tokio::spawn(run(state.clone(), project, body.target, deployment.id));
+    let started = entry(ActivityKind::DeploymentStarted, &project, &deployment).user(user.id);
+    activity::record(&state, started).await;
+    tokio::spawn(run(
+        state.clone(),
+        project,
+        body.target,
+        deployment.id,
+        user.id,
+    ));
     Ok((StatusCode::ACCEPTED, Json(deployment)))
 }
 
@@ -139,11 +149,37 @@ impl Outcome {
     }
 }
 
+/// The journal entry about a deployment of `project`.
+fn entry(kind: ActivityKind, project: &ProjectSummary, deployment: &DeploymentSummary) -> Entry {
+    Entry::new(kind)
+        .server(project.server_id)
+        .project(project.id)
+        .detail_opt("target", deployment.target.as_ref())
+}
+
 /// Carries a deployment out, in the background.
-async fn run(state: AppState, project: ProjectSummary, target: Option<CheckoutTarget>, id: Uuid) {
+async fn run(
+    state: AppState,
+    project: ProjectSummary,
+    target: Option<CheckoutTarget>,
+    id: Uuid,
+    user: Uuid,
+) {
     let outcome = steps(&state, &project, target, id).await;
     match finish(&state.db, id, &outcome).await {
-        Ok(Some(deployment)) => state.publish(LiveEvent::DeploymentUpdated { deployment }),
+        Ok(Some(deployment)) => {
+            state.publish(LiveEvent::DeploymentUpdated {
+                deployment: deployment.clone(),
+            });
+            let kind = match deployment.status {
+                DeploymentStatus::Succeeded => ActivityKind::DeploymentSucceeded,
+                _ => ActivityKind::DeploymentFailed,
+            };
+            let ended = entry(kind, &project, &deployment)
+                .user(user)
+                .detail_opt("error", deployment.error.as_ref().map(name));
+            activity::record(&state, ended).await;
+        }
         Ok(None) => {}
         Err(err) => tracing::warn!(%err, "cannot store the end of a deployment"),
     }

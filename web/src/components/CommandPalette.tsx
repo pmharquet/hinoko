@@ -1,35 +1,34 @@
 import { useNavigate } from '@tanstack/react-router'
-import { CornerDownLeft, Database, FolderGit2, type LucideIcon, Power, Rocket, Search, Server, SquareTerminal } from 'lucide-react'
+import { ChevronRight, CornerDownLeft, FolderGit2, type LucideIcon, Search, Server } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLatestDeployments } from '../api/deployments'
 import { useProjects } from '../api/projects'
 import type { ServerSummary } from '../api/types'
-import { isApple } from '../lib/platform'
+import { ACTIONS, isRunnable, type PaletteAction } from '../lib/paletteActions'
 import { TONE_HEX } from '../lib/tones'
 import { useScrollLock } from '../lib/useScrollLock'
 import { ALL_NAV_ITEMS } from './nav'
 import { PixelFlame } from './PixelFlame'
 
-type Group = 'actions' | 'goTo'
+type Group = 'actions' | 'targets' | 'goTo'
 
 interface Command {
   id: string
   group: Group
   label: string
   icon: LucideIcon
-  /** Right-hand hint: a shortcut or what the target is. */
+  /** Right-hand hint: what the target is. */
   hint?: string
-  /** Missing for actions the hub cannot run yet. */
-  to?: string
+  /** Runs it (closing the palette); missing for what cannot be run, see `soon` and `reason`. */
+  run?: () => void
+  /** An action that opens a second step: its targets. */
+  step?: PaletteAction
+  /** Not available yet. */
+  soon?: boolean
+  /** Why a target cannot be picked. */
+  reason?: string
 }
-
-// Actions need hub support that does not exist yet: listed, but not runnable.
-const ACTIONS = [
-  { id: 'deploy', icon: Rocket },
-  { id: 'restart', icon: Power },
-  { id: 'ssh', icon: SquareTerminal, hint: isApple ? '⌘ T' : 'Ctrl T' },
-  { id: 'backup', icon: Database },
-] as const
 
 const normalize = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 
@@ -43,6 +42,9 @@ export function CommandPalette({ servers, onClose }: { servers: ServerSummary[] 
   const [active, setActive] = useState(0)
   const dialogRef = useRef<HTMLDivElement>(null)
   const { data: projects } = useProjects()
+  const { data: deployments } = useLatestDeployments()
+  // Second step: the action being run and the targets it lists.
+  const [action, setAction] = useState<PaletteAction | null>(null)
 
   // Give focus back to what opened the palette (search button or page) on close.
   // (read at render: autoFocus moves focus to the input before effects run)
@@ -55,25 +57,53 @@ export function CommandPalette({ servers, onClose }: { servers: ServerSummary[] 
   )
 
   const commands = useMemo<Command[]>(() => {
-    const actions: Command[] = ACTIONS.map((a) => ({ ...a, group: 'actions', label: t(`palette.actions.${a.id}`) }))
-    const goTo: Command[] = [
-      ...(servers ?? []).map((s) => ({ id: `server-${s.id}`, group: 'goTo' as const, label: s.name, icon: Server, hint: t('palette.hints.server'), to: `/serveurs/${s.id}` })),
-      ...(projects ?? []).map((p) => ({ id: `project-${p.id}`, group: 'goTo' as const, label: p.name, icon: FolderGit2, hint: t('palette.hints.project'), to: `/projets/${p.id}` })),
-      ...ALL_NAV_ITEMS.map((i) => ({ id: `page-${i.key}`, group: 'goTo' as const, label: t(`nav.${i.key}`), icon: i.icon, hint: t('palette.hints.page'), to: i.section ? `/${i.section}` : '/' })),
-    ]
     const q = normalize(query.trim())
+    const match = (c: Command) => normalize(`${c.label} ${c.hint ?? ''}`).includes(q)
+    if (action) {
+      const context = { servers: servers ?? [], deployments: deployments ?? [] }
+      const targets: Command[] =
+        action.target === 'project'
+          ? (projects ?? []).map((p) => {
+              const why = action.available?.(p, context)
+              return { id: `target-${p.id}`, group: 'targets', label: p.name, icon: FolderGit2, hint: t('palette.hints.project'), reason: why && t(`palette.reasons.${why}`), run: () => action.run?.(p, navigate) }
+            })
+          : (servers ?? []).map((s) => {
+              const why = action.available?.(s, context)
+              return { id: `target-${s.id}`, group: 'targets', label: s.name, icon: Server, hint: t('palette.hints.server'), reason: why && t(`palette.reasons.${why}`), run: () => action.run?.(s, navigate) }
+            })
+      return targets.filter(match)
+    }
+    const actions: Command[] = ACTIONS.map((a) => ({
+      id: a.id,
+      group: 'actions',
+      label: t(`palette.actions.${a.id}`),
+      icon: a.icon,
+      soon: !isRunnable(a),
+      step: isRunnable(a) ? a : undefined,
+    }))
+    const goTo: Command[] = [
+      ...(servers ?? []).map((s) => ({ id: `server-${s.id}`, group: 'goTo' as const, label: s.name, icon: Server, hint: t('palette.hints.server'), run: () => void navigate({ to: `/serveurs/${s.id}` }) })),
+      ...(projects ?? []).map((p) => ({ id: `project-${p.id}`, group: 'goTo' as const, label: p.name, icon: FolderGit2, hint: t('palette.hints.project'), run: () => void navigate({ to: `/projets/${p.id}` }) })),
+      ...ALL_NAV_ITEMS.map((i) => ({ id: `page-${i.key}`, group: 'goTo' as const, label: t(`nav.${i.key}`), icon: i.icon, hint: t('palette.hints.page'), run: () => void navigate({ to: i.section ? `/${i.section}` : '/' }) })),
+    ]
     // Pages and projects only show up once a search is typed, to keep the default list short.
     if (!q) return [...actions, ...goTo.filter((c) => c.id.startsWith('server-'))]
-    return [...actions, ...goTo].filter((c) => normalize(`${c.label} ${c.hint ?? ''}`).includes(q))
-  }, [servers, projects, query, t])
+    return [...actions, ...goTo].filter(match)
+  }, [servers, projects, deployments, query, action, navigate, t])
 
-  const runnable = commands.filter((c) => c.to)
+  const runnable = commands.filter((c) => (c.run || c.step) && !c.reason)
   const current = runnable[Math.min(active, runnable.length - 1)]
 
+  const enter = (next: PaletteAction | null) => {
+    setAction(next)
+    setQuery('')
+    setActive(0)
+  }
   const run = (command: Command | undefined) => {
-    if (!command?.to) return
+    if (!command || command.reason || command.soon) return
+    if (command.step) return enter(command.step)
     onClose()
-    void navigate({ to: command.to })
+    command.run?.()
   }
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -101,13 +131,16 @@ export function CommandPalette({ servers, onClose }: { servers: ServerSummary[] 
     } else if (e.key === 'Enter') {
       e.preventDefault()
       run(current)
+    } else if (e.key === 'Backspace' && action && !query) {
+      e.preventDefault()
+      enter(null)
     } else if (e.key === 'Escape') {
       e.preventDefault()
       onClose()
     }
   }
 
-  const groups = (['actions', 'goTo'] as const).map((g) => ({ id: g, title: t(`palette.groups.${g}`), items: commands.filter((c) => c.group === g) })).filter((g) => g.items.length)
+  const groups = (['actions', 'targets', 'goTo'] as const).map((g) => ({ id: g, title: g === 'targets' ? (action ? t(`palette.actions.${action.id}`) : '') : g === 'actions' ? t('palette.groups.actions') : t('palette.groups.goTo'), items: commands.filter((c) => c.group === g) })).filter((g) => g.items.length)
 
   return (
     <div className="fixed inset-0 z-50 flex justify-center px-4 pt-[120px] max-sm:pt-16">
@@ -122,6 +155,12 @@ export function CommandPalette({ servers, onClose }: { servers: ServerSummary[] 
       >
         <div className="flex items-center gap-[10px] px-4 py-[14px]">
           <Search className="size-4 shrink-0 text-muted" />
+          {action && (
+            <span className="flex shrink-0 items-center gap-1 rounded-[5px] bg-[#221d27] px-[7px] py-[2px] text-[11.5px] text-fg">
+              {t(`palette.actions.${action.id}`)}
+              <ChevronRight aria-hidden="true" className="size-3 text-muted" />
+            </span>
+          )}
           <input
             autoFocus
             role="combobox"
@@ -136,7 +175,7 @@ export function CommandPalette({ servers, onClose }: { servers: ServerSummary[] 
               setQuery(e.target.value)
               setActive(0)
             }}
-            placeholder={t('palette.placeholder')}
+            placeholder={action ? t(`palette.pick.${action.target}`) : t('palette.placeholder')}
             className="min-w-0 flex-1 bg-transparent text-[13px] text-fg outline-none placeholder:text-muted"
           />
           <kbd className="rounded-[5px] border border-[#3a3340] px-[6px] py-[2px] font-sans text-[10.5px] text-muted">{t('palette.escape')}</kbd>
@@ -155,17 +194,17 @@ export function CommandPalette({ servers, onClose }: { servers: ServerSummary[] 
                     id={`${listId}-${c.id}`}
                     role="option"
                     aria-selected={selected}
-                    aria-disabled={!c.to}
-                    onMouseMove={() => c.to && !selected && setActive(runnable.indexOf(c))}
+                    aria-disabled={!(c.run || c.step) || !!c.reason}
+                    onMouseMove={() => !selected && runnable.includes(c) && setActive(runnable.indexOf(c))}
                     onClick={() => run(c)}
-                    className={`flex items-center gap-[10px] rounded-[7px] px-[10px] py-[9px] text-[12.5px] ${selected ? 'bg-[#221d27]' : ''} ${c.to ? 'cursor-pointer' : 'cursor-default text-fg/45'}`}
+                    className={`flex items-center gap-[10px] rounded-[7px] px-[10px] py-[9px] text-[12.5px] ${selected ? 'bg-[#221d27]' : ''} ${(c.run || c.step) && !c.reason ? 'cursor-pointer' : 'cursor-default text-fg/45'}`}
                   >
                     <c.icon className="size-4 shrink-0" strokeWidth={1.75} />
                     <span className="min-w-0 flex-1 truncate">{c.label}</span>
                     {selected ? (
                       <CornerDownLeft className="size-[13px] text-muted" />
                     ) : (
-                      <span className="text-[11px] text-muted">{c.to ? c.hint : t('common.soon')}</span>
+                      <span className="max-w-[55%] truncate text-[11px] text-muted">{c.reason ?? (c.soon ? t('common.soon') : c.hint)}</span>
                     )}
                   </div>
                 )
