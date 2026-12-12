@@ -712,7 +712,7 @@
     "factHttps": "HTTPS",
     "factCertificate": "Certificat",
     "noAddress": "Aucune adresse",
-    "moreAddresses": "+{{n}}",
+    "moreAddresses": "+{{count}}",
     "pointsYes": "Pointe vers le serveur du projet",
     "pointsNo": "Pointe ailleurs",
     "pointsUnknown": "Adresse du serveur inconnue",
