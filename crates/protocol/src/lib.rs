@@ -1677,6 +1677,10 @@ pub enum OverlapKind {
     /// On a name only: the wildcard covering it leads to the same project and
     /// port, so the name adds nothing.
     Redundant,
+    /// Another project's domain leads to the same port of the same server,
+    /// while a port is the entry point of one project. Names one domain per
+    /// other project.
+    PortShared,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -1716,6 +1720,8 @@ pub enum DomainProblem {
     CertExpiring,
     /// Attention: nothing listens on the domain's port on the server.
     PortNotListening,
+    /// Attention: a container of another project publishes the domain's port.
+    PortOtherProject,
 }
 
 /// What one check of a domain found.
@@ -1749,6 +1755,9 @@ pub struct PortCheck {
     pub listening: Option<bool>,
     /// The running container that publishes it, when Docker says one does.
     pub container: Option<String>,
+    /// The project that container belongs to, when it is one of hinoko's.
+    #[serde(default)]
+    pub container_project: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

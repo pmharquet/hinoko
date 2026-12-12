@@ -11,4 +11,8 @@ listening: boolean | null,
 /**
  * The running container that publishes it, when Docker says one does.
  */
-container: string | null, };
+container: string | null, 
+/**
+ * The project that container belongs to, when it is one of hinoko's.
+ */
+container_project: string | null, };

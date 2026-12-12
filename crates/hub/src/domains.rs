@@ -10,7 +10,12 @@
 //! since a certificate gets closer to its expiry on its own. So are overlaps:
 //! a wildcard and a name it covers, across every project.
 
-use std::{collections::HashMap, net::IpAddr, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeMap, HashMap},
+    net::IpAddr,
+    sync::Arc,
+    time::Duration,
+};
 
 use axum::{
     Extension, Json, Router,
@@ -41,7 +46,8 @@ use crate::{
 macro_rules! select {
     ($rest:literal) => {
         concat!(
-            "SELECT id, project_id, hostname, is_primary, port, created_at, last_check::text AS last_check FROM domains ",
+            "SELECT d.id, d.project_id, p.server_id, d.hostname, d.is_primary, d.port, d.created_at, d.last_check::text AS last_check
+             FROM domains d JOIN projects p ON p.id = d.project_id ",
             $rest
         )
     };
@@ -259,7 +265,8 @@ async fn run_check(state: &AppState, id: Uuid, target: &Target) -> Result<Domain
 }
 
 /// What the server does with the port: its agent's sockets, and the container
-/// publishing it when the agent can tell (Docker there, agent online).
+/// publishing it with its project, when the agent can tell (Docker there,
+/// agent online).
 async fn port_check(state: &AppState, server_id: Uuid, port: u16) -> PortCheck {
     let listening = state
         .network
@@ -268,7 +275,12 @@ async fn port_check(state: &AppState, server_id: Uuid, port: u16) -> PortCheck {
         .get(&server_id)
         .map(|n| n.facts.listening.clone());
     let containers = containers::of_server_or_none(state, server_id).await;
-    domain_check::port_check(port, listening.as_deref(), &containers)
+    let publisher = domain_check::publisher(port, &containers);
+    let project = match publisher {
+        Some(container) => containers::project_of(state, server_id, container).await,
+        None => None,
+    };
+    domain_check::port_check(port, listening.as_deref(), publisher, project)
 }
 
 /// What a check changed that the journal tells: a domain going down or coming
@@ -360,6 +372,7 @@ pub async fn run_checks(state: AppState) {
 struct Endpoint {
     id: Uuid,
     project_id: Uuid,
+    server_id: Uuid,
     hostname: String,
     is_primary: bool,
     port: Option<i32>,
@@ -381,9 +394,15 @@ impl Endpoint {
     }
 }
 
-/// For each domain, the others covering the same names: a name and the
-/// wildcard right above it. On two projects or ports, both overlap (the exact
-/// name wins for itself); on the same project and port, the name is redundant.
+/// For each domain, the others it collides with.
+///
+/// Names: a name and the wildcard right above it cover the same name. On two
+/// projects or ports, both overlap (the exact name wins for itself); on the
+/// same project and port, the name is redundant.
+///
+/// Ports: a port of a server is the entry point of one project. Domains of
+/// several projects leading to the same port of the same server share it: each
+/// names one domain of every other project there.
 fn overlaps(all: &[Endpoint]) -> HashMap<Uuid, Vec<DomainOverlap>> {
     let wildcards: HashMap<&str, &Endpoint> = all
         .iter()
@@ -413,8 +432,46 @@ fn overlaps(all: &[Endpoint]) -> HashMap<Uuid, Vec<DomainOverlap>> {
                 .push(exact.as_overlap(OverlapKind::Overlap));
         }
     }
+
+    let mut by_port: HashMap<(Uuid, i32), Vec<&Endpoint>> = HashMap::new();
+    for e in all {
+        if let Some(port) = e.port {
+            by_port.entry((e.server_id, port)).or_default().push(e);
+        }
+    }
+    for group in by_port.values() {
+        // Each project there, through its first domain by name.
+        let mut projects: BTreeMap<Uuid, &Endpoint> = BTreeMap::new();
+        for e in group {
+            projects
+                .entry(e.project_id)
+                .and_modify(|first| {
+                    if e.hostname < first.hostname {
+                        *first = e;
+                    }
+                })
+                .or_insert(e);
+        }
+        if projects.len() < 2 {
+            continue;
+        }
+        for e in group {
+            for (project_id, other) in &projects {
+                if *project_id != e.project_id {
+                    found
+                        .entry(e.id)
+                        .or_default()
+                        .push(other.as_overlap(OverlapKind::PortShared));
+                }
+            }
+        }
+    }
+
     for list in found.values_mut() {
-        list.sort_by(|a, b| a.hostname.cmp(&b.hostname));
+        list.sort_by(|a, b| {
+            (a.kind == OverlapKind::PortShared, &a.hostname)
+                .cmp(&(b.kind == OverlapKind::PortShared, &b.hostname))
+        });
     }
     found
 }
@@ -429,7 +486,7 @@ async fn publish_changes(
     let old = overlaps(before);
     let all = list_domains(&state.db).await?;
     for domain in &all {
-        let same = before.iter().any(|e| *e == endpoint_of(domain))
+        let same = before.iter().any(|e| is_endpoint_of(e, domain))
             && old.get(&domain.id).map_or(&[][..], Vec::as_slice) == domain.overlaps.as_slice();
         if !same {
             state.publish(LiveEvent::DomainUpdated {
@@ -440,14 +497,13 @@ async fn publish_changes(
     Ok(all)
 }
 
-fn endpoint_of(domain: &DomainSummary) -> Endpoint {
-    Endpoint {
-        id: domain.id,
-        project_id: domain.project_id,
-        hostname: domain.hostname.clone(),
-        is_primary: domain.primary,
-        port: domain.port.map(i32::from),
-    }
+/// Whether `e` is how `domain` was (a project never changes servers).
+fn is_endpoint_of(e: &Endpoint, domain: &DomainSummary) -> bool {
+    e.id == domain.id
+        && e.project_id == domain.project_id
+        && e.hostname == domain.hostname
+        && e.is_primary == domain.primary
+        && e.port() == domain.port
 }
 
 // -------------------------------------------------------------- database
@@ -470,6 +526,7 @@ impl Target {
 struct DomainRow {
     id: Uuid,
     project_id: Uuid,
+    server_id: Uuid,
     hostname: String,
     is_primary: bool,
     port: Option<i32>,
@@ -482,6 +539,7 @@ impl DomainRow {
         Endpoint {
             id: self.id,
             project_id: self.project_id,
+            server_id: self.server_id,
             hostname: self.hostname.clone(),
             is_primary: self.is_primary,
             port: self.port,
@@ -493,7 +551,7 @@ impl DomainRow {
             .last_check
             .and_then(|json| serde_json::from_str(&json).ok());
         let port = self.port.and_then(|p| u16::try_from(p).ok());
-        let (status, problems) = evaluate(check.as_ref(), port, now);
+        let (status, problems) = evaluate(check.as_ref(), port, self.project_id, now);
         DomainSummary {
             id: self.id,
             project_id: self.project_id,
@@ -510,7 +568,7 @@ impl DomainRow {
 }
 
 async fn list_domains(db: &PgPool) -> sqlx::Result<Vec<DomainSummary>> {
-    let rows: Vec<DomainRow> = sqlx::query_as(select!("ORDER BY is_primary DESC, hostname"))
+    let rows: Vec<DomainRow> = sqlx::query_as(select!("ORDER BY d.is_primary DESC, d.hostname"))
         .fetch_all(db)
         .await?;
     let mut overlaps = overlaps(&rows.iter().map(DomainRow::endpoint).collect::<Vec<_>>());
@@ -525,7 +583,7 @@ async fn list_domains(db: &PgPool) -> sqlx::Result<Vec<DomainSummary>> {
 }
 
 async fn get_domain(db: &PgPool, id: Uuid) -> sqlx::Result<Option<DomainSummary>> {
-    let row: Option<DomainRow> = sqlx::query_as(select!("WHERE id = $1"))
+    let row: Option<DomainRow> = sqlx::query_as(select!("WHERE d.id = $1"))
         .bind(id)
         .fetch_optional(db)
         .await?;
@@ -539,9 +597,12 @@ async fn get_domain(db: &PgPool, id: Uuid) -> sqlx::Result<Option<DomainSummary>
 }
 
 async fn endpoints(db: &PgPool) -> sqlx::Result<Vec<Endpoint>> {
-    sqlx::query_as("SELECT id, project_id, hostname, is_primary, port FROM domains")
-        .fetch_all(db)
-        .await
+    sqlx::query_as(
+        "SELECT d.id, d.project_id, p.server_id, d.hostname, d.is_primary, d.port
+         FROM domains d JOIN projects p ON p.id = d.project_id",
+    )
+    .fetch_all(db)
+    .await
 }
 
 async fn server_of(db: &PgPool, project_id: Uuid) -> sqlx::Result<Option<Uuid>> {
@@ -889,24 +950,110 @@ mod tests {
         assert_eq!(all[0].facts.interfaces[0].addresses, ["192.0.2.7"]);
     }
 
+    /// The server of the domains built by `endpoint`.
+    const SERVER: Uuid = Uuid::from_u128(1);
+
     fn endpoint(hostname: &str, project_id: Uuid, port: Option<i32>) -> Endpoint {
+        endpoint_on(SERVER, hostname, project_id, port)
+    }
+
+    fn endpoint_on(
+        server_id: Uuid,
+        hostname: &str,
+        project_id: Uuid,
+        port: Option<i32>,
+    ) -> Endpoint {
         Endpoint {
             id: Uuid::new_v4(),
             project_id,
+            server_id,
             hostname: hostname.into(),
             is_primary: false,
             port,
         }
     }
 
+    /// What was found on `e` about names, leaving shared ports out.
     fn kinds_of(
         found: &HashMap<Uuid, Vec<DomainOverlap>>,
         e: &Endpoint,
     ) -> Vec<(OverlapKind, Uuid)> {
         found
             .get(&e.id)
-            .map(|l| l.iter().map(|o| (o.kind, o.domain_id)).collect())
+            .map(|l| {
+                l.iter()
+                    .filter(|o| o.kind != OverlapKind::PortShared)
+                    .map(|o| (o.kind, o.domain_id))
+                    .collect()
+            })
             .unwrap_or_default()
+    }
+
+    /// The shared ports found on `e`: the other domain named, and its project.
+    fn shared_of(found: &HashMap<Uuid, Vec<DomainOverlap>>, e: &Endpoint) -> Vec<(Uuid, Uuid)> {
+        found
+            .get(&e.id)
+            .map(|l| {
+                l.iter()
+                    .filter(|o| o.kind == OverlapKind::PortShared)
+                    .map(|o| (o.domain_id, o.project_id))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_port_of_a_server_shared_by_two_projects_is_flagged_on_each() {
+        let (hinoko, hexyl, blog) = (
+            Uuid::from_u128(10),
+            Uuid::from_u128(11),
+            Uuid::from_u128(12),
+        );
+        let test = endpoint("test.exemple.com", hinoko, Some(8080));
+        let www = endpoint("www.hinoko.dev", hinoko, Some(8080));
+        let apex = endpoint("exemple.com", hexyl, Some(8080));
+        let api = endpoint("api.exemple.com", hexyl, Some(8080));
+        let own = endpoint("blog.example.org", blog, Some(3000));
+        let elsewhere = endpoint_on(Uuid::from_u128(2), "other.example.org", blog, Some(8080));
+        let none = endpoint("bare.example.org", blog, None);
+        let all = [
+            test.clone(),
+            www.clone(),
+            apex.clone(),
+            api.clone(),
+            own.clone(),
+            elsewhere.clone(),
+            none.clone(),
+        ];
+        let found = overlaps(&all);
+
+        assert_eq!(
+            shared_of(&found, &test),
+            [(api.id, hexyl)],
+            "one domain of the other project: the first by name"
+        );
+        assert_eq!(shared_of(&found, &www), [(api.id, hexyl)]);
+        assert_eq!(shared_of(&found, &apex), [(test.id, hinoko)]);
+        assert_eq!(shared_of(&found, &api), [(test.id, hinoko)]);
+        assert!(shared_of(&found, &own).is_empty(), "alone on its port");
+        assert!(
+            shared_of(&found, &elsewhere).is_empty(),
+            "the same port of another server"
+        );
+        assert!(shared_of(&found, &none).is_empty());
+        assert!(
+            overlaps(&[test.clone(), www.clone()]).is_empty(),
+            "one project's domains share a port freely"
+        );
+
+        // Three projects: each names the two others, by name.
+        let third = endpoint("shop.example.net", blog, Some(8080));
+        let found = overlaps(&[test.clone(), apex.clone(), third.clone()]);
+        assert_eq!(
+            shared_of(&found, &third),
+            [(apex.id, hexyl), (test.id, hinoko)]
+        );
+        assert_eq!(found[&apex.id][0].port, Some(8080));
     }
 
     #[test]
@@ -1184,6 +1331,143 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    async fn other_server(db: &PgPool) -> Uuid {
+        let hello = hinoko_protocol::AgentHello {
+            name: "db".into(),
+            hostname: "db".into(),
+            os: "Linux".into(),
+            ip: None,
+            cpu_cores: 2,
+            memory_total: 1,
+            disk_total: 1,
+            agent_version: "0.1.0".into(),
+            install_dir: None,
+            compose_project: None,
+            local_key: None,
+        };
+        crate::db::upsert_server(db, "db", &hello).await.unwrap()
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn flags_a_port_claimed_by_two_projects_of_one_server(db: PgPool) {
+        let (web, other) = (server(&db).await, other_server(&db).await);
+        let (hinoko, hexyl, far) = (
+            project(&db, web, "/srv/hinoko").await,
+            project(&db, web, "/srv/hexyl").await,
+            project(&db, other, "/srv/far").await,
+        );
+        let ids = insert_all(&db, hinoko, &names("test.exemple.com"), Some(8080))
+            .await
+            .unwrap()
+            .unwrap();
+        let test = ids[0];
+        let ids = insert_all(
+            &db,
+            hexyl,
+            &names("exemple.com www.exemple.com"),
+            Some(8080),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let apex = ids[0];
+        insert_all(&db, far, &names("far.example.org"), Some(8080))
+            .await
+            .unwrap()
+            .unwrap();
+
+        let all = list_domains(&db).await.unwrap();
+        let shared = |id: Uuid| -> Vec<(Uuid, Uuid)> {
+            all.iter()
+                .find(|d| d.id == id)
+                .unwrap()
+                .overlaps
+                .iter()
+                .filter(|o| o.kind == OverlapKind::PortShared)
+                .map(|o| (o.domain_id, o.project_id))
+                .collect()
+        };
+        assert_eq!(shared(test), [(apex, hexyl)]);
+        assert_eq!(shared(apex), [(test, hinoko)]);
+        let far_domain = all.iter().find(|d| d.project_id == far).unwrap();
+        assert!(far_domain.overlaps.is_empty(), "another server");
+        let read = get_domain(&db, test).await.unwrap().unwrap();
+        assert_eq!(
+            read.overlaps,
+            all.iter().find(|d| d.id == test).unwrap().overlaps
+        );
+        assert_eq!(read.status, DomainStatus::Pending, "a warning only");
+
+        // Cleared with the port.
+        change_port(&db, test, Some(3000)).await.unwrap().unwrap();
+        assert!(
+            list_domains(&db)
+                .await
+                .unwrap()
+                .iter()
+                .all(|d| d.overlaps.is_empty())
+        );
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn flags_a_port_published_by_another_projects_container(db: PgPool) {
+        let web = server(&db).await;
+        let (hinoko, hexyl) = (
+            project(&db, web, "/srv/hinoko").await,
+            project(&db, web, "/srv/hexyl").await,
+        );
+        let state = AppState::new(db.clone(), false);
+        let container = hinoko_protocol::ContainerInfo {
+            id: "abc".into(),
+            name: "hinoko-hub-1".into(),
+            image: "hinoko".into(),
+            state: hinoko_protocol::ContainerState::Running,
+            health: None,
+            exit_code: None,
+            ports: vec![hinoko_protocol::ContainerPort {
+                private: 8080,
+                public: Some(8080),
+                ip: Some("0.0.0.0".into()),
+                protocol: "tcp".into(),
+            }],
+            compose_project: Some("hinoko".into()),
+            compose_service: Some("hub".into()),
+            working_dir: Some("/srv/hinoko".into()),
+            restart_count: 0,
+            created_at: Utc::now(),
+            started_at: None,
+            finished_at: None,
+        };
+        let owner = containers::project_of(&state, web, &container).await;
+        assert_eq!(owner, Some(hinoko));
+
+        let id = insert(&db, hexyl, "exemple.com").await.unwrap();
+        change_port(&db, id, Some(8080)).await.unwrap().unwrap();
+        let mut found = check();
+        found.port = Some(domain_check::port_check(
+            8080,
+            None,
+            Some(&container),
+            owner,
+        ));
+        let saved = save_check(&db, id, &found).await.unwrap().unwrap();
+        assert_eq!(saved.status, DomainStatus::Attention);
+        assert_eq!(saved.problems, [DomainProblem::PortOtherProject]);
+        let port = saved.check.unwrap().port.unwrap();
+        assert_eq!(
+            (port.container.as_deref(), port.container_project),
+            (Some("hinoko-hub-1"), Some(hinoko))
+        );
+
+        // Its own project's container: all well.
+        let own = insert(&db, hinoko, "hinoko.example.com").await.unwrap();
+        change_port(&db, own, Some(8080)).await.unwrap().unwrap();
+        let saved = save_check(&db, own, &found).await.unwrap().unwrap();
+        assert_eq!(saved.status, DomainStatus::Ok);
     }
 
     #[sqlx::test]

@@ -283,6 +283,21 @@ impl RestartJournal {
 
 // ---------------------------------------------------------------- helpers
 
+/// The project a container of the server belongs to, if any (see `project_at`).
+pub(crate) async fn project_of(
+    state: &AppState,
+    server_id: Uuid,
+    container: &ContainerInfo,
+) -> Option<Uuid> {
+    project_at(
+        state,
+        server_id,
+        container.working_dir.as_deref(),
+        container.compose_project.as_deref(),
+    )
+    .await
+}
+
 /// The project a container belongs to, if any: the one whose folder Compose
 /// started it from, else the built-in project for a container of hinoko's own
 /// Compose project.

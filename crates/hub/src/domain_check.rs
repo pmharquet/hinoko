@@ -27,6 +27,7 @@ use tokio::{
     time::timeout,
 };
 use tokio_rustls::TlsConnector;
+use uuid::Uuid;
 
 /// A certificate expiring within this many days needs attention.
 pub const EXPIRY_WARNING_DAYS: i64 = 14;
@@ -191,24 +192,27 @@ pub async fn check(hostname: &str, server_addresses: &[IpAddr]) -> DomainCheck {
     }
 }
 
+/// The running container publishing `port` (TCP) on the server, if any.
+pub fn publisher(port: u16, containers: &[ContainerInfo]) -> Option<&ContainerInfo> {
+    containers.iter().find(|c| {
+        c.state == ContainerState::Running
+            && c.ports
+                .iter()
+                .any(|p| p.public == Some(port) && p.protocol == "tcp")
+    })
+}
+
 /// What the server does with `port`: whether something listens on it among
 /// the TCP sockets its agent reported (`None` while it reported none), and the
-/// running container publishing it, if any. Docker can publish a port without
-/// a listening socket on the host (no userland proxy): the container counts.
+/// container publishing it (`publisher`), if any, with its project when it is
+/// one of hinoko's. Docker can publish a port without a listening socket on
+/// the host (no userland proxy): the container counts.
 pub fn port_check(
     port: u16,
     listening: Option<&[ListeningPort]>,
-    containers: &[ContainerInfo],
+    publisher: Option<&ContainerInfo>,
+    container_project: Option<Uuid>,
 ) -> PortCheck {
-    let container = containers
-        .iter()
-        .find(|c| {
-            c.state == ContainerState::Running
-                && c.ports
-                    .iter()
-                    .any(|p| p.public == Some(port) && p.protocol == "tcp")
-        })
-        .map(|c| c.name.clone());
     // An empty list means the agent could not read the host's sockets.
     let socket = listening.filter(|l| !l.is_empty()).map(|l| {
         l.iter()
@@ -216,20 +220,23 @@ pub fn port_check(
     });
     PortCheck {
         port,
-        listening: if container.is_some() {
+        listening: if publisher.is_some() {
             Some(true)
         } else {
             socket
         },
-        container,
+        container: publisher.map(|c| c.name.clone()),
+        container_project: publisher.and(container_project),
     }
 }
 
 /// How a check's findings add up: the status and everything that is wrong.
-/// `port` is the domain's port now: a check made for another one says nothing about it.
+/// `port` is the domain's port now (a check made for another one says nothing
+/// about it), `project_id` its project.
 pub fn evaluate(
     check: Option<&DomainCheck>,
     port: Option<u16>,
+    project_id: Uuid,
     now: DateTime<Utc>,
 ) -> (DomainStatus, Vec<DomainProblem>) {
     let Some(check) = check else {
@@ -254,11 +261,14 @@ pub fn evaluate(
     if check.points_to_server == Some(false) {
         attention.push(DomainProblem::NotPointingToServer);
     }
-    if let Some(found) = &check.port
-        && Some(found.port) == port
-        && found.listening == Some(false)
-    {
-        attention.push(DomainProblem::PortNotListening);
+    if let Some(found) = check.port.as_ref().filter(|p| Some(p.port) == port) {
+        if found.listening == Some(false) {
+            attention.push(DomainProblem::PortNotListening);
+        }
+        // One entry point per service: the port is another project's.
+        if found.container_project.is_some_and(|p| p != project_id) {
+            attention.push(DomainProblem::PortOtherProject);
+        }
     }
     let status = if !down.is_empty() {
         DomainStatus::Down
@@ -557,6 +567,9 @@ fn certificate_info(
 mod tests {
     use super::*;
 
+    /// The project of the domain evaluated.
+    const PROJECT: Uuid = Uuid::from_u128(1);
+
     fn at(day: i64) -> DateTime<Utc> {
         DateTime::from_timestamp(1_800_000_000 + day * 86_400, 0).unwrap()
     }
@@ -721,24 +734,89 @@ mod tests {
         let web = container("web-1", ContainerState::Running, 8443);
         let stopped = container("old-1", ContainerState::Exited, 8080);
 
-        let nothing = port_check(8080, Some(&sockets), std::slice::from_ref(&stopped));
+        let check = |port, containers: &[ContainerInfo]| {
+            port_check(port, Some(&sockets), publisher(port, containers), None)
+        };
+
+        let nothing = check(8080, std::slice::from_ref(&stopped));
         assert_eq!(
             (nothing.listening, nothing.container),
             (Some(false), None),
             "UDP and stopped containers do not count"
         );
-        let ssh = port_check(22, Some(&sockets), &[]);
+        let ssh = check(22, &[]);
         assert_eq!((ssh.listening, ssh.container), (Some(true), None));
-        let published = port_check(8443, Some(&sockets), &[stopped, web]);
+        let published = check(8443, &[stopped.clone(), web.clone()]);
         assert_eq!(
             (published.listening, published.container.as_deref()),
             (Some(true), Some("web-1"))
         );
-        assert_eq!(port_check(8080, None, &[]).listening, None, "not reported");
         assert_eq!(
-            port_check(8080, Some(&[]), &[]).listening,
+            publisher(8443, &[stopped, web]).map(|c| c.name.as_str()),
+            Some("web-1")
+        );
+        assert_eq!(
+            port_check(8080, None, None, None).listening,
+            None,
+            "not reported"
+        );
+        assert_eq!(
+            port_check(8080, Some(&[]), None, None).listening,
             None,
             "unreadable"
+        );
+    }
+
+    #[test]
+    fn keeps_the_project_of_the_publishing_container_only() {
+        let web = container("web-1", ContainerState::Running, 8443);
+        let owner = Uuid::from_u128(2);
+        assert_eq!(
+            port_check(8443, None, Some(&web), Some(owner)).container_project,
+            Some(owner)
+        );
+        assert_eq!(
+            port_check(8443, None, None, Some(owner)).container_project,
+            None,
+            "no container, no project"
+        );
+    }
+
+    #[test]
+    fn a_port_published_by_another_project_needs_attention() {
+        let published = |container_project| {
+            check_with(Some(80), |c| {
+                c.port = Some(PortCheck {
+                    port: 8080,
+                    listening: Some(true),
+                    container: Some("hinoko-hub-1".into()),
+                    container_project,
+                })
+            })
+        };
+        let other = published(Some(Uuid::from_u128(2)));
+        assert_eq!(
+            evaluate(Some(&other), Some(8080), PROJECT, at(0)),
+            (
+                DomainStatus::Attention,
+                vec![DomainProblem::PortOtherProject]
+            )
+        );
+        assert_eq!(
+            evaluate(Some(&other), Some(3000), PROJECT, at(0)).0,
+            DomainStatus::Ok,
+            "checked for the port it had before"
+        );
+        let own = published(Some(PROJECT));
+        assert_eq!(
+            evaluate(Some(&own), Some(8080), PROJECT, at(0)).0,
+            DomainStatus::Ok
+        );
+        let outside = published(None);
+        assert_eq!(
+            evaluate(Some(&outside), Some(8080), PROJECT, at(0)).0,
+            DomainStatus::Ok,
+            "a container of no hinoko project is only shown"
         );
     }
 
@@ -749,30 +827,35 @@ mod tests {
                 port: 8080,
                 listening: Some(false),
                 container: None,
+                container_project: None,
             })
         });
         assert_eq!(
-            evaluate(Some(&silent), Some(8080), at(0)),
+            evaluate(Some(&silent), Some(8080), PROJECT, at(0)),
             (
                 DomainStatus::Attention,
                 vec![DomainProblem::PortNotListening]
             )
         );
         assert_eq!(
-            evaluate(Some(&silent), Some(3000), at(0)).0,
+            evaluate(Some(&silent), Some(3000), PROJECT, at(0)).0,
             DomainStatus::Ok,
             "checked for the port it had before"
         );
-        assert_eq!(evaluate(Some(&silent), None, at(0)).0, DomainStatus::Ok);
+        assert_eq!(
+            evaluate(Some(&silent), None, PROJECT, at(0)).0,
+            DomainStatus::Ok
+        );
         let unknown = check_with(Some(80), |c| {
             c.port = Some(PortCheck {
                 port: 8080,
                 listening: None,
                 container: None,
+                container_project: None,
             })
         });
         assert_eq!(
-            evaluate(Some(&unknown), Some(8080), at(0)).0,
+            evaluate(Some(&unknown), Some(8080), PROJECT, at(0)).0,
             DomainStatus::Ok
         );
     }
@@ -830,14 +913,17 @@ mod tests {
 
     #[test]
     fn an_unchecked_domain_is_pending() {
-        assert_eq!(evaluate(None, None, at(0)), (DomainStatus::Pending, vec![]));
+        assert_eq!(
+            evaluate(None, None, PROJECT, at(0)),
+            (DomainStatus::Pending, vec![])
+        );
     }
 
     #[test]
     fn a_healthy_domain_is_ok() {
         let check = check_with(Some(80), |_| {});
         assert_eq!(
-            evaluate(Some(&check), None, at(0)),
+            evaluate(Some(&check), None, PROJECT, at(0)),
             (DomainStatus::Ok, vec![])
         );
     }
@@ -846,18 +932,21 @@ mod tests {
     fn a_certificate_expiring_within_14_days_needs_attention() {
         let soon = check_with(Some(13), |_| {});
         assert_eq!(
-            evaluate(Some(&soon), None, at(0)),
+            evaluate(Some(&soon), None, PROJECT, at(0)),
             (DomainStatus::Attention, vec![DomainProblem::CertExpiring])
         );
         let later = check_with(Some(15), |_| {});
-        assert_eq!(evaluate(Some(&later), None, at(0)).0, DomainStatus::Ok);
+        assert_eq!(
+            evaluate(Some(&later), None, PROJECT, at(0)).0,
+            DomainStatus::Ok
+        );
     }
 
     #[test]
     fn a_name_pointing_elsewhere_needs_attention() {
         let check = check_with(Some(80), |c| c.points_to_server = Some(false));
         assert_eq!(
-            evaluate(Some(&check), None, at(0)),
+            evaluate(Some(&check), None, PROJECT, at(0)),
             (
                 DomainStatus::Attention,
                 vec![DomainProblem::NotPointingToServer]
@@ -865,7 +954,10 @@ mod tests {
         );
         // Unknown server addresses are not a problem.
         let unknown = check_with(Some(80), |c| c.points_to_server = None);
-        assert_eq!(evaluate(Some(&unknown), None, at(0)).0, DomainStatus::Ok);
+        assert_eq!(
+            evaluate(Some(&unknown), None, PROJECT, at(0)).0,
+            DomainStatus::Ok
+        );
     }
 
     #[test]
@@ -877,7 +969,7 @@ mod tests {
             c.https = None;
         });
         assert_eq!(
-            evaluate(Some(&no_dns), None, at(0)),
+            evaluate(Some(&no_dns), None, PROJECT, at(0)),
             (DomainStatus::Down, vec![DomainProblem::DnsNotFound])
         );
         let refused = check_with(None, |c| {
@@ -888,12 +980,12 @@ mod tests {
             });
         });
         assert_eq!(
-            evaluate(Some(&refused), None, at(0)),
+            evaluate(Some(&refused), None, PROJECT, at(0)),
             (DomainStatus::Down, vec![DomainProblem::ConnectFailed])
         );
         let broken = check_with(Some(80), |c| c.https.as_mut().unwrap().status = Some(502));
         assert_eq!(
-            evaluate(Some(&broken), None, at(0)),
+            evaluate(Some(&broken), None, PROJECT, at(0)),
             (DomainStatus::Down, vec![DomainProblem::ServerError])
         );
         // A 404 or a redirect is an answer.
@@ -901,7 +993,10 @@ mod tests {
             let answered = check_with(Some(80), |c| {
                 c.https.as_mut().unwrap().status = Some(status)
             });
-            assert_eq!(evaluate(Some(&answered), None, at(0)).0, DomainStatus::Ok);
+            assert_eq!(
+                evaluate(Some(&answered), None, PROJECT, at(0)).0,
+                DomainStatus::Ok
+            );
         }
     }
 
@@ -914,7 +1009,7 @@ mod tests {
             c.points_to_server = Some(false);
         });
         assert_eq!(
-            evaluate(Some(&check), None, at(0)),
+            evaluate(Some(&check), None, PROJECT, at(0)),
             (
                 DomainStatus::Down,
                 vec![
