@@ -17,6 +17,7 @@ import { projectStatus } from '../lib/projectStatus'
 import { useNow } from '../lib/useNow'
 import { Monogram } from '../projects/ProjectCard'
 import { DomainsPanel } from '../domains/DomainsPanel'
+import { GatePanel } from '../gate/GatePanel'
 import { ProjectMenu } from '../projects/ProjectMenu'
 import { DeployPanel } from '../projects/DeployPanel'
 import { VersionLabel } from '../projects/VersionLabel'
@@ -154,13 +155,17 @@ export function ProjectPage({
         <DomainsPanel project={project} server={server} />
       </Rise>
 
+      <Rise index={7}>
+        <GatePanel project={project} />
+      </Rise>
+
       {project.state !== 'cloning' && (
-        <Rise index={7}>
+        <Rise index={8}>
           <BackupPanel project={project} server={server} confirmOnMount={confirmBackup} onConfirmed={onConfirmed} />
         </Rise>
       )}
 
-      <Rise index={8}>
+      <Rise index={9}>
         <Commits project={project} server={server} />
       </Rise>
     </div>

@@ -187,7 +187,10 @@
       "backup_restore_failed": "復元に失敗",
       "proxy_enabled": "リバースプロキシを有効化",
       "proxy_disabled": "リバースプロキシを無効化",
-      "proxy_failed": "リバースプロキシが失敗"
+      "proxy_failed": "リバースプロキシが失敗",
+      "gate_enabled": "サインインによる保護を有効化",
+      "gate_disabled": "サインインによる保護を解除",
+      "gate_open_paths_changed": "公開パスを変更"
     },
     "detail": {
       "target": "{{target}} へ",
@@ -196,7 +199,9 @@
       "restarts_other": "再起動 {{count}} 回",
       "port": "ポート {{port}}",
       "noPort": "ポートなし",
-      "portChange": "{{domain}} · {{from}} → {{to}}"
+      "portChange": "{{domain}} · {{from}} → {{to}}",
+      "openPaths": "公開：{{paths}}",
+      "noOpenPath": "公開パスなし"
     }
   },
   "projects": {
@@ -500,6 +505,9 @@
     "backup_running": "このプロジェクトのバックアップまたは復元はすでに実行中です。",
     "backup_unavailable": "このバックアップは復元できません。失敗したか、アーカイブが存在しません。",
     "confirmation_mismatch": "入力した名前がプロジェクト名と一致しません。",
+    "no_public_url": "まずハブの公開アドレス（HINOKO_PUBLIC_URL）を設定してください。",
+    "invalid_open_path": "「{{detail}}」は公開パスにできません。/health のような単純なパスを入力してください。",
+    "too_many_open_paths": "公開パスは 20 件までです。",
     "invalid_schedule": "時刻と曜日を選び、保持数を 1〜100 の範囲で指定してください。",
     "restore_running": "このプロジェクトの復元が実行中です。完了するまでお待ちください。"
   },
@@ -624,7 +632,8 @@
       "failures_other": "サインイン失敗 {{count}} 回",
       "retryIn": "{{minutes}} 分後に再試行可能",
       "noUsername": "（ユーザー名なし）",
-      "unknownAgent": "不明なブラウザー"
+      "unknownAgent": "不明なブラウザー",
+      "through": "{{host}} で"
     },
     "sessions": {
       "title": "セッション",
@@ -759,6 +768,35 @@
     "otherProject": "別のプロジェクト",
     "port": "ポート {{port}}",
     "noPort": "ポートなし"
+  },
+  "gate": {
+    "title": "サインインによる保護",
+    "on": "有効",
+    "enable": "保護する",
+    "disable": "保護を解除",
+    "enabling": "保護中…",
+    "disabling": "解除中…",
+    "intro": "このプロジェクトのドメインを開く前に、hinoko へのサインインを求めます。hinoko のすべてのアカウントがアクセスできます。",
+    "onIntro": "訪問者は hinoko にサインインしてから、このプロジェクトのドメインにアクセスします。hinoko のすべてのアカウントがアクセスできます。",
+    "noPublicUrl": "ドメインを保護するには、<b>HINOKO_PUBLIC_URL</b> にハブの公開アドレスを設定してください。訪問者はそこでサインインします。",
+    "tunnelOnly": "ハブは VPN トンネル内でのみ応答するため、保護されたドメインはトンネル内を含むすべての訪問者に対して閉じています。",
+    "agentOutdated": "このサーバーのエージェントは古く、保護に対応していません。更新されるまで、保護されたドメインは配信されません。",
+    "notRouted": "リバースプロキシはまだこれらのドメインを配信していません。配信が始まりしだい保護が適用されます。",
+    "openPaths": "公開パス",
+    "openPathsHint": "サインインなしでアクセスできるパスです（配下のパスも含む）。例：/health、/webhooks",
+    "openPathsNone": "なし：すべてのページでサインインが必要です。",
+    "pathPlaceholder": "/health",
+    "addPath": "追加",
+    "removePath": "{{path}} を削除",
+    "enableTitle": "{{name}} のドメインを保護しますか？",
+    "enableBody": "<b>{{name}}</b> のドメインを開くには、公開パスを除いて hinoko へのサインインが必要になります。",
+    "enableUser": "アプリは引き続きすべてのリクエストを受け取り、ユーザー名は <b>X-Hinoko-User</b> ヘッダーで渡されます。",
+    "disableTitle": "{{name}} の保護を解除しますか？",
+    "disableBody": "<b>{{name}}</b> のドメインは再び誰でも開けるようになり、保護を通じてサインインした訪問者はサインアウトされます。",
+    "protected": "保護",
+    "protectedHint": "訪問者はまず hinoko にサインインします",
+    "closed": "閉鎖",
+    "closedHint": "保護：VPN トンネルの外からは閉じています"
   },
   "network": {
     "noDomains": "ドメインはまだありません。プロジェクトのページから追加してください。",

@@ -187,7 +187,10 @@
       "backup_restore_failed": "恢复失败",
       "proxy_enabled": "已启用反向代理",
       "proxy_disabled": "已停用反向代理",
-      "proxy_failed": "反向代理失败"
+      "proxy_failed": "反向代理失败",
+      "gate_enabled": "已启用登录保护",
+      "gate_disabled": "已取消登录保护",
+      "gate_open_paths_changed": "开放路径已更改"
     },
     "detail": {
       "target": "切换到 {{target}}",
@@ -196,7 +199,9 @@
       "restarts_other": "重启 {{count}} 次",
       "port": "端口 {{port}}",
       "noPort": "无端口",
-      "portChange": "{{domain}} · {{from}} → {{to}}"
+      "portChange": "{{domain}} · {{from}} → {{to}}",
+      "openPaths": "开放：{{paths}}",
+      "noOpenPath": "无开放路径"
     }
   },
   "projects": {
@@ -500,6 +505,9 @@
     "backup_running": "此项目已有备份或恢复正在进行。",
     "backup_unavailable": "无法恢复此备份：备份失败，或其归档已不存在。",
     "confirmation_mismatch": "输入的名称与项目名称不符。",
+    "no_public_url": "请先设置 Hub 的公网地址（HINOKO_PUBLIC_URL）。",
+    "invalid_open_path": "“{{detail}}”不能作为开放路径：请输入 /health 这样的简单路径。",
+    "too_many_open_paths": "开放路径最多 20 个。",
     "invalid_schedule": "请选择时间和日期，并将保留数量设为 1 到 100 之间。",
     "restore_running": "此项目正在恢复：请等待其完成。"
   },
@@ -624,7 +632,8 @@
       "failures_other": "{{count}} 次登录失败",
       "retryIn": "{{minutes}} 分钟后可重试",
       "noUsername": "（用户名为空）",
-      "unknownAgent": "未知浏览器"
+      "unknownAgent": "未知浏览器",
+      "through": "在 {{host}}"
     },
     "sessions": {
       "title": "会话",
@@ -759,6 +768,35 @@
     "otherProject": "其他项目",
     "port": "端口 {{port}}",
     "noPort": "无端口"
+  },
+  "gate": {
+    "title": "登录保护",
+    "on": "已启用",
+    "enable": "保护",
+    "disable": "取消保护",
+    "enabling": "正在保护…",
+    "disabling": "正在取消…",
+    "intro": "访问此项目的域名前，要求先登录 hinoko。所有 hinoko 账户都可以访问。",
+    "onIntro": "访客需先登录 hinoko，才能访问此项目的域名。所有 hinoko 账户都可以访问。",
+    "noPublicUrl": "要保护域名，请在 <b>HINOKO_PUBLIC_URL</b> 中设置 Hub 的公网地址：访客会在那里登录。",
+    "tunnelOnly": "Hub 只在 VPN 隧道内响应，因此受保护的域名对所有访客关闭，包括隧道内的访客。",
+    "agentOutdated": "此服务器的 Agent 版本太旧，不支持保护：更新之前，受保护的域名不会提供服务。",
+    "notRouted": "反向代理尚未提供这些域名中的任何一个：一旦提供，保护即会生效。",
+    "openPaths": "开放路径",
+    "openPathsHint": "无需登录即可访问，包括其下的所有内容，例如 /health 或 /webhooks。",
+    "openPathsNone": "无：每个页面都需要登录。",
+    "pathPlaceholder": "/health",
+    "addPath": "添加",
+    "removePath": "移除 {{path}}",
+    "enableTitle": "要保护 {{name}} 的域名吗？",
+    "enableBody": "除开放路径外，需要登录 hinoko 才能打开 <b>{{name}}</b> 的域名。",
+    "enableUser": "应用仍会收到每个请求，用户名通过 <b>X-Hinoko-User</b> 请求头传递。",
+    "disableTitle": "要取消 {{name}} 的保护吗？",
+    "disableBody": "<b>{{name}}</b> 的域名将重新对所有人开放，通过保护登录的访客将被退出登录。",
+    "protected": "受保护",
+    "protectedHint": "访客需先登录 hinoko",
+    "closed": "已关闭",
+    "closedHint": "受保护：在 VPN 隧道外关闭"
   },
   "network": {
     "noDomains": "还没有域名。请在项目页面中添加。",

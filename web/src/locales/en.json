@@ -192,7 +192,10 @@
       "backup_restore_failed": "Restore failed",
       "proxy_enabled": "Reverse proxy enabled",
       "proxy_disabled": "Reverse proxy disabled",
-      "proxy_failed": "Reverse proxy failed"
+      "proxy_failed": "Reverse proxy failed",
+      "gate_enabled": "Sign-in protection on",
+      "gate_disabled": "Sign-in protection off",
+      "gate_open_paths_changed": "Open paths changed"
     },
     "detail": {
       "target": "to {{target}}",
@@ -202,7 +205,9 @@
       "restarts_other": "{{count}} restarts",
       "port": "port {{port}}",
       "noPort": "no port",
-      "portChange": "{{domain}} · {{from}} → {{to}}"
+      "portChange": "{{domain}} · {{from}} → {{to}}",
+      "openPaths": "open: {{paths}}",
+      "noOpenPath": "no open path"
     }
   },
   "projects": {
@@ -509,6 +514,9 @@
     "backup_running": "A backup or restore of this project is already running.",
     "backup_unavailable": "This backup can’t be restored: it failed, or its archive is gone.",
     "confirmation_mismatch": "The name typed doesn’t match the project’s.",
+    "no_public_url": "Set the hub’s public address (HINOKO_PUBLIC_URL) first.",
+    "invalid_open_path": "“{{detail}}” can’t be an open path: enter a plain path such as /health.",
+    "too_many_open_paths": "Up to 20 open paths.",
     "invalid_schedule": "Choose a time, a day, and between 1 and 100 backups to keep.",
     "restore_running": "A restore of this project is running: wait for it to end."
   },
@@ -640,7 +648,8 @@
       "failures_other": "{{count}} failed sign-ins",
       "retryIn": "retry in {{minutes}} min",
       "noUsername": "(empty username)",
-      "unknownAgent": "Unknown browser"
+      "unknownAgent": "Unknown browser",
+      "through": "on {{host}}"
     },
     "sessions": {
       "title": "Sessions",
@@ -776,6 +785,35 @@
     "otherProject": "another project",
     "port": "port {{port}}",
     "noPort": "no port"
+  },
+  "gate": {
+    "title": "Sign-in protection",
+    "on": "On",
+    "enable": "Protect",
+    "disable": "Remove protection",
+    "enabling": "Protecting…",
+    "disabling": "Removing…",
+    "intro": "Ask for a hinoko sign-in before anyone reaches this project’s domains. Every hinoko account gets in.",
+    "onIntro": "Visitors sign in to hinoko before reaching this project’s domains. Every hinoko account gets in.",
+    "noPublicUrl": "To protect domains, set the hub’s public address in <b>HINOKO_PUBLIC_URL</b>: that’s where visitors sign in.",
+    "tunnelOnly": "The hub only answers inside the VPN tunnel, so protected domains are closed to every visitor, tunnel included.",
+    "agentOutdated": "This server’s agent is too old for the protection: protected domains aren’t served until it’s updated.",
+    "notRouted": "The reverse proxy doesn’t serve any of these domains yet: the protection applies as soon as it does.",
+    "openPaths": "Open paths",
+    "openPathsHint": "Reached without signing in, along with everything below them, such as /health or /webhooks.",
+    "openPathsNone": "None: every page asks for a sign-in.",
+    "pathPlaceholder": "/health",
+    "addPath": "Add",
+    "removePath": "Remove {{path}}",
+    "enableTitle": "Protect the domains of {{name}}?",
+    "enableBody": "Visitors will have to sign in to hinoko to open the domains of <b>{{name}}</b>, except its open paths.",
+    "enableUser": "The app still gets every request, with the user’s name in the <b>X-Hinoko-User</b> header.",
+    "disableTitle": "Remove the protection of {{name}}?",
+    "disableBody": "The domains of <b>{{name}}</b> will be open to anyone again, and visitors signed in through the protection will be signed out.",
+    "protected": "Protected",
+    "protectedHint": "Visitors sign in to hinoko first",
+    "closed": "Closed",
+    "closedHint": "Protected: closed outside the VPN tunnel"
   },
   "network": {
     "noDomains": "No domain yet. Add them from a project’s page.",

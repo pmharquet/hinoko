@@ -1,4 +1,4 @@
-import { ArchiveRestore, CheckCircle2, CircleAlert, Database, Globe, FolderMinus, FolderPlus, GitBranch, LogOut, Network, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCw, Route, ServerCog, ShieldAlert, Square, SquareTerminal, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
+import { ArchiveRestore, CheckCircle2, CircleAlert, Database, Globe, FolderMinus, FolderPlus, GitBranch, Lock, LockOpen, LogOut, Network, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCw, Route, ServerCog, ShieldAlert, Square, SquareTerminal, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import type { ActivityEntry, ActivityKind, BackupError, ProxyError } from '../api/types'
 import i18n from '../i18n'
@@ -25,6 +25,9 @@ const proxyError = (entry: ActivityEntry, t: TFunction) => {
   if (message) return message
   return error ? t(`proxy.errorKind.${error as ProxyError['kind']}`) : undefined
 }
+
+/** The paths a project's sign-in gate leaves open. */
+const openPaths = (entry: ActivityEntry, t: TFunction) => (entry.details.paths ? t('activity.detail.openPaths', { paths: entry.details.paths }) : undefined)
 
 const change = (entry: ActivityEntry) => {
   const { from, to } = entry.details
@@ -95,6 +98,9 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
   proxy_enabled: { icon: Network, tone: 'ok' },
   proxy_disabled: { icon: Network, tone: 'veille' },
   proxy_failed: { icon: CircleAlert, tone: 'panne', detail: proxyError },
+  gate_enabled: { icon: Lock, tone: 'ok', detail: openPaths },
+  gate_disabled: { icon: LockOpen, tone: 'veille' },
+  gate_open_paths_changed: { icon: Lock, tone: 'veille', detail: (e, t) => openPaths(e, t) ?? t('activity.detail.noOpenPath') },
 }
 
 /** Kinds in the order the filter lists them. */

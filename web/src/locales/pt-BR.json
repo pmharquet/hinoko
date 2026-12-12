@@ -192,7 +192,10 @@
       "backup_restore_failed": "Restauração com falha",
       "proxy_enabled": "Proxy reverso ativado",
       "proxy_disabled": "Proxy reverso desativado",
-      "proxy_failed": "Falha no proxy reverso"
+      "proxy_failed": "Falha no proxy reverso",
+      "gate_enabled": "Proteção por login ativada",
+      "gate_disabled": "Proteção por login removida",
+      "gate_open_paths_changed": "Caminhos abertos alterados"
     },
     "detail": {
       "target": "para {{target}}",
@@ -202,7 +205,9 @@
       "restarts_other": "{{count}} reinícios",
       "port": "porta {{port}}",
       "noPort": "sem porta",
-      "portChange": "{{domain}} · {{from}} → {{to}}"
+      "portChange": "{{domain}} · {{from}} → {{to}}",
+      "openPaths": "abertos: {{paths}}",
+      "noOpenPath": "nenhum caminho aberto"
     }
   },
   "projects": {
@@ -509,6 +514,9 @@
     "backup_running": "Já há um backup ou uma restauração deste projeto em andamento.",
     "backup_unavailable": "Este backup não pode ser restaurado: ele falhou ou o arquivo dele não existe mais.",
     "confirmation_mismatch": "O nome digitado não corresponde ao do projeto.",
+    "no_public_url": "Defina primeiro o endereço público do hub (HINOKO_PUBLIC_URL).",
+    "invalid_open_path": "“{{detail}}” não pode ser um caminho aberto: digite um caminho simples como /health.",
+    "too_many_open_paths": "No máximo 20 caminhos abertos.",
     "invalid_schedule": "Escolha um horário, um dia e entre 1 e 100 backups para manter.",
     "restore_running": "Há uma restauração deste projeto em andamento: espere ela terminar."
   },
@@ -640,7 +648,8 @@
       "failures_other": "{{count}} logins com falha",
       "retryIn": "tente de novo em {{minutes}} min",
       "noUsername": "(nome de usuário vazio)",
-      "unknownAgent": "Navegador desconhecido"
+      "unknownAgent": "Navegador desconhecido",
+      "through": "em {{host}}"
     },
     "sessions": {
       "title": "Sessões",
@@ -776,6 +785,35 @@
     "otherProject": "outro projeto",
     "port": "porta {{port}}",
     "noPort": "sem porta"
+  },
+  "gate": {
+    "title": "Proteção por login",
+    "on": "Ativa",
+    "enable": "Proteger",
+    "disable": "Remover proteção",
+    "enabling": "Protegendo…",
+    "disabling": "Removendo…",
+    "intro": "Exija login no hinoko antes de abrir os domínios deste projeto. Todas as contas do hinoko têm acesso.",
+    "onIntro": "Os visitantes fazem login no hinoko antes de chegar aos domínios deste projeto. Todas as contas do hinoko têm acesso.",
+    "noPublicUrl": "Para proteger domínios, defina o endereço público do hub em <b>HINOKO_PUBLIC_URL</b>: é lá que os visitantes fazem login.",
+    "tunnelOnly": "O hub só responde dentro do túnel VPN, então os domínios protegidos ficam fechados para todos os visitantes, inclusive os do túnel.",
+    "agentOutdated": "O agente deste servidor é antigo demais para a proteção: os domínios protegidos não são servidos até que ele seja atualizado.",
+    "notRouted": "O proxy reverso ainda não serve nenhum destes domínios: a proteção vale assim que ele servir.",
+    "openPaths": "Caminhos abertos",
+    "openPathsHint": "Acessíveis sem login, junto com tudo o que está abaixo deles, como /health ou /webhooks.",
+    "openPathsNone": "Nenhum: toda página pede login.",
+    "pathPlaceholder": "/health",
+    "addPath": "Adicionar",
+    "removePath": "Remover {{path}}",
+    "enableTitle": "Proteger os domínios de {{name}}?",
+    "enableBody": "Será preciso fazer login no hinoko para abrir os domínios de <b>{{name}}</b>, exceto nos caminhos abertos.",
+    "enableUser": "O app continua recebendo cada requisição, com o nome do usuário no cabeçalho <b>X-Hinoko-User</b>.",
+    "disableTitle": "Remover a proteção de {{name}}?",
+    "disableBody": "Os domínios de <b>{{name}}</b> voltam a ficar abertos para todos, e os visitantes conectados pela proteção são desconectados.",
+    "protected": "Protegido",
+    "protectedHint": "Os visitantes fazem login no hinoko antes",
+    "closed": "Fechado",
+    "closedHint": "Protegido: fechado fora do túnel VPN"
   },
   "network": {
     "noDomains": "Nenhum domínio ainda. Adicione-os na página de um projeto.",

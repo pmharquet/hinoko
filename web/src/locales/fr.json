@@ -192,7 +192,10 @@
       "backup_restore_failed": "Restauration échouée",
       "proxy_enabled": "Proxy inverse activé",
       "proxy_disabled": "Proxy inverse désactivé",
-      "proxy_failed": "Échec du proxy inverse"
+      "proxy_failed": "Échec du proxy inverse",
+      "gate_enabled": "Protection par connexion activée",
+      "gate_disabled": "Protection par connexion retirée",
+      "gate_open_paths_changed": "Chemins ouverts modifiés"
     },
     "detail": {
       "target": "vers {{target}}",
@@ -202,7 +205,9 @@
       "restarts_other": "{{count}} redémarrages",
       "port": "port {{port}}",
       "noPort": "aucun port",
-      "portChange": "{{domain}} · {{from}} → {{to}}"
+      "portChange": "{{domain}} · {{from}} → {{to}}",
+      "openPaths": "ouverts\u00a0: {{paths}}",
+      "noOpenPath": "aucun chemin ouvert"
     }
   },
   "projects": {
@@ -509,6 +514,9 @@
     "backup_running": "Une sauvegarde ou une restauration de ce projet est déjà en cours.",
     "backup_unavailable": "Cette sauvegarde ne peut pas être restaurée\u00a0: elle a échoué, ou son archive n’existe plus.",
     "confirmation_mismatch": "Le nom saisi ne correspond pas à celui du projet.",
+    "no_public_url": "Indique d’abord l’adresse publique du hub (HINOKO_PUBLIC_URL).",
+    "invalid_open_path": "«\u00a0{{detail}}\u00a0» ne peut pas être un chemin ouvert\u00a0: saisis un chemin simple comme /health.",
+    "too_many_open_paths": "20 chemins ouverts au maximum.",
     "invalid_schedule": "Choisis une heure, un jour, et entre 1 et 100 sauvegardes à conserver.",
     "restore_running": "Une restauration de ce projet est en cours\u00a0: attends qu’elle se termine."
   },
@@ -640,7 +648,8 @@
       "failures_other": "{{count}} échecs de connexion",
       "retryIn": "nouvel essai dans {{minutes}} min",
       "noUsername": "(nom d’utilisateur vide)",
-      "unknownAgent": "Navigateur inconnu"
+      "unknownAgent": "Navigateur inconnu",
+      "through": "sur {{host}}"
     },
     "sessions": {
       "title": "Sessions",
@@ -776,6 +785,35 @@
     "otherProject": "autre projet",
     "port": "port {{port}}",
     "noPort": "aucun port"
+  },
+  "gate": {
+    "title": "Protection par connexion",
+    "on": "Active",
+    "enable": "Protéger",
+    "disable": "Retirer la protection",
+    "enabling": "Protection…",
+    "disabling": "Retrait…",
+    "intro": "Demande une connexion à hinoko avant d’ouvrir les domaines de ce projet. Tous les comptes hinoko y ont accès.",
+    "onIntro": "Les visiteurs se connectent à hinoko avant d’ouvrir les domaines de ce projet. Tous les comptes hinoko y ont accès.",
+    "noPublicUrl": "Pour protéger des domaines, indique l’adresse publique du hub dans <b>HINOKO_PUBLIC_URL</b>\u00a0: c’est là que les visiteurs se connectent.",
+    "tunnelOnly": "Le hub ne répond que dans le tunnel VPN\u00a0: les domaines protégés sont donc fermés à tous les visiteurs, tunnel compris.",
+    "agentOutdated": "L’agent de ce serveur est trop ancien pour la protection\u00a0: les domaines protégés ne sont pas servis tant qu’il n’est pas mis à jour.",
+    "notRouted": "Le proxy inverse ne sert encore aucun de ces domaines\u00a0: la protection s’appliquera dès qu’il les servira.",
+    "openPaths": "Chemins ouverts",
+    "openPathsHint": "Accessibles sans connexion, avec tout ce qu’ils contiennent, comme /health ou /webhooks.",
+    "openPathsNone": "Aucun\u00a0: chaque page demande une connexion.",
+    "pathPlaceholder": "/health",
+    "addPath": "Ajouter",
+    "removePath": "Retirer {{path}}",
+    "enableTitle": "Protéger les domaines de {{name}}\u00a0?",
+    "enableBody": "Il faudra se connecter à hinoko pour ouvrir les domaines de <b>{{name}}</b>, sauf ses chemins ouverts.",
+    "enableUser": "L’application reçoit toujours chaque requête, avec le nom de l’utilisateur dans l’en-tête <b>X-Hinoko-User</b>.",
+    "disableTitle": "Retirer la protection de {{name}}\u00a0?",
+    "disableBody": "Les domaines de <b>{{name}}</b> seront de nouveau ouverts à tous, et les visiteurs connectés par la protection seront déconnectés.",
+    "protected": "Protégé",
+    "protectedHint": "Les visiteurs se connectent d’abord à hinoko",
+    "closed": "Fermé",
+    "closedHint": "Protégé\u00a0: fermé en dehors du tunnel VPN"
   },
   "network": {
     "noDomains": "Aucun domaine pour l’instant. Ajoute-les depuis la page d’un projet.",

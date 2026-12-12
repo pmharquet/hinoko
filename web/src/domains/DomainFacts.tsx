@@ -1,7 +1,8 @@
 import { Link } from '@tanstack/react-router'
-import { Network } from 'lucide-react'
+import { Lock, Network } from 'lucide-react'
 import { Trans, useTranslation } from 'react-i18next'
 import { useProjects } from '../api/projects'
+import { useVpnStatus } from '../api/vpn'
 import type { DomainOverlap, DomainSummary } from '../api/types'
 import { isWildcard } from '../lib/domains'
 import { useFormat } from '../lib/format'
@@ -14,6 +15,22 @@ export function DomainName({ hostname }: { hostname: string }) {
     <a href={`https://${hostname}`} target="_blank" rel="noreferrer noopener" className={`${className} hover:text-braise`}>
       {hostname}
     </a>
+  )
+}
+
+/** Marks a domain behind the hinoko sign-in: closed outside the tunnel when the hub only answers inside it. */
+export function ProtectedChip({ shown }: { shown: boolean }) {
+  const { t } = useTranslation()
+  const closed = useVpnStatus()?.vpn_only ?? false
+  if (!shown) return null
+  return (
+    <span
+      className="flex items-center gap-[5px] rounded-md border border-line px-[6px] py-[1px] text-[11px] text-muted"
+      title={closed ? t('gate.closedHint') : t('gate.protectedHint')}
+    >
+      <Lock className="size-[11px]" aria-hidden="true" />
+      {closed ? t('gate.closed') : t('gate.protected')}
+    </span>
   )
 }
 
