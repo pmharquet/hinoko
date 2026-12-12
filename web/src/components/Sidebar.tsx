@@ -4,6 +4,7 @@ import { ChevronsUpDown, LogOut, Search, Settings } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useAuth, useLogout, useUsername } from '../api/auth'
 import { useProjects } from '../api/projects'
+import { useWorkspaceName } from '../api/settings'
 import type { ServerSummary } from '../api/types'
 import { paletteShortcut } from '../lib/platform'
 import { Menu } from './Dropdown'
@@ -14,8 +15,7 @@ import { TONE_HEX } from '../lib/tones'
 export function Sidebar({ servers, open, onSearch }: { servers: ServerSummary[] | undefined; open: boolean; onSearch: () => void }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  // Shown until workspaces exist on the hub.
-  const workspace = t('shell.workspace')
+  const workspace = useWorkspaceName()
   const { data: auth } = useAuth()
   const username = useUsername()
   const logout = useLogout()
@@ -67,7 +67,7 @@ export function Sidebar({ servers, open, onSearch }: { servers: ServerSummary[] 
         ]}
       >
         <span className="grid size-[22px] shrink-0 place-items-center rounded-md bg-ok/15 text-[11px] font-semibold text-ok">
-          {workspace[0]}
+          {workspace.charAt(0).toUpperCase()}
         </span>
         <span className="min-w-0 flex-1 truncate font-medium">{workspace}</span>
         <ChevronsUpDown aria-hidden="true" className="size-[14px] shrink-0 text-muted" />

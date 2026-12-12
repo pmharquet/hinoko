@@ -166,7 +166,10 @@
       "project_removed": "Projekt entfernt",
       "project_renamed": "Projekt umbenannt",
       "project_version_changed": "Version gewechselt",
-      "project_track_changed": "Nachverfolgung geändert"
+      "project_track_changed": "Nachverfolgung geändert",
+      "member_added": "Mitglied hinzugefügt",
+      "member_removed": "Mitglied entfernt",
+      "workspace_renamed": "Arbeitsbereich umbenannt"
     },
     "detail": {
       "target": "auf {{target}}",
@@ -243,6 +246,46 @@
   "format": {
     "uptimeDays": "{{days}}\u00a0T {{hours}}\u00a0h {{minutes}}\u00a0min",
     "uptimeHours": "{{hours}}\u00a0h {{minutes}}\u00a0min"
+  },
+  "settings": {
+    "workspace": {
+      "title": "Arbeitsbereich",
+      "hint": "Der Name erscheint in der Seitenleiste, der oberen Leiste und im Browser-Tab.",
+      "name": "Name",
+      "invalid": "Gib einen Namen mit höchstens 64 Zeichen ein."
+    },
+    "members": {
+      "title": "Mitglieder",
+      "hint": "Alle, die sich an diesem Hub anmelden können.",
+      "you": "Du",
+      "details": "Erstellt am {{created}} · zuletzt aktiv {{active}}",
+      "never": "nie",
+      "rights": "Alle Konten haben dieselben Rechte, auch das Ausführen von Befehlen als root auf den Servern.",
+      "add": "Mitglied hinzufügen",
+      "addTitle": "Mitglied hinzufügen",
+      "addHint": "Die Person meldet sich mit diesem Passwort an und kann es im eigenen Profil ändern.",
+      "initialPassword": "Startpasswort",
+      "create": "Konto erstellen",
+      "remove": "Entfernen",
+      "removeTitle": "{{username}} entfernen",
+      "removeHint": "{{username}} wird überall abgemeldet und verliert den Zugriff. Gib zur Bestätigung dein Passwort ein.",
+      "yourPassword": "Dein Passwort",
+      "gone": "Dieses Konto existiert nicht mehr."
+    },
+    "data": {
+      "title": "Daten",
+      "hint_one": "Metriken werden {{count}} Tag aufbewahrt und danach gelöscht.",
+      "hint_other": "Metriken werden {{count}} Tage aufbewahrt und danach gelöscht.",
+      "retention": "Aufbewahrung der Metriken (Tage, {{min}} bis {{max}})",
+      "range": "Gib eine ganze Zahl von Tagen zwischen {{min}} und {{max}} ein."
+    },
+    "about": {
+      "title": "Info",
+      "hint": "Agents, die älter als der Hub sind, sollten aktualisiert werden.",
+      "hub": "Hub-Version",
+      "noServers": "Noch keine Server.",
+      "outdated": "Älter als der Hub ({{version}})"
+    }
   },
   "profile": {
     "save": "Speichern",

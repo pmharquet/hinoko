@@ -166,7 +166,10 @@
       "project_removed": "Projet retiré",
       "project_renamed": "Projet renommé",
       "project_version_changed": "Version changée",
-      "project_track_changed": "Suivi modifié"
+      "project_track_changed": "Suivi modifié",
+      "member_added": "Membre ajouté",
+      "member_removed": "Membre retiré",
+      "workspace_renamed": "Espace de travail renommé"
     },
     "detail": {
       "target": "vers {{target}}",
@@ -243,6 +246,46 @@
   "format": {
     "uptimeDays": "{{days}}\u00a0j {{hours}}\u00a0h {{minutes}}\u00a0min",
     "uptimeHours": "{{hours}}\u00a0h {{minutes}}\u00a0min"
+  },
+  "settings": {
+    "workspace": {
+      "title": "Espace de travail",
+      "hint": "Son nom apparaît dans la barre latérale, la barre du haut et l’onglet du navigateur.",
+      "name": "Nom",
+      "invalid": "Saisissez un nom de 64 caractères au plus."
+    },
+    "members": {
+      "title": "Membres",
+      "hint": "Toutes les personnes qui peuvent se connecter à ce hub.",
+      "you": "Vous",
+      "details": "Créé le {{created}} · actif {{active}}",
+      "never": "jamais",
+      "rights": "Tous les comptes ont les mêmes droits, y compris celui d’exécuter des commandes en root sur les serveurs.",
+      "add": "Ajouter un membre",
+      "addTitle": "Ajouter un membre",
+      "addHint": "Il se connecte avec ce mot de passe et peut le changer depuis son profil.",
+      "initialPassword": "Mot de passe initial",
+      "create": "Créer le compte",
+      "remove": "Retirer",
+      "removeTitle": "Retirer {{username}}",
+      "removeHint": "{{username}} sera déconnecté partout et perdra l’accès. Saisissez votre mot de passe pour confirmer.",
+      "yourPassword": "Votre mot de passe",
+      "gone": "Ce compte n’existe plus."
+    },
+    "data": {
+      "title": "Données",
+      "hint_one": "Les métriques sont conservées {{count}} jour, puis supprimées.",
+      "hint_other": "Les métriques sont conservées {{count}} jours, puis supprimées.",
+      "retention": "Conservation des métriques (jours, de {{min}} à {{max}})",
+      "range": "Saisissez un nombre entier de jours, de {{min}} à {{max}}."
+    },
+    "about": {
+      "title": "À propos",
+      "hint": "Les agents plus anciens que le hub doivent être mis à jour.",
+      "hub": "Version du hub",
+      "noServers": "Aucun serveur pour le moment.",
+      "outdated": "Plus ancien que le hub ({{version}})"
+    }
   },
   "profile": {
     "save": "Enregistrer",

@@ -11,8 +11,10 @@ mod live;
 mod me;
 mod projects;
 mod servers;
+mod settings;
 mod state;
 mod tokens;
+mod users;
 mod vpn;
 
 use std::{env, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
@@ -31,9 +33,6 @@ use crate::{
     cli::{Cli, Command},
     state::AppState,
 };
-
-/// Metrics older than this are deleted.
-const RETENTION: chrono::Duration = chrono::Duration::days(8);
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -152,10 +151,17 @@ async fn prune_expired(state: AppState) {
     let mut tick = tokio::time::interval(Duration::from_secs(3_600));
     loop {
         tick.tick().await;
-        match db::prune_metrics(&state.db, chrono::Utc::now() - RETENTION).await {
-            Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old metrics"),
-            Ok(_) => {}
-            Err(err) => tracing::warn!(%err, "metrics pruning failed"),
+        // The period is a setting, read at each pass.
+        match settings::load(&state.db).await {
+            Ok(settings) => {
+                let keep = chrono::Duration::days(i64::from(settings.metrics_retention_days));
+                match db::prune_metrics(&state.db, chrono::Utc::now() - keep).await {
+                    Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old metrics"),
+                    Ok(_) => {}
+                    Err(err) => tracing::warn!(%err, "metrics pruning failed"),
+                }
+            }
+            Err(err) => tracing::warn!(%err, "reading the settings failed"),
         }
         match activity::prune(&state.db, chrono::Utc::now() - activity::RETENTION).await {
             Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old activity"),

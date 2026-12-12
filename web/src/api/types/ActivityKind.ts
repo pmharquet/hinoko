@@ -9,4 +9,4 @@
  * - `ProjectVersionChanged`: `from` and `to` (a branch or a release);
  * - `ProjectTrackChanged`: `track` (`branch` or the release pattern).
  */
-export type ActivityKind = "deployment_started" | "deployment_succeeded" | "deployment_failed" | "server_added" | "server_removed" | "server_online" | "server_offline" | "project_added" | "project_removed" | "project_renamed" | "project_version_changed" | "project_track_changed";
+export type ActivityKind = "deployment_started" | "deployment_succeeded" | "deployment_failed" | "server_added" | "server_removed" | "server_online" | "server_offline" | "project_added" | "project_removed" | "project_renamed" | "project_version_changed" | "project_track_changed" | "member_added" | "member_removed" | "workspace_renamed";
