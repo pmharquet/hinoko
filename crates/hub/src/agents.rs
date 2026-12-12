@@ -3,7 +3,8 @@
 //! Protocol: the agent authenticates with `Authorization: Bearer <token>`, its
 //! own per-server token (see `tokens`), then sends one `hello` message, then a
 //! `metrics` message per sample, a `projects` message per scan of the projects
-//! it watches, and a `reply` to each of the hub's requests (`HubMessage`).
+//! it watches, the lines of the container logs it follows, and a `reply` to
+//! each of the hub's requests (`HubMessage`).
 
 use axum::{
     extract::{
@@ -21,7 +22,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::{
-    activity, db, deployments, projects,
+    activity, containers, db, deployments, projects,
     state::{AgentLink, AppState},
     terminal::FromAgent,
     tokens::{self, Grant},
@@ -121,6 +122,11 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
             Ok(AgentMessage::Network(facts)) => state.set_network(server_id, facts),
             Ok(AgentMessage::DeployLog { deployment, text }) => {
                 deployments::append(&state, server_id, deployment, &text).await;
+            }
+            Ok(AgentMessage::Logs { stream, lines }) => link.feed_logs(stream, lines),
+            Ok(AgentMessage::LogsEnded { stream, reason }) => link.end_logs(stream, reason),
+            Ok(AgentMessage::ContainerRestarts { restarts }) => {
+                containers::auto_restarted(&state, server_id, restarts).await;
             }
             Ok(AgentMessage::Reply { id, reply }) => link.resolve(id, reply),
             Ok(AgentMessage::TerminalOpened { session }) => {

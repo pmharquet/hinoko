@@ -5,6 +5,7 @@ import { AuthGate } from './components/AuthGate'
 import { ALL_NAV_ITEMS } from './components/nav'
 import { ActivityPage } from './pages/ActivityPage'
 import { DeploymentsPage } from './pages/DeploymentsPage'
+import { LogsPage } from './pages/LogsPage'
 import { NetworkPage } from './pages/NetworkPage'
 import { OverviewPage } from './pages/OverviewPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
@@ -60,14 +61,17 @@ const projectsRoute = createRoute({
 const projectRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'projets/$projectId',
-  // `deploy`: open the deployment confirmation on arrival (set by the command palette, cleared once used).
-  validateSearch: (search: Record<string, unknown>): { deploy?: true } => (search.deploy === true || search.deploy === 'true' ? { deploy: true } : {}),
+  // `deploy`, `restart`: open the deployment or restart confirmation on arrival (set by the command palette, cleared once used).
+  validateSearch: (search: Record<string, unknown>): { deploy?: true; restart?: true } => ({
+    ...(search.deploy === true || search.deploy === 'true' ? { deploy: true } : {}),
+    ...(search.restart === true || search.restart === 'true' ? { restart: true } : {}),
+  }),
   component: function ProjectRoute() {
     const { projectId } = projectRoute.useParams()
-    const { deploy } = projectRoute.useSearch()
+    const { deploy, restart } = projectRoute.useSearch()
     const navigate = projectRoute.useNavigate()
-    const onConfirmDeploy = useCallback(() => void navigate({ search: {}, replace: true }), [navigate])
-    return <ProjectPage key={projectId} id={projectId} confirmDeploy={!!deploy} onConfirmDeploy={onConfirmDeploy} />
+    const onConfirmed = useCallback(() => void navigate({ search: {}, replace: true }), [navigate])
+    return <ProjectPage key={projectId} id={projectId} confirmDeploy={!!deploy} confirmRestart={!!restart} onConfirmed={onConfirmed} />
   },
 })
 
@@ -75,6 +79,20 @@ const deploymentsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'deploiements',
   component: DeploymentsPage,
+})
+
+const logsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'logs',
+  // A server and one of its containers: `/logs?server=…&container=…`.
+  validateSearch: (search: Record<string, unknown>): { server?: string; container?: string } => ({
+    ...(typeof search.server === 'string' && search.server ? { server: search.server } : {}),
+    ...(typeof search.container === 'string' && search.container ? { container: search.container } : {}),
+  }),
+  component: function LogsRoute() {
+    const { server, container } = logsRoute.useSearch()
+    return <LogsPage server={server} container={container} />
+  },
 })
 
 const networkRoute = createRoute({
@@ -116,6 +134,7 @@ export const router = createRouter({
     projectsRoute,
     projectRoute,
     deploymentsRoute,
+    logsRoute,
     networkRoute,
     activityRoute,
     settingsRoute,

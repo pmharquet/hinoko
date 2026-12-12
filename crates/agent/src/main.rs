@@ -8,9 +8,13 @@
 //!   default; projects and the file browser see the server through it
 //! - `HINOKO_INSTALL_DIR`: the hinoko checkout on this server, for the built-in
 //!   hinoko project; found from the agent's own Compose project when unset
+//! - `HINOKO_DOCKER_SOCKET`: the server's Docker socket, as seen by the agent;
+//!   `<HINOKO_HOST_ROOT>/var/run/docker.sock` by default
 
 mod collector;
+mod containers;
 mod deploy;
+mod docker;
 mod files;
 mod git;
 mod install;
@@ -24,12 +28,19 @@ use std::{env, path::PathBuf, sync::Arc, time::Duration};
 
 use anyhow::Context;
 use futures_util::{SinkExt, StreamExt};
-use hinoko_protocol::{AgentMessage, HubMessage, SAMPLE_INTERVAL_SECS};
+use hinoko_protocol::{AgentMessage, AgentRequest, HubMessage, SAMPLE_INTERVAL_SECS};
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest, http::HeaderValue};
 use tracing_subscriber::EnvFilter;
 
-use crate::{collector::Collector, files::HostFs, projects::Watchlist, terminal::Terminals};
+use crate::{
+    collector::Collector,
+    containers::{LogStreams, RestartWatch},
+    docker::Docker,
+    files::HostFs,
+    projects::Watchlist,
+    terminal::Terminals,
+};
 
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
 /// Interval between two reads of the host's network.
@@ -40,10 +51,13 @@ struct Config {
     token: String,
     name: Option<String>,
     fs: HostFs,
+    docker: Docker,
     /// The hinoko checkout on this server, when this agent runs from it.
     install_dir: Option<String>,
     /// Proves to the hub that this agent runs next to it (see `install`).
     local_key: Option<String>,
+    /// Restart counts of the containers, across connections.
+    restarts: Arc<std::sync::Mutex<RestartWatch>>,
 }
 
 #[tokio::main]
@@ -51,19 +65,22 @@ async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
+    let fs = HostFs::new(PathBuf::from(
+        env::var("HINOKO_HOST_ROOT").unwrap_or_else(|_| "/".into()),
+    ));
     let mut config = Config {
         hub_url: env::var("HINOKO_HUB_URL").context("HINOKO_HUB_URL is not set")?,
         token: env::var("HINOKO_AGENT_TOKEN").context("HINOKO_AGENT_TOKEN is not set")?,
         name: env::var("HINOKO_SERVER_NAME")
             .ok()
             .filter(|n| !n.trim().is_empty()),
-        fs: HostFs::new(PathBuf::from(
-            env::var("HINOKO_HOST_ROOT").unwrap_or_else(|_| "/".into()),
-        )),
+        docker: Docker::new(fs.clone()),
+        fs,
         install_dir: None,
         local_key: install::write_local_key(),
+        restarts: Arc::default(),
     };
-    config.install_dir = install::detect(&config.fs).await;
+    config.install_dir = install::detect(&config.fs, &config.docker).await;
     if let Some(dir) = &config.install_dir {
         tracing::info!(%dir, "hinoko installed here");
     }
@@ -115,10 +132,13 @@ async fn run(
 
     // Everything sent to the hub goes through one channel: metrics, scan
     // reports, replies to requests, which are answered in their own tasks, and
-    // terminal output, which each terminal's window bounds.
+    // terminal output, which each terminal's window bounds; container logs
+    // through their own, bounded.
     let (out, mut outgoing) = mpsc::unbounded_channel::<AgentMessage>();
     // Handled here, in the order they come: a terminal exists before its input.
     let mut terminals = Terminals::new(config.fs.clone(), out.clone());
+    let (logs_out, mut logs_in) = mpsc::channel::<AgentMessage>(containers::LOG_QUEUE);
+    let logs = Arc::new(LogStreams::new(logs_out));
     let watchlist = Arc::new(Watchlist::default());
     let scanner = {
         let (watchlist, fs, out) = (watchlist.clone(), config.fs.clone(), out.clone());
@@ -128,6 +148,16 @@ async fn run(
                     let _ = out.send(AgentMessage::Projects { projects });
                 })
                 .await;
+        }))
+    };
+
+    let restart_watch = {
+        let (docker, watch, out) = (config.docker.clone(), config.restarts.clone(), out.clone());
+        AbortOnDrop(tokio::spawn(async move {
+            containers::watch_restarts(&docker, &watch, |restarts| {
+                let _ = out.send(AgentMessage::ContainerRestarts { restarts });
+            })
+            .await;
         }))
     };
 
@@ -146,6 +176,9 @@ async fn run(
             Some(message) = outgoing.recv() => {
                 tx.send(Message::text(serde_json::to_string(&message)?)).await?;
             }
+            Some(message) = logs_in.recv() => {
+                tx.send(Message::text(serde_json::to_string(&message)?)).await?;
+            }
             incoming = rx.next() => match incoming {
                 Some(Ok(Message::Close(_))) | None => break Ok(()),
                 Some(Err(err)) => break Err(err.into()),
@@ -153,11 +186,22 @@ async fn run(
                     Ok(HubMessage::Watch { projects }) => watchlist.replace(projects).await,
                     Ok(HubMessage::Request { id, request }) => {
                         let (fs, out, watchlist) = (config.fs.clone(), out.clone(), watchlist.clone());
+                        let (docker, logs) = (config.docker.clone(), logs.clone());
                         tokio::spawn(async move {
-                            let reply = projects::answer(&fs, &watchlist, &out, request).await;
+                            let reply = match request {
+                                AgentRequest::Containers => containers::list(&docker).await,
+                                AgentRequest::Container { container, action } => {
+                                    containers::act(&docker, &container, action).await
+                                }
+                                AgentRequest::FollowLogs { stream, container, tail, since } => {
+                                    logs.start(&docker, stream, &container, tail, since).await
+                                }
+                                request => projects::answer(&fs, &watchlist, &out, request).await,
+                            };
                             let _ = out.send(AgentMessage::Reply { id, reply });
                         });
                     }
+                    Ok(HubMessage::StopLogs { stream }) => logs.stop(stream),
                     Ok(HubMessage::TerminalOpen { session, cols, rows }) => terminals.open(session, cols, rows),
                     Ok(HubMessage::TerminalInput { session, data }) => terminals.input(session, data),
                     Ok(HubMessage::TerminalResize { session, cols, rows }) => terminals.resize(session, cols, rows),
@@ -172,6 +216,9 @@ async fn run(
     drop(scanner);
     // The hub is gone: so are its terminals' shells.
     drop(terminals);
+    drop(restart_watch);
+    // The logs still followed stop (once no request still holds them).
+    drop(logs);
     result
 }
 

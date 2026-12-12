@@ -7,6 +7,7 @@ import { useCommits, useProjects } from '../api/projects'
 import type { ProjectSummary, ServerSummary } from '../api/types'
 import { HubError } from '../components/HubError'
 import { Panel } from '../components/Panel'
+import { ProjectContainers } from '../containers/ContainerSections'
 import { Rise } from '../components/Rise'
 import { StatusPill } from '../components/StatusPill'
 import { useApiError } from '../lib/apiError'
@@ -20,8 +21,8 @@ import { DeployPanel } from '../projects/DeployPanel'
 import { VersionLabel } from '../projects/VersionLabel'
 import { VersionPanel } from '../projects/VersionPanel'
 
-/** `confirmDeploy`: open the deployment confirmation on arrival; `onConfirmDeploy` is called once it did. */
-export function ProjectPage({ id, confirmDeploy, onConfirmDeploy }: { id: string; confirmDeploy?: boolean; onConfirmDeploy?: () => void }) {
+/** `confirmDeploy`, `confirmRestart`: open the deployment or restart confirmation on arrival; `onConfirmed` is called once it did. */
+export function ProjectPage({ id, confirmDeploy, confirmRestart, onConfirmed }: { id: string; confirmDeploy?: boolean; confirmRestart?: boolean; onConfirmed?: () => void }) {
   const { t } = useTranslation()
   const format = useFormat()
   const navigate = useNavigate()
@@ -126,15 +127,21 @@ export function ProjectPage({ id, confirmDeploy, onConfirmDeploy }: { id: string
 
       {project.state !== 'cloning' && (
         <Rise index={4}>
-          <DeployPanel project={project} server={server} confirmOnMount={confirmDeploy} onConfirmed={onConfirmDeploy} />
+          <DeployPanel project={project} server={server} confirmOnMount={confirmDeploy} onConfirmed={onConfirmed} />
         </Rise>
       )}
 
-      <Rise index={5}>
+      {project.state !== 'cloning' && (
+        <Rise index={5}>
+          <ProjectContainers project={project} server={server} confirmOnMount={confirmRestart} onConfirmed={onConfirmed} />
+        </Rise>
+      )}
+
+      <Rise index={6}>
         <DomainsPanel project={project} />
       </Rise>
 
-      <Rise index={6}>
+      <Rise index={7}>
         <Commits project={project} server={server} />
       </Rise>
     </div>

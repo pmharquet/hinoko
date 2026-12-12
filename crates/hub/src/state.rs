@@ -9,10 +9,15 @@ use std::{
 
 use chrono::Utc;
 use hinoko_protocol::{
-    AgentReply, AgentRequest, HubMessage, LiveEvent, NetworkFacts, ServerNetwork, ServerSummary,
+    AgentReply, AgentRequest, HubMessage, LiveEvent, LogLine, LogsEnd, MAX_LOG_STREAMS,
+    NetworkFacts, ServerNetwork, ServerSummary,
 };
 use sqlx::PgPool;
-use tokio::sync::{broadcast, mpsc, oneshot, watch};
+use tokio::sync::{
+    broadcast,
+    mpsc::{self, error::TrySendError},
+    oneshot, watch,
+};
 use uuid::Uuid;
 
 use crate::{terminal::Terminals, vpn::Vpn};
@@ -47,6 +52,8 @@ pub struct AppState {
     /// volume they share): only that agent's hinoko install becomes the
     /// built-in project.
     pub local_key_file: Option<Arc<std::path::Path>>,
+    /// Automatic container restarts told in the activity journal.
+    pub restarts: Arc<crate::containers::RestartJournal>,
 }
 
 impl AppState {
@@ -68,6 +75,7 @@ impl AppState {
             sign_in_throttle: Arc::default(),
             trust_proxy: false,
             local_key_file: None,
+            restarts: Arc::default(),
         }
     }
 
@@ -180,12 +188,33 @@ pub enum RequestError {
     TimedOut,
 }
 
-/// The hub's side of one agent connection: messages to send, and the requests
-/// waiting for their reply.
+/// Batches of a followed container log waiting for a slow browser; past
+/// them, lines are dropped (and counted) rather than slowing the agent down.
+const LOG_FEED: usize = 64;
+
+/// What the follower of a container log receives.
+#[derive(Debug)]
+pub enum LogFeed {
+    Lines {
+        lines: Vec<LogLine>,
+        /// Lines dropped before these, the follower being behind.
+        dropped: u32,
+    },
+    Ended(LogsEnd),
+}
+
+struct LogRoute {
+    feed: mpsc::Sender<LogFeed>,
+    dropped: u32,
+}
+
+/// The hub's side of one agent connection: messages to send, the requests
+/// waiting for their reply, and the container logs followed through it.
 pub struct AgentLink {
     outgoing: mpsc::UnboundedSender<HubMessage>,
     pending: Mutex<HashMap<u64, oneshot::Sender<AgentReply>>>,
     next_id: AtomicU64,
+    logs: Mutex<HashMap<u64, LogRoute>>,
     /// Becomes true when the connection is gone.
     closed: watch::Sender<bool>,
 }
@@ -196,7 +225,70 @@ impl AgentLink {
             outgoing,
             pending: Mutex::default(),
             next_id: AtomicU64::new(1),
+            logs: Mutex::default(),
             closed: watch::Sender::new(false),
+        }
+    }
+
+    /// A new log stream: its id, to follow a log with, and where its lines
+    /// will come. None when the server already has the most logs followed.
+    pub fn open_logs(&self) -> Option<(u64, mpsc::Receiver<LogFeed>)> {
+        let mut logs = self.logs.lock().expect("logs lock poisoned");
+        if logs.len() >= MAX_LOG_STREAMS {
+            return None;
+        }
+        let stream = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let (feed, lines) = mpsc::channel(LOG_FEED);
+        logs.insert(stream, LogRoute { feed, dropped: 0 });
+        Some((stream, lines))
+    }
+
+    /// Hands lines of a log to its follower. A log nobody follows any more is
+    /// stopped on the agent.
+    pub fn feed_logs(&self, stream: u64, lines: Vec<LogLine>) {
+        let mut logs = self.logs.lock().expect("logs lock poisoned");
+        let Some(route) = logs.get_mut(&stream) else {
+            drop(logs);
+            self.send(HubMessage::StopLogs { stream });
+            return;
+        };
+        let count = u32::try_from(lines.len()).unwrap_or(u32::MAX);
+        let dropped = route.dropped;
+        match route.feed.try_send(LogFeed::Lines { lines, dropped }) {
+            Ok(()) => route.dropped = 0,
+            Err(TrySendError::Full(_)) => route.dropped = dropped.saturating_add(count),
+            Err(TrySendError::Closed(_)) => {
+                logs.remove(&stream);
+                drop(logs);
+                self.send(HubMessage::StopLogs { stream });
+            }
+        }
+    }
+
+    /// The agent ended a log: its follower learns why.
+    pub fn end_logs(&self, stream: u64, reason: LogsEnd) {
+        let route = self
+            .logs
+            .lock()
+            .expect("logs lock poisoned")
+            .remove(&stream);
+        if let Some(route) = route {
+            // After the lines still queued, however slow the follower.
+            tokio::spawn(async move {
+                let _ = route.feed.send(LogFeed::Ended(reason)).await;
+            });
+        }
+    }
+
+    /// The follower left: the agent stops reading the log.
+    pub fn close_logs(&self, stream: u64) {
+        let route = self
+            .logs
+            .lock()
+            .expect("logs lock poisoned")
+            .remove(&stream);
+        if route.is_some() {
+            self.send(HubMessage::StopLogs { stream });
         }
     }
 
@@ -251,6 +343,8 @@ impl AgentLink {
     /// outgoing receiver is dropped, so no new request can start waiting.
     pub fn close(&self) {
         self.pending.lock().expect("pending lock poisoned").clear();
+        // Their followers see the feed end: the server went offline.
+        self.logs.lock().expect("logs lock poisoned").clear();
         self.closed.send_replace(true);
     }
 
@@ -273,6 +367,93 @@ fn key_matches(file: &std::path::Path, key: &str) -> bool {
         let written = written.trim();
         !written.is_empty() && written == key.trim()
     })
+}
+
+#[cfg(test)]
+mod log_tests {
+    use hinoko_protocol::LogSource;
+
+    use super::*;
+
+    fn lines(n: usize) -> Vec<LogLine> {
+        (0..n)
+            .map(|i| LogLine {
+                ts: None,
+                source: LogSource::Stdout,
+                text: i.to_string(),
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn relays_logs_and_drops_what_a_slow_follower_cannot_take() {
+        let (tx, mut agent) = mpsc::unbounded_channel();
+        let link = AgentLink::new(tx);
+        let (stream, mut feed) = link.open_logs().unwrap();
+        for _ in 0..LOG_FEED {
+            link.feed_logs(stream, lines(2));
+        }
+        // The follower is behind: these are dropped, and counted.
+        link.feed_logs(stream, lines(3));
+        link.feed_logs(stream, lines(4));
+        for _ in 0..LOG_FEED {
+            assert!(matches!(
+                feed.recv().await,
+                Some(LogFeed::Lines { dropped: 0, .. })
+            ));
+        }
+        link.feed_logs(stream, lines(1));
+        assert!(matches!(
+            feed.recv().await,
+            Some(LogFeed::Lines { dropped: 7, .. })
+        ));
+        link.end_logs(stream, LogsEnd::Stopped);
+        assert!(matches!(
+            feed.recv().await,
+            Some(LogFeed::Ended(LogsEnd::Stopped))
+        ));
+        assert!(feed.recv().await.is_none());
+        // Ended by the agent: nothing to stop there.
+        link.close_logs(stream);
+        assert!(agent.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn stops_logs_nobody_follows() {
+        let (tx, mut agent) = mpsc::unbounded_channel();
+        let link = AgentLink::new(tx);
+        let (stream, feed) = link.open_logs().unwrap();
+        link.close_logs(stream);
+        assert!(matches!(
+            agent.try_recv(),
+            Ok(HubMessage::StopLogs { stream: s }) if s == stream
+        ));
+        // Lines still on their way are stopped again; so are those of a
+        // follower that went away without closing.
+        link.feed_logs(stream, lines(1));
+        assert!(matches!(agent.try_recv(), Ok(HubMessage::StopLogs { .. })));
+        let (other, gone) = link.open_logs().unwrap();
+        drop(gone);
+        link.feed_logs(other, lines(1));
+        assert!(matches!(
+            agent.try_recv(),
+            Ok(HubMessage::StopLogs { stream: s }) if s == other
+        ));
+        drop(feed);
+    }
+
+    #[tokio::test]
+    async fn caps_the_logs_followed_and_ends_them_with_the_connection() {
+        let (tx, _agent) = mpsc::unbounded_channel();
+        let link = AgentLink::new(tx);
+        let mut feeds: Vec<_> = (0..MAX_LOG_STREAMS)
+            .map(|_| link.open_logs().unwrap().1)
+            .collect();
+        assert!(link.open_logs().is_none());
+        link.close();
+        assert!(feeds[0].recv().await.is_none());
+        assert!(link.open_logs().is_some());
+    }
 }
 
 #[cfg(test)]

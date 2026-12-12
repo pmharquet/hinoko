@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { useServers } from '../api/hub'
 import { useProjects } from '../api/projects'
 import { HubError } from '../components/HubError'
+import { ServerContainers } from '../containers/ContainerSections'
 import { Rise } from '../components/Rise'
 import { byActivity } from '../lib/projectStatus'
 import { MetricCards } from '../overview/MetricCards'
@@ -73,6 +74,9 @@ export function ServerPage({ id }: { id: string }) {
         ) : (
           <ProjectGrid projects={own} servers={servers} showServer={false} />
         )}
+      </Rise>
+      <Rise index={5}>
+        <ServerContainers server={server} />
       </Rise>
       {adding && <AddProjectDialog serverId={server.id} onClose={() => setAdding(false)} />}
     </div>

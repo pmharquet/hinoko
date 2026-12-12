@@ -2,6 +2,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { ChevronRight, CornerDownLeft, FolderGit2, type LucideIcon, Search, Server } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useProjectContainerCounts } from '../api/containers'
 import { useLatestDeployments } from '../api/deployments'
 import { useProjects } from '../api/projects'
 import type { ServerSummary } from '../api/types'
@@ -45,6 +46,7 @@ export function CommandPalette({ servers, onClose }: { servers: ServerSummary[] 
   const { data: deployments } = useLatestDeployments()
   // Second step: the action being run and the targets it lists.
   const [action, setAction] = useState<PaletteAction | null>(null)
+  const containers = useProjectContainerCounts(projects, servers, action?.needs === 'containers')
 
   // Give focus back to what opened the palette (search button or page) on close.
   // (read at render: autoFocus moves focus to the input before effects run)
@@ -60,7 +62,7 @@ export function CommandPalette({ servers, onClose }: { servers: ServerSummary[] 
     const q = normalize(query.trim())
     const match = (c: Command) => normalize(`${c.label} ${c.hint ?? ''}`).includes(q)
     if (action) {
-      const context = { servers: servers ?? [], deployments: deployments ?? [] }
+      const context = { servers: servers ?? [], deployments: deployments ?? [], containers }
       const targets: Command[] =
         action.target === 'project'
           ? (projects ?? []).map((p) => {
@@ -89,7 +91,7 @@ export function CommandPalette({ servers, onClose }: { servers: ServerSummary[] 
     // Pages and projects only show up once a search is typed, to keep the default list short.
     if (!q) return [...actions, ...goTo.filter((c) => c.id.startsWith('server-'))]
     return [...actions, ...goTo].filter(match)
-  }, [servers, projects, deployments, query, action, navigate, t])
+  }, [servers, projects, deployments, containers, query, action, navigate, t])
 
   const runnable = commands.filter((c) => (c.run || c.step) && !c.reason)
   const current = runnable[Math.min(active, runnable.length - 1)]

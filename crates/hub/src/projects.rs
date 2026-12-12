@@ -30,7 +30,7 @@ use crate::{
 };
 
 /// Longest wait for a quick request (listing, inspecting, log).
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// Longest wait for a clone; a bit more than the agent's own limit.
 const CLONE_TIMEOUT: Duration = Duration::from_secs(31 * 60);
 /// Commits shown on a project's page.
@@ -469,7 +469,12 @@ async fn ask(
     request: AgentRequest,
     timeout: Duration,
 ) -> Result<AgentReply, ApiError> {
-    match link.request(request, timeout).await {
+    answer(link.request(request, timeout).await)
+}
+
+/// An agent's answer, its error becoming the matching API error.
+pub fn answer(result: Result<AgentReply, RequestError>) -> Result<AgentReply, ApiError> {
+    match result {
         Ok(AgentReply::Error { code, message }) => Err(agent_error(code, message)),
         Ok(reply) => Ok(reply),
         Err(RequestError::Disconnected) => {
@@ -493,6 +498,11 @@ fn agent_error(code: AgentError, message: String) -> ApiError {
         AgentError::Git => {
             return ApiError::code(StatusCode::BAD_GATEWAY, "git_failed").with_detail(message);
         }
+        AgentError::NoDocker => (StatusCode::CONFLICT, "no_docker"),
+        AgentError::Docker => {
+            return ApiError::code(StatusCode::BAD_GATEWAY, "docker_failed").with_detail(message);
+        }
+        AgentError::Busy => (StatusCode::TOO_MANY_REQUESTS, "too_many_logs"),
         AgentError::Other => {
             tracing::warn!(%message, "agent request failed");
             (StatusCode::BAD_GATEWAY, "agent_failed")
@@ -501,7 +511,7 @@ fn agent_error(code: AgentError, message: String) -> ApiError {
     ApiError::code(status, code)
 }
 
-fn unexpected(reply: AgentReply) -> ApiError {
+pub fn unexpected(reply: AgentReply) -> ApiError {
     ApiError::internal(format!("unexpected agent reply: {reply:?}"))
 }
 

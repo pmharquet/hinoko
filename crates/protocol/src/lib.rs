@@ -14,6 +14,12 @@ pub mod refs;
 /// Interval between two metric samples sent by an agent, in seconds.
 pub const SAMPLE_INTERVAL_SECS: u64 = 5;
 
+/// Most container logs followed at once on one server.
+pub const MAX_LOG_STREAMS: usize = 16;
+
+/// Most lines of a container's log read back before following it.
+pub const MAX_LOG_TAIL: u32 = 5_000;
+
 /// Static facts an agent reports once, right after connecting.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
@@ -78,6 +84,20 @@ pub enum AgentMessage {
         deployment: Uuid,
         text: String,
     },
+    /// More lines of a container log followed with `AgentRequest::FollowLogs`.
+    Logs {
+        stream: u64,
+        lines: Vec<LogLine>,
+    },
+    /// A followed container log has no more lines.
+    LogsEnded {
+        stream: u64,
+        reason: LogsEnd,
+    },
+    /// Containers restarted by their restart policy since the previous check.
+    ContainerRestarts {
+        restarts: Vec<AutoRestart>,
+    },
     /// Answer to the hub's request `id`.
     Reply {
         id: u64,
@@ -120,6 +140,10 @@ pub enum HubMessage {
     Request {
         id: u64,
         request: AgentRequest,
+    },
+    /// Stops following a container log (`AgentRequest::FollowLogs`).
+    StopLogs {
+        stream: u64,
     },
     /// Opens a terminal: a root shell on the server in a terminal of `cols` ×
     /// `rows`. The agent answers `TerminalOpened`, or `TerminalExit` with an error.
@@ -247,6 +271,24 @@ pub enum AgentRequest {
         path: String,
         commands: Vec<String>,
     },
+    /// The server's Docker containers, stopped ones included.
+    Containers,
+    /// Starts, stops or restarts a container, given by name or id.
+    Container {
+        container: String,
+        action: ContainerAction,
+    },
+    /// Follows a container's log: its last `tail` lines (written after
+    /// `since`, when given), then the new ones as they come, as
+    /// `AgentMessage::Logs`, until `HubMessage::StopLogs` or the end of the
+    /// log (`AgentMessage::LogsEnded`). Answered with `Following` once Docker
+    /// sends the log.
+    FollowLogs {
+        stream: u64,
+        container: String,
+        tail: u32,
+        since: Option<DateTime<Utc>>,
+    },
 }
 
 /// Answer of an agent to an `AgentRequest`.
@@ -269,6 +311,15 @@ pub enum AgentReply {
     Deployed {
         failed: Option<CommandFailure>,
     },
+    Containers {
+        containers: Vec<ContainerInfo>,
+    },
+    /// A container, after an action.
+    Container {
+        container: ContainerInfo,
+    },
+    /// The log is followed: its lines come as `AgentMessage::Logs`.
+    Following,
     Error {
         code: AgentError,
         message: String,
@@ -301,6 +352,12 @@ pub enum AgentError {
     UnknownRef,
     /// git ran and failed; the message holds what it printed.
     Git,
+    /// The server has no Docker the agent can reach (no socket, or refused).
+    NoDocker,
+    /// Docker refused or failed; the message holds what it said.
+    Docker,
+    /// Too many container logs are followed at once on the server.
+    Busy,
     Other,
 }
 
@@ -402,6 +459,167 @@ pub struct DirEntry {
     pub name: String,
     /// The folder is a git repository.
     pub repo: bool,
+}
+
+/// A Docker container of a server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ContainerInfo {
+    pub id: String,
+    /// Without Docker's leading slash.
+    pub name: String,
+    pub image: String,
+    pub state: ContainerState,
+    /// Its health check's verdict, when it has one.
+    pub health: Option<ContainerHealth>,
+    /// How its last run ended, once stopped.
+    pub exit_code: Option<i32>,
+    /// Published and exposed ports, by container port.
+    pub ports: Vec<ContainerPort>,
+    /// The Compose project and service it belongs to.
+    pub compose_project: Option<String>,
+    pub compose_service: Option<String>,
+    /// The folder Compose ran from (`com.docker.compose.project.working_dir`),
+    /// a path on the server.
+    pub working_dir: Option<String>,
+    /// Restarts done by its restart policy.
+    pub restart_count: u32,
+    pub created_at: DateTime<Utc>,
+    pub started_at: Option<DateTime<Utc>>,
+    pub finished_at: Option<DateTime<Utc>>,
+}
+
+/// A container restarted by its restart policy (Docker's restart count grew).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutoRestart {
+    /// Its name.
+    pub container: String,
+    pub working_dir: Option<String>,
+    /// Restarts since the previous check.
+    pub count: u32,
+}
+
+/// Docker's state of a container.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum ContainerState {
+    Created,
+    Running,
+    Paused,
+    Restarting,
+    Removing,
+    Exited,
+    Dead,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum ContainerHealth {
+    Starting,
+    Healthy,
+    Unhealthy,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ContainerPort {
+    /// The port inside the container.
+    pub private: u16,
+    /// The server's port it is published on, if any.
+    pub public: Option<u16>,
+    /// The server address it is published on, e.g. "0.0.0.0".
+    pub ip: Option<String>,
+    /// "tcp", "udp" or "sctp".
+    pub protocol: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum ContainerAction {
+    Start,
+    Stop,
+    Restart,
+}
+
+/// Whether `name` can designate a container: a Docker name or id, nothing
+/// that could be read as another path of Docker's API.
+pub fn is_container_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    name.len() <= 128
+        && chars.next().is_some_and(|c| c.is_ascii_alphanumeric())
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+}
+
+/// Answer of `GET /api/servers/{id}/containers` and
+/// `GET /api/projects/{id}/containers`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ContainerList {
+    /// The agent reaches Docker on the server; without it, no containers.
+    pub docker: bool,
+    /// By name.
+    pub containers: Vec<ContainerInfo>,
+}
+
+/// One line of a container's log.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct LogLine {
+    /// When Docker received it.
+    pub ts: Option<DateTime<Utc>>,
+    pub source: LogSource,
+    pub text: String,
+}
+
+/// The output a log line comes from; containers with a terminal (TTY) only
+/// have `stdout`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum LogSource {
+    Stdout,
+    Stderr,
+}
+
+/// Why a followed container log ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum LogsEnd {
+    /// The container stopped or was removed: Docker closed its log.
+    Stopped,
+    /// The server went offline.
+    ServerOffline,
+    /// No such container.
+    NotFound,
+    /// The server has no Docker the agent can reach.
+    NoDocker,
+    /// Too many logs are followed at once on the server.
+    Busy,
+    /// Reading the log failed.
+    Failed,
+    /// The follower's session ended (signed out, revoked or expired).
+    SignedOut,
+}
+
+/// Messages of `GET /api/servers/{id}/containers/{container}/logs`, a
+/// WebSocket following a container's log.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum ContainerLogEvent {
+    /// Docker sends the log: its last lines, then the new ones.
+    Started,
+    Lines {
+        lines: Vec<LogLine>,
+        /// Lines left out before these, because the browser fell behind.
+        dropped: u32,
+    },
+    /// No more lines; the socket closes.
+    Ended { reason: LogsEnd },
 }
 
 /// Where a project stands in hinoko, apart from its repository.
@@ -722,6 +940,8 @@ pub enum LiveEvent {
 /// - deployments: `target` (branch or tag, when switched), `error` on failure;
 /// - `ProjectVersionChanged`: `from` and `to` (a branch or a release);
 /// - `ProjectTrackChanged`: `track` (`branch` or the release pattern);
+/// - containers: `container` (names, comma-separated, when a whole project is
+///   restarted); `ContainerAutoRestarted` adds `count`, the restarts it tells of;
 /// - domain kinds: `domain` (the host name).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -748,6 +968,12 @@ pub enum ActivityKind {
     MemberRemoved,
     WorkspaceRenamed,
     TerminalOpened,
+    /// By a user, like the next two.
+    ContainerStarted,
+    ContainerStopped,
+    ContainerRestarted,
+    /// By its restart policy, as Docker counted (`AutoRestart`).
+    ContainerAutoRestarted,
 }
 
 impl ActivityKind {
@@ -775,6 +1001,10 @@ impl ActivityKind {
             Self::MemberRemoved => "member_removed",
             Self::WorkspaceRenamed => "workspace_renamed",
             Self::TerminalOpened => "terminal_opened",
+            Self::ContainerStarted => "container_started",
+            Self::ContainerStopped => "container_stopped",
+            Self::ContainerRestarted => "container_restarted",
+            Self::ContainerAutoRestarted => "container_auto_restarted",
         }
     }
 }
@@ -1406,6 +1636,40 @@ mod tests {
     }
 
     #[test]
+    fn container_messages_are_tagged() {
+        let msg = HubMessage::Request {
+            id: 3,
+            request: AgentRequest::Container {
+                container: "web".into(),
+                action: ContainerAction::Restart,
+            },
+        };
+        assert_eq!(
+            serde_json_like(&msg),
+            r#"{"type":"request","id":3,"request":{"kind":"container","container":"web","action":"restart"}}"#
+        );
+        assert_eq!(
+            serde_json_like(&HubMessage::StopLogs { stream: 9 }),
+            r#"{"type":"stop_logs","stream":9}"#
+        );
+        let ended: AgentMessage =
+            serde_json::from_str(r#"{"type":"logs_ended","stream":9,"reason":"stopped"}"#).unwrap();
+        assert!(matches!(
+            ended,
+            AgentMessage::LogsEnded {
+                stream: 9,
+                reason: LogsEnd::Stopped
+            }
+        ));
+        assert_eq!(
+            serde_json_like(&ContainerLogEvent::Ended {
+                reason: LogsEnd::NoDocker
+            }),
+            r#"{"type":"ended","reason":"no_docker"}"#
+        );
+    }
+
+    #[test]
     fn terminal_bytes_travel_as_base64() {
         let msg = HubMessage::TerminalInput {
             session: Uuid::nil(),
@@ -1440,6 +1704,26 @@ mod tests {
             serde_json_like(&ended),
             r#"{"type":"ended","reason":"server_offline","exit_code":null,"detail":null}"#
         );
+    }
+
+    #[test]
+    fn container_names_cannot_escape_the_api() {
+        for ok in ["web", "hinoko-hub-1", "app_db.1", "4f1c2a9b8e7d"] {
+            assert!(is_container_name(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "..",
+            ".x",
+            "-x",
+            "a/b",
+            "a?b",
+            "a b",
+            "é",
+            &"x".repeat(129),
+        ] {
+            assert!(!is_container_name(bad), "{bad}");
+        }
     }
 
     #[test]
