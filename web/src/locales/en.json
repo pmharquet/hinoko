@@ -413,7 +413,12 @@
     "deploy_running": "A deployment of this project is already running.",
     "nothing_to_deploy": "This project has no deployment commands yet.",
     "project_unavailable": "The project isn’t on its server right now.",
-    "invalid_commands": "Each command fits on one line, up to 2,000 characters, 30 commands at most."
+    "invalid_commands": "Each command fits on one line, up to 2,000 characters, 30 commands at most.",
+    "no_docker": "Docker isn’t available on this server.",
+    "docker_failed": "Docker refused: {{detail}}",
+    "container_not_found": "This container doesn’t exist (anymore).",
+    "no_containers": "This project has no containers to restart.",
+    "too_many_logs": "Too many logs are being followed on this server: close one, then try again."
   },
   "addServer": {
     "title": "Add a server",
@@ -530,5 +535,92 @@
     "noneAnywhere": "No deployment yet. Projects deploy from their page, in the Deployment section.",
     "reorder": "Move command {{n}}",
     "reorderHint": "Drag to reorder, or use the up and down arrow keys"
+  },
+  "containers": {
+    "title": "Containers",
+    "openLogs": "View logs",
+    "logs": "Logs",
+    "restartAll": "Restart all",
+    "empty": "No containers",
+    "emptyServer": "Containers created on this server with Docker show up here.",
+    "emptyProject": "Containers that Docker Compose starts from {{path}} show up here.",
+    "noDocker": "Docker isn’t available",
+    "noDockerHint": "The agent can’t reach Docker on this server. Install Docker, or make its socket (/var/run/docker.sock) reachable by the agent.",
+    "serverOffline": "Containers show up again once the server is back online.",
+    "busy": "In progress…",
+    "menu": "Actions for {{name}}",
+    "upSince": "Started {{ago}}",
+    "downSince": "Stopped {{ago}}",
+    "createdAgo": "Created {{ago}}",
+    "restarts_one": "Restarted {{count}} time",
+    "restarts_other": "Restarted {{count}} times",
+    "status": {
+      "running": "Running",
+      "starting": "Starting",
+      "unhealthy": "Unhealthy",
+      "restarting": "Restarting",
+      "paused": "Paused",
+      "created": "Created",
+      "removing": "Being removed",
+      "dead": "Dead",
+      "exited": "Stopped",
+      "failed": "Exited with code {{code}}"
+    },
+    "actions": {
+      "start": "Start",
+      "stop": "Stop",
+      "restart": "Restart"
+    },
+    "pending": {
+      "stop": "Stopping…",
+      "restart": "Restarting…"
+    },
+    "confirm": {
+      "stopTitle": "Stop {{name}}?",
+      "stopBody": "<b>{{name}}</b> stays stopped until you start it again: what it serves is unavailable meanwhile.",
+      "restartTitle": "Restart {{name}}?",
+      "restartBody": "<b>{{name}}</b> stops, then starts again: what it serves is unavailable for a moment.",
+      "restartAllTitle": "Restart {{name}}?",
+      "restartAllBody_one": "The container of <b>{{name}}</b> stops, then starts again: the project is unavailable for a moment.",
+      "restartAllBody_other": "The {{count}} containers of <b>{{name}}</b> stop, then start again, all at once: the project is unavailable for a moment."
+    }
+  },
+  "logs": {
+    "server": "Server",
+    "container": "Container",
+    "pickServer": "Pick a server",
+    "pickContainer": "Pick a container",
+    "pickContainerHint_one": "{{count}} container on this server: pick it to follow its log live.",
+    "pickContainerHint_other": "{{count}} containers on this server: pick one to follow its log live.",
+    "unknownServer": "Server not found",
+    "noServers": "No servers",
+    "noServersHint": "Add a server to follow its containers’ logs.",
+    "filter": "Filter lines",
+    "filterPlaceholder": "Filter…",
+    "of": "Log of {{name}}",
+    "live": "Live",
+    "connecting": "Connecting…",
+    "paused": "Paused",
+    "pause": "Pause",
+    "follow": "Follow",
+    "followWaiting_one": "Follow ({{count}} new line)",
+    "followWaiting_other": "Follow ({{count}} new lines)",
+    "resume": "Resume",
+    "clear": "Clear",
+    "empty": "No lines yet.",
+    "noMatch": "No line matches the filter.",
+    "stderr": "Error output:",
+    "dropped_one": "{{count}} line skipped: the browser couldn’t keep up.",
+    "dropped_other": "{{count}} lines skipped: the browser couldn’t keep up.",
+    "capped": "Only the last {{max, number}} lines are kept.",
+    "ended": {
+      "stopped": "Container stopped",
+      "server_offline": "Server offline",
+      "not_found": "Container not found",
+      "no_docker": "Docker unavailable",
+      "busy": "Too many logs followed",
+      "failed": "Log interrupted",
+      "disconnected": "Connection lost"
+    }
   }
 }

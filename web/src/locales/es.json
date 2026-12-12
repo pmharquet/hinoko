@@ -413,7 +413,12 @@
     "deploy_running": "Ya hay un despliegue de este proyecto en curso.",
     "nothing_to_deploy": "Este proyecto aún no tiene comandos de despliegue.",
     "project_unavailable": "El proyecto no está en su servidor en este momento.",
-    "invalid_commands": "Cada comando ocupa una línea, como máximo 2000 caracteres, y 30 comandos como máximo."
+    "invalid_commands": "Cada comando ocupa una línea, como máximo 2000 caracteres, y 30 comandos como máximo.",
+    "no_docker": "Docker no está disponible en este servidor.",
+    "docker_failed": "Docker lo rechazó: {{detail}}",
+    "container_not_found": "Este contenedor no existe (o ya no existe).",
+    "no_containers": "Este proyecto no tiene contenedores que reiniciar.",
+    "too_many_logs": "Se están siguiendo demasiados logs en este servidor: cierra uno y vuelve a intentarlo."
   },
   "addServer": {
     "title": "Añadir un servidor",
@@ -530,5 +535,92 @@
     "noneAnywhere": "Aún no hay despliegues. Los proyectos se despliegan desde su página, en la sección Despliegue.",
     "reorder": "Mover el comando {{n}}",
     "reorderHint": "Arrastra para reordenar, o usa las flechas arriba y abajo del teclado"
+  },
+  "containers": {
+    "title": "Contenedores",
+    "openLogs": "Ver logs",
+    "logs": "Logs",
+    "restartAll": "Reiniciar todos",
+    "empty": "Sin contenedores",
+    "emptyServer": "Aquí aparecen los contenedores creados con Docker en este servidor.",
+    "emptyProject": "Aquí aparecen los contenedores que Docker Compose inicia desde {{path}}.",
+    "noDocker": "Docker no está disponible",
+    "noDockerHint": "El agente no logra conectar con Docker en este servidor. Instala Docker o haz que su socket (/var/run/docker.sock) sea accesible para el agente.",
+    "serverOffline": "Los contenedores volverán a aparecer cuando el servidor esté de nuevo en línea.",
+    "busy": "En curso…",
+    "menu": "Acciones de {{name}}",
+    "upSince": "Iniciado {{ago}}",
+    "downSince": "Detenido {{ago}}",
+    "createdAgo": "Creado {{ago}}",
+    "restarts_one": "Reiniciado {{count}} vez",
+    "restarts_other": "Reiniciado {{count}} veces",
+    "status": {
+      "running": "En ejecución",
+      "starting": "Iniciando",
+      "unhealthy": "Con fallos",
+      "restarting": "Reiniciando",
+      "paused": "En pausa",
+      "created": "Creado",
+      "removing": "Eliminándose",
+      "dead": "Inservible",
+      "exited": "Detenido",
+      "failed": "Salió con código {{code}}"
+    },
+    "actions": {
+      "start": "Iniciar",
+      "stop": "Detener",
+      "restart": "Reiniciar"
+    },
+    "pending": {
+      "stop": "Deteniendo…",
+      "restart": "Reiniciando…"
+    },
+    "confirm": {
+      "stopTitle": "¿Detener {{name}}?",
+      "stopBody": "<b>{{name}}</b> seguirá detenido hasta que lo vuelvas a iniciar: lo que sirve no estará disponible mientras tanto.",
+      "restartTitle": "¿Reiniciar {{name}}?",
+      "restartBody": "<b>{{name}}</b> se detiene y vuelve a iniciarse: lo que sirve no estará disponible por un momento.",
+      "restartAllTitle": "¿Reiniciar {{name}}?",
+      "restartAllBody_one": "El contenedor de <b>{{name}}</b> se detiene y vuelve a iniciarse: el proyecto no estará disponible por un momento.",
+      "restartAllBody_other": "Los {{count}} contenedores de <b>{{name}}</b> se detienen y vuelven a iniciarse a la vez: el proyecto no estará disponible por un momento."
+    }
+  },
+  "logs": {
+    "server": "Servidor",
+    "container": "Contenedor",
+    "pickServer": "Elige un servidor",
+    "pickContainer": "Elige un contenedor",
+    "pickContainerHint_one": "{{count}} contenedor en este servidor: elígelo para seguir su log en directo.",
+    "pickContainerHint_other": "{{count}} contenedores en este servidor: elige uno para seguir su log en directo.",
+    "unknownServer": "Servidor no encontrado",
+    "noServers": "Sin servidores",
+    "noServersHint": "Añade un servidor para seguir los logs de sus contenedores.",
+    "filter": "Filtrar líneas",
+    "filterPlaceholder": "Filtrar…",
+    "of": "Log de {{name}}",
+    "live": "En directo",
+    "connecting": "Conectando…",
+    "paused": "En pausa",
+    "pause": "Pausar",
+    "follow": "Seguir",
+    "followWaiting_one": "Seguir ({{count}} línea nueva)",
+    "followWaiting_other": "Seguir ({{count}} líneas nuevas)",
+    "resume": "Reanudar",
+    "clear": "Vaciar",
+    "empty": "Aún no hay líneas.",
+    "noMatch": "Ninguna línea coincide con el filtro.",
+    "stderr": "Salida de error:",
+    "dropped_one": "{{count}} línea omitida: el navegador no daba abasto.",
+    "dropped_other": "{{count}} líneas omitidas: el navegador no daba abasto.",
+    "capped": "Solo se conservan las últimas {{max, number}} líneas.",
+    "ended": {
+      "stopped": "Contenedor detenido",
+      "server_offline": "Servidor sin conexión",
+      "not_found": "Contenedor no encontrado",
+      "no_docker": "Docker no disponible",
+      "busy": "Demasiados logs seguidos",
+      "failed": "Log interrumpido",
+      "disconnected": "Conexión perdida"
+    }
   }
 }

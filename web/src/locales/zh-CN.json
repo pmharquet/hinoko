@@ -405,7 +405,12 @@
     "deploy_running": "此项目已有部署正在进行。",
     "nothing_to_deploy": "此项目还没有部署命令。",
     "project_unavailable": "项目当前不在其服务器上。",
-    "invalid_commands": "每条命令占一行，最多 2000 个字符，最多 30 条命令。"
+    "invalid_commands": "每条命令占一行，最多 2000 个字符，最多 30 条命令。",
+    "no_docker": "此服务器上的 Docker 不可用。",
+    "docker_failed": "Docker 拒绝了请求：{{detail}}",
+    "container_not_found": "此容器不存在（或已被删除）。",
+    "no_containers": "此项目没有可重启的容器。",
+    "too_many_logs": "此服务器上跟踪的日志过多：请关闭一个后重试。"
   },
   "addServer": {
     "title": "添加服务器",
@@ -516,5 +521,87 @@
     "noneAnywhere": "还没有部署记录。可在各项目页面的“部署”部分进行部署。",
     "reorder": "移动命令 {{n}}",
     "reorderHint": "拖动以调整顺序，或使用键盘上下方向键"
+  },
+  "containers": {
+    "title": "容器",
+    "openLogs": "查看日志",
+    "logs": "日志",
+    "restartAll": "全部重启",
+    "empty": "没有容器",
+    "emptyServer": "在此服务器上用 Docker 创建的容器会显示在这里。",
+    "emptyProject": "Docker Compose 从 {{path}} 启动的容器会显示在这里。",
+    "noDocker": "Docker 不可用",
+    "noDockerHint": "Agent 无法连接此服务器上的 Docker。请安装 Docker，或让 Agent 能访问它的套接字（/var/run/docker.sock）。",
+    "serverOffline": "服务器重新上线后，容器会再次显示。",
+    "busy": "进行中…",
+    "menu": "{{name}} 的操作",
+    "upSince": "{{ago}}启动",
+    "downSince": "{{ago}}停止",
+    "createdAgo": "{{ago}}创建",
+    "restarts_other": "已重启 {{count}} 次",
+    "status": {
+      "running": "运行中",
+      "starting": "启动中",
+      "unhealthy": "异常",
+      "restarting": "重启中",
+      "paused": "已暂停",
+      "created": "已创建",
+      "removing": "删除中",
+      "dead": "已失效",
+      "exited": "已停止",
+      "failed": "已退出（代码 {{code}}）"
+    },
+    "actions": {
+      "start": "启动",
+      "stop": "停止",
+      "restart": "重启"
+    },
+    "pending": {
+      "stop": "正在停止…",
+      "restart": "正在重启…"
+    },
+    "confirm": {
+      "stopTitle": "停止 {{name}}？",
+      "stopBody": "<b>{{name}}</b> 会一直停止，直到你再次启动它；在此期间，它提供的服务不可用。",
+      "restartTitle": "重启 {{name}}？",
+      "restartBody": "<b>{{name}}</b> 会先停止再启动；它提供的服务会短暂不可用。",
+      "restartAllTitle": "重启 {{name}}？",
+      "restartAllBody_other": "<b>{{name}}</b> 的 {{count}} 个容器会同时停止再启动；项目会短暂不可用。"
+    }
+  },
+  "logs": {
+    "server": "服务器",
+    "container": "容器",
+    "pickServer": "选择服务器",
+    "pickContainer": "选择容器",
+    "pickContainerHint_other": "此服务器上有 {{count}} 个容器：选择一个以实时跟踪它的日志。",
+    "unknownServer": "找不到服务器",
+    "noServers": "没有服务器",
+    "noServersHint": "添加服务器后即可跟踪其容器的日志。",
+    "filter": "筛选行",
+    "filterPlaceholder": "筛选…",
+    "of": "{{name}} 的日志",
+    "live": "实时",
+    "connecting": "正在连接…",
+    "paused": "已暂停",
+    "pause": "暂停",
+    "follow": "跟踪",
+    "followWaiting_other": "跟踪（{{count}} 行新内容）",
+    "resume": "恢复",
+    "clear": "清空",
+    "empty": "暂无内容。",
+    "noMatch": "没有符合筛选条件的行。",
+    "stderr": "错误输出：",
+    "dropped_other": "跳过了 {{count}} 行：浏览器处理不过来。",
+    "capped": "仅保留最近 {{max, number}} 行。",
+    "ended": {
+      "stopped": "容器已停止",
+      "server_offline": "服务器已离线",
+      "not_found": "找不到容器",
+      "no_docker": "Docker 不可用",
+      "busy": "跟踪的日志过多",
+      "failed": "日志读取中断",
+      "disconnected": "连接已断开"
+    }
   }
 }

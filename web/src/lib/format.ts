@@ -25,6 +25,7 @@ export function dateTimeFormats(locale: string, prefs: Omit<Preferences, 'locale
   const order = prefs?.date_format ?? null
 
   const time = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit', hourCycle, timeZone })
+  const seconds = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle, timeZone })
   const day = new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', timeZone })
   const long = new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone })
   const withTime = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', hourCycle, timeZone })
@@ -48,6 +49,8 @@ export function dateTimeFormats(locale: string, prefs: Omit<Preferences, 'locale
     dateTime: (d: Date) => (order ? `${ordered(d)} ${time.format(d)}` : withTime.format(d)),
     /** "15:08", "3:08 PM" */
     time: (d: Date) => time.format(d),
+    /** "15:08:42", "03:08:42 PM" */
+    seconds: (d: Date) => seconds.format(d),
     /** "Fri 11", for chart ticks over long periods. */
     day: (d: Date) => day.format(d),
     /** Hour of the day (0–23) in the chosen time zone. */
@@ -128,6 +131,8 @@ export function useFormat() {
       date: (iso: string | number) => dates.date(new Date(iso)),
       /** "Dec 11, 2026, 3:08 PM" */
       dateTime: (iso: string | number) => dates.dateTime(new Date(iso)),
+      /** A log line's time: "15:08:42". */
+      logTime: (iso: string) => dates.seconds(new Date(iso)),
       /** A chart tick: the time, or the day for long periods. */
       clock: (iso: string, withDay: boolean) => (withDay ? dates.day : dates.time)(new Date(iso)),
       greeting: (name: string, date = new Date()) => {
