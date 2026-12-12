@@ -55,6 +55,11 @@ impl HostFs {
         Self { root }
     }
 
+    /// Where the server's root file system is, seen from the agent.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// Where `path` (absolute on the server) is, seen from the agent.
     pub fn resolve(&self, path: &str) -> Result<PathBuf, Failure> {
         let normalized = checked(path)?;

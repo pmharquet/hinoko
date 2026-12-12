@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { authKey, HttpError } from './auth'
+import { deploymentLogKey, upsertDeployment } from './deployments'
 import { projectsKey } from './projects'
 import type { LiveEvent, MetricPoint, MetricRange, ProjectSummary, ServerSummary } from './types'
 
@@ -71,6 +72,11 @@ export function useLiveUpdates(enabled: boolean) {
               ? projects.map((p) => (p.id === project.id ? project : p))
               : projects && [...projects, project],
           )
+        } else if (event.type === 'deployment_updated') {
+          upsertDeployment(queryClient, event.deployment)
+        } else if (event.type === 'deployment_log') {
+          // Only logs already loaded grow; others are read whole when opened.
+          queryClient.setQueryData<string>(deploymentLogKey(event.deployment_id), (log) => (log === undefined ? log : log + event.text))
         } else if (event.type === 'project_removed') {
           queryClient.setQueryData<ProjectSummary[]>(projectsKey, (projects) => projects?.filter((p) => p.id !== event.project_id))
         } else if (event.type === 'server_removed') {

@@ -21,7 +21,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::{
-    db, projects,
+    db, deployments, projects,
     state::{AgentLink, AppState},
     tokens::{self, Grant},
 };
@@ -52,8 +52,8 @@ pub async fn connect(
 }
 
 async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
-    let server_id = match wait_hello(&mut socket, &state, &grant).await {
-        Ok(id) => id,
+    let (server_id, install_dir) = match wait_hello(&mut socket, &state, &grant).await {
+        Ok(hello) => hello,
         Err(err) => {
             tracing::warn!(%err, "agent handshake failed");
             return;
@@ -63,6 +63,9 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
     let link = Arc::new(AgentLink::new(outgoing_tx));
     state.attach_agent(server_id, link.clone());
     state.set_online(server_id, true);
+    if let Some(path) = install_dir {
+        projects::register_builtin(&state, server_id, &path).await;
+    }
     projects::refresh_watch(&state, server_id).await;
     if let Ok(Some(server)) = db::get_server(&state.db, server_id, true).await {
         tracing::info!(name = %server.name, "agent connected");
@@ -113,6 +116,9 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
             Ok(AgentMessage::Projects { projects }) => {
                 projects::apply_reports(&state, server_id, projects).await;
             }
+            Ok(AgentMessage::DeployLog { deployment, text }) => {
+                deployments::append(&state, server_id, deployment, &text).await;
+            }
             Ok(AgentMessage::Reply { id, reply }) => link.resolve(id, reply),
             Ok(AgentMessage::Hello(_)) => tracing::debug!("ignoring repeated hello"),
             Err(err) => tracing::warn!(%err, "invalid agent message"),
@@ -132,7 +138,7 @@ async fn wait_hello(
     socket: &mut WebSocket,
     state: &AppState,
     grant: &Grant,
-) -> anyhow::Result<Uuid> {
+) -> anyhow::Result<(Uuid, Option<String>)> {
     let first = tokio::time::timeout(Duration::from_secs(10), socket.next())
         .await
         .map_err(|_| anyhow::anyhow!("no hello within 10 s"))?
@@ -146,7 +152,18 @@ async fn wait_hello(
             if hello.name != grant.server_name {
                 tracing::debug!(claimed = %hello.name, "agent name ignored, using the token's server");
             }
-            Ok(db::upsert_server(&state.db, &grant.server_name, &hello).await?)
+            let server_id = db::upsert_server(&state.db, &grant.server_name, &hello).await?;
+            // Only this hub's own agent can make its install the built-in
+            // project: another server running hinoko is just another server.
+            let install_dir = if state.is_local_agent(hello.local_key.as_deref()) {
+                hello.install_dir
+            } else {
+                if hello.install_dir.is_some() {
+                    tracing::debug!(server = %grant.server_name, "hinoko install of another machine ignored");
+                }
+                None
+            };
+            Ok((server_id, install_dir))
         }
         _ => anyhow::bail!("message sent before hello"),
     }

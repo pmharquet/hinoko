@@ -17,6 +17,13 @@ The agent maintains this list itself; it does not wait to be asked.
 - Write the product name "hinoko" in lowercase in every UI text, even at the start of a sentence, like the logo. Why: brand consistency. (#33)
 - Show only real data in the UI: no mock or demo data. When there is nothing yet, show an empty or "bientôt disponible" state. Why: fake data hid real failures. (#24)
 
+### Projects
+
+- Follow releases through git tags (a pattern and version order, see `hinoko_protocol::refs`), never through a forge API. Why: it works with any git host, private ones included; settled with the user when designing project updates.
+- Keep project updates manual (no automatic update) until the user asks for it. Why: user decision when designing project updates.
+- Define a project's deployment commands as an ordered list stored in hinoko (prefilled from the stack; a script of the repository runs as one of the commands), never read from a file in the repository. Why: user decision; it also works for repositories one cannot change.
+- Run deployment commands as root on the host (chroot into the mounted root), not inside the agent container. Why: `docker compose` must see the host's paths; the user accepted that every hinoko account can run root commands on the servers.
+
 ### Install and update instructions
 
 - Point every install, update and agent build instruction (docs and UI) at a stable release tag (`vX.Y.Z`, the latest one or the hub's own version), never at the `dev` branch. Why: the user wants installs to follow stable releases; `dev` is only a stopgap until the first release.
@@ -34,6 +41,7 @@ The agent maintains this list itself; it does not wait to be asked.
 
 - Keep the dev loop in Docker (`docker compose -f docker-compose.yml -f docker-compose.dev.yml up --watch`); never make the user rebuild images to see a change, and never move the dev loop out of Docker. Why: explicit user requirement. (#14)
 - Before handing over a change, check that the dev stack serves it (e.g. the new files exist in `hinoko-web-1`); if it runs without `--watch`, restart it with `docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build --watch` in the user's terminal. Why: the user tested the i18n branch on a stack started without watch and saw none of the changes.
+- Never bind-mount a path that compose watch syncs (e.g. the whole checkout into a container that watches `crates/*`); check that `up --watch` prints no "won't be monitored" warning. Why: compose silently stops syncing that path, and agent changes never reached the dev stack.
 - Never edit a migration once it is on `dev`: add a new one. Keep migration files LF. Why: sqlx checksums the file bytes, so an edited or CRLF copy makes the hub refuse to start on an existing database.
 
 ### Data

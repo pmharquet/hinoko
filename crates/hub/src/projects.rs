@@ -14,9 +14,9 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
-    AgentError, AgentReply, AgentRequest, CloneProject, CommitInfo, DirListing, HubMessage,
-    LiveEvent, NewProject, ProjectReport, ProjectState, ProjectSummary, RenameProject, RepoInfo,
-    WatchedProject, paths,
+    AgentError, AgentReply, AgentRequest, CheckoutTarget, CloneProject, CommitInfo, DeployCommands,
+    DirListing, HubMessage, LiveEvent, NewProject, ProjectReport, ProjectState, ProjectSummary,
+    ProjectTrack, RemoteRefs, RenameProject, RepoInfo, WatchedProject, paths,
 };
 use serde::Deserialize;
 use sqlx::{FromRow, PgPool};
@@ -34,6 +34,19 @@ const CLONE_TIMEOUT: Duration = Duration::from_secs(31 * 60);
 /// Commits shown on a project's page.
 const LOG_LIMIT: u32 = 30;
 const MAX_NAME: usize = 100;
+/// Most deployment commands per project, and longest one, in characters.
+const MAX_COMMANDS: usize = 30;
+const MAX_COMMAND: usize = 2_000;
+/// What the built-in hinoko project deploys with: Compose, from a detached
+/// container that outlives the agent and hub it recreates (also in migration 0010).
+const SELF_UPDATE: [&str; 2] = [
+    "docker rm -f hinoko-self-update >/dev/null 2>&1 || true",
+    r#"docker run -d --name hinoko-self-update -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:$PWD" -w "$PWD" docker:cli compose up -d --build --remove-orphans"#,
+];
+/// Longest tag pattern, in characters.
+const MAX_PATTERN: usize = 100;
+/// Longest wait for a fetch or a checkout (the agent gives git 60 s per network step).
+const NETWORK_TIMEOUT: Duration = Duration::from_secs(150);
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -41,6 +54,11 @@ pub fn router() -> Router<AppState> {
         .route("/projects/clone", axum::routing::post(clone))
         .route("/projects/{id}", get(get_one).patch(rename).delete(remove))
         .route("/projects/{id}/commits", get(commits))
+        .route("/projects/{id}/refs", get(remote_refs))
+        .route("/projects/{id}/track", axum::routing::put(set_track))
+        .route("/projects/{id}/fetch", axum::routing::post(fetch))
+        .route("/projects/{id}/checkout", axum::routing::post(checkout))
+        .route("/projects/{id}/commands", axum::routing::put(set_commands))
         .route("/servers/{id}/files", get(files))
 }
 
@@ -194,13 +212,17 @@ async fn remove(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
-    let server_id: Option<Uuid> =
-        sqlx::query_scalar("DELETE FROM projects WHERE id = $1 RETURNING server_id")
-            .bind(id)
-            .fetch_optional(&state.db)
-            .await?;
+    let server_id: Option<Uuid> = sqlx::query_scalar(
+        "DELETE FROM projects WHERE id = $1 AND NOT builtin RETURNING server_id",
+    )
+    .bind(id)
+    .fetch_optional(&state.db)
+    .await?;
     let Some(server_id) = server_id else {
-        return Err(ApiError::not_found());
+        return Err(match get_project(&state.db, id).await? {
+            Some(_) => ApiError::code(StatusCode::CONFLICT, "builtin_project"),
+            None => ApiError::not_found(),
+        });
     };
     state.publish(LiveEvent::ProjectRemoved { project_id: id });
     refresh_watch(&state, server_id).await;
@@ -230,6 +252,119 @@ async fn commits(
     }
 }
 
+/// The branches and tags of the project's remote, to pick from.
+async fn remote_refs(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<RemoteRefs>, ApiError> {
+    let project = get_project(&state.db, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let link = connected(&state, project.server_id)?;
+    match ask(
+        &link,
+        AgentRequest::Refs { path: project.path },
+        NETWORK_TIMEOUT,
+    )
+    .await?
+    {
+        AgentReply::Refs { refs } => Ok(Json(refs)),
+        other => Err(unexpected(other)),
+    }
+}
+
+/// Follows the checked-out branch, or the releases matching a pattern.
+async fn set_track(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(track): Json<ProjectTrack>,
+) -> Result<Json<ProjectSummary>, ApiError> {
+    let track = valid_track(track)?;
+    let project = save_track(&state.db, id, &track)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    state.publish(LiveEvent::ProjectUpdated {
+        project: project.clone(),
+    });
+    // The agent rescans at once with the new rule (latest release).
+    refresh_watch(&state, project.server_id).await;
+    Ok(Json(project))
+}
+
+/// Sets what deploying the project runs.
+async fn set_commands(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<DeployCommands>,
+) -> Result<Json<ProjectSummary>, ApiError> {
+    let commands = valid_commands(body.commands)?;
+    let project = save_commands(&state.db, id, &commands)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    state.publish(LiveEvent::ProjectUpdated {
+        project: project.clone(),
+    });
+    Ok(Json(project))
+}
+
+/// Fetches from the remote now, rather than at the next periodic fetch.
+async fn fetch(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ProjectSummary>, ApiError> {
+    let project = get_project(&state.db, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let request = AgentRequest::Fetch {
+        path: project.path.clone(),
+        project: id,
+        track: project.track.clone(),
+    };
+    on_repo(&state, project, request).await
+}
+
+/// Switches the project to a branch or a release.
+async fn checkout(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(target): Json<CheckoutTarget>,
+) -> Result<Json<ProjectSummary>, ApiError> {
+    let project = get_project(&state.db, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let request = AgentRequest::Checkout {
+        path: project.path.clone(),
+        project: id,
+        target,
+        track: project.track.clone(),
+    };
+    on_repo(&state, project, request).await
+}
+
+/// Sends a request answered with the repository, stores and publishes it.
+async fn on_repo(
+    state: &AppState,
+    project: ProjectSummary,
+    request: AgentRequest,
+) -> Result<Json<ProjectSummary>, ApiError> {
+    let link = connected(state, project.server_id)?;
+    let repo = match ask(&link, request, NETWORK_TIMEOUT).await? {
+        AgentReply::Repo { repo } => repo,
+        other => return Err(unexpected(other)),
+    };
+    let report = ProjectReport {
+        id: project.id,
+        repo,
+    };
+    if let Some(updated) = apply_report(&state.db, project.server_id, report).await? {
+        state.publish(LiveEvent::ProjectUpdated {
+            project: updated.clone(),
+        });
+        return Ok(Json(updated));
+    }
+    Ok(Json(project))
+}
+
 #[derive(Deserialize)]
 struct FilesQuery {
     path: Option<String>,
@@ -252,7 +387,7 @@ async fn files(
 
 // ---------------------------------------------------------------- agents
 
-fn connected(state: &AppState, server_id: Uuid) -> Result<std::sync::Arc<AgentLink>, ApiError> {
+pub fn connected(state: &AppState, server_id: Uuid) -> Result<std::sync::Arc<AgentLink>, ApiError> {
     state
         .agent(server_id)
         .ok_or_else(|| ApiError::code(StatusCode::CONFLICT, "server_offline"))
@@ -283,6 +418,8 @@ fn agent_error(code: AgentError, message: String) -> ApiError {
         AgentError::InvalidPath => (StatusCode::BAD_REQUEST, "invalid_path"),
         AgentError::InvalidUrl => (StatusCode::BAD_REQUEST, "invalid_url"),
         AgentError::NotARepository => (StatusCode::BAD_REQUEST, "not_a_repository"),
+        AgentError::Dirty => (StatusCode::CONFLICT, "dirty"),
+        AgentError::UnknownRef => (StatusCode::NOT_FOUND, "unknown_ref"),
         AgentError::Git => {
             return ApiError::code(StatusCode::BAD_GATEWAY, "git_failed").with_detail(message);
         }
@@ -304,6 +441,70 @@ fn valid_name(name: &str) -> Result<String, ApiError> {
         return Err(ApiError::code(StatusCode::BAD_REQUEST, "invalid_name"));
     }
     Ok(name.to_owned())
+}
+
+/// Trimmed commands, none empty; single lines of a sensible length.
+fn valid_commands(commands: Vec<String>) -> Result<Vec<String>, ApiError> {
+    let invalid = || ApiError::code(StatusCode::BAD_REQUEST, "invalid_commands");
+    if commands.len() > MAX_COMMANDS {
+        return Err(invalid());
+    }
+    commands
+        .into_iter()
+        .map(|c| c.trim().to_owned())
+        .filter(|c| !c.is_empty())
+        .map(|c| {
+            let ok = c.chars().count() <= MAX_COMMAND
+                && !c.chars().any(|ch| ch.is_control() && ch != '\t');
+            if ok { Ok(c) } else { Err(invalid()) }
+        })
+        .collect()
+}
+
+fn valid_track(track: ProjectTrack) -> Result<ProjectTrack, ApiError> {
+    match track {
+        ProjectTrack::Branch => Ok(ProjectTrack::Branch),
+        ProjectTrack::Release {
+            pattern,
+            stable_only,
+        } => {
+            let pattern = pattern.trim().to_owned();
+            if pattern.is_empty()
+                || pattern.chars().count() > MAX_PATTERN
+                || pattern.chars().any(|c| c.is_control() || c.is_whitespace())
+            {
+                return Err(ApiError::code(StatusCode::BAD_REQUEST, "invalid_pattern"));
+            }
+            Ok(ProjectTrack::Release {
+                pattern,
+                stable_only,
+            })
+        }
+    }
+}
+
+/// How the built-in hinoko project starts: stable releases, like the install docs.
+fn builtin_track() -> ProjectTrack {
+    ProjectTrack::Release {
+        pattern: "v*".into(),
+        stable_only: true,
+    }
+}
+
+/// Registers hinoko's own checkout, reported by the agent running from it.
+pub async fn register_builtin(state: &AppState, server_id: Uuid, path: &str) {
+    let Some(path) = paths::normalize(path) else {
+        tracing::warn!(%path, "ignoring an invalid hinoko install path");
+        return;
+    };
+    match ensure_builtin(&state.db, server_id, &path).await {
+        Ok(Some(project)) => {
+            tracing::info!(%path, "hinoko project registered");
+            state.publish(LiveEvent::ProjectUpdated { project });
+        }
+        Ok(None) => {}
+        Err(err) => tracing::warn!(%err, "cannot register the hinoko project"),
+    }
 }
 
 /// Tells the server's agent which projects to scan.
@@ -342,6 +543,15 @@ struct ProjectRow {
     repo: Option<String>,
     checked_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
+    track: Option<String>,
+    builtin: bool,
+    commands: Vec<String>,
+}
+
+fn parse_track(track: Option<&str>) -> ProjectTrack {
+    track
+        .and_then(|t| serde_json::from_str(t).ok())
+        .unwrap_or_default()
 }
 
 impl ProjectRow {
@@ -357,6 +567,9 @@ impl ProjectRow {
             repo: self.repo.and_then(|r| serde_json::from_str(&r).ok()),
             checked_at: self.checked_at,
             created_at: self.created_at,
+            track: parse_track(self.track.as_deref()),
+            builtin: self.builtin,
+            commands: self.commands,
         }
     }
 }
@@ -364,7 +577,7 @@ impl ProjectRow {
 /// The columns read into a `ProjectRow`.
 macro_rules! columns {
     () => {
-        "id, server_id, name, path, state, error, found, repo::text AS repo, checked_at, created_at"
+        "id, server_id, name, path, state, error, found, repo::text AS repo, checked_at, created_at, track::text AS track, builtin, deploy_commands AS commands"
     };
 }
 
@@ -397,7 +610,44 @@ async fn rename_project(db: &PgPool, id: Uuid, name: &str) -> sqlx::Result<Optio
     get_project(db, id).await
 }
 
-async fn get_project(db: &PgPool, id: Uuid) -> sqlx::Result<Option<ProjectSummary>> {
+async fn save_track(
+    db: &PgPool,
+    id: Uuid,
+    track: &ProjectTrack,
+) -> sqlx::Result<Option<ProjectSummary>> {
+    // The default is stored as NULL, like projects added before tracking existed.
+    let json = match track {
+        ProjectTrack::Branch => None,
+        release => serde_json::to_string(release).ok(),
+    };
+    let row: Option<ProjectRow> = sqlx::query_as(concat!(
+        "UPDATE projects SET track = $2::jsonb WHERE id = $1 RETURNING ",
+        columns!()
+    ))
+    .bind(id)
+    .bind(json)
+    .fetch_optional(db)
+    .await?;
+    Ok(row.map(ProjectRow::into_summary))
+}
+
+async fn save_commands(
+    db: &PgPool,
+    id: Uuid,
+    commands: &[String],
+) -> sqlx::Result<Option<ProjectSummary>> {
+    let row: Option<ProjectRow> = sqlx::query_as(concat!(
+        "UPDATE projects SET deploy_commands = $2 WHERE id = $1 RETURNING ",
+        columns!()
+    ))
+    .bind(id)
+    .bind(commands)
+    .fetch_optional(db)
+    .await?;
+    Ok(row.map(ProjectRow::into_summary))
+}
+
+pub async fn get_project(db: &PgPool, id: Uuid) -> sqlx::Result<Option<ProjectSummary>> {
     let row: Option<ProjectRow> = sqlx::query_as(select!("WHERE id = $1"))
         .bind(id)
         .fetch_optional(db)
@@ -471,16 +721,81 @@ async fn finish_clone(
     Ok(row.map(ProjectRow::into_summary))
 }
 
+/// Makes the project at `path` on `server_id` the built-in one, adding it when
+/// needed; returns it when something changed. A project already there (added
+/// by hand) is kept as it is; an earlier built-in one elsewhere becomes a plain
+/// project, which can then be removed.
+async fn ensure_builtin(
+    db: &PgPool,
+    server_id: Uuid,
+    path: &str,
+) -> sqlx::Result<Option<ProjectSummary>> {
+    let mut tx = db.begin().await?;
+    let current: Option<(Uuid, String)> =
+        sqlx::query_as("SELECT server_id, path FROM projects WHERE builtin FOR UPDATE")
+            .fetch_optional(&mut *tx)
+            .await?;
+    if current
+        .as_ref()
+        .is_some_and(|(s, p)| *s == server_id && p == path)
+    {
+        return Ok(None);
+    }
+    sqlx::query("UPDATE projects SET builtin = false WHERE builtin")
+        .execute(&mut *tx)
+        .await?;
+    let adopted: Option<ProjectRow> = sqlx::query_as(concat!(
+        r"
+        UPDATE projects
+        SET builtin = true,
+            deploy_commands = CASE WHEN deploy_commands = '{}' THEN $3 ELSE deploy_commands END
+        WHERE server_id = $1 AND path = $2
+        RETURNING ",
+        columns!()
+    ))
+    .bind(server_id)
+    .bind(path)
+    .bind(SELF_UPDATE)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let row = match adopted {
+        Some(row) => row,
+        None => {
+            sqlx::query_as(concat!(
+                r"
+                INSERT INTO projects (id, server_id, name, path, state, track, builtin, deploy_commands)
+                VALUES ($1, $2, 'hinoko', $3, 'ready', $4::jsonb, true, $5)
+                RETURNING ",
+                columns!()
+            ))
+            .bind(Uuid::new_v4())
+            .bind(server_id)
+            .bind(path)
+            .bind(serde_json::to_string(&builtin_track()).ok())
+            .bind(SELF_UPDATE)
+            .fetch_one(&mut *tx)
+            .await?
+        }
+    };
+    tx.commit().await?;
+    Ok(Some(row.into_summary()))
+}
+
 /// The projects a server's agent scans: all but those being cloned.
 async fn watched(db: &PgPool, server_id: Uuid) -> sqlx::Result<Vec<WatchedProject>> {
-    let rows: Vec<(Uuid, String)> =
-        sqlx::query_as("SELECT id, path FROM projects WHERE server_id = $1 AND state <> 'cloning'")
-            .bind(server_id)
-            .fetch_all(db)
-            .await?;
+    let rows: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(
+        "SELECT id, path, track::text FROM projects WHERE server_id = $1 AND state <> 'cloning'",
+    )
+    .bind(server_id)
+    .fetch_all(db)
+    .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, path)| WatchedProject { id, path })
+        .map(|(id, path, track)| WatchedProject {
+            id,
+            path,
+            track: parse_track(track.as_deref()),
+        })
         .collect())
 }
 
@@ -549,12 +864,13 @@ pub async fn fail_interrupted_clones(db: &PgPool) -> sqlx::Result<u64> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    use axum::response::IntoResponse;
     use hinoko_protocol::AgentHello;
 
     use super::*;
 
-    async fn server(db: &PgPool) -> Uuid {
+    pub(crate) async fn server(db: &PgPool) -> Uuid {
         let hello = AgentHello {
             name: "web".into(),
             hostname: "web".into(),
@@ -564,6 +880,8 @@ mod tests {
             memory_total: 1,
             disk_total: 1,
             agent_version: "0.1.0".into(),
+            install_dir: None,
+            local_key: None,
         };
         crate::db::upsert_server(db, "web", &hello).await.unwrap()
     }
@@ -580,6 +898,11 @@ mod tests {
             remote_url: None,
             dirty,
             stack: Some("Rust".into()),
+            behind: None,
+            tag: None,
+            latest: None,
+            fetched_at: None,
+            fetch_error: None,
         }
     }
 
@@ -642,6 +965,125 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn stores_how_a_project_follows_its_remote(db: PgPool) {
+        let server_id = server(&db).await;
+        let project = insert_project(&db, server_id, "app", "/srv/app", ProjectState::Ready, None)
+            .await
+            .unwrap();
+        assert_eq!(project.track, ProjectTrack::Branch);
+        let release = ProjectTrack::Release {
+            pattern: "v*".into(),
+            stable_only: true,
+        };
+        let saved = save_track(&db, project.id, &release)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved.track, release);
+        assert_eq!(watched(&db, server_id).await.unwrap()[0].track, release);
+        let back = save_track(&db, project.id, &ProjectTrack::Branch)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(back.track, ProjectTrack::Branch);
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn registers_the_builtin_project_once(db: PgPool) {
+        let server_id = server(&db).await;
+        let added = ensure_builtin(&db, server_id, "/opt/hinoko")
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(added.builtin);
+        assert_eq!(added.commands, SELF_UPDATE);
+        assert_eq!(
+            (added.name.as_str(), &added.track),
+            ("hinoko", &builtin_track())
+        );
+        // Every reconnection reports it again: nothing changes.
+        assert!(
+            ensure_builtin(&db, server_id, "/opt/hinoko")
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(list_projects(&db).await.unwrap().len(), 1);
+
+        // Moved: the new folder is the built-in project, the old one a plain project.
+        let mine = insert_project(
+            &db,
+            server_id,
+            "mine",
+            "/srv/hinoko",
+            ProjectState::Ready,
+            None,
+        )
+        .await
+        .unwrap();
+        let adopted = ensure_builtin(&db, server_id, "/srv/hinoko")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (adopted.id, adopted.name.as_str(), adopted.builtin),
+            (mine.id, "mine", true)
+        );
+        let old = get_project(&db, added.id).await.unwrap().unwrap();
+        assert!(!old.builtin);
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn keeps_the_builtin_project(db: PgPool) {
+        let server_id = server(&db).await;
+        let state = AppState::new(db.clone(), false);
+        let hinoko = ensure_builtin(&db, server_id, "/opt/hinoko")
+            .await
+            .unwrap()
+            .unwrap();
+        let refused = remove(State(state.clone()), Path(hinoko.id))
+            .await
+            .unwrap_err();
+        assert_eq!(refused.into_response().status(), StatusCode::CONFLICT);
+        assert!(get_project(&db, hinoko.id).await.unwrap().is_some());
+        let other = insert_project(&db, server_id, "app", "/srv/app", ProjectState::Ready, None)
+            .await
+            .unwrap();
+        assert_eq!(
+            remove(State(state), Path(other.id)).await.unwrap(),
+            StatusCode::NO_CONTENT
+        );
+    }
+
+    #[test]
+    fn validates_commands() {
+        let ok = valid_commands(vec![
+            "  npm ci ".into(),
+            String::new(),
+            "npm run build".into(),
+        ]);
+        assert_eq!(ok.unwrap(), ["npm ci", "npm run build"]);
+        assert!(valid_commands(vec!["a\nb".into()]).is_err());
+        assert!(valid_commands(vec!["x".repeat(MAX_COMMAND + 1)]).is_err());
+        assert!(valid_commands(vec!["ls".into(); MAX_COMMANDS + 1]).is_err());
+    }
+
+    #[test]
+    fn validates_tag_patterns() {
+        let release = |p: &str| ProjectTrack::Release {
+            pattern: p.into(),
+            stable_only: false,
+        };
+        assert_eq!(valid_track(release(" v* ")).unwrap(), release("v*"));
+        assert!(valid_track(release("")).is_err());
+        assert!(valid_track(release("v 1")).is_err());
+        assert!(valid_track(release(&"x".repeat(MAX_PATTERN + 1))).is_err());
     }
 
     #[sqlx::test]

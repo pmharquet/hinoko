@@ -384,6 +384,8 @@ mod tests {
             memory_total: 1,
             disk_total: 1,
             agent_version: "test".into(),
+            install_dir: None,
+            local_key: None,
         };
         let id = db::upsert_server(&db, "web", &hello).await.unwrap();
         assert!(list_pending(&db).await.unwrap().is_empty());

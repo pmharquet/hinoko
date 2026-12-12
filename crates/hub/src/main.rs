@@ -5,6 +5,7 @@ mod api;
 mod auth;
 mod cli;
 mod db;
+mod deployments;
 mod live;
 mod me;
 mod projects;
@@ -63,6 +64,9 @@ async fn main() -> anyhow::Result<()> {
         .run(&pool)
         .await
         .context("migrations failed")?;
+    deployments::interrupt_running(&pool)
+        .await
+        .context("cannot close interrupted deployments")?;
 
     match cli.command {
         Some(Command::Token(command)) => {
@@ -93,7 +97,12 @@ async fn main() -> anyhow::Result<()> {
         .map(|v| Arc::new(v.config.clone()));
     let state = AppState::new(pool, secure_cookie)
         .with_vpn(vpn)
-        .with_trust_proxy(trust_proxy);
+        .with_trust_proxy(trust_proxy)
+        .with_local_key_file(
+            std::env::var_os("HINOKO_LOCAL_KEY_FILE")
+                .filter(|f| !f.is_empty())
+                .map(std::path::PathBuf::from),
+        );
     tokio::spawn(prune_expired(state.clone()));
 
     let spa = ServeDir::new(&web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
