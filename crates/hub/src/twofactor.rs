@@ -903,7 +903,7 @@ pub async fn set_required(
 
 #[cfg(test)]
 mod tests {
-    use std::net::SocketAddr;
+    use std::{net::SocketAddr, time::Duration};
 
     use axum::{
         body::Body,
@@ -959,6 +959,17 @@ mod tests {
     /// The code of the step `offset` steps from now.
     fn code(secret: &[u8], offset: i64) -> String {
         totp::code_at(secret, totp::step_at(unix_now()) + offset)
+    }
+
+    /// The current step, with more than `secs` seconds of it left: waits for
+    /// the next one when there are fewer. The hub reads the clock on its own,
+    /// so a test that needs it on a given step takes its codes from this one.
+    async fn step_lasting(secs: u64) -> i64 {
+        let left = totp::STEP_SECS - unix_now() % totp::STEP_SECS;
+        if left <= secs {
+            tokio::time::sleep(Duration::from_secs(left)).await;
+        }
+        totp::step_at(unix_now())
     }
 
     struct Reply {
@@ -1128,28 +1139,33 @@ mod tests {
                 .await
             }
         };
+        // The steps are counted from one reading of the clock, which the hub
+        // must still be on when it checks the replays of the previous step:
+        // each sign-in checks a password first, which takes a while.
+        let now = step_lasting(20).await;
+        let code = |step: i64| totp::code_at(&secret, step);
         // Two steps back is too old, the previous one is fine.
         assert_eq!(
-            sign_in(code(&secret, -2)).await.status,
+            sign_in(code(now - 2)).await.status,
             StatusCode::UNAUTHORIZED
         );
-        assert_eq!(sign_in(code(&secret, -1)).await.status, StatusCode::OK);
+        assert_eq!(sign_in(code(now - 1)).await.status, StatusCode::OK);
         // The same code, and any older step, is a replay.
-        let replay = sign_in(code(&secret, -1)).await;
+        let replay = sign_in(code(now - 1)).await;
         assert_eq!(replay.status, StatusCode::UNAUTHORIZED);
         assert_eq!(replay.body["error"], "code already used");
         assert_eq!(
-            sign_in(code(&secret, -1)).await.status,
+            sign_in(code(now - 1)).await.status,
             StatusCode::UNAUTHORIZED
         );
         // A later step is accepted, once.
-        assert_eq!(sign_in(code(&secret, 1)).await.status, StatusCode::OK);
+        assert_eq!(sign_in(code(now + 1)).await.status, StatusCode::OK);
         assert_eq!(
-            sign_in(code(&secret, 1)).await.status,
+            sign_in(code(now + 1)).await.status,
             StatusCode::UNAUTHORIZED
         );
         assert_eq!(
-            sign_in(code(&secret, 0)).await.status,
+            sign_in(code(now)).await.status,
             StatusCode::UNAUTHORIZED,
             "older than the last accepted step"
         );
@@ -1528,12 +1544,15 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::FORBIDDEN);
+        // One reading of the clock for all the codes below: read again, it
+        // could give the next step, whose code is no replay of this one's.
+        let now = totp::step_at(unix_now());
         let (status, body) = as_user(
             &hub,
             &token,
             "POST",
             "/api/me/2fa/enable",
-            Some(json!({ "code": code(&secret, 0) })),
+            Some(json!({ "code": totp::code_at(&secret, now) })),
         )
         .await;
         assert_eq!(status, StatusCode::OK);
@@ -1551,7 +1570,7 @@ mod tests {
             &token,
             "POST",
             "/api/me/2fa/disable",
-            Some(attempt(PASSWORD, code(&secret, 0))),
+            Some(attempt(PASSWORD, totp::code_at(&secret, now))),
         )
         .await;
         assert_eq!(
@@ -1564,7 +1583,7 @@ mod tests {
             &token,
             "POST",
             "/api/me/2fa/disable",
-            Some(attempt("wrong password", code(&secret, 1))),
+            Some(attempt("wrong password", totp::code_at(&secret, now + 1))),
         )
         .await;
         assert_eq!(status, StatusCode::FORBIDDEN);
@@ -1574,7 +1593,7 @@ mod tests {
             &token,
             "POST",
             "/api/me/2fa/recovery-codes",
-            Some(attempt(PASSWORD, code(&secret, 1))),
+            Some(attempt(PASSWORD, totp::code_at(&secret, now + 1))),
         )
         .await;
         assert_eq!(status, StatusCode::OK);
