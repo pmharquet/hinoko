@@ -1,5 +1,6 @@
 //! hinoko hub: stores what agents report and serves the API and the web UI.
 
+mod activity;
 mod agents;
 mod api;
 mod auth;
@@ -161,6 +162,11 @@ async fn prune_expired(state: AppState) {
                 }
             }
             Err(err) => tracing::warn!(%err, "reading the settings failed"),
+        }
+        match activity::prune(&state.db, chrono::Utc::now() - activity::RETENTION).await {
+            Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old activity"),
+            Ok(_) => {}
+            Err(err) => tracing::warn!(%err, "activity pruning failed"),
         }
         match auth::prune_sessions(&state.db, chrono::Utc::now()).await {
             Ok(n) if n > 0 => tracing::info!(rows = n, "pruned expired sessions"),

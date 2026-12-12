@@ -94,6 +94,16 @@
       "restart": "重启容器",
       "ssh": "打开 SSH 终端",
       "backup": "开始备份"
+    },
+    "reasons": {
+      "notReady": "项目尚未就绪",
+      "serverOffline": "服务器离线",
+      "noCommands": "没有部署命令",
+      "running": "正在部署"
+    },
+    "pick": {
+      "project": "搜索项目…",
+      "server": "搜索服务器…"
     }
   },
   "placeholder": {
@@ -125,7 +135,42 @@
   "activity": {
     "title": "最近动态",
     "empty": "暂无动态。",
-    "soon": "部署、备份和重启记录将显示在这里，敬请期待。"
+    "emptyFiltered": "没有符合筛选条件的动态。",
+    "viewAll": "查看全部",
+    "loadMore": "加载更多",
+    "markAllRead": "全部标为已读",
+    "unread": "新",
+    "bellUnread_other": "通知，{{count}} 条未读",
+    "filters": {
+      "server": "服务器",
+      "project": "项目",
+      "kind": "事件",
+      "allServers": "所有服务器",
+      "allProjects": "所有项目",
+      "allKinds": "所有事件"
+    },
+    "kinds": {
+      "deployment_started": "部署已开始",
+      "deployment_succeeded": "部署成功",
+      "deployment_failed": "部署失败",
+      "server_added": "已添加服务器",
+      "server_removed": "已移除服务器",
+      "server_online": "服务器已上线",
+      "server_offline": "服务器已离线",
+      "project_added": "已添加项目",
+      "project_removed": "已移除项目",
+      "project_renamed": "项目已重命名",
+      "project_version_changed": "版本已切换",
+      "project_track_changed": "跟踪方式已更改",
+      "member_added": "成员已添加",
+      "member_removed": "成员已移除",
+      "workspace_renamed": "工作区已重命名"
+    },
+    "detail": {
+      "target": "切换到 {{target}}",
+      "trackBranch": "跟踪分支",
+      "trackRelease": "跟踪发布版本 {{pattern}}"
+    }
   },
   "projects": {
     "title": "你的项目",

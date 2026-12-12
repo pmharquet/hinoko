@@ -630,6 +630,98 @@ pub enum LiveEvent {
         project_id: Uuid,
         text: String,
     },
+    /// A new entry of the activity journal.
+    Activity {
+        entry: ActivityEntry,
+    },
+}
+
+/// What happened, in the activity journal. Features add their own kinds here
+/// (and one entry in `web/src/activity/kinds.ts` for how to show them).
+///
+/// The `details` of an entry hold what the message needs, per kind:
+/// - deployments: `target` (branch or tag, when switched), `error` on failure;
+/// - `ProjectVersionChanged`: `from` and `to` (a branch or a release);
+/// - `ProjectTrackChanged`: `track` (`branch` or the release pattern).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum ActivityKind {
+    DeploymentStarted,
+    DeploymentSucceeded,
+    DeploymentFailed,
+    ServerAdded,
+    ServerRemoved,
+    ServerOnline,
+    ServerOffline,
+    ProjectAdded,
+    ProjectRemoved,
+    ProjectRenamed,
+    ProjectVersionChanged,
+    ProjectTrackChanged,
+    MemberAdded,
+    MemberRemoved,
+    WorkspaceRenamed,
+}
+
+impl ActivityKind {
+    /// The name stored in the database and sent over the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::DeploymentStarted => "deployment_started",
+            Self::DeploymentSucceeded => "deployment_succeeded",
+            Self::DeploymentFailed => "deployment_failed",
+            Self::ServerAdded => "server_added",
+            Self::ServerRemoved => "server_removed",
+            Self::ServerOnline => "server_online",
+            Self::ServerOffline => "server_offline",
+            Self::ProjectAdded => "project_added",
+            Self::ProjectRemoved => "project_removed",
+            Self::ProjectRenamed => "project_renamed",
+            Self::ProjectVersionChanged => "project_version_changed",
+            Self::ProjectTrackChanged => "project_track_changed",
+            Self::MemberAdded => "member_added",
+            Self::MemberRemoved => "member_removed",
+            Self::WorkspaceRenamed => "workspace_renamed",
+        }
+    }
+}
+
+/// One line of the activity journal. Names are kept as they were when it
+/// happened, so entries outlive the server or project they are about.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ActivityEntry {
+    /// Position in the journal: grows with time, the cursor of pagination.
+    #[ts(type = "number")]
+    pub id: i64,
+    pub at: DateTime<Utc>,
+    pub kind: ActivityKind,
+    pub server_id: Option<Uuid>,
+    pub server: Option<String>,
+    pub project_id: Option<Uuid>,
+    pub project: Option<String>,
+    /// Who did it; none when hinoko did, or once their account is gone.
+    pub user: Option<String>,
+    pub details: std::collections::BTreeMap<String, String>,
+}
+
+/// A page of the journal, newest first.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ActivityPage {
+    pub entries: Vec<ActivityEntry>,
+    /// Pass it as `before` to get the next page; none at the end.
+    #[ts(type = "number | null")]
+    pub next_before: Option<i64>,
+}
+
+/// Entries newer than what the account last marked as seen.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ActivityUnread {
+    #[ts(type = "number")]
+    pub count: i64,
 }
 
 /// The signed-in user, as shown by the web UI.

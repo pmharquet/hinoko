@@ -96,6 +96,16 @@
       "restart": "Redémarrer un conteneur",
       "ssh": "Ouvrir le terminal SSH",
       "backup": "Lancer une sauvegarde"
+    },
+    "reasons": {
+      "notReady": "Projet pas prêt",
+      "serverOffline": "Serveur hors ligne",
+      "noCommands": "Aucune commande de déploiement",
+      "running": "Déploiement en cours"
+    },
+    "pick": {
+      "project": "Cherche un projet…",
+      "server": "Cherche un serveur…"
     }
   },
   "placeholder": {
@@ -129,7 +139,43 @@
   "activity": {
     "title": "Activité récente",
     "empty": "Aucune activité pour l’instant.",
-    "soon": "Déploiements, sauvegardes et redémarrages apparaîtront ici\u00a0: bientôt disponible."
+    "emptyFiltered": "Aucune activité ne correspond à ces filtres.",
+    "viewAll": "Tout voir",
+    "loadMore": "Charger plus",
+    "markAllRead": "Tout marquer comme lu",
+    "unread": "Nouveau",
+    "bellUnread_one": "Notifications, {{count}} non lue",
+    "bellUnread_other": "Notifications, {{count}} non lues",
+    "filters": {
+      "server": "Serveur",
+      "project": "Projet",
+      "kind": "Événement",
+      "allServers": "Tous les serveurs",
+      "allProjects": "Tous les projets",
+      "allKinds": "Tous les événements"
+    },
+    "kinds": {
+      "deployment_started": "Déploiement lancé",
+      "deployment_succeeded": "Déploiement réussi",
+      "deployment_failed": "Déploiement échoué",
+      "server_added": "Serveur ajouté",
+      "server_removed": "Serveur retiré",
+      "server_online": "Serveur en ligne",
+      "server_offline": "Serveur hors ligne",
+      "project_added": "Projet ajouté",
+      "project_removed": "Projet retiré",
+      "project_renamed": "Projet renommé",
+      "project_version_changed": "Version changée",
+      "project_track_changed": "Suivi modifié",
+      "member_added": "Membre ajouté",
+      "member_removed": "Membre retiré",
+      "workspace_renamed": "Espace de travail renommé"
+    },
+    "detail": {
+      "target": "vers {{target}}",
+      "trackBranch": "suit la branche",
+      "trackRelease": "suit les versions {{pattern}}"
+    }
   },
   "projects": {
     "title": "Vos projets",

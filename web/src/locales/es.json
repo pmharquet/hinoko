@@ -96,6 +96,16 @@
       "restart": "Reiniciar un contenedor",
       "ssh": "Abrir el terminal SSH",
       "backup": "Lanzar una copia de seguridad"
+    },
+    "reasons": {
+      "notReady": "Proyecto no listo",
+      "serverOffline": "Servidor sin conexión",
+      "noCommands": "Sin comandos de despliegue",
+      "running": "Despliegue en curso"
+    },
+    "pick": {
+      "project": "Busca un proyecto…",
+      "server": "Busca un servidor…"
     }
   },
   "placeholder": {
@@ -129,7 +139,43 @@
   "activity": {
     "title": "Actividad reciente",
     "empty": "Todavía no hay actividad.",
-    "soon": "Aquí aparecerán despliegues, copias de seguridad y reinicios: disponible pronto."
+    "emptyFiltered": "Ninguna actividad coincide con estos filtros.",
+    "viewAll": "Ver todo",
+    "loadMore": "Cargar más",
+    "markAllRead": "Marcar todo como leído",
+    "unread": "Nuevo",
+    "bellUnread_one": "Notificaciones, {{count}} sin leer",
+    "bellUnread_other": "Notificaciones, {{count}} sin leer",
+    "filters": {
+      "server": "Servidor",
+      "project": "Proyecto",
+      "kind": "Evento",
+      "allServers": "Todos los servidores",
+      "allProjects": "Todos los proyectos",
+      "allKinds": "Todos los eventos"
+    },
+    "kinds": {
+      "deployment_started": "Despliegue iniciado",
+      "deployment_succeeded": "Despliegue completado",
+      "deployment_failed": "Despliegue fallido",
+      "server_added": "Servidor añadido",
+      "server_removed": "Servidor eliminado",
+      "server_online": "Servidor en línea",
+      "server_offline": "Servidor sin conexión",
+      "project_added": "Proyecto añadido",
+      "project_removed": "Proyecto eliminado",
+      "project_renamed": "Proyecto renombrado",
+      "project_version_changed": "Versión cambiada",
+      "project_track_changed": "Seguimiento modificado",
+      "member_added": "Miembro añadido",
+      "member_removed": "Miembro quitado",
+      "workspace_renamed": "Espacio de trabajo renombrado"
+    },
+    "detail": {
+      "target": "a {{target}}",
+      "trackBranch": "sigue la rama",
+      "trackRelease": "sigue las versiones {{pattern}}"
+    }
   },
   "projects": {
     "title": "Tus proyectos",

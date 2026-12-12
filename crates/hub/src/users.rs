@@ -10,10 +10,11 @@ use axum::{
     routing::{delete, get},
 };
 use chrono::{DateTime, Utc};
-use hinoko_protocol::{Member, MemberDeletion, NewMember};
+use hinoko_protocol::{ActivityKind, Member, MemberDeletion, NewMember};
 use uuid::Uuid;
 
 use crate::{
+    activity::{self, Entry},
     api::ApiError,
     auth::{self, CurrentUser},
     state::AppState,
@@ -85,6 +86,13 @@ async fn create(
         _ => err.into(),
     })?;
     tracing::info!(%username, by = %user.username, "account created");
+    activity::record(
+        &state,
+        Entry::new(ActivityKind::MemberAdded)
+            .user(user.id)
+            .detail("username", &username),
+    )
+    .await;
     Ok((StatusCode::CREATED, Json(row.into_member(user.id))))
 }
 
@@ -128,6 +136,13 @@ async fn remove(
     };
     tx.commit().await?;
     tracing::info!(%username, by = %user.username, "account deleted");
+    activity::record(
+        &state,
+        Entry::new(ActivityKind::MemberRemoved)
+            .user(user.id)
+            .detail("username", &username),
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -265,6 +280,34 @@ mod tests {
         assert_eq!(status, StatusCode::UNAUTHORIZED);
         let (status, _) = call(&hub, "DELETE", &uri, &token, Some(ok)).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    async fn kinds(pool: &PgPool) -> Vec<String> {
+        sqlx::query_scalar("SELECT kind FROM activity ORDER BY id")
+            .fetch_all(pool)
+            .await
+            .unwrap()
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn records_members_and_renames_in_the_journal(pool: PgPool) {
+        let hub = hub(&pool);
+        let alice = create_user(&pool, "alice").await;
+        let token = sign_in(&pool, alice).await;
+        let body = json!({ "username": "bob", "password": "long enough" });
+        let (_, bob) = call(&hub, "POST", "/api/users", &token, Some(body)).await;
+        let patch = json!({ "workspace_name": "Acme" });
+        call(&hub, "PATCH", "/api/settings", &token, Some(patch.clone())).await;
+        // Unchanged name: nothing to record.
+        call(&hub, "PATCH", "/api/settings", &token, Some(patch)).await;
+        let uri = format!("/api/users/{}", bob["id"].as_str().unwrap());
+        let ok = json!({ "password": PASSWORD });
+        call(&hub, "DELETE", &uri, &token, Some(ok)).await;
+        assert_eq!(
+            kinds(&pool).await,
+            ["member_added", "workspace_renamed", "member_removed"]
+        );
     }
 
     #[sqlx::test]

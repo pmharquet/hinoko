@@ -1,5 +1,5 @@
 import { useRouterState } from '@tanstack/react-router'
-import { Bell, Layers, Menu, X } from 'lucide-react'
+import { Layers, Menu, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useUsername } from '../api/auth'
@@ -8,6 +8,7 @@ import type { ServerSummary } from '../api/types'
 import { useFormat } from '../lib/format'
 import { useNow } from '../lib/useNow'
 import { ALL_NAV_ITEMS } from './nav'
+import { NotificationsBell } from './NotificationsBell'
 import { StatusPill } from './StatusPill'
 
 export function Topbar({
@@ -53,9 +54,7 @@ export function Topbar({
       <span className="min-w-0 truncate font-medium">{page}</span>
       <div className="flex-1" />
       <GlobalStatus servers={servers} failed={failed} />
-      <button type="button" aria-label={t('shell.notifications')} className="ml-2 text-muted hover:text-fg sm:ml-4">
-        <Bell className="size-4" strokeWidth={1.75} />
-      </button>
+      <NotificationsBell />
       <span className="ml-3 grid size-6 place-items-center rounded-full bg-line text-[10px]">{username[0]?.toUpperCase()}</span>
     </header>
   )

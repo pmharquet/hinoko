@@ -1,11 +1,18 @@
 //! `/api/settings`: hub-wide settings (workspace name, metrics retention) and
 //! the versions of the hub and its agents.
 
+use axum::Extension;
 use axum::{Json, Router, extract::State, routing::get};
-use hinoko_protocol::{About, AgentVersion, Settings, SettingsUpdate};
+use hinoko_protocol::{About, ActivityKind, AgentVersion, Settings, SettingsUpdate};
 use sqlx::PgPool;
 
-use crate::{api::ApiError, db, state::AppState};
+use crate::{
+    activity::{self, Entry},
+    api::ApiError,
+    auth::CurrentUser,
+    db,
+    state::AppState,
+};
 
 /// Metrics are kept at least as long as the longest chart (7 days).
 pub const MIN_RETENTION_DAYS: u32 = 7;
@@ -61,6 +68,7 @@ async fn get_settings(State(state): State<AppState>) -> Result<Json<Settings>, A
 
 async fn update_settings(
     State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
     Json(update): Json<SettingsUpdate>,
 ) -> Result<Json<Settings>, ApiError> {
     let name = match &update.workspace_name {
@@ -73,6 +81,7 @@ async fn update_settings(
         .map(validate_retention)
         .transpose()?;
 
+    let before = load(&state.db).await?.workspace_name;
     let mut tx = state.db.begin().await?;
     if let Some(name) = name {
         sqlx::query("UPDATE settings SET workspace_name = $1")
@@ -87,7 +96,18 @@ async fn update_settings(
             .await?;
     }
     tx.commit().await?;
-    Ok(Json(load(&state.db).await?))
+    let settings = load(&state.db).await?;
+    if name.is_some() && settings.workspace_name != before {
+        activity::record(
+            &state,
+            Entry::new(ActivityKind::WorkspaceRenamed)
+                .user(user.id)
+                .detail_opt("from", before)
+                .detail_opt("to", settings.workspace_name.clone()),
+        )
+        .await;
+    }
+    Ok(Json(settings))
 }
 
 /// The numeric parts of a version (`0.3.1` or `0.3.1-dev+abc`).

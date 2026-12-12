@@ -96,6 +96,16 @@
       "restart": "Container neu starten",
       "ssh": "SSH-Terminal öffnen",
       "backup": "Backup starten"
+    },
+    "reasons": {
+      "notReady": "Projekt nicht bereit",
+      "serverOffline": "Server offline",
+      "noCommands": "Keine Deployment-Befehle",
+      "running": "Deployment läuft"
+    },
+    "pick": {
+      "project": "Projekt suchen…",
+      "server": "Server suchen…"
     }
   },
   "placeholder": {
@@ -129,7 +139,43 @@
   "activity": {
     "title": "Letzte Aktivität",
     "empty": "Noch keine Aktivität.",
-    "soon": "Deployments, Backups und Neustarts erscheinen hier – bald verfügbar."
+    "emptyFiltered": "Keine Aktivität entspricht diesen Filtern.",
+    "viewAll": "Alle anzeigen",
+    "loadMore": "Mehr laden",
+    "markAllRead": "Alle als gelesen markieren",
+    "unread": "Neu",
+    "bellUnread_one": "Benachrichtigungen, {{count}} ungelesen",
+    "bellUnread_other": "Benachrichtigungen, {{count}} ungelesen",
+    "filters": {
+      "server": "Server",
+      "project": "Projekt",
+      "kind": "Ereignis",
+      "allServers": "Alle Server",
+      "allProjects": "Alle Projekte",
+      "allKinds": "Alle Ereignisse"
+    },
+    "kinds": {
+      "deployment_started": "Deployment gestartet",
+      "deployment_succeeded": "Deployment erfolgreich",
+      "deployment_failed": "Deployment fehlgeschlagen",
+      "server_added": "Server hinzugefügt",
+      "server_removed": "Server entfernt",
+      "server_online": "Server online",
+      "server_offline": "Server offline",
+      "project_added": "Projekt hinzugefügt",
+      "project_removed": "Projekt entfernt",
+      "project_renamed": "Projekt umbenannt",
+      "project_version_changed": "Version gewechselt",
+      "project_track_changed": "Nachverfolgung geändert",
+      "member_added": "Mitglied hinzugefügt",
+      "member_removed": "Mitglied entfernt",
+      "workspace_renamed": "Arbeitsbereich umbenannt"
+    },
+    "detail": {
+      "target": "auf {{target}}",
+      "trackBranch": "folgt dem Branch",
+      "trackRelease": "folgt den Releases {{pattern}}"
+    }
   },
   "projects": {
     "title": "Deine Projekte",
