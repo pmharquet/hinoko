@@ -26,6 +26,7 @@ use uuid::Uuid;
 
 use super::{
     ACCESS_TTL, CODE_TTL, LAST_USED_GRANULARITY, SCOPES, hash, issuer, keys, known_scopes,
+    logout::{self, Ended},
     random_secret,
 };
 use crate::{
@@ -60,6 +61,30 @@ pub fn router() -> Router<AppState> {
 }
 
 /// An answer for an unexpected failure; details go to the log only.
+/// Ends the hub session `grant` was given in, if `app` holds it, and tells the
+/// apps signed in from that session. Whether there was a session to end.
+async fn end_session_of(state: &AppState, grant: Uuid, app: Uuid) -> sqlx::Result<bool> {
+    let mut tx = state.db.begin().await?;
+    let session: Option<Uuid> =
+        sqlx::query_scalar("SELECT session_id FROM oidc_grants WHERE id = $1 AND app_id = $2")
+            .bind(grant)
+            .bind(app)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some(session) = session else {
+        return Ok(false);
+    };
+    let apps = logout::collect(&mut *tx, &Ended::Session(session)).await?;
+    let ended = sqlx::query("DELETE FROM sessions WHERE id = $1")
+        .bind(session)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    tx.commit().await?;
+    logout::notify(state, apps);
+    Ok(ended > 0)
+}
+
 fn internal(err: impl std::fmt::Display) -> Response {
     tracing::error!(%err, "OpenID Connect provider error");
     (
@@ -100,6 +125,8 @@ async fn discovery(State(state): State<AppState>) -> Response {
         "jwks_uri": format!("{issuer}/oidc/jwks"),
         "end_session_endpoint": format!("{issuer}/oidc/logout"),
         "revocation_endpoint": format!("{issuer}/oidc/revoke"),
+        "backchannel_logout_supported": true,
+        "backchannel_logout_session_supported": true,
         "scopes_supported": SCOPES,
         "response_types_supported": ["code"],
         "response_modes_supported": ["query"],
@@ -1020,19 +1047,11 @@ async fn logout(state: AppState, params: LogoutParams) -> Response {
     if let (Some(app), Some(claims)) = (&app, &claims) {
         let grant = claims["sid"].as_str().and_then(|s| Uuid::parse_str(s).ok());
         if let Some(grant) = grant {
-            let ended = sqlx::query(
-                "DELETE FROM sessions WHERE id = \
-                 (SELECT session_id FROM oidc_grants WHERE id = $1 AND app_id = $2)",
-            )
-            .bind(grant)
-            .bind(app.id)
-            .execute(&state.db)
-            .await;
-            match ended {
-                Ok(done) if done.rows_affected() > 0 => {
+            match end_session_of(&state, grant, app.id).await {
+                Ok(true) => {
                     tracing::info!(app = %app.id, "hub session ended by an app's sign-out");
                 }
-                Ok(_) => {}
+                Ok(false) => {}
                 Err(err) => return internal(err),
             }
         }
