@@ -443,6 +443,7 @@ fn write_archive(
 ) -> io::Result<u64> {
     let dir = file.parent().ok_or_else(|| invalid("no parent folder"))?;
     private_dir(dir)?;
+    remove_leftovers(dir);
     let mut part = file.as_os_str().to_owned();
     part.push(".part");
     let part = PathBuf::from(part);
@@ -453,6 +454,20 @@ fn write_archive(
         return Err(err);
     }
     Ok(fs::metadata(file)?.len())
+}
+
+/// Deletes the partial archives an agent stopped mid-backup left behind: one
+/// backup runs at a time per project, so none of them is still being written.
+fn remove_leftovers(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if name.to_string_lossy().ends_with(".tar.gz.part") {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 fn write_entries(
@@ -1107,10 +1122,26 @@ mod tests {
         assert!(result.is_err());
         let folder = server.path(&format!("{DEFAULT_DIR}/{}", Uuid::nil()));
         assert_eq!(
-            fs::read_dir(folder).unwrap().count(),
+            fs::read_dir(&folder).unwrap().count(),
             0,
             "no partial file left"
         );
+
+        // One left by an agent killed mid-backup goes with the next backup.
+        let leftover = folder.join("20260101-000000-x.tar.gz.part");
+        fs::write(&leftover, "half").unwrap();
+        let (out, _rx) = tokio::sync::mpsc::unbounded_channel();
+        backup(
+            &server.fs,
+            Uuid::new_v4(),
+            Uuid::nil(),
+            "/srv/app",
+            false,
+            &out,
+        )
+        .await
+        .unwrap();
+        assert!(!leftover.exists());
     }
 
     fn archive_names(file: &Path) -> Vec<String> {
