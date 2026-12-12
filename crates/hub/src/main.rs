@@ -4,6 +4,7 @@ mod agents;
 mod api;
 mod auth;
 mod cli;
+mod containers;
 mod db;
 mod deployments;
 mod live;

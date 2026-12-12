@@ -1,0 +1,501 @@
+//! Docker containers of the servers: list, start / stop / restart, and their
+//! logs followed live over a WebSocket. The agent talks to Docker; the hub
+//! relays.
+//!
+//! A project's containers are those Compose started from its folder: their
+//! `com.docker.compose.project.working_dir` label is the project's path.
+
+use std::{sync::Arc, time::Duration};
+
+use axum::{
+    Json, Router,
+    extract::{
+        Path, Query, State, WebSocketUpgrade,
+        ws::{Message, WebSocket},
+    },
+    http::StatusCode,
+    response::Response,
+    routing::{get, post},
+};
+use chrono::{DateTime, Utc};
+use futures_util::future::join_all;
+use hinoko_protocol::{
+    AgentError, AgentReply, AgentRequest, ContainerAction, ContainerInfo, ContainerList,
+    ContainerLogEvent, LogsEnd, MAX_LOG_TAIL, is_container_name, paths,
+};
+use serde::Deserialize;
+use uuid::Uuid;
+
+use crate::{
+    api::ApiError,
+    projects::{self, REQUEST_TIMEOUT},
+    state::{AgentLink, AppState, LogFeed, RequestError},
+};
+
+/// Longest wait for a start, stop or restart: a bit more than the agent's own.
+const ACTION_TIMEOUT: Duration = Duration::from_secs(200);
+/// Lines of a log read back before following it, unless asked otherwise.
+const DEFAULT_TAIL: u32 = 200;
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/servers/{id}/containers", get(list))
+        .route("/servers/{id}/containers/{container}/logs", get(logs))
+        .route("/servers/{id}/containers/{container}/{action}", post(act))
+        .route("/projects/{id}/containers", get(project_containers))
+        .route("/projects/{id}/restart", post(restart_project))
+}
+
+// ---------------------------------------------------------------- routes
+
+async fn list(
+    State(state): State<AppState>,
+    Path(server_id): Path<Uuid>,
+) -> Result<Json<ContainerList>, ApiError> {
+    Ok(Json(server_containers(&state, server_id).await?))
+}
+
+async fn act(
+    State(state): State<AppState>,
+    Path((server_id, container, action)): Path<(Uuid, String, ContainerAction)>,
+) -> Result<Json<ContainerInfo>, ApiError> {
+    let container = valid_container(container)?;
+    let link = projects::connected(&state, server_id)?;
+    Ok(Json(run(&link, container, action).await?))
+}
+
+/// The containers of the project, from its server.
+async fn project_containers(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ContainerList>, ApiError> {
+    let project = projects::get_project(&state.db, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let list = server_containers(&state, project.server_id).await?;
+    Ok(Json(of_project(&project.path, list)))
+}
+
+/// Restarts every container of the project, all at once.
+async fn restart_project(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ContainerList>, ApiError> {
+    let project = projects::get_project(&state.db, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let list = server_containers(&state, project.server_id).await?;
+    if !list.docker {
+        return Err(ApiError::code(StatusCode::CONFLICT, "no_docker"));
+    }
+    let own = of_project(&project.path, list).containers;
+    if own.is_empty() {
+        return Err(ApiError::code(StatusCode::CONFLICT, "no_containers"));
+    }
+    let link = projects::connected(&state, project.server_id)?;
+    let restarts = own
+        .into_iter()
+        .map(|c| run(&link, c.id, ContainerAction::Restart));
+    let mut containers = join_all(restarts)
+        .await
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()?;
+    containers.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(Json(ContainerList {
+        docker: true,
+        containers,
+    }))
+}
+
+#[derive(Deserialize)]
+struct LogsQuery {
+    tail: Option<u32>,
+    /// Only lines written after this time (to resume after a gap).
+    since: Option<DateTime<Utc>>,
+}
+
+/// Follows a container's log over a WebSocket (`ContainerLogEvent`s), until
+/// the browser leaves or the log ends.
+async fn logs(
+    State(state): State<AppState>,
+    Path((server_id, container)): Path<(Uuid, String)>,
+    Query(q): Query<LogsQuery>,
+    ws: WebSocketUpgrade,
+) -> Result<Response, ApiError> {
+    let container = valid_container(container)?;
+    let tail = q.tail.unwrap_or(DEFAULT_TAIL).min(MAX_LOG_TAIL);
+    Ok(ws.on_upgrade(move |socket| async move {
+        let request = |stream| AgentRequest::FollowLogs {
+            stream,
+            container,
+            tail,
+            since: q.since,
+        };
+        follow(socket, state.agent(server_id), request).await;
+    }))
+}
+
+// ---------------------------------------------------------------- helpers
+
+fn valid_container(container: String) -> Result<String, ApiError> {
+    if is_container_name(&container) {
+        Ok(container)
+    } else {
+        Err(ApiError::code(StatusCode::NOT_FOUND, "container_not_found"))
+    }
+}
+
+/// The server's containers; none, and `docker: false`, without Docker there.
+async fn server_containers(state: &AppState, server_id: Uuid) -> Result<ContainerList, ApiError> {
+    let link = projects::connected(state, server_id)?;
+    match link
+        .request(AgentRequest::Containers, REQUEST_TIMEOUT)
+        .await
+    {
+        Ok(AgentReply::Error {
+            code: AgentError::NoDocker,
+            message,
+        }) => {
+            tracing::debug!(%server_id, %message, "no Docker on the server");
+            Ok(ContainerList {
+                docker: false,
+                containers: Vec::new(),
+            })
+        }
+        result => match projects::answer(result)? {
+            AgentReply::Containers { containers } => Ok(ContainerList {
+                docker: true,
+                containers,
+            }),
+            other => Err(projects::unexpected(other)),
+        },
+    }
+}
+
+/// Starts, stops or restarts a container; then how it is.
+async fn run(
+    link: &AgentLink,
+    container: String,
+    action: ContainerAction,
+) -> Result<ContainerInfo, ApiError> {
+    let request = AgentRequest::Container { container, action };
+    match link.request(request, ACTION_TIMEOUT).await {
+        Ok(AgentReply::Error {
+            code: AgentError::NotFound,
+            ..
+        }) => Err(ApiError::code(StatusCode::NOT_FOUND, "container_not_found")),
+        result => match projects::answer(result)? {
+            AgentReply::Container { container } => Ok(container),
+            other => Err(projects::unexpected(other)),
+        },
+    }
+}
+
+/// The containers Compose started from the project's folder (`path`, normalized).
+fn of_project(path: &str, list: ContainerList) -> ContainerList {
+    let containers = list
+        .containers
+        .into_iter()
+        .filter(|c| {
+            c.working_dir
+                .as_deref()
+                .and_then(paths::normalize)
+                .is_some_and(|dir| dir == path)
+        })
+        .collect();
+    ContainerList {
+        docker: list.docker,
+        containers,
+    }
+}
+
+/// Why a log could not be followed, from the agent's error.
+fn end_reason(code: AgentError) -> LogsEnd {
+    match code {
+        AgentError::NotFound => LogsEnd::NotFound,
+        AgentError::NoDocker => LogsEnd::NoDocker,
+        AgentError::Busy => LogsEnd::Busy,
+        _ => LogsEnd::Failed,
+    }
+}
+
+/// Stops the log on the agent when its follower is done, however it ends.
+struct Following {
+    link: Arc<AgentLink>,
+    stream: u64,
+}
+
+impl Drop for Following {
+    fn drop(&mut self) {
+        self.link.close_logs(self.stream);
+    }
+}
+
+/// Asks the agent to follow the log (`request` for a stream id), then relays
+/// its lines to the browser.
+async fn follow(
+    mut socket: WebSocket,
+    link: Option<Arc<AgentLink>>,
+    request: impl FnOnce(u64) -> AgentRequest,
+) {
+    let Some(link) = link else {
+        return end(socket, LogsEnd::ServerOffline).await;
+    };
+    let Some((stream, mut feed)) = link.open_logs() else {
+        return end(socket, LogsEnd::Busy).await;
+    };
+    let _following = Following {
+        link: link.clone(),
+        stream,
+    };
+    let reply = tokio::select! {
+        reply = link.request(request(stream), REQUEST_TIMEOUT) => reply,
+        () = left(&mut socket) => return,
+    };
+    match reply {
+        Ok(AgentReply::Following) => {}
+        Ok(AgentReply::Error { code, message }) => {
+            tracing::debug!(%message, "cannot follow a container log");
+            return end(socket, end_reason(code)).await;
+        }
+        Err(RequestError::Disconnected) => return end(socket, LogsEnd::ServerOffline).await,
+        Ok(_) | Err(RequestError::TimedOut) => return end(socket, LogsEnd::Failed).await,
+    }
+    if !send(&mut socket, &ContainerLogEvent::Started).await {
+        return;
+    }
+    loop {
+        tokio::select! {
+            item = feed.recv() => match item {
+                Some(LogFeed::Lines { lines, dropped }) => {
+                    if !send(&mut socket, &ContainerLogEvent::Lines { lines, dropped }).await {
+                        return;
+                    }
+                }
+                Some(LogFeed::Ended(reason)) => return end(socket, reason).await,
+                // The agent disconnected.
+                None => return end(socket, LogsEnd::ServerOffline).await,
+            },
+            () = left(&mut socket) => return,
+        }
+    }
+}
+
+/// Resolves once the browser closed the socket (it sends nothing else).
+async fn left(socket: &mut WebSocket) {
+    while let Some(Ok(message)) = socket.recv().await {
+        if matches!(message, Message::Close(_)) {
+            return;
+        }
+    }
+}
+
+async fn send(socket: &mut WebSocket, event: &ContainerLogEvent) -> bool {
+    let Ok(json) = serde_json::to_string(event) else {
+        return false;
+    };
+    socket.send(Message::Text(json.into())).await.is_ok()
+}
+
+async fn end(mut socket: WebSocket, reason: LogsEnd) {
+    if send(&mut socket, &ContainerLogEvent::Ended { reason }).await {
+        let _ = socket.send(Message::Close(None)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::response::IntoResponse;
+    use hinoko_protocol::{ContainerState, HubMessage};
+    use sqlx::PgPool;
+    use tokio::sync::mpsc;
+
+    use super::*;
+
+    pub(crate) fn container(name: &str, working_dir: Option<&str>) -> ContainerInfo {
+        ContainerInfo {
+            id: format!("{name}-id"),
+            name: name.into(),
+            image: "busybox".into(),
+            state: ContainerState::Running,
+            health: None,
+            exit_code: None,
+            ports: Vec::new(),
+            compose_project: None,
+            compose_service: None,
+            working_dir: working_dir.map(Into::into),
+            restart_count: 0,
+            created_at: DateTime::UNIX_EPOCH,
+            started_at: None,
+            finished_at: None,
+        }
+    }
+
+    /// A state where server `server_id` has an agent answering with `answer`;
+    /// the requests it got are sent to the returned receiver.
+    fn with_agent(
+        db: PgPool,
+        server_id: Uuid,
+        answer: impl Fn(&AgentRequest) -> AgentReply + Send + 'static,
+    ) -> (AppState, mpsc::UnboundedReceiver<AgentRequest>) {
+        let state = AppState::new(db, false);
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let link = Arc::new(AgentLink::new(tx));
+        state.attach_agent(server_id, link.clone());
+        let (seen_tx, seen) = mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            while let Some(message) = rx.recv().await {
+                if let HubMessage::Request { id, request } = message {
+                    let reply = answer(&request);
+                    let _ = seen_tx.send(request);
+                    link.resolve(id, reply);
+                }
+            }
+        });
+        (state, seen)
+    }
+
+    fn lazy_pool() -> PgPool {
+        PgPool::connect_lazy("postgres://invalid@127.0.0.1:1/none").unwrap()
+    }
+
+    fn status(err: ApiError) -> StatusCode {
+        err.into_response().status()
+    }
+
+    #[test]
+    fn a_project_has_the_containers_started_from_its_folder() {
+        let list = ContainerList {
+            docker: true,
+            containers: vec![
+                container("app-web-1", Some("/srv/app")),
+                container("app-db-1", Some("/srv/app/")),
+                container("other-1", Some("/srv/app2")),
+                container("sub-1", Some("/srv/app/deploy")),
+                container("desktop-1", Some("D:\\srv\\app")),
+                container("plain", None),
+            ],
+        };
+        let own = of_project("/srv/app", list);
+        let names: Vec<_> = own.containers.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["app-web-1", "app-db-1"]);
+    }
+
+    #[tokio::test]
+    async fn lists_containers_or_says_there_is_no_docker() {
+        let id = Uuid::new_v4();
+        let (state, _) = with_agent(lazy_pool(), id, |_| AgentReply::Containers {
+            containers: vec![container("web", None)],
+        });
+        let Json(found) = list(State(state), Path(id)).await.unwrap();
+        assert!(found.docker);
+        assert_eq!(found.containers.len(), 1);
+
+        let (state, _) = with_agent(lazy_pool(), id, |_| AgentReply::Error {
+            code: AgentError::NoDocker,
+            message: "no socket".into(),
+        });
+        let Json(none) = list(State(state.clone()), Path(id)).await.unwrap();
+        assert!(!none.docker && none.containers.is_empty());
+
+        let offline = list(State(state), Path(Uuid::new_v4())).await.unwrap_err();
+        assert_eq!(status(offline), StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn acts_on_valid_containers_only() {
+        let id = Uuid::new_v4();
+        let (state, mut seen) = with_agent(lazy_pool(), id, |request| match request {
+            AgentRequest::Container { container, .. } if container == "web" => {
+                AgentReply::Container {
+                    container: super::tests::container("web", None),
+                }
+            }
+            _ => AgentReply::Error {
+                code: AgentError::NotFound,
+                message: "No such container".into(),
+            },
+        });
+        let path = |name: &str| Path((id, name.to_owned(), ContainerAction::Restart));
+        let Json(web) = act(State(state.clone()), path("web")).await.unwrap();
+        assert_eq!(web.name, "web");
+        assert!(matches!(
+            seen.recv().await,
+            Some(AgentRequest::Container {
+                action: ContainerAction::Restart,
+                ..
+            })
+        ));
+        let missing = act(State(state.clone()), path("gone")).await.unwrap_err();
+        assert_eq!(status(missing), StatusCode::NOT_FOUND);
+        // Refused before reaching the agent.
+        let invalid = act(State(state), path("../images")).await.unwrap_err();
+        assert_eq!(status(invalid), StatusCode::NOT_FOUND);
+        seen.recv().await.unwrap();
+        assert!(seen.try_recv().is_err());
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn restarts_the_containers_of_a_project(db: PgPool) {
+        let containers = vec![
+            container("app-web-1", Some("/srv/app")),
+            container("app-db-1", Some("/srv/app")),
+            container("other-1", Some("/srv/other")),
+        ];
+        let server_id = crate::projects::tests::server(&db).await;
+        let (state, mut seen) = with_agent(db.clone(), server_id, move |request| match request {
+            AgentRequest::Containers => AgentReply::Containers {
+                containers: containers.clone(),
+            },
+            AgentRequest::Container { container, .. } => AgentReply::Container {
+                container: super::tests::container(container.trim_end_matches("-id"), None),
+            },
+            _ => AgentReply::Following,
+        });
+        let project = |path: &str| {
+            let (db, path) = (db.clone(), path.to_owned());
+            async move {
+                let id = Uuid::new_v4();
+                sqlx::query("INSERT INTO projects (id, server_id, name, path, state) VALUES ($1, $2, $3, $3, 'ready')")
+                    .bind(id)
+                    .bind(server_id)
+                    .bind(&path)
+                    .execute(&db)
+                    .await
+                    .unwrap();
+                id
+            }
+        };
+        let app = project("/srv/app").await;
+        let Json(own) = project_containers(State(state.clone()), Path(app))
+            .await
+            .unwrap();
+        assert_eq!(own.containers.len(), 2);
+
+        let Json(restarted) = restart_project(State(state.clone()), Path(app))
+            .await
+            .unwrap();
+        let names: Vec<_> = restarted
+            .containers
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect();
+        assert_eq!(names, ["app-db-1", "app-web-1"]);
+        let mut restarts = Vec::new();
+        while let Ok(request) = seen.try_recv() {
+            if let AgentRequest::Container { container, action } = request {
+                assert_eq!(action, ContainerAction::Restart);
+                restarts.push(container);
+            }
+        }
+        restarts.sort();
+        assert_eq!(restarts, ["app-db-1-id", "app-web-1-id"]);
+
+        let empty = project("/srv/empty").await;
+        let refused = restart_project(State(state), Path(empty))
+            .await
+            .unwrap_err();
+        assert_eq!(status(refused), StatusCode::CONFLICT);
+    }
+}

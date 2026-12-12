@@ -13,7 +13,8 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
-    agents, auth, db, deployments, live, me, projects, servers, state::AppState, vpn::Vpn,
+    agents, auth, containers, db, deployments, live, me, projects, servers, state::AppState,
+    vpn::Vpn,
 };
 
 /// Everything but `/auth/*` and `/agent` requires a session.
@@ -26,6 +27,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(projects::router())
         .merge(deployments::router())
         .merge(servers::router())
+        .merge(containers::router())
         .route_layer(middleware::from_fn_with_state(state, auth::require_session));
     Router::new()
         .merge(protected)
@@ -158,6 +160,9 @@ mod tests {
             "/api/projects/00000000-0000-4000-8000-000000000001/deployments",
             "/api/deployments/00000000-0000-4000-8000-000000000001/log",
             "/api/deployments",
+            "/api/servers/00000000-0000-4000-8000-000000000001/containers",
+            "/api/servers/00000000-0000-4000-8000-000000000001/containers/web/logs",
+            "/api/projects/00000000-0000-4000-8000-000000000001/containers",
         ] {
             assert_eq!(
                 status_of("GET", uri).await,
@@ -220,6 +225,14 @@ mod tests {
             ),
             ("POST", "/api/servers/pending/web"),
             ("DELETE", "/api/servers/pending/web"),
+            (
+                "POST",
+                "/api/servers/00000000-0000-4000-8000-000000000001/containers/web/restart",
+            ),
+            (
+                "POST",
+                "/api/projects/00000000-0000-4000-8000-000000000001/restart",
+            ),
         ] {
             assert_eq!(
                 status_of(method, uri).await,
