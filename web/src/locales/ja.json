@@ -696,7 +696,7 @@
     "factHttps": "HTTPS",
     "factCertificate": "証明書",
     "noAddress": "アドレスなし",
-    "moreAddresses": "+{{n}}",
+    "moreAddresses": "+{{count}}",
     "pointsYes": "プロジェクトのサーバーを指しています",
     "pointsNo": "別の場所を指しています",
     "pointsUnknown": "サーバーのアドレス不明",

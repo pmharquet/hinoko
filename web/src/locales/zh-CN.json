@@ -696,7 +696,7 @@
     "factHttps": "HTTPS",
     "factCertificate": "证书",
     "noAddress": "无地址",
-    "moreAddresses": "+{{n}}",
+    "moreAddresses": "+{{count}}",
     "pointsYes": "指向项目所在的服务器",
     "pointsNo": "指向其他地址",
     "pointsUnknown": "服务器地址未知",
