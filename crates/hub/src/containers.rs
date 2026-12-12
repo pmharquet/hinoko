@@ -3,7 +3,10 @@
 //! relays.
 //!
 //! A project's containers are those Compose started from its folder: their
-//! `com.docker.compose.project.working_dir` label is the project's path.
+//! `com.docker.compose.project.working_dir` label is the project's path. The
+//! built-in hinoko project also owns the containers of the Compose project its
+//! own agent runs in (`AppState::own_compose`), since Compose may have run from
+//! another folder than the install.
 //!
 //! A log is followed only from the hub's own pages (`Origin` checked), and
 //! ends within `REVALIDATE_EVERY` of its session being signed out or revoked.
@@ -100,7 +103,13 @@ async fn act(
         ContainerAction::Stop => ActivityKind::ContainerStopped,
         ContainerAction::Restart => ActivityKind::ContainerRestarted,
     };
-    let project = project_at(&state.db, server_id, container.working_dir.as_deref()).await;
+    let project = project_at(
+        &state,
+        server_id,
+        container.working_dir.as_deref(),
+        container.compose_project.as_deref(),
+    )
+    .await;
     let entry = Entry::new(kind)
         .server(server_id)
         .user(user.id)
@@ -118,7 +127,8 @@ async fn project_containers(
         .await?
         .ok_or_else(ApiError::not_found)?;
     let list = server_containers(&state, project.server_id).await?;
-    Ok(Json(of_project(&project.path, list)))
+    let own = own_compose(&state, &project);
+    Ok(Json(of_project(&project.path, own.as_deref(), list)))
 }
 
 /// Restarts every container of the project, all at once.
@@ -134,7 +144,8 @@ async fn restart_project(
     if !list.docker {
         return Err(ApiError::code(StatusCode::CONFLICT, "no_docker"));
     }
-    let own = of_project(&project.path, list).containers;
+    let compose = own_compose(&state, &project);
+    let own = of_project(&project.path, compose.as_deref(), list).containers;
     if own.is_empty() {
         return Err(ApiError::code(StatusCode::CONFLICT, "no_containers"));
     }
@@ -221,7 +232,13 @@ pub async fn auto_restarted(state: &AppState, server_id: Uuid, restarts: Vec<Aut
         else {
             continue;
         };
-        let project = project_at(&state.db, server_id, restart.working_dir.as_deref()).await;
+        let project = project_at(
+            state,
+            server_id,
+            restart.working_dir.as_deref(),
+            restart.compose_project.as_deref(),
+        )
+        .await;
         let entry = Entry::new(ActivityKind::ContainerAutoRestarted)
             .server(server_id)
             .detail("container", &restart.container)
@@ -266,16 +283,69 @@ impl RestartJournal {
 
 // ---------------------------------------------------------------- helpers
 
-/// The project whose folder Compose started the container from, if any.
-async fn project_at(db: &PgPool, server_id: Uuid, working_dir: Option<&str>) -> Option<Uuid> {
-    let dir = paths::normalize(working_dir?)?;
-    sqlx::query_scalar("SELECT id FROM projects WHERE server_id = $1 AND path = $2")
-        .bind(server_id)
-        .bind(dir)
+/// The project a container belongs to, if any: the one whose folder Compose
+/// started it from, else the built-in project for a container of hinoko's own
+/// Compose project.
+async fn project_at(
+    state: &AppState,
+    server_id: Uuid,
+    working_dir: Option<&str>,
+    compose_project: Option<&str>,
+) -> Option<Uuid> {
+    let by_dir = match working_dir.and_then(paths::normalize) {
+        Some(dir) => {
+            query_project(
+                &state.db,
+                "SELECT id FROM projects WHERE server_id = $1 AND path = $2",
+                server_id,
+                Some(dir),
+            )
+            .await
+        }
+        None => None,
+    };
+    if by_dir.is_some() || !is_own_compose(state.own_compose(server_id).as_deref(), compose_project)
+    {
+        return by_dir;
+    }
+    query_project(
+        &state.db,
+        "SELECT id FROM projects WHERE server_id = $1 AND builtin",
+        server_id,
+        None,
+    )
+    .await
+}
+
+async fn query_project(
+    db: &PgPool,
+    sql: &'static str,
+    server_id: Uuid,
+    path: Option<String>,
+) -> Option<Uuid> {
+    let query = sqlx::query_scalar(sql).bind(server_id);
+    let query = match path {
+        Some(path) => query.bind(path),
+        None => query,
+    };
+    query
         .fetch_optional(db)
         .await
         .inspect_err(|err| tracing::warn!(%err, "cannot find a container's project"))
         .ok()
+        .flatten()
+}
+
+/// Whether `compose_project` is the Compose project of hinoko's own containers.
+fn is_own_compose(own: Option<&str>, compose_project: Option<&str>) -> bool {
+    matches!((own, compose_project), (Some(own), Some(name)) if own == name)
+}
+
+/// The Compose project of hinoko's own containers, for the built-in project only.
+fn own_compose(state: &AppState, project: &hinoko_protocol::ProjectSummary) -> Option<String> {
+    project
+        .builtin
+        .then(|| state.own_compose(project.server_id))
         .flatten()
 }
 
@@ -352,8 +422,10 @@ async fn run(
     }
 }
 
-/// The containers Compose started from the project's folder (`path`, normalized).
-fn of_project(path: &str, list: ContainerList) -> ContainerList {
+/// The containers Compose started from the project's folder (`path`,
+/// normalized), plus, for the built-in project, those of hinoko's own Compose
+/// project (`own_compose`).
+fn of_project(path: &str, own_compose: Option<&str>, list: ContainerList) -> ContainerList {
     let containers = list
         .containers
         .into_iter()
@@ -362,6 +434,7 @@ fn of_project(path: &str, list: ContainerList) -> ContainerList {
                 .as_deref()
                 .and_then(paths::normalize)
                 .is_some_and(|dir| dir == path)
+                || is_own_compose(own_compose, c.compose_project.as_deref())
         })
         .collect();
     ContainerList {
@@ -571,9 +644,45 @@ mod tests {
                 container("plain", None),
             ],
         };
-        let own = of_project("/srv/app", list);
+        let own = of_project("/srv/app", None, list);
         let names: Vec<_> = own.containers.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["app-web-1", "app-db-1"]);
+    }
+
+    #[test]
+    fn the_builtin_project_also_has_its_compose_project() {
+        let in_project = |name: &str, dir: &str, project: &str| {
+            let mut c = container(name, Some(dir));
+            c.compose_project = Some(project.into());
+            c
+        };
+        let list = || ContainerList {
+            docker: true,
+            containers: vec![
+                in_project("hinoko-hub-1", "D:\\hinoko", "hinoko"),
+                in_project("hinoko-web-1", "/srv/hinoko-dev", "hinoko"),
+                in_project("blog-1", "/srv/blog", "blog"),
+                container("plain", None),
+            ],
+        };
+        let names = |own: Option<&str>| -> Vec<String> {
+            of_project("/srv/hinoko-dev", own, list())
+                .containers
+                .into_iter()
+                .map(|c| c.name)
+                .collect()
+        };
+        // Built-in project: working dir match or Compose project match.
+        assert_eq!(names(Some("hinoko")), ["hinoko-hub-1", "hinoko-web-1"]);
+        // Another project sharing that Compose project name gets no extra
+        // container (it passes no own Compose project), only its folder's.
+        assert_eq!(names(None), ["hinoko-web-1"]);
+        let other = of_project("/srv/blog", None, list());
+        assert_eq!(other.containers.len(), 1);
+        // Without a recorded name, nothing matches by Compose project.
+        assert!(!is_own_compose(None, Some("hinoko")));
+        assert!(!is_own_compose(Some("hinoko"), None));
+        assert!(is_own_compose(Some("hinoko"), Some("hinoko")));
     }
 
     #[tokio::test]
@@ -634,6 +743,43 @@ mod tests {
         assert_eq!(status(invalid), StatusCode::NOT_FOUND);
         seen.recv().await.unwrap();
         assert!(seen.try_recv().is_err());
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn attributes_own_compose_containers_to_the_builtin_project(db: PgPool) {
+        let server_id = crate::projects::tests::server(&db).await;
+        let (builtin, other) = (Uuid::new_v4(), Uuid::new_v4());
+        for (id, path, is_builtin) in [
+            (builtin, "/srv/hinoko-dev", true),
+            (other, "/srv/blog", false),
+        ] {
+            sqlx::query("INSERT INTO projects (id, server_id, name, path, state, builtin) VALUES ($1, $2, $3, $3, 'ready', $4)")
+                .bind(id)
+                .bind(server_id)
+                .bind(path)
+                .bind(is_builtin)
+                .execute(&db)
+                .await
+                .unwrap();
+        }
+        let state = AppState::new(db, false);
+        let at = |dir: Option<&'static str>, compose: Option<&'static str>| {
+            project_at(&state, server_id, dir, compose)
+        };
+        // Not told yet by the local agent: only the folder counts.
+        assert_eq!(at(Some("/home/dev/hinoko"), Some("hinoko")).await, None);
+        state.set_own_compose(server_id, Some("hinoko".into()));
+        assert_eq!(
+            at(Some("/home/dev/hinoko"), Some("hinoko")).await,
+            Some(builtin)
+        );
+        assert_eq!(at(None, Some("hinoko")).await, Some(builtin));
+        // The folder wins; another Compose project is not hinoko's.
+        assert_eq!(at(Some("/srv/blog"), Some("hinoko")).await, Some(other));
+        assert_eq!(at(Some("/home/dev/blog"), Some("blog")).await, None);
+        state.set_own_compose(server_id, None);
+        assert_eq!(at(None, Some("hinoko")).await, None);
     }
 
     #[sqlx::test]
@@ -727,6 +873,7 @@ mod tests {
         let crash = || AutoRestart {
             container: "app-web-1".into(),
             working_dir: Some("/srv/app".into()),
+            compose_project: None,
             count: 1,
         };
         auto_restarted(&state, server_id, vec![crash()]).await;

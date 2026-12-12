@@ -58,6 +58,8 @@ struct Config {
     docker: Docker,
     /// The hinoko checkout on this server, when this agent runs from it.
     install_dir: Option<String>,
+    /// The Compose project of this agent's own container.
+    compose_project: Option<String>,
     /// Proves to the hub that this agent runs next to it (see `install`).
     local_key: Option<String>,
     /// Restart counts of the containers, across connections.
@@ -81,12 +83,17 @@ async fn main() -> anyhow::Result<()> {
         docker: Docker::new(fs.clone()),
         fs,
         install_dir: None,
+        compose_project: None,
         local_key: install::write_local_key(),
         restarts: Arc::default(),
     };
     config.install_dir = install::detect(&config.fs, &config.docker).await;
     if let Some(dir) = &config.install_dir {
         tracing::info!(%dir, "hinoko installed here");
+    }
+    config.compose_project = install::compose_project(&config.docker).await;
+    if let Some(name) = &config.compose_project {
+        tracing::info!(%name, "hinoko's Compose project");
     }
 
     let mut collector = Collector::new().context("cannot read system information")?;
@@ -127,6 +134,7 @@ async fn run(
 
     let mut hello = collector.hello(config.name.clone());
     hello.install_dir.clone_from(&config.install_dir);
+    hello.compose_project.clone_from(&config.compose_project);
     hello.local_key.clone_from(&config.local_key);
     tracing::info!(name = %hello.name, url = %config.hub_url, "connected to hub");
     tx.send(Message::text(serde_json::to_string(&AgentMessage::Hello(
