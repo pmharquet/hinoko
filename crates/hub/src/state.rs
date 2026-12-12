@@ -52,6 +52,9 @@ pub struct AppState {
     /// volume they share): only that agent's hinoko install becomes the
     /// built-in project.
     pub local_key_file: Option<Arc<std::path::Path>>,
+    /// The Compose project of each connected local agent's own container: its
+    /// containers belong to the built-in project, wherever Compose ran from.
+    pub own_compose: Arc<RwLock<HashMap<Uuid, String>>>,
     /// Automatic container restarts told in the activity journal.
     pub restarts: Arc<crate::containers::RestartJournal>,
 }
@@ -75,6 +78,7 @@ impl AppState {
             sign_in_throttle: Arc::default(),
             trust_proxy: false,
             local_key_file: None,
+            own_compose: Arc::default(),
             restarts: Arc::default(),
         }
     }
@@ -146,7 +150,27 @@ impl AppState {
         let mut agents = self.agents.write().expect("agents lock poisoned");
         if agents.get(&server_id).is_some_and(|l| Arc::ptr_eq(l, link)) {
             agents.remove(&server_id);
+            self.set_own_compose(server_id, None);
         }
+    }
+
+    /// Keeps (or forgets) the Compose project of the local agent's container.
+    pub fn set_own_compose(&self, server_id: Uuid, name: Option<String>) {
+        let mut own = self.own_compose.write().expect("own compose lock poisoned");
+        match name {
+            Some(name) => own.insert(server_id, name),
+            None => own.remove(&server_id),
+        };
+    }
+
+    /// The Compose project of hinoko's own containers on `server_id`, while
+    /// its local agent is connected.
+    pub fn own_compose(&self, server_id: Uuid) -> Option<String> {
+        self.own_compose
+            .read()
+            .expect("own compose lock poisoned")
+            .get(&server_id)
+            .cloned()
     }
 
     /// Keeps what the agent of `server_id` reports about its network.

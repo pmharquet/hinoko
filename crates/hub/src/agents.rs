@@ -54,17 +54,19 @@ pub async fn connect(
 }
 
 async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
-    let (server_id, install_dir) = match wait_hello(&mut socket, &state, &grant).await {
-        Ok(hello) => hello,
-        Err(err) => {
-            tracing::warn!(%err, "agent handshake failed");
-            return;
-        }
-    };
+    let (server_id, install_dir, compose_project) =
+        match wait_hello(&mut socket, &state, &grant).await {
+            Ok(hello) => hello,
+            Err(err) => {
+                tracing::warn!(%err, "agent handshake failed");
+                return;
+            }
+        };
     let (outgoing_tx, mut outgoing) = mpsc::unbounded_channel::<HubMessage>();
     let link = Arc::new(AgentLink::new(outgoing_tx));
     state.attach_agent(server_id, link.clone());
     state.set_online(server_id, true);
+    state.set_own_compose(server_id, compose_project);
     if let Some(path) = install_dir {
         projects::register_builtin(&state, server_id, &path).await;
     }
@@ -174,7 +176,7 @@ async fn wait_hello(
     socket: &mut WebSocket,
     state: &AppState,
     grant: &Grant,
-) -> anyhow::Result<(Uuid, Option<String>)> {
+) -> anyhow::Result<(Uuid, Option<String>, Option<String>)> {
     let first = tokio::time::timeout(Duration::from_secs(10), socket.next())
         .await
         .map_err(|_| anyhow::anyhow!("no hello within 10 s"))?
@@ -191,15 +193,16 @@ async fn wait_hello(
             let server_id = db::upsert_server(&state.db, &grant.server_name, &hello).await?;
             // Only this hub's own agent can make its install the built-in
             // project: another server running hinoko is just another server.
-            let install_dir = if state.is_local_agent(hello.local_key.as_deref()) {
-                hello.install_dir
+            let (install_dir, compose_project) = if state.is_local_agent(hello.local_key.as_deref())
+            {
+                (hello.install_dir, hello.compose_project)
             } else {
                 if hello.install_dir.is_some() {
                     tracing::debug!(server = %grant.server_name, "hinoko install of another machine ignored");
                 }
-                None
+                (None, None)
             };
-            Ok((server_id, install_dir))
+            Ok((server_id, install_dir, compose_project))
         }
         _ => anyhow::bail!("message sent before hello"),
     }
