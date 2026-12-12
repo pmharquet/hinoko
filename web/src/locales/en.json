@@ -1044,5 +1044,9 @@
     "enableNone": "No domain is routed yet: those you add with a port are, as soon as they’re added.",
     "disableTitle": "Disable the reverse proxy on {{name}}?",
     "disableBody": "The <b>hinoko-proxy</b> container is stopped and removed: the domains it serves stop answering. Its certificates stay on the server, in <b>/var/lib/hinoko/proxy</b>, for next time."
+  },
+  "domainProxy": {
+    "published": "Routed to port {{port}} by the server’s <a>reverse proxy</a>.",
+    "notPublished": "Not routed by the server’s <a>reverse proxy</a>. {{reason}}"
   }
 }

@@ -1044,5 +1044,9 @@
     "enableNone": "Noch wird keine Domain weitergeleitet: Domains, die du mit einem Port hinzufügst, werden es sofort.",
     "disableTitle": "Reverse-Proxy auf {{name}} deaktivieren?",
     "disableBody": "Der Container <b>hinoko-proxy</b> wird gestoppt und entfernt: Die Domains, die er bereitstellt, antworten nicht mehr. Seine Zertifikate bleiben für das nächste Mal auf dem Server, in <b>/var/lib/hinoko/proxy</b>."
+  },
+  "domainProxy": {
+    "published": "Vom <a>Reverse-Proxy</a> des Servers an Port {{port}} weitergeleitet.",
+    "notPublished": "Nicht vom <a>Reverse-Proxy</a> des Servers weitergeleitet. {{reason}}"
   }
 }

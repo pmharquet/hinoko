@@ -1044,5 +1044,9 @@
     "enableNone": "Nenhum domínio é roteado ainda: os que você adicionar com uma porta passam a ser assim que forem adicionados.",
     "disableTitle": "Desativar o proxy reverso em {{name}}?",
     "disableBody": "O contêiner <b>hinoko-proxy</b> é parado e removido: os domínios que ele serve param de responder. Os certificados ficam no servidor, em <b>/var/lib/hinoko/proxy</b>, para a próxima vez."
+  },
+  "domainProxy": {
+    "published": "Roteado para a porta {{port}} pelo <a>proxy reverso</a> do servidor.",
+    "notPublished": "Não roteado pelo <a>proxy reverso</a> do servidor. {{reason}}"
   }
 }

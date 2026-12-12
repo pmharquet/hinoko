@@ -1012,5 +1012,9 @@
     "enableNone": "目前还没有域名被路由：你添加的带端口的域名会在添加后立即被路由。",
     "disableTitle": "要在 {{name}} 上停用反向代理吗？",
     "disableBody": "<b>hinoko-proxy</b> 容器会被停止并删除：它提供服务的域名将不再响应。证书会保留在服务器的 <b>/var/lib/hinoko/proxy</b> 中，供下次使用。"
+  },
+  "domainProxy": {
+    "published": "由服务器的<a>反向代理</a>路由到端口 {{port}}。",
+    "notPublished": "未由服务器的<a>反向代理</a>路由。{{reason}}"
   }
 }

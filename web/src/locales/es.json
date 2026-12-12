@@ -1044,5 +1044,9 @@
     "enableNone": "Aún no se enruta ningún dominio: los que añadas con un puerto se enrutarán en cuanto los añadas.",
     "disableTitle": "¿Desactivar el proxy inverso en {{name}}?",
     "disableBody": "El contenedor <b>hinoko-proxy</b> se detiene y se elimina: los dominios que sirve dejan de responder. Sus certificados se quedan en el servidor, en <b>/var/lib/hinoko/proxy</b>, para la próxima vez."
+  },
+  "domainProxy": {
+    "published": "El <a>proxy inverso</a> del servidor lo enruta al puerto {{port}}.",
+    "notPublished": "El <a>proxy inverso</a> del servidor no lo enruta. {{reason}}"
   }
 }

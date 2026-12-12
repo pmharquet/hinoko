@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router'
+import { Network } from 'lucide-react'
 import { Trans, useTranslation } from 'react-i18next'
 import { useProjects } from '../api/projects'
 import type { DomainOverlap, DomainSummary } from '../api/types'
@@ -116,6 +117,35 @@ function ProjectLink({ projectId, children }: { projectId: string; children?: Re
     <Link to="/projets/$projectId" params={{ projectId }} className="underline decoration-dotted underline-offset-2 hover:text-braise">
       {children}
     </Link>
+  )
+}
+
+/** Whether the reverse proxy of the project's server routes the domain, or why not; nothing while that proxy is disabled. */
+export function DomainProxy({ domain }: { domain: DomainSummary }) {
+  const { t } = useTranslation()
+  const { data: projects = [] } = useProjects()
+  if (!domain.proxy) return null
+  const serverId = projects.find((p) => p.id === domain.project_id)?.server_id
+  const link = serverId ? (
+    <Link to="/serveurs/$serverId" params={{ serverId }} className="underline decoration-dotted underline-offset-2 hover:text-braise" />
+  ) : (
+    <span />
+  )
+  return (
+    <p className="flex items-start gap-2 text-[11.5px] text-muted">
+      <Network className="mt-[2px] size-[12px] shrink-0" aria-hidden="true" />
+      <span>
+        {domain.proxy === 'published' ? (
+          <Trans i18nKey="domainProxy.published" values={{ port: domain.port ?? '' }} components={{ a: link }} />
+        ) : (
+          <Trans
+            i18nKey="domainProxy.notPublished"
+            values={{ reason: t(`proxy.publication.${domain.proxy}`, { port: domain.port ?? '' }) }}
+            components={{ a: link }}
+          />
+        )}
+      </span>
+    </p>
   )
 }
 

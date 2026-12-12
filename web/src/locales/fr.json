@@ -1044,5 +1044,9 @@
     "enableNone": "Aucun domaine n’est encore routé\u00a0: ceux que tu ajoutes avec un port le sont dès leur ajout.",
     "disableTitle": "Désactiver le proxy inverse sur {{name}}\u00a0?",
     "disableBody": "Le conteneur <b>hinoko-proxy</b> est arrêté et supprimé\u00a0: les domaines qu’il sert ne répondent plus. Ses certificats restent sur le serveur, dans <b>/var/lib/hinoko/proxy</b>, pour la prochaine fois."
+  },
+  "domainProxy": {
+    "published": "Routé vers le port {{port}} par le <a>proxy inverse</a> du serveur.",
+    "notPublished": "Non routé par le <a>proxy inverse</a> du serveur. {{reason}}"
   }
 }
