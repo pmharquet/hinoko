@@ -10,8 +10,8 @@
 //! the whole configuration at once (`POST /load`). Caddy saves the last one
 //! it loaded and resumes it when the server restarts, without the agent.
 //!
-//! Each name routed gets its certificate from Let's Encrypt (or ZeroSSL), no
-//! account email; a name under a wildcard gets its own when first asked for
+//! Each name routed gets its certificate from Caddy's default ACME issuers
+//! (Let's Encrypt), no account email; a name under a wildcard gets its own when first asked for
 //! (on-demand), once Caddy's own loopback endpoint says it is declared.
 //! Requests for any other name get no answer, and no response says what
 //! answered (no `Server` header).
