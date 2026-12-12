@@ -831,12 +831,16 @@ mod tests {
     }
 
     /// Against a real Docker: `HINOKO_TEST_CONTAINER` names a running
-    /// container that logs a line a second; it is restarted.
+    /// container that logs a line a second; it is restarted. Passes without it
+    /// (the CI runs the ignored tests for the database ones).
     #[cfg(unix)]
     #[tokio::test]
     #[ignore = "needs Docker and HINOKO_TEST_CONTAINER"]
     async fn drives_a_real_docker() {
-        let name = std::env::var("HINOKO_TEST_CONTAINER").unwrap();
+        let Ok(name) = std::env::var("HINOKO_TEST_CONTAINER") else {
+            eprintln!("HINOKO_TEST_CONTAINER is not set: skipped");
+            return;
+        };
         let docker = Docker::new(HostFs::new("/".into()));
         let listed = docker.list().await.unwrap();
         let before = listed.iter().find(|c| c.name == name).expect("listed");
