@@ -171,7 +171,10 @@
       "member_removed": "Membre retiré",
       "workspace_renamed": "Espace de travail renommé",
       "session_revoked": "Session déconnectée",
-      "sign_ins_throttled": "Connexions bloquées"
+      "sign_ins_throttled": "Connexions bloquées",
+      "domain_down": "Domaine hors service",
+      "domain_up": "Domaine de nouveau joignable",
+      "domain_cert_expiring": "Certificat bientôt expiré"
     },
     "detail": {
       "target": "vers {{target}}",
@@ -452,7 +455,10 @@
     "deploy_running": "Un déploiement de ce projet est déjà en cours.",
     "nothing_to_deploy": "Ce projet n’a pas encore de commandes de déploiement.",
     "project_unavailable": "Le projet n’est pas sur son serveur en ce moment.",
-    "invalid_commands": "Chaque commande tient sur une ligne, 2 000 caractères au plus, et 30 commandes au maximum."
+    "invalid_commands": "Chaque commande tient sur une ligne, 2 000 caractères au plus, et 30 commandes au maximum.",
+    "invalid_domain": "Saisissez un nom de domaine public comme exemple.fr, sans https:// ni chemin.",
+    "domain_taken": "Ce domaine est déjà utilisé par un projet.",
+    "too_many_domains": "Un projet peut avoir 20 domaines au maximum."
   },
   "addServer": {
     "title": "Ajouter un serveur",
@@ -619,5 +625,73 @@
         "body": "L’adresse d’un client est lue dans X-Forwarded-For pour limiter les connexions échouées (HINOKO_TRUST_PROXY). Uniquement pour un hub joignable seulement par un proxy inverse."
       }
     }
+  },
+  "domainStatus": {
+    "pending": "Pas encore vérifié",
+    "ok": "Joignable",
+    "attention": "À surveiller",
+    "down": "Hors service"
+  },
+  "domainProblem": {
+    "dns_not_found": "Le nom ne correspond à aucune adresse.",
+    "dns_timeout": "La résolution DNS a expiré.",
+    "dns_failed": "La résolution DNS a échoué.",
+    "connect_failed": "Le port 443 est inaccessible\u00a0: connexion refusée ou aucune route.",
+    "connect_timeout": "La connexion au port 443 a expiré.",
+    "tls_failed": "La négociation TLS a échoué.",
+    "cert_invalid": "Le certificat n’est pas valide\u00a0: expiré, émis pour un autre nom ou non approuvé.",
+    "request_timeout": "Le site n’a pas répondu à temps.",
+    "request_failed": "La réponse du site n’a pas pu être lue.",
+    "server_error": "Le site a répondu par une erreur serveur (5xx).",
+    "not_pointing_to_server": "Le nom pointe ailleurs que vers le serveur du projet.",
+    "cert_expiring": "Le certificat expire dans moins de 14 jours."
+  },
+  "domains": {
+    "title": "Domaines",
+    "none": "Aucun domaine pour l’instant. Ajoutez l’adresse à laquelle ce projet est joignable.",
+    "hostname": "Nom de domaine",
+    "placeholder": "exemple.fr",
+    "add": "Ajouter",
+    "adding": "Vérification…",
+    "primary": "Principal",
+    "makePrimary": "Définir comme principal",
+    "makePrimaryNamed": "Définir {{name}} comme domaine principal",
+    "recheck": "Vérifier maintenant",
+    "recheckNamed": "Vérifier {{name}} maintenant",
+    "remove": "Retirer",
+    "removeNamed": "Retirer {{name}}",
+    "removeTitle": "Retirer le domaine",
+    "removeBody": "Arrêter de vérifier <b>{{name}}</b>\u00a0? Rien ne change sur le serveur.",
+    "removeConfirm": "Retirer",
+    "checkedAgo": "Vérifié {{ago}}",
+    "notChecked": "Pas encore vérifié.",
+    "factDns": "DNS",
+    "factServer": "Serveur",
+    "factHttps": "HTTPS",
+    "factCertificate": "Certificat",
+    "noAddress": "Aucune adresse",
+    "moreAddresses": "+{{n}}",
+    "pointsYes": "Pointe vers le serveur du projet",
+    "pointsNo": "Pointe ailleurs",
+    "pointsUnknown": "Adresse du serveur inconnue",
+    "http": "HTTP {{code}} · {{ms}} ms",
+    "noAnswer": "Aucune réponse",
+    "certDetail": "{{issuer}}, jusqu’au {{date}}"
+  },
+  "network": {
+    "noDomains": "Aucun domaine pour l’instant. Ajoutez-les depuis la page d’un projet.",
+    "servers": "Serveurs",
+    "noServers": "Aucun serveur pour l’instant.",
+    "updatedAgo": "Mis à jour {{ago}}",
+    "noFacts": "Ce serveur n’a pas encore transmis son réseau.",
+    "addresses": "Adresses",
+    "noAddresses": "Aucune adresse transmise.",
+    "otherInterface": "autre",
+    "listening": "Ports en écoute",
+    "noPorts": "Aucun port en écoute.",
+    "port": "Port",
+    "protocol": "Protocole",
+    "address": "Adresse",
+    "process": "Processus"
   }
 }

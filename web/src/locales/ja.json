@@ -166,7 +166,10 @@
       "member_removed": "メンバーを削除しました",
       "workspace_renamed": "ワークスペース名を変更しました",
       "session_revoked": "セッションを終了",
-      "sign_ins_throttled": "サインインをブロック"
+      "sign_ins_throttled": "サインインをブロック",
+      "domain_down": "ドメインが停止",
+      "domain_up": "ドメインが復旧",
+      "domain_cert_expiring": "証明書の期限が間近"
     },
     "detail": {
       "target": "{{target}} へ",
@@ -444,7 +447,10 @@
     "deploy_running": "このプロジェクトのデプロイはすでに実行中です。",
     "nothing_to_deploy": "このプロジェクトにはまだデプロイ用のコマンドがありません。",
     "project_unavailable": "プロジェクトは現在サーバー上にありません。",
-    "invalid_commands": "各コマンドは 1 行、2,000 文字以内で、最大 30 件までです。"
+    "invalid_commands": "各コマンドは 1 行、2,000 文字以内で、最大 30 件までです。",
+    "invalid_domain": "example.com のような公開ドメイン名を入力してください。https:// やパスは付けません。",
+    "domain_taken": "このドメインはすでにプロジェクトで使われています。",
+    "too_many_domains": "1 つのプロジェクトに追加できるドメインは最大 20 件です。"
   },
   "addServer": {
     "title": "サーバーを追加",
@@ -604,5 +610,73 @@
         "body": "サインイン失敗を制限するため、クライアントのアドレスを X-Forwarded-For から読み取ります（HINOKO_TRUST_PROXY）。リバースプロキシ経由でしか到達できないハブでのみ使用します。"
       }
     }
+  },
+  "domainStatus": {
+    "pending": "未確認",
+    "ok": "到達可能",
+    "attention": "要確認",
+    "down": "停止中"
+  },
+  "domainProblem": {
+    "dns_not_found": "この名前はどのアドレスにも解決されません。",
+    "dns_timeout": "DNS の問い合わせがタイムアウトしました。",
+    "dns_failed": "DNS の問い合わせに失敗しました。",
+    "connect_failed": "443 番ポートに接続できません。接続が拒否されたか、経路がありません。",
+    "connect_timeout": "443 番ポートへの接続がタイムアウトしました。",
+    "tls_failed": "TLS ハンドシェイクに失敗しました。",
+    "cert_invalid": "証明書が無効です。期限切れ、別のドメイン向け、または信頼されていません。",
+    "request_timeout": "サイトが時間内に応答しませんでした。",
+    "request_failed": "サイトの応答を読み取れませんでした。",
+    "server_error": "サイトがサーバーエラー（5xx）を返しました。",
+    "not_pointing_to_server": "この名前はプロジェクトのサーバー以外を指しています。",
+    "cert_expiring": "証明書の有効期限まで 14 日を切っています。"
+  },
+  "domains": {
+    "title": "ドメイン",
+    "none": "ドメインはまだありません。このプロジェクトにアクセスするアドレスを追加してください。",
+    "hostname": "ドメイン名",
+    "placeholder": "example.com",
+    "add": "追加",
+    "adding": "確認中…",
+    "primary": "プライマリ",
+    "makePrimary": "プライマリにする",
+    "makePrimaryNamed": "{{name}} をプライマリドメインにする",
+    "recheck": "今すぐ確認",
+    "recheckNamed": "{{name}} を今すぐ確認",
+    "remove": "削除",
+    "removeNamed": "{{name}} を削除",
+    "removeTitle": "ドメインを削除",
+    "removeBody": "<b>{{name}}</b> の確認をやめますか？サーバー側は何も変わりません。",
+    "removeConfirm": "削除",
+    "checkedAgo": "{{ago}}に確認",
+    "notChecked": "未確認です。",
+    "factDns": "DNS",
+    "factServer": "サーバー",
+    "factHttps": "HTTPS",
+    "factCertificate": "証明書",
+    "noAddress": "アドレスなし",
+    "moreAddresses": "+{{n}}",
+    "pointsYes": "プロジェクトのサーバーを指しています",
+    "pointsNo": "別の場所を指しています",
+    "pointsUnknown": "サーバーのアドレス不明",
+    "http": "HTTP {{code}} · {{ms}} ms",
+    "noAnswer": "応答なし",
+    "certDetail": "{{issuer}}、{{date}} まで"
+  },
+  "network": {
+    "noDomains": "ドメインはまだありません。プロジェクトのページから追加してください。",
+    "servers": "サーバー",
+    "noServers": "サーバーはまだありません。",
+    "updatedAgo": "{{ago}}に更新",
+    "noFacts": "このサーバーはまだネットワーク情報を報告していません。",
+    "addresses": "アドレス",
+    "noAddresses": "報告されたアドレスはありません。",
+    "otherInterface": "その他",
+    "listening": "待ち受けポート",
+    "noPorts": "待ち受けポートが見つかりません。",
+    "port": "ポート",
+    "protocol": "プロトコル",
+    "address": "アドレス",
+    "process": "プロセス"
   }
 }

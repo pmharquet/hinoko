@@ -171,7 +171,10 @@
       "member_removed": "Membro removido",
       "workspace_renamed": "Espaço de trabalho renomeado",
       "session_revoked": "Sessão encerrada",
-      "sign_ins_throttled": "Logins bloqueados"
+      "sign_ins_throttled": "Logins bloqueados",
+      "domain_down": "Domínio fora do ar",
+      "domain_up": "Domínio de volta",
+      "domain_cert_expiring": "Certificado perto de expirar"
     },
     "detail": {
       "target": "para {{target}}",
@@ -452,7 +455,10 @@
     "deploy_running": "Já há uma implantação deste projeto em andamento.",
     "nothing_to_deploy": "Este projeto ainda não tem comandos de implantação.",
     "project_unavailable": "O projeto não está no servidor no momento.",
-    "invalid_commands": "Cada comando cabe em uma linha, com até 2.000 caracteres, e no máximo 30 comandos."
+    "invalid_commands": "Cada comando cabe em uma linha, com até 2.000 caracteres, e no máximo 30 comandos.",
+    "invalid_domain": "Digite um nome de domínio público como exemplo.com.br, sem https:// nem caminho.",
+    "domain_taken": "Este domínio já é usado por um projeto.",
+    "too_many_domains": "Um projeto pode ter no máximo 20 domínios."
   },
   "addServer": {
     "title": "Adicionar servidor",
@@ -619,5 +625,73 @@
         "body": "O endereço de um cliente é lido de X-Forwarded-For para limitar logins com falha (HINOKO_TRUST_PROXY). Somente para um hub acessível apenas por um proxy reverso."
       }
     }
+  },
+  "domainStatus": {
+    "pending": "Ainda não verificado",
+    "ok": "Acessível",
+    "attention": "Requer atenção",
+    "down": "Fora do ar"
+  },
+  "domainProblem": {
+    "dns_not_found": "O nome não resolve para nenhum endereço.",
+    "dns_timeout": "A consulta DNS expirou.",
+    "dns_failed": "A consulta DNS falhou.",
+    "connect_failed": "A porta 443 está inacessível: conexão recusada ou sem rota.",
+    "connect_timeout": "A conexão com a porta 443 expirou.",
+    "tls_failed": "O handshake TLS falhou.",
+    "cert_invalid": "O certificado não é válido: expirado, emitido para outro nome ou não confiável.",
+    "request_timeout": "O site não respondeu a tempo.",
+    "request_failed": "Não foi possível ler a resposta do site.",
+    "server_error": "O site respondeu com um erro de servidor (5xx).",
+    "not_pointing_to_server": "O nome aponta para um lugar diferente do servidor do projeto.",
+    "cert_expiring": "O certificado expira em menos de 14 dias."
+  },
+  "domains": {
+    "title": "Domínios",
+    "none": "Nenhum domínio ainda. Adicione o endereço em que este projeto é acessado.",
+    "hostname": "Nome de domínio",
+    "placeholder": "exemplo.com.br",
+    "add": "Adicionar",
+    "adding": "Verificando…",
+    "primary": "Principal",
+    "makePrimary": "Tornar principal",
+    "makePrimaryNamed": "Tornar {{name}} o domínio principal",
+    "recheck": "Verificar agora",
+    "recheckNamed": "Verificar {{name}} agora",
+    "remove": "Remover",
+    "removeNamed": "Remover {{name}}",
+    "removeTitle": "Remover o domínio",
+    "removeBody": "Parar de verificar <b>{{name}}</b>? Nada muda no servidor.",
+    "removeConfirm": "Remover",
+    "checkedAgo": "Verificado {{ago}}",
+    "notChecked": "Ainda não verificado.",
+    "factDns": "DNS",
+    "factServer": "Servidor",
+    "factHttps": "HTTPS",
+    "factCertificate": "Certificado",
+    "noAddress": "Sem endereço",
+    "moreAddresses": "+{{n}}",
+    "pointsYes": "Aponta para o servidor do projeto",
+    "pointsNo": "Aponta para outro lugar",
+    "pointsUnknown": "Endereço do servidor desconhecido",
+    "http": "HTTP {{code}} · {{ms}} ms",
+    "noAnswer": "Sem resposta",
+    "certDetail": "{{issuer}}, até {{date}}"
+  },
+  "network": {
+    "noDomains": "Nenhum domínio ainda. Adicione-os na página de um projeto.",
+    "servers": "Servidores",
+    "noServers": "Nenhum servidor ainda.",
+    "updatedAgo": "Atualizado {{ago}}",
+    "noFacts": "Este servidor ainda não informou sua rede.",
+    "addresses": "Endereços",
+    "noAddresses": "Nenhum endereço informado.",
+    "otherInterface": "outra",
+    "listening": "Portas em escuta",
+    "noPorts": "Nenhuma porta em escuta encontrada.",
+    "port": "Porta",
+    "protocol": "Protocolo",
+    "address": "Endereço",
+    "process": "Processo"
   }
 }

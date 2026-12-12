@@ -5,6 +5,7 @@ import { AuthGate } from './components/AuthGate'
 import { ALL_NAV_ITEMS } from './components/nav'
 import { ActivityPage } from './pages/ActivityPage'
 import { DeploymentsPage } from './pages/DeploymentsPage'
+import { NetworkPage } from './pages/NetworkPage'
 import { OverviewPage } from './pages/OverviewPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
 import { ProfilePage } from './pages/ProfilePage'
@@ -76,6 +77,12 @@ const deploymentsRoute = createRoute({
   component: DeploymentsPage,
 })
 
+const networkRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'reseau',
+  component: NetworkPage,
+})
+
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'parametres',
@@ -109,6 +116,7 @@ export const router = createRouter({
     projectsRoute,
     projectRoute,
     deploymentsRoute,
+    networkRoute,
     activityRoute,
     settingsRoute,
     sectionRoute,

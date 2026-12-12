@@ -14,6 +14,8 @@ mod deploy;
 mod files;
 mod git;
 mod install;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod network;
 mod projects;
 mod stack;
 
@@ -29,6 +31,8 @@ use tracing_subscriber::EnvFilter;
 use crate::{collector::Collector, files::HostFs, projects::Watchlist};
 
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
+/// Interval between two reads of the host's network.
+const NETWORK_EVERY: Duration = Duration::from_secs(30);
 
 struct Config {
     hub_url: String,
@@ -123,6 +127,11 @@ async fn run(
         }))
     };
 
+    let _network = {
+        let (root, out) = (config.fs.root().to_path_buf(), out.clone());
+        AbortOnDrop(tokio::spawn(async move { report_network(root, out).await }))
+    };
+
     let mut tick = tokio::time::interval(Duration::from_secs(SAMPLE_INTERVAL_SECS));
     tick.tick().await; // CPU usage needs two refreshes; skip the instant first tick.
     let result = loop {
@@ -153,6 +162,23 @@ async fn run(
     };
     drop(scanner);
     result
+}
+
+/// Sends the host's network facts now, then whenever they change.
+async fn report_network(root: PathBuf, out: mpsc::UnboundedSender<AgentMessage>) {
+    let mut last = None;
+    let mut tick = tokio::time::interval(NETWORK_EVERY);
+    loop {
+        tick.tick().await;
+        let dir = root.clone();
+        let Ok(facts) = tokio::task::spawn_blocking(move || network::collect(&dir)).await else {
+            continue;
+        };
+        if last.as_ref() != Some(&facts) {
+            let _ = out.send(AgentMessage::Network(facts.clone()));
+            last = Some(facts);
+        }
+    }
 }
 
 /// Stops a task when its connection ends.

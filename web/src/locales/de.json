@@ -171,7 +171,10 @@
       "member_removed": "Mitglied entfernt",
       "workspace_renamed": "Arbeitsbereich umbenannt",
       "session_revoked": "Sitzung beendet",
-      "sign_ins_throttled": "Anmeldungen blockiert"
+      "sign_ins_throttled": "Anmeldungen blockiert",
+      "domain_down": "Domain nicht erreichbar",
+      "domain_up": "Domain wieder erreichbar",
+      "domain_cert_expiring": "Zertifikat läuft bald ab"
     },
     "detail": {
       "target": "auf {{target}}",
@@ -452,7 +455,10 @@
     "deploy_running": "Für dieses Projekt läuft bereits eine Bereitstellung.",
     "nothing_to_deploy": "Dieses Projekt hat noch keine Bereitstellungsbefehle.",
     "project_unavailable": "Das Projekt ist gerade nicht auf seinem Server.",
-    "invalid_commands": "Jeder Befehl passt in eine Zeile, höchstens 2.000 Zeichen und höchstens 30 Befehle."
+    "invalid_commands": "Jeder Befehl passt in eine Zeile, höchstens 2.000 Zeichen und höchstens 30 Befehle.",
+    "invalid_domain": "Gib einen öffentlichen Domainnamen wie beispiel.de ein, ohne https:// und ohne Pfad.",
+    "domain_taken": "Diese Domain wird bereits von einem Projekt verwendet.",
+    "too_many_domains": "Ein Projekt kann höchstens 20 Domains haben."
   },
   "addServer": {
     "title": "Server hinzufügen",
@@ -619,5 +625,73 @@
         "body": "Die Adresse eines Clients wird aus X-Forwarded-For gelesen, um fehlgeschlagene Anmeldungen zu begrenzen (HINOKO_TRUST_PROXY). Nur für einen Hub, der ausschließlich über einen Reverse-Proxy erreichbar ist."
       }
     }
+  },
+  "domainStatus": {
+    "pending": "Noch nicht geprüft",
+    "ok": "Erreichbar",
+    "attention": "Prüfen",
+    "down": "Nicht erreichbar"
+  },
+  "domainProblem": {
+    "dns_not_found": "Der Name wird in keine Adresse aufgelöst.",
+    "dns_timeout": "Die DNS-Abfrage ist abgelaufen.",
+    "dns_failed": "Die DNS-Abfrage ist fehlgeschlagen.",
+    "connect_failed": "Port 443 ist nicht erreichbar: Verbindung abgelehnt oder keine Route.",
+    "connect_timeout": "Die Verbindung zu Port 443 ist abgelaufen.",
+    "tls_failed": "Der TLS-Handshake ist fehlgeschlagen.",
+    "cert_invalid": "Das Zertifikat ist ungültig: abgelaufen, für einen anderen Namen ausgestellt oder nicht vertrauenswürdig.",
+    "request_timeout": "Die Website hat nicht rechtzeitig geantwortet.",
+    "request_failed": "Die Antwort der Website konnte nicht gelesen werden.",
+    "server_error": "Die Website hat mit einem Serverfehler (5xx) geantwortet.",
+    "not_pointing_to_server": "Der Name zeigt nicht auf den Server des Projekts.",
+    "cert_expiring": "Das Zertifikat läuft in weniger als 14 Tagen ab."
+  },
+  "domains": {
+    "title": "Domains",
+    "none": "Noch keine Domain. Füge die Adresse hinzu, unter der dieses Projekt erreichbar ist.",
+    "hostname": "Domainname",
+    "placeholder": "beispiel.de",
+    "add": "Hinzufügen",
+    "adding": "Wird geprüft…",
+    "primary": "Primär",
+    "makePrimary": "Als primär festlegen",
+    "makePrimaryNamed": "{{name}} als primäre Domain festlegen",
+    "recheck": "Jetzt prüfen",
+    "recheckNamed": "{{name}} jetzt prüfen",
+    "remove": "Entfernen",
+    "removeNamed": "{{name}} entfernen",
+    "removeTitle": "Domain entfernen",
+    "removeBody": "<b>{{name}}</b> nicht mehr prüfen? Auf dem Server ändert sich nichts.",
+    "removeConfirm": "Entfernen",
+    "checkedAgo": "Geprüft {{ago}}",
+    "notChecked": "Noch nicht geprüft.",
+    "factDns": "DNS",
+    "factServer": "Server",
+    "factHttps": "HTTPS",
+    "factCertificate": "Zertifikat",
+    "noAddress": "Keine Adresse",
+    "moreAddresses": "+{{n}}",
+    "pointsYes": "Zeigt auf den Server des Projekts",
+    "pointsNo": "Zeigt woandershin",
+    "pointsUnknown": "Serveradresse unbekannt",
+    "http": "HTTP {{code}} · {{ms}} ms",
+    "noAnswer": "Keine Antwort",
+    "certDetail": "{{issuer}}, bis {{date}}"
+  },
+  "network": {
+    "noDomains": "Noch keine Domain. Füge sie auf der Seite eines Projekts hinzu.",
+    "servers": "Server",
+    "noServers": "Noch keine Server.",
+    "updatedAgo": "Aktualisiert {{ago}}",
+    "noFacts": "Dieser Server hat sein Netzwerk noch nicht gemeldet.",
+    "addresses": "Adressen",
+    "noAddresses": "Keine Adresse gemeldet.",
+    "otherInterface": "andere",
+    "listening": "Lauschende Ports",
+    "noPorts": "Kein lauschender Port gefunden.",
+    "port": "Port",
+    "protocol": "Protokoll",
+    "address": "Adresse",
+    "process": "Prozess"
   }
 }

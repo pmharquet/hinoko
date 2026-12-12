@@ -13,8 +13,8 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
-    activity, agents, auth, db, deployments, live, me, projects, security, servers, settings,
-    state::AppState, users, vpn::Vpn,
+    activity, agents, auth, db, deployments, domains, live, me, projects, security, servers,
+    settings, state::AppState, users, vpn::Vpn,
 };
 
 /// Everything but `/auth/*` and `/agent` requires a session.
@@ -29,6 +29,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(projects::router())
         .merge(deployments::router())
         .merge(servers::router())
+        .merge(domains::router())
         .merge(settings::router())
         .merge(users::router())
         .route_layer(middleware::from_fn_with_state(state, auth::require_session));
@@ -163,6 +164,8 @@ mod tests {
             "/api/projects/00000000-0000-4000-8000-000000000001/deployments",
             "/api/deployments/00000000-0000-4000-8000-000000000001/log",
             "/api/deployments",
+            "/api/domains",
+            "/api/network",
             "/api/settings",
             "/api/settings/about",
             "/api/users",
@@ -215,6 +218,22 @@ mod tests {
             (
                 "POST",
                 "/api/projects/00000000-0000-4000-8000-000000000001/checkout",
+            ),
+            (
+                "POST",
+                "/api/projects/00000000-0000-4000-8000-000000000001/domains",
+            ),
+            (
+                "DELETE",
+                "/api/domains/00000000-0000-4000-8000-000000000001",
+            ),
+            (
+                "PUT",
+                "/api/domains/00000000-0000-4000-8000-000000000001/primary",
+            ),
+            (
+                "POST",
+                "/api/domains/00000000-0000-4000-8000-000000000001/check",
             ),
             ("PATCH", "/api/settings"),
             ("POST", "/api/users"),

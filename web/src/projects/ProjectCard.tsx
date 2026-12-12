@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
+import { useDomains } from '../api/domains'
 import type { ProjectSummary, ServerSummary } from '../api/types'
 import { Panel } from '../components/Panel'
 import { StatusPill } from '../components/StatusPill'
@@ -25,7 +26,11 @@ export function ProjectCard({
   const format = useFormat()
   const { status, tone } = projectStatus(project, server)
   const head = project.repo?.head
-  const subtitle = showServer && server ? `${server.name} · ${project.path}` : project.path
+  const { data: domains } = useDomains()
+  // The project's primary domain, as on the mock-up; its path when it has none.
+  const domain = domains?.find((d) => d.project_id === project.id && d.primary)?.hostname
+  const place = domain ?? project.path
+  const subtitle = showServer && server ? `${server.name} · ${place}` : place
 
   return (
     <Panel className="relative flex min-w-0 flex-col gap-[17px] p-[18px] transition-colors duration-300 focus-within:border-[#3a3340] hover:border-[#3a3340]">
@@ -40,7 +45,7 @@ export function ProjectCard({
           >
             {project.name}
           </Link>
-          <p className="truncate text-[11px] text-muted" title={subtitle}>
+          <p className="truncate text-[11px] text-muted" title={domain ? `${subtitle} (${project.path})` : subtitle}>
             {subtitle}
           </p>
         </div>

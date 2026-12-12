@@ -171,7 +171,10 @@
       "member_removed": "Miembro quitado",
       "workspace_renamed": "Espacio de trabajo renombrado",
       "session_revoked": "Sesión cerrada",
-      "sign_ins_throttled": "Inicios de sesión bloqueados"
+      "sign_ins_throttled": "Inicios de sesión bloqueados",
+      "domain_down": "Dominio caído",
+      "domain_up": "Dominio de nuevo accesible",
+      "domain_cert_expiring": "Certificado a punto de caducar"
     },
     "detail": {
       "target": "a {{target}}",
@@ -452,7 +455,10 @@
     "deploy_running": "Ya hay un despliegue de este proyecto en curso.",
     "nothing_to_deploy": "Este proyecto aún no tiene comandos de despliegue.",
     "project_unavailable": "El proyecto no está en su servidor en este momento.",
-    "invalid_commands": "Cada comando ocupa una línea, como máximo 2000 caracteres, y 30 comandos como máximo."
+    "invalid_commands": "Cada comando ocupa una línea, como máximo 2000 caracteres, y 30 comandos como máximo.",
+    "invalid_domain": "Introduce un nombre de dominio público como ejemplo.es, sin https:// ni ruta.",
+    "domain_taken": "Este dominio ya lo usa un proyecto.",
+    "too_many_domains": "Un proyecto puede tener 20 dominios como máximo."
   },
   "addServer": {
     "title": "Añadir un servidor",
@@ -619,5 +625,73 @@
         "body": "La dirección de un cliente se lee de X-Forwarded-For para limitar los inicios de sesión fallidos (HINOKO_TRUST_PROXY). Solo para un hub accesible únicamente a través de un proxy inverso."
       }
     }
+  },
+  "domainStatus": {
+    "pending": "Aún sin comprobar",
+    "ok": "Accesible",
+    "attention": "Requiere atención",
+    "down": "Caído"
+  },
+  "domainProblem": {
+    "dns_not_found": "El nombre no se resuelve en ninguna dirección.",
+    "dns_timeout": "La consulta DNS ha agotado el tiempo de espera.",
+    "dns_failed": "La consulta DNS ha fallado.",
+    "connect_failed": "No se puede acceder al puerto 443: conexión rechazada o sin ruta.",
+    "connect_timeout": "La conexión al puerto 443 ha agotado el tiempo de espera.",
+    "tls_failed": "El handshake TLS ha fallado.",
+    "cert_invalid": "El certificado no es válido: caducado, emitido para otro nombre o no confiable.",
+    "request_timeout": "El sitio no ha respondido a tiempo.",
+    "request_failed": "No se ha podido leer la respuesta del sitio.",
+    "server_error": "El sitio ha respondido con un error del servidor (5xx).",
+    "not_pointing_to_server": "El nombre apunta a un lugar distinto del servidor del proyecto.",
+    "cert_expiring": "El certificado caduca en menos de 14 días."
+  },
+  "domains": {
+    "title": "Dominios",
+    "none": "Aún no hay dominios. Añade la dirección en la que se accede a este proyecto.",
+    "hostname": "Nombre de dominio",
+    "placeholder": "ejemplo.es",
+    "add": "Añadir",
+    "adding": "Comprobando…",
+    "primary": "Principal",
+    "makePrimary": "Hacer principal",
+    "makePrimaryNamed": "Hacer de {{name}} el dominio principal",
+    "recheck": "Comprobar ahora",
+    "recheckNamed": "Comprobar {{name}} ahora",
+    "remove": "Quitar",
+    "removeNamed": "Quitar {{name}}",
+    "removeTitle": "Quitar el dominio",
+    "removeBody": "¿Dejar de comprobar <b>{{name}}</b>? No cambia nada en el servidor.",
+    "removeConfirm": "Quitar",
+    "checkedAgo": "Comprobado {{ago}}",
+    "notChecked": "Aún sin comprobar.",
+    "factDns": "DNS",
+    "factServer": "Servidor",
+    "factHttps": "HTTPS",
+    "factCertificate": "Certificado",
+    "noAddress": "Sin dirección",
+    "moreAddresses": "+{{n}}",
+    "pointsYes": "Apunta al servidor del proyecto",
+    "pointsNo": "Apunta a otro lugar",
+    "pointsUnknown": "Dirección del servidor desconocida",
+    "http": "HTTP {{code}} · {{ms}} ms",
+    "noAnswer": "Sin respuesta",
+    "certDetail": "{{issuer}}, hasta el {{date}}"
+  },
+  "network": {
+    "noDomains": "Aún no hay dominios. Añádelos desde la página de un proyecto.",
+    "servers": "Servidores",
+    "noServers": "Aún no hay servidores.",
+    "updatedAgo": "Actualizado {{ago}}",
+    "noFacts": "Este servidor aún no ha comunicado su red.",
+    "addresses": "Direcciones",
+    "noAddresses": "Ninguna dirección comunicada.",
+    "otherInterface": "otra",
+    "listening": "Puertos en escucha",
+    "noPorts": "No se ha encontrado ningún puerto en escucha.",
+    "port": "Puerto",
+    "protocol": "Protocolo",
+    "address": "Dirección",
+    "process": "Proceso"
   }
 }
