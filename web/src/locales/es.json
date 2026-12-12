@@ -497,6 +497,7 @@
     "invalid_domain": "Introduce un nombre de dominio público como ejemplo.es, sin https:// ni ruta.",
     "domain_taken": "Este dominio ya lo usa un proyecto.",
     "too_many_domains": "Un proyecto puede tener 20 dominios como máximo.",
+    "invalid_port": "Introduce un puerto del 1 al 65535.",
     "no_docker": "Docker no está disponible en este servidor.",
     "docker_failed": "Docker lo rechazó: {{detail}}",
     "container_not_found": "Este contenedor no existe (o ya no existe).",
@@ -698,10 +699,8 @@
   "domains": {
     "title": "Dominios",
     "none": "Aún no hay dominios. Añade la dirección en la que se accede a este proyecto.",
-    "hostname": "Nombre de dominio",
-    "placeholder": "ejemplo.es",
     "add": "Añadir",
-    "adding": "Comprobando…",
+    "adding": "Añadiendo…",
     "primary": "Principal",
     "makePrimary": "Hacer principal",
     "makePrimaryNamed": "Hacer de {{name}} el dominio principal",
@@ -725,7 +724,53 @@
     "pointsUnknown": "Dirección del servidor desconocida",
     "http": "HTTP {{code}} · {{ms}} ms",
     "noAnswer": "Sin respuesta",
-    "certDetail": "{{issuer}}, hasta el {{date}}"
+    "certDetail": "{{issuer}}, hasta el {{date}}",
+    "factProbe": "Comprobado como",
+    "probeHint": "Un nombre aleatorio bajo el comodín, nuevo en cada comprobación.",
+    "factContainer": "Contenedor",
+    "containerHint": "Publica el puerto {{port}} en el servidor."
+  },
+  "domainAdd": {
+    "label": "Nombres de dominio",
+    "placeholder": "ejemplo.es, www.ejemplo.es\n*.ejemplo.es",
+    "hint": "Separa los nombres con comas, espacios o saltos de línea. *.ejemplo.es cubre todos los nombres un nivel por debajo de ejemplo.es, pero no el propio ejemplo.es.",
+    "refused_one": "No se añadió nada: se rechazó {{count}} nombre.",
+    "refused_other": "No se añadió nada: se rechazaron {{count}} nombres.",
+    "reason": {
+      "invalid": "No es un nombre de dominio público: sin https://, ruta ni puerto.",
+      "wildcardMisplaced": "El * solo puede ir solo y al principio, como en *.ejemplo.es.",
+      "wildcardTooBroad": "Demasiado amplio: un comodín va bajo tu propio dominio, no justo bajo .es o .co.uk.",
+      "taken": "Ya lo usa {{project}}.",
+      "tooMany": "Supera el límite de 20 dominios por proyecto."
+    },
+    "thisProject": "este proyecto",
+    "anotherProject": "otro proyecto"
+  },
+  "domainPort": {
+    "label": "Puerto",
+    "optional": "Puerto (opcional)",
+    "placeholder": "p. ej., 8080",
+    "invalid": "Introduce un puerto del 1 al 65535.",
+    "suggested": "Publicados por el proyecto:",
+    "suggestion": "{{port}} · {{containers}}",
+    "forAll": "El puerto del servidor al que llevan estos nombres; se aplica a toda la lista.",
+    "value": "puerto {{port}}",
+    "none": "Sin puerto",
+    "edit": "Cambiar el puerto",
+    "editNamed": "Cambiar el puerto de {{name}}",
+    "title": "Puerto del dominio",
+    "body": "El puerto del servidor al que lleva <b>{{name}}</b>: el servicio del que es la entrada. Varios dominios pueden compartir un puerto.",
+    "save": "Guardar",
+    "clear": "Quitar el puerto"
+  },
+  "domainOverlap": {
+    "onName": "<b>{{name}}</b> (<link>{{project}}</link>, {{port}}) también cubre este nombre: el nombre exacto tiene prioridad.",
+    "onWildcard": "<b>{{name}}</b> (<link>{{project}}</link>, {{port}}) también queda cubierto por este comodín: ese nombre exacto tiene prioridad.",
+    "redundant": "Ya lo cubre <b>{{name}}</b>, con el mismo proyecto y puerto: este nombre no aporta nada.",
+    "sameProject": "mismo proyecto",
+    "otherProject": "otro proyecto",
+    "port": "puerto {{port}}",
+    "noPort": "sin puerto"
   },
   "network": {
     "noDomains": "Aún no hay dominios. Añádelos desde la página de un proyecto.",

@@ -14,11 +14,14 @@ export class HttpError extends Error {
   status: number
   /** Free-form explanation, e.g. what git printed. */
   detail?: string
+  /** The whole answer, for errors that say more (e.g. `DomainsRefused`). */
+  body?: unknown
 
-  constructor(message: string, status: number, detail?: string) {
+  constructor(message: string, status: number, detail?: string, body?: unknown) {
     super(message)
     this.status = status
     this.detail = detail
+    this.body = body
   }
 }
 
@@ -29,7 +32,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   })
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as { error?: string; detail?: string } | null
-    throw new HttpError(body?.error ?? `HTTP ${res.status}`, res.status, body?.detail)
+    throw new HttpError(body?.error ?? `HTTP ${res.status}`, res.status, body?.detail, body ?? undefined)
   }
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T)
 }

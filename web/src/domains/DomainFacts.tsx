@@ -1,6 +1,20 @@
-import { useTranslation } from 'react-i18next'
-import type { DomainSummary } from '../api/types'
+import { Link } from '@tanstack/react-router'
+import { Trans, useTranslation } from 'react-i18next'
+import { useProjects } from '../api/projects'
+import type { DomainOverlap, DomainSummary } from '../api/types'
+import { isWildcard } from '../lib/domains'
 import { useFormat } from '../lib/format'
+
+/** A domain's name: a link to open it, except a wildcard, which names no site. */
+export function DomainName({ hostname }: { hostname: string }) {
+  const className = 'min-w-0 truncate font-mono text-[13px] font-medium'
+  if (isWildcard(hostname)) return <span className={className}>{hostname}</span>
+  return (
+    <a href={`https://${hostname}`} target="_blank" rel="noreferrer noopener" className={`${className} hover:text-braise`}>
+      {hostname}
+    </a>
+  )
+}
 
 /** What the last check of a domain found, one fact per line. */
 export function DomainFacts({ domain }: { domain: DomainSummary }) {
@@ -13,9 +27,18 @@ export function DomainFacts({ domain }: { domain: DomainSummary }) {
   const [first, second, ...more] = check.addresses
   const addresses = [first, second].filter(Boolean).join(', ')
   const pointing = check.points_to_server === null ? t('domains.pointsUnknown') : check.points_to_server ? t('domains.pointsYes') : t('domains.pointsNo')
+  // Only what was found for the port the domain has now.
+  const container = check.port?.port === domain.port ? check.port?.container : null
 
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-[3px] text-[11.5px]">
+      {check.probe && (
+        <Fact label={t('domains.factProbe')}>
+          <span className="font-mono" title={t('domains.probeHint')}>
+            {check.probe}
+          </span>
+        </Fact>
+      )}
       <Fact label={t('domains.factDns')}>
         {addresses ? (
           <span className="font-mono" title={check.addresses.join('\n')}>
@@ -35,6 +58,13 @@ export function DomainFacts({ domain }: { domain: DomainSummary }) {
       {cert && (
         <Fact label={t('domains.factCertificate')}>
           <span title={cert.error ?? undefined}>{t('domains.certDetail', { issuer: cert.issuer, date: format.date(cert.not_after) })}</span>
+        </Fact>
+      )}
+      {container && domain.port !== null && (
+        <Fact label={t('domains.factContainer')}>
+          <span className="font-mono" title={t('domains.containerHint', { port: domain.port })}>
+            {container}
+          </span>
         </Fact>
       )}
     </dl>
@@ -61,4 +91,29 @@ export function DomainProblems({ domain }: { domain: DomainSummary }) {
       ))}
     </ul>
   )
+}
+
+/** The other domains covering names of this one (a wildcard and a name right below it), with their project and port. */
+export function DomainOverlaps({ domain }: { domain: DomainSummary }) {
+  if (domain.overlaps.length === 0) return null
+  return (
+    <ul className="flex flex-col gap-[2px] text-[11.5px] text-attention">
+      {domain.overlaps.map((overlap) => (
+        <li key={overlap.domain_id}>
+          <Overlap domain={domain} overlap={overlap} />
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function Overlap({ domain, overlap }: { domain: DomainSummary; overlap: DomainOverlap }) {
+  const { t } = useTranslation()
+  const { data: projects = [] } = useProjects()
+  const sameProject = overlap.project_id === domain.project_id
+  const project = sameProject ? t('domainOverlap.sameProject') : (projects.find((p) => p.id === overlap.project_id)?.name ?? t('domainOverlap.otherProject'))
+  const port = overlap.port === null ? t('domainOverlap.noPort') : t('domainOverlap.port', { port: overlap.port })
+  const key = overlap.kind === 'redundant' ? 'domainOverlap.redundant' : isWildcard(domain.hostname) ? 'domainOverlap.onWildcard' : 'domainOverlap.onName'
+  const link = sameProject ? <span /> : <Link to="/projets/$projectId" params={{ projectId: overlap.project_id }} className="underline decoration-dotted underline-offset-2 hover:text-braise" />
+  return <Trans i18nKey={key} values={{ name: overlap.hostname, project, port }} components={{ b: <b className="font-mono font-medium" />, link }} />
 }

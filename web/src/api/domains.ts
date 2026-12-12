@@ -1,6 +1,6 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { request } from './auth'
-import type { DomainSummary, ServerNetwork } from './types'
+import { HttpError, request } from './auth'
+import type { DomainRefusal, DomainsRefused, DomainSummary, NewDomains, ServerNetwork } from './types'
 
 export const domainsKey = ['domains'] as const
 
@@ -44,11 +44,30 @@ function useDomainAction(path: string, method: string) {
   })
 }
 
-export function useAddDomain(projectId: string) {
+/** Adds a list of names, all or none; a refusal is read with `refusedNames`. */
+export function useAddDomains(projectId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (hostname: string) =>
-      request<DomainSummary>(`/api/projects/${projectId}/domains`, { method: 'POST', body: JSON.stringify({ hostname }) }),
+    mutationFn: (body: NewDomains) => request<DomainSummary[]>(`/api/projects/${projectId}/domains`, { method: 'POST', body: JSON.stringify(body) }),
+    onSuccess: (added) => {
+      // Unchecked: live events may already have brought them, checked.
+      const known = new Set(queryClient.getQueryData<DomainSummary[]>(domainsKey)?.map((d) => d.id))
+      for (const domain of added) if (!known.has(domain.id)) upsertDomain(queryClient, domain)
+    },
+  })
+}
+
+/** The names the hub refused, when it refused a list (nothing was added); null for other errors. */
+export function refusedNames(error: unknown): DomainRefusal[] | null {
+  if (!(error instanceof HttpError) || error.message !== 'domains_refused') return null
+  return (error.body as DomainsRefused | undefined)?.refused ?? null
+}
+
+/** Sets or clears the port the domain leads to; the hub checks it again right after. */
+export function useSetDomainPort(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (port: number | null) => request<DomainSummary>(`/api/domains/${id}/port`, { method: 'PUT', body: JSON.stringify({ port }) }),
     onSuccess: (domain) => upsertDomain(queryClient, domain),
   })
 }
