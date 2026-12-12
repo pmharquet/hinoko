@@ -113,6 +113,15 @@ The agent does the work on its server, through the host's root mounted at `/host
 
 Removing a project only stops hinoko from following it: its files stay on the server.
 
+### Versions
+
+Each project follows either a **branch** or **releases**, chosen in the **Version** section of its page:
+
+- **Branch**: the checked-out branch, compared with the same branch on `origin`. The branch shows `+N` when it is N commits behind; **Get the commits** moves it forward (fast-forward only). Another branch of the remote can be picked from the list.
+- **Releases**: the newest git tag matching a pattern (`v*`, `v1.*`; `*` stands for any characters, `?` for one), in version order (`v1.10` after `v1.9`), stable versions only unless unticked (`v2.0.0-rc.1` is a pre-release). A newer matching tag shows as `↑ v0.3.0`; **Install** checks out a tag (also an older one, to roll back). GitHub and GitLab releases are git tags, so any git host works.
+
+The agent fetches each project from its remote every 10 minutes (**Check** does it at once), so it needs the same access as for a clone. Switching is refused while the folder has uncommitted changes, so nothing local is lost. Switching changes the files only: restart the application yourself for now.
+
 ## VPN mode
 
 With VPN mode the hub runs a WireGuard interface; servers and your own devices reach it through the tunnel, and with `HINOKO_VPN_ONLY=true` the hub silently drops every connection from outside it. [VPN mode](vpn.md) explains how it works; in short:
