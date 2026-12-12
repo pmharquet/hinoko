@@ -7,7 +7,7 @@ import { HubError } from '../components/HubError'
 import { Panel } from '../components/Panel'
 import { Rise } from '../components/Rise'
 import { StatusPill } from '../components/StatusPill'
-import { DomainFacts, DomainName, DomainOverlaps, DomainProblems, DomainProxy } from '../domains/DomainFacts'
+import { DomainFacts, DomainName, DomainOverlaps, DomainProblems, DomainProxy, ProtectedChip } from '../domains/DomainFacts'
 import { byUrgency, domainTone } from '../lib/domains'
 import { useFormat } from '../lib/format'
 import { useNow } from '../lib/useNow'
@@ -50,6 +50,7 @@ export function NetworkPage() {
                   <li key={d.id} className="flex flex-col gap-2 border-t border-line px-5 py-[13px] first:border-t-0">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                       <DomainName hostname={d.hostname} />
+                      <ProtectedChip shown={d.protected} />
                       <StatusPill tone={domainTone(d.status)} flame>
                         {t(`domainStatus.${d.status}`)}
                       </StatusPill>

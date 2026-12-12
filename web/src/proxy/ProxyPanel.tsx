@@ -8,7 +8,7 @@ import type { PortHolder, ProxyDomain, ProxyError, ProxyOverview, ServerSummary 
 import { Dialog } from '../components/Dialog'
 import { Panel } from '../components/Panel'
 import { StatusPill } from '../components/StatusPill'
-import { DomainName } from '../domains/DomainFacts'
+import { DomainName, ProtectedChip } from '../domains/DomainFacts'
 import { useApiError } from '../lib/apiError'
 import { CODE, CONFIRM, DANGER, SECONDARY } from '../lib/styles'
 import type { Tone } from '../lib/tones'
@@ -148,6 +148,7 @@ function DomainRow({ domain, children }: { domain: ProxyDomain; children: React.
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-[9px]">
       <DomainName hostname={domain.hostname} />
+      <ProtectedChip shown={domain.protected} />
       {children}
       <span className="flex-1" />
       {project && (

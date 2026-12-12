@@ -4,7 +4,8 @@
 //! own per-server token (see `tokens`), then sends one `hello` message, then a
 //! `metrics` message per sample, a `projects` message per scan of the projects
 //! it watches, the lines of the container logs it follows, and a `reply` to
-//! each of the hub's requests (`HubMessage`).
+//! each of the hub's requests (`HubMessage`). The sign-in gate of its proxy
+//! asks questions of its own (`gate`), answered as they come.
 
 use axum::{
     extract::{
@@ -22,7 +23,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::{
-    activity, backups, containers, db, deployments, projects, proxy,
+    activity, backups, containers, db, deployments, gate, projects, proxy,
     state::{AgentLink, AppState},
     terminal::FromAgent,
     tokens::{self, Grant},
@@ -54,7 +55,7 @@ pub async fn connect(
 }
 
 async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
-    let (server_id, install_dir, compose_project) =
+    let (server_id, install_dir, compose_project, has_gate) =
         match wait_hello(&mut socket, &state, &grant).await {
             Ok(hello) => hello,
             Err(err) => {
@@ -77,7 +78,7 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
         state.publish(LiveEvent::ServerOnline { server });
         activity::server_connected(&state, server_id).await;
     }
-    proxy::connected(&state, server_id).await;
+    proxy::connected(&state, server_id, has_gate).await;
 
     // The token is re-checked periodically so that a revocation or rotation
     // done from another process (the CLI) cuts this connection within seconds.
@@ -161,6 +162,13 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
                 let exit = FromAgent::Exit { exit_code, error };
                 state.terminals.deliver(server_id, session, exit);
             }
+            Ok(AgentMessage::Gate { id, query }) => {
+                let (state, link) = (state.clone(), link.clone());
+                tokio::spawn(async move {
+                    let answer = gate::answer(&state, server_id, query).await;
+                    link.send(HubMessage::Gate { id, answer });
+                });
+            }
             Ok(AgentMessage::Hello(_)) => tracing::debug!("ignoring repeated hello"),
             Err(err) => tracing::warn!(%err, "invalid agent message"),
         }
@@ -183,7 +191,7 @@ async fn wait_hello(
     socket: &mut WebSocket,
     state: &AppState,
     grant: &Grant,
-) -> anyhow::Result<(Uuid, Option<String>, Option<String>)> {
+) -> anyhow::Result<(Uuid, Option<String>, Option<String>, bool)> {
     let first = tokio::time::timeout(Duration::from_secs(10), socket.next())
         .await
         .map_err(|_| anyhow::anyhow!("no hello within 10 s"))?
@@ -209,7 +217,7 @@ async fn wait_hello(
                 }
                 (None, None)
             };
-            Ok((server_id, install_dir, compose_project))
+            Ok((server_id, install_dir, compose_project, hello.gate))
         }
         _ => anyhow::bail!("message sent before hello"),
     }

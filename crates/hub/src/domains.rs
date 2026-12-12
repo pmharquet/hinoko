@@ -42,7 +42,7 @@ use crate::{
     auth::CurrentUser,
     containers,
     domain_check::{self, covering_wildcard, evaluate, parse_list, validate, wildcard_base},
-    proxy,
+    gate, proxy,
     state::AppState,
 };
 
@@ -50,7 +50,7 @@ macro_rules! select {
     ($rest:literal) => {
         concat!(
             "SELECT d.id, d.project_id, p.server_id, d.hostname, d.is_primary, d.port, d.created_at, d.last_check::text AS last_check,
-                    s.proxy_enabled
+                    s.proxy_enabled, p.gate_enabled
              FROM domains d JOIN projects p ON p.id = d.project_id JOIN servers s ON s.id = p.server_id ",
             $rest
         )
@@ -251,7 +251,9 @@ fn valid_port(port: Option<u16>) -> Result<Option<u16>, ApiError> {
 async fn run_check(state: &AppState, id: Uuid, target: &Target) -> Result<DomainSummary, ApiError> {
     let addresses = server_addresses(state, target.server_id).await;
     let before = get_domain(&state.db, id).await?;
-    let mut result = domain_check::check(&target.hostname, &addresses).await;
+    // A domain closed outside the tunnel has no HTTPS to check from here.
+    let https = !gate::is_closed(state, id).await;
+    let mut result = domain_check::check(&target.hostname, &addresses, https).await;
     if let Some(port) = target.port() {
         result.port = Some(port_check(state, target.server_id, port).await);
     }
@@ -545,6 +547,8 @@ struct DomainRow {
     last_check: Option<String>,
     /// Whether the server runs hinoko's reverse proxy.
     proxy_enabled: bool,
+    /// Whether the project's sign-in gate is on.
+    gate_enabled: bool,
 }
 
 impl DomainRow {
@@ -580,6 +584,7 @@ impl DomainRow {
             check,
             overlaps,
             proxy,
+            protected: self.gate_enabled,
         }
     }
 }
@@ -624,6 +629,7 @@ pub(crate) async fn of_server(db: &PgPool, server_id: Uuid) -> sqlx::Result<Vec<
                 publication: proxy::publication(d.port, &overlaps, &problems),
                 hostname: d.hostname,
                 port: d.port,
+                protected: d.protected,
             }
         })
         .collect())
@@ -1505,6 +1511,7 @@ mod tests {
             install_dir: None,
             compose_project: None,
             local_key: None,
+            gate: false,
         };
         crate::db::upsert_server(db, "db", &hello).await.unwrap()
     }
@@ -1776,6 +1783,7 @@ mod tests {
             check: None,
             overlaps: Vec::new(),
             proxy: None,
+            protected: false,
         }
     }
 

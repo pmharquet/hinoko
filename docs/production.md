@@ -181,6 +181,19 @@ How it runs:
 - When the server reboots, Docker starts the container again with its last routes, before the agent is back.
 - **Disable** stops and removes the container; `/var/lib/hinoko/proxy` stays, so its certificates are reused next time. Enabling, disabling and failures (once per distinct error) appear in the activity journal; **Try again** applies the configuration again after a failure.
 
+### Protected domains
+
+A project's domains can ask for a hinoko sign-in before anything reaches the app: on the project's page, **Sign-in protection** → **Protect**. Every hinoko account gets in; there is no per-project access list yet. It needs the hub's public address in `HINOKO_PUBLIC_URL` ([Configuration](configuration.md)), where visitors sign in, and works on the domains the server's reverse proxy serves.
+
+- A visitor without a session for that domain is sent to the hub, which sends them on to its sign-in page when they are not signed in there either, then back to the page they asked for. Only pages (`GET`, `HEAD`) are sent there; anything else gets `401`.
+- Coming back, the browser goes through `https://<domain>/.hinoko/callback` with a single-use code valid one minute; the proxy answers that path itself (the app never sees it) and sets a cookie for that domain alone (`__Host-hinoko-gate`: `Secure`, `HttpOnly`, `SameSite=Lax`, no `Domain`). The hub's own session cookie is left as it is, and only declared domains of protected projects are ever redirected to.
+- The app gets the request with the user's name in `X-Hinoko-User` (percent-encoded UTF-8 when it holds anything but printable ASCII); the proxy drops any `X-Hinoko-User` a visitor sends, on every domain, and the gate's cookie before the app.
+- **Open paths** are reached without signing in, with everything below them (`/health` opens `/health` and `/health/…`, not `/healthz`): health checks, webhooks.
+- A domain session ends with the hub session that opened it: signing out, revoking that session from **Security**, or its expiry ends it within seconds. Removing the protection ends them all.
+- Each sign-in to a domain is recorded in the sign-in journal with its domain; turning the protection on or off and changing its open paths appear in the activity journal.
+- The proxy asks the server's agent about each request, on a unix socket in its folder (`gate/gate.sock`, mode `0600`), and the agent asks the hub over its connection, keeping each answer five seconds: while the agent cannot reach the hub, protected domains answer `503`. An agent older than the hub does not serve protected domains at all; the panel says so until it is updated.
+- With `HINOKO_VPN_ONLY=true`, protected domains are hidden like the hub: no route, no certificate, the connection is closed, inside the tunnel too. Unprotected domains are not affected.
+
 ### The hub behind its own proxy
 
 On the hub's machine, the built-in proxy can serve hinoko itself, in place of the Caddy installed by hand in [HTTPS with a reverse proxy](#https-with-a-reverse-proxy). That Caddy holds ports 80 and 443, so the switch is done through an SSH tunnel:

@@ -13,7 +13,7 @@ import { domainTone, parsePort, publishedPorts, type PublishedPort } from '../li
 import { useFormat } from '../lib/format'
 import { BUTTON, CHIP, DANGER, FIELD, ICON_BUTTON, SECONDARY } from '../lib/styles'
 import { useNow } from '../lib/useNow'
-import { DomainFacts, DomainName, DomainOverlaps, DomainProblems, DomainProxy } from './DomainFacts'
+import { DomainFacts, DomainName, DomainOverlaps, DomainProblems, DomainProxy, ProtectedChip } from './DomainFacts'
 import { PortField } from './PortField'
 
 /** The addresses a project is reached at: add several, remove, choose the primary one and each one's port, check again. */
@@ -185,6 +185,7 @@ function DomainRow({ domain, ports }: { domain: DomainSummary; ports: PublishedP
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <DomainName hostname={domain.hostname} />
         {domain.primary && <span className="rounded-md border border-line px-[6px] py-[1px] text-[11px] text-muted">{t('domains.primary')}</span>}
+        <ProtectedChip shown={domain.protected} />
         <StatusPill tone={domainTone(domain.status)} flame>
           {t(`domainStatus.${domain.status}`)}
         </StatusPill>

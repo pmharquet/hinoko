@@ -13,12 +13,12 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
-    activity, agents, auth, backups, containers, db, deployments, domains, live, me, oidc,
+    activity, agents, auth, backups, containers, db, deployments, domains, gate, live, me, oidc,
     projects, proxy, security, servers, settings, state::AppState, terminal, twofactor, users,
     vpn::Vpn,
 };
 
-/// Everything but `/auth/*` and `/agent` requires a session.
+/// Everything but `/auth/*`, `/gate/authorize` and `/agent` requires a session.
 pub fn router(state: AppState) -> Router<AppState> {
     let protected = Router::new()
         .route("/servers/{id}/metrics", get(get_metrics))
@@ -40,6 +40,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(containers::router(state.clone()))
         .merge(domains::router())
         .merge(proxy::router())
+        .merge(gate::router())
         .merge(settings::router())
         .merge(twofactor::router())
         .merge(users::router())
@@ -49,6 +50,7 @@ pub fn router(state: AppState) -> Router<AppState> {
     Router::new()
         .merge(protected)
         .merge(auth::router())
+        .merge(gate::public_router())
         .merge(twofactor::auth_router())
         .route("/agent", get(agents::connect))
 }
@@ -190,6 +192,7 @@ mod tests {
             "/api/users",
             "/api/servers/00000000-0000-4000-8000-000000000001/terminal",
             "/api/servers/00000000-0000-4000-8000-000000000001/proxy",
+            "/api/projects/00000000-0000-4000-8000-000000000001/gate",
         ] {
             assert_eq!(
                 status_of("GET", uri).await,
@@ -298,6 +301,10 @@ mod tests {
             (
                 "PUT",
                 "/api/servers/00000000-0000-4000-8000-000000000001/proxy",
+            ),
+            (
+                "PUT",
+                "/api/projects/00000000-0000-4000-8000-000000000001/gate",
             ),
         ] {
             assert_eq!(

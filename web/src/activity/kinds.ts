@@ -1,4 +1,4 @@
-import { AppWindow, ArchiveRestore, CheckCircle2, CircleAlert, Database, FolderMinus, FolderPlus, GitBranch, Globe, KeyRound, LogIn, LogOut, Network, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCw, Route, ServerCog, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
+import { AppWindow, ArchiveRestore, CheckCircle2, CircleAlert, Database, FolderMinus, FolderPlus, GitBranch, Globe, KeyRound, Lock, LockOpen, LogIn, LogOut, Network, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCw, Route, ServerCog, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import type { ActivityEntry, ActivityKind, BackupError, ProxyError } from '../api/types'
 import i18n from '../i18n'
@@ -25,6 +25,9 @@ const proxyError = (entry: ActivityEntry, t: TFunction) => {
   if (message) return message
   return error ? t(`proxy.errorKind.${error as ProxyError['kind']}`) : undefined
 }
+
+/** The paths a project's sign-in gate leaves open. */
+const openPaths = (entry: ActivityEntry, t: TFunction) => (entry.details.paths ? t('activity.detail.openPaths', { paths: entry.details.paths }) : undefined)
 
 const change = (entry: ActivityEntry) => {
   const { from, to } = entry.details
@@ -112,6 +115,9 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
   app_secret_rotated: { icon: KeyRound, tone: 'attention', detail: (e) => e.details.app },
   app_signed_in: { icon: LogIn, tone: 'ok', detail: (e) => e.details.app },
   app_access_revoked: { icon: LogOut, tone: 'attention', detail: (e) => (e.details.username ? `${e.details.app} · ${e.details.username}` : e.details.app) },
+  gate_enabled: { icon: Lock, tone: 'ok', detail: openPaths },
+  gate_disabled: { icon: LockOpen, tone: 'veille' },
+  gate_open_paths_changed: { icon: Lock, tone: 'veille', detail: (e, t) => openPaths(e, t) ?? t('activity.detail.noOpenPath') },
 }
 
 /** Kinds in the order the filter lists them. */

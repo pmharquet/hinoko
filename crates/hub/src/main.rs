@@ -11,6 +11,7 @@ mod db;
 mod deployments;
 mod domain_check;
 mod domains;
+mod gate;
 mod live;
 mod me;
 mod oidc;
@@ -62,8 +63,8 @@ async fn main() -> anyhow::Result<()> {
     let secure_cookie = env_flag("HINOKO_SECURE_COOKIE")?;
     let trust_proxy = env_flag("HINOKO_TRUST_PROXY")?;
     let web_dir = PathBuf::from(env::var("HINOKO_WEB_DIR").unwrap_or_else(|_| "web/dist".into()));
-    let vpn_config = vpn::Config::from_env(bind.port())?;
     let public_url = parse_public_url(&env::var("HINOKO_PUBLIC_URL").unwrap_or_default())?;
+    let vpn_config = vpn::Config::from_env(bind.port())?;
 
     let pool = PgPoolOptions::new()
         .max_connections(10)
@@ -231,6 +232,9 @@ async fn prune_expired(state: AppState) {
             Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old sign-in attempts"),
             Ok(_) => {}
             Err(err) => tracing::warn!(%err, "sign-in journal pruning failed"),
+        }
+        if let Err(err) = gate::prune(&state.db).await {
+            tracing::warn!(%err, "gate pruning failed");
         }
     }
 }

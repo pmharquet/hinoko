@@ -21,4 +21,9 @@ user_agent: string | null, success: boolean,
  * What the attempt was about: the password, or the second factor that
  * follows a right password.
  */
-step: SignInStep, };
+step: SignInStep, 
+/**
+ * A sign-in through a project's gate: the project, while it exists,
+ * and the protected domain signed in to.
+ */
+project_id: string | null, host: string | null, };

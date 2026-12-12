@@ -13,9 +13,12 @@
 //! proxy is. That answer is kept in memory while the agent is connected, and
 //! sent to the web clients (`LiveEvent::ProxyUpdated`). Failures go to the
 //! activity journal once per distinct error.
+//!
+//! The domains of a project whose sign-in gate is on are routed through it
+//! (`ProxyRoute::gate`, see `gate`), only by an agent that has it.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -28,7 +31,7 @@ use axum::{
 use hinoko_protocol::{
     ActivityKind, AgentReply, AgentRequest, DomainOverlap, DomainProblem, LiveEvent, OverlapKind,
     PortHolder, ProxyConfig, ProxyDomain, ProxyError, ProxyOverview, ProxyPublication, ProxyRoute,
-    ProxySetting, ProxyState, ProxyStatus,
+    ProxySetting, ProxyState, ProxyStatus, RouteGate,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -39,6 +42,7 @@ use crate::{
     auth::CurrentUser,
     domain_check::wildcard_base,
     domains,
+    gate::{self, RouteGates},
     state::{AgentLink, AppState, RequestError},
 };
 
@@ -134,28 +138,47 @@ fn ordered(mut domains: Vec<ProxyDomain>) -> Vec<ProxyDomain> {
 }
 
 /// The routes of the published domains among `ordered` ones, in their order.
-fn routes(ordered: &[ProxyDomain]) -> Vec<ProxyRoute> {
+/// A protected domain goes through the gate; it is left out when the agent
+/// does not have it.
+fn routes(ordered: &[ProxyDomain], gates: &RouteGates) -> Vec<ProxyRoute> {
     ordered
         .iter()
         .filter(|d| d.publication == ProxyPublication::Published)
+        .filter(|d| !d.protected || gates.supported)
         .filter_map(|d| {
+            let gate = d.protected.then(|| RouteGate {
+                // Closed: nothing is served, open or not.
+                open_paths: if gates.closed {
+                    Vec::new()
+                } else {
+                    gates
+                        .open_paths
+                        .get(&d.project_id)
+                        .cloned()
+                        .unwrap_or_default()
+                },
+                closed: gates.closed,
+            });
             Some(ProxyRoute {
                 hostname: d.hostname.clone(),
                 port: d.port?,
+                gate,
             })
         })
         .collect()
 }
 
 /// What the agent should make of the proxy, from the server's overview.
-fn desired(overview: &ProxyOverview) -> ProxyConfig {
+fn desired(overview: &ProxyOverview, gates: &RouteGates) -> ProxyConfig {
+    if !overview.enabled {
+        return ProxyConfig::default();
+    }
+    let routes = routes(&overview.domains, gates);
+    let gated = routes.iter().any(|r| r.gate.is_some());
     ProxyConfig {
-        enabled: overview.enabled,
-        routes: if overview.enabled {
-            routes(&overview.domains)
-        } else {
-            Vec::new()
-        },
+        enabled: true,
+        routes,
+        gate_url: gates.entry.clone().filter(|_| gated),
     }
 }
 
@@ -168,6 +191,8 @@ pub struct Proxies {
     /// Working out a server's routes and sending them, one at a time, so that
     /// the agent gets them in the order the changes were made.
     sending: tokio::sync::Mutex<()>,
+    /// The servers whose connected agent has the sign-in gate.
+    gates: Mutex<HashSet<Uuid>>,
 }
 
 #[derive(Debug, Default)]
@@ -200,6 +225,23 @@ impl Proxies {
             .lock()
             .expect("proxies lock poisoned")
             .remove(&server_id);
+    }
+
+    /// Whether the connected agent of the server has the sign-in gate.
+    pub fn has_gate(&self, server_id: Uuid) -> bool {
+        self.gates
+            .lock()
+            .expect("proxies lock poisoned")
+            .contains(&server_id)
+    }
+
+    fn set_gate(&self, server_id: Uuid, gate: bool) {
+        let mut gates = self.gates.lock().expect("proxies lock poisoned");
+        if gate {
+            gates.insert(server_id);
+        } else {
+            gates.remove(&server_id);
+        }
     }
 
     /// Keeps what the agent said, unless it already said something newer.
@@ -245,7 +287,14 @@ pub async fn sync(state: &AppState, server_id: Uuid, force: bool) -> Option<Prox
             return None;
         }
     };
-    let config = desired(&overview);
+    let gates = match gate::route_gates(state, server_id).await {
+        Ok(gates) => gates,
+        Err(err) => {
+            tracing::warn!(%err, %server_id, "cannot work out the proxy's gates");
+            return None;
+        }
+    };
+    let config = desired(&overview, &gates);
     let sent = state.agent(server_id).and_then(|link| {
         let changed = state.proxies.with(server_id, |r| {
             if !force && r.sent.as_ref() == Some(&config) {
@@ -314,15 +363,18 @@ pub async fn reported(state: &AppState, server_id: Uuid, seq: u64, status: Proxy
 }
 
 /// The server's agent connected: it knows nothing of what the previous
-/// connection sent, so it gets the whole state again.
-pub async fn connected(state: &AppState, server_id: Uuid) {
+/// connection sent, so it gets the whole state again. `gate`: it has the
+/// sign-in gate.
+pub async fn connected(state: &AppState, server_id: Uuid, gate: bool) {
     state.proxies.forget(server_id);
+    state.proxies.set_gate(server_id, gate);
     sync(state, server_id, true).await;
 }
 
 /// The server's agent disconnected: how its proxy is, is unknown.
 pub async fn disconnected(state: &AppState, server_id: Uuid) {
     state.proxies.forget(server_id);
+    state.proxies.set_gate(server_id, false);
     publish(state, server_id).await;
 }
 
@@ -458,6 +510,7 @@ mod tests {
             hostname: hostname.into(),
             port,
             publication,
+            protected: false,
         }
     }
 
@@ -536,25 +589,18 @@ mod tests {
                 "shared.example.net",
             ]
         );
+        let route = |hostname: &str, port| ProxyRoute {
+            hostname: hostname.into(),
+            port,
+            gate: None,
+        };
         assert_eq!(
-            routes(&all),
+            routes(&all, &RouteGates::default()),
             [
-                ProxyRoute {
-                    hostname: "api.example.com".into(),
-                    port: 8080
-                },
-                ProxyRoute {
-                    hostname: "zeta.example.org".into(),
-                    port: 8080
-                },
-                ProxyRoute {
-                    hostname: "*.alpha.example".into(),
-                    port: 4000
-                },
-                ProxyRoute {
-                    hostname: "*.example.com".into(),
-                    port: 3000
-                },
+                route("api.example.com", 8080),
+                route("zeta.example.org", 8080),
+                route("*.alpha.example", 4000),
+                route("*.example.com", 3000),
             ]
         );
     }
@@ -572,8 +618,65 @@ mod tests {
                 ProxyPublication::Published,
             )],
         };
-        assert_eq!(desired(&overview(true)).routes.len(), 1);
-        assert_eq!(desired(&overview(false)), ProxyConfig::default());
+        let gates = RouteGates::default();
+        assert_eq!(desired(&overview(true), &gates).routes.len(), 1);
+        assert_eq!(desired(&overview(false), &gates), ProxyConfig::default());
+    }
+
+    #[test]
+    fn puts_the_gate_in_front_of_protected_domains_only_for_an_agent_that_has_it() {
+        let project = Uuid::from_u128(7);
+        let protected = |hostname: &str| ProxyDomain {
+            protected: true,
+            ..domain(hostname, Some(8080), ProxyPublication::Published)
+        };
+        let overview = ProxyOverview {
+            server_id: Uuid::nil(),
+            enabled: true,
+            status: None,
+            applying: false,
+            domains: vec![
+                protected("admin.example.com"),
+                domain("www.example.com", Some(3000), ProxyPublication::Published),
+            ],
+        };
+        let mut gates = RouteGates {
+            supported: true,
+            closed: false,
+            entry: Some("https://hinoko.example.com/api/gate/authorize".into()),
+            open_paths: HashMap::from([(project, vec!["/health".to_owned()])]),
+        };
+        let config = desired(&overview, &gates);
+        assert_eq!(
+            config.routes[0].gate,
+            Some(RouteGate {
+                open_paths: vec!["/health".into()],
+                closed: false
+            })
+        );
+        assert_eq!(config.routes[1].gate, None);
+        assert_eq!(
+            config.gate_url.as_deref(),
+            Some("https://hinoko.example.com/api/gate/authorize")
+        );
+
+        // Tunnel-only: closed to everyone, nothing left open.
+        gates.closed = true;
+        let config = desired(&overview, &gates);
+        assert_eq!(
+            config.routes[0].gate,
+            Some(RouteGate {
+                open_paths: Vec::new(),
+                closed: true
+            })
+        );
+
+        // An older agent would serve it to anyone: it is left out.
+        gates.supported = false;
+        let config = desired(&overview, &gates);
+        let hosts: Vec<&str> = config.routes.iter().map(|r| r.hostname.as_str()).collect();
+        assert_eq!(hosts, ["www.example.com"]);
+        assert_eq!(config.gate_url, None, "no gate, no entry");
     }
 
     #[test]
@@ -739,7 +842,7 @@ mod tests {
         state.attach_agent(server_id, link.clone());
 
         // Disabled: the agent learns it on connect, with no routes.
-        connected(&state, server_id).await;
+        connected(&state, server_id, true).await;
         let (first, config) = next_config(&mut agent).unwrap();
         assert_eq!(config, ProxyConfig::default());
         let stopped = ProxyStatus {
@@ -938,7 +1041,10 @@ mod tests {
             .execute(&db)
             .await
             .unwrap();
-        let routes = routes(&overview_of(&state, server_id).await.domains);
+        let routes = routes(
+            &overview_of(&state, server_id).await.domains,
+            &RouteGates::default(),
+        );
         assert_eq!(routes.len(), 2, "b.example.com has its port to itself now");
     }
 

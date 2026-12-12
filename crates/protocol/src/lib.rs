@@ -52,6 +52,11 @@ pub struct AgentHello {
     /// does `install_dir` count.
     #[serde(default)]
     pub local_key: Option<String>,
+    /// The agent puts hinoko's sign-in in front of protected routes
+    /// (`ProxyRoute::gate`): a hub sends them only to an agent that says so,
+    /// since an older one would serve them to anyone.
+    #[serde(default)]
+    pub gate: bool,
 }
 
 /// One measurement of a server's resources.
@@ -143,7 +148,57 @@ pub enum AgentMessage {
         exit_code: Option<i32>,
         error: Option<String>,
     },
+    /// A question of the sign-in gate (see `GateQuery`), answered with
+    /// `HubMessage::Gate` and the same `id`.
+    Gate {
+        id: u64,
+        query: GateQuery,
+    },
 }
+
+/// What the sign-in gate of a server's reverse proxy asks the hub about a
+/// visitor of a protected domain (`ProxyRoute::gate`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum GateQuery {
+    /// Whether the token of the visitor's gate cookie lets them in on `host`.
+    Check { host: String, token: String },
+    /// The visitor came back from signing in with a code on `host`'s callback
+    /// path (`GATE_CALLBACK`): a gate session for that domain, if it holds.
+    Redeem {
+        host: String,
+        code: String,
+        /// The visitor's address and `User-Agent`, for the sign-in journal.
+        client: Option<String>,
+        user_agent: Option<String>,
+    },
+}
+
+/// The hub's answer to a `GateQuery`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum GateAnswer {
+    /// The visitor is signed in, as `username`.
+    Allowed { username: String },
+    /// No valid gate session, or a code that does not hold.
+    Denied,
+    /// A new gate session: the cookie's `token`, valid `max_age_secs`, and
+    /// where to go back to on the domain (a path, with its query).
+    Redeemed {
+        token: String,
+        max_age_secs: u64,
+        path: String,
+    },
+}
+
+/// Where a protected domain's proxy answers for the gate, never the app.
+pub const GATE_PREFIX: &str = "/.hinoko/";
+/// Where the hub sends a visitor back with a code, on the protected domain.
+pub const GATE_CALLBACK: &str = "/.hinoko/callback";
+/// The cookie holding a protected domain's gate session (host-only, `Secure`).
+pub const GATE_COOKIE: &str = "__Host-hinoko-gate";
+/// The header the proxy gives the app with the signed-in username.
+pub const GATE_USER_HEADER: &str = "X-Hinoko-User";
 
 /// Output messages of a terminal the agent sends ahead of the hub's
 /// `TerminalAck`s: once that many wait, it stops reading the shell's output,
@@ -192,6 +247,11 @@ pub enum HubMessage {
     /// Ends a terminal: the agent hangs up its shell, then kills it.
     TerminalClose {
         session: Uuid,
+    },
+    /// The answer to the agent's `AgentMessage::Gate` of the same `id`.
+    Gate {
+        id: u64,
+        answer: GateAnswer,
     },
 }
 
@@ -1192,6 +1252,7 @@ pub enum LiveEvent {
 ///   Docker or Caddy said or who holds the ports, when there is one.
 /// - apps (OpenID Connect clients): `app`, the app's name; `AppAccessRevoked`
 ///   adds `username`, the account whose access was revoked.
+/// - gate kinds: `paths`, the open paths (comma-separated), when there are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/api/types/")]
@@ -1254,6 +1315,11 @@ pub enum ActivityKind {
     AppSignedIn,
     /// From the security page.
     AppAccessRevoked,
+    /// A project's domains ask for a hinoko sign-in, or no longer do.
+    GateEnabled,
+    GateDisabled,
+    /// The paths a protected project leaves open changed.
+    GateOpenPathsChanged,
 }
 
 impl ActivityKind {
@@ -1308,6 +1374,9 @@ impl ActivityKind {
             Self::AppSecretRotated => "app_secret_rotated",
             Self::AppSignedIn => "app_signed_in",
             Self::AppAccessRevoked => "app_access_revoked",
+            Self::GateEnabled => "gate_enabled",
+            Self::GateDisabled => "gate_disabled",
+            Self::GateOpenPathsChanged => "gate_open_paths_changed",
         }
     }
 }
@@ -1725,6 +1794,8 @@ pub struct DomainSummary {
     /// Whether the reverse proxy of the project's server serves it, or why
     /// not; none while that server's proxy is disabled.
     pub proxy: Option<ProxyPublication>,
+    /// Its project asks for a hinoko sign-in (`ProjectGate`).
+    pub protected: bool,
 }
 
 /// Another domain covering names of this one.
@@ -1883,6 +1954,23 @@ pub struct ProxyRoute {
     /// A name, or a wildcard (`*.example.com`) covering one label below.
     pub hostname: String,
     pub port: u16,
+    /// Requests need a hinoko sign-in before reaching the port; none: open
+    /// to anyone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub gate: Option<RouteGate>,
+}
+
+/// The sign-in gate in front of a route (see `ProjectGate`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct RouteGate {
+    /// Paths reached without signing in, each with everything below it.
+    pub open_paths: Vec<String>,
+    /// Closed to every visitor: no route, no certificate, no answer. The
+    /// hub only answers inside its tunnel, and so do protected domains.
+    #[serde(default)]
+    pub closed: bool,
 }
 
 /// What a server's reverse proxy should be, as the hub wants it.
@@ -1892,6 +1980,10 @@ pub struct ProxyConfig {
     /// Exact names first, then wildcards: the first route matching a request
     /// serves it, so a name wins over the wildcard above it.
     pub routes: Vec<ProxyRoute>,
+    /// Where the gate sends a visitor who is not signed in: the hub's gate
+    /// entry, with the page asked for in `url`. None: they are refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gate_url: Option<String>,
 }
 
 /// How a server's reverse proxy is, as its agent sees it.
@@ -1962,6 +2054,8 @@ pub struct ProxyDomain {
     pub hostname: String,
     pub port: Option<u16>,
     pub publication: ProxyPublication,
+    /// Its project asks for a hinoko sign-in (`ProjectGate`).
+    pub protected: bool,
 }
 
 /// A server's reverse proxy: `GET` and `PUT /api/servers/{id}/proxy`.
@@ -1989,6 +2083,43 @@ pub struct ProxySetting {
     pub enabled: bool,
 }
 
+/// Most paths a protected project leaves open.
+pub const MAX_OPEN_PATHS: usize = 20;
+/// Longest open path.
+pub const MAX_OPEN_PATH_LEN: usize = 200;
+
+/// The sign-in gate of a project: `GET` and `PUT /api/projects/{id}/gate`.
+/// When enabled, every domain of the project the reverse proxy of its server
+/// serves asks for a hinoko sign-in first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ProjectGate {
+    pub project_id: Uuid,
+    pub enabled: bool,
+    /// Paths reached without signing in (`/api/webhooks`), each with
+    /// everything below it.
+    pub open_paths: Vec<String>,
+    /// Where visitors sign in: the hub's public URL (`HINOKO_PUBLIC_URL`).
+    /// None: the gate cannot be turned on.
+    pub sign_in_url: Option<String>,
+    /// The hub only answers inside its tunnel (`HINOKO_VPN_ONLY`): protected
+    /// domains are closed to everyone outside it.
+    pub tunnel_only: bool,
+    /// The agent of the project's server is connected and too old for the
+    /// gate: until it is updated, its proxy leaves protected domains out.
+    pub agent_outdated: bool,
+}
+
+/// Body of `PUT /api/projects/{id}/gate`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct GateSetting {
+    pub enabled: bool,
+    /// Kept as given when valid: absolute paths, without `*`, query or `..`.
+    #[serde(default)]
+    pub open_paths: Vec<String>,
+}
+
 /// One sign-in attempt of the journal, in `GET /api/security/sign-ins`.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
@@ -2004,6 +2135,10 @@ pub struct SignInAttempt {
     /// What the attempt was about: the password, or the second factor that
     /// follows a right password.
     pub step: SignInStep,
+    /// A sign-in through a project's gate: the project, while it exists,
+    /// and the protected domain signed in to.
+    pub project_id: Option<Uuid>,
+    pub host: Option<String>,
 }
 
 /// A client address currently refused for too many failed sign-ins.
@@ -2339,7 +2474,9 @@ mod tests {
                     routes: vec![ProxyRoute {
                         hostname: "*.example.com".into(),
                         port: 8080,
+                        gate: None,
                     }],
+                    gate_url: None,
                 },
             },
         };
@@ -2380,6 +2517,58 @@ mod tests {
                     }
                 },
                 ..
+            }
+        ));
+    }
+
+    #[test]
+    fn gate_messages_are_tagged_and_older_peers_still_read() {
+        let route = ProxyRoute {
+            hostname: "app.example.com".into(),
+            port: 8080,
+            gate: Some(RouteGate {
+                open_paths: vec!["/health".into()],
+                closed: false,
+            }),
+        };
+        assert_eq!(
+            serde_json_like(&route),
+            r#"{"hostname":"app.example.com","port":8080,"gate":{"open_paths":["/health"],"closed":false}}"#
+        );
+        // An older hub sends neither the gate nor its entry.
+        let config: ProxyConfig = serde_json::from_str(
+            r#"{"enabled":true,"routes":[{"hostname":"a.example.com","port":1}]}"#,
+        )
+        .unwrap();
+        assert_eq!(config.routes[0].gate, None);
+        assert_eq!(config.gate_url, None);
+        // An older agent does not say it has the gate.
+        let hello: AgentHello = serde_json::from_str(
+            r#"{"name":"n","hostname":"h","os":"Linux","ip":null,"cpu_cores":1,"memory_total":1,"disk_total":1,"agent_version":"0.1.0"}"#,
+        )
+        .unwrap();
+        assert!(!hello.gate);
+
+        let ask = AgentMessage::Gate {
+            id: 5,
+            query: GateQuery::Check {
+                host: "app.example.com".into(),
+                token: "t".into(),
+            },
+        };
+        assert_eq!(
+            serde_json_like(&ask),
+            r#"{"type":"gate","id":5,"query":{"kind":"check","host":"app.example.com","token":"t"}}"#
+        );
+        let answer: HubMessage = serde_json::from_str(
+            r#"{"type":"gate","id":5,"answer":{"kind":"allowed","username":"ada"}}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            answer,
+            HubMessage::Gate {
+                id: 5,
+                answer: GateAnswer::Allowed { .. }
             }
         ));
     }

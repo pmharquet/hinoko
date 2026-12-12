@@ -177,7 +177,10 @@ function AttemptRow({ attempt, now }: { attempt: SignInAttempt; now: number }) {
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3">
       <div className="min-w-0 flex-1">
-        <p className="truncate font-medium">{attempt.username || t('security.signIns.noUsername')}</p>
+        <p className="truncate font-medium">
+          {attempt.username || t('security.signIns.noUsername')}
+          {attempt.host && <span className="font-normal text-muted"> · {t('security.signIns.through', { host: attempt.host })}</span>}
+        </p>
         <p className="mt-[2px] truncate text-[11px] text-muted" title={attempt.user_agent ?? undefined}>
           <span className="font-mono">{attempt.client}</span> · {attempt.user_agent ?? t('security.signIns.unknownAgent')}
         </p>

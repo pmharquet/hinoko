@@ -166,15 +166,16 @@ pub fn probe_name(hostname: &str) -> Option<String> {
 }
 
 /// Checks `hostname`; `server_addresses` are those of the project's server. A
-/// wildcard is checked through a random name it covers.
-pub async fn check(hostname: &str, server_addresses: &[IpAddr]) -> DomainCheck {
+/// wildcard is checked through a random name it covers. Without `https`, only
+/// its addresses are: the proxy closes it to the hub (see `gate`).
+pub async fn check(hostname: &str, server_addresses: &[IpAddr], https: bool) -> DomainCheck {
     let checked_at = Utc::now();
     let probe = probe_name(hostname);
     let name = probe.as_deref().unwrap_or(hostname);
     let (addresses, dns_error) = resolve(name).await;
     let points_to_server = (!addresses.is_empty() && !server_addresses.is_empty())
         .then(|| addresses.iter().any(|a| server_addresses.contains(a)));
-    let (https, certificate) = if addresses.is_empty() {
+    let (https, certificate) = if addresses.is_empty() || !https {
         (None, None)
     } else {
         let (https, certificate) = probe_https(name, &addresses).await;

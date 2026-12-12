@@ -34,4 +34,8 @@ overlaps: Array<DomainOverlap>,
  * Whether the reverse proxy of the project's server serves it, or why
  * not; none while that server's proxy is disabled.
  */
-proxy: ProxyPublication | null, };
+proxy: ProxyPublication | null, 
+/**
+ * Its project asks for a hinoko sign-in (`ProjectGate`).
+ */
+protected: boolean, };
