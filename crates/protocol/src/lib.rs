@@ -228,7 +228,31 @@ pub struct RepoInfo {
     pub fetched_at: Option<DateTime<Utc>>,
     /// Why the last fetch failed; cleared by the next success.
     #[serde(default)]
-    pub fetch_error: Option<String>,
+    pub fetch_error: Option<FetchError>,
+}
+
+/// A failed fetch: what went wrong, and git's own words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct FetchError {
+    pub reason: FetchFailure,
+    /// git's last lines of error output.
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum FetchFailure {
+    /// The agent cannot write in the repository (read-only mount, rights).
+    ReadOnly,
+    /// The remote refused the server's credentials (SSH key, token).
+    Auth,
+    /// The remote could not be reached (DNS, network, refused connection).
+    Unreachable,
+    /// The remote did not answer in time.
+    Timeout,
+    Other,
 }
 
 /// One commit.

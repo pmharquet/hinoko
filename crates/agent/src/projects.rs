@@ -9,7 +9,7 @@ use std::{
 
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
-    AgentReply, AgentRequest, ProjectReport, ProjectTrack, RepoInfo, WatchedProject,
+    AgentReply, AgentRequest, FetchError, ProjectReport, ProjectTrack, RepoInfo, WatchedProject,
 };
 use tokio::sync::{Mutex, Notify};
 use uuid::Uuid;
@@ -59,14 +59,12 @@ pub async fn answer(fs: &HostFs, watchlist: &Watchlist, request: AgentRequest) -
             track,
         } => match fs.resolve(&path) {
             Ok(dir) => {
+                // A failed fetch is told like a periodic one: in the repository.
                 let result = git::fetch(&dir).await;
                 watchlist.fetched(project, result.as_ref().err());
-                match result {
-                    Ok(()) => Ok(AgentReply::Repo {
-                        repo: watchlist.inspect(project, &dir, &track).await,
-                    }),
-                    Err(failure) => Err(failure),
-                }
+                Ok(AgentReply::Repo {
+                    repo: watchlist.inspect(project, &dir, &track).await,
+                })
             }
             Err(failure) => Err(failure),
         },
@@ -98,7 +96,7 @@ struct FetchState {
     /// Last attempt, successful or not: the next one waits `FETCH_EVERY`.
     tried: Option<Instant>,
     at: Option<DateTime<Utc>>,
-    error: Option<String>,
+    error: Option<FetchError>,
 }
 
 /// The projects the hub asked to watch, and a signal to scan them right away.
@@ -120,7 +118,7 @@ impl Watchlist {
                 state.at = Some(Utc::now());
                 state.error = None;
             }
-            Some(failure) => state.error = Some(failure.message.clone()),
+            Some(failure) => state.error = Some(git::fetch_error(failure)),
         }
     }
 

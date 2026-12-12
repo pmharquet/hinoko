@@ -4,8 +4,8 @@ use std::{path::Path, process::Stdio, time::Duration};
 
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
-    AgentError, CheckoutTarget, CommitInfo, ProjectTrack, RemoteRefs, RepoInfo,
-    paths::is_clone_url, refs,
+    AgentError, CheckoutTarget, CommitInfo, FetchError, FetchFailure, ProjectTrack, RemoteRefs,
+    RepoInfo, paths::is_clone_url, refs,
 };
 use tokio::process::Command;
 
@@ -150,6 +150,45 @@ pub async fn fetch(dir: &Path) -> Result<(), Failure> {
     let mut cmd = git(Some(dir));
     cmd.args(["fetch", "--quiet", "--prune", "--tags", "origin"]);
     run(cmd, NETWORK_TIMEOUT).await.map(drop)
+}
+
+/// What a failed fetch means, from git's message.
+pub fn fetch_error(failure: &Failure) -> FetchError {
+    let message = failure.message.as_str();
+    let has = |needles: &[&str]| needles.iter().any(|n| message.contains(n));
+    let reason = if has(&["Read-only file system"])
+        || (message.contains("Permission denied") && message.contains(".git/"))
+    {
+        FetchFailure::ReadOnly
+    } else if has(&[
+        "Authentication failed",
+        "could not read Username",
+        "could not read Password",
+        "Permission denied (publickey",
+        "Host key verification failed",
+        "terminal prompts disabled",
+        "not found",
+        "403",
+    ]) {
+        FetchFailure::Auth
+    } else if has(&["took too long", "timed out"]) {
+        FetchFailure::Timeout
+    } else if has(&[
+        "Could not resolve host",
+        "Connection refused",
+        "Network is unreachable",
+        "No route to host",
+        "unable to access",
+        "Could not read from remote repository",
+    ]) {
+        FetchFailure::Unreachable
+    } else {
+        FetchFailure::Other
+    };
+    FetchError {
+        reason,
+        detail: message.to_owned(),
+    }
 }
 
 /// The branches and tags of `origin`, read from the remote itself.
@@ -485,6 +524,39 @@ mod tests {
         assert_eq!(dirty.unwrap_err().code, AgentError::Dirty);
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn tells_why_a_fetch_failed() {
+        let reason = |m: &str| fetch_error(&Failure::new(AgentError::Git, m)).reason;
+        assert_eq!(
+            reason("error: cannot open '.git/FETCH_HEAD': Read-only file system"),
+            FetchFailure::ReadOnly
+        );
+        assert_eq!(
+            reason("error: cannot open '.git/FETCH_HEAD': Permission denied"),
+            FetchFailure::ReadOnly
+        );
+        assert_eq!(
+            reason(
+                "git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository."
+            ),
+            FetchFailure::Auth
+        );
+        assert_eq!(
+            reason(
+                "fatal: could not read Username for 'https://github.com': terminal prompts disabled"
+            ),
+            FetchFailure::Auth
+        );
+        assert_eq!(
+            reason(
+                "fatal: unable to access 'https://x.example/': Could not resolve host: x.example"
+            ),
+            FetchFailure::Unreachable
+        );
+        assert_eq!(reason("git took too long"), FetchFailure::Timeout);
+        assert_eq!(reason("fatal: something else"), FetchFailure::Other);
     }
 
     #[test]
