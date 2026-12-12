@@ -38,6 +38,7 @@ The agent maintains this list itself; it does not wait to be asked.
 ### Security
 
 - Refuse unauthorized or out-of-tunnel access silently: no message, product name, version or hint that a VPN or a hinoko hub is there (e.g. close the connection instead of answering `403` with an explanation). Why: a security layer must not advertise what it protects. (#31)
+- Expose a project domain protected by the hinoko sign-in exactly like the hub: in tunnel-only mode (`HINOKO_VPN_ONLY=true`) close it to visitors outside the tunnel without any answer; otherwise it may show the hinoko sign-in. Why: user decision on the project sign-in gate. (#86)
 
 ### Development environment
 
