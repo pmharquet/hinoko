@@ -94,6 +94,16 @@
       "restart": "重启容器",
       "ssh": "打开 SSH 终端",
       "backup": "开始备份"
+    },
+    "reasons": {
+      "notReady": "项目尚未就绪",
+      "serverOffline": "服务器离线",
+      "noCommands": "没有部署命令",
+      "running": "正在部署"
+    },
+    "pick": {
+      "project": "搜索项目…",
+      "server": "搜索服务器…"
     }
   },
   "placeholder": {

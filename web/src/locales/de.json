@@ -96,6 +96,16 @@
       "restart": "Container neu starten",
       "ssh": "SSH-Terminal öffnen",
       "backup": "Backup starten"
+    },
+    "reasons": {
+      "notReady": "Projekt nicht bereit",
+      "serverOffline": "Server offline",
+      "noCommands": "Keine Deployment-Befehle",
+      "running": "Deployment läuft"
+    },
+    "pick": {
+      "project": "Projekt suchen…",
+      "server": "Server suchen…"
     }
   },
   "placeholder": {

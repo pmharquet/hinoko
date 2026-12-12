@@ -96,6 +96,16 @@
       "restart": "Reiniciar um contêiner",
       "ssh": "Abrir o terminal SSH",
       "backup": "Iniciar um backup"
+    },
+    "reasons": {
+      "notReady": "Projeto não está pronto",
+      "serverOffline": "Servidor offline",
+      "noCommands": "Sem comandos de implantação",
+      "running": "Implantação em andamento"
+    },
+    "pick": {
+      "project": "Procure um projeto…",
+      "server": "Procure um servidor…"
     }
   },
   "placeholder": {

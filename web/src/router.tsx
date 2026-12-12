@@ -1,4 +1,5 @@
 import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
+import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AuthGate } from './components/AuthGate'
 import { ALL_NAV_ITEMS } from './components/nav'
@@ -49,9 +50,14 @@ const projectsRoute = createRoute({
 const projectRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'projets/$projectId',
+  // `deploy`: open the deployment confirmation on arrival (set by the command palette, cleared once used).
+  validateSearch: (search: Record<string, unknown>): { deploy?: true } => (search.deploy === true || search.deploy === 'true' ? { deploy: true } : {}),
   component: function ProjectRoute() {
     const { projectId } = projectRoute.useParams()
-    return <ProjectPage key={projectId} id={projectId} />
+    const { deploy } = projectRoute.useSearch()
+    const navigate = projectRoute.useNavigate()
+    const onConfirmDeploy = useCallback(() => void navigate({ search: {}, replace: true }), [navigate])
+    return <ProjectPage key={projectId} id={projectId} confirmDeploy={!!deploy} onConfirmDeploy={onConfirmDeploy} />
   },
 })
 

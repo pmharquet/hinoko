@@ -94,6 +94,16 @@
       "restart": "コンテナを再起動",
       "ssh": "SSH ターミナルを開く",
       "backup": "バックアップを実行"
+    },
+    "reasons": {
+      "notReady": "プロジェクトの準備ができていません",
+      "serverOffline": "サーバーがオフライン",
+      "noCommands": "デプロイコマンドがありません",
+      "running": "デプロイ実行中"
+    },
+    "pick": {
+      "project": "プロジェクトを検索…",
+      "server": "サーバーを検索…"
     }
   },
   "placeholder": {
