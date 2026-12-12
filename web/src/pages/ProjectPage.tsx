@@ -19,7 +19,8 @@ import { DeployPanel } from '../projects/DeployPanel'
 import { VersionLabel } from '../projects/VersionLabel'
 import { VersionPanel } from '../projects/VersionPanel'
 
-export function ProjectPage({ id }: { id: string }) {
+/** `confirmDeploy`: open the deployment confirmation on arrival; `onConfirmDeploy` is called once it did. */
+export function ProjectPage({ id, confirmDeploy, onConfirmDeploy }: { id: string; confirmDeploy?: boolean; onConfirmDeploy?: () => void }) {
   const { t } = useTranslation()
   const format = useFormat()
   const navigate = useNavigate()
@@ -124,7 +125,7 @@ export function ProjectPage({ id }: { id: string }) {
 
       {project.state !== 'cloning' && (
         <Rise index={4}>
-          <DeployPanel project={project} server={server} />
+          <DeployPanel project={project} server={server} confirmOnMount={confirmDeploy} onConfirmed={onConfirmDeploy} />
         </Rise>
       )}
 
