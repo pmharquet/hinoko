@@ -2,19 +2,22 @@
 //! replace the token, remove. The CLI (`token …`) does the same from a shell.
 
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{Path, State},
     http::StatusCode,
     routing::{delete, get, post},
 };
 use hinoko_protocol::{
-    LiveEvent, PendingServer, ServerCredentials, ServerName, ServerSummary, VpnPeerConfig,
+    ActivityKind, LiveEvent, PendingServer, ServerCredentials, ServerName, ServerSummary,
+    VpnPeerConfig,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    activity::{self, Entry},
     api::ApiError,
+    auth::CurrentUser,
     db,
     state::AppState,
     tokens,
@@ -62,6 +65,7 @@ async fn pending(State(state): State<AppState>) -> Result<Json<Vec<PendingServer
 /// Issues the token of a new server (and its VPN peer in VPN mode).
 async fn add(
     State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
     Json(body): Json<ServerName>,
 ) -> Result<(StatusCode, Json<ServerCredentials>), ApiError> {
     let name = valid_name(&body.name)?;
@@ -69,14 +73,21 @@ async fn add(
     if !create_token(&state.db, name, &tokens::hash(&token)).await? {
         return Err(name_taken());
     }
+    let added = Entry::new(ActivityKind::ServerAdded)
+        .server_label(name)
+        .user(user.id);
     let Some(config) = state.vpn.as_ref().map(|v| &v.config) else {
+        activity::record(&state, added).await;
         return Ok((StatusCode::CREATED, Json(credentials(name, token, None))));
     };
     match vpn::issue_peer(&state.db, config, name, PeerKind::Server).await {
-        Ok(peer) => Ok((
-            StatusCode::CREATED,
-            Json(credentials(name, token, Some((config, peer)))),
-        )),
+        Ok(peer) => {
+            activity::record(&state, added).await;
+            Ok((
+                StatusCode::CREATED,
+                Json(credentials(name, token, Some((config, peer)))),
+            ))
+        }
         Err(err) => {
             // No half-enrolled server: without its tunnel the token is useless.
             let _ = forget(&state.db, name, None).await;
@@ -142,6 +153,7 @@ async fn rotate_pending(
 /// cut off within seconds; nothing is touched on the server itself.
 async fn remove(
     State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
     let Some(name) = server_name(&state.db, id).await? else {
@@ -149,6 +161,10 @@ async fn remove(
     };
     forget(&state.db, &name, Some(id)).await?;
     state.publish(LiveEvent::ServerRemoved { server_id: id });
+    let removed = Entry::new(ActivityKind::ServerRemoved)
+        .server_named(id, &name)
+        .user(user.id);
+    activity::record(&state, removed).await;
     Ok(StatusCode::NO_CONTENT)
 }
 

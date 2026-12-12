@@ -9,10 +9,17 @@ use axum::{
     routing::{delete, get},
 };
 use chrono::{DateTime, Utc};
-use hinoko_protocol::{AccountSession, AgentTokenInfo, Hardening, SignInAttempt, SignInJournal};
+use hinoko_protocol::{
+    AccountSession, ActivityKind, AgentTokenInfo, Hardening, SignInAttempt, SignInJournal,
+};
 use uuid::Uuid;
 
-use crate::{api::ApiError, auth::CurrentUser, state::AppState};
+use crate::{
+    activity::{self, Entry},
+    api::ApiError,
+    auth::CurrentUser,
+    state::AppState,
+};
 
 /// Attempts returned by the journal.
 const JOURNAL_LIMIT: i64 = 100;
@@ -102,15 +109,25 @@ async fn revoke_session(
             "the current session ends with /api/auth/logout",
         ));
     }
-    let deleted = sqlx::query("DELETE FROM sessions WHERE id = $1")
-        .bind(id)
-        .execute(&state.db)
-        .await?
-        .rows_affected();
-    if deleted == 0 {
+    let revoked: Option<(String, Option<String>)> = sqlx::query_as(
+        "DELETE FROM sessions s USING users u WHERE s.id = $1 AND u.id = s.user_id \
+         RETURNING u.username, s.device",
+    )
+    .bind(id)
+    .fetch_optional(&state.db)
+    .await?;
+    let Some((owner, device)) = revoked else {
         return Err(ApiError::new(StatusCode::NOT_FOUND, "not found"));
-    }
+    };
     tracing::info!(session = %id, by = %user.username, "session revoked");
+    activity::record(
+        &state,
+        Entry::new(ActivityKind::SessionRevoked)
+            .user(user.id)
+            .detail("username", owner)
+            .detail_opt("device", device),
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -303,6 +320,14 @@ mod tests {
         let uri = format!("/api/security/sessions/{bobs}");
         let (status, _) = call(&hub, "DELETE", &uri, Some(&alice_token), None).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
+        let (kind, user, details): (String, Option<Uuid>, serde_json::Value) =
+            sqlx::query_as("SELECT kind, user_id, details FROM activity")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(kind, "session_revoked");
+        assert_eq!(user, Some(alice));
+        assert_eq!(details["username"], "bob");
         let (status, _) = call(&hub, "DELETE", &uri, Some(&alice_token), None).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         // Bob's cookie no longer works.

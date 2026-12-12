@@ -7,23 +7,25 @@
 use std::time::Duration;
 
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{Path, Query, State},
     http::StatusCode,
     routing::get,
 };
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
-    AgentError, AgentReply, AgentRequest, CheckoutTarget, CloneProject, CommitInfo, DeployCommands,
-    DirListing, HubMessage, LiveEvent, NewProject, ProjectReport, ProjectState, ProjectSummary,
-    ProjectTrack, RemoteRefs, RenameProject, RepoInfo, WatchedProject, paths,
+    ActivityKind, AgentError, AgentReply, AgentRequest, CheckoutTarget, CloneProject, CommitInfo,
+    DeployCommands, DirListing, HubMessage, LiveEvent, NewProject, ProjectReport, ProjectState,
+    ProjectSummary, ProjectTrack, RemoteRefs, RenameProject, RepoInfo, WatchedProject, paths,
 };
 use serde::Deserialize;
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
 use crate::{
+    activity::{self, Entry},
     api::ApiError,
+    auth::CurrentUser,
     state::{AgentLink, AppState, RequestError},
 };
 
@@ -81,6 +83,7 @@ async fn get_one(
 /// Adds a repository already on the server.
 async fn add(
     State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
     Json(body): Json<NewProject>,
 ) -> Result<(StatusCode, Json<ProjectSummary>), ApiError> {
     let name = valid_name(&body.name)?;
@@ -112,6 +115,7 @@ async fn add(
     state.publish(LiveEvent::ProjectUpdated {
         project: project.clone(),
     });
+    activity::record(&state, project_added(&project, user.id)).await;
     refresh_watch(&state, body.server_id).await;
     Ok((StatusCode::CREATED, Json(project)))
 }
@@ -120,6 +124,7 @@ async fn add(
 /// the agent is done.
 async fn clone(
     State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
     Json(body): Json<CloneProject>,
 ) -> Result<(StatusCode, Json<ProjectSummary>), ApiError> {
     let name = valid_name(&body.name)?;
@@ -163,6 +168,7 @@ async fn clone(
         project: project.clone(),
     });
 
+    activity::record(&state, project_added(&project, user.id).detail("url", &url)).await;
     let (task_state, id, server_id) = (state.clone(), project.id, body.server_id);
     tokio::spawn(async move {
         let result = match link
@@ -195,36 +201,55 @@ async fn clone(
 /// Changes the name shown in hinoko; the folder on the server is not touched.
 async fn rename(
     State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
     Path(id): Path<Uuid>,
     Json(body): Json<RenameProject>,
 ) -> Result<Json<ProjectSummary>, ApiError> {
     let name = valid_name(&body.name)?;
+    let before = get_project(&state.db, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
     let project = rename_project(&state.db, id, &name)
         .await?
         .ok_or_else(ApiError::not_found)?;
     state.publish(LiveEvent::ProjectUpdated {
         project: project.clone(),
     });
+    if before.name != project.name {
+        let renamed = Entry::new(ActivityKind::ProjectRenamed)
+            .server(project.server_id)
+            .project(project.id)
+            .user(user.id)
+            .detail("from", &before.name)
+            .detail("to", &project.name);
+        activity::record(&state, renamed).await;
+    }
     Ok(Json(project))
 }
 
 async fn remove(
     State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
-    let server_id: Option<Uuid> = sqlx::query_scalar(
-        "DELETE FROM projects WHERE id = $1 AND NOT builtin RETURNING server_id",
+    let removed: Option<(Uuid, String)> = sqlx::query_as(
+        "DELETE FROM projects WHERE id = $1 AND NOT builtin RETURNING server_id, name",
     )
     .bind(id)
     .fetch_optional(&state.db)
     .await?;
-    let Some(server_id) = server_id else {
+    let Some((server_id, name)) = removed else {
         return Err(match get_project(&state.db, id).await? {
             Some(_) => ApiError::code(StatusCode::CONFLICT, "builtin_project"),
             None => ApiError::not_found(),
         });
     };
     state.publish(LiveEvent::ProjectRemoved { project_id: id });
+    let entry = Entry::new(ActivityKind::ProjectRemoved)
+        .server(server_id)
+        .project_named(id, &name)
+        .user(user.id);
+    activity::record(&state, entry).await;
     refresh_watch(&state, server_id).await;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -276,6 +301,7 @@ async fn remote_refs(
 /// Follows the checked-out branch, or the releases matching a pattern.
 async fn set_track(
     State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
     Path(id): Path<Uuid>,
     Json(track): Json<ProjectTrack>,
 ) -> Result<Json<ProjectSummary>, ApiError> {
@@ -286,6 +312,12 @@ async fn set_track(
     state.publish(LiveEvent::ProjectUpdated {
         project: project.clone(),
     });
+    let changed = Entry::new(ActivityKind::ProjectTrackChanged)
+        .server(project.server_id)
+        .project(project.id)
+        .user(user.id)
+        .detail("track", track_label(&project.track));
+    activity::record(&state, changed).await;
     // The agent rescans at once with the new rule (latest release).
     refresh_watch(&state, project.server_id).await;
     Ok(Json(project))
@@ -326,19 +358,57 @@ async fn fetch(
 /// Switches the project to a branch or a release.
 async fn checkout(
     State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
     Path(id): Path<Uuid>,
     Json(target): Json<CheckoutTarget>,
 ) -> Result<Json<ProjectSummary>, ApiError> {
     let project = get_project(&state.db, id)
         .await?
         .ok_or_else(ApiError::not_found)?;
+    let (CheckoutTarget::Branch { name: to } | CheckoutTarget::Tag { name: to }) = &target;
+    let to = to.clone();
+    let from = version_label(project.repo.as_ref());
     let request = AgentRequest::Checkout {
         path: project.path.clone(),
         project: id,
         target,
         track: project.track.clone(),
     };
-    on_repo(&state, project, request).await
+    let server_id = project.server_id;
+    let updated = on_repo(&state, project, request).await?;
+    if from.as_deref() != Some(to.as_str()) {
+        let entry = Entry::new(ActivityKind::ProjectVersionChanged)
+            .server(server_id)
+            .project(id)
+            .user(user.id)
+            .detail_opt("from", from)
+            .detail("to", to);
+        activity::record(&state, entry).await;
+    }
+    Ok(updated)
+}
+
+/// The entry for a project added to hinoko.
+fn project_added(project: &ProjectSummary, user: Uuid) -> Entry {
+    Entry::new(ActivityKind::ProjectAdded)
+        .server(project.server_id)
+        .project(project.id)
+        .user(user)
+        .detail("path", &project.path)
+}
+
+/// The release checked out, else the branch.
+fn version_label(repo: Option<&RepoInfo>) -> Option<String> {
+    let repo = repo?;
+    repo.tag.clone().or_else(|| repo.branch.clone())
+}
+
+/// `branch`, or the pattern of the releases followed.
+fn track_label(track: &ProjectTrack) -> String {
+    match track {
+        ProjectTrack::Branch => "branch".to_owned(),
+        ProjectTrack::Release { pattern, .. } => pattern.clone(),
+    }
 }
 
 /// Sends a request answered with the repository, stores and publishes it.
@@ -870,6 +940,15 @@ pub(crate) mod tests {
 
     use super::*;
 
+    fn user() -> CurrentUser {
+        CurrentUser {
+            id: Uuid::new_v4(),
+            username: "ada".into(),
+            preferences: Default::default(),
+            session_id: Uuid::new_v4(),
+        }
+    }
+
     pub(crate) async fn server(db: &PgPool) -> Uuid {
         let hello = AgentHello {
             name: "web".into(),
@@ -1047,7 +1126,7 @@ pub(crate) mod tests {
             .await
             .unwrap()
             .unwrap();
-        let refused = remove(State(state.clone()), Path(hinoko.id))
+        let refused = remove(State(state.clone()), Extension(user()), Path(hinoko.id))
             .await
             .unwrap_err();
         assert_eq!(refused.into_response().status(), StatusCode::CONFLICT);
@@ -1056,7 +1135,9 @@ pub(crate) mod tests {
             .await
             .unwrap();
         assert_eq!(
-            remove(State(state), Path(other.id)).await.unwrap(),
+            remove(State(state), Extension(user()), Path(other.id))
+                .await
+                .unwrap(),
             StatusCode::NO_CONTENT
         );
     }

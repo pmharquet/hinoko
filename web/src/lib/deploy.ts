@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { DeploymentSummary } from '../api/types'
+import type { DeploymentSummary, ProjectSummary, ServerSummary } from '../api/types'
 import type { Tone } from './tones'
 
 const NODE = new Set(['Node.js', 'Next.js', 'Nuxt', 'SvelteKit', 'Astro', 'Remix', 'Angular', 'NestJS', 'Vue', 'Svelte', 'React', 'Express', 'Fastify', 'Vite'])
@@ -33,4 +33,15 @@ export function useOpenDeployment(deployments: DeploymentSummary[] | undefined) 
   if (running && running !== followed) setFollowed(running)
   const shown = open === undefined ? (running ?? followed) : open
   return [shown, (id: string) => setOpen(shown === id ? null : id)] as const
+}
+
+/** Why a project cannot be deployed right now, if it cannot. */
+export type DeployBlock = 'notReady' | 'serverOffline' | 'noCommands' | 'running'
+
+export function deployBlock(project: ProjectSummary, server: ServerSummary | undefined, running: boolean): DeployBlock | undefined {
+  if (project.state !== 'ready' || !project.found) return 'notReady'
+  if (!server?.online) return 'serverOffline'
+  if (project.commands.length === 0) return 'noCommands'
+  if (running) return 'running'
+  return undefined
 }

@@ -26,14 +26,19 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
-    AuthStatus, Credentials, DateFormat, Preferences, ThrottledClient, TimeFormat, UserInfo,
+    ActivityKind, AuthStatus, Credentials, DateFormat, Preferences, ThrottledClient, TimeFormat,
+    UserInfo,
 };
 use rand::RngCore;
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::{api::ApiError, state::AppState};
+use crate::{
+    activity::{self, Entry},
+    api::ApiError,
+    state::AppState,
+};
 
 pub const COOKIE_NAME: &str = "hinoko_session";
 /// How long a session stays valid after login.
@@ -394,11 +399,12 @@ impl SignInThrottle {
         }
     }
 
-    pub fn failed(&self, client: IpAddr, username: &str) {
-        self.failed_at(client, username, Instant::now());
+    /// Counts a failure; `true` when it is the one that gets the address refused.
+    pub fn failed(&self, client: IpAddr, username: &str) -> bool {
+        self.failed_at(client, username, Instant::now())
     }
 
-    fn failed_at(&self, client: IpAddr, username: &str, now: Instant) {
+    fn failed_at(&self, client: IpAddr, username: &str, now: Instant) -> bool {
         let mut clients = self.clients.lock().expect("throttle lock poisoned");
         if clients.len() >= MAX_TRACKED_CLIENTS {
             clients.retain(|_, f| now.duration_since(f.since) < SIGN_IN_FAILURE_WINDOW);
@@ -410,6 +416,7 @@ impl SignInThrottle {
         // Bounded: an address stops being counted once it is refused.
         let username: String = username.chars().take(MAX_FIELD_LEN).collect();
         *failures.by_username.entry(username).or_default() += 1;
+        failures.by_username.values().sum::<u32>() == MAX_SIGN_IN_FAILURES
     }
 
     /// The addresses refused right now, for the security page.
@@ -692,8 +699,18 @@ async fn login(
             Ok(signed_in(&state, &token, user))
         }
         _ => {
-            state.sign_in_throttle.failed(client, username);
+            let refused = state.sign_in_throttle.failed(client, username);
             tracing::info!(%client, "failed sign-in");
+            if refused {
+                // Once per throttling, not per attempt.
+                activity::record(
+                    &state,
+                    Entry::new(ActivityKind::SignInsThrottled)
+                        .detail("client", client)
+                        .detail("failures", MAX_SIGN_IN_FAILURES),
+                )
+                .await;
+            }
             Err(ApiError::unauthorized_with("invalid username or password"))
         }
     }
@@ -761,6 +778,18 @@ mod tests {
         assert_eq!(device(android).as_deref(), Some("Chrome · Android"));
         assert_eq!(device("something else"), None);
         assert_eq!(device_from(&HeaderMap::new()), None);
+    }
+
+    #[test]
+    fn reports_the_failure_that_gets_an_address_refused_once() {
+        let throttle = SignInThrottle::default();
+        let client = IpAddr::V4(Ipv4Addr::new(203, 0, 113, 3));
+        let now = Instant::now();
+        let results: Vec<bool> = (0..MAX_SIGN_IN_FAILURES + 2)
+            .map(|_| throttle.failed_at(client, "alice", now))
+            .collect();
+        assert_eq!(results.iter().filter(|r| **r).count(), 1);
+        assert!(results[MAX_SIGN_IN_FAILURES as usize - 1]);
     }
 
     #[test]
