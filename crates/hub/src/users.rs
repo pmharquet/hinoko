@@ -17,6 +17,7 @@ use crate::{
     activity::{self, Entry},
     api::ApiError,
     auth::{self, CurrentUser},
+    oidc::logout::{self, Ended},
     state::AppState,
 };
 
@@ -131,6 +132,7 @@ async fn remove(
         ));
     }
     // Sessions go with the user (ON DELETE CASCADE).
+    let apps = logout::collect(&mut *tx, &Ended::User(id)).await?;
     let username: Option<String> =
         sqlx::query_scalar("DELETE FROM users WHERE id = $1 RETURNING username")
             .bind(id)
@@ -140,6 +142,7 @@ async fn remove(
         return Err(ApiError::not_found());
     };
     tx.commit().await?;
+    logout::notify(&state, apps);
     tracing::info!(%username, by = %user.username, "account deleted");
     activity::record(
         &state,

@@ -4,4 +4,4 @@
  * Body of `PUT /api/oidc/apps/{id}`: everything but whether the app is
  * public, which stays as created.
  */
-export type OidcAppUpdate = { name: string, redirect_uris: Array<string>, post_logout_redirect_uris: Array<string>, refresh_tokens: boolean, project_id: string | null, enabled: boolean, };
+export type OidcAppUpdate = { name: string, redirect_uris: Array<string>, post_logout_redirect_uris: Array<string>, refresh_tokens: boolean, backchannel_logout_uri: string | null, backchannel_logout_session_required: boolean, project_id: string | null, enabled: boolean, };

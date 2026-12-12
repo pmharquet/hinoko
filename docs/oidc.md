@@ -34,6 +34,7 @@ In **Settings → Apps**, add the app:
 - **Name**: shown in the activity journal and on the security page.
 - **Redirect URIs**: where the app receives the sign-in, one per line, compared character for character with what the app sends (scheme, host, port, path and query). The app's documentation names it, e.g. `https://grafana.example.com/login/generic_oauth` for Grafana.
 - **Sign-out redirect URIs** (optional): where the app may send the browser after signing out of hinoko.
+- **Back-channel logout URI** (optional): where hinoko tells the app that a hub session it was signed in from has ended (see below). Tick **The app requires the session ID (sid)** if the app asks for it; hinoko sends `sid` either way.
 - **Public app**: for an app that runs entirely in the browser and cannot keep a secret. It gets no secret and must use PKCE. Leave it off for an app with a server side.
 - **Refresh tokens**: lets the app renew its access token without sending the user back to hinoko.
 - **Project** (optional): the project the app belongs to; its sign-ins then appear in that project's activity.
@@ -64,6 +65,23 @@ Accounts have no email address yet, so there is no `email` claim: an app that re
 - An app's sign-out link (`end_session_endpoint`) with the ID token it got (`id_token_hint`) signs the browser out of hinoko, then goes to one of the app's sign-out redirect URIs, or to the hub. Without an ID token, nobody is signed out.
 - Sign-ins to an app (once per hub session), and app changes, are in the activity journal.
 - `prompt=none` is answered with `login_required` when the browser has no hub session. `prompt=login` and `max_age` do not force a new sign-in: the ID token's `auth_time` tells the app when the account signed in to hinoko.
+
+## Back-channel logout
+
+An app that keeps its own session cookie stays signed in after the hub session ends, unless hinoko tells it. With a **Back-channel logout URI** set (OpenID Connect Back-Channel Logout 1.0), hinoko sends a `POST` to it, in the background, whenever a hub session the app was signed in from ends: signing out, revoking the session from the security or account page, the app's own sign-out, an account's removal, or the session's expiry. Apps without a URI are not called. The discovery document advertises `backchannel_logout_supported` and `backchannel_logout_session_supported`.
+
+The body is `application/x-www-form-urlencoded` with a single `logout_token`: a JWT signed like ID tokens (RS256, a key of the JWKS, `typ` header `logout+jwt`) with these claims:
+
+| Claim | Value |
+| --- | --- |
+| `iss`, `aud` | the issuer and the app's client id |
+| `iat`, `exp` | now, and 2 minutes later |
+| `jti` | a random id, to reject a replay |
+| `events` | `{"http://schemas.openid.net/event/backchannel-logout": {}}` |
+| `sub` | the account's id, as in ID tokens |
+| `sid` | the session id of the app's ID tokens; end only the app session that carries it |
+
+There is never a `nonce`. The app answers `200` (any `2xx`) once it has ended the session. A delivery times out after 5 seconds and is retried twice after a pause (a network error, a `5xx` or `429`); redirects are not followed. A failure is written to the hub's log, not to the activity journal.
 
 ## Keys
 

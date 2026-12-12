@@ -19,6 +19,7 @@ use uuid::Uuid;
 use crate::{
     api::ApiError,
     auth::{self, CurrentUser, PreferenceRow},
+    oidc::logout::{self, Ended},
     state::AppState,
 };
 
@@ -155,12 +156,18 @@ async fn change_password(
         .bind(user.id)
         .execute(&mut *tx)
         .await?;
+    let ended = Ended::OthersOf {
+        user: user.id,
+        keep: user.session_id,
+    };
+    let apps = logout::collect(&mut *tx, &ended).await?;
     sqlx::query("DELETE FROM sessions WHERE user_id = $1 AND id <> $2")
         .bind(user.id)
         .bind(user.session_id)
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    logout::notify(&state, apps);
     tracing::info!(username = %user.username, "password changed");
     Ok(StatusCode::NO_CONTENT)
 }
@@ -213,15 +220,20 @@ async fn revoke_session(
             "the current session ends with /api/auth/logout",
         ));
     }
+    let mut tx = state.db.begin().await?;
+    // Another account's session is not deleted below, and nobody is told.
+    let apps = logout::collect(&mut *tx, &Ended::Session(id)).await?;
     let deleted = sqlx::query("DELETE FROM sessions WHERE id = $1 AND user_id = $2")
         .bind(id)
         .bind(user.id)
-        .execute(&state.db)
+        .execute(&mut *tx)
         .await?
         .rows_affected();
     if deleted == 0 {
         return Err(ApiError::new(StatusCode::NOT_FOUND, "not found"));
     }
+    tx.commit().await?;
+    logout::notify(&state, apps);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -229,11 +241,19 @@ async fn revoke_other_sessions(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
 ) -> Result<StatusCode, ApiError> {
+    let ended = Ended::OthersOf {
+        user: user.id,
+        keep: user.session_id,
+    };
+    let mut tx = state.db.begin().await?;
+    let apps = logout::collect(&mut *tx, &ended).await?;
     sqlx::query("DELETE FROM sessions WHERE user_id = $1 AND id <> $2")
         .bind(user.id)
         .bind(user.session_id)
-        .execute(&state.db)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
+    logout::notify(&state, apps);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -263,11 +283,13 @@ async fn delete_account(
         ));
     }
     // Sessions go with the user (ON DELETE CASCADE).
+    let apps = logout::collect(&mut *tx, &Ended::User(user.id)).await?;
     sqlx::query("DELETE FROM users WHERE id = $1")
         .bind(user.id)
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    logout::notify(&state, apps);
     tracing::info!(username = %user.username, "account deleted");
     Ok(auth::signed_out(&state).into_response())
 }

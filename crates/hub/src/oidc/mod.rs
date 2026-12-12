@@ -13,10 +13,11 @@
 //! consent screen: apps are registered by the workspace and trusted, and every
 //! account may sign in to every app. What an app gets in a hub session (a
 //! grant) holds its tokens; ending the session, by signing out or revoking it,
-//! revokes them.
+//! revokes them, and tells the apps that asked for it ([`logout`]).
 
 mod apps;
 mod keys;
+pub mod logout;
 mod provider;
 #[cfg(test)]
 mod tests;

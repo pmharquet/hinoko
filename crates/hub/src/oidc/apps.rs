@@ -40,6 +40,7 @@ pub fn router() -> Router<AppState> {
 macro_rules! columns {
     () => {
         "id, name, public, redirect_uris, post_logout_redirect_uris, refresh_tokens, \
+         backchannel_logout_uri, backchannel_logout_session_required, \
          project_id, enabled, created_at, secret_rotated_at, last_used_at"
     };
 }
@@ -52,6 +53,8 @@ struct Row {
     redirect_uris: Vec<String>,
     post_logout_redirect_uris: Vec<String>,
     refresh_tokens: bool,
+    backchannel_logout_uri: Option<String>,
+    backchannel_logout_session_required: bool,
     project_id: Option<Uuid>,
     enabled: bool,
     created_at: DateTime<Utc>,
@@ -68,6 +71,8 @@ impl From<Row> for OidcApp {
             redirect_uris: row.redirect_uris,
             post_logout_redirect_uris: row.post_logout_redirect_uris,
             refresh_tokens: row.refresh_tokens,
+            backchannel_logout_uri: row.backchannel_logout_uri,
+            backchannel_logout_session_required: row.backchannel_logout_session_required,
             project_id: row.project_id,
             enabled: row.enabled,
             created_at: row.created_at,
@@ -112,6 +117,22 @@ fn uris(list: &[String], at_least_one: bool) -> Result<Vec<String>, ApiError> {
         ));
     }
     Ok(out)
+}
+
+/// The back-channel logout URI, trimmed, if there is one and it is valid like
+/// a redirect URI; blank means none.
+fn backchannel_uri(uri: Option<&str>) -> Result<Option<String>, ApiError> {
+    let Some(uri) = uri.map(str::trim).filter(|u| !u.is_empty()) else {
+        return Ok(None);
+    };
+    if valid_uri(uri) {
+        Ok(Some(uri.to_owned()))
+    } else {
+        Err(ApiError::code(
+            StatusCode::BAD_REQUEST,
+            "invalid_backchannel_logout_uri",
+        ))
+    }
 }
 
 fn name(name: &str) -> Result<String, ApiError> {
@@ -168,12 +189,14 @@ async fn create(
     let name = name(&input.name)?;
     let redirect_uris = uris(&input.redirect_uris, true)?;
     let logout_uris = uris(&input.post_logout_redirect_uris, false)?;
+    let backchannel = backchannel_uri(input.backchannel_logout_uri.as_deref())?;
     check_project(&state, input.project_id).await?;
     let secret = (!input.public).then(random_secret);
     let row: Row = sqlx::query_as(concat!(
         "INSERT INTO oidc_apps (id, name, public, secret_hash, redirect_uris, \
-         post_logout_redirect_uris, refresh_tokens, project_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ",
+         post_logout_redirect_uris, refresh_tokens, backchannel_logout_uri, \
+         backchannel_logout_session_required, project_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING ",
         columns!()
     ))
     .bind(Uuid::new_v4())
@@ -183,6 +206,8 @@ async fn create(
     .bind(&redirect_uris)
     .bind(&logout_uris)
     .bind(input.refresh_tokens)
+    .bind(&backchannel)
+    .bind(input.backchannel_logout_session_required)
     .bind(input.project_id)
     .fetch_one(&state.db)
     .await?;
@@ -212,6 +237,7 @@ async fn update(
     let name = name(&input.name)?;
     let redirect_uris = uris(&input.redirect_uris, true)?;
     let logout_uris = uris(&input.post_logout_redirect_uris, false)?;
+    let backchannel = backchannel_uri(input.backchannel_logout_uri.as_deref())?;
     check_project(&state, input.project_id).await?;
     let mut tx = state.db.begin().await?;
     let was: Option<bool> =
@@ -224,7 +250,8 @@ async fn update(
     };
     let row: Row = sqlx::query_as(concat!(
         "UPDATE oidc_apps SET name = $2, redirect_uris = $3, post_logout_redirect_uris = $4, \
-         refresh_tokens = $5, project_id = $6, enabled = $7 WHERE id = $1 RETURNING ",
+         refresh_tokens = $5, project_id = $6, enabled = $7, backchannel_logout_uri = $8, \
+         backchannel_logout_session_required = $9 WHERE id = $1 RETURNING ",
         columns!()
     ))
     .bind(id)
@@ -234,6 +261,8 @@ async fn update(
     .bind(input.refresh_tokens)
     .bind(input.project_id)
     .bind(input.enabled)
+    .bind(&backchannel)
+    .bind(input.backchannel_logout_session_required)
     .fetch_one(&mut *tx)
     .await?;
     if !input.enabled {

@@ -31,7 +31,12 @@ pub struct SigningKey {
 impl SigningKey {
     /// A JWT (JWS compact serialization) of `claims`, signed with RS256.
     pub fn sign(&self, claims: &Value) -> anyhow::Result<String> {
-        let header = json!({ "alg": "RS256", "typ": "JWT", "kid": self.kid });
+        self.sign_typed("JWT", claims)
+    }
+
+    /// Like [`sign`](Self::sign), with another `typ` header, such as `logout+jwt`.
+    pub fn sign_typed(&self, typ: &str, claims: &Value) -> anyhow::Result<String> {
+        let header = json!({ "alg": "RS256", "typ": typ, "kid": self.kid });
         let input = format!(
             "{}.{}",
             URL_SAFE_NO_PAD.encode(serde_json::to_vec(&header)?),

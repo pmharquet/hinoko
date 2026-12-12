@@ -431,11 +431,11 @@ fn parse_status(buf: &[u8]) -> Option<u16> {
 
 /// The `ring` crypto: `aws-lc-rs`, which rustls prefers, needs a C toolchain.
 #[allow(deprecated)] // only its lack of post-quantum key exchange, which a status probe does not need
-fn provider() -> Arc<rustls::crypto::CryptoProvider> {
+pub(crate) fn provider() -> Arc<rustls::crypto::CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
 
-fn roots() -> Arc<RootCertStore> {
+pub(crate) fn roots() -> Arc<RootCertStore> {
     static ROOTS: OnceLock<Arc<RootCertStore>> = OnceLock::new();
     ROOTS
         .get_or_init(|| {
