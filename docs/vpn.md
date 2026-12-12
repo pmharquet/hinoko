@@ -8,14 +8,14 @@ Step-by-step setup and getting each config onto a server, a laptop or a phone: [
 
 - A Linux kernel with WireGuard on the hub machine (5.6 or later, or `modprobe wireguard`; Docker Desktop has it).
 - One **UDP** port open to the internet, `51820` by default.
-- The hub container gets the `NET_ADMIN` capability, and no other: that is why VPN mode lives in its own compose file, `docker-compose.vpn.yml`. Use it for every command (or set `COMPOSE_FILE=docker-compose.yml:docker-compose.vpn.yml` in `.env`).
+- The hub container gets the `NET_ADMIN` capability, to manage the interface, and `NET_BIND_SERVICE`, for its resolver (port 53) and relay (port 443) on its tunnel address; no other: that is why VPN mode lives in its own compose file, `docker-compose.vpn.yml`. Use it for every command (or set `COMPOSE_FILE=docker-compose.yml:docker-compose.vpn.yml` in `.env`).
 
 ## How it works
 
 - `HINOKO_VPN_ENDPOINT` is the public `host:port` of the UDP port, written into every peer config. `HINOKO_VPN_ADDRESS` (`10.73.0.1/24`) is the hub's tunnel address; peers get the other addresses of that subnet, so keep it once peers are enrolled.
 - Every peer gets a `/32` address and routes only the hub's address through the tunnel. Its config is printed once; the hub keeps only its public key.
 - **Servers** get their config from `token create` / `token rotate`, and their agent connects to `ws://10.73.0.1:8080/api/agent` (plain `ws://` is fine: WireGuard encrypts the traffic).
-- **Devices** (laptop, phone) get theirs from `vpn peer add`, then open `http://10.73.0.1:8080`.
+- **Devices** (laptop, phone) get theirs from `vpn peer add`, then open `http://10.73.0.1:8080`. Their config also says `DNS = 10.73.0.1`: while the tunnel is up, the hub resolves names for them, passing every question on to its container's resolver but those of the [protected domains](#protected-domains-in-the-tunnel) it relays. A config issued by an older hub lacks that line: add it by hand under `Address`. Servers keep their own resolver.
 - The bundled local agent reaches the hub over an internal Docker network, not the tunnel: issue its token with `--no-vpn`.
 - Peers added or removed by the CLI are applied by the running hub within 5 s, and all of them again at each start.
 - The UI shows *VPN actif* in the overview footer and, on each server, whether its tunnel is up (a handshake in the last 3 minutes).
@@ -26,6 +26,36 @@ With `HINOKO_VPN_ONLY=true`, the hub closes every connection (UI, API, agents) w
 
 The connection is dropped right after it is accepted, before anything is read or written: the port gives away no status, banner or product name. The check is on the TCP peer address, so a reverse proxy in front of the hub would have to reach it through an allowed network. To stop listening on the public interface altogether, also set `HINOKO_PORT=127.0.0.1:8080`.
 
+## Protected domains in the tunnel
+
+With `HINOKO_VPN_ONLY=true`, the domains of a project under [sign-in protection](production.md#protected-domains) are closed outside the tunnel like the hub, and open inside it:
+
+- The hub's resolver answers their names with the hub's tunnel address, and the hub relays the HTTPS connections it gets there (port 443) to the reverse proxy of the project's server: through the tunnel, at the server's peer address, or for the hub's own machine, whose agent is not a peer, through its container's gateway. It reads only the name asked for in the TLS hello: the traffic stays encrypted from the browser to the proxy. The proxy learns the visitor's address from a PROXY protocol header, which it reads from the hub's address alone.
+- The server's proxy serves those names to the connections the hub relays and to no one else: no certificate, no answer, like a name it does not serve. A server that has no peer, other than the hub's own machine, keeps them closed, and so does an agent older than the hub; the project's panel says so.
+- Visitors sign in on the hub's tunnel address (`http://10.73.0.1:8080`), not `HINOKO_PUBLIC_URL`, which is not needed.
+- Only HTTPS is relayed: open `https://<domain>`.
+- On the hub's own machine, the hub's Docker network must be able to reach port 443 of the host: a host firewall that drops it closes those domains.
+- The domain checks go through the relay and verify the certificate against the root below.
+
+### Certificates
+
+Let's Encrypt would have to reach those names, and publishes every certificate it issues in public logs: the hub has its own certificate authority instead. It makes an ECDSA root, valid ten years, the first time it is needed, and a certificate of 90 days for each name, renewed 30 days before its end; the root may only sign server certificates. Its key is kept in the database, like the hub's WireGuard key: a database backup can make certificates that devices trusting the root accept, so keep backups as safe as the keys they hold.
+
+Each device that opens protected domains trusts that root once. Download it from the link in the project's **Sign-in protection** panel, or from a shell:
+
+```sh
+docker compose run --rm -T hub vpn ca > hinoko-tunnel.crt
+```
+
+Then install it as a trusted root certificate authority:
+
+- **Windows**: open the file, *Install Certificate*, *Local Machine*, then *Place all certificates in the following store*: *Trusted Root Certification Authorities*.
+- **macOS**: open the file to add it to the *System* keychain, then in Keychain Access open it and set *When using this certificate* to *Always Trust*.
+- **Linux** (Debian, Ubuntu): `sudo cp hinoko-tunnel.crt /usr/local/share/ca-certificates/ && sudo update-ca-certificates`.
+- **iPhone, iPad**: open the file and install the profile from *Settings*, then turn on full trust in *Settings* → *General* → *About* → *Certificate Trust Settings*.
+- **Android**: *Settings* → *Security* → *Encryption & credentials* → *Install a certificate* → *CA certificate*.
+- **Firefox** keeps its own list: *Settings* → *Privacy & Security* → *View Certificates* → *Authorities* → *Import*, and tick *Trust this CA to identify websites*.
+
 ## Turning it off
 
-Switch the agents back to the public URL, then start the stack without the VPN file (`docker compose up -d`) and close the UDP port. The hub then ignores the stored peers. Peers and the hub key stay in the database (`vpn_peers`, `vpn_hub`) for when it is turned on again.
+Switch the agents back to the public URL, then start the stack without the VPN file (`docker compose up -d`) and close the UDP port. The hub then ignores the stored peers. Peers, the hub key and the tunnel's certificate authority stay in the database (`vpn_peers`, `vpn_hub`, `tunnel_ca`) for when it is turned on again.

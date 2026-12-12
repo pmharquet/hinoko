@@ -13,7 +13,7 @@ Set them in `.env` (see `.env.example`); Docker Compose passes them to the conta
 | `HINOKO_WEB_DIR` | hub | `web/dist` |
 | `HINOKO_SECURE_COOKIE` | hub | `false`; `true` behind HTTPS so the session cookie is `Secure` |
 | `HINOKO_TRUST_PROXY` | hub | `false`; `true` when a reverse proxy is the only way to reach the hub: the client address (used to limit failed sign-ins) is then the last `X-Forwarded-For` entry. Never with a hub reachable directly, where anyone could send that header |
-| `HINOKO_PUBLIC_URL` | hub | none; the hub's public base URL, as browsers and apps reach it: `https://hinoko.example.com` (scheme, host and optional port, no path or trailing slash). Visitors of [protected domains](production.md#protected-domains) sign in there, and other apps [sign in with hinoko](oidc.md) through it: without it, neither can be turned on |
+| `HINOKO_PUBLIC_URL` | hub | none; the hub's public base URL, as browsers and apps reach it: `https://hinoko.example.com` (scheme, host and optional port, no path or trailing slash). Visitors of [protected domains](production.md#protected-domains) sign in there (in VPN-only mode, on the hub's tunnel address instead), and other apps [sign in with hinoko](oidc.md) through it: without it, neither can be turned on |
 | `HINOKO_HUB_URL` | agent | required, e.g. `wss://hinoko.example.com/api/agent` |
 | `HINOKO_AGENT_TOKEN` | agent | required, the server's own token |
 | `HINOKO_SERVER_NAME` | agent | informational (the token names the server) |
@@ -31,7 +31,7 @@ VPN mode ([details](vpn.md)):
 | `HINOKO_VPN_ENDPOINT` | hub CLI | public `host:port` written into peer configs |
 | `HINOKO_VPN_LISTEN_PORT` | hub | `51820` (UDP) |
 | `HINOKO_VPN_ADDRESS` | hub | `10.73.0.1/24`, the hub's tunnel address and the peers' subnet |
-| `HINOKO_VPN_ONLY` | hub | `false`; `true` closes connections from outside the tunnel without answering |
+| `HINOKO_VPN_ONLY` | hub | `false`; `true` closes connections from outside the tunnel without answering, and opens [protected domains](vpn.md#protected-domains-in-the-tunnel) inside it alone |
 | `HINOKO_VPN_ALLOW` | hub | extra CIDRs let through in VPN-only mode, comma-separated |
 | `HINOKO_VPN_LOCAL_SUBNET` | `docker-compose.vpn.yml` | `10.199.73.0/29`, network between the hub and the bundled agent |
 
