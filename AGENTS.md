@@ -50,6 +50,7 @@ The agent maintains this list itself; it does not wait to be asked.
 ### Messages
 
 - Never end a message key with a plural suffix (`_zero`, `_one`, `_two`, `_few`, `_many`, `_other`) unless it is a plural: map such enum values (e.g. `too_many`) to camelCase keys. Why: i18next and `check:locales` read the suffix as a plural form. (#79)
+- Never name a `<Trans>` component tag after an HTML void element (`link`, `br`, `img`, `input`, `meta`, `area`, `col`, `hr`, `source`…): use `a`, `b` or a custom name. Why: react-i18next parses the message as HTML, so the text meant inside `<link>…</link>` landed after an empty link. (#79)
 
 ### Data
 

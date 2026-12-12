@@ -764,8 +764,8 @@
     "clear": "Remover a porta"
   },
   "domainOverlap": {
-    "onName": "<b>{{name}}</b> (<link>{{project}}</link>, {{port}}) também cobre este nome: o nome exato tem prioridade.",
-    "onWildcard": "<b>{{name}}</b> (<link>{{project}}</link>, {{port}}) também é coberto por este curinga: esse nome exato tem prioridade.",
+    "onName": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) também cobre este nome: o nome exato tem prioridade.",
+    "onWildcard": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) também é coberto por este curinga: esse nome exato tem prioridade.",
     "redundant": "Já coberto por <b>{{name}}</b>, com o mesmo projeto e a mesma porta: este nome não acrescenta nada.",
     "sameProject": "mesmo projeto",
     "otherProject": "outro projeto",

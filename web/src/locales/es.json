@@ -764,8 +764,8 @@
     "clear": "Quitar el puerto"
   },
   "domainOverlap": {
-    "onName": "<b>{{name}}</b> (<link>{{project}}</link>, {{port}}) también cubre este nombre: el nombre exacto tiene prioridad.",
-    "onWildcard": "<b>{{name}}</b> (<link>{{project}}</link>, {{port}}) también queda cubierto por este comodín: ese nombre exacto tiene prioridad.",
+    "onName": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) también cubre este nombre: el nombre exacto tiene prioridad.",
+    "onWildcard": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) también queda cubierto por este comodín: ese nombre exacto tiene prioridad.",
     "redundant": "Ya lo cubre <b>{{name}}</b>, con el mismo proyecto y puerto: este nombre no aporta nada.",
     "sameProject": "mismo proyecto",
     "otherProject": "otro proyecto",

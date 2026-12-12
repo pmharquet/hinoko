@@ -747,8 +747,8 @@
     "clear": "ポートを削除"
   },
   "domainOverlap": {
-    "onName": "<b>{{name}}</b>（<link>{{project}}</link>、{{port}}）もこの名前に一致します。完全一致の名前が優先されます。",
-    "onWildcard": "<b>{{name}}</b>（<link>{{project}}</link>、{{port}}）もこのワイルドカードに含まれます。その完全一致の名前が優先されます。",
+    "onName": "<b>{{name}}</b>（<a>{{project}}</a>、{{port}}）もこの名前に一致します。完全一致の名前が優先されます。",
+    "onWildcard": "<b>{{name}}</b>（<a>{{project}}</a>、{{port}}）もこのワイルドカードに含まれます。その完全一致の名前が優先されます。",
     "redundant": "同じプロジェクトとポートの <b>{{name}}</b> にすでに含まれています。この名前は追加しても効果がありません。",
     "sameProject": "同じプロジェクト",
     "otherProject": "別のプロジェクト",

@@ -115,5 +115,5 @@ function Overlap({ domain, overlap }: { domain: DomainSummary; overlap: DomainOv
   const port = overlap.port === null ? t('domainOverlap.noPort') : t('domainOverlap.port', { port: overlap.port })
   const key = overlap.kind === 'redundant' ? 'domainOverlap.redundant' : isWildcard(domain.hostname) ? 'domainOverlap.onWildcard' : 'domainOverlap.onName'
   const link = sameProject ? <span /> : <Link to="/projets/$projectId" params={{ projectId: overlap.project_id }} className="underline decoration-dotted underline-offset-2 hover:text-braise" />
-  return <Trans i18nKey={key} values={{ name: overlap.hostname, project, port }} components={{ b: <b className="font-mono font-medium" />, link }} />
+  return <Trans i18nKey={key} values={{ name: overlap.hostname, project, port }} components={{ b: <b className="font-mono font-medium" />, a: link }} />
 }

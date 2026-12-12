@@ -764,8 +764,8 @@
     "clear": "Remove the port"
   },
   "domainOverlap": {
-    "onName": "<b>{{name}}</b> (<link>{{project}}</link>, {{port}}) also covers this name: the exact name takes precedence.",
-    "onWildcard": "<b>{{name}}</b> (<link>{{project}}</link>, {{port}}) is also covered by this wildcard: that exact name takes precedence.",
+    "onName": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) also covers this name: the exact name takes precedence.",
+    "onWildcard": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) is also covered by this wildcard: that exact name takes precedence.",
     "redundant": "Already covered by <b>{{name}}</b>, with the same project and port: this name adds nothing.",
     "sameProject": "same project",
     "otherProject": "another project",

@@ -764,8 +764,8 @@
     "clear": "Retirer le port"
   },
   "domainOverlap": {
-    "onName": "<b>{{name}}</b> (<link>{{project}}</link>, {{port}}) couvre aussi ce nom\u00a0: le nom exact l’emporte.",
-    "onWildcard": "<b>{{name}}</b> (<link>{{project}}</link>, {{port}}) est aussi couvert par ce joker\u00a0: ce nom exact l’emporte.",
+    "onName": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) couvre aussi ce nom\u00a0: le nom exact l’emporte.",
+    "onWildcard": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) est aussi couvert par ce joker\u00a0: ce nom exact l’emporte.",
     "redundant": "Déjà couvert par <b>{{name}}</b>, avec le même projet et le même port\u00a0: ce nom n’apporte rien.",
     "sameProject": "même projet",
     "otherProject": "autre projet",

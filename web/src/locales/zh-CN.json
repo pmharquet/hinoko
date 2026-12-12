@@ -747,8 +747,8 @@
     "clear": "移除端口"
   },
   "domainOverlap": {
-    "onName": "<b>{{name}}</b>（<link>{{project}}</link>，{{port}}）也涵盖此名称：以精确名称为准。",
-    "onWildcard": "<b>{{name}}</b>（<link>{{project}}</link>，{{port}}）也在此通配符范围内：以该精确名称为准。",
+    "onName": "<b>{{name}}</b>（<a>{{project}}</a>，{{port}}）也涵盖此名称：以精确名称为准。",
+    "onWildcard": "<b>{{name}}</b>（<a>{{project}}</a>，{{port}}）也在此通配符范围内：以该精确名称为准。",
     "redundant": "已被 <b>{{name}}</b> 涵盖，且项目和端口相同：此名称没有额外作用。",
     "sameProject": "同一项目",
     "otherProject": "其他项目",
