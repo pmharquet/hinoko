@@ -94,7 +94,7 @@
     "actions": {
       "deploy": "Déployer un projet",
       "restart": "Redémarrer un conteneur",
-      "ssh": "Ouvrir le terminal SSH",
+      "ssh": "Ouvrir un terminal",
       "backup": "Lancer une sauvegarde"
     },
     "reasons": {
@@ -169,6 +169,15 @@
       "project_renamed": "Projet renommé",
       "project_version_changed": "Version changée",
       "project_track_changed": "Suivi modifié",
+      "member_added": "Membre ajouté",
+      "member_removed": "Membre retiré",
+      "workspace_renamed": "Espace de travail renommé",
+      "session_revoked": "Session déconnectée",
+      "sign_ins_throttled": "Connexions bloquées",
+      "domain_down": "Domaine hors service",
+      "domain_up": "Domaine de nouveau joignable",
+      "domain_cert_expiring": "Certificat bientôt expiré",
+      "terminal_opened": "Terminal ouvert",
       "container_started": "Conteneur démarré",
       "container_stopped": "Conteneur arrêté",
       "container_restarted": "Conteneur redémarré",
@@ -245,12 +254,70 @@
     "configValue": "{{cores}} vCPU / {{memory}} RAM",
     "uptime": "Uptime",
     "vpn": "VPN",
-    "terminal": "Terminal",
-    "terminalSoon": "Terminal (bientôt disponible)"
+    "terminal": "Terminal"
+  },
+  "terminal": {
+    "open": "Ouvrir un terminal sur {{name}}",
+    "offline": "{{name}} est hors ligne\u00a0: pas de terminal avant son retour.",
+    "title": "Terminal · {{name}}",
+    "root": "Shell root sur le serveur\u00a0: chaque commande s’exécute en root.",
+    "connecting": "Connexion…",
+    "close": "Fermer le terminal et arrêter son shell",
+    "reconnect": "Se reconnecter",
+    "shortcuts": "Sélectionne du texte, puis {{copy}} pour copier · {{paste}} pour coller",
+    "ended": {
+      "exited": "Le shell s’est terminé.",
+      "exitedWithCode": "Le shell s’est terminé avec le code {{code}}.",
+      "serverOffline": "Le serveur est passé hors ligne.",
+      "tooMany": "Ce serveur a déjà autant de terminaux ouverts que permis. Ferme-en un, puis reconnecte-toi.",
+      "failed": "Le shell n’a pas pu démarrer.",
+      "signedOut": "Ta session a pris fin\u00a0: reconnecte-toi pour ouvrir un terminal.",
+      "disconnected": "La connexion au hub a été perdue."
+    }
   },
   "format": {
     "uptimeDays": "{{days}}\u00a0j {{hours}}\u00a0h {{minutes}}\u00a0min",
     "uptimeHours": "{{hours}}\u00a0h {{minutes}}\u00a0min"
+  },
+  "settings": {
+    "workspace": {
+      "title": "Espace de travail",
+      "hint": "Son nom apparaît dans la barre latérale, la barre du haut et l’onglet du navigateur.",
+      "name": "Nom",
+      "invalid": "Saisissez un nom de 64 caractères au plus."
+    },
+    "members": {
+      "title": "Membres",
+      "hint": "Toutes les personnes qui peuvent se connecter à ce hub.",
+      "you": "Vous",
+      "details": "Créé le {{created}} · actif {{active}}",
+      "never": "jamais",
+      "rights": "Tous les comptes ont les mêmes droits, y compris celui d’exécuter des commandes en root sur les serveurs.",
+      "add": "Ajouter un membre",
+      "addTitle": "Ajouter un membre",
+      "addHint": "Il se connecte avec ce mot de passe et peut le changer depuis son profil.",
+      "initialPassword": "Mot de passe initial",
+      "create": "Créer le compte",
+      "remove": "Retirer",
+      "removeTitle": "Retirer {{username}}",
+      "removeHint": "{{username}} sera déconnecté partout et perdra l’accès. Saisissez votre mot de passe pour confirmer.",
+      "yourPassword": "Votre mot de passe",
+      "gone": "Ce compte n’existe plus."
+    },
+    "data": {
+      "title": "Données",
+      "hint_one": "Les métriques sont conservées {{count}} jour, puis supprimées.",
+      "hint_other": "Les métriques sont conservées {{count}} jours, puis supprimées.",
+      "retention": "Conservation des métriques (jours, de {{min}} à {{max}})",
+      "range": "Saisissez un nombre entier de jours, de {{min}} à {{max}}."
+    },
+    "about": {
+      "title": "À propos",
+      "hint": "Les agents plus anciens que le hub doivent être mis à jour.",
+      "hub": "Version du hub",
+      "noServers": "Aucun serveur pour le moment.",
+      "outdated": "Plus ancien que le hub ({{version}})"
+    }
   },
   "profile": {
     "save": "Enregistrer",
@@ -416,6 +483,9 @@
     "nothing_to_deploy": "Ce projet n’a pas encore de commandes de déploiement.",
     "project_unavailable": "Le projet n’est pas sur son serveur en ce moment.",
     "invalid_commands": "Chaque commande tient sur une ligne, 2 000 caractères au plus, et 30 commandes au maximum.",
+    "invalid_domain": "Saisissez un nom de domaine public comme exemple.fr, sans https:// ni chemin.",
+    "domain_taken": "Ce domaine est déjà utilisé par un projet.",
+    "too_many_domains": "Un projet peut avoir 20 domaines au maximum.",
     "no_docker": "Docker n’est pas disponible sur ce serveur.",
     "docker_failed": "Docker a refusé\u00a0: {{detail}}",
     "container_not_found": "Ce conteneur n’existe pas (ou plus).",
@@ -537,6 +607,124 @@
     "noneAnywhere": "Aucun déploiement pour l’instant. Les projets se déploient depuis leur page, section Déploiement.",
     "reorder": "Déplacer la commande {{n}}",
     "reorderHint": "Glisser pour réordonner, ou flèches haut et bas du clavier"
+  },
+  "security": {
+    "signIns": {
+      "title": "Journal des connexions",
+      "hint": "Les 100 dernières tentatives de connexion, réussies ou non. Les mots de passe ne sont jamais enregistrés.",
+      "empty": "Aucune tentative de connexion enregistrée pour le moment.",
+      "success": "Connecté",
+      "failure": "Échec",
+      "refused": "Adresses refusées en ce moment",
+      "failures_one": "{{count}} échec de connexion",
+      "failures_other": "{{count}} échecs de connexion",
+      "retryIn": "nouvel essai dans {{minutes}} min",
+      "noUsername": "(nom d’utilisateur vide)",
+      "unknownAgent": "Navigateur inconnu"
+    },
+    "sessions": {
+      "title": "Sessions",
+      "hint": "Tous les appareils connectés, sur tous les comptes. Déconnecter une session ferme aussi sa connexion en direct en quelques secondes."
+    },
+    "tokens": {
+      "title": "Jetons des agents",
+      "hint": "Un jeton par serveur. Seule son empreinte est stockée. Remplacer un jeton déconnecte l’agent.",
+      "empty": "Aucun jeton de serveur pour le moment.",
+      "issued": "Émis {{date}}",
+      "rotated": "remplacé {{date}}",
+      "lastUsed": "dernière utilisation {{when}}",
+      "neverUsed": "pas utilisé depuis",
+      "active": "Actif",
+      "revoked": "Révoqué",
+      "rotate": "Remplacer"
+    },
+    "hardening": {
+      "title": "Durcissement",
+      "hint": "La configuration de ce hub. Ces réglages viennent de variables d’environnement et ne se changent pas ici.",
+      "on": "Activé",
+      "off": "Désactivé",
+      "docs": "Documentation\u00a0: {{file}}",
+      "vpn": {
+        "title": "VPN",
+        "body": "Les agents et les navigateurs joignent le hub par un tunnel WireGuard chiffré. En mode tunnel uniquement, toute autre requête est abandonnée."
+      },
+      "cookie": {
+        "title": "Cookie de session sécurisé",
+        "body": "Le cookie de session n’est envoyé qu’en HTTPS (HINOKO_SECURE_COOKIE). À activer dès que le hub est servi en HTTPS."
+      },
+      "proxy": {
+        "title": "Proxy inverse de confiance",
+        "body": "L’adresse d’un client est lue dans X-Forwarded-For pour limiter les connexions échouées (HINOKO_TRUST_PROXY). Uniquement pour un hub joignable seulement par un proxy inverse."
+      }
+    }
+  },
+  "domainStatus": {
+    "pending": "Pas encore vérifié",
+    "ok": "Joignable",
+    "attention": "À surveiller",
+    "down": "Hors service"
+  },
+  "domainProblem": {
+    "dns_not_found": "Le nom ne correspond à aucune adresse.",
+    "dns_timeout": "La résolution DNS a expiré.",
+    "dns_failed": "La résolution DNS a échoué.",
+    "connect_failed": "Le port 443 est inaccessible\u00a0: connexion refusée ou aucune route.",
+    "connect_timeout": "La connexion au port 443 a expiré.",
+    "tls_failed": "La négociation TLS a échoué.",
+    "cert_invalid": "Le certificat n’est pas valide\u00a0: expiré, émis pour un autre nom ou non approuvé.",
+    "request_timeout": "Le site n’a pas répondu à temps.",
+    "request_failed": "La réponse du site n’a pas pu être lue.",
+    "server_error": "Le site a répondu par une erreur serveur (5xx).",
+    "not_pointing_to_server": "Le nom pointe ailleurs que vers le serveur du projet.",
+    "cert_expiring": "Le certificat expire dans moins de 14 jours."
+  },
+  "domains": {
+    "title": "Domaines",
+    "none": "Aucun domaine pour l’instant. Ajoutez l’adresse à laquelle ce projet est joignable.",
+    "hostname": "Nom de domaine",
+    "placeholder": "exemple.fr",
+    "add": "Ajouter",
+    "adding": "Vérification…",
+    "primary": "Principal",
+    "makePrimary": "Définir comme principal",
+    "makePrimaryNamed": "Définir {{name}} comme domaine principal",
+    "recheck": "Vérifier maintenant",
+    "recheckNamed": "Vérifier {{name}} maintenant",
+    "remove": "Retirer",
+    "removeNamed": "Retirer {{name}}",
+    "removeTitle": "Retirer le domaine",
+    "removeBody": "Arrêter de vérifier <b>{{name}}</b>\u00a0? Rien ne change sur le serveur.",
+    "removeConfirm": "Retirer",
+    "checkedAgo": "Vérifié {{ago}}",
+    "notChecked": "Pas encore vérifié.",
+    "factDns": "DNS",
+    "factServer": "Serveur",
+    "factHttps": "HTTPS",
+    "factCertificate": "Certificat",
+    "noAddress": "Aucune adresse",
+    "moreAddresses": "+{{n}}",
+    "pointsYes": "Pointe vers le serveur du projet",
+    "pointsNo": "Pointe ailleurs",
+    "pointsUnknown": "Adresse du serveur inconnue",
+    "http": "HTTP {{code}} · {{ms}} ms",
+    "noAnswer": "Aucune réponse",
+    "certDetail": "{{issuer}}, jusqu’au {{date}}"
+  },
+  "network": {
+    "noDomains": "Aucun domaine pour l’instant. Ajoutez-les depuis la page d’un projet.",
+    "servers": "Serveurs",
+    "noServers": "Aucun serveur pour l’instant.",
+    "updatedAgo": "Mis à jour {{ago}}",
+    "noFacts": "Ce serveur n’a pas encore transmis son réseau.",
+    "addresses": "Adresses",
+    "noAddresses": "Aucune adresse transmise.",
+    "otherInterface": "autre",
+    "listening": "Ports en écoute",
+    "noPorts": "Aucun port en écoute.",
+    "port": "Port",
+    "protocol": "Protocole",
+    "address": "Adresse",
+    "process": "Processus"
   },
   "containers": {
     "title": "Conteneurs",

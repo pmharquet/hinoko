@@ -13,8 +13,8 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
-    activity, agents, auth, containers, db, deployments, live, me, projects, servers,
-    state::AppState, vpn::Vpn,
+    activity, agents, auth, containers, db, deployments, domains, live, me, projects, security,
+    servers, settings, state::AppState, terminal, users, vpn::Vpn,
 };
 
 /// Everything but `/auth/*` and `/agent` requires a session.
@@ -25,10 +25,15 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/vpn", get(vpn_status))
         .merge(activity::router())
         .merge(me::router())
+        .merge(security::router())
         .merge(projects::router())
         .merge(deployments::router())
         .merge(servers::router())
         .merge(containers::router())
+        .merge(domains::router())
+        .merge(settings::router())
+        .merge(users::router())
+        .merge(terminal::router())
         .route_layer(middleware::from_fn_with_state(state, auth::require_session));
     Router::new()
         .merge(protected)
@@ -164,6 +169,12 @@ mod tests {
             "/api/servers/00000000-0000-4000-8000-000000000001/containers",
             "/api/servers/00000000-0000-4000-8000-000000000001/containers/web/logs",
             "/api/projects/00000000-0000-4000-8000-000000000001/containers",
+            "/api/domains",
+            "/api/network",
+            "/api/settings",
+            "/api/settings/about",
+            "/api/users",
+            "/api/servers/00000000-0000-4000-8000-000000000001/terminal",
         ] {
             assert_eq!(
                 status_of("GET", uri).await,
@@ -214,6 +225,25 @@ mod tests {
                 "POST",
                 "/api/projects/00000000-0000-4000-8000-000000000001/checkout",
             ),
+            (
+                "POST",
+                "/api/projects/00000000-0000-4000-8000-000000000001/domains",
+            ),
+            (
+                "DELETE",
+                "/api/domains/00000000-0000-4000-8000-000000000001",
+            ),
+            (
+                "PUT",
+                "/api/domains/00000000-0000-4000-8000-000000000001/primary",
+            ),
+            (
+                "POST",
+                "/api/domains/00000000-0000-4000-8000-000000000001/check",
+            ),
+            ("PATCH", "/api/settings"),
+            ("POST", "/api/users"),
+            ("DELETE", "/api/users/00000000-0000-4000-8000-000000000001"),
             ("POST", "/api/servers"),
             ("PATCH", "/api/servers/00000000-0000-4000-8000-000000000001"),
             (

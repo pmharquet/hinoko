@@ -15,6 +15,7 @@ import { useFormat } from '../lib/format'
 import { projectStatus } from '../lib/projectStatus'
 import { useNow } from '../lib/useNow'
 import { Monogram } from '../projects/ProjectCard'
+import { DomainsPanel } from '../domains/DomainsPanel'
 import { ProjectMenu } from '../projects/ProjectMenu'
 import { DeployPanel } from '../projects/DeployPanel'
 import { VersionLabel } from '../projects/VersionLabel'
@@ -137,6 +138,10 @@ export function ProjectPage({ id, confirmDeploy, confirmRestart, onConfirmed }: 
       )}
 
       <Rise index={6}>
+        <DomainsPanel project={project} />
+      </Rise>
+
+      <Rise index={7}>
         <Commits project={project} server={server} />
       </Rise>
     </div>

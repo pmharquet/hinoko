@@ -6,13 +6,16 @@ import { ALL_NAV_ITEMS } from './components/nav'
 import { ActivityPage } from './pages/ActivityPage'
 import { DeploymentsPage } from './pages/DeploymentsPage'
 import { LogsPage } from './pages/LogsPage'
+import { NetworkPage } from './pages/NetworkPage'
 import { OverviewPage } from './pages/OverviewPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
 import { ProfilePage } from './pages/ProfilePage'
+import { SecurityPage } from './pages/SecurityPage'
 import { ProjectPage } from './pages/ProjectPage'
 import { ProjectsPage } from './pages/ProjectsPage'
 import { ServerPage } from './pages/ServerPage'
 import { ServersPage } from './pages/ServersPage'
+import { SettingsPage } from './pages/SettingsPage'
 
 const rootRoute = createRootRoute({ component: AuthGate })
 
@@ -26,6 +29,12 @@ const profileRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'profil',
   component: ProfilePage,
+})
+
+const securityRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'securite',
+  component: SecurityPage,
 })
 
 const serversRoute = createRoute({
@@ -86,6 +95,18 @@ const logsRoute = createRoute({
   },
 })
 
+const networkRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'reseau',
+  component: NetworkPage,
+})
+
+const settingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'parametres',
+  component: SettingsPage,
+})
+
 const activityRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'activite',
@@ -107,13 +128,16 @@ export const router = createRouter({
   routeTree: rootRoute.addChildren([
     overviewRoute,
     profileRoute,
+    securityRoute,
     serversRoute,
     serverRoute,
     projectsRoute,
     projectRoute,
     deploymentsRoute,
     logsRoute,
+    networkRoute,
     activityRoute,
+    settingsRoute,
     sectionRoute,
   ]),
   defaultPreload: 'intent',

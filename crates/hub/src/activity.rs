@@ -538,6 +538,9 @@ mod tests {
             ActivityKind::ProjectRenamed,
             ActivityKind::ProjectVersionChanged,
             ActivityKind::ProjectTrackChanged,
+            ActivityKind::DomainDown,
+            ActivityKind::DomainUp,
+            ActivityKind::DomainCertExpiring,
         ] {
             assert_eq!(parse_kind(kind.as_str()), Some(kind));
         }

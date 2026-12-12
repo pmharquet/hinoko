@@ -26,7 +26,7 @@ const FLUSH_EVERY: Duration = Duration::from_millis(300);
 /// so neither needs quoting.
 const SCRIPT: &str = r#"cd -- "$1" && eval "$2""#;
 /// The PATH a login shell starts from, before the server's profile extends it.
-const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+pub const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
 pub async fn run(
     fs: &HostFs,
@@ -66,16 +66,16 @@ pub async fn run(
     Ok(None)
 }
 
-/// Whether commands run in a chroot into the server's root.
-fn use_chroot(root: &Path) -> bool {
+/// Whether commands (and terminals) run in a chroot into the server's root.
+pub fn use_chroot(root: &Path) -> bool {
     let wanted = std::env::var("HINOKO_DEPLOY_CHROOT")
         .map(|v| !matches!(v.trim(), "0" | "false" | "no"))
         .unwrap_or(true);
     wanted && root != Path::new("/")
 }
 
-/// The agent's settings and credentials, kept from the commands it runs.
-fn is_secret(name: &str) -> bool {
+/// The agent's settings and credentials, kept from the commands and shells it runs.
+pub fn is_secret(name: &str) -> bool {
     name.starts_with("HINOKO_") || name == "DATABASE_URL"
 }
 

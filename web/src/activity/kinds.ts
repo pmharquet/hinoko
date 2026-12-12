@@ -1,4 +1,4 @@
-import { CheckCircle2, CircleAlert, FolderMinus, FolderPlus, GitBranch, Pencil, Play, Power, PowerOff, Rocket, RotateCw, Route, ServerCog, Square, type LucideIcon } from 'lucide-react'
+import { CheckCircle2, CircleAlert, Globe, FolderMinus, FolderPlus, GitBranch, LogOut, Pencil, Play, Power, PowerOff, Rocket, RotateCw, Route, ServerCog, ShieldAlert, Square, SquareTerminal, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import type { ActivityEntry, ActivityKind } from '../api/types'
 import type { Tone } from '../lib/tones'
@@ -33,6 +33,14 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
   project_removed: { icon: FolderMinus, tone: 'attention', detail: (e) => e.details.path },
   project_renamed: { icon: Pencil, tone: 'veille', detail: change },
   project_version_changed: { icon: GitBranch, tone: 'encours', detail: change },
+  domain_down: { icon: Globe, tone: 'panne', detail: (e) => e.details.domain },
+  domain_up: { icon: Globe, tone: 'ok', detail: (e) => e.details.domain },
+  domain_cert_expiring: { icon: ShieldAlert, tone: 'attention', detail: (e) => e.details.domain },
+  session_revoked: { icon: LogOut, tone: 'attention', detail: (e) => (e.details.device ? `${e.details.username} · ${e.details.device}` : e.details.username) },
+  sign_ins_throttled: { icon: ShieldAlert, tone: 'panne', detail: (e) => e.details.client },
+  member_added: { icon: UserPlus, tone: 'veille', detail: (e) => e.details.username },
+  member_removed: { icon: UserMinus, tone: 'attention', detail: (e) => e.details.username },
+  workspace_renamed: { icon: Pencil, tone: 'veille', detail: change },
   project_track_changed: {
     icon: Route,
     tone: 'veille',
@@ -41,6 +49,7 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
       return track === 'branch' ? t('activity.detail.trackBranch') : track ? t('activity.detail.trackRelease', { pattern: track }) : undefined
     },
   },
+  terminal_opened: { icon: SquareTerminal, tone: 'attention' },
   container_started: { icon: Play, tone: 'ok', detail: (e) => e.details.container },
   container_stopped: { icon: Square, tone: 'veille', detail: (e) => e.details.container },
   container_restarted: { icon: RotateCw, tone: 'encours', detail: (e) => e.details.container },

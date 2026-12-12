@@ -18,8 +18,11 @@ mod docker;
 mod files;
 mod git;
 mod install;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod network;
 mod projects;
 mod stack;
+mod terminal;
 
 use std::{env, path::PathBuf, sync::Arc, time::Duration};
 
@@ -36,9 +39,12 @@ use crate::{
     docker::Docker,
     files::HostFs,
     projects::Watchlist,
+    terminal::Terminals,
 };
 
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
+/// Interval between two reads of the host's network.
+const NETWORK_EVERY: Duration = Duration::from_secs(30);
 
 struct Config {
     hub_url: String,
@@ -125,9 +131,12 @@ async fn run(
     .await?;
 
     // Everything sent to the hub goes through one channel: metrics, scan
-    // reports and replies to requests, which are answered in their own tasks;
-    // container logs through their own, bounded.
+    // reports, replies to requests, which are answered in their own tasks, and
+    // terminal output, which each terminal's window bounds; container logs
+    // through their own, bounded.
     let (out, mut outgoing) = mpsc::unbounded_channel::<AgentMessage>();
+    // Handled here, in the order they come: a terminal exists before its input.
+    let mut terminals = Terminals::new(config.fs.clone(), out.clone());
     let (logs_out, mut logs_in) = mpsc::channel::<AgentMessage>(containers::LOG_QUEUE);
     let logs = Arc::new(LogStreams::new(logs_out));
     let watchlist = Arc::new(Watchlist::default());
@@ -150,6 +159,11 @@ async fn run(
             })
             .await;
         }))
+    };
+
+    let _network = {
+        let (root, out) = (config.fs.root().to_path_buf(), out.clone());
+        AbortOnDrop(tokio::spawn(async move { report_network(root, out).await }))
     };
 
     let mut tick = tokio::time::interval(Duration::from_secs(SAMPLE_INTERVAL_SECS));
@@ -188,6 +202,11 @@ async fn run(
                         });
                     }
                     Ok(HubMessage::StopLogs { stream }) => logs.stop(stream),
+                    Ok(HubMessage::TerminalOpen { session, cols, rows }) => terminals.open(session, cols, rows),
+                    Ok(HubMessage::TerminalInput { session, data }) => terminals.input(session, data),
+                    Ok(HubMessage::TerminalResize { session, cols, rows }) => terminals.resize(session, cols, rows),
+                    Ok(HubMessage::TerminalAck { session }) => terminals.ack(session),
+                    Ok(HubMessage::TerminalClose { session }) => terminals.close(session),
                     Err(err) => tracing::warn!(%err, "invalid hub message"),
                 },
                 Some(Ok(_)) => {}
@@ -195,10 +214,29 @@ async fn run(
         }
     };
     drop(scanner);
+    // The hub is gone: so are its terminals' shells.
+    drop(terminals);
     drop(restart_watch);
     // The logs still followed stop (once no request still holds them).
     drop(logs);
     result
+}
+
+/// Sends the host's network facts now, then whenever they change.
+async fn report_network(root: PathBuf, out: mpsc::UnboundedSender<AgentMessage>) {
+    let mut last = None;
+    let mut tick = tokio::time::interval(NETWORK_EVERY);
+    loop {
+        tick.tick().await;
+        let dir = root.clone();
+        let Ok(facts) = tokio::task::spawn_blocking(move || network::collect(&dir)).await else {
+            continue;
+        };
+        if last.as_ref() != Some(&facts) {
+            let _ = out.send(AgentMessage::Network(facts.clone()));
+            last = Some(facts);
+        }
+    }
 }
 
 /// Stops a task when its connection ends.

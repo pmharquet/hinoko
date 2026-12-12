@@ -24,6 +24,7 @@ use uuid::Uuid;
 use crate::{
     activity, containers, db, deployments, projects,
     state::{AgentLink, AppState},
+    terminal::FromAgent,
     tokens::{self, Grant},
 };
 
@@ -118,6 +119,7 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
             Ok(AgentMessage::Projects { projects }) => {
                 projects::apply_reports(&state, server_id, projects).await;
             }
+            Ok(AgentMessage::Network(facts)) => state.set_network(server_id, facts),
             Ok(AgentMessage::DeployLog { deployment, text }) => {
                 deployments::append(&state, server_id, deployment, &text).await;
             }
@@ -127,6 +129,24 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
                 containers::auto_restarted(&state, server_id, restarts).await;
             }
             Ok(AgentMessage::Reply { id, reply }) => link.resolve(id, reply),
+            Ok(AgentMessage::TerminalOpened { session }) => {
+                state
+                    .terminals
+                    .deliver(server_id, session, FromAgent::Opened);
+            }
+            Ok(AgentMessage::TerminalOutput { session, data }) => {
+                state
+                    .terminals
+                    .deliver(server_id, session, FromAgent::Output(data));
+            }
+            Ok(AgentMessage::TerminalExit {
+                session,
+                exit_code,
+                error,
+            }) => {
+                let exit = FromAgent::Exit { exit_code, error };
+                state.terminals.deliver(server_id, session, exit);
+            }
             Ok(AgentMessage::Hello(_)) => tracing::debug!("ignoring repeated hello"),
             Err(err) => tracing::warn!(%err, "invalid agent message"),
         }

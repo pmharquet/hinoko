@@ -8,12 +8,18 @@ mod cli;
 mod containers;
 mod db;
 mod deployments;
+mod domain_check;
+mod domains;
 mod live;
 mod me;
 mod projects;
+mod security;
 mod servers;
+mod settings;
 mod state;
+mod terminal;
 mod tokens;
+mod users;
 mod vpn;
 
 use std::{env, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
@@ -32,9 +38,6 @@ use crate::{
     cli::{Cli, Command},
     state::AppState,
 };
-
-/// Metrics older than this are deleted.
-const RETENTION: chrono::Duration = chrono::Duration::days(8);
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -106,6 +109,7 @@ async fn main() -> anyhow::Result<()> {
                 .map(std::path::PathBuf::from),
         );
     tokio::spawn(prune_expired(state.clone()));
+    tokio::spawn(domains::run_checks(state.clone()));
 
     let spa = ServeDir::new(&web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
     let app = Router::new()
@@ -153,10 +157,17 @@ async fn prune_expired(state: AppState) {
     let mut tick = tokio::time::interval(Duration::from_secs(3_600));
     loop {
         tick.tick().await;
-        match db::prune_metrics(&state.db, chrono::Utc::now() - RETENTION).await {
-            Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old metrics"),
-            Ok(_) => {}
-            Err(err) => tracing::warn!(%err, "metrics pruning failed"),
+        // The period is a setting, read at each pass.
+        match settings::load(&state.db).await {
+            Ok(settings) => {
+                let keep = chrono::Duration::days(i64::from(settings.metrics_retention_days));
+                match db::prune_metrics(&state.db, chrono::Utc::now() - keep).await {
+                    Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old metrics"),
+                    Ok(_) => {}
+                    Err(err) => tracing::warn!(%err, "metrics pruning failed"),
+                }
+            }
+            Err(err) => tracing::warn!(%err, "reading the settings failed"),
         }
         match activity::prune(&state.db, chrono::Utc::now() - activity::RETENTION).await {
             Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old activity"),
@@ -167,6 +178,11 @@ async fn prune_expired(state: AppState) {
             Ok(n) if n > 0 => tracing::info!(rows = n, "pruned expired sessions"),
             Ok(_) => {}
             Err(err) => tracing::warn!(%err, "session pruning failed"),
+        }
+        match auth::prune_sign_ins(&state.db, chrono::Utc::now()).await {
+            Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old sign-in attempts"),
+            Ok(_) => {}
+            Err(err) => tracing::warn!(%err, "sign-in journal pruning failed"),
         }
     }
 }
