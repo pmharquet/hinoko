@@ -23,6 +23,16 @@ pub enum Command {
     /// Manage the VPN (only with HINOKO_VPN=true).
     #[command(subcommand)]
     Vpn(VpnCommand),
+    /// Manage accounts when nobody can sign in.
+    #[command(subcommand)]
+    User(UserCommand),
+}
+
+#[derive(Subcommand)]
+pub enum UserCommand {
+    /// Turn off an account's two-factor authentication (lost authenticator and recovery codes).
+    #[command(name = "reset-2fa")]
+    Reset2fa { username: String },
 }
 
 #[derive(Subcommand)]
@@ -146,6 +156,22 @@ pub async fn run_token(
                 }
             }
         }
+    }
+    Ok(())
+}
+
+pub async fn run_user(db: &PgPool, command: UserCommand) -> anyhow::Result<()> {
+    let UserCommand::Reset2fa { username } = command;
+    let username = username.trim();
+    if username.is_empty() {
+        anyhow::bail!("the username must not be empty");
+    }
+    match crate::twofactor::reset_by_username(db, username).await? {
+        None => anyhow::bail!("no account named {username}"),
+        Some(false) => println!("{username} has no two-factor authentication: nothing to reset."),
+        Some(true) => println!(
+            "Two-factor authentication of {username} is off; they can sign in with their password and set it up again."
+        ),
     }
     Ok(())
 }
@@ -279,6 +305,16 @@ mod tests {
             Some(Command::Token(TokenCommand::List))
         ));
         assert!(Cli::try_parse_from(["hinoko-hub", "token", "revoke"]).is_err());
+    }
+
+    #[test]
+    fn parses_the_two_factor_reset() {
+        let cli = Cli::parse_from(["hinoko-hub", "user", "reset-2fa", "alice"]);
+        assert!(matches!(
+            cli.command,
+            Some(Command::User(UserCommand::Reset2fa { username })) if username == "alice"
+        ));
+        assert!(Cli::try_parse_from(["hinoko-hub", "user", "reset-2fa"]).is_err());
     }
 
     #[test]

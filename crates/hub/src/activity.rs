@@ -331,7 +331,7 @@ fn parse_kind(name: &str) -> Option<ActivityKind> {
     serde_json::from_value(serde_json::Value::String(name.to_owned())).ok()
 }
 
-async fn insert(db: &PgPool, entry: &Entry) -> sqlx::Result<ActivityEntry> {
+pub(crate) async fn insert(db: &PgPool, entry: &Entry) -> sqlx::Result<ActivityEntry> {
     let (server_id, server_name) = split(entry.server.as_ref());
     let (project_id, project_name) = split(entry.project.as_ref());
     let row: Row = sqlx::query_as(concat!(
