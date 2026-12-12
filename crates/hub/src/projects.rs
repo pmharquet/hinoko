@@ -202,13 +202,17 @@ async fn remove(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
-    let server_id: Option<Uuid> =
-        sqlx::query_scalar("DELETE FROM projects WHERE id = $1 RETURNING server_id")
-            .bind(id)
-            .fetch_optional(&state.db)
-            .await?;
+    let server_id: Option<Uuid> = sqlx::query_scalar(
+        "DELETE FROM projects WHERE id = $1 AND NOT builtin RETURNING server_id",
+    )
+    .bind(id)
+    .fetch_optional(&state.db)
+    .await?;
     let Some(server_id) = server_id else {
-        return Err(ApiError::not_found());
+        return Err(match get_project(&state.db, id).await? {
+            Some(_) => ApiError::code(StatusCode::CONFLICT, "builtin_project"),
+            None => ApiError::not_found(),
+        });
     };
     state.publish(LiveEvent::ProjectRemoved { project_id: id });
     refresh_watch(&state, server_id).await;
@@ -435,6 +439,30 @@ fn valid_track(track: ProjectTrack) -> Result<ProjectTrack, ApiError> {
     }
 }
 
+/// How the built-in hinoko project starts: stable releases, like the install docs.
+fn builtin_track() -> ProjectTrack {
+    ProjectTrack::Release {
+        pattern: "v*".into(),
+        stable_only: true,
+    }
+}
+
+/// Registers hinoko's own checkout, reported by the agent running from it.
+pub async fn register_builtin(state: &AppState, server_id: Uuid, path: &str) {
+    let Some(path) = paths::normalize(path) else {
+        tracing::warn!(%path, "ignoring an invalid hinoko install path");
+        return;
+    };
+    match ensure_builtin(&state.db, server_id, &path).await {
+        Ok(Some(project)) => {
+            tracing::info!(%path, "hinoko project registered");
+            state.publish(LiveEvent::ProjectUpdated { project });
+        }
+        Ok(None) => {}
+        Err(err) => tracing::warn!(%err, "cannot register the hinoko project"),
+    }
+}
+
 /// Tells the server's agent which projects to scan.
 pub async fn refresh_watch(state: &AppState, server_id: Uuid) {
     let Some(link) = state.agent(server_id) else {
@@ -472,6 +500,7 @@ struct ProjectRow {
     checked_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     track: Option<String>,
+    builtin: bool,
 }
 
 fn parse_track(track: Option<&str>) -> ProjectTrack {
@@ -494,6 +523,7 @@ impl ProjectRow {
             checked_at: self.checked_at,
             created_at: self.created_at,
             track: parse_track(self.track.as_deref()),
+            builtin: self.builtin,
         }
     }
 }
@@ -501,7 +531,7 @@ impl ProjectRow {
 /// The columns read into a `ProjectRow`.
 macro_rules! columns {
     () => {
-        "id, server_id, name, path, state, error, found, repo::text AS repo, checked_at, created_at, track::text AS track"
+        "id, server_id, name, path, state, error, found, repo::text AS repo, checked_at, created_at, track::text AS track, builtin"
     };
 }
 
@@ -629,6 +659,59 @@ async fn finish_clone(
     Ok(row.map(ProjectRow::into_summary))
 }
 
+/// Makes the project at `path` on `server_id` the built-in one, adding it when
+/// needed; returns it when something changed. A project already there (added
+/// by hand) is kept as it is; an earlier built-in one elsewhere becomes a plain
+/// project, which can then be removed.
+async fn ensure_builtin(
+    db: &PgPool,
+    server_id: Uuid,
+    path: &str,
+) -> sqlx::Result<Option<ProjectSummary>> {
+    let mut tx = db.begin().await?;
+    let current: Option<(Uuid, String)> =
+        sqlx::query_as("SELECT server_id, path FROM projects WHERE builtin FOR UPDATE")
+            .fetch_optional(&mut *tx)
+            .await?;
+    if current
+        .as_ref()
+        .is_some_and(|(s, p)| *s == server_id && p == path)
+    {
+        return Ok(None);
+    }
+    sqlx::query("UPDATE projects SET builtin = false WHERE builtin")
+        .execute(&mut *tx)
+        .await?;
+    let adopted: Option<ProjectRow> = sqlx::query_as(concat!(
+        "UPDATE projects SET builtin = true WHERE server_id = $1 AND path = $2 RETURNING ",
+        columns!()
+    ))
+    .bind(server_id)
+    .bind(path)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let row = match adopted {
+        Some(row) => row,
+        None => {
+            sqlx::query_as(concat!(
+                r"
+                INSERT INTO projects (id, server_id, name, path, state, track, builtin)
+                VALUES ($1, $2, 'hinoko', $3, 'ready', $4::jsonb, true)
+                RETURNING ",
+                columns!()
+            ))
+            .bind(Uuid::new_v4())
+            .bind(server_id)
+            .bind(path)
+            .bind(serde_json::to_string(&builtin_track()).ok())
+            .fetch_one(&mut *tx)
+            .await?
+        }
+    };
+    tx.commit().await?;
+    Ok(Some(row.into_summary()))
+}
+
 /// The projects a server's agent scans: all but those being cloned.
 async fn watched(db: &PgPool, server_id: Uuid) -> sqlx::Result<Vec<WatchedProject>> {
     let rows: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(
@@ -713,6 +796,7 @@ pub async fn fail_interrupted_clones(db: &PgPool) -> sqlx::Result<u64> {
 
 #[cfg(test)]
 mod tests {
+    use axum::response::IntoResponse;
     use hinoko_protocol::AgentHello;
 
     use super::*;
@@ -727,6 +811,7 @@ mod tests {
             memory_total: 1,
             disk_total: 1,
             agent_version: "0.1.0".into(),
+            install_dir: None,
         };
         crate::db::upsert_server(db, "web", &hello).await.unwrap()
     }
@@ -835,6 +920,74 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(back.track, ProjectTrack::Branch);
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn registers_the_builtin_project_once(db: PgPool) {
+        let server_id = server(&db).await;
+        let added = ensure_builtin(&db, server_id, "/opt/hinoko")
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(added.builtin);
+        assert_eq!(
+            (added.name.as_str(), &added.track),
+            ("hinoko", &builtin_track())
+        );
+        // Every reconnection reports it again: nothing changes.
+        assert!(
+            ensure_builtin(&db, server_id, "/opt/hinoko")
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(list_projects(&db).await.unwrap().len(), 1);
+
+        // Moved: the new folder is the built-in project, the old one a plain project.
+        let mine = insert_project(
+            &db,
+            server_id,
+            "mine",
+            "/srv/hinoko",
+            ProjectState::Ready,
+            None,
+        )
+        .await
+        .unwrap();
+        let adopted = ensure_builtin(&db, server_id, "/srv/hinoko")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (adopted.id, adopted.name.as_str(), adopted.builtin),
+            (mine.id, "mine", true)
+        );
+        let old = get_project(&db, added.id).await.unwrap().unwrap();
+        assert!(!old.builtin);
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn keeps_the_builtin_project(db: PgPool) {
+        let server_id = server(&db).await;
+        let state = AppState::new(db.clone(), false);
+        let hinoko = ensure_builtin(&db, server_id, "/opt/hinoko")
+            .await
+            .unwrap()
+            .unwrap();
+        let refused = remove(State(state.clone()), Path(hinoko.id))
+            .await
+            .unwrap_err();
+        assert_eq!(refused.into_response().status(), StatusCode::CONFLICT);
+        assert!(get_project(&db, hinoko.id).await.unwrap().is_some());
+        let other = insert_project(&db, server_id, "app", "/srv/app", ProjectState::Ready, None)
+            .await
+            .unwrap();
+        assert_eq!(
+            remove(State(state), Path(other.id)).await.unwrap(),
+            StatusCode::NO_CONTENT
+        );
     }
 
     #[test]
