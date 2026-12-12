@@ -58,7 +58,7 @@ function PendingRow({ server, now }: { server: PendingServer; now: number }) {
   const [action, setAction] = useState<'rotate' | 'cancel' | null>(null)
   return (
     <Panel className="flex flex-wrap items-center gap-x-6 gap-y-3 border-dashed px-5 py-4">
-      <div className="flex min-w-0 flex-1 items-center gap-3">
+      <div className="flex min-w-[220px] flex-1 items-center gap-3">
         <span className="grid size-[38px] shrink-0 place-items-center rounded-lg border border-dashed border-line text-muted">
           <Server className="size-5" strokeWidth={1.5} />
         </span>

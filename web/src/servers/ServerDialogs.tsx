@@ -65,6 +65,8 @@ export function RotateTokenDialog({ server, pending, onClose }: { server?: Serve
   if (rotate.data)
     return (
       <Dialog
+        // A new dialog, not the form's: focus moves into it (the form's button is gone).
+        key="setup"
         title={t(server ? 'servers.rotatedTitle' : 'addServer.setupTitle', { name })}
         onClose={onClose}
         className="max-w-[680px]"

@@ -18,6 +18,8 @@ export function AddServerDialog({ onClose }: { onClose: () => void }) {
   if (add.data)
     return (
       <Dialog
+        // A new dialog, not the form's: focus moves into it (the form's button is gone).
+        key="setup"
         title={t('addServer.setupTitle', { name: add.data.name })}
         onClose={onClose}
         className="max-w-[680px]"

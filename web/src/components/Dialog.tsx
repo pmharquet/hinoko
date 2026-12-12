@@ -4,6 +4,7 @@ import { X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useScrollLock } from '../lib/useScrollLock'
 
+const FIELDS = 'input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled])'
 const FOCUSABLE = 'input:not([disabled]), button:not([disabled]), select, textarea, [href], [tabindex]:not([tabindex="-1"])'
 
 /**
@@ -33,7 +34,8 @@ export function Dialog({
 
   useEffect(() => {
     const dialog = ref.current
-    if (dialog && !dialog.contains(document.activeElement)) dialog.querySelector<HTMLElement>(FOCUSABLE)?.focus()
+    // Its first field, else its first control (a menu that opened it may have taken autofocus back).
+    if (dialog && !dialog.contains(document.activeElement)) (dialog.querySelector<HTMLElement>(FIELDS) ?? dialog.querySelector<HTMLElement>(FOCUSABLE))?.focus()
     return () => {
       if (opener?.isConnected) opener.focus()
     }
