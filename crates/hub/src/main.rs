@@ -11,6 +11,7 @@ mod db;
 mod deployments;
 mod domain_check;
 mod domains;
+mod gate;
 mod live;
 mod me;
 mod projects;
@@ -59,6 +60,7 @@ async fn main() -> anyhow::Result<()> {
     let secure_cookie = env_flag("HINOKO_SECURE_COOKIE")?;
     let trust_proxy = env_flag("HINOKO_TRUST_PROXY")?;
     let web_dir = PathBuf::from(env::var("HINOKO_WEB_DIR").unwrap_or_else(|_| "web/dist".into()));
+    let public_url = parse_public_url(&env::var("HINOKO_PUBLIC_URL").unwrap_or_default())?;
     let vpn_config = vpn::Config::from_env(bind.port())?;
 
     let pool = PgPoolOptions::new()
@@ -109,6 +111,7 @@ async fn main() -> anyhow::Result<()> {
     let state = AppState::new(pool, secure_cookie)
         .with_vpn(vpn)
         .with_trust_proxy(trust_proxy)
+        .with_public_url(public_url)
         .with_local_key_file(
             std::env::var_os("HINOKO_LOCAL_KEY_FILE")
                 .filter(|f| !f.is_empty())
@@ -160,6 +163,44 @@ pub(crate) fn parse_flag(name: &str, value: &str) -> anyhow::Result<bool> {
     }
 }
 
+/// `HINOKO_PUBLIC_URL`: the hub's public base URL, `http(s)://host[:port]`,
+/// with neither path nor trailing slash; none when empty. Lowercase.
+pub(crate) fn parse_public_url(value: &str) -> anyhow::Result<Option<String>> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Ok(None);
+    }
+    let invalid = || {
+        anyhow::anyhow!(
+            "HINOKO_PUBLIC_URL must be the hub's base URL, such as https://hinoko.example.com, got {value:?}"
+        )
+    };
+    let lower = value.to_ascii_lowercase();
+    let (scheme, authority) = lower.split_once("://").ok_or_else(invalid)?;
+    if !matches!(scheme, "http" | "https") {
+        return Err(invalid());
+    }
+    let (host, port) = match authority.rsplit_once(':') {
+        // `[::1]` alone holds colons too.
+        Some((host, port)) if !port.contains(']') => (host, Some(port)),
+        _ => (authority, None),
+    };
+    let host_ok = match host.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
+        Some(v6) => v6.parse::<std::net::Ipv6Addr>().is_ok(),
+        None => {
+            !host.is_empty()
+                && host.split('.').all(|l| {
+                    !l.is_empty() && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                })
+        }
+    };
+    let port_ok = port.is_none_or(|p| p.parse::<u16>().is_ok_and(|p| p != 0));
+    if !host_ok || !port_ok {
+        return Err(invalid());
+    }
+    Ok(Some(format!("{scheme}://{authority}")))
+}
+
 async fn prune_expired(state: AppState) {
     let mut tick = tokio::time::interval(Duration::from_secs(3_600));
     loop {
@@ -191,6 +232,9 @@ async fn prune_expired(state: AppState) {
             Ok(_) => {}
             Err(err) => tracing::warn!(%err, "sign-in journal pruning failed"),
         }
+        if let Err(err) = gate::prune(&state.db).await {
+            tracing::warn!(%err, "gate pruning failed");
+        }
     }
 }
 
@@ -210,5 +254,48 @@ async fn shutdown_signal() {
     tokio::select! {
         () = ctrl_c => {},
         () = terminate => {},
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_public_url;
+
+    #[test]
+    fn reads_the_public_url() {
+        let url = |v: &str| parse_public_url(v).unwrap();
+        assert_eq!(url(""), None);
+        assert_eq!(url("  "), None);
+        assert_eq!(
+            url("https://Hinoko.Example.com").as_deref(),
+            Some("https://hinoko.example.com")
+        );
+        assert_eq!(
+            url("http://10.73.0.1:8080").as_deref(),
+            Some("http://10.73.0.1:8080")
+        );
+        assert_eq!(
+            url("http://[::1]:8080").as_deref(),
+            Some("http://[::1]:8080")
+        );
+        assert_eq!(
+            url("https://[fd00::1]").as_deref(),
+            Some("https://[fd00::1]")
+        );
+        for bad in [
+            "hinoko.example.com",
+            "ftp://hinoko.example.com",
+            "https://",
+            "https://hinoko.example.com/",
+            "https://hinoko.example.com/hinoko",
+            "https://hinoko.example.com?a=b",
+            "https://user@hinoko.example.com",
+            "https://hinoko.example.com:0",
+            "https://hinoko.example.com:99999",
+            "https://hinoko..example.com",
+            "https://[not-v6]",
+        ] {
+            assert!(parse_public_url(bad).is_err(), "{bad}");
+        }
     }
 }

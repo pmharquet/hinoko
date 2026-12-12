@@ -60,6 +60,9 @@ pub struct AppState {
     /// The reverse proxy of each connected server: what was sent, what its
     /// agent said.
     pub proxies: Arc<crate::proxy::Proxies>,
+    /// The hub's public base URL (`HINOKO_PUBLIC_URL`, e.g.
+    /// `https://hinoko.example.com`), where browsers are sent to sign in.
+    pub public_url: Option<Arc<str>>,
 }
 
 impl AppState {
@@ -84,7 +87,13 @@ impl AppState {
             own_compose: Arc::default(),
             restarts: Arc::default(),
             proxies: Arc::default(),
+            public_url: None,
         }
+    }
+
+    pub fn with_public_url(mut self, url: Option<String>) -> Self {
+        self.public_url = url.map(Into::into);
+        self
     }
 
     pub fn with_local_key_file(mut self, file: Option<std::path::PathBuf>) -> Self {
