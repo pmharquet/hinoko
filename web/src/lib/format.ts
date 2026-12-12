@@ -87,7 +87,8 @@ export function dateTimeFormats(locale: string, prefs: Omit<Preferences, 'locale
     zoneOffset: (d: Date) => {
       const p = Object.fromEntries(zoneParts.formatToParts(d).map((x) => [x.type, Number(x.value)]))
       const local = Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute)
-      return Math.round((local - d.getTime()) / 60_000)
+      // Both to the minute: the parts drop the seconds.
+      return Math.round((local - Math.floor(d.getTime() / 60_000) * 60_000) / 60_000)
     },
   }
 }
