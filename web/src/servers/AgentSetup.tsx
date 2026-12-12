@@ -7,8 +7,8 @@ import type { ServerCredentials } from '../api/types'
 import { CodeBlock } from '../components/CodeBlock'
 import { StatusPill } from '../components/StatusPill'
 
-/** Where the agent image is built from, as in docs/production.md. */
-const AGENT_SOURCE = 'https://github.com/pmharquet/hinoko.git#dev'
+/** The repository the agent image is built from, as in docs/production.md. */
+const REPOSITORY = 'https://github.com/pmharquet/hinoko.git'
 const CONTAINER = 'hinoko-agent'
 
 export const removeAgentCommand = `docker rm -f ${CONTAINER}`
@@ -55,7 +55,8 @@ export function AgentSetup({ credentials, replacing = false, onOpen }: { credent
         {!replacing && (
           <li className="flex min-w-0 flex-col gap-2">
             <span>{t('setup.build')}</span>
-            <CodeBlock code={`docker build --target agent -t ${CONTAINER} ${AGENT_SOURCE}`} />
+            {/* The release of the hub's own version: the agent and the hub speak the same protocol. */}
+            <CodeBlock code={`docker build --target agent -t ${CONTAINER} ${REPOSITORY}#v${credentials.hub_version}`} />
           </li>
         )}
         <li className="flex min-w-0 flex-col gap-2">

@@ -211,6 +211,7 @@ fn credentials(
             config: p.conf,
             endpoint_missing: c.endpoint.is_none(),
         }),
+        hub_version: env!("CARGO_PKG_VERSION").to_owned(),
     }
 }
 

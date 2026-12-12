@@ -10,4 +10,9 @@ export type ServerCredentials = { name: string, token: string,
  * The agent endpoint through the tunnel, when the server has a VPN peer;
  * otherwise the agent uses the hub's public address.
  */
-hub_url: string | null, vpn: VpnPeerConfig | null, };
+hub_url: string | null, vpn: VpnPeerConfig | null, 
+/**
+ * The hub's version: the agent is built from the release of the same
+ * version (tag `v<version>`), so both speak the same protocol.
+ */
+hub_version: string, };

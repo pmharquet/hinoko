@@ -308,6 +308,9 @@ pub struct ServerCredentials {
     /// otherwise the agent uses the hub's public address.
     pub hub_url: Option<String>,
     pub vpn: Option<VpnPeerConfig>,
+    /// The hub's version: the agent is built from the release of the same
+    /// version (tag `v<version>`), so both speak the same protocol.
+    pub hub_version: String,
 }
 
 /// A freshly issued WireGuard config for a server.

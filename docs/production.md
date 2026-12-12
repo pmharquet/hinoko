@@ -19,14 +19,16 @@ This guide installs hinoko on a Linux server (a VPS for instance), puts it behin
 
 ## Install
 
-There is no release yet: install from the `dev` branch.
+Install the latest stable release, tagged `vX.Y.Z` (see the repository's Releases page):
 
 ```sh
 git clone https://github.com/pmharquet/hinoko.git
 cd hinoko
-git checkout dev
+git checkout "$(git tag --list 'v*' --sort=-v:refname | head -n 1)"   # the latest release
 cp .env.example .env
 ```
+
+Until the first release is published, `git checkout dev` instead, and use `#dev` in place of `#vX.Y.Z` in the agent commands below.
 
 Edit `.env`:
 
@@ -84,10 +86,10 @@ The CLI does the same on the hub's machine:
 docker compose run --rm hub token create web-02
 ```
 
-On the server to monitor, Docker is enough: build the agent image straight from the repository (no clone needed), then run it with the token. Use `wss://` and your domain with public HTTPS:
+On the server to monitor, Docker is enough: build the agent image straight from the repository (no clone needed), from the release the hub runs (`vX.Y.Z`, the tag checked out on the hub; the UI fills it in), then run it with the token. Use `wss://` and your domain with public HTTPS:
 
 ```sh
-docker build --target agent -t hinoko-agent https://github.com/pmharquet/hinoko.git#dev
+docker build --target agent -t hinoko-agent https://github.com/pmharquet/hinoko.git#vX.Y.Z
 docker run -d --name hinoko-agent --restart unless-stopped --pid host \
   -v /:/host -e HINOKO_HOST_ROOT=/host \
   -e HINOKO_HUB_URL=wss://hinoko.example.com/api/agent \
@@ -163,15 +165,16 @@ rm phone.conf
 On the hub machine (with `COMPOSE_FILE` set in VPN mode):
 
 ```sh
-git pull
+git fetch --tags
+git checkout "$(git tag --list 'v*' --sort=-v:refname | head -n 1)"   # the latest release
 docker compose up -d --build
 docker compose logs --tail 20 hub   # "hub listening"
 ```
 
-Migrations run at start. Then update the agents on the other servers by rebuilding their image and recreating the container with the same settings:
+Migrations run at start. Then update the agents on the other servers by rebuilding their image from the same release and recreating the container with the same settings:
 
 ```sh
-docker build --target agent -t hinoko-agent https://github.com/pmharquet/hinoko.git#dev
+docker build --target agent -t hinoko-agent https://github.com/pmharquet/hinoko.git#vX.Y.Z
 docker rm -f hinoko-agent
 docker run -d --name hinoko-agent ...   # same command as when adding the server
 ```
