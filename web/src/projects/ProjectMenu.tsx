@@ -10,7 +10,19 @@ import { useApiError } from '../lib/apiError'
 import { SECONDARY } from '../lib/styles'
 
 /** The "…" menu of a project: open it, or stop tracking it. */
-export function ProjectMenu({ project, open = true, className = '' }: { project: ProjectSummary; open?: boolean; className?: string }) {
+export function ProjectMenu({
+  project,
+  open = true,
+  onRemoved,
+  className = '',
+}: {
+  project: ProjectSummary
+  /** Offer to open the project (not on its own page). */
+  open?: boolean
+  /** Called once removed; the menu may be gone by then. */
+  onRemoved?: () => void
+  className?: string
+}) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const [confirming, setConfirming] = useState(false)
@@ -37,14 +49,13 @@ export function ProjectMenu({ project, open = true, className = '' }: { project:
       <Menu label={t('projects.menu', { name: project.name })} items={items} className={`grid size-7 place-items-center text-muted hover:text-fg ${className}`}>
         <Ellipsis className="size-[15px]" />
       </Menu>
-      {confirming && <RemoveDialog project={project} onClose={() => setConfirming(false)} />}
+      {confirming && <RemoveDialog project={project} onClose={() => setConfirming(false)} onRemoved={onRemoved} />}
     </>
   )
 }
 
-function RemoveDialog({ project, onClose }: { project: ProjectSummary; onClose: () => void }) {
+function RemoveDialog({ project, onClose, onRemoved }: { project: ProjectSummary; onClose: () => void; onRemoved?: () => void }) {
   const { t } = useTranslation()
-  const navigate = useNavigate()
   const remove = useRemoveProject()
   const errorText = useApiError()
   return (
@@ -61,13 +72,16 @@ function RemoveDialog({ project, onClose }: { project: ProjectSummary; onClose: 
             type="button"
             disabled={remove.isPending}
             className="rounded-md bg-panne px-3 py-[6px] text-[12px] font-medium text-bg disabled:opacity-50"
+            // Not `mutate`'s own callbacks: removing the project from the cache
+            // unmounts this dialog before they would run.
             onClick={() =>
-              remove.mutate(project.id, {
-                onSuccess: () => {
+              remove.mutateAsync(project.id).then(
+                () => {
                   onClose()
-                  void navigate({ to: '/projets' })
+                  onRemoved?.()
                 },
-              })
+                () => {},
+              )
             }
           >
             {t('projects.removeConfirm')}

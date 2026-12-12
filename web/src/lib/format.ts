@@ -114,13 +114,15 @@ export function useFormat() {
         const minutes = Math.floor((seconds % 3_600) / 60)
         return days > 0 ? t('format.uptimeDays', { days, hours, minutes }) : t('format.uptimeHours', { hours, minutes })
       },
-      /** "5 sec. ago", "il y a 3 min"… */
+      /** "5 sec. ago", "il y a 3 min", "2 yr. ago"… */
       ago: (iso: string, now: number) => {
         const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000))
         if (s < 60) return relative.format(-s, 'second')
         if (s < 3_600) return relative.format(-Math.floor(s / 60), 'minute')
         if (s < 86_400) return relative.format(-Math.floor(s / 3_600), 'hour')
-        return relative.format(-Math.floor(s / 86_400), 'day')
+        if (s < 30 * 86_400) return relative.format(-Math.floor(s / 86_400), 'day')
+        if (s < 365 * 86_400) return relative.format(-Math.floor(s / (30 * 86_400)), 'month')
+        return relative.format(-Math.floor(s / (365 * 86_400)), 'year')
       },
       /** "December 11, 2026" */
       date: (iso: string | number) => dates.date(new Date(iso)),

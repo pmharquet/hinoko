@@ -1,11 +1,15 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useScrollLock } from '../lib/useScrollLock'
 
 const FOCUSABLE = 'input:not([disabled]), button:not([disabled]), select, textarea, [href], [tabindex]:not([tabindex="-1"])'
 
-/** Modal dialog: closes on Escape and on the backdrop, keeps focus inside, gives it back on close. */
+/**
+ * Modal dialog: closes on Escape and on the backdrop, keeps focus inside, gives it back on close.
+ * Rendered in a portal, so no transformed or clipping ancestor (cards, page blocks) can trap it.
+ */
 export function Dialog({
   title,
   onClose,
@@ -55,7 +59,7 @@ export function Dialog({
     }
   }
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex justify-center px-4 pt-[10vh] max-sm:pt-6">
       <div aria-hidden="true" className="absolute inset-0 animate-fade bg-[#08060a]/60" onClick={onClose} />
       <div
@@ -77,6 +81,7 @@ export function Dialog({
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">{children}</div>
         {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line bg-[#110f14] px-5 py-3">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

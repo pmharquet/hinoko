@@ -1,4 +1,4 @@
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { ArrowLeft, GitCommitHorizontal } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -19,6 +19,7 @@ import { ProjectMenu } from '../projects/ProjectMenu'
 export function ProjectPage({ id }: { id: string }) {
   const { t } = useTranslation()
   const format = useFormat()
+  const navigate = useNavigate()
   const { data: servers = [] } = useServers()
   const { data: projects, isError, isFetching, refetch } = useProjects()
 
@@ -63,7 +64,7 @@ export function ProjectPage({ id }: { id: string }) {
                 {project.path}
               </p>
             </div>
-            <ProjectMenu project={project} open={false} />
+            <ProjectMenu project={project} open={false} onRemoved={() => void navigate({ to: '/projets' })} />
           </div>
           <div className="grid grid-cols-2 gap-4 border-t border-line pt-4 sm:grid-cols-3 lg:grid-cols-5">
             <Fact label={t('project.server')}>

@@ -1,5 +1,5 @@
 import { ChevronRight, CornerLeftUp, Folder, FolderGit2, LoaderCircle } from 'lucide-react'
-import { type FormEvent, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { DirListing } from '../api/types'
 import { useApiError } from '../lib/apiError'
@@ -31,8 +31,8 @@ export function FileBrowser({
     setTyped(path)
   }
 
-  const go = (e: FormEvent) => {
-    e.preventDefault()
+  // Not a <form>: the browser sits inside the add-project form.
+  const go = () => {
     const target = typed.trim()
     if (target) onNavigate(target.startsWith('/') ? target : `/${target}`)
   }
@@ -43,19 +43,24 @@ export function FileBrowser({
 
   return (
     <div className="flex flex-col gap-2">
-      <form onSubmit={go} className="flex gap-2">
+      <div className="flex gap-2">
         <input
           className={`${FIELD} min-w-0 flex-1 font-mono text-[11.5px]`}
           value={typed}
           onChange={(e) => setTyped(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return
+            e.preventDefault()
+            go()
+          }}
           aria-label={t('files.path')}
           spellCheck={false}
           autoComplete="off"
         />
-        <button type="submit" className="shrink-0 rounded-md border border-line px-3 text-[12px] transition-colors hover:bg-[#23252c]">
+        <button type="button" onClick={go} className="shrink-0 rounded-md border border-line px-3 text-[12px] transition-colors hover:bg-[#23252c]">
           {t('files.go')}
         </button>
-      </form>
+      </div>
 
       <nav aria-label={t('files.breadcrumb')} className="flex min-w-0 flex-wrap items-center gap-[2px] text-[11.5px] text-muted">
         <button type="button" className="rounded px-1 font-mono hover:text-fg" onClick={() => onNavigate('/')}>

@@ -128,6 +128,7 @@ export function AddProjectDialog({ serverId: initialServer, onClose }: { serverI
               }}
               options={online.map((s) => ({ value: s.id, label: s.name, icon: <PixelFlame color={TONE_HEX.ok} /> }))}
               className={`${FIELD} w-full justify-between`}
+              iconInTrigger={false}
             />
           </Field>
 
