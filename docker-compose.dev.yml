@@ -38,16 +38,18 @@ services:
       target: rust-dev
     image: hinoko-agent-dev
     restart: "no"
-    # A fresh token at each start, so there is nothing to keep in sync.
+    # A fresh token at each start, so there is nothing to keep in sync. The
+    # built-in hinoko project is a clone of its own (in the dev-host volume),
+    # since the checkout mounted below is read-only.
     command: >-
-      sh -c 'token=$$( (cargo run -q -p hinoko-hub -- token create dev || cargo run -q -p hinoko-hub -- token rotate dev) | grep -o "hk_[0-9a-f]*")
+      sh -c '(test -d /host/srv/hinoko-dev/.git || git clone -q https://github.com/pmharquet/hinoko.git /host/srv/hinoko-dev || true)
+      && token=$$( (cargo run -q -p hinoko-hub -- token create dev || cargo run -q -p hinoko-hub -- token rotate dev) | grep -o "hk_[0-9a-f]*")
       && HINOKO_AGENT_TOKEN=$$token exec cargo run -p hinoko-agent'
     environment:
       DATABASE_URL: postgres://hinoko:${POSTGRES_PASSWORD:-hinoko}@db:5432/hinoko
       HINOKO_SERVER_NAME: dev
-      # The checkout mounted below: the built-in hinoko project (read-only, so
-      # fetching and switching versions fail here).
-      HINOKO_INSTALL_DIR: /srv/hinoko
+      # The built-in hinoko project: a clone the agent can fetch and switch.
+      HINOKO_INSTALL_DIR: /srv/hinoko-dev
     volumes:
       - agent-target:/src/target
       - cargo-registry:/usr/local/cargo/registry
