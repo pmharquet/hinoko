@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { AuthGate } from './components/AuthGate'
 import { ALL_NAV_ITEMS } from './components/nav'
 import { DeploymentsPage } from './pages/DeploymentsPage'
+import { NetworkPage } from './pages/NetworkPage'
 import { OverviewPage } from './pages/OverviewPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
 import { ProfilePage } from './pages/ProfilePage'
@@ -61,6 +62,12 @@ const deploymentsRoute = createRoute({
   component: DeploymentsPage,
 })
 
+const networkRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'reseau',
+  component: NetworkPage,
+})
+
 const sectionRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '$section',
@@ -81,6 +88,7 @@ export const router = createRouter({
     projectsRoute,
     projectRoute,
     deploymentsRoute,
+    networkRoute,
     sectionRoute,
   ]),
   defaultPreload: 'intent',
