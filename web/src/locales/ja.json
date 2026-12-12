@@ -99,7 +99,8 @@
       "notReady": "プロジェクトの準備ができていません",
       "serverOffline": "サーバーがオフライン",
       "noCommands": "デプロイコマンドがありません",
-      "running": "デプロイ実行中"
+      "running": "デプロイ実行中",
+      "backupRunning": "バックアップ実行中"
     },
     "pick": {
       "project": "プロジェクトを検索…",
@@ -161,7 +162,11 @@
       "project_removed": "プロジェクトを削除",
       "project_renamed": "プロジェクト名を変更",
       "project_version_changed": "バージョンを切り替え",
-      "project_track_changed": "追跡設定を変更"
+      "project_track_changed": "追跡設定を変更",
+      "backup_succeeded": "バックアップ完了",
+      "backup_failed": "バックアップに失敗",
+      "backup_restored": "バックアップを復元",
+      "backup_restore_failed": "復元に失敗"
     },
     "detail": {
       "target": "{{target}} へ",
@@ -400,7 +405,12 @@
     "deploy_running": "このプロジェクトのデプロイはすでに実行中です。",
     "nothing_to_deploy": "このプロジェクトにはまだデプロイ用のコマンドがありません。",
     "project_unavailable": "プロジェクトは現在サーバー上にありません。",
-    "invalid_commands": "各コマンドは 1 行、2,000 文字以内で、最大 30 件までです。"
+    "invalid_commands": "各コマンドは 1 行、2,000 文字以内で、最大 30 件までです。",
+    "backup_running": "このプロジェクトのバックアップまたは復元はすでに実行中です。",
+    "backup_unavailable": "このバックアップは復元できません。失敗したか、アーカイブが存在しません。",
+    "confirmation_mismatch": "入力した名前がプロジェクト名と一致しません。",
+    "invalid_schedule": "時刻と曜日を選び、保持数を 1〜100 の範囲で指定してください。",
+    "restore_running": "このプロジェクトの復元が実行中です。完了するまでお待ちください。"
   },
   "addServer": {
     "title": "サーバーを追加",
@@ -511,5 +521,102 @@
     "noneAnywhere": "まだデプロイはありません。各プロジェクトのページの「デプロイ」セクションからデプロイできます。",
     "reorder": "コマンド {{n}} を移動",
     "reorderHint": "ドラッグするか、上下の矢印キーで並べ替えます"
+  },
+  "backups": {
+    "title": "バックアップ",
+    "backUpNow": "今すぐバックアップ",
+    "backUp": "バックアップ",
+    "running": "バックアップ中…",
+    "history": "履歴",
+    "none": "バックアップはまだありません。",
+    "noProjects": "プロジェクトはまだありません。追加するとバックアップできます。",
+    "runningCount_other": "{{count}} 件実行中",
+    "total_other": "{{count}} 件、{{size}}",
+    "last": "最終：{{ago}}",
+    "restore": "復元",
+    "delete": "削除",
+    "restored": "{{ago}}に {{user}} が復元",
+    "restoreFailed": "復元に失敗しました：{{reason}}",
+    "progress": "{{done}} / {{total}}",
+    "confirmTitle": "{{name}} をバックアップしますか？",
+    "confirmBody": "<b>{{server}}</b> のフォルダー <code>{{path}}</code> をアーカイブします。Docker に接続できる場合は、Compose プロジェクトの Docker ボリュームも含めます。",
+    "confirmBuiltin": "<b>{{server}}</b> のフォルダー <code>{{path}}</code> をアーカイブします。これは hinoko 自身のプロジェクトのため、ハブのデータベースを含むボリュームは対象外です。",
+    "confirmWhere": "アーカイブはサーバー上の <code>/var/backups/hinoko</code>（設定で変更可）に保存されます。ブラウザーからのダウンロードにはまだ対応していません。",
+    "restoreTitle": "{{name}} を復元しますか？",
+    "restoreBody": "<b>{{server}}</b> のフォルダー <code>{{path}}</code> を {{date}} のバックアップで置き換えます。それ以降の変更はすべて失われます。",
+    "restoreVolumes": "次の Docker ボリュームも置き換えられます：<code>{{volumes}}</code>。",
+    "restoreContainers": "ファイルの置き換え中はプロジェクトのコンテナーを停止し、完了後に再起動します。",
+    "restoreConfirm": "確認のため <b>{{name}}</b> と入力してください。",
+    "deleteTitle": "このバックアップを削除しますか？",
+    "deleteBody": "{{date}} のアーカイブ（{{size}}）を <b>{{server}}</b> から削除します。この操作は元に戻せません。",
+    "deleteFailedBody": "この失敗したバックアップを履歴から削除します。",
+    "status": {
+      "running": "バックアップ中",
+      "restoring": "復元中",
+      "succeeded": "完了",
+      "failed": "失敗"
+    },
+    "trigger": {
+      "manual": "手動",
+      "scheduled": "スケジュール"
+    },
+    "content": {
+      "folder": "フォルダー",
+      "withVolumes_other": "フォルダーと {{count}} 個のボリューム"
+    },
+    "folderOnly": {
+      "no_docker": "フォルダーのみ：サーバーで Docker に接続できません",
+      "own_stack": "フォルダーのみ：hinoko 自身のボリュームは対象外です",
+      "compose_failed": "フォルダーのみ：Compose ファイルを読み込めませんでした"
+    },
+    "error": {
+      "server_offline": "サーバーがオフラインになりました。",
+      "timed_out": "時間がかかりすぎました。",
+      "interrupted": "hinoko の再起動で中断されました。",
+      "agent_failed": "エージェントが完了できませんでした。"
+    },
+    "blocked": {
+      "notReady": "プロジェクトがサーバー上にありません。",
+      "serverOffline": "サーバーがオフラインです。",
+      "backupRunning": "このプロジェクトのバックアップまたは復元が実行中です。"
+    },
+    "step": {
+      "starting": "開始しています…",
+      "restoreStarting": "復元を開始しています…",
+      "backup": {
+        "folder": "フォルダーをアーカイブ中",
+        "volumes": "ボリュームをアーカイブ中",
+        "stopping": "コンテナーを停止中",
+        "replacing": "ファイルを配置中",
+        "starting": "コンテナーを起動中"
+      },
+      "restore": {
+        "folder": "フォルダーを展開中",
+        "volumes": "ボリュームを展開中",
+        "stopping": "コンテナーを停止中",
+        "replacing": "ファイルを配置中",
+        "starting": "コンテナーを起動中"
+      }
+    },
+    "frequency": {
+      "off": "オフ",
+      "daily": "毎日",
+      "weekly": "毎週"
+    },
+    "schedule": {
+      "frequency": "自動バックアップ",
+      "day": "曜日",
+      "time": "時刻",
+      "keep": "保持数",
+      "save": "スケジュールを保存",
+      "offHelp": "バックアップは手動でのみ作成され、削除するまで残ります。",
+      "help_other": "時刻はあなたのタイムゾーン（{{zone}}）です。スケジュールによるバックアップは最新 {{count}} 件を保持し、古いものは削除します。手動のバックアップは削除するまで残ります。",
+      "next": "次回：{{date}}。"
+    },
+    "summary": {
+      "off": "手動バックアップのみ",
+      "daily_other": "毎日 {{time}}、最新 {{count}} 件を保持",
+      "weekly_other": "毎週{{day}} {{time}}、最新 {{count}} 件を保持"
+    }
   }
 }

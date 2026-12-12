@@ -1,6 +1,8 @@
-import { CheckCircle2, CircleAlert, FolderMinus, FolderPlus, GitBranch, Pencil, Power, PowerOff, Rocket, Route, ServerCog, type LucideIcon } from 'lucide-react'
+import { ArchiveRestore, CheckCircle2, CircleAlert, Database, FolderMinus, FolderPlus, GitBranch, Pencil, Power, PowerOff, Rocket, Route, ServerCog, type LucideIcon } from 'lucide-react'
 import type { TFunction } from 'i18next'
-import type { ActivityEntry, ActivityKind } from '../api/types'
+import type { ActivityEntry, ActivityKind, BackupError } from '../api/types'
+import i18n from '../i18n'
+import { formatBytes } from '../lib/format'
 import type { Tone } from '../lib/tones'
 
 /** How an entry of the journal looks. */
@@ -10,6 +12,9 @@ interface KindView {
   /** What follows "server / project" in the entry's second line, from its `details`. */
   detail?: (entry: ActivityEntry, t: TFunction) => string | undefined
 }
+
+/** Why a backup or restore failed, from its `error`. */
+const backupError = (entry: ActivityEntry, t: TFunction) => (entry.details.error ? t(`backups.error.${entry.details.error as BackupError}`) : undefined)
 
 const change = (entry: ActivityEntry) => {
   const { from, to } = entry.details
@@ -41,6 +46,14 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
       return track === 'branch' ? t('activity.detail.trackBranch') : track ? t('activity.detail.trackRelease', { pattern: track }) : undefined
     },
   },
+  backup_succeeded: {
+    icon: Database,
+    tone: 'ok',
+    detail: (e) => (e.details.size ? formatBytes(Number(e.details.size), i18n.resolvedLanguage ?? 'en') : undefined),
+  },
+  backup_failed: { icon: CircleAlert, tone: 'panne', detail: backupError },
+  backup_restored: { icon: ArchiveRestore, tone: 'ok' },
+  backup_restore_failed: { icon: CircleAlert, tone: 'panne', detail: backupError },
 }
 
 /** Kinds in the order the filter lists them. */

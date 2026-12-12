@@ -101,7 +101,8 @@
       "notReady": "Project not ready",
       "serverOffline": "Server offline",
       "noCommands": "No deployment commands",
-      "running": "Deployment running"
+      "running": "Deployment running",
+      "backupRunning": "Backup running"
     },
     "pick": {
       "project": "Search for a project…",
@@ -166,7 +167,11 @@
       "project_removed": "Project removed",
       "project_renamed": "Project renamed",
       "project_version_changed": "Version switched",
-      "project_track_changed": "Tracking changed"
+      "project_track_changed": "Tracking changed",
+      "backup_succeeded": "Backup completed",
+      "backup_failed": "Backup failed",
+      "backup_restored": "Backup restored",
+      "backup_restore_failed": "Restore failed"
     },
     "detail": {
       "target": "to {{target}}",
@@ -407,7 +412,12 @@
     "deploy_running": "A deployment of this project is already running.",
     "nothing_to_deploy": "This project has no deployment commands yet.",
     "project_unavailable": "The project isn’t on its server right now.",
-    "invalid_commands": "Each command fits on one line, up to 2,000 characters, 30 commands at most."
+    "invalid_commands": "Each command fits on one line, up to 2,000 characters, 30 commands at most.",
+    "backup_running": "A backup or restore of this project is already running.",
+    "backup_unavailable": "This backup can’t be restored: it failed, or its archive is gone.",
+    "confirmation_mismatch": "The name typed doesn’t match the project’s.",
+    "invalid_schedule": "Choose a time, a day, and between 1 and 100 backups to keep.",
+    "restore_running": "A restore of this project is running: wait for it to end."
   },
   "addServer": {
     "title": "Add a server",
@@ -524,5 +534,108 @@
     "noneAnywhere": "No deployment yet. Projects deploy from their page, in the Deployment section.",
     "reorder": "Move command {{n}}",
     "reorderHint": "Drag to reorder, or use the up and down arrow keys"
+  },
+  "backups": {
+    "title": "Backups",
+    "backUpNow": "Back up now",
+    "backUp": "Back up",
+    "running": "Backup running…",
+    "history": "History",
+    "none": "No backup yet.",
+    "noProjects": "No project yet: add one to back it up.",
+    "runningCount_one": "{{count}} running",
+    "runningCount_other": "{{count}} running",
+    "total_one": "{{count}} backup, {{size}}",
+    "total_other": "{{count}} backups, {{size}}",
+    "last": "last one {{ago}}",
+    "restore": "Restore",
+    "delete": "Delete",
+    "restored": "Restored {{ago}} by {{user}}",
+    "restoreFailed": "Restore failed: {{reason}}",
+    "progress": "{{done}} of {{total}}",
+    "confirmTitle": "Back up {{name}}?",
+    "confirmBody": "hinoko archives the folder <code>{{path}}</code> on <b>{{server}}</b>, with the Docker volumes of its Compose project when Docker is reachable.",
+    "confirmBuiltin": "hinoko archives the folder <code>{{path}}</code> on <b>{{server}}</b>. This is hinoko’s own project: its volumes, which hold the hub’s database, are left out.",
+    "confirmWhere": "The archive stays on the server, in <code>/var/backups/hinoko</code> unless configured otherwise. It can’t be downloaded from the browser yet.",
+    "restoreTitle": "Restore {{name}}?",
+    "restoreBody": "The folder <code>{{path}}</code> on <b>{{server}}</b> is replaced with its backup from {{date}}. Anything changed since then is lost.",
+    "restoreVolumes": "These Docker volumes are replaced too: <code>{{volumes}}</code>.",
+    "restoreContainers": "The project’s containers are stopped while the files are replaced, then started again.",
+    "restoreConfirm": "Type <b>{{name}}</b> to confirm.",
+    "deleteTitle": "Delete this backup?",
+    "deleteBody": "The archive from {{date}} ({{size}}) is deleted from <b>{{server}}</b>. This can’t be undone.",
+    "deleteFailedBody": "This failed backup is removed from the history.",
+    "status": {
+      "running": "Backing up",
+      "restoring": "Restoring",
+      "succeeded": "Completed",
+      "failed": "Failed"
+    },
+    "trigger": {
+      "manual": "Manual",
+      "scheduled": "Scheduled"
+    },
+    "content": {
+      "folder": "Folder",
+      "withVolumes_one": "Folder and {{count}} volume",
+      "withVolumes_other": "Folder and {{count}} volumes"
+    },
+    "folderOnly": {
+      "no_docker": "Folder only: Docker isn’t reachable on the server",
+      "own_stack": "Folder only: hinoko’s own volumes are left out",
+      "compose_failed": "Folder only: the Compose file couldn’t be read"
+    },
+    "error": {
+      "server_offline": "The server went offline.",
+      "timed_out": "Took too long.",
+      "interrupted": "Interrupted by a restart of hinoko.",
+      "agent_failed": "The agent couldn’t finish it."
+    },
+    "blocked": {
+      "notReady": "The project isn’t on its server.",
+      "serverOffline": "The server is offline.",
+      "backupRunning": "A backup or restore of this project is running."
+    },
+    "step": {
+      "starting": "Starting…",
+      "restoreStarting": "Starting the restore…",
+      "backup": {
+        "folder": "Archiving the folder",
+        "volumes": "Archiving the volumes",
+        "stopping": "Stopping the containers",
+        "replacing": "Putting the files in place",
+        "starting": "Starting the containers"
+      },
+      "restore": {
+        "folder": "Extracting the folder",
+        "volumes": "Extracting the volumes",
+        "stopping": "Stopping the containers",
+        "replacing": "Putting the files in place",
+        "starting": "Starting the containers"
+      }
+    },
+    "frequency": {
+      "off": "Off",
+      "daily": "Every day",
+      "weekly": "Every week"
+    },
+    "schedule": {
+      "frequency": "Automatic backups",
+      "day": "Day",
+      "time": "Time",
+      "keep": "Keep",
+      "save": "Save the schedule",
+      "offHelp": "Backups are taken by hand only, and stay until you delete them.",
+      "help_one": "Times are in your time zone ({{zone}}). Only the latest scheduled backup is kept; manual ones stay until you delete them.",
+      "help_other": "Times are in your time zone ({{zone}}). The {{count}} latest scheduled backups are kept and older ones deleted; manual ones stay until you delete them.",
+      "next": "Next: {{date}}."
+    },
+    "summary": {
+      "off": "Manual backups only",
+      "daily_one": "Every day at {{time}}, keeps the latest",
+      "daily_other": "Every day at {{time}}, keeps the latest {{count}}",
+      "weekly_one": "Every {{day}} at {{time}}, keeps the latest",
+      "weekly_other": "Every {{day}} at {{time}}, keeps the latest {{count}}"
+    }
   }
 }

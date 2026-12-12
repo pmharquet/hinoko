@@ -101,7 +101,8 @@
       "notReady": "Proyecto no listo",
       "serverOffline": "Servidor sin conexión",
       "noCommands": "Sin comandos de despliegue",
-      "running": "Despliegue en curso"
+      "running": "Despliegue en curso",
+      "backupRunning": "Copia en curso"
     },
     "pick": {
       "project": "Busca un proyecto…",
@@ -166,7 +167,11 @@
       "project_removed": "Proyecto eliminado",
       "project_renamed": "Proyecto renombrado",
       "project_version_changed": "Versión cambiada",
-      "project_track_changed": "Seguimiento modificado"
+      "project_track_changed": "Seguimiento modificado",
+      "backup_succeeded": "Copia completada",
+      "backup_failed": "Copia fallida",
+      "backup_restored": "Copia restaurada",
+      "backup_restore_failed": "Restauración fallida"
     },
     "detail": {
       "target": "a {{target}}",
@@ -407,7 +412,12 @@
     "deploy_running": "Ya hay un despliegue de este proyecto en curso.",
     "nothing_to_deploy": "Este proyecto aún no tiene comandos de despliegue.",
     "project_unavailable": "El proyecto no está en su servidor en este momento.",
-    "invalid_commands": "Cada comando ocupa una línea, como máximo 2000 caracteres, y 30 comandos como máximo."
+    "invalid_commands": "Cada comando ocupa una línea, como máximo 2000 caracteres, y 30 comandos como máximo.",
+    "backup_running": "Ya hay una copia o una restauración de este proyecto en curso.",
+    "backup_unavailable": "Esta copia no se puede restaurar: falló o su archivo ya no existe.",
+    "confirmation_mismatch": "El nombre escrito no coincide con el del proyecto.",
+    "invalid_schedule": "Elige una hora, un día y entre 1 y 100 copias para conservar.",
+    "restore_running": "Hay una restauración de este proyecto en curso: espera a que termine."
   },
   "addServer": {
     "title": "Añadir un servidor",
@@ -524,5 +534,108 @@
     "noneAnywhere": "Aún no hay despliegues. Los proyectos se despliegan desde su página, en la sección Despliegue.",
     "reorder": "Mover el comando {{n}}",
     "reorderHint": "Arrastra para reordenar, o usa las flechas arriba y abajo del teclado"
+  },
+  "backups": {
+    "title": "Copias de seguridad",
+    "backUpNow": "Hacer una copia ahora",
+    "backUp": "Hacer la copia",
+    "running": "Copia en curso…",
+    "history": "Historial",
+    "none": "Aún no hay copias.",
+    "noProjects": "Aún no hay proyectos: añade uno para hacer su copia de seguridad.",
+    "runningCount_one": "{{count}} en curso",
+    "runningCount_other": "{{count}} en curso",
+    "total_one": "{{count}} copia, {{size}}",
+    "total_other": "{{count}} copias, {{size}}",
+    "last": "la última {{ago}}",
+    "restore": "Restaurar",
+    "delete": "Eliminar",
+    "restored": "Restaurada {{ago}} por {{user}}",
+    "restoreFailed": "La restauración falló: {{reason}}",
+    "progress": "{{done}} de {{total}}",
+    "confirmTitle": "¿Hacer una copia de {{name}}?",
+    "confirmBody": "hinoko archiva la carpeta <code>{{path}}</code> en <b>{{server}}</b>, con los volúmenes Docker de su proyecto Compose cuando Docker está accesible.",
+    "confirmBuiltin": "hinoko archiva la carpeta <code>{{path}}</code> en <b>{{server}}</b>. Es el propio proyecto de hinoko: sus volúmenes, que guardan la base de datos del hub, se dejan fuera.",
+    "confirmWhere": "El archivo se queda en el servidor, en <code>/var/backups/hinoko</code> salvo que se configure otra ruta. Aún no se puede descargar desde el navegador.",
+    "restoreTitle": "¿Restaurar {{name}}?",
+    "restoreBody": "La carpeta <code>{{path}}</code> en <b>{{server}}</b> se sustituye por su copia del {{date}}. Se pierde todo lo que haya cambiado desde entonces.",
+    "restoreVolumes": "Estos volúmenes Docker también se sustituyen: <code>{{volumes}}</code>.",
+    "restoreContainers": "Los contenedores del proyecto se detienen mientras se sustituyen los archivos y luego se vuelven a iniciar.",
+    "restoreConfirm": "Escribe <b>{{name}}</b> para confirmar.",
+    "deleteTitle": "¿Eliminar esta copia?",
+    "deleteBody": "El archivo del {{date}} ({{size}}) se elimina de <b>{{server}}</b>. No se puede deshacer.",
+    "deleteFailedBody": "Esta copia fallida se quita del historial.",
+    "status": {
+      "running": "Copiando",
+      "restoring": "Restaurando",
+      "succeeded": "Completada",
+      "failed": "Fallida"
+    },
+    "trigger": {
+      "manual": "Manual",
+      "scheduled": "Programada"
+    },
+    "content": {
+      "folder": "Carpeta",
+      "withVolumes_one": "Carpeta y {{count}} volumen",
+      "withVolumes_other": "Carpeta y {{count}} volúmenes"
+    },
+    "folderOnly": {
+      "no_docker": "Solo la carpeta: Docker no está accesible en el servidor",
+      "own_stack": "Solo la carpeta: los volúmenes de hinoko se dejan fuera",
+      "compose_failed": "Solo la carpeta: no se pudo leer el archivo Compose"
+    },
+    "error": {
+      "server_offline": "El servidor se desconectó.",
+      "timed_out": "Tardó demasiado.",
+      "interrupted": "Interrumpida por un reinicio de hinoko.",
+      "agent_failed": "El agente no pudo terminarla."
+    },
+    "blocked": {
+      "notReady": "El proyecto no está en su servidor.",
+      "serverOffline": "El servidor está sin conexión.",
+      "backupRunning": "Hay una copia o una restauración de este proyecto en curso."
+    },
+    "step": {
+      "starting": "Iniciando…",
+      "restoreStarting": "Iniciando la restauración…",
+      "backup": {
+        "folder": "Archivando la carpeta",
+        "volumes": "Archivando los volúmenes",
+        "stopping": "Deteniendo los contenedores",
+        "replacing": "Colocando los archivos",
+        "starting": "Iniciando los contenedores"
+      },
+      "restore": {
+        "folder": "Extrayendo la carpeta",
+        "volumes": "Extrayendo los volúmenes",
+        "stopping": "Deteniendo los contenedores",
+        "replacing": "Colocando los archivos",
+        "starting": "Iniciando los contenedores"
+      }
+    },
+    "frequency": {
+      "off": "Desactivadas",
+      "daily": "Cada día",
+      "weekly": "Cada semana"
+    },
+    "schedule": {
+      "frequency": "Copias automáticas",
+      "day": "Día",
+      "time": "Hora",
+      "keep": "Conservar",
+      "save": "Guardar la programación",
+      "offHelp": "Las copias se hacen solo a mano y se conservan hasta que las elimines.",
+      "help_one": "Horas en tu zona horaria ({{zone}}). Solo se conserva la última copia programada; las manuales se quedan hasta que las elimines.",
+      "help_other": "Horas en tu zona horaria ({{zone}}). Se conservan las {{count}} últimas copias programadas y se eliminan las más antiguas; las manuales se quedan hasta que las elimines.",
+      "next": "Próxima: {{date}}."
+    },
+    "summary": {
+      "off": "Solo copias manuales",
+      "daily_one": "Cada día a las {{time}}, conserva la última",
+      "daily_other": "Cada día a las {{time}}, conserva las {{count}} últimas",
+      "weekly_one": "Cada {{day}} a las {{time}}, conserva la última",
+      "weekly_other": "Cada {{day}} a las {{time}}, conserva las {{count}} últimas"
+    }
   }
 }

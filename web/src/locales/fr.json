@@ -101,7 +101,8 @@
       "notReady": "Projet pas prêt",
       "serverOffline": "Serveur hors ligne",
       "noCommands": "Aucune commande de déploiement",
-      "running": "Déploiement en cours"
+      "running": "Déploiement en cours",
+      "backupRunning": "Sauvegarde en cours"
     },
     "pick": {
       "project": "Cherche un projet…",
@@ -166,7 +167,11 @@
       "project_removed": "Projet retiré",
       "project_renamed": "Projet renommé",
       "project_version_changed": "Version changée",
-      "project_track_changed": "Suivi modifié"
+      "project_track_changed": "Suivi modifié",
+      "backup_succeeded": "Sauvegarde terminée",
+      "backup_failed": "Sauvegarde échouée",
+      "backup_restored": "Sauvegarde restaurée",
+      "backup_restore_failed": "Restauration échouée"
     },
     "detail": {
       "target": "vers {{target}}",
@@ -407,7 +412,12 @@
     "deploy_running": "Un déploiement de ce projet est déjà en cours.",
     "nothing_to_deploy": "Ce projet n’a pas encore de commandes de déploiement.",
     "project_unavailable": "Le projet n’est pas sur son serveur en ce moment.",
-    "invalid_commands": "Chaque commande tient sur une ligne, 2 000 caractères au plus, et 30 commandes au maximum."
+    "invalid_commands": "Chaque commande tient sur une ligne, 2 000 caractères au plus, et 30 commandes au maximum.",
+    "backup_running": "Une sauvegarde ou une restauration de ce projet est déjà en cours.",
+    "backup_unavailable": "Cette sauvegarde ne peut pas être restaurée\u00a0: elle a échoué, ou son archive n’existe plus.",
+    "confirmation_mismatch": "Le nom saisi ne correspond pas à celui du projet.",
+    "invalid_schedule": "Choisissez une heure, un jour, et entre 1 et 100 sauvegardes à conserver.",
+    "restore_running": "Une restauration de ce projet est en cours\u00a0: attendez qu’elle se termine."
   },
   "addServer": {
     "title": "Ajouter un serveur",
@@ -524,5 +534,108 @@
     "noneAnywhere": "Aucun déploiement pour l’instant. Les projets se déploient depuis leur page, section Déploiement.",
     "reorder": "Déplacer la commande {{n}}",
     "reorderHint": "Glisser pour réordonner, ou flèches haut et bas du clavier"
+  },
+  "backups": {
+    "title": "Sauvegardes",
+    "backUpNow": "Sauvegarder maintenant",
+    "backUp": "Sauvegarder",
+    "running": "Sauvegarde en cours…",
+    "history": "Historique",
+    "none": "Aucune sauvegarde pour l’instant.",
+    "noProjects": "Aucun projet pour l’instant\u00a0: ajoutez-en un pour le sauvegarder.",
+    "runningCount_one": "{{count}} en cours",
+    "runningCount_other": "{{count}} en cours",
+    "total_one": "{{count}} sauvegarde, {{size}}",
+    "total_other": "{{count}} sauvegardes, {{size}}",
+    "last": "dernière {{ago}}",
+    "restore": "Restaurer",
+    "delete": "Supprimer",
+    "restored": "Restaurée {{ago}} par {{user}}",
+    "restoreFailed": "Échec de la restauration\u00a0: {{reason}}",
+    "progress": "{{done}} sur {{total}}",
+    "confirmTitle": "Sauvegarder {{name}}\u00a0?",
+    "confirmBody": "hinoko archive le dossier <code>{{path}}</code> sur <b>{{server}}</b>, avec les volumes Docker de son projet Compose quand Docker est joignable.",
+    "confirmBuiltin": "hinoko archive le dossier <code>{{path}}</code> sur <b>{{server}}</b>. C’est le projet de hinoko lui-même\u00a0: ses volumes, qui contiennent la base de données du hub, sont laissés de côté.",
+    "confirmWhere": "L’archive reste sur le serveur, dans <code>/var/backups/hinoko</code> sauf configuration contraire. Elle ne peut pas encore être téléchargée depuis le navigateur.",
+    "restoreTitle": "Restaurer {{name}}\u00a0?",
+    "restoreBody": "Le dossier <code>{{path}}</code> sur <b>{{server}}</b> est remplacé par sa sauvegarde du {{date}}. Toute modification faite depuis est perdue.",
+    "restoreVolumes": "Ces volumes Docker sont aussi remplacés\u00a0: <code>{{volumes}}</code>.",
+    "restoreContainers": "Les conteneurs du projet sont arrêtés pendant le remplacement des fichiers, puis redémarrés.",
+    "restoreConfirm": "Tapez <b>{{name}}</b> pour confirmer.",
+    "deleteTitle": "Supprimer cette sauvegarde\u00a0?",
+    "deleteBody": "L’archive du {{date}} ({{size}}) est supprimée de <b>{{server}}</b>. Cette action est irréversible.",
+    "deleteFailedBody": "Cette sauvegarde échouée est retirée de l’historique.",
+    "status": {
+      "running": "Sauvegarde",
+      "restoring": "Restauration",
+      "succeeded": "Terminée",
+      "failed": "Échouée"
+    },
+    "trigger": {
+      "manual": "Manuelle",
+      "scheduled": "Planifiée"
+    },
+    "content": {
+      "folder": "Dossier",
+      "withVolumes_one": "Dossier et {{count}} volume",
+      "withVolumes_other": "Dossier et {{count}} volumes"
+    },
+    "folderOnly": {
+      "no_docker": "Dossier seul\u00a0: Docker n’est pas joignable sur le serveur",
+      "own_stack": "Dossier seul\u00a0: les volumes de hinoko sont laissés de côté",
+      "compose_failed": "Dossier seul\u00a0: le fichier Compose n’a pas pu être lu"
+    },
+    "error": {
+      "server_offline": "Le serveur s’est déconnecté.",
+      "timed_out": "Trop long.",
+      "interrupted": "Interrompue par un redémarrage de hinoko.",
+      "agent_failed": "L’agent n’a pas pu aller au bout."
+    },
+    "blocked": {
+      "notReady": "Le projet n’est pas sur son serveur.",
+      "serverOffline": "Le serveur est hors ligne.",
+      "backupRunning": "Une sauvegarde ou une restauration de ce projet est en cours."
+    },
+    "step": {
+      "starting": "Démarrage…",
+      "restoreStarting": "Démarrage de la restauration…",
+      "backup": {
+        "folder": "Archivage du dossier",
+        "volumes": "Archivage des volumes",
+        "stopping": "Arrêt des conteneurs",
+        "replacing": "Mise en place des fichiers",
+        "starting": "Redémarrage des conteneurs"
+      },
+      "restore": {
+        "folder": "Extraction du dossier",
+        "volumes": "Extraction des volumes",
+        "stopping": "Arrêt des conteneurs",
+        "replacing": "Mise en place des fichiers",
+        "starting": "Redémarrage des conteneurs"
+      }
+    },
+    "frequency": {
+      "off": "Désactivées",
+      "daily": "Tous les jours",
+      "weekly": "Chaque semaine"
+    },
+    "schedule": {
+      "frequency": "Sauvegardes automatiques",
+      "day": "Jour",
+      "time": "Heure",
+      "keep": "Conserver",
+      "save": "Enregistrer la planification",
+      "offHelp": "Les sauvegardes se font à la main uniquement, et restent jusqu’à ce que vous les supprimiez.",
+      "help_one": "Heures dans votre fuseau horaire ({{zone}}). Seule la dernière sauvegarde planifiée est conservée\u00a0; les manuelles restent jusqu’à ce que vous les supprimiez.",
+      "help_other": "Heures dans votre fuseau horaire ({{zone}}). Les {{count}} dernières sauvegardes planifiées sont conservées, les plus anciennes supprimées\u00a0; les manuelles restent jusqu’à ce que vous les supprimiez.",
+      "next": "Prochaine\u00a0: {{date}}."
+    },
+    "summary": {
+      "off": "Sauvegardes manuelles uniquement",
+      "daily_one": "Tous les jours à {{time}}, garde la dernière",
+      "daily_other": "Tous les jours à {{time}}, garde les {{count}} dernières",
+      "weekly_one": "Chaque {{day}} à {{time}}, garde la dernière",
+      "weekly_other": "Chaque {{day}} à {{time}}, garde les {{count}} dernières"
+    }
   }
 }

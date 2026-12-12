@@ -14,6 +14,30 @@ export const toMbPerSec = (bytes: number) => bytes / MB
 
 const HOUR_CYCLE = { h12: 'h12', h24: 'h23' } as const
 
+const BYTE_UNITS = ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte'] as const
+const byteFormatters = new Map<string, (bytes: number) => string>()
+
+/** Sizes in powers of 1024, like the rest of the UI: "512 kB", "2.4 GB", "2,4 Go"… */
+export function formatBytes(bytes: number, locale: string): string {
+  let format = byteFormatters.get(locale)
+  if (!format) {
+    const units = BYTE_UNITS.map((unit) => [0, 1].map((digits) => new Intl.NumberFormat(locale, { style: 'unit', unit, maximumFractionDigits: digits })))
+    format = (n: number) => {
+      let unit = 0
+      while (n >= 1024 && unit < BYTE_UNITS.length - 1) {
+        n /= 1024
+        unit++
+      }
+      return units[unit][unit > 0 && n < 10 ? 1 : 0].format(n)
+    }
+    byteFormatters.set(locale, format)
+  }
+  return format(bytes)
+}
+
+/** A Monday, to name weekdays and times of day (in UTC: no shift). */
+const MONDAY = Date.UTC(2026, 0, 5)
+
 /**
  * Date and time formatters for a locale and the account's display preferences
  * (time zone, date order, 12/24-hour clock); without them, the browser's time
@@ -30,6 +54,9 @@ export function dateTimeFormats(locale: string, prefs: Omit<Preferences, 'locale
   const withTime = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', hourCycle, timeZone })
   const numeric = new Intl.DateTimeFormat('en', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone })
   const hour = new Intl.DateTimeFormat('en', { hour: 'numeric', hourCycle: 'h23', timeZone })
+  const clockTime = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit', hourCycle, timeZone: 'UTC' })
+  const weekdayName = new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' })
+  const zoneParts = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23', timeZone })
 
   /** The date in the chosen order: "31/01/2026", "01/31/2026", "2026-01-31". */
   const ordered = (d: Date) => {
@@ -52,6 +79,16 @@ export function dateTimeFormats(locale: string, prefs: Omit<Preferences, 'locale
     day: (d: Date) => day.format(d),
     /** Hour of the day (0–23) in the chosen time zone. */
     hour: (d: Date) => Number(hour.format(d)) % 24,
+    /** A time of day given in minutes after midnight, as is: "03:30", "3:30 AM". */
+    timeOfDay: (minute: number) => clockTime.format(MONDAY + minute * 60_000),
+    /** A day of the week, 0 being Monday: "Monday", "lundi"… */
+    weekday: (index: number) => weekdayName.format(MONDAY + index * 86_400_000),
+    /** How many minutes the chosen time zone is ahead of UTC at `d`. */
+    zoneOffset: (d: Date) => {
+      const p = Object.fromEntries(zoneParts.formatToParts(d).map((x) => [x.type, Number(x.value)]))
+      const local = Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute)
+      return Math.round((local - d.getTime()) / 60_000)
+    },
   }
 }
 
@@ -128,6 +165,14 @@ export function useFormat() {
       date: (iso: string | number) => dates.date(new Date(iso)),
       /** "Dec 11, 2026, 3:08 PM" */
       dateTime: (iso: string | number) => dates.dateTime(new Date(iso)),
+      /** "2.4 GB", "512 kB"… */
+      bytes: (bytes: number) => formatBytes(bytes, locale),
+      /** A time of day given in minutes after midnight: "03:30", "3:30 AM". */
+      timeOfDay: dates.timeOfDay,
+      /** A day of the week, 0 being Monday: "Monday", "lundi"… */
+      weekday: dates.weekday,
+      /** How many minutes the account's time zone is ahead of UTC at `iso` (now by default). */
+      zoneOffset: (iso?: string) => dates.zoneOffset(iso ? new Date(iso) : new Date()),
       /** A chart tick: the time, or the day for long periods. */
       clock: (iso: string, withDay: boolean) => (withDay ? dates.day : dates.time)(new Date(iso)),
       greeting: (name: string, date = new Date()) => {
