@@ -4,12 +4,16 @@
 //! through a bounded queue: when the hub's connection is slow, the task waits
 //! and Docker keeps the rest in its log file, so a chatty container never
 //! fills the agent's memory.
+//!
+//! The agent also checks the containers' restart counts now and then, and
+//! tells the hub which ones their restart policy restarted.
 
 use std::{collections::HashMap, sync::Mutex, time::Duration};
 
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
-    AgentError, AgentMessage, AgentReply, ContainerAction, LogLine, LogsEnd, MAX_LOG_STREAMS,
+    AgentError, AgentMessage, AgentReply, AutoRestart, ContainerAction, ContainerInfo, LogLine,
+    LogsEnd, MAX_LOG_STREAMS,
 };
 use tokio::{sync::mpsc, task::JoinHandle};
 
@@ -25,6 +29,8 @@ const MAX_BATCH_LINES: usize = 500;
 const MAX_BATCH_BYTES: usize = 64 << 10;
 /// Batches of every followed log waiting to be sent to the hub.
 pub const LOG_QUEUE: usize = 32;
+/// How often restart counts are checked.
+const RESTARTS_EVERY: Duration = Duration::from_secs(30);
 
 pub async fn list(docker: &Docker) -> AgentReply {
     reply(
@@ -46,6 +52,64 @@ pub async fn act(docker: &Docker, container: &str, action: ContainerAction) -> A
 
 fn reply(result: Result<AgentReply, Failure>) -> AgentReply {
     result.unwrap_or_else(|Failure { code, message }| AgentReply::Error { code, message })
+}
+
+/// The containers' restart counts at the previous check, by id; kept across
+/// connections to the hub, so restarts during a disconnection are told after.
+#[derive(Default)]
+pub struct RestartWatch {
+    counts: Option<HashMap<String, u32>>,
+}
+
+impl RestartWatch {
+    /// The containers whose restart count grew since the previous check (the
+    /// first check only takes note). A container that showed up meanwhile
+    /// counts from zero; a count going down (reset by a manual start) is no
+    /// restart.
+    fn check(&mut self, containers: &[ContainerInfo]) -> Vec<AutoRestart> {
+        let counts = containers
+            .iter()
+            .map(|c| (c.id.clone(), c.restart_count))
+            .collect();
+        let Some(previous) = self.counts.replace(counts) else {
+            return Vec::new();
+        };
+        containers
+            .iter()
+            .filter_map(|c| {
+                let before = previous.get(&c.id).copied().unwrap_or(0);
+                (c.restart_count > before).then(|| AutoRestart {
+                    container: c.name.clone(),
+                    working_dir: c.working_dir.clone(),
+                    count: c.restart_count - before,
+                })
+            })
+            .collect()
+    }
+}
+
+/// Checks the restart counts every `RESTARTS_EVERY`, handing the restarts
+/// found to `send`. Without Docker there is nothing to check.
+pub async fn watch_restarts(
+    docker: &Docker,
+    watch: &Mutex<RestartWatch>,
+    send: impl Fn(Vec<AutoRestart>),
+) {
+    let mut tick = tokio::time::interval(RESTARTS_EVERY);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tick.tick().await;
+        let Ok(containers) = docker.list().await else {
+            continue;
+        };
+        let restarts = watch
+            .lock()
+            .expect("watch lock poisoned")
+            .check(&containers);
+        if !restarts.is_empty() {
+            send(restarts);
+        }
+    }
 }
 
 enum Stream {
@@ -208,6 +272,55 @@ mod tests {
             source: LogSource::Stdout,
             text: text.into(),
         }
+    }
+
+    fn container(id: &str, restart_count: u32) -> ContainerInfo {
+        ContainerInfo {
+            id: id.into(),
+            name: format!("{id}-name"),
+            image: "busybox".into(),
+            state: hinoko_protocol::ContainerState::Running,
+            health: None,
+            exit_code: None,
+            ports: Vec::new(),
+            compose_project: None,
+            compose_service: None,
+            working_dir: Some("/srv/app".into()),
+            restart_count,
+            created_at: DateTime::UNIX_EPOCH,
+            started_at: None,
+            finished_at: None,
+        }
+    }
+
+    #[test]
+    fn tells_restarts_done_by_docker() {
+        let mut watch = RestartWatch::default();
+        assert!(watch.check(&[container("a", 3)]).is_empty(), "first check");
+        assert!(watch.check(&[container("a", 3)]).is_empty());
+        let restarts = watch.check(&[container("a", 5), container("b", 1), container("c", 0)]);
+        assert_eq!(
+            restarts,
+            [
+                AutoRestart {
+                    container: "a-name".into(),
+                    working_dir: Some("/srv/app".into()),
+                    count: 2
+                },
+                AutoRestart {
+                    container: "b-name".into(),
+                    working_dir: Some("/srv/app".into()),
+                    count: 1
+                },
+            ]
+        );
+        // Started by hand: Docker counts from zero again.
+        assert!(
+            watch
+                .check(&[container("a", 0), container("b", 1)])
+                .is_empty()
+        );
+        assert_eq!(watch.check(&[container("a", 1)])[0].count, 1);
     }
 
     #[test]

@@ -92,6 +92,10 @@ pub enum AgentMessage {
         stream: u64,
         reason: LogsEnd,
     },
+    /// Containers restarted by their restart policy since the previous check.
+    ContainerRestarts {
+        restarts: Vec<AutoRestart>,
+    },
     /// Answer to the hub's request `id`.
     Reply {
         id: u64,
@@ -410,6 +414,16 @@ pub struct ContainerInfo {
     pub created_at: DateTime<Utc>,
     pub started_at: Option<DateTime<Utc>>,
     pub finished_at: Option<DateTime<Utc>>,
+}
+
+/// A container restarted by its restart policy (Docker's restart count grew).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutoRestart {
+    /// Its name.
+    pub container: String,
+    pub working_dir: Option<String>,
+    /// Restarts since the previous check.
+    pub count: u32,
 }
 
 /// Docker's state of a container.
@@ -859,6 +873,12 @@ pub enum ActivityKind {
     ProjectRenamed,
     ProjectVersionChanged,
     ProjectTrackChanged,
+    /// By a user, like the next two.
+    ContainerStarted,
+    ContainerStopped,
+    ContainerRestarted,
+    /// By its restart policy, as Docker counted (`AutoRestart`).
+    ContainerAutoRestarted,
 }
 
 impl ActivityKind {
@@ -877,6 +897,10 @@ impl ActivityKind {
             Self::ProjectRenamed => "project_renamed",
             Self::ProjectVersionChanged => "project_version_changed",
             Self::ProjectTrackChanged => "project_track_changed",
+            Self::ContainerStarted => "container_started",
+            Self::ContainerStopped => "container_stopped",
+            Self::ContainerRestarted => "container_restarted",
+            Self::ContainerAutoRestarted => "container_auto_restarted",
         }
     }
 }

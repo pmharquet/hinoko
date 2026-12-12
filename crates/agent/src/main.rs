@@ -31,7 +31,10 @@ use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest, http::H
 use tracing_subscriber::EnvFilter;
 
 use crate::{
-    collector::Collector, containers::LogStreams, docker::Docker, files::HostFs,
+    collector::Collector,
+    containers::{LogStreams, RestartWatch},
+    docker::Docker,
+    files::HostFs,
     projects::Watchlist,
 };
 
@@ -47,6 +50,8 @@ struct Config {
     install_dir: Option<String>,
     /// Proves to the hub that this agent runs next to it (see `install`).
     local_key: Option<String>,
+    /// Restart counts of the containers, across connections.
+    restarts: Arc<std::sync::Mutex<RestartWatch>>,
 }
 
 #[tokio::main]
@@ -67,6 +72,7 @@ async fn main() -> anyhow::Result<()> {
         fs,
         install_dir: None,
         local_key: install::write_local_key(),
+        restarts: Arc::default(),
     };
     config.install_dir = install::detect(&config.fs, &config.docker).await;
     if let Some(dir) = &config.install_dir {
@@ -136,6 +142,16 @@ async fn run(
         }))
     };
 
+    let restart_watch = {
+        let (docker, watch, out) = (config.docker.clone(), config.restarts.clone(), out.clone());
+        AbortOnDrop(tokio::spawn(async move {
+            containers::watch_restarts(&docker, &watch, |restarts| {
+                let _ = out.send(AgentMessage::ContainerRestarts { restarts });
+            })
+            .await;
+        }))
+    };
+
     let mut tick = tokio::time::interval(Duration::from_secs(SAMPLE_INTERVAL_SECS));
     tick.tick().await; // CPU usage needs two refreshes; skip the instant first tick.
     let result = loop {
@@ -179,6 +195,7 @@ async fn run(
         }
     };
     drop(scanner);
+    drop(restart_watch);
     // The logs still followed stop (once no request still holds them).
     drop(logs);
     result
