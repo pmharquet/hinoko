@@ -1072,3 +1072,400 @@ async fn works_with_an_openid_connect_client_library(pool: PgPool) {
         .unwrap();
     assert_eq!(info.preferred_username().unwrap().as_str(), "alice");
 }
+
+// ------------------------------------------------- back-channel logout
+
+use std::time::Duration;
+
+use tokio::sync::mpsc;
+
+use super::logout;
+
+/// An app's back-channel logout endpoint: its URI, and what it receives
+/// (the content type and the body of each POST).
+async fn logout_receiver() -> (String, mpsc::UnboundedReceiver<(String, String)>) {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let app = Router::new()
+        .route(
+            "/logout",
+            axum::routing::post(
+                |axum::extract::State(tx): axum::extract::State<
+                    mpsc::UnboundedSender<(String, String)>,
+                >,
+                 headers: HeaderMap,
+                 body: String| async move {
+                    let kind = headers[header::CONTENT_TYPE].to_str().unwrap().to_owned();
+                    tx.send((kind, body)).unwrap();
+                },
+            ),
+        )
+        .with_state(tx);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let uri = format!("http://{}/logout", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (uri, rx)
+}
+
+/// The claims of the logout token in the next POST, once checked against the JWKS.
+async fn next_logout_token(
+    pool: &PgPool,
+    rx: &mut mpsc::UnboundedReceiver<(String, String)>,
+) -> (Value, Value) {
+    let (kind, body) = tokio::time::timeout(Duration::from_secs(5), rx.recv())
+        .await
+        .expect("a logout token within 5 s")
+        .unwrap();
+    assert_eq!(kind, "application/x-www-form-urlencoded");
+    let pairs: Vec<(String, String)> = url::form_urlencoded::parse(body.as_bytes())
+        .into_owned()
+        .collect();
+    assert_eq!(pairs.len(), 1, "{pairs:?}");
+    assert_eq!(pairs[0].0, "logout_token");
+    let token = &pairs[0].1;
+    let header: Value = serde_json::from_slice(
+        &URL_SAFE_NO_PAD
+            .decode(token.split('.').next().unwrap())
+            .unwrap(),
+    )
+    .unwrap();
+    let claims = keys::verify(pool, token)
+        .await
+        .unwrap()
+        .expect("signed with a key of the JWKS");
+    (header, claims)
+}
+
+/// Nothing else arrives soon.
+async fn nothing_more(rx: &mut mpsc::UnboundedReceiver<(String, String)>) {
+    let more = tokio::time::timeout(Duration::from_millis(400), rx.recv()).await;
+    assert!(more.is_err(), "unexpected logout token: {more:?}");
+}
+
+/// Signs `cookie`'s account in to a confidential app; the claims of its ID token.
+async fn sign_in_to(
+    hub: &Router,
+    pool: &PgPool,
+    cookie: &str,
+    app: &(String, Option<String>),
+) -> Value {
+    let code = code_for(hub, cookie, &app.0, &[]).await;
+    let tokens = exchange(hub, &app.0, app.1.as_deref(), &code, None)
+        .await
+        .json();
+    keys::verify(pool, tokens["id_token"].as_str().unwrap())
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn advertises_back_channel_logout(pool: PgPool) {
+    let doc = send(&hub(&pool), get("/.well-known/openid-configuration", None))
+        .await
+        .json();
+    assert_eq!(doc["backchannel_logout_supported"], true);
+    assert_eq!(doc["backchannel_logout_session_supported"], true);
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn validates_and_keeps_the_back_channel_logout_uri(pool: PgPool) {
+    let hub = hub(&pool);
+    let (_, cookie) = signed_in(&pool, "alice").await;
+    for wrong in [
+        "ftp://app.example.com/logout",
+        "/logout",
+        "not a uri",
+        "https://app.example.com/logout#x",
+        "https://user:pw@app.example.com/logout",
+    ] {
+        let body = json!({
+            "name": "App", "public": false, "redirect_uris": [REDIRECT],
+            "backchannel_logout_uri": wrong,
+        });
+        let res = send(&hub, api("POST", "/api/oidc/apps", &cookie, Some(body))).await;
+        assert_eq!(res.status, StatusCode::BAD_REQUEST, "{wrong}");
+        assert_eq!(
+            res.json()["error"],
+            "invalid_backchannel_logout_uri",
+            "{wrong}"
+        );
+    }
+
+    // Blank means none; the flag and the address are kept and listed.
+    let (blank, _) = create_app(&hub, &cookie, json!({ "backchannel_logout_uri": "  " })).await;
+    let (id, _) = create_app(
+        &hub,
+        &cookie,
+        json!({
+            "backchannel_logout_uri": " https://app.example.com/logout ",
+            "backchannel_logout_session_required": true,
+        }),
+    )
+    .await;
+    let listed = send(&hub, api("GET", "/api/oidc/apps", &cookie, None))
+        .await
+        .json();
+    let find = |id: &str| {
+        listed["apps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(find(&blank)["backchannel_logout_uri"], Value::Null);
+    assert_eq!(find(&blank)["backchannel_logout_session_required"], false);
+    assert_eq!(
+        find(&id)["backchannel_logout_uri"],
+        "https://app.example.com/logout"
+    );
+    assert_eq!(find(&id)["backchannel_logout_session_required"], true);
+
+    let update = |uri: Value| {
+        json!({
+            "name": "Grafana", "redirect_uris": [REDIRECT], "post_logout_redirect_uris": [],
+            "refresh_tokens": false, "project_id": null, "enabled": true,
+            "backchannel_logout_uri": uri,
+        })
+    };
+    let path = format!("/api/oidc/apps/{id}");
+    let res = send(
+        &hub,
+        api("PUT", &path, &cookie, Some(update(json!("mailto:a@b.c")))),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::BAD_REQUEST);
+    assert_eq!(res.json()["error"], "invalid_backchannel_logout_uri");
+    let res = send(&hub, api("PUT", &path, &cookie, Some(update(Value::Null)))).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text);
+    assert_eq!(res.json()["backchannel_logout_uri"], Value::Null);
+    assert_eq!(res.json()["backchannel_logout_session_required"], false);
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_logout_token_verifies_against_the_jwks(pool: PgPool) {
+    let hub = hub(&pool);
+    let (alice, cookie) = signed_in(&pool, "alice").await;
+    let (uri, mut rx) = logout_receiver().await;
+    let app = create_app(&hub, &cookie, json!({ "backchannel_logout_uri": uri })).await;
+    let id = sign_in_to(&hub, &pool, &cookie, &app).await;
+
+    let ended = send(&hub, api("POST", "/api/auth/logout", &cookie, None)).await;
+    assert!(ended.status.is_success(), "{}", ended.text);
+    let (header, claims) = next_logout_token(&pool, &mut rx).await;
+
+    let jwks = send(&hub, get("/oidc/jwks", None)).await.json();
+    assert_eq!(header["alg"], "RS256");
+    assert_eq!(header["typ"], "logout+jwt");
+    assert_eq!(header["kid"], jwks["keys"][0]["kid"]);
+    assert_eq!(claims["iss"], ISSUER);
+    assert_eq!(claims["aud"], app.0);
+    assert_eq!(claims["sub"], alice.to_string());
+    assert_eq!(claims["sub"], id["sub"]);
+    assert_eq!(claims["sid"], id["sid"], "the sid of the ID tokens");
+    assert_eq!(
+        claims["events"],
+        json!({ "http://schemas.openid.net/event/backchannel-logout": {} })
+    );
+    assert!(claims.get("nonce").is_none());
+    assert!(!claims["jti"].as_str().unwrap().is_empty());
+    let (iat, exp) = (
+        claims["iat"].as_i64().unwrap(),
+        claims["exp"].as_i64().unwrap(),
+    );
+    assert_eq!(exp - iat, 120);
+    assert!((chrono::Utc::now().timestamp() - iat).abs() < 30);
+
+    // Any other signature does not verify.
+    let key = keys::signing_key(&pool).await.unwrap();
+    let token = logout::logout_token(&key, ISSUER, &fake_notice()).unwrap();
+    let mut parts: Vec<&str> = token.split('.').collect();
+    parts[2] = "AAAA";
+    assert!(
+        keys::verify(&pool, &parts.join("."))
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+fn fake_notice() -> logout::Notice {
+    logout::Notice::for_test(Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4(), "http://x/")
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn every_way_a_session_ends_tells_the_apps(pool: PgPool) {
+    let hub = hub(&pool);
+    let (alice, cookie) = signed_in(&pool, "alice").await;
+    let (uri, mut rx) = logout_receiver().await;
+    let (other_uri, mut other_rx) = logout_receiver().await;
+    let told = create_app(&hub, &cookie, json!({ "backchannel_logout_uri": uri })).await;
+    let also = create_app(
+        &hub,
+        &cookie,
+        json!({ "backchannel_logout_uri": other_uri }),
+    )
+    .await;
+    // No URI, nothing sent.
+    let silent = create_app(&hub, &cookie, json!({})).await;
+    let session_of = |token: &str| {
+        let hash = auth::hash_token(token);
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, Uuid>("SELECT id FROM sessions WHERE token_hash = $1")
+                .bind(hash)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    };
+
+    // Revoking a session from the security page.
+    let second = auth::create_session(&pool, alice, None).await.unwrap();
+    let id = sign_in_to(&hub, &pool, &second, &told).await;
+    sign_in_to(&hub, &pool, &second, &silent).await;
+    let res = send(
+        &hub,
+        api(
+            "DELETE",
+            &format!("/api/security/sessions/{}", session_of(&second).await),
+            &cookie,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::NO_CONTENT);
+    let (_, claims) = next_logout_token(&pool, &mut rx).await;
+    assert_eq!(
+        (&claims["aud"], &claims["sid"]),
+        (&json!(told.0), &id["sid"])
+    );
+    nothing_more(&mut rx).await;
+    nothing_more(&mut other_rx).await;
+
+    // Revoking one from the account page, and all the others.
+    let third = auth::create_session(&pool, alice, None).await.unwrap();
+    sign_in_to(&hub, &pool, &third, &told).await;
+    let res = send(
+        &hub,
+        api(
+            "DELETE",
+            &format!("/api/me/sessions/{}", session_of(&third).await),
+            &cookie,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::NO_CONTENT);
+    next_logout_token(&pool, &mut rx).await;
+    let fourth = auth::create_session(&pool, alice, None).await.unwrap();
+    let id = sign_in_to(&hub, &pool, &fourth, &told).await;
+    sign_in_to(&hub, &pool, &fourth, &also).await;
+    let res = send(&hub, api("DELETE", "/api/me/sessions", &cookie, None)).await;
+    assert_eq!(res.status, StatusCode::NO_CONTENT, "{}", res.text);
+    let (_, claims) = next_logout_token(&pool, &mut rx).await;
+    assert_eq!(claims["sid"], id["sid"]);
+    next_logout_token(&pool, &mut other_rx).await;
+
+    // An app signing out of hinoko tells the others, and itself.
+    let fifth = auth::create_session(&pool, alice, None).await.unwrap();
+    let tokens = {
+        let code = code_for(&hub, &fifth, &told.0, &[]).await;
+        exchange(&hub, &told.0, told.1.as_deref(), &code, None)
+            .await
+            .json()
+    };
+    sign_in_to(&hub, &pool, &fifth, &also).await;
+    let uri = format!(
+        "/oidc/logout?id_token_hint={}",
+        tokens["id_token"].as_str().unwrap()
+    );
+    assert_eq!(
+        send(&hub, get(&uri, None)).await.status,
+        StatusCode::SEE_OTHER
+    );
+    next_logout_token(&pool, &mut rx).await;
+    next_logout_token(&pool, &mut other_rx).await;
+
+    // Expiry.
+    let sixth = auth::create_session(&pool, alice, None).await.unwrap();
+    sign_in_to(&hub, &pool, &sixth, &also).await;
+    sqlx::query(
+        "UPDATE sessions SET expires_at = now() - interval '1 minute' WHERE token_hash = $1",
+    )
+    .bind(auth::hash_token(&sixth))
+    .execute(&pool)
+    .await
+    .unwrap();
+    let state = state(&pool, Some(ISSUER));
+    assert_eq!(
+        auth::prune_sessions(&state, chrono::Utc::now())
+            .await
+            .unwrap(),
+        1
+    );
+    next_logout_token(&pool, &mut other_rx).await;
+
+    // The account's removal ends its sessions: the apps are collected first.
+    let (bob, bob_cookie) = signed_in(&pool, "bob").await;
+    let id = sign_in_to(&hub, &pool, &bob_cookie, &told).await;
+    sign_in_to(&hub, &pool, &bob_cookie, &silent).await;
+    let notices = logout::collect(&pool, &logout::Ended::User(bob))
+        .await
+        .unwrap();
+    assert_eq!(notices.len(), 1, "only the app with a URI");
+    assert!(format!("{notices:?}").contains(id["sid"].as_str().unwrap()));
+}
+
+#[tokio::test]
+async fn a_failed_delivery_is_retried_without_following_redirects() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    let seen = Arc::new(AtomicUsize::new(0));
+    let counter = seen.clone();
+    let app = Router::new()
+        .route(
+            "/flaky",
+            axum::routing::post(move || {
+                let n = counter.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    if n < 2 {
+                        StatusCode::SERVICE_UNAVAILABLE
+                    } else {
+                        StatusCode::OK
+                    }
+                }
+            }),
+        )
+        .route(
+            "/moved",
+            axum::routing::post(|| async { (StatusCode::FOUND, [(header::LOCATION, "/flaky")]) }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let wait = [Duration::from_millis(10); 2];
+
+    logout::deliver_for_test(&format!("{base}/flaky"), "t", &wait)
+        .await
+        .unwrap();
+    assert_eq!(seen.load(Ordering::SeqCst), 3);
+
+    seen.store(0, Ordering::SeqCst);
+    let err = logout::deliver_for_test(&format!("{base}/moved"), "t", &wait)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("302"), "{err}");
+    assert_eq!(
+        seen.load(Ordering::SeqCst),
+        0,
+        "the redirect is not followed"
+    );
+}
