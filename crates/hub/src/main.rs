@@ -8,6 +8,7 @@ mod db;
 mod live;
 mod me;
 mod projects;
+mod servers;
 mod state;
 mod tokens;
 mod vpn;

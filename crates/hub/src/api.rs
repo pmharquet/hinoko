@@ -8,22 +8,21 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
-use hinoko_protocol::{MetricPoint, MetricRange, ServerSummary, VpnStatus};
+use hinoko_protocol::{MetricPoint, MetricRange, VpnStatus};
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::{agents, auth, db, live, me, projects, state::AppState, vpn::Vpn};
+use crate::{agents, auth, db, live, me, projects, servers, state::AppState, vpn::Vpn};
 
 /// Everything but `/auth/*` and `/agent` requires a session.
 pub fn router(state: AppState) -> Router<AppState> {
     let protected = Router::new()
-        .route("/servers", get(list_servers))
-        .route("/servers/{id}", get(get_server))
         .route("/servers/{id}/metrics", get(get_metrics))
         .route("/live", get(live::connect))
         .route("/vpn", get(vpn_status))
         .merge(me::router())
         .merge(projects::router())
+        .merge(servers::router())
         .route_layer(middleware::from_fn_with_state(state, auth::require_session));
     Router::new()
         .merge(protected)
@@ -90,23 +89,6 @@ impl IntoResponse for ApiError {
     }
 }
 
-async fn list_servers(State(state): State<AppState>) -> Result<Json<Vec<ServerSummary>>, ApiError> {
-    let servers = db::list_servers(&state.db, |id| state.is_online(id)).await?;
-    Ok(Json(
-        servers.into_iter().map(|s| state.with_tunnel(s)).collect(),
-    ))
-}
-
-async fn get_server(
-    State(state): State<AppState>,
-    Path(id): Path<Uuid>,
-) -> Result<Json<ServerSummary>, ApiError> {
-    db::get_server(&state.db, id, state.is_online(id))
-        .await?
-        .map(|s| Json(state.with_tunnel(s)))
-        .ok_or_else(ApiError::not_found)
-}
-
 async fn vpn_status(State(state): State<AppState>) -> Json<VpnStatus> {
     Json(Vpn::status(state.vpn.as_deref()))
 }
@@ -168,6 +150,7 @@ mod tests {
             "/api/projects/00000000-0000-4000-8000-000000000001",
             "/api/projects/00000000-0000-4000-8000-000000000001/commits",
             "/api/servers/00000000-0000-4000-8000-000000000001/files",
+            "/api/servers/pending",
         ] {
             assert_eq!(
                 status_of("GET", uri).await,
@@ -194,6 +177,18 @@ mod tests {
                 "DELETE",
                 "/api/projects/00000000-0000-4000-8000-000000000001",
             ),
+            ("POST", "/api/servers"),
+            ("PATCH", "/api/servers/00000000-0000-4000-8000-000000000001"),
+            (
+                "DELETE",
+                "/api/servers/00000000-0000-4000-8000-000000000001",
+            ),
+            (
+                "POST",
+                "/api/servers/00000000-0000-4000-8000-000000000001/token",
+            ),
+            ("POST", "/api/servers/pending/web"),
+            ("DELETE", "/api/servers/pending/web"),
         ] {
             assert_eq!(
                 status_of(method, uri).await,
