@@ -11,4 +11,8 @@ workspace_name: string | null,
 /**
  * How long metrics are kept before being deleted.
  */
-metrics_retention_days: number, metrics_retention_min_days: number, metrics_retention_max_days: number, };
+metrics_retention_days: number, metrics_retention_min_days: number, metrics_retention_max_days: number, 
+/**
+ * Every account must have two-factor authentication.
+ */
+require_two_factor: boolean, };

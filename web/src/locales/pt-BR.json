@@ -175,6 +175,12 @@
       "workspace_renamed": "Espaço de trabalho renomeado",
       "session_revoked": "Sessão encerrada",
       "sign_ins_throttled": "Logins bloqueados",
+      "two_factor_enabled": "Autenticação em duas etapas ativada",
+      "two_factor_disabled": "Autenticação em duas etapas desativada",
+      "two_factor_reset": "Autenticação em duas etapas redefinida",
+      "recovery_codes_regenerated": "Novos códigos de recuperação gerados",
+      "recovery_code_used": "Código de recuperação usado para entrar",
+      "two_factor_requirement_changed": "Exigência de autenticação em duas etapas alterada",
       "domain_down": "Domínio fora do ar",
       "domain_up": "Domínio de volta",
       "domain_cert_expiring": "Certificado perto de expirar",
@@ -209,7 +215,11 @@
       "restarts_other": "{{count}} reinícios",
       "port": "porta {{port}}",
       "noPort": "sem porta",
-      "portChange": "{{domain}} · {{from}} → {{to}}"
+      "portChange": "{{domain}} · {{from}} → {{to}}",
+      "recoveryLeft_one": "{{count}} código restante",
+      "recoveryLeft_other": "{{count}} códigos restantes",
+      "twoFactorRequired": "Obrigatória para todas as contas",
+      "twoFactorOptional": "Não é mais obrigatória"
     }
   },
   "projects": {
@@ -696,7 +706,8 @@
       "failures_other": "{{count}} logins com falha",
       "retryIn": "tente de novo em {{minutes}} min",
       "noUsername": "(nome de usuário vazio)",
-      "unknownAgent": "Navegador desconhecido"
+      "unknownAgent": "Navegador desconhecido",
+      "failureSecondFactor": "Código incorreto"
     },
     "sessions": {
       "title": "Sessões",
@@ -740,6 +751,82 @@
         "title": "Proxy reverso confiável",
         "body": "O endereço de um cliente é lido de X-Forwarded-For para limitar logins com falha (HINOKO_TRUST_PROXY). Somente para um hub acessível apenas por um proxy reverso."
       }
+    }
+  },
+  "twoFactor": {
+    "title": "Autenticação em duas etapas",
+    "hint": "Depois da sua senha, o hinoko pede um código de uso único gerado por um app autenticador.",
+    "off": "A autenticação em duas etapas está desativada.",
+    "on": "A autenticação em duas etapas está ativada desde {{date}}.",
+    "recoveryLeft_one": "{{count}} código de recuperação restante.",
+    "recoveryLeft_other": "{{count}} códigos de recuperação restantes.",
+    "start": "Configurar",
+    "turnOff": "Desativar",
+    "newCodes": "Novos códigos de recuperação",
+    "requiredNote": "Seu espaço de trabalho exige a autenticação em duas etapas: ela não pode ser desativada.",
+    "setup": {
+      "scan": "Escaneie este QR code com um app autenticador (Aegis, 2FAS, Google Authenticator…).",
+      "qrAlt": "QR code para escanear com seu app autenticador",
+      "secretHint": "Não consegue escanear? Digite esta chave secreta no app.",
+      "secretLabel": "chave secreta",
+      "confirm": "Código exibido pelo app, para ativá-la",
+      "submit": "Ativar"
+    },
+    "code": {
+      "label": "Código",
+      "recoveryLabel": "Código de recuperação",
+      "appOrRecovery": "Código do seu app ou código de recuperação"
+    },
+    "wrongCode": "Código incorreto. Confira o que o app mostra agora.",
+    "codeUsed": "Este código já foi usado. Aguarde o próximo.",
+    "recoveryCodes": {
+      "title": "Seus códigos de recuperação",
+      "hint": "Guarde-os em um lugar seguro, separado do seu celular. Cada um funciona uma única vez, caso você perca seu app autenticador. Eles não serão exibidos novamente.",
+      "label": "códigos de recuperação",
+      "done": "Já os salvei"
+    },
+    "disable": {
+      "title": "Desativar a autenticação em duas etapas",
+      "hint": "Sua conta ficará protegida apenas pela senha. Digite sua senha e um código atual.",
+      "submit": "Desativar"
+    },
+    "regenerate": {
+      "title": "Novos códigos de recuperação",
+      "hint": "Os códigos antigos deixam de funcionar. Digite sua senha e um código atual.",
+      "submit": "Gerar"
+    },
+    "signIn": {
+      "title": "Autenticação em duas etapas",
+      "hint": "Digite o código exibido pelo seu app autenticador.",
+      "recoveryHint": "Digite um dos seus códigos de recuperação. Ele funciona uma única vez.",
+      "useRecovery": "Usar um código de recuperação",
+      "useApp": "Usar o app autenticador",
+      "verify": "Verificar",
+      "back": "Voltar para o login",
+      "expired": "Este login expirou. Digite sua senha novamente.",
+      "setupTitle": "Configurar a autenticação em duas etapas",
+      "setupHint": "Seu espaço de trabalho a exige. Configure-a para concluir o login."
+    },
+    "members": {
+      "on": "2FA ativada",
+      "reset": "Redefinir 2FA",
+      "resetTitle": "Redefinir a autenticação em duas etapas de {{username}}",
+      "resetHint": "{{username}} entrará apenas com a senha e poderá configurá-la de novo. Use quando o app autenticador e os códigos de recuperação forem perdidos. Digite sua própria senha para confirmar.",
+      "resetSubmit": "Redefinir"
+    },
+    "require": {
+      "title": "Autenticação em duas etapas obrigatória",
+      "hint": "Obriga todas as contas a usar a autenticação em duas etapas.",
+      "label": "Exigir a autenticação em duas etapas de todas as contas",
+      "effect": "As contas sem ela terão de configurá-la no próximo login, antes de poderem fazer qualquer outra coisa. As sessões já abertas continuam abertas.",
+      "needFirst": "Configure primeiro a sua própria autenticação em duas etapas, no seu perfil."
+    },
+    "security": {
+      "hint": "Quais contas pedem um código depois da senha.",
+      "required": "Exigida pelo espaço de trabalho para todas as contas.",
+      "optional": "Não exigida: cada conta decide.",
+      "on": "Ativada",
+      "off": "Desativada"
     }
   },
   "domainStatus": {

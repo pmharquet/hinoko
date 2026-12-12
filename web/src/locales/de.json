@@ -175,6 +175,12 @@
       "workspace_renamed": "Arbeitsbereich umbenannt",
       "session_revoked": "Sitzung beendet",
       "sign_ins_throttled": "Anmeldungen blockiert",
+      "two_factor_enabled": "Zwei-Faktor-Authentifizierung eingeschaltet",
+      "two_factor_disabled": "Zwei-Faktor-Authentifizierung ausgeschaltet",
+      "two_factor_reset": "Zwei-Faktor-Authentifizierung zurückgesetzt",
+      "recovery_codes_regenerated": "Neue Wiederherstellungscodes erzeugt",
+      "recovery_code_used": "Wiederherstellungscode zur Anmeldung verwendet",
+      "two_factor_requirement_changed": "Zwei-Faktor-Pflicht geändert",
       "domain_down": "Domain nicht erreichbar",
       "domain_up": "Domain wieder erreichbar",
       "domain_cert_expiring": "Zertifikat läuft bald ab",
@@ -209,7 +215,11 @@
       "restarts_other": "{{count}} Neustarts",
       "port": "Port {{port}}",
       "noPort": "kein Port",
-      "portChange": "{{domain}} · {{from}} → {{to}}"
+      "portChange": "{{domain}} · {{from}} → {{to}}",
+      "recoveryLeft_one": "{{count}} Code übrig",
+      "recoveryLeft_other": "{{count}} Codes übrig",
+      "twoFactorRequired": "Für alle Konten verlangt",
+      "twoFactorOptional": "Nicht mehr verlangt"
     }
   },
   "projects": {
@@ -696,7 +706,8 @@
       "failures_other": "{{count}} fehlgeschlagene Anmeldungen",
       "retryIn": "erneut möglich in {{minutes}} Min.",
       "noUsername": "(leerer Benutzername)",
-      "unknownAgent": "Unbekannter Browser"
+      "unknownAgent": "Unbekannter Browser",
+      "failureSecondFactor": "Falscher Code"
     },
     "sessions": {
       "title": "Sitzungen",
@@ -740,6 +751,82 @@
         "title": "Vertrauenswürdiger Reverse-Proxy",
         "body": "Die Adresse eines Clients wird aus X-Forwarded-For gelesen, um fehlgeschlagene Anmeldungen zu begrenzen (HINOKO_TRUST_PROXY). Nur für einen Hub, der ausschließlich über einen Reverse-Proxy erreichbar ist."
       }
+    }
+  },
+  "twoFactor": {
+    "title": "Zwei-Faktor-Authentifizierung",
+    "hint": "Nach dem Passwort verlangt hinoko einen Einmalcode aus einer Authenticator-App.",
+    "off": "Die Zwei-Faktor-Authentifizierung ist ausgeschaltet.",
+    "on": "Die Zwei-Faktor-Authentifizierung ist seit dem {{date}} eingeschaltet.",
+    "recoveryLeft_one": "{{count}} Wiederherstellungscode übrig.",
+    "recoveryLeft_other": "{{count}} Wiederherstellungscodes übrig.",
+    "start": "Einrichten",
+    "turnOff": "Ausschalten",
+    "newCodes": "Neue Wiederherstellungscodes",
+    "requiredNote": "Dein Arbeitsbereich verlangt die Zwei-Faktor-Authentifizierung: Sie lässt sich nicht ausschalten.",
+    "setup": {
+      "scan": "Scanne diesen QR-Code mit einer Authenticator-App (Aegis, 2FAS, Google Authenticator …).",
+      "qrAlt": "QR-Code zum Scannen mit deiner Authenticator-App",
+      "secretHint": "Scannen klappt nicht? Gib stattdessen diesen geheimen Schlüssel in der App ein.",
+      "secretLabel": "Schlüssel",
+      "confirm": "Code aus der App, zum Einschalten",
+      "submit": "Einschalten"
+    },
+    "code": {
+      "label": "Code",
+      "recoveryLabel": "Wiederherstellungscode",
+      "appOrRecovery": "Code aus deiner App oder ein Wiederherstellungscode"
+    },
+    "wrongCode": "Falscher Code. Prüfe den Code, den die App gerade anzeigt.",
+    "codeUsed": "Dieser Code wurde schon verwendet. Warte auf den nächsten.",
+    "recoveryCodes": {
+      "title": "Deine Wiederherstellungscodes",
+      "hint": "Bewahre sie sicher auf, getrennt von deinem Handy. Jeder Code funktioniert nur einmal, falls du deine Authenticator-App verlierst. Sie werden nicht noch einmal angezeigt.",
+      "label": "Wiederherstellungscodes",
+      "done": "Ich habe sie gespeichert"
+    },
+    "disable": {
+      "title": "Zwei-Faktor-Authentifizierung ausschalten",
+      "hint": "Dein Konto ist dann nur noch durch das Passwort geschützt. Gib dein Passwort und einen aktuellen Code ein.",
+      "submit": "Ausschalten"
+    },
+    "regenerate": {
+      "title": "Neue Wiederherstellungscodes",
+      "hint": "Die alten Codes funktionieren nicht mehr. Gib dein Passwort und einen aktuellen Code ein.",
+      "submit": "Erzeugen"
+    },
+    "signIn": {
+      "title": "Zwei-Faktor-Authentifizierung",
+      "hint": "Gib den Code aus deiner Authenticator-App ein.",
+      "recoveryHint": "Gib einen deiner Wiederherstellungscodes ein. Er funktioniert nur einmal.",
+      "useRecovery": "Wiederherstellungscode verwenden",
+      "useApp": "Authenticator-App verwenden",
+      "verify": "Bestätigen",
+      "back": "Zurück zur Anmeldung",
+      "expired": "Diese Anmeldung ist abgelaufen. Gib dein Passwort erneut ein.",
+      "setupTitle": "Zwei-Faktor-Authentifizierung einrichten",
+      "setupHint": "Dein Arbeitsbereich verlangt sie. Richte sie ein, um die Anmeldung abzuschließen."
+    },
+    "members": {
+      "on": "2FA an",
+      "reset": "2FA zurücksetzen",
+      "resetTitle": "Zwei-Faktor-Authentifizierung von {{username}} zurücksetzen",
+      "resetHint": "{{username}} meldet sich danach nur mit dem Passwort an und kann sie neu einrichten. Nutze das, wenn Authenticator-App und Wiederherstellungscodes verloren sind. Gib zur Bestätigung dein eigenes Passwort ein.",
+      "resetSubmit": "Zurücksetzen"
+    },
+    "require": {
+      "title": "Zwei-Faktor-Pflicht",
+      "hint": "Alle Konten müssen die Zwei-Faktor-Authentifizierung nutzen.",
+      "label": "Zwei-Faktor-Authentifizierung für alle Konten verlangen",
+      "effect": "Konten ohne sie müssen sie bei der nächsten Anmeldung einrichten, bevor sie etwas anderes tun können. Bereits offene Sitzungen bleiben offen.",
+      "needFirst": "Richte zuerst deine eigene Zwei-Faktor-Authentifizierung in deinem Profil ein."
+    },
+    "security": {
+      "hint": "Welche Konten nach dem Passwort einen Code verlangen.",
+      "required": "Vom Arbeitsbereich für alle Konten verlangt.",
+      "optional": "Nicht verlangt: Jedes Konto entscheidet selbst.",
+      "on": "An",
+      "off": "Aus"
     }
   },
   "domainStatus": {

@@ -1,4 +1,4 @@
-import { AppWindow, ArchiveRestore, CheckCircle2, CircleAlert, Database, Globe, FolderMinus, FolderPlus, GitBranch, KeyRound, LogIn, LogOut, Network, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCw, Route, ServerCog, ShieldAlert, Square, SquareTerminal, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
+import { AppWindow, ArchiveRestore, CheckCircle2, CircleAlert, Database, FolderMinus, FolderPlus, GitBranch, Globe, KeyRound, LogIn, LogOut, Network, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCw, Route, ServerCog, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import type { ActivityEntry, ActivityKind, BackupError, ProxyError } from '../api/types'
 import i18n from '../i18n'
@@ -60,6 +60,16 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
   },
   session_revoked: { icon: LogOut, tone: 'attention', detail: (e) => (e.details.device ? `${e.details.username} · ${e.details.device}` : e.details.username) },
   sign_ins_throttled: { icon: ShieldAlert, tone: 'panne', detail: (e) => e.details.client },
+  two_factor_enabled: { icon: ShieldCheck, tone: 'ok' },
+  two_factor_disabled: { icon: ShieldOff, tone: 'attention' },
+  two_factor_reset: { icon: ShieldOff, tone: 'attention', detail: (e) => e.details.username },
+  recovery_codes_regenerated: { icon: KeyRound, tone: 'veille' },
+  recovery_code_used: { icon: KeyRound, tone: 'attention', detail: (e, t) => t('activity.detail.recoveryLeft', { count: Number(e.details.remaining) || 0 }) },
+  two_factor_requirement_changed: {
+    icon: ShieldCheck,
+    tone: 'veille',
+    detail: (e, t) => (e.details.required === 'true' ? t('activity.detail.twoFactorRequired') : t('activity.detail.twoFactorOptional')),
+  },
   member_added: { icon: UserPlus, tone: 'veille', detail: (e) => e.details.username },
   member_removed: { icon: UserMinus, tone: 'attention', detail: (e) => e.details.username },
   workspace_renamed: { icon: Pencil, tone: 'veille', detail: change },

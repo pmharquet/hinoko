@@ -1105,14 +1105,17 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.4",
  "hinoko-protocol",
+ "hmac 0.13.0",
  "openidconnect",
  "psl",
+ "qrcode",
  "rand 0.9.5",
  "ring",
  "rsa 0.10.0",
  "rustls",
  "serde",
  "serde_json",
+ "sha1 0.11.0",
  "sha2 0.11.3",
  "sqlx",
  "subtle",
@@ -2179,6 +2182,12 @@ dependencies = [
  "rustix",
  "tokio",
 ]
+
+[[package]]
+name = "qrcode"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ace1a365f55004297f2cf24acfd96d02966246ca423385273b58a7dc873ee14d"
 
 [[package]]
 name = "quote"

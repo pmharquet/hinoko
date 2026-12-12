@@ -10,6 +10,8 @@ import { useFormat } from '../lib/format'
 import { useErrorText } from '../lib/useErrorText'
 import { BUTTON, DANGER, FIELD, SECONDARY } from '../lib/styles'
 import { useNow } from '../lib/useNow'
+import { ResetTwoFactorButton, TwoFactorChip } from '../twofactor/MemberTwoFactor'
+import { RequirementSection } from '../twofactor/RequirementSection'
 
 const MIN_PASSWORD = 8
 
@@ -25,6 +27,7 @@ export function SettingsPage() {
       <h1 className="text-[26px] leading-[1.3] font-semibold">{t('nav.settings')}</h1>
       <WorkspaceSection settings={settings} />
       <MembersSection />
+      <RequirementSection settings={settings} />
       <AppsSection />
       <DataSection settings={settings} />
       <AboutSection />
@@ -96,6 +99,7 @@ function MembersSection() {
                   {m.current && (
                     <span className="rounded-md bg-ok/12 px-2 py-[2px] text-[11px] font-medium text-ok">{t('settings.members.you')}</span>
                   )}
+                  <TwoFactorChip member={m} />
                 </p>
                 <p className="mt-[2px] text-[11px] text-muted">
                   {t('settings.members.details', {
@@ -104,6 +108,7 @@ function MembersSection() {
                   })}
                 </p>
               </div>
+              <ResetTwoFactorButton member={m} />
               {!m.current && (
                 <button type="button" className={SECONDARY} onClick={() => setRemoving(m)}>
                   {t('settings.members.remove')}

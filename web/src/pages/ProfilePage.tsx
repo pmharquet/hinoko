@@ -11,6 +11,7 @@ import { dateTimeFormats, useFormat } from '../lib/format'
 import { BUTTON, FIELD, SECONDARY } from '../lib/styles'
 import { useErrorText } from '../lib/useErrorText'
 import { useNow } from '../lib/useNow'
+import { TwoFactorSection } from '../twofactor/TwoFactorSection'
 
 const MIN_PASSWORD = 8
 
@@ -27,6 +28,7 @@ export function ProfilePage() {
       <AccountSection profile={profile} />
       <PreferencesSection preferences={profile.preferences} />
       <PasswordSection />
+      <TwoFactorSection />
       <SessionsSection />
       <DeleteSection profile={profile} />
     </div>

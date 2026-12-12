@@ -56,6 +56,14 @@ In VPN mode, `create` and `rotate` also print the server's WireGuard config, and
 
 A server that existed before tokens keeps its history: create a token with the same name and give it to its agent.
 
+### Accounts
+
+| Command | Effect |
+| --- | --- |
+| `user reset-2fa <username>` | turn off that account's [two-factor authentication](production.md#two-factor-authentication) (secret, recovery codes and pending sign-ins); it signs in with its password alone and can set it up again |
+
+For when nobody can sign in. As long as one account can, the **Settings** page does the same (**Reset 2FA**, with your own password). The reset is recorded in the activity journal.
+
 ### VPN peers
 
 | Command | Effect |
