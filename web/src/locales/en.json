@@ -166,12 +166,18 @@
       "project_removed": "Project removed",
       "project_renamed": "Project renamed",
       "project_version_changed": "Version switched",
-      "project_track_changed": "Tracking changed"
+      "project_track_changed": "Tracking changed",
+      "container_started": "Container started",
+      "container_stopped": "Container stopped",
+      "container_restarted": "Container restarted",
+      "container_auto_restarted": "Container restarted automatically"
     },
     "detail": {
       "target": "to {{target}}",
       "trackBranch": "follows the branch",
-      "trackRelease": "follows releases {{pattern}}"
+      "trackRelease": "follows releases {{pattern}}",
+      "restarts_one": "{{count}} restart",
+      "restarts_other": "{{count}} restarts"
     }
   },
   "projects": {

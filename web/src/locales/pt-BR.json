@@ -166,12 +166,18 @@
       "project_removed": "Projeto removido",
       "project_renamed": "Projeto renomeado",
       "project_version_changed": "Versão alterada",
-      "project_track_changed": "Acompanhamento alterado"
+      "project_track_changed": "Acompanhamento alterado",
+      "container_started": "Contêiner iniciado",
+      "container_stopped": "Contêiner parado",
+      "container_restarted": "Contêiner reiniciado",
+      "container_auto_restarted": "Contêiner reiniciado automaticamente"
     },
     "detail": {
       "target": "para {{target}}",
       "trackBranch": "acompanha a branch",
-      "trackRelease": "acompanha as versões {{pattern}}"
+      "trackRelease": "acompanha as versões {{pattern}}",
+      "restarts_one": "{{count}} reinício",
+      "restarts_other": "{{count}} reinícios"
     }
   },
   "projects": {

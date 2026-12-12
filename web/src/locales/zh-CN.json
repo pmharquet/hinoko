@@ -161,12 +161,17 @@
       "project_removed": "已移除项目",
       "project_renamed": "项目已重命名",
       "project_version_changed": "版本已切换",
-      "project_track_changed": "跟踪方式已更改"
+      "project_track_changed": "跟踪方式已更改",
+      "container_started": "容器已启动",
+      "container_stopped": "容器已停止",
+      "container_restarted": "容器已重启",
+      "container_auto_restarted": "容器已自动重启"
     },
     "detail": {
       "target": "切换到 {{target}}",
       "trackBranch": "跟踪分支",
-      "trackRelease": "跟踪发布版本 {{pattern}}"
+      "trackRelease": "跟踪发布版本 {{pattern}}",
+      "restarts_other": "重启 {{count}} 次"
     }
   },
   "projects": {

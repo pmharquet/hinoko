@@ -1,4 +1,4 @@
-import { CheckCircle2, CircleAlert, FolderMinus, FolderPlus, GitBranch, Pencil, Power, PowerOff, Rocket, Route, ServerCog, type LucideIcon } from 'lucide-react'
+import { CheckCircle2, CircleAlert, FolderMinus, FolderPlus, GitBranch, Pencil, Play, Power, PowerOff, Rocket, RotateCw, Route, ServerCog, Square, type LucideIcon } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import type { ActivityEntry, ActivityKind } from '../api/types'
 import type { Tone } from '../lib/tones'
@@ -39,6 +39,18 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
     detail: (e, t) => {
       const { track } = e.details
       return track === 'branch' ? t('activity.detail.trackBranch') : track ? t('activity.detail.trackRelease', { pattern: track }) : undefined
+    },
+  },
+  container_started: { icon: Play, tone: 'ok', detail: (e) => e.details.container },
+  container_stopped: { icon: Square, tone: 'veille', detail: (e) => e.details.container },
+  container_restarted: { icon: RotateCw, tone: 'encours', detail: (e) => e.details.container },
+  // Several restarts in one entry when the container keeps restarting (the hub writes one an hour at most).
+  container_auto_restarted: {
+    icon: RotateCw,
+    tone: 'attention',
+    detail: (e, t) => {
+      const count = Number(e.details.count) || 1
+      return [e.details.container, count > 1 ? t('activity.detail.restarts', { count }) : undefined].filter(Boolean).join(' · ')
     },
   },
 }

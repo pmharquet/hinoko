@@ -161,12 +161,17 @@
       "project_removed": "プロジェクトを削除",
       "project_renamed": "プロジェクト名を変更",
       "project_version_changed": "バージョンを切り替え",
-      "project_track_changed": "追跡設定を変更"
+      "project_track_changed": "追跡設定を変更",
+      "container_started": "コンテナを起動",
+      "container_stopped": "コンテナを停止",
+      "container_restarted": "コンテナを再起動",
+      "container_auto_restarted": "コンテナが自動で再起動"
     },
     "detail": {
       "target": "{{target}} へ",
       "trackBranch": "ブランチを追跡",
-      "trackRelease": "リリース {{pattern}} を追跡"
+      "trackRelease": "リリース {{pattern}} を追跡",
+      "restarts_other": "再起動 {{count}} 回"
     }
   },
   "projects": {
