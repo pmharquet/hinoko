@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronsUpDown, LogOut, Search, Settings } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useAuth, useLogout, useUsername } from '../api/auth'
+import { useProjects } from '../api/projects'
 import type { ServerSummary } from '../api/types'
 import { paletteShortcut } from '../lib/platform'
 import { Menu } from './Dropdown'
@@ -18,8 +19,8 @@ export function Sidebar({ servers, open, onSearch }: { servers: ServerSummary[] 
   const { data: auth } = useAuth()
   const username = useUsername()
   const logout = useLogout()
-  // Projects have no backend yet: no count.
-  const counts: Partial<Record<'projects' | 'servers', number>> = { servers: servers?.length }
+  const { data: projects } = useProjects()
+  const counts: Partial<Record<'projects' | 'servers', number>> = { servers: servers?.length, projects: projects?.length }
   const scroller = useRef<HTMLDivElement>(null)
   const [edges, setEdges] = useState({ top: false, bottom: false })
 
@@ -139,7 +140,8 @@ function NavLink({ item, count }: { item: NavItem; count?: number }) {
       params={item.section ? { section: item.section } : {}}
       className="flex items-center gap-3 rounded-md px-[10px] py-[9px] text-[11.5px] text-muted transition-colors duration-400 hover:bg-[#23252c] hover:text-fg"
       activeProps={{ className: 'bg-line/60 font-medium !text-fg' }}
-      activeOptions={{ exact: true, includeSearch: false }}
+      // A section stays active on its detail pages (`/serveurs/<id>`).
+      activeOptions={{ exact: !item.section, includeSearch: false }}
     >
       <Icon className="size-[14px]" strokeWidth={1.75} />
       <span className="flex-1">{t(`nav.${item.key}`)}</span>

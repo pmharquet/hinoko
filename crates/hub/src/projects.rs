@@ -1,0 +1,723 @@
+//! Projects: git repositories on the servers, inspected and cloned by their agents.
+//!
+//! The hub stores which repositories are projects and what their agent last
+//! reported; reading the server's files and running git is the agent's job,
+//! through requests over its WebSocket (`AgentLink::request`).
+
+use std::time::Duration;
+
+use axum::{
+    Json, Router,
+    extract::{Path, Query, State},
+    http::StatusCode,
+    routing::get,
+};
+use chrono::{DateTime, Utc};
+use hinoko_protocol::{
+    AgentError, AgentReply, AgentRequest, CloneProject, CommitInfo, DirListing, HubMessage,
+    LiveEvent, NewProject, ProjectReport, ProjectState, ProjectSummary, RenameProject, RepoInfo,
+    WatchedProject, paths,
+};
+use serde::Deserialize;
+use sqlx::{FromRow, PgPool};
+use uuid::Uuid;
+
+use crate::{
+    api::ApiError,
+    state::{AgentLink, AppState, RequestError},
+};
+
+/// Longest wait for a quick request (listing, inspecting, log).
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// Longest wait for a clone; a bit more than the agent's own limit.
+const CLONE_TIMEOUT: Duration = Duration::from_secs(31 * 60);
+/// Commits shown on a project's page.
+const LOG_LIMIT: u32 = 30;
+const MAX_NAME: usize = 100;
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/projects", get(list).post(add))
+        .route("/projects/clone", axum::routing::post(clone))
+        .route("/projects/{id}", get(get_one).patch(rename).delete(remove))
+        .route("/projects/{id}/commits", get(commits))
+        .route("/servers/{id}/files", get(files))
+}
+
+// ---------------------------------------------------------------- routes
+
+async fn list(State(state): State<AppState>) -> Result<Json<Vec<ProjectSummary>>, ApiError> {
+    Ok(Json(list_projects(&state.db).await?))
+}
+
+async fn get_one(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ProjectSummary>, ApiError> {
+    get_project(&state.db, id)
+        .await?
+        .map(Json)
+        .ok_or_else(ApiError::not_found)
+}
+
+/// Adds a repository already on the server.
+async fn add(
+    State(state): State<AppState>,
+    Json(body): Json<NewProject>,
+) -> Result<(StatusCode, Json<ProjectSummary>), ApiError> {
+    let name = valid_name(&body.name)?;
+    let path = paths::normalize(&body.path)
+        .ok_or_else(|| ApiError::code(StatusCode::BAD_REQUEST, "invalid_path"))?;
+    let link = connected(&state, body.server_id)?;
+    let repo = match ask(
+        &link,
+        AgentRequest::InspectRepo { path: path.clone() },
+        REQUEST_TIMEOUT,
+    )
+    .await?
+    {
+        AgentReply::Repo { repo: Some(repo) } => repo,
+        AgentReply::Repo { repo: None } => {
+            return Err(ApiError::code(StatusCode::BAD_REQUEST, "not_a_repository"));
+        }
+        other => return Err(unexpected(other)),
+    };
+    let project = insert_project(
+        &state.db,
+        body.server_id,
+        &name,
+        &path,
+        ProjectState::Ready,
+        Some(&repo),
+    )
+    .await?;
+    state.publish(LiveEvent::ProjectUpdated {
+        project: project.clone(),
+    });
+    refresh_watch(&state, body.server_id).await;
+    Ok((StatusCode::CREATED, Json(project)))
+}
+
+/// Clones a repository into a new folder; the project shows as cloning until
+/// the agent is done.
+async fn clone(
+    State(state): State<AppState>,
+    Json(body): Json<CloneProject>,
+) -> Result<(StatusCode, Json<ProjectSummary>), ApiError> {
+    let name = valid_name(&body.name)?;
+    if !paths::is_folder_name(&name) {
+        return Err(ApiError::code(StatusCode::BAD_REQUEST, "invalid_name"));
+    }
+    let url = body.url.trim().to_owned();
+    if !paths::is_clone_url(&url) {
+        return Err(ApiError::code(StatusCode::BAD_REQUEST, "invalid_url"));
+    }
+    let parent = paths::normalize(&body.parent)
+        .ok_or_else(|| ApiError::code(StatusCode::BAD_REQUEST, "invalid_path"))?;
+    let link = connected(&state, body.server_id)?;
+    // Fail fast, before the project exists, on a missing parent or a taken name.
+    match ask(
+        &link,
+        AgentRequest::ListDir {
+            path: parent.clone(),
+        },
+        REQUEST_TIMEOUT,
+    )
+    .await?
+    {
+        AgentReply::Dir { listing } if listing.entries.iter().any(|e| e.name == name) => {
+            return Err(ApiError::code(StatusCode::CONFLICT, "path_exists"));
+        }
+        AgentReply::Dir { .. } => {}
+        other => return Err(unexpected(other)),
+    }
+    let path = paths::join(&parent, &name);
+    let project = insert_project(
+        &state.db,
+        body.server_id,
+        &name,
+        &path,
+        ProjectState::Cloning,
+        None,
+    )
+    .await?;
+    state.publish(LiveEvent::ProjectUpdated {
+        project: project.clone(),
+    });
+
+    let (task_state, id, server_id) = (state.clone(), project.id, body.server_id);
+    tokio::spawn(async move {
+        let result = match link
+            .request(AgentRequest::Clone { url, path }, CLONE_TIMEOUT)
+            .await
+        {
+            Ok(AgentReply::Repo { repo: Some(repo) }) => Ok(repo),
+            Ok(AgentReply::Error { message, .. }) => Err(message),
+            Ok(_) => Err("unexpected answer from the agent".to_owned()),
+            Err(RequestError::Disconnected) => {
+                Err("the agent disconnected during the clone".to_owned())
+            }
+            Err(RequestError::TimedOut) => Err("the clone took too long".to_owned()),
+        };
+        if let Err(message) = &result {
+            tracing::warn!(project = %id, %message, "clone failed");
+        }
+        match finish_clone(&task_state.db, id, result).await {
+            Ok(Some(project)) => task_state.publish(LiveEvent::ProjectUpdated { project }),
+            // Removed while cloning.
+            Ok(None) => {}
+            Err(err) => tracing::error!(%err, "cannot save clone result"),
+        }
+        refresh_watch(&task_state, server_id).await;
+    });
+    Ok((StatusCode::ACCEPTED, Json(project)))
+}
+
+/// Stops tracking a project; its files stay on the server.
+/// Changes the name shown in hinoko; the folder on the server is not touched.
+async fn rename(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<RenameProject>,
+) -> Result<Json<ProjectSummary>, ApiError> {
+    let name = valid_name(&body.name)?;
+    let project = rename_project(&state.db, id, &name)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    state.publish(LiveEvent::ProjectUpdated {
+        project: project.clone(),
+    });
+    Ok(Json(project))
+}
+
+async fn remove(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let server_id: Option<Uuid> =
+        sqlx::query_scalar("DELETE FROM projects WHERE id = $1 RETURNING server_id")
+            .bind(id)
+            .fetch_optional(&state.db)
+            .await?;
+    let Some(server_id) = server_id else {
+        return Err(ApiError::not_found());
+    };
+    state.publish(LiveEvent::ProjectRemoved { project_id: id });
+    refresh_watch(&state, server_id).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn commits(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Vec<CommitInfo>>, ApiError> {
+    let project = get_project(&state.db, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let link = connected(&state, project.server_id)?;
+    match ask(
+        &link,
+        AgentRequest::Log {
+            path: project.path,
+            limit: LOG_LIMIT,
+        },
+        REQUEST_TIMEOUT,
+    )
+    .await?
+    {
+        AgentReply::Log { commits } => Ok(Json(commits)),
+        other => Err(unexpected(other)),
+    }
+}
+
+#[derive(Deserialize)]
+struct FilesQuery {
+    path: Option<String>,
+}
+
+/// The folders inside `path` on the server, for the file browser.
+async fn files(
+    State(state): State<AppState>,
+    Path(server_id): Path<Uuid>,
+    Query(q): Query<FilesQuery>,
+) -> Result<Json<DirListing>, ApiError> {
+    let path = paths::normalize(q.path.as_deref().unwrap_or("/"))
+        .ok_or_else(|| ApiError::code(StatusCode::BAD_REQUEST, "invalid_path"))?;
+    let link = connected(&state, server_id)?;
+    match ask(&link, AgentRequest::ListDir { path }, REQUEST_TIMEOUT).await? {
+        AgentReply::Dir { listing } => Ok(Json(listing)),
+        other => Err(unexpected(other)),
+    }
+}
+
+// ---------------------------------------------------------------- agents
+
+fn connected(state: &AppState, server_id: Uuid) -> Result<std::sync::Arc<AgentLink>, ApiError> {
+    state
+        .agent(server_id)
+        .ok_or_else(|| ApiError::code(StatusCode::CONFLICT, "server_offline"))
+}
+
+/// Sends a request; an agent error becomes the matching API error.
+async fn ask(
+    link: &AgentLink,
+    request: AgentRequest,
+    timeout: Duration,
+) -> Result<AgentReply, ApiError> {
+    match link.request(request, timeout).await {
+        Ok(AgentReply::Error { code, message }) => Err(agent_error(code, message)),
+        Ok(reply) => Ok(reply),
+        Err(RequestError::Disconnected) => {
+            Err(ApiError::code(StatusCode::CONFLICT, "server_offline"))
+        }
+        Err(RequestError::TimedOut) => Err(ApiError::code(StatusCode::GATEWAY_TIMEOUT, "timeout")),
+    }
+}
+
+fn agent_error(code: AgentError, message: String) -> ApiError {
+    let (status, code) = match code {
+        AgentError::NotFound => (StatusCode::NOT_FOUND, "not_found"),
+        AgentError::NotADirectory => (StatusCode::BAD_REQUEST, "not_a_directory"),
+        AgentError::PermissionDenied => (StatusCode::FORBIDDEN, "permission_denied"),
+        AgentError::AlreadyExists => (StatusCode::CONFLICT, "path_exists"),
+        AgentError::InvalidPath => (StatusCode::BAD_REQUEST, "invalid_path"),
+        AgentError::InvalidUrl => (StatusCode::BAD_REQUEST, "invalid_url"),
+        AgentError::NotARepository => (StatusCode::BAD_REQUEST, "not_a_repository"),
+        AgentError::Git => {
+            return ApiError::code(StatusCode::BAD_GATEWAY, "git_failed").with_detail(message);
+        }
+        AgentError::Other => {
+            tracing::warn!(%message, "agent request failed");
+            (StatusCode::BAD_GATEWAY, "agent_failed")
+        }
+    };
+    ApiError::code(status, code)
+}
+
+fn unexpected(reply: AgentReply) -> ApiError {
+    ApiError::internal(format!("unexpected agent reply: {reply:?}"))
+}
+
+fn valid_name(name: &str) -> Result<String, ApiError> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > MAX_NAME || name.contains('\0') {
+        return Err(ApiError::code(StatusCode::BAD_REQUEST, "invalid_name"));
+    }
+    Ok(name.to_owned())
+}
+
+/// Tells the server's agent which projects to scan.
+pub async fn refresh_watch(state: &AppState, server_id: Uuid) {
+    let Some(link) = state.agent(server_id) else {
+        return;
+    };
+    match watched(&state.db, server_id).await {
+        Ok(projects) => link.send(HubMessage::Watch { projects }),
+        Err(err) => tracing::warn!(%err, "cannot load watched projects"),
+    }
+}
+
+/// Stores an agent's scan and publishes the projects whose state changed.
+pub async fn apply_reports(state: &AppState, server_id: Uuid, reports: Vec<ProjectReport>) {
+    for report in reports {
+        match apply_report(&state.db, server_id, report).await {
+            Ok(Some(project)) => state.publish(LiveEvent::ProjectUpdated { project }),
+            Ok(None) => {}
+            Err(err) => tracing::warn!(%err, "cannot store project report"),
+        }
+    }
+}
+
+// ---------------------------------------------------------------- database
+
+#[derive(FromRow)]
+struct ProjectRow {
+    id: Uuid,
+    server_id: Uuid,
+    name: String,
+    path: String,
+    state: String,
+    error: Option<String>,
+    found: bool,
+    repo: Option<String>,
+    checked_at: Option<DateTime<Utc>>,
+    created_at: DateTime<Utc>,
+}
+
+impl ProjectRow {
+    fn into_summary(self) -> ProjectSummary {
+        ProjectSummary {
+            id: self.id,
+            server_id: self.server_id,
+            name: self.name,
+            path: self.path,
+            state: ProjectState::parse(&self.state).unwrap_or(ProjectState::Ready),
+            error: self.error,
+            found: self.found,
+            repo: self.repo.and_then(|r| serde_json::from_str(&r).ok()),
+            checked_at: self.checked_at,
+            created_at: self.created_at,
+        }
+    }
+}
+
+/// The columns read into a `ProjectRow`.
+macro_rules! columns {
+    () => {
+        "id, server_id, name, path, state, error, found, repo::text AS repo, checked_at, created_at"
+    };
+}
+
+macro_rules! select {
+    ($rest:literal) => {
+        concat!("SELECT ", columns!(), " FROM projects ", $rest)
+    };
+}
+
+fn repo_json(repo: Option<&RepoInfo>) -> Option<String> {
+    repo.and_then(|r| serde_json::to_string(r).ok())
+}
+
+async fn list_projects(db: &PgPool) -> sqlx::Result<Vec<ProjectSummary>> {
+    let rows: Vec<ProjectRow> = sqlx::query_as(select!("ORDER BY lower(name), id"))
+        .fetch_all(db)
+        .await?;
+    Ok(rows.into_iter().map(ProjectRow::into_summary).collect())
+}
+
+async fn rename_project(db: &PgPool, id: Uuid, name: &str) -> sqlx::Result<Option<ProjectSummary>> {
+    let updated = sqlx::query("UPDATE projects SET name = $2 WHERE id = $1")
+        .bind(id)
+        .bind(name)
+        .execute(db)
+        .await?;
+    if updated.rows_affected() == 0 {
+        return Ok(None);
+    }
+    get_project(db, id).await
+}
+
+async fn get_project(db: &PgPool, id: Uuid) -> sqlx::Result<Option<ProjectSummary>> {
+    let row: Option<ProjectRow> = sqlx::query_as(select!("WHERE id = $1"))
+        .bind(id)
+        .fetch_optional(db)
+        .await?;
+    Ok(row.map(ProjectRow::into_summary))
+}
+
+async fn insert_project(
+    db: &PgPool,
+    server_id: Uuid,
+    name: &str,
+    path: &str,
+    state: ProjectState,
+    repo: Option<&RepoInfo>,
+) -> Result<ProjectSummary, ApiError> {
+    let checked_at = repo.map(|_| Utc::now());
+    let row: Result<ProjectRow, sqlx::Error> = sqlx::query_as(concat!(
+        r"
+        INSERT INTO projects (id, server_id, name, path, state, repo, checked_at)
+        VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
+        RETURNING ",
+        columns!()
+    ))
+    .bind(Uuid::new_v4())
+    .bind(server_id)
+    .bind(name)
+    .bind(path)
+    .bind(state.as_str())
+    .bind(repo_json(repo))
+    .bind(checked_at)
+    .fetch_one(db)
+    .await;
+    match row {
+        Ok(row) => Ok(row.into_summary()),
+        Err(sqlx::Error::Database(err)) if err.is_unique_violation() => {
+            Err(ApiError::code(StatusCode::CONFLICT, "already_added"))
+        }
+        // The server row is gone (it cannot be while its agent is connected, but still).
+        Err(sqlx::Error::Database(err)) if err.is_foreign_key_violation() => {
+            Err(ApiError::not_found())
+        }
+        Err(err) => Err(err.into()),
+    }
+}
+
+/// Saves how a clone ended; `None` when the project was removed meanwhile.
+async fn finish_clone(
+    db: &PgPool,
+    id: Uuid,
+    result: Result<RepoInfo, String>,
+) -> sqlx::Result<Option<ProjectSummary>> {
+    let (state, error, repo) = match &result {
+        Ok(repo) => (ProjectState::Ready, None, Some(repo)),
+        Err(message) => (ProjectState::Failed, Some(message.as_str()), None),
+    };
+    let row: Option<ProjectRow> = sqlx::query_as(concat!(
+        r"
+        UPDATE projects
+        SET state = $2, error = $3, repo = $4::jsonb, found = $5, checked_at = now()
+        WHERE id = $1
+        RETURNING ",
+        columns!()
+    ))
+    .bind(id)
+    .bind(state.as_str())
+    .bind(error)
+    .bind(repo_json(repo))
+    .bind(result.is_ok())
+    .fetch_optional(db)
+    .await?;
+    Ok(row.map(ProjectRow::into_summary))
+}
+
+/// The projects a server's agent scans: all but those being cloned.
+async fn watched(db: &PgPool, server_id: Uuid) -> sqlx::Result<Vec<WatchedProject>> {
+    let rows: Vec<(Uuid, String)> =
+        sqlx::query_as("SELECT id, path FROM projects WHERE server_id = $1 AND state <> 'cloning'")
+            .bind(server_id)
+            .fetch_all(db)
+            .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, path)| WatchedProject { id, path })
+        .collect())
+}
+
+/// Stores one scan result; returns the project when something visible changed.
+async fn apply_report(
+    db: &PgPool,
+    server_id: Uuid,
+    report: ProjectReport,
+) -> sqlx::Result<Option<ProjectSummary>> {
+    // Only the reporting server's projects; never one being cloned.
+    let current: Option<ProjectRow> = sqlx::query_as(select!(
+        "WHERE id = $1 AND server_id = $2 AND state <> 'cloning'"
+    ))
+    .bind(report.id)
+    .bind(server_id)
+    .fetch_optional(db)
+    .await?;
+    let Some(current) = current.map(ProjectRow::into_summary) else {
+        return Ok(None);
+    };
+    let found = report.repo.is_some();
+    // A failed clone that is there after all (the agent finished it after a
+    // disconnection) becomes a project like any other.
+    let recovered = current.state == ProjectState::Failed && found;
+    // While missing, the last known repository stays on display.
+    let repo = report.repo.as_ref().or(current.repo.as_ref());
+    let changed = recovered || current.found != found || (found && current.repo.as_ref() != repo);
+    if !changed {
+        sqlx::query("UPDATE projects SET checked_at = now() WHERE id = $1")
+            .bind(report.id)
+            .execute(db)
+            .await?;
+        return Ok(None);
+    }
+    let (state, error) = if recovered {
+        (ProjectState::Ready, None)
+    } else {
+        (current.state, current.error.as_deref())
+    };
+    let row: ProjectRow = sqlx::query_as(concat!(
+        r"
+        UPDATE projects
+        SET found = $2, repo = $3::jsonb, state = $4, error = $5, checked_at = now()
+        WHERE id = $1
+        RETURNING ",
+        columns!()
+    ))
+    .bind(report.id)
+    .bind(found)
+    .bind(repo_json(repo))
+    .bind(state.as_str())
+    .bind(error)
+    .fetch_one(db)
+    .await?;
+    Ok(Some(row.into_summary()))
+}
+
+/// At start, clones cut short by a hub restart are marked as failed.
+pub async fn fail_interrupted_clones(db: &PgPool) -> sqlx::Result<u64> {
+    let res = sqlx::query(
+        "UPDATE projects SET state = 'failed', error = 'interrupted by a hub restart' WHERE state = 'cloning'",
+    )
+    .execute(db)
+    .await?;
+    Ok(res.rows_affected())
+}
+
+#[cfg(test)]
+mod tests {
+    use hinoko_protocol::AgentHello;
+
+    use super::*;
+
+    async fn server(db: &PgPool) -> Uuid {
+        let hello = AgentHello {
+            name: "web".into(),
+            hostname: "web".into(),
+            os: "Linux".into(),
+            ip: None,
+            cpu_cores: 2,
+            memory_total: 1,
+            disk_total: 1,
+            agent_version: "0.1.0".into(),
+        };
+        crate::db::upsert_server(db, "web", &hello).await.unwrap()
+    }
+
+    fn repo(summary: &str, dirty: bool) -> RepoInfo {
+        RepoInfo {
+            branch: Some("main".into()),
+            head: Some(CommitInfo {
+                sha: "abc".into(),
+                summary: summary.into(),
+                author: "Ada".into(),
+                at: DateTime::from_timestamp(1_800_000_000, 0).unwrap(),
+            }),
+            remote_url: None,
+            dirty,
+            stack: Some("Rust".into()),
+        }
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn reports_update_projects_only_when_they_change(db: PgPool) {
+        let server_id = server(&db).await;
+        let r = repo("feat: a", false);
+        let project = insert_project(
+            &db,
+            server_id,
+            "app",
+            "/srv/app",
+            ProjectState::Ready,
+            Some(&r),
+        )
+        .await
+        .unwrap();
+        assert_eq!(project.repo.as_ref(), Some(&r));
+        let again = insert_project(
+            &db,
+            server_id,
+            "app 2",
+            "/srv/app",
+            ProjectState::Ready,
+            None,
+        )
+        .await;
+        assert!(again.is_err(), "same path twice");
+
+        let report = |repo| ProjectReport {
+            id: project.id,
+            repo,
+        };
+        assert!(
+            apply_report(&db, server_id, report(Some(r.clone())))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let changed = apply_report(&db, server_id, report(Some(repo("feat: a", true))))
+            .await
+            .unwrap()
+            .expect("dirty is a change");
+        assert!(changed.repo.unwrap().dirty);
+
+        // Missing: the last known repository stays.
+        let missing = apply_report(&db, server_id, report(None))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!missing.found);
+        assert!(missing.repo.is_some());
+
+        // Another server cannot report on it.
+        let other = Uuid::new_v4();
+        assert!(
+            apply_report(&db, other, report(Some(r)))
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn renames_only_the_display_name(db: PgPool) {
+        let server_id = server(&db).await;
+        let project = insert_project(&db, server_id, "app", "/srv/app", ProjectState::Ready, None)
+            .await
+            .unwrap();
+        let renamed = rename_project(&db, project.id, "Front office")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(renamed.name, "Front office");
+        assert_eq!(renamed.path, "/srv/app");
+        assert!(
+            rename_project(&db, Uuid::new_v4(), "x")
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn clones_end_ready_or_failed(db: PgPool) {
+        let server_id = server(&db).await;
+        let a = insert_project(&db, server_id, "a", "/srv/a", ProjectState::Cloning, None)
+            .await
+            .unwrap();
+        // Reports never touch a project being cloned, and it is not watched.
+        let report = ProjectReport {
+            id: a.id,
+            repo: None,
+        };
+        assert!(
+            apply_report(&db, server_id, report)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(watched(&db, server_id).await.unwrap().is_empty());
+
+        let ready = finish_clone(&db, a.id, Ok(repo("init", false)))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(ready.state, ProjectState::Ready);
+        assert!(ready.found);
+
+        let b = insert_project(&db, server_id, "b", "/srv/b", ProjectState::Cloning, None)
+            .await
+            .unwrap();
+        let failed = finish_clone(&db, b.id, Err("fatal: nope".into()))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(failed.state, ProjectState::Failed);
+        assert_eq!(failed.error.as_deref(), Some("fatal: nope"));
+
+        // The repository shows up after all: the project recovers.
+        let report = ProjectReport {
+            id: b.id,
+            repo: Some(repo("init", false)),
+        };
+        let recovered = apply_report(&db, server_id, report).await.unwrap().unwrap();
+        assert_eq!(recovered.state, ProjectState::Ready);
+        assert_eq!(recovered.error, None);
+
+        let c = insert_project(&db, server_id, "c", "/srv/c", ProjectState::Cloning, None)
+            .await
+            .unwrap();
+        assert_eq!(fail_interrupted_clones(&db).await.unwrap(), 1);
+        assert_eq!(
+            get_project(&db, c.id).await.unwrap().unwrap().state,
+            ProjectState::Failed
+        );
+    }
+}

@@ -9,13 +9,16 @@ export type AuthState =
 
 export const authKey = ['auth'] as const
 
-/** Error carrying the hub's `{ error }` message and HTTP status. */
+/** Error carrying the hub's `{ error, detail? }` answer and HTTP status. */
 export class HttpError extends Error {
   status: number
+  /** Free-form explanation, e.g. what git printed. */
+  detail?: string
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, detail?: string) {
     super(message)
     this.status = status
+    this.detail = detail
   }
 }
 
@@ -25,8 +28,8 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { Accept: 'application/json', ...(init?.body ? { 'Content-Type': 'application/json' } : {}) },
   })
   if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as { error?: string } | null
-    throw new HttpError(body?.error ?? `HTTP ${res.status}`, res.status)
+    const body = (await res.json().catch(() => null)) as { error?: string; detail?: string } | null
+    throw new HttpError(body?.error ?? `HTTP ${res.status}`, res.status, body?.detail)
   }
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T)
 }

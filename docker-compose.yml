@@ -46,9 +46,14 @@ services:
       # Issued by `docker compose run --rm hub token create local` (see README, "Quick start").
       HINOKO_AGENT_TOKEN: ${HINOKO_AGENT_TOKEN:-}
       HINOKO_SERVER_NAME: ${HINOKO_SERVER_NAME:-local}
+      HINOKO_HOST_ROOT: /host
       RUST_LOG: ${RUST_LOG:-info}
     # See the host's processes and uptime rather than the container's.
     pid: host
+    # The host's files, for projects: browsing folders, reading and cloning
+    # git repositories (see docs/production.md, "Projects").
+    volumes:
+      - /:/host
     depends_on:
       - hub
 

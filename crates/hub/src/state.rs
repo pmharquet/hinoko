@@ -1,11 +1,15 @@
 use std::{
-    collections::HashSet,
-    sync::{Arc, RwLock},
+    collections::{HashMap, HashSet},
+    sync::{
+        Arc, Mutex, RwLock,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
 };
 
-use hinoko_protocol::{LiveEvent, ServerSummary};
+use hinoko_protocol::{AgentReply, AgentRequest, HubMessage, LiveEvent, ServerSummary};
 use sqlx::PgPool;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, mpsc, oneshot};
 use uuid::Uuid;
 
 use crate::vpn::Vpn;
@@ -21,6 +25,8 @@ pub struct AppState {
     pub live: broadcast::Sender<LiveEvent>,
     /// Servers with an agent connected right now.
     pub online: Arc<RwLock<HashSet<Uuid>>>,
+    /// The connection to each connected agent, to send it messages.
+    pub agents: Arc<RwLock<HashMap<Uuid, Arc<AgentLink>>>>,
     /// The embedded WireGuard interface, when VPN mode is on.
     pub vpn: Option<Arc<Vpn>>,
     /// Wrong passwords on sensitive account actions (password change, deletion).
@@ -43,6 +49,7 @@ impl AppState {
                 .into(),
             live,
             online: Arc::default(),
+            agents: Arc::default(),
             vpn: None,
             password_throttle: Arc::default(),
             sign_in_throttle: Arc::default(),
@@ -82,8 +89,118 @@ impl AppState {
         }
     }
 
+    /// The connection to the server's agent, when it is connected.
+    pub fn agent(&self, server_id: Uuid) -> Option<Arc<AgentLink>> {
+        self.agents
+            .read()
+            .expect("agents lock poisoned")
+            .get(&server_id)
+            .cloned()
+    }
+
+    pub fn attach_agent(&self, server_id: Uuid, link: Arc<AgentLink>) {
+        self.agents
+            .write()
+            .expect("agents lock poisoned")
+            .insert(server_id, link);
+    }
+
+    /// Forgets `link`, unless a newer connection of the same server replaced it.
+    pub fn detach_agent(&self, server_id: Uuid, link: &Arc<AgentLink>) {
+        let mut agents = self.agents.write().expect("agents lock poisoned");
+        if agents.get(&server_id).is_some_and(|l| Arc::ptr_eq(l, link)) {
+            agents.remove(&server_id);
+        }
+    }
+
     /// Sends a live event; having no subscriber is not an error.
     pub fn publish(&self, event: LiveEvent) {
         let _ = self.live.send(event);
+    }
+}
+
+/// Why a request to an agent got no answer.
+#[derive(Debug)]
+pub enum RequestError {
+    /// The agent disconnected before answering.
+    Disconnected,
+    TimedOut,
+}
+
+/// The hub's side of one agent connection: messages to send, and the requests
+/// waiting for their reply.
+pub struct AgentLink {
+    outgoing: mpsc::UnboundedSender<HubMessage>,
+    pending: Mutex<HashMap<u64, oneshot::Sender<AgentReply>>>,
+    next_id: AtomicU64,
+}
+
+impl AgentLink {
+    pub fn new(outgoing: mpsc::UnboundedSender<HubMessage>) -> Self {
+        Self {
+            outgoing,
+            pending: Mutex::default(),
+            next_id: AtomicU64::new(1),
+        }
+    }
+
+    /// Sends a message; a closed connection drops it.
+    pub fn send(&self, message: HubMessage) {
+        let _ = self.outgoing.send(message);
+    }
+
+    /// Sends `request` and waits for the agent's reply.
+    pub async fn request(
+        &self,
+        request: AgentRequest,
+        timeout: Duration,
+    ) -> Result<AgentReply, RequestError> {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = oneshot::channel();
+        self.pending
+            .lock()
+            .expect("pending lock poisoned")
+            .insert(id, tx);
+        if self
+            .outgoing
+            .send(HubMessage::Request { id, request })
+            .is_err()
+        {
+            self.forget(id);
+            return Err(RequestError::Disconnected);
+        }
+        let result = match tokio::time::timeout(timeout, rx).await {
+            Ok(Ok(reply)) => Ok(reply),
+            Ok(Err(_)) => Err(RequestError::Disconnected),
+            Err(_) => Err(RequestError::TimedOut),
+        };
+        self.forget(id);
+        result
+    }
+
+    /// Hands a reply to the request waiting for it; replies nobody waits for
+    /// any more (timed out) are dropped.
+    pub fn resolve(&self, id: u64, reply: AgentReply) {
+        let waiting = self
+            .pending
+            .lock()
+            .expect("pending lock poisoned")
+            .remove(&id);
+        if let Some(tx) = waiting {
+            let _ = tx.send(reply);
+        }
+    }
+
+    /// Fails every waiting request: the connection is gone. Call it once the
+    /// outgoing receiver is dropped, so no new request can start waiting.
+    pub fn close(&self) {
+        self.pending.lock().expect("pending lock poisoned").clear();
+    }
+
+    fn forget(&self, id: u64) {
+        self.pending
+            .lock()
+            .expect("pending lock poisoned")
+            .remove(&id);
     }
 }

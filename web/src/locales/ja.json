@@ -7,7 +7,14 @@
     "retry": "再試行",
     "retrying": "再試行中…",
     "soon": "近日公開",
-    "comingSoon": "近日公開"
+    "comingSoon": "近日公開",
+    "close": "閉じる",
+    "cancel": "キャンセル",
+    "download": "ダウンロード",
+    "copy": "コピー",
+    "copied": "コピーしました",
+    "copyNamed": "{{name}} をコピー",
+    "save": "保存"
   },
   "language": {
     "label": "言語",
@@ -68,7 +75,7 @@
   "palette": {
     "label": "コマンドパレット",
     "inputLabel": "コマンドを検索",
-    "placeholder": "コマンドを入力、またはサーバーを検索…",
+    "placeholder": "コマンドを入力、またはサーバー・プロジェクトを検索…",
     "escape": "Esc",
     "list": "コマンド",
     "noResults": "「{{query}}」に一致する結果はありません",
@@ -79,7 +86,8 @@
     },
     "hints": {
       "server": "サーバー",
-      "page": "ページ"
+      "page": "ページ",
+      "project": "プロジェクト"
     },
     "actions": {
       "deploy": "プロジェクトをデプロイ",
@@ -89,8 +97,7 @@
     }
   },
   "placeholder": {
-    "soon": "このセクションは近日公開予定です。",
-    "selectedServer": "選択中のサーバー：{{name}}"
+    "soon": "このセクションは近日公開予定です。"
   },
   "auth": {
     "setupTitle": "管理者アカウントを作成",
@@ -122,16 +129,34 @@
   },
   "projects": {
     "title": "プロジェクト",
-    "soon": "プロジェクト機能は近日公開予定です。公開後はここに表示されます。"
+    "all": "すべてのプロジェクト",
+    "add": "プロジェクトを追加",
+    "empty": "プロジェクトはまだありません",
+    "emptyHint": "プロジェクトは、サーバー上の git リポジトリです。既存のものを選ぶか、クローンしてください。",
+    "filter": "サーバー",
+    "allServers": "すべてのサーバー",
+    "noneOnServer": "このサーバーにはプロジェクトがありません。",
+    "open": "開く",
+    "remove": "hinoko から削除",
+    "menu": "{{name}} の操作",
+    "removeTitle": "プロジェクトを削除",
+    "removeBody": "<b>{{name}}</b> を hinoko から削除しますか？",
+    "removeHint": "hinoko での追跡を停止します。ファイルはサーバーの {{path}} にそのまま残ります。",
+    "removeConfirm": "削除",
+    "noCommit": "コミットはまだありません",
+    "detached": "デタッチされた HEAD",
+    "cloningHint": "クローンが完了すると、ここにリポジトリが表示されます。",
+    "back": "すべてのプロジェクト",
+    "notFound": "このプロジェクトは存在しないか、削除されました。",
+    "rename": "名前を変更",
+    "renameTitle": "プロジェクト名を変更",
+    "renameHint": "変わるのは hinoko での表示名だけです。サーバー上のフォルダーは {{path}} のままです。"
   },
   "noServers": {
     "title": "サーバーはまだありません",
     "hint": "最初のエージェントを追加して、炉に火を灯しましょう。",
-    "step1": "ハブでサーバーのトークンを作成します（表示されるのは一度だけです）：",
-    "step2": "サーバーで、このトークンを使ってエージェントを起動します：",
     "exampleName": "my-server",
-    "tokenPlaceholder": "トークン",
-    "footer": "エージェントが接続すると、サーバーがここに表示されます。"
+    "cli": "または、ハブのマシンでコマンドラインからトークンを発行します："
   },
   "metrics": {
     "cpu": "CPU",
@@ -223,5 +248,130 @@
       "generic": "エラーが発生しました（{{message}}）。",
       "wrongPassword": "パスワードが違います。"
     }
+  },
+  "projectStatus": {
+    "cloning": "クローン中…",
+    "cloneFailed": "クローン失敗",
+    "serverOffline": "サーバーオフライン",
+    "missing": "見つかりません",
+    "modified": "変更あり",
+    "clean": "クリーン"
+  },
+  "project": {
+    "server": "サーバー",
+    "branch": "ブランチ",
+    "stack": "技術スタック",
+    "remote": "リモート",
+    "noRemote": "なし",
+    "added": "追加日",
+    "gitOutput": "git の出力",
+    "cloneFailedHint": "プロジェクトを削除し、問題を解決してからもう一度お試しください。",
+    "missing": "このパスには git リポジトリがありません。移動または削除された可能性があります。最後に確認した状態を表示しています。",
+    "commits": "最近のコミット",
+    "commitsOffline": "サーバーがオフラインです。復帰するとコミットが表示されます。",
+    "commitsUnavailable": "現在コミットを読み込めません。"
+  },
+  "servers": {
+    "back": "すべてのサーバー",
+    "notFound": "このサーバーは存在しません。",
+    "lastSeen": "最終確認：{{ago}}",
+    "noProjectsHint": "{{name}} 上の git リポジトリを選ぶか、そこにクローンしてください。",
+    "noProjectsOffline": "このサーバーにはプロジェクトがありません。オンラインに戻ると追加できます。",
+    "add": "サーバーを追加",
+    "pending": "接続待ち",
+    "pendingHint": "{{ago}}にトークンを発行済み。エージェントはまだ接続していません",
+    "cancelPending": "{{name}} の追加を取り消す",
+    "cancelTitle": "サーバーの追加を取り消しますか？",
+    "cancelBody": "<b>{{name}}</b> のトークンを削除します。このトークンでインストール済みのエージェントは接続できなくなります。",
+    "cancelConfirm": "追加を取り消す",
+    "keep": "残す",
+    "menu": "{{name}} の操作",
+    "name": "名前",
+    "namePlaceholder": "web-02",
+    "rename": "名前を変更",
+    "renameTitle": "サーバー名を変更",
+    "renameHint": "エージェントの接続とトークンはそのままです。サーバー側の変更は不要です。",
+    "rotate": "新しいトークン",
+    "rotateTitle": "{{name}} のトークンを置き換えますか？",
+    "rotatedTitle": "{{name}} の新しいトークン",
+    "rotateBody": "古いトークンは無効になり、エージェントは数秒以内に切断されます。新しいトークンでエージェントを再起動してください。",
+    "rotatePendingBody": "サーバー追加時に表示したトークンは無効になります。新しいインストール手順が表示されます。",
+    "rotateVpn": "VPN の鍵も置き換えられます。",
+    "rotateConfirm": "トークンを置き換える",
+    "remove": "削除",
+    "removeTitle": "サーバーを削除しますか？",
+    "removeBody": "hinoko から <b>{{name}}</b> とそのメトリクス履歴、プロジェクトを削除します。トークンは削除され、エージェントは切断されます。",
+    "removeHint": "サーバー上のものは何も削除されません。エージェントを停止するには、サーバーで次を実行します：",
+    "removeConfirm": "サーバーを削除"
+  },
+  "addProject": {
+    "title": "プロジェクトを追加",
+    "mode": "追加方法",
+    "existing": "既存のリポジトリ",
+    "clone": "リポジトリをクローン",
+    "existingHint": "サーバーのファイルを参照して、git リポジトリを開いてください。",
+    "cloneHint": "サーバー上のフォルダーを選んでください。その中の新しいフォルダーにクローンされます。",
+    "server": "サーバー",
+    "url": "リポジトリの URL",
+    "repository": "リポジトリ",
+    "location": "場所",
+    "isRepo": "git リポジトリ：{{path}}",
+    "notRepo": "このフォルダーは git リポジトリではありません。「git」と表示されたフォルダーを開いてください。",
+    "name": "名前",
+    "folder": "新しいフォルダーの名前",
+    "cloneInto": "クローン先：{{path}}",
+    "submitExisting": "プロジェクトを追加",
+    "submitClone": "クローン",
+    "noServer": "オンラインのサーバーがありません。エージェントを起動してからプロジェクトを追加してください。"
+  },
+  "files": {
+    "label": "フォルダー",
+    "path": "パス",
+    "go": "移動",
+    "breadcrumb": "現在のフォルダー",
+    "parent": "親フォルダー",
+    "empty": "フォルダーはありません。",
+    "truncated": "フォルダーが多すぎるため、最初の一部のみ表示しています。パスを入力して移動してください。",
+    "showHidden_other": "隠しフォルダーを表示（{{count}}）"
+  },
+  "errors": {
+    "server_offline": "サーバーがオフラインです。",
+    "not_found": "このフォルダーは存在しません。",
+    "not_a_directory": "フォルダーではありません。",
+    "permission_denied": "エージェントにはこのフォルダーを読む権限がありません。",
+    "path_exists": "同じ名前のフォルダーがすでにあります。",
+    "invalid_path": "/ で始まる絶対パスを入力してください。",
+    "invalid_url": "リポジトリの URL を入力してください（https://…、ssh://…、git@host:path）。",
+    "invalid_name": "スラッシュを含まない 1〜100 文字の名前を入力してください。",
+    "not_a_repository": "このフォルダーは git リポジトリではありません。",
+    "already_added": "このリポジトリはすでにプロジェクトです。",
+    "git_failed": "git が失敗しました：{{detail}}",
+    "agent_failed": "エージェントが処理できませんでした。",
+    "timeout": "サーバーの応答に時間がかかりすぎました。",
+    "generic": "エラーが発生しました（{{message}}）。",
+    "name_taken": "この名前は別のサーバーで使われています。",
+    "invalid_server_name": "1〜64 文字の名前を入力してください。"
+  },
+  "addServer": {
+    "title": "サーバーを追加",
+    "nameHint": "hinoko に表示される名前です（例：web-02）。あとから変更できます。",
+    "create": "サーバーを作成",
+    "setupTitle": "{{name}} にエージェントをインストール",
+    "done": "完了"
+  },
+  "setup": {
+    "once": "今すぐコピーしてください。この情報は二度と表示されません。hinoko はトークンを保存しません。",
+    "onceVpn": "今すぐコピーしてください。この情報は二度と表示されません。hinoko はトークンも VPN の秘密鍵も保存しません。",
+    "vpn": "サーバーをハブの VPN に接続します。この設定を {{path}} に保存してください。",
+    "vpnStart": "次にトンネルを有効にします（wireguard-tools のインストールが必要です）：",
+    "vpnRestart": "次にトンネルを再起動します：",
+    "endpointMissing": "ハブで HINOKO_VPN_ENDPOINT が設定されていません。Endpoint の値をハブの公開アドレスと UDP ポートに置き換えてください。",
+    "build": "サーバーでエージェントのイメージをビルドします：",
+    "run": "トークンを指定してエージェントを起動します：",
+    "replace": "サーバーで、新しいトークンを使ってエージェントのコンテナを置き換えます：",
+    "files": "-v /:/host はプロジェクト用にサーバーのファイルをエージェントに渡します。監視だけでよいサーバーでは、HINOKO_HOST_ROOT とともに省いてください。",
+    "waiting": "エージェントの接続を待っています…",
+    "connected": "{{name}} が接続しました",
+    "open": "サーバーを表示"
   }
 }

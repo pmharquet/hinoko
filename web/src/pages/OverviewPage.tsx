@@ -62,7 +62,7 @@ export function OverviewPage() {
       </Rise>
 
       <Rise index={4}>
-        <ProjectsSection />
+        <ProjectsSection servers={servers} />
       </Rise>
 
       <Rise index={5}>

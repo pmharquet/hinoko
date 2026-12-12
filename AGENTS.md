@@ -17,6 +17,10 @@ The agent maintains this list itself; it does not wait to be asked.
 - Write the product name "hinoko" in lowercase in every UI text, even at the start of a sentence, like the logo. Why: brand consistency. (#33)
 - Show only real data in the UI: no mock or demo data. When there is nothing yet, show an empty or "bientôt disponible" state. Why: fake data hid real failures. (#24)
 
+### Install and update instructions
+
+- Point every install, update and agent build instruction (docs and UI) at a stable release tag (`vX.Y.Z`, the latest one or the hub's own version), never at the `dev` branch. Why: the user wants installs to follow stable releases; `dev` is only a stopgap until the first release.
+
 ### UI and design
 
 - Show server and project statuses with the pixel flame in the status tone (red for offline), never a plain dot. Why: the flame is the status language of the UI. (#13)

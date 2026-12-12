@@ -7,6 +7,8 @@ mod cli;
 mod db;
 mod live;
 mod me;
+mod projects;
+mod servers;
 mod state;
 mod tokens;
 mod vpn;
@@ -70,6 +72,15 @@ async fn main() -> anyhow::Result<()> {
             return cli::run_vpn(&pool, command, vpn_config.as_ref()).await;
         }
         None => {}
+    }
+
+    match projects::fail_interrupted_clones(&pool).await {
+        Ok(n) if n > 0 => tracing::warn!(
+            projects = n,
+            "clones interrupted by the restart marked as failed"
+        ),
+        Ok(_) => {}
+        Err(err) => tracing::warn!(%err, "cannot check interrupted clones"),
     }
 
     let vpn = match vpn_config {

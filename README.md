@@ -3,11 +3,12 @@
 The little fire that watches over your servers and their projects at a glance, and lets you hand some of them to AI agents.
 
 - **Live overview** of every server: CPU, memory, disk, network and uptime, pushed to the browser every 5 seconds, with 8 days of history.
+- **Projects**: the git repositories on your servers, picked in a file browser or cloned from a URL, with their branch, last commit and uncommitted changes.
 - **Lightweight agents** that connect out to the hub: monitored servers need no inbound port.
 - **Private by design**: login required, one revocable token per server, and an optional WireGuard VPN that hides the hub from the internet.
 - **Self-hosted** with Docker Compose: one hub, one Postgres, one agent per server.
 
-Projects and AI agents are coming next.
+AI agents are coming next.
 
 ## Quick start
 
@@ -35,7 +36,7 @@ Open http://localhost:8080 and create the admin account. To install on a server 
 | Part | Stack |
 | --- | --- |
 | Hub (`crates/hub`) | Rust, Axum, SQLx, Postgres |
-| Agent (`crates/agent`) | Rust, sysinfo, tokio-tungstenite |
+| Agent (`crates/agent`) | Rust, sysinfo, tokio-tungstenite, git |
 | Protocol (`crates/protocol`) | shared types, exported to TypeScript with ts-rs |
 | Web (`web`) | React, Vite, TanStack Router and Query, Tailwind |
 

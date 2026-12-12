@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+pub mod paths;
+
 /// Interval between two metric samples sent by an agent, in seconds.
 pub const SAMPLE_INTERVAL_SECS: u64 = 5;
 
@@ -55,6 +57,212 @@ pub struct MetricSample {
 pub enum AgentMessage {
     Hello(AgentHello),
     Metrics(MetricSample),
+    /// State of every watched project, sent after each scan.
+    Projects {
+        projects: Vec<ProjectReport>,
+    },
+    /// Answer to the hub's request `id`.
+    Reply {
+        id: u64,
+        reply: AgentReply,
+    },
+}
+
+/// Messages the hub sends to an agent over its WebSocket.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum HubMessage {
+    /// The projects the agent scans and reports on; replaces the previous list.
+    Watch { projects: Vec<WatchedProject> },
+    /// A request the agent answers with `AgentMessage::Reply` and the same `id`.
+    Request { id: u64, request: AgentRequest },
+}
+
+/// A project the agent keeps an eye on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WatchedProject {
+    pub id: Uuid,
+    /// Absolute path on the server.
+    pub path: String,
+}
+
+/// What the hub can ask an agent. Paths are absolute paths on the server.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum AgentRequest {
+    /// The folders inside `path`.
+    ListDir { path: String },
+    /// The git repository at `path`, if there is one.
+    InspectRepo { path: String },
+    /// Clones `url` into `path`, which must not exist yet.
+    Clone { url: String, path: String },
+    /// The last `limit` commits of the repository at `path`.
+    Log { path: String, limit: u32 },
+}
+
+/// Answer of an agent to an `AgentRequest`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum AgentReply {
+    Dir { listing: DirListing },
+    Repo { repo: Option<RepoInfo> },
+    Log { commits: Vec<CommitInfo> },
+    Error { code: AgentError, message: String },
+}
+
+/// Why an agent could not carry out a request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentError {
+    NotFound,
+    NotADirectory,
+    PermissionDenied,
+    AlreadyExists,
+    InvalidPath,
+    InvalidUrl,
+    NotARepository,
+    /// git ran and failed; the message holds what it printed.
+    Git,
+    Other,
+}
+
+/// What an agent found at a project's path during its last scan.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectReport {
+    pub id: Uuid,
+    /// `None` when there is no git repository at the path anymore.
+    pub repo: Option<RepoInfo>,
+}
+
+/// The state of a git repository.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct RepoInfo {
+    /// Checked-out branch; `None` on a detached HEAD.
+    pub branch: Option<String>,
+    /// Last commit; `None` in a repository without commits.
+    pub head: Option<CommitInfo>,
+    /// URL of the `origin` remote, without credentials.
+    pub remote_url: Option<String>,
+    /// The working tree has uncommitted changes.
+    pub dirty: bool,
+    /// Main framework or language, guessed from the files, e.g. "Next.js".
+    pub stack: Option<String>,
+}
+
+/// One commit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct CommitInfo {
+    pub sha: String,
+    /// First line of the message.
+    pub summary: String,
+    pub author: String,
+    /// Commit date.
+    pub at: DateTime<Utc>,
+}
+
+/// The folders inside a folder of a server, for the file browser.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DirListing {
+    /// Absolute, normalized path of the folder.
+    pub path: String,
+    /// `None` at the root.
+    pub parent: Option<String>,
+    /// The folder is a git repository.
+    pub repo: bool,
+    /// Sub-folders, sorted by name.
+    pub entries: Vec<DirEntry>,
+    /// More folders exist than the agent listed.
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DirEntry {
+    pub name: String,
+    /// The folder is a git repository.
+    pub repo: bool,
+}
+
+/// Where a project stands in hinoko, apart from its repository.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum ProjectState {
+    /// The agent is cloning the repository.
+    Cloning,
+    /// The clone failed; `ProjectSummary::error` says why.
+    Failed,
+    Ready,
+}
+
+impl ProjectState {
+    /// The value stored in the database.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Cloning => "cloning",
+            Self::Failed => "failed",
+            Self::Ready => "ready",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        [Self::Cloning, Self::Failed, Self::Ready]
+            .into_iter()
+            .find(|s| s.as_str() == value)
+    }
+}
+
+/// A project: a git repository on one of the servers.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ProjectSummary {
+    pub id: Uuid,
+    pub server_id: Uuid,
+    pub name: String,
+    /// Absolute path of the repository on the server.
+    pub path: String,
+    pub state: ProjectState,
+    /// Why the clone failed, as git put it.
+    pub error: Option<String>,
+    /// The repository was at its path at the last check.
+    pub found: bool,
+    /// The repository as last reported; kept while the server is offline.
+    pub repo: Option<RepoInfo>,
+    /// When the agent last reported on the project.
+    pub checked_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Body of `PATCH /api/projects/{id}`: a new display name. The folder on the
+/// server keeps its name.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct RenameProject {
+    pub name: String,
+}
+
+/// Body of `POST /api/projects`: a repository already on the server.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct NewProject {
+    pub server_id: Uuid,
+    pub path: String,
+    pub name: String,
+}
+
+/// Body of `POST /api/projects/clone`: clones `url` into `parent/name`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct CloneProject {
+    pub server_id: Uuid,
+    pub url: String,
+    /// Existing folder the repository is cloned into.
+    pub parent: String,
+    /// Name of the project and of the folder created for it.
+    pub name: String,
 }
 
 /// A server as listed by the hub API.
@@ -80,6 +288,50 @@ pub struct ServerSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub tunnel_up: Option<bool>,
+}
+
+/// A server whose token is issued but whose agent never connected yet.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct PendingServer {
+    pub name: String,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Body of `POST /api/servers` (add) and `PATCH /api/servers/{id}` (rename).
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ServerName {
+    pub name: String,
+}
+
+/// What a server's agent needs to connect, shown once: at creation or when
+/// its token is replaced. The hub keeps neither the token nor the private key.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ServerCredentials {
+    pub name: String,
+    pub token: String,
+    /// The agent endpoint through the tunnel, when the server has a VPN peer;
+    /// otherwise the agent uses the hub's public address.
+    pub hub_url: Option<String>,
+    pub vpn: Option<VpnPeerConfig>,
+    /// The hub's version: the agent is built from the release of the same
+    /// version (tag `v<version>`), so both speak the same protocol.
+    pub hub_version: String,
+}
+
+/// A freshly issued WireGuard config for a server.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct VpnPeerConfig {
+    /// The server's address inside the tunnel.
+    pub address: String,
+    /// The `wg-quick` config, private key included.
+    pub config: String,
+    /// Whether the config still holds a placeholder for the hub's public
+    /// endpoint (`HINOKO_VPN_ENDPOINT` is not set).
+    pub endpoint_missing: bool,
 }
 
 /// One bucket of aggregated metrics, used by charts.
@@ -133,6 +385,15 @@ pub enum LiveEvent {
     },
     ServerOffline {
         server_id: Uuid,
+    },
+    ServerRemoved {
+        server_id: Uuid,
+    },
+    ProjectUpdated {
+        project: ProjectSummary,
+    },
+    ProjectRemoved {
+        project_id: Uuid,
     },
 }
 
@@ -354,6 +615,34 @@ mod tests {
         });
         let json = serde_json_like(&msg);
         assert!(json.contains(r#""type":"metrics""#), "{json}");
+    }
+
+    #[test]
+    fn hub_requests_are_tagged() {
+        let msg = HubMessage::Request {
+            id: 7,
+            request: AgentRequest::ListDir {
+                path: "/srv".into(),
+            },
+        };
+        assert_eq!(
+            serde_json_like(&msg),
+            r#"{"type":"request","id":7,"request":{"kind":"list_dir","path":"/srv"}}"#
+        );
+        let reply: AgentMessage = serde_json::from_str(
+            r#"{"type":"reply","id":7,"reply":{"kind":"error","code":"not_found","message":"x"}}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            reply,
+            AgentMessage::Reply {
+                id: 7,
+                reply: AgentReply::Error {
+                    code: AgentError::NotFound,
+                    ..
+                }
+            }
+        ));
     }
 
     #[test]

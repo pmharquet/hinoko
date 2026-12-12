@@ -4,18 +4,25 @@
 //! - `HINOKO_HUB_URL`: hub agent endpoint, e.g. `wss://hinoko.example.com/api/agent`
 //! - `HINOKO_AGENT_TOKEN`: this server's own token, issued by `hinoko-hub token create`
 //! - `HINOKO_SERVER_NAME`: informational only, the hub names the server after its token
+//! - `HINOKO_HOST_ROOT`: where the server's root file system is mounted, `/` by
+//!   default; projects and the file browser see the server through it
 
 mod collector;
+mod files;
+mod git;
+mod projects;
+mod stack;
 
-use std::{env, time::Duration};
+use std::{env, path::PathBuf, sync::Arc, time::Duration};
 
 use anyhow::Context;
 use futures_util::{SinkExt, StreamExt};
-use hinoko_protocol::{AgentMessage, SAMPLE_INTERVAL_SECS};
+use hinoko_protocol::{AgentMessage, HubMessage, SAMPLE_INTERVAL_SECS};
+use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest, http::HeaderValue};
 use tracing_subscriber::EnvFilter;
 
-use crate::collector::Collector;
+use crate::{collector::Collector, files::HostFs, projects::Watchlist};
 
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
 
@@ -23,6 +30,7 @@ struct Config {
     hub_url: String,
     token: String,
     name: Option<String>,
+    fs: HostFs,
 }
 
 #[tokio::main]
@@ -36,6 +44,9 @@ async fn main() -> anyhow::Result<()> {
         name: env::var("HINOKO_SERVER_NAME")
             .ok()
             .filter(|n| !n.trim().is_empty()),
+        fs: HostFs::new(PathBuf::from(
+            env::var("HINOKO_HOST_ROOT").unwrap_or_else(|_| "/".into()),
+        )),
     };
 
     let mut collector = Collector::new().context("cannot read system information")?;
@@ -81,19 +92,58 @@ async fn run(
     ))?))
     .await?;
 
+    // Everything sent to the hub goes through one channel: metrics, scan
+    // reports and replies to requests, which are answered in their own tasks.
+    let (out, mut outgoing) = mpsc::unbounded_channel::<AgentMessage>();
+    let watchlist = Arc::new(Watchlist::default());
+    let scanner = {
+        let (watchlist, fs, out) = (watchlist.clone(), config.fs.clone(), out.clone());
+        AbortOnDrop(tokio::spawn(async move {
+            watchlist
+                .run(&fs, |projects| {
+                    let _ = out.send(AgentMessage::Projects { projects });
+                })
+                .await;
+        }))
+    };
+
     let mut tick = tokio::time::interval(Duration::from_secs(SAMPLE_INTERVAL_SECS));
     tick.tick().await; // CPU usage needs two refreshes; skip the instant first tick.
-    loop {
+    let result = loop {
         tokio::select! {
             _ = tick.tick() => {
-                let sample = collector.sample();
-                tx.send(Message::text(serde_json::to_string(&AgentMessage::Metrics(sample))?)).await?;
+                let _ = out.send(AgentMessage::Metrics(collector.sample()));
+            }
+            Some(message) = outgoing.recv() => {
+                tx.send(Message::text(serde_json::to_string(&message)?)).await?;
             }
             incoming = rx.next() => match incoming {
-                Some(Ok(Message::Close(_))) | None => return Ok(()),
-                Some(Err(err)) => return Err(err.into()),
+                Some(Ok(Message::Close(_))) | None => break Ok(()),
+                Some(Err(err)) => break Err(err.into()),
+                Some(Ok(Message::Text(text))) => match serde_json::from_str::<HubMessage>(&text) {
+                    Ok(HubMessage::Watch { projects }) => watchlist.replace(projects).await,
+                    Ok(HubMessage::Request { id, request }) => {
+                        let (fs, out) = (config.fs.clone(), out.clone());
+                        tokio::spawn(async move {
+                            let reply = projects::answer(&fs, request).await;
+                            let _ = out.send(AgentMessage::Reply { id, reply });
+                        });
+                    }
+                    Err(err) => tracing::warn!(%err, "invalid hub message"),
+                },
                 Some(Ok(_)) => {}
             },
         }
+    };
+    drop(scanner);
+    result
+}
+
+/// Stops a task when its connection ends.
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }

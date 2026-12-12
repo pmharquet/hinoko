@@ -2,7 +2,8 @@
 //!
 //! Protocol: the agent authenticates with `Authorization: Bearer <token>`, its
 //! own per-server token (see `tokens`), then sends one `hello` message, then a
-//! `metrics` message per sample.
+//! `metrics` message per sample, a `projects` message per scan of the projects
+//! it watches, and a `reply` to each of the hub's requests (`HubMessage`).
 
 use axum::{
     extract::{
@@ -13,14 +14,15 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use futures_util::StreamExt;
-use hinoko_protocol::{AgentMessage, LiveEvent};
-use std::time::Duration;
+use hinoko_protocol::{AgentMessage, HubMessage, LiveEvent};
+use std::{sync::Arc, time::Duration};
+use tokio::sync::mpsc;
 
 use uuid::Uuid;
 
 use crate::{
-    db,
-    state::AppState,
+    db, projects,
+    state::{AgentLink, AppState},
     tokens::{self, Grant},
 };
 
@@ -57,7 +59,11 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
             return;
         }
     };
+    let (outgoing_tx, mut outgoing) = mpsc::unbounded_channel::<HubMessage>();
+    let link = Arc::new(AgentLink::new(outgoing_tx));
+    state.attach_agent(server_id, link.clone());
     state.set_online(server_id, true);
+    projects::refresh_watch(&state, server_id).await;
     if let Ok(Some(server)) = db::get_server(&state.db, server_id, true).await {
         tracing::info!(name = %server.name, "agent connected");
         let server = state.with_tunnel(server);
@@ -71,6 +77,13 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
     loop {
         let msg = tokio::select! {
             msg = socket.next() => msg,
+            Some(out) = outgoing.recv() => {
+                let Ok(json) = serde_json::to_string(&out) else { continue };
+                if socket.send(Message::Text(json.into())).await.is_err() {
+                    break;
+                }
+                continue;
+            }
             _ = revalidate.tick() => {
                 match tokens::is_valid(&state.db, &grant).await {
                     Ok(true) => {}
@@ -97,11 +110,19 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
                 }
                 state.publish(LiveEvent::Metrics { server_id, sample });
             }
+            Ok(AgentMessage::Projects { projects }) => {
+                projects::apply_reports(&state, server_id, projects).await;
+            }
+            Ok(AgentMessage::Reply { id, reply }) => link.resolve(id, reply),
             Ok(AgentMessage::Hello(_)) => tracing::debug!("ignoring repeated hello"),
             Err(err) => tracing::warn!(%err, "invalid agent message"),
         }
     }
 
+    // No request can start waiting once the receiver is gone: fail the waiting ones.
+    drop(outgoing);
+    link.close();
+    state.detach_agent(server_id, &link);
     state.set_online(server_id, false);
     state.publish(LiveEvent::ServerOffline { server_id });
     tracing::info!(%server_id, "agent disconnected");
@@ -127,6 +148,6 @@ async fn wait_hello(
             }
             Ok(db::upsert_server(&state.db, &grant.server_name, &hello).await?)
         }
-        AgentMessage::Metrics(_) => anyhow::bail!("metrics sent before hello"),
+        _ => anyhow::bail!("message sent before hello"),
     }
 }

@@ -7,7 +7,14 @@
     "retry": "重试",
     "retrying": "正在重试…",
     "soon": "即将推出",
-    "comingSoon": "即将推出"
+    "comingSoon": "即将推出",
+    "close": "关闭",
+    "cancel": "取消",
+    "download": "下载",
+    "copy": "复制",
+    "copied": "已复制",
+    "copyNamed": "复制 {{name}}",
+    "save": "保存"
   },
   "language": {
     "label": "语言",
@@ -68,7 +75,7 @@
   "palette": {
     "label": "命令面板",
     "inputLabel": "搜索命令",
-    "placeholder": "输入命令或搜索服务器…",
+    "placeholder": "输入命令或搜索服务器、项目…",
     "escape": "Esc",
     "list": "命令",
     "noResults": "没有与“{{query}}”匹配的结果",
@@ -79,7 +86,8 @@
     },
     "hints": {
       "server": "服务器",
-      "page": "页面"
+      "page": "页面",
+      "project": "项目"
     },
     "actions": {
       "deploy": "部署项目",
@@ -89,8 +97,7 @@
     }
   },
   "placeholder": {
-    "soon": "此功能即将推出。",
-    "selectedServer": "已选服务器：{{name}}"
+    "soon": "此功能即将推出。"
   },
   "auth": {
     "setupTitle": "创建管理员账号",
@@ -122,16 +129,34 @@
   },
   "projects": {
     "title": "你的项目",
-    "soon": "项目功能即将推出，届时会显示在这里。"
+    "all": "全部项目",
+    "add": "添加项目",
+    "empty": "还没有项目",
+    "emptyHint": "项目就是你服务器上的一个 git 仓库：选择已有的仓库，或克隆一个。",
+    "filter": "服务器",
+    "allServers": "全部服务器",
+    "noneOnServer": "这台服务器上没有项目。",
+    "open": "打开",
+    "remove": "从 hinoko 移除",
+    "menu": "{{name}} 的操作",
+    "removeTitle": "移除项目",
+    "removeBody": "要从 hinoko 移除 <b>{{name}}</b> 吗？",
+    "removeHint": "hinoko 将不再跟踪它。文件仍保留在服务器的 {{path}} 中。",
+    "removeConfirm": "移除",
+    "noCommit": "还没有提交",
+    "detached": "分离的 HEAD",
+    "cloningHint": "克隆完成后，仓库会显示在这里。",
+    "back": "全部项目",
+    "notFound": "该项目不存在或已被移除。",
+    "rename": "重命名",
+    "renameTitle": "重命名项目",
+    "renameHint": "只会更改 hinoko 中显示的名称，服务器上的文件夹仍为 {{path}}。"
   },
   "noServers": {
     "title": "暂无服务器",
     "hint": "添加第一个代理，点燃你的炉火。",
-    "step1": "在 Hub 上创建该服务器的令牌（仅显示一次）：",
-    "step2": "在服务器上使用此令牌启动代理：",
     "exampleName": "my-server",
-    "tokenPlaceholder": "令牌",
-    "footer": "代理连接后，服务器就会出现在这里。"
+    "cli": "也可以在 hub 所在的机器上用命令行签发令牌："
   },
   "metrics": {
     "cpu": "CPU",
@@ -223,5 +248,130 @@
       "generic": "出错了（{{message}}）。",
       "wrongPassword": "密码错误。"
     }
+  },
+  "projectStatus": {
+    "cloning": "正在克隆…",
+    "cloneFailed": "克隆失败",
+    "serverOffline": "服务器离线",
+    "missing": "未找到",
+    "modified": "有改动",
+    "clean": "干净"
+  },
+  "project": {
+    "server": "服务器",
+    "branch": "分支",
+    "stack": "技术栈",
+    "remote": "远程仓库",
+    "noRemote": "无",
+    "added": "添加于",
+    "gitOutput": "git 的输出",
+    "cloneFailedHint": "移除该项目，解决问题后再试一次。",
+    "missing": "该路径下已没有 git 仓库：它可能已被移动或删除。当前显示的是最后已知的状态。",
+    "commits": "最近提交",
+    "commitsOffline": "服务器离线：恢复后会显示它的提交。",
+    "commitsUnavailable": "暂时无法读取提交。"
+  },
+  "servers": {
+    "back": "全部服务器",
+    "notFound": "该服务器不存在。",
+    "lastSeen": "最后在线：{{ago}}",
+    "noProjectsHint": "选择 {{name}} 上的 git 仓库，或克隆一个到那里。",
+    "noProjectsOffline": "这台服务器上没有项目。它重新上线后即可添加。",
+    "add": "添加服务器",
+    "pending": "等待连接",
+    "pendingHint": "令牌已于{{ago}}签发，代理尚未连接",
+    "cancelPending": "取消添加 {{name}}",
+    "cancelTitle": "取消添加此服务器？",
+    "cancelBody": "<b>{{name}}</b> 的令牌将被删除：已用它安装的代理将无法连接。",
+    "cancelConfirm": "取消添加",
+    "keep": "保留",
+    "menu": "{{name}} 的操作",
+    "name": "名称",
+    "namePlaceholder": "web-02",
+    "rename": "重命名",
+    "renameTitle": "重命名服务器",
+    "renameHint": "代理会保持连接和令牌不变，服务器上无需任何改动。",
+    "rotate": "新令牌",
+    "rotateTitle": "替换 {{name}} 的令牌？",
+    "rotatedTitle": "{{name}} 的新令牌",
+    "rotateBody": "旧令牌将失效，代理会在几秒内断开连接。你需要用新令牌重启代理。",
+    "rotatePendingBody": "添加服务器时显示的令牌将失效。你会得到新的安装说明。",
+    "rotateVpn": "它的 VPN 密钥也会被替换。",
+    "rotateConfirm": "替换令牌",
+    "remove": "删除",
+    "removeTitle": "删除此服务器？",
+    "removeBody": "hinoko 将忘记 <b>{{name}}</b>、它的指标历史和项目。它的令牌会被删除，代理会断开连接。",
+    "removeHint": "服务器上的内容不会被删除。如需在服务器上停止代理：",
+    "removeConfirm": "删除服务器"
+  },
+  "addProject": {
+    "title": "添加项目",
+    "mode": "添加方式",
+    "existing": "已有仓库",
+    "clone": "克隆仓库",
+    "existingHint": "浏览服务器上的文件，打开一个 git 仓库。",
+    "cloneHint": "选择服务器上的一个文件夹：仓库会被克隆到其中的新文件夹里。",
+    "server": "服务器",
+    "url": "仓库 URL",
+    "repository": "仓库",
+    "location": "位置",
+    "isRepo": "git 仓库：{{path}}",
+    "notRepo": "这个文件夹不是 git 仓库：请打开标有“git”的文件夹。",
+    "name": "名称",
+    "folder": "新文件夹名称",
+    "cloneInto": "将克隆到 {{path}}",
+    "submitExisting": "添加项目",
+    "submitClone": "克隆",
+    "noServer": "没有在线的服务器：请先启动一个代理再添加项目。"
+  },
+  "files": {
+    "label": "文件夹",
+    "path": "路径",
+    "go": "前往",
+    "breadcrumb": "当前文件夹",
+    "parent": "上级文件夹",
+    "empty": "这里没有文件夹。",
+    "truncated": "文件夹太多，只显示了前面一部分。输入路径可以继续前往。",
+    "showHidden_other": "显示隐藏文件夹（{{count}}）"
+  },
+  "errors": {
+    "server_offline": "服务器离线。",
+    "not_found": "该文件夹不存在。",
+    "not_a_directory": "这不是文件夹。",
+    "permission_denied": "代理没有权限读取该文件夹。",
+    "path_exists": "这里已有同名文件夹。",
+    "invalid_path": "请输入以 / 开头的绝对路径。",
+    "invalid_url": "请输入仓库 URL（https://…、ssh://… 或 git@host:path）。",
+    "invalid_name": "请输入 1 到 100 个字符的名称，不能包含斜杠。",
+    "not_a_repository": "该文件夹不是 git 仓库。",
+    "already_added": "该仓库已经是一个项目。",
+    "git_failed": "git 执行失败：{{detail}}",
+    "agent_failed": "代理无法完成该操作。",
+    "timeout": "服务器响应超时。",
+    "generic": "出错了（{{message}}）。",
+    "name_taken": "此名称已被另一台服务器使用。",
+    "invalid_server_name": "请输入 1 到 64 个字符的名称。"
+  },
+  "addServer": {
+    "title": "添加服务器",
+    "nameHint": "在 hinoko 中显示的名称，例如 web-02。之后可以修改。",
+    "create": "创建服务器",
+    "setupTitle": "在 {{name}} 上安装代理",
+    "done": "完成"
+  },
+  "setup": {
+    "once": "请立即复制：这些信息不会再次显示，hinoko 不保存令牌。",
+    "onceVpn": "请立即复制：这些信息不会再次显示，hinoko 既不保存令牌，也不保存 VPN 私钥。",
+    "vpn": "将服务器接入 hub 的 VPN：把此配置保存为 {{path}}。",
+    "vpnStart": "然后启用隧道（需要先安装 wireguard-tools）：",
+    "vpnRestart": "然后重启隧道：",
+    "endpointMissing": "hub 未设置 HINOKO_VPN_ENDPOINT：请把 Endpoint 的值替换为 hub 的公网地址和 UDP 端口。",
+    "build": "在服务器上构建代理镜像：",
+    "run": "用令牌启动代理：",
+    "replace": "在服务器上，用新令牌替换代理的容器：",
+    "files": "-v /:/host 让代理访问服务器的文件，用于项目。如果此服务器只需监控，请将它与 HINOKO_HOST_ROOT 一起去掉。",
+    "waiting": "正在等待代理连接…",
+    "connected": "{{name}} 已连接",
+    "open": "查看服务器"
   }
 }

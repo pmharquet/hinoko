@@ -19,14 +19,16 @@ This guide installs hinoko on a Linux server (a VPS for instance), puts it behin
 
 ## Install
 
-There is no release yet: install from the `dev` branch.
+Install the latest stable release, tagged `vX.Y.Z` (see the repository's Releases page):
 
 ```sh
 git clone https://github.com/pmharquet/hinoko.git
 cd hinoko
-git checkout dev
+git checkout "$(git tag --list 'v*' --sort=-v:refname | head -n 1)"   # the latest release
 cp .env.example .env
 ```
+
+Until the first release is published, `git checkout dev` instead, and use `#dev` in place of `#vX.Y.Z` in the agent commands below.
 
 Edit `.env`:
 
@@ -76,23 +78,40 @@ Never open `8080`: with `HINOKO_PORT=127.0.0.1:8080` it only listens on the mach
 
 ## Add a server
 
-On the hub, issue that server's token (the name is the one shown in the UI):
+On the **Servers** page, **Add a server** asks for the name shown in the UI, then shows the server's token once, with the commands to run on that server (and its WireGuard config in VPN mode), and waits for its agent to connect. A server whose agent has not connected yet stays listed as waiting, where you can issue a new token or cancel it.
+
+The CLI does the same on the hub's machine:
 
 ```sh
 docker compose run --rm hub token create web-02
 ```
 
-On the server to monitor, Docker is enough: build the agent image straight from the repository (no clone needed), then run it with the token. Use `wss://` and your domain with public HTTPS:
+On the server to monitor, Docker is enough: build the agent image straight from the repository (no clone needed), from the release the hub runs (`vX.Y.Z`, the tag checked out on the hub; the UI fills it in), then run it with the token. Use `wss://` and your domain with public HTTPS:
 
 ```sh
-docker build --target agent -t hinoko-agent https://github.com/pmharquet/hinoko.git#dev
+docker build --target agent -t hinoko-agent https://github.com/pmharquet/hinoko.git#vX.Y.Z
 docker run -d --name hinoko-agent --restart unless-stopped --pid host \
+  -v /:/host -e HINOKO_HOST_ROOT=/host \
   -e HINOKO_HUB_URL=wss://hinoko.example.com/api/agent \
   -e HINOKO_AGENT_TOKEN=<token> \
   hinoko-agent
 ```
 
-The server appears in the UI within seconds. `token list`, `token revoke <server>` and `token rotate <server>` manage the tokens (see [Configuration](configuration.md#tokens)).
+The server appears in the UI within seconds. `-v /:/host` gives the agent the server's files for [projects](#projects); leave it (and `HINOKO_HOST_ROOT`) out on a server that should only be monitored.
+
+A server's **…** menu, on its page, renames it (nothing changes on the server), issues a new token (the agent is cut off until it restarts with it) or removes it: hinoko forgets its metrics and projects and disconnects the agent, but leaves the server itself alone (`docker rm -f hinoko-agent` there stops the agent). From a shell, `token list`, `token revoke <server>` and `token rotate <server>` do the same (see [Configuration](configuration.md#tokens)). Renewing or removing `local` cuts off the hub machine's own agent until `HINOKO_AGENT_TOKEN` in `.env` holds its new token.
+
+## Projects
+
+A project is a git repository on one of the servers. From the **Servers** or **Projects** page, **Add a project** either picks a repository already on the server, in a file browser, or clones a repository URL into a folder of the server. The server's agent then reports the project's branch, last commit, uncommitted changes and stack every 15 seconds.
+
+The agent does the work on its server, through the host's root mounted at `/host` (`-v /:/host` and `HINOKO_HOST_ROOT=/host`, already set for the hub machine's agent in `docker-compose.yml`):
+
+- it runs as root in its container, so it can read every folder and repository, and the folders it clones belong to root;
+- it clones over HTTPS or SSH without prompting: public repositories work as is; for a private one, use a URL the server can already fetch (SSH keys of the root user mounted into the container, or a token in an HTTPS URL; hinoko never shows the credentials of a remote URL);
+- in VPN mode, the hub machine's own agent sits on an internal network and cannot reach the internet: clone on that machine by hand, then add the repository as an existing one.
+
+Removing a project only stops hinoko from following it: its files stay on the server.
 
 ## VPN mode
 
@@ -106,7 +125,7 @@ With VPN mode the hub runs a WireGuard interface; servers and your own devices r
 
 Each config is printed **once** and holds the peer's private key, which the hub does not keep. Move it to its device, import it, then delete the copy.
 
-**A server.** `token create` prints the token and, below it, the server's config:
+**A server.** **Add a server** in the UI shows its config with the token; from a shell, `token create` prints the token and, below it, the server's config:
 
 ```sh
 docker compose run --rm hub token create web-02
@@ -146,15 +165,16 @@ rm phone.conf
 On the hub machine (with `COMPOSE_FILE` set in VPN mode):
 
 ```sh
-git pull
+git fetch --tags
+git checkout "$(git tag --list 'v*' --sort=-v:refname | head -n 1)"   # the latest release
 docker compose up -d --build
 docker compose logs --tail 20 hub   # "hub listening"
 ```
 
-Migrations run at start. Then update the agents on the other servers by rebuilding their image and recreating the container with the same settings:
+Migrations run at start. Then update the agents on the other servers by rebuilding their image from the same release and recreating the container with the same settings:
 
 ```sh
-docker build --target agent -t hinoko-agent https://github.com/pmharquet/hinoko.git#dev
+docker build --target agent -t hinoko-agent https://github.com/pmharquet/hinoko.git#vX.Y.Z
 docker rm -f hinoko-agent
 docker run -d --name hinoko-agent ...   # same command as when adding the server
 ```
@@ -179,4 +199,5 @@ To move to a new machine: install as above with the same `POSTGRES_PASSWORD`, st
 
 - **The hub restarts in a loop**: `docker compose logs hub`. "migration … was previously applied but is missing" means the running image is older than the database: rebuild it with `docker compose up -d --build`.
 - **An agent does not show up**: `docker logs hinoko-agent` on that server. A rejected token means it was revoked or rotated; "cannot reach hub" means a wrong `HINOKO_HUB_URL` or, in VPN mode, a tunnel that is down (`wg show hinoko`).
+- **"The agent isn't allowed to read this folder" or no folders in the file browser**: the agent runs without the host's files. Recreate its container with `-v /:/host -e HINOKO_HOST_ROOT=/host` (see [Add a server](#add-a-server)).
 - **The UI is unreachable in VPN-only mode**: that is expected outside the tunnel (the connection is closed without an answer). Activate the device's tunnel and use `http://10.73.0.1:8080`.

@@ -7,7 +7,14 @@
     "retry": "Réessayer",
     "retrying": "Nouvelle tentative…",
     "soon": "Bientôt",
-    "comingSoon": "Bientôt disponible"
+    "comingSoon": "Bientôt disponible",
+    "close": "Fermer",
+    "cancel": "Annuler",
+    "download": "Télécharger",
+    "copy": "Copier",
+    "copied": "Copié",
+    "copyNamed": "Copier {{name}}",
+    "save": "Enregistrer"
   },
   "language": {
     "label": "Langue",
@@ -70,7 +77,7 @@
   "palette": {
     "label": "Palette de commandes",
     "inputLabel": "Rechercher une commande",
-    "placeholder": "Tape une commande ou cherche un serveur…",
+    "placeholder": "Tape une commande ou cherche un serveur, un projet…",
     "escape": "Échap",
     "list": "Commandes",
     "noResults": "Aucun résultat pour «\u00a0{{query}}\u00a0»",
@@ -81,7 +88,8 @@
     },
     "hints": {
       "server": "Serveur",
-      "page": "Page"
+      "page": "Page",
+      "project": "Projet"
     },
     "actions": {
       "deploy": "Déployer un projet",
@@ -91,8 +99,7 @@
     }
   },
   "placeholder": {
-    "soon": "Cette section arrive bientôt.",
-    "selectedServer": "Serveur sélectionné\u00a0: {{name}}"
+    "soon": "Cette section arrive bientôt."
   },
   "auth": {
     "setupTitle": "Créer le compte administrateur",
@@ -126,16 +133,34 @@
   },
   "projects": {
     "title": "Vos projets",
-    "soon": "Les projets arrivent bientôt\u00a0: ils s’afficheront ici."
+    "all": "Tous les projets",
+    "add": "Ajouter un projet",
+    "empty": "Aucun projet pour l’instant",
+    "emptyHint": "Un projet est un dépôt git sur l’un de tes serveurs\u00a0: choisis-en un déjà présent, ou clone-le.",
+    "filter": "Serveur",
+    "allServers": "Tous les serveurs",
+    "noneOnServer": "Aucun projet sur ce serveur.",
+    "open": "Ouvrir",
+    "remove": "Retirer de hinoko",
+    "menu": "Actions pour {{name}}",
+    "removeTitle": "Retirer le projet",
+    "removeBody": "Retirer <b>{{name}}</b> de hinoko\u00a0?",
+    "removeHint": "hinoko arrête de le suivre. Ses fichiers restent sur le serveur, dans {{path}}.",
+    "removeConfirm": "Retirer",
+    "noCommit": "Aucun commit pour l’instant",
+    "detached": "HEAD détachée",
+    "cloningHint": "Le dépôt apparaîtra ici une fois cloné.",
+    "back": "Tous les projets",
+    "notFound": "Ce projet n’existe pas, ou il a été retiré.",
+    "rename": "Renommer",
+    "renameTitle": "Renommer le projet",
+    "renameHint": "Seul le nom affiché dans hinoko change\u00a0: le dossier reste {{path}} sur le serveur."
   },
   "noServers": {
     "title": "Aucun serveur pour l’instant",
     "hint": "Ajoute un premier agent pour allumer ton foyer.",
-    "step1": "Sur le hub, crée le jeton du serveur (il n’est affiché qu’une fois)\u00a0:",
-    "step2": "Sur le serveur, démarre l’agent avec ce jeton\u00a0:",
     "exampleName": "mon-serveur",
-    "tokenPlaceholder": "jeton",
-    "footer": "Le serveur apparaît ici dès que son agent se connecte."
+    "cli": "Ou crée le jeton en ligne de commande, sur la machine du hub\u00a0:"
   },
   "metrics": {
     "cpu": "CPU",
@@ -228,5 +253,131 @@
       "generic": "Une erreur est survenue ({{message}}).",
       "wrongPassword": "Mot de passe incorrect."
     }
+  },
+  "projectStatus": {
+    "cloning": "Clonage…",
+    "cloneFailed": "Échec du clonage",
+    "serverOffline": "Serveur hors ligne",
+    "missing": "Introuvable",
+    "modified": "Modifié",
+    "clean": "Propre"
+  },
+  "project": {
+    "server": "Serveur",
+    "branch": "Branche",
+    "stack": "Techno",
+    "remote": "Dépôt distant",
+    "noRemote": "Aucun",
+    "added": "Ajouté le",
+    "gitOutput": "Réponse de git",
+    "cloneFailedHint": "Retire le projet, puis réessaie une fois le problème réglé.",
+    "missing": "Il n’y a plus de dépôt git à ce chemin\u00a0: il a peut-être été déplacé ou supprimé. Le dernier état connu est affiché.",
+    "commits": "Commits récents",
+    "commitsOffline": "Le serveur est hors ligne\u00a0: ses commits s’afficheront à son retour.",
+    "commitsUnavailable": "Les commits ne peuvent pas être lus pour le moment."
+  },
+  "servers": {
+    "back": "Tous les serveurs",
+    "notFound": "Ce serveur n’existe pas.",
+    "lastSeen": "Vu {{ago}}",
+    "noProjectsHint": "Choisis un dépôt git sur {{name}}, ou clones-y un dépôt.",
+    "noProjectsOffline": "Aucun projet sur ce serveur. Tu pourras en ajouter quand il sera de nouveau en ligne.",
+    "add": "Ajouter un serveur",
+    "pending": "En attente",
+    "pendingHint": "Jeton créé {{ago}}, l’agent ne s’est pas encore connecté",
+    "cancelPending": "Annuler l’ajout de {{name}}",
+    "cancelTitle": "Annuler l’ajout du serveur\u00a0?",
+    "cancelBody": "Le jeton de <b>{{name}}</b> sera supprimé\u00a0: un agent déjà installé avec lui ne pourra pas se connecter.",
+    "cancelConfirm": "Annuler l’ajout",
+    "keep": "Garder",
+    "menu": "Actions pour {{name}}",
+    "name": "Nom",
+    "namePlaceholder": "web-02",
+    "rename": "Renommer",
+    "renameTitle": "Renommer le serveur",
+    "renameHint": "L’agent garde sa connexion et son jeton\u00a0: rien à changer sur le serveur.",
+    "rotate": "Nouveau jeton",
+    "rotateTitle": "Remplacer le jeton de {{name}}\u00a0?",
+    "rotatedTitle": "Nouveau jeton pour {{name}}",
+    "rotateBody": "L’ancien jeton cessera de fonctionner et l’agent sera déconnecté dans les secondes qui suivent. Il faudra le redémarrer avec le nouveau jeton.",
+    "rotatePendingBody": "Le jeton affiché à l’ajout du serveur cessera de fonctionner. Tu obtiendras de nouvelles instructions d’installation.",
+    "rotateVpn": "Ses clés VPN seront aussi remplacées.",
+    "rotateConfirm": "Remplacer le jeton",
+    "remove": "Supprimer",
+    "removeTitle": "Supprimer le serveur\u00a0?",
+    "removeBody": "hinoko oubliera <b>{{name}}</b>, son historique de métriques et ses projets. Son jeton est supprimé et son agent déconnecté.",
+    "removeHint": "Rien n’est effacé sur le serveur. Pour y arrêter l’agent\u00a0:",
+    "removeConfirm": "Supprimer le serveur"
+  },
+  "addProject": {
+    "title": "Ajouter un projet",
+    "mode": "Mode d’ajout",
+    "existing": "Dépôt existant",
+    "clone": "Cloner un dépôt",
+    "existingHint": "Parcours les fichiers du serveur et ouvre un dépôt git.",
+    "cloneHint": "Choisis un dossier du serveur\u00a0: le dépôt sera cloné dans un nouveau dossier à l’intérieur.",
+    "server": "Serveur",
+    "url": "URL du dépôt",
+    "repository": "Dépôt",
+    "location": "Emplacement",
+    "isRepo": "Dépôt git\u00a0: {{path}}",
+    "notRepo": "Ce dossier n’est pas un dépôt git\u00a0: ouvres-en un marqué «\u00a0git\u00a0».",
+    "name": "Nom",
+    "folder": "Nom du nouveau dossier",
+    "cloneInto": "Cloné dans {{path}}",
+    "submitExisting": "Ajouter le projet",
+    "submitClone": "Cloner",
+    "noServer": "Aucun serveur n’est en ligne\u00a0: démarre un agent pour ajouter un projet."
+  },
+  "files": {
+    "label": "Dossiers",
+    "path": "Chemin",
+    "go": "Aller",
+    "breadcrumb": "Dossier actuel",
+    "parent": "Dossier parent",
+    "empty": "Aucun dossier ici.",
+    "truncated": "Trop de dossiers\u00a0: seuls les premiers sont affichés. Saisis un chemin pour aller plus loin.",
+    "showHidden_one": "Afficher {{count}} dossier caché",
+    "showHidden_other": "Afficher les dossiers cachés ({{count}})"
+  },
+  "errors": {
+    "server_offline": "Le serveur est hors ligne.",
+    "not_found": "Ce dossier n’existe pas.",
+    "not_a_directory": "Ce n’est pas un dossier.",
+    "permission_denied": "L’agent n’a pas le droit de lire ce dossier.",
+    "path_exists": "Un dossier de ce nom existe déjà ici.",
+    "invalid_path": "Saisis un chemin absolu, qui commence par /.",
+    "invalid_url": "Saisis l’URL d’un dépôt (https://…, ssh://… ou git@hôte:chemin).",
+    "invalid_name": "Saisis un nom de 1 à 100 caractères, sans barre oblique.",
+    "not_a_repository": "Ce dossier n’est pas un dépôt git.",
+    "already_added": "Ce dépôt est déjà un projet.",
+    "git_failed": "git a échoué\u00a0: {{detail}}",
+    "agent_failed": "L’agent n’a pas pu le faire.",
+    "timeout": "Le serveur a mis trop de temps à répondre.",
+    "generic": "Une erreur est survenue ({{message}}).",
+    "name_taken": "Ce nom est déjà utilisé par un autre serveur.",
+    "invalid_server_name": "Saisis un nom de 1 à 64 caractères."
+  },
+  "addServer": {
+    "title": "Ajouter un serveur",
+    "nameHint": "Le nom affiché dans hinoko, par exemple web-02. Tu pourras le changer plus tard.",
+    "create": "Créer le serveur",
+    "setupTitle": "Installer l’agent sur {{name}}",
+    "done": "Terminé"
+  },
+  "setup": {
+    "once": "Copie ces informations maintenant\u00a0: elles ne seront plus affichées, hinoko ne garde pas le jeton.",
+    "onceVpn": "Copie ces informations maintenant\u00a0: elles ne seront plus affichées, hinoko ne garde ni le jeton ni la clé privée du VPN.",
+    "vpn": "Relie le serveur au VPN du hub\u00a0: enregistre cette configuration dans {{path}}.",
+    "vpnStart": "Puis active le tunnel (wireguard-tools doit être installé)\u00a0:",
+    "vpnRestart": "Puis redémarre le tunnel\u00a0:",
+    "endpointMissing": "HINOKO_VPN_ENDPOINT n’est pas défini sur le hub\u00a0: remplace la valeur d’Endpoint par l’adresse publique du hub et son port UDP.",
+    "build": "Sur le serveur, construis l’image de l’agent\u00a0:",
+    "run": "Démarre l’agent avec son jeton\u00a0:",
+    "replace": "Sur le serveur, remplace le conteneur de l’agent avec le nouveau jeton\u00a0:",
+    "files": "-v /:/host donne à l’agent les fichiers du serveur, pour les projets. Retire-le (avec HINOKO_HOST_ROOT) si ce serveur doit seulement être surveillé.",
+    "waiting": "En attente de la connexion de l’agent…",
+    "connected": "{{name}} est connecté",
+    "open": "Voir le serveur"
   }
 }

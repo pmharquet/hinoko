@@ -1,7 +1,8 @@
 import { useNavigate } from '@tanstack/react-router'
-import { CornerDownLeft, Database, type LucideIcon, Power, Rocket, Search, Server, SquareTerminal } from 'lucide-react'
+import { CornerDownLeft, Database, FolderGit2, type LucideIcon, Power, Rocket, Search, Server, SquareTerminal } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useProjects } from '../api/projects'
 import type { ServerSummary } from '../api/types'
 import { isApple } from '../lib/platform'
 import { TONE_HEX } from '../lib/tones'
@@ -20,7 +21,6 @@ interface Command {
   hint?: string
   /** Missing for actions the hub cannot run yet. */
   to?: string
-  search?: Record<string, string>
 }
 
 // Actions need hub support that does not exist yet: listed, but not runnable.
@@ -33,7 +33,7 @@ const ACTIONS = [
 
 const normalize = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 
-/** ⌘K / Ctrl+K palette: jump to a server or page. */
+/** ⌘K / Ctrl+K palette: jump to a server, a project or a page. */
 export function CommandPalette({ servers, onClose }: { servers: ServerSummary[] | undefined; onClose: () => void }) {
   useScrollLock(true)
   const { t } = useTranslation()
@@ -42,6 +42,7 @@ export function CommandPalette({ servers, onClose }: { servers: ServerSummary[] 
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
   const dialogRef = useRef<HTMLDivElement>(null)
+  const { data: projects } = useProjects()
 
   // Give focus back to what opened the palette (search button or page) on close.
   // (read at render: autoFocus moves focus to the input before effects run)
@@ -56,14 +57,15 @@ export function CommandPalette({ servers, onClose }: { servers: ServerSummary[] 
   const commands = useMemo<Command[]>(() => {
     const actions: Command[] = ACTIONS.map((a) => ({ ...a, group: 'actions', label: t(`palette.actions.${a.id}`) }))
     const goTo: Command[] = [
-      ...(servers ?? []).map((s) => ({ id: `server-${s.id}`, group: 'goTo' as const, label: s.name, icon: Server, hint: t('palette.hints.server'), to: '/serveurs', search: { serveur: s.id } })),
+      ...(servers ?? []).map((s) => ({ id: `server-${s.id}`, group: 'goTo' as const, label: s.name, icon: Server, hint: t('palette.hints.server'), to: `/serveurs/${s.id}` })),
+      ...(projects ?? []).map((p) => ({ id: `project-${p.id}`, group: 'goTo' as const, label: p.name, icon: FolderGit2, hint: t('palette.hints.project'), to: `/projets/${p.id}` })),
       ...ALL_NAV_ITEMS.map((i) => ({ id: `page-${i.key}`, group: 'goTo' as const, label: t(`nav.${i.key}`), icon: i.icon, hint: t('palette.hints.page'), to: i.section ? `/${i.section}` : '/' })),
     ]
     const q = normalize(query.trim())
-    // Pages only show up once a search is typed, to keep the default list short.
-    if (!q) return [...actions, ...goTo.filter((c) => !c.id.startsWith('page-'))]
+    // Pages and projects only show up once a search is typed, to keep the default list short.
+    if (!q) return [...actions, ...goTo.filter((c) => c.id.startsWith('server-'))]
     return [...actions, ...goTo].filter((c) => normalize(`${c.label} ${c.hint ?? ''}`).includes(q))
-  }, [servers, query, t])
+  }, [servers, projects, query, t])
 
   const runnable = commands.filter((c) => c.to)
   const current = runnable[Math.min(active, runnable.length - 1)]
@@ -71,7 +73,7 @@ export function CommandPalette({ servers, onClose }: { servers: ServerSummary[] 
   const run = (command: Command | undefined) => {
     if (!command?.to) return
     onClose()
-    void navigate({ to: command.to, search: command.search })
+    void navigate({ to: command.to })
   }
 
   const onKeyDown = (e: React.KeyboardEvent) => {

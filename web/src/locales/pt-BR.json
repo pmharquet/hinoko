@@ -7,7 +7,14 @@
     "retry": "Tentar novamente",
     "retrying": "Tentando novamente…",
     "soon": "Em breve",
-    "comingSoon": "Disponível em breve"
+    "comingSoon": "Disponível em breve",
+    "close": "Fechar",
+    "cancel": "Cancelar",
+    "download": "Baixar",
+    "copy": "Copiar",
+    "copied": "Copiado",
+    "copyNamed": "Copiar {{name}}",
+    "save": "Salvar"
   },
   "language": {
     "label": "Idioma",
@@ -70,7 +77,7 @@
   "palette": {
     "label": "Paleta de comandos",
     "inputLabel": "Buscar um comando",
-    "placeholder": "Digite um comando ou busque um servidor…",
+    "placeholder": "Digite um comando ou busque um servidor ou projeto…",
     "escape": "Esc",
     "list": "Comandos",
     "noResults": "Nenhum resultado para “{{query}}”",
@@ -81,7 +88,8 @@
     },
     "hints": {
       "server": "Servidor",
-      "page": "Página"
+      "page": "Página",
+      "project": "Projeto"
     },
     "actions": {
       "deploy": "Fazer deploy de um projeto",
@@ -91,8 +99,7 @@
     }
   },
   "placeholder": {
-    "soon": "Esta seção chega em breve.",
-    "selectedServer": "Servidor selecionado: {{name}}"
+    "soon": "Esta seção chega em breve."
   },
   "auth": {
     "setupTitle": "Criar a conta de administrador",
@@ -126,16 +133,34 @@
   },
   "projects": {
     "title": "Seus projetos",
-    "soon": "Os projetos chegam em breve e vão aparecer aqui."
+    "all": "Todos os projetos",
+    "add": "Adicionar projeto",
+    "empty": "Nenhum projeto ainda",
+    "emptyHint": "Um projeto é um repositório git em um dos seus servidores: escolha um que já esteja lá ou clone um.",
+    "filter": "Servidor",
+    "allServers": "Todos os servidores",
+    "noneOnServer": "Nenhum projeto neste servidor.",
+    "open": "Abrir",
+    "remove": "Remover do hinoko",
+    "menu": "Ações de {{name}}",
+    "removeTitle": "Remover o projeto",
+    "removeBody": "Remover <b>{{name}}</b> do hinoko?",
+    "removeHint": "O hinoko deixa de acompanhá-lo. Os arquivos continuam no servidor, em {{path}}.",
+    "removeConfirm": "Remover",
+    "noCommit": "Nenhum commit ainda",
+    "detached": "HEAD desanexado",
+    "cloningHint": "O repositório vai aparecer aqui quando terminar de ser clonado.",
+    "back": "Todos os projetos",
+    "notFound": "Este projeto não existe ou foi removido.",
+    "rename": "Renomear",
+    "renameTitle": "Renomear o projeto",
+    "renameHint": "Só o nome exibido no hinoko muda: a pasta continua sendo {{path}} no servidor."
   },
   "noServers": {
     "title": "Nenhum servidor ainda",
     "hint": "Adicione um primeiro agente para acender sua fogueira.",
-    "step1": "No hub, crie o token do servidor (ele só é exibido uma vez):",
-    "step2": "No servidor, inicie o agente com esse token:",
     "exampleName": "meu-servidor",
-    "tokenPlaceholder": "token",
-    "footer": "O servidor aparece aqui assim que o agente se conectar."
+    "cli": "Ou crie o token pela linha de comando, na máquina do hub:"
   },
   "metrics": {
     "cpu": "CPU",
@@ -228,5 +253,131 @@
       "generic": "Algo deu errado ({{message}}).",
       "wrongPassword": "Senha incorreta."
     }
+  },
+  "projectStatus": {
+    "cloning": "Clonando…",
+    "cloneFailed": "Falha ao clonar",
+    "serverOffline": "Servidor offline",
+    "missing": "Não encontrado",
+    "modified": "Modificado",
+    "clean": "Limpo"
+  },
+  "project": {
+    "server": "Servidor",
+    "branch": "Branch",
+    "stack": "Tecnologia",
+    "remote": "Remoto",
+    "noRemote": "Nenhum",
+    "added": "Adicionado em",
+    "gitOutput": "Resposta do git",
+    "cloneFailedHint": "Remova o projeto e tente de novo quando o problema estiver resolvido.",
+    "missing": "Não há mais um repositório git neste caminho: ele pode ter sido movido ou excluído. O último estado conhecido é exibido.",
+    "commits": "Commits recentes",
+    "commitsOffline": "O servidor está offline: os commits vão aparecer quando ele voltar.",
+    "commitsUnavailable": "Não é possível ler os commits agora."
+  },
+  "servers": {
+    "back": "Todos os servidores",
+    "notFound": "Este servidor não existe.",
+    "lastSeen": "Visto {{ago}}",
+    "noProjectsHint": "Escolha um repositório git em {{name}} ou clone um lá.",
+    "noProjectsOffline": "Nenhum projeto neste servidor. Você pode adicionar quando ele voltar a ficar online.",
+    "add": "Adicionar servidor",
+    "pending": "Aguardando",
+    "pendingHint": "Token criado {{ago}}, o agente ainda não se conectou",
+    "cancelPending": "Cancelar a adição de {{name}}",
+    "cancelTitle": "Cancelar a adição do servidor?",
+    "cancelBody": "O token de <b>{{name}}</b> será excluído: um agente já instalado com ele não conseguirá se conectar.",
+    "cancelConfirm": "Cancelar a adição",
+    "keep": "Manter",
+    "menu": "Ações para {{name}}",
+    "name": "Nome",
+    "namePlaceholder": "web-02",
+    "rename": "Renomear",
+    "renameTitle": "Renomear o servidor",
+    "renameHint": "O agente mantém a conexão e o token: não é preciso mudar nada no servidor.",
+    "rotate": "Novo token",
+    "rotateTitle": "Substituir o token de {{name}}?",
+    "rotatedTitle": "Novo token para {{name}}",
+    "rotateBody": "O token antigo vai parar de funcionar e o agente será desconectado em poucos segundos. Você vai precisar reiniciá-lo com o novo token.",
+    "rotatePendingBody": "O token exibido quando o servidor foi adicionado vai parar de funcionar. Você vai receber novas instruções de instalação.",
+    "rotateVpn": "As chaves VPN dele também serão substituídas.",
+    "rotateConfirm": "Substituir o token",
+    "remove": "Remover",
+    "removeTitle": "Remover o servidor?",
+    "removeBody": "O hinoko vai esquecer <b>{{name}}</b>, o histórico de métricas e os projetos dele. O token é excluído e o agente, desconectado.",
+    "removeHint": "Nada é apagado no servidor. Para parar o agente lá:",
+    "removeConfirm": "Remover o servidor"
+  },
+  "addProject": {
+    "title": "Adicionar projeto",
+    "mode": "Forma de adicionar",
+    "existing": "Repositório existente",
+    "clone": "Clonar repositório",
+    "existingHint": "Navegue pelos arquivos do servidor e abra um repositório git.",
+    "cloneHint": "Escolha uma pasta do servidor: o repositório será clonado em uma nova pasta dentro dela.",
+    "server": "Servidor",
+    "url": "URL do repositório",
+    "repository": "Repositório",
+    "location": "Local",
+    "isRepo": "Repositório git: {{path}}",
+    "notRepo": "Esta pasta não é um repositório git: abra uma marcada com “git”.",
+    "name": "Nome",
+    "folder": "Nome da nova pasta",
+    "cloneInto": "Será clonado em {{path}}",
+    "submitExisting": "Adicionar projeto",
+    "submitClone": "Clonar",
+    "noServer": "Nenhum servidor está online: inicie um agente para adicionar um projeto."
+  },
+  "files": {
+    "label": "Pastas",
+    "path": "Caminho",
+    "go": "Ir",
+    "breadcrumb": "Pasta atual",
+    "parent": "Pasta acima",
+    "empty": "Nenhuma pasta aqui.",
+    "truncated": "Pastas demais: só as primeiras são exibidas. Digite um caminho para ir além.",
+    "showHidden_one": "Mostrar {{count}} pasta oculta",
+    "showHidden_other": "Mostrar pastas ocultas ({{count}})"
+  },
+  "errors": {
+    "server_offline": "O servidor está offline.",
+    "not_found": "Esta pasta não existe.",
+    "not_a_directory": "Isto não é uma pasta.",
+    "permission_denied": "O agente não tem permissão para ler esta pasta.",
+    "path_exists": "Já existe uma pasta com este nome aqui.",
+    "invalid_path": "Digite um caminho absoluto, começando por /.",
+    "invalid_url": "Digite a URL de um repositório (https://…, ssh://… ou git@host:caminho).",
+    "invalid_name": "Digite um nome de 1 a 100 caracteres, sem barras.",
+    "not_a_repository": "Esta pasta não é um repositório git.",
+    "already_added": "Este repositório já é um projeto.",
+    "git_failed": "O git falhou: {{detail}}",
+    "agent_failed": "O agente não conseguiu fazer isso.",
+    "timeout": "O servidor demorou demais para responder.",
+    "generic": "Algo deu errado ({{message}}).",
+    "name_taken": "Outro servidor já usa este nome.",
+    "invalid_server_name": "Digite um nome de 1 a 64 caracteres."
+  },
+  "addServer": {
+    "title": "Adicionar servidor",
+    "nameHint": "O nome exibido no hinoko, por exemplo web-02. Você pode mudá-lo depois.",
+    "create": "Criar o servidor",
+    "setupTitle": "Instalar o agente em {{name}}",
+    "done": "Concluído"
+  },
+  "setup": {
+    "once": "Copie isto agora: não será exibido de novo, o hinoko não guarda o token.",
+    "onceVpn": "Copie isto agora: não será exibido de novo, o hinoko não guarda nem o token nem a chave privada da VPN.",
+    "vpn": "Conecte o servidor à VPN do hub: salve esta configuração em {{path}}.",
+    "vpnStart": "Depois, ative o túnel (o wireguard-tools precisa estar instalado):",
+    "vpnRestart": "Depois, reinicie o túnel:",
+    "endpointMissing": "HINOKO_VPN_ENDPOINT não está definido no hub: substitua o valor de Endpoint pelo endereço público do hub e a porta UDP.",
+    "build": "No servidor, crie a imagem do agente:",
+    "run": "Inicie o agente com o token dele:",
+    "replace": "No servidor, substitua o contêiner do agente usando o novo token:",
+    "files": "-v /:/host dá ao agente acesso aos arquivos do servidor, para os projetos. Remova-o (junto com HINOKO_HOST_ROOT) se este servidor deve ser apenas monitorado.",
+    "waiting": "Aguardando a conexão do agente…",
+    "connected": "{{name}} está conectado",
+    "open": "Ver o servidor"
   }
 }

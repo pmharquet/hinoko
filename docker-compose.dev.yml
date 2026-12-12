@@ -10,7 +10,9 @@
 # - the hub runs the protocol tests first: they regenerate the TypeScript types
 #   into web/src/api/types (bind mount), which the web container picks up.
 # - web runs Vite with hot module reload on http://localhost:5173.
-# - the agent reports as server "dev" with a token rotated at each start.
+# - the agent reports as server "dev" with a token rotated at each start. Its
+#   "server files" are a volume, with this repository mounted read-only at
+#   /srv/hinoko to try projects on.
 
 services:
   hub:
@@ -46,6 +48,9 @@ services:
     volumes:
       - agent-target:/src/target
       - cargo-registry:/usr/local/cargo/registry
+      # Replaces the host's root of docker-compose.yml.
+      - dev-host:/host
+      - ./:/host/srv/hinoko:ro
     develop:
       watch:
         - { path: ./Cargo.lock, action: rebuild }
@@ -76,3 +81,4 @@ volumes:
   hub-target:
   agent-target:
   cargo-registry:
+  dev-host:

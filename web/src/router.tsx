@@ -1,11 +1,14 @@
 import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
-import { useServers } from './api/hub'
 import { AuthGate } from './components/AuthGate'
 import { ALL_NAV_ITEMS } from './components/nav'
 import { OverviewPage } from './pages/OverviewPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
 import { ProfilePage } from './pages/ProfilePage'
+import { ProjectPage } from './pages/ProjectPage'
+import { ProjectsPage } from './pages/ProjectsPage'
+import { ServerPage } from './pages/ServerPage'
+import { ServersPage } from './pages/ServersPage'
 
 const rootRoute = createRootRoute({ component: AuthGate })
 
@@ -21,30 +24,57 @@ const profileRoute = createRoute({
   component: ProfilePage,
 })
 
+const serversRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'serveurs',
+  component: ServersPage,
+})
+
+const serverRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'serveurs/$serverId',
+  component: function ServerRoute() {
+    const { serverId } = serverRoute.useParams()
+    return <ServerPage key={serverId} id={serverId} />
+  },
+})
+
+const projectsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'projets',
+  component: ProjectsPage,
+})
+
+const projectRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'projets/$projectId',
+  component: function ProjectRoute() {
+    const { projectId } = projectRoute.useParams()
+    return <ProjectPage key={projectId} id={projectId} />
+  },
+})
+
 const sectionRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '$section',
-  // `?serveur=<id>` selects a server on the servers page (set by the command palette).
-  validateSearch: (search: Record<string, unknown>): { serveur?: string } =>
-    typeof search.serveur === 'string' ? { serveur: search.serveur } : {},
   component: function SectionPage() {
     const { t } = useTranslation()
     const { section } = sectionRoute.useParams()
-    const { serveur } = sectionRoute.useSearch()
-    const { data: servers } = useServers()
     const item = ALL_NAV_ITEMS.find((i) => i.section === section)
-    const selected = section === 'serveurs' ? servers?.find((s) => s.id === serveur) : undefined
-    return (
-      <PlaceholderPage
-        title={item ? t(`nav.${item.key}`) : t('shell.notFound')}
-        detail={selected && t('placeholder.selectedServer', { name: selected.name })}
-      />
-    )
+    return <PlaceholderPage title={item ? t(`nav.${item.key}`) : t('shell.notFound')} />
   },
 })
 
 export const router = createRouter({
-  routeTree: rootRoute.addChildren([overviewRoute, profileRoute, sectionRoute]),
+  routeTree: rootRoute.addChildren([
+    overviewRoute,
+    profileRoute,
+    serversRoute,
+    serverRoute,
+    projectsRoute,
+    projectRoute,
+    sectionRoute,
+  ]),
   defaultPreload: 'intent',
 })
 

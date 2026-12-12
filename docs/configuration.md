@@ -16,6 +16,7 @@ Set them in `.env` (see `.env.example`); Docker Compose passes them to the conta
 | `HINOKO_HUB_URL` | agent | required, e.g. `wss://hinoko.example.com/api/agent` |
 | `HINOKO_AGENT_TOKEN` | agent | required, the server's own token |
 | `HINOKO_SERVER_NAME` | agent | informational (the token names the server) |
+| `HINOKO_HOST_ROOT` | agent | `/`; where the server's root is mounted in the agent's container (`/host` in the compose files), for projects and the file browser |
 | `RUST_LOG` | hub, agent | `info` |
 
 VPN mode ([details](vpn.md)):
@@ -37,6 +38,8 @@ Run the hub's commands through Compose: `docker compose run --rm hub <command>`.
 ### Tokens
 
 Each server has its own token, and the token, not the name the agent reports, identifies the server.
+
+The **Servers** page of the UI issues, renews and removes tokens too; these commands are for a shell on the hub's machine.
 
 | Command | Effect |
 | --- | --- |
