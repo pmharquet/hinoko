@@ -25,6 +25,7 @@ const FLUSH_EVERY: Duration = Duration::from_millis(300);
 /// Runs the command in the project folder; `$1` is the folder, `$2` the command,
 /// so neither needs quoting.
 const SCRIPT: &str = r#"cd -- "$1" && eval "$2""#;
+/// The PATH a login shell starts from, before the server's profile extends it.
 const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
 pub async fn run(
@@ -73,6 +74,11 @@ fn use_chroot(root: &Path) -> bool {
     wanted && root != Path::new("/")
 }
 
+/// The agent's settings and credentials, kept from the commands it runs.
+fn is_secret(name: &str) -> bool {
+    name.starts_with("HINOKO_") || name == "DATABASE_URL"
+}
+
 /// One command, in `chroot` when given; its exit code, none when it was stopped.
 async fn run_one(
     chroot: Option<&Path>,
@@ -80,16 +86,24 @@ async fn run_one(
     command: &str,
     log: &impl Fn(String),
 ) -> Result<Option<i32>, Failure> {
+    // On the server, a login shell builds root's usual environment from a clean one
+    // (its profile adds tools such as ~/.cargo/bin). In the agent's container, the
+    // agent's own environment (toolchains set by the image), less its secrets.
     let mut cmd = if let Some(root) = chroot {
         let mut cmd = Command::new("chroot");
-        cmd.arg(root).arg("/bin/sh");
+        cmd.args([root.as_os_str(), "/bin/sh".as_ref(), "-l".as_ref()]);
+        cmd.env_clear().env("PATH", PATH);
         cmd
     } else {
-        Command::new("/bin/sh")
+        let mut cmd = Command::new("/bin/sh");
+        for (name, _) in std::env::vars_os() {
+            if is_secret(&name.to_string_lossy()) {
+                cmd.env_remove(name);
+            }
+        }
+        cmd
     };
     cmd.args(["-c", SCRIPT, "sh", path, command])
-        .env_clear()
-        .env("PATH", PATH)
         .env("HOME", "/root")
         .env("LANG", "C.UTF-8")
         .env("TERM", "dumb")
@@ -178,6 +192,14 @@ mod tests {
     use std::sync::Mutex;
 
     use super::*;
+
+    #[test]
+    fn keeps_the_agent_s_secrets_from_commands() {
+        assert!(is_secret("HINOKO_TOKEN"));
+        assert!(is_secret("DATABASE_URL"));
+        assert!(!is_secret("CARGO_HOME"));
+        assert!(!is_secret("PATH"));
+    }
 
     #[test]
     fn keeps_split_characters_whole() {

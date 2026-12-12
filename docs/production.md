@@ -128,7 +128,7 @@ The agent fetches each project from its remote every 10 minutes (**Check** does 
 
 Each project has an ordered list of **commands**, edited in the **Deployment** section of its page (prefilled from the detected stack, e.g. `docker compose up -d --build`, until saved). A script of the repository is run like any command (`./deploy.sh`). **Deploy** runs them, and so does switching version with "then deploy" ticked:
 
-- they run one after the other, in the project folder, **as root on the server**: the agent `chroot`s into the server's root it has mounted, so `docker compose` and the rest are the server's own, with its paths. Every hinoko account can edit and run them.
+- they run one after the other, in the project folder, **as root on the server**: the agent `chroot`s into the server's root it has mounted, so `docker compose` and the rest are the server's own, with its paths. They run in a login shell, with root's usual environment (its profile, e.g. `~/.cargo/bin` added by rustup). Every hinoko account can edit and run them.
 - the first command that fails (non-zero exit code, or 30 minutes without finishing) stops the deployment;
 - the output appears live and is kept, with who started it, for the last 20 deployments of the project. One deployment runs at a time per project.
 
