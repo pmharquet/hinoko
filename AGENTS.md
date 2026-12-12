@@ -45,6 +45,11 @@ The agent maintains this list itself; it does not wait to be asked.
 - Never bind-mount a path that compose watch syncs (e.g. the whole checkout into a container that watches `crates/*`); check that `up --watch` prints no "won't be monitored" warning. Why: compose silently stops syncing that path, and agent changes never reached the dev stack.
 - Declare in each crate's own `Cargo.toml` every dependency feature it uses, and check new dependencies with `cargo build -p <crate>`. Why: workspace builds unify features, so CI passed while the dev agent (`cargo run -p hinoko-agent`) failed to build. (#53)
 - Never edit a migration once it is on `dev`: add a new one. Keep migration files LF. Why: sqlx checksums the file bytes, so an edited or CRLF copy makes the hub refuse to start on an existing database.
+- When a protocol type the web imports is added, renamed or removed, update `web/src/api/types/index.ts` by hand (sorted, case-insensitive) and delete the generated file of a removed type. Why: ts-rs writes the type files but neither the index nor the removal of stale files. (#79)
+
+### Messages
+
+- Never end a message key with a plural suffix (`_zero`, `_one`, `_two`, `_few`, `_many`, `_other`) unless it is a plural: map such enum values (e.g. `too_many`) to camelCase keys. Why: i18next and `check:locales` read the suffix as a plural form. (#79)
 
 ### Data
 
