@@ -30,9 +30,10 @@ RUN cargo build --release --bin hinoko-hub --bin hinoko-agent
 # Development images, used by docker-compose.dev.yml: `docker compose watch`
 # syncs source changes in, and cargo's target dir lives in a volume.
 FROM rust:1-slim-trixie AS rust-dev
-# git for the agent's projects (see the `agent` target).
+# git for the agent's projects (see the `agent` target); procps (top, ps) for
+# its terminals, which run in this container on the development stack.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git openssh-client \
+    && apt-get install -y --no-install-recommends git openssh-client procps \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
