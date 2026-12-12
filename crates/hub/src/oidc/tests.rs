@@ -705,21 +705,41 @@ async fn manages_apps(pool: PgPool) {
         .await;
         assert_eq!(res.status, StatusCode::UNAUTHORIZED, "{path}");
     }
-    for wrong in [
-        json!({ "name": " ", "public": false, "redirect_uris": [REDIRECT] }),
-        json!({ "name": "x".repeat(65), "public": false, "redirect_uris": [REDIRECT] }),
-        json!({ "name": "App", "public": false, "redirect_uris": [] }),
-        json!({ "name": "App", "public": false, "redirect_uris": ["javascript:alert(1)"] }),
-        json!({ "name": "App", "public": false, "redirect_uris": ["/callback"] }),
-        json!({ "name": "App", "public": false, "redirect_uris": ["https://app.example.com/#x"] }),
-        json!({ "name": "App", "public": false, "redirect_uris": [REDIRECT], "project_id": Uuid::new_v4() }),
+    for (wrong, error) in [
+        (
+            json!({ "name": " ", "redirect_uris": [REDIRECT] }),
+            "invalid_app_name",
+        ),
+        (
+            json!({ "name": "x".repeat(65), "redirect_uris": [REDIRECT] }),
+            "invalid_app_name",
+        ),
+        (
+            json!({ "name": "App", "redirect_uris": [] }),
+            "invalid_redirect_uri",
+        ),
+        (
+            json!({ "name": "App", "redirect_uris": ["javascript:alert(1)"] }),
+            "invalid_redirect_uri",
+        ),
+        (
+            json!({ "name": "App", "redirect_uris": ["/callback"] }),
+            "invalid_redirect_uri",
+        ),
+        (
+            json!({ "name": "App", "redirect_uris": ["https://app.example.com/#x"] }),
+            "invalid_redirect_uri",
+        ),
+        (
+            json!({ "name": "App", "redirect_uris": [REDIRECT], "project_id": Uuid::new_v4() }),
+            "unknown_project",
+        ),
     ] {
-        let res = send(
-            &hub,
-            api("POST", "/api/oidc/apps", &cookie, Some(wrong.clone())),
-        )
-        .await;
+        let mut body = wrong.clone();
+        body["public"] = json!(false);
+        let res = send(&hub, api("POST", "/api/oidc/apps", &cookie, Some(body))).await;
         assert_eq!(res.status, StatusCode::BAD_REQUEST, "{wrong}");
+        assert_eq!(res.json()["error"], error, "{wrong}");
     }
     let (id, secret) = create_app(
         &hub,

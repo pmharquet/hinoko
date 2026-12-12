@@ -96,14 +96,20 @@ fn uris(list: &[String], at_least_one: bool) -> Result<Vec<String>, ApiError> {
     let mut out: Vec<String> = Vec::new();
     for uri in list.iter().map(|u| u.trim()).filter(|u| !u.is_empty()) {
         if !valid_uri(uri) {
-            return Err(ApiError::code(StatusCode::BAD_REQUEST, "invalid_uri"));
+            return Err(ApiError::code(
+                StatusCode::BAD_REQUEST,
+                "invalid_redirect_uri",
+            ));
         }
         if !out.iter().any(|u| u == uri) {
             out.push(uri.to_owned());
         }
     }
     if (at_least_one && out.is_empty()) || out.len() > MAX_URIS {
-        return Err(ApiError::code(StatusCode::BAD_REQUEST, "invalid_uri"));
+        return Err(ApiError::code(
+            StatusCode::BAD_REQUEST,
+            "invalid_redirect_uri",
+        ));
     }
     Ok(out)
 }
@@ -111,7 +117,7 @@ fn uris(list: &[String], at_least_one: bool) -> Result<Vec<String>, ApiError> {
 fn name(name: &str) -> Result<String, ApiError> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > MAX_NAME_LEN {
-        return Err(ApiError::code(StatusCode::BAD_REQUEST, "invalid_name"));
+        return Err(ApiError::code(StatusCode::BAD_REQUEST, "invalid_app_name"));
     }
     Ok(name.to_owned())
 }
