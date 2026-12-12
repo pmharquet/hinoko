@@ -21,7 +21,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::{
-    db, deployments, projects,
+    activity, db, deployments, projects,
     state::{AgentLink, AppState},
     tokens::{self, Grant},
 };
@@ -71,6 +71,7 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
         tracing::info!(name = %server.name, "agent connected");
         let server = state.with_tunnel(server);
         state.publish(LiveEvent::ServerOnline { server });
+        activity::server_connected(&state, server_id).await;
     }
 
     // The token is re-checked periodically so that a revocation or rotation
@@ -132,6 +133,7 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
     state.detach_agent(server_id, &link);
     state.set_online(server_id, false);
     state.publish(LiveEvent::ServerOffline { server_id });
+    activity::server_disconnected(&state, server_id);
     tracing::info!(%server_id, "agent disconnected");
 }
 

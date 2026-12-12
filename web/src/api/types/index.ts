@@ -1,4 +1,8 @@
 export type { AccountDeletion } from './AccountDeletion'
+export type { ActivityEntry } from './ActivityEntry'
+export type { ActivityKind } from './ActivityKind'
+export type { ActivityPage } from './ActivityPage'
+export type { ActivityUnread } from './ActivityUnread'
 export type { AgentHello } from './AgentHello'
 export type { AuthStatus } from './AuthStatus'
 export type { CertificateInfo } from './CertificateInfo'

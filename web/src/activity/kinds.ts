@@ -1,0 +1,54 @@
+import { CheckCircle2, CircleAlert, Globe, ShieldAlert, FolderMinus, FolderPlus, GitBranch, Pencil, Power, PowerOff, Rocket, Route, ServerCog, type LucideIcon } from 'lucide-react'
+import type { TFunction } from 'i18next'
+import type { ActivityEntry, ActivityKind } from '../api/types'
+import type { Tone } from '../lib/tones'
+
+/** How an entry of the journal looks. */
+interface KindView {
+  icon: LucideIcon
+  tone: Tone
+  /** What follows "server / project" in the entry's second line, from its `details`. */
+  detail?: (entry: ActivityEntry, t: TFunction) => string | undefined
+}
+
+const change = (entry: ActivityEntry) => {
+  const { from, to } = entry.details
+  return from && to ? `${from} → ${to}` : to
+}
+
+/**
+ * Everything the web needs to show an activity kind, in one place. The kind's
+ * title is `activity.kinds.<kind>` in the message files. A new `ActivityKind`
+ * fails to compile until it has its entry here.
+ */
+export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
+  deployment_started: { icon: Rocket, tone: 'encours', detail: (e, t) => (e.details.target ? t('activity.detail.target', { target: e.details.target }) : undefined) },
+  deployment_succeeded: { icon: CheckCircle2, tone: 'ok', detail: (e, t) => (e.details.target ? t('activity.detail.target', { target: e.details.target }) : undefined) },
+  deployment_failed: { icon: CircleAlert, tone: 'panne', detail: (e, t) => (e.details.target ? t('activity.detail.target', { target: e.details.target }) : undefined) },
+  server_added: { icon: ServerCog, tone: 'veille' },
+  server_removed: { icon: ServerCog, tone: 'attention' },
+  server_online: { icon: Power, tone: 'ok' },
+  server_offline: { icon: PowerOff, tone: 'panne' },
+  project_added: { icon: FolderPlus, tone: 'veille', detail: (e) => e.details.path },
+  project_removed: { icon: FolderMinus, tone: 'attention', detail: (e) => e.details.path },
+  project_renamed: { icon: Pencil, tone: 'veille', detail: change },
+  project_version_changed: { icon: GitBranch, tone: 'encours', detail: change },
+  domain_down: { icon: Globe, tone: 'panne', detail: (e) => e.details.domain },
+  domain_up: { icon: Globe, tone: 'ok', detail: (e) => e.details.domain },
+  domain_cert_expiring: { icon: ShieldAlert, tone: 'attention', detail: (e) => e.details.domain },
+  project_track_changed: {
+    icon: Route,
+    tone: 'veille',
+    detail: (e, t) => {
+      const { track } = e.details
+      return track === 'branch' ? t('activity.detail.trackBranch') : track ? t('activity.detail.trackRelease', { pattern: track }) : undefined
+    },
+  },
+}
+
+/** Kinds in the order the filter lists them. */
+export const ACTIVITY_KIND_LIST = Object.keys(ACTIVITY_KINDS) as ActivityKind[]
+
+/** Where the entry happened: "server / project". */
+export const subject = (entry: ActivityEntry) => [entry.server, entry.project].filter(Boolean).join(' / ')
+

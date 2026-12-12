@@ -13,7 +13,8 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
-    agents, auth, db, deployments, domains, live, me, projects, servers, state::AppState, vpn::Vpn,
+    activity, agents, auth, db, deployments, domains, live, me, projects, servers, state::AppState,
+    vpn::Vpn,
 };
 
 /// Everything but `/auth/*` and `/agent` requires a session.
@@ -22,6 +23,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/servers/{id}/metrics", get(get_metrics))
         .route("/live", get(live::connect))
         .route("/vpn", get(vpn_status))
+        .merge(activity::router())
         .merge(me::router())
         .merge(projects::router())
         .merge(deployments::router())

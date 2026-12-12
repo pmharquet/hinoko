@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
+import { activityRecorded } from './activity'
 import { authKey, HttpError } from './auth'
 import { deploymentLogKey, upsertDeployment } from './deployments'
 import { domainsKey, upsertDomain } from './domains'
@@ -89,6 +90,8 @@ export function useLiveUpdates(enabled: boolean) {
           queryClient.setQueryData<ServerSummary[]>(serversKey, (servers) => servers?.filter((s) => s.id !== event.server_id))
           queryClient.setQueryData<ProjectSummary[]>(projectsKey, (projects) => projects?.filter((p) => p.server_id !== event.server_id))
           void queryClient.invalidateQueries({ queryKey: domainsKey })
+        } else if (event.type === 'activity') {
+          activityRecorded(queryClient)
         } else {
           // A server came online: maybe a pending one, connecting for the first time.
           void queryClient.invalidateQueries({ queryKey: serversKey })

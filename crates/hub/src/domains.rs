@@ -14,12 +14,16 @@ use axum::{
     routing::{get, post, put},
 };
 use chrono::{DateTime, Utc};
-use hinoko_protocol::{DomainCheck, DomainSummary, LiveEvent, NewDomain, ServerNetwork};
+use hinoko_protocol::{
+    ActivityKind, DomainCheck, DomainProblem, DomainStatus, DomainSummary, LiveEvent, NewDomain,
+    ServerNetwork,
+};
 use sqlx::{FromRow, PgPool};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::{
+    activity::{self, Entry},
     api::ApiError,
     domain_check::{self, evaluate, normalize_hostname},
     state::AppState,
@@ -136,14 +140,39 @@ async fn run_check(
     server_id: Uuid,
 ) -> Result<DomainSummary, ApiError> {
     let addresses = server_addresses(state, server_id).await;
+    let before = get_domain(&state.db, id).await?;
     let result = domain_check::check(hostname, &addresses).await;
     let domain = save_check(&state.db, id, &result)
         .await?
         .ok_or_else(ApiError::not_found)?;
+    for kind in transitions(before.as_ref(), &domain) {
+        let entry = Entry::new(kind)
+            .server(server_id)
+            .project(domain.project_id)
+            .detail("domain", hostname);
+        activity::record(state, entry).await;
+    }
     state.publish(LiveEvent::DomainUpdated {
         domain: domain.clone(),
     });
     Ok(domain)
+}
+
+/// What a check changed that the journal tells: a domain going down or coming
+/// back, a certificate getting close to its expiry; each once, when it starts.
+fn transitions(before: Option<&DomainSummary>, after: &DomainSummary) -> Vec<ActivityKind> {
+    let was_down = before.is_some_and(|b| b.status == DomainStatus::Down);
+    let had_expiring = before.is_some_and(|b| b.problems.contains(&DomainProblem::CertExpiring));
+    let mut kinds = Vec::new();
+    if after.status == DomainStatus::Down && !was_down {
+        kinds.push(ActivityKind::DomainDown);
+    } else if was_down && after.status != DomainStatus::Down {
+        kinds.push(ActivityKind::DomainUp);
+    }
+    if after.problems.contains(&DomainProblem::CertExpiring) && !had_expiring {
+        kinds.push(ActivityKind::DomainCertExpiring);
+    }
+    kinds
 }
 
 /// What the hub knows of a server's addresses: the one its agent said at
@@ -409,7 +438,7 @@ async fn publish_project(state: &AppState, project_id: Uuid) -> sqlx::Result<()>
 
 #[cfg(test)]
 mod tests {
-    use hinoko_protocol::{DomainStatus, HttpsCheck, NetInterface, NetworkFacts};
+    use hinoko_protocol::{HttpsCheck, NetInterface, NetworkFacts};
 
     use super::*;
     use crate::projects::tests::server;
@@ -590,5 +619,49 @@ mod tests {
 
     fn check_like(saved: &DomainSummary) -> DomainCheck {
         saved.check.clone().unwrap()
+    }
+
+    fn summary(status: DomainStatus, problems: Vec<DomainProblem>) -> DomainSummary {
+        DomainSummary {
+            id: Uuid::new_v4(),
+            project_id: Uuid::new_v4(),
+            hostname: "example.com".into(),
+            primary: true,
+            created_at: Utc::now(),
+            status,
+            problems,
+            check: None,
+        }
+    }
+
+    #[test]
+    fn tells_each_transition_once() {
+        let ok = summary(DomainStatus::Ok, vec![]);
+        let down = summary(DomainStatus::Down, vec![DomainProblem::ConnectFailed]);
+        let expiring = summary(DomainStatus::Attention, vec![DomainProblem::CertExpiring]);
+        let pending = summary(DomainStatus::Pending, vec![]);
+
+        assert_eq!(transitions(Some(&ok), &down), [ActivityKind::DomainDown]);
+        assert_eq!(
+            transitions(Some(&pending), &down),
+            [ActivityKind::DomainDown]
+        );
+        assert!(transitions(Some(&down), &down).is_empty(), "still down");
+        assert_eq!(transitions(Some(&down), &ok), [ActivityKind::DomainUp]);
+        assert!(transitions(Some(&ok), &ok).is_empty());
+        assert!(
+            transitions(Some(&pending), &ok).is_empty(),
+            "first check, all well"
+        );
+
+        assert_eq!(
+            transitions(Some(&ok), &expiring),
+            [ActivityKind::DomainCertExpiring]
+        );
+        assert!(transitions(Some(&expiring), &expiring).is_empty());
+        assert_eq!(
+            transitions(Some(&down), &expiring),
+            [ActivityKind::DomainUp, ActivityKind::DomainCertExpiring]
+        );
     }
 }

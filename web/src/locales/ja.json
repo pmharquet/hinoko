@@ -94,6 +94,16 @@
       "restart": "コンテナを再起動",
       "ssh": "SSH ターミナルを開く",
       "backup": "バックアップを実行"
+    },
+    "reasons": {
+      "notReady": "プロジェクトの準備ができていません",
+      "serverOffline": "サーバーがオフライン",
+      "noCommands": "デプロイコマンドがありません",
+      "running": "デプロイ実行中"
+    },
+    "pick": {
+      "project": "プロジェクトを検索…",
+      "server": "サーバーを検索…"
     }
   },
   "placeholder": {
@@ -125,7 +135,42 @@
   "activity": {
     "title": "最近のアクティビティ",
     "empty": "まだアクティビティはありません。",
-    "soon": "デプロイ、バックアップ、再起動の履歴がここに表示されます（近日公開）。"
+    "emptyFiltered": "条件に一致するアクティビティはありません。",
+    "viewAll": "すべて表示",
+    "loadMore": "さらに読み込む",
+    "markAllRead": "すべて既読にする",
+    "unread": "新着",
+    "bellUnread_other": "通知、未読 {{count}} 件",
+    "filters": {
+      "server": "サーバー",
+      "project": "プロジェクト",
+      "kind": "イベント",
+      "allServers": "すべてのサーバー",
+      "allProjects": "すべてのプロジェクト",
+      "allKinds": "すべてのイベント"
+    },
+    "kinds": {
+      "deployment_started": "デプロイを開始",
+      "deployment_succeeded": "デプロイに成功",
+      "deployment_failed": "デプロイに失敗",
+      "server_added": "サーバーを追加",
+      "server_removed": "サーバーを削除",
+      "server_online": "サーバーがオンライン",
+      "server_offline": "サーバーがオフライン",
+      "project_added": "プロジェクトを追加",
+      "project_removed": "プロジェクトを削除",
+      "project_renamed": "プロジェクト名を変更",
+      "project_version_changed": "バージョンを切り替え",
+      "project_track_changed": "追跡設定を変更",
+      "domain_down": "ドメインが停止",
+      "domain_up": "ドメインが復旧",
+      "domain_cert_expiring": "証明書の期限が間近"
+    },
+    "detail": {
+      "target": "{{target}} へ",
+      "trackBranch": "ブランチを追跡",
+      "trackRelease": "リリース {{pattern}} を追跡"
+    }
   },
   "projects": {
     "title": "プロジェクト",
