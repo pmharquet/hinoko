@@ -113,7 +113,7 @@ The agent does the work on its server, through the host's root mounted at `/host
 
 Removing a project only stops hinoko from following it: its files stay on the server.
 
-The **hinoko** project is there from the start: the agent of the hinoko machine finds the folder hinoko runs from (the Compose project of its own container, through the Docker socket of the mounted root; set `HINOKO_INSTALL_DIR` on the agent to name it yourself) and the hub follows it, on stable releases (`v*`). It can be renamed or switched to a branch, not removed. If hinoko moves to another folder, the new one takes its place and the old one becomes a plain project.
+The **hinoko** project is there from the start: the agent of the hinoko machine finds the folder hinoko runs from (the Compose project of its own container, through the Docker socket of the mounted root; set `HINOKO_INSTALL_DIR` on the agent to name it yourself) and the hub follows it, on stable releases (`v*`). It can be renamed or switched to a branch, not removed. If hinoko moves to another folder, the new one takes its place and the old one becomes a plain project. Only the agent of this hub's own install counts: it writes a random key to the `local` volume it shares with the hub (`HINOKO_LOCAL_KEY_FILE`) and sends it when it connects, so an agent on another machine where hinoko is installed too never takes the hinoko project's place; its hinoko folder can be added as a plain project.
 
 ### Versions
 
