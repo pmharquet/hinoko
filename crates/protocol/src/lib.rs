@@ -29,6 +29,10 @@ pub struct AgentHello {
     #[ts(type = "number")]
     pub disk_total: u64,
     pub agent_version: String,
+    /// The hinoko checkout on this server, when the agent runs from it: the
+    /// hub follows it as the built-in hinoko project.
+    #[serde(default)]
+    pub install_dir: Option<String>,
 }
 
 /// One measurement of a server's resources.
@@ -312,6 +316,8 @@ pub struct ProjectSummary {
     pub checked_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub track: ProjectTrack,
+    /// hinoko's own checkout, added by hinoko: it cannot be removed.
+    pub builtin: bool,
 }
 
 /// Body of `PATCH /api/projects/{id}`: a new display name. The folder on the

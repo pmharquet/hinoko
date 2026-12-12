@@ -26,4 +26,8 @@ repo: RepoInfo | null,
 /**
  * When the agent last reported on the project.
  */
-checked_at: string | null, created_at: string, track: ProjectTrack, };
+checked_at: string | null, created_at: string, track: ProjectTrack, 
+/**
+ * hinoko's own checkout, added by hinoko: it cannot be removed.
+ */
+builtin: boolean, };

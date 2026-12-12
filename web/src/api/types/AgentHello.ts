@@ -7,4 +7,9 @@ export type AgentHello = {
 /**
  * Stable, human-chosen server name (unique per hub).
  */
-name: string, hostname: string, os: string, ip: string | null, cpu_cores: number, memory_total: number, disk_total: number, agent_version: string, };
+name: string, hostname: string, os: string, ip: string | null, cpu_cores: number, memory_total: number, disk_total: number, agent_version: string, 
+/**
+ * The hinoko checkout on this server, when the agent runs from it: the
+ * hub follows it as the built-in hinoko project.
+ */
+install_dir: string | null, };
