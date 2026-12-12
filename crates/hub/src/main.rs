@@ -60,6 +60,7 @@ async fn main() -> anyhow::Result<()> {
     let trust_proxy = env_flag("HINOKO_TRUST_PROXY")?;
     let web_dir = PathBuf::from(env::var("HINOKO_WEB_DIR").unwrap_or_else(|_| "web/dist".into()));
     let vpn_config = vpn::Config::from_env(bind.port())?;
+    let public_url = parse_public_url(&env::var("HINOKO_PUBLIC_URL").unwrap_or_default())?;
 
     let pool = PgPoolOptions::new()
         .max_connections(10)
@@ -109,6 +110,7 @@ async fn main() -> anyhow::Result<()> {
     let state = AppState::new(pool, secure_cookie)
         .with_vpn(vpn)
         .with_trust_proxy(trust_proxy)
+        .with_public_url(public_url)
         .with_local_key_file(
             std::env::var_os("HINOKO_LOCAL_KEY_FILE")
                 .filter(|f| !f.is_empty())
@@ -158,6 +160,32 @@ pub(crate) fn parse_flag(name: &str, value: &str) -> anyhow::Result<bool> {
         "1" | "true" => Ok(true),
         other => bail!("{name} must be true or false, got {other:?}"),
     }
+}
+
+/// `HINOKO_PUBLIC_URL`, the hub's public base URL: `http` or `https`, a host
+/// and an optional port, nothing else. Empty is none.
+pub(crate) fn parse_public_url(value: &str) -> anyhow::Result<Option<url::Url>> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Ok(None);
+    }
+    let url = url::Url::parse(value)
+        .with_context(|| format!("HINOKO_PUBLIC_URL is not a valid URL: {value:?}"))?;
+    if !matches!(url.scheme(), "http" | "https")
+        || url.host().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.path() != "/"
+        || value.ends_with('/')
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        bail!(
+            "HINOKO_PUBLIC_URL must be the hub's base URL, such as https://hinoko.example.com \
+             (scheme, host and port only, no trailing slash), got {value:?}"
+        );
+    }
+    Ok(Some(url))
 }
 
 async fn prune_expired(state: AppState) {
@@ -210,5 +238,35 @@ async fn shutdown_signal() {
     tokio::select! {
         () = ctrl_c => {},
         () = terminate => {},
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_public_url;
+
+    #[test]
+    fn reads_the_public_url() {
+        assert!(parse_public_url("").unwrap().is_none());
+        assert!(parse_public_url("  ").unwrap().is_none());
+        let url = parse_public_url("https://hinoko.example.com")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            url.origin().ascii_serialization(),
+            "https://hinoko.example.com"
+        );
+        let url = parse_public_url("http://10.73.0.1:8080").unwrap().unwrap();
+        assert_eq!(url.origin().ascii_serialization(), "http://10.73.0.1:8080");
+        for wrong in [
+            "hinoko.example.com",
+            "ftp://hinoko.example.com",
+            "https://hinoko.example.com/",
+            "https://hinoko.example.com/hinoko",
+            "https://hinoko.example.com?a=b",
+            "https://user:pass@hinoko.example.com",
+        ] {
+            assert!(parse_public_url(wrong).is_err(), "{wrong}");
+        }
     }
 }
