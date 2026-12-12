@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { ChevronRight, GripVertical, Plus, Rocket, Tag, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Trans, useTranslation } from 'react-i18next'
 import { useDeploymentLog, useDeployments, useStartDeployment } from '../api/deployments'
 import { useSetCommands } from '../api/projects'
@@ -70,17 +71,18 @@ function Commands({ project, server }: { project: ProjectSummary; server: Server
     update(next)
   }
 
-  // Dragging by the handle: the row follows the pointer, a line shows where it will land, and it moves there when released.
+  // Dragging by the handle: the row stays faded in place, a copy follows the pointer anywhere, a line shows where it will land,
+  // and it moves there when released.
   const list = useRef<HTMLOListElement>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
-  const dragTo = (y: number) => {
+  const dragTo = (x: number, y: number) => {
     if (!drag || !list.current) return
     // Its place once dropped: the rows whose middle is above the pointer.
     const to = [...list.current.children].filter((item, i) => {
       const box = item.getBoundingClientRect()
       return i !== drag.from && box.top + box.height / 2 < y
     }).length
-    setDrag({ ...drag, y, to })
+    setDrag({ ...drag, x, y, to })
   }
   const drop = () => {
     if (drag) move(drag.from, drag.to)
@@ -111,11 +113,7 @@ function Commands({ project, server }: { project: ProjectSummary; server: Server
       {project.builtin && <p className="text-[11.5px] text-muted">{t('deploy.selfUpdateHelp')}</p>}
       <ol ref={list} className="flex flex-col gap-2">
         {rows.map((row, i) => (
-          <li
-            key={row.id}
-            style={drag?.from === i ? { transform: `translateY(${drag.y - drag.startY}px)` } : undefined}
-            className={`relative flex items-center gap-1 rounded-md ${drag?.from === i ? 'z-10 bg-panel opacity-90 shadow-[0_0_0_1px_var(--color-line),0_8px_24px_rgba(0,0,0,0.45)]' : ''}`}
-          >
+          <li key={row.id} className={`relative flex items-center gap-1 rounded-md transition-opacity ${drag?.from === i ? 'opacity-35' : ''}`}>
             {gap === i && <DropLine edge="top" />}
             {gap === rows.length && i === rows.length - 1 && <DropLine edge="bottom" />}
             <button
@@ -127,10 +125,12 @@ function Commands({ project, server }: { project: ProjectSummary; server: Server
               className={`grid h-7 w-5 shrink-0 touch-none place-items-center rounded text-muted transition-colors hover:text-fg disabled:invisible ${drag?.from === i ? 'cursor-grabbing text-fg' : 'cursor-grab'}`}
               onPointerDown={(e) => {
                 if (e.button !== 0) return
+                e.preventDefault()
                 e.currentTarget.setPointerCapture(e.pointerId)
-                setDrag({ from: i, to: i, startY: e.clientY, y: e.clientY })
+                const box = e.currentTarget.closest('li')!.getBoundingClientRect()
+                setDrag({ from: i, to: i, x: e.clientX, y: e.clientY, dx: e.clientX - box.left, dy: e.clientY - box.top, width: box.width })
               }}
-              onPointerMove={(e) => dragTo(e.clientY)}
+              onPointerMove={(e) => dragTo(e.clientX, e.clientY)}
               onPointerUp={drop}
               onPointerCancel={() => setDrag(null)}
               onKeyDown={(e) => {
@@ -166,6 +166,7 @@ function Commands({ project, server }: { project: ProjectSummary; server: Server
           </li>
         ))}
       </ol>
+      {drag && <DragGhost drag={drag} text={rows[drag.from].text} placeholder={t('deploy.commandPlaceholder')} />}
       <button type="button" className="flex items-center gap-2 self-start text-[12px] text-muted hover:text-fg" onClick={() => update([...rows, ...toRows([''])])}>
         <Plus className="size-[13px]" />
         {t('deploy.addCommand')}
@@ -196,14 +197,39 @@ function Commands({ project, server }: { project: ProjectSummary; server: Server
 interface Drag {
   from: number
   to: number
-  startY: number
+  /** The pointer, and where it grabbed the row. */
+  x: number
   y: number
+  dx: number
+  dy: number
+  width: number
+}
+
+/** The copy of the dragged row under the pointer, above the whole page so it can go anywhere. */
+function DragGhost({ drag, text, placeholder }: { drag: Drag; text: string; placeholder: string }) {
+  return createPortal(
+    <div
+      aria-hidden="true"
+      style={{ left: drag.x - drag.dx, top: drag.y - drag.dy, width: drag.width }}
+      className="pointer-events-none fixed z-50 flex cursor-grabbing items-center gap-1 rounded-md border border-line bg-panel py-[3px] pr-2 shadow-[0_10px_30px_rgba(0,0,0,0.55)]"
+    >
+      <span className="grid h-7 w-5 shrink-0 place-items-center text-fg">
+        <GripVertical className="size-[14px]" />
+      </span>
+      <span className="w-4 shrink-0 text-right font-mono text-[11px] text-muted">{drag.from + 1}</span>
+      <span className={`ml-2 min-w-0 flex-1 truncate font-mono text-[12px] ${text ? 'text-fg' : 'text-muted'}`}>{text || placeholder}</span>
+    </div>,
+    document.body,
+  )
 }
 
 /** Where a dragged row will land, in the gap above or below a row. */
 function DropLine({ edge }: { edge: 'top' | 'bottom' }) {
   return (
-    <span aria-hidden="true" className={`pointer-events-none absolute inset-x-0 z-20 h-[2px] rounded-full bg-braise ${edge === 'top' ? '-top-[5px]' : '-bottom-[5px]'}`} />
+    <span
+      aria-hidden="true"
+      className={`pointer-events-none absolute inset-x-0 z-20 h-[2px] rounded-full bg-braise ${edge === 'top' ? '-top-[5px]' : '-bottom-[5px]'}`}
+    />
   )
 }
 
