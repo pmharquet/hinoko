@@ -236,6 +236,14 @@ pub struct ProjectSummary {
     pub created_at: DateTime<Utc>,
 }
 
+/// Body of `PATCH /api/projects/{id}`: a new display name. The folder on the
+/// server keeps its name.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct RenameProject {
+    pub name: String,
+}
+
 /// Body of `POST /api/projects`: a repository already on the server.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
