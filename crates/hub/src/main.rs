@@ -4,6 +4,7 @@ mod activity;
 mod agents;
 mod api;
 mod auth;
+mod backups;
 mod cli;
 mod containers;
 mod db;
@@ -83,6 +84,10 @@ async fn main() -> anyhow::Result<()> {
         None => {}
     }
 
+    // Only when serving: a CLI command run beside a live hub must not end its backups.
+    backups::interrupt_running(&pool)
+        .await
+        .context("cannot close interrupted backups")?;
     match projects::fail_interrupted_clones(&pool).await {
         Ok(n) if n > 0 => tracing::warn!(
             projects = n,
@@ -109,6 +114,7 @@ async fn main() -> anyhow::Result<()> {
                 .map(std::path::PathBuf::from),
         );
     tokio::spawn(prune_expired(state.clone()));
+    tokio::spawn(backups::run_scheduler(state.clone()));
     tokio::spawn(domains::run_checks(state.clone()));
 
     let spa = ServeDir::new(&web_dir).fallback(ServeFile::new(web_dir.join("index.html")));

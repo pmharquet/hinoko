@@ -22,6 +22,7 @@ use crate::{
     activity::{self, Entry},
     api::ApiError,
     auth::CurrentUser,
+    backups,
     projects::{self, connected},
     state::{AppState, RequestError},
 };
@@ -71,6 +72,9 @@ async fn start(
         return Err(ApiError::code(StatusCode::BAD_REQUEST, "nothing_to_deploy"));
     }
     connected(&state, project.server_id)?;
+    if backups::restoring(&state.db, project.id).await? {
+        return Err(ApiError::code(StatusCode::CONFLICT, "restore_running"));
+    }
     let target = body.target.as_ref().map(|t| match t {
         CheckoutTarget::Branch { name } | CheckoutTarget::Tag { name } => name.clone(),
     });
@@ -304,6 +308,16 @@ pub async fn append(state: &AppState, server_id: Uuid, deployment: Uuid, text: &
     }
 }
 
+/// Whether a deployment of the project is running.
+pub async fn running(db: &PgPool, project_id: Uuid) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM deployments WHERE project_id = $1 AND status = 'running')",
+    )
+    .bind(project_id)
+    .fetch_one(db)
+    .await
+}
+
 /// Marks the deployments that were running when the hub stopped as failed.
 pub async fn interrupt_running(db: &PgPool) -> sqlx::Result<()> {
     sqlx::query(
@@ -348,11 +362,11 @@ impl DeploymentRow {
 }
 
 /// A snake_case enum from its stored name.
-fn parse<T: serde::de::DeserializeOwned>(name: &str) -> Option<T> {
+pub(crate) fn parse<T: serde::de::DeserializeOwned>(name: &str) -> Option<T> {
     serde_json::from_value(serde_json::Value::String(name.to_owned())).ok()
 }
 
-fn name<T: serde::Serialize>(value: &T) -> String {
+pub(crate) fn name<T: serde::Serialize>(value: &T) -> String {
     serde_json::to_value(value)
         .ok()
         .and_then(|v| v.as_str().map(str::to_owned))

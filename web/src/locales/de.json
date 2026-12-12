@@ -103,7 +103,8 @@
       "noCommands": "Keine Deployment-Befehle",
       "running": "Deployment läuft",
       "checking": "Wird geprüft…",
-      "noContainers": "Keine Container"
+      "noContainers": "Keine Container",
+      "backupRunning": "Backup läuft"
     },
     "pick": {
       "project": "Projekt suchen…",
@@ -181,7 +182,11 @@
       "container_started": "Container gestartet",
       "container_stopped": "Container gestoppt",
       "container_restarted": "Container neu gestartet",
-      "container_auto_restarted": "Container automatisch neu gestartet"
+      "container_auto_restarted": "Container automatisch neu gestartet",
+      "backup_succeeded": "Backup abgeschlossen",
+      "backup_failed": "Backup fehlgeschlagen",
+      "backup_restored": "Backup wiederhergestellt",
+      "backup_restore_failed": "Wiederherstellung fehlgeschlagen"
     },
     "detail": {
       "target": "auf {{target}}",
@@ -490,7 +495,12 @@
     "docker_failed": "Docker hat abgelehnt: {{detail}}",
     "container_not_found": "Diesen Container gibt es nicht (mehr).",
     "no_containers": "Dieses Projekt hat keine Container zum Neustarten.",
-    "too_many_logs": "Auf diesem Server werden zu viele Logs verfolgt: Schließe eines und versuche es erneut."
+    "too_many_logs": "Auf diesem Server werden zu viele Logs verfolgt: Schließe eines und versuche es erneut.",
+    "backup_running": "Für dieses Projekt läuft bereits ein Backup oder eine Wiederherstellung.",
+    "backup_unavailable": "Dieses Backup kann nicht wiederhergestellt werden: Es ist fehlgeschlagen oder sein Archiv existiert nicht mehr.",
+    "confirmation_mismatch": "Der eingegebene Name stimmt nicht mit dem des Projekts überein.",
+    "invalid_schedule": "Wähle eine Uhrzeit, einen Tag und zwischen 1 und 100 zu behaltende Backups.",
+    "restore_running": "Für dieses Projekt läuft eine Wiederherstellung: Warte, bis sie abgeschlossen ist."
   },
   "addServer": {
     "title": "Server hinzufügen",
@@ -812,6 +822,109 @@
       "failed": "Log unterbrochen",
       "disconnected": "Verbindung verloren",
       "signed_out": "Sitzung beendet"
+    }
+  },
+  "backups": {
+    "title": "Backups",
+    "backUpNow": "Jetzt sichern",
+    "backUp": "Sichern",
+    "running": "Backup läuft…",
+    "history": "Verlauf",
+    "none": "Noch kein Backup.",
+    "noProjects": "Noch kein Projekt: Füge eins hinzu, um es zu sichern.",
+    "runningCount_one": "{{count}} läuft",
+    "runningCount_other": "{{count}} laufen",
+    "total_one": "{{count}} Backup, {{size}}",
+    "total_other": "{{count}} Backups, {{size}}",
+    "last": "letztes {{ago}}",
+    "restore": "Wiederherstellen",
+    "delete": "Löschen",
+    "restored": "{{ago}} von {{user}} wiederhergestellt",
+    "restoreFailed": "Wiederherstellung fehlgeschlagen: {{reason}}",
+    "progress": "{{done}} von {{total}}",
+    "confirmTitle": "{{name}} sichern?",
+    "confirmBody": "hinoko archiviert den Ordner <code>{{path}}</code> auf <b>{{server}}</b>, samt den Docker-Volumes seines Compose-Projekts, wenn Docker erreichbar ist.",
+    "confirmBuiltin": "hinoko archiviert den Ordner <code>{{path}}</code> auf <b>{{server}}</b>. Das ist hinokos eigenes Projekt: Seine Volumes mit der Datenbank des Hubs werden ausgelassen.",
+    "confirmWhere": "Das Archiv bleibt auf dem Server, in <code>/var/backups/hinoko</code>, sofern nicht anders konfiguriert. Ein Download über den Browser ist noch nicht möglich.",
+    "restoreTitle": "{{name}} wiederherstellen?",
+    "restoreBody": "Der Ordner <code>{{path}}</code> auf <b>{{server}}</b> wird durch sein Backup vom {{date}} ersetzt. Alle Änderungen seitdem gehen verloren.",
+    "restoreVolumes": "Diese Docker-Volumes werden ebenfalls ersetzt: <code>{{volumes}}</code>.",
+    "restoreContainers": "Die Container des Projekts werden angehalten, während die Dateien ersetzt werden, und danach wieder gestartet.",
+    "restoreConfirm": "Gib zur Bestätigung <b>{{name}}</b> ein.",
+    "deleteTitle": "Dieses Backup löschen?",
+    "deleteBody": "Das Archiv vom {{date}} ({{size}}) wird von <b>{{server}}</b> gelöscht. Das lässt sich nicht rückgängig machen.",
+    "deleteFailedBody": "Dieses fehlgeschlagene Backup wird aus dem Verlauf entfernt.",
+    "status": {
+      "running": "Sicherung läuft",
+      "restoring": "Wiederherstellung",
+      "succeeded": "Abgeschlossen",
+      "failed": "Fehlgeschlagen"
+    },
+    "trigger": {
+      "manual": "Manuell",
+      "scheduled": "Geplant"
+    },
+    "content": {
+      "folder": "Ordner",
+      "withVolumes_one": "Ordner und {{count}} Volume",
+      "withVolumes_other": "Ordner und {{count}} Volumes"
+    },
+    "folderOnly": {
+      "no_docker": "Nur Ordner: Docker ist auf dem Server nicht erreichbar",
+      "own_stack": "Nur Ordner: hinokos eigene Volumes werden ausgelassen",
+      "compose_failed": "Nur Ordner: Die Compose-Datei konnte nicht gelesen werden"
+    },
+    "error": {
+      "server_offline": "Der Server ist offline gegangen.",
+      "timed_out": "Hat zu lange gedauert.",
+      "interrupted": "Durch einen Neustart von hinoko unterbrochen.",
+      "agent_failed": "Der Agent konnte es nicht abschließen."
+    },
+    "blocked": {
+      "notReady": "Das Projekt ist nicht auf seinem Server.",
+      "serverOffline": "Der Server ist offline.",
+      "backupRunning": "Ein Backup oder eine Wiederherstellung dieses Projekts läuft."
+    },
+    "step": {
+      "starting": "Wird gestartet…",
+      "restoreStarting": "Wiederherstellung wird gestartet…",
+      "backup": {
+        "folder": "Ordner wird archiviert",
+        "volumes": "Volumes werden archiviert",
+        "stopping": "Container werden angehalten",
+        "replacing": "Dateien werden ersetzt",
+        "starting": "Container werden gestartet"
+      },
+      "restore": {
+        "folder": "Ordner wird entpackt",
+        "volumes": "Volumes werden entpackt",
+        "stopping": "Container werden angehalten",
+        "replacing": "Dateien werden ersetzt",
+        "starting": "Container werden gestartet"
+      }
+    },
+    "frequency": {
+      "off": "Aus",
+      "daily": "Täglich",
+      "weekly": "Wöchentlich"
+    },
+    "schedule": {
+      "frequency": "Automatische Backups",
+      "day": "Tag",
+      "time": "Uhrzeit",
+      "keep": "Behalten",
+      "save": "Zeitplan speichern",
+      "offHelp": "Backups entstehen nur von Hand und bleiben, bis du sie löschst.",
+      "help_one": "Uhrzeiten in deiner Zeitzone ({{zone}}). Nur das letzte geplante Backup wird behalten; manuelle bleiben, bis du sie löschst.",
+      "help_other": "Uhrzeiten in deiner Zeitzone ({{zone}}). Die letzten {{count}} geplanten Backups werden behalten, ältere gelöscht; manuelle bleiben, bis du sie löschst.",
+      "next": "Nächstes: {{date}}."
+    },
+    "summary": {
+      "off": "Nur manuelle Backups",
+      "daily_one": "Täglich um {{time}}, behält das letzte",
+      "daily_other": "Täglich um {{time}}, behält die letzten {{count}}",
+      "weekly_one": "Jeden {{day}} um {{time}}, behält das letzte",
+      "weekly_other": "Jeden {{day}} um {{time}}, behält die letzten {{count}}"
     }
   }
 }

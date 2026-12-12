@@ -11,5 +11,7 @@
  * - containers: `container` (names, comma-separated, when a whole project is
  *   restarted); `ContainerAutoRestarted` adds `count`, the restarts it tells of;
  * - domain kinds: `domain` (the host name).
+ * - backups: `size` in bytes on success, `trigger` (`manual` or `scheduled`),
+ *   `error` on failure.
  */
-export type ActivityKind = "deployment_started" | "deployment_succeeded" | "deployment_failed" | "server_added" | "server_removed" | "server_online" | "server_offline" | "project_added" | "project_removed" | "project_renamed" | "project_version_changed" | "project_track_changed" | "domain_down" | "domain_up" | "domain_cert_expiring" | "session_revoked" | "sign_ins_throttled" | "member_added" | "member_removed" | "workspace_renamed" | "terminal_opened" | "container_started" | "container_stopped" | "container_restarted" | "container_auto_restarted";
+export type ActivityKind = "deployment_started" | "deployment_succeeded" | "deployment_failed" | "server_added" | "server_removed" | "server_online" | "server_offline" | "project_added" | "project_removed" | "project_renamed" | "project_version_changed" | "project_track_changed" | "domain_down" | "domain_up" | "domain_cert_expiring" | "session_revoked" | "sign_ins_throttled" | "member_added" | "member_removed" | "workspace_renamed" | "terminal_opened" | "container_started" | "container_stopped" | "container_restarted" | "container_auto_restarted" | "backup_succeeded" | "backup_failed" | "backup_restored" | "backup_restore_failed";

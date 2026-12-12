@@ -1,7 +1,8 @@
 import type { useNavigate } from '@tanstack/react-router'
 import { Database, type LucideIcon, Power, Rocket, SquareTerminal } from 'lucide-react'
-import type { DeploymentSummary, ProjectSummary, ServerSummary } from '../api/types'
+import type { BackupSummary, DeploymentSummary, ProjectSummary, ServerSummary } from '../api/types'
 import { openTerminal } from '../terminal/openTerminal'
+import { backupBlock, isRunning } from './backup'
 import { deployBlock } from './deploy'
 
 /**
@@ -35,6 +36,8 @@ export interface PaletteContext {
   servers: ServerSummary[]
   /** The latest deployments across projects. */
   deployments: DeploymentSummary[]
+  /** Every project's backups. */
+  backups: BackupSummary[]
   /** How many containers each project has, by id; only loaded for actions that `need` it, undefined until known. */
   containers?: Record<string, number>
 }
@@ -42,7 +45,7 @@ export interface PaletteContext {
 export type Navigate = ReturnType<typeof useNavigate>
 
 /** Key of a reason under `palette.reasons`. */
-export type Reason = 'notReady' | 'serverOffline' | 'noCommands' | 'running' | 'checking' | 'noContainers'
+export type Reason = 'notReady' | 'serverOffline' | 'noCommands' | 'running' | 'checking' | 'noContainers' | 'backupRunning'
 
 interface Base {
   id: ActionId
@@ -91,7 +94,18 @@ export const ACTIONS: PaletteAction[] = [
     // Opens the terminal panel over the current page: nothing runs until one types in it.
     run: (server) => openTerminal(server.id),
   },
-  { id: 'backup', icon: Database, target: 'project' },
+  {
+    id: 'backup',
+    icon: Database,
+    target: 'project',
+    available: (project, { servers, backups }) =>
+      backupBlock(
+        project,
+        servers.find((s) => s.id === project.server_id),
+        backups.some((b) => b.project_id === project.id && isRunning(b)),
+      ),
+    run: (project, navigate) => void navigate({ to: '/projets/$projectId', params: { projectId: project.id }, search: { backup: true } }),
+  },
 ]
 
 /** Whether the action can run at all yet (otherwise it is listed as "Soon"). */

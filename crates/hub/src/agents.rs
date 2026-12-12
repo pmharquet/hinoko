@@ -22,7 +22,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::{
-    activity, containers, db, deployments, projects,
+    activity, backups, containers, db, deployments, projects,
     state::{AgentLink, AppState},
     terminal::FromAgent,
     tokens::{self, Grant},
@@ -122,6 +122,14 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
             Ok(AgentMessage::Network(facts)) => state.set_network(server_id, facts),
             Ok(AgentMessage::DeployLog { deployment, text }) => {
                 deployments::append(&state, server_id, deployment, &text).await;
+            }
+            Ok(AgentMessage::BackupProgress {
+                backup,
+                step,
+                done,
+                total,
+            }) => {
+                backups::progress(&state, server_id, backup, step, done, total).await;
             }
             Ok(AgentMessage::Logs { stream, lines }) => link.feed_logs(stream, lines),
             Ok(AgentMessage::LogsEnded { stream, reason }) => link.end_logs(stream, reason),

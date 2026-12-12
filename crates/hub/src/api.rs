@@ -13,8 +13,8 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
-    activity, agents, auth, containers, db, deployments, domains, live, me, projects, security,
-    servers, settings, state::AppState, terminal, users, vpn::Vpn,
+    activity, agents, auth, backups, containers, db, deployments, domains, live, me, projects,
+    security, servers, settings, state::AppState, terminal, users, vpn::Vpn,
 };
 
 /// Everything but `/auth/*` and `/agent` requires a session.
@@ -34,6 +34,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(security::router())
         .merge(projects::router())
         .merge(deployments::router())
+        .merge(backups::router())
         .merge(servers::router())
         .merge(containers::router(state.clone()))
         .merge(domains::router())
@@ -172,6 +173,8 @@ mod tests {
             "/api/projects/00000000-0000-4000-8000-000000000001/deployments",
             "/api/deployments/00000000-0000-4000-8000-000000000001/log",
             "/api/deployments",
+            "/api/backups",
+            "/api/backups/schedules",
             "/api/servers/00000000-0000-4000-8000-000000000001/containers",
             "/api/servers/00000000-0000-4000-8000-000000000001/containers/web/logs",
             "/api/projects/00000000-0000-4000-8000-000000000001/containers",
@@ -230,6 +233,22 @@ mod tests {
             (
                 "POST",
                 "/api/projects/00000000-0000-4000-8000-000000000001/checkout",
+            ),
+            (
+                "POST",
+                "/api/projects/00000000-0000-4000-8000-000000000001/backups",
+            ),
+            (
+                "PUT",
+                "/api/projects/00000000-0000-4000-8000-000000000001/backup-schedule",
+            ),
+            (
+                "DELETE",
+                "/api/backups/00000000-0000-4000-8000-000000000001",
+            ),
+            (
+                "POST",
+                "/api/backups/00000000-0000-4000-8000-000000000001/restore",
             ),
             (
                 "POST",

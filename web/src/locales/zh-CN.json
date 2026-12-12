@@ -101,7 +101,8 @@
       "noCommands": "没有部署命令",
       "running": "正在部署",
       "checking": "正在检查…",
-      "noContainers": "没有容器"
+      "noContainers": "没有容器",
+      "backupRunning": "正在备份"
     },
     "pick": {
       "project": "搜索项目…",
@@ -176,7 +177,11 @@
       "container_started": "容器已启动",
       "container_stopped": "容器已停止",
       "container_restarted": "容器已重启",
-      "container_auto_restarted": "容器已自动重启"
+      "container_auto_restarted": "容器已自动重启",
+      "backup_succeeded": "备份完成",
+      "backup_failed": "备份失败",
+      "backup_restored": "备份已恢复",
+      "backup_restore_failed": "恢复失败"
     },
     "detail": {
       "target": "切换到 {{target}}",
@@ -481,7 +486,12 @@
     "docker_failed": "Docker 拒绝了请求：{{detail}}",
     "container_not_found": "此容器不存在（或已被删除）。",
     "no_containers": "此项目没有可重启的容器。",
-    "too_many_logs": "此服务器上跟踪的日志过多：请关闭一个后重试。"
+    "too_many_logs": "此服务器上跟踪的日志过多：请关闭一个后重试。",
+    "backup_running": "此项目已有备份或恢复正在进行。",
+    "backup_unavailable": "无法恢复此备份：备份失败，或其归档已不存在。",
+    "confirmation_mismatch": "输入的名称与项目名称不符。",
+    "invalid_schedule": "请选择时间和日期，并将保留数量设为 1 到 100 之间。",
+    "restore_running": "此项目正在恢复：请等待其完成。"
   },
   "addServer": {
     "title": "添加服务器",
@@ -791,6 +801,103 @@
       "failed": "日志读取中断",
       "disconnected": "连接已断开",
       "signed_out": "会话已结束"
+    }
+  },
+  "backups": {
+    "title": "备份",
+    "backUpNow": "立即备份",
+    "backUp": "备份",
+    "running": "正在备份…",
+    "history": "历史记录",
+    "none": "还没有备份。",
+    "noProjects": "还没有项目：添加一个项目即可备份。",
+    "runningCount_other": "{{count}} 个进行中",
+    "total_other": "{{count}} 个备份，{{size}}",
+    "last": "最近一次：{{ago}}",
+    "restore": "恢复",
+    "delete": "删除",
+    "restored": "{{user}} 于{{ago}}恢复",
+    "restoreFailed": "恢复失败：{{reason}}",
+    "progress": "{{done}} / {{total}}",
+    "confirmTitle": "备份 {{name}}？",
+    "confirmBody": "hinoko 会归档 <b>{{server}}</b> 上的文件夹 <code>{{path}}</code>；Docker 可用时，还会一并归档其 Compose 项目的 Docker 卷。",
+    "confirmBuiltin": "hinoko 会归档 <b>{{server}}</b> 上的文件夹 <code>{{path}}</code>。这是 hinoko 自身的项目：其卷（存放 hub 的数据库）不会被归档。",
+    "confirmWhere": "归档保存在服务器上，默认位于 <code>/var/backups/hinoko</code>。暂时还不能通过浏览器下载。",
+    "restoreTitle": "恢复 {{name}}？",
+    "restoreBody": "<b>{{server}}</b> 上的文件夹 <code>{{path}}</code> 将被替换为 {{date}} 的备份。此后的所有改动都会丢失。",
+    "restoreVolumes": "以下 Docker 卷也会被替换：<code>{{volumes}}</code>。",
+    "restoreContainers": "替换文件期间会停止项目的容器，完成后重新启动。",
+    "restoreConfirm": "输入 <b>{{name}}</b> 以确认。",
+    "deleteTitle": "删除此备份？",
+    "deleteBody": "{{date}} 的归档（{{size}}）将从 <b>{{server}}</b> 上删除。此操作无法撤销。",
+    "deleteFailedBody": "这条失败的备份将从历史记录中移除。",
+    "status": {
+      "running": "备份中",
+      "restoring": "恢复中",
+      "succeeded": "已完成",
+      "failed": "失败"
+    },
+    "trigger": {
+      "manual": "手动",
+      "scheduled": "计划"
+    },
+    "content": {
+      "folder": "文件夹",
+      "withVolumes_other": "文件夹和 {{count}} 个卷"
+    },
+    "folderOnly": {
+      "no_docker": "仅文件夹：服务器上的 Docker 不可用",
+      "own_stack": "仅文件夹：不包含 hinoko 自身的卷",
+      "compose_failed": "仅文件夹：无法读取 Compose 文件"
+    },
+    "error": {
+      "server_offline": "服务器已离线。",
+      "timed_out": "耗时过长。",
+      "interrupted": "因 hinoko 重启而中断。",
+      "agent_failed": "代理未能完成。"
+    },
+    "blocked": {
+      "notReady": "项目不在其服务器上。",
+      "serverOffline": "服务器离线。",
+      "backupRunning": "此项目正在进行备份或恢复。"
+    },
+    "step": {
+      "starting": "正在开始…",
+      "restoreStarting": "正在开始恢复…",
+      "backup": {
+        "folder": "正在归档文件夹",
+        "volumes": "正在归档卷",
+        "stopping": "正在停止容器",
+        "replacing": "正在放置文件",
+        "starting": "正在启动容器"
+      },
+      "restore": {
+        "folder": "正在解压文件夹",
+        "volumes": "正在解压卷",
+        "stopping": "正在停止容器",
+        "replacing": "正在放置文件",
+        "starting": "正在启动容器"
+      }
+    },
+    "frequency": {
+      "off": "关闭",
+      "daily": "每天",
+      "weekly": "每周"
+    },
+    "schedule": {
+      "frequency": "自动备份",
+      "day": "星期",
+      "time": "时间",
+      "keep": "保留",
+      "save": "保存计划",
+      "offHelp": "仅手动备份；备份会一直保留，直到你删除。",
+      "help_other": "时间按你的时区（{{zone}}）计算。保留最近 {{count}} 个计划备份，更早的会被删除；手动备份会一直保留，直到你删除。",
+      "next": "下次：{{date}}。"
+    },
+    "summary": {
+      "off": "仅手动备份",
+      "daily_other": "每天 {{time}}，保留最近 {{count}} 个",
+      "weekly_other": "每{{day}} {{time}}，保留最近 {{count}} 个"
     }
   }
 }

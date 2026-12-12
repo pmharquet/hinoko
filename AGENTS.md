@@ -16,6 +16,7 @@ The agent maintains this list itself; it does not wait to be asked.
 
 - Write the product name "hinoko" in lowercase in every UI text, even at the start of a sentence, like the logo. Why: brand consistency. (#33)
 - Show only real data in the UI: no mock or demo data. When there is nothing yet, show an empty or "bientôt disponible" state. Why: fake data hid real failures. (#24)
+- Address the user informally in every locale that has the distinction (French "tu", German "du", Spanish "tú"), like the existing messages. Why: new French backup strings used "vous" while the rest of the UI says "tu". (#62)
 
 ### Projects
 

@@ -103,7 +103,8 @@
       "noCommands": "Sem comandos de implantação",
       "running": "Implantação em andamento",
       "checking": "Verificando…",
-      "noContainers": "Nenhum contêiner"
+      "noContainers": "Nenhum contêiner",
+      "backupRunning": "Backup em andamento"
     },
     "pick": {
       "project": "Procure um projeto…",
@@ -181,7 +182,11 @@
       "container_started": "Contêiner iniciado",
       "container_stopped": "Contêiner parado",
       "container_restarted": "Contêiner reiniciado",
-      "container_auto_restarted": "Contêiner reiniciado automaticamente"
+      "container_auto_restarted": "Contêiner reiniciado automaticamente",
+      "backup_succeeded": "Backup concluído",
+      "backup_failed": "Backup com falha",
+      "backup_restored": "Backup restaurado",
+      "backup_restore_failed": "Restauração com falha"
     },
     "detail": {
       "target": "para {{target}}",
@@ -490,7 +495,12 @@
     "docker_failed": "O Docker recusou: {{detail}}",
     "container_not_found": "Este contêiner não existe (mais).",
     "no_containers": "Este projeto não tem contêineres para reiniciar.",
-    "too_many_logs": "Há logs demais sendo acompanhados neste servidor: feche um e tente novamente."
+    "too_many_logs": "Há logs demais sendo acompanhados neste servidor: feche um e tente novamente.",
+    "backup_running": "Já há um backup ou uma restauração deste projeto em andamento.",
+    "backup_unavailable": "Este backup não pode ser restaurado: ele falhou ou o arquivo dele não existe mais.",
+    "confirmation_mismatch": "O nome digitado não corresponde ao do projeto.",
+    "invalid_schedule": "Escolha um horário, um dia e entre 1 e 100 backups para manter.",
+    "restore_running": "Há uma restauração deste projeto em andamento: espere ela terminar."
   },
   "addServer": {
     "title": "Adicionar servidor",
@@ -812,6 +822,109 @@
       "failed": "Log interrompido",
       "disconnected": "Conexão perdida",
       "signed_out": "Sessão encerrada"
+    }
+  },
+  "backups": {
+    "title": "Backups",
+    "backUpNow": "Fazer backup agora",
+    "backUp": "Fazer backup",
+    "running": "Backup em andamento…",
+    "history": "Histórico",
+    "none": "Nenhum backup ainda.",
+    "noProjects": "Nenhum projeto ainda: adicione um para fazer backup dele.",
+    "runningCount_one": "{{count}} em andamento",
+    "runningCount_other": "{{count}} em andamento",
+    "total_one": "{{count}} backup, {{size}}",
+    "total_other": "{{count}} backups, {{size}}",
+    "last": "último {{ago}}",
+    "restore": "Restaurar",
+    "delete": "Excluir",
+    "restored": "Restaurado {{ago}} por {{user}}",
+    "restoreFailed": "A restauração falhou: {{reason}}",
+    "progress": "{{done}} de {{total}}",
+    "confirmTitle": "Fazer backup de {{name}}?",
+    "confirmBody": "O hinoko arquiva a pasta <code>{{path}}</code> em <b>{{server}}</b>, com os volumes Docker do projeto Compose dela quando o Docker está acessível.",
+    "confirmBuiltin": "O hinoko arquiva a pasta <code>{{path}}</code> em <b>{{server}}</b>. Este é o projeto do próprio hinoko: os volumes dele, que guardam o banco de dados do hub, ficam de fora.",
+    "confirmWhere": "O arquivo fica no servidor, em <code>/var/backups/hinoko</code>, salvo configuração diferente. Ainda não é possível baixá-lo pelo navegador.",
+    "restoreTitle": "Restaurar {{name}}?",
+    "restoreBody": "A pasta <code>{{path}}</code> em <b>{{server}}</b> é substituída pelo backup de {{date}}. Tudo o que mudou desde então é perdido.",
+    "restoreVolumes": "Estes volumes Docker também são substituídos: <code>{{volumes}}</code>.",
+    "restoreContainers": "Os contêineres do projeto são parados enquanto os arquivos são substituídos e depois iniciados de novo.",
+    "restoreConfirm": "Digite <b>{{name}}</b> para confirmar.",
+    "deleteTitle": "Excluir este backup?",
+    "deleteBody": "O arquivo de {{date}} ({{size}}) é excluído de <b>{{server}}</b>. Isso não pode ser desfeito.",
+    "deleteFailedBody": "Este backup com falha é removido do histórico.",
+    "status": {
+      "running": "Fazendo backup",
+      "restoring": "Restaurando",
+      "succeeded": "Concluído",
+      "failed": "Falhou"
+    },
+    "trigger": {
+      "manual": "Manual",
+      "scheduled": "Agendado"
+    },
+    "content": {
+      "folder": "Pasta",
+      "withVolumes_one": "Pasta e {{count}} volume",
+      "withVolumes_other": "Pasta e {{count}} volumes"
+    },
+    "folderOnly": {
+      "no_docker": "Só a pasta: o Docker não está acessível no servidor",
+      "own_stack": "Só a pasta: os volumes do hinoko ficam de fora",
+      "compose_failed": "Só a pasta: não foi possível ler o arquivo Compose"
+    },
+    "error": {
+      "server_offline": "O servidor ficou offline.",
+      "timed_out": "Demorou demais.",
+      "interrupted": "Interrompido por um reinício do hinoko.",
+      "agent_failed": "O agente não conseguiu concluir."
+    },
+    "blocked": {
+      "notReady": "O projeto não está no servidor.",
+      "serverOffline": "O servidor está offline.",
+      "backupRunning": "Há um backup ou uma restauração deste projeto em andamento."
+    },
+    "step": {
+      "starting": "Iniciando…",
+      "restoreStarting": "Iniciando a restauração…",
+      "backup": {
+        "folder": "Arquivando a pasta",
+        "volumes": "Arquivando os volumes",
+        "stopping": "Parando os contêineres",
+        "replacing": "Colocando os arquivos no lugar",
+        "starting": "Iniciando os contêineres"
+      },
+      "restore": {
+        "folder": "Extraindo a pasta",
+        "volumes": "Extraindo os volumes",
+        "stopping": "Parando os contêineres",
+        "replacing": "Colocando os arquivos no lugar",
+        "starting": "Iniciando os contêineres"
+      }
+    },
+    "frequency": {
+      "off": "Desativados",
+      "daily": "Todo dia",
+      "weekly": "Toda semana"
+    },
+    "schedule": {
+      "frequency": "Backups automáticos",
+      "day": "Dia",
+      "time": "Horário",
+      "keep": "Manter",
+      "save": "Salvar o agendamento",
+      "offHelp": "Os backups são feitos só manualmente e ficam até você excluí-los.",
+      "help_one": "Horários no seu fuso horário ({{zone}}). Só o último backup agendado é mantido; os manuais ficam até você excluí-los.",
+      "help_other": "Horários no seu fuso horário ({{zone}}). Os {{count}} últimos backups agendados são mantidos e os mais antigos, excluídos; os manuais ficam até você excluí-los.",
+      "next": "Próximo: {{date}}."
+    },
+    "summary": {
+      "off": "Só backups manuais",
+      "daily_one": "Todo dia às {{time}}, mantém o último",
+      "daily_other": "Todo dia às {{time}}, mantém os {{count}} últimos",
+      "weekly_one": "Toda semana ({{day}}) às {{time}}, mantém o último",
+      "weekly_other": "Toda semana ({{day}}) às {{time}}, mantém os {{count}} últimos"
     }
   }
 }

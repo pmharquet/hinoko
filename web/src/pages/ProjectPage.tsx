@@ -10,6 +10,7 @@ import { Panel } from '../components/Panel'
 import { ProjectContainers } from '../containers/ContainerSections'
 import { Rise } from '../components/Rise'
 import { StatusPill } from '../components/StatusPill'
+import { BackupPanel } from '../backups/BackupPanel'
 import { useApiError } from '../lib/apiError'
 import { useFormat } from '../lib/format'
 import { projectStatus } from '../lib/projectStatus'
@@ -21,8 +22,20 @@ import { DeployPanel } from '../projects/DeployPanel'
 import { VersionLabel } from '../projects/VersionLabel'
 import { VersionPanel } from '../projects/VersionPanel'
 
-/** `confirmDeploy`, `confirmRestart`: open the deployment or restart confirmation on arrival; `onConfirmed` is called once it did. */
-export function ProjectPage({ id, confirmDeploy, confirmRestart, onConfirmed }: { id: string; confirmDeploy?: boolean; confirmRestart?: boolean; onConfirmed?: () => void }) {
+/** `confirmDeploy`, `confirmRestart`, `confirmBackup`: open the deployment, restart or backup confirmation on arrival; `onConfirmed` is called once it did. */
+export function ProjectPage({
+  id,
+  confirmDeploy,
+  confirmRestart,
+  confirmBackup,
+  onConfirmed,
+}: {
+  id: string
+  confirmDeploy?: boolean
+  confirmRestart?: boolean
+  confirmBackup?: boolean
+  onConfirmed?: () => void
+}) {
   const { t } = useTranslation()
   const format = useFormat()
   const navigate = useNavigate()
@@ -141,7 +154,13 @@ export function ProjectPage({ id, confirmDeploy, confirmRestart, onConfirmed }: 
         <DomainsPanel project={project} />
       </Rise>
 
-      <Rise index={7}>
+      {project.state !== 'cloning' && (
+        <Rise index={7}>
+          <BackupPanel project={project} server={server} confirmOnMount={confirmBackup} onConfirmed={onConfirmed} />
+        </Rise>
+      )}
+
+      <Rise index={8}>
         <Commits project={project} server={server} />
       </Rise>
     </div>

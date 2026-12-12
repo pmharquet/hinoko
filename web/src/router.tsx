@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { AuthGate } from './components/AuthGate'
 import { ALL_NAV_ITEMS } from './components/nav'
 import { ActivityPage } from './pages/ActivityPage'
+import { BackupsPage } from './pages/BackupsPage'
 import { DeploymentsPage } from './pages/DeploymentsPage'
 import { LogsPage } from './pages/LogsPage'
 import { NetworkPage } from './pages/NetworkPage'
@@ -61,17 +62,27 @@ const projectsRoute = createRoute({
 const projectRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'projets/$projectId',
-  // `deploy`, `restart`: open the deployment or restart confirmation on arrival (set by the command palette, cleared once used).
-  validateSearch: (search: Record<string, unknown>): { deploy?: true; restart?: true } => ({
+  // `deploy`, `restart`, `backup`: open the deployment, restart or backup confirmation on arrival (set by the command palette, cleared once used).
+  validateSearch: (search: Record<string, unknown>): { deploy?: true; restart?: true; backup?: true } => ({
     ...(search.deploy === true || search.deploy === 'true' ? { deploy: true } : {}),
     ...(search.restart === true || search.restart === 'true' ? { restart: true } : {}),
+    ...(search.backup === true || search.backup === 'true' ? { backup: true } : {}),
   }),
   component: function ProjectRoute() {
     const { projectId } = projectRoute.useParams()
-    const { deploy, restart } = projectRoute.useSearch()
+    const { deploy, restart, backup } = projectRoute.useSearch()
     const navigate = projectRoute.useNavigate()
     const onConfirmed = useCallback(() => void navigate({ search: {}, replace: true }), [navigate])
-    return <ProjectPage key={projectId} id={projectId} confirmDeploy={!!deploy} confirmRestart={!!restart} onConfirmed={onConfirmed} />
+    return (
+      <ProjectPage
+        key={projectId}
+        id={projectId}
+        confirmDeploy={!!deploy}
+        confirmRestart={!!restart}
+        confirmBackup={!!backup}
+        onConfirmed={onConfirmed}
+      />
+    )
   },
 })
 
@@ -113,6 +124,12 @@ const activityRoute = createRoute({
   component: ActivityPage,
 })
 
+const backupsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'sauvegardes',
+  component: BackupsPage,
+})
+
 const sectionRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '$section',
@@ -137,6 +154,7 @@ export const router = createRouter({
     logsRoute,
     networkRoute,
     activityRoute,
+    backupsRoute,
     settingsRoute,
     sectionRoute,
   ]),

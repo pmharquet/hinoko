@@ -103,7 +103,8 @@
       "noCommands": "Aucune commande de déploiement",
       "running": "Déploiement en cours",
       "checking": "Vérification…",
-      "noContainers": "Aucun conteneur"
+      "noContainers": "Aucun conteneur",
+      "backupRunning": "Sauvegarde en cours"
     },
     "pick": {
       "project": "Cherche un projet…",
@@ -181,7 +182,11 @@
       "container_started": "Conteneur démarré",
       "container_stopped": "Conteneur arrêté",
       "container_restarted": "Conteneur redémarré",
-      "container_auto_restarted": "Conteneur redémarré automatiquement"
+      "container_auto_restarted": "Conteneur redémarré automatiquement",
+      "backup_succeeded": "Sauvegarde terminée",
+      "backup_failed": "Sauvegarde échouée",
+      "backup_restored": "Sauvegarde restaurée",
+      "backup_restore_failed": "Restauration échouée"
     },
     "detail": {
       "target": "vers {{target}}",
@@ -490,7 +495,12 @@
     "docker_failed": "Docker a refusé\u00a0: {{detail}}",
     "container_not_found": "Ce conteneur n’existe pas (ou plus).",
     "no_containers": "Ce projet n’a aucun conteneur à redémarrer.",
-    "too_many_logs": "Trop de logs sont suivis sur ce serveur\u00a0: fermes-en un, puis réessaie."
+    "too_many_logs": "Trop de logs sont suivis sur ce serveur\u00a0: fermes-en un, puis réessaie.",
+    "backup_running": "Une sauvegarde ou une restauration de ce projet est déjà en cours.",
+    "backup_unavailable": "Cette sauvegarde ne peut pas être restaurée\u00a0: elle a échoué, ou son archive n’existe plus.",
+    "confirmation_mismatch": "Le nom saisi ne correspond pas à celui du projet.",
+    "invalid_schedule": "Choisis une heure, un jour, et entre 1 et 100 sauvegardes à conserver.",
+    "restore_running": "Une restauration de ce projet est en cours\u00a0: attends qu’elle se termine."
   },
   "addServer": {
     "title": "Ajouter un serveur",
@@ -812,6 +822,109 @@
       "failed": "Lecture interrompue",
       "disconnected": "Connexion perdue",
       "signed_out": "Session terminée"
+    }
+  },
+  "backups": {
+    "title": "Sauvegardes",
+    "backUpNow": "Sauvegarder maintenant",
+    "backUp": "Sauvegarder",
+    "running": "Sauvegarde en cours…",
+    "history": "Historique",
+    "none": "Aucune sauvegarde pour l’instant.",
+    "noProjects": "Aucun projet pour l’instant\u00a0: ajoute-en un pour le sauvegarder.",
+    "runningCount_one": "{{count}} en cours",
+    "runningCount_other": "{{count}} en cours",
+    "total_one": "{{count}} sauvegarde, {{size}}",
+    "total_other": "{{count}} sauvegardes, {{size}}",
+    "last": "dernière {{ago}}",
+    "restore": "Restaurer",
+    "delete": "Supprimer",
+    "restored": "Restaurée {{ago}} par {{user}}",
+    "restoreFailed": "Échec de la restauration\u00a0: {{reason}}",
+    "progress": "{{done}} sur {{total}}",
+    "confirmTitle": "Sauvegarder {{name}}\u00a0?",
+    "confirmBody": "hinoko archive le dossier <code>{{path}}</code> sur <b>{{server}}</b>, avec les volumes Docker de son projet Compose quand Docker est joignable.",
+    "confirmBuiltin": "hinoko archive le dossier <code>{{path}}</code> sur <b>{{server}}</b>. C’est le projet de hinoko lui-même\u00a0: ses volumes, qui contiennent la base de données du hub, sont laissés de côté.",
+    "confirmWhere": "L’archive reste sur le serveur, dans <code>/var/backups/hinoko</code> sauf configuration contraire. Elle ne peut pas encore être téléchargée depuis le navigateur.",
+    "restoreTitle": "Restaurer {{name}}\u00a0?",
+    "restoreBody": "Le dossier <code>{{path}}</code> sur <b>{{server}}</b> est remplacé par sa sauvegarde du {{date}}. Toute modification faite depuis est perdue.",
+    "restoreVolumes": "Ces volumes Docker sont aussi remplacés\u00a0: <code>{{volumes}}</code>.",
+    "restoreContainers": "Les conteneurs du projet sont arrêtés pendant le remplacement des fichiers, puis redémarrés.",
+    "restoreConfirm": "Tape <b>{{name}}</b> pour confirmer.",
+    "deleteTitle": "Supprimer cette sauvegarde\u00a0?",
+    "deleteBody": "L’archive du {{date}} ({{size}}) est supprimée de <b>{{server}}</b>. Cette action est irréversible.",
+    "deleteFailedBody": "Cette sauvegarde échouée est retirée de l’historique.",
+    "status": {
+      "running": "Sauvegarde",
+      "restoring": "Restauration",
+      "succeeded": "Terminée",
+      "failed": "Échouée"
+    },
+    "trigger": {
+      "manual": "Manuelle",
+      "scheduled": "Planifiée"
+    },
+    "content": {
+      "folder": "Dossier",
+      "withVolumes_one": "Dossier et {{count}} volume",
+      "withVolumes_other": "Dossier et {{count}} volumes"
+    },
+    "folderOnly": {
+      "no_docker": "Dossier seul\u00a0: Docker n’est pas joignable sur le serveur",
+      "own_stack": "Dossier seul\u00a0: les volumes de hinoko sont laissés de côté",
+      "compose_failed": "Dossier seul\u00a0: le fichier Compose n’a pas pu être lu"
+    },
+    "error": {
+      "server_offline": "Le serveur s’est déconnecté.",
+      "timed_out": "Trop long.",
+      "interrupted": "Interrompue par un redémarrage de hinoko.",
+      "agent_failed": "L’agent n’a pas pu aller au bout."
+    },
+    "blocked": {
+      "notReady": "Le projet n’est pas sur son serveur.",
+      "serverOffline": "Le serveur est hors ligne.",
+      "backupRunning": "Une sauvegarde ou une restauration de ce projet est en cours."
+    },
+    "step": {
+      "starting": "Démarrage…",
+      "restoreStarting": "Démarrage de la restauration…",
+      "backup": {
+        "folder": "Archivage du dossier",
+        "volumes": "Archivage des volumes",
+        "stopping": "Arrêt des conteneurs",
+        "replacing": "Mise en place des fichiers",
+        "starting": "Redémarrage des conteneurs"
+      },
+      "restore": {
+        "folder": "Extraction du dossier",
+        "volumes": "Extraction des volumes",
+        "stopping": "Arrêt des conteneurs",
+        "replacing": "Mise en place des fichiers",
+        "starting": "Redémarrage des conteneurs"
+      }
+    },
+    "frequency": {
+      "off": "Désactivées",
+      "daily": "Tous les jours",
+      "weekly": "Chaque semaine"
+    },
+    "schedule": {
+      "frequency": "Sauvegardes automatiques",
+      "day": "Jour",
+      "time": "Heure",
+      "keep": "Conserver",
+      "save": "Enregistrer la planification",
+      "offHelp": "Les sauvegardes se font à la main uniquement, et restent jusqu’à ce que tu les supprimes.",
+      "help_one": "Heures dans ton fuseau horaire ({{zone}}). Seule la dernière sauvegarde planifiée est conservée\u00a0; les manuelles restent jusqu’à ce que tu les supprimes.",
+      "help_other": "Heures dans ton fuseau horaire ({{zone}}). Les {{count}} dernières sauvegardes planifiées sont conservées, les plus anciennes supprimées\u00a0; les manuelles restent jusqu’à ce que tu les supprimes.",
+      "next": "Prochaine\u00a0: {{date}}."
+    },
+    "summary": {
+      "off": "Sauvegardes manuelles uniquement",
+      "daily_one": "Tous les jours à {{time}}, garde la dernière",
+      "daily_other": "Tous les jours à {{time}}, garde les {{count}} dernières",
+      "weekly_one": "Chaque {{day}} à {{time}}, garde la dernière",
+      "weekly_other": "Chaque {{day}} à {{time}}, garde les {{count}} dernières"
     }
   }
 }
