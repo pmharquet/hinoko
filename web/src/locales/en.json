@@ -391,7 +391,6 @@
     "release": "Releases",
     "unavailable": "The version can only change while the repository is on the server.",
     "offline": "The server is offline: the version can’t change for now.",
-    "fetchFailed": "Check failed: {{error}}",
     "fetchedAgo": "Checked {{ago}}",
     "neverFetched": "Not checked yet",
     "check": "Check",
@@ -407,8 +406,7 @@
     "pull_other": "Get the {{count}} commits",
     "pattern": "Tag pattern",
     "stableOnly": "Stable versions only",
-    "follow": "Follow these releases",
-    "patternHint": "* stands for any characters, ? for exactly one. GitHub and GitLab releases are git tags, so they’re included.",
+    "patternHint": "* stands for any characters, ? for exactly one.",
     "noMatch": "No tag matches this pattern.",
     "newest": "latest",
     "current": "installed",
@@ -423,6 +421,16 @@
     "warning": "The files in <code>{{path}}</code> on <b>{{server}}</b> will be replaced with those of <b>{{name}}</b>.",
     "warningSafe": "hinoko refuses if the folder has uncommitted changes: nothing local is lost.",
     "warningRedeploy": "The application isn’t redeployed: restart it yourself if needed.",
-    "pickBranch": "Choose a branch"
+    "pickBranch": "Choose a branch",
+    "branchHelp": "hinoko compares this branch with the same branch on the remote and shows how many commits it is behind.",
+    "releaseHelp": "hinoko points out the newest release among the tags matching the pattern.",
+    "stableHint": "Leaves out pre-releases: tags with a suffix after the version number, such as v1.2.0-rc.1 or v2.0-beta.",
+    "fetchError": {
+      "read_only": "Check failed: hinoko can’t write in this project’s folder (read-only).",
+      "auth": "Check failed: the remote refused access. Check the server’s SSH key or credentials.",
+      "unreachable": "Check failed: the remote can’t be reached.",
+      "timeout": "Check failed: the remote didn’t answer in time.",
+      "other": "Check failed. Hover for git’s message."
+    }
   }
 }

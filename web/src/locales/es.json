@@ -391,7 +391,6 @@
     "release": "Releases",
     "unavailable": "La versión solo puede cambiar mientras el repositorio esté en el servidor.",
     "offline": "El servidor está desconectado: la versión no puede cambiar por ahora.",
-    "fetchFailed": "Falló la comprobación: {{error}}",
     "fetchedAgo": "Comprobado {{ago}}",
     "neverFetched": "Aún sin comprobar",
     "check": "Comprobar",
@@ -407,8 +406,7 @@
     "pull_other": "Traer los {{count}} commits",
     "pattern": "Patrón de tags",
     "stableOnly": "Solo versiones estables",
-    "follow": "Seguir estas releases",
-    "patternHint": "* sustituye cualquier secuencia de caracteres, ? uno solo. Las releases de GitHub o GitLab son tags de git, así que están incluidas.",
+    "patternHint": "* sustituye cualquier secuencia de caracteres, ? uno solo.",
     "noMatch": "Ningún tag coincide con este patrón.",
     "newest": "última",
     "current": "instalada",
@@ -423,6 +421,16 @@
     "warning": "Los archivos de <code>{{path}}</code> en <b>{{server}}</b> se sustituirán por los de <b>{{name}}</b>.",
     "warningSafe": "hinoko se niega si la carpeta tiene cambios sin commitear: no se pierde nada local.",
     "warningRedeploy": "La aplicación no se vuelve a desplegar: reiníciala tú si hace falta.",
-    "pickBranch": "Elegir una rama"
+    "pickBranch": "Elegir una rama",
+    "branchHelp": "hinoko compara esta rama con la misma rama del remoto y muestra cuántos commits va por detrás.",
+    "releaseHelp": "hinoko indica la release más reciente entre los tags que coinciden con el patrón.",
+    "stableHint": "Deja fuera las versiones preliminares: tags con un sufijo tras el número de versión, como v1.2.0-rc.1 o v2.0-beta.",
+    "fetchError": {
+      "read_only": "Falló la comprobación: hinoko no puede escribir en la carpeta del proyecto (solo lectura).",
+      "auth": "Falló la comprobación: el remoto rechaza el acceso. Revisa la clave SSH o las credenciales del servidor.",
+      "unreachable": "Falló la comprobación: no se puede acceder al remoto.",
+      "timeout": "Falló la comprobación: el remoto no respondió a tiempo.",
+      "other": "Falló la comprobación. Pasa el cursor para ver el mensaje de git."
+    }
   }
 }

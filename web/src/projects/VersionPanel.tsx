@@ -1,5 +1,5 @@
 import { GitBranch, RefreshCw, Tag } from 'lucide-react'
-import { type FormEvent, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { useCheckout, useFetchProject, useRefs, useSetTrack } from '../api/projects'
 import type { CheckoutTarget, ProjectSummary, ServerSummary } from '../api/types'
@@ -9,7 +9,7 @@ import { Panel } from '../components/Panel'
 import { useApiError } from '../lib/apiError'
 import { useFormat } from '../lib/format'
 import { isStable, matches } from '../lib/refs'
-import { BUTTON, FIELD, SECONDARY } from '../lib/styles'
+import { FIELD, SECONDARY } from '../lib/styles'
 import { useNow } from '../lib/useNow'
 
 type Mode = ProjectSummary['track']['kind']
@@ -26,16 +26,15 @@ export function VersionPanel({ project, server }: { project: ProjectSummary; ser
   const { t } = useTranslation()
   const errorText = useApiError()
   const usable = project.state === 'ready' && project.found && !!server?.online
-  // A release mode being set up, not saved yet.
-  const [mode, setMode] = useState<Mode>(project.track.kind)
   const [target, setTarget] = useState<CheckoutTarget | null>(null)
   const refs = useRefs(project, usable)
   const setTrack = useSetTrack(project.id)
+  // Saved at once; shown as chosen while saving.
+  const mode: Mode = (setTrack.isPending && setTrack.variables?.kind) || project.track.kind
 
   const choose = (next: Mode) => {
-    setMode(next)
-    setTrack.reset()
-    if (next === 'branch' && project.track.kind !== 'branch') setTrack.mutate({ kind: 'branch' })
+    if (next === mode) return
+    setTrack.mutate(next === 'branch' ? { kind: 'branch' } : { kind: 'release', pattern: DEFAULT_PATTERN, stable_only: true })
   }
 
   return (
@@ -61,6 +60,7 @@ export function VersionPanel({ project, server }: { project: ProjectSummary; ser
             </button>
           ))}
         </div>
+        <p className="-mt-1 text-[11.5px] text-muted">{t(mode === 'branch' ? 'version.branchHelp' : 'version.releaseHelp')}</p>
 
         {!usable && <p className="text-muted">{server?.online ? t('version.unavailable') : t('version.offline')}</p>}
         {usable && refs.isError && (
@@ -89,12 +89,14 @@ function FetchStatus({ project, usable }: { project: ProjectSummary; usable: boo
   const now = useNow(30_000)
   const fetch = useFetchProject(project.id)
   const repo = project.repo
-  const failure = fetch.isError ? errorText(fetch.error) : repo?.fetch_error?.split('\n').at(-1)
+  const failure = repo?.fetch_error
+  const message = fetch.isError ? errorText(fetch.error) : failure && t(`version.fetchError.${failure.reason}`)
   return (
     <div className="flex min-w-0 items-center gap-3 text-[11.5px]">
-      {failure ? (
-        <span role="alert" className="min-w-0 truncate text-panne" title={repo?.fetch_error ?? undefined}>
-          {t('version.fetchFailed', { error: failure })}
+      {message ? (
+        // git's own words on hover, for whoever has to fix it on the server.
+        <span role="alert" className="min-w-0 truncate text-panne" title={fetch.isError ? undefined : failure?.detail}>
+          {message}
         </span>
       ) : (
         <span className="min-w-0 truncate text-muted">
@@ -148,24 +150,27 @@ function ReleaseMode({ project, tags, onPick }: { project: ProjectSummary; tags?
   const { t } = useTranslation()
   const errorText = useApiError()
   const patternId = useId()
+  const patternHintId = useId()
   const stableId = useId()
-  const saved = project.track.kind === 'release' ? project.track : null
-  const [pattern, setPattern] = useState(saved?.pattern ?? DEFAULT_PATTERN)
-  const [stableOnly, setStableOnly] = useState(saved?.stable_only ?? true)
+  const stableHintId = useId()
+  const saved = project.track.kind === 'release' ? project.track : { pattern: DEFAULT_PATTERN, stable_only: true }
+  const [pattern, setPattern] = useState(saved.pattern)
   const setTrack = useSetTrack(project.id)
-  const changed = !saved || saved.pattern !== pattern.trim() || saved.stable_only !== stableOnly
+  const stableOnly = setTrack.isPending && setTrack.variables?.kind === 'release' ? setTrack.variables.stable_only : saved.stable_only
   const matching = (tags ?? []).filter((tag) => matches(pattern.trim(), tag) && (!stableOnly || isStable(tag)))
   const current = project.repo?.tag
 
-  const save = (e: FormEvent) => {
-    e.preventDefault()
-    if (pattern.trim()) setTrack.mutate({ kind: 'release', pattern: pattern.trim(), stable_only: stableOnly })
+  // Each change is saved as made: the pattern once typed, the box once ticked.
+  const save = (next: { pattern?: string; stable_only?: boolean }) => {
+    const track = { kind: 'release' as const, pattern: (next.pattern ?? pattern).trim(), stable_only: next.stable_only ?? stableOnly }
+    if (!track.pattern) return setPattern(saved.pattern)
+    if (track.pattern !== saved.pattern || track.stable_only !== saved.stable_only) setTrack.mutate(track)
   }
 
   return (
     <div className="flex flex-col gap-4">
-      <form onSubmit={save} className="flex flex-wrap items-end gap-x-4 gap-y-3">
-        <div className="flex flex-col gap-[6px]">
+      <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
+        <div className="flex max-w-[260px] flex-col gap-[6px]">
           <label htmlFor={patternId} className="text-[12px] text-muted">
             {t('version.pattern')}
           </label>
@@ -176,23 +181,36 @@ function ReleaseMode({ project, tags, onPick }: { project: ProjectSummary; tags?
             maxLength={100}
             spellCheck={false}
             autoComplete="off"
+            aria-describedby={patternHintId}
             onChange={(e) => {
               setPattern(e.target.value)
               setTrack.reset()
             }}
+            onBlur={() => save({})}
+            onKeyDown={(e) => e.key === 'Enter' && save({})}
           />
+          <p id={patternHintId} className="text-[11.5px] text-muted">
+            {t('version.patternHint')}
+          </p>
         </div>
-        <label htmlFor={stableId} className="flex items-center gap-2 py-[7px]">
-          <input id={stableId} type="checkbox" className="accent-braise" checked={stableOnly} onChange={(e) => setStableOnly(e.target.checked)} />
-          {t('version.stableOnly')}
-        </label>
-        {changed && (
-          <button type="submit" className={`${BUTTON} py-[6px]`} disabled={!pattern.trim() || setTrack.isPending}>
-            {t('version.follow')}
-          </button>
-        )}
-      </form>
-      <p className="-mt-2 text-[11.5px] text-muted">{t('version.patternHint')}</p>
+        <div className="flex max-w-[340px] flex-col gap-[6px] sm:pt-[25px]">
+          <label htmlFor={stableId} className="flex items-center gap-2">
+            <input
+              id={stableId}
+              type="checkbox"
+              className="accent-braise"
+              checked={stableOnly}
+              disabled={setTrack.isPending}
+              aria-describedby={stableHintId}
+              onChange={(e) => save({ stable_only: e.target.checked })}
+            />
+            {t('version.stableOnly')}
+          </label>
+          <p id={stableHintId} className="text-[11.5px] text-muted">
+            {t('version.stableHint')}
+          </p>
+        </div>
+      </div>
       {setTrack.isError && (
         <p role="alert" className="text-panne">
           {errorText(setTrack.error)}

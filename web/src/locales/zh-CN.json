@@ -385,7 +385,6 @@
     "release": "发布版本",
     "unavailable": "只有仓库在服务器上时才能更改版本。",
     "offline": "服务器已离线，暂时无法更改版本。",
-    "fetchFailed": "检查失败：{{error}}",
     "fetchedAgo": "{{ago}}已检查",
     "neverFetched": "尚未检查",
     "check": "检查",
@@ -398,8 +397,7 @@
     "pull_other": "获取 {{count}} 个提交",
     "pattern": "标签模式",
     "stableOnly": "仅稳定版本",
-    "follow": "跟踪这些发布版本",
-    "patternHint": "* 代表任意字符，? 代表一个字符。GitHub 或 GitLab 的发布版本就是 git 标签，因此也包含在内。",
+    "patternHint": "* 代表任意字符，? 代表一个字符。",
     "noMatch": "没有标签匹配此模式。",
     "newest": "最新",
     "current": "已安装",
@@ -413,6 +411,16 @@
     "warning": "<b>{{server}}</b> 上 <code>{{path}}</code> 中的文件将被替换为 <b>{{name}}</b> 的内容。",
     "warningSafe": "如果文件夹有未提交的更改，hinoko 会拒绝操作：本地内容不会丢失。",
     "warningRedeploy": "应用不会重新部署：如有需要，请自行重启。",
-    "pickBranch": "选择分支"
+    "pickBranch": "选择分支",
+    "branchHelp": "hinoko 会将此分支与远程的同名分支比较，并显示落后的提交数。",
+    "releaseHelp": "hinoko 会在匹配模式的标签中提示最新的发布版本。",
+    "stableHint": "排除预发布版本：即版本号后带有后缀的标签，例如 v1.2.0-rc.1 或 v2.0-beta。",
+    "fetchError": {
+      "read_only": "检查失败：hinoko 无法写入项目文件夹（只读）。",
+      "auth": "检查失败：远程拒绝访问。请检查服务器的 SSH 密钥或凭据。",
+      "unreachable": "检查失败：无法连接远程。",
+      "timeout": "检查失败：远程未及时响应。",
+      "other": "检查失败。将鼠标悬停可查看 git 的消息。"
+    }
   }
 }

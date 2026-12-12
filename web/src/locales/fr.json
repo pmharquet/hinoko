@@ -391,7 +391,6 @@
     "release": "Releases",
     "unavailable": "La version ne peut changer que lorsque le dépôt est présent sur le serveur.",
     "offline": "Le serveur est hors ligne\u00a0: la version ne peut pas changer pour l’instant.",
-    "fetchFailed": "Échec de la vérification\u00a0: {{error}}",
     "fetchedAgo": "Vérifié {{ago}}",
     "neverFetched": "Pas encore vérifié",
     "check": "Vérifier",
@@ -407,8 +406,7 @@
     "pull_other": "Récupérer les {{count}} commits",
     "pattern": "Motif des tags",
     "stableOnly": "Versions stables uniquement",
-    "follow": "Suivre ces releases",
-    "patternHint": "* remplace n’importe quelle suite de caractères, et\u00a0? un seul caractère. Les releases GitHub ou GitLab sont des tags git\u00a0: elles en font partie.",
+    "patternHint": "* remplace n’importe quelle suite de caractères, et\u00a0? un seul caractère.",
     "noMatch": "Aucun tag ne correspond à ce motif.",
     "newest": "dernière",
     "current": "installée",
@@ -423,6 +421,16 @@
     "warning": "Les fichiers de <code>{{path}}</code> sur <b>{{server}}</b> vont être remplacés par ceux de <b>{{name}}</b>.",
     "warningSafe": "hinoko refuse si le dossier a des modifications non commitées\u00a0: rien de local n’est perdu.",
     "warningRedeploy": "L’application n’est pas redéployée\u00a0: relance-la toi-même si besoin.",
-    "pickBranch": "Choisir une branche"
+    "pickBranch": "Choisir une branche",
+    "branchHelp": "hinoko compare cette branche à celle du dépôt distant et indique le nombre de commits de retard.",
+    "releaseHelp": "hinoko signale la release la plus récente parmi les tags qui correspondent au motif.",
+    "stableHint": "Écarte les pré-versions\u00a0: les tags avec un suffixe après le numéro, comme v1.2.0-rc.1 ou v2.0-beta.",
+    "fetchError": {
+      "read_only": "Échec de la vérification\u00a0: hinoko ne peut pas écrire dans le dossier du projet (lecture seule).",
+      "auth": "Échec de la vérification\u00a0: le dépôt distant refuse l’accès. Vérifie la clé SSH ou les identifiants du serveur.",
+      "unreachable": "Échec de la vérification\u00a0: le dépôt distant est injoignable.",
+      "timeout": "Échec de la vérification\u00a0: le dépôt distant n’a pas répondu à temps.",
+      "other": "Échec de la vérification. Survole pour voir le message de git."
+    }
   }
 }

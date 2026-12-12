@@ -391,7 +391,6 @@
     "release": "Releases",
     "unavailable": "A versão só pode mudar enquanto o repositório estiver no servidor.",
     "offline": "O servidor está offline: a versão não pode mudar por enquanto.",
-    "fetchFailed": "A verificação falhou: {{error}}",
     "fetchedAgo": "Verificado {{ago}}",
     "neverFetched": "Ainda não verificado",
     "check": "Verificar",
@@ -407,8 +406,7 @@
     "pull_other": "Buscar os {{count}} commits",
     "pattern": "Padrão de tags",
     "stableOnly": "Só versões estáveis",
-    "follow": "Acompanhar estas releases",
-    "patternHint": "* substitui quaisquer caracteres, ? apenas um. As releases do GitHub ou GitLab são tags git, então estão incluídas.",
+    "patternHint": "* substitui quaisquer caracteres, ? apenas um.",
     "noMatch": "Nenhuma tag corresponde a este padrão.",
     "newest": "mais recente",
     "current": "instalada",
@@ -423,6 +421,16 @@
     "warning": "Os arquivos de <code>{{path}}</code> em <b>{{server}}</b> serão substituídos pelos de <b>{{name}}</b>.",
     "warningSafe": "O hinoko recusa se a pasta tiver alterações sem commit: nada local é perdido.",
     "warningRedeploy": "A aplicação não é reimplantada: reinicie-a você mesmo se precisar.",
-    "pickBranch": "Escolher uma branch"
+    "pickBranch": "Escolher uma branch",
+    "branchHelp": "O hinoko compara esta branch com a mesma branch do remoto e mostra quantos commits ela está atrás.",
+    "releaseHelp": "O hinoko indica a release mais recente entre as tags que correspondem ao padrão.",
+    "stableHint": "Deixa de fora as pré-versões: tags com um sufixo depois do número da versão, como v1.2.0-rc.1 ou v2.0-beta.",
+    "fetchError": {
+      "read_only": "A verificação falhou: o hinoko não consegue gravar na pasta do projeto (somente leitura).",
+      "auth": "A verificação falhou: o remoto recusou o acesso. Confira a chave SSH ou as credenciais do servidor.",
+      "unreachable": "A verificação falhou: o remoto está inacessível.",
+      "timeout": "A verificação falhou: o remoto não respondeu a tempo.",
+      "other": "A verificação falhou. Passe o mouse para ver a mensagem do git."
+    }
   }
 }
