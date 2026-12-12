@@ -14,9 +14,9 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
-    AgentError, AgentReply, AgentRequest, CloneProject, CommitInfo, DirListing, HubMessage,
-    LiveEvent, NewProject, ProjectReport, ProjectState, ProjectSummary, RenameProject, RepoInfo,
-    WatchedProject, paths,
+    AgentError, AgentReply, AgentRequest, CheckoutTarget, CloneProject, CommitInfo, DirListing,
+    HubMessage, LiveEvent, NewProject, ProjectReport, ProjectState, ProjectSummary, ProjectTrack,
+    RemoteRefs, RenameProject, RepoInfo, WatchedProject, paths,
 };
 use serde::Deserialize;
 use sqlx::{FromRow, PgPool};
@@ -34,6 +34,10 @@ const CLONE_TIMEOUT: Duration = Duration::from_secs(31 * 60);
 /// Commits shown on a project's page.
 const LOG_LIMIT: u32 = 30;
 const MAX_NAME: usize = 100;
+/// Longest tag pattern, in characters.
+const MAX_PATTERN: usize = 100;
+/// Longest wait for a fetch or a checkout (the agent gives git 60 s per network step).
+const NETWORK_TIMEOUT: Duration = Duration::from_secs(150);
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -41,6 +45,10 @@ pub fn router() -> Router<AppState> {
         .route("/projects/clone", axum::routing::post(clone))
         .route("/projects/{id}", get(get_one).patch(rename).delete(remove))
         .route("/projects/{id}/commits", get(commits))
+        .route("/projects/{id}/refs", get(remote_refs))
+        .route("/projects/{id}/track", axum::routing::put(set_track))
+        .route("/projects/{id}/fetch", axum::routing::post(fetch))
+        .route("/projects/{id}/checkout", axum::routing::post(checkout))
         .route("/servers/{id}/files", get(files))
 }
 
@@ -230,6 +238,103 @@ async fn commits(
     }
 }
 
+/// The branches and tags of the project's remote, to pick from.
+async fn remote_refs(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<RemoteRefs>, ApiError> {
+    let project = get_project(&state.db, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let link = connected(&state, project.server_id)?;
+    match ask(
+        &link,
+        AgentRequest::Refs { path: project.path },
+        NETWORK_TIMEOUT,
+    )
+    .await?
+    {
+        AgentReply::Refs { refs } => Ok(Json(refs)),
+        other => Err(unexpected(other)),
+    }
+}
+
+/// Follows the checked-out branch, or the releases matching a pattern.
+async fn set_track(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(track): Json<ProjectTrack>,
+) -> Result<Json<ProjectSummary>, ApiError> {
+    let track = valid_track(track)?;
+    let project = save_track(&state.db, id, &track)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    state.publish(LiveEvent::ProjectUpdated {
+        project: project.clone(),
+    });
+    // The agent rescans at once with the new rule (latest release).
+    refresh_watch(&state, project.server_id).await;
+    Ok(Json(project))
+}
+
+/// Fetches from the remote now, rather than at the next periodic fetch.
+async fn fetch(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ProjectSummary>, ApiError> {
+    let project = get_project(&state.db, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let request = AgentRequest::Fetch {
+        path: project.path.clone(),
+        project: id,
+        track: project.track.clone(),
+    };
+    on_repo(&state, project, request).await
+}
+
+/// Switches the project to a branch or a release.
+async fn checkout(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(target): Json<CheckoutTarget>,
+) -> Result<Json<ProjectSummary>, ApiError> {
+    let project = get_project(&state.db, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let request = AgentRequest::Checkout {
+        path: project.path.clone(),
+        project: id,
+        target,
+        track: project.track.clone(),
+    };
+    on_repo(&state, project, request).await
+}
+
+/// Sends a request answered with the repository, stores and publishes it.
+async fn on_repo(
+    state: &AppState,
+    project: ProjectSummary,
+    request: AgentRequest,
+) -> Result<Json<ProjectSummary>, ApiError> {
+    let link = connected(state, project.server_id)?;
+    let repo = match ask(&link, request, NETWORK_TIMEOUT).await? {
+        AgentReply::Repo { repo } => repo,
+        other => return Err(unexpected(other)),
+    };
+    let report = ProjectReport {
+        id: project.id,
+        repo,
+    };
+    if let Some(updated) = apply_report(&state.db, project.server_id, report).await? {
+        state.publish(LiveEvent::ProjectUpdated {
+            project: updated.clone(),
+        });
+        return Ok(Json(updated));
+    }
+    Ok(Json(project))
+}
+
 #[derive(Deserialize)]
 struct FilesQuery {
     path: Option<String>,
@@ -283,6 +388,8 @@ fn agent_error(code: AgentError, message: String) -> ApiError {
         AgentError::InvalidPath => (StatusCode::BAD_REQUEST, "invalid_path"),
         AgentError::InvalidUrl => (StatusCode::BAD_REQUEST, "invalid_url"),
         AgentError::NotARepository => (StatusCode::BAD_REQUEST, "not_a_repository"),
+        AgentError::Dirty => (StatusCode::CONFLICT, "dirty"),
+        AgentError::UnknownRef => (StatusCode::NOT_FOUND, "unknown_ref"),
         AgentError::Git => {
             return ApiError::code(StatusCode::BAD_GATEWAY, "git_failed").with_detail(message);
         }
@@ -304,6 +411,28 @@ fn valid_name(name: &str) -> Result<String, ApiError> {
         return Err(ApiError::code(StatusCode::BAD_REQUEST, "invalid_name"));
     }
     Ok(name.to_owned())
+}
+
+fn valid_track(track: ProjectTrack) -> Result<ProjectTrack, ApiError> {
+    match track {
+        ProjectTrack::Branch => Ok(ProjectTrack::Branch),
+        ProjectTrack::Release {
+            pattern,
+            stable_only,
+        } => {
+            let pattern = pattern.trim().to_owned();
+            if pattern.is_empty()
+                || pattern.chars().count() > MAX_PATTERN
+                || pattern.chars().any(|c| c.is_control() || c.is_whitespace())
+            {
+                return Err(ApiError::code(StatusCode::BAD_REQUEST, "invalid_pattern"));
+            }
+            Ok(ProjectTrack::Release {
+                pattern,
+                stable_only,
+            })
+        }
+    }
 }
 
 /// Tells the server's agent which projects to scan.
@@ -342,6 +471,13 @@ struct ProjectRow {
     repo: Option<String>,
     checked_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
+    track: Option<String>,
+}
+
+fn parse_track(track: Option<&str>) -> ProjectTrack {
+    track
+        .and_then(|t| serde_json::from_str(t).ok())
+        .unwrap_or_default()
 }
 
 impl ProjectRow {
@@ -357,6 +493,7 @@ impl ProjectRow {
             repo: self.repo.and_then(|r| serde_json::from_str(&r).ok()),
             checked_at: self.checked_at,
             created_at: self.created_at,
+            track: parse_track(self.track.as_deref()),
         }
     }
 }
@@ -364,7 +501,7 @@ impl ProjectRow {
 /// The columns read into a `ProjectRow`.
 macro_rules! columns {
     () => {
-        "id, server_id, name, path, state, error, found, repo::text AS repo, checked_at, created_at"
+        "id, server_id, name, path, state, error, found, repo::text AS repo, checked_at, created_at, track::text AS track"
     };
 }
 
@@ -395,6 +532,27 @@ async fn rename_project(db: &PgPool, id: Uuid, name: &str) -> sqlx::Result<Optio
         return Ok(None);
     }
     get_project(db, id).await
+}
+
+async fn save_track(
+    db: &PgPool,
+    id: Uuid,
+    track: &ProjectTrack,
+) -> sqlx::Result<Option<ProjectSummary>> {
+    // The default is stored as NULL, like projects added before tracking existed.
+    let json = match track {
+        ProjectTrack::Branch => None,
+        release => serde_json::to_string(release).ok(),
+    };
+    let row: Option<ProjectRow> = sqlx::query_as(concat!(
+        "UPDATE projects SET track = $2::jsonb WHERE id = $1 RETURNING ",
+        columns!()
+    ))
+    .bind(id)
+    .bind(json)
+    .fetch_optional(db)
+    .await?;
+    Ok(row.map(ProjectRow::into_summary))
 }
 
 async fn get_project(db: &PgPool, id: Uuid) -> sqlx::Result<Option<ProjectSummary>> {
@@ -473,14 +631,19 @@ async fn finish_clone(
 
 /// The projects a server's agent scans: all but those being cloned.
 async fn watched(db: &PgPool, server_id: Uuid) -> sqlx::Result<Vec<WatchedProject>> {
-    let rows: Vec<(Uuid, String)> =
-        sqlx::query_as("SELECT id, path FROM projects WHERE server_id = $1 AND state <> 'cloning'")
-            .bind(server_id)
-            .fetch_all(db)
-            .await?;
+    let rows: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(
+        "SELECT id, path, track::text FROM projects WHERE server_id = $1 AND state <> 'cloning'",
+    )
+    .bind(server_id)
+    .fetch_all(db)
+    .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, path)| WatchedProject { id, path })
+        .map(|(id, path, track)| WatchedProject {
+            id,
+            path,
+            track: parse_track(track.as_deref()),
+        })
         .collect())
 }
 
@@ -580,6 +743,11 @@ mod tests {
             remote_url: None,
             dirty,
             stack: Some("Rust".into()),
+            behind: None,
+            tag: None,
+            latest: None,
+            fetched_at: None,
+            fetch_error: None,
         }
     }
 
@@ -642,6 +810,43 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn stores_how_a_project_follows_its_remote(db: PgPool) {
+        let server_id = server(&db).await;
+        let project = insert_project(&db, server_id, "app", "/srv/app", ProjectState::Ready, None)
+            .await
+            .unwrap();
+        assert_eq!(project.track, ProjectTrack::Branch);
+        let release = ProjectTrack::Release {
+            pattern: "v*".into(),
+            stable_only: true,
+        };
+        let saved = save_track(&db, project.id, &release)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved.track, release);
+        assert_eq!(watched(&db, server_id).await.unwrap()[0].track, release);
+        let back = save_track(&db, project.id, &ProjectTrack::Branch)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(back.track, ProjectTrack::Branch);
+    }
+
+    #[test]
+    fn validates_tag_patterns() {
+        let release = |p: &str| ProjectTrack::Release {
+            pattern: p.into(),
+            stable_only: false,
+        };
+        assert_eq!(valid_track(release(" v* ")).unwrap(), release("v*"));
+        assert!(valid_track(release("")).is_err());
+        assert!(valid_track(release("v 1")).is_err());
+        assert!(valid_track(release(&"x".repeat(MAX_PATTERN + 1))).is_err());
     }
 
     #[sqlx::test]

@@ -151,6 +151,7 @@ mod tests {
             "/api/projects/00000000-0000-4000-8000-000000000001/commits",
             "/api/servers/00000000-0000-4000-8000-000000000001/files",
             "/api/servers/pending",
+            "/api/projects/00000000-0000-4000-8000-000000000001/refs",
         ] {
             assert_eq!(
                 status_of("GET", uri).await,
@@ -180,6 +181,18 @@ mod tests {
             (
                 "PATCH",
                 "/api/projects/00000000-0000-4000-8000-000000000001",
+            ),
+            (
+                "PUT",
+                "/api/projects/00000000-0000-4000-8000-000000000001/track",
+            ),
+            (
+                "POST",
+                "/api/projects/00000000-0000-4000-8000-000000000001/fetch",
+            ),
+            (
+                "POST",
+                "/api/projects/00000000-0000-4000-8000-000000000001/checkout",
             ),
             ("POST", "/api/servers"),
             ("PATCH", "/api/servers/00000000-0000-4000-8000-000000000001"),
