@@ -416,8 +416,8 @@
     "backup_running": "Une sauvegarde ou une restauration de ce projet est déjà en cours.",
     "backup_unavailable": "Cette sauvegarde ne peut pas être restaurée\u00a0: elle a échoué, ou son archive n’existe plus.",
     "confirmation_mismatch": "Le nom saisi ne correspond pas à celui du projet.",
-    "invalid_schedule": "Choisissez une heure, un jour, et entre 1 et 100 sauvegardes à conserver.",
-    "restore_running": "Une restauration de ce projet est en cours\u00a0: attendez qu’elle se termine."
+    "invalid_schedule": "Choisis une heure, un jour, et entre 1 et 100 sauvegardes à conserver.",
+    "restore_running": "Une restauration de ce projet est en cours\u00a0: attends qu’elle se termine."
   },
   "addServer": {
     "title": "Ajouter un serveur",
@@ -542,7 +542,7 @@
     "running": "Sauvegarde en cours…",
     "history": "Historique",
     "none": "Aucune sauvegarde pour l’instant.",
-    "noProjects": "Aucun projet pour l’instant\u00a0: ajoutez-en un pour le sauvegarder.",
+    "noProjects": "Aucun projet pour l’instant\u00a0: ajoute-en un pour le sauvegarder.",
     "runningCount_one": "{{count}} en cours",
     "runningCount_other": "{{count}} en cours",
     "total_one": "{{count}} sauvegarde, {{size}}",
@@ -561,7 +561,7 @@
     "restoreBody": "Le dossier <code>{{path}}</code> sur <b>{{server}}</b> est remplacé par sa sauvegarde du {{date}}. Toute modification faite depuis est perdue.",
     "restoreVolumes": "Ces volumes Docker sont aussi remplacés\u00a0: <code>{{volumes}}</code>.",
     "restoreContainers": "Les conteneurs du projet sont arrêtés pendant le remplacement des fichiers, puis redémarrés.",
-    "restoreConfirm": "Tapez <b>{{name}}</b> pour confirmer.",
+    "restoreConfirm": "Tape <b>{{name}}</b> pour confirmer.",
     "deleteTitle": "Supprimer cette sauvegarde\u00a0?",
     "deleteBody": "L’archive du {{date}} ({{size}}) est supprimée de <b>{{server}}</b>. Cette action est irréversible.",
     "deleteFailedBody": "Cette sauvegarde échouée est retirée de l’historique.",
@@ -625,9 +625,9 @@
       "time": "Heure",
       "keep": "Conserver",
       "save": "Enregistrer la planification",
-      "offHelp": "Les sauvegardes se font à la main uniquement, et restent jusqu’à ce que vous les supprimiez.",
-      "help_one": "Heures dans votre fuseau horaire ({{zone}}). Seule la dernière sauvegarde planifiée est conservée\u00a0; les manuelles restent jusqu’à ce que vous les supprimiez.",
-      "help_other": "Heures dans votre fuseau horaire ({{zone}}). Les {{count}} dernières sauvegardes planifiées sont conservées, les plus anciennes supprimées\u00a0; les manuelles restent jusqu’à ce que vous les supprimiez.",
+      "offHelp": "Les sauvegardes se font à la main uniquement, et restent jusqu’à ce que tu les supprimes.",
+      "help_one": "Heures dans ton fuseau horaire ({{zone}}). Seule la dernière sauvegarde planifiée est conservée\u00a0; les manuelles restent jusqu’à ce que tu les supprimes.",
+      "help_other": "Heures dans ton fuseau horaire ({{zone}}). Les {{count}} dernières sauvegardes planifiées sont conservées, les plus anciennes supprimées\u00a0; les manuelles restent jusqu’à ce que tu les supprimes.",
       "next": "Prochaine\u00a0: {{date}}."
     },
     "summary": {
