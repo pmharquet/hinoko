@@ -3,8 +3,9 @@ import { useEffect } from 'react'
 import { activityRecorded } from './activity'
 import { authKey, HttpError } from './auth'
 import { deploymentLogKey, upsertDeployment } from './deployments'
+import { domainsKey, upsertDomain } from './domains'
 import { projectsKey } from './projects'
-import type { LiveEvent, MetricPoint, MetricRange, ProjectSummary, ServerSummary } from './types'
+import type { DomainSummary, LiveEvent, MetricPoint, MetricRange, ProjectSummary, ServerSummary } from './types'
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(path, { headers: { Accept: 'application/json' } })
@@ -78,11 +79,17 @@ export function useLiveUpdates(enabled: boolean) {
         } else if (event.type === 'deployment_log') {
           // Only logs already loaded grow; others are read whole when opened.
           queryClient.setQueryData<string>(deploymentLogKey(event.deployment_id), (log) => (log === undefined ? log : log + event.text))
+        } else if (event.type === 'domain_updated') {
+          upsertDomain(queryClient, event.domain)
+        } else if (event.type === 'domain_removed') {
+          queryClient.setQueryData<DomainSummary[]>(domainsKey, (domains) => domains?.filter((d) => d.id !== event.domain_id))
         } else if (event.type === 'project_removed') {
+          queryClient.setQueryData<DomainSummary[]>(domainsKey, (domains) => domains?.filter((d) => d.project_id !== event.project_id))
           queryClient.setQueryData<ProjectSummary[]>(projectsKey, (projects) => projects?.filter((p) => p.id !== event.project_id))
         } else if (event.type === 'server_removed') {
           queryClient.setQueryData<ServerSummary[]>(serversKey, (servers) => servers?.filter((s) => s.id !== event.server_id))
           queryClient.setQueryData<ProjectSummary[]>(projectsKey, (projects) => projects?.filter((p) => p.server_id !== event.server_id))
+          void queryClient.invalidateQueries({ queryKey: domainsKey })
         } else if (event.type === 'activity') {
           activityRecorded(queryClient)
         } else {
