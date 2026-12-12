@@ -30,6 +30,10 @@ RUN cargo build --release --bin hinoko-hub --bin hinoko-agent
 # Development images, used by docker-compose.dev.yml: `docker compose watch`
 # syncs source changes in, and cargo's target dir lives in a volume.
 FROM rust:1-slim-trixie AS rust-dev
+# git for the agent's projects (see the `agent` target).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git openssh-client \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
@@ -62,6 +66,12 @@ ENV HINOKO_WEB_DIR=/app/web \
 EXPOSE 8080 51820/udp
 ENTRYPOINT ["/usr/local/bin/hinoko-hub"]
 
-FROM gcr.io/distroless/cc-debian13:nonroot AS agent
+# The agent reads the server's projects and clones repositories with git, as
+# root: the files it browses and the repositories it inspects belong to the
+# server's users.
+FROM debian:trixie-slim AS agent
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates git openssh-client \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=builder /src/target/release/hinoko-agent /usr/local/bin/hinoko-agent
 ENTRYPOINT ["/usr/local/bin/hinoko-agent"]
