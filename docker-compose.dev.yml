@@ -45,6 +45,9 @@ services:
     environment:
       DATABASE_URL: postgres://hinoko:${POSTGRES_PASSWORD:-hinoko}@db:5432/hinoko
       HINOKO_SERVER_NAME: dev
+      # The checkout mounted below: the built-in hinoko project (read-only, so
+      # fetching and switching versions fail here).
+      HINOKO_INSTALL_DIR: /srv/hinoko
     volumes:
       - agent-target:/src/target
       - cargo-registry:/usr/local/cargo/registry
