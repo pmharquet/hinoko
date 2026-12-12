@@ -46,7 +46,7 @@ export function ProjectMenu({
   ]
   return (
     <>
-      <Menu label={t('projects.menu', { name: project.name })} items={items} className={`grid size-7 place-items-center text-muted hover:text-fg ${className}`}>
+      <Menu label={t('projects.menu', { name: project.name })} items={items} className={`size-7 text-muted hover:text-fg ${className}`}>
         <Ellipsis className="size-[15px]" />
       </Menu>
       {confirming && <RemoveDialog project={project} onClose={() => setConfirming(false)} onRemoved={onRemoved} />}

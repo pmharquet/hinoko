@@ -20,7 +20,7 @@ export function ServerMenu({ server, onRemoved, className = '' }: { server: Serv
   const close = () => setAction(null)
   return (
     <>
-      <Menu label={t('servers.menu', { name: server.name })} items={items} className={`grid size-8 place-items-center rounded-md border border-line text-muted hover:text-fg ${className}`}>
+      <Menu label={t('servers.menu', { name: server.name })} items={items} className={`size-8 rounded-md border border-line text-muted hover:text-fg ${className}`}>
         <Ellipsis className="size-[15px]" />
       </Menu>
       {action === 'rename' && <RenameServerDialog server={server} onClose={close} />}

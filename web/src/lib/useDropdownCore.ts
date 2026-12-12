@@ -72,7 +72,9 @@ export function useDropdownCore({ role, label, count, initialIndex = -1, isDisab
     onActivate(i)
   }
 
-  // Place the panel under the trigger, or above it when there is no room below.
+  // Place the panel under the trigger, or above it when there is no room below;
+  // aligned on the trigger's left edge, or on its right edge (opening leftwards)
+  // when it would overflow the window on the right.
   const reposition = useCallback(() => {
     const trigger = triggerRef.current
     const panel = panelRef.current
@@ -82,7 +84,9 @@ export function useDropdownCore({ role, label, count, initialIndex = -1, isDisab
     const below = window.innerHeight - r.bottom - GAP - MARGIN
     const above = r.top - GAP - MARGIN
     const flip = height > below && above > below
-    const left = Math.max(MARGIN, Math.min(r.left, window.innerWidth - Math.max(panel.offsetWidth, r.width) - MARGIN))
+    const width = Math.max(panel.offsetWidth, r.width)
+    const fitsRight = r.left + width <= window.innerWidth - MARGIN
+    const left = Math.max(MARGIN, fitsRight ? r.left : Math.min(r.right, window.innerWidth - MARGIN) - width)
     setPlace({
       left,
       minWidth: r.width,

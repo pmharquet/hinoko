@@ -117,7 +117,7 @@ export function Menu({
 
   return (
     <>
-      <button {...core.triggerProps} aria-label={label} className={`inline-flex items-center gap-2 rounded-md ${TRIGGER_FOCUS} ${className}`}>
+      <button {...core.triggerProps} aria-label={label} className={`inline-flex items-center justify-center gap-2 rounded-md ${TRIGGER_FOCUS} ${className}`}>
         {children}
       </button>
       <DropdownPanel core={core} className={panelClassName}>
