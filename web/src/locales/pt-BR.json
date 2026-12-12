@@ -129,7 +129,40 @@
   "activity": {
     "title": "Atividade recente",
     "empty": "Nenhuma atividade ainda.",
-    "soon": "Deploys, backups e reinicializações vão aparecer aqui: disponível em breve."
+    "emptyFiltered": "Nenhuma atividade corresponde a esses filtros.",
+    "viewAll": "Ver tudo",
+    "loadMore": "Carregar mais",
+    "markAllRead": "Marcar tudo como lido",
+    "unread": "Novo",
+    "bellUnread_one": "Notificações, {{count}} não lida",
+    "bellUnread_other": "Notificações, {{count}} não lidas",
+    "filters": {
+      "server": "Servidor",
+      "project": "Projeto",
+      "kind": "Evento",
+      "allServers": "Todos os servidores",
+      "allProjects": "Todos os projetos",
+      "allKinds": "Todos os eventos"
+    },
+    "kinds": {
+      "deployment_started": "Deploy iniciado",
+      "deployment_succeeded": "Deploy concluído",
+      "deployment_failed": "Deploy com falha",
+      "server_added": "Servidor adicionado",
+      "server_removed": "Servidor removido",
+      "server_online": "Servidor online",
+      "server_offline": "Servidor offline",
+      "project_added": "Projeto adicionado",
+      "project_removed": "Projeto removido",
+      "project_renamed": "Projeto renomeado",
+      "project_version_changed": "Versão alterada",
+      "project_track_changed": "Acompanhamento alterado"
+    },
+    "detail": {
+      "target": "para {{target}}",
+      "trackBranch": "acompanha a branch",
+      "trackRelease": "acompanha as versões {{pattern}}"
+    }
   },
   "projects": {
     "title": "Seus projetos",
