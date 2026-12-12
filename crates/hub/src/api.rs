@@ -13,7 +13,8 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
-    activity, agents, auth, db, deployments, live, me, projects, servers, state::AppState, vpn::Vpn,
+    activity, agents, auth, backups, db, deployments, live, me, projects, servers, state::AppState,
+    vpn::Vpn,
 };
 
 /// Everything but `/auth/*` and `/agent` requires a session.
@@ -26,6 +27,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(me::router())
         .merge(projects::router())
         .merge(deployments::router())
+        .merge(backups::router())
         .merge(servers::router())
         .route_layer(middleware::from_fn_with_state(state, auth::require_session));
     Router::new()
@@ -159,6 +161,8 @@ mod tests {
             "/api/projects/00000000-0000-4000-8000-000000000001/deployments",
             "/api/deployments/00000000-0000-4000-8000-000000000001/log",
             "/api/deployments",
+            "/api/backups",
+            "/api/backups/schedules",
         ] {
             assert_eq!(
                 status_of("GET", uri).await,
@@ -208,6 +212,22 @@ mod tests {
             (
                 "POST",
                 "/api/projects/00000000-0000-4000-8000-000000000001/checkout",
+            ),
+            (
+                "POST",
+                "/api/projects/00000000-0000-4000-8000-000000000001/backups",
+            ),
+            (
+                "PUT",
+                "/api/projects/00000000-0000-4000-8000-000000000001/backup-schedule",
+            ),
+            (
+                "DELETE",
+                "/api/backups/00000000-0000-4000-8000-000000000001",
+            ),
+            (
+                "POST",
+                "/api/backups/00000000-0000-4000-8000-000000000001/restore",
             ),
             ("POST", "/api/servers"),
             ("PATCH", "/api/servers/00000000-0000-4000-8000-000000000001"),
