@@ -7,6 +7,8 @@
  * The `details` of an entry hold what the message needs, per kind:
  * - deployments: `target` (branch or tag, when switched), `error` on failure;
  * - `ProjectVersionChanged`: `from` and `to` (a branch or a release);
- * - `ProjectTrackChanged`: `track` (`branch` or the release pattern).
+ * - `ProjectTrackChanged`: `track` (`branch` or the release pattern);
+ * - containers: `container` (names, comma-separated, when a whole project is
+ *   restarted); `ContainerAutoRestarted` adds `count`, the restarts it tells of.
  */
 export type ActivityKind = "deployment_started" | "deployment_succeeded" | "deployment_failed" | "server_added" | "server_removed" | "server_online" | "server_offline" | "project_added" | "project_removed" | "project_renamed" | "project_version_changed" | "project_track_changed" | "container_started" | "container_stopped" | "container_restarted" | "container_auto_restarted";
