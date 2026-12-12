@@ -7,6 +7,7 @@ import { Dropdown } from '../components/Dropdown'
 import { HubError } from '../components/HubError'
 import { LanguageSelect } from '../components/LanguageSelect'
 import { Panel } from '../components/Panel'
+import { SessionItem } from '../components/SessionItem'
 import { dateTimeFormats, useFormat } from '../lib/format'
 import { BUTTON, FIELD, SECONDARY } from '../lib/styles'
 import { useNow } from '../lib/useNow'
@@ -280,7 +281,6 @@ function PasswordSection() {
 
 function SessionsSection() {
   const { t } = useTranslation()
-  const format = useFormat()
   const errorText = useErrorText()
   const now = useNow(30_000)
   const { data: sessions, error } = useSessions()
@@ -294,28 +294,18 @@ function SessionsSection() {
       ) : (
         <ul className="flex flex-col divide-y divide-line rounded-md border border-line">
           {sessions.map((s) => (
-            <li key={s.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-              <div className="min-w-0 flex-1">
-                <p className="flex flex-wrap items-center gap-2 font-medium">
-                  <span className="truncate">{s.device ?? t('profile.sessions.unknownDevice')}</span>
-                  {s.current && (
-                    <span className="rounded-md bg-ok/12 px-2 py-[2px] text-[11px] font-medium text-ok">{t('profile.sessions.thisDevice')}</span>
-                  )}
-                </p>
-                <p className="mt-[2px] text-[11px] text-muted">
-                  {t('profile.sessions.details', {
-                    created: format.dateTime(s.created_at),
-                    seen: format.ago(s.last_seen_at, now),
-                    expires: format.date(s.expires_at),
-                  })}
-                </p>
-              </div>
-              {!s.current && (
-                <button type="button" className={SECONDARY} disabled={revoke.isPending} onClick={() => revoke.mutate(s.id)}>
-                  {t('profile.sessions.signOut')}
-                </button>
-              )}
-            </li>
+            <SessionItem
+              key={s.id}
+              session={s}
+              now={now}
+              action={
+                !s.current && (
+                  <button type="button" className={SECONDARY} disabled={revoke.isPending} onClick={() => revoke.mutate(s.id)}>
+                    {t('profile.sessions.signOut')}
+                  </button>
+                )
+              }
+            />
           ))}
         </ul>
       )}
