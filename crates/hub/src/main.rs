@@ -13,6 +13,7 @@ mod domain_check;
 mod domains;
 mod live;
 mod me;
+mod oidc;
 mod projects;
 mod proxy;
 mod security;
@@ -119,11 +120,13 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(prune_expired(state.clone()));
     tokio::spawn(backups::run_scheduler(state.clone()));
     tokio::spawn(domains::run_checks(state.clone()));
+    tokio::spawn(oidc::maintain(state.clone()));
 
     let spa = ServeDir::new(&web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
     let app = Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .nest("/api", api::router(state.clone()))
+        .merge(oidc::router(&state))
         .fallback_service(spa);
     let app = app
         .layer(TraceLayer::new_for_http())
