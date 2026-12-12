@@ -259,7 +259,6 @@
   },
   "project": {
     "server": "サーバー",
-    "branch": "ブランチ",
     "stack": "技術スタック",
     "remote": "リモート",
     "noRemote": "なし",
@@ -269,7 +268,8 @@
     "missing": "このパスには git リポジトリがありません。移動または削除された可能性があります。最後に確認した状態を表示しています。",
     "commits": "最近のコミット",
     "commitsOffline": "サーバーがオフラインです。復帰するとコミットが表示されます。",
-    "commitsUnavailable": "現在コミットを読み込めません。"
+    "commitsUnavailable": "現在コミットを読み込めません。",
+    "version": "バージョン"
   },
   "servers": {
     "back": "すべてのサーバー",
@@ -350,7 +350,10 @@
     "timeout": "サーバーの応答に時間がかかりすぎました。",
     "generic": "エラーが発生しました（{{message}}）。",
     "name_taken": "この名前は別のサーバーで使われています。",
-    "invalid_server_name": "1〜64 文字の名前を入力してください。"
+    "invalid_server_name": "1〜64 文字の名前を入力してください。",
+    "dirty": "フォルダーに未コミットの変更があります。先にサーバー上でコミットするか取り消してください。",
+    "unknown_ref": "このブランチまたはタグはリモートリポジトリにありません。",
+    "invalid_pattern": "空白を含まない 100 文字以内のパターンを入力してください（例：v*）。"
   },
   "addServer": {
     "title": "サーバーを追加",
@@ -373,5 +376,42 @@
     "waiting": "エージェントの接続を待っています…",
     "connected": "{{name}} が接続しました",
     "open": "サーバーを表示"
+  },
+  "version": {
+    "title": "バージョン",
+    "mode": "更新の追跡方法",
+    "branch": "ブランチ",
+    "release": "リリース",
+    "unavailable": "バージョンを変更できるのは、リポジトリがサーバー上にあるときだけです。",
+    "offline": "サーバーがオフラインのため、今はバージョンを変更できません。",
+    "fetchFailed": "確認に失敗しました：{{error}}",
+    "fetchedAgo": "{{ago}}に確認",
+    "neverFetched": "まだ確認していません",
+    "check": "確認",
+    "branchLabel": "追跡するブランチ",
+    "loadingRefs": "リモートリポジトリを読み込み中…",
+    "detachedHint": "フォルダーはどのブランチにもありません（リリースがインストールされています）。追跡するブランチを選んでください。",
+    "behind_other": "{{count}} コミット遅れ",
+    "newRelease": "新しいリリース：{{tag}}",
+    "behindOn_other": "{{branch}} はリモートより {{count}} コミット遅れています。",
+    "pull_other": "{{count}} 件のコミットを取得",
+    "pattern": "タグのパターン",
+    "stableOnly": "安定版のみ",
+    "follow": "これらのリリースを追跡",
+    "patternHint": "* は任意の文字列、? は 1 文字を表します。GitHub や GitLab のリリースは git タグなので、ここに含まれます。",
+    "noMatch": "このパターンに一致するタグはありません。",
+    "newest": "最新",
+    "current": "インストール済み",
+    "install": "インストール",
+    "more_other": "ほか古いもの {{count}} 件",
+    "pullTitle": "{{branch}} を更新しますか？",
+    "switchTitle": "{{name}} に切り替えますか？",
+    "switching": "切り替え中…",
+    "pullConfirm": "更新",
+    "switchConfirm": "{{name}} に切り替える",
+    "warning": "<b>{{server}}</b> の <code>{{path}}</code> のファイルが <b>{{name}}</b> の内容に置き換わります。",
+    "warningSafe": "フォルダーに未コミットの変更があると hinoko は実行しません。ローカルの変更は失われません。",
+    "warningRedeploy": "アプリケーションは再デプロイされません。必要に応じてご自身で再起動してください。",
+    "pickBranch": "ブランチを選択"
   }
 }

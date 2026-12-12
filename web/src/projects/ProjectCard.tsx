@@ -1,5 +1,4 @@
 import { Link } from '@tanstack/react-router'
-import { GitBranch } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ProjectSummary, ServerSummary } from '../api/types'
 import { Panel } from '../components/Panel'
@@ -7,6 +6,7 @@ import { StatusPill } from '../components/StatusPill'
 import { useFormat } from '../lib/format'
 import { projectStatus } from '../lib/projectStatus'
 import { ProjectMenu } from './ProjectMenu'
+import { VersionLabel } from './VersionLabel'
 
 /** A project at a glance, as on the mock-up's overview. */
 export function ProjectCard({
@@ -68,9 +68,7 @@ export function ProjectCard({
           </p>
         )}
         <div className="flex min-w-0 items-center gap-[5px] text-[11px] text-muted">
-          <GitBranch aria-hidden="true" className="size-[11px] shrink-0" />
-          <span className="truncate">{project.repo?.branch ?? (project.repo ? t('projects.detached') : '—')}</span>
-          <span className="flex-1" />
+          <VersionLabel project={project} className="min-w-0 flex-1" />
           {head && (
             <time dateTime={head.at} title={format.dateTime(head.at)} className="shrink-0">
               {format.ago(head.at, now)}

@@ -264,7 +264,6 @@
   },
   "project": {
     "server": "Server",
-    "branch": "Branch",
     "stack": "Stack",
     "remote": "Remote",
     "noRemote": "None",
@@ -274,7 +273,8 @@
     "missing": "There’s no git repository at this path anymore: it may have been moved or deleted. The last known state is shown.",
     "commits": "Recent commits",
     "commitsOffline": "The server is offline: its commits will show up when it’s back.",
-    "commitsUnavailable": "Commits can’t be read right now."
+    "commitsUnavailable": "Commits can’t be read right now.",
+    "version": "Version"
   },
   "servers": {
     "back": "All servers",
@@ -356,7 +356,10 @@
     "timeout": "The server took too long to answer.",
     "generic": "Something went wrong ({{message}}).",
     "name_taken": "Another server already uses this name.",
-    "invalid_server_name": "Enter a name of 1 to 64 characters."
+    "invalid_server_name": "Enter a name of 1 to 64 characters.",
+    "dirty": "The folder has uncommitted changes: commit or discard them on the server first.",
+    "unknown_ref": "This branch or tag doesn’t exist on the remote repository.",
+    "invalid_pattern": "Enter a pattern without spaces, up to 100 characters (e.g. v*)."
   },
   "addServer": {
     "title": "Add a server",
@@ -379,5 +382,46 @@
     "waiting": "Waiting for the agent to connect…",
     "connected": "{{name}} is connected",
     "open": "View the server"
+  },
+  "version": {
+    "title": "Version",
+    "mode": "Update tracking",
+    "branch": "Branch",
+    "release": "Releases",
+    "unavailable": "The version can only change while the repository is on the server.",
+    "offline": "The server is offline: the version can’t change for now.",
+    "fetchFailed": "Check failed: {{error}}",
+    "fetchedAgo": "Checked {{ago}}",
+    "neverFetched": "Not checked yet",
+    "check": "Check",
+    "branchLabel": "Tracked branch",
+    "loadingRefs": "Reading the remote repository…",
+    "detachedHint": "The folder is on no branch (a release is installed): pick a branch to track it.",
+    "behind_one": "{{count}} commit behind",
+    "behind_other": "{{count}} commits behind",
+    "newRelease": "New release: {{tag}}",
+    "behindOn_one": "{{branch}} is {{count}} commit behind the remote.",
+    "behindOn_other": "{{branch}} is {{count}} commits behind the remote.",
+    "pull_one": "Get the commit",
+    "pull_other": "Get the {{count}} commits",
+    "pattern": "Tag pattern",
+    "stableOnly": "Stable versions only",
+    "follow": "Follow these releases",
+    "patternHint": "* stands for any characters, ? for exactly one. GitHub and GitLab releases are git tags, so they’re included.",
+    "noMatch": "No tag matches this pattern.",
+    "newest": "latest",
+    "current": "installed",
+    "install": "Install",
+    "more_one": "and {{count}} older one",
+    "more_other": "and {{count}} older ones",
+    "pullTitle": "Update {{branch}}?",
+    "switchTitle": "Switch to {{name}}?",
+    "switching": "Switching…",
+    "pullConfirm": "Update",
+    "switchConfirm": "Switch to {{name}}",
+    "warning": "The files in <code>{{path}}</code> on <b>{{server}}</b> will be replaced with those of <b>{{name}}</b>.",
+    "warningSafe": "hinoko refuses if the folder has uncommitted changes: nothing local is lost.",
+    "warningRedeploy": "The application isn’t redeployed: restart it yourself if needed.",
+    "pickBranch": "Choose a branch"
   }
 }

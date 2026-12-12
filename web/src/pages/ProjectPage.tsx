@@ -15,6 +15,8 @@ import { projectStatus } from '../lib/projectStatus'
 import { useNow } from '../lib/useNow'
 import { Monogram } from '../projects/ProjectCard'
 import { ProjectMenu } from '../projects/ProjectMenu'
+import { VersionLabel } from '../projects/VersionLabel'
+import { VersionPanel } from '../projects/VersionPanel'
 
 export function ProjectPage({ id }: { id: string }) {
   const { t } = useTranslation()
@@ -76,7 +78,9 @@ export function ProjectPage({ id }: { id: string }) {
                 '—'
               )}
             </Fact>
-            <Fact label={t('project.branch')}>{repo ? (repo.branch ?? t('projects.detached')) : '—'}</Fact>
+            <Fact label={t('project.version')}>
+              <VersionLabel project={project} />
+            </Fact>
             <Fact label={t('project.stack')}>{repo?.stack ?? '—'}</Fact>
             <Fact label={t('project.remote')} wide>
               {remote ? (
@@ -111,7 +115,13 @@ export function ProjectPage({ id }: { id: string }) {
         </Rise>
       )}
 
-      <Rise index={3}>
+      {project.state !== 'cloning' && (
+        <Rise index={3}>
+          <VersionPanel project={project} server={server} />
+        </Rise>
+      )}
+
+      <Rise index={4}>
         <Commits project={project} server={server} />
       </Rise>
     </div>

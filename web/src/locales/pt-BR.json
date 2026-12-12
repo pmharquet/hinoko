@@ -264,7 +264,6 @@
   },
   "project": {
     "server": "Servidor",
-    "branch": "Branch",
     "stack": "Tecnologia",
     "remote": "Remoto",
     "noRemote": "Nenhum",
@@ -274,7 +273,8 @@
     "missing": "Não há mais um repositório git neste caminho: ele pode ter sido movido ou excluído. O último estado conhecido é exibido.",
     "commits": "Commits recentes",
     "commitsOffline": "O servidor está offline: os commits vão aparecer quando ele voltar.",
-    "commitsUnavailable": "Não é possível ler os commits agora."
+    "commitsUnavailable": "Não é possível ler os commits agora.",
+    "version": "Versão"
   },
   "servers": {
     "back": "Todos os servidores",
@@ -356,7 +356,10 @@
     "timeout": "O servidor demorou demais para responder.",
     "generic": "Algo deu errado ({{message}}).",
     "name_taken": "Outro servidor já usa este nome.",
-    "invalid_server_name": "Digite um nome de 1 a 64 caracteres."
+    "invalid_server_name": "Digite um nome de 1 a 64 caracteres.",
+    "dirty": "A pasta tem alterações sem commit: faça commit ou descarte-as no servidor primeiro.",
+    "unknown_ref": "Esta branch ou tag não existe no repositório remoto.",
+    "invalid_pattern": "Digite um padrão sem espaços, com até 100 caracteres (por exemplo v*)."
   },
   "addServer": {
     "title": "Adicionar servidor",
@@ -379,5 +382,46 @@
     "waiting": "Aguardando a conexão do agente…",
     "connected": "{{name}} está conectado",
     "open": "Ver o servidor"
+  },
+  "version": {
+    "title": "Versão",
+    "mode": "Acompanhamento de atualizações",
+    "branch": "Branch",
+    "release": "Releases",
+    "unavailable": "A versão só pode mudar enquanto o repositório estiver no servidor.",
+    "offline": "O servidor está offline: a versão não pode mudar por enquanto.",
+    "fetchFailed": "A verificação falhou: {{error}}",
+    "fetchedAgo": "Verificado {{ago}}",
+    "neverFetched": "Ainda não verificado",
+    "check": "Verificar",
+    "branchLabel": "Branch acompanhada",
+    "loadingRefs": "Lendo o repositório remoto…",
+    "detachedHint": "A pasta não está em nenhuma branch (há uma release instalada): escolha uma branch para acompanhá-la.",
+    "behind_one": "{{count}} commit atrasado",
+    "behind_other": "{{count}} commits atrasados",
+    "newRelease": "Nova release: {{tag}}",
+    "behindOn_one": "{{branch}} está {{count}} commit atrás do remoto.",
+    "behindOn_other": "{{branch}} está {{count}} commits atrás do remoto.",
+    "pull_one": "Buscar o commit",
+    "pull_other": "Buscar os {{count}} commits",
+    "pattern": "Padrão de tags",
+    "stableOnly": "Só versões estáveis",
+    "follow": "Acompanhar estas releases",
+    "patternHint": "* substitui quaisquer caracteres, ? apenas um. As releases do GitHub ou GitLab são tags git, então estão incluídas.",
+    "noMatch": "Nenhuma tag corresponde a este padrão.",
+    "newest": "mais recente",
+    "current": "instalada",
+    "install": "Instalar",
+    "more_one": "e {{count}} mais antiga",
+    "more_other": "e {{count}} mais antigas",
+    "pullTitle": "Atualizar {{branch}}?",
+    "switchTitle": "Mudar para {{name}}?",
+    "switching": "Mudando…",
+    "pullConfirm": "Atualizar",
+    "switchConfirm": "Mudar para {{name}}",
+    "warning": "Os arquivos de <code>{{path}}</code> em <b>{{server}}</b> serão substituídos pelos de <b>{{name}}</b>.",
+    "warningSafe": "O hinoko recusa se a pasta tiver alterações sem commit: nada local é perdido.",
+    "warningRedeploy": "A aplicação não é reimplantada: reinicie-a você mesmo se precisar.",
+    "pickBranch": "Escolher uma branch"
   }
 }

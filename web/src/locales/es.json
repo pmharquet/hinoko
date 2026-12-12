@@ -264,7 +264,6 @@
   },
   "project": {
     "server": "Servidor",
-    "branch": "Rama",
     "stack": "Tecnología",
     "remote": "Remoto",
     "noRemote": "Ninguno",
@@ -274,7 +273,8 @@
     "missing": "Ya no hay ningún repositorio git en esta ruta: puede que se haya movido o borrado. Se muestra el último estado conocido.",
     "commits": "Commits recientes",
     "commitsOffline": "El servidor está sin conexión: sus commits aparecerán cuando vuelva.",
-    "commitsUnavailable": "Ahora mismo no se pueden leer los commits."
+    "commitsUnavailable": "Ahora mismo no se pueden leer los commits.",
+    "version": "Versión"
   },
   "servers": {
     "back": "Todos los servidores",
@@ -356,7 +356,10 @@
     "timeout": "El servidor ha tardado demasiado en responder.",
     "generic": "Algo ha fallado ({{message}}).",
     "name_taken": "Otro servidor ya usa este nombre.",
-    "invalid_server_name": "Escribe un nombre de 1 a 64 caracteres."
+    "invalid_server_name": "Escribe un nombre de 1 a 64 caracteres.",
+    "dirty": "La carpeta tiene cambios sin commitear: haz commit o descártalos primero en el servidor.",
+    "unknown_ref": "Esta rama o tag no existe en el repositorio remoto.",
+    "invalid_pattern": "Escribe un patrón sin espacios, de 100 caracteres como máximo (por ejemplo v*)."
   },
   "addServer": {
     "title": "Añadir un servidor",
@@ -379,5 +382,46 @@
     "waiting": "Esperando a que se conecte el agente…",
     "connected": "{{name}} está conectado",
     "open": "Ver el servidor"
+  },
+  "version": {
+    "title": "Versión",
+    "mode": "Seguimiento de actualizaciones",
+    "branch": "Rama",
+    "release": "Releases",
+    "unavailable": "La versión solo puede cambiar mientras el repositorio esté en el servidor.",
+    "offline": "El servidor está desconectado: la versión no puede cambiar por ahora.",
+    "fetchFailed": "Falló la comprobación: {{error}}",
+    "fetchedAgo": "Comprobado {{ago}}",
+    "neverFetched": "Aún sin comprobar",
+    "check": "Comprobar",
+    "branchLabel": "Rama seguida",
+    "loadingRefs": "Leyendo el repositorio remoto…",
+    "detachedHint": "La carpeta no está en ninguna rama (hay una release instalada): elige una rama para seguirla.",
+    "behind_one": "{{count}} commit de retraso",
+    "behind_other": "{{count}} commits de retraso",
+    "newRelease": "Nueva release: {{tag}}",
+    "behindOn_one": "{{branch}} va {{count}} commit por detrás del remoto.",
+    "behindOn_other": "{{branch}} va {{count}} commits por detrás del remoto.",
+    "pull_one": "Traer el commit",
+    "pull_other": "Traer los {{count}} commits",
+    "pattern": "Patrón de tags",
+    "stableOnly": "Solo versiones estables",
+    "follow": "Seguir estas releases",
+    "patternHint": "* sustituye cualquier secuencia de caracteres, ? uno solo. Las releases de GitHub o GitLab son tags de git, así que están incluidas.",
+    "noMatch": "Ningún tag coincide con este patrón.",
+    "newest": "última",
+    "current": "instalada",
+    "install": "Instalar",
+    "more_one": "y {{count}} más antigua",
+    "more_other": "y {{count}} más antiguas",
+    "pullTitle": "¿Actualizar {{branch}}?",
+    "switchTitle": "¿Cambiar a {{name}}?",
+    "switching": "Cambiando…",
+    "pullConfirm": "Actualizar",
+    "switchConfirm": "Cambiar a {{name}}",
+    "warning": "Los archivos de <code>{{path}}</code> en <b>{{server}}</b> se sustituirán por los de <b>{{name}}</b>.",
+    "warningSafe": "hinoko se niega si la carpeta tiene cambios sin commitear: no se pierde nada local.",
+    "warningRedeploy": "La aplicación no se vuelve a desplegar: reiníciala tú si hace falta.",
+    "pickBranch": "Elegir una rama"
   }
 }

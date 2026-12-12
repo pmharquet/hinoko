@@ -259,7 +259,6 @@
   },
   "project": {
     "server": "服务器",
-    "branch": "分支",
     "stack": "技术栈",
     "remote": "远程仓库",
     "noRemote": "无",
@@ -269,7 +268,8 @@
     "missing": "该路径下已没有 git 仓库：它可能已被移动或删除。当前显示的是最后已知的状态。",
     "commits": "最近提交",
     "commitsOffline": "服务器离线：恢复后会显示它的提交。",
-    "commitsUnavailable": "暂时无法读取提交。"
+    "commitsUnavailable": "暂时无法读取提交。",
+    "version": "版本"
   },
   "servers": {
     "back": "全部服务器",
@@ -350,7 +350,10 @@
     "timeout": "服务器响应超时。",
     "generic": "出错了（{{message}}）。",
     "name_taken": "此名称已被另一台服务器使用。",
-    "invalid_server_name": "请输入 1 到 64 个字符的名称。"
+    "invalid_server_name": "请输入 1 到 64 个字符的名称。",
+    "dirty": "文件夹有未提交的更改：请先在服务器上提交或撤销它们。",
+    "unknown_ref": "远程仓库中不存在此分支或标签。",
+    "invalid_pattern": "请输入不含空格、最多 100 个字符的模式（例如 v*）。"
   },
   "addServer": {
     "title": "添加服务器",
@@ -373,5 +376,42 @@
     "waiting": "正在等待代理连接…",
     "connected": "{{name}} 已连接",
     "open": "查看服务器"
+  },
+  "version": {
+    "title": "版本",
+    "mode": "更新跟踪方式",
+    "branch": "分支",
+    "release": "发布版本",
+    "unavailable": "只有仓库在服务器上时才能更改版本。",
+    "offline": "服务器已离线，暂时无法更改版本。",
+    "fetchFailed": "检查失败：{{error}}",
+    "fetchedAgo": "{{ago}}已检查",
+    "neverFetched": "尚未检查",
+    "check": "检查",
+    "branchLabel": "跟踪的分支",
+    "loadingRefs": "正在读取远程仓库…",
+    "detachedHint": "该文件夹不在任何分支上（已安装某个发布版本）：选择一个分支来跟踪它。",
+    "behind_other": "落后 {{count}} 个提交",
+    "newRelease": "新发布版本：{{tag}}",
+    "behindOn_other": "{{branch}} 落后远程 {{count}} 个提交。",
+    "pull_other": "获取 {{count}} 个提交",
+    "pattern": "标签模式",
+    "stableOnly": "仅稳定版本",
+    "follow": "跟踪这些发布版本",
+    "patternHint": "* 代表任意字符，? 代表一个字符。GitHub 或 GitLab 的发布版本就是 git 标签，因此也包含在内。",
+    "noMatch": "没有标签匹配此模式。",
+    "newest": "最新",
+    "current": "已安装",
+    "install": "安装",
+    "more_other": "以及另外 {{count}} 个较旧的版本",
+    "pullTitle": "更新 {{branch}}？",
+    "switchTitle": "切换到 {{name}}？",
+    "switching": "正在切换…",
+    "pullConfirm": "更新",
+    "switchConfirm": "切换到 {{name}}",
+    "warning": "<b>{{server}}</b> 上 <code>{{path}}</code> 中的文件将被替换为 <b>{{name}}</b> 的内容。",
+    "warningSafe": "如果文件夹有未提交的更改，hinoko 会拒绝操作：本地内容不会丢失。",
+    "warningRedeploy": "应用不会重新部署：如有需要，请自行重启。",
+    "pickBranch": "选择分支"
   }
 }

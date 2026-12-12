@@ -264,7 +264,6 @@
   },
   "project": {
     "server": "Server",
-    "branch": "Branch",
     "stack": "Stack",
     "remote": "Remote",
     "noRemote": "Keines",
@@ -274,7 +273,8 @@
     "missing": "Unter diesem Pfad gibt es kein Git-Repository mehr: Es wurde vielleicht verschoben oder gelöscht. Angezeigt wird der letzte bekannte Stand.",
     "commits": "Letzte Commits",
     "commitsOffline": "Der Server ist offline: Seine Commits erscheinen, sobald er wieder da ist.",
-    "commitsUnavailable": "Die Commits können gerade nicht gelesen werden."
+    "commitsUnavailable": "Die Commits können gerade nicht gelesen werden.",
+    "version": "Version"
   },
   "servers": {
     "back": "Alle Server",
@@ -356,7 +356,10 @@
     "timeout": "Der Server hat zu lange nicht geantwortet.",
     "generic": "Etwas ist schiefgelaufen ({{message}}).",
     "name_taken": "Dieser Name wird bereits von einem anderen Server verwendet.",
-    "invalid_server_name": "Gib einen Namen mit 1 bis 64 Zeichen ein."
+    "invalid_server_name": "Gib einen Namen mit 1 bis 64 Zeichen ein.",
+    "dirty": "Der Ordner hat nicht committete Änderungen: Committe oder verwirf sie zuerst auf dem Server.",
+    "unknown_ref": "Diesen Branch oder Tag gibt es im Remote-Repository nicht.",
+    "invalid_pattern": "Gib ein Muster ohne Leerzeichen mit höchstens 100 Zeichen ein (z. B. v*)."
   },
   "addServer": {
     "title": "Server hinzufügen",
@@ -379,5 +382,46 @@
     "waiting": "Warte auf die Verbindung des Agents…",
     "connected": "{{name}} ist verbunden",
     "open": "Server ansehen"
+  },
+  "version": {
+    "title": "Version",
+    "mode": "Update-Verfolgung",
+    "branch": "Branch",
+    "release": "Releases",
+    "unavailable": "Die Version lässt sich nur ändern, solange das Repository auf dem Server liegt.",
+    "offline": "Der Server ist offline: Die Version lässt sich gerade nicht ändern.",
+    "fetchFailed": "Prüfung fehlgeschlagen: {{error}}",
+    "fetchedAgo": "{{ago}} geprüft",
+    "neverFetched": "Noch nicht geprüft",
+    "check": "Prüfen",
+    "branchLabel": "Verfolgter Branch",
+    "loadingRefs": "Remote-Repository wird gelesen…",
+    "detachedHint": "Der Ordner ist auf keinem Branch (ein Release ist installiert): Wähle einen Branch, um ihn zu verfolgen.",
+    "behind_one": "{{count}} Commit zurück",
+    "behind_other": "{{count}} Commits zurück",
+    "newRelease": "Neues Release: {{tag}}",
+    "behindOn_one": "{{branch}} liegt {{count}} Commit hinter dem Remote.",
+    "behindOn_other": "{{branch}} liegt {{count}} Commits hinter dem Remote.",
+    "pull_one": "Commit holen",
+    "pull_other": "{{count}} Commits holen",
+    "pattern": "Tag-Muster",
+    "stableOnly": "Nur stabile Versionen",
+    "follow": "Diesen Releases folgen",
+    "patternHint": "* steht für beliebige Zeichen, ? für genau eines. Releases von GitHub oder GitLab sind Git-Tags und daher enthalten.",
+    "noMatch": "Kein Tag passt zu diesem Muster.",
+    "newest": "neuestes",
+    "current": "installiert",
+    "install": "Installieren",
+    "more_one": "und {{count}} älteres",
+    "more_other": "und {{count}} ältere",
+    "pullTitle": "{{branch}} aktualisieren?",
+    "switchTitle": "Zu {{name}} wechseln?",
+    "switching": "Wird gewechselt…",
+    "pullConfirm": "Aktualisieren",
+    "switchConfirm": "Zu {{name}} wechseln",
+    "warning": "Die Dateien in <code>{{path}}</code> auf <b>{{server}}</b> werden durch die von <b>{{name}}</b> ersetzt.",
+    "warningSafe": "hinoko lehnt ab, wenn der Ordner nicht committete Änderungen hat: Lokal geht nichts verloren.",
+    "warningRedeploy": "Die Anwendung wird nicht neu bereitgestellt: Starte sie bei Bedarf selbst neu.",
+    "pickBranch": "Branch wählen"
   }
 }
