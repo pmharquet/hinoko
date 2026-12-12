@@ -14,6 +14,7 @@ mod domains;
 mod live;
 mod me;
 mod projects;
+mod proxy;
 mod security;
 mod servers;
 mod settings;

@@ -3,6 +3,7 @@ import type { DomainCheck } from "./DomainCheck";
 import type { DomainOverlap } from "./DomainOverlap";
 import type { DomainProblem } from "./DomainProblem";
 import type { DomainStatus } from "./DomainStatus";
+import type { ProxyPublication } from "./ProxyPublication";
 
 /**
  * A domain of a project and the result of its last check.
@@ -28,4 +29,9 @@ problems: Array<DomainProblem>, check: DomainCheck | null,
  * The domains of any project that cover the same names: a wildcard and
  * a name right below it. Warnings, they leave `status` as it is.
  */
-overlaps: Array<DomainOverlap>, };
+overlaps: Array<DomainOverlap>, 
+/**
+ * Whether the reverse proxy of the project's server serves it, or why
+ * not; none while that server's proxy is disabled.
+ */
+proxy: ProxyPublication | null, };

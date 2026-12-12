@@ -22,7 +22,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::{
-    activity, backups, containers, db, deployments, projects,
+    activity, backups, containers, db, deployments, projects, proxy,
     state::{AgentLink, AppState},
     terminal::FromAgent,
     tokens::{self, Grant},
@@ -77,6 +77,7 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
         state.publish(LiveEvent::ServerOnline { server });
         activity::server_connected(&state, server_id).await;
     }
+    proxy::connected(&state, server_id).await;
 
     // The token is re-checked periodically so that a revocation or rotation
     // done from another process (the CLI) cuts this connection within seconds.
@@ -139,6 +140,9 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
                 containers::auto_restarted(&state, server_id, restarts).await;
             }
             Ok(AgentMessage::Reply { id, reply }) => link.resolve(id, reply),
+            Ok(AgentMessage::ProxyStatus { seq, status }) => {
+                proxy::reported(&state, server_id, seq, status).await;
+            }
             Ok(AgentMessage::TerminalOpened { session }) => {
                 state
                     .terminals
@@ -168,6 +172,9 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
     state.detach_agent(server_id, &link);
     state.set_online(server_id, false);
     state.publish(LiveEvent::ServerOffline { server_id });
+    if state.agent(server_id).is_none() {
+        proxy::disconnected(&state, server_id).await;
+    }
     activity::server_disconnected(&state, server_id);
     tracing::info!(%server_id, "agent disconnected");
 }

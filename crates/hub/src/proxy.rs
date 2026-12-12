@@ -1,0 +1,963 @@
+//! The reverse proxy hinoko runs on a server: `hinoko-proxy`, a Caddy
+//! container its agent starts and configures (see the agent's `proxy`).
+//!
+//! The hub owns what it should be: whether it runs (a setting of the server,
+//! `PUT /servers/{id}/proxy`) and its routes, worked out from the domains of
+//! the server's projects. A domain is routed, `hostname → 127.0.0.1:port`,
+//! when it has a port that is its project's alone (`publication`). Exact
+//! names come before wildcards, so a name wins over the wildcard above it.
+//!
+//! The whole desired state goes to the agent (`AgentRequest::Proxy`) when the
+//! agent connects, when the proxy is enabled or disabled, and whenever the
+//! routes change; the agent applies requests in order and answers how the
+//! proxy is. That answer is kept in memory while the agent is connected, and
+//! sent to the web clients (`LiveEvent::ProxyUpdated`). Failures go to the
+//! activity journal once per distinct error.
+
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use axum::{
+    Extension, Json, Router,
+    extract::{Path, State},
+    routing::get,
+};
+use hinoko_protocol::{
+    ActivityKind, AgentReply, AgentRequest, DomainOverlap, DomainProblem, LiveEvent, OverlapKind,
+    PortHolder, ProxyConfig, ProxyDomain, ProxyError, ProxyOverview, ProxyPublication, ProxyRoute,
+    ProxySetting, ProxyState, ProxyStatus,
+};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::{
+    activity::{self, Entry},
+    api::ApiError,
+    auth::CurrentUser,
+    domain_check::wildcard_base,
+    domains,
+    state::{AgentLink, AppState, RequestError},
+};
+
+/// Longest wait for the agent to apply a change: pulling Caddy's image on a
+/// slow link is the long part (the agent gives up on it after 5 minutes).
+const APPLY_TIMEOUT: Duration = Duration::from_secs(7 * 60);
+/// The ports the proxy listens on: a domain leading there would loop.
+const PROXY_PORTS: [u16; 2] = [80, 443];
+
+pub fn router() -> Router<AppState> {
+    Router::new().route("/servers/{id}/proxy", get(get_one).put(set))
+}
+
+// ---------------------------------------------------------------- routes
+
+async fn get_one(
+    State(state): State<AppState>,
+    Path(server_id): Path<Uuid>,
+) -> Result<Json<ProxyOverview>, ApiError> {
+    overview(&state, server_id)
+        .await?
+        .map(Json)
+        .ok_or_else(ApiError::not_found)
+}
+
+/// Enables or disables the server's proxy, then applies it; the same value
+/// again applies it again (to retry after a failure). Answers at once: how
+/// it went comes as `LiveEvent::ProxyUpdated`.
+async fn set(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(server_id): Path<Uuid>,
+    Json(body): Json<ProxySetting>,
+) -> Result<Json<ProxyOverview>, ApiError> {
+    let was = set_enabled(&state.db, server_id, body.enabled)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    if was != body.enabled {
+        let kind = if body.enabled {
+            ActivityKind::ProxyEnabled
+        } else {
+            ActivityKind::ProxyDisabled
+        };
+        activity::record(&state, Entry::new(kind).server(server_id).user(user.id)).await;
+        // Each domain of the server now says whether the proxy serves it.
+        domains::publish_server(&state, server_id).await?;
+    }
+    sync(&state, server_id, true)
+        .await
+        .map(Json)
+        .ok_or_else(ApiError::not_found)
+}
+
+// ------------------------------------------------------------ publication
+
+/// Whether the proxy can serve a domain with this port, overlaps and
+/// problems, or why not.
+pub fn publication(
+    port: Option<u16>,
+    overlaps: &[DomainOverlap],
+    problems: &[DomainProblem],
+) -> ProxyPublication {
+    let Some(port) = port else {
+        return ProxyPublication::NoPort;
+    };
+    if PROXY_PORTS.contains(&port) {
+        ProxyPublication::ProxyPort
+    } else if overlaps.iter().any(|o| o.kind == OverlapKind::PortShared) {
+        ProxyPublication::PortShared
+    } else if problems.contains(&DomainProblem::PortOtherProject) {
+        ProxyPublication::PortOtherProject
+    } else {
+        ProxyPublication::Published
+    }
+}
+
+/// The server's domains in the order the proxy sees them: those it serves
+/// first, exact names before wildcards, each by name; then the others by name.
+fn ordered(mut domains: Vec<ProxyDomain>) -> Vec<ProxyDomain> {
+    domains.sort_by(|a, b| {
+        let key = |d: &ProxyDomain| {
+            (
+                d.publication != ProxyPublication::Published,
+                d.publication == ProxyPublication::Published
+                    && wildcard_base(&d.hostname).is_some(),
+            )
+        };
+        key(a)
+            .cmp(&key(b))
+            .then_with(|| a.hostname.cmp(&b.hostname))
+    });
+    domains
+}
+
+/// The routes of the published domains among `ordered` ones, in their order.
+fn routes(ordered: &[ProxyDomain]) -> Vec<ProxyRoute> {
+    ordered
+        .iter()
+        .filter(|d| d.publication == ProxyPublication::Published)
+        .filter_map(|d| {
+            Some(ProxyRoute {
+                hostname: d.hostname.clone(),
+                port: d.port?,
+            })
+        })
+        .collect()
+}
+
+/// What the agent should make of the proxy, from the server's overview.
+fn desired(overview: &ProxyOverview) -> ProxyConfig {
+    ProxyConfig {
+        enabled: overview.enabled,
+        routes: if overview.enabled {
+            routes(&overview.domains)
+        } else {
+            Vec::new()
+        },
+    }
+}
+
+// ---------------------------------------------------------------- runtime
+
+/// The proxy of each connected server, as far as the hub knows.
+#[derive(Default)]
+pub struct Proxies {
+    servers: Mutex<HashMap<Uuid, Runtime>>,
+    /// Working out a server's routes and sending them, one at a time, so that
+    /// the agent gets them in the order the changes were made.
+    sending: tokio::sync::Mutex<()>,
+}
+
+#[derive(Debug, Default)]
+struct Runtime {
+    /// The last state sent to the agent.
+    sent: Option<ProxyConfig>,
+    /// Requests sent and not answered yet.
+    pending: u32,
+    /// What the agent said last, and its `seq`.
+    status: Option<ProxyStatus>,
+    seq: u64,
+}
+
+impl Proxies {
+    fn with<T>(&self, server_id: Uuid, f: impl FnOnce(&mut Runtime) -> T) -> T {
+        let mut servers = self.servers.lock().expect("proxies lock poisoned");
+        f(servers.entry(server_id).or_default())
+    }
+
+    /// The status and whether a change is on its way, for the overview.
+    fn runtime(&self, server_id: Uuid) -> (Option<ProxyStatus>, bool) {
+        let servers = self.servers.lock().expect("proxies lock poisoned");
+        servers
+            .get(&server_id)
+            .map_or((None, false), |r| (r.status.clone(), r.pending > 0))
+    }
+
+    fn forget(&self, server_id: Uuid) {
+        self.servers
+            .lock()
+            .expect("proxies lock poisoned")
+            .remove(&server_id);
+    }
+
+    /// Keeps what the agent said, unless it already said something newer.
+    /// Whether it was kept.
+    fn report(&self, server_id: Uuid, seq: u64, status: ProxyStatus) -> bool {
+        self.with(server_id, |r| {
+            if seq < r.seq {
+                return false;
+            }
+            r.seq = seq;
+            r.status = Some(status);
+            true
+        })
+    }
+}
+
+/// The server's proxy as the web shows it; none when there is no such server.
+pub async fn overview(state: &AppState, server_id: Uuid) -> sqlx::Result<Option<ProxyOverview>> {
+    let Some(enabled) = enabled(&state.db, server_id).await? else {
+        return Ok(None);
+    };
+    let domains = ordered(domains::of_server(&state.db, server_id).await?);
+    let (status, applying) = state.proxies.runtime(server_id);
+    Ok(Some(ProxyOverview {
+        server_id,
+        enabled,
+        status,
+        applying,
+        domains,
+    }))
+}
+
+/// Sends the server's desired proxy to its agent, when connected: when it
+/// changed since it was last sent, or anyway with `force`. Tells the web
+/// clients; the overview, none when there is no such server.
+pub async fn sync(state: &AppState, server_id: Uuid, force: bool) -> Option<ProxyOverview> {
+    let turn = state.proxies.sending.lock().await;
+    let mut overview = match overview(state, server_id).await {
+        Ok(Some(overview)) => overview,
+        Ok(None) => return None,
+        Err(err) => {
+            tracing::warn!(%err, %server_id, "cannot work out the proxy's routes");
+            return None;
+        }
+    };
+    let config = desired(&overview);
+    let sent = state.agent(server_id).and_then(|link| {
+        let changed = state.proxies.with(server_id, |r| {
+            if !force && r.sent.as_ref() == Some(&config) {
+                return false;
+            }
+            r.sent = Some(config.clone());
+            r.pending += 1;
+            true
+        });
+        changed.then(|| {
+            let request = link.send_request(AgentRequest::Proxy { config });
+            (link, request)
+        })
+    });
+    drop(turn);
+    if let Some((link, request)) = sent {
+        overview.applying = true;
+        let state = state.clone();
+        tokio::spawn(async move {
+            let result = link.reply(request, APPLY_TIMEOUT).await;
+            answered(&state, server_id, &link, result).await;
+        });
+    }
+    state.publish(LiveEvent::ProxyUpdated {
+        proxy: overview.clone(),
+    });
+    Some(overview)
+}
+
+/// The agent answered a `Proxy` request, or did not.
+async fn answered(
+    state: &AppState,
+    server_id: Uuid,
+    link: &Arc<AgentLink>,
+    result: Result<AgentReply, RequestError>,
+) {
+    // A newer connection of the server started over.
+    if !state
+        .agent(server_id)
+        .is_some_and(|l| Arc::ptr_eq(&l, link))
+    {
+        return;
+    }
+    state
+        .proxies
+        .with(server_id, |r| r.pending = r.pending.saturating_sub(1));
+    match result {
+        Ok(AgentReply::Proxy { seq, status }) => reported(state, server_id, seq, status).await,
+        Ok(other) => {
+            tracing::warn!(?other, %server_id, "unexpected answer to a proxy request");
+            publish(state, server_id).await;
+        }
+        Err(err) => {
+            tracing::warn!(?err, %server_id, "the agent did not apply the proxy");
+            publish(state, server_id).await;
+        }
+    }
+}
+
+/// The agent said how the proxy is (an answer, or a change of its own).
+pub async fn reported(state: &AppState, server_id: Uuid, seq: u64, status: ProxyStatus) {
+    if state.proxies.report(server_id, seq, status.clone()) {
+        journal(state, server_id, &status).await;
+    }
+    publish(state, server_id).await;
+}
+
+/// The server's agent connected: it knows nothing of what the previous
+/// connection sent, so it gets the whole state again.
+pub async fn connected(state: &AppState, server_id: Uuid) {
+    state.proxies.forget(server_id);
+    sync(state, server_id, true).await;
+}
+
+/// The server's agent disconnected: how its proxy is, is unknown.
+pub async fn disconnected(state: &AppState, server_id: Uuid) {
+    state.proxies.forget(server_id);
+    publish(state, server_id).await;
+}
+
+async fn publish(state: &AppState, server_id: Uuid) {
+    match overview(state, server_id).await {
+        Ok(Some(proxy)) => state.publish(LiveEvent::ProxyUpdated { proxy }),
+        Ok(None) => {}
+        Err(err) => tracing::warn!(%err, %server_id, "cannot read the proxy"),
+    }
+}
+
+// ---------------------------------------------------------------- journal
+
+/// What the journal says of a failure: its kind, and a message when it has
+/// one. Two reports of the same failure give the same text.
+fn failure(error: &ProxyError) -> (&'static str, Option<String>) {
+    match error {
+        ProxyError::PortsTaken { holders } => (
+            "ports_taken",
+            Some(holders.iter().map(holder).collect::<Vec<_>>().join(", ")),
+        ),
+        ProxyError::NoDocker => ("no_docker", None),
+        ProxyError::NoHostRoot => ("no_host_root", None),
+        ProxyError::NameTaken => ("name_taken", None),
+        ProxyError::Docker { message } => ("docker", Some(message.clone())),
+        ProxyError::Caddy { message } => ("caddy", Some(message.clone())),
+        ProxyError::Exited { output } => ("exited", Some(output.clone())),
+    }
+}
+
+/// `80: nginx (1234)`, `443: web-1`.
+fn holder(h: &PortHolder) -> String {
+    let who = match (&h.container, &h.process, h.pid) {
+        (Some(container), _, _) => container.clone(),
+        (None, Some(process), Some(pid)) => format!("{process} ({pid})"),
+        (None, Some(process), None) => process.clone(),
+        (None, None, Some(pid)) => pid.to_string(),
+        (None, None, None) => "?".into(),
+    };
+    format!("{}: {who}", h.port)
+}
+
+/// The failure of `status` to tell, when the proxy should run; none when all
+/// is well. A running proxy that refused a change failed too.
+fn failure_of(status: &ProxyStatus) -> Option<&ProxyError> {
+    match status.state {
+        ProxyState::Stopped => None,
+        ProxyState::Running | ProxyState::Failed | ProxyState::Unavailable => status.error.as_ref(),
+    }
+}
+
+/// Records a failure of an enabled proxy once: not again while the agent
+/// keeps reporting the same one. A proxy running well forgets it.
+async fn journal(state: &AppState, server_id: Uuid, status: &ProxyStatus) {
+    let key = failure_of(status).map(|e| serde_json::to_string(e).unwrap_or_default());
+    let told = match remember_failure(&state.db, server_id, key.as_deref()).await {
+        Ok(told) => told,
+        Err(err) => {
+            tracing::warn!(%err, %server_id, "cannot read the proxy's last failure");
+            return;
+        }
+    };
+    if !told {
+        return;
+    }
+    let Some(error) = failure_of(status) else {
+        return;
+    };
+    let (kind, message) = failure(error);
+    let entry = Entry::new(ActivityKind::ProxyFailed)
+        .server(server_id)
+        .detail("error", kind)
+        .detail_opt("message", message);
+    activity::record(state, entry).await;
+}
+
+// -------------------------------------------------------------- database
+
+/// Whether the server's proxy is enabled; none when there is no such server.
+async fn enabled(db: &PgPool, server_id: Uuid) -> sqlx::Result<Option<bool>> {
+    sqlx::query_scalar("SELECT proxy_enabled FROM servers WHERE id = $1")
+        .bind(server_id)
+        .fetch_optional(db)
+        .await
+}
+
+/// Enables or disables the server's proxy: whether it was enabled before;
+/// none when there is no such server. A change forgets the last failure.
+async fn set_enabled(db: &PgPool, server_id: Uuid, enabled: bool) -> sqlx::Result<Option<bool>> {
+    sqlx::query_scalar(
+        "UPDATE servers s SET proxy_enabled = $2,
+             proxy_failure = CASE WHEN old.proxy_enabled = $2 THEN s.proxy_failure END
+         FROM (SELECT id, proxy_enabled FROM servers WHERE id = $1 FOR UPDATE) old
+         WHERE s.id = old.id
+         RETURNING old.proxy_enabled",
+    )
+    .bind(server_id)
+    .bind(enabled)
+    .fetch_optional(db)
+    .await
+}
+
+/// Stores `failure` as the last one of an enabled proxy, none once it runs
+/// well: whether it is a new one, to tell. A disabled proxy has nothing to tell.
+async fn remember_failure(
+    db: &PgPool,
+    server_id: Uuid,
+    failure: Option<&str>,
+) -> sqlx::Result<bool> {
+    let changed = sqlx::query(
+        "UPDATE servers SET proxy_failure = $2
+         WHERE id = $1 AND proxy_enabled AND proxy_failure IS DISTINCT FROM $2",
+    )
+    .bind(server_id)
+    .bind(failure)
+    .execute(db)
+    .await?;
+    Ok(changed.rows_affected() > 0 && failure.is_some())
+}
+
+#[cfg(test)]
+mod tests {
+    use hinoko_protocol::HubMessage;
+    use tokio::sync::mpsc;
+
+    use super::*;
+    use crate::projects::tests::server;
+
+    fn domain(hostname: &str, port: Option<u16>, publication: ProxyPublication) -> ProxyDomain {
+        ProxyDomain {
+            domain_id: Uuid::new_v4(),
+            project_id: Uuid::from_u128(7),
+            hostname: hostname.into(),
+            port,
+            publication,
+        }
+    }
+
+    fn overlap(kind: OverlapKind) -> DomainOverlap {
+        DomainOverlap {
+            kind,
+            domain_id: Uuid::new_v4(),
+            hostname: "other.example.com".into(),
+            project_id: Uuid::new_v4(),
+            port: Some(8080),
+        }
+    }
+
+    #[test]
+    fn publishes_a_port_that_is_its_projects_alone() {
+        use ProxyPublication::*;
+        assert_eq!(publication(Some(8080), &[], &[]), Published);
+        assert_eq!(publication(None, &[], &[]), NoPort);
+        assert_eq!(publication(Some(443), &[], &[]), ProxyPort);
+        assert_eq!(publication(Some(80), &[], &[]), ProxyPort);
+        assert_eq!(
+            publication(Some(8080), &[overlap(OverlapKind::PortShared)], &[]),
+            PortShared
+        );
+        assert_eq!(
+            publication(Some(8080), &[], &[DomainProblem::PortOtherProject]),
+            PortOtherProject
+        );
+        // A wildcard and a name below it are fine: the name wins for itself.
+        assert_eq!(
+            publication(
+                Some(8080),
+                &[
+                    overlap(OverlapKind::Overlap),
+                    overlap(OverlapKind::Redundant)
+                ],
+                &[
+                    DomainProblem::PortNotListening,
+                    DomainProblem::NotPointingToServer
+                ]
+            ),
+            Published,
+            "warnings that are not about whose port it is"
+        );
+        assert_eq!(
+            publication(
+                Some(8080),
+                &[overlap(OverlapKind::PortShared)],
+                &[DomainProblem::PortOtherProject]
+            ),
+            PortShared,
+            "one reason, the first"
+        );
+    }
+
+    #[test]
+    fn routes_exact_names_before_wildcards() {
+        use ProxyPublication::*;
+        let all = ordered(vec![
+            domain("*.example.com", Some(3000), Published),
+            domain("zeta.example.org", Some(8080), Published),
+            domain("bare.example.org", None, NoPort),
+            domain("*.alpha.example", Some(4000), Published),
+            domain("api.example.com", Some(8080), Published),
+            domain("shared.example.net", Some(9000), PortShared),
+        ]);
+        let names: Vec<&str> = all.iter().map(|d| d.hostname.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "api.example.com",
+                "zeta.example.org",
+                "*.alpha.example",
+                "*.example.com",
+                "bare.example.org",
+                "shared.example.net",
+            ]
+        );
+        assert_eq!(
+            routes(&all),
+            [
+                ProxyRoute {
+                    hostname: "api.example.com".into(),
+                    port: 8080
+                },
+                ProxyRoute {
+                    hostname: "zeta.example.org".into(),
+                    port: 8080
+                },
+                ProxyRoute {
+                    hostname: "*.alpha.example".into(),
+                    port: 4000
+                },
+                ProxyRoute {
+                    hostname: "*.example.com".into(),
+                    port: 3000
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn sends_no_routes_while_disabled() {
+        let overview = |enabled| ProxyOverview {
+            server_id: Uuid::nil(),
+            enabled,
+            status: None,
+            applying: false,
+            domains: vec![domain(
+                "a.example.com",
+                Some(8080),
+                ProxyPublication::Published,
+            )],
+        };
+        assert_eq!(desired(&overview(true)).routes.len(), 1);
+        assert_eq!(desired(&overview(false)), ProxyConfig::default());
+    }
+
+    #[test]
+    fn tells_a_failure_the_same_way_each_time() {
+        let taken = ProxyError::PortsTaken {
+            holders: vec![
+                PortHolder {
+                    port: 80,
+                    container: None,
+                    process: Some("nginx".into()),
+                    pid: Some(1234),
+                },
+                PortHolder {
+                    port: 443,
+                    container: Some("web-1".into()),
+                    process: Some("docker-proxy".into()),
+                    pid: Some(99),
+                },
+            ],
+        };
+        assert_eq!(
+            failure(&taken),
+            ("ports_taken", Some("80: nginx (1234), 443: web-1".into()))
+        );
+        assert_eq!(failure(&ProxyError::NoDocker), ("no_docker", None));
+        let running = |error| ProxyStatus {
+            state: ProxyState::Running,
+            error,
+            image: None,
+        };
+        assert!(failure_of(&running(None)).is_none());
+        assert!(failure_of(&running(Some(ProxyError::NoDocker))).is_some());
+        let stopped = ProxyStatus {
+            state: ProxyState::Stopped,
+            error: Some(ProxyError::NoDocker),
+            image: None,
+        };
+        assert!(failure_of(&stopped).is_none(), "disabled: nothing to tell");
+    }
+
+    #[test]
+    fn keeps_the_newest_status() {
+        let proxies = Proxies::default();
+        let id = Uuid::new_v4();
+        let status = |state| ProxyStatus {
+            state,
+            error: None,
+            image: None,
+        };
+        assert!(proxies.report(id, 2, status(ProxyState::Running)));
+        assert!(
+            !proxies.report(id, 1, status(ProxyState::Failed)),
+            "an older answer, read late"
+        );
+        assert_eq!(
+            proxies.runtime(id).0.map(|s| s.state),
+            Some(ProxyState::Running)
+        );
+        proxies.forget(id);
+        assert_eq!(proxies.runtime(id), (None, false));
+        assert!(
+            proxies.report(id, 1, status(ProxyState::Stopped)),
+            "a new connection"
+        );
+    }
+
+    /// Adds a project with one domain per `(hostname, port)`.
+    async fn project_with(
+        db: &PgPool,
+        server_id: Uuid,
+        path: &str,
+        domains: &[(&str, Option<i32>)],
+    ) -> Uuid {
+        let id = Uuid::new_v4();
+        sqlx::query("INSERT INTO projects (id, server_id, name, path, state) VALUES ($1, $2, 'app', $3, 'ready')")
+            .bind(id)
+            .bind(server_id)
+            .bind(path)
+            .execute(db)
+            .await
+            .unwrap();
+        for (hostname, port) in domains {
+            sqlx::query(
+                "INSERT INTO domains (id, project_id, hostname, port) VALUES ($1, $2, $3, $4)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(id)
+            .bind(hostname)
+            .bind(port)
+            .execute(db)
+            .await
+            .unwrap();
+        }
+        id
+    }
+
+    fn user() -> CurrentUser {
+        CurrentUser {
+            id: Uuid::new_v4(),
+            username: "ada".into(),
+            preferences: Default::default(),
+            session_id: Uuid::new_v4(),
+        }
+    }
+
+    /// Enables or disables the server's proxy as a signed-in user would.
+    async fn switch(state: &AppState, server_id: Uuid, enabled: bool) -> ProxyOverview {
+        let user = user();
+        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, $2, '!')")
+            .bind(user.id)
+            .bind(format!("ada-{}", user.id.simple()))
+            .execute(&state.db)
+            .await
+            .unwrap();
+        set(
+            State(state.clone()),
+            Extension(user),
+            Path(server_id),
+            Json(ProxySetting { enabled }),
+        )
+        .await
+        .unwrap()
+        .0
+    }
+
+    /// The next proxy request the agent got.
+    fn next_config(agent: &mut mpsc::UnboundedReceiver<HubMessage>) -> Option<(u64, ProxyConfig)> {
+        match agent.try_recv() {
+            Ok(HubMessage::Request {
+                id,
+                request: AgentRequest::Proxy { config },
+            }) => Some((id, config)),
+            Ok(other) => panic!("unexpected message {other:?}"),
+            Err(_) => None,
+        }
+    }
+
+    async fn kinds(db: &PgPool) -> Vec<String> {
+        sqlx::query_scalar("SELECT kind FROM activity ORDER BY id")
+            .fetch_all(db)
+            .await
+            .unwrap()
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn enabling_pushes_the_routes_and_is_journaled(db: PgPool) {
+        let server_id = server(&db).await;
+        project_with(
+            &db,
+            server_id,
+            "/srv/a",
+            &[
+                ("*.example.com", Some(3000)),
+                ("app.example.com", Some(8080)),
+                ("bare.example.com", None),
+            ],
+        )
+        .await;
+        let state = AppState::new(db.clone(), false);
+        let (tx, mut agent) = mpsc::unbounded_channel();
+        let link = Arc::new(AgentLink::new(tx));
+        state.attach_agent(server_id, link.clone());
+
+        // Disabled: the agent learns it on connect, with no routes.
+        connected(&state, server_id).await;
+        let (first, config) = next_config(&mut agent).unwrap();
+        assert_eq!(config, ProxyConfig::default());
+        let stopped = ProxyStatus {
+            state: ProxyState::Stopped,
+            error: None,
+            image: None,
+        };
+        link.resolve(
+            first,
+            AgentReply::Proxy {
+                seq: 1,
+                status: stopped,
+            },
+        );
+
+        let overview = switch(&state, server_id, true).await;
+        assert!(overview.enabled && overview.applying);
+        let (id, config) = next_config(&mut agent).unwrap();
+        assert!(config.enabled);
+        let hosts: Vec<&str> = config.routes.iter().map(|r| r.hostname.as_str()).collect();
+        assert_eq!(hosts, ["app.example.com", "*.example.com"]);
+        assert_eq!(
+            overview
+                .domains
+                .last()
+                .map(|d| (d.hostname.as_str(), d.publication)),
+            Some(("bare.example.com", ProxyPublication::NoPort))
+        );
+        assert_eq!(kinds(&db).await, ["proxy_enabled"]);
+
+        // The agent answers: running.
+        let running = ProxyStatus {
+            state: ProxyState::Running,
+            error: None,
+            image: Some("caddy:2".into()),
+        };
+        link.resolve(
+            id,
+            AgentReply::Proxy {
+                seq: 2,
+                status: running.clone(),
+            },
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let now = overview_of(&state, server_id).await;
+        assert_eq!((now.status, now.applying), (Some(running), false));
+
+        // Nothing changed: nothing is sent; a change of route is.
+        assert!(sync(&state, server_id, false).await.is_some());
+        assert!(next_config(&mut agent).is_none());
+        sqlx::query("UPDATE domains SET port = 4000 WHERE hostname = 'bare.example.com'")
+            .execute(&db)
+            .await
+            .unwrap();
+        sync(&state, server_id, false).await;
+        let (_, config) = next_config(&mut agent).unwrap();
+        assert_eq!(config.routes.len(), 3);
+
+        // Enabling again only applies again; disabling is journaled.
+        switch(&state, server_id, true).await;
+        assert!(next_config(&mut agent).is_some());
+        switch(&state, server_id, false).await;
+        assert_eq!(next_config(&mut agent).unwrap().1, ProxyConfig::default());
+        assert_eq!(kinds(&db).await, ["proxy_enabled", "proxy_disabled"]);
+        let err = set(
+            State(state.clone()),
+            Extension(user()),
+            Path(Uuid::new_v4()),
+            Json(ProxySetting { enabled: true }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            axum::response::IntoResponse::into_response(err).status(),
+            axum::http::StatusCode::NOT_FOUND
+        );
+    }
+
+    async fn overview_of(state: &AppState, server_id: Uuid) -> ProxyOverview {
+        overview(state, server_id).await.unwrap().unwrap()
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn journals_each_failure_once(db: PgPool) {
+        let server_id = server(&db).await;
+        let state = AppState::new(db.clone(), false);
+        let failed = |port| ProxyStatus {
+            state: ProxyState::Failed,
+            error: Some(ProxyError::PortsTaken {
+                holders: vec![PortHolder {
+                    port,
+                    container: None,
+                    process: Some("nginx".into()),
+                    pid: Some(1),
+                }],
+            }),
+            image: None,
+        };
+        // Disabled: a failure is nobody's business.
+        reported(&state, server_id, 1, failed(80)).await;
+        assert!(kinds(&db).await.is_empty());
+
+        set_enabled(&db, server_id, true).await.unwrap();
+        reported(&state, server_id, 2, failed(80)).await;
+        reported(&state, server_id, 3, failed(80)).await;
+        assert_eq!(kinds(&db).await, ["proxy_failed"], "the same failure");
+        reported(&state, server_id, 4, failed(443)).await;
+        assert_eq!(kinds(&db).await.len(), 2, "another one");
+        let running = ProxyStatus {
+            state: ProxyState::Running,
+            error: None,
+            image: None,
+        };
+        reported(&state, server_id, 5, running).await;
+        reported(&state, server_id, 6, failed(443)).await;
+        assert_eq!(kinds(&db).await.len(), 3, "failing again after running");
+
+        let details: serde_json::Value =
+            sqlx::query_scalar("SELECT details FROM activity ORDER BY id DESC LIMIT 1")
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        assert_eq!(details["error"], "ports_taken");
+        assert_eq!(details["message"], "443: nginx (1)");
+
+        // Disabling forgets it: enabled again, the same failure is told again.
+        set_enabled(&db, server_id, false).await.unwrap();
+        set_enabled(&db, server_id, true).await.unwrap();
+        reported(&state, server_id, 7, failed(443)).await;
+        assert_eq!(kinds(&db).await.len(), 4);
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn domains_say_whether_the_proxy_serves_them(db: PgPool) {
+        let server_id = server(&db).await;
+        let a = project_with(&db, server_id, "/srv/a", &[("a.example.com", Some(8080))]).await;
+        project_with(
+            &db,
+            server_id,
+            "/srv/b",
+            &[("b.example.com", Some(8080)), ("c.example.com", Some(3000))],
+        )
+        .await;
+        let state = AppState::new(db.clone(), false);
+        let mut live = state.live.subscribe();
+
+        let found = domains::of_server(&db, server_id).await.unwrap();
+        let of = |name: &str| {
+            found
+                .iter()
+                .find(|d| d.hostname == name)
+                .unwrap()
+                .publication
+        };
+        assert_eq!(of("a.example.com"), ProxyPublication::PortShared);
+        assert_eq!(of("b.example.com"), ProxyPublication::PortShared);
+        assert_eq!(of("c.example.com"), ProxyPublication::Published);
+        assert!(
+            domains::of_server(&db, Uuid::new_v4())
+                .await
+                .unwrap()
+                .is_empty()
+        );
+
+        // Enabling tells every domain of the server; they carry it.
+        switch(&state, server_id, true).await;
+        let mut told = Vec::new();
+        while let Ok(event) = live.try_recv() {
+            if let LiveEvent::DomainUpdated { domain } = event {
+                told.push((domain.hostname, domain.proxy));
+            }
+        }
+        told.sort_by(|x, y| x.0.cmp(&y.0));
+        assert_eq!(
+            told,
+            [
+                (
+                    "a.example.com".to_owned(),
+                    Some(ProxyPublication::PortShared)
+                ),
+                (
+                    "b.example.com".to_owned(),
+                    Some(ProxyPublication::PortShared)
+                ),
+                (
+                    "c.example.com".to_owned(),
+                    Some(ProxyPublication::Published)
+                ),
+            ]
+        );
+        // The project's other domains have it removed with it.
+        sqlx::query("DELETE FROM projects WHERE id = $1")
+            .bind(a)
+            .execute(&db)
+            .await
+            .unwrap();
+        let routes = routes(&overview_of(&state, server_id).await.domains);
+        assert_eq!(routes.len(), 2, "b.example.com has its port to itself now");
+    }
+
+    #[tokio::test]
+    async fn an_answer_to_an_old_connection_is_dropped() {
+        let pool = PgPool::connect_lazy("postgres://invalid@127.0.0.1:1/none").unwrap();
+        let state = AppState::new(pool, false);
+        let id = Uuid::new_v4();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let old = Arc::new(AgentLink::new(tx));
+        let (tx, _rx2) = mpsc::unbounded_channel();
+        state.attach_agent(id, Arc::new(AgentLink::new(tx)));
+        state.proxies.with(id, |r| r.pending = 1);
+        let status = ProxyStatus {
+            state: ProxyState::Running,
+            error: None,
+            image: None,
+        };
+        answered(&state, id, &old, Ok(AgentReply::Proxy { seq: 9, status })).await;
+        assert_eq!(state.proxies.runtime(id), (None, true));
+    }
+}

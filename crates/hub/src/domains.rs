@@ -1,8 +1,10 @@
 //! Domains of the projects, and their checks.
 //!
-//! Domains are records hinoko checks; it routes no traffic. A domain is a name
-//! or a wildcard (`*.example.com`, one label deep), and may name the port of
-//! the project's server it leads to. Names are added as a list, all or none.
+//! Domains are records hinoko checks. A domain is a name or a wildcard
+//! (`*.example.com`, one label deep), and may name the port of the project's
+//! server it leads to. Names are added as a list, all or none. When that
+//! server runs hinoko's reverse proxy, the domain is routed to its port (see
+//! `proxy`): every change that can alter its routes pushes them again.
 //!
 //! Each domain is checked (DNS, HTTPS, certificate: see `domain_check`) every
 //! `CHECK_EVERY` by the hub itself, and on demand. The last result is stored
@@ -28,7 +30,7 @@ use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     ActivityKind, DomainCheck, DomainOverlap, DomainPort, DomainProblem, DomainRefusal,
     DomainRefusalReason, DomainStatus, DomainSummary, DomainsRefused, LiveEvent, NewDomains,
-    OverlapKind, PortCheck, ServerNetwork,
+    OverlapKind, PortCheck, ProxyDomain, ServerNetwork,
 };
 use sqlx::{FromRow, PgPool};
 use tokio::sync::Semaphore;
@@ -40,14 +42,16 @@ use crate::{
     auth::CurrentUser,
     containers,
     domain_check::{self, covering_wildcard, evaluate, parse_list, validate, wildcard_base},
+    proxy,
     state::AppState,
 };
 
 macro_rules! select {
     ($rest:literal) => {
         concat!(
-            "SELECT d.id, d.project_id, p.server_id, d.hostname, d.is_primary, d.port, d.created_at, d.last_check::text AS last_check
-             FROM domains d JOIN projects p ON p.id = d.project_id ",
+            "SELECT d.id, d.project_id, p.server_id, d.hostname, d.is_primary, d.port, d.created_at, d.last_check::text AS last_check,
+                    s.proxy_enabled
+             FROM domains d JOIN projects p ON p.id = d.project_id JOIN servers s ON s.id = p.server_id ",
             $rest
         )
     };
@@ -141,6 +145,7 @@ async fn add(
             (d.id, target)
         })
         .collect();
+    proxy::sync(&state, server_id, false).await;
     tokio::spawn(check_all(state.clone(), targets, None));
     Ok((StatusCode::CREATED, Json(added)).into_response())
 }
@@ -202,6 +207,7 @@ async fn set_port(
         .detail_opt("from", old)
         .detail_opt("to", port);
     activity::record(&state, entry).await;
+    proxy::sync(&state, target.server_id, false).await;
     tokio::spawn(check_all(state.clone(), vec![(id, target)], None));
     Ok(Json(domain))
 }
@@ -227,6 +233,7 @@ async fn remove(
     activity::record(&state, entry).await;
     // The oldest one that is left may have become the primary; overlaps went.
     publish_changes(&state, &before).await?;
+    proxy::sync(&state, target.server_id, false).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -261,6 +268,10 @@ async fn run_check(state: &AppState, id: Uuid, target: &Target) -> Result<Domain
     state.publish(LiveEvent::DomainUpdated {
         domain: domain.clone(),
     });
+    // The port may have become another project's, or stopped being one.
+    if before.is_some_and(|b| b.proxy != domain.proxy) {
+        proxy::sync(state, target.server_id, false).await;
+    }
     Ok(domain)
 }
 
@@ -532,6 +543,8 @@ struct DomainRow {
     port: Option<i32>,
     created_at: DateTime<Utc>,
     last_check: Option<String>,
+    /// Whether the server runs hinoko's reverse proxy.
+    proxy_enabled: bool,
 }
 
 impl DomainRow {
@@ -552,6 +565,9 @@ impl DomainRow {
             .and_then(|json| serde_json::from_str(&json).ok());
         let port = self.port.and_then(|p| u16::try_from(p).ok());
         let (status, problems) = evaluate(check.as_ref(), port, self.project_id, now);
+        let proxy = self
+            .proxy_enabled
+            .then(|| proxy::publication(port, &overlaps, &problems));
         DomainSummary {
             id: self.id,
             project_id: self.project_id,
@@ -563,11 +579,21 @@ impl DomainRow {
             problems,
             check,
             overlaps,
+            proxy,
         }
     }
 }
 
 async fn list_domains(db: &PgPool) -> sqlx::Result<Vec<DomainSummary>> {
+    Ok(list_with_servers(db)
+        .await?
+        .into_iter()
+        .map(|(_, d)| d)
+        .collect())
+}
+
+/// Every domain, with the server of its project.
+async fn list_with_servers(db: &PgPool) -> sqlx::Result<Vec<(Uuid, DomainSummary)>> {
     let rows: Vec<DomainRow> = sqlx::query_as(select!("ORDER BY d.is_primary DESC, d.hostname"))
         .fetch_all(db)
         .await?;
@@ -577,9 +603,41 @@ async fn list_domains(db: &PgPool) -> sqlx::Result<Vec<DomainSummary>> {
         .into_iter()
         .map(|r| {
             let found = overlaps.remove(&r.id).unwrap_or_default();
-            r.into_summary(now, found)
+            (r.server_id, r.into_summary(now, found))
         })
         .collect())
+}
+
+/// The domains of the server's projects, as its reverse proxy sees them
+/// (whether it runs or not), in no particular order.
+pub(crate) async fn of_server(db: &PgPool, server_id: Uuid) -> sqlx::Result<Vec<ProxyDomain>> {
+    Ok(list_with_servers(db)
+        .await?
+        .into_iter()
+        .filter(|(server, _)| *server == server_id)
+        .map(|(_, d)| {
+            let overlaps = d.overlaps;
+            let problems = d.problems;
+            ProxyDomain {
+                domain_id: d.id,
+                project_id: d.project_id,
+                publication: proxy::publication(d.port, &overlaps, &problems),
+                hostname: d.hostname,
+                port: d.port,
+            }
+        })
+        .collect())
+}
+
+/// Tells the web clients about every domain of the server's projects: its
+/// reverse proxy was enabled or disabled.
+pub(crate) async fn publish_server(state: &AppState, server_id: Uuid) -> sqlx::Result<()> {
+    for (server, domain) in list_with_servers(&state.db).await? {
+        if server == server_id {
+            state.publish(LiveEvent::DomainUpdated { domain });
+        }
+    }
+    Ok(())
 }
 
 async fn get_domain(db: &PgPool, id: Uuid) -> sqlx::Result<Option<DomainSummary>> {
@@ -883,6 +941,107 @@ mod tests {
             preferences: Default::default(),
             session_id: Uuid::new_v4(),
         }
+    }
+
+    /// The routes of the last proxy request the agent got since, if any.
+    fn pushed(
+        agent: &mut tokio::sync::mpsc::UnboundedReceiver<hinoko_protocol::HubMessage>,
+    ) -> Option<Vec<(String, u16)>> {
+        let mut last = None;
+        while let Ok(message) = agent.try_recv() {
+            if let hinoko_protocol::HubMessage::Request {
+                request: hinoko_protocol::AgentRequest::Proxy { config },
+                ..
+            } = message
+            {
+                last = Some(
+                    config
+                        .routes
+                        .into_iter()
+                        .map(|r| (r.hostname, r.port))
+                        .collect(),
+                );
+            }
+        }
+        last
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn changes_push_the_proxy_routes(db: PgPool) {
+        let server_id = server(&db).await;
+        let project_id = project(&db, server_id, "/srv/app").await;
+        sqlx::query("UPDATE servers SET proxy_enabled = true WHERE id = $1")
+            .bind(server_id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let state = AppState::new(db.clone(), false);
+        let (tx, mut agent) = tokio::sync::mpsc::unbounded_channel();
+        state.attach_agent(server_id, Arc::new(crate::state::AgentLink::new(tx)));
+        let id_of = |hostname: &'static str| {
+            let db = db.clone();
+            async move {
+                sqlx::query_scalar::<_, Uuid>("SELECT id FROM domains WHERE hostname = $1")
+                    .bind(hostname)
+                    .fetch_one(&db)
+                    .await
+                    .unwrap()
+            }
+        };
+
+        add(
+            State(state.clone()),
+            Extension(user()),
+            Path(project_id),
+            Json(NewDomains {
+                hostnames: "*.example.com, app.example.com, bare.example.com".into(),
+                port: Some(8080),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            pushed(&mut agent),
+            Some(vec![
+                ("app.example.com".into(), 8080),
+                ("bare.example.com".into(), 8080),
+                ("*.example.com".into(), 8080),
+            ])
+        );
+
+        let _ = set_port(
+            State(state.clone()),
+            Extension(user()),
+            Path(id_of("bare.example.com").await),
+            Json(DomainPort { port: None }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            pushed(&mut agent),
+            Some(vec![
+                ("app.example.com".into(), 8080),
+                ("*.example.com".into(), 8080),
+            ])
+        );
+        // A primary changes no route: nothing is sent.
+        let _ = set_primary(State(state.clone()), Path(id_of("app.example.com").await))
+            .await
+            .unwrap();
+        assert_eq!(pushed(&mut agent), None);
+
+        remove(
+            State(state.clone()),
+            Extension(user()),
+            Path(id_of("*.example.com").await),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            pushed(&mut agent),
+            Some(vec![("app.example.com".into(), 8080)])
+        );
     }
 
     #[tokio::test]
@@ -1616,6 +1775,7 @@ mod tests {
             problems,
             check: None,
             overlaps: Vec::new(),
+            proxy: None,
         }
     }
 
