@@ -694,7 +694,8 @@ fn unpack(
 ) -> io::Result<()> {
     let mut tar = open_archive(file)?;
     tar.set_preserve_permissions(true);
-    tar.set_preserve_ownerships(true);
+    // Owners come back only as root (like tar): anyone else may not give files away.
+    tar.set_preserve_ownerships(running_as_root());
     tar.set_preserve_mtime(true);
     tar.set_unpack_xattrs(false);
     tar.set_overwrite(true);
@@ -877,13 +878,28 @@ fn swap(s: &Staged) -> io::Result<Option<PathBuf>> {
 fn copy_owner_and_mode(from: &Path, to: &Path) -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
     let meta = fs::metadata(from)?;
-    std::os::unix::fs::chown(to, Some(meta.uid()), Some(meta.gid()))?;
+    if running_as_root() {
+        std::os::unix::fs::chown(to, Some(meta.uid()), Some(meta.gid()))?;
+    }
     fs::set_permissions(to, meta.permissions())
 }
 
 #[cfg(not(unix))]
 fn copy_owner_and_mode(_from: &Path, _to: &Path) -> io::Result<()> {
     Ok(())
+}
+
+/// Whether the agent runs as root (as it does on servers), and so may set owners:
+/// `/proc/self` belongs to the process's user.
+#[cfg(unix)]
+fn running_as_root() -> bool {
+    use std::os::unix::fs::MetadataExt;
+    fs::metadata("/proc/self").is_ok_and(|m| m.uid() == 0)
+}
+
+#[cfg(not(unix))]
+fn running_as_root() -> bool {
+    false
 }
 
 fn remove_any(path: &Path) -> io::Result<()> {
