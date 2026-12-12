@@ -76,6 +76,13 @@ pub enum AgentMessage {
         deployment: Uuid,
         text: String,
     },
+    /// Where a running backup or restore of `backup` stands.
+    BackupProgress {
+        backup: Uuid,
+        step: BackupStep,
+        done: u64,
+        total: u64,
+    },
     /// Answer to the hub's request `id`.
     Reply {
         id: u64,
@@ -176,6 +183,25 @@ pub enum AgentRequest {
         path: String,
         commands: Vec<String>,
     },
+    /// Archives the folder at `path` into the agent's backup folder, with the
+    /// named volumes of its Compose project when `stack` is set and Docker is
+    /// there; reports progress as `BackupProgress`.
+    Backup {
+        backup: Uuid,
+        project: Uuid,
+        path: String,
+        stack: bool,
+    },
+    /// Puts the folder at `path` back as it is in `archive`. With `stack`, also
+    /// its volumes, the folder's running containers stopped meanwhile.
+    Restore {
+        backup: Uuid,
+        path: String,
+        archive: String,
+        stack: bool,
+    },
+    /// Deletes `archive`, a backup of this agent.
+    DeleteBackup { archive: String },
 }
 
 /// Answer of an agent to an `AgentRequest`.
@@ -198,6 +224,17 @@ pub enum AgentReply {
     Deployed {
         failed: Option<CommandFailure>,
     },
+    /// A backup is written: `archive` on the server, `size` bytes.
+    BackedUp {
+        archive: String,
+        size: u64,
+        volumes: Vec<String>,
+        folder_only: Option<FolderOnly>,
+        /// What Docker Compose said, with `FolderOnly::ComposeFailed`.
+        detail: Option<String>,
+    },
+    Restored,
+    Deleted,
     Error {
         code: AgentError,
         message: String,
@@ -468,6 +505,158 @@ pub struct DeploymentLog {
     pub log: String,
 }
 
+/// Where a backup, or a restore, stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum BackupStatus {
+    Running,
+    Succeeded,
+    Failed,
+}
+
+/// Who asked for a backup: someone, or the project's schedule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum BackupTrigger {
+    Manual,
+    Scheduled,
+}
+
+/// Why a backup holds the project folder only, without Docker volumes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum FolderOnly {
+    /// Docker cannot be reached on the server.
+    NoDocker,
+    /// hinoko's own project: its volumes hold the hub's database, which a
+    /// restore must not replace under the running hub.
+    OwnStack,
+    /// Docker Compose could not read the folder's configuration (see `detail`).
+    ComposeFailed,
+}
+
+/// Why a backup or a restore failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum BackupError {
+    /// The server went offline meanwhile.
+    ServerOffline,
+    TimedOut,
+    /// The hub restarted meanwhile.
+    Interrupted,
+    /// The agent could not do it; `detail` says why.
+    AgentFailed,
+}
+
+/// What a running backup or restore is doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum BackupStep {
+    /// Archiving, or extracting, the project folder.
+    Folder,
+    /// Archiving, or extracting, the Docker volumes.
+    Volumes,
+    /// Stopping the project's containers before replacing its files.
+    Stopping,
+    /// Putting the extracted files in place.
+    Replacing,
+    /// Starting the stopped containers again.
+    Starting,
+}
+
+/// The last restore of a backup.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct RestoreSummary {
+    pub status: BackupStatus,
+    /// Who started it; none once their account is gone.
+    pub started_by: Option<String>,
+    pub started_at: DateTime<Utc>,
+    pub finished_at: Option<DateTime<Utc>>,
+    pub error: Option<BackupError>,
+    /// The agent's message when it failed.
+    pub detail: Option<String>,
+}
+
+/// An archive of a project's folder, and of its Docker volumes when Docker is
+/// there, kept on the project's server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct BackupSummary {
+    pub id: Uuid,
+    pub project_id: Uuid,
+    pub status: BackupStatus,
+    pub trigger: BackupTrigger,
+    /// Who started it; none when scheduled or once their account is gone.
+    pub started_by: Option<String>,
+    pub started_at: DateTime<Utc>,
+    pub finished_at: Option<DateTime<Utc>>,
+    /// The `.tar.gz` file on the server, once written.
+    pub location: Option<String>,
+    /// Its size, in bytes.
+    #[ts(type = "number | null")]
+    pub size: Option<u64>,
+    /// The Docker volumes archived with the folder.
+    pub volumes: Vec<String>,
+    /// Set when the volumes could not be part of it.
+    pub folder_only: Option<FolderOnly>,
+    pub error: Option<BackupError>,
+    /// The agent's message when it failed, or Compose's with `ComposeFailed`.
+    pub detail: Option<String>,
+    /// The last time it was restored, if ever.
+    pub restore: Option<RestoreSummary>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum BackupFrequency {
+    Off,
+    Daily,
+    Weekly,
+}
+
+/// When a project is backed up on its own, and how many of those backups are
+/// kept. Times are in UTC.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct BackupSchedule {
+    pub project_id: Uuid,
+    pub frequency: BackupFrequency,
+    /// Minutes after midnight, UTC.
+    pub minute: u16,
+    /// With `Weekly`: the day, 0 for Monday to 6 for Sunday, UTC.
+    pub weekday: u8,
+    /// Scheduled backups kept, the newest; older ones are deleted. Backups
+    /// started by hand stay until deleted.
+    pub keep: u32,
+    /// The next run, while on. A run missed while the server was offline
+    /// happens once, as soon as it is back.
+    pub next_run: Option<DateTime<Utc>>,
+}
+
+/// Body of `PUT /api/projects/{id}/backup-schedule`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct BackupScheduleUpdate {
+    pub frequency: BackupFrequency,
+    pub minute: u16,
+    pub weekday: u8,
+    pub keep: u32,
+}
+
+/// Body of `POST /api/backups/{id}/restore`: the project's name, typed again.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct RestoreBackup {
+    pub confirm: String,
+}
+
 /// Body of `POST /api/projects`: a repository already on the server.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
@@ -634,6 +823,27 @@ pub enum LiveEvent {
     Activity {
         entry: ActivityEntry,
     },
+    /// A backup started, ended, or was restored.
+    BackupUpdated {
+        backup: BackupSummary,
+    },
+    BackupRemoved {
+        backup_id: Uuid,
+        project_id: Uuid,
+    },
+    /// Where a running backup or restore stands: `done` of `total` bytes.
+    BackupProgress {
+        backup_id: Uuid,
+        project_id: Uuid,
+        step: BackupStep,
+        #[ts(type = "number")]
+        done: u64,
+        #[ts(type = "number")]
+        total: u64,
+    },
+    BackupScheduleUpdated {
+        schedule: BackupSchedule,
+    },
 }
 
 /// What happened, in the activity journal. Features add their own kinds here
@@ -642,7 +852,9 @@ pub enum LiveEvent {
 /// The `details` of an entry hold what the message needs, per kind:
 /// - deployments: `target` (branch or tag, when switched), `error` on failure;
 /// - `ProjectVersionChanged`: `from` and `to` (a branch or a release);
-/// - `ProjectTrackChanged`: `track` (`branch` or the release pattern).
+/// - `ProjectTrackChanged`: `track` (`branch` or the release pattern);
+/// - backups: `size` in bytes on success, `trigger` (`manual` or `scheduled`),
+///   `error` on failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/api/types/")]
@@ -659,6 +871,10 @@ pub enum ActivityKind {
     ProjectRenamed,
     ProjectVersionChanged,
     ProjectTrackChanged,
+    BackupSucceeded,
+    BackupFailed,
+    BackupRestored,
+    BackupRestoreFailed,
 }
 
 impl ActivityKind {
@@ -677,6 +893,10 @@ impl ActivityKind {
             Self::ProjectRenamed => "project_renamed",
             Self::ProjectVersionChanged => "project_version_changed",
             Self::ProjectTrackChanged => "project_track_changed",
+            Self::BackupSucceeded => "backup_succeeded",
+            Self::BackupFailed => "backup_failed",
+            Self::BackupRestored => "backup_restored",
+            Self::BackupRestoreFailed => "backup_restore_failed",
         }
     }
 }

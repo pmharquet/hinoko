@@ -7,6 +7,8 @@
  * The `details` of an entry hold what the message needs, per kind:
  * - deployments: `target` (branch or tag, when switched), `error` on failure;
  * - `ProjectVersionChanged`: `from` and `to` (a branch or a release);
- * - `ProjectTrackChanged`: `track` (`branch` or the release pattern).
+ * - `ProjectTrackChanged`: `track` (`branch` or the release pattern);
+ * - backups: `size` in bytes on success, `trigger` (`manual` or `scheduled`),
+ *   `error` on failure.
  */
-export type ActivityKind = "deployment_started" | "deployment_succeeded" | "deployment_failed" | "server_added" | "server_removed" | "server_online" | "server_offline" | "project_added" | "project_removed" | "project_renamed" | "project_version_changed" | "project_track_changed";
+export type ActivityKind = "deployment_started" | "deployment_succeeded" | "deployment_failed" | "server_added" | "server_removed" | "server_online" | "server_offline" | "project_added" | "project_removed" | "project_renamed" | "project_version_changed" | "project_track_changed" | "backup_succeeded" | "backup_failed" | "backup_restored" | "backup_restore_failed";
