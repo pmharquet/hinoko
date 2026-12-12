@@ -184,7 +184,10 @@
       "backup_succeeded": "备份完成",
       "backup_failed": "备份失败",
       "backup_restored": "备份已恢复",
-      "backup_restore_failed": "恢复失败"
+      "backup_restore_failed": "恢复失败",
+      "proxy_enabled": "已启用反向代理",
+      "proxy_disabled": "已停用反向代理",
+      "proxy_failed": "反向代理失败"
     },
     "detail": {
       "target": "切换到 {{target}}",
@@ -952,5 +955,67 @@
       "daily_other": "每天 {{time}}，保留最近 {{count}} 个",
       "weekly_other": "每{{day}} {{time}}，保留最近 {{count}} 个"
     }
+  },
+  "proxy": {
+    "title": "反向代理",
+    "state": {
+      "applying": "正在应用…",
+      "running": "运行中",
+      "stopped": "已停用",
+      "failed": "失败",
+      "unavailable": "不可用"
+    },
+    "enable": "启用",
+    "enabling": "正在启用…",
+    "disable": "停用",
+    "disabling": "正在停用…",
+    "offline": "服务器重新上线后，会再次显示反向代理的状态。",
+    "noAnswer": "Agent 没有响应：它的版本可能比 Hub 旧。请更新后重试。",
+    "intro": "通过 HTTPS 提供此服务器的域名：hinoko 在其 80 和 443 端口上运行 Caddy，并将每个域名转发到对应的端口。",
+    "noDomains": "此服务器的项目还没有域名。请在项目页面添加带端口的域名，添加后会立即路由。",
+    "routes_other": "{{count}} 条路由",
+    "notRouted_other": "{{count}} 个域名未路由",
+    "publication": {
+      "published": "已路由到端口 {{port}}。",
+      "no_port": "没有端口：请设置一个端口以进行路由。",
+      "proxy_port": "端口 {{port}} 是代理自身的端口：请改为其后方服务的端口。",
+      "port_shared": "另一个项目的域名也指向端口 {{port}}。",
+      "port_other_project": "端口 {{port}} 由另一个项目的容器发布。"
+    },
+    "error": {
+      "ports_taken_other": "未启动：所需端口已被占用。",
+      "no_docker": "Agent 无法连接此服务器上的 Docker。请安装 Docker，或让 Agent 能访问它的套接字（/var/run/docker.sock）。",
+      "no_host_root": "Agent 看不到服务器的文件（HINOKO_HOST_ROOT）：代理把证书保存在那里，即 /var/lib/hinoko/proxy。",
+      "name_taken": "已存在一个名为 hinoko-proxy 的容器，且并非由 hinoko 创建。请删除或重命名它，然后重试。",
+      "docker": "Docker 拒绝了操作：{{message}}",
+      "caddy": "Caddy 拒绝了该配置：{{message}}",
+      "caddyKept": "Caddy 拒绝了最近的更改，并保留之前的路由：{{message}}",
+      "exited": "代理已停止。最后几行输出："
+    },
+    "errorKind": {
+      "ports_taken": "80 或 443 端口被占用",
+      "no_docker": "无法连接 Docker",
+      "no_host_root": "未挂载服务器文件",
+      "name_taken": "名称 hinoko-proxy 已被占用",
+      "docker": "Docker 错误",
+      "caddy": "配置被拒绝",
+      "exited": "代理已停止"
+    },
+    "holder": {
+      "container": "容器 <b>{{name}}</b>",
+      "process": "<b>{{name}}</b>（PID {{pid}}）",
+      "unknown": "未知程序"
+    },
+    "enableTitle": "要在 {{name}} 上启用反向代理吗？",
+    "enableBody": "hinoko 会在 <b>hinoko-proxy</b> 容器中启动 Caddy，监听服务器的 <b>80</b> 和 <b>443</b> 端口：这两个端口不能被其他程序占用，否则它无法启动。",
+    "enableRoutes": "路由来自此服务器上各项目的域名：每个拥有独立端口的域名都会通过 HTTPS 提供服务，并使用免费的 Let’s Encrypt 证书。请先将这些域名的 DNS 指向此服务器，并在防火墙中开放 80 和 443 端口。",
+    "enableCount_other": "{{count}} 个域名会立即被路由。",
+    "enableNone": "目前还没有域名被路由：你添加的带端口的域名会在添加后立即被路由。",
+    "disableTitle": "要在 {{name}} 上停用反向代理吗？",
+    "disableBody": "<b>hinoko-proxy</b> 容器会被停止并删除：它提供服务的域名将不再响应。证书会保留在服务器的 <b>/var/lib/hinoko/proxy</b> 中，供下次使用。"
+  },
+  "domainProxy": {
+    "published": "由服务器的<a>反向代理</a>路由到端口 {{port}}。",
+    "notPublished": "未由服务器的<a>反向代理</a>路由。{{reason}}"
   }
 }

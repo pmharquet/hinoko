@@ -189,7 +189,10 @@
       "backup_succeeded": "Copia completada",
       "backup_failed": "Copia fallida",
       "backup_restored": "Copia restaurada",
-      "backup_restore_failed": "Restauración fallida"
+      "backup_restore_failed": "Restauración fallida",
+      "proxy_enabled": "Proxy inverso activado",
+      "proxy_disabled": "Proxy inverso desactivado",
+      "proxy_failed": "Fallo del proxy inverso"
     },
     "detail": {
       "target": "a {{target}}",
@@ -980,5 +983,71 @@
       "weekly_one": "Cada {{day}} a las {{time}}, conserva la última",
       "weekly_other": "Cada {{day}} a las {{time}}, conserva las {{count}} últimas"
     }
+  },
+  "proxy": {
+    "title": "Proxy inverso",
+    "state": {
+      "applying": "Aplicando…",
+      "running": "En ejecución",
+      "stopped": "Desactivado",
+      "failed": "Fallido",
+      "unavailable": "No disponible"
+    },
+    "enable": "Activar",
+    "enabling": "Activando…",
+    "disable": "Desactivar",
+    "disabling": "Desactivando…",
+    "offline": "El estado del proxy inverso vuelve a aparecer cuando el servidor esté en línea de nuevo.",
+    "noAnswer": "El agente no respondió: puede que sea más antiguo que el hub. Actualízalo y vuelve a intentarlo.",
+    "intro": "Sirve los dominios de este servidor por HTTPS: hinoko ejecuta Caddy en sus puertos 80 y 443 y dirige cada dominio a su puerto.",
+    "noDomains": "Los proyectos de este servidor aún no tienen dominios. Añade dominios con un puerto desde la página de un proyecto: se enrutan al momento.",
+    "routes_one": "{{count}} ruta",
+    "routes_other": "{{count}} rutas",
+    "notRouted_one": "{{count}} dominio sin enrutar",
+    "notRouted_other": "{{count}} dominios sin enrutar",
+    "publication": {
+      "published": "Enrutado al puerto {{port}}.",
+      "no_port": "Sin puerto: asígnale uno para enrutarlo.",
+      "proxy_port": "El puerto {{port}} es el del propio proxy: asígnale el puerto del servicio que hay detrás.",
+      "port_shared": "Un dominio de otro proyecto también lleva al puerto {{port}}.",
+      "port_other_project": "El puerto {{port}} lo publica un contenedor de otro proyecto."
+    },
+    "error": {
+      "ports_taken_one": "No se inició: un puerto que necesita ya está en uso.",
+      "ports_taken_other": "No se inició: los puertos que necesita ya están en uso.",
+      "no_docker": "El agente no logra conectar con Docker en este servidor. Instala Docker o haz que su socket (/var/run/docker.sock) sea accesible para el agente.",
+      "no_host_root": "El agente no ve los archivos del servidor (HINOKO_HOST_ROOT): el proxy guarda allí sus certificados, en /var/lib/hinoko/proxy.",
+      "name_taken": "Ya existe un contenedor llamado hinoko-proxy, creado fuera de hinoko. Elimínalo o cámbiale el nombre y vuelve a intentarlo.",
+      "docker": "Docker lo rechazó: {{message}}",
+      "caddy": "Caddy rechazó la configuración: {{message}}",
+      "caddyKept": "Caddy rechazó el último cambio y mantiene sus rutas anteriores: {{message}}",
+      "exited": "El proxy se detuvo. Sus últimas líneas:"
+    },
+    "errorKind": {
+      "ports_taken": "Puertos 80 o 443 en uso",
+      "no_docker": "Docker inaccesible",
+      "no_host_root": "Archivos del servidor sin montar",
+      "name_taken": "Nombre hinoko-proxy ocupado",
+      "docker": "Error de Docker",
+      "caddy": "Configuración rechazada",
+      "exited": "Proxy detenido"
+    },
+    "holder": {
+      "container": "el contenedor <b>{{name}}</b>",
+      "process": "<b>{{name}}</b> (PID {{pid}})",
+      "unknown": "un programa desconocido"
+    },
+    "enableTitle": "¿Activar el proxy inverso en {{name}}?",
+    "enableBody": "hinoko inicia Caddy en el contenedor <b>hinoko-proxy</b>, en los puertos <b>80</b> y <b>443</b> del servidor: nada más puede escuchar en ellos, o no se iniciará.",
+    "enableRoutes": "Sus rutas vienen de los dominios de los proyectos de este servidor: cada dominio con su propio puerto se sirve por HTTPS, con un certificado gratuito de Let’s Encrypt. Apunta su DNS a este servidor y abre los puertos 80 y 443 en su cortafuegos.",
+    "enableCount_one": "{{count}} dominio se enruta de inmediato.",
+    "enableCount_other": "{{count}} dominios se enrutan de inmediato.",
+    "enableNone": "Aún no se enruta ningún dominio: los que añadas con un puerto se enrutarán en cuanto los añadas.",
+    "disableTitle": "¿Desactivar el proxy inverso en {{name}}?",
+    "disableBody": "El contenedor <b>hinoko-proxy</b> se detiene y se elimina: los dominios que sirve dejan de responder. Sus certificados se quedan en el servidor, en <b>/var/lib/hinoko/proxy</b>, para la próxima vez."
+  },
+  "domainProxy": {
+    "published": "El <a>proxy inverso</a> del servidor lo enruta al puerto {{port}}.",
+    "notPublished": "El <a>proxy inverso</a> del servidor no lo enruta. {{reason}}"
   }
 }

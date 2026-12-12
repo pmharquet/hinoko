@@ -189,7 +189,10 @@
       "backup_succeeded": "Backup concluído",
       "backup_failed": "Backup com falha",
       "backup_restored": "Backup restaurado",
-      "backup_restore_failed": "Restauração com falha"
+      "backup_restore_failed": "Restauração com falha",
+      "proxy_enabled": "Proxy reverso ativado",
+      "proxy_disabled": "Proxy reverso desativado",
+      "proxy_failed": "Falha no proxy reverso"
     },
     "detail": {
       "target": "para {{target}}",
@@ -980,5 +983,71 @@
       "weekly_one": "Toda semana ({{day}}) às {{time}}, mantém o último",
       "weekly_other": "Toda semana ({{day}}) às {{time}}, mantém os {{count}} últimos"
     }
+  },
+  "proxy": {
+    "title": "Proxy reverso",
+    "state": {
+      "applying": "Aplicando…",
+      "running": "Em execução",
+      "stopped": "Desativado",
+      "failed": "Com falha",
+      "unavailable": "Indisponível"
+    },
+    "enable": "Ativar",
+    "enabling": "Ativando…",
+    "disable": "Desativar",
+    "disabling": "Desativando…",
+    "offline": "O estado do proxy reverso volta a aparecer quando o servidor estiver online de novo.",
+    "noAnswer": "O agente não respondeu: ele pode ser mais antigo que o hub. Atualize-o e tente novamente.",
+    "intro": "Sirva os domínios deste servidor por HTTPS: o hinoko roda o Caddy nas portas 80 e 443 e encaminha cada domínio para a porta dele.",
+    "noDomains": "Os projetos deste servidor ainda não têm domínios. Adicione domínios com uma porta na página de um projeto: eles são roteados na hora.",
+    "routes_one": "{{count}} rota",
+    "routes_other": "{{count}} rotas",
+    "notRouted_one": "{{count}} domínio não roteado",
+    "notRouted_other": "{{count}} domínios não roteados",
+    "publication": {
+      "published": "Roteado para a porta {{port}}.",
+      "no_port": "Sem porta: defina uma para roteá-lo.",
+      "proxy_port": "A porta {{port}} é do próprio proxy: defina a porta do serviço por trás dele.",
+      "port_shared": "Um domínio de outro projeto também leva à porta {{port}}.",
+      "port_other_project": "A porta {{port}} é publicada por um contêiner de outro projeto."
+    },
+    "error": {
+      "ports_taken_one": "Não iniciado: uma porta de que ele precisa já está em uso.",
+      "ports_taken_other": "Não iniciado: as portas de que ele precisa já estão em uso.",
+      "no_docker": "O agente não consegue acessar o Docker neste servidor. Instale o Docker ou deixe o socket dele (/var/run/docker.sock) acessível ao agente.",
+      "no_host_root": "O agente não vê os arquivos do servidor (HINOKO_HOST_ROOT): o proxy guarda os certificados lá, em /var/lib/hinoko/proxy.",
+      "name_taken": "Já existe um contêiner chamado hinoko-proxy, criado fora do hinoko. Remova ou renomeie esse contêiner e tente novamente.",
+      "docker": "O Docker recusou: {{message}}",
+      "caddy": "O Caddy recusou a configuração: {{message}}",
+      "caddyKept": "O Caddy recusou a última alteração e mantém as rotas anteriores: {{message}}",
+      "exited": "O proxy parou. Últimas linhas:"
+    },
+    "errorKind": {
+      "ports_taken": "Portas 80 ou 443 em uso",
+      "no_docker": "Docker inacessível",
+      "no_host_root": "Arquivos do servidor não montados",
+      "name_taken": "Nome hinoko-proxy em uso",
+      "docker": "Erro do Docker",
+      "caddy": "Configuração recusada",
+      "exited": "Proxy parado"
+    },
+    "holder": {
+      "container": "o contêiner <b>{{name}}</b>",
+      "process": "<b>{{name}}</b> (PID {{pid}})",
+      "unknown": "um programa desconhecido"
+    },
+    "enableTitle": "Ativar o proxy reverso em {{name}}?",
+    "enableBody": "O hinoko inicia o Caddy no contêiner <b>hinoko-proxy</b>, nas portas <b>80</b> e <b>443</b> do servidor: nada mais pode escutar nelas, senão ele não inicia.",
+    "enableRoutes": "As rotas vêm dos domínios dos projetos deste servidor: cada domínio com uma porta própria é servido por HTTPS, com um certificado gratuito do Let’s Encrypt. Aponte o DNS deles para este servidor e abra as portas 80 e 443 no firewall dele.",
+    "enableCount_one": "{{count}} domínio é roteado na hora.",
+    "enableCount_other": "{{count}} domínios são roteados na hora.",
+    "enableNone": "Nenhum domínio é roteado ainda: os que você adicionar com uma porta passam a ser assim que forem adicionados.",
+    "disableTitle": "Desativar o proxy reverso em {{name}}?",
+    "disableBody": "O contêiner <b>hinoko-proxy</b> é parado e removido: os domínios que ele serve param de responder. Os certificados ficam no servidor, em <b>/var/lib/hinoko/proxy</b>, para a próxima vez."
+  },
+  "domainProxy": {
+    "published": "Roteado para a porta {{port}} pelo <a>proxy reverso</a> do servidor.",
+    "notPublished": "Não roteado pelo <a>proxy reverso</a> do servidor. {{reason}}"
   }
 }

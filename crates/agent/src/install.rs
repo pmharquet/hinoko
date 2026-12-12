@@ -61,16 +61,19 @@ async fn compose_dir(docker: &Docker) -> Option<String> {
 
 /// This agent's own container, asked from the server's Docker daemon.
 async fn own_container(docker: &Docker) -> Option<ContainerInfo> {
-    // A container's hostname is its short id, unless set otherwise.
-    let id = std::fs::read_to_string("/etc/hostname").ok()?;
-    let id = id.trim();
-    if id.is_empty() || !id.chars().all(|c| c.is_ascii_hexdigit()) {
-        return None;
-    }
-    tokio::time::timeout(Duration::from_secs(5), docker.get(id))
+    let id = own_id()?;
+    tokio::time::timeout(Duration::from_secs(5), docker.get(&id))
         .await
         .ok()?
         .ok()
+}
+
+/// The short id of the container this agent runs in, when it may run in one:
+/// a container's hostname is its short id, unless set otherwise.
+pub fn own_id() -> Option<String> {
+    let id = std::fs::read_to_string("/etc/hostname").ok()?;
+    let id = id.trim();
+    (!id.is_empty() && id.chars().all(|c| c.is_ascii_hexdigit())).then(|| id.to_owned())
 }
 
 /// A Linux server's path; Docker Desktop's would be the developer's own (`C:\…`).

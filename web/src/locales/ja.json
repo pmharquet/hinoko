@@ -184,7 +184,10 @@
       "backup_succeeded": "バックアップ完了",
       "backup_failed": "バックアップに失敗",
       "backup_restored": "バックアップを復元",
-      "backup_restore_failed": "復元に失敗"
+      "backup_restore_failed": "復元に失敗",
+      "proxy_enabled": "リバースプロキシを有効化",
+      "proxy_disabled": "リバースプロキシを無効化",
+      "proxy_failed": "リバースプロキシが失敗"
     },
     "detail": {
       "target": "{{target}} へ",
@@ -952,5 +955,67 @@
       "daily_other": "毎日 {{time}}、最新 {{count}} 件を保持",
       "weekly_other": "毎週{{day}} {{time}}、最新 {{count}} 件を保持"
     }
+  },
+  "proxy": {
+    "title": "リバースプロキシ",
+    "state": {
+      "applying": "適用中…",
+      "running": "実行中",
+      "stopped": "無効",
+      "failed": "失敗",
+      "unavailable": "利用不可"
+    },
+    "enable": "有効にする",
+    "enabling": "有効化中…",
+    "disable": "無効にする",
+    "disabling": "無効化中…",
+    "offline": "サーバーがオンラインに戻ると、リバースプロキシの状態が再び表示されます。",
+    "noAnswer": "エージェントから応答がありません。ハブより古いバージョンの可能性があります。更新してから再試行してください。",
+    "intro": "このサーバーのドメインを HTTPS で配信します。hinoko がポート 80 と 443 で Caddy を実行し、各ドメインをそのポートに転送します。",
+    "noDomains": "このサーバーのプロジェクトにはまだドメインがありません。プロジェクトのページでポート付きのドメインを追加すると、すぐにルーティングされます。",
+    "routes_other": "ルート {{count}} 件",
+    "notRouted_other": "ルーティングされていないドメイン {{count}} 件",
+    "publication": {
+      "published": "ポート {{port}} にルーティングされています。",
+      "no_port": "ポートがありません。ルーティングするにはポートを設定してください。",
+      "proxy_port": "ポート {{port}} はプロキシ自身のポートです。背後にあるサービスのポートを設定してください。",
+      "port_shared": "別のプロジェクトのドメインもポート {{port}} を使っています。",
+      "port_other_project": "ポート {{port}} は別のプロジェクトのコンテナが公開しています。"
+    },
+    "error": {
+      "ports_taken_other": "起動していません。必要なポートがすでに使用されています。",
+      "no_docker": "エージェントがこのサーバーの Docker に接続できません。Docker をインストールするか、ソケット（/var/run/docker.sock）にエージェントがアクセスできるようにしてください。",
+      "no_host_root": "エージェントからサーバーのファイルが見えません（HINOKO_HOST_ROOT）。プロキシは証明書をそこ（/var/lib/hinoko/proxy）に保存します。",
+      "name_taken": "hinoko 以外で作成された hinoko-proxy という名前のコンテナがすでに存在します。削除するか名前を変更してから、再試行してください。",
+      "docker": "Docker が拒否しました：{{message}}",
+      "caddy": "Caddy が設定を拒否しました：{{message}}",
+      "caddyKept": "Caddy は最後の変更を拒否し、以前のルートを維持しています：{{message}}",
+      "exited": "プロキシが停止しました。最後の出力："
+    },
+    "errorKind": {
+      "ports_taken": "ポート 80 または 443 が使用中",
+      "no_docker": "Docker に接続できない",
+      "no_host_root": "サーバーのファイルが未マウント",
+      "name_taken": "hinoko-proxy という名前が使用済み",
+      "docker": "Docker エラー",
+      "caddy": "設定が拒否された",
+      "exited": "プロキシが停止"
+    },
+    "holder": {
+      "container": "コンテナ <b>{{name}}</b>",
+      "process": "<b>{{name}}</b>（PID {{pid}}）",
+      "unknown": "不明なプログラム"
+    },
+    "enableTitle": "{{name}} でリバースプロキシを有効にしますか？",
+    "enableBody": "hinoko は <b>hinoko-proxy</b> コンテナで Caddy を起動し、サーバーのポート <b>80</b> と <b>443</b> で待ち受けます。ほかのプログラムがこれらのポートを使っていると起動しません。",
+    "enableRoutes": "ルートはこのサーバーのプロジェクトのドメインから作られます。専用のポートを持つドメインはそれぞれ、Let’s Encrypt の無料証明書を使って HTTPS で配信されます。事前に DNS をこのサーバーに向け、ファイアウォールでポート 80 と 443 を開けてください。",
+    "enableCount_other": "{{count}} 件のドメインがすぐにルーティングされます。",
+    "enableNone": "まだルーティングされるドメインはありません。ポート付きで追加したドメインは、追加した時点でルーティングされます。",
+    "disableTitle": "{{name}} でリバースプロキシを無効にしますか？",
+    "disableBody": "<b>hinoko-proxy</b> コンテナは停止して削除され、配信していたドメインは応答しなくなります。証明書は次回のためにサーバーの <b>/var/lib/hinoko/proxy</b> に残ります。"
+  },
+  "domainProxy": {
+    "published": "サーバーの<a>リバースプロキシ</a>がポート {{port}} にルーティングしています。",
+    "notPublished": "サーバーの<a>リバースプロキシ</a>ではルーティングされていません。{{reason}}"
   }
 }

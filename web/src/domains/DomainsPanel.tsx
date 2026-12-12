@@ -13,7 +13,7 @@ import { domainTone, parsePort, publishedPorts, type PublishedPort } from '../li
 import { useFormat } from '../lib/format'
 import { BUTTON, CHIP, DANGER, FIELD, ICON_BUTTON, SECONDARY } from '../lib/styles'
 import { useNow } from '../lib/useNow'
-import { DomainFacts, DomainName, DomainOverlaps, DomainProblems } from './DomainFacts'
+import { DomainFacts, DomainName, DomainOverlaps, DomainProblems, DomainProxy } from './DomainFacts'
 import { PortField } from './PortField'
 
 /** The addresses a project is reached at: add several, remove, choose the primary one and each one's port, check again. */
@@ -239,6 +239,7 @@ function DomainRow({ domain, ports }: { domain: DomainSummary; ports: PublishedP
       <DomainFacts domain={domain} />
       <DomainProblems domain={domain} />
       <DomainOverlaps domain={domain} />
+      <DomainProxy domain={domain} />
       {(recheck.isError || primary.isError) && (
         <p role="alert" className="text-panne">
           {errorText(recheck.error ?? primary.error)}

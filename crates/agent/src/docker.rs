@@ -19,7 +19,7 @@ use hinoko_protocol::{
     AgentError, ContainerAction, ContainerHealth, ContainerInfo, ContainerPort, ContainerState,
     LogLine, LogSource, MAX_LOG_TAIL, is_container_name,
 };
-use http_body_util::{BodyExt, Empty, Limited};
+use http_body_util::{BodyExt, Full, Limited};
 use hyper::{Method, Request, Response, StatusCode, body::Incoming};
 use hyper_util::rt::TokioIo;
 use serde::{Deserialize, de::DeserializeOwned};
@@ -110,6 +110,16 @@ impl Docker {
         method: Method,
         path: &str,
     ) -> Result<(Response<Incoming>, Connection), Failure> {
+        self.send_json(method, path, None).await
+    }
+
+    /// Sends a request with a JSON body, if any (see `send`).
+    async fn send_json(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&serde_json::Value>,
+    ) -> Result<(Response<Incoming>, Connection), Failure> {
         let io = self.connect().await.map_err(|err| {
             Failure::new(
                 AgentError::NoDocker,
@@ -122,11 +132,16 @@ impl Docker {
         let connection = Connection(tokio::spawn(async move {
             let _ = connection.await;
         }));
-        let request = Request::builder()
+        let mut request = Request::builder()
             .method(method)
             .uri(path)
-            .header(hyper::header::HOST, "docker")
-            .body(Empty::<Bytes>::new())
+            .header(hyper::header::HOST, "docker");
+        if body.is_some() {
+            request = request.header(hyper::header::CONTENT_TYPE, "application/json");
+        }
+        let body = body.map(|b| Bytes::from(b.to_string())).unwrap_or_default();
+        let request = request
+            .body(Full::new(body))
             .map_err(|err| Failure::new(AgentError::Other, err.to_string()))?;
         let response = sender.send_request(request).await.map_err(broken)?;
         Ok((response, connection))
@@ -139,8 +154,19 @@ impl Docker {
         path: &str,
         timeout: Duration,
     ) -> Result<(StatusCode, Bytes), Failure> {
+        self.call_json(method, path, None, timeout).await
+    }
+
+    /// A request with a JSON body, if any (see `call`).
+    async fn call_json(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&serde_json::Value>,
+        timeout: Duration,
+    ) -> Result<(StatusCode, Bytes), Failure> {
         let answer = async {
-            let (response, _connection) = self.send(method, path).await?;
+            let (response, _connection) = self.send_json(method, path, body).await?;
             let status = response.status();
             let body = Limited::new(response.into_body(), MAX_ANSWER)
                 .collect()
@@ -226,6 +252,112 @@ impl Docker {
         self.get(&id).await
     }
 
+    /// Whether Docker answers.
+    pub async fn ping(&self) -> Result<(), Failure> {
+        self.call(Method::GET, "/_ping", ANSWER_TIMEOUT)
+            .await
+            .map(drop)
+    }
+
+    /// A container by name or id, as far as running one of hinoko's own
+    /// needs; none when there is none.
+    pub async fn details(&self, container: &str) -> Result<Option<Details>, Failure> {
+        match self.inspect(container).await {
+            Ok(inspect) => Ok(Some(Details {
+                state: container_state(&inspect.state.status),
+                image: inspect.config.image,
+                labels: inspect.config.labels.unwrap_or_default(),
+                mounts: inspect.mounts,
+                id: inspect.id,
+            })),
+            Err(Failure {
+                code: AgentError::NotFound,
+                ..
+            }) => Ok(None),
+            Err(failure) => Err(failure),
+        }
+    }
+
+    /// Whether the image is on the server.
+    pub async fn has_image(&self, image: &str) -> Result<bool, Failure> {
+        let path = format!("/images/{}/json", escape(image));
+        match self.call(Method::GET, &path, ANSWER_TIMEOUT).await {
+            Ok(_) => Ok(true),
+            Err(Failure {
+                code: AgentError::NotFound,
+                ..
+            }) => Ok(false),
+            Err(failure) => Err(failure),
+        }
+    }
+
+    /// Pulls the image from its registry (public images only).
+    pub async fn pull(&self, image: &str, timeout: Duration) -> Result<(), Failure> {
+        let (name, tag) = split_image(image);
+        let path = format!(
+            "/images/create?fromImage={}&tag={}",
+            escape(name),
+            escape(tag)
+        );
+        let (_, body) = self.call(Method::POST, &path, timeout).await?;
+        // Docker answers 200, then tells a failure in the progress it streams.
+        match pull_error(&body) {
+            Some(message) => Err(Failure::new(AgentError::Docker, message)),
+            None => Ok(()),
+        }
+    }
+
+    /// Creates a container named `name` (`POST /containers/create`): its id.
+    pub async fn create(&self, name: &str, config: &serde_json::Value) -> Result<String, Failure> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Created {
+            id: String,
+        }
+        let path = format!("/containers/create?name={}", escape(name));
+        let (_, body) = self
+            .call_json(Method::POST, &path, Some(config), ANSWER_TIMEOUT)
+            .await?;
+        serde_json::from_slice::<Created>(&body)
+            .map(|c| c.id)
+            .map_err(|err| Failure::new(AgentError::Docker, format!("unexpected answer: {err}")))
+    }
+
+    pub async fn start(&self, id: &str) -> Result<(), Failure> {
+        let path = format!("/containers/{}/start", escape(id));
+        self.call(Method::POST, &path, ACTION_TIMEOUT)
+            .await
+            .map(drop)
+    }
+
+    /// Removes a container, stopping it first when it runs.
+    pub async fn remove(&self, id: &str) -> Result<(), Failure> {
+        let path = format!("/containers/{}?force=1", escape(id));
+        match self.call(Method::DELETE, &path, ACTION_TIMEOUT).await {
+            Ok(_)
+            | Err(Failure {
+                code: AgentError::NotFound,
+                ..
+            }) => Ok(()),
+            Err(failure) => Err(failure),
+        }
+    }
+
+    /// The container's last `lines` lines of output, without timestamps.
+    pub async fn tail(&self, id: &str, lines: u32) -> Result<Vec<LogLine>, Failure> {
+        let inspect = self.inspect(id).await?;
+        let path = format!(
+            "/containers/{}/logs?stdout=1&stderr=1&tail={}",
+            inspect.id,
+            lines.min(MAX_LOG_TAIL)
+        );
+        let (_, body) = self.call(Method::GET, &path, ANSWER_TIMEOUT).await?;
+        let mut decoder = LogDecoder::new(inspect.config.tty);
+        let mut found = decoder.push(&body)?;
+        found.extend(decoder.finish());
+        Ok(found)
+    }
+
     /// The container's last `tail` lines (written after `since`), then the
     /// new ones until it stops.
     pub async fn follow(
@@ -295,6 +427,46 @@ fn refused(status: StatusCode, body: &[u8]) -> Failure {
     Failure::new(code, format!("{status}: {message}"))
 }
 
+/// A value of a URL path or query: anything but letters, digits and `-._~`
+/// percent-encoded.
+fn escape(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
+}
+
+/// An image reference's repository and tag (or digest): `caddy:2.11.9` is
+/// `caddy` and `2.11.9`, `registry:5000/caddy` is that and `latest`.
+fn split_image(image: &str) -> (&str, &str) {
+    if let Some((name, digest)) = image.split_once('@') {
+        return (name, digest);
+    }
+    let last_slash = image.rfind('/').map_or(0, |i| i + 1);
+    match image[last_slash..].rfind(':') {
+        Some(i) => (&image[..last_slash + i], &image[last_slash + i + 1..]),
+        None => (image, "latest"),
+    }
+}
+
+/// The failure told in the progress of a pull, if any: its last `error`.
+fn pull_error(body: &[u8]) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Progress {
+        error: Option<String>,
+    }
+    serde_json::Deserializer::from_slice(body)
+        .into_iter::<Progress>()
+        .filter_map(Result::ok)
+        .filter_map(|p| p.error)
+        .last()
+}
+
 /// A followed log, read as lines.
 pub struct LogReader {
     body: Incoming,
@@ -353,6 +525,33 @@ struct Inspect {
     host_config: HostConfig,
     #[serde(default)]
     network_settings: NetworkSettings,
+    #[serde(default)]
+    mounts: Vec<Mount>,
+}
+
+/// A container, as far as running one of hinoko's own needs.
+#[derive(Debug, Clone)]
+pub struct Details {
+    pub id: String,
+    pub state: ContainerState,
+    pub image: String,
+    pub labels: HashMap<String, String>,
+    pub mounts: Vec<Mount>,
+}
+
+/// What is mounted into a container.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct Mount {
+    /// `bind`, `volume`, `tmpfs`…
+    #[serde(rename = "Type")]
+    pub kind: String,
+    /// The volume's name, for a volume.
+    pub name: Option<String>,
+    /// The folder of the server, for a bind mount.
+    pub source: String,
+    /// Where it is in the container.
+    pub destination: String,
 }
 
 #[derive(Default, Deserialize)]
@@ -802,6 +1001,61 @@ mod tests {
         // Where it would be published once started.
         assert_eq!(info.ports[0].public, Some(8000));
         assert_eq!(info.ports[0].ip.as_deref(), Some("127.0.0.1"));
+    }
+
+    #[test]
+    fn reads_an_image_reference() {
+        assert_eq!(split_image("caddy:2.11.9"), ("caddy", "2.11.9"));
+        assert_eq!(split_image("caddy"), ("caddy", "latest"));
+        assert_eq!(
+            split_image("registry.example.com:5000/web/caddy"),
+            ("registry.example.com:5000/web/caddy", "latest")
+        );
+        assert_eq!(
+            split_image("registry.example.com:5000/caddy:2"),
+            ("registry.example.com:5000/caddy", "2")
+        );
+        assert_eq!(split_image("caddy@sha256:abc"), ("caddy", "sha256:abc"));
+        assert_eq!(escape("caddy:2.11.9"), "caddy%3A2.11.9");
+        assert_eq!(escape("a/b c"), "a%2Fb%20c");
+    }
+
+    #[test]
+    fn finds_the_failure_of_a_pull() {
+        let ok = br#"{"status":"Pulling from library/caddy","id":"2"}
+{"status":"Digest: sha256:abc"}
+{"status":"Status: Downloaded newer image for caddy:2"}"#;
+        assert_eq!(pull_error(ok), None);
+        let failed = br#"{"status":"Pulling from library/caddy"}
+{"errorDetail":{"message":"manifest unknown"},"error":"manifest unknown"}"#;
+        assert_eq!(pull_error(failed).as_deref(), Some("manifest unknown"));
+    }
+
+    #[test]
+    fn reads_the_mounts_of_a_container() {
+        let inspect = r#"{"Id": "abc", "Name": "/agent", "State": {"Status": "running"},
+            "Config": {"Image": "hinoko-agent", "Labels": {"hinoko.role": "proxy"}},
+            "Mounts": [{"Type": "volume", "Name": "hinoko_dev-host", "Source": "/var/lib/docker/volumes/hinoko_dev-host/_data",
+                        "Destination": "/host", "Driver": "local", "RW": true},
+                       {"Type": "bind", "Source": "/", "Destination": "/host2", "RW": true}]}"#;
+        let inspect: Inspect = serde_json::from_str(inspect).unwrap();
+        assert_eq!(
+            inspect.mounts,
+            [
+                Mount {
+                    kind: "volume".into(),
+                    name: Some("hinoko_dev-host".into()),
+                    source: "/var/lib/docker/volumes/hinoko_dev-host/_data".into(),
+                    destination: "/host".into(),
+                },
+                Mount {
+                    kind: "bind".into(),
+                    name: None,
+                    source: "/".into(),
+                    destination: "/host2".into(),
+                },
+            ]
+        );
     }
 
     #[test]

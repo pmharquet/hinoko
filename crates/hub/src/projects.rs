@@ -251,6 +251,8 @@ async fn remove(
         .user(user.id);
     activity::record(&state, entry).await;
     refresh_watch(&state, server_id).await;
+    // Its domains went with it, and their routes.
+    crate::proxy::sync(&state, server_id, false).await;
     Ok(StatusCode::NO_CONTENT)
 }
 

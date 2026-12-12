@@ -64,6 +64,8 @@ Caddy sends the visitor's address in `X-Forwarded-For`, which the hub reads with
 
 Then `systemctl reload caddy` and open `https://hinoko.example.com`. On the first visit the UI asks you to create the admin account; this is only possible while no account exists, so do it right away.
 
+Once hinoko runs, its own [reverse proxy](#reverse-proxy) can take over from this Caddy: see [The hub behind its own proxy](#the-hub-behind-its-own-proxy).
+
 ## Firewall
 
 Only open what the chosen setup needs (with `ufw` for instance):
@@ -71,7 +73,7 @@ Only open what the chosen setup needs (with `ufw` for instance):
 | Port | When |
 | --- | --- |
 | `22/tcp` | SSH, to administer the server |
-| `80/tcp`, `443/tcp` | public HTTPS (`80` is used by Caddy to get the certificate) |
+| `80/tcp`, `443/tcp` | public HTTPS, on the hub's machine and on every server running the [reverse proxy](#reverse-proxy) (`80` is used by Caddy to get the certificates) |
 | `51820/udp` | VPN mode (or `HINOKO_VPN_LISTEN_PORT`) |
 
 Never open `8080`: with `HINOKO_PORT=127.0.0.1:8080` it only listens on the machine itself. Note that Docker publishes ports through its own iptables rules, which `ufw` does not filter: binding the port to `127.0.0.1` is what keeps it private.
@@ -159,6 +161,37 @@ The agent reaches the server's Docker through the socket of the mounted root (`/
 The **Logs** page follows a container's output live (`/logs?server=…&container=…` links to one): its last lines, then the new ones, with the error output highlighted, a filter and a pause. When the container stops, the log ends, and it follows again once the container is back. Up to 16 logs are followed at once per server.
 
 Starts, stops and restarts done from hinoko appear in the activity journal, and so do the restarts Docker does by itself (restart policy), checked every 30 seconds: one entry per container and per hour at most, counting the restarts in between, so a container crashing in a loop does not flood the journal.
+
+## Reverse proxy
+
+hinoko can run a reverse proxy on each server, driven by the domains of its projects. On a server's page, **Reverse proxy** → **Enable** starts `hinoko-proxy`, a [Caddy](https://caddyserver.com) container, and from then on:
+
+- Every domain of the server's projects that has a port is served at `https://<domain>` and forwarded to `127.0.0.1:<port>` on the server. A domain is left out when it has no port, when its port is 80 or 443, when a domain of another project leads to the same port, or when a container of another project publishes that port; its row (project page, **Network & domains**) and the panel say why. An exact name wins over the wildcard above it.
+- `http://` redirects to `https://`. A name no domain declares gets no answer at all (the connection is closed), and responses carry no `Server` header.
+- Certificates come from Let's Encrypt, without an account email: Let's Encrypt no longer sends expiry emails, and hinoko's domain checks already warn 14 days before a certificate expires. Point each domain's DNS at the server and open `80/tcp` and `443/tcp` ([Firewall](#firewall)) first: the certificate challenge comes in on port 80.
+- A wildcard (`*.example.com`) gets no wildcard certificate, which would need access to the DNS: each name one label under it gets its own certificate the first time it is asked for (on-demand TLS), once Caddy has checked with a loopback-only endpoint that the name is declared. The first visit of a new name waits a few seconds for it, and Let's Encrypt's rate limits apply.
+- The routes follow the domains: adding, removing or re-porting a domain, a port conflict appearing or going, or removing a project sends the whole configuration again, and so does the agent reconnecting. Caddy switches without dropping connections; if it refuses a configuration, it keeps the routes it had and the panel shows why.
+
+How it runs:
+
+- The container uses the server's network (`--network host`) and restarts unless stopped. Its root file system is read-only, it runs with `no-new-privileges` and no capability but binding ports below 1024, and it sees nothing of the server but `/var/lib/hinoko/proxy` (certificates in `data/`, its last configuration in `config/`), readable by root only.
+- Caddy's admin API listens only on a unix socket in that folder (`admin/caddy.sock`, mode `0600`), never on a TCP port; the agent loads the configuration through it. With wildcards, Caddy also asks `127.0.0.1:20190` (its own loopback-only endpoint) before getting a certificate.
+- The agent refuses to start it while something else listens on port 80 or 443, and names it (process or container): stop that web server, or put its sites behind hinoko's proxy as domains with a port. It needs Docker and the server's root (`-v /:/host -e HINOKO_HOST_ROOT=/host`, see [Add a server](#add-a-server)): without them, the panel says the proxy is unavailable and why.
+- The image is `caddy:2.11.9`, pulled the first time; `HINOKO_PROXY_IMAGE` on the agent names another one (a mirror, a newer version), used when the container is next recreated.
+- When the server reboots, Docker starts the container again with its last routes, before the agent is back.
+- **Disable** stops and removes the container; `/var/lib/hinoko/proxy` stays, so its certificates are reused next time. Enabling, disabling and failures (once per distinct error) appear in the activity journal; **Try again** applies the configuration again after a failure.
+
+### The hub behind its own proxy
+
+On the hub's machine, the built-in proxy can serve hinoko itself, in place of the Caddy installed by hand in [HTTPS with a reverse proxy](#https-with-a-reverse-proxy). That Caddy holds ports 80 and 443, so the switch is done through an SSH tunnel:
+
+1. On the **hinoko** project's page, add the domain `hinoko.example.com` with port `8080`.
+2. In `.env`, keep `HINOKO_PORT=127.0.0.1:8080` and set `HINOKO_SECURE_COOKIE=true` and `HINOKO_TRUST_PROXY=true` (the proxy is then the only way in, and it sends the visitor's address in `X-Forwarded-For`), then `docker compose up -d`.
+3. Open a tunnel from your machine, `ssh -L 8080:127.0.0.1:8080 root@hinoko.example.com`, and sign in at `http://localhost:8080`.
+4. On the machine, stop the old Caddy: `systemctl disable --now caddy`.
+5. In the tunnelled UI, on the hub machine's server page, enable the reverse proxy. `https://hinoko.example.com` answers again within seconds; close the tunnel.
+
+VPN only and the reverse proxy do not mix: the proxy's connections do not come through the tunnel.
 
 ## Terminal
 
@@ -258,4 +291,6 @@ To move to a new machine: install as above with the same `POSTGRES_PASSWORD`, st
 - **An agent does not show up**: `docker logs hinoko-agent` on that server. A rejected token means it was revoked or rotated; "cannot reach hub" means a wrong `HINOKO_HUB_URL` or, in VPN mode, a tunnel that is down (`wg show hinoko`).
 - **"The agent isn't allowed to read this folder" or no folders in the file browser**: the agent runs without the host's files. Recreate its container with `-v /:/host -e HINOKO_HOST_ROOT=/host` (see [Add a server](#add-a-server)).
 - **"Docker isn't available" on a server's containers**: the agent cannot reach the Docker socket. Check that Docker runs there and that the agent has the server's root (`-v /:/host -e HINOKO_HOST_ROOT=/host`), or set `HINOKO_DOCKER_SOCKET` to the socket's path inside the agent's container.
+- **The reverse proxy does not start**: the panel on the server's page says why. "Ports already in use" names what listens on 80 or 443 (`ss -ltnp 'sport = :80 or sport = :443'` on the server): stop it, then **Try again**. "Unavailable" means the agent has no Docker or no server root (see above). `docker logs hinoko-proxy` shows Caddy's own log.
+- **A domain is not served over HTTPS**: its row says whether the proxy routes it and why not. A routed domain without a certificate usually has its DNS pointing elsewhere or port 80 closed: `docker logs hinoko-proxy` shows the failed challenges.
 - **The UI is unreachable in VPN-only mode**: that is expected outside the tunnel (the connection is closed without an answer). Activate the device's tunnel and use `http://10.73.0.1:8080`.

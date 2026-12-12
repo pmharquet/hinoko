@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::{
     activity, agents, auth, backups, containers, db, deployments, domains, live, me, projects,
-    security, servers, settings, state::AppState, terminal, users, vpn::Vpn,
+    proxy, security, servers, settings, state::AppState, terminal, users, vpn::Vpn,
 };
 
 /// Everything but `/auth/*` and `/agent` requires a session.
@@ -38,6 +38,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(servers::router())
         .merge(containers::router(state.clone()))
         .merge(domains::router())
+        .merge(proxy::router())
         .merge(settings::router())
         .merge(users::router())
         .merge(terminal::router(state.clone()))
@@ -184,6 +185,7 @@ mod tests {
             "/api/settings/about",
             "/api/users",
             "/api/servers/00000000-0000-4000-8000-000000000001/terminal",
+            "/api/servers/00000000-0000-4000-8000-000000000001/proxy",
         ] {
             assert_eq!(
                 status_of("GET", uri).await,
@@ -288,6 +290,10 @@ mod tests {
             (
                 "POST",
                 "/api/projects/00000000-0000-4000-8000-000000000001/restart",
+            ),
+            (
+                "PUT",
+                "/api/servers/00000000-0000-4000-8000-000000000001/proxy",
             ),
         ] {
             assert_eq!(

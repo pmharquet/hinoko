@@ -189,7 +189,10 @@
       "backup_succeeded": "Sauvegarde terminée",
       "backup_failed": "Sauvegarde échouée",
       "backup_restored": "Sauvegarde restaurée",
-      "backup_restore_failed": "Restauration échouée"
+      "backup_restore_failed": "Restauration échouée",
+      "proxy_enabled": "Proxy inverse activé",
+      "proxy_disabled": "Proxy inverse désactivé",
+      "proxy_failed": "Échec du proxy inverse"
     },
     "detail": {
       "target": "vers {{target}}",
@@ -980,5 +983,71 @@
       "weekly_one": "Chaque {{day}} à {{time}}, garde la dernière",
       "weekly_other": "Chaque {{day}} à {{time}}, garde les {{count}} dernières"
     }
+  },
+  "proxy": {
+    "title": "Proxy inverse",
+    "state": {
+      "applying": "Application…",
+      "running": "En marche",
+      "stopped": "Désactivé",
+      "failed": "En échec",
+      "unavailable": "Indisponible"
+    },
+    "enable": "Activer",
+    "enabling": "Activation…",
+    "disable": "Désactiver",
+    "disabling": "Désactivation…",
+    "offline": "L’état du proxy inverse réapparaît dès que le serveur est de nouveau en ligne.",
+    "noAnswer": "L’agent n’a pas répondu\u00a0: il est peut-être plus ancien que le hub. Mets-le à jour, puis réessaie.",
+    "intro": "Sers les domaines de ce serveur en HTTPS\u00a0: hinoko fait tourner Caddy sur ses ports 80 et 443 et dirige chaque domaine vers son port.",
+    "noDomains": "Aucun domaine sur les projets de ce serveur pour l’instant. Ajoute des domaines avec un port depuis la page d’un projet\u00a0: ils sont routés aussitôt.",
+    "routes_one": "{{count}} route",
+    "routes_other": "{{count}} routes",
+    "notRouted_one": "{{count}} domaine non routé",
+    "notRouted_other": "{{count}} domaines non routés",
+    "publication": {
+      "published": "Routé vers le port {{port}}.",
+      "no_port": "Aucun port\u00a0: donne-lui-en un pour le router.",
+      "proxy_port": "Le port {{port}} est celui du proxy\u00a0: donne-lui le port du service qu’il dessert.",
+      "port_shared": "Un domaine d’un autre projet mène aussi au port {{port}}.",
+      "port_other_project": "Le port {{port}} est publié par un conteneur d’un autre projet."
+    },
+    "error": {
+      "ports_taken_one": "Pas démarré\u00a0: un port dont il a besoin est déjà utilisé.",
+      "ports_taken_other": "Pas démarré\u00a0: les ports dont il a besoin sont déjà utilisés.",
+      "no_docker": "L’agent ne joint pas Docker sur ce serveur. Installe Docker, ou rends son socket (/var/run/docker.sock) accessible à l’agent.",
+      "no_host_root": "L’agent ne voit pas les fichiers du serveur (HINOKO_HOST_ROOT)\u00a0: le proxy y garde ses certificats, dans /var/lib/hinoko/proxy.",
+      "name_taken": "Un conteneur nommé hinoko-proxy existe déjà, créé en dehors de hinoko. Supprime-le ou renomme-le, puis réessaie.",
+      "docker": "Docker a refusé\u00a0: {{message}}",
+      "caddy": "Caddy a refusé la configuration\u00a0: {{message}}",
+      "caddyKept": "Caddy a refusé la dernière modification et garde ses routes précédentes\u00a0: {{message}}",
+      "exited": "Le proxy s’est arrêté. Ses dernières lignes\u00a0:"
+    },
+    "errorKind": {
+      "ports_taken": "Ports 80 ou 443 occupés",
+      "no_docker": "Docker injoignable",
+      "no_host_root": "Fichiers du serveur non montés",
+      "name_taken": "Nom hinoko-proxy déjà pris",
+      "docker": "Erreur Docker",
+      "caddy": "Configuration refusée",
+      "exited": "Proxy arrêté"
+    },
+    "holder": {
+      "container": "le conteneur <b>{{name}}</b>",
+      "process": "<b>{{name}}</b> (PID {{pid}})",
+      "unknown": "un programme inconnu"
+    },
+    "enableTitle": "Activer le proxy inverse sur {{name}}\u00a0?",
+    "enableBody": "hinoko démarre Caddy dans le conteneur <b>hinoko-proxy</b>, sur les ports <b>80</b> et <b>443</b> du serveur\u00a0: rien d’autre ne doit les écouter, sinon il ne démarre pas.",
+    "enableRoutes": "Ses routes viennent des domaines des projets de ce serveur\u00a0: chaque domaine qui a son propre port est servi en HTTPS, avec un certificat Let’s Encrypt gratuit. Fais pointer leur DNS vers ce serveur et ouvre les ports 80 et 443 dans son pare-feu.",
+    "enableCount_one": "{{count}} domaine est routé tout de suite.",
+    "enableCount_other": "{{count}} domaines sont routés tout de suite.",
+    "enableNone": "Aucun domaine n’est encore routé\u00a0: ceux que tu ajoutes avec un port le sont dès leur ajout.",
+    "disableTitle": "Désactiver le proxy inverse sur {{name}}\u00a0?",
+    "disableBody": "Le conteneur <b>hinoko-proxy</b> est arrêté et supprimé\u00a0: les domaines qu’il sert ne répondent plus. Ses certificats restent sur le serveur, dans <b>/var/lib/hinoko/proxy</b>, pour la prochaine fois."
+  },
+  "domainProxy": {
+    "published": "Routé vers le port {{port}} par le <a>proxy inverse</a> du serveur.",
+    "notPublished": "Non routé par le <a>proxy inverse</a> du serveur. {{reason}}"
   }
 }

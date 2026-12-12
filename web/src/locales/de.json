@@ -189,7 +189,10 @@
       "backup_succeeded": "Backup abgeschlossen",
       "backup_failed": "Backup fehlgeschlagen",
       "backup_restored": "Backup wiederhergestellt",
-      "backup_restore_failed": "Wiederherstellung fehlgeschlagen"
+      "backup_restore_failed": "Wiederherstellung fehlgeschlagen",
+      "proxy_enabled": "Reverse-Proxy aktiviert",
+      "proxy_disabled": "Reverse-Proxy deaktiviert",
+      "proxy_failed": "Reverse-Proxy fehlgeschlagen"
     },
     "detail": {
       "target": "auf {{target}}",
@@ -980,5 +983,71 @@
       "weekly_one": "Jeden {{day}} um {{time}}, behält das letzte",
       "weekly_other": "Jeden {{day}} um {{time}}, behält die letzten {{count}}"
     }
+  },
+  "proxy": {
+    "title": "Reverse-Proxy",
+    "state": {
+      "applying": "Wird angewendet…",
+      "running": "Läuft",
+      "stopped": "Deaktiviert",
+      "failed": "Fehlgeschlagen",
+      "unavailable": "Nicht verfügbar"
+    },
+    "enable": "Aktivieren",
+    "enabling": "Wird aktiviert…",
+    "disable": "Deaktivieren",
+    "disabling": "Wird deaktiviert…",
+    "offline": "Der Zustand des Reverse-Proxys erscheint wieder, sobald der Server wieder online ist.",
+    "noAnswer": "Der Agent hat nicht geantwortet: Er ist vielleicht älter als der Hub. Aktualisiere ihn und versuche es dann erneut.",
+    "intro": "Stelle die Domains dieses Servers über HTTPS bereit: hinoko betreibt Caddy auf seinen Ports 80 und 443 und leitet jede Domain an ihren Port weiter.",
+    "noDomains": "Die Projekte dieses Servers haben noch keine Domain. Füge auf der Seite eines Projekts Domains mit einem Port hinzu: Sie werden sofort weitergeleitet.",
+    "routes_one": "{{count}} Route",
+    "routes_other": "{{count}} Routen",
+    "notRouted_one": "{{count}} Domain nicht weitergeleitet",
+    "notRouted_other": "{{count}} Domains nicht weitergeleitet",
+    "publication": {
+      "published": "An Port {{port}} weitergeleitet.",
+      "no_port": "Kein Port: Gib ihr einen, um sie weiterzuleiten.",
+      "proxy_port": "Port {{port}} gehört dem Proxy selbst: Gib ihr den Port des Dienstes dahinter.",
+      "port_shared": "Eine Domain eines anderen Projekts führt ebenfalls zu Port {{port}}.",
+      "port_other_project": "Port {{port}} wird von einem Container eines anderen Projekts veröffentlicht."
+    },
+    "error": {
+      "ports_taken_one": "Nicht gestartet: Ein benötigter Port ist bereits belegt.",
+      "ports_taken_other": "Nicht gestartet: Die benötigten Ports sind bereits belegt.",
+      "no_docker": "Der Agent erreicht Docker auf diesem Server nicht. Installiere Docker oder mach seinen Socket (/var/run/docker.sock) für den Agent zugänglich.",
+      "no_host_root": "Der Agent sieht die Dateien des Servers nicht (HINOKO_HOST_ROOT): Der Proxy bewahrt dort seine Zertifikate auf, in /var/lib/hinoko/proxy.",
+      "name_taken": "Ein Container namens hinoko-proxy existiert bereits und wurde außerhalb von hinoko erstellt. Entferne ihn oder benenne ihn um und versuche es dann erneut.",
+      "docker": "Docker hat abgelehnt: {{message}}",
+      "caddy": "Caddy hat die Konfiguration abgelehnt: {{message}}",
+      "caddyKept": "Caddy hat die letzte Änderung abgelehnt und behält seine bisherigen Routen: {{message}}",
+      "exited": "Der Proxy wurde beendet. Seine letzten Zeilen:"
+    },
+    "errorKind": {
+      "ports_taken": "Port 80 oder 443 belegt",
+      "no_docker": "Docker nicht erreichbar",
+      "no_host_root": "Serverdateien nicht eingebunden",
+      "name_taken": "Name hinoko-proxy vergeben",
+      "docker": "Docker-Fehler",
+      "caddy": "Konfiguration abgelehnt",
+      "exited": "Proxy beendet"
+    },
+    "holder": {
+      "container": "Container <b>{{name}}</b>",
+      "process": "<b>{{name}}</b> (PID {{pid}})",
+      "unknown": "ein unbekanntes Programm"
+    },
+    "enableTitle": "Reverse-Proxy auf {{name}} aktivieren?",
+    "enableBody": "hinoko startet Caddy im Container <b>hinoko-proxy</b> auf den Ports <b>80</b> und <b>443</b> des Servers: Nichts anderes darf auf ihnen lauschen, sonst startet er nicht.",
+    "enableRoutes": "Seine Routen ergeben sich aus den Domains der Projekte dieses Servers: Jede Domain mit eigenem Port wird über HTTPS bereitgestellt, mit einem kostenlosen Zertifikat von Let’s Encrypt. Richte ihr DNS auf diesen Server und öffne die Ports 80 und 443 in seiner Firewall.",
+    "enableCount_one": "{{count}} Domain wird sofort weitergeleitet.",
+    "enableCount_other": "{{count}} Domains werden sofort weitergeleitet.",
+    "enableNone": "Noch wird keine Domain weitergeleitet: Domains, die du mit einem Port hinzufügst, werden es sofort.",
+    "disableTitle": "Reverse-Proxy auf {{name}} deaktivieren?",
+    "disableBody": "Der Container <b>hinoko-proxy</b> wird gestoppt und entfernt: Die Domains, die er bereitstellt, antworten nicht mehr. Seine Zertifikate bleiben für das nächste Mal auf dem Server, in <b>/var/lib/hinoko/proxy</b>."
+  },
+  "domainProxy": {
+    "published": "Vom <a>Reverse-Proxy</a> des Servers an Port {{port}} weitergeleitet.",
+    "notPublished": "Nicht vom <a>Reverse-Proxy</a> des Servers weitergeleitet. {{reason}}"
   }
 }

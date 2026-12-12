@@ -115,6 +115,13 @@ pub enum AgentMessage {
         id: u64,
         reply: AgentReply,
     },
+    /// The reverse proxy changed by itself (it stopped, or came back) since
+    /// the agent last said how it is. `seq` orders it with the replies to
+    /// `AgentRequest::Proxy`: the higher, the newer.
+    ProxyStatus {
+        seq: u64,
+        status: ProxyStatus,
+    },
     /// The shell of a terminal the hub opened is running.
     TerminalOpened {
         session: Uuid,
@@ -320,6 +327,10 @@ pub enum AgentRequest {
         tail: u32,
         since: Option<DateTime<Utc>>,
     },
+    /// Makes the server's reverse proxy what `config` says: started,
+    /// reloaded with its routes, or removed. The whole desired state each
+    /// time, so sending it again changes nothing. Applied in the order sent.
+    Proxy { config: ProxyConfig },
 }
 
 /// Answer of an agent to an `AgentRequest`.
@@ -362,6 +373,12 @@ pub enum AgentReply {
     },
     /// The log is followed: its lines come as `AgentMessage::Logs`.
     Following,
+    /// How the reverse proxy is once a `Proxy` request was applied; `seq` as
+    /// in `AgentMessage::ProxyStatus`.
+    Proxy {
+        seq: u64,
+        status: ProxyStatus,
+    },
     Error {
         code: AgentError,
         message: String,
@@ -1148,6 +1165,11 @@ pub enum LiveEvent {
     BackupScheduleUpdated {
         schedule: BackupSchedule,
     },
+    /// A server's reverse proxy was enabled or disabled, its agent said how it
+    /// is, or its routes changed.
+    ProxyUpdated {
+        proxy: ProxyOverview,
+    },
 }
 
 /// What happened, in the activity journal. Features add their own kinds here
@@ -1163,6 +1185,8 @@ pub enum LiveEvent {
 ///   it has one, `DomainPortChanged` `from` and `to` (each absent for none).
 /// - backups: `size` in bytes on success, `trigger` (`manual` or `scheduled`),
 ///   `error` on failure.
+/// - `ProxyFailed`: `error`, the kind of `ProxyError`, and `message`, what
+///   Docker or Caddy said or who holds the ports, when there is one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/api/types/")]
@@ -1201,6 +1225,10 @@ pub enum ActivityKind {
     BackupFailed,
     BackupRestored,
     BackupRestoreFailed,
+    ProxyEnabled,
+    ProxyDisabled,
+    /// Once per distinct error, while the proxy should run.
+    ProxyFailed,
 }
 
 impl ActivityKind {
@@ -1239,6 +1267,9 @@ impl ActivityKind {
             Self::BackupFailed => "backup_failed",
             Self::BackupRestored => "backup_restored",
             Self::BackupRestoreFailed => "backup_restore_failed",
+            Self::ProxyEnabled => "proxy_enabled",
+            Self::ProxyDisabled => "proxy_disabled",
+            Self::ProxyFailed => "proxy_failed",
         }
     }
 }
@@ -1653,6 +1684,9 @@ pub struct DomainSummary {
     /// The domains of any project that cover the same names: a wildcard and
     /// a name right below it. Warnings, they leave `status` as it is.
     pub overlaps: Vec<DomainOverlap>,
+    /// Whether the reverse proxy of the project's server serves it, or why
+    /// not; none while that server's proxy is disabled.
+    pub proxy: Option<ProxyPublication>,
 }
 
 /// Another domain covering names of this one.
@@ -1782,6 +1816,139 @@ pub struct CertificateInfo {
     pub valid: bool,
     /// What the verification said when it is not valid.
     pub error: Option<String>,
+}
+
+/// Whether a server's reverse proxy serves a domain, or why not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum ProxyPublication {
+    /// A route leads it to its port on the server.
+    Published,
+    /// It has no port to lead to.
+    NoPort,
+    /// Its port is 80 or 443, the proxy's own.
+    ProxyPort,
+    /// A domain of another project leads to the same port of the server
+    /// (`OverlapKind::PortShared`).
+    PortShared,
+    /// A container of another project publishes its port
+    /// (`DomainProblem::PortOtherProject`).
+    PortOtherProject,
+}
+
+/// A route of a server's reverse proxy: requests for `hostname` go to the
+/// server's own `port`, on `127.0.0.1`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ProxyRoute {
+    /// A name, or a wildcard (`*.example.com`) covering one label below.
+    pub hostname: String,
+    pub port: u16,
+}
+
+/// What a server's reverse proxy should be, as the hub wants it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProxyConfig {
+    pub enabled: bool,
+    /// Exact names first, then wildcards: the first route matching a request
+    /// serves it, so a name wins over the wildcard above it.
+    pub routes: Vec<ProxyRoute>,
+}
+
+/// How a server's reverse proxy is, as its agent sees it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ProxyStatus {
+    pub state: ProxyState,
+    /// Why it failed or cannot run; on a running proxy, why the last change
+    /// was not applied (it keeps the routes it had).
+    pub error: Option<ProxyError>,
+    /// The image `hinoko-proxy` runs, when it exists (`caddy:2.11.9`).
+    pub image: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum ProxyState {
+    /// The server cannot run it (see `error`): nothing to enable.
+    Unavailable,
+    /// Not running: disabled.
+    Stopped,
+    Running,
+    /// It should run but does not (see `error`).
+    Failed,
+}
+
+/// Why a server's reverse proxy failed or cannot run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum ProxyError {
+    /// Port 80 or 443 is taken by something else: nothing was started.
+    PortsTaken { holders: Vec<PortHolder> },
+    /// The agent cannot reach Docker on the server.
+    NoDocker,
+    /// The agent runs in a container without the server's files
+    /// (`HINOKO_HOST_ROOT`), which it shares with the proxy.
+    NoHostRoot,
+    /// A container named `hinoko-proxy` exists that hinoko did not create.
+    NameTaken,
+    /// Docker refused or failed to pull, create or start the container.
+    Docker { message: String },
+    /// Caddy refused the configuration.
+    Caddy { message: String },
+    /// The container stopped, or keeps restarting: its last output.
+    Exited { output: String },
+}
+
+/// What listens on a port the reverse proxy needs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct PortHolder {
+    pub port: u16,
+    /// The container publishing or holding it, when Docker knows one.
+    pub container: Option<String>,
+    /// The program holding the socket, when it could be found.
+    pub process: Option<String>,
+    pub pid: Option<u32>,
+}
+
+/// A domain of a server's projects, as its reverse proxy sees it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ProxyDomain {
+    pub domain_id: Uuid,
+    pub project_id: Uuid,
+    pub hostname: String,
+    pub port: Option<u16>,
+    pub publication: ProxyPublication,
+}
+
+/// A server's reverse proxy: `GET` and `PUT /api/servers/{id}/proxy`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ProxyOverview {
+    pub server_id: Uuid,
+    /// Whether hinoko runs it on the server.
+    pub enabled: bool,
+    /// What the agent last said; none while the server is offline, or until
+    /// it answered.
+    pub status: Option<ProxyStatus>,
+    /// A change was sent to the agent, which has not answered yet.
+    pub applying: bool,
+    /// The domains of the server's projects: those it serves first, in the
+    /// order of its routes, then the others by name.
+    pub domains: Vec<ProxyDomain>,
+}
+
+/// Body of `PUT /api/servers/{id}/proxy`. Sending the current value again
+/// applies it again (to retry after a failure).
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ProxySetting {
+    pub enabled: bool,
 }
 
 /// One sign-in attempt of the journal, in `GET /api/security/sign-ins`.
@@ -2025,6 +2192,61 @@ mod tests {
             }),
             r#"{"type":"ended","reason":"no_docker"}"#
         );
+    }
+
+    #[test]
+    fn proxy_messages_are_tagged() {
+        let msg = HubMessage::Request {
+            id: 4,
+            request: AgentRequest::Proxy {
+                config: ProxyConfig {
+                    enabled: true,
+                    routes: vec![ProxyRoute {
+                        hostname: "*.example.com".into(),
+                        port: 8080,
+                    }],
+                },
+            },
+        };
+        assert_eq!(
+            serde_json_like(&msg),
+            r#"{"type":"request","id":4,"request":{"kind":"proxy","config":{"enabled":true,"routes":[{"hostname":"*.example.com","port":8080}]}}}"#
+        );
+        let status = ProxyStatus {
+            state: ProxyState::Failed,
+            error: Some(ProxyError::PortsTaken {
+                holders: vec![PortHolder {
+                    port: 80,
+                    container: None,
+                    process: Some("nginx".into()),
+                    pid: Some(12),
+                }],
+            }),
+            image: None,
+        };
+        let json = serde_json_like(&AgentMessage::ProxyStatus { seq: 2, status });
+        assert_eq!(
+            json,
+            r#"{"type":"proxy_status","seq":2,"status":{"state":"failed","error":{"kind":"ports_taken","holders":[{"port":80,"container":null,"process":"nginx","pid":12}]},"image":null}}"#
+        );
+        let reply: AgentMessage = serde_json::from_str(
+            r#"{"type":"reply","id":4,"reply":{"kind":"proxy","seq":1,"status":{"state":"running","error":{"kind":"no_docker"},"image":"caddy:2"}}}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            reply,
+            AgentMessage::Reply {
+                reply: AgentReply::Proxy {
+                    seq: 1,
+                    status: ProxyStatus {
+                        state: ProxyState::Running,
+                        error: Some(ProxyError::NoDocker),
+                        ..
+                    }
+                },
+                ..
+            }
+        ));
     }
 
     #[test]

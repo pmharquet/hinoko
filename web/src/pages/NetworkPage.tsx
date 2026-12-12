@@ -7,7 +7,7 @@ import { HubError } from '../components/HubError'
 import { Panel } from '../components/Panel'
 import { Rise } from '../components/Rise'
 import { StatusPill } from '../components/StatusPill'
-import { DomainFacts, DomainName, DomainOverlaps, DomainProblems } from '../domains/DomainFacts'
+import { DomainFacts, DomainName, DomainOverlaps, DomainProblems, DomainProxy } from '../domains/DomainFacts'
 import { byUrgency, domainTone } from '../lib/domains'
 import { useFormat } from '../lib/format'
 import { useNow } from '../lib/useNow'
@@ -69,6 +69,7 @@ export function NetworkPage() {
                     <DomainFacts domain={d} />
                     <DomainProblems domain={d} />
                     <DomainOverlaps domain={d} />
+                    <DomainProxy domain={d} />
                   </li>
                 )
               })}

@@ -57,6 +57,9 @@ pub struct AppState {
     pub own_compose: Arc<RwLock<HashMap<Uuid, String>>>,
     /// Automatic container restarts told in the activity journal.
     pub restarts: Arc<crate::containers::RestartJournal>,
+    /// The reverse proxy of each connected server: what was sent, what its
+    /// agent said.
+    pub proxies: Arc<crate::proxy::Proxies>,
 }
 
 impl AppState {
@@ -80,6 +83,7 @@ impl AppState {
             local_key_file: None,
             own_compose: Arc::default(),
             restarts: Arc::default(),
+            proxies: Arc::default(),
         }
     }
 
@@ -202,6 +206,13 @@ impl AppState {
     pub fn publish(&self, event: LiveEvent) {
         let _ = self.live.send(event);
     }
+}
+
+/// A request sent to an agent, whose reply is still to come; none when the
+/// connection was already gone.
+pub struct SentRequest {
+    id: u64,
+    reply: Option<oneshot::Receiver<AgentReply>>,
 }
 
 /// Why a request to an agent got no answer.
@@ -327,6 +338,13 @@ impl AgentLink {
         request: AgentRequest,
         timeout: Duration,
     ) -> Result<AgentReply, RequestError> {
+        let sent = self.send_request(request);
+        self.reply(sent, timeout).await
+    }
+
+    /// Sends `request` now: requests sent this way reach the agent in the
+    /// order of the calls. Its reply is waited for with [`Self::reply`].
+    pub fn send_request(&self, request: AgentRequest) -> SentRequest {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         self.pending
@@ -339,14 +357,29 @@ impl AgentLink {
             .is_err()
         {
             self.forget(id);
-            return Err(RequestError::Disconnected);
+            return SentRequest { id, reply: None };
         }
+        SentRequest {
+            id,
+            reply: Some(rx),
+        }
+    }
+
+    /// Waits for the reply to a request sent with [`Self::send_request`].
+    pub async fn reply(
+        &self,
+        sent: SentRequest,
+        timeout: Duration,
+    ) -> Result<AgentReply, RequestError> {
+        let Some(rx) = sent.reply else {
+            return Err(RequestError::Disconnected);
+        };
         let result = match tokio::time::timeout(timeout, rx).await {
             Ok(Ok(reply)) => Ok(reply),
             Ok(Err(_)) => Err(RequestError::Disconnected),
             Err(_) => Err(RequestError::TimedOut),
         };
-        self.forget(id);
+        self.forget(sent.id);
         result
     }
 

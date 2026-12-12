@@ -12,6 +12,8 @@
 //!   server; `/var/backups/hinoko` by default
 //! - `HINOKO_DOCKER_SOCKET`: the server's Docker socket, as seen by the agent;
 //!   `<HINOKO_HOST_ROOT>/var/run/docker.sock` by default
+//! - `HINOKO_PROXY_IMAGE`: the Caddy image of the reverse proxy hinoko runs on
+//!   the server when enabled, `caddy:2.11.9` by default (see `proxy`)
 
 mod backups;
 mod collector;
@@ -25,6 +27,7 @@ mod install;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod network;
 mod projects;
+mod proxy;
 mod stack;
 mod terminal;
 
@@ -43,6 +46,7 @@ use crate::{
     docker::Docker,
     files::HostFs,
     projects::Watchlist,
+    proxy::Proxy,
     terminal::Terminals,
 };
 
@@ -64,6 +68,8 @@ struct Config {
     local_key: Option<String>,
     /// Restart counts of the containers, across connections.
     restarts: Arc<std::sync::Mutex<RestartWatch>>,
+    /// The reverse proxy, across connections.
+    proxy: Arc<Proxy>,
 }
 
 #[tokio::main]
@@ -81,6 +87,7 @@ async fn main() -> anyhow::Result<()> {
             .ok()
             .filter(|n| !n.trim().is_empty()),
         docker: Docker::new(fs.clone()),
+        proxy: Arc::new(Proxy::new(Docker::new(fs.clone()), fs.clone())),
         fs,
         install_dir: None,
         compose_project: None,
@@ -178,6 +185,13 @@ async fn run(
         AbortOnDrop(tokio::spawn(async move { report_network(root, out).await }))
     };
 
+    // Applied in the order they come, one at a time: not in a task each.
+    let (proxy_requests, requests) = mpsc::unbounded_channel();
+    let _proxy = {
+        let (proxy, out) = (config.proxy.clone(), out.clone());
+        AbortOnDrop(tokio::spawn(proxy.run(requests, out)))
+    };
+
     let mut tick = tokio::time::interval(Duration::from_secs(SAMPLE_INTERVAL_SECS));
     tick.tick().await; // CPU usage needs two refreshes; skip the instant first tick.
     let result = loop {
@@ -196,6 +210,9 @@ async fn run(
                 Some(Err(err)) => break Err(err.into()),
                 Some(Ok(Message::Text(text))) => match serde_json::from_str::<HubMessage>(&text) {
                     Ok(HubMessage::Watch { projects }) => watchlist.replace(projects).await,
+                    Ok(HubMessage::Request { id, request: AgentRequest::Proxy { config } }) => {
+                        let _ = proxy_requests.send((id, config));
+                    }
                     Ok(HubMessage::Request { id, request }) => {
                         let (fs, out, watchlist) = (config.fs.clone(), out.clone(), watchlist.clone());
                         let (docker, logs) = (config.docker.clone(), logs.clone());

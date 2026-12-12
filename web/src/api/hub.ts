@@ -6,7 +6,8 @@ import { backupProgressed, removeBackup, upsertBackup, upsertSchedule } from './
 import { deploymentLogKey, upsertDeployment } from './deployments'
 import { domainsKey, upsertDomain } from './domains'
 import { projectsKey } from './projects'
-import type { DomainSummary, LiveEvent, MetricPoint, MetricRange, ProjectSummary, ServerSummary } from './types'
+import { proxyKey } from './proxy'
+import type { DomainSummary, LiveEvent, MetricPoint, MetricRange, ProjectSummary, ProxyOverview, ServerSummary } from './types'
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(path, { headers: { Accept: 'application/json' } })
@@ -101,6 +102,8 @@ export function useLiveUpdates(enabled: boolean) {
           backupProgressed(queryClient, event.backup_id, { step: event.step, done: event.done, total: event.total })
         } else if (event.type === 'backup_schedule_updated') {
           upsertSchedule(queryClient, event.schedule)
+        } else if (event.type === 'proxy_updated') {
+          queryClient.setQueryData<ProxyOverview>(proxyKey(event.proxy.server_id), event.proxy)
         } else {
           // A server came online: maybe a pending one, connecting for the first time.
           void queryClient.invalidateQueries({ queryKey: serversKey })
