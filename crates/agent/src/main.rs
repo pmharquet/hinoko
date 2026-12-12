@@ -8,9 +8,13 @@
 //!   default; projects and the file browser see the server through it
 //! - `HINOKO_INSTALL_DIR`: the hinoko checkout on this server, for the built-in
 //!   hinoko project; found from the agent's own Compose project when unset
+//! - `HINOKO_BACKUP_DIR`: where project backups are written, a path on the
+//!   server; `/var/backups/hinoko` by default
 
+mod backups;
 mod collector;
 mod deploy;
+mod docker;
 mod files;
 mod git;
 mod install;

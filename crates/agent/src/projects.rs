@@ -16,7 +16,7 @@ use tokio::sync::{Mutex, Notify, mpsc};
 use uuid::Uuid;
 
 use crate::{
-    deploy,
+    backups, deploy,
     files::{Failure, HostFs},
     git,
 };
@@ -82,6 +82,19 @@ pub async fn answer(
         } => deploy::run(fs, deployment, &path, &commands, out)
             .await
             .map(|failed| AgentReply::Deployed { failed }),
+        AgentRequest::Backup {
+            backup,
+            project,
+            path,
+            stack,
+        } => backups::backup(fs, backup, project, &path, stack, out).await,
+        AgentRequest::Restore {
+            backup,
+            path,
+            archive,
+            stack,
+        } => backups::restore(fs, backup, &path, &archive, stack, out).await,
+        AgentRequest::DeleteBackup { archive } => backups::delete(fs, &archive),
         AgentRequest::Checkout {
             path,
             project,

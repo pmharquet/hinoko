@@ -26,7 +26,7 @@ const FLUSH_EVERY: Duration = Duration::from_millis(300);
 /// so neither needs quoting.
 const SCRIPT: &str = r#"cd -- "$1" && eval "$2""#;
 /// The PATH a login shell starts from, before the server's profile extends it.
-const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+pub const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
 pub async fn run(
     fs: &HostFs,
@@ -67,7 +67,7 @@ pub async fn run(
 }
 
 /// Whether commands run in a chroot into the server's root.
-fn use_chroot(root: &Path) -> bool {
+pub fn use_chroot(root: &Path) -> bool {
     let wanted = std::env::var("HINOKO_DEPLOY_CHROOT")
         .map(|v| !matches!(v.trim(), "0" | "false" | "no"))
         .unwrap_or(true);
