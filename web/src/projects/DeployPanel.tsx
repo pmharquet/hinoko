@@ -32,10 +32,13 @@ export function DeployPanel({
   const { data: deployments } = useDeployments(project.id)
   const running = deployments?.find((d) => d.status === 'running')
   const blocked = deployBlock(project, server, !!running)
-  const [confirming, setConfirming] = useState(() => !!confirmOnMount && !blocked)
+  const [confirming, setConfirming] = useState(false)
+  // Asked from outside (the palette), also while already on this page: decide once the deployments are known.
   useEffect(() => {
-    if (confirmOnMount) onConfirmed?.()
-  }, [confirmOnMount, onConfirmed])
+    if (!confirmOnMount || !deployments) return
+    if (!blocked) setConfirming(true)
+    onConfirmed?.()
+  }, [confirmOnMount, deployments, blocked, onConfirmed])
 
   return (
     <section className="flex flex-col gap-4">
