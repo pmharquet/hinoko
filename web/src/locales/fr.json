@@ -175,6 +175,12 @@
       "workspace_renamed": "Espace de travail renommé",
       "session_revoked": "Session déconnectée",
       "sign_ins_throttled": "Connexions bloquées",
+      "two_factor_enabled": "Authentification à deux facteurs activée",
+      "two_factor_disabled": "Authentification à deux facteurs désactivée",
+      "two_factor_reset": "Authentification à deux facteurs réinitialisée",
+      "recovery_codes_regenerated": "Nouveaux codes de secours générés",
+      "recovery_code_used": "Code de secours utilisé pour se connecter",
+      "two_factor_requirement_changed": "Obligation de l’authentification à deux facteurs modifiée",
       "domain_down": "Domaine hors service",
       "domain_up": "Domaine de nouveau joignable",
       "domain_cert_expiring": "Certificat bientôt expiré",
@@ -202,7 +208,11 @@
       "restarts_other": "{{count}} redémarrages",
       "port": "port {{port}}",
       "noPort": "aucun port",
-      "portChange": "{{domain}} · {{from}} → {{to}}"
+      "portChange": "{{domain}} · {{from}} → {{to}}",
+      "recoveryLeft_one": "{{count}} code restant",
+      "recoveryLeft_other": "{{count}} codes restants",
+      "twoFactorRequired": "Obligatoire pour tous les comptes",
+      "twoFactorOptional": "Plus obligatoire"
     }
   },
   "projects": {
@@ -640,7 +650,8 @@
       "failures_other": "{{count}} échecs de connexion",
       "retryIn": "nouvel essai dans {{minutes}} min",
       "noUsername": "(nom d’utilisateur vide)",
-      "unknownAgent": "Navigateur inconnu"
+      "unknownAgent": "Navigateur inconnu",
+      "failureSecondFactor": "Code incorrect"
     },
     "sessions": {
       "title": "Sessions",
@@ -676,6 +687,82 @@
         "title": "Proxy inverse de confiance",
         "body": "L’adresse d’un client est lue dans X-Forwarded-For pour limiter les connexions échouées (HINOKO_TRUST_PROXY). Uniquement pour un hub joignable seulement par un proxy inverse."
       }
+    }
+  },
+  "twoFactor": {
+    "title": "Authentification à deux facteurs",
+    "hint": "Après ton mot de passe, hinoko demande un code à usage unique généré par une application d’authentification.",
+    "off": "L’authentification à deux facteurs est désactivée.",
+    "on": "L’authentification à deux facteurs est activée depuis le {{date}}.",
+    "recoveryLeft_one": "{{count}} code de secours restant.",
+    "recoveryLeft_other": "{{count}} codes de secours restants.",
+    "start": "Configurer",
+    "turnOff": "Désactiver",
+    "newCodes": "Nouveaux codes de secours",
+    "requiredNote": "Ton espace de travail impose l’authentification à deux facteurs\u00a0: elle ne peut pas être désactivée.",
+    "setup": {
+      "scan": "Scanne ce QR code avec une application d’authentification (Aegis, 2FAS, Google Authenticator…).",
+      "qrAlt": "QR code à scanner avec ton application d’authentification",
+      "secretHint": "Impossible de scanner\u00a0? Saisis plutôt ce secret dans l’application.",
+      "secretLabel": "secret",
+      "confirm": "Code affiché par l’application, pour l’activer",
+      "submit": "Activer"
+    },
+    "code": {
+      "label": "Code",
+      "recoveryLabel": "Code de secours",
+      "appOrRecovery": "Code de ton application, ou code de secours"
+    },
+    "wrongCode": "Code incorrect. Vérifie celui que l’application affiche maintenant.",
+    "codeUsed": "Ce code a déjà été utilisé. Attends le suivant.",
+    "recoveryCodes": {
+      "title": "Tes codes de secours",
+      "hint": "Garde-les en lieu sûr, séparément de ton téléphone. Chacun ne fonctionne qu’une fois si tu perds ton application d’authentification. Ils ne seront plus affichés.",
+      "label": "codes de secours",
+      "done": "Je les ai enregistrés"
+    },
+    "disable": {
+      "title": "Désactiver l’authentification à deux facteurs",
+      "hint": "Ton compte ne sera plus protégé que par son mot de passe. Saisis ton mot de passe et un code actuel.",
+      "submit": "Désactiver"
+    },
+    "regenerate": {
+      "title": "Nouveaux codes de secours",
+      "hint": "Les anciens codes cessent de fonctionner. Saisis ton mot de passe et un code actuel.",
+      "submit": "Générer"
+    },
+    "signIn": {
+      "title": "Authentification à deux facteurs",
+      "hint": "Saisis le code affiché par ton application d’authentification.",
+      "recoveryHint": "Saisis l’un de tes codes de secours. Il ne fonctionne qu’une fois.",
+      "useRecovery": "Utiliser un code de secours",
+      "useApp": "Utiliser l’application d’authentification",
+      "verify": "Vérifier",
+      "back": "Retour à la connexion",
+      "expired": "Cette connexion a expiré. Saisis à nouveau ton mot de passe.",
+      "setupTitle": "Configurer l’authentification à deux facteurs",
+      "setupHint": "Ton espace de travail l’impose. Configure-la pour terminer la connexion."
+    },
+    "members": {
+      "on": "2FA activée",
+      "reset": "Réinitialiser la 2FA",
+      "resetTitle": "Réinitialiser l’authentification à deux facteurs de {{username}}",
+      "resetHint": "{{username}} se connectera avec son seul mot de passe et pourra la configurer à nouveau. À utiliser quand l’application d’authentification et les codes de secours sont perdus. Saisis ton propre mot de passe pour confirmer.",
+      "resetSubmit": "Réinitialiser"
+    },
+    "require": {
+      "title": "Authentification à deux facteurs obligatoire",
+      "hint": "Impose l’authentification à deux facteurs à tous les comptes.",
+      "label": "Exiger l’authentification à deux facteurs pour tous les comptes",
+      "effect": "Les comptes qui n’en ont pas devront la configurer à leur prochaine connexion, avant de pouvoir faire autre chose. Les sessions déjà ouvertes restent ouvertes.",
+      "needFirst": "Configure d’abord ta propre authentification à deux facteurs, depuis ton profil."
+    },
+    "security": {
+      "hint": "Quels comptes demandent un code après le mot de passe.",
+      "required": "Imposée par l’espace de travail à tous les comptes.",
+      "optional": "Non imposée\u00a0: chaque compte choisit.",
+      "on": "Activée",
+      "off": "Désactivée"
     }
   },
   "domainStatus": {

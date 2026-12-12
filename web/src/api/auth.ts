@@ -1,5 +1,5 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { AuthStatus, Credentials, Preferences, UserInfo } from './types'
+import type { AuthStatus, CodeInput, Credentials, Preferences, SignInChallenge, UserInfo } from './types'
 
 /** Who is looking at the UI: a hub user, or nobody yet (first account to create, or signed out). */
 export type AuthState =
@@ -56,20 +56,31 @@ export function useUsername(): string {
   return data?.kind === 'user' ? data.username : ''
 }
 
-function useSignIn(path: '/api/auth/login' | '/api/auth/setup') {
+/** What a sign-in answers: the user, or a challenge when the password was right but a second factor is still to give. */
+export type SignInResult = UserInfo | SignInChallenge
+
+export const isChallenge = (result: SignInResult | undefined): result is SignInChallenge => result !== undefined && 'step' in result
+
+/** Every step that ends a sign-in goes through here: the two-step ones answer with the user like the single step does. */
+function useSignIn<Body extends object>(path: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (credentials: Credentials) =>
-      request<UserInfo>(path, { method: 'POST', body: JSON.stringify(credentials) }),
+    mutationFn: (body: Body) => request<SignInResult>(path, { method: 'POST', body: JSON.stringify(body) }),
     onSuccess: async (user) => {
+      // No session yet: the second factor comes next.
+      if (isChallenge(user)) return
       queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== authKey[0] })
       queryClient.setQueryData<AuthState>(authKey, { kind: 'user', ...user })
     },
   })
 }
 
-export const useLogin = () => useSignIn('/api/auth/login')
-export const useSetup = () => useSignIn('/api/auth/setup')
+export const useLogin = () => useSignIn<Credentials>('/api/auth/login')
+export const useSetup = () => useSignIn<Credentials>('/api/auth/setup')
+/** Second step of a sign-in: a code of the authenticator app, or a recovery code. */
+export const useVerifySecondFactor = () => useSignIn<CodeInput>('/api/auth/2fa/verify')
+/** Last step of a sign-in that set up the second factor, once the recovery codes are saved. */
+export const useCompleteSignIn = () => useSignIn<Record<string, never>>('/api/auth/2fa/complete')
 
 /** Drops every cached query and shows the sign-in form. */
 export function signedOut(queryClient: QueryClient) {

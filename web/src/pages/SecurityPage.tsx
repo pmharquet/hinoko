@@ -17,6 +17,7 @@ import { useFormat } from '../lib/format'
 import { SECONDARY } from '../lib/styles'
 import { useNow } from '../lib/useNow'
 import { RotateTokenDialog } from '../servers/ServerDialogs'
+import { SecurityTwoFactor } from '../twofactor/SecurityTwoFactor'
 
 /** Sign-in journal, sessions of every account, agent tokens and how the hub is hardened. */
 export function SecurityPage() {
@@ -34,12 +35,15 @@ export function SecurityPage() {
         <HardeningSection />
       </Rise>
       <Rise index={2}>
-        <SignInsSection />
+        <SecurityTwoFactor />
       </Rise>
       <Rise index={3}>
-        <SessionsSection />
+        <SignInsSection />
       </Rise>
       <Rise index={4}>
+        <SessionsSection />
+      </Rise>
+      <Rise index={5}>
         <TokensSection />
       </Rise>
     </div>
@@ -178,7 +182,7 @@ function AttemptRow({ attempt, now }: { attempt: SignInAttempt; now: number }) {
         {format.ago(attempt.at, now)}
       </span>
       <StatusPill tone={attempt.success ? 'ok' : 'panne'} flame>
-        {attempt.success ? t('security.signIns.success') : t('security.signIns.failure')}
+        {attempt.success ? t('security.signIns.success') : attempt.step === 'second_factor' ? t('security.signIns.failureSecondFactor') : t('security.signIns.failure')}
       </StatusPill>
     </li>
   )
