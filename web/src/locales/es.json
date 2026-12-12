@@ -9,7 +9,11 @@
     "soon": "Pronto",
     "comingSoon": "Disponible pronto",
     "close": "Cerrar",
-    "cancel": "Cancelar"
+    "cancel": "Cancelar",
+    "download": "Descargar",
+    "copy": "Copiar",
+    "copied": "Copiado",
+    "copyNamed": "Copiar {{name}}"
   },
   "language": {
     "label": "Idioma",
@@ -151,11 +155,8 @@
   "noServers": {
     "title": "Todavía no hay servidores",
     "hint": "Añade un primer agente para encender tu fuego.",
-    "step1": "En el hub, crea el token del servidor (solo se muestra una vez):",
-    "step2": "En el servidor, inicia el agente con ese token:",
     "exampleName": "mi-servidor",
-    "tokenPlaceholder": "token",
-    "footer": "El servidor aparecerá aquí en cuanto su agente se conecte."
+    "cli": "O crea el token desde la línea de comandos, en la máquina del hub:"
   },
   "metrics": {
     "cpu": "CPU",
@@ -276,7 +277,34 @@
     "notFound": "Este servidor no existe.",
     "lastSeen": "Visto {{ago}}",
     "noProjectsHint": "Elige un repositorio git en {{name}} o clona uno allí.",
-    "noProjectsOffline": "No hay proyectos en este servidor. Podrás añadirlos cuando vuelva a estar en línea."
+    "noProjectsOffline": "No hay proyectos en este servidor. Podrás añadirlos cuando vuelva a estar en línea.",
+    "add": "Añadir un servidor",
+    "pending": "Pendiente",
+    "pendingHint": "Token creado {{ago}}, el agente aún no se ha conectado",
+    "cancelPending": "Cancelar el alta de {{name}}",
+    "cancelTitle": "¿Cancelar el alta del servidor?",
+    "cancelBody": "Se eliminará el token de <b>{{name}}</b>: un agente ya instalado con él no podrá conectarse.",
+    "cancelConfirm": "Cancelar el alta",
+    "keep": "Conservar",
+    "menu": "Acciones para {{name}}",
+    "name": "Nombre",
+    "namePlaceholder": "web-02",
+    "rename": "Renombrar",
+    "renameTitle": "Renombrar el servidor",
+    "renameHint": "El agente conserva su conexión y su token: no hay nada que cambiar en el servidor.",
+    "save": "Guardar",
+    "rotate": "Nuevo token",
+    "rotateTitle": "¿Reemplazar el token de {{name}}?",
+    "rotatedTitle": "Nuevo token para {{name}}",
+    "rotateBody": "El token anterior dejará de funcionar y el agente se desconectará en unos segundos. Tendrás que reiniciarlo con el nuevo token.",
+    "rotatePendingBody": "El token que se mostró al añadir el servidor dejará de funcionar. Recibirás nuevas instrucciones de instalación.",
+    "rotateVpn": "También se reemplazarán sus claves VPN.",
+    "rotateConfirm": "Reemplazar el token",
+    "remove": "Eliminar",
+    "removeTitle": "¿Eliminar el servidor?",
+    "removeBody": "hinoko olvidará <b>{{name}}</b>, su historial de métricas y sus proyectos. Su token se elimina y su agente se desconecta.",
+    "removeHint": "No se borra nada en el servidor. Para detener allí el agente:",
+    "removeConfirm": "Eliminar el servidor"
   },
   "addProject": {
     "title": "Añadir un proyecto",
@@ -323,6 +351,30 @@
     "git_failed": "git ha fallado: {{detail}}",
     "agent_failed": "El agente no ha podido hacerlo.",
     "timeout": "El servidor ha tardado demasiado en responder.",
-    "generic": "Algo ha fallado ({{message}})."
+    "generic": "Algo ha fallado ({{message}}).",
+    "name_taken": "Otro servidor ya usa este nombre.",
+    "invalid_server_name": "Escribe un nombre de 1 a 64 caracteres."
+  },
+  "addServer": {
+    "title": "Añadir un servidor",
+    "nameHint": "El nombre que se muestra en hinoko, por ejemplo web-02. Podrás cambiarlo más tarde.",
+    "create": "Crear el servidor",
+    "setupTitle": "Instalar el agente en {{name}}",
+    "done": "Listo"
+  },
+  "setup": {
+    "once": "Copia esto ahora: no se volverá a mostrar, hinoko no guarda el token.",
+    "onceVpn": "Copia esto ahora: no se volverá a mostrar, hinoko no guarda ni el token ni la clave privada de la VPN.",
+    "vpn": "Conecta el servidor a la VPN del hub: guarda esta configuración en {{path}}.",
+    "vpnStart": "Después, activa el túnel (wireguard-tools debe estar instalado):",
+    "vpnRestart": "Después, reinicia el túnel:",
+    "endpointMissing": "HINOKO_VPN_ENDPOINT no está definido en el hub: sustituye el valor de Endpoint por la dirección pública del hub y su puerto UDP.",
+    "build": "En el servidor, construye la imagen del agente:",
+    "run": "Inicia el agente con su token:",
+    "replace": "En el servidor, reemplaza el contenedor del agente con el nuevo token:",
+    "files": "-v /:/host da al agente acceso a los archivos del servidor, para los proyectos. Quítalo (junto con HINOKO_HOST_ROOT) si este servidor solo debe supervisarse.",
+    "waiting": "Esperando a que se conecte el agente…",
+    "connected": "{{name}} está conectado",
+    "open": "Ver el servidor"
   }
 }

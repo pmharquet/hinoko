@@ -39,6 +39,8 @@ Run the hub's commands through Compose: `docker compose run --rm hub <command>`.
 
 Each server has its own token, and the token, not the name the agent reports, identifies the server.
 
+The **Servers** page of the UI issues, renews and removes tokens too; these commands are for a shell on the hub's machine.
+
 | Command | Effect |
 | --- | --- |
 | `token create <server>` | issue the token, shown once; only its SHA-256 is stored |

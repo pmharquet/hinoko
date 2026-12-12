@@ -76,7 +76,9 @@ Never open `8080`: with `HINOKO_PORT=127.0.0.1:8080` it only listens on the mach
 
 ## Add a server
 
-On the hub, issue that server's token (the name is the one shown in the UI):
+On the **Servers** page, **Add a server** asks for the name shown in the UI, then shows the server's token once, with the commands to run on that server (and its WireGuard config in VPN mode), and waits for its agent to connect. A server whose agent has not connected yet stays listed as waiting, where you can issue a new token or cancel it.
+
+The CLI does the same on the hub's machine:
 
 ```sh
 docker compose run --rm hub token create web-02
@@ -93,7 +95,9 @@ docker run -d --name hinoko-agent --restart unless-stopped --pid host \
   hinoko-agent
 ```
 
-The server appears in the UI within seconds. `-v /:/host` gives the agent the server's files for [projects](#projects); leave it (and `HINOKO_HOST_ROOT`) out on a server that should only be monitored. `token list`, `token revoke <server>` and `token rotate <server>` manage the tokens (see [Configuration](configuration.md#tokens)).
+The server appears in the UI within seconds. `-v /:/host` gives the agent the server's files for [projects](#projects); leave it (and `HINOKO_HOST_ROOT`) out on a server that should only be monitored.
+
+A server's **…** menu, on its page, renames it (nothing changes on the server), issues a new token (the agent is cut off until it restarts with it) or removes it: hinoko forgets its metrics and projects and disconnects the agent, but leaves the server itself alone (`docker rm -f hinoko-agent` there stops the agent). From a shell, `token list`, `token revoke <server>` and `token rotate <server>` do the same (see [Configuration](configuration.md#tokens)). Renewing or removing `local` cuts off the hub machine's own agent until `HINOKO_AGENT_TOKEN` in `.env` holds its new token.
 
 ## Projects
 
@@ -119,7 +123,7 @@ With VPN mode the hub runs a WireGuard interface; servers and your own devices r
 
 Each config is printed **once** and holds the peer's private key, which the hub does not keep. Move it to its device, import it, then delete the copy.
 
-**A server.** `token create` prints the token and, below it, the server's config:
+**A server.** **Add a server** in the UI shows its config with the token; from a shell, `token create` prints the token and, below it, the server's config:
 
 ```sh
 docker compose run --rm hub token create web-02

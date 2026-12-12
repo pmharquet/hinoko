@@ -12,6 +12,7 @@ import { ResourceChart } from '../overview/ResourceChart'
 import { ServerCard } from '../overview/ServerCard'
 import { AddProjectDialog } from '../projects/AddProjectDialog'
 import { AddProjectButton, NoProjects, ProjectGrid } from '../projects/ProjectGrid'
+import { ServerMenu } from '../servers/ServerMenu'
 
 export function ServerPage({ id }: { id: string }) {
   const { t } = useTranslation()
@@ -42,7 +43,11 @@ export function ServerPage({ id }: { id: string }) {
 
   return (
     <div className="flex flex-col gap-6 px-4 pt-7 pb-10 sm:px-6 lg:px-9 lg:pt-9">
-      <Rise index={0}>{back}</Rise>
+      <Rise index={0} className="flex items-center gap-3">
+        {back}
+        <span className="flex-1" />
+        <ServerMenu server={server} onRemoved={() => void navigate({ to: '/serveurs' })} />
+      </Rise>
       <Rise index={1}>
         <ServerCard server={server} servers={servers} onSelect={(serverId) => void navigate({ to: '/serveurs/$serverId', params: { serverId } })} />
       </Rise>

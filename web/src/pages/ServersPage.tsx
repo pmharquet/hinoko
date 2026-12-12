@@ -1,22 +1,28 @@
 import { Link } from '@tanstack/react-router'
-import { Server } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { KeyRound, Server, Trash2 } from 'lucide-react'
+import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useServers } from '../api/hub'
 import { useProjects } from '../api/projects'
-import type { ServerSummary } from '../api/types'
+import { usePendingServers } from '../api/servers'
+import type { PendingServer, ServerSummary } from '../api/types'
 import { HubError } from '../components/HubError'
 import { Panel } from '../components/Panel'
 import { Rise } from '../components/Rise'
 import { StatusPill } from '../components/StatusPill'
 import { percent, useFormat } from '../lib/format'
+import { SECONDARY } from '../lib/styles'
 import { useNow } from '../lib/useNow'
 import { NoServers } from '../overview/NoServers'
+import { AddServerButton, AddServerDialog } from '../servers/AddServerDialog'
+import { CancelPendingDialog, RotateTokenDialog } from '../servers/ServerDialogs'
 
 export function ServersPage() {
   const { t } = useTranslation()
   const { data: servers, isError, isFetching, refetch } = useServers()
   const { data: projects = [] } = useProjects()
+  const { data: pending = [] } = usePendingServers()
+  const [adding, setAdding] = useState(false)
   const now = useNow(30_000)
 
   if (isError && !servers) return <HubError onRetry={() => void refetch()} retrying={isFetching} />
@@ -27,15 +33,63 @@ export function ServersPage() {
       <Rise index={0} className="flex items-center gap-3">
         <h1 className="text-[26px] leading-[1.3] font-semibold">{t('nav.servers')}</h1>
         {servers.length > 0 && <span className="text-muted">{servers.length}</span>}
+        <span className="flex-1" />
+        {(servers.length > 0 || pending.length > 0) && <AddServerButton onClick={() => setAdding(true)} />}
       </Rise>
       <Rise index={1} className="flex flex-col gap-3">
-        {servers.length === 0 ? (
+        {pending.map((p) => (
+          <PendingRow key={p.name} server={p} now={now} />
+        ))}
+        {servers.length === 0 && pending.length === 0 ? (
           <NoServers />
         ) : (
           servers.map((s) => <ServerRow key={s.id} server={s} projects={projects.filter((p) => p.server_id === s.id).length} now={now} />)
         )}
       </Rise>
+      {adding && <AddServerDialog onClose={() => setAdding(false)} />}
     </div>
+  )
+}
+
+/** A server whose token is issued and whose agent never connected. */
+function PendingRow({ server, now }: { server: PendingServer; now: number }) {
+  const { t } = useTranslation()
+  const format = useFormat()
+  const [action, setAction] = useState<'rotate' | 'cancel' | null>(null)
+  return (
+    <Panel className="flex flex-wrap items-center gap-x-6 gap-y-3 border-dashed px-5 py-4">
+      <div className="flex min-w-0 flex-1 items-center gap-3">
+        <span className="grid size-[38px] shrink-0 place-items-center rounded-lg border border-dashed border-line text-muted">
+          <Server className="size-5" strokeWidth={1.5} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="min-w-0 truncate font-medium">{server.name}</span>
+            <StatusPill tone="veille" flame bare>
+              {t('servers.pending')}
+            </StatusPill>
+          </div>
+          <p className="mt-[2px] truncate text-[11px] text-muted">{t('servers.pendingHint', { ago: format.ago(server.created_at, now) })}</p>
+        </div>
+      </div>
+      <div className="flex gap-2">
+        <button type="button" className={`${SECONDARY} flex items-center gap-2`} onClick={() => setAction('rotate')}>
+          <KeyRound className="size-[13px]" strokeWidth={1.75} />
+          {t('servers.rotate')}
+        </button>
+        <button
+          type="button"
+          className={`${SECONDARY} grid place-items-center px-2`}
+          aria-label={t('servers.cancelPending', { name: server.name })}
+          title={t('servers.cancelPending', { name: server.name })}
+          onClick={() => setAction('cancel')}
+        >
+          <Trash2 className="size-[13px]" strokeWidth={1.75} />
+        </button>
+      </div>
+      {action === 'rotate' && <RotateTokenDialog pending={server.name} onClose={() => setAction(null)} />}
+      {action === 'cancel' && <CancelPendingDialog name={server.name} onClose={() => setAction(null)} />}
+    </Panel>
   )
 }
 

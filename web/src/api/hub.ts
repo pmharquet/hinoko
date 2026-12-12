@@ -10,7 +10,7 @@ async function getJson<T>(path: string): Promise<T> {
   return (await res.json()) as T
 }
 
-const serversKey = ['servers'] as const
+export const serversKey = ['servers'] as const
 
 export function useServers() {
   const queryClient = useQueryClient()
@@ -73,7 +73,11 @@ export function useLiveUpdates(enabled: boolean) {
           )
         } else if (event.type === 'project_removed') {
           queryClient.setQueryData<ProjectSummary[]>(projectsKey, (projects) => projects?.filter((p) => p.id !== event.project_id))
+        } else if (event.type === 'server_removed') {
+          queryClient.setQueryData<ServerSummary[]>(serversKey, (servers) => servers?.filter((s) => s.id !== event.server_id))
+          queryClient.setQueryData<ProjectSummary[]>(projectsKey, (projects) => projects?.filter((p) => p.server_id !== event.server_id))
         } else {
+          // A server came online: maybe a pending one, connecting for the first time.
           void queryClient.invalidateQueries({ queryKey: serversKey })
         }
       }

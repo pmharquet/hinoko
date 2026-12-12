@@ -9,7 +9,11 @@
     "soon": "即将推出",
     "comingSoon": "即将推出",
     "close": "关闭",
-    "cancel": "取消"
+    "cancel": "取消",
+    "download": "下载",
+    "copy": "复制",
+    "copied": "已复制",
+    "copyNamed": "复制 {{name}}"
   },
   "language": {
     "label": "语言",
@@ -147,11 +151,8 @@
   "noServers": {
     "title": "暂无服务器",
     "hint": "添加第一个代理，点燃你的炉火。",
-    "step1": "在 Hub 上创建该服务器的令牌（仅显示一次）：",
-    "step2": "在服务器上使用此令牌启动代理：",
     "exampleName": "my-server",
-    "tokenPlaceholder": "令牌",
-    "footer": "代理连接后，服务器就会出现在这里。"
+    "cli": "也可以在 hub 所在的机器上用命令行签发令牌："
   },
   "metrics": {
     "cpu": "CPU",
@@ -271,7 +272,34 @@
     "notFound": "该服务器不存在。",
     "lastSeen": "最后在线：{{ago}}",
     "noProjectsHint": "选择 {{name}} 上的 git 仓库，或克隆一个到那里。",
-    "noProjectsOffline": "这台服务器上没有项目。它重新上线后即可添加。"
+    "noProjectsOffline": "这台服务器上没有项目。它重新上线后即可添加。",
+    "add": "添加服务器",
+    "pending": "等待连接",
+    "pendingHint": "令牌已于{{ago}}签发，代理尚未连接",
+    "cancelPending": "取消添加 {{name}}",
+    "cancelTitle": "取消添加此服务器？",
+    "cancelBody": "<b>{{name}}</b> 的令牌将被删除：已用它安装的代理将无法连接。",
+    "cancelConfirm": "取消添加",
+    "keep": "保留",
+    "menu": "{{name}} 的操作",
+    "name": "名称",
+    "namePlaceholder": "web-02",
+    "rename": "重命名",
+    "renameTitle": "重命名服务器",
+    "renameHint": "代理会保持连接和令牌不变，服务器上无需任何改动。",
+    "save": "保存",
+    "rotate": "新令牌",
+    "rotateTitle": "替换 {{name}} 的令牌？",
+    "rotatedTitle": "{{name}} 的新令牌",
+    "rotateBody": "旧令牌将失效，代理会在几秒内断开连接。你需要用新令牌重启代理。",
+    "rotatePendingBody": "添加服务器时显示的令牌将失效。你会得到新的安装说明。",
+    "rotateVpn": "它的 VPN 密钥也会被替换。",
+    "rotateConfirm": "替换令牌",
+    "remove": "删除",
+    "removeTitle": "删除此服务器？",
+    "removeBody": "hinoko 将忘记 <b>{{name}}</b>、它的指标历史和项目。它的令牌会被删除，代理会断开连接。",
+    "removeHint": "服务器上的内容不会被删除。如需在服务器上停止代理：",
+    "removeConfirm": "删除服务器"
   },
   "addProject": {
     "title": "添加项目",
@@ -317,6 +345,30 @@
     "git_failed": "git 执行失败：{{detail}}",
     "agent_failed": "代理无法完成该操作。",
     "timeout": "服务器响应超时。",
-    "generic": "出错了（{{message}}）。"
+    "generic": "出错了（{{message}}）。",
+    "name_taken": "此名称已被另一台服务器使用。",
+    "invalid_server_name": "请输入 1 到 64 个字符的名称。"
+  },
+  "addServer": {
+    "title": "添加服务器",
+    "nameHint": "在 hinoko 中显示的名称，例如 web-02。之后可以修改。",
+    "create": "创建服务器",
+    "setupTitle": "在 {{name}} 上安装代理",
+    "done": "完成"
+  },
+  "setup": {
+    "once": "请立即复制：这些信息不会再次显示，hinoko 不保存令牌。",
+    "onceVpn": "请立即复制：这些信息不会再次显示，hinoko 既不保存令牌，也不保存 VPN 私钥。",
+    "vpn": "将服务器接入 hub 的 VPN：把此配置保存为 {{path}}。",
+    "vpnStart": "然后启用隧道（需要先安装 wireguard-tools）：",
+    "vpnRestart": "然后重启隧道：",
+    "endpointMissing": "hub 未设置 HINOKO_VPN_ENDPOINT：请把 Endpoint 的值替换为 hub 的公网地址和 UDP 端口。",
+    "build": "在服务器上构建代理镜像：",
+    "run": "用令牌启动代理：",
+    "replace": "在服务器上，用新令牌替换代理的容器：",
+    "files": "-v /:/host 让代理访问服务器的文件，用于项目。如果此服务器只需监控，请将它与 HINOKO_HOST_ROOT 一起去掉。",
+    "waiting": "正在等待代理连接…",
+    "connected": "{{name}} 已连接",
+    "open": "查看服务器"
   }
 }

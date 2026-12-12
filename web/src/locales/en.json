@@ -9,7 +9,11 @@
     "soon": "Soon",
     "comingSoon": "Coming soon",
     "close": "Close",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "download": "Download",
+    "copy": "Copy",
+    "copied": "Copied",
+    "copyNamed": "Copy {{name}}"
   },
   "language": {
     "label": "Language",
@@ -151,11 +155,8 @@
   "noServers": {
     "title": "No servers yet",
     "hint": "Add a first agent to light your hearth.",
-    "step1": "On the hub, create the server’s token (it is shown only once):",
-    "step2": "On the server, start the agent with this token:",
     "exampleName": "my-server",
-    "tokenPlaceholder": "token",
-    "footer": "The server shows up here as soon as its agent connects."
+    "cli": "Or issue the token from the command line, on the hub’s machine:"
   },
   "metrics": {
     "cpu": "CPU",
@@ -276,7 +277,34 @@
     "notFound": "This server doesn’t exist.",
     "lastSeen": "Last seen {{ago}}",
     "noProjectsHint": "Pick a git repository on {{name}}, or clone one there.",
-    "noProjectsOffline": "No projects on this server. You can add some once it’s back online."
+    "noProjectsOffline": "No projects on this server. You can add some once it’s back online.",
+    "add": "Add a server",
+    "pending": "Waiting",
+    "pendingHint": "Token issued {{ago}}, the agent hasn’t connected yet",
+    "cancelPending": "Cancel adding {{name}}",
+    "cancelTitle": "Cancel adding this server?",
+    "cancelBody": "The token of <b>{{name}}</b> will be deleted: an agent already installed with it won’t be able to connect.",
+    "cancelConfirm": "Cancel adding",
+    "keep": "Keep",
+    "menu": "Actions for {{name}}",
+    "name": "Name",
+    "namePlaceholder": "web-02",
+    "rename": "Rename",
+    "renameTitle": "Rename the server",
+    "renameHint": "The agent keeps its connection and token: nothing to change on the server.",
+    "save": "Save",
+    "rotate": "New token",
+    "rotateTitle": "Replace the token of {{name}}?",
+    "rotatedTitle": "New token for {{name}}",
+    "rotateBody": "The old token will stop working and the agent will be disconnected within seconds. You’ll need to restart it with the new token.",
+    "rotatePendingBody": "The token shown when the server was added will stop working. You’ll get new installation instructions.",
+    "rotateVpn": "Its VPN keys will be replaced too.",
+    "rotateConfirm": "Replace the token",
+    "remove": "Remove",
+    "removeTitle": "Remove the server?",
+    "removeBody": "hinoko will forget <b>{{name}}</b>, its metrics history and its projects. Its token is deleted and its agent disconnected.",
+    "removeHint": "Nothing is deleted on the server. To stop the agent there:",
+    "removeConfirm": "Remove the server"
   },
   "addProject": {
     "title": "Add a project",
@@ -323,6 +351,30 @@
     "git_failed": "git failed: {{detail}}",
     "agent_failed": "The agent couldn’t do it.",
     "timeout": "The server took too long to answer.",
-    "generic": "Something went wrong ({{message}})."
+    "generic": "Something went wrong ({{message}}).",
+    "name_taken": "Another server already uses this name.",
+    "invalid_server_name": "Enter a name of 1 to 64 characters."
+  },
+  "addServer": {
+    "title": "Add a server",
+    "nameHint": "The name shown in hinoko, e.g. web-02. You can change it later.",
+    "create": "Create the server",
+    "setupTitle": "Install the agent on {{name}}",
+    "done": "Done"
+  },
+  "setup": {
+    "once": "Copy this now: it won’t be shown again, hinoko doesn’t keep the token.",
+    "onceVpn": "Copy this now: it won’t be shown again, hinoko keeps neither the token nor the VPN private key.",
+    "vpn": "Connect the server to the hub’s VPN: save this config as {{path}}.",
+    "vpnStart": "Then bring the tunnel up (wireguard-tools must be installed):",
+    "vpnRestart": "Then restart the tunnel:",
+    "endpointMissing": "HINOKO_VPN_ENDPOINT isn’t set on the hub: replace the Endpoint value with the hub’s public address and UDP port.",
+    "build": "On the server, build the agent image:",
+    "run": "Start the agent with its token:",
+    "replace": "On the server, replace the agent’s container with the new token:",
+    "files": "-v /:/host gives the agent the server’s files, for projects. Leave it out (with HINOKO_HOST_ROOT) if this server should only be monitored.",
+    "waiting": "Waiting for the agent to connect…",
+    "connected": "{{name}} is connected",
+    "open": "View the server"
   }
 }
