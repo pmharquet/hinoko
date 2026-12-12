@@ -96,6 +96,16 @@
       "restart": "Restart a container",
       "ssh": "Open the SSH terminal",
       "backup": "Run a backup"
+    },
+    "reasons": {
+      "notReady": "Project not ready",
+      "serverOffline": "Server offline",
+      "noCommands": "No deployment commands",
+      "running": "Deployment running"
+    },
+    "pick": {
+      "project": "Search for a project…",
+      "server": "Search for a server…"
     }
   },
   "placeholder": {

@@ -96,6 +96,16 @@
       "restart": "Reiniciar un contenedor",
       "ssh": "Abrir el terminal SSH",
       "backup": "Lanzar una copia de seguridad"
+    },
+    "reasons": {
+      "notReady": "Proyecto no listo",
+      "serverOffline": "Servidor sin conexión",
+      "noCommands": "Sin comandos de despliegue",
+      "running": "Despliegue en curso"
+    },
+    "pick": {
+      "project": "Busca un proyecto…",
+      "server": "Busca un servidor…"
     }
   },
   "placeholder": {
