@@ -36,6 +36,10 @@ pub struct AppState {
     /// A reverse proxy in front of the hub sets `X-Forwarded-For`: the client
     /// address is read from it rather than from the TCP peer.
     pub trust_proxy: bool,
+    /// Where this hub's own agent writes its key (`HINOKO_LOCAL_KEY_FILE`, a
+    /// volume they share): only that agent's hinoko install becomes the
+    /// built-in project.
+    pub local_key_file: Option<Arc<std::path::Path>>,
 }
 
 impl AppState {
@@ -54,6 +58,21 @@ impl AppState {
             password_throttle: Arc::default(),
             sign_in_throttle: Arc::default(),
             trust_proxy: false,
+            local_key_file: None,
+        }
+    }
+
+    pub fn with_local_key_file(mut self, file: Option<std::path::PathBuf>) -> Self {
+        self.local_key_file = file.map(Into::into);
+        self
+    }
+
+    /// Whether `key` is the one this hub's own agent wrote: that agent runs on
+    /// this machine, in this install.
+    pub fn is_local_agent(&self, key: Option<&str>) -> bool {
+        match (&self.local_key_file, key) {
+            (Some(file), Some(key)) => key_matches(file, key),
+            _ => false,
         }
     }
 
@@ -202,5 +221,33 @@ impl AgentLink {
             .lock()
             .expect("pending lock poisoned")
             .remove(&id);
+    }
+}
+
+/// Whether `file` holds `key`; an empty or unreadable file matches nothing.
+fn key_matches(file: &std::path::Path, key: &str) -> bool {
+    std::fs::read_to_string(file).is_ok_and(|written| {
+        let written = written.trim();
+        !written.is_empty() && written == key.trim()
+    })
+}
+
+#[cfg(test)]
+mod local_key_tests {
+    use super::key_matches;
+
+    #[test]
+    fn matches_only_the_key_written_in_the_file() {
+        let dir = std::env::temp_dir().join(format!("hinoko-key-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("key");
+        assert!(!key_matches(&file, "abc"), "no file yet");
+        std::fs::write(&file, "abc\n").unwrap();
+        assert!(key_matches(&file, "abc"));
+        assert!(!key_matches(&file, "abd"));
+        assert!(!key_matches(&file, ""));
+        std::fs::write(&file, "").unwrap();
+        assert!(!key_matches(&file, ""));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -33,6 +33,11 @@ pub struct AgentHello {
     /// hub follows it as the built-in hinoko project.
     #[serde(default)]
     pub install_dir: Option<String>,
+    /// The key this agent wrote in the volume it shares with its hub: when the
+    /// hub reads the same one there, the agent runs next to it, and only then
+    /// does `install_dir` count.
+    #[serde(default)]
+    pub local_key: Option<String>,
 }
 
 /// One measurement of a server's resources.

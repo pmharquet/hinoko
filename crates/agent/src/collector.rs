@@ -39,6 +39,7 @@ impl Collector {
             disk_total: self.root_disk().0,
             agent_version: env!("CARGO_PKG_VERSION").into(),
             install_dir: None,
+            local_key: None,
         }
     }
 

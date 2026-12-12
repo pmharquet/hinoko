@@ -881,6 +881,7 @@ pub(crate) mod tests {
             disk_total: 1,
             agent_version: "0.1.0".into(),
             install_dir: None,
+            local_key: None,
         };
         crate::db::upsert_server(db, "web", &hello).await.unwrap()
     }

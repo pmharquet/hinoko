@@ -2,7 +2,33 @@
 //! its Docker Compose project: the hub then follows that folder as the
 //! built-in hinoko project.
 
+use std::path::Path;
+
 use crate::files::{self, HostFs};
+
+/// Writes a new random key to `HINOKO_LOCAL_KEY_FILE`, in the volume this
+/// agent shares with its own hub: the hub, reading it back, knows the agent
+/// that sends it runs next to it. None without the variable, or on failure.
+pub fn write_local_key() -> Option<String> {
+    let file = std::env::var("HINOKO_LOCAL_KEY_FILE")
+        .ok()
+        .filter(|f| !f.trim().is_empty())?;
+    let key = uuid::Uuid::new_v4().simple().to_string();
+    match write_key(Path::new(file.trim()), &key) {
+        Ok(()) => Some(key),
+        Err(err) => {
+            tracing::warn!(%file, %err, "cannot write the local key");
+            None
+        }
+    }
+}
+
+fn write_key(file: &Path, key: &str) -> std::io::Result<()> {
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(file, key)
+}
 
 /// Label Docker Compose puts on its containers: the folder it ran from.
 const WORKING_DIR_LABEL: &str = "com.docker.compose.project.working_dir";
