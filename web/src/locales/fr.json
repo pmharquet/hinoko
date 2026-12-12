@@ -714,6 +714,14 @@
       "revoked": "Révoqué",
       "rotate": "Remplacer"
     },
+    "appTokens": {
+      "title": "Jetons des applications",
+      "hint": "Ce que détiennent les applications connectées avec hinoko, par compte et par session. Déconnecter la session les révoque aussi.",
+      "empty": "Aucune application connectée.",
+      "details": "{{device}} · connecté {{created}} · dernière utilisation {{used}}",
+      "refresh": "jeton de rafraîchissement",
+      "revoke": "Révoquer"
+    },
     "hardening": {
       "title": "Durcissement",
       "hint": "La configuration de ce hub. Ces réglages viennent de variables d’environnement et ne se changent pas ici.",

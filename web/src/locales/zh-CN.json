@@ -698,6 +698,14 @@
       "revoked": "已吊销",
       "rotate": "更换"
     },
+    "appTokens": {
+      "title": "应用令牌",
+      "hint": "通过 hinoko 登录的应用所持有的令牌，按账户和会话列出。注销该会话也会吊销它们。",
+      "empty": "暂无已登录的应用。",
+      "details": "{{device}} · 登录于 {{created}} · 最近使用：{{used}}",
+      "refresh": "刷新令牌",
+      "revoke": "吊销"
+    },
     "hardening": {
       "title": "安全加固",
       "hint": "此中心的配置情况。这些设置来自环境变量，无法在此处修改。",

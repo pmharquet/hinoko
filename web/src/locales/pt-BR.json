@@ -714,6 +714,14 @@
       "revoked": "Revogado",
       "rotate": "Trocar"
     },
+    "appTokens": {
+      "title": "Tokens de aplicativos",
+      "hint": "O que os aplicativos conectados com o hinoko têm, por conta e por sessão. Encerrar a sessão também os revoga.",
+      "empty": "Nenhum aplicativo conectado.",
+      "details": "{{device}} · login {{created}} · usado {{used}}",
+      "refresh": "token de atualização",
+      "revoke": "Revogar"
+    },
     "hardening": {
       "title": "Reforço de segurança",
       "hint": "Como este hub está configurado. Estes ajustes vêm de variáveis de ambiente e não são alterados aqui.",

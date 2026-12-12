@@ -714,6 +714,14 @@
       "revoked": "Revoked",
       "rotate": "Replace"
     },
+    "appTokens": {
+      "title": "App tokens",
+      "hint": "What apps signed in with hinoko hold, per account and session. Signing the session out revokes them too.",
+      "empty": "No app is signed in.",
+      "details": "{{device}} · signed in {{created}} · used {{used}}",
+      "refresh": "refresh token",
+      "revoke": "Revoke"
+    },
     "hardening": {
       "title": "Hardening",
       "hint": "How this hub is configured. These settings come from environment variables, they are not changed here.",

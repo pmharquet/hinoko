@@ -714,6 +714,14 @@
       "revoked": "Widerrufen",
       "rotate": "Ersetzen"
     },
+    "appTokens": {
+      "title": "App-Token",
+      "hint": "Was mit hinoko angemeldete Apps halten, pro Konto und Sitzung. Wird die Sitzung abgemeldet, werden sie ebenfalls widerrufen.",
+      "empty": "Keine App ist angemeldet.",
+      "details": "{{device}} · angemeldet {{created}} · verwendet {{used}}",
+      "refresh": "Refresh-Token",
+      "revoke": "Widerrufen"
+    },
     "hardening": {
       "title": "Absicherung",
       "hint": "So ist dieser Hub konfiguriert. Die Einstellungen stammen aus Umgebungsvariablen und werden hier nicht geändert.",
