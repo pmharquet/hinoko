@@ -1,4 +1,4 @@
-import { ArchiveRestore, CheckCircle2, CircleAlert, Database, Globe, FolderMinus, FolderPlus, GitBranch, KeyRound, LogOut, Network, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCw, Route, ServerCog, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
+import { AppWindow, ArchiveRestore, CheckCircle2, CircleAlert, Database, FolderMinus, FolderPlus, GitBranch, Globe, KeyRound, LogIn, LogOut, Network, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCw, Route, ServerCog, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import type { ActivityEntry, ActivityKind, BackupError, ProxyError } from '../api/types'
 import i18n from '../i18n'
@@ -105,6 +105,13 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
   proxy_enabled: { icon: Network, tone: 'ok' },
   proxy_disabled: { icon: Network, tone: 'veille' },
   proxy_failed: { icon: CircleAlert, tone: 'panne', detail: proxyError },
+  app_added: { icon: AppWindow, tone: 'veille', detail: (e) => e.details.app },
+  app_removed: { icon: AppWindow, tone: 'attention', detail: (e) => e.details.app },
+  app_enabled: { icon: AppWindow, tone: 'ok', detail: (e) => e.details.app },
+  app_disabled: { icon: AppWindow, tone: 'veille', detail: (e) => e.details.app },
+  app_secret_rotated: { icon: KeyRound, tone: 'attention', detail: (e) => e.details.app },
+  app_signed_in: { icon: LogIn, tone: 'ok', detail: (e) => e.details.app },
+  app_access_revoked: { icon: LogOut, tone: 'attention', detail: (e) => (e.details.username ? `${e.details.app} · ${e.details.username}` : e.details.app) },
 }
 
 /** Kinds in the order the filter lists them. */

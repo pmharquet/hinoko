@@ -1,0 +1,70 @@
+# Sign in to other apps with hinoko
+
+hinoko is an OpenID Connect provider: the other apps on your servers (dashboards, admin tools, internal apps) can offer "sign in with hinoko" with the hinoko accounts, instead of keeping their own logins or needing a separate identity provider.
+
+- Signing in to an app goes through the hub's own sign-in page and session: the same failed sign-in limit and sign-in journal. An account already signed in to hinoko goes straight through.
+- There is no consent screen: apps are registered by the workspace and trusted. Every account can sign in to every app (there are no roles yet).
+- Supported: the authorization code flow with PKCE (`S256`), discovery, JWKS, token (authorization code and refresh token), userinfo, revocation ([RFC 7009](https://www.rfc-editor.org/rfc/rfc7009)) and RP-initiated logout. Not supported: the implicit and hybrid flows, request objects, dynamic client registration, front- and back-channel logout.
+
+## Turn it on
+
+Set `HINOKO_PUBLIC_URL` in `.env` to the hub's public base URL, as browsers and apps reach it, then `docker compose up -d`:
+
+```
+HINOKO_PUBLIC_URL=https://hinoko.example.com
+```
+
+It is the issuer of the ID tokens. Both the users' browsers and the apps' servers must reach the hub at that URL: a public HTTPS address ([HTTPS with a reverse proxy](production.md#https-with-a-reverse-proxy)), or an address inside the [VPN](vpn.md) when the apps run there too. Without it, the provider is off and its endpoints do not exist.
+
+| What | Where |
+| --- | --- |
+| Issuer | `https://hinoko.example.com` |
+| Discovery | `https://hinoko.example.com/.well-known/openid-configuration` |
+| Authorization | `https://hinoko.example.com/oidc/authorize` |
+| Token | `https://hinoko.example.com/oidc/token` |
+| Userinfo | `https://hinoko.example.com/oidc/userinfo` |
+| JWKS | `https://hinoko.example.com/oidc/jwks` |
+| Revocation | `https://hinoko.example.com/oidc/revoke` |
+| End session | `https://hinoko.example.com/oidc/logout` |
+
+## Register an app
+
+In **Settings → Apps**, add the app:
+
+- **Name**: shown in the activity journal and on the security page.
+- **Redirect URIs**: where the app receives the sign-in, one per line, compared character for character with what the app sends (scheme, host, port, path and query). The app's documentation names it, e.g. `https://grafana.example.com/login/generic_oauth` for Grafana.
+- **Sign-out redirect URIs** (optional): where the app may send the browser after signing out of hinoko.
+- **Public app**: for an app that runs entirely in the browser and cannot keep a secret. It gets no secret and must use PKCE. Leave it off for an app with a server side.
+- **Refresh tokens**: lets the app renew its access token without sending the user back to hinoko.
+- **Project** (optional): the project the app belongs to; its sign-ins then appear in that project's activity.
+
+hinoko gives the app a **client id** and, unless the app is public, a **client secret**. The secret is shown once; only its hash is stored. **Replace secret** issues a new one and the old one stops working at once. A disabled app cannot sign anyone in, and what it holds is revoked; removing an app does the same for good.
+
+## Configure the app
+
+Most apps only need the issuer (or the discovery URL), the client id and the secret; the others need the endpoints of the table above. Then:
+
+| Setting | Value |
+| --- | --- |
+| Scopes | `openid profile` (`email` is accepted) |
+| Client authentication | `client_secret_basic` or `client_secret_post`; `none` for a public app |
+| PKCE | `S256`; required for a public app, recommended for the others |
+| User id claim | `sub`: the account's id, which never changes |
+| Username claim | `preferred_username` |
+| Display name claim | `name` (the username for now) |
+| ID token signature | `RS256` |
+
+Accounts have no email address yet, so there is no `email` claim: an app that requires one cannot use hinoko until accounts have one.
+
+## Tokens and sessions
+
+- Authorization codes work once, for 60 seconds, for the app and the redirect URI they were issued to. A code used twice revokes the tokens of its first use.
+- Access tokens last one hour; ID tokens too. With refresh tokens on, each refresh gives a new refresh token and the old one stops working.
+- Everything an app holds comes from one hub session: signing out of hinoko, or signing that session out from the security page, revokes it, and so does its expiry. The security page lists the app tokens of every account, with a **Revoke** button; the account stays signed in to hinoko, and signing in to the app again gives new tokens.
+- An app's sign-out link (`end_session_endpoint`) with the ID token it got (`id_token_hint`) signs the browser out of hinoko, then goes to one of the app's sign-out redirect URIs, or to the hub. Without an ID token, nobody is signed out.
+- Sign-ins to an app (once per hub session), and app changes, are in the activity journal.
+- `prompt=none` is answered with `login_required` when the browser has no hub session. `prompt=login` and `max_age` do not force a new sign-in: the ID token's `auth_time` tells the app when the account signed in to hinoko.
+
+## Keys
+
+ID tokens are signed with RSA keys (2048 bits) the hub generates and keeps in its database. A key signs for 30 days, then a new one takes over; the old one stays in the JWKS for 7 more days so that what it signed still verifies. Apps that cache the JWKS fetch it again when they meet a new key id.

@@ -193,7 +193,14 @@
       "backup_restore_failed": "恢复失败",
       "proxy_enabled": "已启用反向代理",
       "proxy_disabled": "已停用反向代理",
-      "proxy_failed": "反向代理失败"
+      "proxy_failed": "反向代理失败",
+      "app_added": "应用已添加",
+      "app_removed": "应用已移除",
+      "app_enabled": "已启用应用",
+      "app_disabled": "已停用应用",
+      "app_secret_rotated": "应用密钥已更换",
+      "app_signed_in": "已登录应用",
+      "app_access_revoked": "应用访问已吊销"
     },
     "detail": {
       "target": "切换到 {{target}}",
