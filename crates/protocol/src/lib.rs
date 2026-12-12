@@ -833,6 +833,76 @@ pub struct VpnStatus {
     pub hub_address: Option<String>,
 }
 
+/// One sign-in attempt of the journal, in `GET /api/security/sign-ins`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct SignInAttempt {
+    pub at: DateTime<Utc>,
+    /// The username that was tried (truncated), never the password.
+    pub username: String,
+    /// The client address, as the sign-in limit counts it.
+    pub client: String,
+    /// The `User-Agent` header, truncated.
+    pub user_agent: Option<String>,
+    pub success: bool,
+}
+
+/// A client address currently refused for too many failed sign-ins.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ThrottledClient {
+    pub client: String,
+    pub failures: u32,
+    /// Seconds until the address may try again.
+    pub retry_after_secs: u64,
+}
+
+/// Answer of `GET /api/security/sign-ins`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct SignInJournal {
+    /// The latest attempts, newest first.
+    pub attempts: Vec<SignInAttempt>,
+    pub throttled: Vec<ThrottledClient>,
+}
+
+/// A session of any account, in `GET /api/security/sessions`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct AccountSession {
+    pub id: Uuid,
+    pub username: String,
+    pub created_at: DateTime<Utc>,
+    pub last_seen_at: DateTime<Utc>,
+    pub expires_at: DateTime<Utc>,
+    pub device: Option<String>,
+    /// The session making this request.
+    pub current: bool,
+}
+
+/// The agent token of a server, in `GET /api/security/tokens`. The token
+/// itself is never stored, only its hash.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct AgentTokenInfo {
+    pub server_name: String,
+    pub created_at: DateTime<Utc>,
+    pub rotated_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<DateTime<Utc>>,
+    /// The last time an agent connected with it; `None` if never since issued or rotated.
+    pub last_used: Option<DateTime<Utc>>,
+}
+
+/// Answer of `GET /api/security/hardening`: how the hub is configured.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct Hardening {
+    /// `HINOKO_SECURE_COOKIE`: the session cookie is only sent over HTTPS.
+    pub secure_cookie: bool,
+    /// `HINOKO_TRUST_PROXY`: the client address is read from `X-Forwarded-For`.
+    pub trust_proxy: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
