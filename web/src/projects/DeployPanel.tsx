@@ -33,12 +33,16 @@ export function DeployPanel({
   const running = deployments?.find((d) => d.status === 'running')
   const blocked = deployBlock(project, server, !!running)
   const [confirming, setConfirming] = useState(false)
-  // Asked from outside (the palette), also while already on this page: decide once the deployments are known.
+  // Asked from outside (the palette), also while already on this page: shown once the
+  // deployments are known, until the confirmation is closed; dropped if it cannot be honoured.
+  const asked = !!confirmOnMount && !!deployments && !blocked
   useEffect(() => {
-    if (!confirmOnMount || !deployments) return
-    if (!blocked) setConfirming(true)
-    onConfirmed?.()
+    if (confirmOnMount && deployments && blocked) onConfirmed?.()
   }, [confirmOnMount, deployments, blocked, onConfirmed])
+  const close = () => {
+    setConfirming(false)
+    if (confirmOnMount) onConfirmed?.()
+  }
 
   return (
     <section className="flex flex-col gap-4">
@@ -60,7 +64,7 @@ export function DeployPanel({
         <Commands project={project} server={server} />
       </Panel>
       <History project={project} deployments={deployments} />
-      {confirming && <DeployDialog project={project} server={server} onClose={() => setConfirming(false)} />}
+      {(confirming || asked) && <DeployDialog project={project} server={server} onClose={close} />}
     </section>
   )
 }
