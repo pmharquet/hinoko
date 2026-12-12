@@ -21,7 +21,13 @@ use crate::{
 pub fn router(state: AppState) -> Router<AppState> {
     let protected = Router::new()
         .route("/servers/{id}/metrics", get(get_metrics))
-        .route("/live", get(live::connect))
+        .route(
+            "/live",
+            get(live::connect).layer(middleware::from_fn_with_state(
+                state.clone(),
+                auth::require_same_origin,
+            )),
+        )
         .route("/vpn", get(vpn_status))
         .merge(activity::router())
         .merge(me::router())
@@ -32,7 +38,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(domains::router())
         .merge(settings::router())
         .merge(users::router())
-        .merge(terminal::router())
+        .merge(terminal::router(state.clone()))
         .route_layer(middleware::from_fn_with_state(state, auth::require_session));
     Router::new()
         .merge(protected)

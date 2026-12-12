@@ -62,3 +62,61 @@ async fn handle(mut socket: WebSocket, state: AppState, user: CurrentUser) {
         }
     }
 }
+
+/// These tests need Postgres: see `me.rs`.
+#[cfg(test)]
+mod tests {
+    use axum::{
+        Router,
+        body::Body,
+        http::{Request, StatusCode, header},
+    };
+    use sqlx::PgPool;
+    use tower::ServiceExt;
+    use uuid::Uuid;
+
+    use crate::{api, auth, state::AppState};
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn refuses_upgrades_from_other_origins(pool: PgPool) {
+        let state = AppState::new(pool.clone(), false);
+        let hub: Router = Router::new()
+            .nest("/api", api::router(state.clone()))
+            .with_state(state);
+        let user = Uuid::new_v4();
+        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, 'alice', 'x')")
+            .bind(user)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let token = auth::create_session(&pool, user, None).await.unwrap();
+        let status = |origin: Option<&'static str>| {
+            let hub = hub.clone();
+            let token = token.clone();
+            async move {
+                let mut req = Request::get("/api/live")
+                    .header(header::HOST, "hinoko.example.com")
+                    .header(header::COOKIE, format!("{}={token}", auth::COOKIE_NAME));
+                if let Some(origin) = origin {
+                    req = req.header(header::ORIGIN, origin);
+                }
+                hub.oneshot(req.body(Body::empty()).unwrap())
+                    .await
+                    .unwrap()
+                    .status()
+            }
+        };
+        assert_eq!(status(None).await, StatusCode::FORBIDDEN);
+        assert_eq!(
+            status(Some("https://other.example.com")).await,
+            StatusCode::FORBIDDEN
+        );
+        // From the hub's own page the request reaches the WebSocket upgrade,
+        // which a plain request cannot complete.
+        assert_ne!(
+            status(Some("https://hinoko.example.com")).await,
+            StatusCode::FORBIDDEN
+        );
+    }
+}
