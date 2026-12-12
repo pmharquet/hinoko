@@ -13,7 +13,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
-    activity, agents, auth, backups, containers, db, deployments, domains, gate, live, me,
+    activity, agents, auth, backups, containers, db, deployments, domains, gate, live, me, oidc,
     projects, proxy, security, servers, settings, state::AppState, terminal, twofactor, users,
     vpn::Vpn,
 };
@@ -44,6 +44,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(settings::router())
         .merge(twofactor::router())
         .merge(users::router())
+        .merge(oidc::api_router())
         .merge(terminal::router(state.clone()))
         .route_layer(middleware::from_fn_with_state(state, auth::require_session));
     Router::new()

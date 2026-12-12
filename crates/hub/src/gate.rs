@@ -163,7 +163,7 @@ async fn gate_of(state: &AppState, project_id: Uuid) -> sqlx::Result<Option<Proj
         project_id,
         enabled,
         open_paths,
-        sign_in_url: state.public_url.as_deref().map(str::to_owned),
+        sign_in_url: public_origin(state),
         tunnel_only: tunnel_only(state),
         agent_outdated: state.agent(server_id).is_some() && !state.proxies.has_gate(server_id),
     }))
@@ -580,12 +580,18 @@ pub async fn route_gates(state: &AppState, server_id: Uuid) -> sqlx::Result<Rout
     Ok(RouteGates {
         supported: state.proxies.has_gate(server_id),
         closed: tunnel_only(state),
-        entry: state
-            .public_url
-            .as_deref()
-            .map(|url| format!("{url}/api/gate/authorize")),
+        entry: public_origin(state).map(|origin| format!("{origin}/api/gate/authorize")),
         open_paths: rows.into_iter().collect(),
     })
+}
+
+/// The hub's public origin (`HINOKO_PUBLIC_URL`), e.g. `https://hinoko.example.com`:
+/// where visitors of protected domains sign in.
+fn public_origin(state: &AppState) -> Option<String> {
+    state
+        .public_url
+        .as_ref()
+        .map(|url| url.origin().ascii_serialization())
 }
 
 /// Whether the domain is closed to everyone, so that its check skips HTTPS.
@@ -912,7 +918,7 @@ mod tests {
         let (server_id, project_id) = protected_site(&db, "admin.example.com").await;
         let (user_id, hub_token) = user_with_session(&db, "ada").await;
         let state = AppState::new(db.clone(), true)
-            .with_public_url(Some("https://hinoko.example.com".into()));
+            .with_public_url(Some(url::Url::parse("https://hinoko.example.com").unwrap()));
         let response = authorize_as(&state, Some(&hub_token), "https://admin.example.com/").await;
         let code = location(&response).rsplit('=').next().unwrap().to_owned();
         let query = GateQuery::Redeem {

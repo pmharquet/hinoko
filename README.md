@@ -48,6 +48,7 @@ Open http://localhost:8080 and create the admin account. To install on a server 
 | [Production guide](docs/production.md) | install, HTTPS, firewall, adding servers, updates, backups |
 | [Configuration](docs/configuration.md) | environment variables, token and VPN commands |
 | [VPN mode](docs/vpn.md) | WireGuard tunnel and tunnel-only access |
+| [Sign in to other apps](docs/oidc.md) | hinoko as an OpenID Connect provider for your apps |
 | [Development](docs/development.md) | dev stack with live reload, checks, code layout |
 
 ## Security

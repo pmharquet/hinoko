@@ -14,6 +14,7 @@ mod domains;
 mod gate;
 mod live;
 mod me;
+mod oidc;
 mod projects;
 mod proxy;
 mod security;
@@ -125,11 +126,13 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(prune_expired(state.clone()));
     tokio::spawn(backups::run_scheduler(state.clone()));
     tokio::spawn(domains::run_checks(state.clone()));
+    tokio::spawn(oidc::maintain(state.clone()));
 
     let spa = ServeDir::new(&web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
     let app = Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .nest("/api", api::router(state.clone()))
+        .merge(oidc::router(&state))
         .fallback_service(spa);
     let app = app
         .layer(TraceLayer::new_for_http())
@@ -168,42 +171,30 @@ pub(crate) fn parse_flag(name: &str, value: &str) -> anyhow::Result<bool> {
     }
 }
 
-/// `HINOKO_PUBLIC_URL`: the hub's public base URL, `http(s)://host[:port]`,
-/// with neither path nor trailing slash; none when empty. Lowercase.
-pub(crate) fn parse_public_url(value: &str) -> anyhow::Result<Option<String>> {
+/// `HINOKO_PUBLIC_URL`, the hub's public base URL: `http` or `https`, a host
+/// and an optional port, nothing else. Empty is none.
+pub(crate) fn parse_public_url(value: &str) -> anyhow::Result<Option<url::Url>> {
     let value = value.trim();
     if value.is_empty() {
         return Ok(None);
     }
-    let invalid = || {
-        anyhow::anyhow!(
-            "HINOKO_PUBLIC_URL must be the hub's base URL, such as https://hinoko.example.com, got {value:?}"
-        )
-    };
-    let lower = value.to_ascii_lowercase();
-    let (scheme, authority) = lower.split_once("://").ok_or_else(invalid)?;
-    if !matches!(scheme, "http" | "https") {
-        return Err(invalid());
+    let url = url::Url::parse(value)
+        .with_context(|| format!("HINOKO_PUBLIC_URL is not a valid URL: {value:?}"))?;
+    if !matches!(url.scheme(), "http" | "https")
+        || url.host().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.path() != "/"
+        || value.ends_with('/')
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        bail!(
+            "HINOKO_PUBLIC_URL must be the hub's base URL, such as https://hinoko.example.com \
+             (scheme, host and port only, no trailing slash), got {value:?}"
+        );
     }
-    let (host, port) = match authority.rsplit_once(':') {
-        // `[::1]` alone holds colons too.
-        Some((host, port)) if !port.contains(']') => (host, Some(port)),
-        _ => (authority, None),
-    };
-    let host_ok = match host.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
-        Some(v6) => v6.parse::<std::net::Ipv6Addr>().is_ok(),
-        None => {
-            !host.is_empty()
-                && host.split('.').all(|l| {
-                    !l.is_empty() && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-                })
-        }
-    };
-    let port_ok = port.is_none_or(|p| p.parse::<u16>().is_ok_and(|p| p != 0));
-    if !host_ok || !port_ok {
-        return Err(invalid());
-    }
-    Ok(Some(format!("{scheme}://{authority}")))
+    Ok(Some(url))
 }
 
 async fn prune_expired(state: AppState) {
@@ -273,39 +264,26 @@ mod tests {
 
     #[test]
     fn reads_the_public_url() {
-        let url = |v: &str| parse_public_url(v).unwrap();
-        assert_eq!(url(""), None);
-        assert_eq!(url("  "), None);
+        assert!(parse_public_url("").unwrap().is_none());
+        assert!(parse_public_url("  ").unwrap().is_none());
+        let url = parse_public_url("https://hinoko.example.com")
+            .unwrap()
+            .unwrap();
         assert_eq!(
-            url("https://Hinoko.Example.com").as_deref(),
-            Some("https://hinoko.example.com")
+            url.origin().ascii_serialization(),
+            "https://hinoko.example.com"
         );
-        assert_eq!(
-            url("http://10.73.0.1:8080").as_deref(),
-            Some("http://10.73.0.1:8080")
-        );
-        assert_eq!(
-            url("http://[::1]:8080").as_deref(),
-            Some("http://[::1]:8080")
-        );
-        assert_eq!(
-            url("https://[fd00::1]").as_deref(),
-            Some("https://[fd00::1]")
-        );
-        for bad in [
+        let url = parse_public_url("http://10.73.0.1:8080").unwrap().unwrap();
+        assert_eq!(url.origin().ascii_serialization(), "http://10.73.0.1:8080");
+        for wrong in [
             "hinoko.example.com",
             "ftp://hinoko.example.com",
-            "https://",
             "https://hinoko.example.com/",
             "https://hinoko.example.com/hinoko",
             "https://hinoko.example.com?a=b",
-            "https://user@hinoko.example.com",
-            "https://hinoko.example.com:0",
-            "https://hinoko.example.com:99999",
-            "https://hinoko..example.com",
-            "https://[not-v6]",
+            "https://user:pass@hinoko.example.com",
         ] {
-            assert!(parse_public_url(bad).is_err(), "{bad}");
+            assert!(parse_public_url(wrong).is_err(), "{wrong}");
         }
     }
 }

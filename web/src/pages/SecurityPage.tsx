@@ -1,11 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { KeyRound } from 'lucide-react'
+import { AppWindow, KeyRound } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useServers } from '../api/hub'
+import { useAppTokens, useRevokeAppToken } from '../api/oidc'
 import { usePendingServers } from '../api/servers'
 import { tokensKey, useAgentTokens, useAllSessions, useHardening, useRevokeAnySession, useSignIns } from '../api/security'
-import type { AgentTokenInfo, ServerSummary, SignInAttempt } from '../api/types'
+import type { AgentTokenInfo, AppToken, ServerSummary, SignInAttempt } from '../api/types'
 import { useVpnStatus } from '../api/vpn'
 import { HubError } from '../components/HubError'
 import { Panel } from '../components/Panel'
@@ -45,6 +46,9 @@ export function SecurityPage() {
       </Rise>
       <Rise index={5}>
         <TokensSection />
+      </Rise>
+      <Rise index={5}>
+        <AppTokensSection />
       </Rise>
     </div>
   )
@@ -303,6 +307,65 @@ function TokenRow({ token, onRotate }: { token: AgentTokenInfo; onRotate?: () =>
           {t('security.tokens.rotate')}
         </button>
       )}
+    </li>
+  )
+}
+
+// --------------------------------------------------------------- app tokens
+
+function AppTokensSection() {
+  const { t } = useTranslation()
+  const errorText = useApiError()
+  const { data: tokens, error } = useAppTokens()
+  const revoke = useRevokeAppToken()
+
+  return (
+    <Section title={t('security.appTokens.title')} hint={t('security.appTokens.hint')}>
+      {!tokens ? (
+        <Empty>{error ? errorText(error) : t('common.loading')}</Empty>
+      ) : tokens.length === 0 ? (
+        <Empty>{t('security.appTokens.empty')}</Empty>
+      ) : (
+        <ul className="flex flex-col divide-y divide-line">
+          {tokens.map((token) => (
+            <AppTokenRow key={token.id} token={token} revoking={revoke.isPending} onRevoke={() => revoke.mutate(token.id)} />
+          ))}
+        </ul>
+      )}
+      {revoke.error && (
+        <p role="alert" className="px-5 pb-4 text-[12px] text-panne">
+          {errorText(revoke.error)}
+        </p>
+      )}
+    </Section>
+  )
+}
+
+function AppTokenRow({ token, revoking, onRevoke }: { token: AppToken; revoking: boolean; onRevoke: () => void }) {
+  const { t } = useTranslation()
+  const format = useFormat()
+  const now = useNow(30_000)
+
+  return (
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3">
+      <AppWindow className="size-4 shrink-0 text-muted" strokeWidth={1.5} />
+      <div className="min-w-0 flex-1">
+        <p className="flex flex-wrap items-center gap-2 font-medium">
+          <span className="truncate">{token.app_name}</span>
+          <span className="text-[12px] font-normal text-muted">{token.username}</span>
+        </p>
+        <p className="mt-[2px] text-[11px] text-muted">
+          {t('security.appTokens.details', {
+            device: token.device ?? t('profile.sessions.unknownDevice'),
+            created: format.dateTime(token.created_at),
+            used: format.ago(token.last_used_at, now),
+          })}
+          {token.refresh && ` · ${t('security.appTokens.refresh')}`}
+        </p>
+      </div>
+      <button type="button" className={SECONDARY} disabled={revoking} onClick={onRevoke}>
+        {t('security.appTokens.revoke')}
+      </button>
     </li>
   )
 }
