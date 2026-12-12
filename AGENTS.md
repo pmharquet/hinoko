@@ -17,6 +17,13 @@ The agent maintains this list itself; it does not wait to be asked.
 - Write the product name "hinoko" in lowercase in every UI text, even at the start of a sentence, like the logo. Why: brand consistency. (#33)
 - Show only real data in the UI: no mock or demo data. When there is nothing yet, show an empty or "bientôt disponible" state. Why: fake data hid real failures. (#24)
 
+### Projects
+
+- Follow releases through git tags (a pattern and version order, see `hinoko_protocol::refs`), never through a forge API. Why: it works with any git host, private ones included; settled with the user when designing project updates.
+- Keep project updates manual (no automatic update) until the user asks for it. Why: user decision when designing project updates.
+- Define a project's deployment commands as an ordered list stored in hinoko (prefilled from the stack; a script of the repository runs as one of the commands), never read from a file in the repository. Why: user decision; it also works for repositories one cannot change.
+- Run deployment commands as root on the host (chroot into the mounted root), not inside the agent container. Why: `docker compose` must see the host's paths; the user accepted that every hinoko account can run root commands on the servers.
+
 ### Install and update instructions
 
 - Point every install, update and agent build instruction (docs and UI) at a stable release tag (`vX.Y.Z`, the latest one or the hub's own version), never at the `dev` branch. Why: the user wants installs to follow stable releases; `dev` is only a stopgap until the first release.
