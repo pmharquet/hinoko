@@ -170,6 +170,12 @@
       "workspace_renamed": "工作区已重命名",
       "session_revoked": "会话已注销",
       "sign_ins_throttled": "登录已被拦截",
+      "two_factor_enabled": "两步验证已开启",
+      "two_factor_disabled": "两步验证已关闭",
+      "two_factor_reset": "两步验证已重置",
+      "recovery_codes_regenerated": "已生成新的恢复码",
+      "recovery_code_used": "使用恢复码登录",
+      "two_factor_requirement_changed": "两步验证要求已更改",
       "domain_down": "域名无法访问",
       "domain_up": "域名已恢复访问",
       "domain_cert_expiring": "证书即将到期",
@@ -201,7 +207,10 @@
       "noPort": "无端口",
       "portChange": "{{domain}} · {{from}} → {{to}}",
       "openPaths": "开放：{{paths}}",
-      "noOpenPath": "无开放路径"
+      "noOpenPath": "无开放路径",
+      "recoveryLeft_other": "剩余 {{count}} 个",
+      "twoFactorRequired": "所有账户必须使用",
+      "twoFactorOptional": "不再强制"
     }
   },
   "projects": {
@@ -633,7 +642,8 @@
       "retryIn": "{{minutes}} 分钟后可重试",
       "noUsername": "（用户名为空）",
       "unknownAgent": "未知浏览器",
-      "through": "在 {{host}}"
+      "through": "在 {{host}}",
+      "failureSecondFactor": "验证码错误"
     },
     "sessions": {
       "title": "会话",
@@ -669,6 +679,81 @@
         "title": "受信任的反向代理",
         "body": "从 X-Forwarded-For 读取客户端地址，以限制失败的登录次数（HINOKO_TRUST_PROXY）。仅适用于只能通过反向代理访问的中心。"
       }
+    }
+  },
+  "twoFactor": {
+    "title": "两步验证",
+    "hint": "输入密码后，hinoko 会要求输入验证器应用生成的一次性验证码。",
+    "off": "两步验证已关闭。",
+    "on": "两步验证自 {{date}} 起已开启。",
+    "recoveryLeft_other": "剩余 {{count}} 个恢复码。",
+    "start": "设置",
+    "turnOff": "关闭",
+    "newCodes": "新的恢复码",
+    "requiredNote": "你的工作区要求使用两步验证，因此无法关闭。",
+    "setup": {
+      "scan": "用验证器应用（如 Aegis、2FAS、Google Authenticator）扫描此二维码。",
+      "qrAlt": "用验证器应用扫描的二维码",
+      "secretHint": "无法扫描？请改为在应用中输入此密钥。",
+      "secretLabel": "密钥",
+      "confirm": "应用显示的验证码，用于开启",
+      "submit": "开启"
+    },
+    "code": {
+      "label": "验证码",
+      "recoveryLabel": "恢复码",
+      "appOrRecovery": "应用中的验证码，或恢复码"
+    },
+    "wrongCode": "验证码错误。请核对应用当前显示的验证码。",
+    "codeUsed": "此验证码已使用过，请等待下一个。",
+    "recoveryCodes": {
+      "title": "你的恢复码",
+      "hint": "请妥善保存，不要与手机放在一起。若丢失验证器应用，每个恢复码可使用一次。它们不会再次显示。",
+      "label": "恢复码",
+      "done": "我已保存"
+    },
+    "disable": {
+      "title": "关闭两步验证",
+      "hint": "你的账户将仅由密码保护。请输入密码和当前验证码。",
+      "submit": "关闭"
+    },
+    "regenerate": {
+      "title": "新的恢复码",
+      "hint": "旧的恢复码将失效。请输入密码和当前验证码。",
+      "submit": "生成"
+    },
+    "signIn": {
+      "title": "两步验证",
+      "hint": "请输入验证器应用显示的验证码。",
+      "recoveryHint": "请输入一个恢复码，每个恢复码只能使用一次。",
+      "useRecovery": "使用恢复码",
+      "useApp": "使用验证器应用",
+      "verify": "验证",
+      "back": "返回登录",
+      "expired": "此次登录已过期，请重新输入密码。",
+      "setupTitle": "设置两步验证",
+      "setupHint": "你的工作区要求使用两步验证，请先设置以完成登录。"
+    },
+    "members": {
+      "on": "已开启两步验证",
+      "reset": "重置两步验证",
+      "resetTitle": "重置 {{username}} 的两步验证",
+      "resetHint": "{{username}} 将仅用密码登录，并可重新设置两步验证。验证器应用和恢复码都丢失时使用。请输入你自己的密码以确认。",
+      "resetSubmit": "重置"
+    },
+    "require": {
+      "title": "强制两步验证",
+      "hint": "要求所有账户使用两步验证。",
+      "label": "要求所有账户使用两步验证",
+      "effect": "尚未设置的账户必须在下次登录时先完成设置，才能进行其他操作。已打开的会话不受影响。",
+      "needFirst": "请先在个人资料中设置你自己的两步验证。"
+    },
+    "security": {
+      "hint": "哪些账户在密码之后会要求验证码。",
+      "required": "工作区要求所有账户使用。",
+      "optional": "未强制：由各账户自行决定。",
+      "on": "已开启",
+      "off": "未开启"
     }
   },
   "domainStatus": {

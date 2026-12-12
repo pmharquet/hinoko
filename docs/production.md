@@ -216,6 +216,19 @@ The **Terminal** button of a server (on its card and on its page) or the palette
 - At most 8 terminals are open on a server at once.
 - The hub only accepts a terminal from its own pages (the `Origin` must match the host): behind a reverse proxy, keep the `Host` header the visitor sent (Caddy does) or send it as `X-Forwarded-Host` with `HINOKO_TRUST_PROXY=true`.
 
+## Two-factor authentication
+
+An account can ask for a one-time code (TOTP, the 6 digits of any authenticator app: Aegis, 2FAS, Google Authenticator, a password manager…) after its password. Every hinoko account can open a root shell on every server, so turn it on.
+
+- **Set it up** on the **Profile** page: scan the QR code (or type the secret), enter a first code, and keep the 10 **recovery codes** shown once. Each works once if you lose the app; only their hashes are stored. Turning it off, or getting new recovery codes, asks for your password and a current code.
+- **Signing in** takes two steps. After a right password the hub creates no session, only a pending sign-in that lasts 5 minutes and is deleted after 5 wrong codes. A code is accepted within one 30-second step either side of the current one, and only once: a code already used (even a few seconds ago) is refused, so wait for the next one. Every way of signing in to the hub goes through this check.
+- **Wrong codes** count in the sign-in limit (per address, like wrong passwords) and in the **sign-in journal** of the Security page, which tells a wrong code from a wrong password. An account whose code was guessed wrong 10 times in 15 minutes refuses codes for a while. Turning it on or off, its reset, new recovery codes and the use of a recovery code are in the activity journal.
+- **Require it** in **Settings** to make every account use it: an account without it must set it up at its next sign-in before doing anything else (sessions already open stay open). You need it on your own account first, and it can then no longer be turned off.
+- **Lost the app and the recovery codes?** Another account resets it in **Settings → Members** with its own password, or from the machine: `docker compose run --rm hub user reset-2fa <username>` (see [Command line](configuration.md#accounts)).
+- The **Security** page lists which accounts have it on.
+
+The secrets are stored in Postgres like the hub's other secrets: [treat backups as secrets](#back-up-and-restore). Behind a reverse proxy, keep `HINOKO_TRUST_PROXY=true`, or every wrong code counts against the proxy's address.
+
 ## VPN mode
 
 With VPN mode the hub runs a WireGuard interface; servers and your own devices reach it through the tunnel, and with `HINOKO_VPN_ONLY=true` the hub silently drops every connection from outside it. [VPN mode](vpn.md) explains how it works; in short:
@@ -284,7 +297,7 @@ docker run -d --name hinoko-agent ...   # same command as when adding the server
 
 ## Back up and restore
 
-This section is about hinoko's own data; projects have their [backups](#backups). Everything the hub knows lives in Postgres: accounts, tokens, metrics and, in VPN mode, the hub's WireGuard private key. Treat backups as secrets.
+This section is about hinoko's own data; projects have their [backups](#backups). Everything the hub knows lives in Postgres: accounts (with their two-factor secrets), tokens, metrics and, in VPN mode, the hub's WireGuard private key. Treat backups as secrets.
 
 ```sh
 # back up (from the hinoko directory; add it to cron for a daily copy)

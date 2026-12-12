@@ -175,6 +175,12 @@
       "workspace_renamed": "Espacio de trabajo renombrado",
       "session_revoked": "Sesión cerrada",
       "sign_ins_throttled": "Inicios de sesión bloqueados",
+      "two_factor_enabled": "Autenticación en dos pasos activada",
+      "two_factor_disabled": "Autenticación en dos pasos desactivada",
+      "two_factor_reset": "Autenticación en dos pasos restablecida",
+      "recovery_codes_regenerated": "Nuevos códigos de recuperación generados",
+      "recovery_code_used": "Código de recuperación usado para iniciar sesión",
+      "two_factor_requirement_changed": "Obligatoriedad de la autenticación en dos pasos modificada",
       "domain_down": "Dominio caído",
       "domain_up": "Dominio de nuevo accesible",
       "domain_cert_expiring": "Certificado a punto de caducar",
@@ -207,7 +213,11 @@
       "noPort": "sin puerto",
       "portChange": "{{domain}} · {{from}} → {{to}}",
       "openPaths": "abiertas: {{paths}}",
-      "noOpenPath": "ninguna ruta abierta"
+      "noOpenPath": "ninguna ruta abierta",
+      "recoveryLeft_one": "queda {{count}} código",
+      "recoveryLeft_other": "quedan {{count}} códigos",
+      "twoFactorRequired": "Obligatoria para todas las cuentas",
+      "twoFactorOptional": "Ya no es obligatoria"
     }
   },
   "projects": {
@@ -649,7 +659,8 @@
       "retryIn": "reintento en {{minutes}} min",
       "noUsername": "(nombre de usuario vacío)",
       "unknownAgent": "Navegador desconocido",
-      "through": "en {{host}}"
+      "through": "en {{host}}",
+      "failureSecondFactor": "Código incorrecto"
     },
     "sessions": {
       "title": "Sesiones",
@@ -685,6 +696,82 @@
         "title": "Proxy inverso de confianza",
         "body": "La dirección de un cliente se lee de X-Forwarded-For para limitar los inicios de sesión fallidos (HINOKO_TRUST_PROXY). Solo para un hub accesible únicamente a través de un proxy inverso."
       }
+    }
+  },
+  "twoFactor": {
+    "title": "Autenticación en dos pasos",
+    "hint": "Después de tu contraseña, hinoko pide un código de un solo uso de una app de autenticación.",
+    "off": "La autenticación en dos pasos está desactivada.",
+    "on": "La autenticación en dos pasos está activada desde el {{date}}.",
+    "recoveryLeft_one": "Queda {{count}} código de recuperación.",
+    "recoveryLeft_other": "Quedan {{count}} códigos de recuperación.",
+    "start": "Configurar",
+    "turnOff": "Desactivar",
+    "newCodes": "Nuevos códigos de recuperación",
+    "requiredNote": "Tu espacio de trabajo exige la autenticación en dos pasos: no se puede desactivar.",
+    "setup": {
+      "scan": "Escanea este código QR con una app de autenticación (Aegis, 2FAS, Google Authenticator…).",
+      "qrAlt": "Código QR para escanear con tu app de autenticación",
+      "secretHint": "¿No puedes escanearlo? Introduce esta clave secreta en la app.",
+      "secretLabel": "clave secreta",
+      "confirm": "Código que muestra la app, para activarla",
+      "submit": "Activar"
+    },
+    "code": {
+      "label": "Código",
+      "recoveryLabel": "Código de recuperación",
+      "appOrRecovery": "Código de tu app o código de recuperación"
+    },
+    "wrongCode": "Código incorrecto. Revisa el que muestra la app ahora.",
+    "codeUsed": "Este código ya se usó. Espera al siguiente.",
+    "recoveryCodes": {
+      "title": "Tus códigos de recuperación",
+      "hint": "Guárdalos en un lugar seguro, aparte de tu teléfono. Cada uno funciona una sola vez si pierdes tu app de autenticación. No se volverán a mostrar.",
+      "label": "códigos de recuperación",
+      "done": "Ya los he guardado"
+    },
+    "disable": {
+      "title": "Desactivar la autenticación en dos pasos",
+      "hint": "Tu cuenta quedará protegida solo por su contraseña. Introduce tu contraseña y un código actual.",
+      "submit": "Desactivar"
+    },
+    "regenerate": {
+      "title": "Nuevos códigos de recuperación",
+      "hint": "Los códigos anteriores dejan de funcionar. Introduce tu contraseña y un código actual.",
+      "submit": "Generar"
+    },
+    "signIn": {
+      "title": "Autenticación en dos pasos",
+      "hint": "Introduce el código que muestra tu app de autenticación.",
+      "recoveryHint": "Introduce uno de tus códigos de recuperación. Solo funciona una vez.",
+      "useRecovery": "Usar un código de recuperación",
+      "useApp": "Usar la app de autenticación",
+      "verify": "Verificar",
+      "back": "Volver al inicio de sesión",
+      "expired": "Este inicio de sesión ha caducado. Vuelve a introducir tu contraseña.",
+      "setupTitle": "Configurar la autenticación en dos pasos",
+      "setupHint": "Tu espacio de trabajo la exige. Configúrala para terminar de iniciar sesión."
+    },
+    "members": {
+      "on": "2FA activada",
+      "reset": "Restablecer 2FA",
+      "resetTitle": "Restablecer la autenticación en dos pasos de {{username}}",
+      "resetHint": "{{username}} iniciará sesión solo con su contraseña y podrá configurarla de nuevo. Úsalo cuando se hayan perdido la app de autenticación y los códigos de recuperación. Introduce tu propia contraseña para confirmar.",
+      "resetSubmit": "Restablecer"
+    },
+    "require": {
+      "title": "Autenticación en dos pasos obligatoria",
+      "hint": "Obliga a todas las cuentas a usar la autenticación en dos pasos.",
+      "label": "Exigir la autenticación en dos pasos a todas las cuentas",
+      "effect": "Las cuentas que no la tengan deberán configurarla en su próximo inicio de sesión, antes de poder hacer nada más. Las sesiones ya abiertas siguen abiertas.",
+      "needFirst": "Configura primero tu propia autenticación en dos pasos, desde tu perfil."
+    },
+    "security": {
+      "hint": "Qué cuentas piden un código después de la contraseña.",
+      "required": "Exigida por el espacio de trabajo a todas las cuentas.",
+      "optional": "No exigida: cada cuenta decide.",
+      "on": "Activada",
+      "off": "Desactivada"
     }
   },
   "domainStatus": {

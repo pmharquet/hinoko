@@ -14,7 +14,8 @@ use uuid::Uuid;
 
 use crate::{
     activity, agents, auth, backups, containers, db, deployments, domains, gate, live, me,
-    projects, proxy, security, servers, settings, state::AppState, terminal, users, vpn::Vpn,
+    projects, proxy, security, servers, settings, state::AppState, terminal, twofactor, users,
+    vpn::Vpn,
 };
 
 /// Everything but `/auth/*`, `/gate/authorize` and `/agent` requires a session.
@@ -41,6 +42,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(proxy::router())
         .merge(gate::router())
         .merge(settings::router())
+        .merge(twofactor::router())
         .merge(users::router())
         .merge(terminal::router(state.clone()))
         .route_layer(middleware::from_fn_with_state(state, auth::require_session));
@@ -48,6 +50,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(protected)
         .merge(auth::router())
         .merge(gate::public_router())
+        .merge(twofactor::auth_router())
         .route("/agent", get(agents::connect))
 }
 

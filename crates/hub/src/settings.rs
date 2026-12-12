@@ -29,18 +29,22 @@ pub fn router() -> Router<AppState> {
 struct Row {
     workspace_name: Option<String>,
     metrics_retention_days: i32,
+    require_two_factor: bool,
 }
 
 pub async fn load(db: &PgPool) -> sqlx::Result<Settings> {
-    let row: Row = sqlx::query_as("SELECT workspace_name, metrics_retention_days FROM settings")
-        .fetch_one(db)
-        .await?;
+    let row: Row = sqlx::query_as(
+        "SELECT workspace_name, metrics_retention_days, require_two_factor FROM settings",
+    )
+    .fetch_one(db)
+    .await?;
     Ok(Settings {
         workspace_name: row.workspace_name,
         metrics_retention_days: u32::try_from(row.metrics_retention_days)
             .unwrap_or(MIN_RETENTION_DAYS),
         metrics_retention_min_days: MIN_RETENTION_DAYS,
         metrics_retention_max_days: MAX_RETENTION_DAYS,
+        require_two_factor: row.require_two_factor,
     })
 }
 
@@ -81,6 +85,9 @@ async fn update_settings(
         .map(validate_retention)
         .transpose()?;
 
+    if let Some(required) = update.require_two_factor {
+        crate::twofactor::set_required(&state, &user, required).await?;
+    }
     let before = load(&state.db).await?.workspace_name;
     let mut tx = state.db.begin().await?;
     if let Some(name) = name {

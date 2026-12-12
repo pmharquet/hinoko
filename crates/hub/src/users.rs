@@ -32,6 +32,7 @@ struct Row {
     username: String,
     created_at: DateTime<Utc>,
     last_active: Option<DateTime<Utc>>,
+    two_factor: bool,
 }
 
 impl Row {
@@ -42,6 +43,7 @@ impl Row {
             username: self.username,
             created_at: self.created_at,
             last_active: self.last_active,
+            two_factor: self.two_factor,
         }
     }
 }
@@ -52,7 +54,9 @@ async fn list(
 ) -> Result<Json<Vec<Member>>, ApiError> {
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT u.id, u.username, u.created_at,
-                (SELECT max(s.last_seen_at) FROM sessions s WHERE s.user_id = u.id) AS last_active
+                (SELECT max(s.last_seen_at) FROM sessions s WHERE s.user_id = u.id) AS last_active,
+                EXISTS (SELECT 1 FROM user_totp t WHERE t.user_id = u.id
+                        AND t.enabled_at IS NOT NULL) AS two_factor
          FROM users u ORDER BY u.created_at, u.username",
     )
     .fetch_all(&state.db)
@@ -72,7 +76,8 @@ async fn create(
     let hash = auth::hash_blocking(new.password).await?;
     let row: Row = sqlx::query_as(
         "INSERT INTO users (id, username, password_hash) VALUES ($1, $2, $3)
-         RETURNING id, username, created_at, NULL::timestamptz AS last_active",
+         RETURNING id, username, created_at, NULL::timestamptz AS last_active,
+                   false AS two_factor",
     )
     .bind(Uuid::new_v4())
     .bind(&username)
