@@ -11,7 +11,7 @@ import { StatusPill } from '../components/StatusPill'
 import { useApiError } from '../lib/apiError'
 import { domainTone, parsePort, publishedPorts, type PublishedPort } from '../lib/domains'
 import { useFormat } from '../lib/format'
-import { BUTTON, DANGER, FIELD, SECONDARY } from '../lib/styles'
+import { BUTTON, CHIP, DANGER, FIELD, ICON_BUTTON, SECONDARY } from '../lib/styles'
 import { useNow } from '../lib/useNow'
 import { DomainFacts, DomainName, DomainOverlaps, DomainProblems } from './DomainFacts'
 import { PortField } from './PortField'
@@ -190,7 +190,7 @@ function DomainRow({ domain, ports }: { domain: DomainSummary; ports: PublishedP
         </StatusPill>
         <button
           type="button"
-          className={`${SECONDARY} flex items-center gap-[6px] px-2 py-[3px] text-[11px] ${domain.port === null ? 'text-muted' : 'font-mono'}`}
+          className={`${CHIP} flex items-center gap-[6px] ${domain.port === null ? 'text-muted' : 'font-mono'}`}
           title={t('domainPort.edit')}
           aria-label={t('domainPort.editNamed', { name: domain.hostname })}
           onClick={() => setEditingPort(true)}
@@ -207,7 +207,7 @@ function DomainRow({ domain, ports }: { domain: DomainSummary; ports: PublishedP
         {!domain.primary && (
           <button
             type="button"
-            className={`${SECONDARY} grid size-7 place-items-center p-0`}
+            className={ICON_BUTTON}
             title={t('domains.makePrimary')}
             aria-label={t('domains.makePrimaryNamed', { name: domain.hostname })}
             disabled={primary.isPending}
@@ -218,7 +218,7 @@ function DomainRow({ domain, ports }: { domain: DomainSummary; ports: PublishedP
         )}
         <button
           type="button"
-          className={`${SECONDARY} grid size-7 place-items-center p-0`}
+          className={ICON_BUTTON}
           title={t('domains.recheck')}
           aria-label={t('domains.recheckNamed', { name: domain.hostname })}
           disabled={recheck.isPending}
@@ -228,7 +228,7 @@ function DomainRow({ domain, ports }: { domain: DomainSummary; ports: PublishedP
         </button>
         <button
           type="button"
-          className={`${SECONDARY} grid size-7 place-items-center p-0`}
+          className={ICON_BUTTON}
           title={t('domains.remove')}
           aria-label={t('domains.removeNamed', { name: domain.hostname })}
           onClick={() => setRemoving(true)}

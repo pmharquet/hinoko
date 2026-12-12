@@ -11,7 +11,7 @@ import { Panel } from '../components/Panel'
 import { Rise } from '../components/Rise'
 import { StatusPill } from '../components/StatusPill'
 import { percent, useFormat } from '../lib/format'
-import { SECONDARY } from '../lib/styles'
+import { BUTTON_BASE, SECONDARY } from '../lib/styles'
 import { useNow } from '../lib/useNow'
 import { NoServers } from '../overview/NoServers'
 import { AddServerButton, AddServerDialog } from '../servers/AddServerDialog'
@@ -79,7 +79,7 @@ function PendingRow({ server, now }: { server: PendingServer; now: number }) {
         </button>
         <button
           type="button"
-          className={`${SECONDARY} grid place-items-center px-2`}
+          className={`${BUTTON_BASE} grid place-items-center px-2`}
           aria-label={t('servers.cancelPending', { name: server.name })}
           title={t('servers.cancelPending', { name: server.name })}
           onClick={() => setAction('cancel')}

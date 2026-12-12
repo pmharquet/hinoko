@@ -1,7 +1,7 @@
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { parsePort, type PublishedPort } from '../lib/domains'
-import { FIELD, SECONDARY } from '../lib/styles'
+import { CHIP, FIELD } from '../lib/styles'
 
 /** A server port, typed or picked among those the project's containers publish. */
 export function PortField({
@@ -55,7 +55,7 @@ export function PortField({
               <button
                 key={s.port}
                 type="button"
-                className={`${SECONDARY} max-w-[220px] truncate px-2 py-[2px] font-mono text-[11px] ${picked ? 'border-braise text-braise' : ''}`}
+                className={`${CHIP} max-w-[220px] truncate font-mono`}
                 aria-pressed={picked}
                 title={containers}
                 onClick={() => onChange(String(s.port))}
