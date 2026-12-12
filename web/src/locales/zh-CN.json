@@ -437,8 +437,6 @@
     "selfUpdateHelp": "hinoko 通过一个临时容器（hinoko-self-update）更新自身，该容器在中心和代理重启后仍会继续运行：可在服务器上用 docker logs -f hinoko-self-update 查看重建过程。",
     "commandPlaceholder": "例如 docker compose up -d --build",
     "command": "命令 {{n}}",
-    "moveUp": "上移",
-    "moveDown": "下移",
     "removeCommand": "移除此命令",
     "addCommand": "添加命令",
     "suggestion": "根据检测到的技术栈（{{stack}}）给出的建议：保存前请检查。",
@@ -468,6 +466,8 @@
     },
     "openProject": "打开 {{name}}",
     "runningCount_other": "{{count}} 个进行中",
-    "noneAnywhere": "还没有部署记录。可在各项目页面的“部署”部分进行部署。"
+    "noneAnywhere": "还没有部署记录。可在各项目页面的“部署”部分进行部署。",
+    "reorder": "移动命令 {{n}}",
+    "reorderHint": "拖动以调整顺序，或使用键盘上下方向键"
   }
 }

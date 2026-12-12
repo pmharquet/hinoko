@@ -448,8 +448,6 @@
     "selfUpdateHelp": "hinoko aktualisiert sich aus einem temporären Container (hinoko-self-update), der den Neustart von Hub und Agent überdauert: Verfolge den Neubau mit docker logs -f hinoko-self-update auf dem Server.",
     "commandPlaceholder": "z. B. docker compose up -d --build",
     "command": "Befehl {{n}}",
-    "moveUp": "Nach oben",
-    "moveDown": "Nach unten",
     "removeCommand": "Diesen Befehl entfernen",
     "addCommand": "Befehl hinzufügen",
     "suggestion": "Vorschlag für den erkannten Stack ({{stack}}): Prüfe ihn vor dem Speichern.",
@@ -480,6 +478,8 @@
     "openProject": "{{name}} öffnen",
     "runningCount_one": "{{count}} läuft",
     "runningCount_other": "{{count}} laufen",
-    "noneAnywhere": "Noch keine Bereitstellung. Projekte werden auf ihrer Seite im Bereich Bereitstellung bereitgestellt."
+    "noneAnywhere": "Noch keine Bereitstellung. Projekte werden auf ihrer Seite im Bereich Bereitstellung bereitgestellt.",
+    "reorder": "Befehl {{n}} verschieben",
+    "reorderHint": "Zum Umsortieren ziehen oder die Pfeiltasten nach oben und unten verwenden"
   }
 }

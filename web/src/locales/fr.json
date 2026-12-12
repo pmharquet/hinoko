@@ -448,8 +448,6 @@
     "selfUpdateHelp": "hinoko se met à jour depuis un conteneur temporaire (hinoko-self-update), qui survit au redémarrage du hub et de l’agent\u00a0: suis la reconstruction avec docker logs -f hinoko-self-update sur le serveur.",
     "commandPlaceholder": "par exemple docker compose up -d --build",
     "command": "Commande {{n}}",
-    "moveUp": "Monter",
-    "moveDown": "Descendre",
     "removeCommand": "Retirer cette commande",
     "addCommand": "Ajouter une commande",
     "suggestion": "Suggestion d’après la techno détectée ({{stack}})\u00a0: vérifie-la avant d’enregistrer.",
@@ -480,6 +478,8 @@
     "openProject": "Ouvrir {{name}}",
     "runningCount_one": "{{count}} en cours",
     "runningCount_other": "{{count}} en cours",
-    "noneAnywhere": "Aucun déploiement pour l’instant. Les projets se déploient depuis leur page, section Déploiement."
+    "noneAnywhere": "Aucun déploiement pour l’instant. Les projets se déploient depuis leur page, section Déploiement.",
+    "reorder": "Déplacer la commande {{n}}",
+    "reorderHint": "Glisser pour réordonner, ou flèches haut et bas du clavier"
   }
 }

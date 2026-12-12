@@ -448,8 +448,6 @@
     "selfUpdateHelp": "O hinoko se atualiza a partir de um contêiner temporário (hinoko-self-update), que sobrevive ao reinício do hub e do agente: acompanhe a reconstrução com docker logs -f hinoko-self-update no servidor.",
     "commandPlaceholder": "por exemplo docker compose up -d --build",
     "command": "Comando {{n}}",
-    "moveUp": "Mover para cima",
-    "moveDown": "Mover para baixo",
     "removeCommand": "Remover este comando",
     "addCommand": "Adicionar um comando",
     "suggestion": "Sugestão para a tecnologia detectada ({{stack}}): confira antes de salvar.",
@@ -480,6 +478,8 @@
     "openProject": "Abrir {{name}}",
     "runningCount_one": "{{count}} em andamento",
     "runningCount_other": "{{count}} em andamento",
-    "noneAnywhere": "Nenhuma implantação ainda. Os projetos são implantados pela própria página, na seção Implantação."
+    "noneAnywhere": "Nenhuma implantação ainda. Os projetos são implantados pela própria página, na seção Implantação.",
+    "reorder": "Mover o comando {{n}}",
+    "reorderHint": "Arraste para reordenar ou use as setas para cima e para baixo do teclado"
   }
 }

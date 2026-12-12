@@ -448,8 +448,6 @@
     "selfUpdateHelp": "hinoko updates itself from a temporary container (hinoko-self-update) that outlives the hub and agent it restarts: follow the rebuild with docker logs -f hinoko-self-update on the server.",
     "commandPlaceholder": "e.g. docker compose up -d --build",
     "command": "Command {{n}}",
-    "moveUp": "Move up",
-    "moveDown": "Move down",
     "removeCommand": "Remove this command",
     "addCommand": "Add a command",
     "suggestion": "Suggested for the detected stack ({{stack}}): check it before saving.",
@@ -480,6 +478,8 @@
     "openProject": "Open {{name}}",
     "runningCount_one": "{{count}} running",
     "runningCount_other": "{{count}} running",
-    "noneAnywhere": "No deployment yet. Projects deploy from their page, in the Deployment section."
+    "noneAnywhere": "No deployment yet. Projects deploy from their page, in the Deployment section.",
+    "reorder": "Move command {{n}}",
+    "reorderHint": "Drag to reorder, or use the up and down arrow keys"
   }
 }

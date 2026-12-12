@@ -437,8 +437,6 @@
     "selfUpdateHelp": "hinoko は一時コンテナー（hinoko-self-update）から自身を更新します。このコンテナーはハブとエージェントの再起動後も動き続けます。再ビルドの様子はサーバーで docker logs -f hinoko-self-update で確認できます。",
     "commandPlaceholder": "例：docker compose up -d --build",
     "command": "コマンド {{n}}",
-    "moveUp": "上へ移動",
-    "moveDown": "下へ移動",
     "removeCommand": "このコマンドを削除",
     "addCommand": "コマンドを追加",
     "suggestion": "検出された技術（{{stack}}）に基づく提案です。保存する前に確認してください。",
@@ -468,6 +466,8 @@
     },
     "openProject": "{{name}} を開く",
     "runningCount_other": "{{count}} 件実行中",
-    "noneAnywhere": "まだデプロイはありません。各プロジェクトのページの「デプロイ」セクションからデプロイできます。"
+    "noneAnywhere": "まだデプロイはありません。各プロジェクトのページの「デプロイ」セクションからデプロイできます。",
+    "reorder": "コマンド {{n}} を移動",
+    "reorderHint": "ドラッグするか、上下の矢印キーで並べ替えます"
   }
 }
