@@ -481,5 +481,55 @@
     "noneAnywhere": "No deployment yet. Projects deploy from their page, in the Deployment section.",
     "reorder": "Move command {{n}}",
     "reorderHint": "Drag to reorder, or use the up and down arrow keys"
+  },
+  "security": {
+    "signIns": {
+      "title": "Sign-in journal",
+      "hint": "The latest 100 sign-in attempts, successful or not. Passwords are never recorded.",
+      "empty": "No sign-in attempt recorded yet.",
+      "success": "Signed in",
+      "failure": "Failed",
+      "refused": "Addresses refused right now",
+      "failures_one": "{{count}} failed sign-in",
+      "failures_other": "{{count}} failed sign-ins",
+      "retryIn": "retry in {{minutes}} min",
+      "noUsername": "(empty username)",
+      "unknownAgent": "Unknown browser"
+    },
+    "sessions": {
+      "title": "Sessions",
+      "hint": "Every signed-in device, on all accounts. Signing one out also closes its live connection within seconds."
+    },
+    "tokens": {
+      "title": "Agent tokens",
+      "hint": "One token per server. Only its hash is stored. Replacing a token disconnects the agent.",
+      "empty": "No server token yet.",
+      "issued": "Issued {{date}}",
+      "rotated": "replaced {{date}}",
+      "lastUsed": "last used {{when}}",
+      "neverUsed": "not used since",
+      "active": "Active",
+      "revoked": "Revoked",
+      "rotate": "Replace"
+    },
+    "hardening": {
+      "title": "Hardening",
+      "hint": "How this hub is configured. These settings come from environment variables, they are not changed here.",
+      "on": "On",
+      "off": "Off",
+      "docs": "Documentation: {{file}}",
+      "vpn": {
+        "title": "VPN",
+        "body": "Agents and browsers reach the hub through an encrypted WireGuard tunnel. In tunnel-only mode, any other request is dropped."
+      },
+      "cookie": {
+        "title": "Secure session cookie",
+        "body": "The session cookie is only sent over HTTPS (HINOKO_SECURE_COOKIE). Turn it on as soon as the hub is served over HTTPS."
+      },
+      "proxy": {
+        "title": "Trusted reverse proxy",
+        "body": "The address of a client is read from X-Forwarded-For to limit failed sign-ins (HINOKO_TRUST_PROXY). Only for a hub reachable solely through a reverse proxy."
+      }
+    }
   }
 }

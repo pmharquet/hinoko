@@ -481,5 +481,55 @@
     "noneAnywhere": "Aucun déploiement pour l’instant. Les projets se déploient depuis leur page, section Déploiement.",
     "reorder": "Déplacer la commande {{n}}",
     "reorderHint": "Glisser pour réordonner, ou flèches haut et bas du clavier"
+  },
+  "security": {
+    "signIns": {
+      "title": "Journal des connexions",
+      "hint": "Les 100 dernières tentatives de connexion, réussies ou non. Les mots de passe ne sont jamais enregistrés.",
+      "empty": "Aucune tentative de connexion enregistrée pour le moment.",
+      "success": "Connecté",
+      "failure": "Échec",
+      "refused": "Adresses refusées en ce moment",
+      "failures_one": "{{count}} échec de connexion",
+      "failures_other": "{{count}} échecs de connexion",
+      "retryIn": "nouvel essai dans {{minutes}} min",
+      "noUsername": "(nom d’utilisateur vide)",
+      "unknownAgent": "Navigateur inconnu"
+    },
+    "sessions": {
+      "title": "Sessions",
+      "hint": "Tous les appareils connectés, sur tous les comptes. Déconnecter une session ferme aussi sa connexion en direct en quelques secondes."
+    },
+    "tokens": {
+      "title": "Jetons des agents",
+      "hint": "Un jeton par serveur. Seule son empreinte est stockée. Remplacer un jeton déconnecte l’agent.",
+      "empty": "Aucun jeton de serveur pour le moment.",
+      "issued": "Émis {{date}}",
+      "rotated": "remplacé {{date}}",
+      "lastUsed": "dernière utilisation {{when}}",
+      "neverUsed": "pas utilisé depuis",
+      "active": "Actif",
+      "revoked": "Révoqué",
+      "rotate": "Remplacer"
+    },
+    "hardening": {
+      "title": "Durcissement",
+      "hint": "La configuration de ce hub. Ces réglages viennent de variables d’environnement et ne se changent pas ici.",
+      "on": "Activé",
+      "off": "Désactivé",
+      "docs": "Documentation\u00a0: {{file}}",
+      "vpn": {
+        "title": "VPN",
+        "body": "Les agents et les navigateurs joignent le hub par un tunnel WireGuard chiffré. En mode tunnel uniquement, toute autre requête est abandonnée."
+      },
+      "cookie": {
+        "title": "Cookie de session sécurisé",
+        "body": "Le cookie de session n’est envoyé qu’en HTTPS (HINOKO_SECURE_COOKIE). À activer dès que le hub est servi en HTTPS."
+      },
+      "proxy": {
+        "title": "Proxy inverse de confiance",
+        "body": "L’adresse d’un client est lue dans X-Forwarded-For pour limiter les connexions échouées (HINOKO_TRUST_PROXY). Uniquement pour un hub joignable seulement par un proxy inverse."
+      }
+    }
   }
 }

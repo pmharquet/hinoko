@@ -481,5 +481,55 @@
     "noneAnywhere": "Nenhuma implantação ainda. Os projetos são implantados pela própria página, na seção Implantação.",
     "reorder": "Mover o comando {{n}}",
     "reorderHint": "Arraste para reordenar ou use as setas para cima e para baixo do teclado"
+  },
+  "security": {
+    "signIns": {
+      "title": "Registro de logins",
+      "hint": "As últimas 100 tentativas de login, bem-sucedidas ou não. As senhas nunca são registradas.",
+      "empty": "Nenhuma tentativa de login registrada ainda.",
+      "success": "Conectado",
+      "failure": "Falhou",
+      "refused": "Endereços recusados agora",
+      "failures_one": "{{count}} login com falha",
+      "failures_other": "{{count}} logins com falha",
+      "retryIn": "tente de novo em {{minutes}} min",
+      "noUsername": "(nome de usuário vazio)",
+      "unknownAgent": "Navegador desconhecido"
+    },
+    "sessions": {
+      "title": "Sessões",
+      "hint": "Todos os dispositivos conectados, em todas as contas. Encerrar uma sessão também fecha sua conexão em tempo real em poucos segundos."
+    },
+    "tokens": {
+      "title": "Tokens dos agentes",
+      "hint": "Um token por servidor. Só o hash dele é armazenado. Trocar um token desconecta o agente.",
+      "empty": "Nenhum token de servidor ainda.",
+      "issued": "Emitido {{date}}",
+      "rotated": "trocado {{date}}",
+      "lastUsed": "último uso {{when}}",
+      "neverUsed": "não usado desde então",
+      "active": "Ativo",
+      "revoked": "Revogado",
+      "rotate": "Trocar"
+    },
+    "hardening": {
+      "title": "Reforço de segurança",
+      "hint": "Como este hub está configurado. Estes ajustes vêm de variáveis de ambiente e não são alterados aqui.",
+      "on": "Ativado",
+      "off": "Desativado",
+      "docs": "Documentação: {{file}}",
+      "vpn": {
+        "title": "VPN",
+        "body": "Agentes e navegadores acessam o hub por um túnel WireGuard criptografado. No modo somente túnel, qualquer outra requisição é descartada."
+      },
+      "cookie": {
+        "title": "Cookie de sessão seguro",
+        "body": "O cookie de sessão só é enviado por HTTPS (HINOKO_SECURE_COOKIE). Ative assim que o hub for servido por HTTPS."
+      },
+      "proxy": {
+        "title": "Proxy reverso confiável",
+        "body": "O endereço de um cliente é lido de X-Forwarded-For para limitar logins com falha (HINOKO_TRUST_PROXY). Somente para um hub acessível apenas por um proxy reverso."
+      }
+    }
   }
 }

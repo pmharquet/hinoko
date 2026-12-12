@@ -481,5 +481,55 @@
     "noneAnywhere": "Noch keine Bereitstellung. Projekte werden auf ihrer Seite im Bereich Bereitstellung bereitgestellt.",
     "reorder": "Befehl {{n}} verschieben",
     "reorderHint": "Zum Umsortieren ziehen oder die Pfeiltasten nach oben und unten verwenden"
+  },
+  "security": {
+    "signIns": {
+      "title": "Anmeldeprotokoll",
+      "hint": "Die letzten 100 Anmeldeversuche, erfolgreich oder nicht. Passwörter werden nie gespeichert.",
+      "empty": "Noch keine Anmeldeversuche aufgezeichnet.",
+      "success": "Angemeldet",
+      "failure": "Fehlgeschlagen",
+      "refused": "Aktuell abgewiesene Adressen",
+      "failures_one": "{{count}} fehlgeschlagene Anmeldung",
+      "failures_other": "{{count}} fehlgeschlagene Anmeldungen",
+      "retryIn": "erneut möglich in {{minutes}} Min.",
+      "noUsername": "(leerer Benutzername)",
+      "unknownAgent": "Unbekannter Browser"
+    },
+    "sessions": {
+      "title": "Sitzungen",
+      "hint": "Alle angemeldeten Geräte aller Konten. Wird eine Sitzung beendet, schließt auch ihre Live-Verbindung innerhalb weniger Sekunden."
+    },
+    "tokens": {
+      "title": "Agent-Token",
+      "hint": "Ein Token pro Server. Nur sein Hash wird gespeichert. Wird ein Token ersetzt, trennt sich der Agent.",
+      "empty": "Noch keine Server-Token.",
+      "issued": "Ausgestellt {{date}}",
+      "rotated": "ersetzt {{date}}",
+      "lastUsed": "zuletzt verwendet {{when}}",
+      "neverUsed": "seitdem nicht verwendet",
+      "active": "Aktiv",
+      "revoked": "Widerrufen",
+      "rotate": "Ersetzen"
+    },
+    "hardening": {
+      "title": "Absicherung",
+      "hint": "So ist dieser Hub konfiguriert. Die Einstellungen stammen aus Umgebungsvariablen und werden hier nicht geändert.",
+      "on": "An",
+      "off": "Aus",
+      "docs": "Dokumentation: {{file}}",
+      "vpn": {
+        "title": "VPN",
+        "body": "Agents und Browser erreichen den Hub über einen verschlüsselten WireGuard-Tunnel. Im reinen Tunnelmodus wird jede andere Anfrage verworfen."
+      },
+      "cookie": {
+        "title": "Sicheres Sitzungs-Cookie",
+        "body": "Das Sitzungs-Cookie wird nur über HTTPS gesendet (HINOKO_SECURE_COOKIE). Aktivieren, sobald der Hub per HTTPS ausgeliefert wird."
+      },
+      "proxy": {
+        "title": "Vertrauenswürdiger Reverse-Proxy",
+        "body": "Die Adresse eines Clients wird aus X-Forwarded-For gelesen, um fehlgeschlagene Anmeldungen zu begrenzen (HINOKO_TRUST_PROXY). Nur für einen Hub, der ausschließlich über einen Reverse-Proxy erreichbar ist."
+      }
+    }
   }
 }

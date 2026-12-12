@@ -6,6 +6,7 @@ import { DeploymentsPage } from './pages/DeploymentsPage'
 import { OverviewPage } from './pages/OverviewPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
 import { ProfilePage } from './pages/ProfilePage'
+import { SecurityPage } from './pages/SecurityPage'
 import { ProjectPage } from './pages/ProjectPage'
 import { ProjectsPage } from './pages/ProjectsPage'
 import { ServerPage } from './pages/ServerPage'
@@ -23,6 +24,12 @@ const profileRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'profil',
   component: ProfilePage,
+})
+
+const securityRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'securite',
+  component: SecurityPage,
 })
 
 const serversRoute = createRoute({
@@ -76,6 +83,7 @@ export const router = createRouter({
   routeTree: rootRoute.addChildren([
     overviewRoute,
     profileRoute,
+    securityRoute,
     serversRoute,
     serverRoute,
     projectsRoute,
