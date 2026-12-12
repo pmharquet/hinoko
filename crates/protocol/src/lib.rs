@@ -854,7 +854,7 @@ pub struct ThrottledClient {
     pub client: String,
     pub failures: u32,
     /// Seconds until the address may try again.
-    pub retry_after_secs: u64,
+    pub retry_after_secs: u32,
 }
 
 /// Answer of `GET /api/security/sign-ins`.

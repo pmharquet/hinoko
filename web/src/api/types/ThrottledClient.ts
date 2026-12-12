@@ -7,4 +7,4 @@ export type ThrottledClient = { client: string, failures: number,
 /**
  * Seconds until the address may try again.
  */
-retry_after_secs: bigint, };
+retry_after_secs: number, };

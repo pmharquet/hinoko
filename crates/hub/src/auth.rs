@@ -428,7 +428,10 @@ impl SignInThrottle {
                     ThrottledClient {
                         client: client.to_string(),
                         failures,
-                        retry_after_secs: (SIGN_IN_FAILURE_WINDOW - elapsed).as_secs(),
+                        retry_after_secs: u32::try_from(
+                            (SIGN_IN_FAILURE_WINDOW - elapsed).as_secs(),
+                        )
+                        .unwrap_or(u32::MAX),
                     }
                 })
             })
