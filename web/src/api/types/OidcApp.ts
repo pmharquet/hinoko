@@ -20,7 +20,16 @@ post_logout_redirect_uris: Array<string>,
 /**
  * The app gets refresh tokens, to stay signed in past its access token.
  */
-refresh_tokens: boolean, project_id: string | null, 
+refresh_tokens: boolean, 
+/**
+ * Where the hub POSTs a logout token when a hub session the app was signed
+ * in from ends (OpenID Connect Back-Channel Logout).
+ */
+backchannel_logout_uri: string | null, 
+/**
+ * The logout token must carry the `sid` claim.
+ */
+backchannel_logout_session_required: boolean, project_id: string | null, 
 /**
  * A disabled app cannot sign anyone in; its tokens are revoked.
  */

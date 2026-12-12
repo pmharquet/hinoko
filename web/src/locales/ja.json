@@ -348,6 +348,10 @@
       "redirectHint": "1 行に 1 つ、アプリが送るとおりに入力します（例：https://grafana.example.com/login/generic_oauth）。",
       "logoutUris": "サインアウト後のリダイレクト URI（任意）",
       "logoutHint": "hinoko からサインアウトした後、アプリがブラウザーを送ってよい場所です。1 行に 1 つ。",
+      "backchannelUri": "バックチャネルログアウト URI（任意）",
+      "backchannelHint": "hinoko のセッションが終了したとき、アプリが自分のセッションも終了できるよう、hinoko がサーバー間で通知する宛先です。http:// または https:// の完全なアドレスを入力してください。",
+      "backchannelSession": "アプリがセッション ID（sid）を必要とする",
+      "backchannelSessionHint": "アプリがログアウトトークンに sid クレームを要求する場合にオンにします。",
       "public": "公開アプリ（シークレットなし）",
       "publicHint": "ブラウザー内だけで動作し、シークレットを保持できないアプリ向けです。PKCE の使用が必須です。後から変更できません。",
       "refreshTokens": "リフレッシュトークン",
@@ -573,6 +577,7 @@
     "restore_running": "このプロジェクトの復元が実行中です。完了するまでお待ちください。",
     "invalid_app_name": "1〜64 文字の名前を入力してください。",
     "invalid_redirect_uri": "# や空白を含まない http:// または https:// の完全なアドレスを、リストごとに 10 個まで入力してください。リダイレクト URI は 1 つ以上必要です。",
+    "invalid_backchannel_logout_uri": "バックチャネルログアウト URI には、# や空白を含まない http:// または https:// の完全なアドレスを入力してください。",
     "unknown_project": "このプロジェクトは既に存在しません。",
     "public_app": "公開アプリには置き換えるシークレットがありません。"
   },

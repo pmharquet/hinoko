@@ -2263,6 +2263,11 @@ pub struct OidcApp {
     pub post_logout_redirect_uris: Vec<String>,
     /// The app gets refresh tokens, to stay signed in past its access token.
     pub refresh_tokens: bool,
+    /// Where the hub POSTs a logout token when a hub session the app was signed
+    /// in from ends (OpenID Connect Back-Channel Logout).
+    pub backchannel_logout_uri: Option<String>,
+    /// The logout token must carry the `sid` claim.
+    pub backchannel_logout_session_required: bool,
     pub project_id: Option<Uuid>,
     /// A disabled app cannot sign anyone in; its tokens are revoked.
     pub enabled: bool,
@@ -2293,6 +2298,10 @@ pub struct NewOidcApp {
     #[serde(default)]
     pub refresh_tokens: bool,
     #[serde(default)]
+    pub backchannel_logout_uri: Option<String>,
+    #[serde(default)]
+    pub backchannel_logout_session_required: bool,
+    #[serde(default)]
     pub project_id: Option<Uuid>,
 }
 
@@ -2305,6 +2314,10 @@ pub struct OidcAppUpdate {
     pub redirect_uris: Vec<String>,
     pub post_logout_redirect_uris: Vec<String>,
     pub refresh_tokens: bool,
+    #[serde(default)]
+    pub backchannel_logout_uri: Option<String>,
+    #[serde(default)]
+    pub backchannel_logout_session_required: bool,
     pub project_id: Option<Uuid>,
     pub enabled: bool,
 }

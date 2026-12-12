@@ -139,6 +139,8 @@ function AppRow({ app, onEdit, onRotate, onRemove }: { app: OidcApp; onEdit: () 
       redirect_uris: app.redirect_uris,
       post_logout_redirect_uris: app.post_logout_redirect_uris,
       refresh_tokens: app.refresh_tokens,
+      backchannel_logout_uri: app.backchannel_logout_uri,
+      backchannel_logout_session_required: app.backchannel_logout_session_required,
       project_id: app.project_id,
       enabled: !app.enabled,
     })
@@ -217,6 +219,8 @@ function AppDialog({ app, onClose, onCreated }: { app: OidcApp | null; onClose: 
   const [logouts, setLogouts] = useState(app?.post_logout_redirect_uris.join('\n') ?? '')
   const [isPublic, setPublic] = useState(app?.public ?? false)
   const [refresh, setRefresh] = useState(app?.refresh_tokens ?? false)
+  const [backchannel, setBackchannel] = useState(app?.backchannel_logout_uri ?? '')
+  const [backchannelSid, setBackchannelSid] = useState(app?.backchannel_logout_session_required ?? false)
   const [project, setProject] = useState(app?.project_id ?? '')
   const id = useId()
   const invalid = !name.trim() || lines(redirects).length === 0
@@ -229,6 +233,8 @@ function AppDialog({ app, onClose, onCreated }: { app: OidcApp | null; onClose: 
       redirect_uris: lines(redirects),
       post_logout_redirect_uris: lines(logouts),
       refresh_tokens: refresh,
+      backchannel_logout_uri: backchannel.trim() || null,
+      backchannel_logout_session_required: backchannel.trim() !== '' && backchannelSid,
       project_id: project || null,
     }
     if (app) update.mutate({ id: app.id, ...fields, enabled: app.enabled }, { onSuccess: onClose })
@@ -295,6 +301,37 @@ function AppDialog({ app, onClose, onCreated }: { app: OidcApp | null; onClose: 
           <p id={`${id}-logouts-hint`} className="text-[11px] text-muted">
             {t('settings.apps.logoutHint')}
           </p>
+        </div>
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-1">
+            <label htmlFor={`${id}-backchannel`} className="text-[11px] text-muted">
+              {t('settings.apps.backchannelUri')}
+            </label>
+            <input
+              id={`${id}-backchannel`}
+              type="url"
+              className={`${FIELD} font-mono text-[12px]`}
+              value={backchannel}
+              placeholder="https://app.example.com/backchannel-logout"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              aria-describedby={`${id}-backchannel-hint`}
+              onChange={(e) => setBackchannel(e.target.value)}
+            />
+            <p id={`${id}-backchannel-hint`} className="text-[11px] text-muted">
+              {t('settings.apps.backchannelHint')}
+            </p>
+          </div>
+          {backchannel.trim() !== '' && (
+            <CheckField
+              id={`${id}-backchannel-sid`}
+              label={t('settings.apps.backchannelSession')}
+              hint={t('settings.apps.backchannelSessionHint')}
+              checked={backchannelSid}
+              onChange={setBackchannelSid}
+            />
+          )}
         </div>
         {!app && (
           <CheckField

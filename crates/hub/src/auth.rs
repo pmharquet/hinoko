@@ -37,6 +37,7 @@ use uuid::Uuid;
 use crate::{
     activity::{self, Entry},
     api::ApiError,
+    oidc::logout::{self, Ended},
     state::AppState,
 };
 
@@ -242,12 +243,18 @@ pub async fn session_is_active(db: &PgPool, id: Uuid) -> Result<bool, sqlx::Erro
     .await
 }
 
-pub async fn prune_sessions(db: &PgPool, now: DateTime<Utc>) -> Result<u64, sqlx::Error> {
-    Ok(sqlx::query("DELETE FROM sessions WHERE expires_at <= $1")
+/// Deletes the expired sessions, and tells the apps signed in from them.
+pub async fn prune_sessions(state: &AppState, now: DateTime<Utc>) -> Result<u64, sqlx::Error> {
+    let mut tx = state.db.begin().await?;
+    let apps = logout::collect(&mut *tx, &Ended::Expired(now)).await?;
+    let pruned = sqlx::query("DELETE FROM sessions WHERE expires_at <= $1")
         .bind(now)
-        .execute(db)
+        .execute(&mut *tx)
         .await?
-        .rows_affected())
+        .rows_affected();
+    tx.commit().await?;
+    logout::notify(state, apps);
+    Ok(pruned)
 }
 
 /// Adds an attempt to the sign-in journal; the password is never passed here.
@@ -782,10 +789,15 @@ async fn login(
 
 async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
     if let Some(token) = token_from_headers(&headers) {
+        let hash = hash_token(token);
+        let mut tx = state.db.begin().await?;
+        let apps = logout::collect(&mut *tx, &Ended::Token(hash.clone())).await?;
         sqlx::query("DELETE FROM sessions WHERE token_hash = $1")
-            .bind(hash_token(token))
-            .execute(&state.db)
+            .bind(hash)
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
+        logout::notify(&state, apps);
     }
     Ok(signed_out(&state))
 }

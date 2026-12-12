@@ -3,4 +3,4 @@
 /**
  * Body of `POST /api/oidc/apps`.
  */
-export type NewOidcApp = { name: string, public: boolean, redirect_uris: Array<string>, post_logout_redirect_uris: Array<string>, refresh_tokens: boolean, project_id: string | null, };
+export type NewOidcApp = { name: string, public: boolean, redirect_uris: Array<string>, post_logout_redirect_uris: Array<string>, refresh_tokens: boolean, backchannel_logout_uri: string | null, backchannel_logout_session_required: boolean, project_id: string | null, };

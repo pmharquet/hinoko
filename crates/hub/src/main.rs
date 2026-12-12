@@ -218,7 +218,7 @@ async fn prune_expired(state: AppState) {
             Ok(_) => {}
             Err(err) => tracing::warn!(%err, "activity pruning failed"),
         }
-        match auth::prune_sessions(&state.db, chrono::Utc::now()).await {
+        match auth::prune_sessions(&state, chrono::Utc::now()).await {
             Ok(n) if n > 0 => tracing::info!(rows = n, "pruned expired sessions"),
             Ok(_) => {}
             Err(err) => tracing::warn!(%err, "session pruning failed"),

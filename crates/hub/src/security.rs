@@ -19,6 +19,7 @@ use crate::{
     activity::{self, Entry},
     api::ApiError,
     auth::CurrentUser,
+    oidc::logout::{self, Ended},
     state::AppState,
 };
 
@@ -125,16 +126,20 @@ async fn revoke_session(
             "the current session ends with /api/auth/logout",
         ));
     }
+    let mut tx = state.db.begin().await?;
+    let apps = logout::collect(&mut *tx, &Ended::Session(id)).await?;
     let revoked: Option<(String, Option<String>)> = sqlx::query_as(
         "DELETE FROM sessions s USING users u WHERE s.id = $1 AND u.id = s.user_id \
          RETURNING u.username, s.device",
     )
     .bind(id)
-    .fetch_optional(&state.db)
+    .fetch_optional(&mut *tx)
     .await?;
     let Some((owner, device)) = revoked else {
         return Err(ApiError::new(StatusCode::NOT_FOUND, "not found"));
     };
+    tx.commit().await?;
+    logout::notify(&state, apps);
     tracing::info!(session = %id, by = %user.username, "session revoked");
     activity::record(
         &state,

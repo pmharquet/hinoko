@@ -348,6 +348,10 @@
       "redirectHint": "每行一个，与应用发送的完全一致，例如 https://grafana.example.com/login/generic_oauth。",
       "logoutUris": "退出后的重定向 URI（可选）",
       "logoutHint": "退出 hinoko 后，应用可以将浏览器跳转到的地址。每行一个。",
+      "backchannelUri": "后端通道退出 URI（可选）",
+      "backchannelHint": "hinoko 会话结束时，hinoko 会以服务器到服务器的方式通知该地址，让应用结束自己的会话。请填写完整的 http:// 或 https:// 地址。",
+      "backchannelSession": "应用要求会话 ID（sid）",
+      "backchannelSessionHint": "如果应用要求退出令牌中包含 sid 声明，请勾选。",
       "public": "公开应用（无密钥）",
       "publicHint": "适用于完全在浏览器中运行、无法保管密钥的应用：必须使用 PKCE。之后无法更改。",
       "refreshTokens": "刷新令牌",
@@ -573,6 +577,7 @@
     "restore_running": "此项目正在恢复：请等待其完成。",
     "invalid_app_name": "请输入 1 到 64 个字符的名称。",
     "invalid_redirect_uri": "请使用完整的 http:// 或 https:// 地址，不含 # 或空格，每个列表最多 10 个；应用至少需要一个重定向 URI。",
+    "invalid_backchannel_logout_uri": "后端通道退出 URI 请使用完整的 http:// 或 https:// 地址，不含 # 或空格。",
     "unknown_project": "该项目已不存在。",
     "public_app": "公开应用没有可更换的密钥。"
   },

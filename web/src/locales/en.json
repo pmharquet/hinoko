@@ -356,6 +356,10 @@
       "redirectHint": "One per line, exactly as the app sends them, e.g. https://grafana.example.com/login/generic_oauth.",
       "logoutUris": "Sign-out redirect URIs (optional)",
       "logoutHint": "Where the app may send the browser after signing out of hinoko. One per line.",
+      "backchannelUri": "Back-channel logout URI (optional)",
+      "backchannelHint": "Where hinoko tells the app, server to server, that a hinoko session ended, so it can end its own. A full http:// or https:// address.",
+      "backchannelSession": "The app requires the session ID (sid)",
+      "backchannelSessionHint": "Tick it if the app expects the sid claim in the logout token.",
       "public": "Public app, without a secret",
       "publicHint": "For an app that runs entirely in the browser and can’t keep a secret: it must use PKCE. Can’t be changed later.",
       "refreshTokens": "Refresh tokens",
@@ -583,6 +587,7 @@
     "restore_running": "A restore of this project is running: wait for it to end.",
     "invalid_app_name": "Enter a name of 1 to 64 characters.",
     "invalid_redirect_uri": "Use full http:// or https:// addresses, without # or spaces, 10 at most per list; the app needs at least one redirect URI.",
+    "invalid_backchannel_logout_uri": "Use a full http:// or https:// address for the back-channel logout URI, without # or spaces.",
     "unknown_project": "This project doesn’t exist anymore.",
     "public_app": "A public app has no secret to replace."
   },
