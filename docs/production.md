@@ -134,6 +134,24 @@ Each project has an ordered list of **commands**, edited in the **Deployment** s
 
 The built-in **hinoko** project deploys by running `docker compose up -d --build` from a temporary container, `hinoko-self-update`, which outlives the hub and agent it recreates: its deployment is marked successful once that container has started, and `docker logs -f hinoko-self-update` on the server follows the rebuild.
 
+### Backups
+
+The **Backups** section of a project's page, and the **Backups** page for every project, take a backup now, set automatic backups, and restore or delete a backup:
+
+- A backup is a `.tar.gz` archive written by the server's agent to `/var/backups/hinoko/<project id>/` **on that server** (`HINOKO_BACKUP_DIR` on the agent for another folder, outside every project). It is written to a temporary file, then renamed once complete, and is readable by root only: it holds the project's files, `.env` included, so treat it as a secret. Inside: a `hinoko-backup.json` manifest, the folder under `folder/` and each volume under `volumes/<name>/`.
+- When the folder has a Compose file and Docker is reachable on the server (the server's own `docker`, run as root in the mounted root like deployment commands), the named volumes of its Compose project, external ones excepted, are archived too. They are copied while the containers run: for a database, have a deployment command or a cron job write a dump into the folder, or stop the stack first. Otherwise the backup holds the folder only and says why (Docker not reachable, Compose file unreadable, or the built-in **hinoko** project, whose volumes hold the hub's own database).
+- **Restore** asks for the project's name. The agent extracts the archive next to the folder first (refusing absolute paths, `..`, hard links and devices, and never writing through a link), then stops the project's running containers, puts the folder and the volumes' content in place, and starts the containers again, even when that step failed. The folder it replaced is deleted afterwards.
+- **Automatic backups** run every day or every week, at a time chosen in your time zone (stored in UTC). A backup due while the server is offline, or the folder missing, runs once when it can, then on schedule again. After each one, the oldest scheduled backups beyond the number kept are deleted; manual ones stay until deleted. The last 10 failed attempts stay in the history.
+- One backup or restore runs at a time per project, and deploying waits for a restore to end. A backup or restore cut short by the server going offline or the hub restarting is marked failed.
+
+The archives can't be downloaded from the browser yet. Copy them off the server with the usual tools, for example from another machine (in a cron job for a regular copy):
+
+```sh
+rsync -a root@server:/var/backups/hinoko/ ./hinoko-backups/
+```
+
+Deleting a backup in hinoko deletes its archive; removing a project leaves its archives on the server, to delete by hand.
+
 ## VPN mode
 
 With VPN mode the hub runs a WireGuard interface; servers and your own devices reach it through the tunnel, and with `HINOKO_VPN_ONLY=true` the hub silently drops every connection from outside it. [VPN mode](vpn.md) explains how it works; in short:
@@ -202,7 +220,7 @@ docker run -d --name hinoko-agent ...   # same command as when adding the server
 
 ## Back up and restore
 
-Everything the hub knows lives in Postgres: accounts, tokens, metrics and, in VPN mode, the hub's WireGuard private key. Treat backups as secrets.
+This section is about hinoko's own data; projects have their [backups](#backups). Everything the hub knows lives in Postgres: accounts, tokens, metrics and, in VPN mode, the hub's WireGuard private key. Treat backups as secrets.
 
 ```sh
 # back up (from the hinoko directory; add it to cron for a daily copy)
