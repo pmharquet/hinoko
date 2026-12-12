@@ -11,8 +11,10 @@
 #   into web/src/api/types (bind mount), which the web container picks up.
 # - web runs Vite with hot module reload on http://localhost:5173.
 # - the agent reports as server "dev" with a token rotated at each start. Its
-#   "server files" are a volume, with this repository mounted read-only at
-#   /srv/hinoko to try projects on.
+#   "server files" are a volume, holding a clone of hinoko (the built-in
+#   project); clone public repositories into /srv to try others. The checkout
+#   itself is not mounted there: a bind mount over the watched crates would
+#   stop compose from syncing them.
 
 services:
   hub:
@@ -58,7 +60,6 @@ services:
       - cargo-registry:/usr/local/cargo/registry
       # Replaces the host's root of docker-compose.yml.
       - dev-host:/host
-      - ./:/host/srv/hinoko:ro
     develop:
       watch:
         - { path: ./Cargo.lock, action: rebuild }
