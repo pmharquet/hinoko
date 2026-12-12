@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { HttpError, useLogin, useSetup } from '../api/auth'
+import { HttpError, isChallenge, useLogin, useSetup } from '../api/auth'
 import { LanguageSelect } from '../components/LanguageSelect'
 import { PixelFlame } from '../components/PixelFlame'
 import { TONE_HEX } from '../lib/tones'
+import { SecondFactorPage } from '../twofactor/SecondFactorPage'
 
 const MIN_PASSWORD = 8
 
@@ -25,6 +26,9 @@ export function AuthPage({ setup }: { setup: boolean }) {
     e.preventDefault()
     if (!invalid) mutation.mutate({ username: username.trim(), password })
   }
+
+  // Password right, second factor still to give: no session yet.
+  if (isChallenge(login.data)) return <SecondFactorPage challenge={login.data} onBack={() => login.reset()} />
 
   const field =
     'rounded-md border border-line bg-bg px-3 py-2 text-fg outline-none transition-colors focus:border-braise'

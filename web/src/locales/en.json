@@ -175,6 +175,12 @@
       "workspace_renamed": "Workspace renamed",
       "session_revoked": "Session signed out",
       "sign_ins_throttled": "Sign-ins blocked",
+      "two_factor_enabled": "Two-factor authentication turned on",
+      "two_factor_disabled": "Two-factor authentication turned off",
+      "two_factor_reset": "Two-factor authentication reset",
+      "recovery_codes_regenerated": "New recovery codes generated",
+      "recovery_code_used": "Recovery code used to sign in",
+      "two_factor_requirement_changed": "Two-factor requirement changed",
       "domain_down": "Domain down",
       "domain_up": "Domain back up",
       "domain_cert_expiring": "Certificate expiring",
@@ -202,7 +208,11 @@
       "restarts_other": "{{count}} restarts",
       "port": "port {{port}}",
       "noPort": "no port",
-      "portChange": "{{domain}} · {{from}} → {{to}}"
+      "portChange": "{{domain}} · {{from}} → {{to}}",
+      "recoveryLeft_one": "{{count}} code left",
+      "recoveryLeft_other": "{{count}} codes left",
+      "twoFactorRequired": "Required for every account",
+      "twoFactorOptional": "No longer required"
     }
   },
   "projects": {
@@ -640,7 +650,8 @@
       "failures_other": "{{count}} failed sign-ins",
       "retryIn": "retry in {{minutes}} min",
       "noUsername": "(empty username)",
-      "unknownAgent": "Unknown browser"
+      "unknownAgent": "Unknown browser",
+      "failureSecondFactor": "Wrong code"
     },
     "sessions": {
       "title": "Sessions",
@@ -676,6 +687,82 @@
         "title": "Trusted reverse proxy",
         "body": "The address of a client is read from X-Forwarded-For to limit failed sign-ins (HINOKO_TRUST_PROXY). Only for a hub reachable solely through a reverse proxy."
       }
+    }
+  },
+  "twoFactor": {
+    "title": "Two-factor authentication",
+    "hint": "After your password, hinoko asks for a one-time code from an authenticator app.",
+    "off": "Two-factor authentication is off.",
+    "on": "Two-factor authentication is on since {{date}}.",
+    "recoveryLeft_one": "{{count}} recovery code left.",
+    "recoveryLeft_other": "{{count}} recovery codes left.",
+    "start": "Set up",
+    "turnOff": "Turn off",
+    "newCodes": "New recovery codes",
+    "requiredNote": "Your workspace requires two-factor authentication: it can’t be turned off.",
+    "setup": {
+      "scan": "Scan this QR code with an authenticator app (Aegis, 2FAS, Google Authenticator…).",
+      "qrAlt": "QR code to scan with your authenticator app",
+      "secretHint": "Can’t scan it? Enter this secret in the app instead.",
+      "secretLabel": "secret",
+      "confirm": "Code shown by the app, to turn it on",
+      "submit": "Turn on"
+    },
+    "code": {
+      "label": "Code",
+      "recoveryLabel": "Recovery code",
+      "appOrRecovery": "Code from your app, or a recovery code"
+    },
+    "wrongCode": "Wrong code. Check the one the app shows now.",
+    "codeUsed": "This code was already used. Wait for the next one.",
+    "recoveryCodes": {
+      "title": "Your recovery codes",
+      "hint": "Keep them somewhere safe, apart from your phone. Each one works once if you lose your authenticator. They won’t be shown again.",
+      "label": "recovery codes",
+      "done": "I’ve saved them"
+    },
+    "disable": {
+      "title": "Turn off two-factor authentication",
+      "hint": "Your account will be protected by its password alone. Enter your password and a current code.",
+      "submit": "Turn off"
+    },
+    "regenerate": {
+      "title": "New recovery codes",
+      "hint": "The old codes stop working. Enter your password and a current code.",
+      "submit": "Generate"
+    },
+    "signIn": {
+      "title": "Two-factor authentication",
+      "hint": "Enter the code shown by your authenticator app.",
+      "recoveryHint": "Enter one of your recovery codes. It works once.",
+      "useRecovery": "Use a recovery code",
+      "useApp": "Use the authenticator app",
+      "verify": "Verify",
+      "back": "Back to sign in",
+      "expired": "This sign-in expired. Enter your password again.",
+      "setupTitle": "Set up two-factor authentication",
+      "setupHint": "Your workspace requires it. Set it up to finish signing in."
+    },
+    "members": {
+      "on": "2FA on",
+      "reset": "Reset 2FA",
+      "resetTitle": "Reset two-factor authentication of {{username}}",
+      "resetHint": "{{username}} will sign in with their password alone, and can set it up again. Use it when the authenticator and the recovery codes are lost. Enter your own password to confirm.",
+      "resetSubmit": "Reset"
+    },
+    "require": {
+      "title": "Two-factor requirement",
+      "hint": "Make every account use two-factor authentication.",
+      "label": "Require two-factor authentication for every account",
+      "effect": "Accounts without it must set it up at their next sign-in, before they can do anything else. Sessions already open stay open.",
+      "needFirst": "Set up your own two-factor authentication first, from your profile."
+    },
+    "security": {
+      "hint": "Which accounts ask for a code after the password.",
+      "required": "Required by the workspace for every account.",
+      "optional": "Not required: each account chooses.",
+      "on": "On",
+      "off": "Off"
     }
   },
   "domainStatus": {

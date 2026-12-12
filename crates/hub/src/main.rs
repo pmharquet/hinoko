@@ -21,6 +21,8 @@ mod settings;
 mod state;
 mod terminal;
 mod tokens;
+mod totp;
+mod twofactor;
 mod users;
 mod vpn;
 
@@ -81,6 +83,9 @@ async fn main() -> anyhow::Result<()> {
         }
         Some(Command::Vpn(command)) => {
             return cli::run_vpn(&pool, command, vpn_config.as_ref()).await;
+        }
+        Some(Command::User(command)) => {
+            return cli::run_user(&pool, command).await;
         }
         None => {}
     }
@@ -185,6 +190,11 @@ async fn prune_expired(state: AppState) {
             Ok(n) if n > 0 => tracing::info!(rows = n, "pruned expired sessions"),
             Ok(_) => {}
             Err(err) => tracing::warn!(%err, "session pruning failed"),
+        }
+        match twofactor::prune_pending(&state.db, chrono::Utc::now()).await {
+            Ok(n) if n > 0 => tracing::info!(rows = n, "pruned expired pending sign-ins"),
+            Ok(_) => {}
+            Err(err) => tracing::warn!(%err, "pending sign-in pruning failed"),
         }
         match auth::prune_sign_ins(&state.db, chrono::Utc::now()).await {
             Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old sign-in attempts"),
