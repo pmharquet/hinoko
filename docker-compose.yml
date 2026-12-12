@@ -1,0 +1,56 @@
+# Hub + Postgres + an agent watching the machine that runs them.
+# Other servers only run the agent, pointed at this hub (see docs/production.md).
+name: hinoko
+
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: hinoko
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hinoko}
+      POSTGRES_DB: hinoko
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hinoko -d hinoko"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  hub:
+    build:
+      context: .
+      target: hub
+    image: hinoko-hub
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://hinoko:${POSTGRES_PASSWORD:-hinoko}@db:5432/hinoko
+      HINOKO_SECURE_COOKIE: ${HINOKO_SECURE_COOKIE:-false}
+      HINOKO_TRUST_PROXY: ${HINOKO_TRUST_PROXY:-false}
+      RUST_LOG: ${RUST_LOG:-info}
+    ports:
+      - "${HINOKO_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  agent:
+    build:
+      context: .
+      target: agent
+    image: hinoko-agent
+    restart: unless-stopped
+    environment:
+      HINOKO_HUB_URL: ws://hub:8080/api/agent
+      # Issued by `docker compose run --rm hub token create local` (see README, "Quick start").
+      HINOKO_AGENT_TOKEN: ${HINOKO_AGENT_TOKEN:-}
+      HINOKO_SERVER_NAME: ${HINOKO_SERVER_NAME:-local}
+      RUST_LOG: ${RUST_LOG:-info}
+    # See the host's processes and uptime rather than the container's.
+    pid: host
+    depends_on:
+      - hub
+
+volumes:
+  db:

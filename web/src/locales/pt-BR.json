@@ -1,0 +1,232 @@
+{
+  "meta": {
+    "description": "Monitoramento de servidores e projetos."
+  },
+  "common": {
+    "loading": "Carregando…",
+    "retry": "Tentar novamente",
+    "retrying": "Tentando novamente…",
+    "soon": "Em breve",
+    "comingSoon": "Disponível em breve"
+  },
+  "language": {
+    "label": "Idioma",
+    "browserDefault": "Idioma do navegador"
+  },
+  "nav": {
+    "overview": "Visão geral",
+    "projects": "Projetos",
+    "servers": "Servidores",
+    "deployments": "Deploys",
+    "activity": "Atividade",
+    "logs": "Logs",
+    "network": "Rede e domínios",
+    "backups": "Backups",
+    "security": "Segurança",
+    "settings": "Configurações",
+    "profile": "Perfil"
+  },
+  "navGroups": {
+    "infrastructure": "Infraestrutura"
+  },
+  "shell": {
+    "notFound": "Página não encontrada",
+    "workspace": "Espaço de trabalho",
+    "mainNav": "Navegação principal",
+    "openMenu": "Abrir menu",
+    "closeMenu": "Fechar menu",
+    "notifications": "Notificações",
+    "search": "Buscar…",
+    "signOut": "Sair"
+  },
+  "status": {
+    "hubUnreachable": "Hub inacessível",
+    "noServers": "Nenhum servidor",
+    "allGood": "Tudo aceso",
+    "offline_one": "{{count}} offline",
+    "offline_other": "{{count}} offline",
+    "lastSync": "Última sincronização {{ago}}",
+    "online": "Online",
+    "offlineServer": "Offline",
+    "tunnelUp": "Túnel ativo",
+    "tunnelDown": "Túnel interrompido",
+    "vpnOnly": "Somente VPN",
+    "vpnOn": "VPN ativa",
+    "hubAddress": "Hub acessível em {{address}}"
+  },
+  "hubError": {
+    "body": "Não foi possível conectar ao hub do hinoko. Verifique se ele está em execução e acessível e tente novamente."
+  },
+  "boot": {
+    "titleLit": "Sua fogueira está acesa",
+    "titleWaiting": "Acenda sua fogueira",
+    "searching": "O hinoko está procurando seus agentes…",
+    "online_one": "{{count}} servidor online. O hinoko está de olho nele.",
+    "online_other": "{{count}} servidores online. O hinoko está de olho neles.",
+    "unreachable": "Não foi possível conectar ao hub no momento.",
+    "noAgent": "Nenhum agente conectado ainda.",
+    "open": "Ver minha fogueira"
+  },
+  "palette": {
+    "label": "Paleta de comandos",
+    "inputLabel": "Buscar um comando",
+    "placeholder": "Digite um comando ou busque um servidor…",
+    "escape": "Esc",
+    "list": "Comandos",
+    "noResults": "Nenhum resultado para “{{query}}”",
+    "footer": "↑ ↓ para navegar · ⏎ para executar",
+    "groups": {
+      "actions": "Ações",
+      "goTo": "Ir para"
+    },
+    "hints": {
+      "server": "Servidor",
+      "page": "Página"
+    },
+    "actions": {
+      "deploy": "Fazer deploy de um projeto",
+      "restart": "Reiniciar um contêiner",
+      "ssh": "Abrir o terminal SSH",
+      "backup": "Iniciar um backup"
+    }
+  },
+  "placeholder": {
+    "soon": "Esta seção chega em breve.",
+    "selectedServer": "Servidor selecionado: {{name}}"
+  },
+  "auth": {
+    "setupTitle": "Criar a conta de administrador",
+    "signInTitle": "Entrar",
+    "setupHint": "Primeiro acesso: escolha suas credenciais.",
+    "username": "Nome de usuário",
+    "password": "Senha",
+    "confirm": "Confirmar senha",
+    "minLength_one": "No mínimo {{count}} caractere.",
+    "minLength_other": "No mínimo {{count}} caracteres.",
+    "mismatch": "As senhas não coincidem.",
+    "setupFailed": "Não foi possível criar a conta ({{message}}).",
+    "signInFailed": "Usuário ou senha incorretos ({{message}}).",
+    "tooManyAttempts": "Muitas tentativas sem sucesso. Tente de novo em alguns minutos.",
+    "create": "Criar conta",
+    "signIn": "Entrar"
+  },
+  "overview": {
+    "greetingDay": "Olá, {{name}}",
+    "greetingEvening": "Boa noite, {{name}}",
+    "agentConnected": "Agente v{{version}} conectado",
+    "agentDisconnected": "Agente v{{version}} desconectado",
+    "refresh": "Atualização a cada 5 segundos",
+    "serverCount_one": "{{count}} servidor",
+    "serverCount_other": "{{count}} servidores"
+  },
+  "activity": {
+    "title": "Atividade recente",
+    "empty": "Nenhuma atividade ainda.",
+    "soon": "Deploys, backups e reinicializações vão aparecer aqui: disponível em breve."
+  },
+  "projects": {
+    "title": "Seus projetos",
+    "soon": "Os projetos chegam em breve e vão aparecer aqui."
+  },
+  "noServers": {
+    "title": "Nenhum servidor ainda",
+    "hint": "Adicione um primeiro agente para acender sua fogueira.",
+    "step1": "No hub, crie o token do servidor (ele só é exibido uma vez):",
+    "step2": "No servidor, inicie o agente com esse token:",
+    "exampleName": "meu-servidor",
+    "tokenPlaceholder": "token",
+    "footer": "O servidor aparece aqui assim que o agente se conectar."
+  },
+  "metrics": {
+    "cpu": "CPU",
+    "memory": "Memória",
+    "storage": "Armazenamento",
+    "network": "Rede",
+    "cores_one": "{{count}} núcleo disponível",
+    "cores_other": "{{count}} núcleos disponíveis",
+    "ofTotal": "/ {{total}}",
+    "memoryUsed": "{{percent}} da memória em uso",
+    "diskUsed": "{{percent}} do disco em uso",
+    "netDetail": "{{rx}} de entrada · {{tx}} de saída"
+  },
+  "chart": {
+    "title": "Uso de recursos",
+    "period": "Período",
+    "series": "Série",
+    "noData": "sem dados",
+    "empty": "Ainda não há dados neste período.",
+    "ranges": {
+      "1h": "1\u00a0h",
+      "6h": "6\u00a0h",
+      "24h": "24\u00a0h",
+      "7d": "7\u00a0d"
+    }
+  },
+  "server": {
+    "selected": "Servidor exibido",
+    "host": "Host",
+    "config": "Configuração",
+    "configValue": "{{cores}} vCPU / {{memory}} RAM",
+    "uptime": "Tempo ativo",
+    "vpn": "VPN",
+    "terminal": "Terminal",
+    "terminalSoon": "Terminal (disponível em breve)"
+  },
+  "format": {
+    "uptimeDays": "{{days}}\u00a0d {{hours}}\u00a0h {{minutes}}\u00a0min",
+    "uptimeHours": "{{hours}}\u00a0h {{minutes}}\u00a0min"
+  },
+  "profile": {
+    "save": "Salvar",
+    "saved": "Salvo.",
+    "account": {
+      "title": "Conta",
+      "memberSince": "Membro desde {{date}}.",
+      "taken": "Este nome de usuário já está em uso.",
+      "invalid": "Digite um nome de usuário de 1 a 256 caracteres."
+    },
+    "preferences": {
+      "title": "Preferências de exibição",
+      "hint": "Valem em todos os seus dispositivos.",
+      "preview": "Prévia: {{value}}",
+      "timeZone": "Fuso horário",
+      "dateFormat": "Formato de data",
+      "timeFormat": "Formato de hora",
+      "browserZone": "O do navegador ({{zone}})",
+      "byLanguage": "Conforme o idioma ({{example}})",
+      "h24": "24 horas ({{example}})",
+      "h12": "12 horas ({{example}})"
+    },
+    "password": {
+      "title": "Senha",
+      "hint": "Ao alterá-la, todas as suas outras sessões são encerradas.",
+      "current": "Senha atual",
+      "new": "Nova senha",
+      "confirm": "Confirmar a nova senha",
+      "submit": "Alterar senha",
+      "changed": "Senha alterada. Suas outras sessões foram encerradas."
+    },
+    "sessions": {
+      "title": "Sessões",
+      "hint": "Dispositivos conectados à sua conta.",
+      "unknownDevice": "Dispositivo desconhecido",
+      "thisDevice": "Este dispositivo",
+      "details": "Entrou em {{created}} · ativo {{seen}} · expira em {{expires}}",
+      "signOut": "Encerrar",
+      "signOutOthers": "Encerrar todas as outras sessões"
+    },
+    "delete": {
+      "title": "Excluir conta",
+      "hint": "Exclui sua conta e encerra todas as sessões dela. Não é possível desfazer.",
+      "lastAccount": "Esta é a única conta do hub, por isso não pode ser excluída: o hub voltaria à configuração inicial, e qualquer pessoa com acesso a ele poderia assumi-lo.",
+      "confirm": "Digite {{username}} para confirmar",
+      "mismatch": "O nome de usuário não confere.",
+      "submit": "Excluir minha conta"
+    },
+    "errors": {
+      "tooMany": "Muitas senhas incorretas. Tente novamente em alguns minutos.",
+      "generic": "Algo deu errado ({{message}}).",
+      "wrongPassword": "Senha incorreta."
+    }
+  }
+}

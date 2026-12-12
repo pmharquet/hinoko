@@ -1,0 +1,232 @@
+{
+  "meta": {
+    "description": "Server and project monitoring."
+  },
+  "common": {
+    "loading": "Loading…",
+    "retry": "Try again",
+    "retrying": "Retrying…",
+    "soon": "Soon",
+    "comingSoon": "Coming soon"
+  },
+  "language": {
+    "label": "Language",
+    "browserDefault": "Browser default"
+  },
+  "nav": {
+    "overview": "Overview",
+    "projects": "Projects",
+    "servers": "Servers",
+    "deployments": "Deployments",
+    "activity": "Activity",
+    "logs": "Logs",
+    "network": "Network & domains",
+    "backups": "Backups",
+    "security": "Security",
+    "settings": "Settings",
+    "profile": "Profile"
+  },
+  "navGroups": {
+    "infrastructure": "Infrastructure"
+  },
+  "shell": {
+    "notFound": "Page not found",
+    "workspace": "Workspace",
+    "mainNav": "Main navigation",
+    "openMenu": "Open menu",
+    "closeMenu": "Close menu",
+    "notifications": "Notifications",
+    "search": "Search…",
+    "signOut": "Sign out"
+  },
+  "status": {
+    "hubUnreachable": "Hub unreachable",
+    "noServers": "No servers",
+    "allGood": "All burning bright",
+    "offline_one": "{{count}} offline",
+    "offline_other": "{{count}} offline",
+    "lastSync": "Last sync {{ago}}",
+    "online": "Online",
+    "offlineServer": "Offline",
+    "tunnelUp": "Tunnel up",
+    "tunnelDown": "Tunnel down",
+    "vpnOnly": "VPN only",
+    "vpnOn": "VPN on",
+    "hubAddress": "Hub reachable at {{address}}"
+  },
+  "hubError": {
+    "body": "Can’t reach the hinoko hub. Make sure it’s running and reachable, then try again."
+  },
+  "boot": {
+    "titleLit": "Your hearth is lit",
+    "titleWaiting": "Light your hearth",
+    "searching": "hinoko is looking for its agents…",
+    "online_one": "{{count}} server online. hinoko is keeping watch over it.",
+    "online_other": "{{count}} servers online. hinoko is keeping watch over them.",
+    "unreachable": "Can’t reach the hub right now.",
+    "noAgent": "No agent connected yet.",
+    "open": "See my hearth"
+  },
+  "palette": {
+    "label": "Command palette",
+    "inputLabel": "Search for a command",
+    "placeholder": "Type a command or search for a server…",
+    "escape": "Esc",
+    "list": "Commands",
+    "noResults": "No results for “{{query}}”",
+    "footer": "↑ ↓ to navigate · ⏎ to run",
+    "groups": {
+      "actions": "Actions",
+      "goTo": "Go to"
+    },
+    "hints": {
+      "server": "Server",
+      "page": "Page"
+    },
+    "actions": {
+      "deploy": "Deploy a project",
+      "restart": "Restart a container",
+      "ssh": "Open the SSH terminal",
+      "backup": "Run a backup"
+    }
+  },
+  "placeholder": {
+    "soon": "This section is coming soon.",
+    "selectedServer": "Selected server: {{name}}"
+  },
+  "auth": {
+    "setupTitle": "Create the admin account",
+    "signInTitle": "Sign in",
+    "setupHint": "First run: choose your credentials.",
+    "username": "Username",
+    "password": "Password",
+    "confirm": "Confirm password",
+    "minLength_one": "At least {{count}} character.",
+    "minLength_other": "At least {{count}} characters.",
+    "mismatch": "The passwords don’t match.",
+    "setupFailed": "Couldn’t create the account ({{message}}).",
+    "signInFailed": "Wrong username or password ({{message}}).",
+    "tooManyAttempts": "Too many failed attempts. Try again in a few minutes.",
+    "create": "Create account",
+    "signIn": "Sign in"
+  },
+  "overview": {
+    "greetingDay": "Hello, {{name}}",
+    "greetingEvening": "Good evening, {{name}}",
+    "agentConnected": "Agent v{{version}} connected",
+    "agentDisconnected": "Agent v{{version}} disconnected",
+    "refresh": "Refreshes every 5 seconds",
+    "serverCount_one": "{{count}} server",
+    "serverCount_other": "{{count}} servers"
+  },
+  "activity": {
+    "title": "Recent activity",
+    "empty": "No activity yet.",
+    "soon": "Deployments, backups and restarts will show up here: coming soon."
+  },
+  "projects": {
+    "title": "Your projects",
+    "soon": "Projects are coming soon: they’ll show up here."
+  },
+  "noServers": {
+    "title": "No servers yet",
+    "hint": "Add a first agent to light your hearth.",
+    "step1": "On the hub, create the server’s token (it is shown only once):",
+    "step2": "On the server, start the agent with this token:",
+    "exampleName": "my-server",
+    "tokenPlaceholder": "token",
+    "footer": "The server shows up here as soon as its agent connects."
+  },
+  "metrics": {
+    "cpu": "CPU",
+    "memory": "Memory",
+    "storage": "Storage",
+    "network": "Network",
+    "cores_one": "{{count}} core available",
+    "cores_other": "{{count}} cores available",
+    "ofTotal": "/ {{total}}",
+    "memoryUsed": "{{percent}} of memory in use",
+    "diskUsed": "{{percent}} of disk in use",
+    "netDetail": "{{rx}} in · {{tx}} out"
+  },
+  "chart": {
+    "title": "Resource usage",
+    "period": "Period",
+    "series": "Series",
+    "noData": "no data",
+    "empty": "No data for this period yet.",
+    "ranges": {
+      "1h": "1h",
+      "6h": "6h",
+      "24h": "24h",
+      "7d": "7d"
+    }
+  },
+  "server": {
+    "selected": "Server shown",
+    "host": "Host",
+    "config": "Configuration",
+    "configValue": "{{cores}} vCPU / {{memory}} RAM",
+    "uptime": "Uptime",
+    "vpn": "VPN",
+    "terminal": "Terminal",
+    "terminalSoon": "Terminal (coming soon)"
+  },
+  "format": {
+    "uptimeDays": "{{days}}d {{hours}}h {{minutes}}m",
+    "uptimeHours": "{{hours}}h {{minutes}}m"
+  },
+  "profile": {
+    "save": "Save",
+    "saved": "Saved.",
+    "account": {
+      "title": "Account",
+      "memberSince": "Member since {{date}}.",
+      "taken": "This username is already taken.",
+      "invalid": "Enter a username of 1 to 256 characters."
+    },
+    "preferences": {
+      "title": "Display preferences",
+      "hint": "They follow you on every device.",
+      "preview": "Preview: {{value}}",
+      "timeZone": "Time zone",
+      "dateFormat": "Date format",
+      "timeFormat": "Time format",
+      "browserZone": "Browser’s ({{zone}})",
+      "byLanguage": "Language default ({{example}})",
+      "h24": "24-hour ({{example}})",
+      "h12": "12-hour ({{example}})"
+    },
+    "password": {
+      "title": "Password",
+      "hint": "Changing it signs out all your other sessions.",
+      "current": "Current password",
+      "new": "New password",
+      "confirm": "Confirm the new password",
+      "submit": "Change password",
+      "changed": "Password changed. Your other sessions have been signed out."
+    },
+    "sessions": {
+      "title": "Sessions",
+      "hint": "Devices signed in to your account.",
+      "unknownDevice": "Unknown device",
+      "thisDevice": "This device",
+      "details": "Signed in {{created}} · active {{seen}} · expires {{expires}}",
+      "signOut": "Sign out",
+      "signOutOthers": "Sign out all other sessions"
+    },
+    "delete": {
+      "title": "Delete account",
+      "hint": "Deletes your account and signs out all its sessions. This can’t be undone.",
+      "lastAccount": "This is the hub’s only account, so it can’t be deleted: the hub would go back to first-run setup, and anyone who can reach it could claim it.",
+      "confirm": "Type {{username}} to confirm",
+      "mismatch": "The username doesn’t match.",
+      "submit": "Delete my account"
+    },
+    "errors": {
+      "tooMany": "Too many wrong passwords. Try again in a few minutes.",
+      "generic": "Something went wrong ({{message}}).",
+      "wrongPassword": "Wrong password."
+    }
+  }
+}

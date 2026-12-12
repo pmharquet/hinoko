@@ -1,0 +1,84 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect } from 'react'
+import { authKey, HttpError } from './auth'
+import type { LiveEvent, MetricPoint, MetricRange, ServerSummary } from './types'
+
+async function getJson<T>(path: string): Promise<T> {
+  const res = await fetch(path, { headers: { Accept: 'application/json' } })
+  if (!res.ok) throw new HttpError(`${path}: HTTP ${res.status}`, res.status)
+  return (await res.json()) as T
+}
+
+const serversKey = ['servers'] as const
+
+export function useServers() {
+  const queryClient = useQueryClient()
+  return useQuery({
+    queryKey: serversKey,
+    queryFn: async () => {
+      try {
+        return await getJson<ServerSummary[]>('/api/servers')
+      } catch (err) {
+        // Session expired: back to the login form.
+        if (err instanceof HttpError && err.status === 401) void queryClient.invalidateQueries({ queryKey: authKey })
+        throw err
+      }
+    },
+    refetchInterval: 30_000,
+  })
+}
+
+export function useMetrics(server: ServerSummary | undefined, range: MetricRange, buckets: number) {
+  return useQuery({
+    queryKey: ['metrics', server?.id, range, buckets],
+    enabled: server !== undefined,
+    queryFn: () => getJson<MetricPoint[]>(`/api/servers/${server!.id}/metrics?range=${range}&buckets=${buckets}`),
+    refetchInterval: 60_000,
+    placeholderData: (previous) => previous,
+  })
+}
+
+/** Keeps the servers cache in sync with the hub's live event stream. */
+export function useLiveUpdates(enabled: boolean) {
+  const queryClient = useQueryClient()
+
+  useEffect(() => {
+    if (!enabled) return
+    let socket: WebSocket | undefined
+    let retry: number | undefined
+    let delay = 1_000
+    let stopped = false
+
+    const connect = () => {
+      const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
+      socket = new WebSocket(`${scheme}://${location.host}/api/live`)
+      socket.onopen = () => {
+        delay = 1_000
+      }
+      socket.onmessage = (message) => {
+        const event = JSON.parse(message.data as string) as LiveEvent
+        if (event.type === 'metrics') {
+          queryClient.setQueryData<ServerSummary[]>(serversKey, (servers) =>
+            servers?.map((s) =>
+              s.id === event.server_id ? { ...s, online: true, last_seen: event.sample.ts, latest: event.sample } : s,
+            ),
+          )
+        } else {
+          void queryClient.invalidateQueries({ queryKey: serversKey })
+        }
+      }
+      socket.onclose = () => {
+        if (stopped) return
+        retry = window.setTimeout(connect, delay)
+        delay = Math.min(delay * 2, 30_000)
+      }
+    }
+
+    connect()
+    return () => {
+      stopped = true
+      window.clearTimeout(retry)
+      socket?.close()
+    }
+  }, [enabled, queryClient])
+}

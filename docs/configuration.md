@@ -1,0 +1,58 @@
+# Configuration
+
+## Environment variables
+
+Set them in `.env` (see `.env.example`); Docker Compose passes them to the containers.
+
+| Variable | Used by | Default |
+| --- | --- | --- |
+| `DATABASE_URL` | hub | required (set by the compose file) |
+| `POSTGRES_PASSWORD` | compose | `hinoko`; set a strong one before the first start |
+| `HINOKO_PORT` | compose | `8080`, the hub's published port; `127.0.0.1:8080` behind a local reverse proxy |
+| `HINOKO_BIND` | hub | `0.0.0.0:8080` |
+| `HINOKO_WEB_DIR` | hub | `web/dist` |
+| `HINOKO_SECURE_COOKIE` | hub | `false`; `true` behind HTTPS so the session cookie is `Secure` |
+| `HINOKO_TRUST_PROXY` | hub | `false`; `true` when a reverse proxy is the only way to reach the hub: the client address (used to limit failed sign-ins) is then the last `X-Forwarded-For` entry. Never with a hub reachable directly, where anyone could send that header |
+| `HINOKO_HUB_URL` | agent | required, e.g. `wss://hinoko.example.com/api/agent` |
+| `HINOKO_AGENT_TOKEN` | agent | required, the server's own token |
+| `HINOKO_SERVER_NAME` | agent | informational (the token names the server) |
+| `RUST_LOG` | hub, agent | `info` |
+
+VPN mode ([details](vpn.md)):
+
+| Variable | Used by | Default |
+| --- | --- | --- |
+| `HINOKO_VPN` | hub | `false`; set to `true` by `docker-compose.vpn.yml` |
+| `HINOKO_VPN_ENDPOINT` | hub CLI | public `host:port` written into peer configs |
+| `HINOKO_VPN_LISTEN_PORT` | hub | `51820` (UDP) |
+| `HINOKO_VPN_ADDRESS` | hub | `10.73.0.1/24`, the hub's tunnel address and the peers' subnet |
+| `HINOKO_VPN_ONLY` | hub | `false`; `true` closes connections from outside the tunnel without answering |
+| `HINOKO_VPN_ALLOW` | hub | extra CIDRs let through in VPN-only mode, comma-separated |
+| `HINOKO_VPN_LOCAL_SUBNET` | `docker-compose.vpn.yml` | `10.199.73.0/29`, network between the hub and the bundled agent |
+
+## Command line
+
+Run the hub's commands through Compose: `docker compose run --rm hub <command>`.
+
+### Tokens
+
+Each server has its own token, and the token, not the name the agent reports, identifies the server.
+
+| Command | Effect |
+| --- | --- |
+| `token create <server>` | issue the token, shown once; only its SHA-256 is stored |
+| `token list` | servers with a token, status and last use |
+| `token revoke <server>` | disconnect that agent within a few seconds |
+| `token rotate <server>` | issue a new token; the old one stops working at once |
+
+In VPN mode, `create` and `rotate` also print the server's WireGuard config, and `revoke` removes its peer; `--no-vpn` skips the tunnel (used for the bundled local agent).
+
+A server that existed before tokens keeps its history: create a token with the same name and give it to its agent.
+
+### VPN peers
+
+| Command | Effect |
+| --- | --- |
+| `vpn peer add <name>` | add a device, print its WireGuard config once (alone on stdout) |
+| `vpn peer remove <name>` | remove a device; its tunnel stops within seconds |
+| `vpn peer list` | every peer, servers included, with its address |

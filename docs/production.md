@@ -1,0 +1,182 @@
+# Running hinoko in production
+
+This guide installs hinoko on a Linux server (a VPS for instance), puts it behind HTTPS, connects other servers, and covers updates and backups. Every setting is listed in [Configuration](configuration.md).
+
+## How it fits together
+
+- **The hub machine** runs three containers with Docker Compose: Postgres, the hub (web UI, API and agent endpoint on port `8080`) and an agent that watches this machine. They restart on their own after a crash or a reboot.
+- **Every other server** runs only the agent container. The agent opens the connection to the hub (WebSocket), so monitored servers need no inbound port.
+- The hub keeps 8 days of metrics. It applies its database migrations at start, so an update is a rebuild and a restart.
+- Two ways to expose the hub, pick one:
+  - **Public HTTPS** (below): the UI and the agents reach the hub through a TLS reverse proxy on port `443`.
+  - **VPN only** ([VPN mode](#vpn-mode)): the hub is reachable only through its WireGuard tunnel; only a UDP port is open.
+
+## Requirements
+
+- A Linux server with Docker Engine and the Compose plugin (`docker compose version`). The first `--build` compiles the hub from source, which takes several minutes on a small server.
+- For public HTTPS: a domain name pointing to the server (e.g. `hinoko.example.com`).
+- For VPN mode: a kernel with WireGuard (5.6 or later, the case of current distributions).
+
+## Install
+
+There is no release yet: install from the `dev` branch.
+
+```sh
+git clone https://github.com/pmharquet/hinoko.git
+cd hinoko
+git checkout dev
+cp .env.example .env
+```
+
+Edit `.env`:
+
+| Setting | Value in production |
+| --- | --- |
+| `POSTGRES_PASSWORD` | a long random password, e.g. the output of `openssl rand -hex 24`; set it before the first start, the database is created with it |
+| `HINOKO_SECURE_COOKIE` | `true` behind HTTPS, so the session cookie is only sent over TLS |
+| `HINOKO_PORT` | `127.0.0.1:8080`: only the reverse proxy on this machine reaches the hub |
+| `HINOKO_TRUST_PROXY` | `true` behind the reverse proxy, so failed sign-ins are limited per visitor rather than all counted as the proxy's; leave `false` for VPN only |
+| `HINOKO_SERVER_NAME` | informational name of this machine's agent |
+
+Start the database and the hub, issue the token of this machine's agent, then start everything:
+
+```sh
+docker compose up -d --build db hub
+docker compose run --rm hub token create local   # prints the token once
+# put it in .env as HINOKO_AGENT_TOKEN, then:
+docker compose up -d
+docker compose ps                                   # db, hub and agent: running
+```
+
+## HTTPS with a reverse proxy
+
+Any reverse proxy that forwards WebSockets works. With [Caddy](https://caddyserver.com/docs/install), which gets and renews the certificate on its own, the whole configuration (`/etc/caddy/Caddyfile`) is:
+
+```
+hinoko.example.com {
+	reverse_proxy 127.0.0.1:8080
+}
+```
+
+Caddy sends the visitor's address in `X-Forwarded-For`, which the hub reads with `HINOKO_TRUST_PROXY=true`: after 10 failed sign-ins in 15 minutes, an address gets `429 Too Many Requests` until the window ends.
+
+Then `systemctl reload caddy` and open `https://hinoko.example.com`. On the first visit the UI asks you to create the admin account; this is only possible while no account exists, so do it right away.
+
+## Firewall
+
+Only open what the chosen setup needs (with `ufw` for instance):
+
+| Port | When |
+| --- | --- |
+| `22/tcp` | SSH, to administer the server |
+| `80/tcp`, `443/tcp` | public HTTPS (`80` is used by Caddy to get the certificate) |
+| `51820/udp` | VPN mode (or `HINOKO_VPN_LISTEN_PORT`) |
+
+Never open `8080`: with `HINOKO_PORT=127.0.0.1:8080` it only listens on the machine itself. Note that Docker publishes ports through its own iptables rules, which `ufw` does not filter: binding the port to `127.0.0.1` is what keeps it private.
+
+## Add a server
+
+On the hub, issue that server's token (the name is the one shown in the UI):
+
+```sh
+docker compose run --rm hub token create web-02
+```
+
+On the server to monitor, Docker is enough: build the agent image straight from the repository (no clone needed), then run it with the token. Use `wss://` and your domain with public HTTPS:
+
+```sh
+docker build --target agent -t hinoko-agent https://github.com/pmharquet/hinoko.git#dev
+docker run -d --name hinoko-agent --restart unless-stopped --pid host \
+  -e HINOKO_HUB_URL=wss://hinoko.example.com/api/agent \
+  -e HINOKO_AGENT_TOKEN=<token> \
+  hinoko-agent
+```
+
+The server appears in the UI within seconds. `token list`, `token revoke <server>` and `token rotate <server>` manage the tokens (see [Configuration](configuration.md#tokens)).
+
+## VPN mode
+
+With VPN mode the hub runs a WireGuard interface; servers and your own devices reach it through the tunnel, and with `HINOKO_VPN_ONLY=true` the hub silently drops every connection from outside it. [VPN mode](vpn.md) explains how it works; in short:
+
+1. In `.env`: `HINOKO_VPN_ENDPOINT=hinoko.example.com:51820` (the public address of the UDP port) and, for VPN only, `HINOKO_VPN_ONLY=true`. Keep `HINOKO_PORT=127.0.0.1:8080`. VPN only and the reverse proxy do not mix (the proxy's connections do not come through the tunnel): in that setup, skip Caddy and close `80`/`443`.
+2. Every command now takes the VPN compose file too. To save typing, put it in `.env`: `COMPOSE_FILE=docker-compose.yml:docker-compose.vpn.yml`, then plain `docker compose …` uses both files.
+3. Restart with `docker compose up -d --build`. This machine's agent reaches the hub over an internal Docker network, not the tunnel: re-issue its token with `docker compose run --rm hub token rotate local --no-vpn` and put it in `.env`.
+
+### Getting the WireGuard configs
+
+Each config is printed **once** and holds the peer's private key, which the hub does not keep. Move it to its device, import it, then delete the copy.
+
+**A server.** `token create` prints the token and, below it, the server's config:
+
+```sh
+docker compose run --rm hub token create web-02
+```
+
+On that server, save the block from `[Interface]` to `PersistentKeepalive = 25` as `/etc/wireguard/hinoko.conf`, then:
+
+```sh
+apt install wireguard-tools        # or your distribution's package
+chmod 600 /etc/wireguard/hinoko.conf
+systemctl enable --now wg-quick@hinoko
+wg show hinoko                     # "latest handshake" within a few seconds
+```
+
+Run the agent as in [Add a server](#add-a-server), with `HINOKO_HUB_URL=ws://10.73.0.1:8080/api/agent` (the hub's tunnel address; WireGuard already encrypts the traffic).
+
+**A laptop.** The command writes only the config to its output, so redirect it to a file (`-T` keeps the explanations out of it):
+
+```sh
+docker compose run --rm -T hub vpn peer add laptop > laptop.conf
+```
+
+Copy it to the laptop (`scp server:hinoko/laptop.conf .`), delete it from the server, then in the WireGuard app (Windows, macOS) choose *Import tunnel(s) from file* and *Activate*; on Linux, `wg-quick up ./laptop.conf`. Open `http://10.73.0.1:8080`.
+
+**A phone.** Show the config as a QR code in the terminal and scan it from the WireGuard app (*+*, *Scan from QR code*):
+
+```sh
+docker compose run --rm -T hub vpn peer add phone > phone.conf
+qrencode -t ansiutf8 < phone.conf  # package qrencode
+rm phone.conf
+```
+
+**A lost config** cannot be shown again. For a device, `vpn peer remove <name>` then `vpn peer add <name>`; for a server, `token rotate <server>` issues a new token and a new config. `vpn peer list` shows every peer with its address.
+
+## Update
+
+On the hub machine (with `COMPOSE_FILE` set in VPN mode):
+
+```sh
+git pull
+docker compose up -d --build
+docker compose logs --tail 20 hub   # "hub listening"
+```
+
+Migrations run at start. Then update the agents on the other servers by rebuilding their image and recreating the container with the same settings:
+
+```sh
+docker build --target agent -t hinoko-agent https://github.com/pmharquet/hinoko.git#dev
+docker rm -f hinoko-agent
+docker run -d --name hinoko-agent ...   # same command as when adding the server
+```
+
+## Back up and restore
+
+Everything the hub knows lives in Postgres: accounts, tokens, metrics and, in VPN mode, the hub's WireGuard private key. Treat backups as secrets.
+
+```sh
+# back up (from the hinoko directory; add it to cron for a daily copy)
+docker compose exec -T db pg_dump -U hinoko -Fc hinoko > hinoko-$(date +%F).dump
+
+# restore into a running stack (replaces the current data)
+docker compose stop hub agent
+docker compose exec -T db pg_restore -U hinoko -d hinoko --clean --if-exists < hinoko-2026-01-31.dump
+docker compose start hub agent
+```
+
+To move to a new machine: install as above with the same `POSTGRES_PASSWORD`, start only `db`, restore the dump, then start everything. Keep the same `HINOKO_VPN_ENDPOINT` (or update it, then rotate the configs) so the VPN peers keep working.
+
+## Troubleshooting
+
+- **The hub restarts in a loop**: `docker compose logs hub`. "migration … was previously applied but is missing" means the running image is older than the database: rebuild it with `docker compose up -d --build`.
+- **An agent does not show up**: `docker logs hinoko-agent` on that server. A rejected token means it was revoked or rotated; "cannot reach hub" means a wrong `HINOKO_HUB_URL` or, in VPN mode, a tunnel that is down (`wg show hinoko`).
+- **The UI is unreachable in VPN-only mode**: that is expected outside the tunnel (the connection is closed without an answer). Activate the device's tunnel and use `http://10.73.0.1:8080`.
