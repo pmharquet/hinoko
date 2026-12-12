@@ -173,6 +173,9 @@
       "domain_down": "ドメインが停止",
       "domain_up": "ドメインが復旧",
       "domain_cert_expiring": "証明書の期限が間近",
+      "domain_added": "ドメインを追加",
+      "domain_removed": "ドメインを削除",
+      "domain_port_changed": "ドメインのポートを変更",
       "terminal_opened": "ターミナルを起動",
       "container_started": "コンテナを起動",
       "container_stopped": "コンテナを停止",
@@ -187,7 +190,10 @@
       "target": "{{target}} へ",
       "trackBranch": "ブランチを追跡",
       "trackRelease": "リリース {{pattern}} を追跡",
-      "restarts_other": "再起動 {{count}} 回"
+      "restarts_other": "再起動 {{count}} 回",
+      "port": "ポート {{port}}",
+      "noPort": "ポートなし",
+      "portChange": "{{domain}} · {{from}} → {{to}}"
     }
   },
   "projects": {
@@ -482,6 +488,7 @@
     "invalid_domain": "example.com のような公開ドメイン名を入力してください。https:// やパスは付けません。",
     "domain_taken": "このドメインはすでにプロジェクトで使われています。",
     "too_many_domains": "1 つのプロジェクトに追加できるドメインは最大 20 件です。",
+    "invalid_port": "1〜65535 のポートを入力してください。",
     "no_docker": "このサーバーでは Docker を利用できません。",
     "docker_failed": "Docker に拒否されました：{{detail}}",
     "container_not_found": "このコンテナは存在しません（または削除されました）。",
@@ -670,15 +677,15 @@
     "request_failed": "サイトの応答を読み取れませんでした。",
     "server_error": "サイトがサーバーエラー（5xx）を返しました。",
     "not_pointing_to_server": "この名前はプロジェクトのサーバー以外を指しています。",
-    "cert_expiring": "証明書の有効期限まで 14 日を切っています。"
+    "cert_expiring": "証明書の有効期限まで 14 日を切っています。",
+    "port_not_listening": "サーバーのポート {{port}} で待ち受けているものがありません。",
+    "port_other_project": "ポート {{port}} は、プロジェクト <a>{{project}}</a> のコンテナ <b>{{container}}</b> が公開しています。"
   },
   "domains": {
     "title": "ドメイン",
     "none": "ドメインはまだありません。このプロジェクトにアクセスするアドレスを追加してください。",
-    "hostname": "ドメイン名",
-    "placeholder": "example.com",
     "add": "追加",
-    "adding": "確認中…",
+    "adding": "追加中…",
     "primary": "プライマリ",
     "makePrimary": "プライマリにする",
     "makePrimaryNamed": "{{name}} をプライマリドメインにする",
@@ -702,7 +709,53 @@
     "pointsUnknown": "サーバーのアドレス不明",
     "http": "HTTP {{code}} · {{ms}} ms",
     "noAnswer": "応答なし",
-    "certDetail": "{{issuer}}、{{date}} まで"
+    "certDetail": "{{issuer}}、{{date}} まで",
+    "factProbe": "確認に使った名前",
+    "probeHint": "ワイルドカード配下のランダムな名前（確認のたびに変わります）。",
+    "factContainer": "コンテナ",
+    "containerHint": "サーバーのポート {{port}} を公開しています。"
+  },
+  "domainAdd": {
+    "label": "ドメイン名",
+    "placeholder": "example.com, www.example.com\n*.example.com",
+    "hint": "複数の名前はカンマ、スペース、改行で区切ります。*.example.com は example.com の 1 階層下のすべての名前に一致しますが、example.com 自体は含みません。",
+    "refused_other": "何も追加されていません。{{count}} 件の名前が拒否されました。",
+    "reason": {
+      "invalid": "公開ドメイン名ではありません。https://、パス、ポートは付けません。",
+      "wildcardMisplaced": "* は先頭に単独で置きます（例：*.example.com）。",
+      "wildcardTooBroad": "範囲が広すぎます。ワイルドカードは .com や .co.uk の直下ではなく、自分のドメインの下に置いてください。",
+      "taken": "{{project}} で使用中です。",
+      "tooMany": "1 つのプロジェクトに追加できる 20 件を超えています。"
+    },
+    "thisProject": "このプロジェクト",
+    "anotherProject": "別のプロジェクト"
+  },
+  "domainPort": {
+    "label": "ポート",
+    "optional": "ポート（任意）",
+    "placeholder": "例：8080",
+    "invalid": "1〜65535 のポートを入力してください。",
+    "suggested": "プロジェクトの公開ポート：",
+    "suggestion": "{{port}} · {{containers}}",
+    "forAll": "これらの名前の転送先となるサーバーのポートです。リスト全体に適用されます。",
+    "value": "ポート {{port}}",
+    "none": "ポートなし",
+    "edit": "ポートを変更",
+    "editNamed": "{{name}} のポートを変更",
+    "title": "ドメインのポート",
+    "body": "<b>{{name}}</b> の転送先となるサーバーのポート、つまりこのドメインを入口とするサービスです。複数のドメインで 1 つのポートを共有できます。",
+    "save": "保存",
+    "clear": "ポートを削除"
+  },
+  "domainOverlap": {
+    "onName": "<b>{{name}}</b>（<a>{{project}}</a>、{{port}}）もこの名前に一致します。完全一致の名前が優先されます。",
+    "onWildcard": "<b>{{name}}</b>（<a>{{project}}</a>、{{port}}）もこのワイルドカードに含まれます。その完全一致の名前が優先されます。",
+    "redundant": "同じプロジェクトとポートの <b>{{name}}</b> にすでに含まれています。この名前は追加しても効果がありません。",
+    "portShared": "<a>{{project}}</a> もこのサーバーのポート {{port}} を使っています（<b>{{name}}</b>）。1 つのポートは 1 つのプロジェクト専用の入口です。",
+    "sameProject": "同じプロジェクト",
+    "otherProject": "別のプロジェクト",
+    "port": "ポート {{port}}",
+    "noPort": "ポートなし"
   },
   "network": {
     "noDomains": "ドメインはまだありません。プロジェクトのページから追加してください。",

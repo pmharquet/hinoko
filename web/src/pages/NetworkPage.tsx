@@ -7,7 +7,7 @@ import { HubError } from '../components/HubError'
 import { Panel } from '../components/Panel'
 import { Rise } from '../components/Rise'
 import { StatusPill } from '../components/StatusPill'
-import { DomainFacts, DomainProblems } from '../domains/DomainFacts'
+import { DomainFacts, DomainName, DomainOverlaps, DomainProblems } from '../domains/DomainFacts'
 import { byUrgency, domainTone } from '../lib/domains'
 import { useFormat } from '../lib/format'
 import { useNow } from '../lib/useNow'
@@ -49,17 +49,11 @@ export function NetworkPage() {
                 return (
                   <li key={d.id} className="flex flex-col gap-2 border-t border-line px-5 py-[13px] first:border-t-0">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                      <a
-                        href={`https://${d.hostname}`}
-                        target="_blank"
-                        rel="noreferrer noopener"
-                        className="min-w-0 truncate font-mono text-[13px] font-medium hover:text-braise"
-                      >
-                        {d.hostname}
-                      </a>
+                      <DomainName hostname={d.hostname} />
                       <StatusPill tone={domainTone(d.status)} flame>
                         {t(`domainStatus.${d.status}`)}
                       </StatusPill>
+                      {d.port !== null && <span className="font-mono text-[11px] text-muted">{t('domainPort.value', { port: d.port })}</span>}
                       <span className="flex-1" />
                       {project && (
                         <Link to="/projets/$projectId" params={{ projectId: project.id }} className="truncate text-[11.5px] text-muted hover:text-braise">
@@ -74,6 +68,7 @@ export function NetworkPage() {
                     </div>
                     <DomainFacts domain={d} />
                     <DomainProblems domain={d} />
+                    <DomainOverlaps domain={d} />
                   </li>
                 )
               })}

@@ -14,6 +14,7 @@ clap = { version = "4.6.10", features = ["derive", "env"] }
 futures-util = "0.3.34"
 getrandom = "0.4.4"
 hinoko-protocol = { version = "0.1.0", path = "../protocol" }
+psl = "2.1"
 rand = "0.9"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1.0.230", features = ["derive"] }

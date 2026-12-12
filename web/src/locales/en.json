@@ -178,6 +178,9 @@
       "domain_down": "Domain down",
       "domain_up": "Domain back up",
       "domain_cert_expiring": "Certificate expiring",
+      "domain_added": "Domain added",
+      "domain_removed": "Domain removed",
+      "domain_port_changed": "Domain port changed",
       "terminal_opened": "Terminal opened",
       "container_started": "Container started",
       "container_stopped": "Container stopped",
@@ -193,7 +196,10 @@
       "trackBranch": "follows the branch",
       "trackRelease": "follows releases {{pattern}}",
       "restarts_one": "{{count}} restart",
-      "restarts_other": "{{count}} restarts"
+      "restarts_other": "{{count}} restarts",
+      "port": "port {{port}}",
+      "noPort": "no port",
+      "portChange": "{{domain}} · {{from}} → {{to}}"
     }
   },
   "projects": {
@@ -491,6 +497,7 @@
     "invalid_domain": "Enter a public domain name such as example.com, without https:// or a path.",
     "domain_taken": "This domain is already used by a project.",
     "too_many_domains": "A project can have up to 20 domains.",
+    "invalid_port": "Enter a port from 1 to 65535.",
     "no_docker": "Docker isn’t available on this server.",
     "docker_failed": "Docker refused: {{detail}}",
     "container_not_found": "This container doesn’t exist (anymore).",
@@ -686,15 +693,15 @@
     "request_failed": "The site’s answer couldn’t be read.",
     "server_error": "The site answered with a server error (5xx).",
     "not_pointing_to_server": "The name points somewhere other than the project’s server.",
-    "cert_expiring": "The certificate expires within 14 days."
+    "cert_expiring": "The certificate expires within 14 days.",
+    "port_not_listening": "Nothing listens on port {{port}} on the server.",
+    "port_other_project": "Port {{port}} is published by <b>{{container}}</b>, a container of the project <a>{{project}}</a>."
   },
   "domains": {
     "title": "Domains",
     "none": "No domain yet. Add the address this project is reached at.",
-    "hostname": "Domain name",
-    "placeholder": "example.com",
     "add": "Add",
-    "adding": "Checking…",
+    "adding": "Adding…",
     "primary": "Primary",
     "makePrimary": "Make primary",
     "makePrimaryNamed": "Make {{name}} the primary domain",
@@ -718,7 +725,54 @@
     "pointsUnknown": "Server address unknown",
     "http": "HTTP {{code}} · {{ms}} ms",
     "noAnswer": "No answer",
-    "certDetail": "{{issuer}}, until {{date}}"
+    "certDetail": "{{issuer}}, until {{date}}",
+    "factProbe": "Checked as",
+    "probeHint": "A random name under the wildcard, new at each check.",
+    "factContainer": "Container",
+    "containerHint": "Publishes port {{port}} on the server."
+  },
+  "domainAdd": {
+    "label": "Domain names",
+    "placeholder": "example.com, www.example.com\n*.example.com",
+    "hint": "Separate names with commas, spaces or new lines. *.example.com covers every name one level below example.com, not example.com itself.",
+    "refused_one": "Nothing was added: {{count}} name was refused.",
+    "refused_other": "Nothing was added: {{count}} names were refused.",
+    "reason": {
+      "invalid": "Not a public domain name: no https://, path or port.",
+      "wildcardMisplaced": "A * only goes alone at the start, as in *.example.com.",
+      "wildcardTooBroad": "Too broad: a wildcard goes under your own domain, not right under .com or .co.uk.",
+      "taken": "Already used by {{project}}.",
+      "tooMany": "Over the limit of 20 domains per project."
+    },
+    "thisProject": "this project",
+    "anotherProject": "another project"
+  },
+  "domainPort": {
+    "label": "Port",
+    "optional": "Port (optional)",
+    "placeholder": "e.g. 8080",
+    "invalid": "Enter a port from 1 to 65535.",
+    "suggested": "Published by the project:",
+    "suggestion": "{{port}} · {{containers}}",
+    "forAll": "The server port these names lead to; applies to the whole list.",
+    "value": "port {{port}}",
+    "none": "No port",
+    "edit": "Change the port",
+    "editNamed": "Change the port of {{name}}",
+    "title": "Domain port",
+    "body": "The server port <b>{{name}}</b> leads to: the service it’s the entry point of. Several domains can share a port.",
+    "save": "Save",
+    "clear": "Remove the port"
+  },
+  "domainOverlap": {
+    "onName": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) also covers this name: the exact name takes precedence.",
+    "onWildcard": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) is also covered by this wildcard: that exact name takes precedence.",
+    "redundant": "Already covered by <b>{{name}}</b>, with the same project and port: this name adds nothing.",
+    "portShared": "<a>{{project}}</a> also leads to port {{port}} of this server (<b>{{name}}</b>): a port is the entry point of one project only.",
+    "sameProject": "same project",
+    "otherProject": "another project",
+    "port": "port {{port}}",
+    "noPort": "no port"
   },
   "network": {
     "noDomains": "No domain yet. Add them from a project’s page.",

@@ -151,7 +151,7 @@ export function ProjectPage({
       )}
 
       <Rise index={6}>
-        <DomainsPanel project={project} />
+        <DomainsPanel project={project} server={server} />
       </Rise>
 
       {project.state !== 'cloning' && (

@@ -178,6 +178,9 @@
       "domain_down": "Domaine hors service",
       "domain_up": "Domaine de nouveau joignable",
       "domain_cert_expiring": "Certificat bientôt expiré",
+      "domain_added": "Domaine ajouté",
+      "domain_removed": "Domaine retiré",
+      "domain_port_changed": "Port du domaine modifié",
       "terminal_opened": "Terminal ouvert",
       "container_started": "Conteneur démarré",
       "container_stopped": "Conteneur arrêté",
@@ -193,7 +196,10 @@
       "trackBranch": "suit la branche",
       "trackRelease": "suit les versions {{pattern}}",
       "restarts_one": "{{count}} redémarrage",
-      "restarts_other": "{{count}} redémarrages"
+      "restarts_other": "{{count}} redémarrages",
+      "port": "port {{port}}",
+      "noPort": "aucun port",
+      "portChange": "{{domain}} · {{from}} → {{to}}"
     }
   },
   "projects": {
@@ -491,6 +497,7 @@
     "invalid_domain": "Saisis un nom de domaine public comme exemple.fr, sans https:// ni chemin.",
     "domain_taken": "Ce domaine est déjà utilisé par un projet.",
     "too_many_domains": "Un projet peut avoir 20 domaines au maximum.",
+    "invalid_port": "Saisis un port entre 1 et 65535.",
     "no_docker": "Docker n’est pas disponible sur ce serveur.",
     "docker_failed": "Docker a refusé\u00a0: {{detail}}",
     "container_not_found": "Ce conteneur n’existe pas (ou plus).",
@@ -686,15 +693,15 @@
     "request_failed": "La réponse du site n’a pas pu être lue.",
     "server_error": "Le site a répondu par une erreur serveur (5xx).",
     "not_pointing_to_server": "Le nom pointe ailleurs que vers le serveur du projet.",
-    "cert_expiring": "Le certificat expire dans moins de 14 jours."
+    "cert_expiring": "Le certificat expire dans moins de 14 jours.",
+    "port_not_listening": "Rien n’écoute sur le port {{port}} du serveur.",
+    "port_other_project": "Le port {{port}} est publié par <b>{{container}}</b>, un conteneur du projet <a>{{project}}</a>."
   },
   "domains": {
     "title": "Domaines",
     "none": "Aucun domaine pour l’instant. Ajoute l’adresse à laquelle ce projet est joignable.",
-    "hostname": "Nom de domaine",
-    "placeholder": "exemple.fr",
     "add": "Ajouter",
-    "adding": "Vérification…",
+    "adding": "Ajout…",
     "primary": "Principal",
     "makePrimary": "Définir comme principal",
     "makePrimaryNamed": "Définir {{name}} comme domaine principal",
@@ -718,7 +725,54 @@
     "pointsUnknown": "Adresse du serveur inconnue",
     "http": "HTTP {{code}} · {{ms}} ms",
     "noAnswer": "Aucune réponse",
-    "certDetail": "{{issuer}}, jusqu’au {{date}}"
+    "certDetail": "{{issuer}}, jusqu’au {{date}}",
+    "factProbe": "Vérifié via",
+    "probeHint": "Un nom au hasard sous le joker, nouveau à chaque vérification.",
+    "factContainer": "Conteneur",
+    "containerHint": "Publie le port {{port}} sur le serveur."
+  },
+  "domainAdd": {
+    "label": "Noms de domaine",
+    "placeholder": "exemple.fr, www.exemple.fr\n*.exemple.fr",
+    "hint": "Sépare les noms par des virgules, des espaces ou des retours à la ligne. *.exemple.fr couvre tous les noms juste sous exemple.fr, mais pas exemple.fr lui-même.",
+    "refused_one": "Rien n’a été ajouté\u00a0: {{count}} nom a été refusé.",
+    "refused_other": "Rien n’a été ajouté\u00a0: {{count}} noms ont été refusés.",
+    "reason": {
+      "invalid": "Ce n’est pas un nom de domaine public\u00a0: ni https://, ni chemin, ni port.",
+      "wildcardMisplaced": "Un * se place seul, en tête, comme dans *.exemple.fr.",
+      "wildcardTooBroad": "Trop large\u00a0: un joker se place sous ton propre domaine, pas directement sous .fr ou .co.uk.",
+      "taken": "Déjà utilisé par {{project}}.",
+      "tooMany": "Au-delà de la limite de 20 domaines par projet."
+    },
+    "thisProject": "ce projet",
+    "anotherProject": "un autre projet"
+  },
+  "domainPort": {
+    "label": "Port",
+    "optional": "Port (facultatif)",
+    "placeholder": "ex. 8080",
+    "invalid": "Saisis un port entre 1 et 65535.",
+    "suggested": "Publiés par le projet\u00a0:",
+    "suggestion": "{{port}} · {{containers}}",
+    "forAll": "Le port du serveur vers lequel mènent ces noms, pour toute la liste.",
+    "value": "port {{port}}",
+    "none": "Aucun port",
+    "edit": "Changer le port",
+    "editNamed": "Changer le port de {{name}}",
+    "title": "Port du domaine",
+    "body": "Le port du serveur vers lequel mène <b>{{name}}</b>\u00a0: le service dont il est le point d’entrée. Plusieurs domaines peuvent partager un port.",
+    "save": "Enregistrer",
+    "clear": "Retirer le port"
+  },
+  "domainOverlap": {
+    "onName": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) couvre aussi ce nom\u00a0: le nom exact l’emporte.",
+    "onWildcard": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) est aussi couvert par ce joker\u00a0: ce nom exact l’emporte.",
+    "redundant": "Déjà couvert par <b>{{name}}</b>, avec le même projet et le même port\u00a0: ce nom n’apporte rien.",
+    "portShared": "<a>{{project}}</a> mène aussi au port {{port}} de ce serveur (<b>{{name}}</b>)\u00a0: un port ne sert d’entrée qu’à un seul projet.",
+    "sameProject": "même projet",
+    "otherProject": "autre projet",
+    "port": "port {{port}}",
+    "noPort": "aucun port"
   },
   "network": {
     "noDomains": "Aucun domaine pour l’instant. Ajoute-les depuis la page d’un projet.",

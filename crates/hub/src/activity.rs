@@ -541,6 +541,9 @@ mod tests {
             ActivityKind::DomainDown,
             ActivityKind::DomainUp,
             ActivityKind::DomainCertExpiring,
+            ActivityKind::DomainAdded,
+            ActivityKind::DomainRemoved,
+            ActivityKind::DomainPortChanged,
         ] {
             assert_eq!(parse_kind(kind.as_str()), Some(kind));
         }
