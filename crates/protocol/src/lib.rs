@@ -71,6 +71,8 @@ pub enum AgentMessage {
     Projects {
         projects: Vec<ProjectReport>,
     },
+    /// The server's addresses and listening ports, sent on connect and when they change.
+    Network(NetworkFacts),
     /// Output of a running deployment's commands, in arrival order.
     DeployLog {
         deployment: Uuid,
@@ -630,6 +632,14 @@ pub enum LiveEvent {
         project_id: Uuid,
         text: String,
     },
+    /// A project's domain was added, changed or checked.
+    DomainUpdated {
+        domain: DomainSummary,
+    },
+    DomainRemoved {
+        domain_id: Uuid,
+        project_id: Uuid,
+    },
 }
 
 /// The signed-in user, as shown by the web UI.
@@ -831,6 +841,154 @@ pub struct VpnStatus {
     pub vpn_only: bool,
     /// The hub's address inside the tunnel, when enabled.
     pub hub_address: Option<String>,
+}
+
+/// A server's network, as its agent sees the host.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct NetworkFacts {
+    pub interfaces: Vec<NetInterface>,
+    /// Listening TCP sockets and bound UDP sockets, by protocol then port.
+    pub listening: Vec<ListeningPort>,
+}
+
+/// A network interface of the host and its addresses (loopback and link-local left out).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct NetInterface {
+    pub name: String,
+    pub addresses: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum TransportProtocol {
+    Tcp,
+    Udp,
+}
+
+/// A socket the host listens on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ListeningPort {
+    pub protocol: TransportProtocol,
+    /// The address it is bound to (`0.0.0.0`, `::`, `127.0.0.1`...).
+    pub address: String,
+    pub port: u16,
+    /// The program holding the socket, when it could be found.
+    pub process: Option<String>,
+    pub pid: Option<u32>,
+}
+
+/// What the hub knows about a server's network.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ServerNetwork {
+    pub server_id: Uuid,
+    /// When the agent reported it.
+    pub updated_at: DateTime<Utc>,
+    pub facts: NetworkFacts,
+}
+
+/// Body of `POST /api/projects/{id}/domains`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct NewDomain {
+    pub hostname: String,
+}
+
+/// A domain of a project and the result of its last check.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DomainSummary {
+    pub id: Uuid,
+    pub project_id: Uuid,
+    pub hostname: String,
+    /// The domain shown under the project's name.
+    pub primary: bool,
+    pub created_at: DateTime<Utc>,
+    pub status: DomainStatus,
+    /// What is wrong, when `status` is not ok.
+    pub problems: Vec<DomainProblem>,
+    pub check: Option<DomainCheck>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum DomainStatus {
+    /// Not checked yet.
+    Pending,
+    Ok,
+    /// Reachable, but needs a look: certificate expiring soon, DNS not pointing to the server.
+    Attention,
+    Down,
+}
+
+/// Why a domain is not simply ok.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum DomainProblem {
+    /// Down: the name has no address.
+    DnsNotFound,
+    DnsTimeout,
+    DnsFailed,
+    ConnectFailed,
+    ConnectTimeout,
+    /// Down: the TLS handshake failed.
+    TlsFailed,
+    /// Down: the certificate is expired, for another name or not trusted.
+    CertInvalid,
+    RequestTimeout,
+    RequestFailed,
+    /// Down: the site answered with a 5xx status.
+    ServerError,
+    /// Attention: the name points somewhere else than the project's server.
+    NotPointingToServer,
+    /// Attention: the certificate expires within 14 days.
+    CertExpiring,
+}
+
+/// What one check of a domain found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DomainCheck {
+    pub checked_at: DateTime<Utc>,
+    /// The A and AAAA records.
+    pub addresses: Vec<String>,
+    /// Whether one of them is an address of the project's server; unknown when the server's addresses are.
+    pub points_to_server: Option<bool>,
+    /// Why the name could not be resolved.
+    pub dns_error: Option<DomainProblem>,
+    /// The HTTPS request; absent when the name has no address.
+    pub https: Option<HttpsCheck>,
+    pub certificate: Option<CertificateInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct HttpsCheck {
+    /// The HTTP status of `GET /`, not followed through redirects.
+    pub status: Option<u16>,
+    /// Why there is no status.
+    pub error: Option<DomainProblem>,
+    /// From connecting to the first byte of the answer.
+    pub latency_ms: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct CertificateInfo {
+    /// Who issued it (organization, else common name).
+    pub issuer: String,
+    pub not_before: DateTime<Utc>,
+    pub not_after: DateTime<Utc>,
+    /// Trusted, matching the name and not expired.
+    pub valid: bool,
+    /// What the verification said when it is not valid.
+    pub error: Option<String>,
 }
 
 #[cfg(test)]
