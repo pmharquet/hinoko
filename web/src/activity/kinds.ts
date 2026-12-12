@@ -1,6 +1,6 @@
-import { ArchiveRestore, CheckCircle2, CircleAlert, Database, Globe, FolderMinus, FolderPlus, GitBranch, LogOut, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCw, Route, ServerCog, ShieldAlert, Square, SquareTerminal, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
+import { ArchiveRestore, CheckCircle2, CircleAlert, Database, Globe, FolderMinus, FolderPlus, GitBranch, LogOut, Network, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCw, Route, ServerCog, ShieldAlert, Square, SquareTerminal, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
 import type { TFunction } from 'i18next'
-import type { ActivityEntry, ActivityKind, BackupError } from '../api/types'
+import type { ActivityEntry, ActivityKind, BackupError, ProxyError } from '../api/types'
 import i18n from '../i18n'
 import { formatBytes } from '../lib/format'
 import type { Tone } from '../lib/tones'
@@ -18,6 +18,13 @@ const backupError = (entry: ActivityEntry, t: TFunction) => (entry.details.error
 
 /** A domain's port in an entry: `port 8080`, or none. */
 const port = (value: string | undefined, t: TFunction) => (value ? t('activity.detail.port', { port: value }) : t('activity.detail.noPort'))
+
+/** Why the reverse proxy failed, from its `error` and `message`. */
+const proxyError = (entry: ActivityEntry, t: TFunction) => {
+  const { error, message } = entry.details
+  if (message) return message
+  return error ? t(`proxy.errorKind.${error as ProxyError['kind']}`) : undefined
+}
 
 const change = (entry: ActivityEntry) => {
   const { from, to } = entry.details
@@ -85,6 +92,9 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
   backup_failed: { icon: CircleAlert, tone: 'panne', detail: backupError },
   backup_restored: { icon: ArchiveRestore, tone: 'ok' },
   backup_restore_failed: { icon: CircleAlert, tone: 'panne', detail: backupError },
+  proxy_enabled: { icon: Network, tone: 'ok' },
+  proxy_disabled: { icon: Network, tone: 'veille' },
+  proxy_failed: { icon: CircleAlert, tone: 'panne', detail: proxyError },
 }
 
 /** Kinds in the order the filter lists them. */

@@ -17,5 +17,7 @@ export const ICON_BUTTON = `${BUTTON_BASE} grid size-7 place-items-center`
 export const CHIP = `${BUTTON_BASE} px-2 py-[3px] text-[11px] aria-pressed:border-braise aria-pressed:text-braise`
 /** A shell command or a config file, shown as is. */
 export const CODE = 'block overflow-x-auto rounded-md border border-line bg-bg px-3 py-2 font-mono text-[11.5px] whitespace-pre text-fg'
+/** The confirmation of a dialog, sized like `SECONDARY` beside it. */
+export const CONFIRM = 'rounded-md bg-braise px-3 py-[6px] text-[12px] font-medium text-bg transition-opacity disabled:cursor-default disabled:opacity-50'
 /** A destructive confirmation. */
 export const DANGER = 'rounded-md bg-panne px-3 py-[6px] text-[12px] font-medium text-bg disabled:cursor-default disabled:opacity-50'

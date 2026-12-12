@@ -13,6 +13,7 @@ import { ResourceChart } from '../overview/ResourceChart'
 import { ServerCard } from '../overview/ServerCard'
 import { AddProjectDialog } from '../projects/AddProjectDialog'
 import { AddProjectButton, NoProjects, ProjectGrid } from '../projects/ProjectGrid'
+import { ProxyPanel } from '../proxy/ProxyPanel'
 import { ServerMenu } from '../servers/ServerMenu'
 
 export function ServerPage({ id }: { id: string }) {
@@ -76,6 +77,9 @@ export function ServerPage({ id }: { id: string }) {
         )}
       </Rise>
       <Rise index={5}>
+        <ProxyPanel server={server} />
+      </Rise>
+      <Rise index={6}>
         <ServerContainers server={server} />
       </Rise>
       {adding && <AddProjectDialog serverId={server.id} onClose={() => setAdding(false)} />}

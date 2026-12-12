@@ -189,7 +189,10 @@
       "backup_succeeded": "Backup completed",
       "backup_failed": "Backup failed",
       "backup_restored": "Backup restored",
-      "backup_restore_failed": "Restore failed"
+      "backup_restore_failed": "Restore failed",
+      "proxy_enabled": "Reverse proxy enabled",
+      "proxy_disabled": "Reverse proxy disabled",
+      "proxy_failed": "Reverse proxy failed"
     },
     "detail": {
       "target": "to {{target}}",
@@ -980,5 +983,66 @@
       "weekly_one": "Every {{day}} at {{time}}, keeps the latest",
       "weekly_other": "Every {{day}} at {{time}}, keeps the latest {{count}}"
     }
+  },
+  "proxy": {
+    "title": "Reverse proxy",
+    "state": {
+      "applying": "Applying…",
+      "running": "Running",
+      "stopped": "Disabled",
+      "failed": "Failed",
+      "unavailable": "Unavailable"
+    },
+    "enable": "Enable",
+    "enabling": "Enabling…",
+    "disable": "Disable",
+    "disabling": "Disabling…",
+    "offline": "The reverse proxy shows up again once the server is back online.",
+    "intro": "Serve this server’s domains over HTTPS: hinoko runs Caddy on its ports 80 and 443 and routes each domain to its port.",
+    "noDomains": "No domain on this server’s projects yet. Add domains with a port from a project’s page: they’re routed right away.",
+    "routes_one": "{{count}} route",
+    "routes_other": "{{count}} routes",
+    "notRouted_one": "{{count}} domain not routed",
+    "notRouted_other": "{{count}} domains not routed",
+    "publication": {
+      "published": "Routed to port {{port}}.",
+      "no_port": "No port: give it one to route it.",
+      "proxy_port": "Port {{port}} is the proxy’s own: give it the port of the service behind it.",
+      "port_shared": "Another project’s domain also leads to port {{port}}.",
+      "port_other_project": "Port {{port}} is published by another project’s container."
+    },
+    "error": {
+      "ports_taken_one": "Not started: a port it needs is already in use.",
+      "ports_taken_other": "Not started: the ports it needs are already in use.",
+      "no_docker": "The agent can’t reach Docker on this server. Install Docker, or make its socket (/var/run/docker.sock) reachable by the agent.",
+      "no_host_root": "The agent doesn’t see the server’s files (HINOKO_HOST_ROOT): the proxy keeps its certificates there, in /var/lib/hinoko/proxy.",
+      "name_taken": "A container named hinoko-proxy already exists, created outside hinoko. Remove or rename it, then try again.",
+      "docker": "Docker refused: {{message}}",
+      "caddy": "Caddy refused the configuration: {{message}}",
+      "caddyKept": "Caddy refused the last change and keeps its previous routes: {{message}}",
+      "exited": "The proxy stopped. Its last lines:"
+    },
+    "errorKind": {
+      "ports_taken": "Ports 80 or 443 in use",
+      "no_docker": "Docker unreachable",
+      "no_host_root": "Server files not mounted",
+      "name_taken": "Name hinoko-proxy taken",
+      "docker": "Docker error",
+      "caddy": "Configuration refused",
+      "exited": "Proxy stopped"
+    },
+    "holder": {
+      "container": "container <b>{{name}}</b>",
+      "process": "<b>{{name}}</b> (PID {{pid}})",
+      "unknown": "an unknown program"
+    },
+    "enableTitle": "Enable the reverse proxy on {{name}}?",
+    "enableBody": "hinoko starts Caddy in the <b>hinoko-proxy</b> container, on the server’s ports <b>80</b> and <b>443</b>: nothing else may listen on them, or it won’t start.",
+    "enableRoutes": "Its routes come from the domains of this server’s projects: each domain with a port of its own is served over HTTPS, with a free Let’s Encrypt certificate. Point their DNS at this server and open ports 80 and 443 in its firewall.",
+    "enableCount_one": "{{count}} domain is routed right away.",
+    "enableCount_other": "{{count}} domains are routed right away.",
+    "enableNone": "No domain is routed yet: those you add with a port are, as soon as they’re added.",
+    "disableTitle": "Disable the reverse proxy on {{name}}?",
+    "disableBody": "The <b>hinoko-proxy</b> container is stopped and removed: the domains it serves stop answering. Its certificates stay on the server, in <b>/var/lib/hinoko/proxy</b>, for next time."
   }
 }
