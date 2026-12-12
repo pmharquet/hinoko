@@ -15,7 +15,7 @@ use axum::{
     http::StatusCode,
     routing::{delete, get, post, put},
 };
-use chrono::{DateTime, Datelike, NaiveTime, Utc};
+use chrono::{DateTime, Datelike, NaiveTime, SecondsFormat, Utc};
 use hinoko_protocol::{
     ActivityKind, AgentError, AgentReply, AgentRequest, BackupError, BackupFrequency,
     BackupSchedule, BackupScheduleUpdate, BackupStatus, BackupStep, BackupSummary, BackupTrigger,
@@ -330,7 +330,10 @@ async fn run_restore(state: AppState, project: ProjectSummary, backup: BackupSum
                 .server(project.server_id)
                 .project(project.id)
                 .user(user)
-                .detail("backup_at", backup.started_at.to_rfc3339())
+                .detail(
+                    "backup_at",
+                    backup.started_at.to_rfc3339_opts(SecondsFormat::Secs, true),
+                )
                 .detail_opt("error", failure.as_ref().map(name));
             activity::record(&state, entry).await;
         }
