@@ -1207,7 +1207,8 @@
       "no_port": "No port: give it one to route it.",
       "proxy_port": "Port {{port}} is the proxy’s own: give it the port of the service behind it.",
       "port_shared": "Another project’s domain also leads to port {{port}}.",
-      "port_other_project": "Port {{port}} is published by another project’s container."
+      "port_other_project": "Port {{port}} is published by another project’s container.",
+      "agent_outdated": "It leads to a container, and this server’s agent is too old to route to one: update the agent."
     },
     "error": {
       "ports_taken_one": "Not started: a port it needs is already in use.",

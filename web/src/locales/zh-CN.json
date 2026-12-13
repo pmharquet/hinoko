@@ -1175,7 +1175,8 @@
       "no_port": "没有端口：请设置一个端口以进行路由。",
       "proxy_port": "端口 {{port}} 是代理自身的端口：请改为其后方服务的端口。",
       "port_shared": "另一个项目的域名也指向端口 {{port}}。",
-      "port_other_project": "端口 {{port}} 由另一个项目的容器发布。"
+      "port_other_project": "端口 {{port}} 由另一个项目的容器发布。",
+      "agent_outdated": "它指向一个容器，但此服务器的 Agent 版本太旧，无法路由到容器：请更新 Agent。"
     },
     "error": {
       "ports_taken_other": "未启动：所需端口已被占用。",

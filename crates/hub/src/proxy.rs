@@ -168,6 +168,7 @@ fn routes(ordered: &[ProxyDomain], gates: &RouteGates) -> Vec<ProxyRoute> {
                 hostname: d.hostname.clone(),
                 port: d.port?,
                 gate,
+                container: None,
             })
         })
         .collect()
@@ -590,6 +591,7 @@ mod tests {
             project_id: Uuid::from_u128(7),
             hostname: hostname.into(),
             port,
+            container: None,
             publication,
             protected: false,
         }
@@ -602,6 +604,7 @@ mod tests {
             hostname: "other.example.com".into(),
             project_id: Uuid::new_v4(),
             port: Some(8080),
+            container: None,
         }
     }
 
@@ -674,6 +677,7 @@ mod tests {
             hostname: hostname.into(),
             port,
             gate: None,
+            container: None,
         };
         assert_eq!(
             routes(&all, &RouteGates::default()),
@@ -818,6 +822,7 @@ mod tests {
             state: ProxyState::Running,
             error,
             image: None,
+            containers: Vec::new(),
         };
         assert!(failure_of(&running(None)).is_none());
         assert!(failure_of(&running(Some(ProxyError::NoDocker))).is_some());
@@ -825,6 +830,7 @@ mod tests {
             state: ProxyState::Stopped,
             error: Some(ProxyError::NoDocker),
             image: None,
+            containers: Vec::new(),
         };
         assert!(failure_of(&stopped).is_none(), "disabled: nothing to tell");
     }
@@ -837,6 +843,7 @@ mod tests {
             state,
             error: None,
             image: None,
+            containers: Vec::new(),
         };
         assert!(proxies.report(id, 2, status(ProxyState::Running)));
         assert!(
@@ -969,6 +976,7 @@ mod tests {
             state: ProxyState::Stopped,
             error: None,
             image: None,
+            containers: Vec::new(),
         };
         link.resolve(
             first,
@@ -998,6 +1006,7 @@ mod tests {
             state: ProxyState::Running,
             error: None,
             image: Some("caddy:2".into()),
+            containers: Vec::new(),
         };
         link.resolve(
             id,
@@ -1061,6 +1070,7 @@ mod tests {
                 }],
             }),
             image: None,
+            containers: Vec::new(),
         };
         // Disabled: a failure is nobody's business.
         reported(&state, server_id, 1, failed(80)).await;
@@ -1076,6 +1086,7 @@ mod tests {
             state: ProxyState::Running,
             error: None,
             image: None,
+            containers: Vec::new(),
         };
         reported(&state, server_id, 5, running).await;
         reported(&state, server_id, 6, failed(443)).await;
@@ -1182,6 +1193,7 @@ mod tests {
             state: ProxyState::Running,
             error: None,
             image: None,
+            containers: Vec::new(),
         };
         answered(&state, id, &old, Ok(AgentReply::Proxy { seq: 9, status })).await;
         assert_eq!(state.proxies.runtime(id), (None, true));

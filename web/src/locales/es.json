@@ -1207,7 +1207,8 @@
       "no_port": "Sin puerto: asígnale uno para enrutarlo.",
       "proxy_port": "El puerto {{port}} es el del propio proxy: asígnale el puerto del servicio que hay detrás.",
       "port_shared": "Un dominio de otro proyecto también lleva al puerto {{port}}.",
-      "port_other_project": "El puerto {{port}} lo publica un contenedor de otro proyecto."
+      "port_other_project": "El puerto {{port}} lo publica un contenedor de otro proyecto.",
+      "agent_outdated": "Lleva a un contenedor, y el agente de este servidor es demasiado antiguo para enrutar hasta él: actualiza el agente."
     },
     "error": {
       "ports_taken_one": "No se inició: un puerto que necesita ya está en uso.",

@@ -62,7 +62,7 @@ function AddDomains({ project, ports }: { project: ProjectSummary; ports: Publis
     e?.preventDefault()
     if (!ready) return
     add.mutate(
-      { hostnames: names, port: parsedPort },
+      { hostnames: names, port: parsedPort, container: null },
       {
         onSuccess: () => {
           setNames('')

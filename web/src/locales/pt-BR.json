@@ -1207,7 +1207,8 @@
       "no_port": "Sem porta: defina uma para roteá-lo.",
       "proxy_port": "A porta {{port}} é do próprio proxy: defina a porta do serviço por trás dele.",
       "port_shared": "Um domínio de outro projeto também leva à porta {{port}}.",
-      "port_other_project": "A porta {{port}} é publicada por um contêiner de outro projeto."
+      "port_other_project": "A porta {{port}} é publicada por um contêiner de outro projeto.",
+      "agent_outdated": "Ele leva a um contêiner, e o agente deste servidor é antigo demais para rotear até ele: atualize o agente."
     },
     "error": {
       "ports_taken_one": "Não iniciado: uma porta de que ele precisa já está em uso.",

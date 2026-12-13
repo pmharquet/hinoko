@@ -1207,7 +1207,8 @@
       "no_port": "Kein Port: Gib ihr einen, um sie weiterzuleiten.",
       "proxy_port": "Port {{port}} gehört dem Proxy selbst: Gib ihr den Port des Dienstes dahinter.",
       "port_shared": "Eine Domain eines anderen Projekts führt ebenfalls zu Port {{port}}.",
-      "port_other_project": "Port {{port}} wird von einem Container eines anderen Projekts veröffentlicht."
+      "port_other_project": "Port {{port}} wird von einem Container eines anderen Projekts veröffentlicht.",
+      "agent_outdated": "Sie führt zu einem Container, und der Agent dieses Servers ist zu alt, um dorthin weiterzuleiten: Aktualisiere den Agent."
     },
     "error": {
       "ports_taken_one": "Nicht gestartet: Ein benötigter Port ist bereits belegt.",

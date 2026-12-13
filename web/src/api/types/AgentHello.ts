@@ -35,4 +35,10 @@ gate: boolean,
  * The agent serves protected routes inside the hub's tunnel
  * (`RouteGate::tunnel`): an older one keeps them closed.
  */
-tunnel: boolean, };
+tunnel: boolean, 
+/**
+ * The agent routes domains to containers (`ProxyRoute::container`): a
+ * hub sends such routes only to an agent that says so, since an older
+ * one would send them to a port of the server.
+ */
+containers: boolean, };

@@ -404,6 +404,7 @@ impl Endpoint {
             hostname: self.hostname.clone(),
             project_id: self.project_id,
             port: self.port(),
+            container: None,
         }
     }
 }
@@ -579,6 +580,7 @@ impl DomainRow {
             hostname: self.hostname,
             primary: self.is_primary,
             port,
+            container: None,
             created_at: self.created_at,
             status,
             problems,
@@ -630,6 +632,7 @@ pub(crate) async fn of_server(db: &PgPool, server_id: Uuid) -> sqlx::Result<Vec<
                 publication: proxy::publication(d.port, &overlaps, &problems),
                 hostname: d.hostname,
                 port: d.port,
+                container: None,
                 protected: d.protected,
             }
         })
@@ -1004,6 +1007,7 @@ mod tests {
             Json(NewDomains {
                 hostnames: "*.example.com, app.example.com, bare.example.com".into(),
                 port: Some(8080),
+                container: None,
             }),
         )
         .await
@@ -1021,7 +1025,10 @@ mod tests {
             State(state.clone()),
             Extension(user()),
             Path(id_of("bare.example.com").await),
-            Json(DomainPort { port: None }),
+            Json(DomainPort {
+                port: None,
+                container: None,
+            }),
         )
         .await
         .unwrap();
@@ -1072,6 +1079,7 @@ mod tests {
                 Json(NewDomains {
                     hostnames: hostnames.into(),
                     port,
+                    container: None,
                 }),
             )
             .await
@@ -1514,6 +1522,7 @@ mod tests {
             local_key: None,
             gate: false,
             tunnel: false,
+            containers: false,
         };
         crate::db::upsert_server(db, "db", &hello).await.unwrap()
     }
@@ -1660,6 +1669,7 @@ mod tests {
                 hostname: "*.exemple.com".into(),
                 project_id: b,
                 port: None,
+                container: None,
             }]
         );
         assert_eq!(on_exact.status, DomainStatus::Pending, "a warning only");
@@ -1779,6 +1789,7 @@ mod tests {
             hostname: "example.com".into(),
             primary: true,
             port: None,
+            container: None,
             created_at: Utc::now(),
             status,
             problems,

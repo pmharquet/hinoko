@@ -1207,7 +1207,8 @@
       "no_port": "Aucun port\u00a0: donne-lui-en un pour le router.",
       "proxy_port": "Le port {{port}} est celui du proxy\u00a0: donne-lui le port du service qu’il dessert.",
       "port_shared": "Un domaine d’un autre projet mène aussi au port {{port}}.",
-      "port_other_project": "Le port {{port}} est publié par un conteneur d’un autre projet."
+      "port_other_project": "Le port {{port}} est publié par un conteneur d’un autre projet.",
+      "agent_outdated": "Il mène à un conteneur, et l’agent de ce serveur est trop ancien pour y router\u00a0: mets l’agent à jour."
     },
     "error": {
       "ports_taken_one": "Pas démarré\u00a0: un port dont il a besoin est déjà utilisé.",

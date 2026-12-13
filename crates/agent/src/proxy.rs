@@ -343,6 +343,7 @@ impl Proxy {
                 state: ProxyState::Running,
                 error: None,
                 image: Some(self.image.clone()),
+                containers: Vec::new(),
             },
         }
     }
@@ -355,6 +356,7 @@ impl Proxy {
                 output: self.output(&container.id).await,
             }),
             image: Some(container.image.clone()),
+            containers: Vec::new(),
         }
     }
 
@@ -481,6 +483,7 @@ fn stopped() -> ProxyStatus {
         state: ProxyState::Stopped,
         error: None,
         image: None,
+        containers: Vec::new(),
     }
 }
 
@@ -489,6 +492,7 @@ fn unavailable(error: ProxyError) -> ProxyStatus {
         state: ProxyState::Unavailable,
         error: Some(error),
         image: None,
+        containers: Vec::new(),
     }
 }
 
@@ -497,6 +501,7 @@ fn failed(error: ProxyError) -> ProxyStatus {
         state: ProxyState::Failed,
         error: Some(error),
         image: None,
+        containers: Vec::new(),
     }
 }
 
@@ -505,6 +510,7 @@ fn running(container: &Details, error: Option<ProxyError>) -> ProxyStatus {
         state: ProxyState::Running,
         error,
         image: Some(container.image.clone()),
+        containers: Vec::new(),
     }
 }
 
@@ -1136,6 +1142,7 @@ mod tests {
             hostname: hostname.into(),
             port,
             gate: None,
+            container: None,
         }
     }
 
