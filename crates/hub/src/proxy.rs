@@ -262,6 +262,8 @@ pub struct Capabilities {
     pub gate: bool,
     /// Protected routes served inside the tunnel (`AgentHello::tunnel`).
     pub tunnel: bool,
+    /// Projects that are plain folders (`AgentHello::folders`).
+    pub folders: bool,
     /// It runs on the hub's own machine.
     pub local: bool,
 }

@@ -1,8 +1,10 @@
-//! Projects: git repositories on the servers, inspected and cloned by their agents.
+//! Projects: folders on the servers, usually git repositories, inspected and
+//! cloned by their agents.
 //!
-//! The hub stores which repositories are projects and what their agent last
+//! The hub stores which folders are projects and what their agent last
 //! reported; reading the server's files and running git is the agent's job,
-//! through requests over its WebSocket (`AgentLink::request`).
+//! through requests over its WebSocket (`AgentLink::request`). A plain folder,
+//! without git, has no versions: the git routes refuse it.
 
 use std::time::Duration;
 
@@ -15,8 +17,9 @@ use axum::{
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     ActivityKind, AgentError, AgentReply, AgentRequest, CheckoutTarget, CloneProject, CommitInfo,
-    DeployCommands, DirListing, HubMessage, LiveEvent, NewProject, ProjectReport, ProjectState,
-    ProjectSummary, ProjectTrack, RemoteRefs, RenameProject, RepoInfo, WatchedProject, paths,
+    DeployCommands, DirListing, FolderInfo, HubMessage, LiveEvent, NewProject, ProjectKind,
+    ProjectReport, ProjectState, ProjectSummary, ProjectTrack, RemoteRefs, RenameProject, RepoInfo,
+    WatchedProject, paths,
 };
 use serde::Deserialize;
 use sqlx::{FromRow, PgPool};
@@ -80,7 +83,7 @@ async fn get_one(
         .ok_or_else(ApiError::not_found)
 }
 
-/// Adds a repository already on the server.
+/// Adds a folder already on the server: a git repository, or a plain folder.
 async fn add(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
@@ -90,26 +93,16 @@ async fn add(
     let path = paths::normalize(&body.path)
         .ok_or_else(|| ApiError::code(StatusCode::BAD_REQUEST, "invalid_path"))?;
     let link = connected(&state, body.server_id)?;
-    let repo = match ask(
-        &link,
-        AgentRequest::InspectRepo { path: path.clone() },
-        REQUEST_TIMEOUT,
-    )
-    .await?
-    {
-        AgentReply::Repo { repo: Some(repo) } => repo,
-        AgentReply::Repo { repo: None } => {
-            return Err(ApiError::code(StatusCode::BAD_REQUEST, "not_a_repository"));
-        }
-        other => return Err(unexpected(other)),
-    };
-    let project = insert_project(
+    let folders = state.proxies.capabilities(body.server_id).folders;
+    let (repo, folder) = inspect_folder(&link, folders, &path).await?;
+    let project = insert_row(
         &state.db,
         body.server_id,
         &name,
         &path,
         ProjectState::Ready,
-        Some(&repo),
+        repo.as_ref(),
+        folder.as_ref(),
     )
     .await?;
     state.publish(LiveEvent::ProjectUpdated {
@@ -118,6 +111,42 @@ async fn add(
     activity::record(&state, project_added(&project, user.id)).await;
     refresh_watch(&state, body.server_id).await;
     Ok((StatusCode::CREATED, Json(project)))
+}
+
+/// The repository at `path`, or else the plain folder, when the agent reports
+/// those (`folders`); an older agent is asked for a repository only.
+async fn inspect_folder(
+    link: &AgentLink,
+    folders: bool,
+    path: &str,
+) -> Result<(Option<RepoInfo>, Option<FolderInfo>), ApiError> {
+    let path = path.to_owned();
+    if !folders {
+        return match ask(link, AgentRequest::InspectRepo { path }, REQUEST_TIMEOUT).await? {
+            AgentReply::Repo { repo: Some(repo) } => Ok((Some(repo), None)),
+            AgentReply::Repo { repo: None } => {
+                Err(ApiError::code(StatusCode::CONFLICT, "folder_unsupported"))
+            }
+            other => Err(unexpected(other)),
+        };
+    }
+    let root = path == "/";
+    match ask(link, AgentRequest::InspectFolder { path }, REQUEST_TIMEOUT).await? {
+        AgentReply::Folder {
+            repo: Some(repo), ..
+        } => Ok((Some(repo), None)),
+        // The whole server: backing it up, restoring or deploying it would touch
+        // everything. A repository there is still a project, as it always was.
+        AgentReply::Folder {
+            folder: Some(_), ..
+        } if root => Err(ApiError::code(StatusCode::BAD_REQUEST, "root_folder")),
+        AgentReply::Folder {
+            folder: Some(folder),
+            ..
+        } => Ok((None, Some(folder))),
+        AgentReply::Folder { .. } => Err(ApiError::code(StatusCode::NOT_FOUND, "not_found")),
+        other => Err(unexpected(other)),
+    }
 }
 
 /// Clones a repository into a new folder; the project shows as cloning until
@@ -260,9 +289,7 @@ async fn commits(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Vec<CommitInfo>>, ApiError> {
-    let project = get_project(&state.db, id)
-        .await?
-        .ok_or_else(ApiError::not_found)?;
+    let project = git_project(&state.db, id).await?;
     let link = connected(&state, project.server_id)?;
     match ask(
         &link,
@@ -284,9 +311,7 @@ async fn remote_refs(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<RemoteRefs>, ApiError> {
-    let project = get_project(&state.db, id)
-        .await?
-        .ok_or_else(ApiError::not_found)?;
+    let project = git_project(&state.db, id).await?;
     let link = connected(&state, project.server_id)?;
     match ask(
         &link,
@@ -346,9 +371,7 @@ async fn fetch(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ProjectSummary>, ApiError> {
-    let project = get_project(&state.db, id)
-        .await?
-        .ok_or_else(ApiError::not_found)?;
+    let project = git_project(&state.db, id).await?;
     let request = AgentRequest::Fetch {
         path: project.path.clone(),
         project: id,
@@ -364,9 +387,7 @@ async fn checkout(
     Path(id): Path<Uuid>,
     Json(target): Json<CheckoutTarget>,
 ) -> Result<Json<ProjectSummary>, ApiError> {
-    let project = get_project(&state.db, id)
-        .await?
-        .ok_or_else(ApiError::not_found)?;
+    let project = git_project(&state.db, id).await?;
     let (CheckoutTarget::Branch { name: to } | CheckoutTarget::Tag { name: to }) = &target;
     let to = to.clone();
     let from = version_label(project.repo.as_ref());
@@ -388,6 +409,16 @@ async fn checkout(
         activity::record(&state, entry).await;
     }
     Ok(updated)
+}
+
+/// A project that is a git repository: a plain folder has no commits, remote
+/// or versions.
+async fn git_project(db: &PgPool, id: Uuid) -> Result<ProjectSummary, ApiError> {
+    let project = get_project(db, id).await?.ok_or_else(ApiError::not_found)?;
+    if project.kind == ProjectKind::Folder {
+        return Err(ApiError::code(StatusCode::BAD_REQUEST, "not_a_repository"));
+    }
+    Ok(project)
 }
 
 /// The entry for a project added to hinoko.
@@ -427,8 +458,10 @@ async fn on_repo(
     let report = ProjectReport {
         id: project.id,
         repo,
+        folder: None,
     };
-    if let Some(updated) = apply_report(&state.db, project.server_id, report).await? {
+    let folders = state.proxies.capabilities(project.server_id).folders;
+    if let Some(updated) = apply_report(&state.db, project.server_id, report, folders).await? {
         state.publish(LiveEvent::ProjectUpdated {
             project: updated.clone(),
         });
@@ -602,8 +635,9 @@ pub async fn refresh_watch(state: &AppState, server_id: Uuid) {
 
 /// Stores an agent's scan and publishes the projects whose state changed.
 pub async fn apply_reports(state: &AppState, server_id: Uuid, reports: Vec<ProjectReport>) {
+    let folders = state.proxies.capabilities(server_id).folders;
     for report in reports {
-        match apply_report(&state.db, server_id, report).await {
+        match apply_report(&state.db, server_id, report, folders).await {
             Ok(Some(project)) => state.publish(LiveEvent::ProjectUpdated { project }),
             Ok(None) => {}
             Err(err) => tracing::warn!(%err, "cannot store project report"),
@@ -623,6 +657,7 @@ struct ProjectRow {
     error: Option<String>,
     found: bool,
     repo: Option<String>,
+    folder: Option<String>,
     checked_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     track: Option<String>,
@@ -638,6 +673,7 @@ fn parse_track(track: Option<&str>) -> ProjectTrack {
 
 impl ProjectRow {
     fn into_summary(self) -> ProjectSummary {
+        let folder: Option<FolderInfo> = self.folder.and_then(|f| serde_json::from_str(&f).ok());
         ProjectSummary {
             id: self.id,
             server_id: self.server_id,
@@ -647,6 +683,12 @@ impl ProjectRow {
             error: self.error,
             found: self.found,
             repo: self.repo.and_then(|r| serde_json::from_str(&r).ok()),
+            kind: if folder.is_some() {
+                ProjectKind::Folder
+            } else {
+                ProjectKind::Git
+            },
+            folder,
             checked_at: self.checked_at,
             created_at: self.created_at,
             track: parse_track(self.track.as_deref()),
@@ -659,7 +701,7 @@ impl ProjectRow {
 /// The columns read into a `ProjectRow`.
 macro_rules! columns {
     () => {
-        "id, server_id, name, path, state, error, found, repo::text AS repo, checked_at, created_at, track::text AS track, builtin, deploy_commands AS commands"
+        "id, server_id, name, path, state, error, found, repo::text AS repo, folder::text AS folder, checked_at, created_at, track::text AS track, builtin, deploy_commands AS commands"
     };
 }
 
@@ -671,6 +713,10 @@ macro_rules! select {
 
 fn repo_json(repo: Option<&RepoInfo>) -> Option<String> {
     repo.and_then(|r| serde_json::to_string(r).ok())
+}
+
+fn folder_json(folder: Option<&FolderInfo>) -> Option<String> {
+    folder.and_then(|f| serde_json::to_string(f).ok())
 }
 
 async fn list_projects(db: &PgPool) -> sqlx::Result<Vec<ProjectSummary>> {
@@ -745,11 +791,24 @@ async fn insert_project(
     state: ProjectState,
     repo: Option<&RepoInfo>,
 ) -> Result<ProjectSummary, ApiError> {
-    let checked_at = repo.map(|_| Utc::now());
+    insert_row(db, server_id, name, path, state, repo, None).await
+}
+
+/// A new project, with the repository or the plain folder found at its path.
+async fn insert_row(
+    db: &PgPool,
+    server_id: Uuid,
+    name: &str,
+    path: &str,
+    state: ProjectState,
+    repo: Option<&RepoInfo>,
+    folder: Option<&FolderInfo>,
+) -> Result<ProjectSummary, ApiError> {
+    let checked_at = (repo.is_some() || folder.is_some()).then(Utc::now);
     let row: Result<ProjectRow, sqlx::Error> = sqlx::query_as(concat!(
         r"
-        INSERT INTO projects (id, server_id, name, path, state, repo, checked_at)
-        VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
+        INSERT INTO projects (id, server_id, name, path, state, repo, folder, checked_at)
+        VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8)
         RETURNING ",
         columns!()
     ))
@@ -759,6 +818,7 @@ async fn insert_project(
     .bind(path)
     .bind(state.as_str())
     .bind(repo_json(repo))
+    .bind(folder_json(folder))
     .bind(checked_at)
     .fetch_one(db)
     .await;
@@ -882,10 +942,13 @@ async fn watched(db: &PgPool, server_id: Uuid) -> sqlx::Result<Vec<WatchedProjec
 }
 
 /// Stores one scan result; returns the project when something visible changed.
+/// The report says what the project is now: a repository, a plain folder (only
+/// from an agent that reports `folders`), or missing.
 async fn apply_report(
     db: &PgPool,
     server_id: Uuid,
     report: ProjectReport,
+    folders: bool,
 ) -> sqlx::Result<Option<ProjectSummary>> {
     // Only the reporting server's projects; never one being cloned.
     let current: Option<ProjectRow> = sqlx::query_as(select!(
@@ -898,14 +961,27 @@ async fn apply_report(
     let Some(current) = current.map(ProjectRow::into_summary) else {
         return Ok(None);
     };
-    let found = report.repo.is_some();
+    // An agent that does not report plain folders cannot tell one from a
+    // missing folder: a plain folder stays as last known.
+    let unseen = !folders && current.kind == ProjectKind::Folder && report.repo.is_none();
     // A failed clone that is there after all (the agent finished it after a
-    // disconnection) becomes a project like any other.
-    let recovered = current.state == ProjectState::Failed && found;
-    // While missing, the last known repository stays on display.
-    let repo = report.repo.as_ref().or(current.repo.as_ref());
-    let changed = recovered || current.found != found || (found && current.repo.as_ref() != repo);
-    if !changed {
+    // disconnection) becomes a project like any other; a plain folder left
+    // there does not.
+    let failed = current.state == ProjectState::Failed;
+    let folder = report.folder.filter(|_| !failed);
+    let found = report.repo.is_some() || folder.is_some();
+    let recovered = failed && report.repo.is_some();
+    // Each report decides the kind; while missing, the last known repository
+    // or folder stays on display.
+    let (repo, folder) = if found {
+        (report.repo, folder)
+    } else {
+        (current.repo.clone(), current.folder.clone())
+    };
+    let changed = recovered
+        || current.found != found
+        || (found && (current.repo != repo || current.folder != folder));
+    if unseen || !changed {
         sqlx::query("UPDATE projects SET checked_at = now() WHERE id = $1")
             .bind(report.id)
             .execute(db)
@@ -920,16 +996,17 @@ async fn apply_report(
     let row: ProjectRow = sqlx::query_as(concat!(
         r"
         UPDATE projects
-        SET found = $2, repo = $3::jsonb, state = $4, error = $5, checked_at = now()
+        SET found = $2, repo = $3::jsonb, folder = $6::jsonb, state = $4, error = $5, checked_at = now()
         WHERE id = $1
         RETURNING ",
         columns!()
     ))
     .bind(report.id)
     .bind(found)
-    .bind(repo_json(repo))
+    .bind(repo_json(repo.as_ref()))
     .bind(state.as_str())
     .bind(error)
+    .bind(folder_json(folder.as_ref()))
     .fetch_one(db)
     .await?;
     Ok(Some(row.into_summary()))
@@ -947,12 +1024,14 @@ pub async fn fail_interrupted_clones(db: &PgPool) -> sqlx::Result<u64> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::sync::{Arc, Mutex};
+
     use axum::response::IntoResponse;
     use hinoko_protocol::AgentHello;
 
     use super::*;
 
-    fn user() -> CurrentUser {
+    pub(crate) fn user() -> CurrentUser {
         CurrentUser {
             id: Uuid::new_v4(),
             username: "ada".into(),
@@ -976,6 +1055,7 @@ pub(crate) mod tests {
             local_key: None,
             gate: false,
             tunnel: false,
+            folders: false,
         };
         crate::db::upsert_server(db, "web", &hello).await.unwrap()
     }
@@ -1030,21 +1110,22 @@ pub(crate) mod tests {
         let report = |repo| ProjectReport {
             id: project.id,
             repo,
+            folder: None,
         };
         assert!(
-            apply_report(&db, server_id, report(Some(r.clone())))
+            apply_report(&db, server_id, report(Some(r.clone())), true)
                 .await
                 .unwrap()
                 .is_none()
         );
-        let changed = apply_report(&db, server_id, report(Some(repo("feat: a", true))))
+        let changed = apply_report(&db, server_id, report(Some(repo("feat: a", true))), true)
             .await
             .unwrap()
             .expect("dirty is a change");
         assert!(changed.repo.unwrap().dirty);
 
         // Missing: the last known repository stays.
-        let missing = apply_report(&db, server_id, report(None))
+        let missing = apply_report(&db, server_id, report(None), true)
             .await
             .unwrap()
             .unwrap();
@@ -1054,7 +1135,7 @@ pub(crate) mod tests {
         // Another server cannot report on it.
         let other = Uuid::new_v4();
         assert!(
-            apply_report(&db, other, report(Some(r)))
+            apply_report(&db, other, report(Some(r)), true)
                 .await
                 .unwrap()
                 .is_none()
@@ -1214,9 +1295,10 @@ pub(crate) mod tests {
         let report = ProjectReport {
             id: a.id,
             repo: None,
+            folder: None,
         };
         assert!(
-            apply_report(&db, server_id, report)
+            apply_report(&db, server_id, report, true)
                 .await
                 .unwrap()
                 .is_none()
@@ -1244,8 +1326,12 @@ pub(crate) mod tests {
         let report = ProjectReport {
             id: b.id,
             repo: Some(repo("init", false)),
+            folder: None,
         };
-        let recovered = apply_report(&db, server_id, report).await.unwrap().unwrap();
+        let recovered = apply_report(&db, server_id, report, true)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(recovered.state, ProjectState::Ready);
         assert_eq!(recovered.error, None);
 
@@ -1256,6 +1342,248 @@ pub(crate) mod tests {
         assert_eq!(
             get_project(&db, c.id).await.unwrap().unwrap().state,
             ProjectState::Failed
+        );
+    }
+
+    fn folder(stack: &str) -> FolderInfo {
+        FolderInfo {
+            stack: Some(stack.into()),
+        }
+    }
+
+    /// The code of a refused request (`{"error": code}`).
+    pub(crate) async fn code(err: ApiError) -> String {
+        let body = err.into_response().into_body();
+        let bytes = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        json["error"].as_str().unwrap().to_owned()
+    }
+
+    /// A state where `server_id` has a connected agent, reporting plain folders
+    /// or not, that answers with `answer` (`None`: no answer); returns the
+    /// requests it answered.
+    async fn with_agent(
+        db: &PgPool,
+        server_id: Uuid,
+        folders: bool,
+        answer: impl Fn(&AgentRequest) -> Option<AgentReply> + Send + 'static,
+    ) -> (AppState, Arc<Mutex<Vec<AgentRequest>>>) {
+        let state = AppState::new(db.clone(), false);
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let link = Arc::new(AgentLink::new(tx));
+        state.attach_agent(server_id, link.clone());
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let answered = seen.clone();
+        tokio::spawn(async move {
+            while let Some(message) = rx.recv().await {
+                if let HubMessage::Request { id, request } = message
+                    && let Some(reply) = answer(&request)
+                {
+                    answered.lock().unwrap().push(request);
+                    link.resolve(id, reply);
+                }
+            }
+        });
+        let can = crate::proxy::Capabilities {
+            folders,
+            ..Default::default()
+        };
+        crate::proxy::connected(&state, server_id, can).await;
+        (state, seen)
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn adds_plain_folders_and_never_fetches_them(db: PgPool) {
+        let server_id = server(&db).await;
+        let (state, seen) = with_agent(&db, server_id, true, |request| match request {
+            AgentRequest::InspectFolder { path } if path == "/srv/repo" => {
+                Some(AgentReply::Folder {
+                    repo: Some(repo("init", false)),
+                    folder: None,
+                })
+            }
+            AgentRequest::InspectFolder { .. } => Some(AgentReply::Folder {
+                repo: None,
+                folder: Some(folder("Docker")),
+            }),
+            AgentRequest::Proxy { .. } => None,
+            _ => Some(AgentReply::Error {
+                code: AgentError::Other,
+                message: "not for a plain folder".into(),
+            }),
+        })
+        .await;
+        let new = |path: &str| {
+            Json(NewProject {
+                server_id,
+                path: path.into(),
+                name: "site".into(),
+            })
+        };
+
+        let (status, Json(site)) = add(State(state.clone()), Extension(user()), new("/srv/site"))
+            .await
+            .unwrap();
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(
+            (site.kind, &site.folder, &site.repo, site.found),
+            (ProjectKind::Folder, &Some(folder("Docker")), &None, true)
+        );
+        let (_, Json(git)) = add(State(state.clone()), Extension(user()), new("/srv/repo"))
+            .await
+            .unwrap();
+        assert_eq!((git.kind, git.folder), (ProjectKind::Git, None));
+        // The whole server is not a project folder.
+        let root = add(State(state.clone()), Extension(user()), new("/"))
+            .await
+            .unwrap_err();
+        assert_eq!(code(root).await, "root_folder");
+
+        // Nothing of git for a plain folder, and nothing asked of its agent.
+        let id = || Path(site.id);
+        let main = Json(CheckoutTarget::Branch {
+            name: "main".into(),
+        });
+        let refused = [
+            commits(State(state.clone()), id()).await.err(),
+            remote_refs(State(state.clone()), id()).await.err(),
+            fetch(State(state.clone()), id()).await.err(),
+            checkout(State(state.clone()), Extension(user()), id(), main)
+                .await
+                .err(),
+        ];
+        for err in refused {
+            assert_eq!(code(err.unwrap()).await, "not_a_repository");
+        }
+        assert!(
+            seen.lock()
+                .unwrap()
+                .iter()
+                .all(|r| matches!(r, AgentRequest::InspectFolder { .. })),
+            "{seen:?}"
+        );
+
+        // An agent that does not report plain folders finds repositories only.
+        let (older, _) = with_agent(&db, server_id, false, |request| match request {
+            AgentRequest::InspectRepo { .. } => Some(AgentReply::Repo { repo: None }),
+            _ => None,
+        })
+        .await;
+        let unsupported = add(State(older), Extension(user()), new("/srv/other"))
+            .await
+            .unwrap_err();
+        assert_eq!(code(unsupported).await, "folder_unsupported");
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn switches_kind_and_keeps_its_settings(db: PgPool) {
+        let server_id = server(&db).await;
+        let php = Some(folder("PHP"));
+        let site = insert_row(
+            &db,
+            server_id,
+            "site",
+            "/srv/site",
+            ProjectState::Ready,
+            None,
+            php.as_ref(),
+        )
+        .await
+        .unwrap();
+        assert_eq!((site.kind, site.found), (ProjectKind::Folder, true));
+        let commands = vec!["docker compose up -d".to_owned()];
+        save_commands(&db, site.id, &commands).await.unwrap();
+        sqlx::query("UPDATE projects SET gate_enabled = true WHERE id = $1")
+            .bind(site.id)
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO domains (id, project_id, hostname) VALUES ($1, $2, 'site.example.com')",
+        )
+        .bind(Uuid::new_v4())
+        .bind(site.id)
+        .execute(&db)
+        .await
+        .unwrap();
+        let report = |repo, folder| ProjectReport {
+            id: site.id,
+            repo,
+            folder,
+        };
+        let apply = |report, folders| apply_report(&db, server_id, report, folders);
+
+        assert!(
+            apply(report(None, php.clone()), true)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        // `git init`, then `.git` removed.
+        let git = apply(report(Some(repo("init", false)), None), true)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!((git.kind, &git.folder), (ProjectKind::Git, &None));
+        let plain = apply(report(None, php.clone()), true)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!((plain.kind, &plain.repo), (ProjectKind::Folder, &None));
+        // Gone: missing, the folder it was still on display; then back.
+        let missing = apply(report(None, None), true).await.unwrap().unwrap();
+        assert_eq!(
+            (missing.kind, missing.found, &missing.folder),
+            (ProjectKind::Folder, false, &php)
+        );
+        assert!(
+            apply(report(None, php.clone()), true)
+                .await
+                .unwrap()
+                .unwrap()
+                .found
+        );
+
+        // An older agent cannot see a plain folder: it stays as it was, until
+        // a repository shows up there.
+        assert!(apply(report(None, None), false).await.unwrap().is_none());
+        assert!(get_project(&db, site.id).await.unwrap().unwrap().found);
+        let git = apply(report(Some(repo("init", false)), None), false)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(git.kind, ProjectKind::Git);
+
+        // Its settings are keyed by the project, whatever its kind.
+        let kept: (Vec<String>, bool, i64) = sqlx::query_as(
+            "SELECT deploy_commands, gate_enabled, (SELECT count(*) FROM domains WHERE project_id = $1) FROM projects WHERE id = $1",
+        )
+        .bind(site.id)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert_eq!(kept, (commands, true, 1));
+        assert_eq!(watched(&db, server_id).await.unwrap().len(), 1);
+
+        // A plain folder left where a clone failed does not make it a project.
+        let failed = insert_project(&db, server_id, "b", "/srv/b", ProjectState::Cloning, None)
+            .await
+            .unwrap();
+        finish_clone(&db, failed.id, Err("fatal: nope".into()))
+            .await
+            .unwrap();
+        let leftover = ProjectReport {
+            id: failed.id,
+            repo: None,
+            folder: php,
+        };
+        assert!(
+            apply_report(&db, server_id, leftover, true)
+                .await
+                .unwrap()
+                .is_none()
         );
     }
 }

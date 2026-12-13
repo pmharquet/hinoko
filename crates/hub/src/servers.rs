@@ -405,6 +405,7 @@ mod tests {
             local_key: None,
             gate: false,
             tunnel: false,
+            folders: false,
         };
         let id = db::upsert_server(&db, "web", &hello).await.unwrap();
         assert!(list_pending(&db).await.unwrap().is_empty());

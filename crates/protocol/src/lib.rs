@@ -61,6 +61,11 @@ pub struct AgentHello {
     /// (`RouteGate::tunnel`): an older one keeps them closed.
     #[serde(default)]
     pub tunnel: bool,
+    /// The agent reports projects that are plain folders, without git
+    /// (`ProjectReport::folder`), and answers `AgentRequest::InspectFolder`:
+    /// a hub sends that only to an agent that says so.
+    #[serde(default)]
+    pub folders: bool,
 }
 
 /// One measurement of a server's resources.
@@ -330,6 +335,10 @@ pub enum AgentRequest {
     ListDir { path: String },
     /// The git repository at `path`, if there is one.
     InspectRepo { path: String },
+    /// The folder at `path`: a git repository, or else a plain folder;
+    /// answered with `AgentReply::Folder`. Only for an agent that announces
+    /// `AgentHello::folders`.
+    InspectFolder { path: String },
     /// Clones `url` into `path`, which must not exist yet.
     Clone { url: String, path: String },
     /// The last `limit` commits of the repository at `path`.
@@ -409,6 +418,11 @@ pub enum AgentReply {
     },
     Repo {
         repo: Option<RepoInfo>,
+    },
+    /// What `InspectFolder` found: the repository, or else the plain folder.
+    Folder {
+        repo: Option<RepoInfo>,
+        folder: Option<FolderInfo>,
     },
     Log {
         commits: Vec<CommitInfo>,
@@ -493,6 +507,19 @@ pub struct ProjectReport {
     pub id: Uuid,
     /// `None` when there is no git repository at the path anymore.
     pub repo: Option<RepoInfo>,
+    /// The folder at the path when it holds no git repository; `None` with
+    /// `repo` when nothing is there. Agents without `AgentHello::folders`
+    /// never send it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<FolderInfo>,
+}
+
+/// A project folder without git.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct FolderInfo {
+    /// Main framework or language, guessed from the files, as in a repository.
+    pub stack: Option<String>,
 }
 
 /// The state of a git repository.
@@ -779,22 +806,37 @@ impl ProjectState {
     }
 }
 
-/// A project: a git repository on one of the servers.
+/// What a project's folder is, as last reported.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum ProjectKind {
+    /// A git repository: it has versions, commits and a remote.
+    Git,
+    /// A plain folder, without git: no version tracking.
+    Folder,
+}
+
+/// A project: a folder on one of the servers, usually a git repository.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct ProjectSummary {
     pub id: Uuid,
     pub server_id: Uuid,
     pub name: String,
-    /// Absolute path of the repository on the server.
+    /// Absolute path of the project folder on the server.
     pub path: String,
     pub state: ProjectState,
     /// Why the clone failed, as git put it.
     pub error: Option<String>,
-    /// The repository was at its path at the last check.
+    /// The repository, or the plain folder, was at its path at the last check.
     pub found: bool,
     /// The repository as last reported; kept while the server is offline.
     pub repo: Option<RepoInfo>,
+    /// `Folder` once the agent reported a folder without git; follows each report.
+    pub kind: ProjectKind,
+    /// The plain folder as last reported, with `ProjectKind::Folder`.
+    pub folder: Option<FolderInfo>,
     /// When the agent last reported on the project.
     pub checked_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
@@ -1037,7 +1079,8 @@ pub struct RestoreBackup {
     pub confirm: String,
 }
 
-/// Body of `POST /api/projects`: a repository already on the server.
+/// Body of `POST /api/projects`: a folder already on the server, a git
+/// repository or not.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct NewProject {
@@ -2449,6 +2492,34 @@ mod tests {
         let new: AgentHello =
             serde_json::from_str(&hello(r#","compose_project":"hinoko""#)).unwrap();
         assert_eq!(new.compose_project.as_deref(), Some("hinoko"));
+    }
+
+    #[test]
+    fn plain_folders_are_unknown_to_older_peers() {
+        // An older agent does not announce them, nor report them.
+        let hello: AgentHello = serde_json::from_str(
+            r#"{"name":"n","hostname":"h","os":"Linux","ip":null,"cpu_cores":1,"memory_total":1,"disk_total":1,"agent_version":"0.2.1"}"#,
+        )
+        .unwrap();
+        assert!(!hello.folders);
+        let old: ProjectReport =
+            serde_json::from_str(r#"{"id":"00000000-0000-4000-8000-000000000001","repo":null}"#)
+                .unwrap();
+        assert_eq!(old.folder, None);
+        // A missing project says nothing an older hub would not expect.
+        let missing = ProjectReport {
+            id: old.id,
+            repo: None,
+            folder: None,
+        };
+        assert!(!serde_json_like(&missing).contains("folder"));
+        let request = AgentRequest::InspectFolder {
+            path: "/srv/site".into(),
+        };
+        assert_eq!(
+            serde_json_like(&request),
+            r#"{"kind":"inspect_folder","path":"/srv/site"}"#
+        );
     }
 
     #[test]

@@ -35,4 +35,10 @@ gate: boolean,
  * The agent serves protected routes inside the hub's tunnel
  * (`RouteGate::tunnel`): an older one keeps them closed.
  */
-tunnel: boolean, };
+tunnel: boolean, 
+/**
+ * The agent reports projects that are plain folders, without git
+ * (`ProjectReport::folder`), and answers `AgentRequest::InspectFolder`:
+ * a hub sends that only to an agent that says so.
+ */
+folders: boolean, };
