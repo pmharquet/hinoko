@@ -168,6 +168,7 @@ fn routes(ordered: &[ProxyDomain], gates: &RouteGates) -> Vec<ProxyRoute> {
                 hostname: d.hostname.clone(),
                 port: d.port?,
                 gate,
+                headers: d.headers.clone(),
             })
         })
         .collect()
@@ -262,6 +263,8 @@ pub struct Capabilities {
     pub gate: bool,
     /// Protected routes served inside the tunnel (`AgentHello::tunnel`).
     pub tunnel: bool,
+    /// Response headers on routes (`AgentHello::headers`).
+    pub headers: bool,
     /// It runs on the hub's own machine.
     pub local: bool,
 }
@@ -337,12 +340,15 @@ pub async fn overview(state: &AppState, server_id: Uuid) -> sqlx::Result<Option<
     };
     let domains = ordered(domains::of_server(&state.db, server_id).await?);
     let (status, applying) = state.proxies.runtime(server_id);
+    let headers_unsupported =
+        state.agent(server_id).is_some() && !state.proxies.capabilities(server_id).headers;
     Ok(Some(ProxyOverview {
         server_id,
         enabled,
         status,
         applying,
         domains,
+        headers_unsupported,
     }))
 }
 
@@ -372,6 +378,12 @@ pub async fn sync(state: &AppState, server_id: Uuid, force: bool) -> Option<Prox
         }
     };
     let mut config = desired(&overview, &gates);
+    if overview.headers_unsupported {
+        // Served without them: what is sent is what the agent applies.
+        for route in &mut config.routes {
+            route.headers.clear();
+        }
+    }
     with_tunnel(state, server_id, &gates, &mut config).await;
     let sent = state.agent(server_id).and_then(|link| {
         let changed = state.proxies.with(server_id, |r| {
@@ -578,7 +590,7 @@ async fn remember_failure(
 
 #[cfg(test)]
 mod tests {
-    use hinoko_protocol::HubMessage;
+    use hinoko_protocol::{DomainHeaders, HubMessage, ResponseHeader};
     use tokio::sync::mpsc;
 
     use super::*;
@@ -592,6 +604,7 @@ mod tests {
             port,
             publication,
             protected: false,
+            headers: Vec::new(),
         }
     }
 
@@ -674,6 +687,7 @@ mod tests {
             hostname: hostname.into(),
             port,
             gate: None,
+            headers: Vec::new(),
         };
         assert_eq!(
             routes(&all, &RouteGates::default()),
@@ -698,6 +712,7 @@ mod tests {
                 Some(8080),
                 ProxyPublication::Published,
             )],
+            headers_unsupported: false,
         };
         let gates = RouteGates::default();
         assert_eq!(desired(&overview(true), &gates).routes.len(), 1);
@@ -720,6 +735,7 @@ mod tests {
                 protected("admin.example.com"),
                 domain("www.example.com", Some(3000), ProxyPublication::Published),
             ],
+            headers_unsupported: false,
         };
         let mut gates = RouteGates {
             supported: true,
@@ -1166,6 +1182,169 @@ mod tests {
             &RouteGates::default(),
         );
         assert_eq!(routes.len(), 2, "b.example.com has its port to itself now");
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn response_headers_reach_the_agent_that_can_set_them(db: PgPool) {
+        let server_id = server(&db).await;
+        let project =
+            project_with(&db, server_id, "/srv/a", &[("a.example.com", Some(8080))]).await;
+        let domain_id: Uuid = sqlx::query_scalar("SELECT id FROM domains WHERE project_id = $1")
+            .bind(project)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        let state = AppState::new(db.clone(), false);
+        let mut live = state.live.subscribe();
+        switch(&state, server_id, true).await;
+        let (tx, mut agent) = mpsc::unbounded_channel();
+        state.attach_agent(server_id, Arc::new(AgentLink::new(tx)));
+        let can = Capabilities {
+            gate: true,
+            headers: true,
+            ..Capabilities::default()
+        };
+        connected(&state, server_id, can).await;
+        assert!(
+            next_config(&mut agent).unwrap().1.routes[0]
+                .headers
+                .is_empty()
+        );
+
+        let put = |rows: &[(&str, &str)]| {
+            let state = state.clone();
+            let body = DomainHeaders {
+                headers: rows
+                    .iter()
+                    .map(|(name, value)| ResponseHeader {
+                        name: (*name).into(),
+                        value: (*value).into(),
+                    })
+                    .collect(),
+            };
+            async move {
+                let user = user();
+                sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, $2, '!') ON CONFLICT DO NOTHING")
+                    .bind(user.id)
+                    .bind(format!("ada-{}", user.id.simple()))
+                    .execute(&state.db)
+                    .await
+                    .unwrap();
+                domains::set_headers(State(state), Extension(user), Path(domain_id), Json(body))
+                    .await
+            }
+        };
+        let rows = [
+            ("X-Frame-Options", "DENY"),
+            ("Referrer-Policy", "no-referrer"),
+        ];
+        let summary = put(&rows).await.unwrap().0;
+        assert_eq!(
+            summary
+                .headers
+                .iter()
+                .map(|h| h.name.as_str())
+                .collect::<Vec<_>>(),
+            ["X-Frame-Options", "Referrer-Policy"]
+        );
+        let (_, config) = next_config(&mut agent).unwrap();
+        assert_eq!(config.routes[0].headers, summary.headers);
+        let mut told = false;
+        while let Ok(event) = live.try_recv() {
+            told |=
+                matches!(event, LiveEvent::DomainUpdated { domain } if domain.headers.len() == 2);
+        }
+        assert!(told, "the web clients are told");
+        let details: serde_json::Value = sqlx::query_scalar(
+            "SELECT details FROM activity WHERE kind = 'domain_headers_changed'",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert_eq!(details["headers"], "X-Frame-Options,Referrer-Policy");
+        assert_eq!(details["domain"], "a.example.com");
+        assert!(
+            !details.to_string().contains("DENY"),
+            "values are not journaled"
+        );
+
+        // The same list again: nothing is sent or journaled.
+        let _ = put(&rows).await.unwrap();
+        assert!(next_config(&mut agent).is_none());
+        assert_eq!(
+            kinds(&db)
+                .await
+                .iter()
+                .filter(|k| *k == "domain_headers_changed")
+                .count(),
+            1
+        );
+
+        // Refused: nothing changes.
+        let refused = put(&[("Server", "x")]).await.unwrap_err();
+        assert_eq!(
+            axum::response::IntoResponse::into_response(refused).status(),
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            overview_of(&state, server_id).await.domains[0]
+                .headers
+                .len(),
+            2
+        );
+        let unknown = domains::set_headers(
+            State(state.clone()),
+            Extension(user()),
+            Path(Uuid::new_v4()),
+            Json(DomainHeaders {
+                headers: Vec::new(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            axum::response::IntoResponse::into_response(unknown).status(),
+            axum::http::StatusCode::NOT_FOUND
+        );
+
+        // An agent too old for them still gets the route, without them.
+        connected(
+            &state,
+            server_id,
+            Capabilities {
+                headers: false,
+                ..can
+            },
+        )
+        .await;
+        let overview = overview_of(&state, server_id).await;
+        assert!(overview.headers_unsupported);
+        assert_eq!(overview.domains[0].headers.len(), 2, "kept, to show");
+        let (_, config) = next_config(&mut agent).unwrap();
+        assert_eq!(config.routes.len(), 1);
+        assert!(config.routes[0].headers.is_empty());
+        connected(&state, server_id, can).await;
+        assert!(!overview_of(&state, server_id).await.headers_unsupported);
+        assert_eq!(
+            next_config(&mut agent).unwrap().1.routes[0].headers.len(),
+            2
+        );
+
+        // Cleared: back to none, journaled without names.
+        let _ = put(&[("", "")]).await.unwrap();
+        assert!(
+            next_config(&mut agent).unwrap().1.routes[0]
+                .headers
+                .is_empty()
+        );
+        let details: serde_json::Value = sqlx::query_scalar(
+            "SELECT details FROM activity WHERE kind = 'domain_headers_changed' ORDER BY id DESC LIMIT 1",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert!(details.get("headers").is_none());
     }
 
     #[tokio::test]

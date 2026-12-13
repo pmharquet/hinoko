@@ -43,6 +43,7 @@ impl Collector {
             local_key: None,
             gate: true,
             tunnel: true,
+            headers: true,
         }
     }
 

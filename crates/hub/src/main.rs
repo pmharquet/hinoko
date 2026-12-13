@@ -11,6 +11,7 @@ mod containers;
 mod db;
 mod deployments;
 mod domain_check;
+mod domain_headers;
 mod domains;
 mod gate;
 mod live;

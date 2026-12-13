@@ -217,6 +217,16 @@ A project's domains can ask for a hinoko sign-in before anything reaches the app
 - The proxy asks the server's agent about each request, on a unix socket in its folder (`gate/gate.sock`, mode `0600`), and the agent asks the hub over its connection, keeping each answer five seconds: while the agent cannot reach the hub, protected domains answer `503`. An agent older than the hub does not serve protected domains at all; the panel says so until it is updated.
 - With `HINOKO_VPN_ONLY=true`, protected domains are hidden like the hub: outside the tunnel, no certificate and no answer. Inside it, the hub relays them, with certificates of its own authority that each device trusts once, and visitors sign in on its tunnel address: see [Protected domains in the tunnel](vpn.md#protected-domains-in-the-tunnel). Unprotected domains are not affected.
 
+### Response headers
+
+A domain can set headers on its app's responses (`X-Frame-Options`, `Content-Security-Policy`, `Strict-Transport-Security`...): on the project's page, the **Headers** chip of the domain opens the list. A header set there replaces the app's own value of the same name. They are set on what the app answers, on open paths and after sign-in on protected domains; not on the redirect to HTTPS, the sign-in redirects and `401` of the gate, nor on error answers of the proxy itself.
+
+- Up to 20 headers per domain. A name is letters, digits and `` !#$%&'*+-.^_`|~ ``, 64 characters at most, once per domain whatever its case. A value is 1 to 4096 printable ASCII characters (no accents, tabs or line breaks); leading and trailing spaces are dropped.
+- Names the proxy, the gate or the connection manage are refused: `Server`, `Via`, `Alt-Svc`, `Set-Cookie`, `X-Hinoko-User`, `Connection`, `Keep-Alive`, `Proxy-Connection`, `Proxy-Authenticate`, `Proxy-Authorization`, `TE`, `Trailer`, `Transfer-Encoding`, `Upgrade` and `Content-Length`.
+- Values are used as written: braces are not read as Caddy placeholders, so a JSON value (`Report-To`, `NEL`) works.
+- Changes apply at once, without restarting anything, and appear in the activity journal with the header names (never their values).
+- An agent before 0.3.0 does not set them: the domain is served without its headers, and the domain says so until the agent is updated.
+
 ### The hub behind its own proxy
 
 On the hub's machine, the built-in proxy can serve hinoko itself, in place of the Caddy installed by hand in [HTTPS with a reverse proxy](#https-with-a-reverse-proxy). That Caddy holds ports 80 and 443, so the switch is done through an SSH tunnel:

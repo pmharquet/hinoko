@@ -11,7 +11,9 @@
  * - containers: `container` (names, comma-separated, when a whole project is
  *   restarted); `ContainerAutoRestarted` adds `count`, the restarts it tells of;
  * - domain kinds: `domain` (the host name); `DomainAdded` adds `port` when
- *   it has one, `DomainPortChanged` `from` and `to` (each absent for none).
+ *   it has one, `DomainPortChanged` `from` and `to` (each absent for none),
+ *   `DomainHeadersChanged` `headers`, the names of the response headers set
+ *   (comma-separated, absent for none; never their values).
  * - backups: `size` in bytes on success, `trigger` (`manual` or `scheduled`),
  *   `error` on failure.
  * - `ProxyFailed`: `error`, the kind of `ProxyError`, and `message`, what
@@ -20,4 +22,4 @@
  *   adds `username`, the account whose access was revoked.
  * - gate kinds: `paths`, the open paths (comma-separated), when there are.
  */
-export type ActivityKind = "deployment_started" | "deployment_succeeded" | "deployment_failed" | "server_added" | "server_removed" | "server_online" | "server_offline" | "project_added" | "project_removed" | "project_renamed" | "project_version_changed" | "project_track_changed" | "domain_down" | "domain_up" | "domain_cert_expiring" | "domain_added" | "domain_removed" | "domain_port_changed" | "session_revoked" | "sign_ins_throttled" | "two_factor_enabled" | "two_factor_disabled" | "two_factor_reset" | "recovery_codes_regenerated" | "recovery_code_used" | "two_factor_requirement_changed" | "member_added" | "member_removed" | "workspace_renamed" | "terminal_opened" | "container_started" | "container_stopped" | "container_restarted" | "container_auto_restarted" | "backup_succeeded" | "backup_failed" | "backup_restored" | "backup_restore_failed" | "proxy_enabled" | "proxy_disabled" | "proxy_failed" | "app_added" | "app_removed" | "app_enabled" | "app_disabled" | "app_secret_rotated" | "app_signed_in" | "app_access_revoked" | "gate_enabled" | "gate_disabled" | "gate_open_paths_changed";
+export type ActivityKind = "deployment_started" | "deployment_succeeded" | "deployment_failed" | "server_added" | "server_removed" | "server_online" | "server_offline" | "project_added" | "project_removed" | "project_renamed" | "project_version_changed" | "project_track_changed" | "domain_down" | "domain_up" | "domain_cert_expiring" | "domain_added" | "domain_removed" | "domain_port_changed" | "domain_headers_changed" | "session_revoked" | "sign_ins_throttled" | "two_factor_enabled" | "two_factor_disabled" | "two_factor_reset" | "recovery_codes_regenerated" | "recovery_code_used" | "two_factor_requirement_changed" | "member_added" | "member_removed" | "workspace_renamed" | "terminal_opened" | "container_started" | "container_stopped" | "container_restarted" | "container_auto_restarted" | "backup_succeeded" | "backup_failed" | "backup_restored" | "backup_restore_failed" | "proxy_enabled" | "proxy_disabled" | "proxy_failed" | "app_added" | "app_removed" | "app_enabled" | "app_disabled" | "app_secret_rotated" | "app_signed_in" | "app_access_revoked" | "gate_enabled" | "gate_disabled" | "gate_open_paths_changed";
