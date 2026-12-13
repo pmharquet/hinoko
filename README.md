@@ -16,8 +16,9 @@ AI agents are coming next.
 ## Quick start
 
 ```sh
+git checkout "$(git tag --list 'v*' --sort=-v:refname | head -n 1)"   # the latest release
 cp .env.example .env
-docker compose up -d --build db hub
+docker compose up -d db hub
 docker compose run --rm hub token create local   # prints the token once
 # paste it into .env as HINOKO_AGENT_TOKEN, then:
 docker compose up -d
