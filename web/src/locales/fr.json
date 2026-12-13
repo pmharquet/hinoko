@@ -199,6 +199,8 @@
       "backup_restore_failed": "Restauration échouée",
       "proxy_enabled": "Proxy inverse activé",
       "proxy_disabled": "Proxy inverse désactivé",
+      "proxy_access_log_enabled": "Log d’accès du proxy inverse activé",
+      "proxy_access_log_disabled": "Log d’accès du proxy inverse désactivé",
       "proxy_failed": "Échec du proxy inverse",
       "app_added": "Application ajoutée",
       "app_removed": "Application supprimée",
@@ -1202,6 +1204,15 @@
     "routes_other": "{{count}} routes",
     "notRouted_one": "{{count}} domaine non routé",
     "notRouted_other": "{{count}} domaines non routés",
+    "accessLog": {
+      "title": "Log d’accès",
+      "on": "Activé",
+      "enable": "Activer",
+      "disable": "Désactiver",
+      "hint": "Une fois activé, chaque requête vers un domaine routé est écrite dans le log du proxy, en une ligne JSON\u00a0: heure, domaine, méthode, chemin, statut, durée, taille et adresse du visiteur. Les codes de connexion ne sont jamais écrits, et les cookies et en-têtes d’autorisation sont remplacés par REDACTED. Les requêtes vers des domaines non routés ne sont pas enregistrées.",
+      "logs": "Voir dans les logs",
+      "outdated": "L’agent de ce serveur est trop ancien pour écrire le log d’accès. Mets-le à jour, puis réessaie."
+    },
     "publication": {
       "published": "Routé vers le port {{port}}.",
       "no_port": "Aucun port\u00a0: donne-lui-en un pour le router.",

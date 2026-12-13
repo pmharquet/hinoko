@@ -199,6 +199,8 @@
       "backup_restore_failed": "Restore failed",
       "proxy_enabled": "Reverse proxy enabled",
       "proxy_disabled": "Reverse proxy disabled",
+      "proxy_access_log_enabled": "Reverse proxy access log enabled",
+      "proxy_access_log_disabled": "Reverse proxy access log disabled",
       "proxy_failed": "Reverse proxy failed",
       "app_added": "App added",
       "app_removed": "App removed",
@@ -1202,6 +1204,15 @@
     "routes_other": "{{count}} routes",
     "notRouted_one": "{{count}} domain not routed",
     "notRouted_other": "{{count}} domains not routed",
+    "accessLog": {
+      "title": "Access log",
+      "on": "On",
+      "enable": "Turn on",
+      "disable": "Turn off",
+      "hint": "When on, each request for a routed domain is written to the proxy’s log as one JSON line: time, domain, method, path, status, duration, size and visitor address. Sign-in codes are never written, and cookies and authorization headers are replaced with REDACTED. Requests for domains that aren’t routed are not logged.",
+      "logs": "View in logs",
+      "outdated": "This server’s agent is too old to write the access log. Update it, then try again."
+    },
     "publication": {
       "published": "Routed to port {{port}}.",
       "no_port": "No port: give it one to route it.",

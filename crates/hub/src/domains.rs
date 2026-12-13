@@ -1514,6 +1514,7 @@ mod tests {
             local_key: None,
             gate: false,
             tunnel: false,
+            access_log: false,
         };
         crate::db::upsert_server(db, "db", &hello).await.unwrap()
     }

@@ -221,6 +221,7 @@ async fn wait_hello(
                 gate: hello.gate,
                 tunnel: hello.tunnel,
                 local,
+                access_log: hello.access_log,
             };
             Ok((server_id, install_dir, compose_project, can))
         }

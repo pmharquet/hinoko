@@ -23,4 +23,13 @@ applying: boolean,
  * The domains of the server's projects: those it serves first, in the
  * order of its routes, then the others by name.
  */
-domains: Array<ProxyDomain>, };
+domains: Array<ProxyDomain>, 
+/**
+ * The access log is on for this server: its proxy writes each request
+ * it serves to its output.
+ */
+access_log: boolean, 
+/**
+ * The access log is on but the connected agent is too old to write it.
+ */
+access_log_outdated: boolean, };

@@ -199,6 +199,8 @@
       "backup_restore_failed": "Restauração com falha",
       "proxy_enabled": "Proxy reverso ativado",
       "proxy_disabled": "Proxy reverso desativado",
+      "proxy_access_log_enabled": "Log de acesso do proxy reverso ativado",
+      "proxy_access_log_disabled": "Log de acesso do proxy reverso desativado",
       "proxy_failed": "Falha no proxy reverso",
       "app_added": "Aplicativo adicionado",
       "app_removed": "Aplicativo removido",
@@ -1202,6 +1204,15 @@
     "routes_other": "{{count}} rotas",
     "notRouted_one": "{{count}} domínio não roteado",
     "notRouted_other": "{{count}} domínios não roteados",
+    "accessLog": {
+      "title": "Log de acesso",
+      "on": "Ativado",
+      "enable": "Ativar",
+      "disable": "Desativar",
+      "hint": "Quando ativado, cada requisição a um domínio roteado é escrita no log do proxy como uma linha JSON: hora, domínio, método, caminho, status, duração, tamanho e endereço do visitante. Os códigos de login nunca são escritos, e cookies e cabeçalhos de autorização são substituídos por REDACTED. Requisições a domínios não roteados não são registradas.",
+      "logs": "Ver nos logs",
+      "outdated": "O agente deste servidor é antigo demais para escrever o log de acesso. Atualize-o e tente novamente."
+    },
     "publication": {
       "published": "Roteado para a porta {{port}}.",
       "no_port": "Sem porta: defina uma para roteá-lo.",

@@ -35,4 +35,9 @@ gate: boolean,
  * The agent serves protected routes inside the hub's tunnel
  * (`RouteGate::tunnel`): an older one keeps them closed.
  */
-tunnel: boolean, };
+tunnel: boolean, 
+/**
+ * The agent can log the requests its proxy serves
+ * (`ProxyConfig::access_log`): an older one ignores the setting.
+ */
+access_log: boolean, };

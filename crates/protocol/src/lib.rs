@@ -61,6 +61,10 @@ pub struct AgentHello {
     /// (`RouteGate::tunnel`): an older one keeps them closed.
     #[serde(default)]
     pub tunnel: bool,
+    /// The agent can log the requests its proxy serves
+    /// (`ProxyConfig::access_log`): an older one ignores the setting.
+    #[serde(default)]
+    pub access_log: bool,
 }
 
 /// One measurement of a server's resources.
@@ -1308,6 +1312,8 @@ pub enum ActivityKind {
     BackupRestoreFailed,
     ProxyEnabled,
     ProxyDisabled,
+    ProxyAccessLogEnabled,
+    ProxyAccessLogDisabled,
     /// Once per distinct error, while the proxy should run.
     ProxyFailed,
     AppAdded,
@@ -1370,6 +1376,8 @@ impl ActivityKind {
             Self::BackupRestoreFailed => "backup_restore_failed",
             Self::ProxyEnabled => "proxy_enabled",
             Self::ProxyDisabled => "proxy_disabled",
+            Self::ProxyAccessLogEnabled => "proxy_access_log_enabled",
+            Self::ProxyAccessLogDisabled => "proxy_access_log_disabled",
             Self::ProxyFailed => "proxy_failed",
             Self::AppAdded => "app_added",
             Self::AppRemoved => "app_removed",
@@ -1996,6 +2004,10 @@ pub struct ProxyConfig {
     /// How the routes of `RouteGate::tunnel` are served; none: they stay closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tunnel: Option<ProxyTunnel>,
+    /// Caddy writes each request for a routed name to the proxy's output, one
+    /// JSON line each (`ProxyOverview::access_log`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub access_log: bool,
 }
 
 /// How a server's proxy serves protected routes inside the hub's tunnel. The
@@ -2118,6 +2130,19 @@ pub struct ProxyOverview {
     /// The domains of the server's projects: those it serves first, in the
     /// order of its routes, then the others by name.
     pub domains: Vec<ProxyDomain>,
+    /// The access log is on for this server: its proxy writes each request
+    /// it serves to its output.
+    pub access_log: bool,
+    /// The access log is on but the connected agent is too old to write it.
+    pub access_log_outdated: bool,
+}
+
+/// Body of `PUT /api/servers/{id}/proxy/access-log`: sending the current
+/// value again changes nothing.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ProxyAccessLogSetting {
+    pub enabled: bool,
 }
 
 /// Body of `PUT /api/servers/{id}/proxy`. Sending the current value again
@@ -2542,6 +2567,7 @@ mod tests {
                     }],
                     gate_url: None,
                     tunnel: None,
+                    access_log: false,
                 },
             },
         };
@@ -2642,6 +2668,31 @@ mod tests {
                 answer: GateAnswer::Allowed { .. }
             }
         ));
+    }
+
+    #[test]
+    fn access_log_is_sent_when_on_and_older_peers_still_read() {
+        let config = ProxyConfig {
+            access_log: true,
+            ..ProxyConfig::default()
+        };
+        assert_eq!(
+            serde_json_like(&config),
+            r#"{"enabled":false,"routes":[],"access_log":true}"#
+        );
+        // Off, the message is the one an older agent already reads.
+        assert_eq!(
+            serde_json_like(&ProxyConfig::default()),
+            r#"{"enabled":false,"routes":[]}"#
+        );
+        let older: ProxyConfig = serde_json::from_str(r#"{"enabled":true,"routes":[]}"#).unwrap();
+        assert!(!older.access_log);
+        // An older agent does not say it can write the log.
+        let hello: AgentHello = serde_json::from_str(
+            r#"{"name":"n","hostname":"h","os":"Linux","ip":null,"cpu_cores":1,"memory_total":1,"disk_total":1,"agent_version":"0.1.0"}"#,
+        )
+        .unwrap();
+        assert!(!hello.access_log);
     }
 
     #[test]
