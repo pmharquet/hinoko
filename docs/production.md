@@ -167,7 +167,7 @@ Starts, stops and restarts done from hinoko appear in the activity journal, and 
 
 hinoko can run a reverse proxy on each server, driven by the domains of its projects. On a server's page, **Reverse proxy** → **Enable** starts `hinoko-proxy`, a [Caddy](https://caddyserver.com) container, and from then on:
 
-- Every domain of the server's projects that has a port is served at `https://<domain>` and forwarded to `127.0.0.1:<port>` on the server. A domain is left out when it has no port, when its port is 80 or 443, when a domain of another project leads to the same port, or when a container of another project publishes that port; its row (project page, **Network & domains**) and the panel say why. An exact name wins over the wildcard above it.
+- Every domain of the server's projects that has a port is served at `https://<domain>` and forwarded to `127.0.0.1:<port>` on the server; one that leads to a container instead is forwarded to that container ([Domains that lead to a container](#domains-that-lead-to-a-container)). A domain is left out when it has neither, when its port is 80 or 443, when a domain of another project leads to the same port, or when a container of another project publishes that port; its row (project page, **Network & domains**) and the panel say why. An exact name wins over the wildcard above it.
 - `http://` redirects to `https://`. A name no domain declares gets no answer at all (the connection is closed), and responses carry no `Server` header.
 - Certificates come from Let's Encrypt, without an account email: Let's Encrypt no longer sends expiry emails, and hinoko's domain checks already warn 14 days before a certificate expires. Point each domain's DNS at the server and open `80/tcp` and `443/tcp` ([Firewall](#firewall)) first: the certificate challenge comes in on port 80.
 - A wildcard (`*.example.com`) gets no wildcard certificate, which would need access to the DNS: each name one label under it gets its own certificate the first time it is asked for (on-demand TLS), once Caddy has checked with a loopback-only endpoint that the name is declared. The first visit of a new name waits a few seconds for it, and Let's Encrypt's rate limits apply.
@@ -181,6 +181,17 @@ How it runs:
 - The image is `caddy:2.11.9`, pulled the first time; `HINOKO_PROXY_IMAGE` on the agent names another one (a mirror, a newer version), used when the container is next recreated.
 - When the server reboots, Docker starts the container again with its last routes, before the agent is back.
 - **Disable** stops and removes the container; `/var/lib/hinoko/proxy` stays, so its certificates are reused next time. Enabling, disabling and failures (once per distinct error) appear in the activity journal; **Try again** applies the configuration again after a failure.
+
+### Domains that lead to a container
+
+Since v0.3.0, a domain can lead to a container of its project instead of a port of the server: in the domain's target (or when adding a list), choose **Container**, then the Compose service and the port inside its container (the services and the ports they expose are suggested). Nothing needs to be published (`ports:` in the Compose file): the proxy shares the server's network and reaches the container at its address on one of its Docker networks.
+
+- The container is the one Docker Compose started for that service from the project's folder (its `com.docker.compose.project.working_dir` label is the project's path); for the built-in **hinoko** project, the one of that service in hinoko's own Compose project. Containers of `docker compose run` are not taken. With several (`--scale`), the first running one by name gets every request: there is no load balancing.
+- The proxy reaches it on a `bridge` network that is not `internal`, such as the project's `default` network, at its IPv4 address (else IPv6). A container only on internal networks, `network_mode: host`, `none` or an overlay is not reached.
+- While the container is missing, stopped or not reached, the domain answers `502`, and its row says why (with the networks it is on). The domain's checks see that `502` like any other answer.
+- The agent looks the container up again when Docker says a container started, stopped or changed networks (half a second later, once a `docker compose up` settles), and every 30 seconds: a recreated container is followed within a second or so, and Caddy reloads only when an address changed. It only follows while it is connected to the hub; it looks again when it reconnects.
+- Agents before 0.3.0 cannot do it: their server leaves those domains out (the panel and the domain's row say the agent needs updating) and keeps routing the others.
+- A container target is the project's own: two projects may lead to the same service name and port without sharing anything, and the domain checks do not look for a listening port on the server.
 
 ### Protected domains
 
