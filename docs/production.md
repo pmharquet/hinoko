@@ -124,7 +124,7 @@ Each git project follows either a **branch** or **releases**, chosen in the **Ve
 - **Branch**: the checked-out branch, compared with the same branch on `origin`. The branch shows `+N` when it is N commits behind; **Get the commits** moves it forward (fast-forward only). Another branch of the remote can be picked from the list.
 - **Releases**: the newest git tag matching a pattern (`v*`, `v1.*`; `*` stands for any characters, `?` for one), in version order (`v1.10` after `v1.9`), stable versions only unless unticked (`v2.0.0-rc.1` is a pre-release). A newer matching tag shows as `↑ v0.3.0`; **Install** checks out a tag (also an older one, to roll back). GitHub and GitLab releases are git tags, so any git host works.
 
-The agent fetches each project from its remote every 10 minutes (**Check** does it at once), so it needs the same access as for a clone. Switching is refused while the folder has uncommitted changes, so nothing local is lost. Switching changes the files only, unless the project has deployment commands (below): the confirmation then offers to deploy right after.
+The agent fetches each git project from its remote every 10 minutes (**Check** does it at once), so it needs the same access as for a clone. Switching is refused while the folder has uncommitted changes, so nothing local is lost. Switching changes the files only, unless the project has deployment commands (below): the confirmation then offers to deploy right after.
 
 ### Deployment
 
