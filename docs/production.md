@@ -199,7 +199,7 @@ A project's domains can ask for a hinoko sign-in before anything reaches the app
 
 A domain can set headers on its app's responses (`X-Frame-Options`, `Content-Security-Policy`, `Strict-Transport-Security`...): on the project's page, the **Headers** chip of the domain opens the list. A header set there replaces the app's own value of the same name. They are set on what the app answers, on open paths and after sign-in on protected domains; not on the redirect to HTTPS, the sign-in redirects and `401` of the gate, nor on error answers of the proxy itself.
 
-- Up to 20 headers per domain. A name is letters, digits and `!#$%&'*+-.^_`|~`, 64 characters at most, once per domain whatever its case. A value is 1 to 4096 printable ASCII characters (no accents, tabs or line breaks); leading and trailing spaces are dropped.
+- Up to 20 headers per domain. A name is letters, digits and `` !#$%&'*+-.^_`|~ ``, 64 characters at most, once per domain whatever its case. A value is 1 to 4096 printable ASCII characters (no accents, tabs or line breaks); leading and trailing spaces are dropped.
 - Names the proxy, the gate or the connection manage are refused: `Server`, `Via`, `Alt-Svc`, `Set-Cookie`, `X-Hinoko-User`, `Connection`, `Keep-Alive`, `Proxy-Connection`, `Proxy-Authenticate`, `Proxy-Authorization`, `TE`, `Trailer`, `Transfer-Encoding`, `Upgrade` and `Content-Length`.
 - Values are used as written: braces are not read as Caddy placeholders, so a JSON value (`Report-To`, `NEL`) works.
 - Changes apply at once, without restarting anything, and appear in the activity journal with the header names (never their values).
