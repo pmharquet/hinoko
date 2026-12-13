@@ -8,10 +8,12 @@ import type { PortHolder, ProxyDomain, ProxyError, ProxyOverview, ServerSummary 
 import { Dialog } from '../components/Dialog'
 import { Panel } from '../components/Panel'
 import { StatusPill } from '../components/StatusPill'
+import { ReachMark } from '../domains/ContainerProxy'
 import { DomainName, ProtectedChip } from '../domains/DomainFacts'
 import { useApiError } from '../lib/apiError'
 import { CODE, CONFIRM, DANGER, SECONDARY } from '../lib/styles'
 import type { Tone } from '../lib/tones'
+import { AccessLog } from './AccessLog'
 
 type StateKey = 'applying' | 'running' | 'stopped' | 'failed' | 'unavailable'
 
@@ -113,7 +115,10 @@ function Body({ proxy, online }: { proxy: ProxyOverview; online: boolean }) {
                 {published.map((d) => (
                   <DomainRow key={d.domain_id} domain={d}>
                     <ArrowRight className="size-[12px] shrink-0 text-muted" aria-hidden="true" />
-                    <span className="font-mono text-[11.5px]">{t('domainPort.value', { port: d.port ?? '' })}</span>
+                    <span className="font-mono text-[11.5px]">
+                      {d.container ? t('domainTarget.value', { service: d.container.service, port: d.container.port }) : t('domainPort.value', { port: d.port ?? '' })}
+                    </span>
+                    {d.container && <ReachMark reach={status?.containers?.find((c) => c.hostname === d.hostname)?.reach} service={d.container.service} />}
                   </DomainRow>
                 ))}
               </DomainList>
@@ -129,6 +134,7 @@ function Body({ proxy, online }: { proxy: ProxyOverview; online: boolean }) {
             )}
           </>
         ))}
+      {proxy.enabled && <AccessLog proxy={proxy} />}
     </>
   )
 }

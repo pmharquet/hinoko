@@ -9,16 +9,16 @@ use std::{
 
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
-    AgentMessage, AgentReply, AgentRequest, FetchError, ProjectReport, ProjectTrack, RepoInfo,
-    WatchedProject,
+    AgentError, AgentMessage, AgentReply, AgentRequest, FetchError, FolderInfo, ProjectReport,
+    ProjectTrack, RepoInfo, WatchedProject,
 };
 use tokio::sync::{Mutex, Notify, mpsc};
 use uuid::Uuid;
 
 use crate::{
     backups, deploy,
-    files::{Failure, HostFs},
-    git,
+    files::{Failure, HostFs, is_repo},
+    git, stack,
 };
 
 /// Interval between two scans of the watched projects.
@@ -40,6 +40,10 @@ pub async fn answer(
             Ok(dir) => Ok(AgentReply::Repo {
                 repo: git::inspect(&dir, &ProjectTrack::Branch).await,
             }),
+            Err(failure) => Err(failure),
+        },
+        AgentRequest::InspectFolder { path } => match fs.resolve(&path) {
+            Ok(dir) => inspect_folder(&dir, &path).await,
             Err(failure) => Err(failure),
         },
         AgentRequest::Clone { url, path } => match fs.resolve(&path) {
@@ -125,6 +129,38 @@ pub async fn answer(
     result.unwrap_or_else(|Failure { code, message }| AgentReply::Error { code, message })
 }
 
+/// The repository at `dir` (`path` on the server), or else the plain folder.
+async fn inspect_folder(dir: &Path, path: &str) -> Result<AgentReply, Failure> {
+    let meta = std::fs::metadata(dir).map_err(|e| Failure::io(&e, path))?;
+    if !meta.is_dir() {
+        return Err(Failure::new(
+            AgentError::NotADirectory,
+            format!("{path}: not a folder"),
+        ));
+    }
+    if is_repo(dir) {
+        // A repository git cannot read is not taken for a plain folder.
+        let repo = git::inspect(dir, &ProjectTrack::Branch)
+            .await
+            .ok_or_else(|| Failure::new(AgentError::Git, "git cannot read this repository"))?;
+        return Ok(AgentReply::Folder {
+            repo: Some(repo),
+            folder: None,
+        });
+    }
+    Ok(AgentReply::Folder {
+        repo: None,
+        folder: plain_folder(dir),
+    })
+}
+
+/// The folder at `dir` when it is there and holds no git repository.
+fn plain_folder(dir: &Path) -> Option<FolderInfo> {
+    (dir.is_dir() && !is_repo(dir)).then(|| FolderInfo {
+        stack: stack::detect(dir),
+    })
+}
+
 /// The outcome of a project's last fetch.
 #[derive(Default)]
 struct FetchState {
@@ -194,24 +230,107 @@ impl Watchlist {
                 continue;
             }
             let mut reports = Vec::with_capacity(projects.len());
-            for project in projects {
-                let repo = match fs.resolve(&project.path) {
-                    Ok(dir) => {
-                        // A missing repository is not fetched (that would fail anyway).
-                        if self.fetch_due(project.id) && crate::files::is_repo(&dir) {
-                            let result = git::fetch(&dir).await;
-                            self.fetched(project.id, result.as_ref().err());
-                        }
-                        self.inspect(project.id, &dir, &project.track).await
-                    }
-                    Err(_) => None,
-                };
-                reports.push(ProjectReport {
-                    id: project.id,
-                    repo,
-                });
+            for project in &projects {
+                reports.push(self.report(fs, project).await);
             }
             send(reports);
         }
+    }
+
+    /// What is at the project's path now: its repository, fetched first when
+    /// due, or else the plain folder; neither when nothing is there.
+    async fn report(&self, fs: &HostFs, project: &WatchedProject) -> ProjectReport {
+        let mut report = ProjectReport {
+            id: project.id,
+            repo: None,
+            folder: None,
+        };
+        let Ok(dir) = fs.resolve(&project.path) else {
+            return report;
+        };
+        // A plain folder, or a missing one, is never fetched.
+        if !is_repo(&dir) {
+            report.folder = plain_folder(&dir);
+            return report;
+        }
+        if self.fetch_due(project.id) {
+            let result = git::fetch(&dir).await;
+            self.fetched(project.id, result.as_ref().err());
+        }
+        report.repo = self.inspect(project.id, &dir, &project.track).await;
+        report
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+
+    fn git_init(dir: &Path) {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["init", "--quiet"])
+            .output()
+            .expect("git runs");
+        assert!(output.status.success(), "git init failed");
+    }
+
+    #[tokio::test]
+    async fn reports_plain_folders_and_their_switch_to_git() {
+        let root = std::env::temp_dir().join(format!("hinoko-folders-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let site: PathBuf = root.join("srv").join("site");
+        std::fs::create_dir_all(&site).unwrap();
+        std::fs::write(site.join("compose.yaml"), "services: {}\n").unwrap();
+        let fs = HostFs::new(root.clone());
+        let watchlist = Watchlist::default();
+        let project = WatchedProject {
+            id: Uuid::new_v4(),
+            path: "/srv/site".into(),
+            track: ProjectTrack::Branch,
+        };
+        let docker = Some(FolderInfo {
+            stack: Some("Docker".into()),
+        });
+
+        let report = watchlist.report(&fs, &project).await;
+        assert_eq!((report.repo, &report.folder), (None, &docker));
+        let reply = inspect_folder(&site, "/srv/site").await.unwrap();
+        assert!(
+            matches!(&reply, AgentReply::Folder { repo: None, folder } if *folder == docker),
+            "{reply:?}"
+        );
+
+        // It gains `.git`: a repository from the next scan on.
+        git_init(&site);
+        let report = watchlist.report(&fs, &project).await;
+        assert_eq!(report.folder, None);
+        assert_eq!(report.repo.unwrap().stack.as_deref(), Some("Docker"));
+        let reply = inspect_folder(&site, "/srv/site").await.unwrap();
+        assert!(
+            matches!(
+                reply,
+                AgentReply::Folder {
+                    repo: Some(_),
+                    folder: None
+                }
+            ),
+            "{reply:?}"
+        );
+
+        // It loses it: a plain folder again; then gone.
+        std::fs::remove_dir_all(site.join(".git")).unwrap();
+        let report = watchlist.report(&fs, &project).await;
+        assert_eq!((report.repo, report.folder), (None, docker));
+        std::fs::remove_dir_all(&site).unwrap();
+        let report = watchlist.report(&fs, &project).await;
+        assert_eq!((report.repo, report.folder), (None, None));
+        let missing = inspect_folder(&site, "/srv/site").await.unwrap_err();
+        assert_eq!(missing.code, AgentError::NotFound);
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -1,18 +1,23 @@
 import { useNavigate } from '@tanstack/react-router'
-import { FolderGit2, GitBranchPlus } from 'lucide-react'
+import { FolderOpen, GitBranchPlus } from 'lucide-react'
 import { type FormEvent, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useServers } from '../api/hub'
 import { useAddProject, useCloneProject, useDirectory } from '../api/projects'
+import { useAbout } from '../api/settings'
 import { Dialog } from '../components/Dialog'
 import { Dropdown } from '../components/Dropdown'
 import { PixelFlame } from '../components/PixelFlame'
 import { useApiError } from '../lib/apiError'
 import { BUTTON, FIELD, SECONDARY } from '../lib/styles'
 import { TONE_HEX } from '../lib/tones'
+import { isOlder } from '../lib/versions'
 import { FileBrowser } from './FileBrowser'
 
 type Mode = 'existing' | 'clone'
+
+/** The first release whose agents add folders without git (`AgentHello::folders`). */
+const FOLDERS_SINCE = '0.3.0'
 
 const basename = (path: string) => path.split('/').filter(Boolean).at(-1) ?? ''
 
@@ -21,8 +26,8 @@ const repoName = (url: string) =>
   basename(url.trim().replace(/[?#].*$/, '').replace(/\.git\/?$/, '').replace(/^[^@/]+@[^:]+:/, '/'))
 
 /**
- * Adds a project: a git repository already on a server, picked in its files,
- * or one cloned into a folder of the server.
+ * Adds a project: a folder already on a server, picked in its files (a git
+ * repository or not), or a repository cloned into a folder of the server.
  */
 export function AddProjectDialog({ serverId: initialServer, onClose }: { serverId?: string; onClose: () => void }) {
   const { t } = useTranslation()
@@ -30,6 +35,7 @@ export function AddProjectDialog({ serverId: initialServer, onClose }: { serverI
   const errorText = useApiError()
   const formId = useId()
   const { data: servers = [] } = useServers()
+  const { data: about } = useAbout()
   const online = servers.filter((s) => s.online)
   const [mode, setMode] = useState<Mode>('existing')
   const [serverId, setServerId] = useState(() => online.find((s) => s.id === initialServer)?.id ?? online[0]?.id)
@@ -45,11 +51,29 @@ export function AddProjectDialog({ serverId: initialServer, onClose }: { serverI
   const saving = add.isPending || clone.isPending
   const saveError = mode === 'existing' ? add.error : clone.error
 
-  const suggested = mode === 'existing' ? (listing?.repo ? basename(listing.path) : '') : repoName(url)
+  const server = online.find((s) => s.id === serverId)
+  // Its agent predates folders without git. Development builds of the hub and agents still carry the
+  // previous release's version: an agent as recent as its hub is taken to know them.
+  const tooOld =
+    !!server && !!about && isOlder(server.agent_version, FOLDERS_SINCE) && isOlder(server.agent_version, about.hub_version)
+  const root = listing?.path === '/'
+  // A git repository anywhere; another folder too, but not the whole server: backing up, restoring or deploying `/` would touch everything.
+  const addable = !!listing && (listing.repo || (!root && !tooOld))
+  const folderHint =
+    listing &&
+    (listing.repo
+      ? { tone: 'text-ok', text: t('addProject.isRepo', { path: listing.path }) }
+      : root
+        ? { tone: 'text-muted', text: t('addProject.rootFolder') }
+        : tooOld
+          ? { tone: 'text-attention', text: t('addProject.agentTooOld', { server: server.name, version: server.agent_version }) }
+          : { tone: 'text-muted', text: t('addProject.plainFolder', { path: listing.path }) })
+
+  const suggested = mode === 'existing' ? (listing ? basename(listing.path) : '') : repoName(url)
   const shownName = name ?? suggested
   const target = listing && shownName.trim() ? (listing.path === '/' ? `/${shownName.trim()}` : `${listing.path}/${shownName.trim()}`) : ''
   const ready =
-    !!serverId && !!listing && !directory.isFetching && !!shownName.trim() && (mode === 'existing' ? listing.repo : !!url.trim())
+    !!serverId && !!listing && !directory.isFetching && !!shownName.trim() && (mode === 'existing' ? addable : !!url.trim())
 
   const switchMode = (next: Mode) => {
     setMode(next)
@@ -110,7 +134,7 @@ export function AddProjectDialog({ serverId: initialServer, onClose }: { serverI
                 onClick={() => switchMode(m)}
                 className={`flex min-w-0 items-center justify-center gap-2 rounded-md px-3 py-[7px] transition-colors ${mode === m ? 'bg-[#221d27] font-medium text-fg' : 'text-muted hover:text-fg'}`}
               >
-                {m === 'existing' ? <FolderGit2 className="size-[14px] shrink-0" strokeWidth={1.75} /> : <GitBranchPlus className="size-[14px] shrink-0" strokeWidth={1.75} />}
+                {m === 'existing' ? <FolderOpen className="size-[14px] shrink-0" strokeWidth={1.75} /> : <GitBranchPlus className="size-[14px] shrink-0" strokeWidth={1.75} />}
                 <span className="truncate">{t(`addProject.${m}`)}</span>
               </button>
             ))}
@@ -146,7 +170,7 @@ export function AddProjectDialog({ serverId: initialServer, onClose }: { serverI
             </Field>
           )}
 
-          <Field label={mode === 'existing' ? t('addProject.repository') : t('addProject.location')} as="div">
+          <Field label={mode === 'existing' ? t('addProject.projectFolder') : t('addProject.location')} as="div">
             <FileBrowser
               path={path}
               onNavigate={(p) => {
@@ -157,11 +181,7 @@ export function AddProjectDialog({ serverId: initialServer, onClose }: { serverI
               loading={directory.isFetching}
               error={directory.error}
             />
-            {mode === 'existing' && listing && !directory.isFetching && (
-              <p className={`text-[11.5px] ${listing.repo ? 'text-ok' : 'text-muted'}`}>
-                {listing.repo ? t('addProject.isRepo', { path: listing.path }) : t('addProject.notRepo')}
-              </p>
-            )}
+            {mode === 'existing' && folderHint && !directory.isFetching && <p className={`text-[11.5px] ${folderHint.tone}`}>{folderHint.text}</p>}
           </Field>
 
           <Field label={mode === 'existing' ? t('addProject.name') : t('addProject.folder')}>

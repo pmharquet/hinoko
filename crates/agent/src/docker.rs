@@ -185,7 +185,7 @@ impl Docker {
         }
     }
 
-    async fn json<T: DeserializeOwned>(&self, path: &str) -> Result<T, Failure> {
+    pub(crate) async fn json<T: DeserializeOwned>(&self, path: &str) -> Result<T, Failure> {
         let (_, body) = self.call(Method::GET, path, ANSWER_TIMEOUT).await?;
         serde_json::from_slice(&body)
             .map_err(|err| Failure::new(AgentError::Docker, format!("unexpected answer: {err}")))
@@ -268,6 +268,7 @@ impl Docker {
                 image: inspect.config.image,
                 labels: inspect.config.labels.unwrap_or_default(),
                 mounts: inspect.mounts,
+                log: inspect.host_config.log_config,
                 id: inspect.id,
             })),
             Err(Failure {
@@ -399,6 +400,48 @@ impl Docker {
             decoder: LogDecoder::new(inspect.config.tty),
             _connection: connection,
         })
+    }
+
+    /// Docker's events matching `filters` (its JSON filters), as they come.
+    pub async fn events(&self, filters: &str) -> Result<Events, Failure> {
+        let path = format!("/events?filters={}", escape(filters));
+        let (response, connection) =
+            tokio::time::timeout(ANSWER_TIMEOUT, self.send(Method::GET, &path))
+                .await
+                .map_err(|_| Failure::new(AgentError::Docker, "Docker did not answer in time"))??;
+        let status = response.status();
+        if !status.is_success() {
+            let body = Limited::new(response.into_body(), MAX_ANSWER)
+                .collect()
+                .await
+                .map(http_body_util::Collected::to_bytes)
+                .unwrap_or_default();
+            return Err(refused(status, &body));
+        }
+        Ok(Events {
+            body: response.into_body(),
+            _connection: connection,
+        })
+    }
+}
+
+/// Followed events of Docker (see `Docker::events`).
+pub struct Events {
+    body: Incoming,
+    _connection: Connection,
+}
+
+impl Events {
+    /// Waits for more events: false once Docker stopped sending them.
+    /// Cancel-safe.
+    pub async fn next(&mut self) -> bool {
+        loop {
+            match self.body.frame().await {
+                Some(Ok(frame)) if frame.is_data() => return true,
+                Some(Ok(_)) => {}
+                Some(Err(_)) | None => return false,
+            }
+        }
     }
 }
 
@@ -537,6 +580,32 @@ pub struct Details {
     pub image: String,
     pub labels: HashMap<String, String>,
     pub mounts: Vec<Mount>,
+    /// How its output is kept.
+    pub log: LogConfig,
+}
+
+/// How Docker keeps a container's output (`HostConfig.LogConfig`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct LogConfig {
+    /// The logging driver: `json-file`, `local`, `none`…
+    #[serde(rename = "Type")]
+    pub driver: String,
+    /// Its options (`max-size`, `max-file`…).
+    pub config: Option<HashMap<String, String>>,
+}
+
+impl LogConfig {
+    /// Docker keeps every line the container wrote, with no limit: the default
+    /// `json-file` driver without a `max-size`.
+    pub fn is_unbounded(&self) -> bool {
+        matches!(self.driver.as_str(), "" | "json-file")
+            && !self
+                .config
+                .as_ref()
+                .and_then(|c| c.get("max-size"))
+                .is_some_and(|size| !matches!(size.as_str(), "" | "-1"))
+    }
 }
 
 /// What is mounted into a container.
@@ -583,6 +652,7 @@ struct InspectConfig {
 #[serde(rename_all = "PascalCase", default)]
 struct HostConfig {
     port_bindings: Option<HashMap<String, Option<Vec<Binding>>>>,
+    log_config: LogConfig,
 }
 
 #[derive(Default, Deserialize)]
@@ -985,6 +1055,42 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn reads_how_a_container_keeps_its_output() {
+        let log = |inspect: &str| -> LogConfig {
+            let inspect: Inspect = serde_json::from_str(inspect).unwrap();
+            inspect.host_config.log_config
+        };
+        let bounded = log(
+            r#"{"Id": "a", "HostConfig": {"LogConfig": {"Type": "json-file",
+                "Config": {"max-file": "5", "max-size": "20m"}}}}"#,
+        );
+        assert_eq!(bounded.driver, "json-file");
+        assert!(!bounded.is_unbounded());
+        // Docker's default: every line is kept.
+        let json_file =
+            log(r#"{"Id": "a", "HostConfig": {"LogConfig": {"Type": "json-file", "Config": {}}}}"#);
+        assert!(json_file.is_unbounded());
+        assert!(
+            log(
+                r#"{"Id": "a", "HostConfig": {"LogConfig": {"Type": "json-file", "Config": null}}}"#
+            )
+            .is_unbounded()
+        );
+        assert!(log(r#"{"Id": "a", "HostConfig": {"LogConfig": {"Type": "json-file", "Config": {"max-size": "-1"}}}}"#).is_unbounded());
+        // Another driver is the user's choice.
+        assert!(
+            !log(r#"{"Id": "a", "HostConfig": {"LogConfig": {"Type": "local", "Config": {}}}}"#)
+                .is_unbounded()
+        );
+        assert!(
+            !log(r#"{"Id": "a", "HostConfig": {"LogConfig": {"Type": "journald"}}}"#)
+                .is_unbounded()
+        );
+        // Nothing said: Docker's default.
+        assert!(log(r#"{"Id": "a"}"#).is_unbounded());
     }
 
     #[test]

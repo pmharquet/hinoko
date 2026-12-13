@@ -1,29 +1,31 @@
-import { Plug, RefreshCw, Star, Trash2 } from 'lucide-react'
+import { Box, Plug, RefreshCw, Star, Trash2 } from 'lucide-react'
 import { type FormEvent, type KeyboardEvent, useId, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { useProjectContainers } from '../api/containers'
-import { refusedNames, useAddDomains, useDomains, useRecheckDomain, useRemoveDomain, useSetDomainPort, useSetPrimaryDomain } from '../api/domains'
+import { refusedNames, useAddDomains, useDomains, useRecheckDomain, useRemoveDomain, useSetDomainTarget, useSetPrimaryDomain } from '../api/domains'
 import { useProjects } from '../api/projects'
 import type { DomainRefusal, DomainRefusalReason, DomainSummary, ProjectSummary, ServerSummary } from '../api/types'
 import { Dialog } from '../components/Dialog'
 import { Panel } from '../components/Panel'
 import { StatusPill } from '../components/StatusPill'
 import { useApiError } from '../lib/apiError'
-import { domainTone, parsePort, publishedPorts, type PublishedPort } from '../lib/domains'
+import { domainTone, draftOf, parseTarget, type ProjectService, projectServices, publishedPorts, type PublishedPort, sameTarget } from '../lib/domains'
 import { useFormat } from '../lib/format'
 import { BUTTON, CHIP, DANGER, FIELD, ICON_BUTTON, SECONDARY } from '../lib/styles'
 import { useNow } from '../lib/useNow'
 import { DomainFacts, DomainName, DomainOverlaps, DomainProblems, DomainProxy, ProtectedChip } from './DomainFacts'
-import { PortField } from './PortField'
+import { TargetField } from './TargetField'
+import { HeadersChip, HeadersIgnored } from './ResponseHeaders'
 
 /** The addresses a project is reached at: add several, remove, choose the primary one and each one's port, check again. */
 export function DomainsPanel({ project, server }: { project: ProjectSummary; server: ServerSummary | undefined }) {
   const { t } = useTranslation()
   const { data: all, isPending } = useDomains()
   const domains = all?.filter((d) => d.project_id === project.id) ?? []
-  // The ports the project's containers publish, suggested as targets.
+  // The ports the project's containers publish, and its services, suggested as targets.
   const { data: containers } = useProjectContainers(project.id, !!server?.online && project.state !== 'cloning')
   const ports = publishedPorts(containers?.containers)
+  const services = projectServices(containers?.containers)
 
   return (
     <section className="flex flex-col gap-4">
@@ -36,37 +38,37 @@ export function DomainsPanel({ project, server }: { project: ProjectSummary; ser
         ) : (
           <ul className="flex flex-col">
             {domains.map((d) => (
-              <DomainRow key={d.id} domain={d} ports={ports} />
+              <DomainRow key={d.id} domain={d} ports={ports} services={services} />
             ))}
           </ul>
         )}
-        <AddDomains project={project} ports={ports} />
+        <AddDomains project={project} ports={ports} services={services} />
       </Panel>
     </section>
   )
 }
 
-function AddDomains({ project, ports }: { project: ProjectSummary; ports: PublishedPort[] }) {
+function AddDomains({ project, ports, services }: { project: ProjectSummary; ports: PublishedPort[]; services: ProjectService[] }) {
   const { t } = useTranslation()
   const errorText = useApiError()
   const fieldId = useId()
   const hintId = useId()
   const [names, setNames] = useState('')
-  const [port, setPort] = useState('')
+  const [draft, setDraft] = useState(draftOf)
   const add = useAddDomains(project.id)
-  const parsedPort = parsePort(port)
+  const target = parseTarget(draft)
   const refused = refusedNames(add.error)
-  const ready = !!names.trim() && !Number.isNaN(parsedPort) && !add.isPending
+  const ready = !!names.trim() && target !== null && !add.isPending
 
   const submit = (e?: FormEvent) => {
     e?.preventDefault()
     if (!ready) return
     add.mutate(
-      { hostnames: names, port: parsedPort },
+      { hostnames: names, ...target },
       {
         onSuccess: () => {
           setNames('')
-          setPort('')
+          setDraft((d) => ({ ...draftOf(), mode: d.mode }))
         },
       },
     )
@@ -107,15 +109,16 @@ function AddDomains({ project, ports }: { project: ProjectSummary; ports: Publis
         </p>
       </div>
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <PortField
-          value={port}
+        <TargetField
+          value={draft}
           onChange={(value) => {
-            setPort(value)
+            setDraft(value)
             add.reset()
           }}
-          suggestions={ports}
-          label={t('domainPort.optional')}
-          note={t('domainPort.forAll')}
+          ports={ports}
+          services={services}
+          label={t('domainTarget.optional')}
+          note={t('domainTarget.forAll')}
         />
         <button type="submit" className={`${BUTTON} self-end`} disabled={!ready}>
           {add.isPending ? t('domains.adding') : t('domains.add')}
@@ -169,7 +172,7 @@ function Refused({ refused, projectId }: { refused: DomainRefusal[]; projectId: 
   )
 }
 
-function DomainRow({ domain, ports }: { domain: DomainSummary; ports: PublishedPort[] }) {
+function DomainRow({ domain, ports, services }: { domain: DomainSummary; ports: PublishedPort[]; services: ProjectService[] }) {
   const { t } = useTranslation()
   const format = useFormat()
   const errorText = useApiError()
@@ -177,8 +180,10 @@ function DomainRow({ domain, ports }: { domain: DomainSummary; ports: PublishedP
   const recheck = useRecheckDomain(domain.id)
   const primary = useSetPrimaryDomain(domain.id)
   const [removing, setRemoving] = useState(false)
-  const [editingPort, setEditingPort] = useState(false)
+  const [editingTarget, setEditingTarget] = useState(false)
   const checkedAt = domain.check?.checked_at
+  const { container } = domain
+  const TargetIcon = container ? Box : Plug
 
   return (
     <li className="flex flex-col gap-2 border-t border-line px-5 py-[13px] first:border-t-0">
@@ -191,14 +196,21 @@ function DomainRow({ domain, ports }: { domain: DomainSummary; ports: PublishedP
         </StatusPill>
         <button
           type="button"
-          className={`${CHIP} flex items-center gap-[6px] ${domain.port === null ? 'text-muted' : 'font-mono'}`}
-          title={t('domainPort.edit')}
-          aria-label={t('domainPort.editNamed', { name: domain.hostname })}
-          onClick={() => setEditingPort(true)}
+          className={`${CHIP} flex max-w-[260px] items-center gap-[6px] ${domain.port === null && !container ? 'text-muted' : 'font-mono'}`}
+          title={t('domainTarget.edit')}
+          aria-label={t('domainTarget.editNamed', { name: domain.hostname })}
+          onClick={() => setEditingTarget(true)}
         >
-          <Plug className="size-[12px]" aria-hidden="true" />
-          {domain.port === null ? t('domainPort.none') : t('domainPort.value', { port: domain.port })}
+          <TargetIcon className="size-[12px] shrink-0" aria-hidden="true" />
+          <span className="truncate">
+            {container
+              ? t('domainTarget.value', { service: container.service, port: container.port })
+              : domain.port === null
+                ? t('domainTarget.none')
+                : t('domainPort.value', { port: domain.port })}
+          </span>
         </button>
+        <HeadersChip domain={domain} />
         <span className="flex-1" />
         {checkedAt && (
           <time dateTime={checkedAt} title={format.dateTime(checkedAt)} className="text-[11px] text-muted">
@@ -241,44 +253,46 @@ function DomainRow({ domain, ports }: { domain: DomainSummary; ports: PublishedP
       <DomainProblems domain={domain} />
       <DomainOverlaps domain={domain} />
       <DomainProxy domain={domain} />
+      <HeadersIgnored domain={domain} />
       {(recheck.isError || primary.isError) && (
         <p role="alert" className="text-panne">
           {errorText(recheck.error ?? primary.error)}
         </p>
       )}
       {removing && <RemoveDialog domain={domain} onClose={() => setRemoving(false)} />}
-      {editingPort && <PortDialog domain={domain} ports={ports} onClose={() => setEditingPort(false)} />}
+      {editingTarget && <TargetDialog domain={domain} ports={ports} services={services} onClose={() => setEditingTarget(false)} />}
     </li>
   )
 }
 
-/** Sets, changes or removes the port a domain leads to. */
-function PortDialog({ domain, ports, onClose }: { domain: DomainSummary; ports: PublishedPort[]; onClose: () => void }) {
+/** Sets, changes or removes where a domain leads: a port of the server, or a container of the project. */
+function TargetDialog({ domain, ports, services, onClose }: { domain: DomainSummary; ports: PublishedPort[]; services: ProjectService[]; onClose: () => void }) {
   const { t } = useTranslation()
   const errorText = useApiError()
   const formId = useId()
-  const [port, setPort] = useState(domain.port === null ? '' : String(domain.port))
-  const save = useSetDomainPort(domain.id)
-  const parsed = parsePort(port)
-  const submit = (value: number | null) => save.mutate(value, { onSuccess: onClose })
+  const [draft, setDraft] = useState(() => draftOf(domain))
+  const save = useSetDomainTarget(domain.id)
+  const target = parseTarget(draft)
+  const current = { port: domain.port, container: domain.container ?? null }
+  const submit = (value: typeof current) => save.mutate(value, { onSuccess: onClose })
 
   return (
     <Dialog
-      title={t('domainPort.title')}
+      title={t('domainTarget.title')}
       onClose={onClose}
-      className="max-w-[480px]"
+      className="max-w-[520px]"
       footer={
         <>
-          {domain.port !== null && (
-            <button type="button" className={`${SECONDARY} mr-auto`} disabled={save.isPending} onClick={() => submit(null)}>
-              {t('domainPort.clear')}
+          {(domain.port !== null || domain.container) && (
+            <button type="button" className={`${SECONDARY} mr-auto`} disabled={save.isPending} onClick={() => submit({ port: null, container: null })}>
+              {t('domainTarget.clear')}
             </button>
           )}
           <button type="button" className={SECONDARY} onClick={onClose}>
             {t('common.cancel')}
           </button>
-          <button type="submit" form={formId} className={`${BUTTON} !self-auto py-[6px] text-[12px]`} disabled={save.isPending || Number.isNaN(parsed) || parsed === domain.port}>
-            {t('domainPort.save')}
+          <button type="submit" form={formId} className={`${BUTTON} !self-auto py-[6px] text-[12px]`} disabled={save.isPending || target === null || sameTarget(target, current)}>
+            {t('domainTarget.save')}
           </button>
         </>
       }
@@ -288,13 +302,13 @@ function PortDialog({ domain, ports, onClose }: { domain: DomainSummary; ports: 
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault()
-          if (!Number.isNaN(parsed)) submit(parsed)
+          if (target) submit(target)
         }}
       >
         <p>
-          <Trans i18nKey="domainPort.body" values={{ name: domain.hostname }} components={{ b: <b className="font-mono font-medium" /> }} />
+          <Trans i18nKey="domainTarget.body" values={{ name: domain.hostname }} components={{ b: <b className="font-mono font-medium" /> }} />
         </p>
-        <PortField value={port} onChange={setPort} suggestions={ports} label={t('domainPort.label')} />
+        <TargetField value={draft} onChange={setDraft} ports={ports} services={services} label={t('domainTarget.label')} />
         {save.isError && (
           <p role="alert" className="text-panne">
             {errorText(save.error)}

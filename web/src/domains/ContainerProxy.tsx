@@ -1,0 +1,68 @@
+import type { TFunction } from 'i18next'
+import { Box, Network } from 'lucide-react'
+import type { ReactElement } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
+import { useProxy } from '../api/proxy'
+import type { ContainerReach, DomainContainer, DomainSummary } from '../api/types'
+
+/** Where the proxy reaches a route's container, or why it answers 502 instead. */
+function reachText(reach: ContainerReach, service: string, t: TFunction): string {
+  switch (reach.kind) {
+    case 'reached':
+      return t('domainReach.reached', { container: reach.container, address: reach.address, network: reach.network })
+    case 'missing':
+      return t('domainReach.missing', { service })
+    case 'stopped':
+      return t('domainReach.stopped', { container: reach.container })
+    case 'unreachable':
+      return t('domainReach.unreachable', { container: reach.container, networks: reach.networks.join(', ') || t('domainReach.noNetwork') })
+  }
+}
+
+/** Whether the reverse proxy routes a domain to its container, and where the agent found that container; nothing while the proxy is disabled. */
+export function ContainerProxy({ domain, container, serverId, link }: { domain: DomainSummary; container: DomainContainer; serverId: string | undefined; link: ReactElement }) {
+  const { t } = useTranslation()
+  const { data: proxy } = useProxy(serverId ?? '', !!serverId && !!domain.proxy)
+  if (!domain.proxy) return null
+  // The hub leaves it out for an agent too old to route to a container.
+  const outdated = proxy?.domains.find((d) => d.domain_id === domain.id)?.publication === 'agent_outdated'
+  const publication = outdated ? 'agent_outdated' : domain.proxy
+  const reach = publication === 'published' ? proxy?.status?.containers?.find((c) => c.hostname === domain.hostname)?.reach : undefined
+
+  return (
+    <>
+      <p className="flex items-start gap-2 text-[11.5px] text-muted">
+        <Network className="mt-[2px] size-[12px] shrink-0" aria-hidden="true" />
+        <span>
+          {publication === 'published' ? (
+            <Trans
+              i18nKey="domainProxy.publishedContainer"
+              values={{ service: container.service, port: container.port }}
+              components={{ a: link, b: <b className="font-mono font-medium" /> }}
+            />
+          ) : (
+            <Trans i18nKey="domainProxy.notPublished" values={{ reason: t(`proxy.publication.${publication}`, { port: '' }) }} components={{ a: link }} />
+          )}
+        </span>
+      </p>
+      {reach && (
+        <p className={`flex items-start gap-2 text-[11.5px] ${reach.kind === 'reached' ? 'text-muted' : 'text-attention'}`}>
+          <Box className="mt-[2px] size-[12px] shrink-0" aria-hidden="true" />
+          <span>{reachText(reach, container.service, t)}</span>
+        </p>
+      )}
+    </>
+  )
+}
+
+/** On a route to a container that the proxy does not reach: that it answers 502, and why. */
+export function ReachMark({ reach, service }: { reach: ContainerReach | undefined; service: string }) {
+  const { t } = useTranslation()
+  if (!reach || reach.kind === 'reached') return null
+  return (
+    <span className="text-[11.5px] text-attention" title={reachText(reach, service, t)}>
+      {t('domainReach.answers502')}
+      <span className="sr-only">{reachText(reach, service, t)}</span>
+    </span>
+  )
+}

@@ -18,6 +18,12 @@
 //! (`ProxyRoute::gate`, see `gate`), only by an agent that has it. In
 //! tunnel-only mode they are closed, but for the visitors the hub relays
 //! from its tunnel (`vpn::relay`), with certificates of its own authority.
+//!
+//! A domain may lead to a container of its project instead (a Compose
+//! service, `ProxyRoute::container`): the agent finds the container from the
+//! project's folder and sends the requests to its address. An agent that
+//! does not say it can (`AgentHello::containers`) gets no such route: those
+//! domains are `ProxyPublication::AgentOutdated`.
 
 use std::{
     collections::HashMap,
@@ -28,12 +34,13 @@ use std::{
 use axum::{
     Extension, Json, Router,
     extract::{Path, State},
-    routing::get,
+    routing::{get, put},
 };
 use hinoko_protocol::{
-    ActivityKind, AgentReply, AgentRequest, DomainOverlap, DomainProblem, LiveEvent, OverlapKind,
-    PortHolder, ProxyConfig, ProxyDomain, ProxyError, ProxyOverview, ProxyPublication, ProxyRoute,
-    ProxySetting, ProxyState, ProxyStatus, ProxyTunnel, RouteGate,
+    ActivityKind, AgentReply, AgentRequest, DomainContainer, DomainOverlap, DomainProblem,
+    LiveEvent, OverlapKind, PortHolder, ProxyAccessLogSetting, ProxyConfig, ProxyDomain,
+    ProxyError, ProxyOverview, ProxyPublication, ProxyRoute, ProxySetting, ProxyState, ProxyStatus,
+    ProxyTunnel, RouteContainer, RouteGate,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -56,7 +63,9 @@ const APPLY_TIMEOUT: Duration = Duration::from_secs(7 * 60);
 const PROXY_PORTS: [u16; 2] = [80, 443];
 
 pub fn router() -> Router<AppState> {
-    Router::new().route("/servers/{id}/proxy", get(get_one).put(set))
+    Router::new()
+        .route("/servers/{id}/proxy", get(get_one).put(set))
+        .route("/servers/{id}/proxy/access-log", put(set_access_log))
 }
 
 // ---------------------------------------------------------------- routes
@@ -99,6 +108,32 @@ async fn set(
         .ok_or_else(ApiError::not_found)
 }
 
+/// Turns the access log on or off, and sends the configuration again so that
+/// Caddy applies it live, without a restart. The same value again changes
+/// nothing: no journal entry, nothing sent.
+async fn set_access_log(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(server_id): Path<Uuid>,
+    Json(body): Json<ProxyAccessLogSetting>,
+) -> Result<Json<ProxyOverview>, ApiError> {
+    let was = set_access_log_enabled(&state.db, server_id, body.enabled)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    if was != body.enabled {
+        let kind = if body.enabled {
+            ActivityKind::ProxyAccessLogEnabled
+        } else {
+            ActivityKind::ProxyAccessLogDisabled
+        };
+        activity::record(&state, Entry::new(kind).server(server_id).user(user.id)).await;
+    }
+    sync(&state, server_id, false)
+        .await
+        .map(Json)
+        .ok_or_else(ApiError::not_found)
+}
+
 // ------------------------------------------------------------ publication
 
 /// Whether the proxy can serve a domain with this port, overlaps and
@@ -122,6 +157,70 @@ pub fn publication(
     }
 }
 
+/// Like `publication`, for a domain that may lead to a container instead: a
+/// container's ports are its own, nothing to share.
+pub fn target_publication(
+    port: Option<u16>,
+    container: Option<&DomainContainer>,
+    overlaps: &[DomainOverlap],
+    problems: &[DomainProblem],
+) -> ProxyPublication {
+    match container {
+        Some(_) => ProxyPublication::Published,
+        None => publication(port, overlaps, problems),
+    }
+}
+
+/// Leaves out the domains that lead to a container when the server's
+/// connected agent cannot route to one.
+fn outdated(mut domains: Vec<ProxyDomain>, connected: bool, can: Capabilities) -> Vec<ProxyDomain> {
+    if connected && !can.containers {
+        for d in domains.iter_mut().filter(|d| d.container.is_some()) {
+            d.publication = ProxyPublication::AgentOutdated;
+        }
+    }
+    domains
+}
+
+/// Where the containers of a project are: its folder, and for the built-in
+/// project hinoko's own Compose project (Compose may have run elsewhere).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Folder {
+    path: String,
+    compose_project: Option<String>,
+}
+
+/// The folders of the server's projects, by project, when a domain there
+/// leads to a container.
+async fn folders(
+    state: &AppState,
+    server_id: Uuid,
+    overview: &ProxyOverview,
+) -> sqlx::Result<HashMap<Uuid, Folder>> {
+    if overview.domains.iter().all(|d| d.container.is_none()) {
+        return Ok(HashMap::new());
+    }
+    let rows: Vec<(Uuid, String, bool)> =
+        sqlx::query_as("SELECT id, path, builtin FROM projects WHERE server_id = $1")
+            .bind(server_id)
+            .fetch_all(&state.db)
+            .await?;
+    let own = state.own_compose(server_id);
+    Ok(rows
+        .into_iter()
+        .map(|(id, path, builtin)| {
+            let compose_project = own.clone().filter(|_| builtin);
+            (
+                id,
+                Folder {
+                    path,
+                    compose_project,
+                },
+            )
+        })
+        .collect())
+}
+
 /// The server's domains in the order the proxy sees them: those it serves
 /// first, exact names before wildcards, each by name; then the others by name.
 fn ordered(mut domains: Vec<ProxyDomain>) -> Vec<ProxyDomain> {
@@ -142,8 +241,13 @@ fn ordered(mut domains: Vec<ProxyDomain>) -> Vec<ProxyDomain> {
 
 /// The routes of the published domains among `ordered` ones, in their order.
 /// A protected domain goes through the gate; it is left out when the agent
-/// does not have it.
-fn routes(ordered: &[ProxyDomain], gates: &RouteGates) -> Vec<ProxyRoute> {
+/// does not have it. One leading to a container names it in its project's
+/// folder, out of `folders`.
+fn routes(
+    ordered: &[ProxyDomain],
+    gates: &RouteGates,
+    folders: &HashMap<Uuid, Folder>,
+) -> Vec<ProxyRoute> {
     ordered
         .iter()
         .filter(|d| d.publication == ProxyPublication::Published)
@@ -164,10 +268,24 @@ fn routes(ordered: &[ProxyDomain], gates: &RouteGates) -> Vec<ProxyRoute> {
                 closed: gates.closed,
                 tunnel,
             });
+            let (port, container) = match &d.container {
+                Some(c) => {
+                    let folder = folders.get(&d.project_id)?;
+                    let container = RouteContainer {
+                        working_dir: folder.path.clone(),
+                        compose_project: folder.compose_project.clone(),
+                        service: c.service.clone(),
+                    };
+                    (c.port, Some(container))
+                }
+                None => (d.port?, None),
+            };
             Some(ProxyRoute {
                 hostname: d.hostname.clone(),
-                port: d.port?,
+                port,
                 gate,
+                container,
+                headers: d.headers.clone(),
             })
         })
         .collect()
@@ -176,11 +294,15 @@ fn routes(ordered: &[ProxyDomain], gates: &RouteGates) -> Vec<ProxyRoute> {
 /// What the agent should make of the proxy, from the server's overview; the
 /// certificates of the names served inside the tunnel come later
 /// (`tunnel_names`).
-fn desired(overview: &ProxyOverview, gates: &RouteGates) -> ProxyConfig {
+fn desired(
+    overview: &ProxyOverview,
+    gates: &RouteGates,
+    folders: &HashMap<Uuid, Folder>,
+) -> ProxyConfig {
     if !overview.enabled {
         return ProxyConfig::default();
     }
-    let routes = routes(&overview.domains, gates);
+    let routes = routes(&overview.domains, gates, folders);
     let gated = routes.iter().any(|r| r.gate.is_some());
     let relayed = routes
         .iter()
@@ -198,6 +320,8 @@ fn desired(overview: &ProxyOverview, gates: &RouteGates) -> ProxyConfig {
             }),
         routes,
         gate_url: gates.entry.clone().filter(|_| gated),
+        // An agent too old to write it is not sent it.
+        access_log: overview.access_log && !overview.access_log_outdated,
     }
 }
 
@@ -262,8 +386,16 @@ pub struct Capabilities {
     pub gate: bool,
     /// Protected routes served inside the tunnel (`AgentHello::tunnel`).
     pub tunnel: bool,
+    /// Projects that are plain folders (`AgentHello::folders`).
+    pub folders: bool,
+    /// Response headers on routes (`AgentHello::headers`).
+    pub headers: bool,
     /// It runs on the hub's own machine.
     pub local: bool,
+    /// Routes to containers (`AgentHello::containers`).
+    pub containers: bool,
+    /// The access log (`AgentHello::access_log`).
+    pub access_log: bool,
 }
 
 #[derive(Debug, Default)]
@@ -296,6 +428,16 @@ impl Proxies {
             .lock()
             .expect("proxies lock poisoned")
             .remove(&server_id);
+    }
+
+    /// Whether the connected agent of the server cannot write the access log;
+    /// false when none is connected.
+    fn lacks_access_log(&self, server_id: Uuid) -> bool {
+        self.agents
+            .lock()
+            .expect("proxies lock poisoned")
+            .get(&server_id)
+            .is_some_and(|can| !can.access_log)
     }
 
     /// What the connected agent of the server can do; nothing when none is.
@@ -332,17 +474,29 @@ impl Proxies {
 
 /// The server's proxy as the web shows it; none when there is no such server.
 pub async fn overview(state: &AppState, server_id: Uuid) -> sqlx::Result<Option<ProxyOverview>> {
-    let Some(enabled) = enabled(&state.db, server_id).await? else {
+    let Some((enabled, access_log)) = enabled(&state.db, server_id).await? else {
         return Ok(None);
     };
-    let domains = ordered(domains::of_server(&state.db, server_id).await?);
+    let connected = state.agent(server_id).is_some();
+    let can = state.proxies.capabilities(server_id);
+    let domains = outdated(
+        domains::of_server(&state.db, server_id).await?,
+        connected,
+        can,
+    );
+    let domains = ordered(domains);
     let (status, applying) = state.proxies.runtime(server_id);
+    let headers_unsupported =
+        state.agent(server_id).is_some() && !state.proxies.capabilities(server_id).headers;
     Ok(Some(ProxyOverview {
         server_id,
         enabled,
         status,
         applying,
         domains,
+        access_log,
+        access_log_outdated: access_log && state.proxies.lacks_access_log(server_id),
+        headers_unsupported,
     }))
 }
 
@@ -371,7 +525,20 @@ pub async fn sync(state: &AppState, server_id: Uuid, force: bool) -> Option<Prox
             return None;
         }
     };
-    let mut config = desired(&overview, &gates);
+    let folders = match folders(state, server_id, &overview).await {
+        Ok(folders) => folders,
+        Err(err) => {
+            tracing::warn!(%err, %server_id, "cannot find the folders of the proxy's containers");
+            return None;
+        }
+    };
+    let mut config = desired(&overview, &gates, &folders);
+    if overview.headers_unsupported {
+        // Served without them: what is sent is what the agent applies.
+        for route in &mut config.routes {
+            route.headers.clear();
+        }
+    }
     with_tunnel(state, server_id, &gates, &mut config).await;
     let sent = state.agent(server_id).and_then(|link| {
         let changed = state.proxies.with(server_id, |r| {
@@ -438,6 +605,12 @@ pub async fn reported(state: &AppState, server_id: Uuid, seq: u64, status: Proxy
         journal(state, server_id, &status).await;
     }
     publish(state, server_id).await;
+}
+
+/// The server's agent said hello and is about to be attached: what it can do
+/// is known before any route is worked out for it.
+pub fn announced(state: &AppState, server_id: Uuid, can: Capabilities) {
+    state.proxies.set_capabilities(server_id, Some(can));
 }
 
 /// The server's agent connected: it knows nothing of what the previous
@@ -534,12 +707,32 @@ async fn journal(state: &AppState, server_id: Uuid, status: &ProxyStatus) {
 
 // -------------------------------------------------------------- database
 
-/// Whether the server's proxy is enabled; none when there is no such server.
-async fn enabled(db: &PgPool, server_id: Uuid) -> sqlx::Result<Option<bool>> {
-    sqlx::query_scalar("SELECT proxy_enabled FROM servers WHERE id = $1")
+/// Whether the server's proxy is enabled, and its access log; none when
+/// there is no such server.
+async fn enabled(db: &PgPool, server_id: Uuid) -> sqlx::Result<Option<(bool, bool)>> {
+    sqlx::query_as("SELECT proxy_enabled, proxy_access_log FROM servers WHERE id = $1")
         .bind(server_id)
         .fetch_optional(db)
         .await
+}
+
+/// Turns the server's access log on or off: whether it was on before; none
+/// when there is no such server.
+async fn set_access_log_enabled(
+    db: &PgPool,
+    server_id: Uuid,
+    enabled: bool,
+) -> sqlx::Result<Option<bool>> {
+    sqlx::query_scalar(
+        "UPDATE servers s SET proxy_access_log = $2
+         FROM (SELECT id, proxy_access_log FROM servers WHERE id = $1 FOR UPDATE) old
+         WHERE s.id = old.id
+         RETURNING old.proxy_access_log",
+    )
+    .bind(server_id)
+    .bind(enabled)
+    .fetch_optional(db)
+    .await
 }
 
 /// Enables or disables the server's proxy: whether it was enabled before;
@@ -578,11 +771,21 @@ async fn remember_failure(
 
 #[cfg(test)]
 mod tests {
-    use hinoko_protocol::HubMessage;
+    use hinoko_protocol::{DomainHeaders, HubMessage, ResponseHeader};
     use tokio::sync::mpsc;
 
     use super::*;
     use crate::projects::tests::server;
+
+    /// The routes of domains that lead to ports of the server.
+    fn routes(ordered: &[ProxyDomain], gates: &RouteGates) -> Vec<ProxyRoute> {
+        super::routes(ordered, gates, &HashMap::new())
+    }
+
+    /// What the agent should make of a proxy without routes to containers.
+    fn desired(overview: &ProxyOverview, gates: &RouteGates) -> ProxyConfig {
+        super::desired(overview, gates, &HashMap::new())
+    }
 
     fn domain(hostname: &str, port: Option<u16>, publication: ProxyPublication) -> ProxyDomain {
         ProxyDomain {
@@ -590,8 +793,10 @@ mod tests {
             project_id: Uuid::from_u128(7),
             hostname: hostname.into(),
             port,
+            container: None,
             publication,
             protected: false,
+            headers: Vec::new(),
         }
     }
 
@@ -602,6 +807,7 @@ mod tests {
             hostname: "other.example.com".into(),
             project_id: Uuid::new_v4(),
             port: Some(8080),
+            container: None,
         }
     }
 
@@ -674,6 +880,8 @@ mod tests {
             hostname: hostname.into(),
             port,
             gate: None,
+            container: None,
+            headers: Vec::new(),
         };
         assert_eq!(
             routes(&all, &RouteGates::default()),
@@ -693,15 +901,36 @@ mod tests {
             enabled,
             status: None,
             applying: false,
+            access_log: false,
+            access_log_outdated: false,
             domains: vec![domain(
                 "a.example.com",
                 Some(8080),
                 ProxyPublication::Published,
             )],
+            headers_unsupported: false,
         };
         let gates = RouteGates::default();
         assert_eq!(desired(&overview(true), &gates).routes.len(), 1);
         assert_eq!(desired(&overview(false), &gates), ProxyConfig::default());
+    }
+
+    #[test]
+    fn sends_the_access_log_only_to_an_agent_that_has_it() {
+        let overview = |access_log, access_log_outdated| ProxyOverview {
+            server_id: Uuid::nil(),
+            enabled: true,
+            status: None,
+            applying: false,
+            access_log,
+            access_log_outdated,
+            domains: Vec::new(),
+            headers_unsupported: false,
+        };
+        let gates = RouteGates::default();
+        assert!(desired(&overview(true, false), &gates).access_log);
+        assert!(!desired(&overview(true, true), &gates).access_log);
+        assert!(!desired(&overview(false, false), &gates).access_log);
     }
 
     #[test]
@@ -716,10 +945,13 @@ mod tests {
             enabled: true,
             status: None,
             applying: false,
+            access_log: false,
+            access_log_outdated: false,
             domains: vec![
                 protected("admin.example.com"),
                 domain("www.example.com", Some(3000), ProxyPublication::Published),
             ],
+            headers_unsupported: false,
         };
         let mut gates = RouteGates {
             supported: true,
@@ -818,6 +1050,7 @@ mod tests {
             state: ProxyState::Running,
             error,
             image: None,
+            containers: Vec::new(),
         };
         assert!(failure_of(&running(None)).is_none());
         assert!(failure_of(&running(Some(ProxyError::NoDocker))).is_some());
@@ -825,6 +1058,7 @@ mod tests {
             state: ProxyState::Stopped,
             error: Some(ProxyError::NoDocker),
             image: None,
+            containers: Vec::new(),
         };
         assert!(failure_of(&stopped).is_none(), "disabled: nothing to tell");
     }
@@ -837,6 +1071,7 @@ mod tests {
             state,
             error: None,
             image: None,
+            containers: Vec::new(),
         };
         assert!(proxies.report(id, 2, status(ProxyState::Running)));
         assert!(
@@ -969,6 +1204,7 @@ mod tests {
             state: ProxyState::Stopped,
             error: None,
             image: None,
+            containers: Vec::new(),
         };
         link.resolve(
             first,
@@ -998,6 +1234,7 @@ mod tests {
             state: ProxyState::Running,
             error: None,
             image: Some("caddy:2".into()),
+            containers: Vec::new(),
         };
         link.resolve(
             id,
@@ -1041,6 +1278,92 @@ mod tests {
         );
     }
 
+    /// Turns the access log on or off as a signed-in user would.
+    async fn log_access(state: &AppState, server_id: Uuid, enabled: bool) -> ProxyOverview {
+        let user = user();
+        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, $2, '!')")
+            .bind(user.id)
+            .bind(format!("ada-{}", user.id.simple()))
+            .execute(&state.db)
+            .await
+            .unwrap();
+        set_access_log(
+            State(state.clone()),
+            Extension(user),
+            Path(server_id),
+            Json(ProxyAccessLogSetting { enabled }),
+        )
+        .await
+        .unwrap()
+        .0
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn the_access_log_is_sent_live_and_journaled(db: PgPool) {
+        let server_id = server(&db).await;
+        project_with(&db, server_id, "/srv/a", &[("app.example.com", Some(8080))]).await;
+        let state = AppState::new(db.clone(), false);
+        let (tx, mut agent) = mpsc::unbounded_channel();
+        state.attach_agent(server_id, Arc::new(AgentLink::new(tx)));
+        let can = Capabilities {
+            access_log: true,
+            ..Capabilities::default()
+        };
+        connected(&state, server_id, can).await;
+        next_config(&mut agent).unwrap();
+        switch(&state, server_id, true).await;
+        let (_, config) = next_config(&mut agent).unwrap();
+        assert!(config.enabled && !config.access_log, "off by default");
+
+        // On: sent at once, without a restart, and journaled.
+        let overview = log_access(&state, server_id, true).await;
+        assert!(overview.access_log && !overview.access_log_outdated);
+        let (_, config) = next_config(&mut agent).unwrap();
+        assert!(config.enabled && config.access_log);
+        assert_eq!(config.routes.len(), 1, "the routes stay");
+        // The same value again: nothing is sent or journaled.
+        log_access(&state, server_id, true).await;
+        assert!(next_config(&mut agent).is_none());
+        assert!(overview_of(&state, server_id).await.access_log);
+
+        let overview = log_access(&state, server_id, false).await;
+        assert!(!overview.access_log);
+        assert!(!next_config(&mut agent).unwrap().1.access_log);
+        assert_eq!(
+            kinds(&db).await,
+            [
+                "proxy_enabled",
+                "proxy_access_log_enabled",
+                "proxy_access_log_disabled"
+            ]
+        );
+
+        // An agent that cannot write it is not sent it, and the web is told.
+        connected(&state, server_id, Capabilities::default()).await;
+        next_config(&mut agent).unwrap();
+        let overview = log_access(&state, server_id, true).await;
+        assert!(overview.access_log && overview.access_log_outdated);
+        assert!(next_config(&mut agent).is_none(), "nothing changed for it");
+        // Off the server, nobody is outdated.
+        disconnected(&state, server_id).await;
+        let overview = overview_of(&state, server_id).await;
+        assert!(overview.access_log && !overview.access_log_outdated);
+
+        let err = set_access_log(
+            State(state.clone()),
+            Extension(user()),
+            Path(Uuid::new_v4()),
+            Json(ProxyAccessLogSetting { enabled: true }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            axum::response::IntoResponse::into_response(err).status(),
+            axum::http::StatusCode::NOT_FOUND
+        );
+    }
+
     async fn overview_of(state: &AppState, server_id: Uuid) -> ProxyOverview {
         overview(state, server_id).await.unwrap().unwrap()
     }
@@ -1061,6 +1384,7 @@ mod tests {
                 }],
             }),
             image: None,
+            containers: Vec::new(),
         };
         // Disabled: a failure is nobody's business.
         reported(&state, server_id, 1, failed(80)).await;
@@ -1076,6 +1400,7 @@ mod tests {
             state: ProxyState::Running,
             error: None,
             image: None,
+            containers: Vec::new(),
         };
         reported(&state, server_id, 5, running).await;
         reported(&state, server_id, 6, failed(443)).await;
@@ -1168,6 +1493,169 @@ mod tests {
         assert_eq!(routes.len(), 2, "b.example.com has its port to itself now");
     }
 
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn response_headers_reach_the_agent_that_can_set_them(db: PgPool) {
+        let server_id = server(&db).await;
+        let project =
+            project_with(&db, server_id, "/srv/a", &[("a.example.com", Some(8080))]).await;
+        let domain_id: Uuid = sqlx::query_scalar("SELECT id FROM domains WHERE project_id = $1")
+            .bind(project)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        let state = AppState::new(db.clone(), false);
+        let mut live = state.live.subscribe();
+        switch(&state, server_id, true).await;
+        let (tx, mut agent) = mpsc::unbounded_channel();
+        state.attach_agent(server_id, Arc::new(AgentLink::new(tx)));
+        let can = Capabilities {
+            gate: true,
+            headers: true,
+            ..Capabilities::default()
+        };
+        connected(&state, server_id, can).await;
+        assert!(
+            next_config(&mut agent).unwrap().1.routes[0]
+                .headers
+                .is_empty()
+        );
+
+        let put = |rows: &[(&str, &str)]| {
+            let state = state.clone();
+            let body = DomainHeaders {
+                headers: rows
+                    .iter()
+                    .map(|(name, value)| ResponseHeader {
+                        name: (*name).into(),
+                        value: (*value).into(),
+                    })
+                    .collect(),
+            };
+            async move {
+                let user = user();
+                sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, $2, '!') ON CONFLICT DO NOTHING")
+                    .bind(user.id)
+                    .bind(format!("ada-{}", user.id.simple()))
+                    .execute(&state.db)
+                    .await
+                    .unwrap();
+                domains::set_headers(State(state), Extension(user), Path(domain_id), Json(body))
+                    .await
+            }
+        };
+        let rows = [
+            ("X-Frame-Options", "DENY"),
+            ("Referrer-Policy", "no-referrer"),
+        ];
+        let summary = put(&rows).await.unwrap().0;
+        assert_eq!(
+            summary
+                .headers
+                .iter()
+                .map(|h| h.name.as_str())
+                .collect::<Vec<_>>(),
+            ["X-Frame-Options", "Referrer-Policy"]
+        );
+        let (_, config) = next_config(&mut agent).unwrap();
+        assert_eq!(config.routes[0].headers, summary.headers);
+        let mut told = false;
+        while let Ok(event) = live.try_recv() {
+            told |=
+                matches!(event, LiveEvent::DomainUpdated { domain } if domain.headers.len() == 2);
+        }
+        assert!(told, "the web clients are told");
+        let details: serde_json::Value = sqlx::query_scalar(
+            "SELECT details FROM activity WHERE kind = 'domain_headers_changed'",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert_eq!(details["headers"], "X-Frame-Options,Referrer-Policy");
+        assert_eq!(details["domain"], "a.example.com");
+        assert!(
+            !details.to_string().contains("DENY"),
+            "values are not journaled"
+        );
+
+        // The same list again: nothing is sent or journaled.
+        let _ = put(&rows).await.unwrap();
+        assert!(next_config(&mut agent).is_none());
+        assert_eq!(
+            kinds(&db)
+                .await
+                .iter()
+                .filter(|k| *k == "domain_headers_changed")
+                .count(),
+            1
+        );
+
+        // Refused: nothing changes.
+        let refused = put(&[("Server", "x")]).await.unwrap_err();
+        assert_eq!(
+            axum::response::IntoResponse::into_response(refused).status(),
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            overview_of(&state, server_id).await.domains[0]
+                .headers
+                .len(),
+            2
+        );
+        let unknown = domains::set_headers(
+            State(state.clone()),
+            Extension(user()),
+            Path(Uuid::new_v4()),
+            Json(DomainHeaders {
+                headers: Vec::new(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            axum::response::IntoResponse::into_response(unknown).status(),
+            axum::http::StatusCode::NOT_FOUND
+        );
+
+        // An agent too old for them still gets the route, without them.
+        connected(
+            &state,
+            server_id,
+            Capabilities {
+                headers: false,
+                ..can
+            },
+        )
+        .await;
+        let overview = overview_of(&state, server_id).await;
+        assert!(overview.headers_unsupported);
+        assert_eq!(overview.domains[0].headers.len(), 2, "kept, to show");
+        let (_, config) = next_config(&mut agent).unwrap();
+        assert_eq!(config.routes.len(), 1);
+        assert!(config.routes[0].headers.is_empty());
+        connected(&state, server_id, can).await;
+        assert!(!overview_of(&state, server_id).await.headers_unsupported);
+        assert_eq!(
+            next_config(&mut agent).unwrap().1.routes[0].headers.len(),
+            2
+        );
+
+        // Cleared: back to none, journaled without names.
+        let _ = put(&[("", "")]).await.unwrap();
+        assert!(
+            next_config(&mut agent).unwrap().1.routes[0]
+                .headers
+                .is_empty()
+        );
+        let details: serde_json::Value = sqlx::query_scalar(
+            "SELECT details FROM activity WHERE kind = 'domain_headers_changed' ORDER BY id DESC LIMIT 1",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert!(details.get("headers").is_none());
+    }
+
     #[tokio::test]
     async fn an_answer_to_an_old_connection_is_dropped() {
         let pool = PgPool::connect_lazy("postgres://invalid@127.0.0.1:1/none").unwrap();
@@ -1182,8 +1670,215 @@ mod tests {
             state: ProxyState::Running,
             error: None,
             image: None,
+            containers: Vec::new(),
         };
         answered(&state, id, &old, Ok(AgentReply::Proxy { seq: 9, status })).await;
         assert_eq!(state.proxies.runtime(id), (None, true));
+    }
+
+    fn to_container(hostname: &str, project_id: Uuid, service: &str, port: u16) -> ProxyDomain {
+        ProxyDomain {
+            project_id,
+            container: Some(DomainContainer {
+                service: service.into(),
+                port,
+            }),
+            ..domain(hostname, None, ProxyPublication::Published)
+        }
+    }
+
+    #[test]
+    fn a_container_is_published_unless_the_agent_cannot_route_to_it() {
+        let web = DomainContainer {
+            service: "web".into(),
+            port: 80,
+        };
+        let shared = [overlap(OverlapKind::PortShared)];
+        let problems = [DomainProblem::PortOtherProject];
+        assert_eq!(
+            target_publication(None, Some(&web), &shared, &problems),
+            ProxyPublication::Published
+        );
+        assert_eq!(
+            target_publication(Some(8080), None, &shared, &[]),
+            ProxyPublication::PortShared
+        );
+        assert_eq!(
+            target_publication(None, None, &[], &[]),
+            ProxyPublication::NoPort
+        );
+
+        let all = vec![
+            to_container("app.example.com", Uuid::from_u128(7), "web", 80),
+            domain("port.example.com", Some(3000), ProxyPublication::Published),
+        ];
+        let can = Capabilities {
+            containers: true,
+            ..Capabilities::default()
+        };
+        assert_eq!(outdated(all.clone(), true, can), all);
+        // No agent: what it can do is unknown, nothing is sent anyway.
+        assert_eq!(outdated(all.clone(), false, Capabilities::default()), all);
+        let marked = outdated(all, true, Capabilities::default());
+        assert_eq!(
+            marked.iter().map(|d| d.publication).collect::<Vec<_>>(),
+            [ProxyPublication::AgentOutdated, ProxyPublication::Published]
+        );
+    }
+
+    #[test]
+    fn routes_to_containers_name_their_projects_folder() {
+        let (app, own, gone) = (Uuid::from_u128(7), Uuid::from_u128(8), Uuid::from_u128(9));
+        let folders = HashMap::from([
+            (
+                app,
+                Folder {
+                    path: "/srv/app".into(),
+                    compose_project: None,
+                },
+            ),
+            (
+                own,
+                Folder {
+                    path: "/opt/hinoko".into(),
+                    compose_project: Some("hinoko".into()),
+                },
+            ),
+        ]);
+        let all = ordered(vec![
+            to_container("app.example.com", app, "web", 80),
+            to_container("*.example.com", app, "web", 80),
+            to_container("hub.example.com", own, "hub", 8080),
+            // Its project went meanwhile.
+            to_container("gone.example.com", gone, "web", 80),
+            domain("port.example.com", Some(3000), ProxyPublication::Published),
+            ProxyDomain {
+                publication: ProxyPublication::AgentOutdated,
+                ..to_container("old.example.com", app, "web", 80)
+            },
+        ]);
+        let in_folder = |dir: &str, compose_project: Option<&str>, service: &str| {
+            Some(RouteContainer {
+                working_dir: dir.into(),
+                compose_project: compose_project.map(Into::into),
+                service: service.into(),
+            })
+        };
+        let route = |hostname: &str, port, container| ProxyRoute {
+            hostname: hostname.into(),
+            port,
+            gate: None,
+            container,
+            headers: Vec::new(),
+        };
+        assert_eq!(
+            super::routes(&all, &RouteGates::default(), &folders),
+            [
+                route("app.example.com", 80, in_folder("/srv/app", None, "web")),
+                route(
+                    "hub.example.com",
+                    8080,
+                    in_folder("/opt/hinoko", Some("hinoko"), "hub")
+                ),
+                route("port.example.com", 3000, None),
+                route("*.example.com", 80, in_folder("/srv/app", None, "web")),
+            ]
+        );
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn only_an_agent_that_can_gets_routes_to_containers(db: PgPool) {
+        let server_id = server(&db).await;
+        let project_id = project_with(
+            &db,
+            server_id,
+            "/srv/app",
+            &[("port.example.com", Some(3000))],
+        )
+        .await;
+        sqlx::query(
+            "INSERT INTO domains (id, project_id, hostname, container_service, container_port)
+             VALUES ($1, $2, 'app.example.com', 'web', 80)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(project_id)
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE servers SET proxy_enabled = true WHERE id = $1")
+            .bind(server_id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let state = AppState::new(db.clone(), false);
+        let hostnames = |config: &ProxyConfig| {
+            config
+                .routes
+                .iter()
+                .map(|r| (r.hostname.clone(), r.container.clone()))
+                .collect::<Vec<_>>()
+        };
+
+        // Before 0.3.0: the domain is left out, and says why.
+        let (tx, mut agent) = mpsc::unbounded_channel();
+        announced(&state, server_id, Capabilities::default());
+        state.attach_agent(server_id, Arc::new(AgentLink::new(tx)));
+        connected(&state, server_id, Capabilities::default()).await;
+        let (_, config) = next_config(&mut agent).unwrap();
+        assert_eq!(hostnames(&config), [("port.example.com".into(), None)]);
+        let publication = |overview: &ProxyOverview, hostname: &str| {
+            overview
+                .domains
+                .iter()
+                .find(|d| d.hostname == hostname)
+                .map(|d| d.publication)
+        };
+        let overview = overview_of(&state, server_id).await;
+        assert_eq!(
+            publication(&overview, "app.example.com"),
+            Some(ProxyPublication::AgentOutdated)
+        );
+
+        // A newer agent, of hinoko's own install: its Compose project too.
+        sqlx::query("UPDATE projects SET builtin = true WHERE id = $1")
+            .bind(project_id)
+            .execute(&db)
+            .await
+            .unwrap();
+        state.set_own_compose(server_id, Some("hinoko".into()));
+        let can = Capabilities {
+            containers: true,
+            ..Capabilities::default()
+        };
+        let (tx, mut agent) = mpsc::unbounded_channel();
+        announced(&state, server_id, can);
+        state.attach_agent(server_id, Arc::new(AgentLink::new(tx)));
+        connected(&state, server_id, can).await;
+        let (_, config) = next_config(&mut agent).unwrap();
+        let web = RouteContainer {
+            working_dir: "/srv/app".into(),
+            compose_project: Some("hinoko".into()),
+            service: "web".into(),
+        };
+        assert_eq!(
+            hostnames(&config),
+            [
+                ("app.example.com".into(), Some(web)),
+                ("port.example.com".into(), None),
+            ]
+        );
+        assert_eq!(config.routes[0].port, 80);
+        let overview = overview_of(&state, server_id).await;
+        assert_eq!(
+            publication(&overview, "app.example.com"),
+            Some(ProxyPublication::Published)
+        );
+        // Offline: what the next agent can do is unknown.
+        disconnected(&state, server_id).await;
+        assert_eq!(
+            state.proxies.capabilities(server_id),
+            Capabilities::default()
+        );
     }
 }

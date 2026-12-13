@@ -28,7 +28,8 @@ The agent maintains this list itself; it does not wait to be asked.
 ### Install and update instructions
 
 - Point every install, update and agent build instruction (docs and UI) at a stable release tag (`vX.Y.Z`, the latest one or the hub's own version), never at the `dev` branch. Why: the user wants installs to follow stable releases; `dev` is only a stopgap until the first release.
-- Bump the workspace version (`Cargo.toml`, the `hinoko-protocol` requirements of the crates, `Cargo.lock`) to the release's version on `dev` before opening the release PR to `main`. Why: v0.2.0 shipped reporting `0.1.0`, so the agent setup built new agents from `#v0.1.0`. (#107)
+- Bump the workspace version (`Cargo.toml`, the `hinoko-protocol` requirements of the crates, `Cargo.lock`, the image tags of `docker-compose.yml` and `docker-compose.vpn.yml`) to the release's version on `dev` before opening the release PR to `main`. Why: v0.2.0 shipped reporting `0.1.0`, so the agent setup built new agents from `#v0.1.0`. (#107)
+- Install, update and start agents from the release images on GHCR (`ghcr.io/pmharquet/hinoko-{hub,hub-vpn,agent}:vX.Y.Z`), never with a build on the server (`--build`, `docker build`); building from source is the opt-in `docker-compose.build.yml`. Why: compiling the hub took several minutes on a small server. (#115)
 
 ### UI and design
 
@@ -41,6 +42,7 @@ The agent maintains this list itself; it does not wait to be asked.
 
 - Refuse unauthorized or out-of-tunnel access silently: no message, product name, version or hint that a VPN or a hinoko hub is there (e.g. close the connection instead of answering `403` with an explanation). Why: a security layer must not advertise what it protects. (#31)
 - Expose a project domain protected by the hinoko sign-in exactly like the hub: in tunnel-only mode (`HINOKO_VPN_ONLY=true`) close it to visitors outside the tunnel without any answer; otherwise it may show the hinoko sign-in. Why: user decision on the project sign-in gate. (#86)
+- Escape every `{` and `}` of user text placed in a field of the Caddy config that expands placeholders (header values, paths, matchers), or refuse the text. Why: Caddy's replacer expands `{env.*}` and `{file.*}`, so an unescaped value could expose the proxy's environment or files in a response. (#112)
 
 ### Development environment
 
@@ -64,7 +66,9 @@ The agent maintains this list itself; it does not wait to be asked.
 
 - Create an issue for every bug the user reports, even when you fix it right away, and link it from the PR. Why: the user asked for it after a fix shipped without one. (#27)
 - Remove temporary worktrees as soon as their branch is pushed. Why: the user tests branches in the main checkout, and a branch held by a worktree cannot be checked out there.
+- Create a working branch with `git switch -c <branch> origin/dev`, never from the HEAD a new worktree starts at, and check that `git log origin/dev..HEAD` lists only its own commits before the first push. Why: agent worktrees start from `main`'s last back-merge of `dev`, so a branch cut there brought three `main` merge commits into `dev`. (#120)
 - Open every PR against `dev` with `Closes #N` for each issue it solves: never base a PR on another working branch, and when work is split into several PRs, split the issue too instead of writing `Part of #N`. Why: such a PR closes no issue and its branch is linked to none. (#96)
+- Keep temporary files (scripts, PR bodies, captures) in a folder of the temp directory named after the task (e.g. `i110/`), never under a generic name at its top. Why: parallel agents share that directory, and one replaced another's `loc.py` locale script with its own, which would have written its keys into the wrong branch. (#110)
 
 ## Translations
 

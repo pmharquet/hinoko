@@ -35,4 +35,26 @@ gate: boolean,
  * The agent serves protected routes inside the hub's tunnel
  * (`RouteGate::tunnel`): an older one keeps them closed.
  */
-tunnel: boolean, };
+tunnel: boolean, 
+/**
+ * The agent routes domains to containers (`ProxyRoute::container`): a
+ * hub sends such routes only to an agent that says so, since an older
+ * one would send them to a port of the server.
+ */
+containers: boolean, 
+/**
+ * The agent reports projects that are plain folders, without git
+ * (`ProjectReport::folder`), and answers `AgentRequest::InspectFolder`:
+ * a hub sends that only to an agent that says so.
+ */
+folders: boolean, 
+/**
+ * The agent can log the requests its proxy serves
+ * (`ProxyConfig::access_log`): an older one ignores the setting.
+ */
+access_log: boolean, 
+/**
+ * The agent sets a route's response headers (`ProxyRoute::headers`): an
+ * older one serves the route without them.
+ */
+headers: boolean, };

@@ -11,7 +11,8 @@ use std::{
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     CertificateInfo, ContainerInfo, ContainerState, DomainCheck, DomainProblem,
-    DomainRefusalReason, DomainStatus, HttpsCheck, ListeningPort, PortCheck, TransportProtocol,
+    DomainRefusalReason, DomainStatus, HttpsCheck, ListeningPort, OriginCheck, PortCheck,
+    TransportProtocol,
 };
 use rustls::{
     ClientConfig, DigitallySignedStruct, Error as TlsError, RootCertStore, SignatureScheme,
@@ -28,6 +29,8 @@ use tokio::{
 };
 use tokio_rustls::TlsConnector;
 use uuid::Uuid;
+
+use crate::cdn;
 
 /// A certificate expiring within this many days needs attention.
 pub const EXPIRY_WARNING_DAYS: i64 = 14;
@@ -197,17 +200,30 @@ pub async fn check(hostname: &str, server_addresses: &[IpAddr], reach: Reach) ->
             https: Some(https),
             certificate,
             port: None,
+            cdn: None,
+            origin: None,
         };
     }
     let https = reach == Reach::Public;
     let (addresses, dns_error) = resolve(name).await;
     let points_to_server = (!addresses.is_empty() && !server_addresses.is_empty())
         .then(|| addresses.iter().any(|a| server_addresses.contains(a)));
-    let (https, certificate) = if addresses.is_empty() || !https {
-        (None, None)
+    let cdn = cdn::serving(&addresses, server_addresses);
+    let ((https, certificate), origin) = if addresses.is_empty() || !https {
+        ((None, None), None)
     } else {
-        let (https, certificate) = probe_https(name, &addresses, roots()).await;
-        (Some(https), certificate)
+        let public = async {
+            let (https, certificate) = probe_https(name, &addresses, roots()).await;
+            (Some(https), certificate)
+        };
+        // Behind a CDN, the server itself is asked too, at the same time.
+        let origin = async {
+            match cdn {
+                Some(_) => origin(name, server_addresses).await,
+                None => None,
+            }
+        };
+        tokio::join!(public, origin)
     };
     DomainCheck {
         checked_at,
@@ -218,7 +234,28 @@ pub async fn check(hostname: &str, server_addresses: &[IpAddr], reach: Reach) ->
         https,
         certificate,
         port: None,
+        cdn,
+        origin,
     }
+}
+
+/// Behind a CDN, the check through it only meets the CDN's edge: this asks
+/// the project's server itself for `GET /`, at its own public addresses
+/// (`cdn::origin_addresses`, never one a DNS answer gave), with the name as
+/// SNI and `Host`, its certificate checked against the public roots. None
+/// when the hub knows no public address of the server.
+async fn origin(name: &str, server_addresses: &[IpAddr]) -> Option<OriginCheck> {
+    let addresses = cdn::origin_addresses(server_addresses);
+    if addresses.is_empty() {
+        return None;
+    }
+    let (https, certificate) = probe_https(name, &addresses, roots()).await;
+    let tried = addresses.iter().take(MAX_ADDRESSES);
+    Some(OriginCheck {
+        addresses: tried.map(ToString::to_string).collect(),
+        https,
+        certificate,
+    })
 }
 
 /// The running container publishing `port` (TCP) on the server, if any.
@@ -287,8 +324,41 @@ pub fn evaluate(
             attention.push(DomainProblem::CertExpiring);
         }
     }
-    if check.points_to_server == Some(false) {
+    // Behind a CDN, the name points to the CDN, and to nothing else.
+    if check.points_to_server == Some(false) && check.cdn.is_none() {
         attention.push(DomainProblem::NotPointingToServer);
+    }
+    if let Some(origin) = &check.origin {
+        if let Some(error) = origin.https.error {
+            // No connection while visitors are served through the CDN: most
+            // likely a firewall letting only the CDN in, which is no outage.
+            // A TLS handshake timeout also reads as `ConnectTimeout` (see
+            // `talk`): accepted, it is attention too.
+            let served = check
+                .https
+                .as_ref()
+                .is_some_and(|h| h.error.is_none() && h.status.is_none_or(|s| s < 500));
+            if served
+                && matches!(
+                    error,
+                    DomainProblem::ConnectFailed | DomainProblem::ConnectTimeout
+                )
+            {
+                attention.push(DomainProblem::OriginBlocked);
+            } else {
+                down.push(DomainProblem::OriginUnreachable);
+            }
+        }
+        if origin.https.status.is_some_and(|s| s >= 500) {
+            down.push(DomainProblem::OriginServerError);
+        }
+        if let Some(cert) = &origin.certificate {
+            if !cert.valid {
+                down.push(DomainProblem::OriginCertInvalid);
+            } else if cert.not_after - now < chrono::Duration::days(EXPIRY_WARNING_DAYS) {
+                attention.push(DomainProblem::OriginCertExpiring);
+            }
+        }
     }
     if let Some(found) = check.port.as_ref().filter(|p| Some(p.port) == port) {
         if found.listening == Some(false) {
@@ -643,6 +713,8 @@ mod tests {
                 error: None,
             }),
             port: None,
+            cdn: None,
+            origin: None,
         };
         tweak(&mut check);
         check
@@ -1003,6 +1075,151 @@ mod tests {
         assert_eq!(
             evaluate(Some(&unknown), None, PROJECT, at(0)).0,
             DomainStatus::Ok
+        );
+    }
+
+    /// A name behind Cloudflare whose origin answered `status` with a
+    /// certificate expiring in `cert_days_left` days.
+    fn behind_cloudflare(status: Option<u16>, cert_days_left: Option<i64>) -> DomainCheck {
+        check_with(Some(80), |c| {
+            c.addresses = vec!["104.21.3.4".into()];
+            c.points_to_server = Some(false);
+            c.cdn = Some(hinoko_protocol::Cdn::Cloudflare);
+            c.origin = Some(OriginCheck {
+                addresses: vec!["198.51.100.7".into()],
+                https: HttpsCheck {
+                    status,
+                    error: status.is_none().then_some(DomainProblem::ConnectFailed),
+                    latency_ms: status.map(|_| 12),
+                },
+                certificate: cert_days_left.map(|days| CertificateInfo {
+                    issuer: "Let's Encrypt".into(),
+                    not_before: at(-60),
+                    not_after: at(days),
+                    valid: true,
+                    error: None,
+                }),
+            });
+        })
+    }
+
+    #[test]
+    fn a_name_behind_a_cdn_is_not_pointing_elsewhere() {
+        let check = behind_cloudflare(Some(200), Some(80));
+        assert_eq!(
+            evaluate(Some(&check), None, PROJECT, at(0)),
+            (DomainStatus::Ok, vec![])
+        );
+        let unchecked = check_with(Some(80), |c| {
+            c.points_to_server = Some(false);
+            c.cdn = Some(hinoko_protocol::Cdn::Cloudflare);
+        });
+        assert_eq!(
+            evaluate(Some(&unchecked), None, PROJECT, at(0)),
+            (DomainStatus::Ok, vec![]),
+            "no public address of the server to check the origin at"
+        );
+    }
+
+    #[test]
+    fn a_failing_origin_marks_a_domain_behind_a_cdn_down() {
+        let tls_failed = check_with(Some(80), |c| {
+            *c = DomainCheck {
+                origin: Some(OriginCheck {
+                    https: HttpsCheck {
+                        status: None,
+                        error: Some(DomainProblem::TlsFailed),
+                        latency_ms: None,
+                    },
+                    ..behind_cloudflare(None, None).origin.unwrap()
+                }),
+                ..behind_cloudflare(Some(200), None)
+            }
+        });
+        assert_eq!(
+            evaluate(Some(&tls_failed), None, PROJECT, at(0)),
+            (DomainStatus::Down, vec![DomainProblem::OriginUnreachable])
+        );
+        let broken = behind_cloudflare(Some(502), Some(80));
+        assert_eq!(
+            evaluate(Some(&broken), None, PROJECT, at(0)),
+            (DomainStatus::Down, vec![DomainProblem::OriginServerError])
+        );
+        let mut invalid = behind_cloudflare(Some(200), Some(80));
+        let cert = invalid
+            .origin
+            .as_mut()
+            .unwrap()
+            .certificate
+            .as_mut()
+            .unwrap();
+        cert.valid = false;
+        cert.error = Some("invalid peer certificate: UnknownIssuer".into());
+        assert_eq!(
+            evaluate(Some(&invalid), None, PROJECT, at(0)),
+            (DomainStatus::Down, vec![DomainProblem::OriginCertInvalid])
+        );
+    }
+
+    #[test]
+    fn an_origin_nobody_connects_to_needs_attention_while_the_cdn_serves() {
+        let refused = behind_cloudflare(None, None);
+        assert_eq!(
+            evaluate(Some(&refused), None, PROJECT, at(0)),
+            (DomainStatus::Attention, vec![DomainProblem::OriginBlocked])
+        );
+        let mut timed_out = behind_cloudflare(None, None);
+        timed_out.origin.as_mut().unwrap().https.error = Some(DomainProblem::ConnectTimeout);
+        assert_eq!(
+            evaluate(Some(&timed_out), None, PROJECT, at(0)),
+            (DomainStatus::Attention, vec![DomainProblem::OriginBlocked])
+        );
+        let mut edge_error = behind_cloudflare(None, None);
+        edge_error.https.as_mut().unwrap().status = Some(522);
+        assert_eq!(
+            evaluate(Some(&edge_error), None, PROJECT, at(0)),
+            (
+                DomainStatus::Down,
+                vec![DomainProblem::ServerError, DomainProblem::OriginUnreachable]
+            ),
+            "the CDN cannot reach it either"
+        );
+        let mut edge_down = behind_cloudflare(None, None);
+        edge_down.https = None;
+        assert_eq!(
+            evaluate(Some(&edge_down), None, PROJECT, at(0)).1,
+            [DomainProblem::OriginUnreachable]
+        );
+    }
+
+    #[test]
+    fn an_origin_certificate_expiring_within_14_days_needs_attention() {
+        let soon = behind_cloudflare(Some(200), Some(13));
+        assert_eq!(
+            evaluate(Some(&soon), None, PROJECT, at(0)),
+            (
+                DomainStatus::Attention,
+                vec![DomainProblem::OriginCertExpiring]
+            )
+        );
+        let later = behind_cloudflare(Some(200), Some(15));
+        assert_eq!(
+            evaluate(Some(&later), None, PROJECT, at(0)).0,
+            DomainStatus::Ok
+        );
+        let both = check_with(Some(10), |c| {
+            *c = DomainCheck {
+                certificate: c.certificate.clone(),
+                ..behind_cloudflare(Some(200), Some(5))
+            }
+        });
+        assert_eq!(
+            evaluate(Some(&both), None, PROJECT, at(0)).1,
+            [
+                DomainProblem::CertExpiring,
+                DomainProblem::OriginCertExpiring
+            ],
+            "the edge's and the origin's, each"
         );
     }
 

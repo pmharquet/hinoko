@@ -12,6 +12,7 @@ import { StatusPill } from '../components/StatusPill'
 import { useApiError } from '../lib/apiError'
 import { DEPLOYMENT_TONE, deployBlock, suggestedCommands, useOpenDeployment } from '../lib/deploy'
 import { useFormat } from '../lib/format'
+import { stackOf } from '../lib/projectStatus'
 import { BUTTON, CODE, FIELD, SECONDARY } from '../lib/styles'
 import { useNow } from '../lib/useNow'
 
@@ -73,7 +74,8 @@ function Commands({ project, server }: { project: ProjectSummary; server: Server
   const { t } = useTranslation()
   const errorText = useApiError()
   const save = useSetCommands(project.id)
-  const suggestion = project.commands.length === 0 ? suggestedCommands(project.repo?.stack) : []
+  const stack = stackOf(project)
+  const suggestion = project.commands.length === 0 ? suggestedCommands(stack) : []
   // The list being edited, starting from the saved one or the suggestion; ids keep rows (and focus) across moves.
   const [rows, setRows] = useState<Row[]>(() => toRows(project.commands.length ? project.commands : suggestion))
   const draft = rows.map((r) => r.text)
@@ -192,7 +194,7 @@ function Commands({ project, server }: { project: ProjectSummary; server: Server
         <Plus className="size-[13px]" />
         {t('deploy.addCommand')}
       </button>
-      {suggested && <p className="text-[11.5px] text-surveiller">{t('deploy.suggestion', { stack: project.repo?.stack })}</p>}
+      {suggested && <p className="text-[11.5px] text-surveiller">{t('deploy.suggestion', { stack })}</p>}
       {(changed || suggested) && (
         <div className="flex flex-wrap items-center gap-3">
           <button type="button" className={`${BUTTON} py-[6px] text-[12px]`} disabled={save.isPending} onClick={() => save.mutate({ commands: cleaned })}>

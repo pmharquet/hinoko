@@ -1,0 +1,28 @@
+# Optional: build the images from this checkout instead of pulling the
+# release's from GHCR (for a fork, or a checkout of a branch):
+#
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d
+#
+# Add it last, after docker-compose.vpn.yml if that is used too, and set
+# COMPOSE_FILE in .env so that every `docker compose` command, hinoko's own
+# update included, uses the same files. In VPN mode also set
+# HINOKO_HUB_TARGET=hub-vpn in .env (a compose file cannot change the build
+# target of another one).
+#
+# `pull_policy: build` makes `docker compose pull` skip these images and every
+# `up` build them (from cache when nothing changed).
+
+services:
+  hub:
+    build:
+      context: .
+      target: ${HINOKO_HUB_TARGET:-hub}
+    image: hinoko-hub
+    pull_policy: build
+
+  agent:
+    build:
+      context: .
+      target: agent
+    image: hinoko-agent
+    pull_policy: build
