@@ -15,6 +15,7 @@ import { BUTTON, CHIP, DANGER, FIELD, ICON_BUTTON, SECONDARY } from '../lib/styl
 import { useNow } from '../lib/useNow'
 import { DomainFacts, DomainName, DomainOverlaps, DomainProblems, DomainProxy, ProtectedChip } from './DomainFacts'
 import { TargetField } from './TargetField'
+import { HeadersChip, HeadersIgnored } from './ResponseHeaders'
 
 /** The addresses a project is reached at: add several, remove, choose the primary one and each one's port, check again. */
 export function DomainsPanel({ project, server }: { project: ProjectSummary; server: ServerSummary | undefined }) {
@@ -209,6 +210,7 @@ function DomainRow({ domain, ports, services }: { domain: DomainSummary; ports: 
                 : t('domainPort.value', { port: domain.port })}
           </span>
         </button>
+        <HeadersChip domain={domain} />
         <span className="flex-1" />
         {checkedAt && (
           <time dateTime={checkedAt} title={format.dateTime(checkedAt)} className="text-[11px] text-muted">
@@ -251,6 +253,7 @@ function DomainRow({ domain, ports, services }: { domain: DomainSummary; ports: 
       <DomainProblems domain={domain} />
       <DomainOverlaps domain={domain} />
       <DomainProxy domain={domain} />
+      <HeadersIgnored domain={domain} />
       {(recheck.isError || primary.isError) && (
         <p role="alert" className="text-panne">
           {errorText(recheck.error ?? primary.error)}

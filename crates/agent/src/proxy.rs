@@ -39,10 +39,12 @@ use std::{
     time::Duration,
 };
 
+mod access_log;
+
 use hinoko_protocol::{
     AgentError, AgentMessage, AgentReply, ContainerState, GATE_CALLBACK, GATE_COOKIE,
     GATE_USER_HEADER, PortHolder, ProxyConfig, ProxyError, ProxyRoute, ProxyState, ProxyStatus,
-    ProxyTunnel, RouteGate, TransportProtocol,
+    ProxyTunnel, ResponseHeader, RouteGate, TransportProtocol,
 };
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -85,6 +87,9 @@ const START_TIMEOUT: Duration = Duration::from_secs(20);
 /// Longest wait for Caddy to load a configuration (it may stop old servers
 /// gracefully first).
 const LOAD_TIMEOUT: Duration = Duration::from_secs(60);
+/// Docker keeps the container's output in files of this size, and this many.
+const LOG_MAX_SIZE: &str = "20m";
+const LOG_MAX_FILES: &str = "5";
 /// Interval between two looks at a container that should run.
 const WATCH_EVERY: Duration = Duration::from_secs(30);
 /// Lines of a stopped container's output told.
@@ -249,8 +254,7 @@ impl Proxy {
             .ok()?;
         let loaded = self.loaded.lock().expect("proxy lock poisoned").clone();
         if loaded.as_ref() != Some(&lookup.upstreams) {
-            let tunnel = wanted.tunnel.as_ref();
-            let caddy = caddy_config(&wanted.routes, tunnel, &PORTS, &lookup.upstreams);
+            let caddy = caddy_for(&wanted, &lookup.upstreams);
             match self.load(&caddy).await {
                 Ok(()) => tracing::info!("a container of the routes moved: routes loaded again"),
                 Err(Load::Refused(message)) => {
@@ -332,12 +336,10 @@ impl Proxy {
                 Lookup::default()
             }
         };
-        let caddy = caddy_config(&config.routes, tunnel, &PORTS, &lookup.upstreams);
+        let caddy = caddy_for(config, &lookup.upstreams);
         let status = match existing {
             Some(container) if !is_ours(&container) => failed(ProxyError::NameTaken),
-            Some(container)
-                if container.state == ContainerState::Running && container.image == self.image =>
-            {
+            Some(container) if can_keep(&container, &self.image) => {
                 match self.load(&caddy).await {
                     Ok(()) => running(&container, None),
                     // It keeps the routes it had.
@@ -557,6 +559,15 @@ fn is_ours(container: &Details) -> bool {
     container.labels.get(ROLE_LABEL).map(String::as_str) == Some(ROLE)
 }
 
+/// The running container is loaded with the new configuration as it is. Not
+/// when it runs another image, or keeps every line it wrote: it starts over,
+/// bounded.
+fn can_keep(container: &Details, image: &str) -> bool {
+    container.state == ContainerState::Running
+        && container.image == image
+        && !container.log.is_unbounded()
+}
+
 fn stopped() -> ProxyStatus {
     ProxyStatus {
         state: ProxyState::Stopped,
@@ -632,6 +643,8 @@ fn container_spec(image: &str, mount: &DataMount) -> Value {
             "CapDrop": ["ALL"],
             "CapAdd": ["NET_BIND_SERVICE"],
             "ReadonlyRootfs": true,
+            // The access log makes it write as much as the sites get visits.
+            "LogConfig": { "Type": "json-file", "Config": { "max-size": LOG_MAX_SIZE, "max-file": LOG_MAX_FILES } },
             "Mounts": [mount],
         },
     })
@@ -734,6 +747,18 @@ enum Load {
 /// Caddy's configuration: see the module's comment. `routes` come in the
 /// order they are matched, exact names first; those to a container go where
 /// `upstreams` says.
+/// Caddy's configuration for what the hub asked: `caddy_config` with the
+/// routes to containers sent to `upstreams`, and the access log when it is
+/// on. Every load goes through it, those after a container moved included.
+fn caddy_for(config: &ProxyConfig, upstreams: &Upstreams) -> Value {
+    let tunnel = config.tunnel.as_ref();
+    let mut caddy = caddy_config(&config.routes, tunnel, &PORTS, upstreams);
+    if config.access_log {
+        access_log::apply(&mut caddy, &config.routes, tunnel);
+    }
+    caddy
+}
+
 pub fn caddy_config(
     routes: &[ProxyRoute],
     tunnel: Option<&ProxyTunnel>,
@@ -767,11 +792,12 @@ pub fn caddy_config(
         if let Some(subnet) = from {
             matcher["remote_ip"] = json!({ "ranges": [subnet] });
         }
-        let app = json!({
+        let mut app = json!({
             "handler": "reverse_proxy",
             "upstreams": [{ "dial": upstreams.dial(r) }],
             "headers": to_app_headers(),
         });
+        with_response_headers(&mut app, &r.headers);
         let handle = match &r.gate {
             Some(gate) => gated(gate, app),
             None => app,
@@ -1002,6 +1028,29 @@ fn permission_server(
         "automatic_https": { "disable": true },
         "routes": routes,
     })
+}
+
+/// Makes the app's `reverse_proxy` handler set `headers` on the responses it
+/// gets from the app, replacing the app's own value. They are set there and
+/// not in a `headers` handler of the route so that only the app's answers
+/// carry them: not the redirect to HTTPS, the gate's own answers or the
+/// error routes.
+fn with_response_headers(handler: &mut Value, headers: &[ResponseHeader]) {
+    if headers.is_empty() {
+        return;
+    }
+    let set: serde_json::Map<String, Value> = headers
+        .iter()
+        .map(|h| (h.name.clone(), json!([literal(&h.value)])))
+        .collect();
+    handler["headers"]["response"] = json!({ "set": set });
+}
+
+/// `text` as Caddy takes it literally: its replacer reads `{...}` as a
+/// placeholder (`{env.X}`, `{file.X}`...) in the values of a config, and
+/// `\{` and `\}` stand for the braces themselves.
+fn literal(text: &str) -> String {
+    text.replace('{', "\\{").replace('}', "\\}")
 }
 
 /// The headers set on a request before an app gets it, on top of Caddy's own
@@ -1235,12 +1284,34 @@ mod tests {
         super::caddy_config(routes, tunnel, ports, &Upstreams::default())
     }
 
+    #[test]
+    fn keeps_the_access_log_when_the_routes_are_loaded_again() {
+        let config = ProxyConfig {
+            enabled: true,
+            routes: vec![route("app.example.com", 8080)],
+            access_log: true,
+            ..ProxyConfig::default()
+        };
+        let on = caddy_for(&config, &Upstreams::default());
+        assert!(on["logging"]["logs"].get("access").is_some());
+        let config = ProxyConfig {
+            access_log: false,
+            ..config
+        };
+        assert!(
+            caddy_for(&config, &Upstreams::default())
+                .get("logging")
+                .is_none()
+        );
+    }
+
     fn route(hostname: &str, port: u16) -> ProxyRoute {
         ProxyRoute {
             hostname: hostname.into(),
             port,
             gate: None,
             container: None,
+            headers: Vec::new(),
         }
     }
 
@@ -1330,6 +1401,100 @@ mod tests {
         );
         assert_eq!(http[0]["handle"][1]["status_code"], 308);
         assert_eq!(http[1], *last);
+    }
+
+    /// Caddy's replacer, as far as braces go: `\{` and `\}` are the braces
+    /// themselves, any other `{...}` is a placeholder.
+    fn unescape(text: &str) -> String {
+        let mut out = String::new();
+        let mut chars = text.chars().peekable();
+        while let Some(c) = chars.next() {
+            match (c, chars.peek()) {
+                ('\\', Some('{' | '}')) => out.push(chars.next().unwrap()),
+                ('{', _) | ('}', _) => panic!("placeholder left in {text:?}"),
+                _ => out.push(c),
+            }
+        }
+        out
+    }
+
+    fn headers(rows: &[(&str, &str)]) -> Vec<ResponseHeader> {
+        rows.iter()
+            .map(|(name, value)| ResponseHeader {
+                name: (*name).into(),
+                value: (*value).into(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn sets_response_headers_on_the_apps_answers_only() {
+        let mut open = route("www.example.com", 3000);
+        open.headers = headers(&[
+            ("X-Frame-Options", "DENY"),
+            ("Referrer-Policy", "no-referrer"),
+        ]);
+        let mut gated = protected("admin.example.com", 8080, &["/health"], false);
+        gated.headers = headers(&[("X-Frame-Options", "SAMEORIGIN")]);
+        let plain = route("plain.example.com", 4000);
+        let config = caddy_config(&[open, gated, plain], None, &PORTS);
+        let https = &config["apps"]["http"]["servers"]["https"]["routes"];
+        let set = &https[0]["handle"][1]["headers"]["response"]["set"];
+        assert_eq!(
+            *set,
+            json!({ "X-Frame-Options": ["DENY"], "Referrer-Policy": ["no-referrer"] })
+        );
+        assert_eq!(https[0]["handle"][1]["handler"], "reverse_proxy");
+        // The route's own handler only hides what the proxy says of itself.
+        assert!(https[0]["handle"][0]["response"].get("set").is_none());
+        // A protected route: the app's handler after sign-in, and on open
+        // paths; never the gate's own requests.
+        let sub = &https[1]["handle"][1]["routes"];
+        let callback = &sub[0]["handle"][0];
+        assert!(callback["headers"].get("response").is_none());
+        let open_paths = &sub[1]["handle"][1];
+        assert_eq!(
+            open_paths["headers"]["response"]["set"],
+            json!({ "X-Frame-Options": ["SAMEORIGIN"] })
+        );
+        let check = &sub[2]["handle"][0];
+        assert!(check["headers"].get("response").is_none());
+        assert_eq!(
+            sub[2]["handle"][2]["headers"]["response"]["set"],
+            json!({ "X-Frame-Options": ["SAMEORIGIN"] })
+        );
+        // Without response headers, the handler only sets the request's.
+        assert_eq!(
+            https[2]["handle"][1],
+            json!({
+                "handler": "reverse_proxy",
+                "upstreams": [{ "dial": "127.0.0.1:4000" }],
+                "headers": to_app_headers(),
+            })
+        );
+        // The redirect and the abort route set nothing.
+        let text = serde_json::to_string(&config["apps"]["http"]["servers"]["http"]).unwrap();
+        assert!(!text.contains("X-Frame-Options"));
+    }
+
+    #[test]
+    fn escapes_braces_so_a_value_is_taken_literally() {
+        for value in [
+            "{env.SECRET}",
+            "{file./etc/passwd}",
+            "{http.request.host}",
+            "}{",
+            r#"{"group":"a","max_age":10}"#,
+            r"back\slash \{ keeps",
+            "no braces at all",
+        ] {
+            let mut r = route("www.example.com", 3000);
+            r.headers = headers(&[("Report-To", value)]);
+            let config = caddy_config(&[r], None, &PORTS);
+            let set = &config["apps"]["http"]["servers"]["https"]["routes"][0]["handle"][1]["headers"]
+                ["response"]["set"]["Report-To"][0];
+            assert_eq!(unescape(set.as_str().unwrap()), value);
+        }
     }
 
     #[test]
@@ -1887,6 +2052,10 @@ mod tests {
         assert_eq!(host["CapAdd"], json!(["NET_BIND_SERVICE"]));
         assert_eq!(host["ReadonlyRootfs"], true);
         assert_eq!(
+            host["LogConfig"],
+            json!({ "Type": "json-file", "Config": { "max-size": "20m", "max-file": "5" } })
+        );
+        assert_eq!(
             host["Mounts"],
             json!([{ "Type": "bind", "Source": "/var/lib/hinoko/proxy", "Target": "/hinoko" }])
         );
@@ -1913,6 +2082,38 @@ mod tests {
             volume["HostConfig"]["Mounts"][0]["VolumeOptions"],
             json!({ "Subpath": "var/lib/hinoko/proxy" })
         );
+    }
+
+    #[test]
+    fn creates_again_a_container_that_keeps_all_its_output() {
+        let log = |driver: &str, size: Option<&str>| crate::docker::LogConfig {
+            driver: driver.into(),
+            config: size.map(|s| [("max-size".to_owned(), s.to_owned())].into()),
+        };
+        let container = |log| Details {
+            id: "abc".into(),
+            state: ContainerState::Running,
+            image: "caddy:2.11.9".into(),
+            labels: Default::default(),
+            mounts: Vec::new(),
+            log,
+        };
+        assert!(can_keep(
+            &container(log("json-file", Some("20m"))),
+            "caddy:2.11.9"
+        ));
+        // How an older agent made it.
+        assert!(!can_keep(
+            &container(log("json-file", None)),
+            "caddy:2.11.9"
+        ));
+        assert!(!can_keep(
+            &container(crate::docker::LogConfig::default()),
+            "caddy:2.11.9"
+        ));
+        // The daemon or the user bounded it another way: left alone.
+        assert!(can_keep(&container(log("local", None)), "caddy:2.11.9"));
+        assert!(!can_keep(&container(log("local", None)), "caddy:2.11.10"));
     }
 
     #[test]

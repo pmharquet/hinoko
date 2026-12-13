@@ -3,7 +3,7 @@
 The little fire that watches over your servers and their projects at a glance, and lets you hand some of them to AI agents.
 
 - **Live overview** of every server: CPU, memory, disk, network and uptime, pushed to the browser every 5 seconds, with 8 days of history.
-- **Projects**: the git repositories on your servers, picked in a file browser or cloned from a URL, with their branch, last commit and uncommitted changes.
+- **Projects**: the folders on your servers, git repositories or not, picked in a file browser or cloned from a URL, with the branch, last commit and uncommitted changes of a repository.
 - **Terminal** in the browser: a root shell on any server, through its agent's connection (no SSH port to open).
 - **Reverse proxy** on each server, driven by the projects' domains, with Let's Encrypt certificates.
 - **Sign-in for your apps**: put a project's domains behind the hinoko sign-in, or let your apps sign in with hinoko accounts (OpenID Connect).
@@ -16,8 +16,9 @@ AI agents are coming next.
 ## Quick start
 
 ```sh
+git checkout "$(git tag --list 'v*' --sort=-v:refname | head -n 1)"   # the latest release
 cp .env.example .env
-docker compose up -d --build db hub
+docker compose up -d db hub
 docker compose run --rm hub token create local   # prints the token once
 # paste it into .env as HINOKO_AGENT_TOKEN, then:
 docker compose up -d

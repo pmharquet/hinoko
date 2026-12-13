@@ -34,13 +34,13 @@ use std::{
 use axum::{
     Extension, Json, Router,
     extract::{Path, State},
-    routing::get,
+    routing::{get, put},
 };
 use hinoko_protocol::{
     ActivityKind, AgentReply, AgentRequest, DomainContainer, DomainOverlap, DomainProblem,
-    LiveEvent, OverlapKind, PortHolder, ProxyConfig, ProxyDomain, ProxyError, ProxyOverview,
-    ProxyPublication, ProxyRoute, ProxySetting, ProxyState, ProxyStatus, ProxyTunnel,
-    RouteContainer, RouteGate,
+    LiveEvent, OverlapKind, PortHolder, ProxyAccessLogSetting, ProxyConfig, ProxyDomain,
+    ProxyError, ProxyOverview, ProxyPublication, ProxyRoute, ProxySetting, ProxyState, ProxyStatus,
+    ProxyTunnel, RouteContainer, RouteGate,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -63,7 +63,9 @@ const APPLY_TIMEOUT: Duration = Duration::from_secs(7 * 60);
 const PROXY_PORTS: [u16; 2] = [80, 443];
 
 pub fn router() -> Router<AppState> {
-    Router::new().route("/servers/{id}/proxy", get(get_one).put(set))
+    Router::new()
+        .route("/servers/{id}/proxy", get(get_one).put(set))
+        .route("/servers/{id}/proxy/access-log", put(set_access_log))
 }
 
 // ---------------------------------------------------------------- routes
@@ -101,6 +103,32 @@ async fn set(
         domains::publish_server(&state, server_id).await?;
     }
     sync(&state, server_id, true)
+        .await
+        .map(Json)
+        .ok_or_else(ApiError::not_found)
+}
+
+/// Turns the access log on or off, and sends the configuration again so that
+/// Caddy applies it live, without a restart. The same value again changes
+/// nothing: no journal entry, nothing sent.
+async fn set_access_log(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(server_id): Path<Uuid>,
+    Json(body): Json<ProxyAccessLogSetting>,
+) -> Result<Json<ProxyOverview>, ApiError> {
+    let was = set_access_log_enabled(&state.db, server_id, body.enabled)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    if was != body.enabled {
+        let kind = if body.enabled {
+            ActivityKind::ProxyAccessLogEnabled
+        } else {
+            ActivityKind::ProxyAccessLogDisabled
+        };
+        activity::record(&state, Entry::new(kind).server(server_id).user(user.id)).await;
+    }
+    sync(&state, server_id, false)
         .await
         .map(Json)
         .ok_or_else(ApiError::not_found)
@@ -257,6 +285,7 @@ fn routes(
                 port,
                 gate,
                 container,
+                headers: d.headers.clone(),
             })
         })
         .collect()
@@ -291,6 +320,8 @@ fn desired(
             }),
         routes,
         gate_url: gates.entry.clone().filter(|_| gated),
+        // An agent too old to write it is not sent it.
+        access_log: overview.access_log && !overview.access_log_outdated,
     }
 }
 
@@ -355,10 +386,16 @@ pub struct Capabilities {
     pub gate: bool,
     /// Protected routes served inside the tunnel (`AgentHello::tunnel`).
     pub tunnel: bool,
+    /// Projects that are plain folders (`AgentHello::folders`).
+    pub folders: bool,
+    /// Response headers on routes (`AgentHello::headers`).
+    pub headers: bool,
     /// It runs on the hub's own machine.
     pub local: bool,
     /// Routes to containers (`AgentHello::containers`).
     pub containers: bool,
+    /// The access log (`AgentHello::access_log`).
+    pub access_log: bool,
 }
 
 #[derive(Debug, Default)]
@@ -391,6 +428,16 @@ impl Proxies {
             .lock()
             .expect("proxies lock poisoned")
             .remove(&server_id);
+    }
+
+    /// Whether the connected agent of the server cannot write the access log;
+    /// false when none is connected.
+    fn lacks_access_log(&self, server_id: Uuid) -> bool {
+        self.agents
+            .lock()
+            .expect("proxies lock poisoned")
+            .get(&server_id)
+            .is_some_and(|can| !can.access_log)
     }
 
     /// What the connected agent of the server can do; nothing when none is.
@@ -427,7 +474,7 @@ impl Proxies {
 
 /// The server's proxy as the web shows it; none when there is no such server.
 pub async fn overview(state: &AppState, server_id: Uuid) -> sqlx::Result<Option<ProxyOverview>> {
-    let Some(enabled) = enabled(&state.db, server_id).await? else {
+    let Some((enabled, access_log)) = enabled(&state.db, server_id).await? else {
         return Ok(None);
     };
     let connected = state.agent(server_id).is_some();
@@ -439,12 +486,17 @@ pub async fn overview(state: &AppState, server_id: Uuid) -> sqlx::Result<Option<
     );
     let domains = ordered(domains);
     let (status, applying) = state.proxies.runtime(server_id);
+    let headers_unsupported =
+        state.agent(server_id).is_some() && !state.proxies.capabilities(server_id).headers;
     Ok(Some(ProxyOverview {
         server_id,
         enabled,
         status,
         applying,
         domains,
+        access_log,
+        access_log_outdated: access_log && state.proxies.lacks_access_log(server_id),
+        headers_unsupported,
     }))
 }
 
@@ -481,6 +533,12 @@ pub async fn sync(state: &AppState, server_id: Uuid, force: bool) -> Option<Prox
         }
     };
     let mut config = desired(&overview, &gates, &folders);
+    if overview.headers_unsupported {
+        // Served without them: what is sent is what the agent applies.
+        for route in &mut config.routes {
+            route.headers.clear();
+        }
+    }
     with_tunnel(state, server_id, &gates, &mut config).await;
     let sent = state.agent(server_id).and_then(|link| {
         let changed = state.proxies.with(server_id, |r| {
@@ -649,12 +707,32 @@ async fn journal(state: &AppState, server_id: Uuid, status: &ProxyStatus) {
 
 // -------------------------------------------------------------- database
 
-/// Whether the server's proxy is enabled; none when there is no such server.
-async fn enabled(db: &PgPool, server_id: Uuid) -> sqlx::Result<Option<bool>> {
-    sqlx::query_scalar("SELECT proxy_enabled FROM servers WHERE id = $1")
+/// Whether the server's proxy is enabled, and its access log; none when
+/// there is no such server.
+async fn enabled(db: &PgPool, server_id: Uuid) -> sqlx::Result<Option<(bool, bool)>> {
+    sqlx::query_as("SELECT proxy_enabled, proxy_access_log FROM servers WHERE id = $1")
         .bind(server_id)
         .fetch_optional(db)
         .await
+}
+
+/// Turns the server's access log on or off: whether it was on before; none
+/// when there is no such server.
+async fn set_access_log_enabled(
+    db: &PgPool,
+    server_id: Uuid,
+    enabled: bool,
+) -> sqlx::Result<Option<bool>> {
+    sqlx::query_scalar(
+        "UPDATE servers s SET proxy_access_log = $2
+         FROM (SELECT id, proxy_access_log FROM servers WHERE id = $1 FOR UPDATE) old
+         WHERE s.id = old.id
+         RETURNING old.proxy_access_log",
+    )
+    .bind(server_id)
+    .bind(enabled)
+    .fetch_optional(db)
+    .await
 }
 
 /// Enables or disables the server's proxy: whether it was enabled before;
@@ -693,7 +771,7 @@ async fn remember_failure(
 
 #[cfg(test)]
 mod tests {
-    use hinoko_protocol::HubMessage;
+    use hinoko_protocol::{DomainHeaders, HubMessage, ResponseHeader};
     use tokio::sync::mpsc;
 
     use super::*;
@@ -718,6 +796,7 @@ mod tests {
             container: None,
             publication,
             protected: false,
+            headers: Vec::new(),
         }
     }
 
@@ -802,6 +881,7 @@ mod tests {
             port,
             gate: None,
             container: None,
+            headers: Vec::new(),
         };
         assert_eq!(
             routes(&all, &RouteGates::default()),
@@ -821,15 +901,36 @@ mod tests {
             enabled,
             status: None,
             applying: false,
+            access_log: false,
+            access_log_outdated: false,
             domains: vec![domain(
                 "a.example.com",
                 Some(8080),
                 ProxyPublication::Published,
             )],
+            headers_unsupported: false,
         };
         let gates = RouteGates::default();
         assert_eq!(desired(&overview(true), &gates).routes.len(), 1);
         assert_eq!(desired(&overview(false), &gates), ProxyConfig::default());
+    }
+
+    #[test]
+    fn sends_the_access_log_only_to_an_agent_that_has_it() {
+        let overview = |access_log, access_log_outdated| ProxyOverview {
+            server_id: Uuid::nil(),
+            enabled: true,
+            status: None,
+            applying: false,
+            access_log,
+            access_log_outdated,
+            domains: Vec::new(),
+            headers_unsupported: false,
+        };
+        let gates = RouteGates::default();
+        assert!(desired(&overview(true, false), &gates).access_log);
+        assert!(!desired(&overview(true, true), &gates).access_log);
+        assert!(!desired(&overview(false, false), &gates).access_log);
     }
 
     #[test]
@@ -844,10 +945,13 @@ mod tests {
             enabled: true,
             status: None,
             applying: false,
+            access_log: false,
+            access_log_outdated: false,
             domains: vec![
                 protected("admin.example.com"),
                 domain("www.example.com", Some(3000), ProxyPublication::Published),
             ],
+            headers_unsupported: false,
         };
         let mut gates = RouteGates {
             supported: true,
@@ -1174,6 +1278,92 @@ mod tests {
         );
     }
 
+    /// Turns the access log on or off as a signed-in user would.
+    async fn log_access(state: &AppState, server_id: Uuid, enabled: bool) -> ProxyOverview {
+        let user = user();
+        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, $2, '!')")
+            .bind(user.id)
+            .bind(format!("ada-{}", user.id.simple()))
+            .execute(&state.db)
+            .await
+            .unwrap();
+        set_access_log(
+            State(state.clone()),
+            Extension(user),
+            Path(server_id),
+            Json(ProxyAccessLogSetting { enabled }),
+        )
+        .await
+        .unwrap()
+        .0
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn the_access_log_is_sent_live_and_journaled(db: PgPool) {
+        let server_id = server(&db).await;
+        project_with(&db, server_id, "/srv/a", &[("app.example.com", Some(8080))]).await;
+        let state = AppState::new(db.clone(), false);
+        let (tx, mut agent) = mpsc::unbounded_channel();
+        state.attach_agent(server_id, Arc::new(AgentLink::new(tx)));
+        let can = Capabilities {
+            access_log: true,
+            ..Capabilities::default()
+        };
+        connected(&state, server_id, can).await;
+        next_config(&mut agent).unwrap();
+        switch(&state, server_id, true).await;
+        let (_, config) = next_config(&mut agent).unwrap();
+        assert!(config.enabled && !config.access_log, "off by default");
+
+        // On: sent at once, without a restart, and journaled.
+        let overview = log_access(&state, server_id, true).await;
+        assert!(overview.access_log && !overview.access_log_outdated);
+        let (_, config) = next_config(&mut agent).unwrap();
+        assert!(config.enabled && config.access_log);
+        assert_eq!(config.routes.len(), 1, "the routes stay");
+        // The same value again: nothing is sent or journaled.
+        log_access(&state, server_id, true).await;
+        assert!(next_config(&mut agent).is_none());
+        assert!(overview_of(&state, server_id).await.access_log);
+
+        let overview = log_access(&state, server_id, false).await;
+        assert!(!overview.access_log);
+        assert!(!next_config(&mut agent).unwrap().1.access_log);
+        assert_eq!(
+            kinds(&db).await,
+            [
+                "proxy_enabled",
+                "proxy_access_log_enabled",
+                "proxy_access_log_disabled"
+            ]
+        );
+
+        // An agent that cannot write it is not sent it, and the web is told.
+        connected(&state, server_id, Capabilities::default()).await;
+        next_config(&mut agent).unwrap();
+        let overview = log_access(&state, server_id, true).await;
+        assert!(overview.access_log && overview.access_log_outdated);
+        assert!(next_config(&mut agent).is_none(), "nothing changed for it");
+        // Off the server, nobody is outdated.
+        disconnected(&state, server_id).await;
+        let overview = overview_of(&state, server_id).await;
+        assert!(overview.access_log && !overview.access_log_outdated);
+
+        let err = set_access_log(
+            State(state.clone()),
+            Extension(user()),
+            Path(Uuid::new_v4()),
+            Json(ProxyAccessLogSetting { enabled: true }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            axum::response::IntoResponse::into_response(err).status(),
+            axum::http::StatusCode::NOT_FOUND
+        );
+    }
+
     async fn overview_of(state: &AppState, server_id: Uuid) -> ProxyOverview {
         overview(state, server_id).await.unwrap().unwrap()
     }
@@ -1303,6 +1493,169 @@ mod tests {
         assert_eq!(routes.len(), 2, "b.example.com has its port to itself now");
     }
 
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn response_headers_reach_the_agent_that_can_set_them(db: PgPool) {
+        let server_id = server(&db).await;
+        let project =
+            project_with(&db, server_id, "/srv/a", &[("a.example.com", Some(8080))]).await;
+        let domain_id: Uuid = sqlx::query_scalar("SELECT id FROM domains WHERE project_id = $1")
+            .bind(project)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        let state = AppState::new(db.clone(), false);
+        let mut live = state.live.subscribe();
+        switch(&state, server_id, true).await;
+        let (tx, mut agent) = mpsc::unbounded_channel();
+        state.attach_agent(server_id, Arc::new(AgentLink::new(tx)));
+        let can = Capabilities {
+            gate: true,
+            headers: true,
+            ..Capabilities::default()
+        };
+        connected(&state, server_id, can).await;
+        assert!(
+            next_config(&mut agent).unwrap().1.routes[0]
+                .headers
+                .is_empty()
+        );
+
+        let put = |rows: &[(&str, &str)]| {
+            let state = state.clone();
+            let body = DomainHeaders {
+                headers: rows
+                    .iter()
+                    .map(|(name, value)| ResponseHeader {
+                        name: (*name).into(),
+                        value: (*value).into(),
+                    })
+                    .collect(),
+            };
+            async move {
+                let user = user();
+                sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, $2, '!') ON CONFLICT DO NOTHING")
+                    .bind(user.id)
+                    .bind(format!("ada-{}", user.id.simple()))
+                    .execute(&state.db)
+                    .await
+                    .unwrap();
+                domains::set_headers(State(state), Extension(user), Path(domain_id), Json(body))
+                    .await
+            }
+        };
+        let rows = [
+            ("X-Frame-Options", "DENY"),
+            ("Referrer-Policy", "no-referrer"),
+        ];
+        let summary = put(&rows).await.unwrap().0;
+        assert_eq!(
+            summary
+                .headers
+                .iter()
+                .map(|h| h.name.as_str())
+                .collect::<Vec<_>>(),
+            ["X-Frame-Options", "Referrer-Policy"]
+        );
+        let (_, config) = next_config(&mut agent).unwrap();
+        assert_eq!(config.routes[0].headers, summary.headers);
+        let mut told = false;
+        while let Ok(event) = live.try_recv() {
+            told |=
+                matches!(event, LiveEvent::DomainUpdated { domain } if domain.headers.len() == 2);
+        }
+        assert!(told, "the web clients are told");
+        let details: serde_json::Value = sqlx::query_scalar(
+            "SELECT details FROM activity WHERE kind = 'domain_headers_changed'",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert_eq!(details["headers"], "X-Frame-Options,Referrer-Policy");
+        assert_eq!(details["domain"], "a.example.com");
+        assert!(
+            !details.to_string().contains("DENY"),
+            "values are not journaled"
+        );
+
+        // The same list again: nothing is sent or journaled.
+        let _ = put(&rows).await.unwrap();
+        assert!(next_config(&mut agent).is_none());
+        assert_eq!(
+            kinds(&db)
+                .await
+                .iter()
+                .filter(|k| *k == "domain_headers_changed")
+                .count(),
+            1
+        );
+
+        // Refused: nothing changes.
+        let refused = put(&[("Server", "x")]).await.unwrap_err();
+        assert_eq!(
+            axum::response::IntoResponse::into_response(refused).status(),
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            overview_of(&state, server_id).await.domains[0]
+                .headers
+                .len(),
+            2
+        );
+        let unknown = domains::set_headers(
+            State(state.clone()),
+            Extension(user()),
+            Path(Uuid::new_v4()),
+            Json(DomainHeaders {
+                headers: Vec::new(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            axum::response::IntoResponse::into_response(unknown).status(),
+            axum::http::StatusCode::NOT_FOUND
+        );
+
+        // An agent too old for them still gets the route, without them.
+        connected(
+            &state,
+            server_id,
+            Capabilities {
+                headers: false,
+                ..can
+            },
+        )
+        .await;
+        let overview = overview_of(&state, server_id).await;
+        assert!(overview.headers_unsupported);
+        assert_eq!(overview.domains[0].headers.len(), 2, "kept, to show");
+        let (_, config) = next_config(&mut agent).unwrap();
+        assert_eq!(config.routes.len(), 1);
+        assert!(config.routes[0].headers.is_empty());
+        connected(&state, server_id, can).await;
+        assert!(!overview_of(&state, server_id).await.headers_unsupported);
+        assert_eq!(
+            next_config(&mut agent).unwrap().1.routes[0].headers.len(),
+            2
+        );
+
+        // Cleared: back to none, journaled without names.
+        let _ = put(&[("", "")]).await.unwrap();
+        assert!(
+            next_config(&mut agent).unwrap().1.routes[0]
+                .headers
+                .is_empty()
+        );
+        let details: serde_json::Value = sqlx::query_scalar(
+            "SELECT details FROM activity WHERE kind = 'domain_headers_changed' ORDER BY id DESC LIMIT 1",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert!(details.get("headers").is_none());
+    }
+
     #[tokio::test]
     async fn an_answer_to_an_old_connection_is_dropped() {
         let pool = PgPool::connect_lazy("postgres://invalid@127.0.0.1:1/none").unwrap();
@@ -1416,6 +1769,7 @@ mod tests {
             port,
             gate: None,
             container,
+            headers: Vec::new(),
         };
         assert_eq!(
             super::routes(&all, &RouteGates::default(), &folders),

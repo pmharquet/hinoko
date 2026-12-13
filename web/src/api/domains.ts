@@ -1,6 +1,6 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { HttpError, request } from './auth'
-import type { DomainPort, DomainRefusal, DomainsRefused, DomainSummary, NewDomains, ServerNetwork } from './types'
+import type { DomainHeaders, DomainPort, DomainRefusal, DomainsRefused, DomainSummary, NewDomains, ResponseHeader, ServerNetwork } from './types'
 
 export const domainsKey = ['domains'] as const
 
@@ -68,6 +68,15 @@ export function useSetDomainTarget(id: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (target: DomainPort) => request<DomainSummary>(`/api/domains/${id}/port`, { method: 'PUT', body: JSON.stringify(target) }),
+    onSuccess: (domain) => upsertDomain(queryClient, domain),
+  })
+}
+
+/** Replaces the response headers the domain sets; the hub checks them and sends them to the proxy. */
+export function useSetDomainHeaders(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (headers: ResponseHeader[]) => request<DomainSummary>(`/api/domains/${id}/headers`, { method: 'PUT', body: JSON.stringify({ headers } satisfies DomainHeaders) }),
     onSuccess: (domain) => upsertDomain(queryClient, domain),
   })
 }

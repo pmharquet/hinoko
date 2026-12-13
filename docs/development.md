@@ -13,12 +13,12 @@ Everything runs in Docker with live reload; no image is rebuilt on code changes.
 - **web**: Vite on http://localhost:5173 with hot module reload, proxying `/api`, `/oidc` and `/.well-known` to the hub.
 - To try [sign in with hinoko](oidc.md), set `HINOKO_PUBLIC_URL=http://localhost:5173` in `.env` and recreate the hub (`docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d hub`). An app running in a container reaches the hub at `http://hub:8080` on the `hinoko_default` network, while browsers use the issuer. [Protected domains](production.md#protected-domains) need a real server: the reverse proxy serves public names with Let's Encrypt certificates, and names such as `*.localhost` are not accepted as domains.
 - **hub** and **agent**: `cargo run` in a Rust image. A change in their crate is synced into the container, which rebuilds incrementally and restarts (about 4 s). Cargo's target dir is kept in a volume per service, so only the first start compiles everything.
-- The agent reports as server `dev`, with a token rotated at each start. Its server files are a volume holding a clone of hinoko at `/srv/hinoko-dev`, the built-in project; clone a public repository into `/srv` (`docker exec hinoko-agent-1 git clone <url> /host/srv/<name>`) and add it as an existing project to try others. Deployment commands run in the agent's container there, with its tools (git, cargo; no docker).
+- The agent reports as server `dev`, with a token rotated at each start. Its server files are a volume holding a clone of hinoko at `/srv/hinoko-dev`, the built-in project; clone a public repository into `/srv` (`docker exec hinoko-agent-1 git clone <url> /host/srv/<name>`) and add it as an existing project to try others, or create a folder there (`docker exec hinoko-agent-1 mkdir -p /host/srv/<name>`) to try a folder without git. Deployment commands run in the agent's container there, with its tools (git, cargo; no docker).
 - The machine's Docker socket is mounted in the agent where a server's would be (`/host/var/run/docker.sock`), so the **Logs** page and the containers of server `dev` are the stack's own (`hinoko-hub-1`, `hinoko-web-1`…). A project's containers are those whose Compose working directory (label `com.docker.compose.project.working_dir`) is the project's folder; with Docker Desktop that label is a path of your machine, so to see containers on a project's page, start one carrying the label yourself, e.g. `docker run -d --rm --name hinoko-demo --label com.docker.compose.project.working_dir=/srv/hinoko-dev busybox sh -c 'while true; do date; sleep 1; done'` for the built-in project.
 - A change in `crates/protocol` regenerates the TypeScript types in `web/src/api/types`.
 - A change to `Cargo.lock` or `web/package-lock.json` rebuilds the matching image.
 
-Ctrl+C stops the stack; `docker compose up -d --build` goes back to the production images.
+Ctrl+C stops the stack; `docker compose up -d` goes back to the production images (the release's, pulled from GHCR: see [Releases](#releases)).
 
 ## Checks
 
@@ -40,6 +40,15 @@ docker run -d --rm --name hinoko-test-db -p 127.0.0.1:55432:5432 -e POSTGRES_PAS
 DATABASE_URL=postgres://postgres:test@127.0.0.1:55432/postgres cargo test --workspace -- --include-ignored
 docker stop hinoko-test-db
 ```
+
+## Releases
+
+Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`, which builds the `hub`, `hub-vpn` and `agent` targets of the Dockerfile for amd64 and arm64 and publishes `ghcr.io/pmharquet/hinoko-hub`, `hinoko-hub-vpn` and `hinoko-agent`, tagged `vX.Y.Z` only. It refuses a tag that differs from the workspace version in `Cargo.toml`. To publish an existing tag again (or one made before the workflow existed), run it by hand: Actions > Release > Run workflow, with the tag.
+
+- The compose files reference the images at the workspace version: bump `docker-compose.yml` and `docker-compose.vpn.yml` with `Cargo.toml` (a unit test fails otherwise).
+- The first publish creates the three packages private. Make each one public once (package settings > Danger zone > Change visibility), or installs and updates fail with `denied`. If a package already exists, give the repository write access in its settings.
+- Docker builds are cached under the scopes `<target>-<arch>`: CI writes them on pushes to `dev` (amd64), the release workflow reads them.
+- Until a tag's images are published, `docker compose up` from a checkout of that tag fails with `manifest unknown`.
 
 ## Layout
 

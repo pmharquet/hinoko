@@ -13,6 +13,7 @@ import { DomainName, ProtectedChip } from '../domains/DomainFacts'
 import { useApiError } from '../lib/apiError'
 import { CODE, CONFIRM, DANGER, SECONDARY } from '../lib/styles'
 import type { Tone } from '../lib/tones'
+import { AccessLog } from './AccessLog'
 
 type StateKey = 'applying' | 'running' | 'stopped' | 'failed' | 'unavailable'
 
@@ -133,6 +134,7 @@ function Body({ proxy, online }: { proxy: ProxyOverview; online: boolean }) {
             )}
           </>
         ))}
+      {proxy.enabled && <AccessLog proxy={proxy} />}
     </>
   )
 }

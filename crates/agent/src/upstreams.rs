@@ -383,6 +383,7 @@ mod tests {
             port,
             gate: None,
             container: Some(wanted(service)),
+            headers: Vec::new(),
         }
     }
 

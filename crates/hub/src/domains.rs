@@ -29,9 +29,10 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
-    ActivityKind, DomainCheck, DomainContainer, DomainOverlap, DomainPort, DomainProblem,
-    DomainRefusal, DomainRefusalReason, DomainStatus, DomainSummary, DomainsRefused, LiveEvent,
-    NewDomains, OverlapKind, PortCheck, ProxyDomain, ServerNetwork, is_container_name,
+    ActivityKind, DomainCheck, DomainContainer, DomainHeaders, DomainOverlap, DomainPort,
+    DomainProblem, DomainRefusal, DomainRefusalReason, DomainStatus, DomainSummary, DomainsRefused,
+    LiveEvent, NewDomains, OverlapKind, PortCheck, ProxyDomain, ResponseHeader, ServerNetwork,
+    is_container_name,
 };
 use sqlx::{FromRow, PgPool};
 use tokio::sync::Semaphore;
@@ -43,7 +44,7 @@ use crate::{
     auth::CurrentUser,
     containers,
     domain_check::{self, covering_wildcard, evaluate, parse_list, validate, wildcard_base},
-    gate, proxy,
+    domain_headers, gate, proxy,
     state::AppState,
 };
 
@@ -52,7 +53,7 @@ macro_rules! select {
         concat!(
             "SELECT d.id, d.project_id, p.server_id, d.hostname, d.is_primary, d.port, d.container_service, d.container_port,
                     d.created_at, d.last_check::text AS last_check,
-                    s.proxy_enabled, p.gate_enabled
+                    s.proxy_enabled, p.gate_enabled, d.response_headers::text AS response_headers
              FROM domains d JOIN projects p ON p.id = d.project_id JOIN servers s ON s.id = p.server_id ",
             $rest
         )
@@ -77,6 +78,7 @@ pub fn router() -> Router<AppState> {
         .route("/domains/{id}", axum::routing::delete(remove))
         .route("/domains/{id}/primary", put(set_primary))
         .route("/domains/{id}/port", put(set_port))
+        .route("/domains/{id}/headers", put(set_headers))
         .route("/domains/{id}/check", post(recheck))
         .route("/network", get(network))
 }
@@ -215,6 +217,39 @@ async fn set_port(
     activity::record(&state, entry).await;
     proxy::sync(&state, target.server_id, false).await;
     tokio::spawn(check_all(state.clone(), vec![(id, target)], None));
+    Ok(Json(domain))
+}
+
+/// Replaces the response headers the domain sets, then sends them to its
+/// server's proxy.
+pub(crate) async fn set_headers(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<DomainHeaders>,
+) -> Result<Json<DomainSummary>, ApiError> {
+    let headers = domain_headers::validate(&body.headers)?;
+    let (old, server_id) = change_headers(&state.db, id, &headers)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let domain = get_domain(&state.db, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    if old == headers {
+        return Ok(Json(domain));
+    }
+    state.publish(LiveEvent::DomainUpdated {
+        domain: domain.clone(),
+    });
+    let names: Vec<&str> = headers.iter().map(|h| h.name.as_str()).collect();
+    let entry = Entry::new(ActivityKind::DomainHeadersChanged)
+        .server(server_id)
+        .project(domain.project_id)
+        .user(user.id)
+        .detail("domain", &domain.hostname)
+        .detail_opt("headers", (!names.is_empty()).then(|| names.join(",")));
+    activity::record(&state, entry).await;
+    proxy::sync(&state, server_id, false).await;
     Ok(Json(domain))
 }
 
@@ -364,17 +399,20 @@ async fn port_check(state: &AppState, server_id: Uuid, port: u16) -> PortCheck {
 }
 
 /// What a check changed that the journal tells: a domain going down or coming
-/// back, a certificate getting close to its expiry; each once, when it starts.
+/// back, a certificate getting close to its expiry (the one seen from outside,
+/// or the origin's behind a CDN); each once, when it starts.
 fn transitions(before: Option<&DomainSummary>, after: &DomainSummary) -> Vec<ActivityKind> {
     let was_down = before.is_some_and(|b| b.status == DomainStatus::Down);
-    let had_expiring = before.is_some_and(|b| b.problems.contains(&DomainProblem::CertExpiring));
     let mut kinds = Vec::new();
     if after.status == DomainStatus::Down && !was_down {
         kinds.push(ActivityKind::DomainDown);
     } else if was_down && after.status != DomainStatus::Down {
         kinds.push(ActivityKind::DomainUp);
     }
-    if after.problems.contains(&DomainProblem::CertExpiring) && !had_expiring {
+    let starts = |problem| {
+        after.problems.contains(&problem) && !before.is_some_and(|b| b.problems.contains(&problem))
+    };
+    if starts(DomainProblem::CertExpiring) || starts(DomainProblem::OriginCertExpiring) {
         kinds.push(ActivityKind::DomainCertExpiring);
     }
     kinds
@@ -628,6 +666,8 @@ struct DomainRow {
     proxy_enabled: bool,
     /// Whether the project's sign-in gate is on.
     gate_enabled: bool,
+    /// The response headers it sets, as JSON.
+    response_headers: String,
 }
 
 impl DomainRow {
@@ -668,6 +708,7 @@ impl DomainRow {
             overlaps,
             proxy,
             protected: self.gate_enabled,
+            headers: serde_json::from_str(&self.response_headers).unwrap_or_default(),
         }
     }
 }
@@ -719,6 +760,7 @@ pub(crate) async fn of_server(db: &PgPool, server_id: Uuid) -> sqlx::Result<Vec<
                 port: d.port,
                 container: d.container,
                 protected: d.protected,
+                headers: d.headers,
             }
         })
         .collect())
@@ -935,6 +977,37 @@ async fn change_lead(db: &PgPool, id: Uuid, lead: &Lead) -> sqlx::Result<Option<
     tx.commit().await?;
     let old = Lead::from_columns(port, service.as_deref(), container_port);
     Ok(Some((old, target)))
+}
+
+/// Stores the domain's response headers; the ones it had and its server.
+async fn change_headers(
+    db: &PgPool,
+    id: Uuid,
+    headers: &[ResponseHeader],
+) -> sqlx::Result<Option<(Vec<ResponseHeader>, Uuid)>> {
+    let mut tx = db.begin().await?;
+    let old: Option<String> =
+        sqlx::query_scalar("SELECT response_headers::text FROM domains WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some(old) = old else {
+        return Ok(None);
+    };
+    let server_id: Uuid = sqlx::query_scalar(
+        "UPDATE domains d SET response_headers = $2::jsonb FROM projects p
+         WHERE d.id = $1 AND p.id = d.project_id
+         RETURNING p.server_id",
+    )
+    .bind(id)
+    .bind(serde_json::to_string(headers).unwrap_or_else(|_| "[]".into()))
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Some((
+        serde_json::from_str(&old).unwrap_or_default(),
+        server_id,
+    )))
 }
 
 async fn save_check(
@@ -1356,6 +1429,7 @@ mod tests {
             hostname: hostname.into(),
             port,
             gate: None,
+            headers: Vec::new(),
             container: Some(hinoko_protocol::RouteContainer {
                 working_dir: "/srv/app".into(),
                 compose_project: None,
@@ -1729,6 +1803,8 @@ mod tests {
             }),
             certificate: None,
             port: None,
+            cdn: None,
+            origin: None,
         }
     }
 
@@ -1994,6 +2070,9 @@ mod tests {
             gate: false,
             tunnel: false,
             containers: false,
+            folders: false,
+            access_log: false,
+            headers: false,
         };
         crate::db::upsert_server(db, "db", &hello).await.unwrap()
     }
@@ -2268,6 +2347,7 @@ mod tests {
             overlaps: Vec::new(),
             proxy: None,
             protected: false,
+            headers: Vec::new(),
         }
     }
 
@@ -2299,6 +2379,48 @@ mod tests {
         assert_eq!(
             transitions(Some(&down), &expiring),
             [ActivityKind::DomainUp, ActivityKind::DomainCertExpiring]
+        );
+    }
+
+    #[test]
+    fn tells_an_origin_certificate_expiring_like_the_public_one() {
+        let ok = summary(DomainStatus::Ok, vec![]);
+        let origin = summary(
+            DomainStatus::Attention,
+            vec![DomainProblem::OriginCertExpiring],
+        );
+        let both = summary(
+            DomainStatus::Attention,
+            vec![
+                DomainProblem::CertExpiring,
+                DomainProblem::OriginCertExpiring,
+            ],
+        );
+        let public = summary(DomainStatus::Attention, vec![DomainProblem::CertExpiring]);
+        let unreachable = summary(DomainStatus::Down, vec![DomainProblem::OriginUnreachable]);
+
+        assert_eq!(
+            transitions(Some(&ok), &origin),
+            [ActivityKind::DomainCertExpiring]
+        );
+        assert!(transitions(Some(&origin), &origin).is_empty());
+        assert_eq!(
+            transitions(Some(&ok), &both),
+            [ActivityKind::DomainCertExpiring],
+            "once for both"
+        );
+        assert_eq!(
+            transitions(Some(&public), &both),
+            [ActivityKind::DomainCertExpiring],
+            "the origin's, after the public one"
+        );
+        assert_eq!(
+            transitions(Some(&ok), &unreachable),
+            [ActivityKind::DomainDown]
+        );
+        assert_eq!(
+            transitions(Some(&unreachable), &ok),
+            [ActivityKind::DomainUp]
         );
     }
 }

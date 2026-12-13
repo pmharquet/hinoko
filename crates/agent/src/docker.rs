@@ -268,6 +268,7 @@ impl Docker {
                 image: inspect.config.image,
                 labels: inspect.config.labels.unwrap_or_default(),
                 mounts: inspect.mounts,
+                log: inspect.host_config.log_config,
                 id: inspect.id,
             })),
             Err(Failure {
@@ -579,6 +580,32 @@ pub struct Details {
     pub image: String,
     pub labels: HashMap<String, String>,
     pub mounts: Vec<Mount>,
+    /// How its output is kept.
+    pub log: LogConfig,
+}
+
+/// How Docker keeps a container's output (`HostConfig.LogConfig`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct LogConfig {
+    /// The logging driver: `json-file`, `local`, `none`…
+    #[serde(rename = "Type")]
+    pub driver: String,
+    /// Its options (`max-size`, `max-file`…).
+    pub config: Option<HashMap<String, String>>,
+}
+
+impl LogConfig {
+    /// Docker keeps every line the container wrote, with no limit: the default
+    /// `json-file` driver without a `max-size`.
+    pub fn is_unbounded(&self) -> bool {
+        matches!(self.driver.as_str(), "" | "json-file")
+            && !self
+                .config
+                .as_ref()
+                .and_then(|c| c.get("max-size"))
+                .is_some_and(|size| !matches!(size.as_str(), "" | "-1"))
+    }
 }
 
 /// What is mounted into a container.
@@ -625,6 +652,7 @@ struct InspectConfig {
 #[serde(rename_all = "PascalCase", default)]
 struct HostConfig {
     port_bindings: Option<HashMap<String, Option<Vec<Binding>>>>,
+    log_config: LogConfig,
 }
 
 #[derive(Default, Deserialize)]
@@ -1027,6 +1055,42 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn reads_how_a_container_keeps_its_output() {
+        let log = |inspect: &str| -> LogConfig {
+            let inspect: Inspect = serde_json::from_str(inspect).unwrap();
+            inspect.host_config.log_config
+        };
+        let bounded = log(
+            r#"{"Id": "a", "HostConfig": {"LogConfig": {"Type": "json-file",
+                "Config": {"max-file": "5", "max-size": "20m"}}}}"#,
+        );
+        assert_eq!(bounded.driver, "json-file");
+        assert!(!bounded.is_unbounded());
+        // Docker's default: every line is kept.
+        let json_file =
+            log(r#"{"Id": "a", "HostConfig": {"LogConfig": {"Type": "json-file", "Config": {}}}}"#);
+        assert!(json_file.is_unbounded());
+        assert!(
+            log(
+                r#"{"Id": "a", "HostConfig": {"LogConfig": {"Type": "json-file", "Config": null}}}"#
+            )
+            .is_unbounded()
+        );
+        assert!(log(r#"{"Id": "a", "HostConfig": {"LogConfig": {"Type": "json-file", "Config": {"max-size": "-1"}}}}"#).is_unbounded());
+        // Another driver is the user's choice.
+        assert!(
+            !log(r#"{"Id": "a", "HostConfig": {"LogConfig": {"Type": "local", "Config": {}}}}"#)
+                .is_unbounded()
+        );
+        assert!(
+            !log(r#"{"Id": "a", "HostConfig": {"LogConfig": {"Type": "journald"}}}"#)
+                .is_unbounded()
+        );
+        // Nothing said: Docker's default.
+        assert!(log(r#"{"Id": "a"}"#).is_unbounded());
     }
 
     #[test]

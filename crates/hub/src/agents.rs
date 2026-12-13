@@ -221,8 +221,11 @@ async fn wait_hello(
             let can = proxy::Capabilities {
                 gate: hello.gate,
                 tunnel: hello.tunnel,
+                folders: hello.folders,
+                headers: hello.headers,
                 local,
                 containers: hello.containers,
+                access_log: hello.access_log,
             };
             Ok((server_id, install_dir, compose_project, can))
         }

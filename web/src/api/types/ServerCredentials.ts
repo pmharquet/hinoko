@@ -12,7 +12,7 @@ export type ServerCredentials = { name: string, token: string,
  */
 hub_url: string | null, vpn: VpnPeerConfig | null, 
 /**
- * The hub's version: the agent is built from the release of the same
+ * The hub's version: the agent runs the release image of the same
  * version (tag `v<version>`), so both speak the same protocol.
  */
 hub_version: string, };

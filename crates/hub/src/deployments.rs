@@ -12,8 +12,8 @@ use axum::{
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     ActivityKind, AgentReply, AgentRequest, CheckoutTarget, DeploymentError, DeploymentLog,
-    DeploymentStatus, DeploymentSummary, LiveEvent, ProjectReport, ProjectState, ProjectSummary,
-    StartDeployment,
+    DeploymentStatus, DeploymentSummary, LiveEvent, ProjectKind, ProjectReport, ProjectState,
+    ProjectSummary, StartDeployment,
 };
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
@@ -67,6 +67,10 @@ async fn start(
         .ok_or_else(ApiError::not_found)?;
     if project.state != ProjectState::Ready || !project.found {
         return Err(ApiError::code(StatusCode::CONFLICT, "project_unavailable"));
+    }
+    // A plain folder has no versions to switch to: only its commands run.
+    if body.target.is_some() && project.kind == ProjectKind::Folder {
+        return Err(ApiError::code(StatusCode::BAD_REQUEST, "not_a_repository"));
     }
     if body.target.is_none() && project.commands.is_empty() {
         return Err(ApiError::code(StatusCode::BAD_REQUEST, "nothing_to_deploy"));
@@ -217,6 +221,7 @@ async fn steps(
                 let report = ProjectReport {
                     id: project.id,
                     repo,
+                    folder: None,
                 };
                 projects::apply_reports(state, project.server_id, vec![report]).await;
             }
@@ -571,6 +576,34 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(log, "$ ls\n");
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn plain_folders_deploy_their_commands_only(db: PgPool) {
+        let (project_id, _) = project(&db).await;
+        sqlx::query(
+            r#"UPDATE projects SET folder = '{"stack":null}', deploy_commands = '{ls}' WHERE id = $1"#,
+        )
+        .bind(project_id)
+        .execute(&db)
+        .await
+        .unwrap();
+        let state = AppState::new(db.clone(), false);
+        let deploy = |target| {
+            start(
+                State(state.clone()),
+                Extension(projects::tests::user()),
+                Path(project_id),
+                Json(StartDeployment { target }),
+            )
+        };
+        let tag = CheckoutTarget::Tag { name: "v1".into() };
+        let refused = deploy(Some(tag)).await.unwrap_err();
+        assert_eq!(projects::tests::code(refused).await, "not_a_repository");
+        // Its commands alone get as far as its server, offline here.
+        let offline = deploy(None).await.unwrap_err();
+        assert_eq!(projects::tests::code(offline).await, "server_offline");
     }
 
     #[test]

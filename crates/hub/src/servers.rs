@@ -369,6 +369,28 @@ async fn forget(db: &PgPool, name: &str, id: Option<Uuid>) -> sqlx::Result<()> {
 mod tests {
     use super::*;
 
+    /// The compose files pull the images of the release being built: a version
+    /// bump must move their tags too (docs/development.md, "Releases").
+    #[test]
+    fn compose_images_follow_the_workspace_version() {
+        let version = env!("CARGO_PKG_VERSION");
+        for (file, images) in [
+            (
+                include_str!("../../../docker-compose.yml"),
+                &["hinoko-hub", "hinoko-agent"][..],
+            ),
+            (
+                include_str!("../../../docker-compose.vpn.yml"),
+                &["hinoko-hub-vpn"][..],
+            ),
+        ] {
+            for image in images {
+                let wanted = format!("image: ghcr.io/pmharquet/{image}:v{version}\n");
+                assert!(file.contains(&wanted), "expected `{}`", wanted.trim_end());
+            }
+        }
+    }
+
     #[test]
     fn validates_names() {
         assert_eq!(valid_name("  web-02 ").unwrap(), "web-02");
@@ -406,6 +428,9 @@ mod tests {
             gate: false,
             tunnel: false,
             containers: false,
+            folders: false,
+            access_log: false,
+            headers: false,
         };
         let id = db::upsert_server(&db, "web", &hello).await.unwrap();
         assert!(list_pending(&db).await.unwrap().is_empty());
