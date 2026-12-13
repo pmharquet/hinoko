@@ -229,7 +229,6 @@ async fn clone(
     Ok((StatusCode::ACCEPTED, Json(project)))
 }
 
-/// Stops tracking a project; its files stay on the server.
 /// Changes the name shown in hinoko; the folder on the server is not touched.
 async fn rename(
     State(state): State<AppState>,
@@ -259,6 +258,7 @@ async fn rename(
     Ok(Json(project))
 }
 
+/// Stops tracking a project; its files stay on the server.
 async fn remove(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
