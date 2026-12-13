@@ -10,8 +10,10 @@
  * - `ProjectTrackChanged`: `track` (`branch` or the release pattern);
  * - containers: `container` (names, comma-separated, when a whole project is
  *   restarted); `ContainerAutoRestarted` adds `count`, the restarts it tells of;
- * - domain kinds: `domain` (the host name); `DomainAdded` adds `port` when
- *   it has one, `DomainPortChanged` `from` and `to` (each absent for none).
+ * - domain kinds: `domain` (the host name); `DomainAdded` adds `port` or
+ *   `container` (`service:port`) when it leads to one, `DomainPortChanged`
+ *   `from` and `to` (ports), or `from_container` and `to_container` (each
+ *   absent for none).
  * - backups: `size` in bytes on success, `trigger` (`manual` or `scheduled`),
  *   `error` on failure.
  * - `ProxyFailed`: `error`, the kind of `ProxyError`, and `message`, what

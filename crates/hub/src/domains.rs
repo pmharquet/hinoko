@@ -1,9 +1,10 @@
 //! Domains of the projects, and their checks.
 //!
 //! Domains are records hinoko checks. A domain is a name or a wildcard
-//! (`*.example.com`, one label deep), and may name the port of the project's
-//! server it leads to. Names are added as a list, all or none. When that
-//! server runs hinoko's reverse proxy, the domain is routed to its port (see
+//! (`*.example.com`, one label deep), and may name what it leads to (`Lead`):
+//! a port of the project's server, or a port of a container of the project
+//! (a Compose service). Names are added as a list, all or none. When that
+//! server runs hinoko's reverse proxy, the domain is routed there (see
 //! `proxy`): every change that can alter its routes pushes them again.
 //!
 //! Each domain is checked (DNS, HTTPS, certificate: see `domain_check`) every
@@ -28,9 +29,9 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
-    ActivityKind, DomainCheck, DomainOverlap, DomainPort, DomainProblem, DomainRefusal,
-    DomainRefusalReason, DomainStatus, DomainSummary, DomainsRefused, LiveEvent, NewDomains,
-    OverlapKind, PortCheck, ProxyDomain, ServerNetwork,
+    ActivityKind, DomainCheck, DomainContainer, DomainOverlap, DomainPort, DomainProblem,
+    DomainRefusal, DomainRefusalReason, DomainStatus, DomainSummary, DomainsRefused, LiveEvent,
+    NewDomains, OverlapKind, PortCheck, ProxyDomain, ServerNetwork, is_container_name,
 };
 use sqlx::{FromRow, PgPool};
 use tokio::sync::Semaphore;
@@ -49,7 +50,8 @@ use crate::{
 macro_rules! select {
     ($rest:literal) => {
         concat!(
-            "SELECT d.id, d.project_id, p.server_id, d.hostname, d.is_primary, d.port, d.created_at, d.last_check::text AS last_check,
+            "SELECT d.id, d.project_id, p.server_id, d.hostname, d.is_primary, d.port, d.container_service, d.container_port,
+                    d.created_at, d.last_check::text AS last_check,
                     s.proxy_enabled, p.gate_enabled
              FROM domains d JOIN projects p ON p.id = d.project_id JOIN servers s ON s.id = p.server_id ",
             $rest
@@ -105,12 +107,12 @@ async fn add(
     if names.len() > MAX_LIST {
         return Err(ApiError::code(StatusCode::BAD_REQUEST, "too_many_domains"));
     }
-    let port = valid_port(body.port)?;
+    let lead = Lead::of(body.port, body.container)?;
     let server_id = server_of(&state.db, project_id)
         .await?
         .ok_or_else(ApiError::not_found)?;
     let before = endpoints(&state.db).await?;
-    let ids = match insert_all(&state.db, project_id, &names, port).await? {
+    let ids = match insert_leading(&state.db, project_id, &names, &lead).await? {
         Ok(ids) => ids,
         Err(refused) => {
             let body = DomainsRefused {
@@ -131,7 +133,8 @@ async fn add(
             .project(project_id)
             .user(user.id)
             .detail("domain", &domain.hostname)
-            .detail_opt("port", domain.port);
+            .detail_opt("port", domain.port)
+            .detail_opt("container", domain.container.as_ref().map(container_detail));
         activity::record(&state, entry).await;
     }
     let targets = added
@@ -176,19 +179,20 @@ async fn set_primary(
         .ok_or_else(ApiError::not_found)
 }
 
-/// Sets or clears the port the domain leads to, then checks it again.
+/// Sets or clears the port or the container the domain leads to, then checks
+/// it again.
 async fn set_port(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
     Path(id): Path<Uuid>,
     Json(body): Json<DomainPort>,
 ) -> Result<Json<DomainSummary>, ApiError> {
-    let port = valid_port(body.port)?;
+    let lead = Lead::of(body.port, body.container)?;
     let before = endpoints(&state.db).await?;
-    let (old, target) = change_port(&state.db, id, port)
+    let (old, target) = change_lead(&state.db, id, &lead)
         .await?
         .ok_or_else(ApiError::not_found)?;
-    if old == port {
+    if old == lead {
         return get_domain(&state.db, id)
             .await?
             .map(Json)
@@ -204,8 +208,10 @@ async fn set_port(
         .project(domain.project_id)
         .user(user.id)
         .detail("domain", &domain.hostname)
-        .detail_opt("from", old)
-        .detail_opt("to", port);
+        .detail_opt("from", old.port())
+        .detail_opt("to", lead.port())
+        .detail_opt("from_container", old.container().map(container_detail))
+        .detail_opt("to_container", lead.container().map(container_detail));
     activity::record(&state, entry).await;
     proxy::sync(&state, target.server_id, false).await;
     tokio::spawn(check_all(state.clone(), vec![(id, target)], None));
@@ -243,6 +249,66 @@ fn valid_port(port: Option<u16>) -> Result<Option<u16>, ApiError> {
         Some(0) => Err(ApiError::code(StatusCode::BAD_REQUEST, "invalid_port")),
         port => Ok(port),
     }
+}
+
+/// What a domain leads to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Lead {
+    Nothing,
+    /// A port of the project's server.
+    Port(u16),
+    /// A port of a container of the project.
+    Container(DomainContainer),
+}
+
+impl Lead {
+    /// From a body: a port or a container, or neither.
+    fn of(port: Option<u16>, container: Option<DomainContainer>) -> Result<Self, ApiError> {
+        match (valid_port(port)?, container) {
+            (None, None) => Ok(Self::Nothing),
+            (Some(port), None) => Ok(Self::Port(port)),
+            (Some(_), Some(_)) => Err(ApiError::code(StatusCode::BAD_REQUEST, "invalid_target")),
+            (None, Some(container)) if !is_container_name(&container.service) => {
+                Err(ApiError::code(StatusCode::BAD_REQUEST, "invalid_service"))
+            }
+            (None, Some(container)) => {
+                valid_port(Some(container.port))?;
+                Ok(Self::Container(container))
+            }
+        }
+    }
+
+    /// As stored: `port`, `container_service`, `container_port`.
+    fn from_columns(port: Option<i32>, service: Option<&str>, container_port: Option<i32>) -> Self {
+        let port_of = |p: Option<i32>| p.and_then(|p| u16::try_from(p).ok());
+        match (port_of(port), service, port_of(container_port)) {
+            (Some(port), _, _) => Self::Port(port),
+            (None, Some(service), Some(port)) => Self::Container(DomainContainer {
+                service: service.to_owned(),
+                port,
+            }),
+            _ => Self::Nothing,
+        }
+    }
+
+    fn port(&self) -> Option<u16> {
+        match self {
+            Self::Port(port) => Some(*port),
+            _ => None,
+        }
+    }
+
+    fn container(&self) -> Option<&DomainContainer> {
+        match self {
+            Self::Container(container) => Some(container),
+            _ => None,
+        }
+    }
+}
+
+/// A container in the journal's details: `web:8080`.
+fn container_detail(container: &DomainContainer) -> String {
+    format!("{}:{}", container.service, container.port)
 }
 
 // ---------------------------------------------------------------- checks
@@ -390,21 +456,28 @@ struct Endpoint {
     hostname: String,
     is_primary: bool,
     port: Option<i32>,
+    container_service: Option<String>,
+    container_port: Option<i32>,
 }
 
 impl Endpoint {
-    fn port(&self) -> Option<u16> {
-        self.port.and_then(|p| u16::try_from(p).ok())
+    fn lead(&self) -> Lead {
+        Lead::from_columns(
+            self.port,
+            self.container_service.as_deref(),
+            self.container_port,
+        )
     }
 
     fn as_overlap(&self, kind: OverlapKind) -> DomainOverlap {
+        let lead = self.lead();
         DomainOverlap {
             kind,
             domain_id: self.id,
             hostname: self.hostname.clone(),
             project_id: self.project_id,
-            port: self.port(),
-            container: None,
+            port: lead.port(),
+            container: lead.container().cloned(),
         }
     }
 }
@@ -412,8 +485,8 @@ impl Endpoint {
 /// For each domain, the others it collides with.
 ///
 /// Names: a name and the wildcard right above it cover the same name. On two
-/// projects or ports, both overlap (the exact name wins for itself); on the
-/// same project and port, the name is redundant.
+/// projects or targets (ports, containers), both overlap (the exact name wins
+/// for itself); on the same project and target, the name is redundant.
 ///
 /// Ports: a port of a server is the entry point of one project. Domains of
 /// several projects leading to the same port of the same server share it: each
@@ -431,7 +504,7 @@ fn overlaps(all: &[Endpoint]) -> HashMap<Uuid, Vec<DomainOverlap>> {
         else {
             continue;
         };
-        if exact.project_id == wildcard.project_id && exact.port == wildcard.port {
+        if exact.project_id == wildcard.project_id && exact.lead() == wildcard.lead() {
             found
                 .entry(exact.id)
                 .or_default()
@@ -448,6 +521,7 @@ fn overlaps(all: &[Endpoint]) -> HashMap<Uuid, Vec<DomainOverlap>> {
         }
     }
 
+    // A container's ports are its own: only ports of the server are shared.
     let mut by_port: HashMap<(Uuid, i32), Vec<&Endpoint>> = HashMap::new();
     for e in all {
         if let Some(port) = e.port {
@@ -492,7 +566,7 @@ fn overlaps(all: &[Endpoint]) -> HashMap<Uuid, Vec<DomainOverlap>> {
 }
 
 /// Tells the web clients about every domain that a change made since `before`
-/// altered: new ones, and those whose primary flag, port or overlaps moved.
+/// altered: new ones, and those whose primary flag, target or overlaps moved.
 /// Every domain, as they are now.
 async fn publish_changes(
     state: &AppState,
@@ -518,7 +592,8 @@ fn is_endpoint_of(e: &Endpoint, domain: &DomainSummary) -> bool {
         && e.project_id == domain.project_id
         && e.hostname == domain.hostname
         && e.is_primary == domain.primary
-        && e.port() == domain.port
+        && e.lead().port() == domain.port
+        && e.lead().container() == domain.container.as_ref()
 }
 
 // -------------------------------------------------------------- database
@@ -545,6 +620,8 @@ struct DomainRow {
     hostname: String,
     is_primary: bool,
     port: Option<i32>,
+    container_service: Option<String>,
+    container_port: Option<i32>,
     created_at: DateTime<Utc>,
     last_check: Option<String>,
     /// Whether the server runs hinoko's reverse proxy.
@@ -562,25 +639,28 @@ impl DomainRow {
             hostname: self.hostname.clone(),
             is_primary: self.is_primary,
             port: self.port,
+            container_service: self.container_service.clone(),
+            container_port: self.container_port,
         }
     }
 
     fn into_summary(self, now: DateTime<Utc>, overlaps: Vec<DomainOverlap>) -> DomainSummary {
+        let lead = self.endpoint().lead();
+        let (port, container) = (lead.port(), lead.container().cloned());
         let check: Option<DomainCheck> = self
             .last_check
             .and_then(|json| serde_json::from_str(&json).ok());
-        let port = self.port.and_then(|p| u16::try_from(p).ok());
         let (status, problems) = evaluate(check.as_ref(), port, self.project_id, now);
         let proxy = self
             .proxy_enabled
-            .then(|| proxy::publication(port, &overlaps, &problems));
+            .then(|| proxy::target_publication(port, container.as_ref(), &overlaps, &problems));
         DomainSummary {
             id: self.id,
             project_id: self.project_id,
             hostname: self.hostname,
             primary: self.is_primary,
             port,
-            container: None,
+            container,
             created_at: self.created_at,
             status,
             problems,
@@ -629,10 +709,15 @@ pub(crate) async fn of_server(db: &PgPool, server_id: Uuid) -> sqlx::Result<Vec<
             ProxyDomain {
                 domain_id: d.id,
                 project_id: d.project_id,
-                publication: proxy::publication(d.port, &overlaps, &problems),
+                publication: proxy::target_publication(
+                    d.port,
+                    d.container.as_ref(),
+                    &overlaps,
+                    &problems,
+                ),
                 hostname: d.hostname,
                 port: d.port,
-                container: None,
+                container: d.container,
                 protected: d.protected,
             }
         })
@@ -666,7 +751,8 @@ async fn get_domain(db: &PgPool, id: Uuid) -> sqlx::Result<Option<DomainSummary>
 
 async fn endpoints(db: &PgPool) -> sqlx::Result<Vec<Endpoint>> {
     sqlx::query_as(
-        "SELECT d.id, d.project_id, p.server_id, d.hostname, d.is_primary, d.port
+        "SELECT d.id, d.project_id, p.server_id, d.hostname, d.is_primary, d.port,
+                d.container_service, d.container_port
          FROM domains d JOIN projects p ON p.id = d.project_id",
     )
     .fetch_all(db)
@@ -704,15 +790,27 @@ async fn all_targets(db: &PgPool) -> sqlx::Result<Vec<(Uuid, Target)>> {
     Ok(rows.into_iter().map(|r| (r.id, r.target)).collect())
 }
 
-/// Adds every name of the list to the project, all leading to `port`: their
-/// ids, in the list's order. When a name is refused, adds none and tells why
-/// for each refused name. The project's first exact name becomes its primary
-/// domain when it has none (a wildcard only when the list has nothing else).
+/// Adds every name of the list to the project, all leading to `port`.
+#[cfg(test)]
 async fn insert_all(
     db: &PgPool,
     project_id: Uuid,
     names: &[String],
     port: Option<u16>,
+) -> sqlx::Result<Result<Vec<Uuid>, Vec<DomainRefusal>>> {
+    let lead = port.map_or(Lead::Nothing, Lead::Port);
+    insert_leading(db, project_id, names, &lead).await
+}
+
+/// Adds every name of the list to the project, all leading to `lead`: their
+/// ids, in the list's order. When a name is refused, adds none and tells why
+/// for each refused name. The project's first exact name becomes its primary
+/// domain when it has none (a wildcard only when the list has nothing else).
+async fn insert_leading(
+    db: &PgPool,
+    project_id: Uuid,
+    names: &[String],
+    lead: &Lead,
 ) -> sqlx::Result<Result<Vec<Uuid>, Vec<DomainRefusal>>> {
     let refusal = |hostname: &str, reason, project_id| DomainRefusal {
         hostname: hostname.to_owned(),
@@ -771,15 +869,17 @@ async fn insert_all(
     for (i, hostname) in fresh.iter().enumerate() {
         let id = Uuid::new_v4();
         let inserted = sqlx::query(
-            "INSERT INTO domains (id, project_id, hostname, is_primary, port)
-             VALUES ($1, $2, $3, $4, $5)
+            "INSERT INTO domains (id, project_id, hostname, is_primary, port, container_service, container_port)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
              ON CONFLICT DO NOTHING",
         )
         .bind(id)
         .bind(project_id)
         .bind(hostname)
         .bind(primary == Some(i))
-        .bind(port.map(i32::from))
+        .bind(lead.port().map(i32::from))
+        .bind(lead.container().map(|c| c.service.as_str()))
+        .bind(lead.container().map(|c| i32::from(c.port)))
         .execute(&mut *tx)
         .await?;
         if inserted.rows_affected() == 0 {
@@ -797,31 +897,44 @@ async fn insert_all(
 }
 
 /// Sets the domain's port: the one it had, and what checking it needs.
+#[cfg(test)]
 async fn change_port(
     db: &PgPool,
     id: Uuid,
     port: Option<u16>,
 ) -> sqlx::Result<Option<(Option<u16>, Target)>> {
+    let lead = port.map_or(Lead::Nothing, Lead::Port);
+    let changed = change_lead(db, id, &lead).await?;
+    Ok(changed.map(|(old, target)| (old.port(), target)))
+}
+
+/// Sets what the domain leads to: what it led to, and what checking it needs.
+async fn change_lead(db: &PgPool, id: Uuid, lead: &Lead) -> sqlx::Result<Option<(Lead, Target)>> {
     let mut tx = db.begin().await?;
-    let old: Option<Option<i32>> =
-        sqlx::query_scalar("SELECT port FROM domains WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?;
-    let Some(old) = old else {
+    let old: Option<(Option<i32>, Option<String>, Option<i32>)> = sqlx::query_as(
+        "SELECT port, container_service, container_port FROM domains WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((port, service, container_port)) = old else {
         return Ok(None);
     };
     let target: Target = sqlx::query_as(
-        "UPDATE domains d SET port = $2 FROM projects p
+        "UPDATE domains d SET port = $2, container_service = $3, container_port = $4
+         FROM projects p
          WHERE d.id = $1 AND p.id = d.project_id
          RETURNING d.hostname, p.server_id, d.port",
     )
     .bind(id)
-    .bind(port.map(i32::from))
+    .bind(lead.port().map(i32::from))
+    .bind(lead.container().map(|c| c.service.as_str()))
+    .bind(lead.container().map(|c| i32::from(c.port)))
     .fetch_one(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(Some((old.and_then(|p| u16::try_from(p).ok()), target)))
+    let old = Lead::from_columns(port, service.as_deref(), container_port);
+    Ok(Some((old, target)))
 }
 
 async fn save_check(
@@ -1102,6 +1215,249 @@ mod tests {
         assert_eq!(body.port, Some(8080));
     }
 
+    /// The status and the code of an error answer.
+    async fn refusal(err: ApiError) -> (StatusCode, String) {
+        let response = err.into_response();
+        let status = response.status();
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        (status, body["error"].as_str().unwrap().to_owned())
+    }
+
+    fn web(port: u16) -> Option<DomainContainer> {
+        Some(DomainContainer {
+            service: "web".into(),
+            port,
+        })
+    }
+
+    #[tokio::test]
+    async fn refuses_a_bad_target_before_touching_anything() {
+        let pool = PgPool::connect_lazy("postgres://invalid@127.0.0.1:1/none").unwrap();
+        let state = AppState::new(pool, false);
+        let bad_service = |service: &str| {
+            Some(DomainContainer {
+                service: service.into(),
+                port: 80,
+            })
+        };
+        for (port, container, code) in [
+            (Some(8080), web(80), "invalid_target"),
+            (None, bad_service(""), "invalid_service"),
+            (None, bad_service("../web"), "invalid_service"),
+            (None, bad_service("web/x"), "invalid_service"),
+            (None, bad_service("-web"), "invalid_service"),
+            (None, web(0), "invalid_port"),
+        ] {
+            let err = add(
+                State(state.clone()),
+                Extension(user()),
+                Path(Uuid::new_v4()),
+                Json(NewDomains {
+                    hostnames: "example.com".into(),
+                    port,
+                    container: container.clone(),
+                }),
+            )
+            .await
+            .unwrap_err();
+            let expected = (StatusCode::BAD_REQUEST, code.to_owned());
+            assert_eq!(refusal(err).await, expected, "{port:?} {container:?}");
+            let err = set_port(
+                State(state.clone()),
+                Extension(user()),
+                Path(Uuid::new_v4()),
+                Json(DomainPort { port, container }),
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(refusal(err).await, expected);
+        }
+    }
+
+    #[test]
+    fn reads_a_container_in_the_bodies() {
+        let body: NewDomains = serde_json::from_str(
+            r#"{"hostnames":"app.example.com","port":null,"container":{"service":"web","port":80}}"#,
+        )
+        .unwrap();
+        assert_eq!((body.port, body.container), (None, web(80)));
+        let body: DomainPort =
+            serde_json::from_str(r#"{"container":{"service":"web","port":3000}}"#).unwrap();
+        assert_eq!(
+            Lead::of(body.port, body.container).unwrap(),
+            Lead::Container(web(3000).unwrap())
+        );
+        let body: DomainPort = serde_json::from_str(r#"{"port":8080}"#).unwrap();
+        assert_eq!(
+            Lead::of(body.port, body.container).unwrap(),
+            Lead::Port(8080)
+        );
+    }
+
+    /// The routes of the last proxy request the agent got since, if any.
+    fn pushed_routes(
+        agent: &mut tokio::sync::mpsc::UnboundedReceiver<hinoko_protocol::HubMessage>,
+    ) -> Option<Vec<hinoko_protocol::ProxyRoute>> {
+        let mut last = None;
+        while let Ok(message) = agent.try_recv() {
+            if let hinoko_protocol::HubMessage::Request {
+                request: hinoko_protocol::AgentRequest::Proxy { config },
+                ..
+            } = message
+            {
+                last = Some(config.routes);
+            }
+        }
+        last
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn routes_a_domain_to_its_container_and_journals_it(db: PgPool) {
+        let server_id = server(&db).await;
+        let project_id = project(&db, server_id, "/srv/app").await;
+        sqlx::query("UPDATE servers SET proxy_enabled = true WHERE id = $1")
+            .bind(server_id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let ada = user();
+        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, 'ada', '!')")
+            .bind(ada.id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let state = AppState::new(db.clone(), false);
+        let (tx, mut agent) = tokio::sync::mpsc::unbounded_channel();
+        let can = proxy::Capabilities {
+            containers: true,
+            ..proxy::Capabilities::default()
+        };
+        proxy::announced(&state, server_id, can);
+        state.attach_agent(server_id, Arc::new(crate::state::AgentLink::new(tx)));
+
+        let added = add(
+            State(state.clone()),
+            Extension(ada.clone()),
+            Path(project_id),
+            Json(NewDomains {
+                hostnames: "app.example.com".into(),
+                port: None,
+                container: web(80),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(added.status(), StatusCode::CREATED);
+        let to_web = |hostname: &str, port| hinoko_protocol::ProxyRoute {
+            hostname: hostname.into(),
+            port,
+            gate: None,
+            container: Some(hinoko_protocol::RouteContainer {
+                working_dir: "/srv/app".into(),
+                compose_project: None,
+                service: "web".into(),
+            }),
+        };
+        assert_eq!(
+            pushed_routes(&mut agent),
+            Some(vec![to_web("app.example.com", 80)])
+        );
+        let id = sqlx::query_scalar::<_, Uuid>("SELECT id FROM domains WHERE hostname = $1")
+            .bind("app.example.com")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        let domain = get_domain(&db, id).await.unwrap().unwrap();
+        assert_eq!((domain.port, domain.container), (None, web(80)));
+        assert_eq!(
+            domain.proxy,
+            Some(hinoko_protocol::ProxyPublication::Published)
+        );
+
+        // To another port of the container, then to a port of the server.
+        let _ = set_port(
+            State(state.clone()),
+            Extension(ada.clone()),
+            Path(id),
+            Json(DomainPort {
+                port: None,
+                container: web(3000),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            pushed_routes(&mut agent),
+            Some(vec![to_web("app.example.com", 3000)])
+        );
+        let domain = set_port(
+            State(state.clone()),
+            Extension(ada.clone()),
+            Path(id),
+            Json(DomainPort {
+                port: Some(8080),
+                container: None,
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!((domain.port, domain.container), (Some(8080), None));
+        assert_eq!(
+            pushed(&mut agent),
+            Some(vec![("app.example.com".into(), 8080)])
+        );
+        // The same again changes nothing, and tells nothing.
+        let _ = set_port(
+            State(state.clone()),
+            Extension(ada.clone()),
+            Path(id),
+            Json(DomainPort {
+                port: Some(8080),
+                container: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(pushed(&mut agent), None);
+
+        let journal: Vec<(String, serde_json::Value)> =
+            sqlx::query_as("SELECT kind, details FROM activity ORDER BY id")
+                .fetch_all(&db)
+                .await
+                .unwrap();
+        let details = |kind: &str| -> Vec<serde_json::Value> {
+            journal
+                .iter()
+                .filter(|(k, _)| k == kind)
+                .map(|(_, d)| d.clone())
+                .collect()
+        };
+        assert_eq!(
+            details("domain_added"),
+            [serde_json::json!({ "domain": "app.example.com", "container": "web:80" })]
+        );
+        assert_eq!(
+            details("domain_port_changed"),
+            [
+                serde_json::json!({
+                    "domain": "app.example.com",
+                    "from_container": "web:80",
+                    "to_container": "web:3000",
+                }),
+                serde_json::json!({
+                    "domain": "app.example.com",
+                    "from_container": "web:3000",
+                    "to": "8080",
+                }),
+            ]
+        );
+    }
+
     #[tokio::test]
     async fn lists_the_networks_agents_reported() {
         let pool = PgPool::connect_lazy("postgres://invalid@127.0.0.1:1/none").unwrap();
@@ -1144,6 +1500,8 @@ mod tests {
             hostname: hostname.into(),
             is_primary: false,
             port,
+            container_service: None,
+            container_port: None,
         }
     }
 
@@ -1306,6 +1664,55 @@ mod tests {
             [(OverlapKind::Overlap, wildcard.id)]
         );
         assert!(overlaps(&[exact]).is_empty(), "alone, nothing to say");
+    }
+
+    fn to_container(mut e: Endpoint, service: &str, port: i32) -> Endpoint {
+        e.container_service = Some(service.into());
+        e.container_port = Some(port);
+        e
+    }
+
+    #[test]
+    fn domains_of_containers_overlap_by_name_and_never_share_a_port() {
+        let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
+        let wildcard = to_container(endpoint("*.example.com", a, None), "web", 80);
+        let same = to_container(endpoint("www.example.com", a, None), "web", 80);
+        let other_port = to_container(endpoint("api.example.com", a, None), "web", 3000);
+        let other_service = to_container(endpoint("db.example.com", a, None), "db", 80);
+        let server_port = endpoint("old.example.com", a, Some(80));
+        let all = [
+            wildcard.clone(),
+            same.clone(),
+            other_port.clone(),
+            other_service.clone(),
+            server_port.clone(),
+        ];
+        let found = overlaps(&all);
+        assert_eq!(
+            found[&same.id].iter().map(|o| o.kind).collect::<Vec<_>>(),
+            [OverlapKind::Redundant]
+        );
+        assert_eq!(found[&same.id][0].container, web(80));
+        for e in [&other_port, &other_service, &server_port] {
+            assert_eq!(
+                found[&e.id].iter().map(|o| o.kind).collect::<Vec<_>>(),
+                [OverlapKind::Overlap],
+                "{}",
+                e.hostname
+            );
+        }
+        assert_eq!(
+            found[&wildcard.id]
+                .iter()
+                .map(|o| o.kind)
+                .collect::<Vec<_>>(),
+            [OverlapKind::Overlap; 3]
+        );
+
+        // Two projects' services on the same port: each container has its own.
+        let mine = to_container(endpoint("a.example.org", a, None), "web", 80);
+        let theirs = to_container(endpoint("b.example.org", b, None), "web", 80);
+        assert!(overlaps(&[mine, theirs]).is_empty());
     }
 
     fn check() -> DomainCheck {
@@ -1505,6 +1912,70 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn stores_one_target_a_port_or_a_container(db: PgPool) {
+        let server_id = server(&db).await;
+        let p = project(&db, server_id, "/srv/a").await;
+        let web = Lead::Container(web(80).unwrap());
+        let ids = insert_leading(&db, p, &names("a.example.com, *.example.com"), &web)
+            .await
+            .unwrap()
+            .unwrap();
+        for id in &ids {
+            let domain = get_domain(&db, *id).await.unwrap().unwrap();
+            assert_eq!(
+                (domain.port, domain.container),
+                (None, web.container().cloned())
+            );
+        }
+        // Same project, same container: the name is redundant.
+        let a = get_domain(&db, ids[0]).await.unwrap().unwrap();
+        assert_eq!(
+            a.overlaps
+                .iter()
+                .map(|o| (o.kind, o.container.clone()))
+                .collect::<Vec<_>>(),
+            [(OverlapKind::Redundant, web.container().cloned())]
+        );
+
+        let (old, target) = change_lead(&db, ids[0], &Lead::Port(8080))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!((old, target.port()), (web.clone(), Some(8080)));
+        let a = get_domain(&db, ids[0]).await.unwrap().unwrap();
+        assert_eq!((a.port, a.container), (Some(8080), None));
+        assert_eq!(a.overlaps[0].kind, OverlapKind::Overlap);
+        let (old, target) = change_lead(&db, ids[0], &Lead::Nothing)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!((old, target.port()), (Lead::Port(8080), None));
+        // A port of a container is not checked on the server.
+        let (_, target) = change_lead(&db, ids[0], &web).await.unwrap().unwrap();
+        assert_eq!(target.port(), None);
+
+        // One target, whole: never both, never half a container.
+        for (port, service, container_port) in [
+            (Some(8080), Some("web"), Some(80)),
+            (None, Some("web"), None),
+            (None, None, Some(80)),
+            (None, Some("web"), Some(0)),
+        ] {
+            let stored = sqlx::query(
+                "UPDATE domains SET port = $2, container_service = $3, container_port = $4 WHERE id = $1",
+            )
+            .bind(ids[1])
+            .bind(port)
+            .bind(service)
+            .bind(container_port)
+            .execute(&db)
+            .await;
+            assert!(stored.is_err(), "{port:?} {service:?} {container_port:?}");
+        }
     }
 
     async fn other_server(db: &PgPool) -> Uuid {
