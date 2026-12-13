@@ -31,6 +31,7 @@ mod projects;
 mod proxy;
 mod stack;
 mod terminal;
+mod upstreams;
 
 use std::{env, path::PathBuf, sync::Arc, time::Duration};
 

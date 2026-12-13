@@ -185,7 +185,7 @@ impl Docker {
         }
     }
 
-    async fn json<T: DeserializeOwned>(&self, path: &str) -> Result<T, Failure> {
+    pub(crate) async fn json<T: DeserializeOwned>(&self, path: &str) -> Result<T, Failure> {
         let (_, body) = self.call(Method::GET, path, ANSWER_TIMEOUT).await?;
         serde_json::from_slice(&body)
             .map_err(|err| Failure::new(AgentError::Docker, format!("unexpected answer: {err}")))
@@ -399,6 +399,48 @@ impl Docker {
             decoder: LogDecoder::new(inspect.config.tty),
             _connection: connection,
         })
+    }
+
+    /// Docker's events matching `filters` (its JSON filters), as they come.
+    pub async fn events(&self, filters: &str) -> Result<Events, Failure> {
+        let path = format!("/events?filters={}", escape(filters));
+        let (response, connection) =
+            tokio::time::timeout(ANSWER_TIMEOUT, self.send(Method::GET, &path))
+                .await
+                .map_err(|_| Failure::new(AgentError::Docker, "Docker did not answer in time"))??;
+        let status = response.status();
+        if !status.is_success() {
+            let body = Limited::new(response.into_body(), MAX_ANSWER)
+                .collect()
+                .await
+                .map(http_body_util::Collected::to_bytes)
+                .unwrap_or_default();
+            return Err(refused(status, &body));
+        }
+        Ok(Events {
+            body: response.into_body(),
+            _connection: connection,
+        })
+    }
+}
+
+/// Followed events of Docker (see `Docker::events`).
+pub struct Events {
+    body: Incoming,
+    _connection: Connection,
+}
+
+impl Events {
+    /// Waits for more events: false once Docker stopped sending them.
+    /// Cancel-safe.
+    pub async fn next(&mut self) -> bool {
+        loop {
+            match self.body.frame().await {
+                Some(Ok(frame)) if frame.is_data() => return true,
+                Some(Ok(_)) => {}
+                Some(Err(_)) | None => return false,
+            }
+        }
     }
 }
 
