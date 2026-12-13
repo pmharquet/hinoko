@@ -1983,7 +1983,8 @@ pub enum DomainProblem {
     /// Attention: a container of another project publishes the domain's port.
     PortOtherProject,
     /// Down, behind a CDN: the project's server itself cannot be reached
-    /// over HTTPS (connection, TLS handshake or request failed).
+    /// over HTTPS (TLS handshake or request failed, or no connection while
+    /// the check through the CDN fails too).
     OriginUnreachable,
     /// Down, behind a CDN: the server's own certificate is not valid.
     OriginCertInvalid,
@@ -1991,6 +1992,10 @@ pub enum DomainProblem {
     OriginServerError,
     /// Attention, behind a CDN: the server's own certificate expires within 14 days.
     OriginCertExpiring,
+    /// Attention, behind a CDN: the hub could not connect to the project's
+    /// server itself (connection refused or timed out) while the name is
+    /// served through the CDN: often a firewall that only lets the CDN in.
+    OriginBlocked,
 }
 
 /// What one check of a domain found.
@@ -3131,6 +3136,10 @@ mod tests {
         assert_eq!(
             serde_json_like(&DomainProblem::OriginCertExpiring),
             r#""origin_cert_expiring""#
+        );
+        assert_eq!(
+            serde_json_like(&DomainProblem::OriginBlocked),
+            r#""origin_blocked""#
         );
     }
 

@@ -892,7 +892,8 @@
     "origin_unreachable": "O servidor de origem (atrás da CDN) está inacessível por HTTPS.",
     "origin_cert_invalid": "O certificado do servidor de origem não é válido: expirado, emitido para outro nome ou não confiável.",
     "origin_server_error": "O servidor de origem respondeu com um erro de servidor (5xx).",
-    "origin_cert_expiring": "O certificado do servidor de origem expira em menos de 14 dias."
+    "origin_cert_expiring": "O certificado do servidor de origem expira em menos de 14 dias.",
+    "origin_blocked": "O hub não consegue se conectar ao servidor de origem (recusado ou tempo esgotado), mas o site responde pela CDN. Se o firewall do servidor só deixa a CDN entrar, libere também o endereço do hub (docs/production.md, Network and domains)."
   },
   "domains": {
     "title": "Domínios",

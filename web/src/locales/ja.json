@@ -874,7 +874,8 @@
     "origin_unreachable": "オリジンサーバー（CDN の背後）に HTTPS で接続できません。",
     "origin_cert_invalid": "オリジンサーバーの証明書が無効です。期限切れ、別のドメイン向け、または信頼されていません。",
     "origin_server_error": "オリジンサーバーがサーバーエラー（5xx）を返しました。",
-    "origin_cert_expiring": "オリジンサーバーの証明書の有効期限まで 14 日を切っています。"
+    "origin_cert_expiring": "オリジンサーバーの証明書の有効期限まで 14 日を切っています。",
+    "origin_blocked": "ハブがオリジンサーバーに接続できません（拒否またはタイムアウト）が、サイトは CDN 経由で応答しています。サーバーのファイアウォールが CDN だけを通す設定なら、ハブのアドレスも許可してください（docs/production.md、Network and domains）。"
   },
   "domains": {
     "title": "ドメイン",

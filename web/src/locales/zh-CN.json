@@ -874,7 +874,8 @@
     "origin_unreachable": "无法通过 HTTPS 访问源服务器（位于 CDN 之后）。",
     "origin_cert_invalid": "源服务器的证书无效：已过期、签发给其他域名或不受信任。",
     "origin_server_error": "源服务器返回了服务器错误（5xx）。",
-    "origin_cert_expiring": "源服务器的证书将在 14 天内到期。"
+    "origin_cert_expiring": "源服务器的证书将在 14 天内到期。",
+    "origin_blocked": "Hub 无法连接到源服务器（被拒绝或超时），但网站可通过 CDN 正常响应。如果服务器的防火墙只允许 CDN 访问，请同时放行 Hub 的地址（docs/production.md，Network and domains）。"
   },
   "domains": {
     "title": "域名",
