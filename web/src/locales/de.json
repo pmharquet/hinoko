@@ -892,7 +892,8 @@
     "origin_unreachable": "Der Origin-Server (hinter dem CDN) ist per HTTPS nicht erreichbar.",
     "origin_cert_invalid": "Das Zertifikat des Origin-Servers ist ungültig: abgelaufen, für einen anderen Namen ausgestellt oder nicht vertrauenswürdig.",
     "origin_server_error": "Der Origin-Server hat mit einem Serverfehler (5xx) geantwortet.",
-    "origin_cert_expiring": "Das Zertifikat des Origin-Servers läuft in weniger als 14 Tagen ab."
+    "origin_cert_expiring": "Das Zertifikat des Origin-Servers läuft in weniger als 14 Tagen ab.",
+    "origin_blocked": "Der Hub kann sich nicht mit dem Origin-Server verbinden (abgelehnt oder Zeitüberschreitung), obwohl die Website über das CDN antwortet. Wenn die Firewall des Servers nur das CDN durchlässt, lass auch die Adresse des Hubs durch (docs/production.md, Network and domains)."
   },
   "domains": {
     "title": "Domains",
