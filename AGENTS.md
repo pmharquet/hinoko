@@ -34,6 +34,7 @@ The agent maintains this list itself; it does not wait to be asked.
 - Show server and project statuses with the pixel flame in the status tone (red for offline), never a plain dot. Why: the flame is the status language of the UI. (#13)
 - Show a given status once per view: not both next to an item and in its status pill, and the global servers' status only in the top bar. Why: duplicated statuses were reported twice. (#17, #27)
 - Never append an override of a property a shared class string already sets (padding, size, text size, border colour on `SECONDARY`, `BUTTON`…): use or add a variant in `web/src/lib/styles.ts` (`BUTTON_BASE`, `ICON_BUTTON`, `CHIP`), or a variant prefix such as `aria-pressed:`. Why: Tailwind orders utilities in its stylesheet, not by their order in `className`, so the override silently lost and the domain row icons sat off centre. (#82)
+- Put a project's sign-in settings (its sign-in protection, its apps that sign in with hinoko) on the project page, and the workspace-wide ones (two-factor requirement and statuses, sessions, app tokens, every app) on the sign-in page (`/connexion`); one's own two-factor setup stays on the profile. Why: user decision; apps registered under Settings felt unrelated to their project. (#102)
 
 ### Security
 
