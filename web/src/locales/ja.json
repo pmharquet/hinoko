@@ -30,6 +30,7 @@
     "network": "ネットワークとドメイン",
     "backups": "バックアップ",
     "security": "セキュリティ",
+    "signIn": "サインイン",
     "settings": "設定",
     "profile": "プロフィール"
   },
@@ -332,55 +333,6 @@
       "yourPassword": "あなたのパスワード",
       "gone": "このアカウントは既に存在しません。"
     },
-    "apps": {
-      "title": "アプリ",
-      "hint": "メンバーが hinoko アカウントでサインインする他のアプリ（OpenID Connect）。Grafana や Gitea など。",
-      "off": "hinoko でのサインインはオフです。HINOKO_PUBLIC_URL にハブの公開アドレスを設定し、ハブを再起動してください。",
-      "issuer": "発行者（Issuer）",
-      "discovery": "ディスカバリー URL",
-      "empty": "アプリはまだありません。",
-      "add": "アプリを追加",
-      "addTitle": "アプリを追加",
-      "editTitle": "{{name}} を編集",
-      "create": "アプリを追加",
-      "name": "名前",
-      "redirectUris": "リダイレクト URI",
-      "redirectHint": "1 行に 1 つ、アプリが送るとおりに入力します（例：https://grafana.example.com/login/generic_oauth）。",
-      "logoutUris": "サインアウト後のリダイレクト URI（任意）",
-      "logoutHint": "hinoko からサインアウトした後、アプリがブラウザーを送ってよい場所です。1 行に 1 つ。",
-      "backchannelUri": "バックチャネルログアウト URI（任意）",
-      "backchannelHint": "hinoko のセッションが終了したとき、アプリが自分のセッションも終了できるよう、hinoko がサーバー間で通知する宛先です。http:// または https:// の完全なアドレスを入力してください。",
-      "backchannelSession": "アプリがセッション ID（sid）を必要とする",
-      "backchannelSessionHint": "アプリがログアウトトークンに sid クレームを要求する場合にオンにします。",
-      "public": "公開アプリ（シークレットなし）",
-      "publicHint": "ブラウザー内だけで動作し、シークレットを保持できないアプリ向けです。PKCE の使用が必須です。後から変更できません。",
-      "refreshTokens": "リフレッシュトークン",
-      "refreshHint": "hinoko のセッションが続く間、ブラウザーを hinoko に戻さずにアプリがアクセスを更新できます。",
-      "project": "プロジェクト",
-      "noProject": "なし",
-      "publicBadge": "公開",
-      "enabled": "有効",
-      "disabled": "無効",
-      "clientId": "クライアント ID",
-      "clientSecret": "クライアントシークレット",
-      "lastUsed": "最終使用 {{when}}",
-      "neverUsed": "未使用",
-      "edit": "編集",
-      "rotate": "シークレットを置き換える",
-      "enable": "有効にする",
-      "disable": "無効にする",
-      "remove": "削除",
-      "createdTitle": "{{name}} を追加しました",
-      "rotatedTitle": "{{name}} の新しいシークレット",
-      "secretOnce": "今すぐシークレットをコピーしてください。再表示されず、保存されるのはハッシュ値だけです。",
-      "publicCreated": "公開アプリにシークレットはありません。PKCE で自身を証明します。",
-      "done": "完了",
-      "rotateTitle": "{{name}} のシークレットを置き換えますか？",
-      "rotateBody": "現在のシークレットはすぐに使えなくなります。新しいシークレットを設定するまで、アプリは誰もサインインさせられません。",
-      "rotateConfirm": "置き換える",
-      "removeTitle": "{{name}} を削除しますか？",
-      "removeBody": "{{name}} は誰もサインインさせられなくなり、保持しているものはすべて失効します。元に戻せません。"
-    },
     "data": {
       "title": "データ",
       "hint_other": "メトリクスは {{count}} 日間保存され、その後削除されます。",
@@ -394,6 +346,58 @@
       "noServers": "サーバーはまだありません。",
       "outdated": "ハブより古いバージョンです（{{version}}）"
     }
+  },
+  "apps": {
+    "title": "アプリ",
+    "hint": "メンバーが hinoko アカウントでサインインする他のアプリ（OpenID Connect）。Grafana や Gitea など。",
+    "off": "hinoko でのサインインはオフです。HINOKO_PUBLIC_URL にハブの公開アドレスを設定し、ハブを再起動してください。",
+    "issuer": "発行者（Issuer）",
+    "discovery": "ディスカバリー URL",
+    "empty": "アプリはまだありません。",
+    "add": "アプリを追加",
+    "addTitle": "アプリを追加",
+    "editTitle": "{{name}} を編集",
+    "create": "アプリを追加",
+    "name": "名前",
+    "redirectUris": "リダイレクト URI",
+    "redirectHint": "1 行に 1 つ、アプリが送るとおりに入力します（例：https://grafana.example.com/login/generic_oauth）。",
+    "logoutUris": "サインアウト後のリダイレクト URI（任意）",
+    "logoutHint": "hinoko からサインアウトした後、アプリがブラウザーを送ってよい場所です。1 行に 1 つ。",
+    "backchannelUri": "バックチャネルログアウト URI（任意）",
+    "backchannelHint": "hinoko のセッションが終了したとき、アプリが自分のセッションも終了できるよう、hinoko がサーバー間で通知する宛先です。http:// または https:// の完全なアドレスを入力してください。",
+    "backchannelSession": "アプリがセッション ID（sid）を必要とする",
+    "backchannelSessionHint": "アプリがログアウトトークンに sid クレームを要求する場合にオンにします。",
+    "public": "公開アプリ（シークレットなし）",
+    "publicHint": "ブラウザー内だけで動作し、シークレットを保持できないアプリ向けです。PKCE の使用が必須です。後から変更できません。",
+    "refreshTokens": "リフレッシュトークン",
+    "refreshHint": "hinoko のセッションが続く間、ブラウザーを hinoko に戻さずにアプリがアクセスを更新できます。",
+    "project": "プロジェクト",
+    "noProject": "なし",
+    "publicBadge": "公開",
+    "enabled": "有効",
+    "disabled": "無効",
+    "clientId": "クライアント ID",
+    "clientSecret": "クライアントシークレット",
+    "lastUsed": "最終使用 {{when}}",
+    "neverUsed": "未使用",
+    "edit": "編集",
+    "rotate": "シークレットを置き換える",
+    "enable": "有効にする",
+    "disable": "無効にする",
+    "remove": "削除",
+    "createdTitle": "{{name}} を追加しました",
+    "rotatedTitle": "{{name}} の新しいシークレット",
+    "secretOnce": "今すぐシークレットをコピーしてください。再表示されず、保存されるのはハッシュ値だけです。",
+    "publicCreated": "公開アプリにシークレットはありません。PKCE で自身を証明します。",
+    "done": "完了",
+    "rotateTitle": "{{name}} のシークレットを置き換えますか？",
+    "rotateBody": "現在のシークレットはすぐに使えなくなります。新しいシークレットを設定するまで、アプリは誰もサインインさせられません。",
+    "rotateConfirm": "置き換える",
+    "removeTitle": "{{name}} を削除しますか？",
+    "removeBody": "{{name}} は誰もサインインさせられなくなり、保持しているものはすべて失効します。元に戻せません。",
+    "projectTitle": "hinoko でサインイン",
+    "projectHint": "メンバーが hinoko アカウントでサインインする、このプロジェクトのアプリ（OpenID Connect）。",
+    "suggestions": "プロジェクトのドメインから："
   },
   "profile": {
     "save": "保存",
@@ -706,10 +710,6 @@
       "through": "{{host}} で",
       "failureSecondFactor": "コードが違います"
     },
-    "sessions": {
-      "title": "セッション",
-      "hint": "すべてのアカウントでサインイン中のデバイス。セッションを終了すると、そのライブ接続も数秒以内に閉じられます。"
-    },
     "tokens": {
       "title": "エージェントのトークン",
       "hint": "サーバーごとに 1 つのトークン。保存されるのはハッシュ値だけです。トークンを置き換えると、エージェントは切断されます。",
@@ -721,14 +721,6 @@
       "active": "有効",
       "revoked": "失効",
       "rotate": "置き換える"
-    },
-    "appTokens": {
-      "title": "アプリのトークン",
-      "hint": "hinoko でサインインしたアプリが保持するトークン（アカウント・セッションごと）。セッションを終了すると、これらも失効します。",
-      "empty": "サインイン中のアプリはありません。",
-      "details": "{{device}} · サインイン {{created}} · 使用 {{used}}",
-      "refresh": "リフレッシュトークン",
-      "revoke": "失効させる"
     },
     "hardening": {
       "title": "セキュリティ強化",
@@ -748,6 +740,20 @@
         "title": "信頼するリバースプロキシ",
         "body": "サインイン失敗を制限するため、クライアントのアドレスを X-Forwarded-For から読み取ります（HINOKO_TRUST_PROXY）。リバースプロキシ経由でしか到達できないハブでのみ使用します。"
       }
+    }
+  },
+  "signIn": {
+    "sessions": {
+      "title": "セッション",
+      "hint": "すべてのアカウントでサインイン中のデバイス。セッションを終了すると、そのライブ接続も数秒以内に閉じられます。"
+    },
+    "appTokens": {
+      "title": "アプリのトークン",
+      "hint": "hinoko でサインインしたアプリが保持するトークン（アカウント・セッションごと）。セッションを終了すると、これらも失効します。",
+      "empty": "サインイン中のアプリはありません。",
+      "details": "{{device}} · サインイン {{created}} · 使用 {{used}}",
+      "refresh": "リフレッシュトークン",
+      "revoke": "失効させる"
     }
   },
   "twoFactor": {
@@ -811,16 +817,12 @@
       "resetSubmit": "リセット"
     },
     "require": {
-      "title": "2 段階認証の必須化",
-      "hint": "すべてのアカウントに 2 段階認証を使わせます。",
       "label": "すべてのアカウントに 2 段階認証を必須にする",
       "effect": "未設定のアカウントは、次回のログイン時に他の操作より先に設定する必要があります。すでに開いているセッションはそのままです。",
       "needFirst": "まずプロフィールで自分の 2 段階認証を設定してください。"
     },
-    "security": {
+    "accounts": {
       "hint": "パスワードの後にコードを求めるアカウントです。",
-      "required": "ワークスペースがすべてのアカウントに必須としています。",
-      "optional": "必須ではありません。アカウントごとに選べます。",
       "on": "オン",
       "off": "オフ"
     }

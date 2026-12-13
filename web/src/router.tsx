@@ -17,6 +17,7 @@ import { ProjectsPage } from './pages/ProjectsPage'
 import { ServerPage } from './pages/ServerPage'
 import { ServersPage } from './pages/ServersPage'
 import { SettingsPage } from './pages/SettingsPage'
+import { SignInPage } from './pages/SignInPage'
 
 const rootRoute = createRootRoute({ component: AuthGate })
 
@@ -36,6 +37,12 @@ const securityRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'securite',
   component: SecurityPage,
+})
+
+const signInRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'connexion',
+  component: SignInPage,
 })
 
 const serversRoute = createRoute({
@@ -146,6 +153,7 @@ export const router = createRouter({
     overviewRoute,
     profileRoute,
     securityRoute,
+    signInRoute,
     serversRoute,
     serverRoute,
     projectsRoute,

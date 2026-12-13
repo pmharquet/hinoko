@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { useServers } from '../api/hub'
 import { useCommits, useProjects } from '../api/projects'
 import type { ProjectSummary, ServerSummary } from '../api/types'
+import { ProjectAppsPanel } from '../apps/AppsPanel'
 import { HubError } from '../components/HubError'
 import { Panel } from '../components/Panel'
 import { ProjectContainers } from '../containers/ContainerSections'
@@ -159,13 +160,17 @@ export function ProjectPage({
         <GatePanel project={project} />
       </Rise>
 
+      <Rise index={8}>
+        <ProjectAppsPanel project={project} />
+      </Rise>
+
       {project.state !== 'cloning' && (
-        <Rise index={8}>
+        <Rise index={9}>
           <BackupPanel project={project} server={server} confirmOnMount={confirmBackup} onConfirmed={onConfirmed} />
         </Rise>
       )}
 
-      <Rise index={9}>
+      <Rise index={10}>
         <Commits project={project} server={server} />
       </Rise>
     </div>

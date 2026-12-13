@@ -1,26 +1,23 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { AppWindow, KeyRound } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { KeyRound } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useServers } from '../api/hub'
-import { useAppTokens, useRevokeAppToken } from '../api/oidc'
 import { usePendingServers } from '../api/servers'
-import { tokensKey, useAgentTokens, useAllSessions, useHardening, useRevokeAnySession, useSignIns } from '../api/security'
-import type { AgentTokenInfo, AppToken, ServerSummary, SignInAttempt } from '../api/types'
+import { tokensKey, useAgentTokens, useHardening, useSignIns } from '../api/security'
+import type { AgentTokenInfo, ServerSummary, SignInAttempt } from '../api/types'
 import { useVpnStatus } from '../api/vpn'
 import { HubError } from '../components/HubError'
-import { Panel } from '../components/Panel'
+import { Empty, ListSection } from '../components/ListSection'
 import { Rise } from '../components/Rise'
-import { SessionItem } from '../components/SessionItem'
 import { type Tone, StatusPill } from '../components/StatusPill'
 import { useApiError } from '../lib/apiError'
 import { useFormat } from '../lib/format'
 import { SECONDARY } from '../lib/styles'
 import { useNow } from '../lib/useNow'
 import { RotateTokenDialog } from '../servers/ServerDialogs'
-import { SecurityTwoFactor } from '../twofactor/SecurityTwoFactor'
 
-/** Sign-in journal, sessions of every account, agent tokens and how the hub is hardened. */
+/** How the hub is hardened, the sign-in journal and the agent tokens. Two-factor, sessions and app tokens are on the sign-in page. */
 export function SecurityPage() {
   const { t } = useTranslation()
   const { isError, isFetching, refetch, data } = useSignIns()
@@ -36,38 +33,13 @@ export function SecurityPage() {
         <HardeningSection />
       </Rise>
       <Rise index={2}>
-        <SecurityTwoFactor />
-      </Rise>
-      <Rise index={3}>
         <SignInsSection />
       </Rise>
-      <Rise index={4}>
-        <SessionsSection />
-      </Rise>
-      <Rise index={5}>
+      <Rise index={3}>
         <TokensSection />
-      </Rise>
-      <Rise index={5}>
-        <AppTokensSection />
       </Rise>
     </div>
   )
-}
-
-function Section({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
-  return (
-    <Panel>
-      <div className="border-b border-line px-5 py-4">
-        <h2 className="text-[14px] font-medium">{title}</h2>
-        <p className="mt-1 text-[12px] text-muted">{hint}</p>
-      </div>
-      {children}
-    </Panel>
-  )
-}
-
-function Empty({ children }: { children: ReactNode }) {
-  return <p className="px-5 py-4 text-muted">{children}</p>
 }
 
 // ---------------------------------------------------------------- hardening
@@ -102,7 +74,7 @@ function HardeningSection() {
   ]
 
   return (
-    <Section title={t('security.hardening.title')} hint={t('security.hardening.hint')}>
+    <ListSection title={t('security.hardening.title')} hint={t('security.hardening.hint')}>
       <ul className="flex flex-col divide-y divide-line">
         {rows.map((row) => (
           <li key={row.key} className="flex flex-wrap items-start gap-x-4 gap-y-2 px-5 py-3">
@@ -121,7 +93,7 @@ function HardeningSection() {
           </li>
         ))}
       </ul>
-    </Section>
+    </ListSection>
   )
 }
 
@@ -133,7 +105,7 @@ function SignInsSection() {
   const now = useNow(30_000)
 
   return (
-    <Section title={t('security.signIns.title')} hint={t('security.signIns.hint')}>
+    <ListSection title={t('security.signIns.title')} hint={t('security.signIns.hint')}>
       {!journal ? (
         <Empty>{t('common.loading')}</Empty>
       ) : (
@@ -167,7 +139,7 @@ function SignInsSection() {
           )}
         </>
       )}
-    </Section>
+    </ListSection>
   )
 }
 
@@ -195,47 +167,6 @@ function AttemptRow({ attempt, now }: { attempt: SignInAttempt; now: number }) {
   )
 }
 
-// ----------------------------------------------------------------- sessions
-
-function SessionsSection() {
-  const { t } = useTranslation()
-  const errorText = useApiError()
-  const now = useNow(30_000)
-  const { data: sessions, error } = useAllSessions()
-  const revoke = useRevokeAnySession()
-
-  return (
-    <Section title={t('security.sessions.title')} hint={t('security.sessions.hint')}>
-      {!sessions ? (
-        <Empty>{error ? errorText(error) : t('common.loading')}</Empty>
-      ) : (
-        <ul className="flex flex-col divide-y divide-line">
-          {sessions.map((s) => (
-            <SessionItem
-              key={s.id}
-              session={s}
-              owner={s.username}
-              now={now}
-              action={
-                !s.current && (
-                  <button type="button" className={SECONDARY} disabled={revoke.isPending} onClick={() => revoke.mutate(s.id)}>
-                    {t('profile.sessions.signOut')}
-                  </button>
-                )
-              }
-            />
-          ))}
-        </ul>
-      )}
-      {revoke.error && (
-        <p role="alert" className="px-5 pb-4 text-[12px] text-panne">
-          {errorText(revoke.error)}
-        </p>
-      )}
-    </Section>
-  )
-}
-
 // ------------------------------------------------------------------- tokens
 
 function TokensSection() {
@@ -255,7 +186,7 @@ function TokensSection() {
   const canRotate = (token: AgentTokenInfo) => servers.some((s) => s.name === token.server_name) || pending.some((p) => p.name === token.server_name)
 
   return (
-    <Section title={t('security.tokens.title')} hint={t('security.tokens.hint')}>
+    <ListSection title={t('security.tokens.title')} hint={t('security.tokens.hint')}>
       {!tokens ? (
         <Empty>{error ? errorText(error) : t('common.loading')}</Empty>
       ) : tokens.length === 0 ? (
@@ -277,7 +208,7 @@ function TokensSection() {
           }}
         />
       )}
-    </Section>
+    </ListSection>
   )
 }
 
@@ -307,65 +238,6 @@ function TokenRow({ token, onRotate }: { token: AgentTokenInfo; onRotate?: () =>
           {t('security.tokens.rotate')}
         </button>
       )}
-    </li>
-  )
-}
-
-// --------------------------------------------------------------- app tokens
-
-function AppTokensSection() {
-  const { t } = useTranslation()
-  const errorText = useApiError()
-  const { data: tokens, error } = useAppTokens()
-  const revoke = useRevokeAppToken()
-
-  return (
-    <Section title={t('security.appTokens.title')} hint={t('security.appTokens.hint')}>
-      {!tokens ? (
-        <Empty>{error ? errorText(error) : t('common.loading')}</Empty>
-      ) : tokens.length === 0 ? (
-        <Empty>{t('security.appTokens.empty')}</Empty>
-      ) : (
-        <ul className="flex flex-col divide-y divide-line">
-          {tokens.map((token) => (
-            <AppTokenRow key={token.id} token={token} revoking={revoke.isPending} onRevoke={() => revoke.mutate(token.id)} />
-          ))}
-        </ul>
-      )}
-      {revoke.error && (
-        <p role="alert" className="px-5 pb-4 text-[12px] text-panne">
-          {errorText(revoke.error)}
-        </p>
-      )}
-    </Section>
-  )
-}
-
-function AppTokenRow({ token, revoking, onRevoke }: { token: AppToken; revoking: boolean; onRevoke: () => void }) {
-  const { t } = useTranslation()
-  const format = useFormat()
-  const now = useNow(30_000)
-
-  return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3">
-      <AppWindow className="size-4 shrink-0 text-muted" strokeWidth={1.5} />
-      <div className="min-w-0 flex-1">
-        <p className="flex flex-wrap items-center gap-2 font-medium">
-          <span className="truncate">{token.app_name}</span>
-          <span className="text-[12px] font-normal text-muted">{token.username}</span>
-        </p>
-        <p className="mt-[2px] text-[11px] text-muted">
-          {t('security.appTokens.details', {
-            device: token.device ?? t('profile.sessions.unknownDevice'),
-            created: format.dateTime(token.created_at),
-            used: format.ago(token.last_used_at, now),
-          })}
-          {token.refresh && ` · ${t('security.appTokens.refresh')}`}
-        </p>
-      </div>
-      <button type="button" className={SECONDARY} disabled={revoking} onClick={onRevoke}>
-        {t('security.appTokens.revoke')}
-      </button>
     </li>
   )
 }

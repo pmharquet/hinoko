@@ -29,15 +29,15 @@ It is the issuer of the ID tokens. Both the users' browsers and the apps' server
 
 ## Register an app
 
-In **Settings → Apps**, add the app:
+On the project's page, **Sign in with hinoko** → **Add an app** adds an app to that project, with its domains suggested as redirect URIs. The **Sign-in** page lists every app, with the issuer and discovery URLs, and adds the apps that belong to no project. Fill in:
 
-- **Name**: shown in the activity journal and on the security page.
+- **Name**: shown in the activity journal and with the app tokens of the sign-in page.
+- **Project** (optional): the project the app belongs to; the app is then listed on that project's page and its sign-ins appear in that project's activity.
 - **Redirect URIs**: where the app receives the sign-in, one per line, compared character for character with what the app sends (scheme, host, port, path and query). The app's documentation names it, e.g. `https://grafana.example.com/login/generic_oauth` for Grafana.
 - **Sign-out redirect URIs** (optional): where the app may send the browser after signing out of hinoko.
 - **Back-channel logout URI** (optional): where hinoko tells the app that a hub session it was signed in from has ended (see below). Tick **The app requires the session ID (sid)** if the app asks for it; hinoko sends `sid` either way.
 - **Public app**: for an app that runs entirely in the browser and cannot keep a secret. It gets no secret and must use PKCE. Leave it off for an app with a server side.
 - **Refresh tokens**: lets the app renew its access token without sending the user back to hinoko.
-- **Project** (optional): the project the app belongs to; its sign-ins then appear in that project's activity.
 
 hinoko gives the app a **client id** and, unless the app is public, a **client secret**. The secret is shown once; only its hash is stored. **Replace secret** issues a new one and the old one stops working at once. A disabled app cannot sign anyone in, and what it holds is revoked; removing an app does the same for good.
 
@@ -61,7 +61,7 @@ Accounts have no email address yet, so there is no `email` claim: an app that re
 
 - Authorization codes work once, for 60 seconds, for the app and the redirect URI they were issued to. A code used twice revokes the tokens of its first use.
 - Access tokens last one hour; ID tokens too. With refresh tokens on, each refresh gives a new refresh token and the old one stops working.
-- Everything an app holds comes from one hub session: signing out of hinoko, or signing that session out from the security page, revokes it, and so does its expiry. The security page lists the app tokens of every account, with a **Revoke** button; the account stays signed in to hinoko, and signing in to the app again gives new tokens.
+- Everything an app holds comes from one hub session: signing out of hinoko, or signing that session out from the sign-in page, revokes it, and so does its expiry. The sign-in page lists the app tokens of every account, with a **Revoke** button; the account stays signed in to hinoko, and signing in to the app again gives new tokens.
 - An app's sign-out link (`end_session_endpoint`) with the ID token it got (`id_token_hint`) signs the browser out of hinoko, then goes to one of the app's sign-out redirect URIs, or to the hub. Without an ID token, nobody is signed out.
 - Sign-ins to an app (once per hub session), and app changes, are in the activity journal.
 - `prompt=none` is answered with `login_required` when the browser has no hub session. `prompt=login` and `max_age` do not force a new sign-in: the ID token's `auth_time` tells the app when the account signed in to hinoko.

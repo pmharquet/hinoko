@@ -30,6 +30,7 @@
     "network": "网络与域名",
     "backups": "备份",
     "security": "安全",
+    "signIn": "登录",
     "settings": "设置",
     "profile": "个人资料"
   },
@@ -332,55 +333,6 @@
       "yourPassword": "你的密码",
       "gone": "此账户已不存在。"
     },
-    "apps": {
-      "title": "应用",
-      "hint": "成员使用 hinoko 账户登录的其他应用（OpenID Connect），例如 Grafana 或 Gitea。",
-      "off": "使用 hinoko 登录尚未开启：请将 HINOKO_PUBLIC_URL 设为中心的公开地址，然后重启中心。",
-      "issuer": "签发者（Issuer）",
-      "discovery": "发现地址",
-      "empty": "暂无应用。",
-      "add": "添加应用",
-      "addTitle": "添加应用",
-      "editTitle": "编辑 {{name}}",
-      "create": "添加应用",
-      "name": "名称",
-      "redirectUris": "重定向 URI",
-      "redirectHint": "每行一个，与应用发送的完全一致，例如 https://grafana.example.com/login/generic_oauth。",
-      "logoutUris": "退出后的重定向 URI（可选）",
-      "logoutHint": "退出 hinoko 后，应用可以将浏览器跳转到的地址。每行一个。",
-      "backchannelUri": "后端通道退出 URI（可选）",
-      "backchannelHint": "hinoko 会话结束时，hinoko 会以服务器到服务器的方式通知该地址，让应用结束自己的会话。请填写完整的 http:// 或 https:// 地址。",
-      "backchannelSession": "应用要求会话 ID（sid）",
-      "backchannelSessionHint": "如果应用要求退出令牌中包含 sid 声明，请勾选。",
-      "public": "公开应用（无密钥）",
-      "publicHint": "适用于完全在浏览器中运行、无法保管密钥的应用：必须使用 PKCE。之后无法更改。",
-      "refreshTokens": "刷新令牌",
-      "refreshHint": "在 hinoko 会话有效期间，应用无需将浏览器送回 hinoko 即可续期访问。",
-      "project": "项目",
-      "noProject": "无",
-      "publicBadge": "公开",
-      "enabled": "已启用",
-      "disabled": "已停用",
-      "clientId": "客户端 ID",
-      "clientSecret": "客户端密钥",
-      "lastUsed": "最近使用：{{when}}",
-      "neverUsed": "从未使用",
-      "edit": "编辑",
-      "rotate": "更换密钥",
-      "enable": "启用",
-      "disable": "停用",
-      "remove": "删除",
-      "createdTitle": "已添加 {{name}}",
-      "rotatedTitle": "{{name}} 的新密钥",
-      "secretOnce": "请立即复制密钥：它不会再次显示，仅存储其哈希值。",
-      "publicCreated": "公开应用没有密钥：它通过 PKCE 证明身份。",
-      "done": "完成",
-      "rotateTitle": "更换 {{name}} 的密钥？",
-      "rotateBody": "当前密钥会立即失效：在你为应用配置新密钥之前，它无法让任何人登录。",
-      "rotateConfirm": "更换",
-      "removeTitle": "删除 {{name}}？",
-      "removeBody": "{{name}} 将无法再让任何人登录，其持有的一切都会被吊销。此操作无法撤销。"
-    },
     "data": {
       "title": "数据",
       "hint_other": "指标会保留 {{count}} 天，之后删除。",
@@ -394,6 +346,58 @@
       "noServers": "暂无服务器。",
       "outdated": "低于 hub（{{version}}）"
     }
+  },
+  "apps": {
+    "title": "应用",
+    "hint": "成员使用 hinoko 账户登录的其他应用（OpenID Connect），例如 Grafana 或 Gitea。",
+    "off": "使用 hinoko 登录尚未开启：请将 HINOKO_PUBLIC_URL 设为中心的公开地址，然后重启中心。",
+    "issuer": "签发者（Issuer）",
+    "discovery": "发现地址",
+    "empty": "暂无应用。",
+    "add": "添加应用",
+    "addTitle": "添加应用",
+    "editTitle": "编辑 {{name}}",
+    "create": "添加应用",
+    "name": "名称",
+    "redirectUris": "重定向 URI",
+    "redirectHint": "每行一个，与应用发送的完全一致，例如 https://grafana.example.com/login/generic_oauth。",
+    "logoutUris": "退出后的重定向 URI（可选）",
+    "logoutHint": "退出 hinoko 后，应用可以将浏览器跳转到的地址。每行一个。",
+    "backchannelUri": "后端通道退出 URI（可选）",
+    "backchannelHint": "hinoko 会话结束时，hinoko 会以服务器到服务器的方式通知该地址，让应用结束自己的会话。请填写完整的 http:// 或 https:// 地址。",
+    "backchannelSession": "应用要求会话 ID（sid）",
+    "backchannelSessionHint": "如果应用要求退出令牌中包含 sid 声明，请勾选。",
+    "public": "公开应用（无密钥）",
+    "publicHint": "适用于完全在浏览器中运行、无法保管密钥的应用：必须使用 PKCE。之后无法更改。",
+    "refreshTokens": "刷新令牌",
+    "refreshHint": "在 hinoko 会话有效期间，应用无需将浏览器送回 hinoko 即可续期访问。",
+    "project": "项目",
+    "noProject": "无",
+    "publicBadge": "公开",
+    "enabled": "已启用",
+    "disabled": "已停用",
+    "clientId": "客户端 ID",
+    "clientSecret": "客户端密钥",
+    "lastUsed": "最近使用：{{when}}",
+    "neverUsed": "从未使用",
+    "edit": "编辑",
+    "rotate": "更换密钥",
+    "enable": "启用",
+    "disable": "停用",
+    "remove": "删除",
+    "createdTitle": "已添加 {{name}}",
+    "rotatedTitle": "{{name}} 的新密钥",
+    "secretOnce": "请立即复制密钥：它不会再次显示，仅存储其哈希值。",
+    "publicCreated": "公开应用没有密钥：它通过 PKCE 证明身份。",
+    "done": "完成",
+    "rotateTitle": "更换 {{name}} 的密钥？",
+    "rotateBody": "当前密钥会立即失效：在你为应用配置新密钥之前，它无法让任何人登录。",
+    "rotateConfirm": "更换",
+    "removeTitle": "删除 {{name}}？",
+    "removeBody": "{{name}} 将无法再让任何人登录，其持有的一切都会被吊销。此操作无法撤销。",
+    "projectTitle": "使用 hinoko 登录",
+    "projectHint": "此项目中成员使用 hinoko 账户登录的应用（OpenID Connect）。",
+    "suggestions": "来自项目的域名："
   },
   "profile": {
     "save": "保存",
@@ -706,10 +710,6 @@
       "through": "在 {{host}}",
       "failureSecondFactor": "验证码错误"
     },
-    "sessions": {
-      "title": "会话",
-      "hint": "所有账户中已登录的设备。注销某个会话后，其实时连接也会在几秒内关闭。"
-    },
     "tokens": {
       "title": "代理令牌",
       "hint": "每台服务器一个令牌，仅存储其哈希值。更换令牌会断开代理。",
@@ -721,14 +721,6 @@
       "active": "有效",
       "revoked": "已吊销",
       "rotate": "更换"
-    },
-    "appTokens": {
-      "title": "应用令牌",
-      "hint": "通过 hinoko 登录的应用所持有的令牌，按账户和会话列出。注销该会话也会吊销它们。",
-      "empty": "暂无已登录的应用。",
-      "details": "{{device}} · 登录于 {{created}} · 最近使用：{{used}}",
-      "refresh": "刷新令牌",
-      "revoke": "吊销"
     },
     "hardening": {
       "title": "安全加固",
@@ -748,6 +740,20 @@
         "title": "受信任的反向代理",
         "body": "从 X-Forwarded-For 读取客户端地址，以限制失败的登录次数（HINOKO_TRUST_PROXY）。仅适用于只能通过反向代理访问的中心。"
       }
+    }
+  },
+  "signIn": {
+    "sessions": {
+      "title": "会话",
+      "hint": "所有账户中已登录的设备。注销某个会话后，其实时连接也会在几秒内关闭。"
+    },
+    "appTokens": {
+      "title": "应用令牌",
+      "hint": "通过 hinoko 登录的应用所持有的令牌，按账户和会话列出。注销该会话也会吊销它们。",
+      "empty": "暂无已登录的应用。",
+      "details": "{{device}} · 登录于 {{created}} · 最近使用：{{used}}",
+      "refresh": "刷新令牌",
+      "revoke": "吊销"
     }
   },
   "twoFactor": {
@@ -811,16 +817,12 @@
       "resetSubmit": "重置"
     },
     "require": {
-      "title": "强制两步验证",
-      "hint": "要求所有账户使用两步验证。",
       "label": "要求所有账户使用两步验证",
       "effect": "尚未设置的账户必须在下次登录时先完成设置，才能进行其他操作。已打开的会话不受影响。",
       "needFirst": "请先在个人资料中设置你自己的两步验证。"
     },
-    "security": {
+    "accounts": {
       "hint": "哪些账户在密码之后会要求验证码。",
-      "required": "工作区要求所有账户使用。",
-      "optional": "未强制：由各账户自行决定。",
       "on": "已开启",
       "off": "未开启"
     }

@@ -30,6 +30,7 @@
     "network": "Réseau & domaines",
     "backups": "Sauvegardes",
     "security": "Sécurité",
+    "signIn": "Connexion",
     "settings": "Paramètres",
     "profile": "Profil"
   },
@@ -340,55 +341,6 @@
       "yourPassword": "Ton mot de passe",
       "gone": "Ce compte n’existe plus."
     },
-    "apps": {
-      "title": "Applications",
-      "hint": "D’autres applications où les membres se connectent avec leur compte hinoko (OpenID Connect), comme Grafana ou Gitea.",
-      "off": "La connexion avec hinoko est désactivée : renseigne HINOKO_PUBLIC_URL avec l’adresse publique du hub, puis redémarre le hub.",
-      "issuer": "Émetteur",
-      "discovery": "URL de découverte",
-      "empty": "Aucune application pour le moment.",
-      "add": "Ajouter une application",
-      "addTitle": "Ajouter une application",
-      "editTitle": "Modifier {{name}}",
-      "create": "Ajouter l’application",
-      "name": "Nom",
-      "redirectUris": "URI de redirection",
-      "redirectHint": "Une par ligne, exactement comme l’application les envoie, p. ex. https://grafana.example.com/login/generic_oauth.",
-      "logoutUris": "URI de redirection après déconnexion (facultatif)",
-      "logoutHint": "Où l’application peut renvoyer le navigateur après la déconnexion de hinoko. Une par ligne.",
-      "backchannelUri": "URI de déconnexion back-channel (facultatif)",
-      "backchannelHint": "Adresse que hinoko appelle, de serveur à serveur, quand une session hinoko se termine, pour que l’application mette fin à la sienne. Une adresse complète en http:// ou https://.",
-      "backchannelSession": "L’application exige l’identifiant de session (sid)",
-      "backchannelSessionHint": "À cocher si l’application attend la revendication sid dans le jeton de déconnexion.",
-      "public": "Application publique, sans secret",
-      "publicHint": "Pour une application qui tourne entièrement dans le navigateur et ne peut pas garder de secret : elle doit utiliser PKCE. Impossible à changer ensuite.",
-      "refreshTokens": "Jetons de rafraîchissement",
-      "refreshHint": "L’application renouvelle son accès sans renvoyer le navigateur vers hinoko, tant que dure la session hinoko.",
-      "project": "Projet",
-      "noProject": "Aucun",
-      "publicBadge": "Publique",
-      "enabled": "Activée",
-      "disabled": "Désactivée",
-      "clientId": "ID client",
-      "clientSecret": "Secret client",
-      "lastUsed": "dernière utilisation {{when}}",
-      "neverUsed": "jamais utilisée",
-      "edit": "Modifier",
-      "rotate": "Remplacer le secret",
-      "enable": "Activer",
-      "disable": "Désactiver",
-      "remove": "Supprimer",
-      "createdTitle": "{{name}} est ajoutée",
-      "rotatedTitle": "Nouveau secret pour {{name}}",
-      "secretOnce": "Copie le secret maintenant : il ne sera plus affiché, seule son empreinte est stockée.",
-      "publicCreated": "Une application publique n’a pas de secret : elle prouve son identité avec PKCE.",
-      "done": "Terminé",
-      "rotateTitle": "Remplacer le secret de {{name}} ?",
-      "rotateBody": "Le secret actuel cesse aussitôt de fonctionner : l’application ne peut plus connecter personne tant que tu ne lui as pas donné le nouveau.",
-      "rotateConfirm": "Remplacer",
-      "removeTitle": "Supprimer {{name}} ?",
-      "removeBody": "{{name}} ne pourra plus connecter personne, et tout ce qu’elle détient est révoqué. C’est définitif."
-    },
     "data": {
       "title": "Données",
       "hint_one": "Les métriques sont conservées {{count}} jour, puis supprimées.",
@@ -403,6 +355,58 @@
       "noServers": "Aucun serveur pour le moment.",
       "outdated": "Plus ancien que le hub ({{version}})"
     }
+  },
+  "apps": {
+    "title": "Applications",
+    "hint": "D’autres applications où les membres se connectent avec leur compte hinoko (OpenID Connect), comme Grafana ou Gitea.",
+    "off": "La connexion avec hinoko est désactivée : renseigne HINOKO_PUBLIC_URL avec l’adresse publique du hub, puis redémarre le hub.",
+    "issuer": "Émetteur",
+    "discovery": "URL de découverte",
+    "empty": "Aucune application pour le moment.",
+    "add": "Ajouter une application",
+    "addTitle": "Ajouter une application",
+    "editTitle": "Modifier {{name}}",
+    "create": "Ajouter l’application",
+    "name": "Nom",
+    "redirectUris": "URI de redirection",
+    "redirectHint": "Une par ligne, exactement comme l’application les envoie, p. ex. https://grafana.example.com/login/generic_oauth.",
+    "logoutUris": "URI de redirection après déconnexion (facultatif)",
+    "logoutHint": "Où l’application peut renvoyer le navigateur après la déconnexion de hinoko. Une par ligne.",
+    "backchannelUri": "URI de déconnexion back-channel (facultatif)",
+    "backchannelHint": "Adresse que hinoko appelle, de serveur à serveur, quand une session hinoko se termine, pour que l’application mette fin à la sienne. Une adresse complète en http:// ou https://.",
+    "backchannelSession": "L’application exige l’identifiant de session (sid)",
+    "backchannelSessionHint": "À cocher si l’application attend la revendication sid dans le jeton de déconnexion.",
+    "public": "Application publique, sans secret",
+    "publicHint": "Pour une application qui tourne entièrement dans le navigateur et ne peut pas garder de secret : elle doit utiliser PKCE. Impossible à changer ensuite.",
+    "refreshTokens": "Jetons de rafraîchissement",
+    "refreshHint": "L’application renouvelle son accès sans renvoyer le navigateur vers hinoko, tant que dure la session hinoko.",
+    "project": "Projet",
+    "noProject": "Aucun",
+    "publicBadge": "Publique",
+    "enabled": "Activée",
+    "disabled": "Désactivée",
+    "clientId": "ID client",
+    "clientSecret": "Secret client",
+    "lastUsed": "dernière utilisation {{when}}",
+    "neverUsed": "jamais utilisée",
+    "edit": "Modifier",
+    "rotate": "Remplacer le secret",
+    "enable": "Activer",
+    "disable": "Désactiver",
+    "remove": "Supprimer",
+    "createdTitle": "{{name}} est ajoutée",
+    "rotatedTitle": "Nouveau secret pour {{name}}",
+    "secretOnce": "Copie le secret maintenant : il ne sera plus affiché, seule son empreinte est stockée.",
+    "publicCreated": "Une application publique n’a pas de secret : elle prouve son identité avec PKCE.",
+    "done": "Terminé",
+    "rotateTitle": "Remplacer le secret de {{name}} ?",
+    "rotateBody": "Le secret actuel cesse aussitôt de fonctionner : l’application ne peut plus connecter personne tant que tu ne lui as pas donné le nouveau.",
+    "rotateConfirm": "Remplacer",
+    "removeTitle": "Supprimer {{name}} ?",
+    "removeBody": "{{name}} ne pourra plus connecter personne, et tout ce qu’elle détient est révoqué. C’est définitif.",
+    "projectTitle": "Connexion avec hinoko",
+    "projectHint": "Les applications de ce projet où les membres se connectent avec leur compte hinoko (OpenID Connect).",
+    "suggestions": "Depuis les domaines du projet\u00a0:"
   },
   "profile": {
     "save": "Enregistrer",
@@ -723,10 +727,6 @@
       "through": "sur {{host}}",
       "failureSecondFactor": "Code incorrect"
     },
-    "sessions": {
-      "title": "Sessions",
-      "hint": "Tous les appareils connectés, sur tous les comptes. Déconnecter une session ferme aussi sa connexion en direct en quelques secondes."
-    },
     "tokens": {
       "title": "Jetons des agents",
       "hint": "Un jeton par serveur. Seule son empreinte est stockée. Remplacer un jeton déconnecte l’agent.",
@@ -738,14 +738,6 @@
       "active": "Actif",
       "revoked": "Révoqué",
       "rotate": "Remplacer"
-    },
-    "appTokens": {
-      "title": "Jetons des applications",
-      "hint": "Ce que détiennent les applications connectées avec hinoko, par compte et par session. Déconnecter la session les révoque aussi.",
-      "empty": "Aucune application connectée.",
-      "details": "{{device}} · connecté {{created}} · dernière utilisation {{used}}",
-      "refresh": "jeton de rafraîchissement",
-      "revoke": "Révoquer"
     },
     "hardening": {
       "title": "Durcissement",
@@ -765,6 +757,20 @@
         "title": "Proxy inverse de confiance",
         "body": "L’adresse d’un client est lue dans X-Forwarded-For pour limiter les connexions échouées (HINOKO_TRUST_PROXY). Uniquement pour un hub joignable seulement par un proxy inverse."
       }
+    }
+  },
+  "signIn": {
+    "sessions": {
+      "title": "Sessions",
+      "hint": "Tous les appareils connectés, sur tous les comptes. Déconnecter une session ferme aussi sa connexion en direct en quelques secondes."
+    },
+    "appTokens": {
+      "title": "Jetons des applications",
+      "hint": "Ce que détiennent les applications connectées avec hinoko, par compte et par session. Déconnecter la session les révoque aussi.",
+      "empty": "Aucune application connectée.",
+      "details": "{{device}} · connecté {{created}} · dernière utilisation {{used}}",
+      "refresh": "jeton de rafraîchissement",
+      "revoke": "Révoquer"
     }
   },
   "twoFactor": {
@@ -829,16 +835,12 @@
       "resetSubmit": "Réinitialiser"
     },
     "require": {
-      "title": "Authentification à deux facteurs obligatoire",
-      "hint": "Impose l’authentification à deux facteurs à tous les comptes.",
       "label": "Exiger l’authentification à deux facteurs pour tous les comptes",
       "effect": "Les comptes qui n’en ont pas devront la configurer à leur prochaine connexion, avant de pouvoir faire autre chose. Les sessions déjà ouvertes restent ouvertes.",
       "needFirst": "Configure d’abord ta propre authentification à deux facteurs, depuis ton profil."
     },
-    "security": {
+    "accounts": {
       "hint": "Quels comptes demandent un code après le mot de passe.",
-      "required": "Imposée par l’espace de travail à tous les comptes.",
-      "optional": "Non imposée\u00a0: chaque compte choisit.",
       "on": "Activée",
       "off": "Désactivée"
     }
