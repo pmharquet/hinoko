@@ -1,7 +1,7 @@
 import type { ProjectSummary, ServerSummary } from '../api/types'
 import type { Tone } from './tones'
 
-export type ProjectStatus = 'cloning' | 'cloneFailed' | 'serverOffline' | 'missing' | 'modified' | 'clean'
+export type ProjectStatus = 'cloning' | 'cloneFailed' | 'serverOffline' | 'missing' | 'modified' | 'clean' | 'present'
 
 const TONE: Record<ProjectStatus, Tone> = {
   cloning: 'encours',
@@ -10,6 +10,7 @@ const TONE: Record<ProjectStatus, Tone> = {
   missing: 'attention',
   modified: 'surveiller',
   clean: 'ok',
+  present: 'ok',
 }
 
 /** The one status shown for a project, most important first; its label is `projectStatus.<status>`. */
@@ -23,10 +24,17 @@ export function projectStatus(project: ProjectSummary, server: ServerSummary | u
           ? 'serverOffline'
           : !project.found
             ? 'missing'
-            : project.repo?.dirty
-              ? 'modified'
-              : 'clean'
+            : project.kind === 'folder'
+              ? 'present'
+              : project.repo?.dirty
+                ? 'modified'
+                : 'clean'
   return { status, tone: TONE[status] }
+}
+
+/** The framework or language detected in the project's folder, a git repository or not. */
+export function stackOf(project: ProjectSummary): string | null {
+  return (project.kind === 'folder' ? project.folder?.stack : project.repo?.stack) ?? null
 }
 
 /** Most recent activity first: last commit, else when the project was added. */

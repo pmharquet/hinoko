@@ -220,6 +220,7 @@ async fn wait_hello(
             let can = proxy::Capabilities {
                 gate: hello.gate,
                 tunnel: hello.tunnel,
+                folders: hello.folders,
                 headers: hello.headers,
                 local,
                 access_log: hello.access_log,

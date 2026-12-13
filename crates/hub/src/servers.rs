@@ -427,6 +427,7 @@ mod tests {
             local_key: None,
             gate: false,
             tunnel: false,
+            folders: false,
             access_log: false,
             headers: false,
         };

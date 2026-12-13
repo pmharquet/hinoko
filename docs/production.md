@@ -103,7 +103,9 @@ A server's **…** menu, on its page, renames it (nothing changes on the server)
 
 ## Projects
 
-A project is a git repository on one of the servers. From the **Servers** or **Projects** page, **Add a project** either picks a repository already on the server, in a file browser, or clones a repository URL into a folder of the server. The server's agent then reports the project's branch, last commit, uncommitted changes and stack every 15 seconds.
+A project is a folder on one of the servers, usually a git repository. From the **Servers** or **Projects** page, **Add a project** either picks a folder already on the server, in a file browser, or clones a repository URL into a folder of the server. The server's agent then reports the project's branch, last commit, uncommitted changes and stack every 15 seconds.
+
+A folder without git (files copied by hand, a Compose stack…) is a project too, without versions: its card and page say "Folder without git" and show its stack, and it has no **Version** section, commits or remote, nor fetches. Domains, the reverse proxy, sign-in protection, deployment commands, containers and backups work as for a repository. Adding one needs an agent of hinoko 0.3.0 or later; the dialog says when the server's agent is older. The server's root `/` can only be added as a git repository: backing it up, restoring or deploying it would touch the whole server. A folder that gains a `.git` (`git init`, a clone moved in) becomes a git project at the agent's next scan, and back again when it loses it; its settings stay.
 
 The agent does the work on its server, through the host's root mounted at `/host` (`-v /:/host` and `HINOKO_HOST_ROOT=/host`, already set for the hub machine's agent in `docker-compose.yml`):
 
@@ -113,20 +115,20 @@ The agent does the work on its server, through the host's root mounted at `/host
 
 Removing a project only stops hinoko from following it: its files stay on the server.
 
-The **hinoko** project is there from the start: the agent of the hinoko machine finds the folder hinoko runs from (the Compose project of its own container, through the Docker socket of the mounted root; set `HINOKO_INSTALL_DIR` on the agent to name it yourself) and the hub follows it, on stable releases (`v*`). It can be renamed or switched to a branch, not removed. If hinoko moves to another folder, the new one takes its place and the old one becomes a plain project. Only the agent of this hub's own install counts: it writes a random key to the `local` volume it shares with the hub (`HINOKO_LOCAL_KEY_FILE`) and sends it when it connects, so an agent on another machine where hinoko is installed too never takes the hinoko project's place; its hinoko folder can be added as a plain project.
+The **hinoko** project is there from the start: the agent of the hinoko machine finds the folder hinoko runs from (the Compose project of its own container, through the Docker socket of the mounted root; set `HINOKO_INSTALL_DIR` on the agent to name it yourself) and the hub follows it, on stable releases (`v*`). It can be renamed or switched to a branch, not removed. If hinoko moves to another folder, the new one takes its place and the old one becomes an ordinary project. Only the agent of this hub's own install counts: it writes a random key to the `local` volume it shares with the hub (`HINOKO_LOCAL_KEY_FILE`) and sends it when it connects, so an agent on another machine where hinoko is installed too never takes the hinoko project's place; its hinoko folder can be added as an ordinary project.
 
 ### Versions
 
-Each project follows either a **branch** or **releases**, chosen in the **Version** section of its page:
+Each git project follows either a **branch** or **releases**, chosen in the **Version** section of its page:
 
 - **Branch**: the checked-out branch, compared with the same branch on `origin`. The branch shows `+N` when it is N commits behind; **Get the commits** moves it forward (fast-forward only). Another branch of the remote can be picked from the list.
 - **Releases**: the newest git tag matching a pattern (`v*`, `v1.*`; `*` stands for any characters, `?` for one), in version order (`v1.10` after `v1.9`), stable versions only unless unticked (`v2.0.0-rc.1` is a pre-release). A newer matching tag shows as `↑ v0.3.0`; **Install** checks out a tag (also an older one, to roll back). GitHub and GitLab releases are git tags, so any git host works.
 
-The agent fetches each project from its remote every 10 minutes (**Check** does it at once), so it needs the same access as for a clone. Switching is refused while the folder has uncommitted changes, so nothing local is lost. Switching changes the files only, unless the project has deployment commands (below): the confirmation then offers to deploy right after.
+The agent fetches each git project from its remote every 10 minutes (**Check** does it at once), so it needs the same access as for a clone. Switching is refused while the folder has uncommitted changes, so nothing local is lost. Switching changes the files only, unless the project has deployment commands (below): the confirmation then offers to deploy right after.
 
 ### Deployment
 
-Each project has an ordered list of **commands**, edited in the **Deployment** section of its page (prefilled from the detected stack, e.g. `docker compose up -d --build`, until saved). A script of the repository is run like any command (`./deploy.sh`). **Deploy** runs them, and so does switching version with "then deploy" ticked:
+Each project has an ordered list of **commands**, edited in the **Deployment** section of its page (prefilled from the detected stack, e.g. `docker compose up -d --build`, until saved). A script of the project folder is run like any command (`./deploy.sh`). **Deploy** runs them, and so does switching version with "then deploy" ticked:
 
 - they run one after the other, in the project folder, **as root on the server**: the agent `chroot`s into the server's root it has mounted, so `docker compose` and the rest are the server's own, with its paths. They run in a login shell, with root's usual environment (its profile, e.g. `~/.cargo/bin` added by rustup). Every hinoko account can edit and run them.
 - the first command that fails (non-zero exit code, or 30 minutes without finishing) stops the deployment;
