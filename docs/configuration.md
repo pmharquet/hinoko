@@ -64,10 +64,11 @@ A server that existed before tokens keeps its history: create a token with the s
 
 For when nobody can sign in. As long as one account can, the **Settings** page does the same (**Reset 2FA**, with your own password). The reset is recorded in the activity journal.
 
-### VPN peers
+### VPN
 
 | Command | Effect |
 | --- | --- |
 | `vpn peer add <name>` | add a device, print its WireGuard config once (alone on stdout) |
 | `vpn peer remove <name>` | remove a device; its tunnel stops within seconds |
 | `vpn peer list` | every peer, servers included, with its address |
+| `vpn ca` | print the root certificate devices trust to open [protected domains inside the tunnel](vpn.md#certificates) (alone on stdout) |
