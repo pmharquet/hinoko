@@ -9,6 +9,7 @@ export function useProxy(serverId: string) {
   return useQuery({
     queryKey: proxyKey(serverId),
     queryFn: () => request<ProxyOverview>(`/api/servers/${serverId}/proxy`),
+    enabled: serverId !== '',
   })
 }
 

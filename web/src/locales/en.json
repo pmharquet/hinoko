@@ -188,6 +188,7 @@
       "domain_added": "Domain added",
       "domain_removed": "Domain removed",
       "domain_port_changed": "Domain port changed",
+      "domain_headers_changed": "Domain headers changed",
       "terminal_opened": "Terminal opened",
       "container_started": "Container started",
       "container_stopped": "Container stopped",
@@ -222,6 +223,7 @@
       "port": "port {{port}}",
       "noPort": "no port",
       "portChange": "{{domain}} · {{from}} → {{to}}",
+      "noHeaders": "no headers",
       "openPaths": "open: {{paths}}",
       "noOpenPath": "no open path",
       "recoveryLeft_one": "{{count}} code left",
@@ -578,6 +580,12 @@
     "domain_taken": "This domain is already used by a project.",
     "too_many_domains": "A project can have up to 20 domains.",
     "invalid_port": "Enter a port from 1 to 65535.",
+    "missing_header_name": "Give each header a name.",
+    "invalid_header_name": "“{{detail}}” isn’t a valid header name: use letters, digits and hyphens, up to 64 characters.",
+    "reserved_header": "“{{detail}}” is managed by hinoko or the proxy and can’t be set.",
+    "duplicate_header": "“{{detail}}” is set twice.",
+    "invalid_header_value": "The value of “{{detail}}” must be 1 to 4096 plain characters: no accents, tabs or line breaks.",
+    "too_many_headers": "A domain can have up to 20 headers.",
     "no_docker": "Docker isn’t available on this server.",
     "docker_failed": "Docker refused: {{detail}}",
     "container_not_found": "This container doesn’t exist (anymore).",
@@ -611,9 +619,8 @@
     "vpnStart": "Then bring the tunnel up (wireguard-tools must be installed):",
     "vpnRestart": "Then restart the tunnel:",
     "endpointMissing": "HINOKO_VPN_ENDPOINT isn’t set on the hub: replace the Endpoint value with the hub’s public address and UDP port.",
-    "build": "On the server, build the agent image:",
-    "run": "Start the agent with its token:",
-    "replace": "On the server, replace the agent’s container with the new token:",
+    "run": "On the server, start the agent with its token:",
+    "replace": "On the server, replace the agent’s container with the new token, at the hub’s version:",
     "files": "-v /:/host gives the agent the server’s files, for projects. Leave it out (with HINOKO_HOST_ROOT) if this server should only be monitored.",
     "waiting": "Waiting for the agent to connect…",
     "connected": "{{name}} is connected",
@@ -853,6 +860,9 @@
     "attention": "Needs attention",
     "down": "Down"
   },
+  "cdn": {
+    "cloudflare": "Cloudflare"
+  },
   "domainProblem": {
     "dns_not_found": "The name doesn’t resolve to any address.",
     "dns_timeout": "The DNS lookup timed out.",
@@ -867,7 +877,11 @@
     "not_pointing_to_server": "The name points somewhere other than the project’s server.",
     "cert_expiring": "The certificate expires within 14 days.",
     "port_not_listening": "Nothing listens on port {{port}} on the server.",
-    "port_other_project": "Port {{port}} is published by <b>{{container}}</b>, a container of the project <a>{{project}}</a>."
+    "port_other_project": "Port {{port}} is published by <b>{{container}}</b>, a container of the project <a>{{project}}</a>.",
+    "origin_unreachable": "The origin server (behind the CDN) can’t be reached over HTTPS.",
+    "origin_cert_invalid": "The origin server’s certificate isn’t valid: expired, issued for another name or not trusted.",
+    "origin_server_error": "The origin server answered with a server error (5xx).",
+    "origin_cert_expiring": "The origin server’s certificate expires within 14 days."
   },
   "domains": {
     "title": "Domains",
@@ -901,7 +915,14 @@
     "factProbe": "Checked as",
     "probeHint": "A random name under the wildcard, new at each check.",
     "factContainer": "Container",
-    "containerHint": "Publishes port {{port}} on the server."
+    "containerHint": "Publishes port {{port}} on the server.",
+    "behindCdn": "Behind {{cdn}}",
+    "factHttpsCdn": "HTTPS ({{cdn}})",
+    "factCertificateCdn": "Certificate ({{cdn}})",
+    "factHttpsOrigin": "HTTPS (origin)",
+    "factCertificateOrigin": "Certificate (origin)",
+    "originHint": "Asked at the server itself, at its public addresses: {{addresses}}",
+    "originNotChecked": "Not checked: server’s public address unknown"
   },
   "domainAdd": {
     "label": "Domain names",
@@ -935,6 +956,25 @@
     "body": "The server port <b>{{name}}</b> leads to: the service it’s the entry point of. Several domains can share a port.",
     "save": "Save",
     "clear": "Remove the port"
+  },
+  "domainHeaders": {
+    "chipNone": "No headers",
+    "chipCount": "Headers: {{count}}",
+    "edit": "Change the response headers",
+    "editNamed": "Change the response headers of {{name}}",
+    "title": "Response headers",
+    "body": "Headers <b>{{name}}</b> sets on every response of its app, replacing the app’s own value. They don’t apply to the redirect to HTTPS or to hinoko’s sign-in pages.",
+    "hint": "One header per name. Values are plain text without accents.",
+    "none": "No header yet.",
+    "nameLabel": "Header name",
+    "valueLabel": "Value",
+    "namePlaceholder": "X-Frame-Options",
+    "valuePlaceholder": "DENY",
+    "add": "Add a header",
+    "remove": "Remove this header",
+    "save": "Save",
+    "notServed": "The reverse proxy doesn’t serve this domain yet: the headers apply once it does.",
+    "unsupported": "This server’s agent is older than 0.3.0 and can’t set response headers: the domain is served without them. Update the agent."
   },
   "domainOverlap": {
     "onName": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) also covers this name: the exact name takes precedence.",

@@ -32,4 +32,9 @@ access_log: boolean,
 /**
  * The access log is on but the connected agent is too old to write it.
  */
-access_log_outdated: boolean, };
+access_log_outdated: boolean, 
+/**
+ * The agent is connected but too old to set response headers: domains
+ * with headers are served without them.
+ */
+headers_unsupported: boolean, };

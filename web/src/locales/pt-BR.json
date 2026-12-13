@@ -188,6 +188,7 @@
       "domain_added": "Domínio adicionado",
       "domain_removed": "Domínio removido",
       "domain_port_changed": "Porta do domínio alterada",
+      "domain_headers_changed": "Cabeçalhos do domínio alterados",
       "terminal_opened": "Terminal aberto",
       "container_started": "Contêiner iniciado",
       "container_stopped": "Contêiner parado",
@@ -222,6 +223,7 @@
       "port": "porta {{port}}",
       "noPort": "sem porta",
       "portChange": "{{domain}} · {{from}} → {{to}}",
+      "noHeaders": "sem cabeçalhos",
       "openPaths": "abertos: {{paths}}",
       "noOpenPath": "nenhum caminho aberto",
       "recoveryLeft_one": "{{count}} código restante",
@@ -578,6 +580,12 @@
     "domain_taken": "Este domínio já é usado por um projeto.",
     "too_many_domains": "Um projeto pode ter no máximo 20 domínios.",
     "invalid_port": "Digite uma porta de 1 a 65535.",
+    "missing_header_name": "Dê um nome a cada cabeçalho.",
+    "invalid_header_name": "“{{detail}}” não é um nome de cabeçalho válido: use letras, dígitos e hifens, até 64 caracteres.",
+    "reserved_header": "“{{detail}}” é gerenciado pelo hinoko ou pelo proxy e não pode ser definido.",
+    "duplicate_header": "“{{detail}}” foi definido duas vezes.",
+    "invalid_header_value": "O valor de “{{detail}}” deve ter de 1 a 4096 caracteres simples: sem acentos, tabulações ou quebras de linha.",
+    "too_many_headers": "Um domínio pode ter até 20 cabeçalhos.",
     "no_docker": "O Docker não está disponível neste servidor.",
     "docker_failed": "O Docker recusou: {{detail}}",
     "container_not_found": "Este contêiner não existe (mais).",
@@ -611,9 +619,8 @@
     "vpnStart": "Depois, ative o túnel (o wireguard-tools precisa estar instalado):",
     "vpnRestart": "Depois, reinicie o túnel:",
     "endpointMissing": "HINOKO_VPN_ENDPOINT não está definido no hub: substitua o valor de Endpoint pelo endereço público do hub e a porta UDP.",
-    "build": "No servidor, crie a imagem do agente:",
-    "run": "Inicie o agente com o token dele:",
-    "replace": "No servidor, substitua o contêiner do agente usando o novo token:",
+    "run": "No servidor, inicie o agente com o token dele:",
+    "replace": "No servidor, substitua o contêiner do agente usando o novo token, na versão do hub:",
     "files": "-v /:/host dá ao agente acesso aos arquivos do servidor, para os projetos. Remova-o (junto com HINOKO_HOST_ROOT) se este servidor deve ser apenas monitorado.",
     "waiting": "Aguardando a conexão do agente…",
     "connected": "{{name}} está conectado",
@@ -853,6 +860,9 @@
     "attention": "Requer atenção",
     "down": "Fora do ar"
   },
+  "cdn": {
+    "cloudflare": "Cloudflare"
+  },
   "domainProblem": {
     "dns_not_found": "O nome não resolve para nenhum endereço.",
     "dns_timeout": "A consulta DNS expirou.",
@@ -867,7 +877,11 @@
     "not_pointing_to_server": "O nome aponta para um lugar diferente do servidor do projeto.",
     "cert_expiring": "O certificado expira em menos de 14 dias.",
     "port_not_listening": "Nada está escutando na porta {{port}} do servidor.",
-    "port_other_project": "A porta {{port}} é publicada por <b>{{container}}</b>, um contêiner do projeto <a>{{project}}</a>."
+    "port_other_project": "A porta {{port}} é publicada por <b>{{container}}</b>, um contêiner do projeto <a>{{project}}</a>.",
+    "origin_unreachable": "O servidor de origem (atrás da CDN) está inacessível por HTTPS.",
+    "origin_cert_invalid": "O certificado do servidor de origem não é válido: expirado, emitido para outro nome ou não confiável.",
+    "origin_server_error": "O servidor de origem respondeu com um erro de servidor (5xx).",
+    "origin_cert_expiring": "O certificado do servidor de origem expira em menos de 14 dias."
   },
   "domains": {
     "title": "Domínios",
@@ -901,7 +915,14 @@
     "factProbe": "Verificado como",
     "probeHint": "Um nome aleatório sob o curinga, novo a cada verificação.",
     "factContainer": "Contêiner",
-    "containerHint": "Publica a porta {{port}} no servidor."
+    "containerHint": "Publica a porta {{port}} no servidor.",
+    "behindCdn": "Atrás do {{cdn}}",
+    "factHttpsCdn": "HTTPS ({{cdn}})",
+    "factCertificateCdn": "Certificado ({{cdn}})",
+    "factHttpsOrigin": "HTTPS (origem)",
+    "factCertificateOrigin": "Certificado (origem)",
+    "originHint": "Consultado no próprio servidor, nos endereços públicos dele: {{addresses}}",
+    "originNotChecked": "Não verificado: endereço público do servidor desconhecido"
   },
   "domainAdd": {
     "label": "Nomes de domínio",
@@ -935,6 +956,25 @@
     "body": "A porta do servidor para onde <b>{{name}}</b> leva: o serviço do qual ele é a entrada. Vários domínios podem compartilhar uma porta.",
     "save": "Salvar",
     "clear": "Remover a porta"
+  },
+  "domainHeaders": {
+    "chipNone": "Sem cabeçalhos",
+    "chipCount": "Cabeçalhos: {{count}}",
+    "edit": "Alterar os cabeçalhos de resposta",
+    "editNamed": "Alterar os cabeçalhos de resposta de {{name}}",
+    "title": "Cabeçalhos de resposta",
+    "body": "Cabeçalhos que <b>{{name}}</b> define em cada resposta do seu aplicativo, no lugar do valor dele. Não valem para o redirecionamento para HTTPS nem para as páginas de login do hinoko.",
+    "hint": "Um cabeçalho por nome. Os valores são texto simples, sem acentos.",
+    "none": "Ainda não há cabeçalhos.",
+    "nameLabel": "Nome do cabeçalho",
+    "valueLabel": "Valor",
+    "namePlaceholder": "X-Frame-Options",
+    "valuePlaceholder": "DENY",
+    "add": "Adicionar um cabeçalho",
+    "remove": "Remover este cabeçalho",
+    "save": "Salvar",
+    "notServed": "O proxy reverso ainda não atende este domínio: os cabeçalhos valerão assim que atender.",
+    "unsupported": "O agente deste servidor é anterior à 0.3.0 e não consegue definir cabeçalhos de resposta: o domínio é atendido sem eles. Atualize o agente."
   },
   "domainOverlap": {
     "onName": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) também cobre este nome: o nome exato tem prioridade.",

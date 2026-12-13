@@ -188,6 +188,7 @@
       "domain_added": "Domaine ajouté",
       "domain_removed": "Domaine retiré",
       "domain_port_changed": "Port du domaine modifié",
+      "domain_headers_changed": "En-têtes du domaine modifiés",
       "terminal_opened": "Terminal ouvert",
       "container_started": "Conteneur démarré",
       "container_stopped": "Conteneur arrêté",
@@ -222,6 +223,7 @@
       "port": "port {{port}}",
       "noPort": "aucun port",
       "portChange": "{{domain}} · {{from}} → {{to}}",
+      "noHeaders": "aucun en-tête",
       "openPaths": "ouverts\u00a0: {{paths}}",
       "noOpenPath": "aucun chemin ouvert",
       "recoveryLeft_one": "{{count}} code restant",
@@ -578,6 +580,12 @@
     "domain_taken": "Ce domaine est déjà utilisé par un projet.",
     "too_many_domains": "Un projet peut avoir 20 domaines au maximum.",
     "invalid_port": "Saisis un port entre 1 et 65535.",
+    "missing_header_name": "Donne un nom à chaque en-tête.",
+    "invalid_header_name": "« {{detail}} » n’est pas un nom d’en-tête valide : utilise des lettres, des chiffres et des tirets, 64 caractères au plus.",
+    "reserved_header": "« {{detail}} » est géré par hinoko ou par le proxy et ne peut pas être défini.",
+    "duplicate_header": "« {{detail}} » est défini deux fois.",
+    "invalid_header_value": "La valeur de « {{detail}} » doit compter de 1 à 4096 caractères simples : ni accents, ni tabulations, ni retours à la ligne.",
+    "too_many_headers": "Un domaine peut avoir jusqu’à 20 en-têtes.",
     "no_docker": "Docker n’est pas disponible sur ce serveur.",
     "docker_failed": "Docker a refusé\u00a0: {{detail}}",
     "container_not_found": "Ce conteneur n’existe pas (ou plus).",
@@ -611,9 +619,8 @@
     "vpnStart": "Puis active le tunnel (wireguard-tools doit être installé)\u00a0:",
     "vpnRestart": "Puis redémarre le tunnel\u00a0:",
     "endpointMissing": "HINOKO_VPN_ENDPOINT n’est pas défini sur le hub\u00a0: remplace la valeur d’Endpoint par l’adresse publique du hub et son port UDP.",
-    "build": "Sur le serveur, construis l’image de l’agent\u00a0:",
-    "run": "Démarre l’agent avec son jeton\u00a0:",
-    "replace": "Sur le serveur, remplace le conteneur de l’agent avec le nouveau jeton\u00a0:",
+    "run": "Sur le serveur, démarre l’agent avec son jeton :",
+    "replace": "Sur le serveur, remplace le conteneur de l’agent avec le nouveau jeton, à la version du hub :",
     "files": "-v /:/host donne à l’agent les fichiers du serveur, pour les projets. Retire-le (avec HINOKO_HOST_ROOT) si ce serveur doit seulement être surveillé.",
     "waiting": "En attente de la connexion de l’agent…",
     "connected": "{{name}} est connecté",
@@ -853,6 +860,9 @@
     "attention": "À surveiller",
     "down": "Hors service"
   },
+  "cdn": {
+    "cloudflare": "Cloudflare"
+  },
   "domainProblem": {
     "dns_not_found": "Le nom ne correspond à aucune adresse.",
     "dns_timeout": "La résolution DNS a expiré.",
@@ -867,7 +877,11 @@
     "not_pointing_to_server": "Le nom pointe ailleurs que vers le serveur du projet.",
     "cert_expiring": "Le certificat expire dans moins de 14 jours.",
     "port_not_listening": "Rien n’écoute sur le port {{port}} du serveur.",
-    "port_other_project": "Le port {{port}} est publié par <b>{{container}}</b>, un conteneur du projet <a>{{project}}</a>."
+    "port_other_project": "Le port {{port}} est publié par <b>{{container}}</b>, un conteneur du projet <a>{{project}}</a>.",
+    "origin_unreachable": "Le serveur d’origine (derrière le CDN) est injoignable en HTTPS.",
+    "origin_cert_invalid": "Le certificat du serveur d’origine n’est pas valide\u00a0: expiré, émis pour un autre nom ou non approuvé.",
+    "origin_server_error": "Le serveur d’origine a répondu par une erreur serveur (5xx).",
+    "origin_cert_expiring": "Le certificat du serveur d’origine expire dans moins de 14 jours."
   },
   "domains": {
     "title": "Domaines",
@@ -901,7 +915,14 @@
     "factProbe": "Vérifié via",
     "probeHint": "Un nom au hasard sous le joker, nouveau à chaque vérification.",
     "factContainer": "Conteneur",
-    "containerHint": "Publie le port {{port}} sur le serveur."
+    "containerHint": "Publie le port {{port}} sur le serveur.",
+    "behindCdn": "Derrière {{cdn}}",
+    "factHttpsCdn": "HTTPS ({{cdn}})",
+    "factCertificateCdn": "Certificat ({{cdn}})",
+    "factHttpsOrigin": "HTTPS (origine)",
+    "factCertificateOrigin": "Certificat (origine)",
+    "originHint": "Demandé au serveur lui-même, à ses adresses publiques\u00a0: {{addresses}}",
+    "originNotChecked": "Non vérifié\u00a0: adresse publique du serveur inconnue"
   },
   "domainAdd": {
     "label": "Noms de domaine",
@@ -935,6 +956,25 @@
     "body": "Le port du serveur vers lequel mène <b>{{name}}</b>\u00a0: le service dont il est le point d’entrée. Plusieurs domaines peuvent partager un port.",
     "save": "Enregistrer",
     "clear": "Retirer le port"
+  },
+  "domainHeaders": {
+    "chipNone": "Aucun en-tête",
+    "chipCount": "En-têtes : {{count}}",
+    "edit": "Modifier les en-têtes de réponse",
+    "editNamed": "Modifier les en-têtes de réponse de {{name}}",
+    "title": "En-têtes de réponse",
+    "body": "En-têtes que <b>{{name}}</b> ajoute à chaque réponse de son application, à la place de la valeur de celle-ci. Ils ne s’appliquent ni à la redirection vers HTTPS ni aux pages de connexion de hinoko.",
+    "hint": "Un seul en-tête par nom. Les valeurs sont du texte simple, sans accents.",
+    "none": "Aucun en-tête pour l’instant.",
+    "nameLabel": "Nom de l’en-tête",
+    "valueLabel": "Valeur",
+    "namePlaceholder": "X-Frame-Options",
+    "valuePlaceholder": "DENY",
+    "add": "Ajouter un en-tête",
+    "remove": "Retirer cet en-tête",
+    "save": "Enregistrer",
+    "notServed": "Le proxy inverse ne sert pas encore ce domaine : les en-têtes s’appliqueront dès qu’il le fera.",
+    "unsupported": "L’agent de ce serveur est antérieur à la 0.3.0 et ne sait pas définir d’en-têtes de réponse : le domaine est servi sans eux. Mets l’agent à jour."
   },
   "domainOverlap": {
     "onName": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) couvre aussi ce nom\u00a0: le nom exact l’emporte.",

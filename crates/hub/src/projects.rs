@@ -39,11 +39,14 @@ const MAX_NAME: usize = 100;
 /// Most deployment commands per project, and longest one, in characters.
 const MAX_COMMANDS: usize = 30;
 const MAX_COMMAND: usize = 2_000;
-/// What the built-in hinoko project deploys with: Compose, from a detached
-/// container that outlives the agent and hub it recreates (also in migration 0010).
-const SELF_UPDATE: [&str; 2] = [
+/// What the built-in hinoko project deploys with: Compose pulls the images (the
+/// release's from GHCR, nothing for an install built from source), then a
+/// detached container recreates the agent and hub, outliving them (also in
+/// migration 0026; 0010 holds the earlier version, which built the images).
+const SELF_UPDATE: [&str; 3] = [
+    "docker compose pull",
     "docker rm -f hinoko-self-update >/dev/null 2>&1 || true",
-    r#"docker run -d --name hinoko-self-update -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:$PWD" -w "$PWD" docker:cli compose up -d --build --remove-orphans"#,
+    r#"docker run -d --name hinoko-self-update -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:$PWD" -w "$PWD" docker:cli compose up -d --remove-orphans"#,
 ];
 /// Longest tag pattern, in characters.
 const MAX_PATTERN: usize = 100;
@@ -977,6 +980,7 @@ pub(crate) mod tests {
             gate: false,
             tunnel: false,
             access_log: false,
+            headers: false,
         };
         crate::db::upsert_server(db, "web", &hello).await.unwrap()
     }
@@ -1131,6 +1135,67 @@ pub(crate) mod tests {
         );
         let old = get_project(&db, added.id).await.unwrap().unwrap();
         assert!(!old.builtin);
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn migration_0026_replaces_only_the_untouched_defaults(db: PgPool) {
+        let server_id = server(&db).await;
+        let old_default = [
+            "docker rm -f hinoko-self-update >/dev/null 2>&1 || true",
+            r#"docker run -d --name hinoko-self-update -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:$PWD" -w "$PWD" docker:cli compose up -d --build --remove-orphans"#,
+        ];
+        let builtin = ensure_builtin(&db, server_id, "/opt/hinoko")
+            .await
+            .unwrap()
+            .unwrap();
+        let plain = insert_project(&db, server_id, "app", "/srv/app", ProjectState::Ready, None)
+            .await
+            .unwrap();
+        let set = |id: Uuid, commands: Vec<String>| {
+            let db = db.clone();
+            async move {
+                sqlx::query("UPDATE projects SET deploy_commands = $2 WHERE id = $1")
+                    .bind(id)
+                    .bind(commands)
+                    .execute(&db)
+                    .await
+                    .unwrap();
+            }
+        };
+        let commands = |id: Uuid| {
+            let db = db.clone();
+            async move {
+                sqlx::query_scalar::<_, Vec<String>>(
+                    "SELECT deploy_commands FROM projects WHERE id = $1",
+                )
+                .bind(id)
+                .fetch_one(&db)
+                .await
+                .unwrap()
+            }
+        };
+        let migrate = || async {
+            sqlx::raw_sql(include_str!(
+                "../migrations/0026_self_update_pulls_images.sql"
+            ))
+            .execute(&db)
+            .await
+            .unwrap();
+        };
+
+        // The stored 0010 default moves to the new commands...
+        set(builtin.id, old_default.map(String::from).to_vec()).await;
+        // ...an old default on a plain project, and an edited one, stay.
+        set(plain.id, old_default.map(String::from).to_vec()).await;
+        migrate().await;
+        assert_eq!(commands(builtin.id).await, SELF_UPDATE);
+        assert_eq!(commands(plain.id).await, old_default);
+
+        let edited = vec!["make deploy".to_owned()];
+        set(builtin.id, edited.clone()).await;
+        migrate().await;
+        assert_eq!(commands(builtin.id).await, edited);
     }
 
     #[sqlx::test]

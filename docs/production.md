@@ -6,14 +6,14 @@ This guide installs hinoko on a Linux server (a VPS for instance), puts it behin
 
 - **The hub machine** runs three containers with Docker Compose: Postgres, the hub (web UI, API and agent endpoint on port `8080`) and an agent that watches this machine. They restart on their own after a crash or a reboot.
 - **Every other server** runs only the agent container. The agent opens the connection to the hub (WebSocket), so monitored servers need no inbound port.
-- The hub keeps 8 days of metrics. It applies its database migrations at start, so an update is a rebuild and a restart.
+- The hub keeps 8 days of metrics. It applies its database migrations at start, so an update is a pull of the new images and a restart.
 - Two ways to expose the hub, pick one:
   - **Public HTTPS** (below): the UI and the agents reach the hub through a TLS reverse proxy on port `443`.
   - **VPN only** ([VPN mode](#vpn-mode)): the hub is reachable only through its WireGuard tunnel; only a UDP port is open.
 
 ## Requirements
 
-- A Linux server with Docker Engine and the Compose plugin (`docker compose version`). The first `--build` compiles the hub from source, which takes several minutes on a small server.
+- A Linux server with Docker Engine and the Compose plugin (`docker compose version`). Nothing is compiled on the server: it pulls the release's images (amd64 and arm64) from GitHub's container registry. To build them from source instead, see [Build from source](#build-from-source).
 - For public HTTPS: a domain name pointing to the server (e.g. `hinoko.example.com`).
 - For VPN mode: a kernel with WireGuard (5.6 or later, the case of current distributions).
 
@@ -27,8 +27,6 @@ cd hinoko
 git checkout "$(git tag --list 'v*' --sort=-v:refname | head -n 1)"   # the latest release
 cp .env.example .env
 ```
-
-Until the first release is published, `git checkout dev` instead, and use `#dev` in place of `#vX.Y.Z` in the agent commands below.
 
 Edit `.env`:
 
@@ -44,7 +42,7 @@ Edit `.env`:
 Start the database and the hub, issue the token of this machine's agent, then start everything:
 
 ```sh
-docker compose up -d --build db hub
+docker compose up -d db hub
 docker compose run --rm hub token create local   # prints the token once
 # put it in .env as HINOKO_AGENT_TOKEN, then:
 docker compose up -d
@@ -89,15 +87,14 @@ The CLI does the same on the hub's machine:
 docker compose run --rm hub token create web-02
 ```
 
-On the server to monitor, Docker is enough: build the agent image straight from the repository (no clone needed), from the release the hub runs (`vX.Y.Z`, the tag checked out on the hub; the UI fills it in), then run it with the token. Use `wss://` and your domain with public HTTPS:
+On the server to monitor, Docker is enough, with no clone: run the agent image of the release the hub runs (`vX.Y.Z`, the tag checked out on the hub; the UI fills it in) with the token. Use `wss://` and your domain with public HTTPS:
 
 ```sh
-docker build --target agent -t hinoko-agent https://github.com/pmharquet/hinoko.git#vX.Y.Z
 docker run -d --name hinoko-agent --restart unless-stopped --pid host \
   -v /:/host -e HINOKO_HOST_ROOT=/host \
   -e HINOKO_HUB_URL=wss://hinoko.example.com/api/agent \
   -e HINOKO_AGENT_TOKEN=<token> \
-  hinoko-agent
+  ghcr.io/pmharquet/hinoko-agent:vX.Y.Z
 ```
 
 The server appears in the UI within seconds. `-v /:/host` gives the agent the server's files for [projects](#projects); leave it (and `HINOKO_HOST_ROOT`) out on a server that should only be monitored.
@@ -112,7 +109,7 @@ The agent does the work on its server, through the host's root mounted at `/host
 
 - it runs as root in its container, so it can read every folder and repository, and the folders it clones belong to root;
 - it clones over HTTPS or SSH without prompting: public repositories work as is; for a private one, use a URL the server can already fetch (SSH keys of the root user mounted into the container, or a token in an HTTPS URL; hinoko never shows the credentials of a remote URL);
-- in VPN mode, the hub machine's own agent sits on an internal network and cannot reach the internet: clone on that machine by hand, then add the repository as an existing one.
+- in VPN mode, the hub machine's own agent reaches the hub over an internal network and the internet over a second one (`agent-egress`), so it fetches and clones like any other; an install still on a `docker-compose.vpn.yml` from before 0.3.0 has to update it ([Troubleshooting](#troubleshooting)).
 
 Removing a project only stops hinoko from following it: its files stay on the server.
 
@@ -135,7 +132,7 @@ Each project has an ordered list of **commands**, edited in the **Deployment** s
 - the first command that fails (non-zero exit code, or 30 minutes without finishing) stops the deployment;
 - the output appears live and is kept, with who started it, for the last 20 deployments of the project. One deployment runs at a time per project.
 
-The built-in **hinoko** project deploys by running `docker compose up -d --build` from a temporary container, `hinoko-self-update`, which outlives the hub and agent it recreates: its deployment is marked successful once that container has started, and `docker logs -f hinoko-self-update` on the server follows the rebuild.
+The built-in **hinoko** project deploys with `docker compose pull`, then `docker compose up -d` run from a temporary container, `hinoko-self-update`, which outlives the hub and agent it recreates. The pull and its errors (a missing tag, a package that is not public) show in the deployment's log, and a failed pull stops the deployment before anything restarts; the deployment is marked successful once the temporary container has started, and `docker logs -f hinoko-self-update` on the server follows the restart. The pull also refreshes `postgres:18-alpine` to the latest 18.x, which recreates the database container when a minor version came out. With an install [built from source](#build-from-source), the same commands rebuild the images.
 
 ### Backups
 
@@ -163,6 +160,20 @@ The **Logs** page follows a container's output live (`/logs?server=…&container
 
 Starts, stops and restarts done from hinoko appear in the activity journal, and so do the restarts Docker does by itself (restart policy), checked every 30 seconds: one entry per container and per hour at most, counting the restarts in between, so a container crashing in a loop does not flood the journal.
 
+## Network and domains
+
+A project's domains are listed on its page, and every project's on **Network & domains**. The hub checks each one every 10 minutes, and at once with **Check now**: its DNS records (A and AAAA), `GET /` over HTTPS, and the certificate, verified like a browser would. A name that does not resolve, cannot be reached, answers a server error (`5xx`) or presents an invalid certificate is down. A certificate expiring within 14 days, a name pointing elsewhere than the project's server, or a domain's port that nothing listens on or that another project's container publishes needs attention. Going down, coming back and a certificate starting to expire appear in the activity journal.
+
+### Behind a CDN
+
+A domain proxied by Cloudflare resolves to Cloudflare's addresses, and its HTTPS check only meets Cloudflare's edge. hinoko recognises Cloudflare (other CDNs are not recognised yet):
+
+- A name whose addresses are all Cloudflare's, or Cloudflare's and the server's, shows as **behind Cloudflare** in place of where it points, and gets no "points elsewhere" warning. A name with one address that is neither still gets it: a record left pointing elsewhere.
+- Cloudflare's published ranges ([IPv4](https://www.cloudflare.com/ips-v4), [IPv6](https://www.cloudflare.com/ips-v6)) are built into the hub, which downloads them again at start, then every day, and an hour after a failure. A failed download, or a list that does not read in full, keeps the ranges in use.
+- The check through Cloudflare stays as it is (its row says **HTTPS (Cloudflare)** and **Certificate (Cloudflare)**). Alongside it, the hub checks the **origin**: it connects to the server's own public addresses on port `443`, never to an address a DNS answer gave, with the domain as the TLS name and `Host`, verifies the certificate against the public roots and asks for `/`. The origin unreachable, answering a server error or presenting an invalid certificate marks the domain down; its certificate expiring within 14 days needs attention and is journaled like the public one. This is what catches a certificate of the server's [reverse proxy](#reverse-proxy) that failed to renew, which visitors would see as Cloudflare errors (`526`).
+- The origin is checked at the public addresses the server's agent reports (those of its network interfaces). A server behind NAT has none: its row says the origin is not checked.
+- If the server's firewall only lets Cloudflare's addresses reach port `443`, let the hub's address in too, or the origin shows as unreachable. The origin needs a publicly trusted certificate, like the Let's Encrypt ones of hinoko's proxy (what Cloudflare's **Full (strict)** mode expects too): a Cloudflare Origin CA certificate fails the check.
+
 ## Reverse proxy
 
 hinoko can run a reverse proxy on each server, driven by the domains of its projects. On a server's page, **Reverse proxy** → **Enable** starts `hinoko-proxy`, a [Caddy](https://caddyserver.com) container, and from then on:
@@ -182,6 +193,17 @@ How it runs:
 - When the server reboots, Docker starts the container again with its last routes, before the agent is back.
 - Docker keeps the container's output in files of 20 MB, five at most, so the [access log](#access-log) cannot fill the disk. A `hinoko-proxy` created by an agent before 0.3.0 kept every line: the first time the newer agent applies a configuration, it recreates the container (a few seconds without service, like an image change), unless its log is already bounded.
 - **Disable** stops and removes the container; `/var/lib/hinoko/proxy` stays, so its certificates are reused next time. Enabling, disabling and failures (once per distinct error) appear in the activity journal; **Try again** applies the configuration again after a failure.
+
+### Headers apps receive
+
+The proxy sets these on every request it forwards to an app, replacing any value the visitor sent:
+
+- `X-Forwarded-For`: the address of the connection alone, not a list.
+- `X-Real-IP`: the same address, for apps that read this header.
+- `X-Forwarded-Proto`: `https`. `X-Forwarded-Host`: the name the visitor asked for.
+- `X-Hinoko-User`: the signed-in user, on [protected domains](#protected-domains) only.
+
+The address is the visitor's: when hinoko is behind a CDN or another proxy, it is theirs instead, as the proxy trusts no `X-Forwarded-For` from anyone. Through the hub's tunnel ([VPN mode](#vpn-mode)), it is the visitor's address in the tunnel. Trust these headers only from the proxy: for an app on the server itself, that is `127.0.0.1`; for an app in a container, the gateway of its Docker network. Agents before 0.3.0 pass on the `X-Real-IP` a visitor sends.
 
 ### Access log
 
@@ -205,6 +227,16 @@ A project's domains can ask for a hinoko sign-in before anything reaches the app
 - Each sign-in to a domain is recorded in the sign-in journal with its domain; turning the protection on or off and changing its open paths appear in the activity journal.
 - The proxy asks the server's agent about each request, on a unix socket in its folder (`gate/gate.sock`, mode `0600`), and the agent asks the hub over its connection, keeping each answer five seconds: while the agent cannot reach the hub, protected domains answer `503`. An agent older than the hub does not serve protected domains at all; the panel says so until it is updated.
 - With `HINOKO_VPN_ONLY=true`, protected domains are hidden like the hub: outside the tunnel, no certificate and no answer. Inside it, the hub relays them, with certificates of its own authority that each device trusts once, and visitors sign in on its tunnel address: see [Protected domains in the tunnel](vpn.md#protected-domains-in-the-tunnel). Unprotected domains are not affected.
+
+### Response headers
+
+A domain can set headers on its app's responses (`X-Frame-Options`, `Content-Security-Policy`, `Strict-Transport-Security`...): on the project's page, the **Headers** chip of the domain opens the list. A header set there replaces the app's own value of the same name. They are set on what the app answers, on open paths and after sign-in on protected domains; not on the redirect to HTTPS, the sign-in redirects and `401` of the gate, nor on error answers of the proxy itself.
+
+- Up to 20 headers per domain. A name is letters, digits and `` !#$%&'*+-.^_`|~ ``, 64 characters at most, once per domain whatever its case. A value is 1 to 4096 printable ASCII characters (no accents, tabs or line breaks); leading and trailing spaces are dropped.
+- Names the proxy, the gate or the connection manage are refused: `Server`, `Via`, `Alt-Svc`, `Set-Cookie`, `X-Hinoko-User`, `Connection`, `Keep-Alive`, `Proxy-Connection`, `Proxy-Authenticate`, `Proxy-Authorization`, `TE`, `Trailer`, `Transfer-Encoding`, `Upgrade` and `Content-Length`.
+- Values are used as written: braces are not read as Caddy placeholders, so a JSON value (`Report-To`, `NEL`) works.
+- Changes apply at once, without restarting anything, and appear in the activity journal with the header names (never their values).
+- An agent before 0.3.0 does not set them: the domain is served without its headers, and the domain says so until the agent is updated.
 
 ### The hub behind its own proxy
 
@@ -247,7 +279,7 @@ With VPN mode the hub runs a WireGuard interface; servers and your own devices r
 
 1. In `.env`: `HINOKO_VPN_ENDPOINT=hinoko.example.com:51820` (the public address of the UDP port) and, for VPN only, `HINOKO_VPN_ONLY=true`. Keep `HINOKO_PORT=127.0.0.1:8080`. In VPN only, no reverse proxy goes in front of the hub (its connections do not come through the tunnel): skip Caddy, and open `80`/`443` only if this machine's [reverse proxy](#reverse-proxy) serves public project domains.
 2. Every command now takes the VPN compose file too. To save typing, put it in `.env`: `COMPOSE_FILE=docker-compose.yml:docker-compose.vpn.yml`, then plain `docker compose …` uses both files.
-3. Restart with `docker compose up -d --build`. This machine's agent reaches the hub over an internal Docker network, not the tunnel: re-issue its token with `docker compose run --rm hub token rotate local --no-vpn` and put it in `.env`.
+3. Restart with `docker compose up -d`. This machine's agent reaches the hub over an internal Docker network, not the tunnel, and the internet (projects, terminal, deployment commands) over a second one, `agent-egress`: re-issue its token with `docker compose run --rm hub token rotate local --no-vpn` and put it in `.env`.
 
 ### Getting the WireGuard configs
 
@@ -295,17 +327,31 @@ On the hub machine (with `COMPOSE_FILE` set in VPN mode):
 ```sh
 git fetch --tags
 git checkout "$(git tag --list 'v*' --sort=-v:refname | head -n 1)"   # the latest release
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 docker compose logs --tail 20 hub   # "hub listening"
 ```
 
-Migrations run at start. Then update the agents on the other servers by rebuilding their image from the same release and recreating the container with the same settings:
+Migrations run at start. Then update the agents on the other servers by recreating the container with the image of the same release and the same settings:
 
 ```sh
-docker build --target agent -t hinoko-agent https://github.com/pmharquet/hinoko.git#vX.Y.Z
 docker rm -f hinoko-agent
-docker run -d --name hinoko-agent ...   # same command as when adding the server
+docker run -d --name hinoko-agent ... ghcr.io/pmharquet/hinoko-agent:vX.Y.Z   # same command as when adding the server, with the new tag
 ```
+
+The hub's own update (the **hinoko** project's deployment, or the commands above) does the same for the hub, the database and the agent of its machine.
+
+## Build from source
+
+For a fork or a branch, build the images instead of pulling the release's: add `docker-compose.build.yml` last to the compose files, and list them in `.env` so that every `docker compose` command, hinoko's own update included, uses them:
+
+```sh
+COMPOSE_FILE=docker-compose.yml:docker-compose.build.yml
+# VPN mode: docker-compose.yml:docker-compose.vpn.yml:docker-compose.build.yml
+# and, to build the VPN hub image: HINOKO_HUB_TARGET=hub-vpn
+```
+
+The first `docker compose up -d` compiles the hub and the agent, which takes several minutes on a small server. These images are named `hinoko-hub` and `hinoko-agent` locally, and `docker compose pull` skips them; every `up` builds them again (from cache when nothing changed). Other servers' agents can be built with `docker build --target agent -t hinoko-agent <repository>#<ref>` and started with `hinoko-agent` as the image.
 
 ## Back up and restore
 
@@ -325,11 +371,12 @@ To move to a new machine: install as above with the same `POSTGRES_PASSWORD`, st
 
 ## Troubleshooting
 
-- **The hub restarts in a loop**: `docker compose logs hub`. "migration … was previously applied but is missing" means the running image is older than the database: rebuild it with `docker compose up -d --build`.
+- **The hub restarts in a loop**: `docker compose logs hub`. "migration … was previously applied but is missing" means the running image is older than the database: pull the release that matches the database (`docker compose pull`, then `docker compose up -d`), or rebuild it if you build from source.
 - **An agent does not show up**: `docker logs hinoko-agent` on that server. A rejected token means it was revoked or rotated; "cannot reach hub" means a wrong `HINOKO_HUB_URL` or, in VPN mode, a tunnel that is down (`wg show hinoko`).
 - **"The agent isn't allowed to read this folder" or no folders in the file browser**: the agent runs without the host's files. Recreate its container with `-v /:/host -e HINOKO_HOST_ROOT=/host` (see [Add a server](#add-a-server)).
 - **"Docker isn't available" on a server's containers**: the agent cannot reach the Docker socket. Check that Docker runs there and that the agent has the server's root (`-v /:/host -e HINOKO_HOST_ROOT=/host`), or set `HINOKO_DOCKER_SOCKET` to the socket's path inside the agent's container.
 - **The reverse proxy does not start**: the panel on the server's page says why. "Ports already in use" names what listens on 80 or 443 (`ss -ltnp 'sport = :80 or sport = :443'` on the server): stop it, then **Try again**. "Unavailable" means the agent has no Docker or no server root (see above). `docker logs hinoko-proxy` shows Caddy's own log.
 - **A domain is not served over HTTPS**: its row says whether the proxy routes it and why not. A routed domain without a certificate usually has its DNS pointing elsewhere or port 80 closed: `docker logs hinoko-proxy` shows the failed challenges.
 - **The UI is unreachable in VPN-only mode**: that is expected outside the tunnel (the connection is closed without an answer). Activate the device's tunnel and use `http://10.73.0.1:8080`.
+- **The hub machine's agent cannot fetch or clone in VPN mode** (a timeout, or a name that does not resolve): its `docker-compose.vpn.yml` is older than 0.3.0 and keeps it on the internal network alone. Update the file (`git pull`, or fetch it from the release you run), then `docker compose up -d`; `docker compose exec agent git ls-remote https://github.com/pmharquet/hinoko.git HEAD` should print a commit, and `docker network inspect hinoko_agent-egress` should list the agent only.
 - **A protected domain does not open inside the tunnel**: from the device, `nslookup <domain>` must answer `10.73.0.1`; if not, its WireGuard config lacks `DNS = 10.73.0.1` ([VPN mode](vpn.md#how-it-works)). A certificate warning means the device does not trust the [tunnel's root certificate](vpn.md#certificates) yet. `docker compose logs hub` saying the hub needs `NET_BIND_SERVICE` means it runs with an older `docker-compose.vpn.yml`. The project's **Sign-in protection** panel says when the hub cannot reach the server through the tunnel.

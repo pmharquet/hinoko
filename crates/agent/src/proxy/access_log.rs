@@ -78,6 +78,7 @@ mod tests {
             hostname: hostname.into(),
             port: 8080,
             gate,
+            headers: Vec::new(),
         }
     }
 

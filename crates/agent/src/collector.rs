@@ -44,6 +44,7 @@ impl Collector {
             gate: true,
             tunnel: true,
             access_log: true,
+            headers: true,
         }
     }
 
