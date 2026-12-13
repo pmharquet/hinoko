@@ -329,8 +329,25 @@ pub fn evaluate(
         attention.push(DomainProblem::NotPointingToServer);
     }
     if let Some(origin) = &check.origin {
-        if origin.https.error.is_some() {
-            down.push(DomainProblem::OriginUnreachable);
+        if let Some(error) = origin.https.error {
+            // No connection while visitors are served through the CDN: most
+            // likely a firewall letting only the CDN in, which is no outage.
+            // A TLS handshake timeout also reads as `ConnectTimeout` (see
+            // `talk`): accepted, it is attention too.
+            let served = check
+                .https
+                .as_ref()
+                .is_some_and(|h| h.error.is_none() && h.status.is_none_or(|s| s < 500));
+            if served
+                && matches!(
+                    error,
+                    DomainProblem::ConnectFailed | DomainProblem::ConnectTimeout
+                )
+            {
+                attention.push(DomainProblem::OriginBlocked);
+            } else {
+                down.push(DomainProblem::OriginUnreachable);
+            }
         }
         if origin.https.status.is_some_and(|s| s >= 500) {
             down.push(DomainProblem::OriginServerError);
@@ -1106,9 +1123,21 @@ mod tests {
 
     #[test]
     fn a_failing_origin_marks_a_domain_behind_a_cdn_down() {
-        let unreachable = behind_cloudflare(None, None);
+        let tls_failed = check_with(Some(80), |c| {
+            *c = DomainCheck {
+                origin: Some(OriginCheck {
+                    https: HttpsCheck {
+                        status: None,
+                        error: Some(DomainProblem::TlsFailed),
+                        latency_ms: None,
+                    },
+                    ..behind_cloudflare(None, None).origin.unwrap()
+                }),
+                ..behind_cloudflare(Some(200), None)
+            }
+        });
         assert_eq!(
-            evaluate(Some(&unreachable), None, PROJECT, at(0)),
+            evaluate(Some(&tls_failed), None, PROJECT, at(0)),
             (DomainStatus::Down, vec![DomainProblem::OriginUnreachable])
         );
         let broken = behind_cloudflare(Some(502), Some(80));
@@ -1129,6 +1158,37 @@ mod tests {
         assert_eq!(
             evaluate(Some(&invalid), None, PROJECT, at(0)),
             (DomainStatus::Down, vec![DomainProblem::OriginCertInvalid])
+        );
+    }
+
+    #[test]
+    fn an_origin_nobody_connects_to_needs_attention_while_the_cdn_serves() {
+        let refused = behind_cloudflare(None, None);
+        assert_eq!(
+            evaluate(Some(&refused), None, PROJECT, at(0)),
+            (DomainStatus::Attention, vec![DomainProblem::OriginBlocked])
+        );
+        let mut timed_out = behind_cloudflare(None, None);
+        timed_out.origin.as_mut().unwrap().https.error = Some(DomainProblem::ConnectTimeout);
+        assert_eq!(
+            evaluate(Some(&timed_out), None, PROJECT, at(0)),
+            (DomainStatus::Attention, vec![DomainProblem::OriginBlocked])
+        );
+        let mut edge_error = behind_cloudflare(None, None);
+        edge_error.https.as_mut().unwrap().status = Some(522);
+        assert_eq!(
+            evaluate(Some(&edge_error), None, PROJECT, at(0)),
+            (
+                DomainStatus::Down,
+                vec![DomainProblem::ServerError, DomainProblem::OriginUnreachable]
+            ),
+            "the CDN cannot reach it either"
+        );
+        let mut edge_down = behind_cloudflare(None, None);
+        edge_down.https = None;
+        assert_eq!(
+            evaluate(Some(&edge_down), None, PROJECT, at(0)).1,
+            [DomainProblem::OriginUnreachable]
         );
     }
 
