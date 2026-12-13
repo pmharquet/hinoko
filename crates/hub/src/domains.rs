@@ -298,17 +298,20 @@ async fn port_check(state: &AppState, server_id: Uuid, port: u16) -> PortCheck {
 }
 
 /// What a check changed that the journal tells: a domain going down or coming
-/// back, a certificate getting close to its expiry; each once, when it starts.
+/// back, a certificate getting close to its expiry (the one seen from outside,
+/// or the origin's behind a CDN); each once, when it starts.
 fn transitions(before: Option<&DomainSummary>, after: &DomainSummary) -> Vec<ActivityKind> {
     let was_down = before.is_some_and(|b| b.status == DomainStatus::Down);
-    let had_expiring = before.is_some_and(|b| b.problems.contains(&DomainProblem::CertExpiring));
     let mut kinds = Vec::new();
     if after.status == DomainStatus::Down && !was_down {
         kinds.push(ActivityKind::DomainDown);
     } else if was_down && after.status != DomainStatus::Down {
         kinds.push(ActivityKind::DomainUp);
     }
-    if after.problems.contains(&DomainProblem::CertExpiring) && !had_expiring {
+    let starts = |problem| {
+        after.problems.contains(&problem) && !before.is_some_and(|b| b.problems.contains(&problem))
+    };
+    if starts(DomainProblem::CertExpiring) || starts(DomainProblem::OriginCertExpiring) {
         kinds.push(ActivityKind::DomainCertExpiring);
     }
     kinds
@@ -1314,6 +1317,8 @@ mod tests {
             }),
             certificate: None,
             port: None,
+            cdn: None,
+            origin: None,
         }
     }
 
@@ -1817,6 +1822,48 @@ mod tests {
         assert_eq!(
             transitions(Some(&down), &expiring),
             [ActivityKind::DomainUp, ActivityKind::DomainCertExpiring]
+        );
+    }
+
+    #[test]
+    fn tells_an_origin_certificate_expiring_like_the_public_one() {
+        let ok = summary(DomainStatus::Ok, vec![]);
+        let origin = summary(
+            DomainStatus::Attention,
+            vec![DomainProblem::OriginCertExpiring],
+        );
+        let both = summary(
+            DomainStatus::Attention,
+            vec![
+                DomainProblem::CertExpiring,
+                DomainProblem::OriginCertExpiring,
+            ],
+        );
+        let public = summary(DomainStatus::Attention, vec![DomainProblem::CertExpiring]);
+        let unreachable = summary(DomainStatus::Down, vec![DomainProblem::OriginUnreachable]);
+
+        assert_eq!(
+            transitions(Some(&ok), &origin),
+            [ActivityKind::DomainCertExpiring]
+        );
+        assert!(transitions(Some(&origin), &origin).is_empty());
+        assert_eq!(
+            transitions(Some(&ok), &both),
+            [ActivityKind::DomainCertExpiring],
+            "once for both"
+        );
+        assert_eq!(
+            transitions(Some(&public), &both),
+            [ActivityKind::DomainCertExpiring],
+            "the origin's, after the public one"
+        );
+        assert_eq!(
+            transitions(Some(&ok), &unreachable),
+            [ActivityKind::DomainDown]
+        );
+        assert_eq!(
+            transitions(Some(&unreachable), &ok),
+            [ActivityKind::DomainUp]
         );
     }
 }

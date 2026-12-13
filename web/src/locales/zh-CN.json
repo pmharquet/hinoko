@@ -832,6 +832,9 @@
     "attention": "需要关注",
     "down": "无法访问"
   },
+  "cdn": {
+    "cloudflare": "Cloudflare"
+  },
   "domainProblem": {
     "dns_not_found": "该域名没有解析到任何地址。",
     "dns_timeout": "DNS 查询超时。",
@@ -846,7 +849,11 @@
     "not_pointing_to_server": "该域名没有指向项目所在的服务器。",
     "cert_expiring": "证书将在 14 天内到期。",
     "port_not_listening": "服务器上没有程序监听端口 {{port}}。",
-    "port_other_project": "端口 {{port}} 由 <b>{{container}}</b> 发布，它是项目 <a>{{project}}</a> 的容器。"
+    "port_other_project": "端口 {{port}} 由 <b>{{container}}</b> 发布，它是项目 <a>{{project}}</a> 的容器。",
+    "origin_unreachable": "无法通过 HTTPS 访问源服务器（位于 CDN 之后）。",
+    "origin_cert_invalid": "源服务器的证书无效：已过期、签发给其他域名或不受信任。",
+    "origin_server_error": "源服务器返回了服务器错误（5xx）。",
+    "origin_cert_expiring": "源服务器的证书将在 14 天内到期。"
   },
   "domains": {
     "title": "域名",
@@ -880,7 +887,14 @@
     "factProbe": "检查所用名称",
     "probeHint": "通配符下的随机名称，每次检查都会更换。",
     "factContainer": "容器",
-    "containerHint": "在服务器上发布端口 {{port}}。"
+    "containerHint": "在服务器上发布端口 {{port}}。",
+    "behindCdn": "经 {{cdn}} 代理",
+    "factHttpsCdn": "HTTPS（{{cdn}}）",
+    "factCertificateCdn": "证书（{{cdn}}）",
+    "factHttpsOrigin": "HTTPS（源服务器）",
+    "factCertificateOrigin": "证书（源服务器）",
+    "originHint": "直接在服务器的公网地址上检查：{{addresses}}",
+    "originNotChecked": "未检查：服务器公网地址未知"
   },
   "domainAdd": {
     "label": "域名",

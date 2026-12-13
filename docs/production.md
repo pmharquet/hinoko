@@ -160,6 +160,20 @@ The **Logs** page follows a container's output live (`/logs?server=…&container
 
 Starts, stops and restarts done from hinoko appear in the activity journal, and so do the restarts Docker does by itself (restart policy), checked every 30 seconds: one entry per container and per hour at most, counting the restarts in between, so a container crashing in a loop does not flood the journal.
 
+## Network and domains
+
+A project's domains are listed on its page, and every project's on **Network & domains**. The hub checks each one every 10 minutes, and at once with **Check now**: its DNS records (A and AAAA), `GET /` over HTTPS, and the certificate, verified like a browser would. A name that does not resolve, cannot be reached, answers a server error (`5xx`) or presents an invalid certificate is down. A certificate expiring within 14 days, a name pointing elsewhere than the project's server, or a domain's port that nothing listens on or that another project's container publishes needs attention. Going down, coming back and a certificate starting to expire appear in the activity journal.
+
+### Behind a CDN
+
+A domain proxied by Cloudflare resolves to Cloudflare's addresses, and its HTTPS check only meets Cloudflare's edge. hinoko recognises Cloudflare (other CDNs are not recognised yet):
+
+- A name whose addresses are all Cloudflare's, or Cloudflare's and the server's, shows as **behind Cloudflare** in place of where it points, and gets no "points elsewhere" warning. A name with one address that is neither still gets it: a record left pointing elsewhere.
+- Cloudflare's published ranges ([IPv4](https://www.cloudflare.com/ips-v4), [IPv6](https://www.cloudflare.com/ips-v6)) are built into the hub, which downloads them again at start, then every day, and an hour after a failure. A failed download, or a list that does not read in full, keeps the ranges in use.
+- The check through Cloudflare stays as it is (its row says **HTTPS (Cloudflare)** and **Certificate (Cloudflare)**). Alongside it, the hub checks the **origin**: it connects to the server's own public addresses on port `443`, never to an address a DNS answer gave, with the domain as the TLS name and `Host`, verifies the certificate against the public roots and asks for `/`. The origin unreachable, answering a server error or presenting an invalid certificate marks the domain down; its certificate expiring within 14 days needs attention and is journaled like the public one. This is what catches a certificate of the server's [reverse proxy](#reverse-proxy) that failed to renew, which visitors would see as Cloudflare errors (`526`).
+- The origin is checked at the public addresses the server's agent reports (those of its network interfaces). A server behind NAT has none: its row says the origin is not checked.
+- If the server's firewall only lets Cloudflare's addresses reach port `443`, let the hub's address in too, or the origin shows as unreachable. The origin needs a publicly trusted certificate, like the Let's Encrypt ones of hinoko's proxy (what Cloudflare's **Full (strict)** mode expects too): a Cloudflare Origin CA certificate fails the check.
+
 ## Reverse proxy
 
 hinoko can run a reverse proxy on each server, driven by the domains of its projects. On a server's page, **Reverse proxy** → **Enable** starts `hinoko-proxy`, a [Caddy](https://caddyserver.com) container, and from then on:

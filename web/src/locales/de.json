@@ -850,6 +850,9 @@
     "attention": "Prüfen",
     "down": "Nicht erreichbar"
   },
+  "cdn": {
+    "cloudflare": "Cloudflare"
+  },
   "domainProblem": {
     "dns_not_found": "Der Name wird in keine Adresse aufgelöst.",
     "dns_timeout": "Die DNS-Abfrage ist abgelaufen.",
@@ -864,7 +867,11 @@
     "not_pointing_to_server": "Der Name zeigt nicht auf den Server des Projekts.",
     "cert_expiring": "Das Zertifikat läuft in weniger als 14 Tagen ab.",
     "port_not_listening": "Auf dem Server lauscht nichts auf Port {{port}}.",
-    "port_other_project": "Port {{port}} wird von <b>{{container}}</b> veröffentlicht, einem Container des Projekts <a>{{project}}</a>."
+    "port_other_project": "Port {{port}} wird von <b>{{container}}</b> veröffentlicht, einem Container des Projekts <a>{{project}}</a>.",
+    "origin_unreachable": "Der Origin-Server (hinter dem CDN) ist per HTTPS nicht erreichbar.",
+    "origin_cert_invalid": "Das Zertifikat des Origin-Servers ist ungültig: abgelaufen, für einen anderen Namen ausgestellt oder nicht vertrauenswürdig.",
+    "origin_server_error": "Der Origin-Server hat mit einem Serverfehler (5xx) geantwortet.",
+    "origin_cert_expiring": "Das Zertifikat des Origin-Servers läuft in weniger als 14 Tagen ab."
   },
   "domains": {
     "title": "Domains",
@@ -898,7 +905,14 @@
     "factProbe": "Geprüft als",
     "probeHint": "Ein zufälliger Name unter dem Platzhalter, bei jeder Prüfung neu.",
     "factContainer": "Container",
-    "containerHint": "Veröffentlicht Port {{port}} auf dem Server."
+    "containerHint": "Veröffentlicht Port {{port}} auf dem Server.",
+    "behindCdn": "Hinter {{cdn}}",
+    "factHttpsCdn": "HTTPS ({{cdn}})",
+    "factCertificateCdn": "Zertifikat ({{cdn}})",
+    "factHttpsOrigin": "HTTPS (Origin)",
+    "factCertificateOrigin": "Zertifikat (Origin)",
+    "originHint": "Direkt beim Server abgefragt, unter seinen öffentlichen Adressen: {{addresses}}",
+    "originNotChecked": "Nicht geprüft: öffentliche Serveradresse unbekannt"
   },
   "domainAdd": {
     "label": "Domainnamen",

@@ -850,6 +850,9 @@
     "attention": "Needs attention",
     "down": "Down"
   },
+  "cdn": {
+    "cloudflare": "Cloudflare"
+  },
   "domainProblem": {
     "dns_not_found": "The name doesn’t resolve to any address.",
     "dns_timeout": "The DNS lookup timed out.",
@@ -864,7 +867,11 @@
     "not_pointing_to_server": "The name points somewhere other than the project’s server.",
     "cert_expiring": "The certificate expires within 14 days.",
     "port_not_listening": "Nothing listens on port {{port}} on the server.",
-    "port_other_project": "Port {{port}} is published by <b>{{container}}</b>, a container of the project <a>{{project}}</a>."
+    "port_other_project": "Port {{port}} is published by <b>{{container}}</b>, a container of the project <a>{{project}}</a>.",
+    "origin_unreachable": "The origin server (behind the CDN) can’t be reached over HTTPS.",
+    "origin_cert_invalid": "The origin server’s certificate isn’t valid: expired, issued for another name or not trusted.",
+    "origin_server_error": "The origin server answered with a server error (5xx).",
+    "origin_cert_expiring": "The origin server’s certificate expires within 14 days."
   },
   "domains": {
     "title": "Domains",
@@ -898,7 +905,14 @@
     "factProbe": "Checked as",
     "probeHint": "A random name under the wildcard, new at each check.",
     "factContainer": "Container",
-    "containerHint": "Publishes port {{port}} on the server."
+    "containerHint": "Publishes port {{port}} on the server.",
+    "behindCdn": "Behind {{cdn}}",
+    "factHttpsCdn": "HTTPS ({{cdn}})",
+    "factCertificateCdn": "Certificate ({{cdn}})",
+    "factHttpsOrigin": "HTTPS (origin)",
+    "factCertificateOrigin": "Certificate (origin)",
+    "originHint": "Asked at the server itself, at its public addresses: {{addresses}}",
+    "originNotChecked": "Not checked: server’s public address unknown"
   },
   "domainAdd": {
     "label": "Domain names",
