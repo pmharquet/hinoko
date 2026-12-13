@@ -1,6 +1,5 @@
 import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AppsSection } from '../apps/AppsSection'
 import { useAbout, useCreateMember, useDeleteMember, useMembers, useSettings, useUpdateSettings } from '../api/settings'
 import type { Member, Settings } from '../api/types'
 import { Dialog } from '../components/Dialog'
@@ -11,7 +10,6 @@ import { useErrorText } from '../lib/useErrorText'
 import { BUTTON, DANGER, FIELD, SECONDARY } from '../lib/styles'
 import { useNow } from '../lib/useNow'
 import { ResetTwoFactorButton, TwoFactorChip } from '../twofactor/MemberTwoFactor'
-import { RequirementSection } from '../twofactor/RequirementSection'
 
 const MIN_PASSWORD = 8
 
@@ -27,8 +25,6 @@ export function SettingsPage() {
       <h1 className="text-[26px] leading-[1.3] font-semibold">{t('nav.settings')}</h1>
       <WorkspaceSection settings={settings} />
       <MembersSection />
-      <RequirementSection settings={settings} />
-      <AppsSection />
       <DataSection settings={settings} />
       <AboutSection />
     </div>

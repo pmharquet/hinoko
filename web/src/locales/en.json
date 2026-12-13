@@ -30,6 +30,7 @@
     "network": "Network & domains",
     "backups": "Backups",
     "security": "Security",
+    "signIn": "Sign-in",
     "settings": "Settings",
     "profile": "Profile"
   },
@@ -340,55 +341,6 @@
       "yourPassword": "Your password",
       "gone": "This account no longer exists."
     },
-    "apps": {
-      "title": "Apps",
-      "hint": "Other apps where members sign in with their hinoko account (OpenID Connect), such as Grafana or Gitea.",
-      "off": "Signing in with hinoko is off: set HINOKO_PUBLIC_URL to the hub’s public address, then restart the hub.",
-      "issuer": "Issuer",
-      "discovery": "Discovery URL",
-      "empty": "No app yet.",
-      "add": "Add an app",
-      "addTitle": "Add an app",
-      "editTitle": "Edit {{name}}",
-      "create": "Add the app",
-      "name": "Name",
-      "redirectUris": "Redirect URIs",
-      "redirectHint": "One per line, exactly as the app sends them, e.g. https://grafana.example.com/login/generic_oauth.",
-      "logoutUris": "Sign-out redirect URIs (optional)",
-      "logoutHint": "Where the app may send the browser after signing out of hinoko. One per line.",
-      "backchannelUri": "Back-channel logout URI (optional)",
-      "backchannelHint": "Where hinoko tells the app, server to server, that a hinoko session ended, so it can end its own. A full http:// or https:// address.",
-      "backchannelSession": "The app requires the session ID (sid)",
-      "backchannelSessionHint": "Tick it if the app expects the sid claim in the logout token.",
-      "public": "Public app, without a secret",
-      "publicHint": "For an app that runs entirely in the browser and can’t keep a secret: it must use PKCE. Can’t be changed later.",
-      "refreshTokens": "Refresh tokens",
-      "refreshHint": "The app renews its access without sending the browser back to hinoko, for as long as the hinoko session lasts.",
-      "project": "Project",
-      "noProject": "None",
-      "publicBadge": "Public",
-      "enabled": "Enabled",
-      "disabled": "Disabled",
-      "clientId": "Client ID",
-      "clientSecret": "Client secret",
-      "lastUsed": "last used {{when}}",
-      "neverUsed": "never used",
-      "edit": "Edit",
-      "rotate": "Replace secret",
-      "enable": "Enable",
-      "disable": "Disable",
-      "remove": "Remove",
-      "createdTitle": "{{name}} is added",
-      "rotatedTitle": "New secret for {{name}}",
-      "secretOnce": "Copy the secret now: it won’t be shown again, only its hash is stored.",
-      "publicCreated": "A public app has no secret: it proves itself with PKCE.",
-      "done": "Done",
-      "rotateTitle": "Replace the secret of {{name}}?",
-      "rotateBody": "The current secret stops working at once: the app can’t sign anyone in until you give it the new one.",
-      "rotateConfirm": "Replace",
-      "removeTitle": "Remove {{name}}?",
-      "removeBody": "{{name}} will no longer be able to sign anyone in, and everything it holds is revoked. This can’t be undone."
-    },
     "data": {
       "title": "Data",
       "hint_one": "Metrics are kept for {{count}} day, then deleted.",
@@ -403,6 +355,58 @@
       "noServers": "No servers yet.",
       "outdated": "Older than the hub ({{version}})"
     }
+  },
+  "apps": {
+    "title": "Apps",
+    "hint": "Other apps where members sign in with their hinoko account (OpenID Connect), such as Grafana or Gitea.",
+    "off": "Signing in with hinoko is off: set HINOKO_PUBLIC_URL to the hub’s public address, then restart the hub.",
+    "issuer": "Issuer",
+    "discovery": "Discovery URL",
+    "empty": "No app yet.",
+    "add": "Add an app",
+    "addTitle": "Add an app",
+    "editTitle": "Edit {{name}}",
+    "create": "Add the app",
+    "name": "Name",
+    "redirectUris": "Redirect URIs",
+    "redirectHint": "One per line, exactly as the app sends them, e.g. https://grafana.example.com/login/generic_oauth.",
+    "logoutUris": "Sign-out redirect URIs (optional)",
+    "logoutHint": "Where the app may send the browser after signing out of hinoko. One per line.",
+    "backchannelUri": "Back-channel logout URI (optional)",
+    "backchannelHint": "Where hinoko tells the app, server to server, that a hinoko session ended, so it can end its own. A full http:// or https:// address.",
+    "backchannelSession": "The app requires the session ID (sid)",
+    "backchannelSessionHint": "Tick it if the app expects the sid claim in the logout token.",
+    "public": "Public app, without a secret",
+    "publicHint": "For an app that runs entirely in the browser and can’t keep a secret: it must use PKCE. Can’t be changed later.",
+    "refreshTokens": "Refresh tokens",
+    "refreshHint": "The app renews its access without sending the browser back to hinoko, for as long as the hinoko session lasts.",
+    "project": "Project",
+    "noProject": "None",
+    "publicBadge": "Public",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "clientId": "Client ID",
+    "clientSecret": "Client secret",
+    "lastUsed": "last used {{when}}",
+    "neverUsed": "never used",
+    "edit": "Edit",
+    "rotate": "Replace secret",
+    "enable": "Enable",
+    "disable": "Disable",
+    "remove": "Remove",
+    "createdTitle": "{{name}} is added",
+    "rotatedTitle": "New secret for {{name}}",
+    "secretOnce": "Copy the secret now: it won’t be shown again, only its hash is stored.",
+    "publicCreated": "A public app has no secret: it proves itself with PKCE.",
+    "done": "Done",
+    "rotateTitle": "Replace the secret of {{name}}?",
+    "rotateBody": "The current secret stops working at once: the app can’t sign anyone in until you give it the new one.",
+    "rotateConfirm": "Replace",
+    "removeTitle": "Remove {{name}}?",
+    "removeBody": "{{name}} will no longer be able to sign anyone in, and everything it holds is revoked. This can’t be undone.",
+    "projectTitle": "Sign in with hinoko",
+    "projectHint": "Apps of this project where members sign in with their hinoko account (OpenID Connect).",
+    "suggestions": "From the project’s domains:"
   },
   "profile": {
     "save": "Save",
@@ -723,10 +727,6 @@
       "through": "on {{host}}",
       "failureSecondFactor": "Wrong code"
     },
-    "sessions": {
-      "title": "Sessions",
-      "hint": "Every signed-in device, on all accounts. Signing one out also closes its live connection within seconds."
-    },
     "tokens": {
       "title": "Agent tokens",
       "hint": "One token per server. Only its hash is stored. Replacing a token disconnects the agent.",
@@ -738,14 +738,6 @@
       "active": "Active",
       "revoked": "Revoked",
       "rotate": "Replace"
-    },
-    "appTokens": {
-      "title": "App tokens",
-      "hint": "What apps signed in with hinoko hold, per account and session. Signing the session out revokes them too.",
-      "empty": "No app is signed in.",
-      "details": "{{device}} · signed in {{created}} · used {{used}}",
-      "refresh": "refresh token",
-      "revoke": "Revoke"
     },
     "hardening": {
       "title": "Hardening",
@@ -765,6 +757,20 @@
         "title": "Trusted reverse proxy",
         "body": "The address of a client is read from X-Forwarded-For to limit failed sign-ins (HINOKO_TRUST_PROXY). Only for a hub reachable solely through a reverse proxy."
       }
+    }
+  },
+  "signIn": {
+    "sessions": {
+      "title": "Sessions",
+      "hint": "Every signed-in device, on all accounts. Signing one out also closes its live connection within seconds."
+    },
+    "appTokens": {
+      "title": "App tokens",
+      "hint": "What apps signed in with hinoko hold, per account and session. Signing the session out revokes them too.",
+      "empty": "No app is signed in.",
+      "details": "{{device}} · signed in {{created}} · used {{used}}",
+      "refresh": "refresh token",
+      "revoke": "Revoke"
     }
   },
   "twoFactor": {
@@ -829,16 +835,12 @@
       "resetSubmit": "Reset"
     },
     "require": {
-      "title": "Two-factor requirement",
-      "hint": "Make every account use two-factor authentication.",
       "label": "Require two-factor authentication for every account",
       "effect": "Accounts without it must set it up at their next sign-in, before they can do anything else. Sessions already open stay open.",
       "needFirst": "Set up your own two-factor authentication first, from your profile."
     },
-    "security": {
+    "accounts": {
       "hint": "Which accounts ask for a code after the password.",
-      "required": "Required by the workspace for every account.",
-      "optional": "Not required: each account chooses.",
       "on": "On",
       "off": "Off"
     }

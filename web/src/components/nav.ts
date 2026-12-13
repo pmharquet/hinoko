@@ -4,6 +4,7 @@ import {
   FolderClosed,
   Globe,
   Layers,
+  LogIn,
   type LucideIcon,
   Server,
   Settings,
@@ -43,6 +44,7 @@ export const NAV_SECTIONS: { title?: keyof typeof en.navGroups; items: NavItem[]
       { section: 'reseau', key: 'network', icon: Globe },
       { section: 'sauvegardes', key: 'backups', icon: Database },
       { section: 'securite', key: 'security', icon: Shield },
+      { section: 'connexion', key: 'signIn', icon: LogIn },
     ],
   },
 ]
