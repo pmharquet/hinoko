@@ -1,14 +1,31 @@
 //! hinoko hub: stores what agents report and serves the API and the web UI.
 
+mod activity;
 mod agents;
 mod api;
 mod auth;
+mod backups;
 mod cli;
+mod containers;
 mod db;
+mod deployments;
+mod domain_check;
+mod domains;
+mod gate;
 mod live;
 mod me;
+mod oidc;
+mod projects;
+mod proxy;
+mod security;
+mod servers;
+mod settings;
 mod state;
+mod terminal;
 mod tokens;
+mod totp;
+mod twofactor;
+mod users;
 mod vpn;
 
 use std::{env, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
@@ -28,9 +45,6 @@ use crate::{
     state::AppState,
 };
 
-/// Metrics older than this are deleted.
-const RETENTION: chrono::Duration = chrono::Duration::days(8);
-
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     // Logs go to stderr, so that CLI output on stdout can be redirected to a
@@ -49,6 +63,7 @@ async fn main() -> anyhow::Result<()> {
     let secure_cookie = env_flag("HINOKO_SECURE_COOKIE")?;
     let trust_proxy = env_flag("HINOKO_TRUST_PROXY")?;
     let web_dir = PathBuf::from(env::var("HINOKO_WEB_DIR").unwrap_or_else(|_| "web/dist".into()));
+    let public_url = parse_public_url(&env::var("HINOKO_PUBLIC_URL").unwrap_or_default())?;
     let vpn_config = vpn::Config::from_env(bind.port())?;
 
     let pool = PgPoolOptions::new()
@@ -61,6 +76,9 @@ async fn main() -> anyhow::Result<()> {
         .run(&pool)
         .await
         .context("migrations failed")?;
+    deployments::interrupt_running(&pool)
+        .await
+        .context("cannot close interrupted deployments")?;
 
     match cli.command {
         Some(Command::Token(command)) => {
@@ -69,7 +87,23 @@ async fn main() -> anyhow::Result<()> {
         Some(Command::Vpn(command)) => {
             return cli::run_vpn(&pool, command, vpn_config.as_ref()).await;
         }
+        Some(Command::User(command)) => {
+            return cli::run_user(&pool, command).await;
+        }
         None => {}
+    }
+
+    // Only when serving: a CLI command run beside a live hub must not end its backups.
+    backups::interrupt_running(&pool)
+        .await
+        .context("cannot close interrupted backups")?;
+    match projects::fail_interrupted_clones(&pool).await {
+        Ok(n) if n > 0 => tracing::warn!(
+            projects = n,
+            "clones interrupted by the restart marked as failed"
+        ),
+        Ok(_) => {}
+        Err(err) => tracing::warn!(%err, "cannot check interrupted clones"),
     }
 
     let vpn = match vpn_config {
@@ -82,13 +116,23 @@ async fn main() -> anyhow::Result<()> {
         .map(|v| Arc::new(v.config.clone()));
     let state = AppState::new(pool, secure_cookie)
         .with_vpn(vpn)
-        .with_trust_proxy(trust_proxy);
+        .with_trust_proxy(trust_proxy)
+        .with_public_url(public_url)
+        .with_local_key_file(
+            std::env::var_os("HINOKO_LOCAL_KEY_FILE")
+                .filter(|f| !f.is_empty())
+                .map(std::path::PathBuf::from),
+        );
     tokio::spawn(prune_expired(state.clone()));
+    tokio::spawn(backups::run_scheduler(state.clone()));
+    tokio::spawn(domains::run_checks(state.clone()));
+    tokio::spawn(oidc::maintain(state.clone()));
 
     let spa = ServeDir::new(&web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
     let app = Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .nest("/api", api::router(state.clone()))
+        .merge(oidc::router(&state))
         .fallback_service(spa);
     let app = app
         .layer(TraceLayer::new_for_http())
@@ -127,19 +171,70 @@ pub(crate) fn parse_flag(name: &str, value: &str) -> anyhow::Result<bool> {
     }
 }
 
+/// `HINOKO_PUBLIC_URL`, the hub's public base URL: `http` or `https`, a host
+/// and an optional port, nothing else. Empty is none.
+pub(crate) fn parse_public_url(value: &str) -> anyhow::Result<Option<url::Url>> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Ok(None);
+    }
+    let url = url::Url::parse(value)
+        .with_context(|| format!("HINOKO_PUBLIC_URL is not a valid URL: {value:?}"))?;
+    if !matches!(url.scheme(), "http" | "https")
+        || url.host().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.path() != "/"
+        || value.ends_with('/')
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        bail!(
+            "HINOKO_PUBLIC_URL must be the hub's base URL, such as https://hinoko.example.com \
+             (scheme, host and port only, no trailing slash), got {value:?}"
+        );
+    }
+    Ok(Some(url))
+}
+
 async fn prune_expired(state: AppState) {
     let mut tick = tokio::time::interval(Duration::from_secs(3_600));
     loop {
         tick.tick().await;
-        match db::prune_metrics(&state.db, chrono::Utc::now() - RETENTION).await {
-            Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old metrics"),
-            Ok(_) => {}
-            Err(err) => tracing::warn!(%err, "metrics pruning failed"),
+        // The period is a setting, read at each pass.
+        match settings::load(&state.db).await {
+            Ok(settings) => {
+                let keep = chrono::Duration::days(i64::from(settings.metrics_retention_days));
+                match db::prune_metrics(&state.db, chrono::Utc::now() - keep).await {
+                    Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old metrics"),
+                    Ok(_) => {}
+                    Err(err) => tracing::warn!(%err, "metrics pruning failed"),
+                }
+            }
+            Err(err) => tracing::warn!(%err, "reading the settings failed"),
         }
-        match auth::prune_sessions(&state.db, chrono::Utc::now()).await {
+        match activity::prune(&state.db, chrono::Utc::now() - activity::RETENTION).await {
+            Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old activity"),
+            Ok(_) => {}
+            Err(err) => tracing::warn!(%err, "activity pruning failed"),
+        }
+        match auth::prune_sessions(&state, chrono::Utc::now()).await {
             Ok(n) if n > 0 => tracing::info!(rows = n, "pruned expired sessions"),
             Ok(_) => {}
             Err(err) => tracing::warn!(%err, "session pruning failed"),
+        }
+        match twofactor::prune_pending(&state.db, chrono::Utc::now()).await {
+            Ok(n) if n > 0 => tracing::info!(rows = n, "pruned expired pending sign-ins"),
+            Ok(_) => {}
+            Err(err) => tracing::warn!(%err, "pending sign-in pruning failed"),
+        }
+        match auth::prune_sign_ins(&state.db, chrono::Utc::now()).await {
+            Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old sign-in attempts"),
+            Ok(_) => {}
+            Err(err) => tracing::warn!(%err, "sign-in journal pruning failed"),
+        }
+        if let Err(err) = gate::prune(&state.db).await {
+            tracing::warn!(%err, "gate pruning failed");
         }
     }
 }
@@ -160,5 +255,35 @@ async fn shutdown_signal() {
     tokio::select! {
         () = ctrl_c => {},
         () = terminate => {},
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_public_url;
+
+    #[test]
+    fn reads_the_public_url() {
+        assert!(parse_public_url("").unwrap().is_none());
+        assert!(parse_public_url("  ").unwrap().is_none());
+        let url = parse_public_url("https://hinoko.example.com")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            url.origin().ascii_serialization(),
+            "https://hinoko.example.com"
+        );
+        let url = parse_public_url("http://10.73.0.1:8080").unwrap().unwrap();
+        assert_eq!(url.origin().ascii_serialization(), "http://10.73.0.1:8080");
+        for wrong in [
+            "hinoko.example.com",
+            "ftp://hinoko.example.com",
+            "https://hinoko.example.com/",
+            "https://hinoko.example.com/hinoko",
+            "https://hinoko.example.com?a=b",
+            "https://user:pass@hinoko.example.com",
+        ] {
+            assert!(parse_public_url(wrong).is_err(), "{wrong}");
+        }
     }
 }

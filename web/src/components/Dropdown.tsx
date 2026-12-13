@@ -24,6 +24,7 @@ export function Dropdown<V extends string = string>({
   panelClassName = '',
   iconInTrigger = true,
   icon,
+  placeholder,
 }: {
   value: V
   onChange: (value: V) => void
@@ -37,6 +38,8 @@ export function Dropdown<V extends string = string>({
   iconInTrigger?: boolean
   /** Fixed leading element of the trigger, whatever the value. */
   icon?: ReactNode
+  /** Shown, dimmed, while no option is selected. */
+  placeholder?: string
 }) {
   const labelId = useId()
   const valueId = useId()
@@ -61,8 +64,8 @@ export function Dropdown<V extends string = string>({
         </span>
         {icon}
         {iconInTrigger && selected?.icon}
-        <span id={valueId} className="truncate">
-          {selected?.label}
+        <span id={valueId} className={`truncate ${selected ? '' : 'text-muted'}`}>
+          {selected?.label ?? placeholder}
         </span>
         <ChevronDown aria-hidden="true" className={`size-3 shrink-0 text-muted transition-transform ${core.open ? 'rotate-180' : ''}`} />
       </button>
@@ -117,7 +120,7 @@ export function Menu({
 
   return (
     <>
-      <button {...core.triggerProps} aria-label={label} className={`inline-flex items-center gap-2 rounded-md ${TRIGGER_FOCUS} ${className}`}>
+      <button {...core.triggerProps} aria-label={label} className={`inline-flex items-center justify-center gap-2 rounded-md ${TRIGGER_FOCUS} ${className}`}>
         {children}
       </button>
       <DropdownPanel core={core} className={panelClassName}>

@@ -1,0 +1,128 @@
+import { AppWindow, ArchiveRestore, CheckCircle2, CircleAlert, Database, FolderMinus, FolderPlus, GitBranch, Globe, KeyRound, Lock, LockOpen, LogIn, LogOut, Network, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCw, Route, ServerCog, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
+import type { TFunction } from 'i18next'
+import type { ActivityEntry, ActivityKind, BackupError, ProxyError } from '../api/types'
+import i18n from '../i18n'
+import { formatBytes } from '../lib/format'
+import type { Tone } from '../lib/tones'
+
+/** How an entry of the journal looks. */
+interface KindView {
+  icon: LucideIcon
+  tone: Tone
+  /** What follows "server / project" in the entry's second line, from its `details`. */
+  detail?: (entry: ActivityEntry, t: TFunction) => string | undefined
+}
+
+/** Why a backup or restore failed, from its `error`. */
+const backupError = (entry: ActivityEntry, t: TFunction) => (entry.details.error ? t(`backups.error.${entry.details.error as BackupError}`) : undefined)
+
+/** A domain's port in an entry: `port 8080`, or none. */
+const port = (value: string | undefined, t: TFunction) => (value ? t('activity.detail.port', { port: value }) : t('activity.detail.noPort'))
+
+/** Why the reverse proxy failed, from its `error` and `message`. */
+const proxyError = (entry: ActivityEntry, t: TFunction) => {
+  const { error, message } = entry.details
+  if (message) return message
+  return error ? t(`proxy.errorKind.${error as ProxyError['kind']}`) : undefined
+}
+
+/** The paths a project's sign-in gate leaves open. */
+const openPaths = (entry: ActivityEntry, t: TFunction) => (entry.details.paths ? t('activity.detail.openPaths', { paths: entry.details.paths }) : undefined)
+
+const change = (entry: ActivityEntry) => {
+  const { from, to } = entry.details
+  return from && to ? `${from} → ${to}` : to
+}
+
+/**
+ * Everything the web needs to show an activity kind, in one place. The kind's
+ * title is `activity.kinds.<kind>` in the message files. A new `ActivityKind`
+ * fails to compile until it has its entry here.
+ */
+export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
+  deployment_started: { icon: Rocket, tone: 'encours', detail: (e, t) => (e.details.target ? t('activity.detail.target', { target: e.details.target }) : undefined) },
+  deployment_succeeded: { icon: CheckCircle2, tone: 'ok', detail: (e, t) => (e.details.target ? t('activity.detail.target', { target: e.details.target }) : undefined) },
+  deployment_failed: { icon: CircleAlert, tone: 'panne', detail: (e, t) => (e.details.target ? t('activity.detail.target', { target: e.details.target }) : undefined) },
+  server_added: { icon: ServerCog, tone: 'veille' },
+  server_removed: { icon: ServerCog, tone: 'attention' },
+  server_online: { icon: Power, tone: 'ok' },
+  server_offline: { icon: PowerOff, tone: 'panne' },
+  project_added: { icon: FolderPlus, tone: 'veille', detail: (e) => e.details.path },
+  project_removed: { icon: FolderMinus, tone: 'attention', detail: (e) => e.details.path },
+  project_renamed: { icon: Pencil, tone: 'veille', detail: change },
+  project_version_changed: { icon: GitBranch, tone: 'encours', detail: change },
+  domain_down: { icon: Globe, tone: 'panne', detail: (e) => e.details.domain },
+  domain_up: { icon: Globe, tone: 'ok', detail: (e) => e.details.domain },
+  domain_cert_expiring: { icon: ShieldAlert, tone: 'attention', detail: (e) => e.details.domain },
+  domain_added: { icon: Globe, tone: 'veille', detail: (e, t) => (e.details.port ? `${e.details.domain} · ${port(e.details.port, t)}` : e.details.domain) },
+  domain_removed: { icon: Globe, tone: 'attention', detail: (e) => e.details.domain },
+  domain_port_changed: {
+    icon: Plug,
+    tone: 'veille',
+    detail: (e, t) => t('activity.detail.portChange', { domain: e.details.domain, from: port(e.details.from, t), to: port(e.details.to, t) }),
+  },
+  session_revoked: { icon: LogOut, tone: 'attention', detail: (e) => (e.details.device ? `${e.details.username} · ${e.details.device}` : e.details.username) },
+  sign_ins_throttled: { icon: ShieldAlert, tone: 'panne', detail: (e) => e.details.client },
+  two_factor_enabled: { icon: ShieldCheck, tone: 'ok' },
+  two_factor_disabled: { icon: ShieldOff, tone: 'attention' },
+  two_factor_reset: { icon: ShieldOff, tone: 'attention', detail: (e) => e.details.username },
+  recovery_codes_regenerated: { icon: KeyRound, tone: 'veille' },
+  recovery_code_used: { icon: KeyRound, tone: 'attention', detail: (e, t) => t('activity.detail.recoveryLeft', { count: Number(e.details.remaining) || 0 }) },
+  two_factor_requirement_changed: {
+    icon: ShieldCheck,
+    tone: 'veille',
+    detail: (e, t) => (e.details.required === 'true' ? t('activity.detail.twoFactorRequired') : t('activity.detail.twoFactorOptional')),
+  },
+  member_added: { icon: UserPlus, tone: 'veille', detail: (e) => e.details.username },
+  member_removed: { icon: UserMinus, tone: 'attention', detail: (e) => e.details.username },
+  workspace_renamed: { icon: Pencil, tone: 'veille', detail: change },
+  project_track_changed: {
+    icon: Route,
+    tone: 'veille',
+    detail: (e, t) => {
+      const { track } = e.details
+      return track === 'branch' ? t('activity.detail.trackBranch') : track ? t('activity.detail.trackRelease', { pattern: track }) : undefined
+    },
+  },
+  terminal_opened: { icon: SquareTerminal, tone: 'attention' },
+  container_started: { icon: Play, tone: 'ok', detail: (e) => e.details.container },
+  container_stopped: { icon: Square, tone: 'veille', detail: (e) => e.details.container },
+  container_restarted: { icon: RotateCw, tone: 'encours', detail: (e) => e.details.container },
+  // Several restarts in one entry when the container keeps restarting (the hub writes one an hour at most).
+  container_auto_restarted: {
+    icon: RotateCw,
+    tone: 'attention',
+    detail: (e, t) => {
+      const count = Number(e.details.count) || 1
+      return [e.details.container, count > 1 ? t('activity.detail.restarts', { count }) : undefined].filter(Boolean).join(' · ')
+    },
+  },
+  backup_succeeded: {
+    icon: Database,
+    tone: 'ok',
+    detail: (e) => (e.details.size ? formatBytes(Number(e.details.size), i18n.resolvedLanguage ?? 'en') : undefined),
+  },
+  backup_failed: { icon: CircleAlert, tone: 'panne', detail: backupError },
+  backup_restored: { icon: ArchiveRestore, tone: 'ok' },
+  backup_restore_failed: { icon: CircleAlert, tone: 'panne', detail: backupError },
+  proxy_enabled: { icon: Network, tone: 'ok' },
+  proxy_disabled: { icon: Network, tone: 'veille' },
+  proxy_failed: { icon: CircleAlert, tone: 'panne', detail: proxyError },
+  app_added: { icon: AppWindow, tone: 'veille', detail: (e) => e.details.app },
+  app_removed: { icon: AppWindow, tone: 'attention', detail: (e) => e.details.app },
+  app_enabled: { icon: AppWindow, tone: 'ok', detail: (e) => e.details.app },
+  app_disabled: { icon: AppWindow, tone: 'veille', detail: (e) => e.details.app },
+  app_secret_rotated: { icon: KeyRound, tone: 'attention', detail: (e) => e.details.app },
+  app_signed_in: { icon: LogIn, tone: 'ok', detail: (e) => e.details.app },
+  app_access_revoked: { icon: LogOut, tone: 'attention', detail: (e) => (e.details.username ? `${e.details.app} · ${e.details.username}` : e.details.app) },
+  gate_enabled: { icon: Lock, tone: 'ok', detail: openPaths },
+  gate_disabled: { icon: LockOpen, tone: 'veille' },
+  gate_open_paths_changed: { icon: Lock, tone: 'veille', detail: (e, t) => openPaths(e, t) ?? t('activity.detail.noOpenPath') },
+}
+
+/** Kinds in the order the filter lists them. */
+export const ACTIVITY_KIND_LIST = Object.keys(ACTIVITY_KINDS) as ActivityKind[]
+
+/** Where the entry happened: "server / project". */
+export const subject = (entry: ActivityEntry) => [entry.server, entry.project].filter(Boolean).join(' / ')
+

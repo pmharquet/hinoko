@@ -23,6 +23,16 @@ pub enum Command {
     /// Manage the VPN (only with HINOKO_VPN=true).
     #[command(subcommand)]
     Vpn(VpnCommand),
+    /// Manage accounts when nobody can sign in.
+    #[command(subcommand)]
+    User(UserCommand),
+}
+
+#[derive(Subcommand)]
+pub enum UserCommand {
+    /// Turn off an account's two-factor authentication (lost authenticator and recovery codes).
+    #[command(name = "reset-2fa")]
+    Reset2fa { username: String },
 }
 
 #[derive(Subcommand)]
@@ -52,6 +62,8 @@ pub enum VpnCommand {
     /// VPN peers that are not servers: admin machines reaching the UI.
     #[command(subcommand)]
     Peer(PeerCommand),
+    /// Print the root certificate devices trust to open protected domains inside the tunnel.
+    Ca,
 }
 
 #[derive(Subcommand)]
@@ -150,12 +162,42 @@ pub async fn run_token(
     Ok(())
 }
 
+pub async fn run_user(db: &PgPool, command: UserCommand) -> anyhow::Result<()> {
+    let UserCommand::Reset2fa { username } = command;
+    let username = username.trim();
+    if username.is_empty() {
+        anyhow::bail!("the username must not be empty");
+    }
+    match crate::twofactor::reset_by_username(db, username).await? {
+        None => anyhow::bail!("no account named {username}"),
+        Some(false) => println!("{username} has no two-factor authentication: nothing to reset."),
+        Some(true) => println!(
+            "Two-factor authentication of {username} is off; they can sign in with their password and set it up again."
+        ),
+    }
+    Ok(())
+}
+
 pub async fn run_vpn(
     db: &PgPool,
     command: VpnCommand,
     vpn: Option<&vpn::Config>,
 ) -> anyhow::Result<()> {
-    let VpnCommand::Peer(command) = command;
+    let command = match command {
+        VpnCommand::Peer(command) => command,
+        VpnCommand::Ca => {
+            if vpn.is_none() {
+                anyhow::bail!("VPN mode is off: set HINOKO_VPN=true (see docs/vpn.md)");
+            }
+            // Only the certificate goes to stdout:
+            // `docker compose run --rm -T hub vpn ca > hinoko-tunnel.crt`.
+            print!("{}", vpn::ca::root(db).await?.certificate);
+            eprintln!(
+                "Install it on each device as a trusted root (see docs/vpn.md), to open protected domains inside the tunnel."
+            );
+            return Ok(());
+        }
+    };
     match command {
         PeerCommand::Add { name } => {
             let Some(vpn) = vpn else {
@@ -182,6 +224,11 @@ pub async fn run_vpn(
                 "Import it in the WireGuard app of that device, then open http://{}:{}.",
                 vpn.address.addr, vpn.http_port
             );
+            if vpn.only {
+                eprintln!(
+                    "To open protected domains inside the tunnel, the device also trusts the root certificate of `vpn ca`."
+                );
+            }
         }
         PeerCommand::Remove { name } => {
             let name = valid_name(&name)?;
@@ -282,6 +329,16 @@ mod tests {
     }
 
     #[test]
+    fn parses_the_two_factor_reset() {
+        let cli = Cli::parse_from(["hinoko-hub", "user", "reset-2fa", "alice"]);
+        assert!(matches!(
+            cli.command,
+            Some(Command::User(UserCommand::Reset2fa { username })) if username == "alice"
+        ));
+        assert!(Cli::try_parse_from(["hinoko-hub", "user", "reset-2fa"]).is_err());
+    }
+
+    #[test]
     fn parses_vpn_peer_commands() {
         let cli = Cli::parse_from(["hinoko-hub", "vpn", "peer", "add", "laptop"]);
         assert!(matches!(
@@ -294,6 +351,8 @@ mod tests {
             Some(Command::Vpn(VpnCommand::Peer(PeerCommand::List)))
         ));
         assert!(Cli::try_parse_from(["hinoko-hub", "vpn", "peer", "remove"]).is_err());
+        let cli = Cli::parse_from(["hinoko-hub", "vpn", "ca"]);
+        assert!(matches!(cli.command, Some(Command::Vpn(VpnCommand::Ca))));
     }
 
     #[test]

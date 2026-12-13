@@ -10,7 +10,13 @@
 # - the hub runs the protocol tests first: they regenerate the TypeScript types
 #   into web/src/api/types (bind mount), which the web container picks up.
 # - web runs Vite with hot module reload on http://localhost:5173.
-# - the agent reports as server "dev" with a token rotated at each start.
+# - the agent reports as server "dev" with a token rotated at each start. Its
+#   "server files" are a volume, holding a clone of hinoko (the built-in
+#   project); clone public repositories into /srv to try others. The checkout
+#   itself is not mounted there: a bind mount over the watched crates would
+#   stop compose from syncing them. The machine's Docker socket is mounted
+#   where the server's would be, so the containers and logs pages show the
+#   containers running on it (hinoko's own among them).
 
 services:
   hub:
@@ -36,16 +42,28 @@ services:
       target: rust-dev
     image: hinoko-agent-dev
     restart: "no"
-    # A fresh token at each start, so there is nothing to keep in sync.
+    # A fresh token at each start, so there is nothing to keep in sync. The
+    # built-in hinoko project is a clone of its own (in the dev-host volume),
+    # since the checkout mounted below is read-only.
     command: >-
-      sh -c 'token=$$( (cargo run -q -p hinoko-hub -- token create dev || cargo run -q -p hinoko-hub -- token rotate dev) | grep -o "hk_[0-9a-f]*")
+      sh -c '(test -d /host/srv/hinoko-dev/.git || git clone -q https://github.com/pmharquet/hinoko.git /host/srv/hinoko-dev || true)
+      && token=$$( (cargo run -q -p hinoko-hub -- token create dev || cargo run -q -p hinoko-hub -- token rotate dev) | grep -o "hk_[0-9a-f]*")
       && HINOKO_AGENT_TOKEN=$$token exec cargo run -p hinoko-agent'
     environment:
       DATABASE_URL: postgres://hinoko:${POSTGRES_PASSWORD:-hinoko}@db:5432/hinoko
       HINOKO_SERVER_NAME: dev
+      # The built-in hinoko project: a clone the agent can fetch and switch.
+      HINOKO_INSTALL_DIR: /srv/hinoko-dev
+      # The "server" is a bare volume, without a system to chroot into: deployment
+      # commands run in this container (git, sh, cargo; no docker).
+      HINOKO_DEPLOY_CHROOT: "false"
     volumes:
       - agent-target:/src/target
       - cargo-registry:/usr/local/cargo/registry
+      # Replaces the host's root of docker-compose.yml.
+      - dev-host:/host
+      # The machine's Docker, as the agent finds a server's (not a watched path).
+      - /var/run/docker.sock:/host/var/run/docker.sock
     develop:
       watch:
         - { path: ./Cargo.lock, action: rebuild }
@@ -76,3 +94,4 @@ volumes:
   hub-target:
   agent-target:
   cargo-registry:
+  dev-host:

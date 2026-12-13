@@ -30,6 +30,11 @@ RUN cargo build --release --bin hinoko-hub --bin hinoko-agent
 # Development images, used by docker-compose.dev.yml: `docker compose watch`
 # syncs source changes in, and cargo's target dir lives in a volume.
 FROM rust:1-slim-trixie AS rust-dev
+# git for the agent's projects (see the `agent` target); procps (top, ps) for
+# its terminals, which run in this container on the development stack.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git openssh-client procps \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
@@ -50,7 +55,8 @@ ENTRYPOINT ["/usr/local/bin/hinoko-hub"]
 
 # Hub for VPN mode (docker-compose.vpn.yml): same binary, plus `ip` and `wg`
 # to drive its kernel WireGuard interface. It runs as root because `ip` drops
-# file capabilities for other users; the compose file grants it NET_ADMIN only.
+# file capabilities for other users; the compose file grants it NET_ADMIN and
+# NET_BIND_SERVICE only.
 FROM debian:trixie-slim AS hub-vpn
 RUN apt-get update \
     && apt-get install -y --no-install-recommends iproute2 wireguard-tools \
@@ -62,6 +68,12 @@ ENV HINOKO_WEB_DIR=/app/web \
 EXPOSE 8080 51820/udp
 ENTRYPOINT ["/usr/local/bin/hinoko-hub"]
 
-FROM gcr.io/distroless/cc-debian13:nonroot AS agent
+# The agent reads the server's projects and clones repositories with git, as
+# root: the files it browses and the repositories it inspects belong to the
+# server's users.
+FROM debian:trixie-slim AS agent
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates git openssh-client \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=builder /src/target/release/hinoko-agent /usr/local/bin/hinoko-agent
 ENTRYPOINT ["/usr/local/bin/hinoko-agent"]

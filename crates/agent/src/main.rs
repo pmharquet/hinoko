@@ -4,25 +4,76 @@
 //! - `HINOKO_HUB_URL`: hub agent endpoint, e.g. `wss://hinoko.example.com/api/agent`
 //! - `HINOKO_AGENT_TOKEN`: this server's own token, issued by `hinoko-hub token create`
 //! - `HINOKO_SERVER_NAME`: informational only, the hub names the server after its token
+//! - `HINOKO_HOST_ROOT`: where the server's root file system is mounted, `/` by
+//!   default; projects and the file browser see the server through it
+//! - `HINOKO_INSTALL_DIR`: the hinoko checkout on this server, for the built-in
+//!   hinoko project; found from the agent's own Compose project when unset
+//! - `HINOKO_BACKUP_DIR`: where project backups are written, a path on the
+//!   server; `/var/backups/hinoko` by default
+//! - `HINOKO_DOCKER_SOCKET`: the server's Docker socket, as seen by the agent;
+//!   `<HINOKO_HOST_ROOT>/var/run/docker.sock` by default
+//! - `HINOKO_PROXY_IMAGE`: the Caddy image of the reverse proxy hinoko runs on
+//!   the server when enabled, `caddy:2.11.9` by default (see `proxy`)
 
+mod backups;
 mod collector;
+mod compose;
+mod containers;
+mod deploy;
+mod docker;
+mod files;
+mod gate;
+mod git;
+mod install;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod network;
+mod projects;
+mod proxy;
+mod stack;
+mod terminal;
 
-use std::{env, time::Duration};
+use std::{env, path::PathBuf, sync::Arc, time::Duration};
 
 use anyhow::Context;
 use futures_util::{SinkExt, StreamExt};
-use hinoko_protocol::{AgentMessage, SAMPLE_INTERVAL_SECS};
+use hinoko_protocol::{AgentMessage, AgentRequest, HubMessage, SAMPLE_INTERVAL_SECS};
+use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest, http::HeaderValue};
 use tracing_subscriber::EnvFilter;
 
-use crate::collector::Collector;
+use crate::{
+    collector::Collector,
+    containers::{LogStreams, RestartWatch},
+    docker::Docker,
+    files::HostFs,
+    gate::Gate,
+    projects::Watchlist,
+    proxy::Proxy,
+    terminal::Terminals,
+};
 
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
+/// Interval between two reads of the host's network.
+const NETWORK_EVERY: Duration = Duration::from_secs(30);
 
 struct Config {
     hub_url: String,
     token: String,
     name: Option<String>,
+    fs: HostFs,
+    docker: Docker,
+    /// The hinoko checkout on this server, when this agent runs from it.
+    install_dir: Option<String>,
+    /// The Compose project of this agent's own container.
+    compose_project: Option<String>,
+    /// Proves to the hub that this agent runs next to it (see `install`).
+    local_key: Option<String>,
+    /// Restart counts of the containers, across connections.
+    restarts: Arc<std::sync::Mutex<RestartWatch>>,
+    /// The reverse proxy, across connections.
+    proxy: Arc<Proxy>,
+    /// The sign-in gate of the proxy's protected routes, across connections.
+    gate: Arc<Gate>,
 }
 
 #[tokio::main]
@@ -30,13 +81,37 @@ async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
-    let config = Config {
+    let fs = HostFs::new(PathBuf::from(
+        env::var("HINOKO_HOST_ROOT").unwrap_or_else(|_| "/".into()),
+    ));
+    let gate = Arc::new(Gate::default());
+    let mut config = Config {
         hub_url: env::var("HINOKO_HUB_URL").context("HINOKO_HUB_URL is not set")?,
         token: env::var("HINOKO_AGENT_TOKEN").context("HINOKO_AGENT_TOKEN is not set")?,
         name: env::var("HINOKO_SERVER_NAME")
             .ok()
             .filter(|n| !n.trim().is_empty()),
+        docker: Docker::new(fs.clone()),
+        proxy: Arc::new(Proxy::new(
+            Docker::new(fs.clone()),
+            fs.clone(),
+            gate.clone(),
+        )),
+        gate,
+        fs,
+        install_dir: None,
+        compose_project: None,
+        local_key: install::write_local_key(),
+        restarts: Arc::default(),
     };
+    config.install_dir = install::detect(&config.fs, &config.docker).await;
+    if let Some(dir) = &config.install_dir {
+        tracing::info!(%dir, "hinoko installed here");
+    }
+    config.compose_project = install::compose_project(&config.docker).await;
+    if let Some(name) = &config.compose_project {
+        tracing::info!(%name, "hinoko's Compose project");
+    }
 
     let mut collector = Collector::new().context("cannot read system information")?;
     let mut backoff = Duration::from_secs(1);
@@ -74,26 +149,143 @@ async fn run(
     *backoff = Duration::from_secs(1);
     let (mut tx, mut rx) = ws.split();
 
-    let hello = collector.hello(config.name.clone());
+    let mut hello = collector.hello(config.name.clone());
+    hello.install_dir.clone_from(&config.install_dir);
+    hello.compose_project.clone_from(&config.compose_project);
+    hello.local_key.clone_from(&config.local_key);
     tracing::info!(name = %hello.name, url = %config.hub_url, "connected to hub");
     tx.send(Message::text(serde_json::to_string(&AgentMessage::Hello(
         hello,
     ))?))
     .await?;
 
+    // Everything sent to the hub goes through one channel: metrics, scan
+    // reports, replies to requests, which are answered in their own tasks, and
+    // terminal output, which each terminal's window bounds; container logs
+    // through their own, bounded.
+    let (out, mut outgoing) = mpsc::unbounded_channel::<AgentMessage>();
+    config.gate.connected(out.clone());
+    // Handled here, in the order they come: a terminal exists before its input.
+    let mut terminals = Terminals::new(config.fs.clone(), out.clone());
+    let (logs_out, mut logs_in) = mpsc::channel::<AgentMessage>(containers::LOG_QUEUE);
+    let logs = Arc::new(LogStreams::new(logs_out));
+    let watchlist = Arc::new(Watchlist::default());
+    let scanner = {
+        let (watchlist, fs, out) = (watchlist.clone(), config.fs.clone(), out.clone());
+        AbortOnDrop(tokio::spawn(async move {
+            watchlist
+                .run(&fs, |projects| {
+                    let _ = out.send(AgentMessage::Projects { projects });
+                })
+                .await;
+        }))
+    };
+
+    let restart_watch = {
+        let (docker, watch, out) = (config.docker.clone(), config.restarts.clone(), out.clone());
+        AbortOnDrop(tokio::spawn(async move {
+            containers::watch_restarts(&docker, &watch, |restarts| {
+                let _ = out.send(AgentMessage::ContainerRestarts { restarts });
+            })
+            .await;
+        }))
+    };
+
+    let _network = {
+        let (root, out) = (config.fs.root().to_path_buf(), out.clone());
+        AbortOnDrop(tokio::spawn(async move { report_network(root, out).await }))
+    };
+
+    // Applied in the order they come, one at a time: not in a task each.
+    let (proxy_requests, requests) = mpsc::unbounded_channel();
+    let _proxy = {
+        let (proxy, out) = (config.proxy.clone(), out.clone());
+        AbortOnDrop(tokio::spawn(proxy.run(requests, out)))
+    };
+
     let mut tick = tokio::time::interval(Duration::from_secs(SAMPLE_INTERVAL_SECS));
     tick.tick().await; // CPU usage needs two refreshes; skip the instant first tick.
-    loop {
+    let result = loop {
         tokio::select! {
             _ = tick.tick() => {
-                let sample = collector.sample();
-                tx.send(Message::text(serde_json::to_string(&AgentMessage::Metrics(sample))?)).await?;
+                let _ = out.send(AgentMessage::Metrics(collector.sample()));
+            }
+            Some(message) = outgoing.recv() => {
+                tx.send(Message::text(serde_json::to_string(&message)?)).await?;
+            }
+            Some(message) = logs_in.recv() => {
+                tx.send(Message::text(serde_json::to_string(&message)?)).await?;
             }
             incoming = rx.next() => match incoming {
-                Some(Ok(Message::Close(_))) | None => return Ok(()),
-                Some(Err(err)) => return Err(err.into()),
+                Some(Ok(Message::Close(_))) | None => break Ok(()),
+                Some(Err(err)) => break Err(err.into()),
+                Some(Ok(Message::Text(text))) => match serde_json::from_str::<HubMessage>(&text) {
+                    Ok(HubMessage::Watch { projects }) => watchlist.replace(projects).await,
+                    Ok(HubMessage::Request { id, request: AgentRequest::Proxy { config } }) => {
+                        let _ = proxy_requests.send((id, config));
+                    }
+                    Ok(HubMessage::Request { id, request }) => {
+                        let (fs, out, watchlist) = (config.fs.clone(), out.clone(), watchlist.clone());
+                        let (docker, logs) = (config.docker.clone(), logs.clone());
+                        tokio::spawn(async move {
+                            let reply = match request {
+                                AgentRequest::Containers => containers::list(&docker).await,
+                                AgentRequest::Container { container, action } => {
+                                    containers::act(&docker, &container, action).await
+                                }
+                                AgentRequest::FollowLogs { stream, container, tail, since } => {
+                                    logs.start(&docker, stream, &container, tail, since).await
+                                }
+                                request => projects::answer(&fs, &watchlist, &out, request).await,
+                            };
+                            let _ = out.send(AgentMessage::Reply { id, reply });
+                        });
+                    }
+                    Ok(HubMessage::Gate { id, answer }) => config.gate.answered(id, answer),
+                    Ok(HubMessage::StopLogs { stream }) => logs.stop(stream),
+                    Ok(HubMessage::TerminalOpen { session, cols, rows }) => terminals.open(session, cols, rows),
+                    Ok(HubMessage::TerminalInput { session, data }) => terminals.input(session, data),
+                    Ok(HubMessage::TerminalResize { session, cols, rows }) => terminals.resize(session, cols, rows),
+                    Ok(HubMessage::TerminalAck { session }) => terminals.ack(session),
+                    Ok(HubMessage::TerminalClose { session }) => terminals.close(session),
+                    Err(err) => tracing::warn!(%err, "invalid hub message"),
+                },
                 Some(Ok(_)) => {}
             },
         }
+    };
+    drop(scanner);
+    config.gate.disconnected();
+    // The hub is gone: so are its terminals' shells.
+    drop(terminals);
+    drop(restart_watch);
+    // The logs still followed stop (once no request still holds them).
+    drop(logs);
+    result
+}
+
+/// Sends the host's network facts now, then whenever they change.
+async fn report_network(root: PathBuf, out: mpsc::UnboundedSender<AgentMessage>) {
+    let mut last = None;
+    let mut tick = tokio::time::interval(NETWORK_EVERY);
+    loop {
+        tick.tick().await;
+        let dir = root.clone();
+        let Ok(facts) = tokio::task::spawn_blocking(move || network::collect(&dir)).await else {
+            continue;
+        };
+        if last.as_ref() != Some(&facts) {
+            let _ = out.send(AgentMessage::Network(facts.clone()));
+            last = Some(facts);
+        }
+    }
+}
+
+/// Stops a task when its connection ends.
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }

@@ -1,12 +1,14 @@
 import { useRouterState } from '@tanstack/react-router'
-import { Bell, Layers, Menu, X } from 'lucide-react'
+import { Layers, Menu, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useUsername } from '../api/auth'
+import { useWorkspaceName } from '../api/settings'
 import type { ServerSummary } from '../api/types'
 import { useFormat } from '../lib/format'
 import { useNow } from '../lib/useNow'
 import { ALL_NAV_ITEMS } from './nav'
+import { NotificationsBell } from './NotificationsBell'
 import { StatusPill } from './StatusPill'
 
 export function Topbar({
@@ -23,11 +25,13 @@ export function Topbar({
 }) {
   const { t } = useTranslation()
   const path = useRouterState({ select: (s) => s.location.pathname })
-  const section = path.replace(/^\//, '')
+  // Detail pages (`/serveurs/<id>`) belong to their section.
+  const section = path.split('/')[1] ?? ''
   const item = ALL_NAV_ITEMS.find((i) => (i.section ?? '') === section)
   const page = item ? t(`nav.${item.key}`) : t('shell.notFound')
   const scrolled = useScrolled()
   const username = useUsername()
+  const workspace = useWorkspaceName()
 
   return (
     // Sticky; transparent at the top so the particles show through, solid once the page scrolls.
@@ -45,14 +49,12 @@ export function Topbar({
         {menuOpen ? <X className="size-4" /> : <Menu className="size-4" />}
       </button>
       <Layers className="hidden size-4 text-muted sm:block" strokeWidth={1.75} />
-      <span className="hidden text-[11px] text-muted sm:inline">{t('shell.workspace')}</span>
+      <span className="hidden text-[11px] text-muted sm:inline">{workspace}</span>
       <span className="hidden px-2 text-muted sm:inline">/</span>
       <span className="min-w-0 truncate font-medium">{page}</span>
       <div className="flex-1" />
       <GlobalStatus servers={servers} failed={failed} />
-      <button type="button" aria-label={t('shell.notifications')} className="ml-2 text-muted hover:text-fg sm:ml-4">
-        <Bell className="size-4" strokeWidth={1.75} />
-      </button>
+      <NotificationsBell />
       <span className="ml-3 grid size-6 place-items-center rounded-full bg-line text-[10px]">{username[0]?.toUpperCase()}</span>
     </header>
   )

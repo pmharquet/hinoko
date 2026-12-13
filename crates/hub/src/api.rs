@@ -3,41 +3,80 @@
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
-    http::StatusCode,
+    http::{StatusCode, header},
     middleware,
     response::{IntoResponse, Response},
     routing::get,
 };
-use hinoko_protocol::{MetricPoint, MetricRange, ServerSummary, VpnStatus};
+use hinoko_protocol::{MetricPoint, MetricRange, VpnStatus};
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::{agents, auth, db, live, me, state::AppState, vpn::Vpn};
+use crate::{
+    activity, agents, auth, backups, containers, db, deployments, domains, gate, live, me, oidc,
+    projects, proxy, security, servers, settings, state::AppState, terminal, twofactor, users,
+    vpn::Vpn,
+};
 
-/// Everything but `/auth/*` and `/agent` requires a session.
+/// Everything but `/auth/*`, `/gate/authorize` and `/agent` requires a session.
 pub fn router(state: AppState) -> Router<AppState> {
     let protected = Router::new()
-        .route("/servers", get(list_servers))
-        .route("/servers/{id}", get(get_server))
         .route("/servers/{id}/metrics", get(get_metrics))
-        .route("/live", get(live::connect))
+        .route(
+            "/live",
+            get(live::connect).layer(middleware::from_fn_with_state(
+                state.clone(),
+                auth::require_same_origin,
+            )),
+        )
         .route("/vpn", get(vpn_status))
+        .route("/vpn/ca.crt", get(vpn_root))
+        .merge(activity::router())
         .merge(me::router())
+        .merge(security::router())
+        .merge(projects::router())
+        .merge(deployments::router())
+        .merge(backups::router())
+        .merge(servers::router())
+        .merge(containers::router(state.clone()))
+        .merge(domains::router())
+        .merge(proxy::router())
+        .merge(gate::router())
+        .merge(settings::router())
+        .merge(twofactor::router())
+        .merge(users::router())
+        .merge(oidc::api_router())
+        .merge(terminal::router(state.clone()))
         .route_layer(middleware::from_fn_with_state(state, auth::require_session));
     Router::new()
         .merge(protected)
         .merge(auth::router())
+        .merge(gate::public_router())
+        .merge(twofactor::auth_router())
         .route("/agent", get(agents::connect))
 }
 
-pub struct ApiError(StatusCode, String);
+/// An error answer: `{ "error": <message or code>, "detail"?: <text> }`.
+#[derive(Debug)]
+pub struct ApiError(StatusCode, String, Option<String>);
 
 impl ApiError {
     pub fn new(status: StatusCode, message: impl Into<String>) -> Self {
-        Self(status, message.into())
+        Self(status, message.into(), None)
     }
 
-    fn not_found() -> Self {
+    /// An error the web UI recognizes by its `code` (e.g. `server_offline`).
+    pub fn code(status: StatusCode, code: &'static str) -> Self {
+        Self::new(status, code)
+    }
+
+    /// Adds a free-form explanation, such as what git printed.
+    pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
+        self.2 = Some(detail.into());
+        self
+    }
+
+    pub fn not_found() -> Self {
         Self::new(StatusCode::NOT_FOUND, "not found")
     }
 
@@ -62,35 +101,44 @@ impl ApiError {
 impl From<sqlx::Error> for ApiError {
     fn from(err: sqlx::Error) -> Self {
         tracing::error!(%err, "database error");
-        Self(StatusCode::INTERNAL_SERVER_ERROR, "database error".into())
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "database error")
     }
 }
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (self.0, Json(serde_json::json!({ "error": self.1 }))).into_response()
+        let body = match self.2 {
+            Some(detail) => serde_json::json!({ "error": self.1, "detail": detail }),
+            None => serde_json::json!({ "error": self.1 }),
+        };
+        (self.0, Json(body)).into_response()
     }
-}
-
-async fn list_servers(State(state): State<AppState>) -> Result<Json<Vec<ServerSummary>>, ApiError> {
-    let servers = db::list_servers(&state.db, |id| state.is_online(id)).await?;
-    Ok(Json(
-        servers.into_iter().map(|s| state.with_tunnel(s)).collect(),
-    ))
-}
-
-async fn get_server(
-    State(state): State<AppState>,
-    Path(id): Path<Uuid>,
-) -> Result<Json<ServerSummary>, ApiError> {
-    db::get_server(&state.db, id, state.is_online(id))
-        .await?
-        .map(|s| Json(state.with_tunnel(s)))
-        .ok_or_else(ApiError::not_found)
 }
 
 async fn vpn_status(State(state): State<AppState>) -> Json<VpnStatus> {
     Json(Vpn::status(state.vpn.as_deref()))
+}
+
+/// The root certificate devices trust to open protected domains inside the
+/// tunnel (see `vpn::ca`), to install: made on first use.
+async fn vpn_root(State(state): State<AppState>) -> Result<Response, ApiError> {
+    if state.vpn.is_none() {
+        return Err(ApiError::not_found());
+    }
+    let root = crate::vpn::ca::root(&state.db)
+        .await
+        .map_err(ApiError::internal)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/x-x509-ca-cert"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"hinoko-tunnel.crt\"",
+            ),
+        ],
+        root.certificate,
+    )
+        .into_response())
 }
 
 #[derive(Deserialize)]
@@ -146,6 +194,28 @@ mod tests {
             "/api/vpn",
             "/api/me",
             "/api/me/sessions",
+            "/api/projects",
+            "/api/projects/00000000-0000-4000-8000-000000000001",
+            "/api/projects/00000000-0000-4000-8000-000000000001/commits",
+            "/api/servers/00000000-0000-4000-8000-000000000001/files",
+            "/api/servers/pending",
+            "/api/projects/00000000-0000-4000-8000-000000000001/refs",
+            "/api/projects/00000000-0000-4000-8000-000000000001/deployments",
+            "/api/deployments/00000000-0000-4000-8000-000000000001/log",
+            "/api/deployments",
+            "/api/backups",
+            "/api/backups/schedules",
+            "/api/servers/00000000-0000-4000-8000-000000000001/containers",
+            "/api/servers/00000000-0000-4000-8000-000000000001/containers/web/logs",
+            "/api/projects/00000000-0000-4000-8000-000000000001/containers",
+            "/api/domains",
+            "/api/network",
+            "/api/settings",
+            "/api/settings/about",
+            "/api/users",
+            "/api/servers/00000000-0000-4000-8000-000000000001/terminal",
+            "/api/servers/00000000-0000-4000-8000-000000000001/proxy",
+            "/api/projects/00000000-0000-4000-8000-000000000001/gate",
         ] {
             assert_eq!(
                 status_of("GET", uri).await,
@@ -165,6 +235,99 @@ mod tests {
             (
                 "DELETE",
                 "/api/me/sessions/00000000-0000-4000-8000-000000000001",
+            ),
+            ("POST", "/api/projects"),
+            ("POST", "/api/projects/clone"),
+            (
+                "DELETE",
+                "/api/projects/00000000-0000-4000-8000-000000000001",
+            ),
+            (
+                "PATCH",
+                "/api/projects/00000000-0000-4000-8000-000000000001",
+            ),
+            (
+                "PUT",
+                "/api/projects/00000000-0000-4000-8000-000000000001/track",
+            ),
+            (
+                "POST",
+                "/api/projects/00000000-0000-4000-8000-000000000001/fetch",
+            ),
+            (
+                "POST",
+                "/api/projects/00000000-0000-4000-8000-000000000001/deploy",
+            ),
+            (
+                "PUT",
+                "/api/projects/00000000-0000-4000-8000-000000000001/commands",
+            ),
+            (
+                "POST",
+                "/api/projects/00000000-0000-4000-8000-000000000001/checkout",
+            ),
+            (
+                "POST",
+                "/api/projects/00000000-0000-4000-8000-000000000001/backups",
+            ),
+            (
+                "PUT",
+                "/api/projects/00000000-0000-4000-8000-000000000001/backup-schedule",
+            ),
+            (
+                "DELETE",
+                "/api/backups/00000000-0000-4000-8000-000000000001",
+            ),
+            (
+                "POST",
+                "/api/backups/00000000-0000-4000-8000-000000000001/restore",
+            ),
+            (
+                "POST",
+                "/api/projects/00000000-0000-4000-8000-000000000001/domains",
+            ),
+            (
+                "DELETE",
+                "/api/domains/00000000-0000-4000-8000-000000000001",
+            ),
+            (
+                "PUT",
+                "/api/domains/00000000-0000-4000-8000-000000000001/primary",
+            ),
+            (
+                "POST",
+                "/api/domains/00000000-0000-4000-8000-000000000001/check",
+            ),
+            ("PATCH", "/api/settings"),
+            ("POST", "/api/users"),
+            ("DELETE", "/api/users/00000000-0000-4000-8000-000000000001"),
+            ("POST", "/api/servers"),
+            ("PATCH", "/api/servers/00000000-0000-4000-8000-000000000001"),
+            (
+                "DELETE",
+                "/api/servers/00000000-0000-4000-8000-000000000001",
+            ),
+            (
+                "POST",
+                "/api/servers/00000000-0000-4000-8000-000000000001/token",
+            ),
+            ("POST", "/api/servers/pending/web"),
+            ("DELETE", "/api/servers/pending/web"),
+            (
+                "POST",
+                "/api/servers/00000000-0000-4000-8000-000000000001/containers/web/restart",
+            ),
+            (
+                "POST",
+                "/api/projects/00000000-0000-4000-8000-000000000001/restart",
+            ),
+            (
+                "PUT",
+                "/api/servers/00000000-0000-4000-8000-000000000001/proxy",
+            ),
+            (
+                "PUT",
+                "/api/projects/00000000-0000-4000-8000-000000000001/gate",
             ),
         ] {
             assert_eq!(

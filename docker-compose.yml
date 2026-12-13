@@ -28,7 +28,13 @@ services:
       DATABASE_URL: postgres://hinoko:${POSTGRES_PASSWORD:-hinoko}@db:5432/hinoko
       HINOKO_SECURE_COOKIE: ${HINOKO_SECURE_COOKIE:-false}
       HINOKO_TRUST_PROXY: ${HINOKO_TRUST_PROXY:-false}
+      HINOKO_PUBLIC_URL: ${HINOKO_PUBLIC_URL:-}
+      # Written by the agent below: the hub knows it runs next to it, and only
+      # its hinoko install becomes the built-in project.
+      HINOKO_LOCAL_KEY_FILE: /run/hinoko-local/key
       RUST_LOG: ${RUST_LOG:-info}
+    volumes:
+      - local:/run/hinoko-local:ro
     ports:
       - "${HINOKO_PORT:-8080}:8080"
     depends_on:
@@ -46,11 +52,20 @@ services:
       # Issued by `docker compose run --rm hub token create local` (see README, "Quick start").
       HINOKO_AGENT_TOKEN: ${HINOKO_AGENT_TOKEN:-}
       HINOKO_SERVER_NAME: ${HINOKO_SERVER_NAME:-local}
+      HINOKO_HOST_ROOT: /host
+      HINOKO_LOCAL_KEY_FILE: /run/hinoko-local/key
       RUST_LOG: ${RUST_LOG:-info}
     # See the host's processes and uptime rather than the container's.
     pid: host
+    # The host's files, for projects: browsing folders, reading and cloning
+    # git repositories (see docs/production.md, "Projects").
+    volumes:
+      - /:/host
+      - local:/run/hinoko-local
     depends_on:
       - hub
 
 volumes:
   db:
+  # Shared by the hub and its own agent only (see HINOKO_LOCAL_KEY_FILE).
+  local:

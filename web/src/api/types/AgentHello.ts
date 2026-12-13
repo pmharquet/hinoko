@@ -7,4 +7,32 @@ export type AgentHello = {
 /**
  * Stable, human-chosen server name (unique per hub).
  */
-name: string, hostname: string, os: string, ip: string | null, cpu_cores: number, memory_total: number, disk_total: number, agent_version: string, };
+name: string, hostname: string, os: string, ip: string | null, cpu_cores: number, memory_total: number, disk_total: number, agent_version: string, 
+/**
+ * The hinoko checkout on this server, when the agent runs from it: the
+ * hub follows it as the built-in hinoko project.
+ */
+install_dir: string | null, 
+/**
+ * The Compose project this agent's own container belongs to: the
+ * containers of that project are the built-in project's, wherever
+ * Compose ran from. Counts like `install_dir`.
+ */
+compose_project: string | null, 
+/**
+ * The key this agent wrote in the volume it shares with its hub: when the
+ * hub reads the same one there, the agent runs next to it, and only then
+ * does `install_dir` count.
+ */
+local_key: string | null, 
+/**
+ * The agent puts hinoko's sign-in in front of protected routes
+ * (`ProxyRoute::gate`): a hub sends them only to an agent that says so,
+ * since an older one would serve them to anyone.
+ */
+gate: boolean, 
+/**
+ * The agent serves protected routes inside the hub's tunnel
+ * (`RouteGate::tunnel`): an older one keeps them closed.
+ */
+tunnel: boolean, };

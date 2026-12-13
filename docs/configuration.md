@@ -13,9 +13,14 @@ Set them in `.env` (see `.env.example`); Docker Compose passes them to the conta
 | `HINOKO_WEB_DIR` | hub | `web/dist` |
 | `HINOKO_SECURE_COOKIE` | hub | `false`; `true` behind HTTPS so the session cookie is `Secure` |
 | `HINOKO_TRUST_PROXY` | hub | `false`; `true` when a reverse proxy is the only way to reach the hub: the client address (used to limit failed sign-ins) is then the last `X-Forwarded-For` entry. Never with a hub reachable directly, where anyone could send that header |
+| `HINOKO_PUBLIC_URL` | hub | none; the hub's public base URL, as browsers and apps reach it: `https://hinoko.example.com` (scheme, host and optional port, no path or trailing slash). Visitors of [protected domains](production.md#protected-domains) sign in there (in VPN-only mode, on the hub's tunnel address instead), and other apps [sign in with hinoko](oidc.md) through it: without it, neither can be turned on |
 | `HINOKO_HUB_URL` | agent | required, e.g. `wss://hinoko.example.com/api/agent` |
 | `HINOKO_AGENT_TOKEN` | agent | required, the server's own token |
 | `HINOKO_SERVER_NAME` | agent | informational (the token names the server) |
+| `HINOKO_HOST_ROOT` | agent | `/`; where the server's root is mounted in the agent's container (`/host` in the compose files), for projects and the file browser |
+| `HINOKO_BACKUP_DIR` | agent | `/var/backups/hinoko`; the folder of the server, outside every project, where [project backups](production.md#backups) are written |
+| `HINOKO_DOCKER_SOCKET` | agent | the Docker socket of the mounted root (`/var/run/docker.sock`, else `/run/docker.sock`); the path of another one, for containers and logs |
+| `HINOKO_PROXY_IMAGE` | agent | `caddy:2.11.9`; the Caddy image of the server's [reverse proxy](production.md#reverse-proxy) (a mirror, another version) |
 | `RUST_LOG` | hub, agent | `info` |
 
 VPN mode ([details](vpn.md)):
@@ -26,7 +31,7 @@ VPN mode ([details](vpn.md)):
 | `HINOKO_VPN_ENDPOINT` | hub CLI | public `host:port` written into peer configs |
 | `HINOKO_VPN_LISTEN_PORT` | hub | `51820` (UDP) |
 | `HINOKO_VPN_ADDRESS` | hub | `10.73.0.1/24`, the hub's tunnel address and the peers' subnet |
-| `HINOKO_VPN_ONLY` | hub | `false`; `true` closes connections from outside the tunnel without answering |
+| `HINOKO_VPN_ONLY` | hub | `false`; `true` closes connections from outside the tunnel without answering, and opens [protected domains](vpn.md#protected-domains-in-the-tunnel) inside it alone |
 | `HINOKO_VPN_ALLOW` | hub | extra CIDRs let through in VPN-only mode, comma-separated |
 | `HINOKO_VPN_LOCAL_SUBNET` | `docker-compose.vpn.yml` | `10.199.73.0/29`, network between the hub and the bundled agent |
 
@@ -37,6 +42,8 @@ Run the hub's commands through Compose: `docker compose run --rm hub <command>`.
 ### Tokens
 
 Each server has its own token, and the token, not the name the agent reports, identifies the server.
+
+The **Servers** page of the UI issues, renews and removes tokens too; these commands are for a shell on the hub's machine.
 
 | Command | Effect |
 | --- | --- |
@@ -49,10 +56,19 @@ In VPN mode, `create` and `rotate` also print the server's WireGuard config, and
 
 A server that existed before tokens keeps its history: create a token with the same name and give it to its agent.
 
-### VPN peers
+### Accounts
+
+| Command | Effect |
+| --- | --- |
+| `user reset-2fa <username>` | turn off that account's [two-factor authentication](production.md#two-factor-authentication) (secret, recovery codes and pending sign-ins); it signs in with its password alone and can set it up again |
+
+For when nobody can sign in. As long as one account can, the **Settings** page does the same (**Reset 2FA**, with your own password). The reset is recorded in the activity journal.
+
+### VPN
 
 | Command | Effect |
 | --- | --- |
 | `vpn peer add <name>` | add a device, print its WireGuard config once (alone on stdout) |
 | `vpn peer remove <name>` | remove a device; its tunnel stops within seconds |
 | `vpn peer list` | every peer, servers included, with its address |
+| `vpn ca` | print the root certificate devices trust to open [protected domains inside the tunnel](vpn.md#certificates) (alone on stdout) |

@@ -1,0 +1,1756 @@
+//! The reverse proxy hinoko runs on this server: `hinoko-proxy`, a Caddy
+//! container created through Docker's API, configured by the hub.
+//!
+//! The container shares the server's network (it listens on its ports 80 and
+//! 443), runs with a read-only root file system, no capability but binding
+//! those ports, and sees nothing of the server but its own folder,
+//! `/var/lib/hinoko/proxy` (certificates, its last configuration). Caddy's
+//! admin API listens only on a unix socket in that folder (`admin/`, mode
+//! 0600): the agent reaches it through the server's mounted root and loads
+//! the whole configuration at once (`POST /load`). Caddy saves the last one
+//! it loaded and resumes it when the server restarts, without the agent.
+//!
+//! Each name routed gets its certificate from Caddy's default ACME issuers
+//! (Let's Encrypt), no account email; a name under a wildcard gets its own when first asked for
+//! (on-demand), once Caddy's own loopback endpoint says it is declared.
+//! Requests for any other name get no answer, and no response says what
+//! answered (no `Server` header).
+//!
+//! A protected route (`ProxyRoute::gate`) asks the agent's sign-in gate
+//! (`gate`, on a socket in that folder) about each request but those of its
+//! open paths, and passes the user on in `X-Hinoko-User`, which no visitor
+//! can send. A closed one is treated as a name not routed: no certificate,
+//! no answer; unless it is served inside the hub's tunnel (`ProxyConfig::tunnel`):
+//! then it is served, with the hub's certificate, to the connections the hub
+//! relays alone. Those come with a PROXY protocol header saying who the
+//! visitor is, read only from the hub's address; anyone else asking for that
+//! name gets no certificate, and no answer.
+
+use std::{
+    path::Path,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
+};
+
+use hinoko_protocol::{
+    AgentError, AgentMessage, AgentReply, ContainerState, GATE_CALLBACK, GATE_COOKIE,
+    GATE_USER_HEADER, PortHolder, ProxyConfig, ProxyError, ProxyRoute, ProxyState, ProxyStatus,
+    ProxyTunnel, RouteGate, TransportProtocol,
+};
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
+
+use crate::{
+    docker::{Details, Docker, Mount},
+    files::{Failure, HostFs},
+    gate::{self, Gate},
+    install,
+};
+
+/// The container's name.
+pub const NAME: &str = "hinoko-proxy";
+/// The label telling hinoko's own proxy container from another of that name.
+const ROLE_LABEL: &str = "hinoko.role";
+const ROLE: &str = "proxy";
+/// The image run unless `HINOKO_PROXY_IMAGE` says otherwise.
+pub const DEFAULT_IMAGE: &str = "caddy:2.11.9";
+/// The proxy's folder, relative to the server's root.
+const DATA_DIR: &str = "var/lib/hinoko/proxy";
+/// Where that folder is in the container.
+const MOUNTED_AT: &str = "/hinoko";
+/// Caddy's admin socket, relative to that folder.
+const ADMIN_SOCKET: &str = "admin/caddy.sock";
+/// The tag of the certificates of names served inside the hub's tunnel.
+const TUNNEL_TAG: &str = "hinoko-tunnel";
+/// A tag no certificate has: what visitors outside the tunnel get for them.
+const NO_CERTIFICATE_TAG: &str = "hinoko-none";
+/// The ports it listens on.
+pub const PORTS: Ports = Ports {
+    http: 80,
+    https: 443,
+    permission: 20190,
+};
+/// Longest wait for the image to be pulled.
+const PULL_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+/// Longest wait for a new container's admin socket.
+const START_TIMEOUT: Duration = Duration::from_secs(20);
+/// Longest wait for Caddy to load a configuration (it may stop old servers
+/// gracefully first).
+const LOAD_TIMEOUT: Duration = Duration::from_secs(60);
+/// Interval between two looks at a container that should run.
+const WATCH_EVERY: Duration = Duration::from_secs(30);
+/// Lines of a stopped container's output told.
+const OUTPUT_LINES: u32 = 20;
+
+/// The ports of the proxy: `PORTS`, others in tests.
+#[derive(Debug, Clone, Copy)]
+pub struct Ports {
+    pub http: u16,
+    pub https: u16,
+    /// Loopback only: Caddy asks it whether a name under a wildcard is
+    /// declared before getting it a certificate.
+    pub permission: u16,
+}
+
+/// The proxy, across the connections to the hub.
+pub struct Proxy {
+    docker: Docker,
+    fs: HostFs,
+    image: String,
+    /// Orders what is said of the proxy: the higher, the newer.
+    seq: AtomicU64,
+    /// What the hub last asked for.
+    wanted: Mutex<Option<ProxyConfig>>,
+    /// What was last said.
+    last: Mutex<Option<ProxyStatus>>,
+    /// One change, or look, at a time.
+    busy: tokio::sync::Mutex<()>,
+    /// The sign-in gate of protected routes.
+    gate: Arc<Gate>,
+}
+
+impl Proxy {
+    pub fn new(docker: Docker, fs: HostFs, gate: Arc<Gate>) -> Self {
+        let image = std::env::var("HINOKO_PROXY_IMAGE")
+            .ok()
+            .map(|i| i.trim().to_owned())
+            .filter(|i| !i.is_empty())
+            .unwrap_or_else(|| DEFAULT_IMAGE.to_owned());
+        Self {
+            docker,
+            fs,
+            image,
+            seq: AtomicU64::new(0),
+            wanted: Mutex::new(None),
+            last: Mutex::new(None),
+            busy: tokio::sync::Mutex::new(()),
+            gate,
+        }
+    }
+
+    /// Applies the hub's requests in the order they come, each answered once
+    /// applied; requests that pile up meanwhile are applied as one, the last.
+    /// Also looks at the container while it should run, and tells the hub
+    /// when it stops or comes back. For one connection.
+    pub async fn run(
+        self: Arc<Self>,
+        mut requests: mpsc::UnboundedReceiver<(u64, ProxyConfig)>,
+        out: mpsc::UnboundedSender<AgentMessage>,
+    ) {
+        let mut tick = tokio::time::interval(WATCH_EVERY);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        tick.tick().await;
+        loop {
+            tokio::select! {
+                Some((id, config)) = requests.recv() => {
+                    let mut ids = vec![id];
+                    let mut config = config;
+                    while let Ok((id, next)) = requests.try_recv() {
+                        ids.push(id);
+                        config = next;
+                    }
+                    let (seq, status) = self.apply(config).await;
+                    for id in ids {
+                        let reply = AgentReply::Proxy { seq, status: status.clone() };
+                        let _ = out.send(AgentMessage::Reply { id, reply });
+                    }
+                }
+                _ = tick.tick() => {
+                    if let Some((seq, status)) = self.watch().await {
+                        let _ = out.send(AgentMessage::ProxyStatus { seq, status });
+                    }
+                }
+                else => return,
+            }
+        }
+    }
+
+    /// Makes the proxy what `config` says: how it is then.
+    async fn apply(&self, config: ProxyConfig) -> (u64, ProxyStatus) {
+        let _busy = self.busy.lock().await;
+        *self.wanted.lock().expect("proxy lock poisoned") = Some(config.clone());
+        self.gate.set_entry(config.gate_url.clone());
+        let status = self.make(&config).await;
+        if let Some(error) = &status.error {
+            tracing::warn!(?error, "reverse proxy");
+        }
+        self.said(status)
+    }
+
+    /// Looks at a container that should run: how it is, when that changed.
+    async fn watch(&self) -> Option<(u64, ProxyStatus)> {
+        let _busy = self.busy.lock().await;
+        let wanted = self.wanted.lock().expect("proxy lock poisoned").clone();
+        let wanted = wanted.filter(|w| w.enabled)?;
+        let last = self.last.lock().expect("proxy lock poisoned").clone();
+        let status = match self.docker.details(NAME).await {
+            Err(failure) => failed(docker_error(failure)),
+            // Removed behind hinoko's back while it ran: it comes back.
+            Ok(None)
+                if last
+                    .as_ref()
+                    .is_some_and(|l| l.state == ProxyState::Running) =>
+            {
+                self.make(&wanted).await
+            }
+            // It failed to start: the hub retries when asked.
+            Ok(None) => return None,
+            Ok(Some(container)) if !is_ours(&container) => failed(ProxyError::NameTaken),
+            Ok(Some(container)) if container.state == ContainerState::Running => {
+                match &last {
+                    // Still the change it refused, if any.
+                    Some(last) if last.state == ProxyState::Running => last.clone(),
+                    _ => running(&container, None),
+                }
+            }
+            Ok(Some(container)) => self.stopped(&container).await,
+        };
+        let changed = last.as_ref() != Some(&status);
+        let said = self.said(status);
+        changed.then_some(said)
+    }
+
+    /// Numbers a status and keeps it as the last one said.
+    fn said(&self, status: ProxyStatus) -> (u64, ProxyStatus) {
+        let seq = self.seq.fetch_add(1, Ordering::Relaxed) + 1;
+        *self.last.lock().expect("proxy lock poisoned") = Some(status.clone());
+        (seq, status)
+    }
+
+    async fn make(&self, config: &ProxyConfig) -> ProxyStatus {
+        if self.docker.ping().await.is_err() {
+            return unavailable(ProxyError::NoDocker);
+        }
+        let mount = match self.data_mount().await {
+            Ok(mount) => mount,
+            Err(error) => return unavailable(error),
+        };
+        let existing = match self.docker.details(NAME).await {
+            Ok(existing) => existing,
+            Err(failure) => return failed(docker_error(failure)),
+        };
+        if !config.enabled {
+            return match existing.filter(is_ours) {
+                Some(container) => match self.docker.remove(&container.id).await {
+                    Ok(()) => stopped(),
+                    Err(failure) => failed(docker_error(failure)),
+                },
+                None => stopped(),
+            };
+        }
+        let tunnel = config.tunnel.as_ref();
+        let gated = config
+            .routes
+            .iter()
+            .any(|r| r.gate.is_some() && (!is_closed(r) || is_relayed(r, tunnel)));
+        if gated {
+            let dir = self.fs.root().join(DATA_DIR);
+            if let Err(err) = self.gate.listen(&dir) {
+                return failed(ProxyError::Docker {
+                    message: format!("{}: {err}", dir.join(gate::SOCKET).display()),
+                });
+            }
+        }
+        let caddy = caddy_config(&config.routes, tunnel, &PORTS);
+        match existing {
+            Some(container) if !is_ours(&container) => failed(ProxyError::NameTaken),
+            Some(container)
+                if container.state == ContainerState::Running && container.image == self.image =>
+            {
+                match self.load(&caddy).await {
+                    Ok(()) => running(&container, None),
+                    // It keeps the routes it had.
+                    Err(Load::Refused(message)) => {
+                        running(&container, Some(ProxyError::Caddy { message }))
+                    }
+                    // Not answering: it starts over.
+                    Err(Load::Unreachable(err)) => {
+                        tracing::warn!(%err, "the reverse proxy does not answer");
+                        self.create(&caddy, &mount, Some(container)).await
+                    }
+                }
+            }
+            other => self.create(&caddy, &mount, other).await,
+        }
+    }
+
+    /// Replaces the container, if any, with a new one loaded with `caddy`.
+    async fn create(&self, caddy: &Value, mount: &DataMount, old: Option<Details>) -> ProxyStatus {
+        if let Some(old) = old
+            && let Err(failure) = self.docker.remove(&old.id).await
+        {
+            return failed(docker_error(failure));
+        }
+        match self.ports_taken().await {
+            Ok(holders) if holders.is_empty() => {}
+            Ok(holders) => return failed(ProxyError::PortsTaken { holders }),
+            Err(failure) => return failed(docker_error(failure)),
+        }
+        let dir = self.fs.root().join(DATA_DIR);
+        if let Err(err) = prepare(&dir) {
+            return failed(ProxyError::Docker {
+                message: format!("{}: {err}", dir.display()),
+            });
+        }
+        match self.docker.has_image(&self.image).await {
+            Ok(true) => {}
+            Ok(false) => {
+                tracing::info!(image = %self.image, "pulling the reverse proxy's image");
+                if let Err(failure) = self.docker.pull(&self.image, PULL_TIMEOUT).await {
+                    return failed(docker_error(failure));
+                }
+            }
+            Err(failure) => return failed(docker_error(failure)),
+        }
+        let spec = container_spec(&self.image, mount);
+        let id = match self.docker.create(NAME, &spec).await {
+            Ok(id) => id,
+            Err(failure) => return failed(docker_error(failure)),
+        };
+        if let Err(failure) = self.docker.start(&id).await {
+            let _ = self.docker.remove(&id).await;
+            return failed(docker_error(failure));
+        }
+        let socket = dir.join(ADMIN_SOCKET);
+        if !wait_for(&socket).await {
+            let output = self.output(&id).await;
+            let _ = self.docker.remove(&id).await;
+            return failed(ProxyError::Exited { output });
+        }
+        restrict(&socket);
+        let error = match self.load(caddy).await {
+            Ok(()) => None,
+            Err(Load::Refused(message)) => Some(ProxyError::Caddy { message }),
+            Err(Load::Unreachable(err)) => {
+                tracing::warn!(%err, "the new reverse proxy does not answer");
+                Some(ProxyError::Exited {
+                    output: self.output(&id).await,
+                })
+            }
+        };
+        if let Some(error) = error {
+            // A new proxy that refuses its routes would serve nothing.
+            let _ = self.docker.remove(&id).await;
+            return failed(error);
+        }
+        tracing::info!(image = %self.image, "reverse proxy started");
+        match self.docker.details(&id).await {
+            Ok(Some(container)) => running(&container, None),
+            _ => ProxyStatus {
+                state: ProxyState::Running,
+                error: None,
+                image: Some(self.image.clone()),
+            },
+        }
+    }
+
+    /// An existing container that does not run: why.
+    async fn stopped(&self, container: &Details) -> ProxyStatus {
+        ProxyStatus {
+            state: ProxyState::Failed,
+            error: Some(ProxyError::Exited {
+                output: self.output(&container.id).await,
+            }),
+            image: Some(container.image.clone()),
+        }
+    }
+
+    /// The container's last lines of output.
+    async fn output(&self, id: &str) -> String {
+        match self.docker.tail(id, OUTPUT_LINES).await {
+            Ok(lines) => lines
+                .into_iter()
+                .map(|l| l.text)
+                .collect::<Vec<_>>()
+                .join("\n"),
+            Err(failure) => failure.message,
+        }
+    }
+
+    /// Loads the whole configuration through the admin socket.
+    async fn load(&self, caddy: &Value) -> Result<(), Load> {
+        let socket = self.fs.root().join(DATA_DIR).join(ADMIN_SOCKET);
+        admin::post(&socket, "/load", caddy, LOAD_TIMEOUT).await
+    }
+
+    /// Where the proxy's folder is on the Docker host, to mount it.
+    async fn data_mount(&self) -> Result<DataMount, ProxyError> {
+        let data = self.fs.root().join(DATA_DIR);
+        let own = match install::own_id() {
+            Some(id) => self.docker.details(&id).await.ok().flatten(),
+            None => None,
+        };
+        match own {
+            Some(container) => mount_for(&data, &container.mounts).ok_or(ProxyError::NoHostRoot),
+            // Not in a container, or not one Docker knows: the server's own
+            // folder, unless the agent sees only its own files.
+            None if self.fs.root() == Path::new("/") && Path::new("/.dockerenv").exists() => {
+                Err(ProxyError::NoHostRoot)
+            }
+            None => Ok(DataMount::Bind(format!("/{DATA_DIR}"))),
+        }
+    }
+
+    /// What listens on the server's ports 80 and 443 (TCP).
+    async fn ports_taken(&self) -> Result<Vec<PortHolder>, Failure> {
+        let root = self.fs.root().to_path_buf();
+        let facts = tokio::task::spawn_blocking(move || crate::network::collect(&root))
+            .await
+            .unwrap_or_default();
+        let wanted = [PORTS.http, PORTS.https];
+        let taken: Vec<_> = facts
+            .listening
+            .into_iter()
+            .filter(|l| l.protocol == TransportProtocol::Tcp && wanted.contains(&l.port))
+            .collect();
+        if taken.is_empty() {
+            return Ok(Vec::new());
+        }
+        let containers = self.docker.list().await.unwrap_or_default();
+        let mut holders: Vec<PortHolder> = Vec::new();
+        for listener in taken {
+            let container = containers
+                .iter()
+                .find(|c| {
+                    c.ports
+                        .iter()
+                        .any(|p| p.public == Some(listener.port) && p.protocol == "tcp")
+                })
+                .or_else(|| {
+                    let id = listener
+                        .pid
+                        .and_then(|pid| container_of(self.fs.root(), pid))?;
+                    containers.iter().find(|c| c.id.starts_with(&id))
+                })
+                .map(|c| c.name.clone());
+            let holder = PortHolder {
+                port: listener.port,
+                container,
+                process: listener.process,
+                pid: listener.pid,
+            };
+            if !holders.contains(&holder) {
+                holders.push(holder);
+            }
+        }
+        holders.sort_by_key(|h| h.port);
+        Ok(holders)
+    }
+}
+
+/// How the proxy's folder is mounted into its container.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum DataMount {
+    /// A folder of the Docker host.
+    Bind(String),
+    /// A folder of a volume (the agent's root is a volume, in development).
+    Volume { name: String, subpath: String },
+}
+
+/// How `data`, a path of the agent, is mounted from the Docker host, given
+/// the agent's own mounts: through the one that holds it closest.
+fn mount_for(data: &Path, mounts: &[Mount]) -> Option<DataMount> {
+    let (mount, rest) = mounts
+        .iter()
+        .filter(|m| m.kind == "bind" || m.kind == "volume")
+        .filter_map(|m| Some((m, data.strip_prefix(&m.destination).ok()?)))
+        .max_by_key(|(m, _)| m.destination.len())?;
+    let rest: Vec<String> = rest
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    if mount.kind == "volume" {
+        return Some(DataMount::Volume {
+            name: mount.name.clone()?,
+            subpath: rest.join("/"),
+        });
+    }
+    let source = mount.source.trim_end_matches('/');
+    Some(DataMount::Bind(format!("{source}/{}", rest.join("/"))))
+}
+
+fn is_ours(container: &Details) -> bool {
+    container.labels.get(ROLE_LABEL).map(String::as_str) == Some(ROLE)
+}
+
+fn stopped() -> ProxyStatus {
+    ProxyStatus {
+        state: ProxyState::Stopped,
+        error: None,
+        image: None,
+    }
+}
+
+fn unavailable(error: ProxyError) -> ProxyStatus {
+    ProxyStatus {
+        state: ProxyState::Unavailable,
+        error: Some(error),
+        image: None,
+    }
+}
+
+fn failed(error: ProxyError) -> ProxyStatus {
+    ProxyStatus {
+        state: ProxyState::Failed,
+        error: Some(error),
+        image: None,
+    }
+}
+
+fn running(container: &Details, error: Option<ProxyError>) -> ProxyStatus {
+    ProxyStatus {
+        state: ProxyState::Running,
+        error,
+        image: Some(container.image.clone()),
+    }
+}
+
+fn docker_error(failure: Failure) -> ProxyError {
+    match failure.code {
+        AgentError::NoDocker => ProxyError::NoDocker,
+        _ => ProxyError::Docker {
+            message: failure.message,
+        },
+    }
+}
+
+/// What `docker create` gets: see the module's comment.
+fn container_spec(image: &str, mount: &DataMount) -> Value {
+    let mount = match mount {
+        DataMount::Bind(source) => json!({
+            "Type": "bind",
+            "Source": source,
+            "Target": MOUNTED_AT,
+        }),
+        DataMount::Volume { name, subpath } => json!({
+            "Type": "volume",
+            "Source": name,
+            "Target": MOUNTED_AT,
+            "VolumeOptions": { "Subpath": subpath },
+        }),
+    };
+    json!({
+        "Image": image,
+        "Cmd": ["caddy", "run", "--resume", "--config", format!("{MOUNTED_AT}/config/bootstrap.json")],
+        "Env": [
+            format!("XDG_DATA_HOME={MOUNTED_AT}/data"),
+            format!("XDG_CONFIG_HOME={MOUNTED_AT}/config"),
+        ],
+        "Labels": { ROLE_LABEL: ROLE },
+        "HostConfig": {
+            "NetworkMode": "host",
+            "RestartPolicy": { "Name": "unless-stopped" },
+            "SecurityOpt": ["no-new-privileges:true"],
+            "CapDrop": ["ALL"],
+            "CapAdd": ["NET_BIND_SERVICE"],
+            "ReadonlyRootfs": true,
+            "Mounts": [mount],
+        },
+    })
+}
+
+/// Caddy's admin endpoint: the unix socket, readable by root alone. Every
+/// configuration repeats it, or Caddy would go back to `localhost:2019`.
+fn admin_listen() -> String {
+    format!("unix/{MOUNTED_AT}/{ADMIN_SOCKET}|0600")
+}
+
+/// Prepares the proxy's folder for a new container: its subfolders, and the
+/// configuration it starts from (the admin endpoint alone). What the previous
+/// one left that could stop it from starting goes: its socket, and the last
+/// configuration it saved (the routes are loaded right after).
+fn prepare(dir: &Path) -> std::io::Result<()> {
+    for sub in ["data", "config", "admin", "gate"] {
+        let path = dir.join(sub);
+        std::fs::create_dir_all(&path)?;
+        restrict(&path);
+    }
+    restrict(dir);
+    let bootstrap = json!({ "admin": { "listen": admin_listen() } });
+    std::fs::write(dir.join("config/bootstrap.json"), bootstrap.to_string())?;
+    for stale in [ADMIN_SOCKET, "config/caddy/autosave.json"] {
+        match std::fs::remove_file(dir.join(stale)) {
+            Err(err) if err.kind() != std::io::ErrorKind::NotFound => return Err(err),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Makes a file or folder of the proxy's readable by its owner alone.
+#[cfg(unix)]
+pub(crate) fn restrict(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let Ok(meta) = std::fs::metadata(path) else {
+        return;
+    };
+    let mode = meta.permissions().mode();
+    if mode & 0o077 != 0 {
+        let wanted = if meta.is_dir() { 0o700 } else { 0o600 };
+        if let Err(err) = std::fs::set_permissions(path, std::fs::Permissions::from_mode(wanted)) {
+            tracing::warn!(path = %path.display(), %err, "cannot restrict access");
+        }
+    }
+}
+
+#[cfg(not(unix))]
+pub(crate) fn restrict(_path: &Path) {}
+
+/// Waits for Caddy's admin socket to answer.
+async fn wait_for(socket: &Path) -> bool {
+    let deadline = tokio::time::Instant::now() + START_TIMEOUT;
+    while tokio::time::Instant::now() < deadline {
+        if admin::get(socket, "/config/").await.is_ok() {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    false
+}
+
+/// The container a process runs in, from its cgroup: its id, or a prefix.
+#[cfg(target_os = "linux")]
+fn container_of(root: &Path, pid: u32) -> Option<String> {
+    let candidates = [root.join("proc"), std::path::PathBuf::from("/proc")];
+    let cgroup = candidates
+        .iter()
+        .find_map(|p| std::fs::read_to_string(p.join(pid.to_string()).join("cgroup")).ok())?;
+    container_in_cgroup(&cgroup)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn container_of(_root: &Path, _pid: u32) -> Option<String> {
+    None
+}
+
+/// The 64-hex container id in a `/proc/<pid>/cgroup`, if any
+/// (`0::/system.slice/docker-<id>.scope`, `…/docker/<id>`).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn container_in_cgroup(cgroup: &str) -> Option<String> {
+    cgroup
+        .split(|c: char| !c.is_ascii_hexdigit())
+        .find(|part| part.len() == 64)
+        .map(str::to_owned)
+}
+
+/// Why a configuration was not loaded.
+#[derive(Debug)]
+#[cfg_attr(not(unix), allow(dead_code))]
+enum Load {
+    /// Caddy refused it: what it said.
+    Refused(String),
+    /// Caddy did not answer.
+    Unreachable(String),
+}
+
+/// Caddy's configuration: see the module's comment. `routes` come in the
+/// order they are matched, exact names first.
+pub fn caddy_config(routes: &[ProxyRoute], tunnel: Option<&ProxyTunnel>, ports: &Ports) -> Value {
+    let (all_exact, all_wildcards): (Vec<&ProxyRoute>, Vec<&ProxyRoute>) =
+        routes.iter().partition(|r| !r.hostname.starts_with("*."));
+    // Closed routes are names not routed, but for a name they would cover.
+    let (closed, exact): (Vec<&ProxyRoute>, Vec<&ProxyRoute>) =
+        all_exact.iter().partition(|r| is_closed(r));
+    let (closed_wildcards, wildcards): (Vec<&ProxyRoute>, Vec<&ProxyRoute>) =
+        all_wildcards.iter().partition(|r| is_closed(r));
+    let hosts: Vec<&str> = exact
+        .iter()
+        .chain(&wildcards)
+        .map(|r| r.hostname.as_str())
+        .collect();
+
+    // No answer at all, not even an error page, for a name not routed.
+    let abort_handler = json!({ "handler": "static_response", "abort": true });
+    let abort = json!({ "handle": [abort_handler] });
+    let hide = |deferred: bool| {
+        json!({
+            "handler": "headers",
+            "response": { "delete": ["Server", "Via"], "deferred": deferred },
+        })
+    };
+    let served = |r: &ProxyRoute, from: Option<&str>| {
+        let mut matcher = json!({ "host": [r.hostname] });
+        if let Some(subnet) = from {
+            matcher["remote_ip"] = json!({ "ranges": [subnet] });
+        }
+        let app = json!({
+            "handler": "reverse_proxy",
+            "upstreams": [{ "dial": format!("127.0.0.1:{}", r.port) }],
+        });
+        let handle = match &r.gate {
+            Some(gate) => gated(gate, app),
+            None => app,
+        };
+        json!({
+            "match": [matcher],
+            "handle": [
+                {
+                    "handler": "headers",
+                    // Only the gate says who the user is.
+                    "request": { "delete": [GATE_USER_HEADER] },
+                    "response": { "delete": ["Server", "Via"], "deferred": true },
+                },
+                handle,
+            ],
+            "terminal": true,
+        })
+    };
+    let https_routes: Vec<Value> = all_exact
+        .iter()
+        .chain(&all_wildcards)
+        .flat_map(|r| {
+            if !is_closed(r) {
+                return vec![served(r, None)];
+            }
+            // Not even a wildcard below it answers for that name.
+            let closed = json!({
+                "match": [{ "host": [r.hostname] }],
+                "handle": [abort_handler],
+                "terminal": true,
+            });
+            match tunnel.filter(|_| is_relayed(r, tunnel)) {
+                Some(tunnel) => vec![served(r, Some(&tunnel.subnet)), closed],
+                None => vec![closed],
+            }
+        })
+        .chain([abort.clone()])
+        .collect();
+
+    let mut http_routes = Vec::new();
+    if !hosts.is_empty() {
+        http_routes.push(json!({
+            "match": [{ "host": hosts }],
+            "handle": [
+                hide(true),
+                {
+                    "handler": "static_response",
+                    "status_code": 308,
+                    "headers": { "Location": ["https://{http.request.host}{http.request.uri}"] },
+                },
+            ],
+            "terminal": true,
+        }));
+    }
+    http_routes.push(abort);
+
+    let mut automatic_https = json!({ "disable_redirects": true });
+    let closed_names: Vec<&str> = closed
+        .iter()
+        .chain(&closed_wildcards)
+        .map(|r| r.hostname.as_str())
+        .collect();
+    if !closed_names.is_empty() {
+        // Matched to be dropped, not to get a certificate.
+        automatic_https["skip"] = json!(closed_names);
+    }
+    let relayed: Vec<&str> = closed
+        .iter()
+        .chain(&closed_wildcards)
+        .filter(|r| is_relayed(r, tunnel))
+        .map(|r| r.hostname.as_str())
+        .collect();
+    let policies = match tunnel.filter(|_| !relayed.is_empty()) {
+        Some(tunnel) => json!([
+            {
+                "match": { "sni": relayed, "remote_ip": { "ranges": [tunnel.subnet] } },
+                "certificate_selection": { "any_tag": [TUNNEL_TAG] },
+            },
+            // Anyone else asking for those names gets no certificate.
+            {
+                "match": { "sni": relayed },
+                "certificate_selection": { "any_tag": [NO_CERTIFICATE_TAG] },
+            },
+            {},
+        ]),
+        None => json!([{}]),
+    };
+    let mut servers = json!({
+        "https": {
+            "listen": [format!(":{}", ports.https)],
+            "tls_connection_policies": policies,
+            // The redirects are the `http` server's, for routed names alone.
+            "automatic_https": automatic_https,
+            "routes": https_routes,
+            // A failure (an upstream that does not answer) says no more.
+            "errors": {
+                "routes": [{
+                    "handle": [
+                        hide(false),
+                        { "handler": "static_response", "status_code": "{http.error.status_code}" },
+                    ],
+                }],
+            },
+        },
+        "http": {
+            "listen": [format!(":{}", ports.http)],
+            "routes": http_routes,
+        },
+    });
+    if let Some(tunnel) = tunnel.filter(|_| !relayed.is_empty()) {
+        // Who the visitor is, from the hub alone; others send TLS straight away.
+        servers["https"]["listener_wrappers"] = json!([
+            {
+                "wrapper": "proxy_protocol",
+                "timeout": "5s",
+                "allow": [format!("{}/32", tunnel.relay)],
+                "fallback_policy": "skip",
+            },
+            { "wrapper": "tls" },
+        ]);
+    }
+
+    let mut tls = json!({});
+    if !exact.is_empty() {
+        // Named outright: a wildcard above them would otherwise take them.
+        let names: Vec<&str> = exact.iter().map(|r| r.hostname.as_str()).collect();
+        tls["certificates"] = json!({ "automate": names });
+    }
+    if let Some(tunnel) = tunnel.filter(|_| !relayed.is_empty()) {
+        let loaded: Vec<Value> = tunnel
+            .certificates
+            .iter()
+            .filter(|c| relayed.contains(&c.hostname.as_str()))
+            .map(|c| json!({ "certificate": c.certificate, "key": c.key, "tags": [TUNNEL_TAG] }))
+            .collect();
+        tls["certificates"]["load_pem"] = json!(loaded);
+    }
+    if !wildcards.is_empty() {
+        let subjects: Vec<&str> = wildcards.iter().map(|r| r.hostname.as_str()).collect();
+        tls["automation"] = json!({
+            "policies": [{ "subjects": subjects, "on_demand": true }],
+            "on_demand": {
+                "permission": {
+                    "module": "http",
+                    "endpoint": format!("http://127.0.0.1:{}/allowed", ports.permission),
+                },
+            },
+        });
+        servers["permission"] = permission_server(&exact, &wildcards, &closed, ports.permission);
+    }
+
+    let mut apps = json!({
+        "http": {
+            "http_port": ports.http,
+            "https_port": ports.https,
+            "servers": servers,
+        },
+        // Its internal CA would try to install itself in the read-only system.
+        "pki": { "certificate_authorities": { "local": { "install_trust": false } } },
+    });
+    if tls.as_object().is_some_and(|t| !t.is_empty()) {
+        apps["tls"] = tls;
+    }
+    json!({
+        "admin": { "listen": admin_listen() },
+        "apps": apps,
+    })
+}
+
+/// Closed to everyone: see `RouteGate::closed`.
+fn is_closed(route: &ProxyRoute) -> bool {
+    route.gate.as_ref().is_some_and(|g| g.closed)
+}
+
+/// Closed, but served to the visitors the hub relays: see `RouteGate::tunnel`.
+fn is_relayed(route: &ProxyRoute, tunnel: Option<&ProxyTunnel>) -> bool {
+    tunnel.is_some() && route.gate.as_ref().is_some_and(|g| g.closed && g.tunnel)
+}
+
+/// The loopback server Caddy asks before getting a certificate on demand:
+/// 200 for a declared name or a name one label under a declared wildcard,
+/// 403 otherwise, and for a `closed` name under one.
+fn permission_server(
+    exact: &[&ProxyRoute],
+    wildcards: &[&ProxyRoute],
+    closed: &[&ProxyRoute],
+    port: u16,
+) -> Value {
+    let allowed = json!({ "handler": "static_response", "status_code": 200 });
+    let refused = json!({ "handler": "static_response", "status_code": 403 });
+    let mut routes = Vec::new();
+    if !closed.is_empty() {
+        let names: Vec<&str> = closed.iter().map(|r| r.hostname.as_str()).collect();
+        routes.push(json!({
+            "match": [{ "path": ["/allowed"], "query": { "domain": names } }],
+            "handle": [refused],
+            "terminal": true,
+        }));
+    }
+    if !exact.is_empty() {
+        let names: Vec<&str> = exact.iter().map(|r| r.hostname.as_str()).collect();
+        routes.push(json!({
+            "match": [{ "path": ["/allowed"], "query": { "domain": names } }],
+            "handle": [allowed],
+            "terminal": true,
+        }));
+    }
+    let bases: Vec<String> = wildcards
+        .iter()
+        .filter_map(|r| r.hostname.strip_prefix("*."))
+        .map(regex_escape)
+        .collect();
+    routes.push(json!({
+        "match": [{
+            "path": ["/allowed"],
+            "vars_regexp": {
+                "{http.request.uri.query.domain}": {
+                    "pattern": format!("(?i)^[a-z0-9-]+\\.(?:{})$", bases.join("|")),
+                },
+            },
+        }],
+        "handle": [allowed],
+        "terminal": true,
+    }));
+    routes.push(json!({ "handle": [refused] }));
+    json!({
+        "listen": [format!("127.0.0.1:{port}")],
+        "automatic_https": { "disable": true },
+        "routes": routes,
+    })
+}
+
+/// What a protected route does, `app` being the route to its port: the
+/// callback path goes to the gate; open paths go to `app`; anything else
+/// goes to `app` once the gate let it through, with the user it said. The
+/// gate's cookie stays between the browser and the proxy.
+fn gated(gate: &RouteGate, app: Value) -> Value {
+    let dial = json!([{ "dial": format!("unix/{MOUNTED_AT}/{}", gate::SOCKET) }]);
+    let strip_cookie = json!({
+        "handler": "headers",
+        "request": {
+            "replace": {
+                "Cookie": [
+                    { "search_regexp": format!(r";\s*{GATE_COOKIE}=[^;]*"), "replace": "" },
+                    { "search_regexp": format!(r"^\s*{GATE_COOKIE}=[^;]*(;\s*)?"), "replace": "" },
+                ],
+            },
+        },
+    });
+    let mut routes = vec![json!({
+        "match": [{ "path": [GATE_CALLBACK] }],
+        "handle": [{
+            "handler": "reverse_proxy",
+            "upstreams": dial,
+            "rewrite": { "uri": "/callback" },
+            "headers": {
+                "request": {
+                    "set": {
+                        "X-Forwarded-Host": ["{http.request.host}"],
+                        "X-Forwarded-For": ["{http.request.remote.host}"],
+                    },
+                },
+            },
+        }],
+        "terminal": true,
+    })];
+    if !gate.open_paths.is_empty() {
+        let paths: Vec<String> = gate
+            .open_paths
+            .iter()
+            .flat_map(|p| [p.clone(), format!("{p}/*")])
+            .collect();
+        routes.push(json!({
+            "match": [{ "path": paths }],
+            "handle": [strip_cookie.clone(), app.clone()],
+            "terminal": true,
+        }));
+    }
+    // Caddy's `forward_auth`, written out: a 2xx lets the request through
+    // with the user; anything else is the answer.
+    let user = format!("{{http.reverse_proxy.header.{GATE_USER_HEADER}}}");
+    routes.push(json!({
+        "handle": [
+            {
+                "handler": "reverse_proxy",
+                "upstreams": dial,
+                "rewrite": { "method": "GET", "uri": "/check" },
+                "headers": {
+                    "request": {
+                        "set": {
+                            "X-Forwarded-Host": ["{http.request.host}"],
+                            "X-Forwarded-Method": ["{http.request.method}"],
+                            "X-Forwarded-Uri": ["{http.request.uri}"],
+                        },
+                    },
+                },
+                "handle_response": [{
+                    "match": { "status_code": [2] },
+                    "routes": [
+                        { "handle": [{ "handler": "vars" }] },
+                        { "handle": [{ "handler": "headers", "request": { "delete": [GATE_USER_HEADER] } }] },
+                        {
+                            "match": [{ "not": [{ "vars": { user.clone(): [""] } }] }],
+                            "handle": [{
+                                "handler": "headers",
+                                "request": { "set": { GATE_USER_HEADER: [user] } },
+                            }],
+                        },
+                    ],
+                }],
+            },
+            strip_cookie,
+            app,
+        ],
+    }));
+    json!({ "handler": "subroute", "routes": routes })
+}
+
+fn regex_escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if "\\.+*?()|[]{}^$#&-~".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Caddy's admin API, over its unix socket.
+mod admin {
+    use std::{path::Path, time::Duration};
+
+    use super::Load;
+
+    #[cfg(unix)]
+    pub async fn post(
+        socket: &Path,
+        path: &str,
+        body: &serde_json::Value,
+        timeout: Duration,
+    ) -> Result<(), Load> {
+        let body = bytes::Bytes::from(body.to_string());
+        let answer = tokio::time::timeout(timeout, send(socket, hyper::Method::POST, path, body))
+            .await
+            .map_err(|_| Load::Unreachable("Caddy did not answer in time".into()))??;
+        let (status, body) = answer;
+        if status.is_success() {
+            return Ok(());
+        }
+        Err(Load::Refused(refusal(&body)))
+    }
+
+    #[cfg(unix)]
+    pub async fn get(socket: &Path, path: &str) -> Result<(), Load> {
+        let answer = tokio::time::timeout(
+            Duration::from_secs(5),
+            send(socket, hyper::Method::GET, path, bytes::Bytes::new()),
+        )
+        .await
+        .map_err(|_| Load::Unreachable("Caddy did not answer in time".into()))??;
+        if answer.0.is_success() {
+            Ok(())
+        } else {
+            Err(Load::Refused(refusal(&answer.1)))
+        }
+    }
+
+    #[cfg(unix)]
+    async fn send(
+        socket: &Path,
+        method: hyper::Method,
+        path: &str,
+        body: bytes::Bytes,
+    ) -> Result<(hyper::StatusCode, bytes::Bytes), Load> {
+        use http_body_util::{BodyExt, Full, Limited};
+        use hyper_util::rt::TokioIo;
+
+        let unreachable = |err: &dyn std::fmt::Display| Load::Unreachable(err.to_string());
+        let stream = tokio::net::UnixStream::connect(socket)
+            .await
+            .map_err(|e| unreachable(&e))?;
+        let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
+            .await
+            .map_err(|e| unreachable(&e))?;
+        let connection = tokio::spawn(async move {
+            let _ = connection.await;
+        });
+        // The socket checks no origin; an empty Host is still refused.
+        let request = hyper::Request::builder()
+            .method(method)
+            .uri(path)
+            .header(hyper::header::HOST, "localhost")
+            .header(hyper::header::CONTENT_TYPE, "application/json")
+            .body(Full::new(body))
+            .map_err(|e| unreachable(&e))?;
+        let result = async {
+            let response = sender
+                .send_request(request)
+                .await
+                .map_err(|e| unreachable(&e))?;
+            let status = response.status();
+            let body = Limited::new(response.into_body(), 1 << 20)
+                .collect()
+                .await
+                .map_err(|e| unreachable(&e))?
+                .to_bytes();
+            Ok((status, body))
+        }
+        .await;
+        connection.abort();
+        result
+    }
+
+    #[cfg(not(unix))]
+    pub async fn post(
+        _socket: &Path,
+        _path: &str,
+        _body: &serde_json::Value,
+        _timeout: Duration,
+    ) -> Result<(), Load> {
+        Err(Load::Unreachable(
+            "Caddy is reached through a unix socket".into(),
+        ))
+    }
+
+    #[cfg(not(unix))]
+    pub async fn get(_socket: &Path, _path: &str) -> Result<(), Load> {
+        Err(Load::Unreachable(
+            "Caddy is reached through a unix socket".into(),
+        ))
+    }
+
+    /// What Caddy said when refusing: its `error`, or its answer.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    pub(super) fn refusal(body: &[u8]) -> String {
+        #[derive(serde::Deserialize)]
+        struct Refusal {
+            error: String,
+        }
+        match serde_json::from_slice::<Refusal>(body) {
+            Ok(r) => r.error,
+            Err(_) => String::from_utf8_lossy(body).trim().to_owned(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn route(hostname: &str, port: u16) -> ProxyRoute {
+        ProxyRoute {
+            hostname: hostname.into(),
+            port,
+            gate: None,
+        }
+    }
+
+    fn protected(hostname: &str, port: u16, open_paths: &[&str], closed: bool) -> ProxyRoute {
+        ProxyRoute {
+            gate: Some(RouteGate {
+                open_paths: open_paths.iter().map(|p| (*p).to_owned()).collect(),
+                closed,
+                tunnel: false,
+            }),
+            ..route(hostname, port)
+        }
+    }
+
+    fn sample() -> Value {
+        caddy_config(
+            &[
+                route("app.example.com", 8080),
+                route("api.example.org", 3000),
+                route("*.example.com", 4000),
+            ],
+            None,
+            &PORTS,
+        )
+    }
+
+    #[test]
+    fn listens_for_admin_on_a_private_socket_only() {
+        let config = sample();
+        assert_eq!(
+            config["admin"],
+            json!({ "listen": "unix//hinoko/admin/caddy.sock|0600" })
+        );
+        // No server listens on Caddy's default admin address either.
+        let text = config.to_string();
+        assert!(!text.contains("2019\""), "{text}");
+        assert!(!text.contains("localhost:"), "{text}");
+        let mut listens: Vec<&str> = config["apps"]["http"]["servers"]
+            .as_object()
+            .unwrap()
+            .values()
+            .flat_map(|s| s["listen"].as_array().unwrap())
+            .map(|l| l.as_str().unwrap())
+            .collect();
+        listens.sort_unstable();
+        assert_eq!(listens, ["127.0.0.1:20190", ":443", ":80"]);
+    }
+
+    #[test]
+    fn routes_names_in_order_then_aborts() {
+        let config = sample();
+        let routes = config["apps"]["http"]["servers"]["https"]["routes"]
+            .as_array()
+            .unwrap();
+        let hosts: Vec<&str> = routes
+            .iter()
+            .filter_map(|r| r["match"][0]["host"][0].as_str())
+            .collect();
+        assert_eq!(
+            hosts,
+            ["app.example.com", "api.example.org", "*.example.com"]
+        );
+        assert_eq!(
+            routes[0]["handle"][1],
+            json!({ "handler": "reverse_proxy", "upstreams": [{ "dial": "127.0.0.1:8080" }] })
+        );
+        assert_eq!(
+            routes[2]["handle"][1]["upstreams"][0]["dial"],
+            "127.0.0.1:4000"
+        );
+        assert!(routes[..3].iter().all(|r| r["terminal"] == true));
+        // Any other name: the connection is dropped, nothing is answered.
+        let last = routes.last().unwrap();
+        assert!(last.get("match").is_none());
+        assert_eq!(
+            last["handle"],
+            json!([{ "handler": "static_response", "abort": true }])
+        );
+        let http = &config["apps"]["http"]["servers"]["http"]["routes"];
+        assert_eq!(
+            http[0]["match"][0]["host"],
+            json!(["app.example.com", "api.example.org", "*.example.com"])
+        );
+        assert_eq!(http[0]["handle"][1]["status_code"], 308);
+        assert_eq!(http[1], *last);
+    }
+
+    #[test]
+    fn says_nothing_of_itself() {
+        let config = sample();
+        let https = &config["apps"]["http"]["servers"]["https"];
+        for route in https["routes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r.get("match").is_some())
+        {
+            assert_eq!(
+                route["handle"][0],
+                json!({
+                    "handler": "headers",
+                    "request": { "delete": ["X-Hinoko-User"] },
+                    "response": { "delete": ["Server", "Via"], "deferred": true },
+                })
+            );
+        }
+        assert_eq!(
+            https["errors"]["routes"][0]["handle"][0]["response"]["delete"],
+            json!(["Server", "Via"])
+        );
+        assert_eq!(
+            config["apps"]["http"]["servers"]["http"]["routes"][0]["handle"][0]["response"]["delete"],
+            json!(["Server", "Via"])
+        );
+    }
+
+    #[test]
+    fn gets_certificates_for_names_and_on_demand_under_wildcards() {
+        let config = sample();
+        let tls = &config["apps"]["tls"];
+        assert_eq!(
+            tls["certificates"]["automate"],
+            json!(["app.example.com", "api.example.org"])
+        );
+        assert_eq!(
+            tls["automation"]["policies"],
+            json!([{ "subjects": ["*.example.com"], "on_demand": true }])
+        );
+        assert_eq!(
+            tls["automation"]["on_demand"]["permission"],
+            json!({ "module": "http", "endpoint": "http://127.0.0.1:20190/allowed" })
+        );
+        let permission = &config["apps"]["http"]["servers"]["permission"];
+        assert_eq!(permission["listen"], json!(["127.0.0.1:20190"]));
+        assert_eq!(permission["automatic_https"], json!({ "disable": true }));
+        let routes = permission["routes"].as_array().unwrap();
+        assert_eq!(
+            routes[0]["match"][0]["query"]["domain"],
+            json!(["app.example.com", "api.example.org"])
+        );
+        assert_eq!(
+            routes[1]["match"][0]["vars_regexp"]["{http.request.uri.query.domain}"]["pattern"],
+            r"(?i)^[a-z0-9-]+\.(?:example\.com)$"
+        );
+        assert_eq!(routes[2]["handle"][0]["status_code"], 403);
+        assert_eq!(
+            config["apps"]["pki"]["certificate_authorities"]["local"]["install_trust"],
+            false
+        );
+    }
+
+    #[test]
+    fn asks_the_gate_in_front_of_a_protected_route() {
+        let config = caddy_config(
+            &[
+                protected(
+                    "admin.example.com",
+                    8080,
+                    &["/health", "/api/public"],
+                    false,
+                ),
+                route("www.example.com", 3000),
+            ],
+            None,
+            &PORTS,
+        );
+        let routes = &config["apps"]["http"]["servers"]["https"]["routes"];
+        let gated = &routes[0]["handle"][1];
+        assert_eq!(gated["handler"], "subroute");
+        let inner = gated["routes"].as_array().unwrap();
+        assert_eq!(inner.len(), 3);
+        let socket = json!([{ "dial": "unix//hinoko/gate/gate.sock" }]);
+
+        // The callback path is the gate's: the app never sees it.
+        assert_eq!(
+            inner[0]["match"],
+            json!([{ "path": ["/.hinoko/callback"] }])
+        );
+        assert_eq!(inner[0]["handle"][0]["upstreams"], socket);
+        assert_eq!(
+            inner[0]["handle"][0]["rewrite"],
+            json!({ "uri": "/callback" })
+        );
+        assert_eq!(inner[0]["terminal"], true);
+
+        // Open paths, and what is below them, go straight to the app.
+        assert_eq!(
+            inner[1]["match"],
+            json!([{ "path": ["/health", "/health/*", "/api/public", "/api/public/*"] }])
+        );
+        assert_eq!(
+            inner[1]["handle"][1]["upstreams"][0]["dial"],
+            "127.0.0.1:8080"
+        );
+
+        // Anything else: the gate first, then the app with the user.
+        let check = &inner[2]["handle"][0];
+        assert!(inner[2].get("match").is_none());
+        assert_eq!(check["upstreams"], socket);
+        assert_eq!(
+            check["rewrite"],
+            json!({ "method": "GET", "uri": "/check" })
+        );
+        assert_eq!(
+            check["headers"]["request"]["set"]["X-Forwarded-Uri"],
+            json!(["{http.request.uri}"])
+        );
+        assert_eq!(
+            check["handle_response"][0]["match"],
+            json!({ "status_code": [2] })
+        );
+        assert_eq!(
+            check["handle_response"][0]["routes"][2]["handle"][0]["request"]["set"],
+            json!({ "X-Hinoko-User": ["{http.reverse_proxy.header.X-Hinoko-User}"] })
+        );
+        let cookie = &inner[2]["handle"][1]["request"]["replace"]["Cookie"];
+        assert_eq!(cookie.as_array().unwrap().len(), 2);
+        assert_eq!(
+            inner[2]["handle"][2]["upstreams"][0]["dial"],
+            "127.0.0.1:8080"
+        );
+
+        // Visitors cannot say who they are, protected or not.
+        for route in &routes.as_array().unwrap()[..2] {
+            assert_eq!(
+                route["handle"][0]["request"]["delete"],
+                json!(["X-Hinoko-User"])
+            );
+        }
+        assert_eq!(routes[1]["handle"][1]["handler"], "reverse_proxy");
+        // Still routed and certified like any name.
+        assert_eq!(
+            config["apps"]["tls"]["certificates"]["automate"],
+            json!(["admin.example.com", "www.example.com"])
+        );
+    }
+
+    #[test]
+    fn closes_a_closed_route_like_a_name_not_routed() {
+        let config = caddy_config(
+            &[
+                protected("admin.example.com", 8080, &["/health"], true),
+                route("www.example.com", 3000),
+                route("*.example.com", 4000),
+                protected("*.internal.example", 5000, &[], true),
+            ],
+            None,
+            &PORTS,
+        );
+        let https = &config["apps"]["http"]["servers"]["https"];
+        let routes = https["routes"].as_array().unwrap();
+        // Dropped before the wildcard above it could take it.
+        assert_eq!(
+            routes[0]["match"],
+            json!([{ "host": ["admin.example.com"] }])
+        );
+        assert_eq!(
+            routes[0]["handle"],
+            json!([{ "handler": "static_response", "abort": true }])
+        );
+        assert_eq!(routes[3]["handle"], routes[0]["handle"]);
+        assert!(!config.to_string().contains("gate.sock"));
+        // No certificate: not automated, nor on demand.
+        assert_eq!(
+            https["automatic_https"]["skip"],
+            json!(["admin.example.com", "*.internal.example"])
+        );
+        let tls = &config["apps"]["tls"];
+        assert_eq!(tls["certificates"]["automate"], json!(["www.example.com"]));
+        assert_eq!(
+            tls["automation"]["policies"][0]["subjects"],
+            json!(["*.example.com"])
+        );
+        let permission = config["apps"]["http"]["servers"]["permission"]["routes"]
+            .as_array()
+            .unwrap();
+        assert_eq!(
+            permission[0]["match"][0]["query"]["domain"],
+            json!(["admin.example.com"])
+        );
+        assert_eq!(permission[0]["handle"][0]["status_code"], 403);
+        assert_eq!(
+            permission[1]["match"][0]["query"]["domain"],
+            json!(["www.example.com"])
+        );
+        // Nor a redirect on port 80.
+        assert_eq!(
+            config["apps"]["http"]["servers"]["http"]["routes"][0]["match"][0]["host"],
+            json!(["www.example.com", "*.example.com"])
+        );
+    }
+
+    fn relayed(hostname: &str, port: u16) -> ProxyRoute {
+        ProxyRoute {
+            gate: Some(RouteGate {
+                open_paths: vec!["/health".into()],
+                closed: true,
+                tunnel: true,
+            }),
+            ..route(hostname, port)
+        }
+    }
+
+    fn tunnel() -> ProxyTunnel {
+        let cert = |hostname: &str| hinoko_protocol::TunnelCertificate {
+            hostname: hostname.into(),
+            certificate: format!("CERT {hostname}"),
+            key: format!("KEY {hostname}"),
+        };
+        ProxyTunnel {
+            relay: "10.73.0.1".into(),
+            subnet: "10.73.0.0/24".into(),
+            certificates: vec![cert("admin.example.com"), cert("*.internal.example")],
+        }
+    }
+
+    #[test]
+    fn serves_a_relayed_route_to_the_hubs_visitors_alone() {
+        let routes = [
+            relayed("admin.example.com", 8080),
+            route("www.example.com", 3000),
+            route("*.example.com", 4000),
+            relayed("*.internal.example", 5000),
+        ];
+        let tunnel = tunnel();
+        let config = caddy_config(&routes, Some(&tunnel), &PORTS);
+        let https = &config["apps"]["http"]["servers"]["https"];
+        let served = https["routes"].as_array().unwrap();
+        // Through the gate, for the tunnel's addresses; dropped for anyone
+        // else, before the wildcard above it could take it.
+        assert_eq!(
+            served[0]["match"],
+            json!([{ "host": ["admin.example.com"], "remote_ip": { "ranges": ["10.73.0.0/24"] } }])
+        );
+        assert!(served[0].to_string().contains("gate.sock"));
+        assert_eq!(
+            served[1]["match"],
+            json!([{ "host": ["admin.example.com"] }])
+        );
+        assert_eq!(
+            served[1]["handle"],
+            json!([{ "handler": "static_response", "abort": true }])
+        );
+        assert_eq!(served[4]["match"][0]["host"], json!(["*.internal.example"]));
+        assert_eq!(served[5]["handle"], served[1]["handle"]);
+
+        // Its certificate to the tunnel's addresses, none to anyone else.
+        assert_eq!(
+            https["tls_connection_policies"],
+            json!([
+                {
+                    "match": {
+                        "sni": ["admin.example.com", "*.internal.example"],
+                        "remote_ip": { "ranges": ["10.73.0.0/24"] },
+                    },
+                    "certificate_selection": { "any_tag": ["hinoko-tunnel"] },
+                },
+                {
+                    "match": { "sni": ["admin.example.com", "*.internal.example"] },
+                    "certificate_selection": { "any_tag": ["hinoko-none"] },
+                },
+                {},
+            ])
+        );
+        let loaded = &config["apps"]["tls"]["certificates"]["load_pem"];
+        assert_eq!(loaded.as_array().unwrap().len(), 2);
+        assert_eq!(
+            loaded[0],
+            json!({ "certificate": "CERT admin.example.com", "key": "KEY admin.example.com", "tags": ["hinoko-tunnel"] })
+        );
+        // From the hub's certificates only: no public authority is asked.
+        assert_eq!(
+            https["automatic_https"]["skip"],
+            json!(["admin.example.com", "*.internal.example"])
+        );
+        assert_eq!(
+            config["apps"]["tls"]["certificates"]["automate"],
+            json!(["www.example.com"])
+        );
+        // Who the visitor is, from the hub alone.
+        assert_eq!(
+            https["listener_wrappers"],
+            json!([
+                {
+                    "wrapper": "proxy_protocol",
+                    "timeout": "5s",
+                    "allow": ["10.73.0.1/32"],
+                    "fallback_policy": "skip",
+                },
+                { "wrapper": "tls" },
+            ])
+        );
+        // Nor a redirect on port 80, nor on-demand certificates.
+        assert_eq!(
+            config["apps"]["http"]["servers"]["http"]["routes"][0]["match"][0]["host"],
+            json!(["www.example.com", "*.example.com"])
+        );
+        let permission = config["apps"]["http"]["servers"]["permission"]["routes"]
+            .as_array()
+            .unwrap();
+        // The closed name under a wildcard is refused; the closed wildcard
+        // is not among those allowed.
+        assert_eq!(
+            permission[0]["match"][0]["query"]["domain"],
+            json!(["admin.example.com"])
+        );
+        assert_eq!(permission[0]["handle"][0]["status_code"], 403);
+        assert!(!permission.last().unwrap().to_string().contains("internal"));
+
+        // Without the hub's tunnel, they stay closed.
+        let closed = caddy_config(&routes, None, &PORTS);
+        let https = &closed["apps"]["http"]["servers"]["https"];
+        assert_eq!(
+            https["routes"][0]["match"],
+            json!([{ "host": ["admin.example.com"] }])
+        );
+        assert_eq!(https["tls_connection_policies"], json!([{}]));
+        assert!(https.get("listener_wrappers").is_none());
+        assert!(
+            closed["apps"]["tls"]["certificates"]
+                .get("load_pem")
+                .is_none()
+        );
+        assert!(!closed.to_string().contains("gate.sock"));
+    }
+
+    #[test]
+    fn without_wildcards_has_no_on_demand_endpoint() {
+        let config = caddy_config(&[route("app.example.com", 8080)], None, &PORTS);
+        assert!(
+            config["apps"]["http"]["servers"]
+                .get("permission")
+                .is_none()
+        );
+        assert!(config["apps"]["tls"].get("automation").is_none());
+        let empty = caddy_config(&[], None, &PORTS);
+        assert!(empty["apps"].get("tls").is_none());
+        assert_eq!(
+            empty["apps"]["http"]["servers"]["http"]["routes"],
+            json!([{ "handle": [{ "handler": "static_response", "abort": true }] }])
+        );
+        assert_eq!(
+            empty["admin"]["listen"],
+            "unix//hinoko/admin/caddy.sock|0600"
+        );
+    }
+
+    #[test]
+    fn allows_one_label_under_several_wildcards() {
+        let config = caddy_config(
+            &[route("*.a-b.example", 1), route("*.example.org", 2)],
+            None,
+            &PORTS,
+        );
+        let routes = &config["apps"]["http"]["servers"]["permission"]["routes"];
+        assert_eq!(
+            routes[0]["match"][0]["vars_regexp"]["{http.request.uri.query.domain}"]["pattern"],
+            r"(?i)^[a-z0-9-]+\.(?:a\-b\.example|example\.org)$"
+        );
+        assert_eq!(routes[1]["handle"][0]["status_code"], 403);
+    }
+
+    #[test]
+    fn runs_locked_down() {
+        let spec = container_spec(
+            "caddy:2.11.9",
+            &DataMount::Bind("/var/lib/hinoko/proxy".into()),
+        );
+        let host = &spec["HostConfig"];
+        assert_eq!(host["NetworkMode"], "host");
+        assert_eq!(host["RestartPolicy"]["Name"], "unless-stopped");
+        assert_eq!(host["SecurityOpt"], json!(["no-new-privileges:true"]));
+        assert_eq!(host["CapDrop"], json!(["ALL"]));
+        assert_eq!(host["CapAdd"], json!(["NET_BIND_SERVICE"]));
+        assert_eq!(host["ReadonlyRootfs"], true);
+        assert_eq!(
+            host["Mounts"],
+            json!([{ "Type": "bind", "Source": "/var/lib/hinoko/proxy", "Target": "/hinoko" }])
+        );
+        assert!(host.get("Binds").is_none() && host.get("PortBindings").is_none());
+        assert_eq!(spec["Labels"], json!({ "hinoko.role": "proxy" }));
+        assert_eq!(
+            spec["Cmd"],
+            json!([
+                "caddy",
+                "run",
+                "--resume",
+                "--config",
+                "/hinoko/config/bootstrap.json"
+            ])
+        );
+        let volume = container_spec(
+            "caddy:2",
+            &DataMount::Volume {
+                name: "hinoko_dev-host".into(),
+                subpath: "var/lib/hinoko/proxy".into(),
+            },
+        );
+        assert_eq!(
+            volume["HostConfig"]["Mounts"][0]["VolumeOptions"],
+            json!({ "Subpath": "var/lib/hinoko/proxy" })
+        );
+    }
+
+    #[test]
+    fn finds_where_the_folder_comes_from() {
+        let mount = |kind: &str, name: Option<&str>, source: &str, destination: &str| Mount {
+            kind: kind.into(),
+            name: name.map(Into::into),
+            source: source.into(),
+            destination: destination.into(),
+        };
+        let data = Path::new("/host/var/lib/hinoko/proxy");
+        // Production: the server's root, bound.
+        assert_eq!(
+            mount_for(data, &[mount("bind", None, "/", "/host")]),
+            Some(DataMount::Bind("/var/lib/hinoko/proxy".into()))
+        );
+        // Development: a volume, with the Docker socket bound inside it.
+        assert_eq!(
+            mount_for(
+                data,
+                &[
+                    mount(
+                        "volume",
+                        Some("hinoko_dev-host"),
+                        "/var/lib/docker/volumes/x/_data",
+                        "/host"
+                    ),
+                    mount(
+                        "bind",
+                        None,
+                        "/run/docker.sock",
+                        "/host/var/run/docker.sock"
+                    ),
+                ]
+            ),
+            Some(DataMount::Volume {
+                name: "hinoko_dev-host".into(),
+                subpath: "var/lib/hinoko/proxy".into()
+            })
+        );
+        // The closest mount wins.
+        assert_eq!(
+            mount_for(
+                data,
+                &[
+                    mount("bind", None, "/", "/host"),
+                    mount("bind", None, "/srv/hinoko-data/", "/host/var/lib/hinoko"),
+                ]
+            ),
+            Some(DataMount::Bind("/srv/hinoko-data/proxy".into()))
+        );
+        // The root is the container's own: nothing to share.
+        assert_eq!(
+            mount_for(
+                Path::new("/var/lib/hinoko/proxy"),
+                &[mount("bind", None, "/", "/host")]
+            ),
+            None
+        );
+        assert_eq!(mount_for(data, &[mount("tmpfs", None, "", "/host")]), None);
+    }
+
+    #[test]
+    fn finds_the_container_of_a_process() {
+        let id = "a".repeat(64);
+        assert_eq!(
+            container_in_cgroup(&format!("0::/system.slice/docker-{id}.scope\n")),
+            Some(id.clone())
+        );
+        assert_eq!(
+            container_in_cgroup(&format!("12:pids:/docker/{id}\n")),
+            Some(id)
+        );
+        assert_eq!(
+            container_in_cgroup("0::/user.slice/user-1000.slice\n"),
+            None
+        );
+    }
+
+    #[test]
+    fn reads_what_caddy_refused() {
+        assert_eq!(
+            admin::refusal(
+                br#"{"error":"loading config: listen tcp :80: bind: address already in use"}"#
+            ),
+            "loading config: listen tcp :80: bind: address already in use"
+        );
+        assert_eq!(admin::refusal(b" 400 Bad Request\n"), "400 Bad Request");
+    }
+
+    #[test]
+    fn hosts_in_a_container_never_listen_on_tcp_for_admin() {
+        // The admin endpoint of the configuration it starts from, too.
+        let dir = std::env::temp_dir().join(format!("hinoko-proxy-{}", uuid::Uuid::new_v4()));
+        prepare(&dir).unwrap();
+        let bootstrap: Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.join("config/bootstrap.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            bootstrap,
+            json!({ "admin": { "listen": "unix//hinoko/admin/caddy.sock|0600" } })
+        );
+        assert!(dir.join("data").is_dir() && dir.join("admin").is_dir());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(dir.join("admin"))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o077, 0);
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

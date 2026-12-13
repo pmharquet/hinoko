@@ -19,14 +19,16 @@ This guide installs hinoko on a Linux server (a VPS for instance), puts it behin
 
 ## Install
 
-There is no release yet: install from the `dev` branch.
+Install the latest stable release, tagged `vX.Y.Z` (see the repository's Releases page):
 
 ```sh
 git clone https://github.com/pmharquet/hinoko.git
 cd hinoko
-git checkout dev
+git checkout "$(git tag --list 'v*' --sort=-v:refname | head -n 1)"   # the latest release
 cp .env.example .env
 ```
+
+Until the first release is published, `git checkout dev` instead, and use `#dev` in place of `#vX.Y.Z` in the agent commands below.
 
 Edit `.env`:
 
@@ -36,6 +38,7 @@ Edit `.env`:
 | `HINOKO_SECURE_COOKIE` | `true` behind HTTPS, so the session cookie is only sent over TLS |
 | `HINOKO_PORT` | `127.0.0.1:8080`: only the reverse proxy on this machine reaches the hub |
 | `HINOKO_TRUST_PROXY` | `true` behind the reverse proxy, so failed sign-ins are limited per visitor rather than all counted as the proxy's; leave `false` for VPN only |
+| `HINOKO_PUBLIC_URL` | `https://hinoko.example.com`, the hub's public address: where visitors of [protected domains](#protected-domains) sign in, and the issuer for the apps that [sign in with hinoko](oidc.md); leave it empty if you use neither |
 | `HINOKO_SERVER_NAME` | informational name of this machine's agent |
 
 Start the database and the hub, issue the token of this machine's agent, then start everything:
@@ -62,6 +65,8 @@ Caddy sends the visitor's address in `X-Forwarded-For`, which the hub reads with
 
 Then `systemctl reload caddy` and open `https://hinoko.example.com`. On the first visit the UI asks you to create the admin account; this is only possible while no account exists, so do it right away.
 
+Once hinoko runs, its own [reverse proxy](#reverse-proxy) can take over from this Caddy: see [The hub behind its own proxy](#the-hub-behind-its-own-proxy).
+
 ## Firewall
 
 Only open what the chosen setup needs (with `ufw` for instance):
@@ -69,36 +74,167 @@ Only open what the chosen setup needs (with `ufw` for instance):
 | Port | When |
 | --- | --- |
 | `22/tcp` | SSH, to administer the server |
-| `80/tcp`, `443/tcp` | public HTTPS (`80` is used by Caddy to get the certificate) |
+| `80/tcp`, `443/tcp` | public HTTPS, on the hub's machine and on every server running the [reverse proxy](#reverse-proxy) (`80` is used by Caddy to get the certificates) |
 | `51820/udp` | VPN mode (or `HINOKO_VPN_LISTEN_PORT`) |
 
 Never open `8080`: with `HINOKO_PORT=127.0.0.1:8080` it only listens on the machine itself. Note that Docker publishes ports through its own iptables rules, which `ufw` does not filter: binding the port to `127.0.0.1` is what keeps it private.
 
 ## Add a server
 
-On the hub, issue that server's token (the name is the one shown in the UI):
+On the **Servers** page, **Add a server** asks for the name shown in the UI, then shows the server's token once, with the commands to run on that server (and its WireGuard config in VPN mode), and waits for its agent to connect. A server whose agent has not connected yet stays listed as waiting, where you can issue a new token or cancel it.
+
+The CLI does the same on the hub's machine:
 
 ```sh
 docker compose run --rm hub token create web-02
 ```
 
-On the server to monitor, Docker is enough: build the agent image straight from the repository (no clone needed), then run it with the token. Use `wss://` and your domain with public HTTPS:
+On the server to monitor, Docker is enough: build the agent image straight from the repository (no clone needed), from the release the hub runs (`vX.Y.Z`, the tag checked out on the hub; the UI fills it in), then run it with the token. Use `wss://` and your domain with public HTTPS:
 
 ```sh
-docker build --target agent -t hinoko-agent https://github.com/pmharquet/hinoko.git#dev
+docker build --target agent -t hinoko-agent https://github.com/pmharquet/hinoko.git#vX.Y.Z
 docker run -d --name hinoko-agent --restart unless-stopped --pid host \
+  -v /:/host -e HINOKO_HOST_ROOT=/host \
   -e HINOKO_HUB_URL=wss://hinoko.example.com/api/agent \
   -e HINOKO_AGENT_TOKEN=<token> \
   hinoko-agent
 ```
 
-The server appears in the UI within seconds. `token list`, `token revoke <server>` and `token rotate <server>` manage the tokens (see [Configuration](configuration.md#tokens)).
+The server appears in the UI within seconds. `-v /:/host` gives the agent the server's files for [projects](#projects); leave it (and `HINOKO_HOST_ROOT`) out on a server that should only be monitored.
+
+A server's **…** menu, on its page, renames it (nothing changes on the server), issues a new token (the agent is cut off until it restarts with it) or removes it: hinoko forgets its metrics and projects and disconnects the agent, but leaves the server itself alone (`docker rm -f hinoko-agent` there stops the agent). From a shell, `token list`, `token revoke <server>` and `token rotate <server>` do the same (see [Configuration](configuration.md#tokens)). Renewing or removing `local` cuts off the hub machine's own agent until `HINOKO_AGENT_TOKEN` in `.env` holds its new token.
+
+## Projects
+
+A project is a git repository on one of the servers. From the **Servers** or **Projects** page, **Add a project** either picks a repository already on the server, in a file browser, or clones a repository URL into a folder of the server. The server's agent then reports the project's branch, last commit, uncommitted changes and stack every 15 seconds.
+
+The agent does the work on its server, through the host's root mounted at `/host` (`-v /:/host` and `HINOKO_HOST_ROOT=/host`, already set for the hub machine's agent in `docker-compose.yml`):
+
+- it runs as root in its container, so it can read every folder and repository, and the folders it clones belong to root;
+- it clones over HTTPS or SSH without prompting: public repositories work as is; for a private one, use a URL the server can already fetch (SSH keys of the root user mounted into the container, or a token in an HTTPS URL; hinoko never shows the credentials of a remote URL);
+- in VPN mode, the hub machine's own agent sits on an internal network and cannot reach the internet: clone on that machine by hand, then add the repository as an existing one.
+
+Removing a project only stops hinoko from following it: its files stay on the server.
+
+The **hinoko** project is there from the start: the agent of the hinoko machine finds the folder hinoko runs from (the Compose project of its own container, through the Docker socket of the mounted root; set `HINOKO_INSTALL_DIR` on the agent to name it yourself) and the hub follows it, on stable releases (`v*`). It can be renamed or switched to a branch, not removed. If hinoko moves to another folder, the new one takes its place and the old one becomes a plain project. Only the agent of this hub's own install counts: it writes a random key to the `local` volume it shares with the hub (`HINOKO_LOCAL_KEY_FILE`) and sends it when it connects, so an agent on another machine where hinoko is installed too never takes the hinoko project's place; its hinoko folder can be added as a plain project.
+
+### Versions
+
+Each project follows either a **branch** or **releases**, chosen in the **Version** section of its page:
+
+- **Branch**: the checked-out branch, compared with the same branch on `origin`. The branch shows `+N` when it is N commits behind; **Get the commits** moves it forward (fast-forward only). Another branch of the remote can be picked from the list.
+- **Releases**: the newest git tag matching a pattern (`v*`, `v1.*`; `*` stands for any characters, `?` for one), in version order (`v1.10` after `v1.9`), stable versions only unless unticked (`v2.0.0-rc.1` is a pre-release). A newer matching tag shows as `↑ v0.3.0`; **Install** checks out a tag (also an older one, to roll back). GitHub and GitLab releases are git tags, so any git host works.
+
+The agent fetches each project from its remote every 10 minutes (**Check** does it at once), so it needs the same access as for a clone. Switching is refused while the folder has uncommitted changes, so nothing local is lost. Switching changes the files only, unless the project has deployment commands (below): the confirmation then offers to deploy right after.
+
+### Deployment
+
+Each project has an ordered list of **commands**, edited in the **Deployment** section of its page (prefilled from the detected stack, e.g. `docker compose up -d --build`, until saved). A script of the repository is run like any command (`./deploy.sh`). **Deploy** runs them, and so does switching version with "then deploy" ticked:
+
+- they run one after the other, in the project folder, **as root on the server**: the agent `chroot`s into the server's root it has mounted, so `docker compose` and the rest are the server's own, with its paths. They run in a login shell, with root's usual environment (its profile, e.g. `~/.cargo/bin` added by rustup). Every hinoko account can edit and run them.
+- the first command that fails (non-zero exit code, or 30 minutes without finishing) stops the deployment;
+- the output appears live and is kept, with who started it, for the last 20 deployments of the project. One deployment runs at a time per project.
+
+The built-in **hinoko** project deploys by running `docker compose up -d --build` from a temporary container, `hinoko-self-update`, which outlives the hub and agent it recreates: its deployment is marked successful once that container has started, and `docker logs -f hinoko-self-update` on the server follows the rebuild.
+
+### Backups
+
+The **Backups** section of a project's page, and the **Backups** page for every project, take a backup now, set automatic backups, and restore or delete a backup:
+
+- A backup is a `.tar.gz` archive written by the server's agent to `/var/backups/hinoko/<project id>/` **on that server** (`HINOKO_BACKUP_DIR` on the agent for another folder, outside every project). It is written to a temporary file, then renamed once complete, and is readable by root only: it holds the project's files, `.env` included, so treat it as a secret. Inside: a `hinoko-backup.json` manifest, the folder under `folder/` and each volume under `volumes/<name>/`.
+- When the folder has a Compose file and Docker is reachable on the server (the server's own `docker`, run as root in the mounted root like deployment commands), the named volumes of its Compose project, external ones excepted, are archived too. They are copied while the containers run: for a database, have a deployment command or a cron job write a dump into the folder, or stop the stack first. Otherwise the backup holds the folder only and says why (Docker not reachable, Compose file unreadable, or the built-in **hinoko** project, whose volumes hold the hub's own database).
+- **Restore** asks for the project's name. The agent extracts the archive next to the folder first (refusing absolute paths, `..`, hard links and devices, and never writing through a link), then stops the project's running containers, puts the folder and the volumes' content in place, and starts the containers again, even when that step failed. The folder it replaced is deleted afterwards.
+- **Automatic backups** run every day or every week, at a time chosen in your time zone (stored in UTC). A backup due while the server is offline, or the folder missing, runs once when it can, then on schedule again. After each one, the oldest scheduled backups beyond the number kept are deleted; manual ones stay until deleted. The last 10 failed attempts stay in the history.
+- One backup or restore runs at a time per project, and deploying waits for a restore to end. A backup or restore cut short by the server going offline or the hub restarting is marked failed.
+
+The archives can't be downloaded from the browser yet. Copy them off the server with the usual tools, for example from another machine (in a cron job for a regular copy):
+
+```sh
+rsync -a root@server:/var/backups/hinoko/ ./hinoko-backups/
+```
+
+Deleting a backup in hinoko deletes its archive; removing a project leaves its archives on the server, to delete by hand.
+
+### Containers and logs
+
+The agent reaches the server's Docker through the socket of the mounted root (`/var/run/docker.sock`; `HINOKO_DOCKER_SOCKET` names another one), so `-v /:/host` is all it needs. A server's page lists its containers, stopped ones included, with their state, image, ports and restarts; each can be started, stopped or restarted. A project's page lists the containers Docker Compose started from its folder (their `com.docker.compose.project.working_dir` label is the project's path) and restarts them all at once; the command palette's **Restart a container** does the same.
+
+The **Logs** page follows a container's output live (`/logs?server=…&container=…` links to one): its last lines, then the new ones, with the error output highlighted, a filter and a pause. When the container stops, the log ends, and it follows again once the container is back. Up to 16 logs are followed at once per server.
+
+Starts, stops and restarts done from hinoko appear in the activity journal, and so do the restarts Docker does by itself (restart policy), checked every 30 seconds: one entry per container and per hour at most, counting the restarts in between, so a container crashing in a loop does not flood the journal.
+
+## Reverse proxy
+
+hinoko can run a reverse proxy on each server, driven by the domains of its projects. On a server's page, **Reverse proxy** → **Enable** starts `hinoko-proxy`, a [Caddy](https://caddyserver.com) container, and from then on:
+
+- Every domain of the server's projects that has a port is served at `https://<domain>` and forwarded to `127.0.0.1:<port>` on the server. A domain is left out when it has no port, when its port is 80 or 443, when a domain of another project leads to the same port, or when a container of another project publishes that port; its row (project page, **Network & domains**) and the panel say why. An exact name wins over the wildcard above it.
+- `http://` redirects to `https://`. A name no domain declares gets no answer at all (the connection is closed), and responses carry no `Server` header.
+- Certificates come from Let's Encrypt, without an account email: Let's Encrypt no longer sends expiry emails, and hinoko's domain checks already warn 14 days before a certificate expires. Point each domain's DNS at the server and open `80/tcp` and `443/tcp` ([Firewall](#firewall)) first: the certificate challenge comes in on port 80.
+- A wildcard (`*.example.com`) gets no wildcard certificate, which would need access to the DNS: each name one label under it gets its own certificate the first time it is asked for (on-demand TLS), once Caddy has checked with a loopback-only endpoint that the name is declared. The first visit of a new name waits a few seconds for it, and Let's Encrypt's rate limits apply.
+- The routes follow the domains: adding, removing or re-porting a domain, a port conflict appearing or going, or removing a project sends the whole configuration again, and so does the agent reconnecting. Caddy switches without dropping connections; if it refuses a configuration, it keeps the routes it had and the panel shows why.
+
+How it runs:
+
+- The container uses the server's network (`--network host`) and restarts unless stopped. Its root file system is read-only, it runs with `no-new-privileges` and no capability but binding ports below 1024, and it sees nothing of the server but `/var/lib/hinoko/proxy` (certificates in `data/`, its last configuration in `config/`), readable by root only.
+- Caddy's admin API listens only on a unix socket in that folder (`admin/caddy.sock`, mode `0600`), never on a TCP port; the agent loads the configuration through it. With wildcards, Caddy also asks `127.0.0.1:20190` (its own loopback-only endpoint) before getting a certificate.
+- The agent refuses to start it while something else listens on port 80 or 443, and names it (process or container): stop that web server, or put its sites behind hinoko's proxy as domains with a port. It needs Docker and the server's root (`-v /:/host -e HINOKO_HOST_ROOT=/host`, see [Add a server](#add-a-server)): without them, the panel says the proxy is unavailable and why.
+- The image is `caddy:2.11.9`, pulled the first time; `HINOKO_PROXY_IMAGE` on the agent names another one (a mirror, a newer version), used when the container is next recreated.
+- When the server reboots, Docker starts the container again with its last routes, before the agent is back.
+- **Disable** stops and removes the container; `/var/lib/hinoko/proxy` stays, so its certificates are reused next time. Enabling, disabling and failures (once per distinct error) appear in the activity journal; **Try again** applies the configuration again after a failure.
+
+### Protected domains
+
+A project's domains can ask for a hinoko sign-in before anything reaches the app: on the project's page, **Sign-in protection** → **Protect**. Every hinoko account gets in; there is no per-project access list yet. It needs the hub's public address in `HINOKO_PUBLIC_URL` ([Configuration](configuration.md)), where visitors sign in (not in VPN-only mode, see below), and works on the domains the server's reverse proxy serves.
+
+- A visitor without a session for that domain is sent to the hub, which sends them on to its sign-in page when they are not signed in there either, then back to the page they asked for. Only pages (`GET`, `HEAD`) are sent there; anything else gets `401`.
+- Coming back, the browser goes through `https://<domain>/.hinoko/callback` with a single-use code valid one minute; the proxy answers that path itself (the app never sees it) and sets a cookie for that domain alone (`__Host-hinoko-gate`: `Secure`, `HttpOnly`, `SameSite=Lax`, no `Domain`). The hub's own session cookie is left as it is, and only declared domains of protected projects are ever redirected to.
+- The app gets the request with the user's name in `X-Hinoko-User` (percent-encoded UTF-8 when it holds anything but printable ASCII); the proxy drops any `X-Hinoko-User` a visitor sends, on every domain, and the gate's cookie before the app.
+- **Open paths** are reached without signing in, with everything below them (`/health` opens `/health` and `/health/…`, not `/healthz`): health checks, webhooks.
+- A domain session ends with the hub session that opened it: signing out, revoking that session from the **Sign-in** page, or its expiry ends it within seconds. Removing the protection ends them all.
+- Each sign-in to a domain is recorded in the sign-in journal with its domain; turning the protection on or off and changing its open paths appear in the activity journal.
+- The proxy asks the server's agent about each request, on a unix socket in its folder (`gate/gate.sock`, mode `0600`), and the agent asks the hub over its connection, keeping each answer five seconds: while the agent cannot reach the hub, protected domains answer `503`. An agent older than the hub does not serve protected domains at all; the panel says so until it is updated.
+- With `HINOKO_VPN_ONLY=true`, protected domains are hidden like the hub: outside the tunnel, no certificate and no answer. Inside it, the hub relays them, with certificates of its own authority that each device trusts once, and visitors sign in on its tunnel address: see [Protected domains in the tunnel](vpn.md#protected-domains-in-the-tunnel). Unprotected domains are not affected.
+
+### The hub behind its own proxy
+
+On the hub's machine, the built-in proxy can serve hinoko itself, in place of the Caddy installed by hand in [HTTPS with a reverse proxy](#https-with-a-reverse-proxy). That Caddy holds ports 80 and 443, so the switch is done through an SSH tunnel:
+
+1. On the **hinoko** project's page, add the domain `hinoko.example.com` with port `8080`.
+2. In `.env`, keep `HINOKO_PORT=127.0.0.1:8080` and set `HINOKO_SECURE_COOKIE=true` and `HINOKO_TRUST_PROXY=true` (the proxy is then the only way in, and it sends the visitor's address in `X-Forwarded-For`), then `docker compose up -d`.
+3. Open a tunnel from your machine, `ssh -L 8080:127.0.0.1:8080 root@hinoko.example.com`, and sign in at `http://localhost:8080`.
+4. On the machine, stop the old Caddy: `systemctl disable --now caddy`.
+5. In the tunnelled UI, on the hub machine's server page, enable the reverse proxy. `https://hinoko.example.com` answers again within seconds; close the tunnel.
+
+In VPN-only mode, keep the hub out of its own proxy: the proxy's connections do not come through the tunnel, so the hub would close them. The domains of projects are not concerned: see [Protected domains in the tunnel](vpn.md#protected-domains-in-the-tunnel).
+
+## Terminal
+
+The **Terminal** button of a server (on its card and on its page) or the palette's **Open a terminal** opens a shell on that server in the browser, through the agent's own connection to the hub: no SSH port to open, no key to hand out.
+
+- **Every hinoko account gets a root shell on every server**, as with deployment commands. Only give accounts to people you would give root to.
+- The shell is root's login shell in the server's `/etc/passwd` (`/bin/sh` if it is missing), run like deployment commands: in a `chroot` into the server's root mounted by the agent, with root's usual environment and none of the agent's settings. It sees the server's files and processes (`--pid host`); its network and hostname are those of the agent's container. On a server whose agent has no `-v /:/host`, it is a shell in the agent's container.
+- It ends, killing what it runs (as a closed SSH session does: a hangup, then a kill), when its panel is closed, when the server goes offline, and within seconds of the session it was opened from being signed out or revoked. Each opening is recorded in the activity journal.
+- At most 8 terminals are open on a server at once.
+- The hub only accepts a terminal from its own pages (the `Origin` must match the host): behind a reverse proxy, keep the `Host` header the visitor sent (Caddy does) or send it as `X-Forwarded-Host` with `HINOKO_TRUST_PROXY=true`.
+
+## Two-factor authentication
+
+An account can ask for a one-time code (TOTP, the 6 digits of any authenticator app: Aegis, 2FAS, Google Authenticator, a password manager…) after its password. Every hinoko account can open a root shell on every server, so turn it on.
+
+- **Set it up** on the **Profile** page: scan the QR code (or type the secret), enter a first code, and keep the 10 **recovery codes** shown once. Each works once if you lose the app; only their hashes are stored. Turning it off, or getting new recovery codes, asks for your password and a current code.
+- **Signing in** takes two steps. After a right password the hub creates no session, only a pending sign-in that lasts 5 minutes and is deleted after 5 wrong codes. A code is accepted within one 30-second step either side of the current one, and only once: a code already used (even a few seconds ago) is refused, so wait for the next one. Every way of signing in to the hub goes through this check.
+- **Wrong codes** count in the sign-in limit (per address, like wrong passwords) and in the **sign-in journal** of the Security page, which tells a wrong code from a wrong password. An account whose code was guessed wrong 10 times in 15 minutes refuses codes for a while. Turning it on or off, its reset, new recovery codes and the use of a recovery code are in the activity journal.
+- **Require it** on the **Sign-in** page to make every account use it: an account without it must set it up at its next sign-in before doing anything else (sessions already open stay open). You need it on your own account first, and it can then no longer be turned off.
+- **Lost the app and the recovery codes?** Another account resets it in **Settings → Members** with its own password, or from the machine: `docker compose run --rm hub user reset-2fa <username>` (see [Command line](configuration.md#accounts)).
+- The **Sign-in** page lists which accounts have it on.
+
+The secrets are stored in Postgres like the hub's other secrets: [treat backups as secrets](#back-up-and-restore). Behind a reverse proxy, keep `HINOKO_TRUST_PROXY=true`, or every wrong code counts against the proxy's address.
 
 ## VPN mode
 
 With VPN mode the hub runs a WireGuard interface; servers and your own devices reach it through the tunnel, and with `HINOKO_VPN_ONLY=true` the hub silently drops every connection from outside it. [VPN mode](vpn.md) explains how it works; in short:
 
-1. In `.env`: `HINOKO_VPN_ENDPOINT=hinoko.example.com:51820` (the public address of the UDP port) and, for VPN only, `HINOKO_VPN_ONLY=true`. Keep `HINOKO_PORT=127.0.0.1:8080`. VPN only and the reverse proxy do not mix (the proxy's connections do not come through the tunnel): in that setup, skip Caddy and close `80`/`443`.
+1. In `.env`: `HINOKO_VPN_ENDPOINT=hinoko.example.com:51820` (the public address of the UDP port) and, for VPN only, `HINOKO_VPN_ONLY=true`. Keep `HINOKO_PORT=127.0.0.1:8080`. In VPN only, no reverse proxy goes in front of the hub (its connections do not come through the tunnel): skip Caddy, and open `80`/`443` only if this machine's [reverse proxy](#reverse-proxy) serves public project domains.
 2. Every command now takes the VPN compose file too. To save typing, put it in `.env`: `COMPOSE_FILE=docker-compose.yml:docker-compose.vpn.yml`, then plain `docker compose …` uses both files.
 3. Restart with `docker compose up -d --build`. This machine's agent reaches the hub over an internal Docker network, not the tunnel: re-issue its token with `docker compose run --rm hub token rotate local --no-vpn` and put it in `.env`.
 
@@ -106,7 +242,7 @@ With VPN mode the hub runs a WireGuard interface; servers and your own devices r
 
 Each config is printed **once** and holds the peer's private key, which the hub does not keep. Move it to its device, import it, then delete the copy.
 
-**A server.** `token create` prints the token and, below it, the server's config:
+**A server.** **Add a server** in the UI shows its config with the token; from a shell, `token create` prints the token and, below it, the server's config:
 
 ```sh
 docker compose run --rm hub token create web-02
@@ -129,7 +265,7 @@ Run the agent as in [Add a server](#add-a-server), with `HINOKO_HUB_URL=ws://10.
 docker compose run --rm -T hub vpn peer add laptop > laptop.conf
 ```
 
-Copy it to the laptop (`scp server:hinoko/laptop.conf .`), delete it from the server, then in the WireGuard app (Windows, macOS) choose *Import tunnel(s) from file* and *Activate*; on Linux, `wg-quick up ./laptop.conf`. Open `http://10.73.0.1:8080`.
+Copy it to the laptop (`scp server:hinoko/laptop.conf .`), delete it from the server, then in the WireGuard app (Windows, macOS) choose *Import tunnel(s) from file* and *Activate*; on Linux, `wg-quick up ./laptop.conf`. Open `http://10.73.0.1:8080`. To open [protected domains](vpn.md#protected-domains-in-the-tunnel) in VPN-only mode, the device also trusts the hub's root certificate (`vpn ca`).
 
 **A phone.** Show the config as a QR code in the terminal and scan it from the WireGuard app (*+*, *Scan from QR code*):
 
@@ -146,22 +282,23 @@ rm phone.conf
 On the hub machine (with `COMPOSE_FILE` set in VPN mode):
 
 ```sh
-git pull
+git fetch --tags
+git checkout "$(git tag --list 'v*' --sort=-v:refname | head -n 1)"   # the latest release
 docker compose up -d --build
 docker compose logs --tail 20 hub   # "hub listening"
 ```
 
-Migrations run at start. Then update the agents on the other servers by rebuilding their image and recreating the container with the same settings:
+Migrations run at start. Then update the agents on the other servers by rebuilding their image from the same release and recreating the container with the same settings:
 
 ```sh
-docker build --target agent -t hinoko-agent https://github.com/pmharquet/hinoko.git#dev
+docker build --target agent -t hinoko-agent https://github.com/pmharquet/hinoko.git#vX.Y.Z
 docker rm -f hinoko-agent
 docker run -d --name hinoko-agent ...   # same command as when adding the server
 ```
 
 ## Back up and restore
 
-Everything the hub knows lives in Postgres: accounts, tokens, metrics and, in VPN mode, the hub's WireGuard private key. Treat backups as secrets.
+This section is about hinoko's own data; projects have their [backups](#backups). Everything the hub knows lives in Postgres: accounts (with their two-factor secrets), tokens, metrics, the apps that sign in with hinoko and the keys that sign their ID tokens and, in VPN mode, the hub's WireGuard private key and the tunnel's certificate authority. Treat backups as secrets.
 
 ```sh
 # back up (from the hinoko directory; add it to cron for a daily copy)
@@ -173,10 +310,15 @@ docker compose exec -T db pg_restore -U hinoko -d hinoko --clean --if-exists < h
 docker compose start hub agent
 ```
 
-To move to a new machine: install as above with the same `POSTGRES_PASSWORD`, start only `db`, restore the dump, then start everything. Keep the same `HINOKO_VPN_ENDPOINT` (or update it, then rotate the configs) so the VPN peers keep working.
+To move to a new machine: install as above with the same `POSTGRES_PASSWORD`, start only `db`, restore the dump, then start everything. Keep the same `HINOKO_VPN_ENDPOINT` (or update it, then rotate the configs) so the VPN peers keep working, and the same `HINOKO_PUBLIC_URL`, the issuer the apps that sign in with hinoko are configured with.
 
 ## Troubleshooting
 
 - **The hub restarts in a loop**: `docker compose logs hub`. "migration … was previously applied but is missing" means the running image is older than the database: rebuild it with `docker compose up -d --build`.
 - **An agent does not show up**: `docker logs hinoko-agent` on that server. A rejected token means it was revoked or rotated; "cannot reach hub" means a wrong `HINOKO_HUB_URL` or, in VPN mode, a tunnel that is down (`wg show hinoko`).
+- **"The agent isn't allowed to read this folder" or no folders in the file browser**: the agent runs without the host's files. Recreate its container with `-v /:/host -e HINOKO_HOST_ROOT=/host` (see [Add a server](#add-a-server)).
+- **"Docker isn't available" on a server's containers**: the agent cannot reach the Docker socket. Check that Docker runs there and that the agent has the server's root (`-v /:/host -e HINOKO_HOST_ROOT=/host`), or set `HINOKO_DOCKER_SOCKET` to the socket's path inside the agent's container.
+- **The reverse proxy does not start**: the panel on the server's page says why. "Ports already in use" names what listens on 80 or 443 (`ss -ltnp 'sport = :80 or sport = :443'` on the server): stop it, then **Try again**. "Unavailable" means the agent has no Docker or no server root (see above). `docker logs hinoko-proxy` shows Caddy's own log.
+- **A domain is not served over HTTPS**: its row says whether the proxy routes it and why not. A routed domain without a certificate usually has its DNS pointing elsewhere or port 80 closed: `docker logs hinoko-proxy` shows the failed challenges.
 - **The UI is unreachable in VPN-only mode**: that is expected outside the tunnel (the connection is closed without an answer). Activate the device's tunnel and use `http://10.73.0.1:8080`.
+- **A protected domain does not open inside the tunnel**: from the device, `nslookup <domain>` must answer `10.73.0.1`; if not, its WireGuard config lacks `DNS = 10.73.0.1` ([VPN mode](vpn.md#how-it-works)). A certificate warning means the device does not trust the [tunnel's root certificate](vpn.md#certificates) yet. `docker compose logs hub` saying the hub needs `NET_BIND_SERVICE` means it runs with an older `docker-compose.vpn.yml`. The project's **Sign-in protection** panel says when the hub cannot reach the server through the tunnel.

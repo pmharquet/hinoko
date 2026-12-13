@@ -7,7 +7,7 @@ Rules learned along the way, from the user's corrections and from past mistakes.
 The agent maintains this list itself; it does not wait to be asked.
 
 - **When**: the user corrects you or points out a mistake; you notice a mistake of your own that could happen again; a decision is settled (in an issue, a review, the chat) that later tasks must follow.
-- **How**: one line, imperative, concrete and checkable, followed by its reason and source: `- Do X. Why: … (#N)`. Put it under the matching topic, or add a topic if none fits. Look for an existing rule first and update it rather than add a near-duplicate.
+- **How**: one line, imperative, concrete and checkable, followed by its reason and a single source: `- Do X. Why: … (#N)`, not a list of every issue involved. Put it under the matching topic, or add a topic if none fits. Look for an existing rule first and update it rather than add a near-duplicate.
 - **Where it lands**: in the same PR as the fix when the rule comes from that task; otherwise in its own `docs(agents): …` PR. Mention the new or changed rule in your reply to the user.
 - **Never** remove or weaken a rule unless the user asks. A rule that looks outdated is reported, not edited.
 - Rules are written in English like the rest of this file; UI strings are quoted in French, as they appear.
@@ -16,21 +16,44 @@ The agent maintains this list itself; it does not wait to be asked.
 
 - Write the product name "hinoko" in lowercase in every UI text, even at the start of a sentence, like the logo. Why: brand consistency. (#33)
 - Show only real data in the UI: no mock or demo data. When there is nothing yet, show an empty or "bientôt disponible" state. Why: fake data hid real failures. (#24)
+- Address the user informally in every locale that has the distinction (French "tu", German "du", Spanish "tú"), like the existing messages. Why: new French backup strings used "vous" while the rest of the UI says "tu". (#62)
+
+### Projects
+
+- Follow releases through git tags (a pattern and version order, see `hinoko_protocol::refs`), never through a forge API. Why: it works with any git host, private ones included; settled with the user when designing project updates.
+- Keep project updates manual (no automatic update) until the user asks for it. Why: user decision when designing project updates.
+- Define a project's deployment commands as an ordered list stored in hinoko (prefilled from the stack; a script of the repository runs as one of the commands), never read from a file in the repository. Why: user decision; it also works for repositories one cannot change.
+- Run deployment commands as root on the host (chroot into the mounted root), not inside the agent container. Why: `docker compose` must see the host's paths; the user accepted that every hinoko account can run root commands on the servers.
+
+### Install and update instructions
+
+- Point every install, update and agent build instruction (docs and UI) at a stable release tag (`vX.Y.Z`, the latest one or the hub's own version), never at the `dev` branch. Why: the user wants installs to follow stable releases; `dev` is only a stopgap until the first release.
 
 ### UI and design
 
 - Show server and project statuses with the pixel flame in the status tone (red for offline), never a plain dot. Why: the flame is the status language of the UI. (#13)
 - Show a given status once per view: not both next to an item and in its status pill, and the global servers' status only in the top bar. Why: duplicated statuses were reported twice. (#17, #27)
+- Never append an override of a property a shared class string already sets (padding, size, text size, border colour on `SECONDARY`, `BUTTON`…): use or add a variant in `web/src/lib/styles.ts` (`BUTTON_BASE`, `ICON_BUTTON`, `CHIP`), or a variant prefix such as `aria-pressed:`. Why: Tailwind orders utilities in its stylesheet, not by their order in `className`, so the override silently lost and the domain row icons sat off centre. (#82)
+- Put a project's sign-in settings (its sign-in protection, its apps that sign in with hinoko) on the project page, and the workspace-wide ones (two-factor requirement and statuses, sessions, app tokens, every app) on the sign-in page (`/connexion`); one's own two-factor setup stays on the profile. Why: user decision; apps registered under Settings felt unrelated to their project. (#102)
 
 ### Security
 
 - Refuse unauthorized or out-of-tunnel access silently: no message, product name, version or hint that a VPN or a hinoko hub is there (e.g. close the connection instead of answering `403` with an explanation). Why: a security layer must not advertise what it protects. (#31)
+- Expose a project domain protected by the hinoko sign-in exactly like the hub: in tunnel-only mode (`HINOKO_VPN_ONLY=true`) close it to visitors outside the tunnel without any answer; otherwise it may show the hinoko sign-in. Why: user decision on the project sign-in gate. (#86)
 
 ### Development environment
 
 - Keep the dev loop in Docker (`docker compose -f docker-compose.yml -f docker-compose.dev.yml up --watch`); never make the user rebuild images to see a change, and never move the dev loop out of Docker. Why: explicit user requirement. (#14)
 - Before handing over a change, check that the dev stack serves it (e.g. the new files exist in `hinoko-web-1`); if it runs without `--watch`, restart it with `docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build --watch` in the user's terminal. Why: the user tested the i18n branch on a stack started without watch and saw none of the changes.
+- Never bind-mount a path that compose watch syncs (e.g. the whole checkout into a container that watches `crates/*`); check that `up --watch` prints no "won't be monitored" warning. Why: compose silently stops syncing that path, and agent changes never reached the dev stack.
+- Declare in each crate's own `Cargo.toml` every dependency feature it uses, and check new dependencies with `cargo build -p <crate>`. Why: workspace builds unify features, so CI passed while the dev agent (`cargo run -p hinoko-agent`) failed to build. (#53)
 - Never edit a migration once it is on `dev`: add a new one. Keep migration files LF. Why: sqlx checksums the file bytes, so an edited or CRLF copy makes the hub refuse to start on an existing database.
+- When a protocol type the web imports is added, renamed or removed, update `web/src/api/types/index.ts` by hand (sorted, case-insensitive) and delete the generated file of a removed type. Why: ts-rs writes the type files but neither the index nor the removal of stale files. (#79)
+
+### Messages
+
+- Never end a message key with a plural suffix (`_zero`, `_one`, `_two`, `_few`, `_many`, `_other`) unless it is a plural: map such enum values (e.g. `too_many`) to camelCase keys. Why: i18next and `check:locales` read the suffix as a plural form. (#79)
+- Never name a `<Trans>` component tag after an HTML void element (`link`, `br`, `img`, `input`, `meta`, `area`, `col`, `hr`, `source`…): use `a`, `b` or a custom name. Why: react-i18next parses the message as HTML, so the text meant inside `<link>…</link>` landed after an empty link. (#79)
 
 ### Data
 
@@ -40,6 +63,7 @@ The agent maintains this list itself; it does not wait to be asked.
 
 - Create an issue for every bug the user reports, even when you fix it right away, and link it from the PR. Why: the user asked for it after a fix shipped without one. (#27)
 - Remove temporary worktrees as soon as their branch is pushed. Why: the user tests branches in the main checkout, and a branch held by a worktree cannot be checked out there.
+- Open every PR against `dev` with `Closes #N` for each issue it solves: never base a PR on another working branch, and when work is split into several PRs, split the issue too instead of writing `Part of #N`. Why: such a PR closes no issue and its branch is linked to none. (#96)
 
 ## Translations
 

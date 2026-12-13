@@ -78,7 +78,11 @@ pub async fn is_valid(db: &PgPool, grant: &Grant) -> sqlx::Result<bool> {
 }
 
 /// Stores a new token for `server_name`; `None` if the server already has one.
-pub async fn create(db: &PgPool, server_name: &str, hash: &[u8]) -> sqlx::Result<Option<Uuid>> {
+pub async fn create(
+    db: impl sqlx::PgExecutor<'_>,
+    server_name: &str,
+    hash: &[u8],
+) -> sqlx::Result<Option<Uuid>> {
     sqlx::query_scalar(
         "INSERT INTO server_tokens (id, server_name, token_hash) VALUES ($1, $2, $3)
          ON CONFLICT (server_name) DO NOTHING RETURNING id",

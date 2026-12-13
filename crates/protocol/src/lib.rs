@@ -8,8 +8,20 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+pub mod paths;
+pub mod refs;
+pub mod two_factor;
+
+pub use two_factor::*;
+
 /// Interval between two metric samples sent by an agent, in seconds.
 pub const SAMPLE_INTERVAL_SECS: u64 = 5;
+
+/// Most container logs followed at once on one server.
+pub const MAX_LOG_STREAMS: usize = 16;
+
+/// Most lines of a container's log read back before following it.
+pub const MAX_LOG_TAIL: u32 = 5_000;
 
 /// Static facts an agent reports once, right after connecting.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -26,6 +38,29 @@ pub struct AgentHello {
     #[ts(type = "number")]
     pub disk_total: u64,
     pub agent_version: String,
+    /// The hinoko checkout on this server, when the agent runs from it: the
+    /// hub follows it as the built-in hinoko project.
+    #[serde(default)]
+    pub install_dir: Option<String>,
+    /// The Compose project this agent's own container belongs to: the
+    /// containers of that project are the built-in project's, wherever
+    /// Compose ran from. Counts like `install_dir`.
+    #[serde(default)]
+    pub compose_project: Option<String>,
+    /// The key this agent wrote in the volume it shares with its hub: when the
+    /// hub reads the same one there, the agent runs next to it, and only then
+    /// does `install_dir` count.
+    #[serde(default)]
+    pub local_key: Option<String>,
+    /// The agent puts hinoko's sign-in in front of protected routes
+    /// (`ProxyRoute::gate`): a hub sends them only to an agent that says so,
+    /// since an older one would serve them to anyone.
+    #[serde(default)]
+    pub gate: bool,
+    /// The agent serves protected routes inside the hub's tunnel
+    /// (`RouteGate::tunnel`): an older one keeps them closed.
+    #[serde(default)]
+    pub tunnel: bool,
 }
 
 /// One measurement of a server's resources.
@@ -55,6 +90,972 @@ pub struct MetricSample {
 pub enum AgentMessage {
     Hello(AgentHello),
     Metrics(MetricSample),
+    /// State of every watched project, sent after each scan.
+    Projects {
+        projects: Vec<ProjectReport>,
+    },
+    /// The server's addresses and listening ports, sent on connect and when they change.
+    Network(NetworkFacts),
+    /// Output of a running deployment's commands, in arrival order.
+    DeployLog {
+        deployment: Uuid,
+        text: String,
+    },
+    /// Where a running backup or restore of `backup` stands.
+    BackupProgress {
+        backup: Uuid,
+        step: BackupStep,
+        done: u64,
+        total: u64,
+    },
+    /// More lines of a container log followed with `AgentRequest::FollowLogs`.
+    Logs {
+        stream: u64,
+        lines: Vec<LogLine>,
+    },
+    /// A followed container log has no more lines.
+    LogsEnded {
+        stream: u64,
+        reason: LogsEnd,
+    },
+    /// Containers restarted by their restart policy since the previous check.
+    ContainerRestarts {
+        restarts: Vec<AutoRestart>,
+    },
+    /// Answer to the hub's request `id`.
+    Reply {
+        id: u64,
+        reply: AgentReply,
+    },
+    /// The reverse proxy changed by itself (it stopped, or came back) since
+    /// the agent last said how it is. `seq` orders it with the replies to
+    /// `AgentRequest::Proxy`: the higher, the newer.
+    ProxyStatus {
+        seq: u64,
+        status: ProxyStatus,
+    },
+    /// The shell of a terminal the hub opened is running.
+    TerminalOpened {
+        session: Uuid,
+    },
+    /// What a terminal's shell printed, as raw bytes. Counts against the
+    /// terminal's window (see [`TERMINAL_WINDOW`]).
+    TerminalOutput {
+        session: Uuid,
+        #[serde(with = "base64_bytes")]
+        data: Vec<u8>,
+    },
+    /// A terminal's shell ended (`exit_code` is none when it was killed by a
+    /// signal), or could not start (`error`). Nothing follows.
+    TerminalExit {
+        session: Uuid,
+        exit_code: Option<i32>,
+        error: Option<String>,
+    },
+    /// A question of the sign-in gate (see `GateQuery`), answered with
+    /// `HubMessage::Gate` and the same `id`.
+    Gate {
+        id: u64,
+        query: GateQuery,
+    },
+}
+
+/// What the sign-in gate of a server's reverse proxy asks the hub about a
+/// visitor of a protected domain (`ProxyRoute::gate`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum GateQuery {
+    /// Whether the token of the visitor's gate cookie lets them in on `host`.
+    Check { host: String, token: String },
+    /// The visitor came back from signing in with a code on `host`'s callback
+    /// path (`GATE_CALLBACK`): a gate session for that domain, if it holds.
+    Redeem {
+        host: String,
+        code: String,
+        /// The visitor's address and `User-Agent`, for the sign-in journal.
+        client: Option<String>,
+        user_agent: Option<String>,
+    },
+}
+
+/// The hub's answer to a `GateQuery`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum GateAnswer {
+    /// The visitor is signed in, as `username`.
+    Allowed { username: String },
+    /// No valid gate session, or a code that does not hold.
+    Denied,
+    /// A new gate session: the cookie's `token`, valid `max_age_secs`, and
+    /// where to go back to on the domain (a path, with its query).
+    Redeemed {
+        token: String,
+        max_age_secs: u64,
+        path: String,
+    },
+}
+
+/// Where a protected domain's proxy answers for the gate, never the app.
+pub const GATE_PREFIX: &str = "/.hinoko/";
+/// Where the hub sends a visitor back with a code, on the protected domain.
+pub const GATE_CALLBACK: &str = "/.hinoko/callback";
+/// The cookie holding a protected domain's gate session (host-only, `Secure`).
+pub const GATE_COOKIE: &str = "__Host-hinoko-gate";
+/// The header the proxy gives the app with the signed-in username.
+pub const GATE_USER_HEADER: &str = "X-Hinoko-User";
+
+/// Output messages of a terminal the agent sends ahead of the hub's
+/// `TerminalAck`s: once that many wait, it stops reading the shell's output,
+/// so a flood or a slow browser holds the shell back instead of filling memory.
+pub const TERMINAL_WINDOW: usize = 16;
+
+/// Messages the hub sends to an agent over its WebSocket.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum HubMessage {
+    /// The projects the agent scans and reports on; replaces the previous list.
+    Watch {
+        projects: Vec<WatchedProject>,
+    },
+    /// A request the agent answers with `AgentMessage::Reply` and the same `id`.
+    Request {
+        id: u64,
+        request: AgentRequest,
+    },
+    /// Stops following a container log (`AgentRequest::FollowLogs`).
+    StopLogs {
+        stream: u64,
+    },
+    /// Opens a terminal: a root shell on the server in a terminal of `cols` ×
+    /// `rows`. The agent answers `TerminalOpened`, or `TerminalExit` with an error.
+    TerminalOpen {
+        session: Uuid,
+        cols: u16,
+        rows: u16,
+    },
+    /// Keystrokes for a terminal's shell, as raw bytes.
+    TerminalInput {
+        session: Uuid,
+        #[serde(with = "base64_bytes")]
+        data: Vec<u8>,
+    },
+    TerminalResize {
+        session: Uuid,
+        cols: u16,
+        rows: u16,
+    },
+    /// The browser took one more `TerminalOutput`: the agent may send another.
+    TerminalAck {
+        session: Uuid,
+    },
+    /// Ends a terminal: the agent hangs up its shell, then kills it.
+    TerminalClose {
+        session: Uuid,
+    },
+    /// The answer to the agent's `AgentMessage::Gate` of the same `id`.
+    Gate {
+        id: u64,
+        answer: GateAnswer,
+    },
+}
+
+/// Raw bytes as a base64 string, for the binary data of JSON messages.
+mod base64_bytes {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+
+    pub fn serialize<S: Serializer>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&STANDARD.encode(bytes))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        STANDARD.decode(text).map_err(D::Error::custom)
+    }
+}
+
+/// A project the agent keeps an eye on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WatchedProject {
+    pub id: Uuid,
+    /// Absolute path on the server.
+    pub path: String,
+    #[serde(default)]
+    pub track: ProjectTrack,
+}
+
+/// How a project follows its repository's remote.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum ProjectTrack {
+    /// The checked-out branch, compared with its counterpart on `origin`.
+    #[default]
+    Branch,
+    /// Releases: the newest tag matching `pattern` (`*` and `?` wildcards),
+    /// in version order (see [`refs`]).
+    Release {
+        pattern: String,
+        /// Skip pre-releases (`v2.0.0-rc.1`).
+        stable_only: bool,
+    },
+}
+
+/// What to check out in a project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum CheckoutTarget {
+    /// A branch of `origin` (created locally if needed).
+    Branch { name: String },
+    /// A tag, as a detached HEAD.
+    Tag { name: String },
+}
+
+/// The branches and tags of a project's `origin` remote.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct RemoteRefs {
+    /// Alphabetical.
+    pub branches: Vec<String>,
+    /// Newest version first.
+    pub tags: Vec<String>,
+}
+
+/// What the hub can ask an agent. Paths are absolute paths on the server.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum AgentRequest {
+    /// The folders inside `path`.
+    ListDir { path: String },
+    /// The git repository at `path`, if there is one.
+    InspectRepo { path: String },
+    /// Clones `url` into `path`, which must not exist yet.
+    Clone { url: String, path: String },
+    /// The last `limit` commits of the repository at `path`.
+    Log { path: String, limit: u32 },
+    /// The branches and tags of the repository's `origin` remote.
+    Refs { path: String },
+    /// Fetches from `origin` now, then reports the repository.
+    Fetch {
+        path: String,
+        project: Uuid,
+        track: ProjectTrack,
+    },
+    /// Switches the repository to a branch or a tag (refused with local changes).
+    Checkout {
+        path: String,
+        project: Uuid,
+        target: CheckoutTarget,
+        track: ProjectTrack,
+    },
+    /// Runs `commands` one after the other in the folder at `path`, as root on
+    /// the server, streaming their output as `DeployLog`; stops at the first
+    /// that fails.
+    Deploy {
+        deployment: Uuid,
+        path: String,
+        commands: Vec<String>,
+    },
+    /// Archives the folder at `path` into the agent's backup folder, with the
+    /// named volumes of its Compose project when `stack` is set and Docker is
+    /// there; reports progress as `BackupProgress`.
+    Backup {
+        backup: Uuid,
+        project: Uuid,
+        path: String,
+        stack: bool,
+    },
+    /// Puts the folder at `path` back as it is in `archive`. With `stack`, also
+    /// its volumes, the folder's running containers stopped meanwhile.
+    Restore {
+        backup: Uuid,
+        path: String,
+        archive: String,
+        stack: bool,
+    },
+    /// Deletes `archive`, a backup of this agent.
+    DeleteBackup { archive: String },
+    /// The server's Docker containers, stopped ones included.
+    Containers,
+    /// Starts, stops or restarts a container, given by name or id.
+    Container {
+        container: String,
+        action: ContainerAction,
+    },
+    /// Follows a container's log: its last `tail` lines (written after
+    /// `since`, when given), then the new ones as they come, as
+    /// `AgentMessage::Logs`, until `HubMessage::StopLogs` or the end of the
+    /// log (`AgentMessage::LogsEnded`). Answered with `Following` once Docker
+    /// sends the log.
+    FollowLogs {
+        stream: u64,
+        container: String,
+        tail: u32,
+        since: Option<DateTime<Utc>>,
+    },
+    /// Makes the server's reverse proxy what `config` says: started,
+    /// reloaded with its routes, or removed. The whole desired state each
+    /// time, so sending it again changes nothing. Applied in the order sent.
+    Proxy { config: ProxyConfig },
+}
+
+/// Answer of an agent to an `AgentRequest`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum AgentReply {
+    Dir {
+        listing: DirListing,
+    },
+    Repo {
+        repo: Option<RepoInfo>,
+    },
+    Log {
+        commits: Vec<CommitInfo>,
+    },
+    Refs {
+        refs: RemoteRefs,
+    },
+    /// A deployment's commands ran: all of them, or up to `failed`.
+    Deployed {
+        failed: Option<CommandFailure>,
+    },
+    /// A backup is written: `archive` on the server, `size` bytes.
+    BackedUp {
+        archive: String,
+        size: u64,
+        volumes: Vec<String>,
+        folder_only: Option<FolderOnly>,
+        /// What Docker Compose said, with `FolderOnly::ComposeFailed`.
+        detail: Option<String>,
+    },
+    Restored,
+    Deleted,
+    Containers {
+        containers: Vec<ContainerInfo>,
+    },
+    /// A container, after an action.
+    Container {
+        container: ContainerInfo,
+    },
+    /// The log is followed: its lines come as `AgentMessage::Logs`.
+    Following,
+    /// How the reverse proxy is once a `Proxy` request was applied; `seq` as
+    /// in `AgentMessage::ProxyStatus`.
+    Proxy {
+        seq: u64,
+        status: ProxyStatus,
+    },
+    Error {
+        code: AgentError,
+        message: String,
+    },
+}
+
+/// The command of a deployment that failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommandFailure {
+    /// Its position in the list, from 0.
+    pub command: u32,
+    /// Its exit code; none when it was stopped (timeout, signal).
+    pub exit_code: Option<i32>,
+}
+
+/// Why an agent could not carry out a request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentError {
+    NotFound,
+    NotADirectory,
+    PermissionDenied,
+    AlreadyExists,
+    InvalidPath,
+    InvalidUrl,
+    NotARepository,
+    /// The working tree has uncommitted changes.
+    Dirty,
+    /// No such branch or tag on the remote.
+    UnknownRef,
+    /// git ran and failed; the message holds what it printed.
+    Git,
+    /// The server has no Docker the agent can reach (no socket, or refused).
+    NoDocker,
+    /// Docker refused or failed; the message holds what it said.
+    Docker,
+    /// Too many container logs are followed at once on the server.
+    Busy,
+    Other,
+}
+
+/// What an agent found at a project's path during its last scan.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectReport {
+    pub id: Uuid,
+    /// `None` when there is no git repository at the path anymore.
+    pub repo: Option<RepoInfo>,
+}
+
+/// The state of a git repository.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct RepoInfo {
+    /// Checked-out branch; `None` on a detached HEAD.
+    pub branch: Option<String>,
+    /// Last commit; `None` in a repository without commits.
+    pub head: Option<CommitInfo>,
+    /// URL of the `origin` remote, without credentials.
+    pub remote_url: Option<String>,
+    /// The working tree has uncommitted changes.
+    pub dirty: bool,
+    /// Main framework or language, guessed from the files, e.g. "Next.js".
+    pub stack: Option<String>,
+    /// Commits the branch is behind its remote counterpart, as of the last fetch.
+    #[serde(default)]
+    pub behind: Option<u32>,
+    /// The release checked out: the newest tag on the current commit.
+    #[serde(default)]
+    pub tag: Option<String>,
+    /// When following releases: the newest tag matching the pattern, when it is
+    /// newer than `tag` (none when up to date).
+    #[serde(default)]
+    pub latest: Option<String>,
+    /// Last successful fetch from `origin`.
+    #[serde(default)]
+    pub fetched_at: Option<DateTime<Utc>>,
+    /// Why the last fetch failed; cleared by the next success.
+    #[serde(default)]
+    pub fetch_error: Option<FetchError>,
+}
+
+/// A failed fetch: what went wrong, and git's own words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct FetchError {
+    pub reason: FetchFailure,
+    /// git's last lines of error output.
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum FetchFailure {
+    /// The agent cannot write in the repository (read-only mount, rights).
+    ReadOnly,
+    /// The remote refused the server's credentials (SSH key, token).
+    Auth,
+    /// The remote could not be reached (DNS, network, refused connection).
+    Unreachable,
+    /// The remote did not answer in time.
+    Timeout,
+    Other,
+}
+
+/// One commit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct CommitInfo {
+    pub sha: String,
+    /// First line of the message.
+    pub summary: String,
+    pub author: String,
+    /// Commit date.
+    pub at: DateTime<Utc>,
+}
+
+/// The folders inside a folder of a server, for the file browser.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DirListing {
+    /// Absolute, normalized path of the folder.
+    pub path: String,
+    /// `None` at the root.
+    pub parent: Option<String>,
+    /// The folder is a git repository.
+    pub repo: bool,
+    /// Sub-folders, sorted by name.
+    pub entries: Vec<DirEntry>,
+    /// More folders exist than the agent listed.
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DirEntry {
+    pub name: String,
+    /// The folder is a git repository.
+    pub repo: bool,
+}
+
+/// A Docker container of a server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ContainerInfo {
+    pub id: String,
+    /// Without Docker's leading slash.
+    pub name: String,
+    pub image: String,
+    pub state: ContainerState,
+    /// Its health check's verdict, when it has one.
+    pub health: Option<ContainerHealth>,
+    /// How its last run ended, once stopped.
+    pub exit_code: Option<i32>,
+    /// Published and exposed ports, by container port.
+    pub ports: Vec<ContainerPort>,
+    /// The Compose project and service it belongs to.
+    pub compose_project: Option<String>,
+    pub compose_service: Option<String>,
+    /// The folder Compose ran from (`com.docker.compose.project.working_dir`),
+    /// a path on the server.
+    pub working_dir: Option<String>,
+    /// Restarts done by its restart policy.
+    pub restart_count: u32,
+    pub created_at: DateTime<Utc>,
+    pub started_at: Option<DateTime<Utc>>,
+    pub finished_at: Option<DateTime<Utc>>,
+}
+
+/// A container restarted by its restart policy (Docker's restart count grew).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutoRestart {
+    /// Its name.
+    pub container: String,
+    pub working_dir: Option<String>,
+    #[serde(default)]
+    pub compose_project: Option<String>,
+    /// Restarts since the previous check.
+    pub count: u32,
+}
+
+/// Docker's state of a container.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum ContainerState {
+    Created,
+    Running,
+    Paused,
+    Restarting,
+    Removing,
+    Exited,
+    Dead,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum ContainerHealth {
+    Starting,
+    Healthy,
+    Unhealthy,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ContainerPort {
+    /// The port inside the container.
+    pub private: u16,
+    /// The server's port it is published on, if any.
+    pub public: Option<u16>,
+    /// The server address it is published on, e.g. "0.0.0.0".
+    pub ip: Option<String>,
+    /// "tcp", "udp" or "sctp".
+    pub protocol: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum ContainerAction {
+    Start,
+    Stop,
+    Restart,
+}
+
+/// Whether `name` can designate a container: a Docker name or id, nothing
+/// that could be read as another path of Docker's API.
+pub fn is_container_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    name.len() <= 128
+        && chars.next().is_some_and(|c| c.is_ascii_alphanumeric())
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+}
+
+/// Answer of `GET /api/servers/{id}/containers` and
+/// `GET /api/projects/{id}/containers`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ContainerList {
+    /// The agent reaches Docker on the server; without it, no containers.
+    pub docker: bool,
+    /// By name.
+    pub containers: Vec<ContainerInfo>,
+}
+
+/// One line of a container's log.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct LogLine {
+    /// When Docker received it.
+    pub ts: Option<DateTime<Utc>>,
+    pub source: LogSource,
+    pub text: String,
+}
+
+/// The output a log line comes from; containers with a terminal (TTY) only
+/// have `stdout`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum LogSource {
+    Stdout,
+    Stderr,
+}
+
+/// Why a followed container log ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum LogsEnd {
+    /// The container stopped or was removed: Docker closed its log.
+    Stopped,
+    /// The server went offline.
+    ServerOffline,
+    /// No such container.
+    NotFound,
+    /// The server has no Docker the agent can reach.
+    NoDocker,
+    /// Too many logs are followed at once on the server.
+    Busy,
+    /// Reading the log failed.
+    Failed,
+    /// The follower's session ended (signed out, revoked or expired).
+    SignedOut,
+}
+
+/// Messages of `GET /api/servers/{id}/containers/{container}/logs`, a
+/// WebSocket following a container's log.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum ContainerLogEvent {
+    /// Docker sends the log: its last lines, then the new ones.
+    Started,
+    Lines {
+        lines: Vec<LogLine>,
+        /// Lines left out before these, because the browser fell behind.
+        dropped: u32,
+    },
+    /// No more lines; the socket closes.
+    Ended { reason: LogsEnd },
+}
+
+/// Where a project stands in hinoko, apart from its repository.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum ProjectState {
+    /// The agent is cloning the repository.
+    Cloning,
+    /// The clone failed; `ProjectSummary::error` says why.
+    Failed,
+    Ready,
+}
+
+impl ProjectState {
+    /// The value stored in the database.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Cloning => "cloning",
+            Self::Failed => "failed",
+            Self::Ready => "ready",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        [Self::Cloning, Self::Failed, Self::Ready]
+            .into_iter()
+            .find(|s| s.as_str() == value)
+    }
+}
+
+/// A project: a git repository on one of the servers.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ProjectSummary {
+    pub id: Uuid,
+    pub server_id: Uuid,
+    pub name: String,
+    /// Absolute path of the repository on the server.
+    pub path: String,
+    pub state: ProjectState,
+    /// Why the clone failed, as git put it.
+    pub error: Option<String>,
+    /// The repository was at its path at the last check.
+    pub found: bool,
+    /// The repository as last reported; kept while the server is offline.
+    pub repo: Option<RepoInfo>,
+    /// When the agent last reported on the project.
+    pub checked_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub track: ProjectTrack,
+    /// hinoko's own checkout, added by hinoko: it cannot be removed.
+    pub builtin: bool,
+    /// What deploying runs, in order, in the project folder on the server.
+    pub commands: Vec<String>,
+}
+
+/// Body of `PATCH /api/projects/{id}`: a new display name. The folder on the
+/// server keeps its name.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct RenameProject {
+    pub name: String,
+}
+
+/// Body of `PUT /api/projects/{id}/commands`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DeployCommands {
+    pub commands: Vec<String>,
+}
+
+/// Body of `POST /api/projects/{id}/deploy`: switch first to `target`, if
+/// given, then run the project's commands.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct StartDeployment {
+    #[serde(default)]
+    #[ts(optional)]
+    pub target: Option<CheckoutTarget>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum DeploymentStatus {
+    Running,
+    Succeeded,
+    Failed,
+}
+
+/// Why a deployment failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum DeploymentError {
+    /// Switching to the target failed (local changes, unknown ref, git).
+    CheckoutFailed,
+    /// A command exited with an error or was stopped.
+    CommandFailed,
+    /// The server went offline meanwhile.
+    ServerOffline,
+    /// The commands ran longer than allowed.
+    TimedOut,
+    /// The hub restarted meanwhile.
+    Interrupted,
+    /// The agent could not run the commands (folder missing…).
+    AgentFailed,
+}
+
+/// One run of a project's deployment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DeploymentSummary {
+    pub id: Uuid,
+    pub project_id: Uuid,
+    pub status: DeploymentStatus,
+    /// The branch or tag switched to first, if any.
+    pub target: Option<String>,
+    /// Who started it; none once their account is gone.
+    pub started_by: Option<String>,
+    pub started_at: DateTime<Utc>,
+    pub finished_at: Option<DateTime<Utc>>,
+    pub error: Option<DeploymentError>,
+    /// With `CommandFailed`: which command (from 0) and its exit code.
+    pub failed_command: Option<u32>,
+    pub exit_code: Option<i32>,
+}
+
+/// The output of a deployment: git's then each command's, each command
+/// introduced by a `$ command` line.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DeploymentLog {
+    pub log: String,
+}
+
+/// Where a backup, or a restore, stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum BackupStatus {
+    Running,
+    Succeeded,
+    Failed,
+}
+
+/// Who asked for a backup: someone, or the project's schedule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum BackupTrigger {
+    Manual,
+    Scheduled,
+}
+
+/// Why a backup holds the project folder only, without Docker volumes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum FolderOnly {
+    /// Docker cannot be reached on the server.
+    NoDocker,
+    /// hinoko's own project: its volumes hold the hub's database, which a
+    /// restore must not replace under the running hub.
+    OwnStack,
+    /// Docker Compose could not read the folder's configuration (see `detail`).
+    ComposeFailed,
+}
+
+/// Why a backup or a restore failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum BackupError {
+    /// The server went offline meanwhile.
+    ServerOffline,
+    TimedOut,
+    /// The hub restarted meanwhile.
+    Interrupted,
+    /// The agent could not do it; `detail` says why.
+    AgentFailed,
+}
+
+/// What a running backup or restore is doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum BackupStep {
+    /// Archiving, or extracting, the project folder.
+    Folder,
+    /// Archiving, or extracting, the Docker volumes.
+    Volumes,
+    /// Stopping the project's containers before replacing its files.
+    Stopping,
+    /// Putting the extracted files in place.
+    Replacing,
+    /// Starting the stopped containers again.
+    Starting,
+}
+
+/// The last restore of a backup.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct RestoreSummary {
+    pub status: BackupStatus,
+    /// Who started it; none once their account is gone.
+    pub started_by: Option<String>,
+    pub started_at: DateTime<Utc>,
+    pub finished_at: Option<DateTime<Utc>>,
+    pub error: Option<BackupError>,
+    /// The agent's message when it failed.
+    pub detail: Option<String>,
+}
+
+/// An archive of a project's folder, and of its Docker volumes when Docker is
+/// there, kept on the project's server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct BackupSummary {
+    pub id: Uuid,
+    pub project_id: Uuid,
+    pub status: BackupStatus,
+    pub trigger: BackupTrigger,
+    /// Who started it; none when scheduled or once their account is gone.
+    pub started_by: Option<String>,
+    pub started_at: DateTime<Utc>,
+    pub finished_at: Option<DateTime<Utc>>,
+    /// The `.tar.gz` file on the server, once written.
+    pub location: Option<String>,
+    /// Its size, in bytes.
+    #[ts(type = "number | null")]
+    pub size: Option<u64>,
+    /// The Docker volumes archived with the folder.
+    pub volumes: Vec<String>,
+    /// Set when the volumes could not be part of it.
+    pub folder_only: Option<FolderOnly>,
+    pub error: Option<BackupError>,
+    /// The agent's message when it failed, or Compose's with `ComposeFailed`.
+    pub detail: Option<String>,
+    /// The last time it was restored, if ever.
+    pub restore: Option<RestoreSummary>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum BackupFrequency {
+    Off,
+    Daily,
+    Weekly,
+}
+
+/// When a project is backed up on its own, and how many of those backups are
+/// kept. Times are in UTC.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct BackupSchedule {
+    pub project_id: Uuid,
+    pub frequency: BackupFrequency,
+    /// Minutes after midnight, UTC.
+    pub minute: u16,
+    /// With `Weekly`: the day, 0 for Monday to 6 for Sunday, UTC.
+    pub weekday: u8,
+    /// Scheduled backups kept, the newest; older ones are deleted. Backups
+    /// started by hand stay until deleted.
+    pub keep: u32,
+    /// The next run, while on. A run missed while the server was offline
+    /// happens once, as soon as it is back.
+    pub next_run: Option<DateTime<Utc>>,
+}
+
+/// Body of `PUT /api/projects/{id}/backup-schedule`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct BackupScheduleUpdate {
+    pub frequency: BackupFrequency,
+    pub minute: u16,
+    pub weekday: u8,
+    pub keep: u32,
+}
+
+/// Body of `POST /api/backups/{id}/restore`: the project's name, typed again.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct RestoreBackup {
+    pub confirm: String,
+}
+
+/// Body of `POST /api/projects`: a repository already on the server.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct NewProject {
+    pub server_id: Uuid,
+    pub path: String,
+    pub name: String,
+}
+
+/// Body of `POST /api/projects/clone`: clones `url` into `parent/name`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct CloneProject {
+    pub server_id: Uuid,
+    pub url: String,
+    /// Existing folder the repository is cloned into.
+    pub parent: String,
+    /// Name of the project and of the folder created for it.
+    pub name: String,
 }
 
 /// A server as listed by the hub API.
@@ -80,6 +1081,50 @@ pub struct ServerSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub tunnel_up: Option<bool>,
+}
+
+/// A server whose token is issued but whose agent never connected yet.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct PendingServer {
+    pub name: String,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Body of `POST /api/servers` (add) and `PATCH /api/servers/{id}` (rename).
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ServerName {
+    pub name: String,
+}
+
+/// What a server's agent needs to connect, shown once: at creation or when
+/// its token is replaced. The hub keeps neither the token nor the private key.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ServerCredentials {
+    pub name: String,
+    pub token: String,
+    /// The agent endpoint through the tunnel, when the server has a VPN peer;
+    /// otherwise the agent uses the hub's public address.
+    pub hub_url: Option<String>,
+    pub vpn: Option<VpnPeerConfig>,
+    /// The hub's version: the agent is built from the release of the same
+    /// version (tag `v<version>`), so both speak the same protocol.
+    pub hub_version: String,
+}
+
+/// A freshly issued WireGuard config for a server.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct VpnPeerConfig {
+    /// The server's address inside the tunnel.
+    pub address: String,
+    /// The `wg-quick` config, private key included.
+    pub config: String,
+    /// Whether the config still holds a placeholder for the hub's public
+    /// endpoint (`HINOKO_VPN_ENDPOINT` is not set).
+    pub endpoint_missing: bool,
 }
 
 /// One bucket of aggregated metrics, used by charts.
@@ -123,6 +1168,8 @@ impl MetricRange {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/api/types/")]
+// Events are built, serialized and dropped: their size does not matter.
+#[allow(clippy::large_enum_variant)]
 pub enum LiveEvent {
     Metrics {
         server_id: Uuid,
@@ -134,6 +1181,291 @@ pub enum LiveEvent {
     ServerOffline {
         server_id: Uuid,
     },
+    ServerRemoved {
+        server_id: Uuid,
+    },
+    ProjectUpdated {
+        project: ProjectSummary,
+    },
+    ProjectRemoved {
+        project_id: Uuid,
+    },
+    DeploymentUpdated {
+        deployment: DeploymentSummary,
+    },
+    /// More output of a running deployment.
+    DeploymentLog {
+        deployment_id: Uuid,
+        project_id: Uuid,
+        text: String,
+    },
+    /// A project's domain was added, changed or checked.
+    DomainUpdated {
+        domain: DomainSummary,
+    },
+    DomainRemoved {
+        domain_id: Uuid,
+        project_id: Uuid,
+    },
+    /// A new entry of the activity journal.
+    Activity {
+        entry: ActivityEntry,
+    },
+    /// A backup started, ended, or was restored.
+    BackupUpdated {
+        backup: BackupSummary,
+    },
+    BackupRemoved {
+        backup_id: Uuid,
+        project_id: Uuid,
+    },
+    /// Where a running backup or restore stands: `done` of `total` bytes.
+    BackupProgress {
+        backup_id: Uuid,
+        project_id: Uuid,
+        step: BackupStep,
+        #[ts(type = "number")]
+        done: u64,
+        #[ts(type = "number")]
+        total: u64,
+    },
+    BackupScheduleUpdated {
+        schedule: BackupSchedule,
+    },
+    /// A server's reverse proxy was enabled or disabled, its agent said how it
+    /// is, or its routes changed.
+    ProxyUpdated {
+        proxy: ProxyOverview,
+    },
+}
+
+/// What happened, in the activity journal. Features add their own kinds here
+/// (and one entry in `web/src/activity/kinds.ts` for how to show them).
+///
+/// The `details` of an entry hold what the message needs, per kind:
+/// - deployments: `target` (branch or tag, when switched), `error` on failure;
+/// - `ProjectVersionChanged`: `from` and `to` (a branch or a release);
+/// - `ProjectTrackChanged`: `track` (`branch` or the release pattern);
+/// - containers: `container` (names, comma-separated, when a whole project is
+///   restarted); `ContainerAutoRestarted` adds `count`, the restarts it tells of;
+/// - domain kinds: `domain` (the host name); `DomainAdded` adds `port` when
+///   it has one, `DomainPortChanged` `from` and `to` (each absent for none).
+/// - backups: `size` in bytes on success, `trigger` (`manual` or `scheduled`),
+///   `error` on failure.
+/// - `ProxyFailed`: `error`, the kind of `ProxyError`, and `message`, what
+///   Docker or Caddy said or who holds the ports, when there is one.
+/// - apps (OpenID Connect clients): `app`, the app's name; `AppAccessRevoked`
+///   adds `username`, the account whose access was revoked.
+/// - gate kinds: `paths`, the open paths (comma-separated), when there are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum ActivityKind {
+    DeploymentStarted,
+    DeploymentSucceeded,
+    DeploymentFailed,
+    ServerAdded,
+    ServerRemoved,
+    ServerOnline,
+    ServerOffline,
+    ProjectAdded,
+    ProjectRemoved,
+    ProjectRenamed,
+    ProjectVersionChanged,
+    ProjectTrackChanged,
+    DomainDown,
+    DomainUp,
+    DomainCertExpiring,
+    DomainAdded,
+    DomainRemoved,
+    DomainPortChanged,
+    SessionRevoked,
+    SignInsThrottled,
+    /// `username` is whose account it is; by the account itself, or by another
+    /// one for `TwoFactorReset`.
+    TwoFactorEnabled,
+    TwoFactorDisabled,
+    TwoFactorReset,
+    RecoveryCodesRegenerated,
+    /// A recovery code was used to sign in (`remaining`: codes left).
+    RecoveryCodeUsed,
+    /// The workspace now requires, or no longer requires, two-factor
+    /// authentication (`required`: `true` or `false`).
+    TwoFactorRequirementChanged,
+    MemberAdded,
+    MemberRemoved,
+    WorkspaceRenamed,
+    TerminalOpened,
+    /// By a user, like the next two.
+    ContainerStarted,
+    ContainerStopped,
+    ContainerRestarted,
+    /// By its restart policy, as Docker counted (`AutoRestart`).
+    ContainerAutoRestarted,
+    BackupSucceeded,
+    BackupFailed,
+    BackupRestored,
+    BackupRestoreFailed,
+    ProxyEnabled,
+    ProxyDisabled,
+    /// Once per distinct error, while the proxy should run.
+    ProxyFailed,
+    AppAdded,
+    AppRemoved,
+    AppEnabled,
+    AppDisabled,
+    AppSecretRotated,
+    /// An account signed in to an app, once per hub session.
+    AppSignedIn,
+    /// From the security page.
+    AppAccessRevoked,
+    /// A project's domains ask for a hinoko sign-in, or no longer do.
+    GateEnabled,
+    GateDisabled,
+    /// The paths a protected project leaves open changed.
+    GateOpenPathsChanged,
+}
+
+impl ActivityKind {
+    /// The name stored in the database and sent over the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::DeploymentStarted => "deployment_started",
+            Self::DeploymentSucceeded => "deployment_succeeded",
+            Self::DeploymentFailed => "deployment_failed",
+            Self::ServerAdded => "server_added",
+            Self::ServerRemoved => "server_removed",
+            Self::ServerOnline => "server_online",
+            Self::ServerOffline => "server_offline",
+            Self::ProjectAdded => "project_added",
+            Self::ProjectRemoved => "project_removed",
+            Self::ProjectRenamed => "project_renamed",
+            Self::ProjectVersionChanged => "project_version_changed",
+            Self::ProjectTrackChanged => "project_track_changed",
+            Self::DomainDown => "domain_down",
+            Self::DomainUp => "domain_up",
+            Self::DomainCertExpiring => "domain_cert_expiring",
+            Self::DomainAdded => "domain_added",
+            Self::DomainRemoved => "domain_removed",
+            Self::DomainPortChanged => "domain_port_changed",
+            Self::SessionRevoked => "session_revoked",
+            Self::SignInsThrottled => "sign_ins_throttled",
+            Self::TwoFactorEnabled => "two_factor_enabled",
+            Self::TwoFactorDisabled => "two_factor_disabled",
+            Self::TwoFactorReset => "two_factor_reset",
+            Self::RecoveryCodesRegenerated => "recovery_codes_regenerated",
+            Self::RecoveryCodeUsed => "recovery_code_used",
+            Self::TwoFactorRequirementChanged => "two_factor_requirement_changed",
+            Self::MemberAdded => "member_added",
+            Self::MemberRemoved => "member_removed",
+            Self::WorkspaceRenamed => "workspace_renamed",
+            Self::TerminalOpened => "terminal_opened",
+            Self::ContainerStarted => "container_started",
+            Self::ContainerStopped => "container_stopped",
+            Self::ContainerRestarted => "container_restarted",
+            Self::ContainerAutoRestarted => "container_auto_restarted",
+            Self::BackupSucceeded => "backup_succeeded",
+            Self::BackupFailed => "backup_failed",
+            Self::BackupRestored => "backup_restored",
+            Self::BackupRestoreFailed => "backup_restore_failed",
+            Self::ProxyEnabled => "proxy_enabled",
+            Self::ProxyDisabled => "proxy_disabled",
+            Self::ProxyFailed => "proxy_failed",
+            Self::AppAdded => "app_added",
+            Self::AppRemoved => "app_removed",
+            Self::AppEnabled => "app_enabled",
+            Self::AppDisabled => "app_disabled",
+            Self::AppSecretRotated => "app_secret_rotated",
+            Self::AppSignedIn => "app_signed_in",
+            Self::AppAccessRevoked => "app_access_revoked",
+            Self::GateEnabled => "gate_enabled",
+            Self::GateDisabled => "gate_disabled",
+            Self::GateOpenPathsChanged => "gate_open_paths_changed",
+        }
+    }
+}
+
+/// One line of the activity journal. Names are kept as they were when it
+/// happened, so entries outlive the server or project they are about.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ActivityEntry {
+    /// Position in the journal: grows with time, the cursor of pagination.
+    #[ts(type = "number")]
+    pub id: i64,
+    pub at: DateTime<Utc>,
+    pub kind: ActivityKind,
+    pub server_id: Option<Uuid>,
+    pub server: Option<String>,
+    pub project_id: Option<Uuid>,
+    pub project: Option<String>,
+    /// Who did it; none when hinoko did, or once their account is gone.
+    pub user: Option<String>,
+    pub details: std::collections::BTreeMap<String, String>,
+}
+
+/// A page of the journal, newest first.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ActivityPage {
+    pub entries: Vec<ActivityEntry>,
+    /// Pass it as `before` to get the next page; none at the end.
+    #[ts(type = "number | null")]
+    pub next_before: Option<i64>,
+}
+
+/// Entries newer than what the account last marked as seen.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ActivityUnread {
+    #[ts(type = "number")]
+    pub count: i64,
+}
+
+/// Text messages the web client sends on a terminal's WebSocket
+/// (`/api/servers/{id}/terminal`); keystrokes go as binary messages.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum TerminalCommand {
+    /// The terminal now shows `cols` × `rows` characters.
+    Resize { cols: u16, rows: u16 },
+    /// One more output message was written to the screen: the shell may send
+    /// another (see [`TERMINAL_WINDOW`]).
+    Ack,
+}
+
+/// Text messages the hub sends on a terminal's WebSocket; the shell's output
+/// comes as binary messages.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum TerminalEvent {
+    /// The terminal is over; the hub closes the WebSocket next.
+    Ended {
+        reason: TerminalEnd,
+        /// With `Exited`: the shell's exit code, none when it was killed.
+        exit_code: Option<i32>,
+        /// With `Failed`: what went wrong, in the agent's words.
+        detail: Option<String>,
+    },
+}
+
+/// Why a terminal ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum TerminalEnd {
+    /// The shell exited.
+    Exited,
+    /// The server is offline, or went offline meanwhile.
+    ServerOffline,
+    /// The server already has as many terminals open as the hub allows.
+    TooMany,
+    /// The shell could not start, or the agent did not answer.
+    Failed,
+    /// The session was signed out or revoked.
+    SignedOut,
 }
 
 /// The signed-in user, as shown by the web UI.
@@ -337,9 +1669,787 @@ pub struct VpnStatus {
     pub hub_address: Option<String>,
 }
 
+/// A server's network, as its agent sees the host.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct NetworkFacts {
+    pub interfaces: Vec<NetInterface>,
+    /// Listening TCP sockets and bound UDP sockets, by protocol then port.
+    pub listening: Vec<ListeningPort>,
+}
+
+/// A network interface of the host and its addresses (loopback and link-local left out).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct NetInterface {
+    pub name: String,
+    pub addresses: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum TransportProtocol {
+    Tcp,
+    Udp,
+}
+
+/// A socket the host listens on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ListeningPort {
+    pub protocol: TransportProtocol,
+    /// The address it is bound to (`0.0.0.0`, `::`, `127.0.0.1`...).
+    pub address: String,
+    pub port: u16,
+    /// The program holding the socket, when it could be found.
+    pub process: Option<String>,
+    pub pid: Option<u32>,
+}
+
+/// What the hub knows about a server's network.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ServerNetwork {
+    pub server_id: Uuid,
+    /// When the agent reported it.
+    pub updated_at: DateTime<Utc>,
+    pub facts: NetworkFacts,
+}
+
+/// Body of `POST /api/projects/{id}/domains`: added all together, or none.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct NewDomains {
+    /// One or more names, separated by commas, spaces or new lines.
+    /// `*.example.com` covers every name one label below `example.com`.
+    #[serde(alias = "hostname")]
+    pub hostnames: String,
+    /// The port of the project's server they all lead to.
+    #[serde(default)]
+    pub port: Option<u16>,
+}
+
+/// Body of `PUT /api/domains/{id}/port`; none to clear it.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DomainPort {
+    pub port: Option<u16>,
+}
+
+/// Answer (422) to a `POST /api/projects/{id}/domains` of which a name was
+/// refused: nothing was added.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DomainsRefused {
+    /// Always `domains_refused`.
+    pub error: String,
+    /// Each refused name, in the order of the list.
+    pub refused: Vec<DomainRefusal>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DomainRefusal {
+    /// The name as it was read from the list (lowercase).
+    pub hostname: String,
+    pub reason: DomainRefusalReason,
+    /// The project that already has the name (`taken`).
+    pub project_id: Option<Uuid>,
+}
+
+/// Why a name of a list of domains was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum DomainRefusalReason {
+    /// Not a public domain name.
+    Invalid,
+    /// A `*` other than the whole leftmost label (`a.*.example.com`, `*example.com`).
+    WildcardMisplaced,
+    /// A wildcard right above a public suffix (`*.com`, `*.co.uk`).
+    WildcardTooBroad,
+    /// A project already has this name.
+    Taken,
+    /// Over the most domains a project can have.
+    TooMany,
+}
+
+/// A domain of a project and the result of its last check.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DomainSummary {
+    pub id: Uuid,
+    pub project_id: Uuid,
+    /// A name, or a wildcard (`*.example.com`) covering every name one label below.
+    pub hostname: String,
+    /// The domain shown under the project's name.
+    pub primary: bool,
+    /// The port of the project's server it leads to: the entry point it is for.
+    pub port: Option<u16>,
+    pub created_at: DateTime<Utc>,
+    pub status: DomainStatus,
+    /// What is wrong, when `status` is not ok.
+    pub problems: Vec<DomainProblem>,
+    pub check: Option<DomainCheck>,
+    /// The domains of any project that cover the same names: a wildcard and
+    /// a name right below it. Warnings, they leave `status` as it is.
+    pub overlaps: Vec<DomainOverlap>,
+    /// Whether the reverse proxy of the project's server serves it, or why
+    /// not; none while that server's proxy is disabled.
+    pub proxy: Option<ProxyPublication>,
+    /// Its project asks for a hinoko sign-in (`ProjectGate`).
+    pub protected: bool,
+}
+
+/// Another domain covering names of this one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DomainOverlap {
+    pub kind: OverlapKind,
+    /// The other domain.
+    pub domain_id: Uuid,
+    pub hostname: String,
+    pub project_id: Uuid,
+    pub port: Option<u16>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum OverlapKind {
+    /// A wildcard and a name it covers lead to two projects or ports: for
+    /// that name, the exact one wins. On both domains.
+    Overlap,
+    /// On a name only: the wildcard covering it leads to the same project and
+    /// port, so the name adds nothing.
+    Redundant,
+    /// Another project's domain leads to the same port of the same server,
+    /// while a port is the entry point of one project. Names one domain per
+    /// other project.
+    PortShared,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum DomainStatus {
+    /// Not checked yet.
+    Pending,
+    Ok,
+    /// Reachable, but needs a look: certificate expiring soon, DNS not pointing to the server.
+    Attention,
+    Down,
+}
+
+/// Why a domain is not simply ok.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum DomainProblem {
+    /// Down: the name has no address.
+    DnsNotFound,
+    DnsTimeout,
+    DnsFailed,
+    ConnectFailed,
+    ConnectTimeout,
+    /// Down: the TLS handshake failed.
+    TlsFailed,
+    /// Down: the certificate is expired, for another name or not trusted.
+    CertInvalid,
+    RequestTimeout,
+    RequestFailed,
+    /// Down: the site answered with a 5xx status.
+    ServerError,
+    /// Attention: the name points somewhere else than the project's server.
+    NotPointingToServer,
+    /// Attention: the certificate expires within 14 days.
+    CertExpiring,
+    /// Attention: nothing listens on the domain's port on the server.
+    PortNotListening,
+    /// Attention: a container of another project publishes the domain's port.
+    PortOtherProject,
+}
+
+/// What one check of a domain found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DomainCheck {
+    pub checked_at: DateTime<Utc>,
+    /// The name looked up in place of a wildcard: a random one right below it.
+    #[serde(default)]
+    pub probe: Option<String>,
+    /// The A and AAAA records.
+    pub addresses: Vec<String>,
+    /// Whether one of them is an address of the project's server; unknown when the server's addresses are.
+    pub points_to_server: Option<bool>,
+    /// Why the name could not be resolved.
+    pub dns_error: Option<DomainProblem>,
+    /// The HTTPS request; absent when the name has no address.
+    pub https: Option<HttpsCheck>,
+    pub certificate: Option<CertificateInfo>,
+    /// The domain's port on the server, when it has one.
+    #[serde(default)]
+    pub port: Option<PortCheck>,
+}
+
+/// What the server does with a domain's port.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct PortCheck {
+    pub port: u16,
+    /// Something listens on it (TCP); unknown until the server reported its network.
+    pub listening: Option<bool>,
+    /// The running container that publishes it, when Docker says one does.
+    pub container: Option<String>,
+    /// The project that container belongs to, when it is one of hinoko's.
+    #[serde(default)]
+    pub container_project: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct HttpsCheck {
+    /// The HTTP status of `GET /`, not followed through redirects.
+    pub status: Option<u16>,
+    /// Why there is no status.
+    pub error: Option<DomainProblem>,
+    /// From connecting to the first byte of the answer.
+    pub latency_ms: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct CertificateInfo {
+    /// Who issued it (organization, else common name).
+    pub issuer: String,
+    pub not_before: DateTime<Utc>,
+    pub not_after: DateTime<Utc>,
+    /// Trusted, matching the name and not expired.
+    pub valid: bool,
+    /// What the verification said when it is not valid.
+    pub error: Option<String>,
+}
+
+/// Whether a server's reverse proxy serves a domain, or why not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum ProxyPublication {
+    /// A route leads it to its port on the server.
+    Published,
+    /// It has no port to lead to.
+    NoPort,
+    /// Its port is 80 or 443, the proxy's own.
+    ProxyPort,
+    /// A domain of another project leads to the same port of the server
+    /// (`OverlapKind::PortShared`).
+    PortShared,
+    /// A container of another project publishes its port
+    /// (`DomainProblem::PortOtherProject`).
+    PortOtherProject,
+}
+
+/// A route of a server's reverse proxy: requests for `hostname` go to the
+/// server's own `port`, on `127.0.0.1`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ProxyRoute {
+    /// A name, or a wildcard (`*.example.com`) covering one label below.
+    pub hostname: String,
+    pub port: u16,
+    /// Requests need a hinoko sign-in before reaching the port; none: open
+    /// to anyone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub gate: Option<RouteGate>,
+}
+
+/// The sign-in gate in front of a route (see `ProjectGate`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct RouteGate {
+    /// Paths reached without signing in, each with everything below it.
+    pub open_paths: Vec<String>,
+    /// Closed to every visitor: no route, no certificate, no answer. The
+    /// hub only answers inside its tunnel, and so do protected domains.
+    #[serde(default)]
+    pub closed: bool,
+    /// Closed, but served to the visitors the hub relays from its tunnel
+    /// (`ProxyConfig::tunnel`). Sent along with `closed`, which an agent
+    /// without the tunnel keeps to.
+    #[serde(default)]
+    pub tunnel: bool,
+}
+
+/// What a server's reverse proxy should be, as the hub wants it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProxyConfig {
+    pub enabled: bool,
+    /// Exact names first, then wildcards: the first route matching a request
+    /// serves it, so a name wins over the wildcard above it.
+    pub routes: Vec<ProxyRoute>,
+    /// Where the gate sends a visitor who is not signed in: the hub's gate
+    /// entry, with the page asked for in `url`. None: they are refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gate_url: Option<String>,
+    /// How the routes of `RouteGate::tunnel` are served; none: they stay closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tunnel: Option<ProxyTunnel>,
+}
+
+/// How a server's proxy serves protected routes inside the hub's tunnel. The
+/// hub relays the visitors of those names from its tunnel to the proxy,
+/// telling who each one is with a PROXY protocol header.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProxyTunnel {
+    /// The address the hub's connections come from: PROXY headers are read
+    /// from it alone.
+    pub relay: String,
+    /// The tunnel's subnet (`10.73.0.0/24`): the visitors who are served.
+    pub subnet: String,
+    /// The certificates of those names, from the hub's own authority: no
+    /// public authority is asked for them.
+    pub certificates: Vec<TunnelCertificate>,
+}
+
+/// A certificate of the hub's authority for one name (or wildcard).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TunnelCertificate {
+    pub hostname: String,
+    /// PEM.
+    pub certificate: String,
+    /// PEM (PKCS#8).
+    pub key: String,
+}
+
+impl std::fmt::Debug for TunnelCertificate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TunnelCertificate")
+            .field("hostname", &self.hostname)
+            .finish_non_exhaustive()
+    }
+}
+
+/// How a server's reverse proxy is, as its agent sees it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ProxyStatus {
+    pub state: ProxyState,
+    /// Why it failed or cannot run; on a running proxy, why the last change
+    /// was not applied (it keeps the routes it had).
+    pub error: Option<ProxyError>,
+    /// The image `hinoko-proxy` runs, when it exists (`caddy:2.11.9`).
+    pub image: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum ProxyState {
+    /// The server cannot run it (see `error`): nothing to enable.
+    Unavailable,
+    /// Not running: disabled.
+    Stopped,
+    Running,
+    /// It should run but does not (see `error`).
+    Failed,
+}
+
+/// Why a server's reverse proxy failed or cannot run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum ProxyError {
+    /// Port 80 or 443 is taken by something else: nothing was started.
+    PortsTaken { holders: Vec<PortHolder> },
+    /// The agent cannot reach Docker on the server.
+    NoDocker,
+    /// The agent runs in a container without the server's files
+    /// (`HINOKO_HOST_ROOT`), which it shares with the proxy.
+    NoHostRoot,
+    /// A container named `hinoko-proxy` exists that hinoko did not create.
+    NameTaken,
+    /// Docker refused or failed to pull, create or start the container.
+    Docker { message: String },
+    /// Caddy refused the configuration.
+    Caddy { message: String },
+    /// The container stopped, or keeps restarting: its last output.
+    Exited { output: String },
+}
+
+/// What listens on a port the reverse proxy needs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct PortHolder {
+    pub port: u16,
+    /// The container publishing or holding it, when Docker knows one.
+    pub container: Option<String>,
+    /// The program holding the socket, when it could be found.
+    pub process: Option<String>,
+    pub pid: Option<u32>,
+}
+
+/// A domain of a server's projects, as its reverse proxy sees it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ProxyDomain {
+    pub domain_id: Uuid,
+    pub project_id: Uuid,
+    pub hostname: String,
+    pub port: Option<u16>,
+    pub publication: ProxyPublication,
+    /// Its project asks for a hinoko sign-in (`ProjectGate`).
+    pub protected: bool,
+}
+
+/// A server's reverse proxy: `GET` and `PUT /api/servers/{id}/proxy`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ProxyOverview {
+    pub server_id: Uuid,
+    /// Whether hinoko runs it on the server.
+    pub enabled: bool,
+    /// What the agent last said; none while the server is offline, or until
+    /// it answered.
+    pub status: Option<ProxyStatus>,
+    /// A change was sent to the agent, which has not answered yet.
+    pub applying: bool,
+    /// The domains of the server's projects: those it serves first, in the
+    /// order of its routes, then the others by name.
+    pub domains: Vec<ProxyDomain>,
+}
+
+/// Body of `PUT /api/servers/{id}/proxy`. Sending the current value again
+/// applies it again (to retry after a failure).
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ProxySetting {
+    pub enabled: bool,
+}
+
+/// Most paths a protected project leaves open.
+pub const MAX_OPEN_PATHS: usize = 20;
+/// Longest open path.
+pub const MAX_OPEN_PATH_LEN: usize = 200;
+
+/// The sign-in gate of a project: `GET` and `PUT /api/projects/{id}/gate`.
+/// When enabled, every domain of the project the reverse proxy of its server
+/// serves asks for a hinoko sign-in first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ProjectGate {
+    pub project_id: Uuid,
+    pub enabled: bool,
+    /// Paths reached without signing in (`/api/webhooks`), each with
+    /// everything below it.
+    pub open_paths: Vec<String>,
+    /// Where visitors sign in: the hub's public URL (`HINOKO_PUBLIC_URL`).
+    /// None: the gate cannot be turned on.
+    pub sign_in_url: Option<String>,
+    /// The hub only answers inside its tunnel (`HINOKO_VPN_ONLY`): protected
+    /// domains are closed to everyone outside it, and opened inside it.
+    pub tunnel_only: bool,
+    /// Tunnel-only, and the hub cannot reach the project's server through
+    /// the tunnel (no VPN peer, and not the hub's own machine): its protected
+    /// domains stay closed to everyone.
+    #[serde(default)]
+    pub tunnel_closed: bool,
+    /// The agent of the project's server is connected and too old for the
+    /// gate (tunnel-only: for serving it inside the tunnel): until it is
+    /// updated, its proxy leaves protected domains out (keeps them closed).
+    pub agent_outdated: bool,
+}
+
+/// Body of `PUT /api/projects/{id}/gate`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct GateSetting {
+    pub enabled: bool,
+    /// Kept as given when valid: absolute paths, without `*`, query or `..`.
+    #[serde(default)]
+    pub open_paths: Vec<String>,
+}
+
+/// One sign-in attempt of the journal, in `GET /api/security/sign-ins`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct SignInAttempt {
+    pub at: DateTime<Utc>,
+    /// The username that was tried (truncated), never the password.
+    pub username: String,
+    /// The client address, as the sign-in limit counts it.
+    pub client: String,
+    /// The `User-Agent` header, truncated.
+    pub user_agent: Option<String>,
+    pub success: bool,
+    /// What the attempt was about: the password, or the second factor that
+    /// follows a right password.
+    pub step: SignInStep,
+    /// A sign-in through a project's gate: the project, while it exists,
+    /// and the protected domain signed in to.
+    pub project_id: Option<Uuid>,
+    pub host: Option<String>,
+}
+
+/// A client address currently refused for too many failed sign-ins.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ThrottledClient {
+    pub client: String,
+    pub failures: u32,
+    /// Seconds until the address may try again.
+    pub retry_after_secs: u32,
+}
+
+/// Answer of `GET /api/security/sign-ins`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct SignInJournal {
+    /// The latest attempts, newest first.
+    pub attempts: Vec<SignInAttempt>,
+    pub throttled: Vec<ThrottledClient>,
+}
+
+/// A session of any account, in `GET /api/security/sessions`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct AccountSession {
+    pub id: Uuid,
+    pub username: String,
+    pub created_at: DateTime<Utc>,
+    pub last_seen_at: DateTime<Utc>,
+    pub expires_at: DateTime<Utc>,
+    pub device: Option<String>,
+    /// The session making this request.
+    pub current: bool,
+}
+
+/// The agent token of a server, in `GET /api/security/tokens`. The token
+/// itself is never stored, only its hash.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct AgentTokenInfo {
+    pub server_name: String,
+    pub created_at: DateTime<Utc>,
+    pub rotated_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<DateTime<Utc>>,
+    /// The last time an agent connected with it; `None` if never since issued or rotated.
+    pub last_used: Option<DateTime<Utc>>,
+}
+
+/// Answer of `GET /api/security/hardening`: how the hub is configured.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct Hardening {
+    /// `HINOKO_SECURE_COOKIE`: the session cookie is only sent over HTTPS.
+    pub secure_cookie: bool,
+    /// `HINOKO_TRUST_PROXY`: the client address is read from `X-Forwarded-For`.
+    pub trust_proxy: bool,
+}
+
+/// An app that signs in with hinoko accounts: an OpenID Connect client, in
+/// `GET /api/oidc/apps`. Its id is its client id.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct OidcApp {
+    pub id: Uuid,
+    pub name: String,
+    /// Runs in the browser: it has no secret and must use PKCE.
+    pub public: bool,
+    /// Where accounts are sent back after signing in; matched exactly.
+    pub redirect_uris: Vec<String>,
+    /// Where the app may send accounts back after signing out of hinoko.
+    pub post_logout_redirect_uris: Vec<String>,
+    /// The app gets refresh tokens, to stay signed in past its access token.
+    pub refresh_tokens: bool,
+    /// Where the hub POSTs a logout token when a hub session the app was signed
+    /// in from ends (OpenID Connect Back-Channel Logout).
+    pub backchannel_logout_uri: Option<String>,
+    /// The logout token must carry the `sid` claim.
+    pub backchannel_logout_session_required: bool,
+    pub project_id: Option<Uuid>,
+    /// A disabled app cannot sign anyone in; its tokens are revoked.
+    pub enabled: bool,
+    pub created_at: DateTime<Utc>,
+    pub secret_rotated_at: Option<DateTime<Utc>>,
+    /// The last time it signed someone in or used a token.
+    pub last_used_at: Option<DateTime<Utc>>,
+}
+
+/// Answer of `GET /api/oidc/apps`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct OidcApps {
+    /// The issuer, from `HINOKO_PUBLIC_URL`; `None` while the provider is off.
+    pub issuer: Option<String>,
+    pub apps: Vec<OidcApp>,
+}
+
+/// Body of `POST /api/oidc/apps`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct NewOidcApp {
+    pub name: String,
+    pub public: bool,
+    pub redirect_uris: Vec<String>,
+    #[serde(default)]
+    pub post_logout_redirect_uris: Vec<String>,
+    #[serde(default)]
+    pub refresh_tokens: bool,
+    #[serde(default)]
+    pub backchannel_logout_uri: Option<String>,
+    #[serde(default)]
+    pub backchannel_logout_session_required: bool,
+    #[serde(default)]
+    pub project_id: Option<Uuid>,
+}
+
+/// Body of `PUT /api/oidc/apps/{id}`: everything but whether the app is
+/// public, which stays as created.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct OidcAppUpdate {
+    pub name: String,
+    pub redirect_uris: Vec<String>,
+    pub post_logout_redirect_uris: Vec<String>,
+    pub refresh_tokens: bool,
+    #[serde(default)]
+    pub backchannel_logout_uri: Option<String>,
+    #[serde(default)]
+    pub backchannel_logout_session_required: bool,
+    pub project_id: Option<Uuid>,
+    pub enabled: bool,
+}
+
+/// Answer of creating an app or replacing its secret: the secret is shown
+/// this once, only its hash is kept. `None` for a public app.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct OidcAppSecret {
+    pub app: OidcApp,
+    pub client_secret: Option<String>,
+}
+
+/// What an app holds for an account, given in one of its hub sessions, in
+/// `GET /api/security/app-tokens`. Signing that session out revokes it.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct AppToken {
+    pub id: Uuid,
+    pub app_id: Uuid,
+    pub app_name: String,
+    pub username: String,
+    /// The device of the hub session the app was signed in from.
+    pub device: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub last_used_at: DateTime<Utc>,
+    /// It includes a refresh token.
+    pub refresh: bool,
+}
+
+/// Answer of `GET /api/settings`: hub-wide settings.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct Settings {
+    /// `None` until one is chosen: the UI shows its own default.
+    pub workspace_name: Option<String>,
+    /// How long metrics are kept before being deleted.
+    pub metrics_retention_days: u32,
+    pub metrics_retention_min_days: u32,
+    pub metrics_retention_max_days: u32,
+    /// Every account must have two-factor authentication.
+    pub require_two_factor: bool,
+}
+
+/// Body of `PATCH /api/settings`: only the fields present change.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct SettingsUpdate {
+    /// `null` (or blank) goes back to the default name.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[ts(optional)]
+    pub workspace_name: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub metrics_retention_days: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub require_two_factor: Option<bool>,
+}
+
+/// An account, in `GET /api/users`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct Member {
+    pub id: Uuid,
+    pub username: String,
+    pub created_at: DateTime<Utc>,
+    /// Last request of any of its sessions; `None` when it has none left.
+    pub last_active: Option<DateTime<Utc>>,
+    /// The signed-in account itself.
+    pub current: bool,
+    /// The account has two-factor authentication on.
+    pub two_factor: bool,
+}
+
+/// Body of `POST /api/users`: a new account and its initial password.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct NewMember {
+    pub username: String,
+    pub password: String,
+}
+
+/// Body of `DELETE /api/users/{id}`: the signed-in user's own password.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct MemberDeletion {
+    pub password: String,
+}
+
+/// An agent's version, in `GET /api/settings/about`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct AgentVersion {
+    pub server_id: Uuid,
+    pub name: String,
+    pub version: String,
+    pub online: bool,
+    /// Older than the hub.
+    pub outdated: bool,
+}
+
+/// Answer of `GET /api/settings/about`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct About {
+    pub hub_version: String,
+    pub agents: Vec<AgentVersion>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hello_compose_project_is_optional() {
+        let hello = |extra: &str| {
+            format!(
+                r#"{{"name":"n","hostname":"h","os":"Linux","ip":null,"cpu_cores":1,"memory_total":1,"disk_total":1,"agent_version":"0.1.0"{extra}}}"#
+            )
+        };
+        // An older agent does not send it.
+        let old: AgentHello = serde_json::from_str(&hello("")).unwrap();
+        assert_eq!(old.compose_project, None);
+        let new: AgentHello =
+            serde_json::from_str(&hello(r#","compose_project":"hinoko""#)).unwrap();
+        assert_eq!(new.compose_project.as_deref(), Some("hinoko"));
+    }
 
     #[test]
     fn agent_message_is_tagged() {
@@ -354,6 +2464,241 @@ mod tests {
         });
         let json = serde_json_like(&msg);
         assert!(json.contains(r#""type":"metrics""#), "{json}");
+    }
+
+    #[test]
+    fn hub_requests_are_tagged() {
+        let msg = HubMessage::Request {
+            id: 7,
+            request: AgentRequest::ListDir {
+                path: "/srv".into(),
+            },
+        };
+        assert_eq!(
+            serde_json_like(&msg),
+            r#"{"type":"request","id":7,"request":{"kind":"list_dir","path":"/srv"}}"#
+        );
+        let reply: AgentMessage = serde_json::from_str(
+            r#"{"type":"reply","id":7,"reply":{"kind":"error","code":"not_found","message":"x"}}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            reply,
+            AgentMessage::Reply {
+                id: 7,
+                reply: AgentReply::Error {
+                    code: AgentError::NotFound,
+                    ..
+                }
+            }
+        ));
+    }
+
+    #[test]
+    fn container_messages_are_tagged() {
+        let msg = HubMessage::Request {
+            id: 3,
+            request: AgentRequest::Container {
+                container: "web".into(),
+                action: ContainerAction::Restart,
+            },
+        };
+        assert_eq!(
+            serde_json_like(&msg),
+            r#"{"type":"request","id":3,"request":{"kind":"container","container":"web","action":"restart"}}"#
+        );
+        assert_eq!(
+            serde_json_like(&HubMessage::StopLogs { stream: 9 }),
+            r#"{"type":"stop_logs","stream":9}"#
+        );
+        let ended: AgentMessage =
+            serde_json::from_str(r#"{"type":"logs_ended","stream":9,"reason":"stopped"}"#).unwrap();
+        assert!(matches!(
+            ended,
+            AgentMessage::LogsEnded {
+                stream: 9,
+                reason: LogsEnd::Stopped
+            }
+        ));
+        assert_eq!(
+            serde_json_like(&ContainerLogEvent::Ended {
+                reason: LogsEnd::NoDocker
+            }),
+            r#"{"type":"ended","reason":"no_docker"}"#
+        );
+    }
+
+    #[test]
+    fn proxy_messages_are_tagged() {
+        let msg = HubMessage::Request {
+            id: 4,
+            request: AgentRequest::Proxy {
+                config: ProxyConfig {
+                    enabled: true,
+                    routes: vec![ProxyRoute {
+                        hostname: "*.example.com".into(),
+                        port: 8080,
+                        gate: None,
+                    }],
+                    gate_url: None,
+                    tunnel: None,
+                },
+            },
+        };
+        assert_eq!(
+            serde_json_like(&msg),
+            r#"{"type":"request","id":4,"request":{"kind":"proxy","config":{"enabled":true,"routes":[{"hostname":"*.example.com","port":8080}]}}}"#
+        );
+        let status = ProxyStatus {
+            state: ProxyState::Failed,
+            error: Some(ProxyError::PortsTaken {
+                holders: vec![PortHolder {
+                    port: 80,
+                    container: None,
+                    process: Some("nginx".into()),
+                    pid: Some(12),
+                }],
+            }),
+            image: None,
+        };
+        let json = serde_json_like(&AgentMessage::ProxyStatus { seq: 2, status });
+        assert_eq!(
+            json,
+            r#"{"type":"proxy_status","seq":2,"status":{"state":"failed","error":{"kind":"ports_taken","holders":[{"port":80,"container":null,"process":"nginx","pid":12}]},"image":null}}"#
+        );
+        let reply: AgentMessage = serde_json::from_str(
+            r#"{"type":"reply","id":4,"reply":{"kind":"proxy","seq":1,"status":{"state":"running","error":{"kind":"no_docker"},"image":"caddy:2"}}}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            reply,
+            AgentMessage::Reply {
+                reply: AgentReply::Proxy {
+                    seq: 1,
+                    status: ProxyStatus {
+                        state: ProxyState::Running,
+                        error: Some(ProxyError::NoDocker),
+                        ..
+                    }
+                },
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn gate_messages_are_tagged_and_older_peers_still_read() {
+        let route = ProxyRoute {
+            hostname: "app.example.com".into(),
+            port: 8080,
+            gate: Some(RouteGate {
+                open_paths: vec!["/health".into()],
+                closed: false,
+                tunnel: false,
+            }),
+        };
+        assert_eq!(
+            serde_json_like(&route),
+            r#"{"hostname":"app.example.com","port":8080,"gate":{"open_paths":["/health"],"closed":false,"tunnel":false}}"#
+        );
+        // An older hub says nothing of the tunnel: closed stays closed.
+        let gate: RouteGate = serde_json::from_str(r#"{"open_paths":[],"closed":true}"#).unwrap();
+        assert!(gate.closed && !gate.tunnel);
+        // An older hub sends neither the gate nor its entry.
+        let config: ProxyConfig = serde_json::from_str(
+            r#"{"enabled":true,"routes":[{"hostname":"a.example.com","port":1}]}"#,
+        )
+        .unwrap();
+        assert_eq!(config.routes[0].gate, None);
+        assert_eq!(config.gate_url, None);
+        assert_eq!(config.tunnel, None);
+        // An older agent does not say it has the gate.
+        let hello: AgentHello = serde_json::from_str(
+            r#"{"name":"n","hostname":"h","os":"Linux","ip":null,"cpu_cores":1,"memory_total":1,"disk_total":1,"agent_version":"0.1.0"}"#,
+        )
+        .unwrap();
+        assert!(!hello.gate);
+        assert!(!hello.tunnel);
+
+        let ask = AgentMessage::Gate {
+            id: 5,
+            query: GateQuery::Check {
+                host: "app.example.com".into(),
+                token: "t".into(),
+            },
+        };
+        assert_eq!(
+            serde_json_like(&ask),
+            r#"{"type":"gate","id":5,"query":{"kind":"check","host":"app.example.com","token":"t"}}"#
+        );
+        let answer: HubMessage = serde_json::from_str(
+            r#"{"type":"gate","id":5,"answer":{"kind":"allowed","username":"ada"}}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            answer,
+            HubMessage::Gate {
+                id: 5,
+                answer: GateAnswer::Allowed { .. }
+            }
+        ));
+    }
+
+    #[test]
+    fn terminal_bytes_travel_as_base64() {
+        let msg = HubMessage::TerminalInput {
+            session: Uuid::nil(),
+            data: vec![0, 0x1b, b'[', 0xff],
+        };
+        let json = serde_json_like(&msg);
+        assert_eq!(
+            json,
+            r#"{"type":"terminal_input","session":"00000000-0000-0000-0000-000000000000","data":"ABtb/w=="}"#
+        );
+        let back: HubMessage = serde_json::from_str(&json).unwrap();
+        assert!(
+            matches!(back, HubMessage::TerminalInput { data, .. } if data == [0, 0x1b, b'[', 0xff])
+        );
+        let bad = r#"{"type":"terminal_output","session":"00000000-0000-0000-0000-000000000000","data":"not base64!"}"#;
+        assert!(serde_json::from_str::<AgentMessage>(bad).is_err());
+    }
+
+    #[test]
+    fn terminal_web_messages_are_tagged() {
+        let resize: TerminalCommand =
+            serde_json::from_str(r#"{"type":"resize","cols":80,"rows":24}"#).unwrap();
+        assert_eq!(resize, TerminalCommand::Resize { cols: 80, rows: 24 });
+        let ack: TerminalCommand = serde_json::from_str(r#"{"type":"ack"}"#).unwrap();
+        assert_eq!(ack, TerminalCommand::Ack);
+        let ended = TerminalEvent::Ended {
+            reason: TerminalEnd::ServerOffline,
+            exit_code: None,
+            detail: None,
+        };
+        assert_eq!(
+            serde_json_like(&ended),
+            r#"{"type":"ended","reason":"server_offline","exit_code":null,"detail":null}"#
+        );
+    }
+
+    #[test]
+    fn container_names_cannot_escape_the_api() {
+        for ok in ["web", "hinoko-hub-1", "app_db.1", "4f1c2a9b8e7d"] {
+            assert!(is_container_name(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "..",
+            ".x",
+            "-x",
+            "a/b",
+            "a?b",
+            "a b",
+            "é",
+            &"x".repeat(129),
+        ] {
+            assert!(!is_container_name(bad), "{bad}");
+        }
     }
 
     #[test]

@@ -6,16 +6,23 @@
 //! removed by the CLI (another process, often another container) take effect
 //! without a restart. With `HINOKO_VPN_ONLY`, connections that do not come
 //! through the tunnel are closed without an answer.
+//!
+//! The hub also resolves names for its devices (`dns`) and, in VPN-only
+//! mode, relays the protected domains of its servers to them (`relay`),
+//! with certificates of its own authority (`ca`).
 
+pub mod ca;
+pub mod dns;
 pub mod keys;
 pub mod net;
+pub mod relay;
 pub mod store;
 pub mod wg;
 
 use std::{
     collections::HashMap,
     env, io,
-    net::{IpAddr, SocketAddr},
+    net::{IpAddr, Ipv4Addr, SocketAddr},
     sync::{Arc, RwLock},
     time::Duration,
 };
@@ -25,7 +32,7 @@ use axum::serve::Listener;
 use chrono::{DateTime, Utc};
 use hinoko_protocol::VpnStatus;
 use sqlx::PgPool;
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpStream, UdpSocket};
 
 pub use self::net::Ipv4Net;
 use self::store::PeerKind;
@@ -134,6 +141,47 @@ pub struct Vpn {
     pub config: Config,
     /// Latest handshake of each peer, by peer name.
     handshakes: RwLock<HashMap<String, Option<DateTime<Utc>>>>,
+    /// The protected domains relayed inside the tunnel, by server.
+    pub routes: Arc<relay::Routes>,
+    /// How the hub reaches the reverse proxy of its own machine, whose agent
+    /// is not a peer: none when the container has no gateway.
+    pub local: Option<LocalPath>,
+}
+
+/// How the hub reaches its own machine: through its container's gateway.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalPath {
+    /// The gateway, an address of the machine.
+    pub dial: Ipv4Addr,
+    /// The hub's address on that network, which the machine sees.
+    pub source: Ipv4Addr,
+}
+
+impl LocalPath {
+    /// From the default route of the hub's container.
+    fn find() -> Option<Self> {
+        let routes = std::fs::read_to_string("/proc/net/route").ok()?;
+        let dial = default_gateway(&routes)?;
+        let socket = std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+        socket.connect((dial, relay::HTTPS_PORT)).ok()?;
+        match socket.local_addr().ok()?.ip() {
+            IpAddr::V4(source) => Some(Self { dial, source }),
+            IpAddr::V6(_) => None,
+        }
+    }
+}
+
+/// The gateway of the default route, from `/proc/net/route` (addresses in
+/// hexadecimal, in the machine's byte order).
+fn default_gateway(routes: &str) -> Option<Ipv4Addr> {
+    routes.lines().skip(1).find_map(|line| {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.len() < 3 || fields[1] != "00000000" {
+            return None;
+        }
+        let gateway = u32::from_str_radix(fields[2], 16).ok()?;
+        (gateway != 0).then(|| Ipv4Addr::from(gateway.to_le_bytes()))
+    })
 }
 
 impl Vpn {
@@ -168,9 +216,56 @@ pub async fn start(db: PgPool, config: Config) -> anyhow::Result<Arc<Vpn>> {
     let vpn = Arc::new(Vpn {
         config,
         handshakes: RwLock::default(),
+        routes: Arc::default(),
+        local: LocalPath::find(),
     });
     tokio::spawn(sync_loop(db, vpn.clone(), private_key, conf));
+    serve_tunnel(&vpn).await;
     Ok(vpn)
+}
+
+/// The tunnel's resolver, and in VPN-only mode the relay of protected
+/// domains, on the hub's tunnel address. Without them the hub still runs:
+/// devices then resolve nothing through the tunnel, which is logged.
+async fn serve_tunnel(vpn: &Arc<Vpn>) {
+    let hub = vpn.config.address.addr;
+    let resolver = Arc::new(dns::Resolver {
+        hub,
+        tunnel: vpn.config.address,
+        routes: vpn.routes.clone(),
+        upstream: dns::upstream(),
+    });
+    match (
+        UdpSocket::bind((hub, dns::PORT)).await,
+        TcpListener::bind((hub, dns::PORT)).await,
+    ) {
+        (Ok(udp), Ok(tcp)) => {
+            tokio::spawn(dns::serve_udp(udp, resolver.clone()));
+            tokio::spawn(dns::serve_tcp(tcp, resolver));
+        }
+        (Err(err), _) | (_, Err(err)) => tracing::error!(
+            %err,
+            "the tunnel's DNS resolver cannot listen on {hub}:{} (the hub needs NET_BIND_SERVICE)",
+            dns::PORT
+        ),
+    }
+    if !vpn.config.only {
+        return;
+    }
+    match TcpListener::bind((hub, relay::HTTPS_PORT)).await {
+        Ok(listener) => {
+            tokio::spawn(relay::serve(
+                listener,
+                vpn.config.address,
+                vpn.routes.clone(),
+            ));
+        }
+        Err(err) => tracing::error!(
+            %err,
+            "protected domains cannot be relayed on {hub}:{} (the hub needs NET_BIND_SERVICE)",
+            relay::HTTPS_PORT
+        ),
+    }
 }
 
 async fn hub_conf(db: &PgPool, private_key: &str, listen_port: u16) -> anyhow::Result<String> {
@@ -285,6 +380,8 @@ pub async fn issue_peer(
         hub_public_key: &hub_public,
         hub_address: config.address.addr,
         endpoint: &endpoint,
+        // A server keeps its own resolver: it does not depend on the tunnel.
+        dns: kind == PeerKind::Device,
     });
     Ok(IssuedPeer { address, conf })
 }
@@ -423,6 +520,8 @@ mod tests {
                 ),
                 ("never".to_owned(), None),
             ])),
+            routes: Arc::default(),
+            local: None,
         };
         assert_eq!(vpn.tunnel_up("fresh"), Some(true));
         assert_eq!(vpn.tunnel_up("stale"), Some(false));
@@ -433,5 +532,14 @@ mod tests {
         assert!(status.enabled && !status.vpn_only);
         assert_eq!(status.hub_address.as_deref(), Some("10.73.0.1"));
         assert!(!Vpn::status(None).enabled);
+    }
+
+    #[test]
+    fn finds_the_default_gateway() {
+        let routes = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\n\
+                      eth1\t0049C70A\t00000000\t0001\t0\t0\t0\tF8FFFFFF\n\
+                      eth0\t00000000\t010012AC\t0003\t0\t0\t0\t00000000\n";
+        assert_eq!(default_gateway(routes), Some(Ipv4Addr::new(172, 18, 0, 1)));
+        assert_eq!(default_gateway("Iface\tDestination\tGateway\n"), None);
     }
 }
