@@ -865,7 +865,11 @@
     "not_pointing_to_server": "Le nom pointe ailleurs que vers le serveur du projet.",
     "cert_expiring": "Le certificat expire dans moins de 14 jours.",
     "port_not_listening": "Rien n’écoute sur le port {{port}} du serveur.",
-    "port_other_project": "Le port {{port}} est publié par <b>{{container}}</b>, un conteneur du projet <a>{{project}}</a>."
+    "port_other_project": "Le port {{port}} est publié par <b>{{container}}</b>, un conteneur du projet <a>{{project}}</a>.",
+    "origin_unreachable": "Le serveur d’origine (derrière le CDN) est injoignable en HTTPS.",
+    "origin_cert_invalid": "Le certificat du serveur d’origine n’est pas valide\u00a0: expiré, émis pour un autre nom ou non approuvé.",
+    "origin_server_error": "Le serveur d’origine a répondu par une erreur serveur (5xx).",
+    "origin_cert_expiring": "Le certificat du serveur d’origine expire dans moins de 14 jours."
   },
   "domains": {
     "title": "Domaines",

@@ -847,7 +847,11 @@
     "not_pointing_to_server": "该域名没有指向项目所在的服务器。",
     "cert_expiring": "证书将在 14 天内到期。",
     "port_not_listening": "服务器上没有程序监听端口 {{port}}。",
-    "port_other_project": "端口 {{port}} 由 <b>{{container}}</b> 发布，它是项目 <a>{{project}}</a> 的容器。"
+    "port_other_project": "端口 {{port}} 由 <b>{{container}}</b> 发布，它是项目 <a>{{project}}</a> 的容器。",
+    "origin_unreachable": "无法通过 HTTPS 访问源服务器（位于 CDN 之后）。",
+    "origin_cert_invalid": "源服务器的证书无效：已过期、签发给其他域名或不受信任。",
+    "origin_server_error": "源服务器返回了服务器错误（5xx）。",
+    "origin_cert_expiring": "源服务器的证书将在 14 天内到期。"
   },
   "domains": {
     "title": "域名",

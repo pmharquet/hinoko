@@ -197,6 +197,8 @@ pub async fn check(hostname: &str, server_addresses: &[IpAddr], reach: Reach) ->
             https: Some(https),
             certificate,
             port: None,
+            cdn: None,
+            origin: None,
         };
     }
     let https = reach == Reach::Public;
@@ -218,6 +220,8 @@ pub async fn check(hostname: &str, server_addresses: &[IpAddr], reach: Reach) ->
         https,
         certificate,
         port: None,
+        cdn: None,
+        origin: None,
     }
 }
 
@@ -643,6 +647,8 @@ mod tests {
                 error: None,
             }),
             port: None,
+            cdn: None,
+            origin: None,
         };
         tweak(&mut check);
         check

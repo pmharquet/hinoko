@@ -1869,6 +1869,15 @@ pub enum DomainProblem {
     PortNotListening,
     /// Attention: a container of another project publishes the domain's port.
     PortOtherProject,
+    /// Down, behind a CDN: the project's server itself cannot be reached
+    /// over HTTPS (connection, TLS handshake or request failed).
+    OriginUnreachable,
+    /// Down, behind a CDN: the server's own certificate is not valid.
+    OriginCertInvalid,
+    /// Down, behind a CDN: the server itself answered with a 5xx status.
+    OriginServerError,
+    /// Attention, behind a CDN: the server's own certificate expires within 14 days.
+    OriginCertExpiring,
 }
 
 /// What one check of a domain found.
@@ -1891,6 +1900,35 @@ pub struct DomainCheck {
     /// The domain's port on the server, when it has one.
     #[serde(default)]
     pub port: Option<PortCheck>,
+    /// The CDN the name is served through: its addresses are the CDN's, or
+    /// the CDN's and the server's. `https` and `certificate` then describe
+    /// the CDN's edge.
+    #[serde(default)]
+    pub cdn: Option<Cdn>,
+    /// Behind a CDN: what the project's server answered itself; none when
+    /// the hub knows no public address of it.
+    #[serde(default)]
+    pub origin: Option<OriginCheck>,
+}
+
+/// A content delivery network a domain can be served through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum Cdn {
+    Cloudflare,
+}
+
+/// The HTTPS request and certificate of a domain behind a CDN, at the
+/// project's server itself: its own public address, with the domain as the
+/// TLS name and `Host`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct OriginCheck {
+    /// The server's public addresses tried, in order.
+    pub addresses: Vec<String>,
+    pub https: HttpsCheck,
+    pub certificate: Option<CertificateInfo>,
 }
 
 /// What the server does with a domain's port.
@@ -2720,6 +2758,34 @@ mod tests {
         assert_eq!(update.date_format, Some(Some(DateFormat::Ymd)));
         assert_eq!(update.time_format, Some(None));
         assert!(serde_json::from_str::<ProfileUpdate>(r#"{"time_format":"h36"}"#).is_err());
+    }
+
+    #[test]
+    fn domain_checks_stored_before_cdns_still_read() {
+        let stored = r#"{"checked_at":"2026-12-01T10:00:00Z","addresses":["203.0.113.5"],"points_to_server":true,"dns_error":null,"https":null,"certificate":null}"#;
+        let check: DomainCheck = serde_json::from_str(stored).unwrap();
+        assert_eq!((check.cdn, check.origin), (None, None));
+
+        let behind = DomainCheck {
+            cdn: Some(Cdn::Cloudflare),
+            origin: Some(OriginCheck {
+                addresses: vec!["203.0.113.5".into()],
+                https: HttpsCheck {
+                    status: Some(200),
+                    error: None,
+                    latency_ms: Some(12),
+                },
+                certificate: None,
+            }),
+            ..check
+        };
+        let json = serde_json_like(&behind);
+        assert!(json.contains(r#""cdn":"cloudflare""#), "{json}");
+        assert_eq!(serde_json::from_str::<DomainCheck>(&json).unwrap(), behind);
+        assert_eq!(
+            serde_json_like(&DomainProblem::OriginCertExpiring),
+            r#""origin_cert_expiring""#
+        );
     }
 
     fn serde_json_like<T: Serialize>(value: &T) -> String {

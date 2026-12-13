@@ -865,7 +865,11 @@
     "not_pointing_to_server": "El nombre apunta a un lugar distinto del servidor del proyecto.",
     "cert_expiring": "El certificado caduca en menos de 14 días.",
     "port_not_listening": "Nada escucha en el puerto {{port}} del servidor.",
-    "port_other_project": "El puerto {{port}} lo publica <b>{{container}}</b>, un contenedor del proyecto <a>{{project}}</a>."
+    "port_other_project": "El puerto {{port}} lo publica <b>{{container}}</b>, un contenedor del proyecto <a>{{project}}</a>.",
+    "origin_unreachable": "No se puede acceder por HTTPS al servidor de origen (detrás de la CDN).",
+    "origin_cert_invalid": "El certificado del servidor de origen no es válido: caducado, emitido para otro nombre o no confiable.",
+    "origin_server_error": "El servidor de origen ha respondido con un error del servidor (5xx).",
+    "origin_cert_expiring": "El certificado del servidor de origen caduca en menos de 14 días."
   },
   "domains": {
     "title": "Dominios",

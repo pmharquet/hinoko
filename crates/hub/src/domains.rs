@@ -1314,6 +1314,8 @@ mod tests {
             }),
             certificate: None,
             port: None,
+            cdn: None,
+            origin: None,
         }
     }
 
