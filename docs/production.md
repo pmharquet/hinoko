@@ -38,6 +38,7 @@ Edit `.env`:
 | `HINOKO_SECURE_COOKIE` | `true` behind HTTPS, so the session cookie is only sent over TLS |
 | `HINOKO_PORT` | `127.0.0.1:8080`: only the reverse proxy on this machine reaches the hub |
 | `HINOKO_TRUST_PROXY` | `true` behind the reverse proxy, so failed sign-ins are limited per visitor rather than all counted as the proxy's; leave `false` for VPN only |
+| `HINOKO_PUBLIC_URL` | `https://hinoko.example.com`, the hub's public address: where visitors of [protected domains](#protected-domains) sign in, and the issuer for the apps that [sign in with hinoko](oidc.md); leave it empty if you use neither |
 | `HINOKO_SERVER_NAME` | informational name of this machine's agent |
 
 Start the database and the hub, issue the token of this machine's agent, then start everything:
@@ -204,7 +205,7 @@ On the hub's machine, the built-in proxy can serve hinoko itself, in place of th
 4. On the machine, stop the old Caddy: `systemctl disable --now caddy`.
 5. In the tunnelled UI, on the hub machine's server page, enable the reverse proxy. `https://hinoko.example.com` answers again within seconds; close the tunnel.
 
-VPN only and the reverse proxy do not mix: the proxy's connections do not come through the tunnel.
+In VPN-only mode, keep the hub out of its own proxy: the proxy's connections do not come through the tunnel, so the hub would close them. The domains of projects are not concerned: see [Protected domains in the tunnel](vpn.md#protected-domains-in-the-tunnel).
 
 ## Terminal
 
@@ -233,7 +234,7 @@ The secrets are stored in Postgres like the hub's other secrets: [treat backups 
 
 With VPN mode the hub runs a WireGuard interface; servers and your own devices reach it through the tunnel, and with `HINOKO_VPN_ONLY=true` the hub silently drops every connection from outside it. [VPN mode](vpn.md) explains how it works; in short:
 
-1. In `.env`: `HINOKO_VPN_ENDPOINT=hinoko.example.com:51820` (the public address of the UDP port) and, for VPN only, `HINOKO_VPN_ONLY=true`. Keep `HINOKO_PORT=127.0.0.1:8080`. VPN only and the reverse proxy do not mix (the proxy's connections do not come through the tunnel): in that setup, skip Caddy and close `80`/`443`.
+1. In `.env`: `HINOKO_VPN_ENDPOINT=hinoko.example.com:51820` (the public address of the UDP port) and, for VPN only, `HINOKO_VPN_ONLY=true`. Keep `HINOKO_PORT=127.0.0.1:8080`. In VPN only, no reverse proxy goes in front of the hub (its connections do not come through the tunnel): skip Caddy, and open `80`/`443` only if this machine's [reverse proxy](#reverse-proxy) serves public project domains.
 2. Every command now takes the VPN compose file too. To save typing, put it in `.env`: `COMPOSE_FILE=docker-compose.yml:docker-compose.vpn.yml`, then plain `docker compose …` uses both files.
 3. Restart with `docker compose up -d --build`. This machine's agent reaches the hub over an internal Docker network, not the tunnel: re-issue its token with `docker compose run --rm hub token rotate local --no-vpn` and put it in `.env`.
 
@@ -297,7 +298,7 @@ docker run -d --name hinoko-agent ...   # same command as when adding the server
 
 ## Back up and restore
 
-This section is about hinoko's own data; projects have their [backups](#backups). Everything the hub knows lives in Postgres: accounts (with their two-factor secrets), tokens, metrics and, in VPN mode, the hub's WireGuard private key. Treat backups as secrets.
+This section is about hinoko's own data; projects have their [backups](#backups). Everything the hub knows lives in Postgres: accounts (with their two-factor secrets), tokens, metrics, the apps that sign in with hinoko and the keys that sign their ID tokens and, in VPN mode, the hub's WireGuard private key and the tunnel's certificate authority. Treat backups as secrets.
 
 ```sh
 # back up (from the hinoko directory; add it to cron for a daily copy)
@@ -309,7 +310,7 @@ docker compose exec -T db pg_restore -U hinoko -d hinoko --clean --if-exists < h
 docker compose start hub agent
 ```
 
-To move to a new machine: install as above with the same `POSTGRES_PASSWORD`, start only `db`, restore the dump, then start everything. Keep the same `HINOKO_VPN_ENDPOINT` (or update it, then rotate the configs) so the VPN peers keep working.
+To move to a new machine: install as above with the same `POSTGRES_PASSWORD`, start only `db`, restore the dump, then start everything. Keep the same `HINOKO_VPN_ENDPOINT` (or update it, then rotate the configs) so the VPN peers keep working, and the same `HINOKO_PUBLIC_URL`, the issuer the apps that sign in with hinoko are configured with.
 
 ## Troubleshooting
 
@@ -320,3 +321,4 @@ To move to a new machine: install as above with the same `POSTGRES_PASSWORD`, st
 - **The reverse proxy does not start**: the panel on the server's page says why. "Ports already in use" names what listens on 80 or 443 (`ss -ltnp 'sport = :80 or sport = :443'` on the server): stop it, then **Try again**. "Unavailable" means the agent has no Docker or no server root (see above). `docker logs hinoko-proxy` shows Caddy's own log.
 - **A domain is not served over HTTPS**: its row says whether the proxy routes it and why not. A routed domain without a certificate usually has its DNS pointing elsewhere or port 80 closed: `docker logs hinoko-proxy` shows the failed challenges.
 - **The UI is unreachable in VPN-only mode**: that is expected outside the tunnel (the connection is closed without an answer). Activate the device's tunnel and use `http://10.73.0.1:8080`.
+- **A protected domain does not open inside the tunnel**: from the device, `nslookup <domain>` must answer `10.73.0.1`; if not, its WireGuard config lacks `DNS = 10.73.0.1` ([VPN mode](vpn.md#how-it-works)). A certificate warning means the device does not trust the [tunnel's root certificate](vpn.md#certificates) yet. `docker compose logs hub` saying the hub needs `NET_BIND_SERVICE` means it runs with an older `docker-compose.vpn.yml`. The project's **Sign-in protection** panel says when the hub cannot reach the server through the tunnel.

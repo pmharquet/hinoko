@@ -18,7 +18,7 @@ Step-by-step setup and getting each config onto a server, a laptop or a phone: [
 - **Devices** (laptop, phone) get theirs from `vpn peer add`, then open `http://10.73.0.1:8080`. Their config also says `DNS = 10.73.0.1`: while the tunnel is up, the hub resolves names for them, passing every question on to its container's resolver but those of the [protected domains](#protected-domains-in-the-tunnel) it relays. A config issued by an older hub lacks that line: add it by hand under `Address`. Servers keep their own resolver.
 - The bundled local agent reaches the hub over an internal Docker network, not the tunnel: issue its token with `--no-vpn`.
 - Peers added or removed by the CLI are applied by the running hub within 5 s, and all of them again at each start.
-- The UI shows *VPN actif* in the overview footer and, on each server, whether its tunnel is up (a handshake in the last 3 minutes).
+- The UI shows *VPN on* (or *VPN only*) in the overview footer and, on each server's card, *Tunnel up* or *Tunnel down* (a handshake in the last 3 minutes).
 
 ## Tunnel only
 
