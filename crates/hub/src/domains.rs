@@ -28,9 +28,9 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
-    ActivityKind, DomainCheck, DomainOverlap, DomainPort, DomainProblem, DomainRefusal,
-    DomainRefusalReason, DomainStatus, DomainSummary, DomainsRefused, LiveEvent, NewDomains,
-    OverlapKind, PortCheck, ProxyDomain, ServerNetwork,
+    ActivityKind, DomainCheck, DomainHeaders, DomainOverlap, DomainPort, DomainProblem,
+    DomainRefusal, DomainRefusalReason, DomainStatus, DomainSummary, DomainsRefused, LiveEvent,
+    NewDomains, OverlapKind, PortCheck, ProxyDomain, ResponseHeader, ServerNetwork,
 };
 use sqlx::{FromRow, PgPool};
 use tokio::sync::Semaphore;
@@ -42,7 +42,7 @@ use crate::{
     auth::CurrentUser,
     containers,
     domain_check::{self, covering_wildcard, evaluate, parse_list, validate, wildcard_base},
-    gate, proxy,
+    domain_headers, gate, proxy,
     state::AppState,
 };
 
@@ -50,7 +50,7 @@ macro_rules! select {
     ($rest:literal) => {
         concat!(
             "SELECT d.id, d.project_id, p.server_id, d.hostname, d.is_primary, d.port, d.created_at, d.last_check::text AS last_check,
-                    s.proxy_enabled, p.gate_enabled
+                    s.proxy_enabled, p.gate_enabled, d.response_headers::text AS response_headers
              FROM domains d JOIN projects p ON p.id = d.project_id JOIN servers s ON s.id = p.server_id ",
             $rest
         )
@@ -75,6 +75,7 @@ pub fn router() -> Router<AppState> {
         .route("/domains/{id}", axum::routing::delete(remove))
         .route("/domains/{id}/primary", put(set_primary))
         .route("/domains/{id}/port", put(set_port))
+        .route("/domains/{id}/headers", put(set_headers))
         .route("/domains/{id}/check", post(recheck))
         .route("/network", get(network))
 }
@@ -209,6 +210,39 @@ async fn set_port(
     activity::record(&state, entry).await;
     proxy::sync(&state, target.server_id, false).await;
     tokio::spawn(check_all(state.clone(), vec![(id, target)], None));
+    Ok(Json(domain))
+}
+
+/// Replaces the response headers the domain sets, then sends them to its
+/// server's proxy.
+pub(crate) async fn set_headers(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<DomainHeaders>,
+) -> Result<Json<DomainSummary>, ApiError> {
+    let headers = domain_headers::validate(&body.headers)?;
+    let (old, server_id) = change_headers(&state.db, id, &headers)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let domain = get_domain(&state.db, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    if old == headers {
+        return Ok(Json(domain));
+    }
+    state.publish(LiveEvent::DomainUpdated {
+        domain: domain.clone(),
+    });
+    let names: Vec<&str> = headers.iter().map(|h| h.name.as_str()).collect();
+    let entry = Entry::new(ActivityKind::DomainHeadersChanged)
+        .server(server_id)
+        .project(domain.project_id)
+        .user(user.id)
+        .detail("domain", &domain.hostname)
+        .detail_opt("headers", (!names.is_empty()).then(|| names.join(",")));
+    activity::record(&state, entry).await;
+    proxy::sync(&state, server_id, false).await;
     Ok(Json(domain))
 }
 
@@ -550,6 +584,8 @@ struct DomainRow {
     proxy_enabled: bool,
     /// Whether the project's sign-in gate is on.
     gate_enabled: bool,
+    /// The response headers it sets, as JSON.
+    response_headers: String,
 }
 
 impl DomainRow {
@@ -586,6 +622,7 @@ impl DomainRow {
             overlaps,
             proxy,
             protected: self.gate_enabled,
+            headers: serde_json::from_str(&self.response_headers).unwrap_or_default(),
         }
     }
 }
@@ -631,6 +668,7 @@ pub(crate) async fn of_server(db: &PgPool, server_id: Uuid) -> sqlx::Result<Vec<
                 hostname: d.hostname,
                 port: d.port,
                 protected: d.protected,
+                headers: d.headers,
             }
         })
         .collect())
@@ -819,6 +857,37 @@ async fn change_port(
     .await?;
     tx.commit().await?;
     Ok(Some((old.and_then(|p| u16::try_from(p).ok()), target)))
+}
+
+/// Stores the domain's response headers; the ones it had and its server.
+async fn change_headers(
+    db: &PgPool,
+    id: Uuid,
+    headers: &[ResponseHeader],
+) -> sqlx::Result<Option<(Vec<ResponseHeader>, Uuid)>> {
+    let mut tx = db.begin().await?;
+    let old: Option<String> =
+        sqlx::query_scalar("SELECT response_headers::text FROM domains WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some(old) = old else {
+        return Ok(None);
+    };
+    let server_id: Uuid = sqlx::query_scalar(
+        "UPDATE domains d SET response_headers = $2::jsonb FROM projects p
+         WHERE d.id = $1 AND p.id = d.project_id
+         RETURNING p.server_id",
+    )
+    .bind(id)
+    .bind(serde_json::to_string(headers).unwrap_or_else(|_| "[]".into()))
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Some((
+        serde_json::from_str(&old).unwrap_or_default(),
+        server_id,
+    )))
 }
 
 async fn save_check(
@@ -1514,6 +1583,7 @@ mod tests {
             local_key: None,
             gate: false,
             tunnel: false,
+            headers: false,
         };
         crate::db::upsert_server(db, "db", &hello).await.unwrap()
     }
@@ -1786,6 +1856,7 @@ mod tests {
             overlaps: Vec::new(),
             proxy: None,
             protected: false,
+            headers: Vec::new(),
         }
     }
 

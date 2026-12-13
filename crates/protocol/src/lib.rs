@@ -61,6 +61,10 @@ pub struct AgentHello {
     /// (`RouteGate::tunnel`): an older one keeps them closed.
     #[serde(default)]
     pub tunnel: bool,
+    /// The agent sets a route's response headers (`ProxyRoute::headers`): an
+    /// older one serves the route without them.
+    #[serde(default)]
+    pub headers: bool,
 }
 
 /// One measurement of a server's resources.
@@ -1249,7 +1253,9 @@ pub enum LiveEvent {
 /// - containers: `container` (names, comma-separated, when a whole project is
 ///   restarted); `ContainerAutoRestarted` adds `count`, the restarts it tells of;
 /// - domain kinds: `domain` (the host name); `DomainAdded` adds `port` when
-///   it has one, `DomainPortChanged` `from` and `to` (each absent for none).
+///   it has one, `DomainPortChanged` `from` and `to` (each absent for none),
+///   `DomainHeadersChanged` `headers`, the names of the response headers set
+///   (comma-separated, absent for none; never their values).
 /// - backups: `size` in bytes on success, `trigger` (`manual` or `scheduled`),
 ///   `error` on failure.
 /// - `ProxyFailed`: `error`, the kind of `ProxyError`, and `message`, what
@@ -1279,6 +1285,7 @@ pub enum ActivityKind {
     DomainAdded,
     DomainRemoved,
     DomainPortChanged,
+    DomainHeadersChanged,
     SessionRevoked,
     SignInsThrottled,
     /// `username` is whose account it is; by the account itself, or by another
@@ -1348,6 +1355,7 @@ impl ActivityKind {
             Self::DomainAdded => "domain_added",
             Self::DomainRemoved => "domain_removed",
             Self::DomainPortChanged => "domain_port_changed",
+            Self::DomainHeadersChanged => "domain_headers_changed",
             Self::SessionRevoked => "session_revoked",
             Self::SignInsThrottled => "sign_ins_throttled",
             Self::TwoFactorEnabled => "two_factor_enabled",
@@ -1737,6 +1745,26 @@ pub struct DomainPort {
     pub port: Option<u16>,
 }
 
+/// A response header a domain sets on its app's answers, replacing the app's
+/// own value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ResponseHeader {
+    pub name: String,
+    pub value: String,
+}
+
+/// Body of `PUT /api/domains/{id}/headers`: the whole ordered list, which
+/// replaces the current one; empty to clear it.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DomainHeaders {
+    pub headers: Vec<ResponseHeader>,
+}
+
+/// Most response headers per domain.
+pub const MAX_RESPONSE_HEADERS: usize = 20;
+
 /// Answer (422) to a `POST /api/projects/{id}/domains` of which a name was
 /// refused: nothing was added.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -1800,6 +1828,9 @@ pub struct DomainSummary {
     pub proxy: Option<ProxyPublication>,
     /// Its project asks for a hinoko sign-in (`ProjectGate`).
     pub protected: bool,
+    /// The response headers it sets, in order (`ResponseHeader`).
+    #[serde(default)]
+    pub headers: Vec<ResponseHeader>,
 }
 
 /// Another domain covering names of this one.
@@ -1963,6 +1994,10 @@ pub struct ProxyRoute {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub gate: Option<RouteGate>,
+    /// Headers set on the app's responses, replacing its own; an agent without
+    /// `AgentHello::headers` is sent none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub headers: Vec<ResponseHeader>,
 }
 
 /// The sign-in gate in front of a route (see `ProjectGate`).
@@ -2101,6 +2136,9 @@ pub struct ProxyDomain {
     pub publication: ProxyPublication,
     /// Its project asks for a hinoko sign-in (`ProjectGate`).
     pub protected: bool,
+    /// The response headers it sets, in order (`ResponseHeader`).
+    #[serde(default)]
+    pub headers: Vec<ResponseHeader>,
 }
 
 /// A server's reverse proxy: `GET` and `PUT /api/servers/{id}/proxy`.
@@ -2118,6 +2156,10 @@ pub struct ProxyOverview {
     /// The domains of the server's projects: those it serves first, in the
     /// order of its routes, then the others by name.
     pub domains: Vec<ProxyDomain>,
+    /// The agent is connected but too old to set response headers: domains
+    /// with headers are served without them.
+    #[serde(default)]
+    pub headers_unsupported: bool,
 }
 
 /// Body of `PUT /api/servers/{id}/proxy`. Sending the current value again
@@ -2452,6 +2494,22 @@ mod tests {
     }
 
     #[test]
+    fn response_headers_are_optional_for_old_peers() {
+        let hello = r#"{"name":"n","hostname":"h","os":"Linux","ip":null,"cpu_cores":1,"memory_total":1,"disk_total":1,"agent_version":"0.2.1"}"#;
+        assert!(!serde_json::from_str::<AgentHello>(hello).unwrap().headers);
+        // A route without headers says nothing of them; an old agent reads it.
+        let route = ProxyRoute {
+            hostname: "a.example.com".into(),
+            port: 8080,
+            gate: None,
+            headers: Vec::new(),
+        };
+        assert!(!serde_json::to_string(&route).unwrap().contains("headers"));
+        let old = r#"{"hostname":"a.example.com","port":8080}"#;
+        assert_eq!(serde_json::from_str::<ProxyRoute>(old).unwrap(), route);
+    }
+
+    #[test]
     fn agent_message_is_tagged() {
         let msg = AgentMessage::Metrics(MetricSample {
             ts: DateTime::from_timestamp(0, 0).unwrap(),
@@ -2539,6 +2597,7 @@ mod tests {
                         hostname: "*.example.com".into(),
                         port: 8080,
                         gate: None,
+                        headers: Vec::new(),
                     }],
                     gate_url: None,
                     tunnel: None,
@@ -2596,6 +2655,7 @@ mod tests {
                 closed: false,
                 tunnel: false,
             }),
+            headers: Vec::new(),
         };
         assert_eq!(
             serde_json_like(&route),

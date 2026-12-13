@@ -35,4 +35,9 @@ gate: boolean,
  * The agent serves protected routes inside the hub's tunnel
  * (`RouteGate::tunnel`): an older one keeps them closed.
  */
-tunnel: boolean, };
+tunnel: boolean, 
+/**
+ * The agent sets a route's response headers (`ProxyRoute::headers`): an
+ * older one serves the route without them.
+ */
+headers: boolean, };

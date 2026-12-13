@@ -23,4 +23,9 @@ applying: boolean,
  * The domains of the server's projects: those it serves first, in the
  * order of its routes, then the others by name.
  */
-domains: Array<ProxyDomain>, };
+domains: Array<ProxyDomain>, 
+/**
+ * The agent is connected but too old to set response headers: domains
+ * with headers are served without them.
+ */
+headers_unsupported: boolean, };
