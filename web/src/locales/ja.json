@@ -607,9 +607,8 @@
     "vpnStart": "次にトンネルを有効にします（wireguard-tools のインストールが必要です）：",
     "vpnRestart": "次にトンネルを再起動します：",
     "endpointMissing": "ハブで HINOKO_VPN_ENDPOINT が設定されていません。Endpoint の値をハブの公開アドレスと UDP ポートに置き換えてください。",
-    "build": "サーバーでエージェントのイメージをビルドします：",
-    "run": "トークンを指定してエージェントを起動します：",
-    "replace": "サーバーで、新しいトークンを使ってエージェントのコンテナを置き換えます：",
+    "run": "サーバーで、トークンを指定してエージェントを起動します：",
+    "replace": "サーバーで、新しいトークンを使い、ハブと同じバージョンでエージェントのコンテナを置き換えます：",
     "files": "-v /:/host はプロジェクト用にサーバーのファイルをエージェントに渡します。監視だけでよいサーバーでは、HINOKO_HOST_ROOT とともに省いてください。",
     "waiting": "エージェントの接続を待っています…",
     "connected": "{{name}} が接続しました",
@@ -841,6 +840,9 @@
     "attention": "要確認",
     "down": "停止中"
   },
+  "cdn": {
+    "cloudflare": "Cloudflare"
+  },
   "domainProblem": {
     "dns_not_found": "この名前はどのアドレスにも解決されません。",
     "dns_timeout": "DNS の問い合わせがタイムアウトしました。",
@@ -855,7 +857,11 @@
     "not_pointing_to_server": "この名前はプロジェクトのサーバー以外を指しています。",
     "cert_expiring": "証明書の有効期限まで 14 日を切っています。",
     "port_not_listening": "サーバーのポート {{port}} で待ち受けているものがありません。",
-    "port_other_project": "ポート {{port}} は、プロジェクト <a>{{project}}</a> のコンテナ <b>{{container}}</b> が公開しています。"
+    "port_other_project": "ポート {{port}} は、プロジェクト <a>{{project}}</a> のコンテナ <b>{{container}}</b> が公開しています。",
+    "origin_unreachable": "オリジンサーバー（CDN の背後）に HTTPS で接続できません。",
+    "origin_cert_invalid": "オリジンサーバーの証明書が無効です。期限切れ、別のドメイン向け、または信頼されていません。",
+    "origin_server_error": "オリジンサーバーがサーバーエラー（5xx）を返しました。",
+    "origin_cert_expiring": "オリジンサーバーの証明書の有効期限まで 14 日を切っています。"
   },
   "domains": {
     "title": "ドメイン",
@@ -889,7 +895,14 @@
     "factProbe": "確認に使った名前",
     "probeHint": "ワイルドカード配下のランダムな名前（確認のたびに変わります）。",
     "factContainer": "コンテナ",
-    "containerHint": "サーバーのポート {{port}} を公開しています。"
+    "containerHint": "サーバーのポート {{port}} を公開しています。",
+    "behindCdn": "{{cdn}} 経由",
+    "factHttpsCdn": "HTTPS（{{cdn}}）",
+    "factCertificateCdn": "証明書（{{cdn}}）",
+    "factHttpsOrigin": "HTTPS（オリジン）",
+    "factCertificateOrigin": "証明書（オリジン）",
+    "originHint": "サーバー自体のパブリックアドレスで確認：{{addresses}}",
+    "originNotChecked": "未確認：サーバーのパブリックアドレスが不明"
   },
   "domainAdd": {
     "label": "ドメイン名",

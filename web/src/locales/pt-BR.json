@@ -617,9 +617,8 @@
     "vpnStart": "Depois, ative o túnel (o wireguard-tools precisa estar instalado):",
     "vpnRestart": "Depois, reinicie o túnel:",
     "endpointMissing": "HINOKO_VPN_ENDPOINT não está definido no hub: substitua o valor de Endpoint pelo endereço público do hub e a porta UDP.",
-    "build": "No servidor, crie a imagem do agente:",
-    "run": "Inicie o agente com o token dele:",
-    "replace": "No servidor, substitua o contêiner do agente usando o novo token:",
+    "run": "No servidor, inicie o agente com o token dele:",
+    "replace": "No servidor, substitua o contêiner do agente usando o novo token, na versão do hub:",
     "files": "-v /:/host dá ao agente acesso aos arquivos do servidor, para os projetos. Remova-o (junto com HINOKO_HOST_ROOT) se este servidor deve ser apenas monitorado.",
     "waiting": "Aguardando a conexão do agente…",
     "connected": "{{name}} está conectado",
@@ -859,6 +858,9 @@
     "attention": "Requer atenção",
     "down": "Fora do ar"
   },
+  "cdn": {
+    "cloudflare": "Cloudflare"
+  },
   "domainProblem": {
     "dns_not_found": "O nome não resolve para nenhum endereço.",
     "dns_timeout": "A consulta DNS expirou.",
@@ -873,7 +875,11 @@
     "not_pointing_to_server": "O nome aponta para um lugar diferente do servidor do projeto.",
     "cert_expiring": "O certificado expira em menos de 14 dias.",
     "port_not_listening": "Nada está escutando na porta {{port}} do servidor.",
-    "port_other_project": "A porta {{port}} é publicada por <b>{{container}}</b>, um contêiner do projeto <a>{{project}}</a>."
+    "port_other_project": "A porta {{port}} é publicada por <b>{{container}}</b>, um contêiner do projeto <a>{{project}}</a>.",
+    "origin_unreachable": "O servidor de origem (atrás da CDN) está inacessível por HTTPS.",
+    "origin_cert_invalid": "O certificado do servidor de origem não é válido: expirado, emitido para outro nome ou não confiável.",
+    "origin_server_error": "O servidor de origem respondeu com um erro de servidor (5xx).",
+    "origin_cert_expiring": "O certificado do servidor de origem expira em menos de 14 dias."
   },
   "domains": {
     "title": "Domínios",
@@ -907,7 +913,14 @@
     "factProbe": "Verificado como",
     "probeHint": "Um nome aleatório sob o curinga, novo a cada verificação.",
     "factContainer": "Contêiner",
-    "containerHint": "Publica a porta {{port}} no servidor."
+    "containerHint": "Publica a porta {{port}} no servidor.",
+    "behindCdn": "Atrás do {{cdn}}",
+    "factHttpsCdn": "HTTPS ({{cdn}})",
+    "factCertificateCdn": "Certificado ({{cdn}})",
+    "factHttpsOrigin": "HTTPS (origem)",
+    "factCertificateOrigin": "Certificado (origem)",
+    "originHint": "Consultado no próprio servidor, nos endereços públicos dele: {{addresses}}",
+    "originNotChecked": "Não verificado: endereço público do servidor desconhecido"
   },
   "domainAdd": {
     "label": "Nomes de domínio",

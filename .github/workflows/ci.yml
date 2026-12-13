@@ -3,6 +3,10 @@ name: CI
 on:
   pull_request:
     branches: [dev, main]
+  # Only the Docker job runs on pushes to dev: its cache then belongs to the
+  # default branch, which the release workflow (tag runs) can read.
+  push:
+    branches: [dev]
   workflow_dispatch:
 
 concurrency:
@@ -15,6 +19,7 @@ permissions:
 jobs:
   rust:
     name: Rust
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     services:
       # For the tests that need a database (marked `#[ignore]`, run with --include-ignored).
@@ -56,6 +61,7 @@ jobs:
 
   web:
     name: Web
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -72,19 +78,37 @@ jobs:
       - run: npm run check:locales
       - run: npm run build
 
+  # Builds every image the release publishes. The three targets share the
+  # Dockerfile's Rust stage: built one after the other by the same builder, it
+  # compiles once. Cache scopes are `<target>-<arch>`; .github/workflows/release.yml
+  # reads the same names (amd64 only here), so keep them in step.
   docker:
-    name: Docker (${{ matrix.target }})
+    name: Docker
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        target: [hub, agent]
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
+      - name: Build hub
+        uses: docker/build-push-action@v6
         with:
           context: .
-          target: ${{ matrix.target }}
+          target: hub
           push: false
-          cache-from: type=gha,scope=${{ matrix.target }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.target }}
+          cache-from: type=gha,scope=hub-amd64
+          cache-to: type=gha,mode=max,scope=hub-amd64
+      - name: Build hub-vpn
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: hub-vpn
+          push: false
+          cache-from: type=gha,scope=hub-vpn-amd64
+          cache-to: type=gha,mode=max,scope=hub-vpn-amd64
+      - name: Build agent
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: agent
+          push: false
+          cache-from: type=gha,scope=agent-amd64
+          cache-to: type=gha,mode=max,scope=agent-amd64

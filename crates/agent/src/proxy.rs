@@ -679,6 +679,7 @@ pub fn caddy_config(routes: &[ProxyRoute], tunnel: Option<&ProxyTunnel>, ports: 
         let mut app = json!({
             "handler": "reverse_proxy",
             "upstreams": [{ "dial": format!("127.0.0.1:{}", r.port) }],
+            "headers": to_app_headers(),
         });
         with_response_headers(&mut app, &r.headers);
         let handle = match &r.gate {
@@ -934,6 +935,13 @@ fn with_response_headers(handler: &mut Value, headers: &[ResponseHeader]) {
 /// `\{` and `\}` stand for the braces themselves.
 fn literal(text: &str) -> String {
     text.replace('{', "\\{").replace('}', "\\}")
+}
+
+/// The headers set on a request before an app gets it, on top of Caddy's own
+/// `X-Forwarded-*`: `X-Real-IP` is the connection's address (the visitor's
+/// when the hub relays it through the tunnel), replacing any a visitor sent.
+fn to_app_headers() -> Value {
+    json!({ "request": { "set": { "X-Real-IP": ["{http.request.remote.host}"] } } })
 }
 
 /// What a protected route does, `app` being the route to its port: the
@@ -1225,7 +1233,11 @@ mod tests {
         );
         assert_eq!(
             routes[0]["handle"][1],
-            json!({ "handler": "reverse_proxy", "upstreams": [{ "dial": "127.0.0.1:8080" }] })
+            json!({
+                "handler": "reverse_proxy",
+                "upstreams": [{ "dial": "127.0.0.1:8080" }],
+                "headers": to_app_headers(),
+            })
         );
         assert_eq!(
             routes[2]["handle"][1]["upstreams"][0]["dial"],
@@ -1308,10 +1320,14 @@ mod tests {
             sub[2]["handle"][2]["headers"]["response"]["set"],
             json!({ "X-Frame-Options": ["SAMEORIGIN"] })
         );
-        // Without headers, the handler is the plain one.
+        // Without response headers, the handler only sets the request's.
         assert_eq!(
             https[2]["handle"][1],
-            json!({ "handler": "reverse_proxy", "upstreams": [{ "dial": "127.0.0.1:4000" }] })
+            json!({
+                "handler": "reverse_proxy",
+                "upstreams": [{ "dial": "127.0.0.1:4000" }],
+                "headers": to_app_headers(),
+            })
         );
         // The redirect and the abort route set nothing.
         let text = serde_json::to_string(&config["apps"]["http"]["servers"]["http"]).unwrap();
@@ -1364,6 +1380,56 @@ mod tests {
         assert_eq!(
             config["apps"]["http"]["servers"]["http"]["routes"][0]["handle"][0]["response"]["delete"],
             json!(["Server", "Via"])
+        );
+    }
+
+    /// Every handler forwarding to an app (not to the gate's socket).
+    fn app_handlers<'a>(value: &'a Value, found: &mut Vec<&'a Value>) {
+        match value {
+            Value::Object(map) => {
+                let dial = value["upstreams"][0]["dial"].as_str().unwrap_or_default();
+                if map.get("handler") == Some(&json!("reverse_proxy")) && dial.starts_with("127.") {
+                    found.push(value);
+                }
+                map.values().for_each(|v| app_handlers(v, found));
+            }
+            Value::Array(items) => items.iter().for_each(|v| app_handlers(v, found)),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn tells_every_app_the_visitors_address() {
+        let config = caddy_config(
+            &[
+                route("plain.example.com", 8001),
+                route("*.example.com", 8002),
+                protected("gated.example.com", 8003, &["/health"], false),
+                relayed("admin.example.com", 8004),
+                relayed("*.internal.example", 8005),
+            ],
+            Some(&tunnel()),
+            &PORTS,
+        );
+        let mut found = Vec::new();
+        app_handlers(&config, &mut found);
+        // Plain, wildcard, gated (open paths and signed in), relayed.
+        assert!(found.len() >= 6, "{}", found.len());
+        for handler in found {
+            assert_eq!(
+                handler["headers"],
+                json!({ "request": { "set": { "X-Real-IP": ["{http.request.remote.host}"] } } }),
+                "{handler}"
+            );
+        }
+        // Caddy then trusts no proxy: the address is the connection's, or the
+        // visitor's through the hub's PROXY header, never one they send.
+        let text = config.to_string();
+        assert!(!text.contains("trusted_proxies"), "{text}");
+        assert!(!text.contains("client_ip_headers"), "{text}");
+        assert_eq!(
+            config["apps"]["http"]["servers"]["https"]["listener_wrappers"][0]["allow"],
+            json!(["10.73.0.1/32"])
         );
     }
 

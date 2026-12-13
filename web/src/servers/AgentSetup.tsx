@@ -7,8 +7,6 @@ import type { ServerCredentials } from '../api/types'
 import { CodeBlock } from '../components/CodeBlock'
 import { StatusPill } from '../components/StatusPill'
 
-/** The repository the agent image is built from, as in docs/production.md. */
-const REPOSITORY = 'https://github.com/pmharquet/hinoko.git'
 const CONTAINER = 'hinoko-agent'
 
 export const removeAgentCommand = `docker rm -f ${CONTAINER}`
@@ -19,15 +17,16 @@ export const removeAgentCommand = `docker rm -f ${CONTAINER}`
  */
 export function AgentSetup({ credentials, replacing = false, onOpen }: { credentials: ServerCredentials; replacing?: boolean; onOpen?: () => void }) {
   const { t } = useTranslation()
-  const { name, token, vpn } = credentials
+  const { name, token, vpn, hub_version } = credentials
   const hubUrl = credentials.hub_url ?? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/agent`
+  // The release image of the hub's own version: the agent and the hub speak the same protocol.
   const run = [
     ...(replacing ? [`${removeAgentCommand}`] : []),
     `docker run -d --name ${CONTAINER} --restart unless-stopped --pid host \\
   -v /:/host -e HINOKO_HOST_ROOT=/host \\
   -e HINOKO_HUB_URL=${hubUrl} \\
   -e HINOKO_AGENT_TOKEN=${token} \\
-  ${CONTAINER}`,
+  ghcr.io/pmharquet/hinoko-agent:v${hub_version}`,
   ].join('\n')
 
   return (
@@ -50,13 +49,6 @@ export function AgentSetup({ credentials, replacing = false, onOpen }: { credent
                   : 'sudo chmod 600 /etc/wireguard/hinoko.conf\nsudo systemctl enable --now wg-quick@hinoko'
               }
             />
-          </li>
-        )}
-        {!replacing && (
-          <li className="flex min-w-0 flex-col gap-2">
-            <span>{t('setup.build')}</span>
-            {/* The release of the hub's own version: the agent and the hub speak the same protocol. */}
-            <CodeBlock code={`docker build --target agent -t ${CONTAINER} ${REPOSITORY}#v${credentials.hub_version}`} />
           </li>
         )}
         <li className="flex min-w-0 flex-col gap-2">

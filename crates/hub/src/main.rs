@@ -5,6 +5,7 @@ mod agents;
 mod api;
 mod auth;
 mod backups;
+mod cdn;
 mod cli;
 mod containers;
 mod db;
@@ -126,6 +127,7 @@ async fn main() -> anyhow::Result<()> {
         );
     tokio::spawn(prune_expired(state.clone()));
     tokio::spawn(backups::run_scheduler(state.clone()));
+    tokio::spawn(cdn::maintain());
     tokio::spawn(domains::run_checks(state.clone()));
     tokio::spawn(oidc::maintain(state.clone()));
 

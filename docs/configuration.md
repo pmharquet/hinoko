@@ -33,6 +33,7 @@ VPN mode ([details](vpn.md)):
 | `HINOKO_VPN_ADDRESS` | hub | `10.73.0.1/24`, the hub's tunnel address and the peers' subnet |
 | `HINOKO_VPN_ONLY` | hub | `false`; `true` closes connections from outside the tunnel without answering, and opens [protected domains](vpn.md#protected-domains-in-the-tunnel) inside it alone |
 | `HINOKO_VPN_ALLOW` | hub | extra CIDRs let through in VPN-only mode, comma-separated |
+| `HINOKO_HUB_TARGET` | `docker-compose.build.yml` | `hub`; `hub-vpn` to build the VPN hub from source (see [Build from source](production.md#build-from-source)) |
 | `HINOKO_VPN_LOCAL_SUBNET` | `docker-compose.vpn.yml` | `10.199.73.0/29`, network between the hub and the bundled agent |
 
 ## Command line
