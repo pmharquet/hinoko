@@ -576,6 +576,8 @@
     "domain_taken": "Diese Domain wird bereits von einem Projekt verwendet.",
     "too_many_domains": "Ein Projekt kann höchstens 20 Domains haben.",
     "invalid_port": "Gib einen Port von 1 bis 65535 ein.",
+    "invalid_target": "Wähle einen Server-Port oder einen Container, nicht beides.",
+    "invalid_service": "Gib einen Compose-Dienstnamen ein: Buchstaben, Ziffern, Punkte, Binde- oder Unterstriche, beginnend mit einem Buchstaben oder einer Ziffer.",
     "no_docker": "Docker ist auf diesem Server nicht verfügbar.",
     "docker_failed": "Docker hat abgelehnt: {{detail}}",
     "container_not_found": "Diesen Container gibt es nicht (mehr).",
@@ -919,25 +921,46 @@
   },
   "domainPort": {
     "label": "Port",
-    "optional": "Port (optional)",
     "placeholder": "z. B. 8080",
     "invalid": "Gib einen Port von 1 bis 65535 ein.",
     "suggested": "Vom Projekt veröffentlicht:",
     "suggestion": "{{port}} · {{containers}}",
-    "forAll": "Der Port des Servers, zu dem diese Namen führen; gilt für die ganze Liste.",
-    "value": "Port {{port}}",
-    "none": "Kein Port",
-    "edit": "Port ändern",
-    "editNamed": "Port von {{name}} ändern",
-    "title": "Port der Domain",
-    "body": "Der Port des Servers, zu dem <b>{{name}}</b> führt: der Dienst, dessen Einstiegspunkt sie ist. Mehrere Domains können sich einen Port teilen.",
+    "value": "Port {{port}}"
+  },
+  "domainTarget": {
+    "optional": "Führt zu (optional)",
+    "label": "Führt zu",
+    "port": "Server-Port",
+    "container": "Container",
+    "forAll": "Wohin diese Namen führen; gilt für die ganze Liste.",
+    "service": "Dienst",
+    "servicePlaceholder": "z. B. web",
+    "invalidService": "Gib einen Compose-Dienstnamen ein: Buchstaben, Ziffern, Punkte, Binde- oder Unterstriche, beginnend mit einem Buchstaben oder einer Ziffer.",
+    "services": "Dienste des Projekts:",
+    "containerPort": "Container-Port",
+    "exposed": "Exponiert:",
+    "containerHint": "Der Proxy erreicht den Container über sein Docker-Netzwerk: Der Port muss nicht veröffentlicht werden.",
+    "value": "{{service}} · Port {{port}}",
+    "none": "Kein Ziel",
+    "edit": "Ziel ändern",
+    "editNamed": "Ziel von {{name}} ändern",
+    "title": "Ziel der Domain",
+    "body": "Wohin <b>{{name}}</b> führt: zu einem Port des Servers oder zu einem Port eines Containers des Projekts. Mehrere Domains können sich ein Ziel teilen.",
     "save": "Speichern",
-    "clear": "Port entfernen"
+    "clear": "Ziel entfernen"
+  },
+  "domainReach": {
+    "reached": "Erreicht den Container {{container}} unter {{address}} im Netzwerk {{network}}.",
+    "missing": "Kein Container des Dienstes {{service}} im Projekt: Die Domain antwortet mit 502, bis einer läuft.",
+    "stopped": "Der Container {{container}} läuft nicht: Die Domain antwortet mit 502, bis er startet.",
+    "unreachable": "Der Container {{container}} ist nur in Netzwerken, die der Proxy nicht erreicht ({{networks}}): Verbinde ihn mit einem Bridge-Netzwerk, das nicht intern ist. Bis dahin antwortet die Domain mit 502.",
+    "noNetwork": "keine",
+    "answers502": "antwortet mit 502"
   },
   "domainOverlap": {
     "onName": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) deckt diesen Namen ebenfalls ab: Der exakte Name hat Vorrang.",
     "onWildcard": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) fällt ebenfalls unter diesen Platzhalter: Dieser exakte Name hat Vorrang.",
-    "redundant": "Schon durch <b>{{name}}</b> mit demselben Projekt und Port abgedeckt: Dieser Name bringt nichts Neues.",
+    "redundant": "Schon durch <b>{{name}}</b> mit demselben Projekt und Ziel abgedeckt: Dieser Name bringt nichts Neues.",
     "portShared": "<a>{{project}}</a> führt ebenfalls zu Port {{port}} dieses Servers (<b>{{name}}</b>): Ein Port ist der Einstiegspunkt nur eines Projekts.",
     "sameProject": "dasselbe Projekt",
     "otherProject": "anderes Projekt",
@@ -1204,7 +1227,7 @@
     "notRouted_other": "{{count}} Domains nicht weitergeleitet",
     "publication": {
       "published": "An Port {{port}} weitergeleitet.",
-      "no_port": "Kein Port: Gib ihr einen, um sie weiterzuleiten.",
+      "no_port": "Weder Port noch Container: Gib ihr eines davon, um sie weiterzuleiten.",
       "proxy_port": "Port {{port}} gehört dem Proxy selbst: Gib ihr den Port des Dienstes dahinter.",
       "port_shared": "Eine Domain eines anderen Projekts führt ebenfalls zu Port {{port}}.",
       "port_other_project": "Port {{port}} wird von einem Container eines anderen Projekts veröffentlicht.",
@@ -1246,6 +1269,7 @@
   },
   "domainProxy": {
     "published": "Vom <a>Reverse-Proxy</a> des Servers an Port {{port}} weitergeleitet.",
+    "publishedContainer": "Vom <a>Reverse-Proxy</a> des Servers an Port {{port}} von <b>{{service}}</b> weitergeleitet.",
     "notPublished": "Nicht vom <a>Reverse-Proxy</a> des Servers weitergeleitet. {{reason}}"
   }
 }

@@ -576,6 +576,8 @@
     "domain_taken": "Este dominio ya lo usa un proyecto.",
     "too_many_domains": "Un proyecto puede tener 20 dominios como máximo.",
     "invalid_port": "Introduce un puerto del 1 al 65535.",
+    "invalid_target": "Elige un puerto del servidor o un contenedor, no ambos.",
+    "invalid_service": "Escribe un nombre de servicio de Compose: letras, dígitos, puntos, guiones o guiones bajos, empezando por una letra o un dígito.",
     "no_docker": "Docker no está disponible en este servidor.",
     "docker_failed": "Docker lo rechazó: {{detail}}",
     "container_not_found": "Este contenedor no existe (o ya no existe).",
@@ -919,25 +921,46 @@
   },
   "domainPort": {
     "label": "Puerto",
-    "optional": "Puerto (opcional)",
     "placeholder": "p. ej., 8080",
     "invalid": "Introduce un puerto del 1 al 65535.",
     "suggested": "Publicados por el proyecto:",
     "suggestion": "{{port}} · {{containers}}",
-    "forAll": "El puerto del servidor al que llevan estos nombres; se aplica a toda la lista.",
-    "value": "puerto {{port}}",
-    "none": "Sin puerto",
-    "edit": "Cambiar el puerto",
-    "editNamed": "Cambiar el puerto de {{name}}",
-    "title": "Puerto del dominio",
-    "body": "El puerto del servidor al que lleva <b>{{name}}</b>: el servicio del que es la entrada. Varios dominios pueden compartir un puerto.",
+    "value": "puerto {{port}}"
+  },
+  "domainTarget": {
+    "optional": "Lleva a (opcional)",
+    "label": "Lleva a",
+    "port": "Puerto del servidor",
+    "container": "Contenedor",
+    "forAll": "Adónde llevan estos nombres; se aplica a toda la lista.",
+    "service": "Servicio",
+    "servicePlaceholder": "p. ej., web",
+    "invalidService": "Escribe un nombre de servicio de Compose: letras, dígitos, puntos, guiones o guiones bajos, empezando por una letra o un dígito.",
+    "services": "Servicios del proyecto:",
+    "containerPort": "Puerto del contenedor",
+    "exposed": "Expuestos:",
+    "containerHint": "El proxy llega al contenedor por su red de Docker: no hace falta publicar el puerto.",
+    "value": "{{service}} · puerto {{port}}",
+    "none": "Sin destino",
+    "edit": "Cambiar el destino",
+    "editNamed": "Cambiar el destino de {{name}}",
+    "title": "Destino del dominio",
+    "body": "Adónde lleva <b>{{name}}</b>: a un puerto del servidor o a un puerto de uno de los contenedores del proyecto. Varios dominios pueden compartir un destino.",
     "save": "Guardar",
-    "clear": "Quitar el puerto"
+    "clear": "Quitar el destino"
+  },
+  "domainReach": {
+    "reached": "Llega al contenedor {{container}} en {{address}}, en la red {{network}}.",
+    "missing": "No hay ningún contenedor del servicio {{service}} en el proyecto: el dominio responde 502 hasta que se ejecute uno.",
+    "stopped": "El contenedor {{container}} no está en ejecución: el dominio responde 502 hasta que arranque.",
+    "unreachable": "El contenedor {{container}} solo está en redes a las que el proxy no llega ({{networks}}): conéctalo a una red bridge que no sea interna. Mientras tanto, el dominio responde 502.",
+    "noNetwork": "ninguna",
+    "answers502": "responde 502"
   },
   "domainOverlap": {
     "onName": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) también cubre este nombre: el nombre exacto tiene prioridad.",
     "onWildcard": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) también queda cubierto por este comodín: ese nombre exacto tiene prioridad.",
-    "redundant": "Ya lo cubre <b>{{name}}</b>, con el mismo proyecto y puerto: este nombre no aporta nada.",
+    "redundant": "Ya lo cubre <b>{{name}}</b>, con el mismo proyecto y destino: este nombre no aporta nada.",
     "portShared": "<a>{{project}}</a> también lleva al puerto {{port}} de este servidor (<b>{{name}}</b>): un puerto es la entrada de un solo proyecto.",
     "sameProject": "mismo proyecto",
     "otherProject": "otro proyecto",
@@ -1204,7 +1227,7 @@
     "notRouted_other": "{{count}} dominios sin enrutar",
     "publication": {
       "published": "Enrutado al puerto {{port}}.",
-      "no_port": "Sin puerto: asígnale uno para enrutarlo.",
+      "no_port": "Sin puerto ni contenedor: asígnale uno para enrutarlo.",
       "proxy_port": "El puerto {{port}} es el del propio proxy: asígnale el puerto del servicio que hay detrás.",
       "port_shared": "Un dominio de otro proyecto también lleva al puerto {{port}}.",
       "port_other_project": "El puerto {{port}} lo publica un contenedor de otro proyecto.",
@@ -1246,6 +1269,7 @@
   },
   "domainProxy": {
     "published": "El <a>proxy inverso</a> del servidor lo enruta al puerto {{port}}.",
+    "publishedContainer": "El <a>proxy inverso</a> del servidor lo enruta al puerto {{port}} de <b>{{service}}</b>.",
     "notPublished": "El <a>proxy inverso</a> del servidor no lo enruta. {{reason}}"
   }
 }

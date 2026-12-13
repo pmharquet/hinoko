@@ -566,6 +566,8 @@
     "domain_taken": "该域名已被某个项目使用。",
     "too_many_domains": "每个项目最多可以有 20 个域名。",
     "invalid_port": "请输入 1 到 65535 之间的端口。",
+    "invalid_target": "请选择服务器端口或容器，不能同时选择两者。",
+    "invalid_service": "请输入 Compose 服务名称：可使用字母、数字、点、连字符或下划线，并以字母或数字开头。",
     "no_docker": "此服务器上的 Docker 不可用。",
     "docker_failed": "Docker 拒绝了请求：{{detail}}",
     "container_not_found": "此容器不存在（或已被删除）。",
@@ -900,25 +902,46 @@
   },
   "domainPort": {
     "label": "端口",
-    "optional": "端口（可选）",
     "placeholder": "例如 8080",
     "invalid": "请输入 1 到 65535 之间的端口。",
     "suggested": "项目发布的端口：",
     "suggestion": "{{port}} · {{containers}}",
-    "forAll": "这些名称所指向的服务器端口，适用于整个列表。",
-    "value": "端口 {{port}}",
-    "none": "无端口",
-    "edit": "更改端口",
-    "editNamed": "更改 {{name}} 的端口",
-    "title": "域名端口",
-    "body": "<b>{{name}}</b> 所指向的服务器端口，即以它为入口的服务。多个域名可以共用一个端口。",
+    "value": "端口 {{port}}"
+  },
+  "domainTarget": {
+    "optional": "指向（可选）",
+    "label": "指向",
+    "port": "服务器端口",
+    "container": "容器",
+    "forAll": "这些名称的指向，适用于整个列表。",
+    "service": "服务",
+    "servicePlaceholder": "例如 web",
+    "invalidService": "请输入 Compose 服务名称：可使用字母、数字、点、连字符或下划线，并以字母或数字开头。",
+    "services": "项目的服务：",
+    "containerPort": "容器端口",
+    "exposed": "暴露的端口：",
+    "containerHint": "代理通过容器所在的 Docker 网络访问它：无需发布端口。",
+    "value": "{{service}} · 端口 {{port}}",
+    "none": "无目标",
+    "edit": "更改目标",
+    "editNamed": "更改 {{name}} 的目标",
+    "title": "域名目标",
+    "body": "<b>{{name}}</b> 的指向：服务器的端口，或项目中某个容器的端口。多个域名可以共用一个目标。",
     "save": "保存",
-    "clear": "移除端口"
+    "clear": "移除目标"
+  },
+  "domainReach": {
+    "reached": "通过 {{network}} 网络访问容器 {{container}}，地址为 {{address}}。",
+    "missing": "项目中没有 {{service}} 服务的容器：在有容器运行之前，该域名会返回 502。",
+    "stopped": "容器 {{container}} 未运行：在它启动之前，该域名会返回 502。",
+    "unreachable": "容器 {{container}} 只连接了代理无法访问的网络（{{networks}}）：请将它连接到一个非 internal 的 bridge 网络。在此之前，该域名会返回 502。",
+    "noNetwork": "无",
+    "answers502": "返回 502"
   },
   "domainOverlap": {
     "onName": "<b>{{name}}</b>（<a>{{project}}</a>，{{port}}）也涵盖此名称：以精确名称为准。",
     "onWildcard": "<b>{{name}}</b>（<a>{{project}}</a>，{{port}}）也在此通配符范围内：以该精确名称为准。",
-    "redundant": "已被 <b>{{name}}</b> 涵盖，且项目和端口相同：此名称没有额外作用。",
+    "redundant": "已被 <b>{{name}}</b> 涵盖，且项目和目标相同：此名称没有额外作用。",
     "portShared": "<a>{{project}}</a> 也指向此服务器的端口 {{port}}（<b>{{name}}</b>）：一个端口只能作为一个项目的入口。",
     "sameProject": "同一项目",
     "otherProject": "其他项目",
@@ -1172,7 +1195,7 @@
     "notRouted_other": "{{count}} 个域名未路由",
     "publication": {
       "published": "已路由到端口 {{port}}。",
-      "no_port": "没有端口：请设置一个端口以进行路由。",
+      "no_port": "没有端口或容器：请设置其中之一以进行路由。",
       "proxy_port": "端口 {{port}} 是代理自身的端口：请改为其后方服务的端口。",
       "port_shared": "另一个项目的域名也指向端口 {{port}}。",
       "port_other_project": "端口 {{port}} 由另一个项目的容器发布。",
@@ -1212,6 +1235,7 @@
   },
   "domainProxy": {
     "published": "由服务器的<a>反向代理</a>路由到端口 {{port}}。",
+    "publishedContainer": "由服务器的<a>反向代理</a>路由到 <b>{{service}}</b> 的端口 {{port}}。",
     "notPublished": "未由服务器的<a>反向代理</a>路由。{{reason}}"
   }
 }

@@ -576,6 +576,8 @@
     "domain_taken": "This domain is already used by a project.",
     "too_many_domains": "A project can have up to 20 domains.",
     "invalid_port": "Enter a port from 1 to 65535.",
+    "invalid_target": "Choose a server port or a container, not both.",
+    "invalid_service": "Enter a Compose service name: letters, digits, dots, dashes or underscores, starting with a letter or a digit.",
     "no_docker": "Docker isn’t available on this server.",
     "docker_failed": "Docker refused: {{detail}}",
     "container_not_found": "This container doesn’t exist (anymore).",
@@ -919,25 +921,46 @@
   },
   "domainPort": {
     "label": "Port",
-    "optional": "Port (optional)",
     "placeholder": "e.g. 8080",
     "invalid": "Enter a port from 1 to 65535.",
     "suggested": "Published by the project:",
     "suggestion": "{{port}} · {{containers}}",
-    "forAll": "The server port these names lead to; applies to the whole list.",
-    "value": "port {{port}}",
-    "none": "No port",
-    "edit": "Change the port",
-    "editNamed": "Change the port of {{name}}",
-    "title": "Domain port",
-    "body": "The server port <b>{{name}}</b> leads to: the service it’s the entry point of. Several domains can share a port.",
+    "value": "port {{port}}"
+  },
+  "domainTarget": {
+    "optional": "Leads to (optional)",
+    "label": "Leads to",
+    "port": "Server port",
+    "container": "Container",
+    "forAll": "Where these names lead; applies to the whole list.",
+    "service": "Service",
+    "servicePlaceholder": "e.g. web",
+    "invalidService": "Enter a Compose service name: letters, digits, dots, dashes or underscores, starting with a letter or a digit.",
+    "services": "Services of the project:",
+    "containerPort": "Container port",
+    "exposed": "Exposed:",
+    "containerHint": "The proxy reaches the container on its Docker network: the port doesn’t need to be published.",
+    "value": "{{service}} · port {{port}}",
+    "none": "No target",
+    "edit": "Change the target",
+    "editNamed": "Change the target of {{name}}",
+    "title": "Domain target",
+    "body": "Where <b>{{name}}</b> leads: a port of the server, or a port of one of the project’s containers. Several domains can share a target.",
     "save": "Save",
-    "clear": "Remove the port"
+    "clear": "Remove the target"
+  },
+  "domainReach": {
+    "reached": "Reaches the container {{container}} at {{address}}, on the {{network}} network.",
+    "missing": "No container of the {{service}} service in the project: the domain answers 502 until one runs.",
+    "stopped": "The container {{container}} isn’t running: the domain answers 502 until it starts.",
+    "unreachable": "The container {{container}} is only on networks the proxy can’t reach ({{networks}}): connect it to a bridge network that isn’t internal. Until then, the domain answers 502.",
+    "noNetwork": "none",
+    "answers502": "answers 502"
   },
   "domainOverlap": {
     "onName": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) also covers this name: the exact name takes precedence.",
     "onWildcard": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) is also covered by this wildcard: that exact name takes precedence.",
-    "redundant": "Already covered by <b>{{name}}</b>, with the same project and port: this name adds nothing.",
+    "redundant": "Already covered by <b>{{name}}</b>, with the same project and target: this name adds nothing.",
     "portShared": "<a>{{project}}</a> also leads to port {{port}} of this server (<b>{{name}}</b>): a port is the entry point of one project only.",
     "sameProject": "same project",
     "otherProject": "another project",
@@ -1204,7 +1227,7 @@
     "notRouted_other": "{{count}} domains not routed",
     "publication": {
       "published": "Routed to port {{port}}.",
-      "no_port": "No port: give it one to route it.",
+      "no_port": "No port or container: give it one to route it.",
       "proxy_port": "Port {{port}} is the proxy’s own: give it the port of the service behind it.",
       "port_shared": "Another project’s domain also leads to port {{port}}.",
       "port_other_project": "Port {{port}} is published by another project’s container.",
@@ -1246,6 +1269,7 @@
   },
   "domainProxy": {
     "published": "Routed to port {{port}} by the server’s <a>reverse proxy</a>.",
+    "publishedContainer": "Routed to port {{port}} of <b>{{service}}</b> by the server’s <a>reverse proxy</a>.",
     "notPublished": "Not routed by the server’s <a>reverse proxy</a>. {{reason}}"
   }
 }

@@ -6,6 +6,7 @@ import { useVpnStatus } from '../api/vpn'
 import type { DomainOverlap, DomainSummary } from '../api/types'
 import { isWildcard } from '../lib/domains'
 import { useFormat } from '../lib/format'
+import { ContainerProxy } from './ContainerProxy'
 
 /** A domain's name: a link to open it, except a wildcard, which names no site. */
 export function DomainName({ hostname }: { hostname: string }) {
@@ -148,6 +149,7 @@ export function DomainProxy({ domain }: { domain: DomainSummary }) {
   ) : (
     <span />
   )
+  if (domain.container) return <ContainerProxy domain={domain} container={domain.container} serverId={serverId} link={link} />
   return (
     <p className="flex items-start gap-2 text-[11.5px] text-muted">
       <Network className="mt-[2px] size-[12px] shrink-0" aria-hidden="true" />
@@ -190,7 +192,11 @@ function Overlap({ domain, overlap }: { domain: DomainSummary; overlap: DomainOv
   if (overlap.kind === 'port_shared') {
     return <Trans i18nKey="domainOverlap.portShared" values={{ name: overlap.hostname, project, port: overlap.port ?? '' }} components={components} />
   }
-  const port = overlap.port === null ? t('domainOverlap.noPort') : t('domainOverlap.port', { port: overlap.port })
+  const port = overlap.container
+    ? t('domainTarget.value', { service: overlap.container.service, port: overlap.container.port })
+    : overlap.port === null
+      ? t('domainOverlap.noPort')
+      : t('domainOverlap.port', { port: overlap.port })
   const key = overlap.kind === 'redundant' ? 'domainOverlap.redundant' : isWildcard(domain.hostname) ? 'domainOverlap.onWildcard' : 'domainOverlap.onName'
   return <Trans i18nKey={key} values={{ name: overlap.hostname, project, port }} components={components} />
 }

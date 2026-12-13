@@ -576,6 +576,8 @@
     "domain_taken": "Este domínio já é usado por um projeto.",
     "too_many_domains": "Um projeto pode ter no máximo 20 domínios.",
     "invalid_port": "Digite uma porta de 1 a 65535.",
+    "invalid_target": "Escolha uma porta do servidor ou um contêiner, não os dois.",
+    "invalid_service": "Digite um nome de serviço do Compose: letras, dígitos, pontos, hifens ou sublinhados, começando por uma letra ou um dígito.",
     "no_docker": "O Docker não está disponível neste servidor.",
     "docker_failed": "O Docker recusou: {{detail}}",
     "container_not_found": "Este contêiner não existe (mais).",
@@ -919,25 +921,46 @@
   },
   "domainPort": {
     "label": "Porta",
-    "optional": "Porta (opcional)",
     "placeholder": "ex.: 8080",
     "invalid": "Digite uma porta de 1 a 65535.",
     "suggested": "Publicadas pelo projeto:",
     "suggestion": "{{port}} · {{containers}}",
-    "forAll": "A porta do servidor para onde esses nomes levam; vale para a lista toda.",
-    "value": "porta {{port}}",
-    "none": "Sem porta",
-    "edit": "Alterar a porta",
-    "editNamed": "Alterar a porta de {{name}}",
-    "title": "Porta do domínio",
-    "body": "A porta do servidor para onde <b>{{name}}</b> leva: o serviço do qual ele é a entrada. Vários domínios podem compartilhar uma porta.",
+    "value": "porta {{port}}"
+  },
+  "domainTarget": {
+    "optional": "Leva a (opcional)",
+    "label": "Leva a",
+    "port": "Porta do servidor",
+    "container": "Contêiner",
+    "forAll": "Para onde esses nomes levam; vale para a lista toda.",
+    "service": "Serviço",
+    "servicePlaceholder": "ex.: web",
+    "invalidService": "Digite um nome de serviço do Compose: letras, dígitos, pontos, hifens ou sublinhados, começando por uma letra ou um dígito.",
+    "services": "Serviços do projeto:",
+    "containerPort": "Porta do contêiner",
+    "exposed": "Expostas:",
+    "containerHint": "O proxy chega ao contêiner pela rede Docker dele: não é preciso publicar a porta.",
+    "value": "{{service}} · porta {{port}}",
+    "none": "Sem destino",
+    "edit": "Alterar o destino",
+    "editNamed": "Alterar o destino de {{name}}",
+    "title": "Destino do domínio",
+    "body": "Para onde <b>{{name}}</b> leva: uma porta do servidor ou uma porta de um dos contêineres do projeto. Vários domínios podem compartilhar um destino.",
     "save": "Salvar",
-    "clear": "Remover a porta"
+    "clear": "Remover o destino"
+  },
+  "domainReach": {
+    "reached": "Chega ao contêiner {{container}} em {{address}}, na rede {{network}}.",
+    "missing": "Nenhum contêiner do serviço {{service}} no projeto: o domínio responde 502 até que um esteja em execução.",
+    "stopped": "O contêiner {{container}} não está em execução: o domínio responde 502 até ele iniciar.",
+    "unreachable": "O contêiner {{container}} só está em redes que o proxy não alcança ({{networks}}): conecte-o a uma rede bridge que não seja interna. Até lá, o domínio responde 502.",
+    "noNetwork": "nenhuma",
+    "answers502": "responde 502"
   },
   "domainOverlap": {
     "onName": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) também cobre este nome: o nome exato tem prioridade.",
     "onWildcard": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) também é coberto por este curinga: esse nome exato tem prioridade.",
-    "redundant": "Já coberto por <b>{{name}}</b>, com o mesmo projeto e a mesma porta: este nome não acrescenta nada.",
+    "redundant": "Já coberto por <b>{{name}}</b>, com o mesmo projeto e o mesmo destino: este nome não acrescenta nada.",
     "portShared": "<a>{{project}}</a> também leva à porta {{port}} deste servidor (<b>{{name}}</b>): uma porta é a entrada de um único projeto.",
     "sameProject": "mesmo projeto",
     "otherProject": "outro projeto",
@@ -1204,7 +1227,7 @@
     "notRouted_other": "{{count}} domínios não roteados",
     "publication": {
       "published": "Roteado para a porta {{port}}.",
-      "no_port": "Sem porta: defina uma para roteá-lo.",
+      "no_port": "Sem porta nem contêiner: defina um dos dois para roteá-lo.",
       "proxy_port": "A porta {{port}} é do próprio proxy: defina a porta do serviço por trás dele.",
       "port_shared": "Um domínio de outro projeto também leva à porta {{port}}.",
       "port_other_project": "A porta {{port}} é publicada por um contêiner de outro projeto.",
@@ -1246,6 +1269,7 @@
   },
   "domainProxy": {
     "published": "Roteado para a porta {{port}} pelo <a>proxy reverso</a> do servidor.",
+    "publishedContainer": "Roteado para a porta {{port}} de <b>{{service}}</b> pelo <a>proxy reverso</a> do servidor.",
     "notPublished": "Não roteado pelo <a>proxy reverso</a> do servidor. {{reason}}"
   }
 }

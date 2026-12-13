@@ -1,6 +1,6 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { HttpError, request } from './auth'
-import type { DomainRefusal, DomainsRefused, DomainSummary, NewDomains, ServerNetwork } from './types'
+import type { DomainPort, DomainRefusal, DomainsRefused, DomainSummary, NewDomains, ServerNetwork } from './types'
 
 export const domainsKey = ['domains'] as const
 
@@ -63,11 +63,11 @@ export function refusedNames(error: unknown): DomainRefusal[] | null {
   return (error.body as DomainsRefused | undefined)?.refused ?? null
 }
 
-/** Sets or clears the port the domain leads to; the hub checks it again right after. */
-export function useSetDomainPort(id: string) {
+/** Sets or clears the port or the container the domain leads to; the hub checks it again right after. */
+export function useSetDomainTarget(id: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (port: number | null) => request<DomainSummary>(`/api/domains/${id}/port`, { method: 'PUT', body: JSON.stringify({ port }) }),
+    mutationFn: (target: DomainPort) => request<DomainSummary>(`/api/domains/${id}/port`, { method: 'PUT', body: JSON.stringify(target) }),
     onSuccess: (domain) => upsertDomain(queryClient, domain),
   })
 }

@@ -5,10 +5,11 @@ import type { ProxyOverview, ProxySetting } from './types'
 export const proxyKey = (serverId: string) => ['proxy', serverId] as const
 
 /** The server's reverse proxy; kept up to date by the live event stream (`useLiveUpdates`). */
-export function useProxy(serverId: string) {
+export function useProxy(serverId: string, enabled = true) {
   return useQuery({
     queryKey: proxyKey(serverId),
     queryFn: () => request<ProxyOverview>(`/api/servers/${serverId}/proxy`),
+    enabled,
   })
 }
 
