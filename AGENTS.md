@@ -28,6 +28,7 @@ The agent maintains this list itself; it does not wait to be asked.
 ### Install and update instructions
 
 - Point every install, update and agent build instruction (docs and UI) at a stable release tag (`vX.Y.Z`, the latest one or the hub's own version), never at the `dev` branch. Why: the user wants installs to follow stable releases; `dev` is only a stopgap until the first release.
+- Bump the workspace version (`Cargo.toml`, the `hinoko-protocol` requirements of the crates, `Cargo.lock`) to the release's version on `dev` before opening the release PR to `main`. Why: v0.2.0 shipped reporting `0.1.0`, so the agent setup built new agents from `#v0.1.0`. (#107)
 
 ### UI and design
 
