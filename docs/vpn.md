@@ -16,13 +16,13 @@ Step-by-step setup and getting each config onto a server, a laptop or a phone: [
 - Every peer gets a `/32` address and routes only the hub's address through the tunnel. Its config is printed once; the hub keeps only its public key.
 - **Servers** get their config from `token create` / `token rotate`, and their agent connects to `ws://10.73.0.1:8080/api/agent` (plain `ws://` is fine: WireGuard encrypts the traffic).
 - **Devices** (laptop, phone) get theirs from `vpn peer add`, then open `http://10.73.0.1:8080`. Their config also says `DNS = 10.73.0.1`: while the tunnel is up, the hub resolves names for them, passing every question on to its container's resolver but those of the [protected domains](#protected-domains-in-the-tunnel) it relays. A config issued by an older hub lacks that line: add it by hand under `Address`. Servers keep their own resolver.
-- The bundled local agent reaches the hub over an internal Docker network, not the tunnel: issue its token with `--no-vpn`.
+- The bundled local agent reaches the hub over an internal Docker network (`local-agent`), not the tunnel: issue its token with `--no-vpn`. A second network, `agent-egress`, a plain bridge with only the agent on it, gives it a way out (DNS and default route), so it fetches and clones projects and its terminal and deployment commands have network access, as on any other server. The hub is not on `agent-egress`, so `hub` still resolves to its `local-agent` address, and nothing listens on that network. No Docker or Compose version requirement applies.
 - Peers added or removed by the CLI are applied by the running hub within 5 s, and all of them again at each start.
 - The UI shows *VPN on* (or *VPN only*) in the overview footer and, on each server's card, *Tunnel up* or *Tunnel down* (a handshake in the last 3 minutes).
 
 ## Tunnel only
 
-With `HINOKO_VPN_ONLY=true`, the hub closes every connection (UI, API, agents) whose source address is not in the tunnel subnet, except loopback and the networks in `HINOKO_VPN_ALLOW`. The VPN compose file sets that to `HINOKO_VPN_LOCAL_SUBNET` (`10.199.73.0/29`), the bundled agent's network; keep it in the list if you change it.
+With `HINOKO_VPN_ONLY=true`, the hub closes every connection (UI, API, agents) whose source address is not in the tunnel subnet, except loopback and the networks in `HINOKO_VPN_ALLOW`. The VPN compose file sets that to `HINOKO_VPN_LOCAL_SUBNET` (`10.199.73.0/29`), the bundled agent's network; keep it in the list if you change it. `agent-egress` stays out of the list: the agent connects to the hub over `local-agent`, so the hub never sees a connection from it.
 
 The connection is dropped right after it is accepted, before anything is read or written: the port gives away no status, banner or product name. The check is on the TCP peer address, so a reverse proxy in front of the hub would have to reach it through an allowed network. To stop listening on the public interface altogether, also set `HINOKO_PORT=127.0.0.1:8080`.
 
