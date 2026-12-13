@@ -183,6 +183,7 @@
       "domain_added": "ドメインを追加",
       "domain_removed": "ドメインを削除",
       "domain_port_changed": "ドメインのポートを変更",
+      "domain_headers_changed": "ドメインのヘッダーを変更しました",
       "terminal_opened": "ターミナルを起動",
       "container_started": "コンテナを起動",
       "container_stopped": "コンテナを停止",
@@ -194,6 +195,8 @@
       "backup_restore_failed": "復元に失敗",
       "proxy_enabled": "リバースプロキシを有効化",
       "proxy_disabled": "リバースプロキシを無効化",
+      "proxy_access_log_enabled": "リバースプロキシのアクセスログを有効化",
+      "proxy_access_log_disabled": "リバースプロキシのアクセスログを無効化",
       "proxy_failed": "リバースプロキシが失敗",
       "app_added": "アプリを追加しました",
       "app_removed": "アプリを削除しました",
@@ -214,6 +217,7 @@
       "port": "ポート {{port}}",
       "noPort": "ポートなし",
       "portChange": "{{domain}} · {{from}} → {{to}}",
+      "noHeaders": "ヘッダーなし",
       "openPaths": "公開：{{paths}}",
       "noOpenPath": "公開パスなし",
       "recoveryLeft_other": "残り {{count}} 個",
@@ -575,6 +579,12 @@
     "domain_taken": "このドメインはすでにプロジェクトで使われています。",
     "too_many_domains": "1 つのプロジェクトに追加できるドメインは最大 20 件です。",
     "invalid_port": "1〜65535 のポートを入力してください。",
+    "missing_header_name": "すべてのヘッダーに名前を付けてください。",
+    "invalid_header_name": "「{{detail}}」はヘッダー名として使えません。英数字とハイフンのみ、64文字までです。",
+    "reserved_header": "「{{detail}}」は hinoko またはプロキシが管理しているため設定できません。",
+    "duplicate_header": "「{{detail}}」が重複しています。",
+    "invalid_header_value": "「{{detail}}」の値は、アクセント付き文字・タブ・改行を含まない1〜4096文字の通常の文字にしてください。",
+    "too_many_headers": "1つのドメインに設定できるヘッダーは最大20個です。",
     "no_docker": "このサーバーでは Docker を利用できません。",
     "docker_failed": "Docker に拒否されました：{{detail}}",
     "container_not_found": "このコンテナは存在しません（または削除されました）。",
@@ -608,9 +618,8 @@
     "vpnStart": "次にトンネルを有効にします（wireguard-tools のインストールが必要です）：",
     "vpnRestart": "次にトンネルを再起動します：",
     "endpointMissing": "ハブで HINOKO_VPN_ENDPOINT が設定されていません。Endpoint の値をハブの公開アドレスと UDP ポートに置き換えてください。",
-    "build": "サーバーでエージェントのイメージをビルドします：",
-    "run": "トークンを指定してエージェントを起動します：",
-    "replace": "サーバーで、新しいトークンを使ってエージェントのコンテナを置き換えます：",
+    "run": "サーバーで、トークンを指定してエージェントを起動します：",
+    "replace": "サーバーで、新しいトークンを使い、ハブと同じバージョンでエージェントのコンテナを置き換えます：",
     "files": "-v /:/host はプロジェクト用にサーバーのファイルをエージェントに渡します。監視だけでよいサーバーでは、HINOKO_HOST_ROOT とともに省いてください。",
     "waiting": "エージェントの接続を待っています…",
     "connected": "{{name}} が接続しました",
@@ -842,6 +851,9 @@
     "attention": "要確認",
     "down": "停止中"
   },
+  "cdn": {
+    "cloudflare": "Cloudflare"
+  },
   "domainProblem": {
     "dns_not_found": "この名前はどのアドレスにも解決されません。",
     "dns_timeout": "DNS の問い合わせがタイムアウトしました。",
@@ -856,7 +868,11 @@
     "not_pointing_to_server": "この名前はプロジェクトのサーバー以外を指しています。",
     "cert_expiring": "証明書の有効期限まで 14 日を切っています。",
     "port_not_listening": "サーバーのポート {{port}} で待ち受けているものがありません。",
-    "port_other_project": "ポート {{port}} は、プロジェクト <a>{{project}}</a> のコンテナ <b>{{container}}</b> が公開しています。"
+    "port_other_project": "ポート {{port}} は、プロジェクト <a>{{project}}</a> のコンテナ <b>{{container}}</b> が公開しています。",
+    "origin_unreachable": "オリジンサーバー（CDN の背後）に HTTPS で接続できません。",
+    "origin_cert_invalid": "オリジンサーバーの証明書が無効です。期限切れ、別のドメイン向け、または信頼されていません。",
+    "origin_server_error": "オリジンサーバーがサーバーエラー（5xx）を返しました。",
+    "origin_cert_expiring": "オリジンサーバーの証明書の有効期限まで 14 日を切っています。"
   },
   "domains": {
     "title": "ドメイン",
@@ -890,7 +906,14 @@
     "factProbe": "確認に使った名前",
     "probeHint": "ワイルドカード配下のランダムな名前（確認のたびに変わります）。",
     "factContainer": "コンテナ",
-    "containerHint": "サーバーのポート {{port}} を公開しています。"
+    "containerHint": "サーバーのポート {{port}} を公開しています。",
+    "behindCdn": "{{cdn}} 経由",
+    "factHttpsCdn": "HTTPS（{{cdn}}）",
+    "factCertificateCdn": "証明書（{{cdn}}）",
+    "factHttpsOrigin": "HTTPS（オリジン）",
+    "factCertificateOrigin": "証明書（オリジン）",
+    "originHint": "サーバー自体のパブリックアドレスで確認：{{addresses}}",
+    "originNotChecked": "未確認：サーバーのパブリックアドレスが不明"
   },
   "domainAdd": {
     "label": "ドメイン名",
@@ -923,6 +946,25 @@
     "body": "<b>{{name}}</b> の転送先となるサーバーのポート、つまりこのドメインを入口とするサービスです。複数のドメインで 1 つのポートを共有できます。",
     "save": "保存",
     "clear": "ポートを削除"
+  },
+  "domainHeaders": {
+    "chipNone": "ヘッダーなし",
+    "chipCount": "ヘッダー：{{count}}",
+    "edit": "レスポンスヘッダーを変更",
+    "editNamed": "{{name}} のレスポンスヘッダーを変更",
+    "title": "レスポンスヘッダー",
+    "body": "<b>{{name}}</b> がアプリのすべてのレスポンスに設定するヘッダーです。アプリ自身の値は置き換えられます。HTTPS へのリダイレクトと hinoko のサインインページには適用されません。",
+    "hint": "同じ名前のヘッダーは1つだけです。値はアクセント記号を含まないプレーンテキストです。",
+    "none": "ヘッダーはまだありません。",
+    "nameLabel": "ヘッダー名",
+    "valueLabel": "値",
+    "namePlaceholder": "X-Frame-Options",
+    "valuePlaceholder": "DENY",
+    "add": "ヘッダーを追加",
+    "remove": "このヘッダーを削除",
+    "save": "保存",
+    "notServed": "リバースプロキシはまだこのドメインを配信していません。配信が始まるとヘッダーが適用されます。",
+    "unsupported": "このサーバーのエージェントは 0.3.0 より古く、レスポンスヘッダーを設定できません。ドメインはヘッダーなしで配信されます。エージェントを更新してください。"
   },
   "domainOverlap": {
     "onName": "<b>{{name}}</b>（<a>{{project}}</a>、{{port}}）もこの名前に一致します。完全一致の名前が優先されます。",
@@ -1179,6 +1221,15 @@
     "noDomains": "このサーバーのプロジェクトにはまだドメインがありません。プロジェクトのページでポート付きのドメインを追加すると、すぐにルーティングされます。",
     "routes_other": "ルート {{count}} 件",
     "notRouted_other": "ルーティングされていないドメイン {{count}} 件",
+    "accessLog": {
+      "title": "アクセスログ",
+      "on": "オン",
+      "enable": "オンにする",
+      "disable": "オフにする",
+      "hint": "オンにすると、ルーティングされたドメインへのリクエストごとに、時刻、ドメイン、メソッド、パス、ステータス、所要時間、サイズ、訪問者のアドレスが JSON の 1 行としてプロキシのログに書き込まれます。サインインコードは書き込まれず、Cookie と認可ヘッダーは REDACTED に置き換えられます。ルーティングされていないドメインへのリクエストは記録されません。",
+      "logs": "ログで見る",
+      "outdated": "このサーバーのエージェントが古いため、アクセスログを書き込めません。更新してから再試行してください。"
+    },
     "publication": {
       "published": "ポート {{port}} にルーティングされています。",
       "no_port": "ポートがありません。ルーティングするにはポートを設定してください。",

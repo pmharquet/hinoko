@@ -188,6 +188,7 @@
       "domain_added": "Domain hinzugefügt",
       "domain_removed": "Domain entfernt",
       "domain_port_changed": "Port der Domain geändert",
+      "domain_headers_changed": "Domain-Header geändert",
       "terminal_opened": "Terminal geöffnet",
       "container_started": "Container gestartet",
       "container_stopped": "Container gestoppt",
@@ -199,6 +200,8 @@
       "backup_restore_failed": "Wiederherstellung fehlgeschlagen",
       "proxy_enabled": "Reverse-Proxy aktiviert",
       "proxy_disabled": "Reverse-Proxy deaktiviert",
+      "proxy_access_log_enabled": "Zugriffslog des Reverse-Proxys aktiviert",
+      "proxy_access_log_disabled": "Zugriffslog des Reverse-Proxys deaktiviert",
       "proxy_failed": "Reverse-Proxy fehlgeschlagen",
       "app_added": "App hinzugefügt",
       "app_removed": "App entfernt",
@@ -220,6 +223,7 @@
       "port": "Port {{port}}",
       "noPort": "kein Port",
       "portChange": "{{domain}} · {{from}} → {{to}}",
+      "noHeaders": "keine Header",
       "openPaths": "offen: {{paths}}",
       "noOpenPath": "kein offener Pfad",
       "recoveryLeft_one": "{{count}} Code übrig",
@@ -585,6 +589,12 @@
     "domain_taken": "Diese Domain wird bereits von einem Projekt verwendet.",
     "too_many_domains": "Ein Projekt kann höchstens 20 Domains haben.",
     "invalid_port": "Gib einen Port von 1 bis 65535 ein.",
+    "missing_header_name": "Gib jedem Header einen Namen.",
+    "invalid_header_name": "„{{detail}}“ ist kein gültiger Header-Name: Verwende Buchstaben, Ziffern und Bindestriche, höchstens 64 Zeichen.",
+    "reserved_header": "„{{detail}}“ wird von hinoko oder vom Proxy verwaltet und kann nicht gesetzt werden.",
+    "duplicate_header": "„{{detail}}“ ist doppelt gesetzt.",
+    "invalid_header_value": "Der Wert von „{{detail}}“ muss aus 1 bis 4096 einfachen Zeichen bestehen: keine Umlaute, Tabulatoren oder Zeilenumbrüche.",
+    "too_many_headers": "Eine Domain kann bis zu 20 Header haben.",
     "no_docker": "Docker ist auf diesem Server nicht verfügbar.",
     "docker_failed": "Docker hat abgelehnt: {{detail}}",
     "container_not_found": "Diesen Container gibt es nicht (mehr).",
@@ -618,9 +628,8 @@
     "vpnStart": "Aktiviere dann den Tunnel (wireguard-tools muss installiert sein):",
     "vpnRestart": "Starte dann den Tunnel neu:",
     "endpointMissing": "HINOKO_VPN_ENDPOINT ist auf dem Hub nicht gesetzt: Ersetze den Endpoint-Wert durch die öffentliche Adresse des Hubs und seinen UDP-Port.",
-    "build": "Baue auf dem Server das Agent-Image:",
-    "run": "Starte den Agent mit seinem Token:",
-    "replace": "Ersetze auf dem Server den Container des Agents mit dem neuen Token:",
+    "run": "Starte auf dem Server den Agent mit seinem Token:",
+    "replace": "Ersetze auf dem Server den Container des Agents mit dem neuen Token, in der Version des Hubs:",
     "files": "-v /:/host gibt dem Agent Zugriff auf die Dateien des Servers, für Projekte. Lass es (zusammen mit HINOKO_HOST_ROOT) weg, wenn dieser Server nur überwacht werden soll.",
     "waiting": "Warte auf die Verbindung des Agents…",
     "connected": "{{name}} ist verbunden",
@@ -860,6 +869,9 @@
     "attention": "Prüfen",
     "down": "Nicht erreichbar"
   },
+  "cdn": {
+    "cloudflare": "Cloudflare"
+  },
   "domainProblem": {
     "dns_not_found": "Der Name wird in keine Adresse aufgelöst.",
     "dns_timeout": "Die DNS-Abfrage ist abgelaufen.",
@@ -874,7 +886,11 @@
     "not_pointing_to_server": "Der Name zeigt nicht auf den Server des Projekts.",
     "cert_expiring": "Das Zertifikat läuft in weniger als 14 Tagen ab.",
     "port_not_listening": "Auf dem Server lauscht nichts auf Port {{port}}.",
-    "port_other_project": "Port {{port}} wird von <b>{{container}}</b> veröffentlicht, einem Container des Projekts <a>{{project}}</a>."
+    "port_other_project": "Port {{port}} wird von <b>{{container}}</b> veröffentlicht, einem Container des Projekts <a>{{project}}</a>.",
+    "origin_unreachable": "Der Origin-Server (hinter dem CDN) ist per HTTPS nicht erreichbar.",
+    "origin_cert_invalid": "Das Zertifikat des Origin-Servers ist ungültig: abgelaufen, für einen anderen Namen ausgestellt oder nicht vertrauenswürdig.",
+    "origin_server_error": "Der Origin-Server hat mit einem Serverfehler (5xx) geantwortet.",
+    "origin_cert_expiring": "Das Zertifikat des Origin-Servers läuft in weniger als 14 Tagen ab."
   },
   "domains": {
     "title": "Domains",
@@ -908,7 +924,14 @@
     "factProbe": "Geprüft als",
     "probeHint": "Ein zufälliger Name unter dem Platzhalter, bei jeder Prüfung neu.",
     "factContainer": "Container",
-    "containerHint": "Veröffentlicht Port {{port}} auf dem Server."
+    "containerHint": "Veröffentlicht Port {{port}} auf dem Server.",
+    "behindCdn": "Hinter {{cdn}}",
+    "factHttpsCdn": "HTTPS ({{cdn}})",
+    "factCertificateCdn": "Zertifikat ({{cdn}})",
+    "factHttpsOrigin": "HTTPS (Origin)",
+    "factCertificateOrigin": "Zertifikat (Origin)",
+    "originHint": "Direkt beim Server abgefragt, unter seinen öffentlichen Adressen: {{addresses}}",
+    "originNotChecked": "Nicht geprüft: öffentliche Serveradresse unbekannt"
   },
   "domainAdd": {
     "label": "Domainnamen",
@@ -942,6 +965,25 @@
     "body": "Der Port des Servers, zu dem <b>{{name}}</b> führt: der Dienst, dessen Einstiegspunkt sie ist. Mehrere Domains können sich einen Port teilen.",
     "save": "Speichern",
     "clear": "Port entfernen"
+  },
+  "domainHeaders": {
+    "chipNone": "Keine Header",
+    "chipCount": "Header: {{count}}",
+    "edit": "Antwort-Header ändern",
+    "editNamed": "Antwort-Header von {{name}} ändern",
+    "title": "Antwort-Header",
+    "body": "Header, die <b>{{name}}</b> in jede Antwort seiner App setzt und damit den Wert der App ersetzt. Sie gelten nicht für die Weiterleitung auf HTTPS und nicht für die Anmeldeseiten von hinoko.",
+    "hint": "Pro Name ein Header. Werte sind einfacher Text ohne Umlaute.",
+    "none": "Noch kein Header.",
+    "nameLabel": "Header-Name",
+    "valueLabel": "Wert",
+    "namePlaceholder": "X-Frame-Options",
+    "valuePlaceholder": "DENY",
+    "add": "Header hinzufügen",
+    "remove": "Diesen Header entfernen",
+    "save": "Speichern",
+    "notServed": "Der Reverse-Proxy liefert diese Domain noch nicht aus: Die Header gelten, sobald er es tut.",
+    "unsupported": "Der Agent dieses Servers ist älter als 0.3.0 und kann keine Antwort-Header setzen: Die Domain wird ohne sie ausgeliefert. Aktualisiere den Agent."
   },
   "domainOverlap": {
     "onName": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) deckt diesen Namen ebenfalls ab: Der exakte Name hat Vorrang.",
@@ -1211,6 +1253,15 @@
     "routes_other": "{{count}} Routen",
     "notRouted_one": "{{count}} Domain nicht weitergeleitet",
     "notRouted_other": "{{count}} Domains nicht weitergeleitet",
+    "accessLog": {
+      "title": "Zugriffslog",
+      "on": "Aktiv",
+      "enable": "Einschalten",
+      "disable": "Ausschalten",
+      "hint": "Wenn aktiviert, wird jede Anfrage an eine geroutete Domain als JSON-Zeile in das Log des Proxys geschrieben: Zeit, Domain, Methode, Pfad, Status, Dauer, Größe und Adresse des Besuchers. Anmeldecodes werden nie geschrieben, Cookies und Autorisierungs-Header werden durch REDACTED ersetzt. Anfragen an nicht geroutete Domains werden nicht erfasst.",
+      "logs": "In den Logs ansehen",
+      "outdated": "Der Agent dieses Servers ist zu alt, um das Zugriffslog zu schreiben. Aktualisiere ihn und versuche es dann erneut."
+    },
     "publication": {
       "published": "An Port {{port}} weitergeleitet.",
       "no_port": "Kein Port: Gib ihr einen, um sie weiterzuleiten.",

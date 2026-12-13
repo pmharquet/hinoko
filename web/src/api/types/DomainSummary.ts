@@ -4,6 +4,7 @@ import type { DomainOverlap } from "./DomainOverlap";
 import type { DomainProblem } from "./DomainProblem";
 import type { DomainStatus } from "./DomainStatus";
 import type { ProxyPublication } from "./ProxyPublication";
+import type { ResponseHeader } from "./ResponseHeader";
 
 /**
  * A domain of a project and the result of its last check.
@@ -38,4 +39,8 @@ proxy: ProxyPublication | null,
 /**
  * Its project asks for a hinoko sign-in (`ProjectGate`).
  */
-protected: boolean, };
+protected: boolean, 
+/**
+ * The response headers it sets, in order (`ResponseHeader`).
+ */
+headers: Array<ResponseHeader>, };

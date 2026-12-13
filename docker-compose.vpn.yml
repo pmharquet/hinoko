@@ -5,13 +5,13 @@
 #
 # Open the UDP port (HINOKO_VPN_LISTEN_PORT, 51820 by default) on the hub's
 # firewall, and set HINOKO_VPN_ENDPOINT in .env. See docs/vpn.md.
+#
+# To build the hub from source instead of pulling its image, add
+# docker-compose.build.yml after this file and set HINOKO_HUB_TARGET=hub-vpn.
 
 services:
   hub:
-    build:
-      context: .
-      target: hub-vpn
-    image: hinoko-hub-vpn
+    image: ghcr.io/pmharquet/hinoko-hub-vpn:v0.2.1
     # Only what is needed: managing the WireGuard interface, and listening on
     # ports 53 (the tunnel's resolver) and 443 (the relay of protected
     # domains) of its tunnel address.
@@ -31,10 +31,18 @@ services:
     networks: [default, local-agent]
 
   agent:
-    # Talks to the hub only, on a network nothing else can reach it from.
-    networks: [local-agent]
+    # Talks to the hub over `local-agent`, which nothing else can reach it from,
+    # and gets its way out (DNS, default route) from `agent-egress`: the
+    # projects it fetches and clones, the terminal and the deployment commands
+    # run in its network. The hub is not on `agent-egress`, so `hub` resolves
+    # to its `local-agent` address only. Docker puts the default route through
+    # a non-internal network, whatever the order here.
+    networks: [local-agent, agent-egress]
 
 networks:
+  # A plain bridge with only the agent on it, and nothing listening there. The
+  # hub's allow rule does not name it: no subnet needs to be fixed.
+  agent-egress: {}
   local-agent:
     internal: true
     ipam:

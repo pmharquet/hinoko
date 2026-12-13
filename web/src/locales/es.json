@@ -188,6 +188,7 @@
       "domain_added": "Dominio añadido",
       "domain_removed": "Dominio quitado",
       "domain_port_changed": "Puerto del dominio cambiado",
+      "domain_headers_changed": "Cabeceras del dominio modificadas",
       "terminal_opened": "Terminal abierto",
       "container_started": "Contenedor iniciado",
       "container_stopped": "Contenedor detenido",
@@ -199,6 +200,8 @@
       "backup_restore_failed": "Restauración fallida",
       "proxy_enabled": "Proxy inverso activado",
       "proxy_disabled": "Proxy inverso desactivado",
+      "proxy_access_log_enabled": "Log de acceso del proxy inverso activado",
+      "proxy_access_log_disabled": "Log de acceso del proxy inverso desactivado",
       "proxy_failed": "Fallo del proxy inverso",
       "app_added": "Aplicación añadida",
       "app_removed": "Aplicación eliminada",
@@ -220,6 +223,7 @@
       "port": "puerto {{port}}",
       "noPort": "sin puerto",
       "portChange": "{{domain}} · {{from}} → {{to}}",
+      "noHeaders": "sin cabeceras",
       "openPaths": "abiertas: {{paths}}",
       "noOpenPath": "ninguna ruta abierta",
       "recoveryLeft_one": "queda {{count}} código",
@@ -585,6 +589,12 @@
     "domain_taken": "Este dominio ya lo usa un proyecto.",
     "too_many_domains": "Un proyecto puede tener 20 dominios como máximo.",
     "invalid_port": "Introduce un puerto del 1 al 65535.",
+    "missing_header_name": "Ponle un nombre a cada cabecera.",
+    "invalid_header_name": "«{{detail}}» no es un nombre de cabecera válido: usa letras, dígitos y guiones, hasta 64 caracteres.",
+    "reserved_header": "«{{detail}}» lo gestiona hinoko o el proxy y no se puede definir.",
+    "duplicate_header": "«{{detail}}» está definida dos veces.",
+    "invalid_header_value": "El valor de «{{detail}}» debe tener de 1 a 4096 caracteres simples: sin acentos, tabuladores ni saltos de línea.",
+    "too_many_headers": "Un dominio puede tener hasta 20 cabeceras.",
     "no_docker": "Docker no está disponible en este servidor.",
     "docker_failed": "Docker lo rechazó: {{detail}}",
     "container_not_found": "Este contenedor no existe (o ya no existe).",
@@ -618,9 +628,8 @@
     "vpnStart": "Después, activa el túnel (wireguard-tools debe estar instalado):",
     "vpnRestart": "Después, reinicia el túnel:",
     "endpointMissing": "HINOKO_VPN_ENDPOINT no está definido en el hub: sustituye el valor de Endpoint por la dirección pública del hub y su puerto UDP.",
-    "build": "En el servidor, construye la imagen del agente:",
-    "run": "Inicia el agente con su token:",
-    "replace": "En el servidor, reemplaza el contenedor del agente con el nuevo token:",
+    "run": "En el servidor, inicia el agente con su token:",
+    "replace": "En el servidor, reemplaza el contenedor del agente con el nuevo token, en la versión del hub:",
     "files": "-v /:/host da al agente acceso a los archivos del servidor, para los proyectos. Quítalo (junto con HINOKO_HOST_ROOT) si este servidor solo debe supervisarse.",
     "waiting": "Esperando a que se conecte el agente…",
     "connected": "{{name}} está conectado",
@@ -860,6 +869,9 @@
     "attention": "Requiere atención",
     "down": "Caído"
   },
+  "cdn": {
+    "cloudflare": "Cloudflare"
+  },
   "domainProblem": {
     "dns_not_found": "El nombre no se resuelve en ninguna dirección.",
     "dns_timeout": "La consulta DNS ha agotado el tiempo de espera.",
@@ -874,7 +886,11 @@
     "not_pointing_to_server": "El nombre apunta a un lugar distinto del servidor del proyecto.",
     "cert_expiring": "El certificado caduca en menos de 14 días.",
     "port_not_listening": "Nada escucha en el puerto {{port}} del servidor.",
-    "port_other_project": "El puerto {{port}} lo publica <b>{{container}}</b>, un contenedor del proyecto <a>{{project}}</a>."
+    "port_other_project": "El puerto {{port}} lo publica <b>{{container}}</b>, un contenedor del proyecto <a>{{project}}</a>.",
+    "origin_unreachable": "No se puede acceder por HTTPS al servidor de origen (detrás de la CDN).",
+    "origin_cert_invalid": "El certificado del servidor de origen no es válido: caducado, emitido para otro nombre o no confiable.",
+    "origin_server_error": "El servidor de origen ha respondido con un error del servidor (5xx).",
+    "origin_cert_expiring": "El certificado del servidor de origen caduca en menos de 14 días."
   },
   "domains": {
     "title": "Dominios",
@@ -908,7 +924,14 @@
     "factProbe": "Comprobado como",
     "probeHint": "Un nombre aleatorio bajo el comodín, nuevo en cada comprobación.",
     "factContainer": "Contenedor",
-    "containerHint": "Publica el puerto {{port}} en el servidor."
+    "containerHint": "Publica el puerto {{port}} en el servidor.",
+    "behindCdn": "Detrás de {{cdn}}",
+    "factHttpsCdn": "HTTPS ({{cdn}})",
+    "factCertificateCdn": "Certificado ({{cdn}})",
+    "factHttpsOrigin": "HTTPS (origen)",
+    "factCertificateOrigin": "Certificado (origen)",
+    "originHint": "Consultado en el propio servidor, en sus direcciones públicas: {{addresses}}",
+    "originNotChecked": "Sin comprobar: dirección pública del servidor desconocida"
   },
   "domainAdd": {
     "label": "Nombres de dominio",
@@ -942,6 +965,25 @@
     "body": "El puerto del servidor al que lleva <b>{{name}}</b>: el servicio del que es la entrada. Varios dominios pueden compartir un puerto.",
     "save": "Guardar",
     "clear": "Quitar el puerto"
+  },
+  "domainHeaders": {
+    "chipNone": "Sin cabeceras",
+    "chipCount": "Cabeceras: {{count}}",
+    "edit": "Cambiar las cabeceras de respuesta",
+    "editNamed": "Cambiar las cabeceras de respuesta de {{name}}",
+    "title": "Cabeceras de respuesta",
+    "body": "Cabeceras que <b>{{name}}</b> añade a cada respuesta de su aplicación, en lugar del valor de esta. No se aplican a la redirección a HTTPS ni a las páginas de inicio de sesión de hinoko.",
+    "hint": "Una cabecera por nombre. Los valores son texto simple, sin acentos.",
+    "none": "Aún no hay cabeceras.",
+    "nameLabel": "Nombre de la cabecera",
+    "valueLabel": "Valor",
+    "namePlaceholder": "X-Frame-Options",
+    "valuePlaceholder": "DENY",
+    "add": "Añadir una cabecera",
+    "remove": "Quitar esta cabecera",
+    "save": "Guardar",
+    "notServed": "El proxy inverso aún no sirve este dominio: las cabeceras se aplicarán en cuanto lo haga.",
+    "unsupported": "El agente de este servidor es anterior a la 0.3.0 y no puede definir cabeceras de respuesta: el dominio se sirve sin ellas. Actualiza el agente."
   },
   "domainOverlap": {
     "onName": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) también cubre este nombre: el nombre exacto tiene prioridad.",
@@ -1211,6 +1253,15 @@
     "routes_other": "{{count}} rutas",
     "notRouted_one": "{{count}} dominio sin enrutar",
     "notRouted_other": "{{count}} dominios sin enrutar",
+    "accessLog": {
+      "title": "Log de acceso",
+      "on": "Activado",
+      "enable": "Activar",
+      "disable": "Desactivar",
+      "hint": "Al activarlo, cada petición a un dominio enrutado se escribe en el log del proxy como una línea JSON: hora, dominio, método, ruta, estado, duración, tamaño y dirección del visitante. Los códigos de inicio de sesión nunca se escriben, y las cookies y las cabeceras de autorización se sustituyen por REDACTED. Las peticiones a dominios no enrutados no se registran.",
+      "logs": "Ver en los logs",
+      "outdated": "El agente de este servidor es demasiado antiguo para escribir el log de acceso. Actualízalo y vuelve a intentarlo."
+    },
     "publication": {
       "published": "Enrutado al puerto {{port}}.",
       "no_port": "Sin puerto: asígnale uno para enrutarlo.",

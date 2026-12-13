@@ -3,7 +3,7 @@ import { Lock, Network } from 'lucide-react'
 import { Trans, useTranslation } from 'react-i18next'
 import { useProjects } from '../api/projects'
 import { useVpnStatus } from '../api/vpn'
-import type { DomainOverlap, DomainSummary } from '../api/types'
+import type { CertificateInfo, DomainOverlap, DomainSummary, HttpsCheck, OriginCheck } from '../api/types'
 import { isWildcard } from '../lib/domains'
 import { useFormat } from '../lib/format'
 
@@ -34,17 +34,23 @@ export function ProtectedChip({ shown }: { shown: boolean }) {
   )
 }
 
-/** What the last check of a domain found, one fact per line. */
+/** What the last check of a domain found, one fact per line. Behind a CDN, the HTTPS answer and certificate seen through it (the CDN's edge), then the origin's: the project's server itself. */
 export function DomainFacts({ domain }: { domain: DomainSummary }) {
   const { t } = useTranslation()
-  const format = useFormat()
   const { check } = domain
   if (!check) return <p className="text-muted">{t('domains.notChecked')}</p>
 
   const { https, certificate: cert } = check
   const [first, second, ...more] = check.addresses
   const addresses = [first, second].filter(Boolean).join(', ')
-  const pointing = check.points_to_server === null ? t('domains.pointsUnknown') : check.points_to_server ? t('domains.pointsYes') : t('domains.pointsNo')
+  const cdn = check.cdn ? t(`cdn.${check.cdn}`) : null
+  const pointing = cdn
+    ? t('domains.behindCdn', { cdn })
+    : check.points_to_server === null
+      ? t('domains.pointsUnknown')
+      : check.points_to_server
+        ? t('domains.pointsYes')
+        : t('domains.pointsNo')
   // Only what was found for the port the domain has now.
   const container = check.port?.port === domain.port ? check.port?.container : null
 
@@ -69,15 +75,16 @@ export function DomainFacts({ domain }: { domain: DomainSummary }) {
       </Fact>
       <Fact label={t('domains.factServer')}>{pointing}</Fact>
       {https && (
-        <Fact label={t('domains.factHttps')}>
-          {https.status !== null ? t('domains.http', { code: https.status, ms: https.latency_ms ?? 0 }) : <span className="text-muted">{t('domains.noAnswer')}</span>}
+        <Fact label={cdn ? t('domains.factHttpsCdn', { cdn }) : t('domains.factHttps')}>
+          <HttpsAnswer https={https} />
         </Fact>
       )}
       {cert && (
-        <Fact label={t('domains.factCertificate')}>
-          <span title={cert.error ?? undefined}>{t('domains.certDetail', { issuer: cert.issuer, date: format.date(cert.not_after) })}</span>
+        <Fact label={cdn ? t('domains.factCertificateCdn', { cdn }) : t('domains.factCertificate')}>
+          <CertificateDetail cert={cert} />
         </Fact>
       )}
+      {cdn && https && <OriginFacts origin={check.origin} />}
       {container && domain.port !== null && (
         <Fact label={t('domains.factContainer')}>
           <span className="font-mono" title={t('domains.containerHint', { port: domain.port })}>
@@ -86,6 +93,49 @@ export function DomainFacts({ domain }: { domain: DomainSummary }) {
         </Fact>
       )}
     </dl>
+  )
+}
+
+/** The status of `GET /` and how long it took, or that nothing answered. */
+function HttpsAnswer({ https }: { https: HttpsCheck }) {
+  const { t } = useTranslation()
+  if (https.status === null) return <span className="text-muted">{t('domains.noAnswer')}</span>
+  return <>{t('domains.http', { code: https.status, ms: https.latency_ms ?? 0 })}</>
+}
+
+/** Who issued a certificate and until when; what its verification said, when it failed. */
+function CertificateDetail({ cert }: { cert: CertificateInfo }) {
+  const { t } = useTranslation()
+  const format = useFormat()
+  return <span title={cert.error ?? undefined}>{t('domains.certDetail', { issuer: cert.issuer, date: format.date(cert.not_after) })}</span>
+}
+
+/** Behind a CDN, what the project's server answered itself, at its public addresses; or that it could not be asked, none being known. */
+function OriginFacts({ origin }: { origin: OriginCheck | null }) {
+  const { t } = useTranslation()
+  if (!origin) {
+    return (
+      <Fact label={t('domains.factHttpsOrigin')}>
+        <span className="text-muted">{t('domains.originNotChecked')}</span>
+      </Fact>
+    )
+  }
+  const { https, certificate: cert } = origin
+  const where = t('domains.originHint', { addresses: origin.addresses.join(', ') })
+  const reason = https.error ? t(`domainProblem.${https.error}`, { port: 443 }) : null
+  return (
+    <>
+      <Fact label={t('domains.factHttpsOrigin')}>
+        <span title={reason ? `${where}\n${reason}` : where}>
+          <HttpsAnswer https={https} />
+        </span>
+      </Fact>
+      {cert && (
+        <Fact label={t('domains.factCertificateOrigin')}>
+          <CertificateDetail cert={cert} />
+        </Fact>
+      )}
+    </>
   )
 }
 

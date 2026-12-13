@@ -66,6 +66,14 @@ pub struct AgentHello {
     /// a hub sends that only to an agent that says so.
     #[serde(default)]
     pub folders: bool,
+    /// The agent can log the requests its proxy serves
+    /// (`ProxyConfig::access_log`): an older one ignores the setting.
+    #[serde(default)]
+    pub access_log: bool,
+    /// The agent sets a route's response headers (`ProxyRoute::headers`): an
+    /// older one serves the route without them.
+    #[serde(default)]
+    pub headers: bool,
 }
 
 /// One measurement of a server's resources.
@@ -1152,7 +1160,7 @@ pub struct ServerCredentials {
     /// otherwise the agent uses the hub's public address.
     pub hub_url: Option<String>,
     pub vpn: Option<VpnPeerConfig>,
-    /// The hub's version: the agent is built from the release of the same
+    /// The hub's version: the agent runs the release image of the same
     /// version (tag `v<version>`), so both speak the same protocol.
     pub hub_version: String,
 }
@@ -1292,7 +1300,9 @@ pub enum LiveEvent {
 /// - containers: `container` (names, comma-separated, when a whole project is
 ///   restarted); `ContainerAutoRestarted` adds `count`, the restarts it tells of;
 /// - domain kinds: `domain` (the host name); `DomainAdded` adds `port` when
-///   it has one, `DomainPortChanged` `from` and `to` (each absent for none).
+///   it has one, `DomainPortChanged` `from` and `to` (each absent for none),
+///   `DomainHeadersChanged` `headers`, the names of the response headers set
+///   (comma-separated, absent for none; never their values).
 /// - backups: `size` in bytes on success, `trigger` (`manual` or `scheduled`),
 ///   `error` on failure.
 /// - `ProxyFailed`: `error`, the kind of `ProxyError`, and `message`, what
@@ -1322,6 +1332,7 @@ pub enum ActivityKind {
     DomainAdded,
     DomainRemoved,
     DomainPortChanged,
+    DomainHeadersChanged,
     SessionRevoked,
     SignInsThrottled,
     /// `username` is whose account it is; by the account itself, or by another
@@ -1351,6 +1362,8 @@ pub enum ActivityKind {
     BackupRestoreFailed,
     ProxyEnabled,
     ProxyDisabled,
+    ProxyAccessLogEnabled,
+    ProxyAccessLogDisabled,
     /// Once per distinct error, while the proxy should run.
     ProxyFailed,
     AppAdded,
@@ -1391,6 +1404,7 @@ impl ActivityKind {
             Self::DomainAdded => "domain_added",
             Self::DomainRemoved => "domain_removed",
             Self::DomainPortChanged => "domain_port_changed",
+            Self::DomainHeadersChanged => "domain_headers_changed",
             Self::SessionRevoked => "session_revoked",
             Self::SignInsThrottled => "sign_ins_throttled",
             Self::TwoFactorEnabled => "two_factor_enabled",
@@ -1413,6 +1427,8 @@ impl ActivityKind {
             Self::BackupRestoreFailed => "backup_restore_failed",
             Self::ProxyEnabled => "proxy_enabled",
             Self::ProxyDisabled => "proxy_disabled",
+            Self::ProxyAccessLogEnabled => "proxy_access_log_enabled",
+            Self::ProxyAccessLogDisabled => "proxy_access_log_disabled",
             Self::ProxyFailed => "proxy_failed",
             Self::AppAdded => "app_added",
             Self::AppRemoved => "app_removed",
@@ -1780,6 +1796,26 @@ pub struct DomainPort {
     pub port: Option<u16>,
 }
 
+/// A response header a domain sets on its app's answers, replacing the app's
+/// own value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ResponseHeader {
+    pub name: String,
+    pub value: String,
+}
+
+/// Body of `PUT /api/domains/{id}/headers`: the whole ordered list, which
+/// replaces the current one; empty to clear it.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DomainHeaders {
+    pub headers: Vec<ResponseHeader>,
+}
+
+/// Most response headers per domain.
+pub const MAX_RESPONSE_HEADERS: usize = 20;
+
 /// Answer (422) to a `POST /api/projects/{id}/domains` of which a name was
 /// refused: nothing was added.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -1843,6 +1879,9 @@ pub struct DomainSummary {
     pub proxy: Option<ProxyPublication>,
     /// Its project asks for a hinoko sign-in (`ProjectGate`).
     pub protected: bool,
+    /// The response headers it sets, in order (`ResponseHeader`).
+    #[serde(default)]
+    pub headers: Vec<ResponseHeader>,
 }
 
 /// Another domain covering names of this one.
@@ -1912,6 +1951,15 @@ pub enum DomainProblem {
     PortNotListening,
     /// Attention: a container of another project publishes the domain's port.
     PortOtherProject,
+    /// Down, behind a CDN: the project's server itself cannot be reached
+    /// over HTTPS (connection, TLS handshake or request failed).
+    OriginUnreachable,
+    /// Down, behind a CDN: the server's own certificate is not valid.
+    OriginCertInvalid,
+    /// Down, behind a CDN: the server itself answered with a 5xx status.
+    OriginServerError,
+    /// Attention, behind a CDN: the server's own certificate expires within 14 days.
+    OriginCertExpiring,
 }
 
 /// What one check of a domain found.
@@ -1934,6 +1982,35 @@ pub struct DomainCheck {
     /// The domain's port on the server, when it has one.
     #[serde(default)]
     pub port: Option<PortCheck>,
+    /// The CDN the name is served through: its addresses are the CDN's, or
+    /// the CDN's and the server's. `https` and `certificate` then describe
+    /// the CDN's edge.
+    #[serde(default)]
+    pub cdn: Option<Cdn>,
+    /// Behind a CDN: what the project's server answered itself; none when
+    /// the hub knows no public address of it.
+    #[serde(default)]
+    pub origin: Option<OriginCheck>,
+}
+
+/// A content delivery network a domain can be served through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum Cdn {
+    Cloudflare,
+}
+
+/// The HTTPS request and certificate of a domain behind a CDN, at the
+/// project's server itself: its own public address, with the domain as the
+/// TLS name and `Host`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct OriginCheck {
+    /// The server's public addresses tried, in order.
+    pub addresses: Vec<String>,
+    pub https: HttpsCheck,
+    pub certificate: Option<CertificateInfo>,
 }
 
 /// What the server does with a domain's port.
@@ -2006,6 +2083,10 @@ pub struct ProxyRoute {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub gate: Option<RouteGate>,
+    /// Headers set on the app's responses, replacing its own; an agent without
+    /// `AgentHello::headers` is sent none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub headers: Vec<ResponseHeader>,
 }
 
 /// The sign-in gate in front of a route (see `ProjectGate`).
@@ -2039,6 +2120,10 @@ pub struct ProxyConfig {
     /// How the routes of `RouteGate::tunnel` are served; none: they stay closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tunnel: Option<ProxyTunnel>,
+    /// Caddy writes each request for a routed name to the proxy's output, one
+    /// JSON line each (`ProxyOverview::access_log`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub access_log: bool,
 }
 
 /// How a server's proxy serves protected routes inside the hub's tunnel. The
@@ -2144,6 +2229,9 @@ pub struct ProxyDomain {
     pub publication: ProxyPublication,
     /// Its project asks for a hinoko sign-in (`ProjectGate`).
     pub protected: bool,
+    /// The response headers it sets, in order (`ResponseHeader`).
+    #[serde(default)]
+    pub headers: Vec<ResponseHeader>,
 }
 
 /// A server's reverse proxy: `GET` and `PUT /api/servers/{id}/proxy`.
@@ -2161,6 +2249,23 @@ pub struct ProxyOverview {
     /// The domains of the server's projects: those it serves first, in the
     /// order of its routes, then the others by name.
     pub domains: Vec<ProxyDomain>,
+    /// The access log is on for this server: its proxy writes each request
+    /// it serves to its output.
+    pub access_log: bool,
+    /// The access log is on but the connected agent is too old to write it.
+    pub access_log_outdated: bool,
+    /// The agent is connected but too old to set response headers: domains
+    /// with headers are served without them.
+    #[serde(default)]
+    pub headers_unsupported: bool,
+}
+
+/// Body of `PUT /api/servers/{id}/proxy/access-log`: sending the current
+/// value again changes nothing.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ProxyAccessLogSetting {
+    pub enabled: bool,
 }
 
 /// Body of `PUT /api/servers/{id}/proxy`. Sending the current value again
@@ -2523,6 +2628,22 @@ mod tests {
     }
 
     #[test]
+    fn response_headers_are_optional_for_old_peers() {
+        let hello = r#"{"name":"n","hostname":"h","os":"Linux","ip":null,"cpu_cores":1,"memory_total":1,"disk_total":1,"agent_version":"0.2.1"}"#;
+        assert!(!serde_json::from_str::<AgentHello>(hello).unwrap().headers);
+        // A route without headers says nothing of them; an old agent reads it.
+        let route = ProxyRoute {
+            hostname: "a.example.com".into(),
+            port: 8080,
+            gate: None,
+            headers: Vec::new(),
+        };
+        assert!(!serde_json::to_string(&route).unwrap().contains("headers"));
+        let old = r#"{"hostname":"a.example.com","port":8080}"#;
+        assert_eq!(serde_json::from_str::<ProxyRoute>(old).unwrap(), route);
+    }
+
+    #[test]
     fn agent_message_is_tagged() {
         let msg = AgentMessage::Metrics(MetricSample {
             ts: DateTime::from_timestamp(0, 0).unwrap(),
@@ -2610,9 +2731,11 @@ mod tests {
                         hostname: "*.example.com".into(),
                         port: 8080,
                         gate: None,
+                        headers: Vec::new(),
                     }],
                     gate_url: None,
                     tunnel: None,
+                    access_log: false,
                 },
             },
         };
@@ -2667,6 +2790,7 @@ mod tests {
                 closed: false,
                 tunnel: false,
             }),
+            headers: Vec::new(),
         };
         assert_eq!(
             serde_json_like(&route),
@@ -2713,6 +2837,31 @@ mod tests {
                 answer: GateAnswer::Allowed { .. }
             }
         ));
+    }
+
+    #[test]
+    fn access_log_is_sent_when_on_and_older_peers_still_read() {
+        let config = ProxyConfig {
+            access_log: true,
+            ..ProxyConfig::default()
+        };
+        assert_eq!(
+            serde_json_like(&config),
+            r#"{"enabled":false,"routes":[],"access_log":true}"#
+        );
+        // Off, the message is the one an older agent already reads.
+        assert_eq!(
+            serde_json_like(&ProxyConfig::default()),
+            r#"{"enabled":false,"routes":[]}"#
+        );
+        let older: ProxyConfig = serde_json::from_str(r#"{"enabled":true,"routes":[]}"#).unwrap();
+        assert!(!older.access_log);
+        // An older agent does not say it can write the log.
+        let hello: AgentHello = serde_json::from_str(
+            r#"{"name":"n","hostname":"h","os":"Linux","ip":null,"cpu_cores":1,"memory_total":1,"disk_total":1,"agent_version":"0.1.0"}"#,
+        )
+        .unwrap();
+        assert!(!hello.access_log);
     }
 
     #[test]
@@ -2791,6 +2940,34 @@ mod tests {
         assert_eq!(update.date_format, Some(Some(DateFormat::Ymd)));
         assert_eq!(update.time_format, Some(None));
         assert!(serde_json::from_str::<ProfileUpdate>(r#"{"time_format":"h36"}"#).is_err());
+    }
+
+    #[test]
+    fn domain_checks_stored_before_cdns_still_read() {
+        let stored = r#"{"checked_at":"2026-12-01T10:00:00Z","addresses":["203.0.113.5"],"points_to_server":true,"dns_error":null,"https":null,"certificate":null}"#;
+        let check: DomainCheck = serde_json::from_str(stored).unwrap();
+        assert_eq!((check.cdn, check.origin), (None, None));
+
+        let behind = DomainCheck {
+            cdn: Some(Cdn::Cloudflare),
+            origin: Some(OriginCheck {
+                addresses: vec!["203.0.113.5".into()],
+                https: HttpsCheck {
+                    status: Some(200),
+                    error: None,
+                    latency_ms: Some(12),
+                },
+                certificate: None,
+            }),
+            ..check
+        };
+        let json = serde_json_like(&behind);
+        assert!(json.contains(r#""cdn":"cloudflare""#), "{json}");
+        assert_eq!(serde_json::from_str::<DomainCheck>(&json).unwrap(), behind);
+        assert_eq!(
+            serde_json_like(&DomainProblem::OriginCertExpiring),
+            r#""origin_cert_expiring""#
+        );
     }
 
     fn serde_json_like<T: Serialize>(value: &T) -> String {

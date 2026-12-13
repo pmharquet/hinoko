@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { request } from './auth'
-import type { ProxyOverview, ProxySetting } from './types'
+import type { ProxyAccessLogSetting, ProxyOverview, ProxySetting } from './types'
 
 export const proxyKey = (serverId: string) => ['proxy', serverId] as const
 
@@ -9,6 +9,7 @@ export function useProxy(serverId: string) {
   return useQuery({
     queryKey: proxyKey(serverId),
     queryFn: () => request<ProxyOverview>(`/api/servers/${serverId}/proxy`),
+    enabled: serverId !== '',
   })
 }
 
@@ -21,6 +22,19 @@ export function useSetProxy(serverId: string) {
     onSuccess: (proxy) => {
       queryClient.setQueryData(proxyKey(serverId), proxy)
       // The agent's answer may have come first, as a live event: read it again.
+      void queryClient.invalidateQueries({ queryKey: proxyKey(serverId) })
+    },
+  })
+}
+
+/** Turns the server's access log on or off: Caddy applies it live. */
+export function useSetAccessLog(serverId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (enabled: boolean) =>
+      request<ProxyOverview>(`/api/servers/${serverId}/proxy/access-log`, { method: 'PUT', body: JSON.stringify({ enabled } satisfies ProxyAccessLogSetting) }),
+    onSuccess: (proxy) => {
+      queryClient.setQueryData(proxyKey(serverId), proxy)
       void queryClient.invalidateQueries({ queryKey: proxyKey(serverId) })
     },
   })
