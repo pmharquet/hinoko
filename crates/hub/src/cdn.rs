@@ -5,6 +5,10 @@
 //! them again at start, then every day, and an hour after a failure
 //! (`maintain`). A failed download, or a list that does not read in full,
 //! keeps the ranges in use.
+//!
+//! Behind a CDN, a domain's own check only meets the CDN's edge: its origin,
+//! the project's server, is checked at the server's public addresses
+//! (`origin_addresses`), never at an address a DNS answer gave.
 
 use std::{
     net::IpAddr,
@@ -62,6 +66,28 @@ const MAX_ANSWER: usize = 64 * 1024;
 /// good part of the internet, so the list is not believed.
 const MIN_PREFIX_V4: u8 = 8;
 const MIN_PREFIX_V6: u8 = 16;
+
+/// Addresses that are not public: never an origin to check. IPv6 ones are
+/// in `2000::/3` (global unicast), apart from those listed.
+const NOT_PUBLIC: [&str; 17] = [
+    "0.0.0.0/8",
+    "10.0.0.0/8",
+    "100.64.0.0/10",
+    "127.0.0.0/8",
+    "169.254.0.0/16",
+    "172.16.0.0/12",
+    "192.0.0.0/24",
+    "192.0.2.0/24",
+    "192.168.0.0/16",
+    "198.18.0.0/15",
+    "198.51.100.0/24",
+    "203.0.113.0/24",
+    "224.0.0.0/3",
+    "2001::/23",
+    "2001:db8::/32",
+    "2002::/16",
+    "3fff::/20",
+];
 
 /// A network in CIDR notation, IPv4 or IPv6 (`104.16.0.0/13`, `2606:4700::/32`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -180,6 +206,37 @@ fn serving_with(cloudflare: &Ranges, addresses: &[IpAddr], server: &[IpAddr]) ->
         .iter()
         .all(|a| cloudflare.contains(*a) || server.contains(a));
     (behind && all_known).then_some(Cdn::Cloudflare)
+}
+
+/// Where the origin of a domain behind a CDN is checked: the server's own
+/// public addresses, IPv4 first, never an address a DNS answer gave, so a
+/// name cannot send the hub to another host.
+pub fn origin_addresses(server: &[IpAddr]) -> Vec<IpAddr> {
+    let mut public: Vec<IpAddr> = Vec::new();
+    for addr in server.iter().map(|a| a.to_canonical()) {
+        if is_public(addr) && !public.contains(&addr) {
+            public.push(addr);
+        }
+    }
+    public.sort_by_key(IpAddr::is_ipv6);
+    public
+}
+
+/// Neither private, loopback, link-local, shared, reserved, multicast nor
+/// for documentation.
+fn is_public(ip: IpAddr) -> bool {
+    static NETS: OnceLock<Vec<Net>> = OnceLock::new();
+    let not_public = NETS.get_or_init(|| {
+        NOT_PUBLIC
+            .iter()
+            .map(|n| n.parse().expect("the special ranges read"))
+            .collect()
+    });
+    let global_unicast = Net {
+        addr: IpAddr::V6(std::net::Ipv6Addr::new(0x2000, 0, 0, 0, 0, 0, 0, 0)),
+        prefix: 3,
+    };
+    (ip.is_ipv4() || global_unicast.contains(ip)) && !not_public.iter().any(|n| n.contains(ip))
 }
 
 // ------------------------------------------------------------- download
@@ -425,6 +482,35 @@ mod tests {
         assert_eq!(ranges.update(Ok(newer)), REFRESH_EVERY);
         assert!(ranges.contains(ip("104.31.0.1")), "a new range");
         assert!(!ranges.contains(ip("173.245.48.1")), "a range gone");
+    }
+
+    #[test]
+    fn checks_the_origin_at_public_addresses_of_the_server_only() {
+        let server = [
+            ip("10.0.0.4"),
+            ip("2a01:4f8:c17:1::1"),
+            ip("172.17.0.1"),
+            ip("127.0.0.1"),
+            ip("100.64.0.9"),
+            ip("169.254.1.1"),
+            ip("192.168.1.10"),
+            ip("fd00::1"),
+            ip("fe80::1"),
+            ip("::1"),
+            ip("2001:db8::7"),
+            ip("203.0.113.5"),
+            ip("224.0.0.1"),
+            ip("255.255.255.255"),
+            ip("0.0.0.0"),
+            ip("::ffff:95.217.1.2"),
+            ip("95.217.1.2"),
+        ];
+        assert_eq!(
+            origin_addresses(&server),
+            [ip("95.217.1.2"), ip("2a01:4f8:c17:1::1")],
+            "public ones, once, IPv4 first"
+        );
+        assert!(origin_addresses(&[]).is_empty());
     }
 
     #[test]
