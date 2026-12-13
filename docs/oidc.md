@@ -4,7 +4,7 @@ hinoko is an OpenID Connect provider: the other apps on your servers (dashboards
 
 - Signing in to an app goes through the hub's own sign-in page and session: the same failed sign-in limit and sign-in journal. An account already signed in to hinoko goes straight through.
 - There is no consent screen: apps are registered by the workspace and trusted. Every account can sign in to every app (there are no roles yet).
-- Supported: the authorization code flow with PKCE (`S256`), discovery, JWKS, token (authorization code and refresh token), userinfo, revocation ([RFC 7009](https://www.rfc-editor.org/rfc/rfc7009)) and RP-initiated logout. Not supported: the implicit and hybrid flows, request objects, dynamic client registration, front- and back-channel logout.
+- Supported: the authorization code flow with PKCE (`S256`), discovery, JWKS, token (authorization code and refresh token), userinfo, revocation ([RFC 7009](https://www.rfc-editor.org/rfc/rfc7009)), RP-initiated logout and [back-channel logout](#back-channel-logout). Not supported: the implicit and hybrid flows, request objects, dynamic client registration, front-channel logout.
 
 ## Turn it on
 
@@ -68,7 +68,7 @@ Accounts have no email address yet, so there is no `email` claim: an app that re
 
 ## Back-channel logout
 
-An app that keeps its own session cookie stays signed in after the hub session ends, unless hinoko tells it. With a **Back-channel logout URI** set (OpenID Connect Back-Channel Logout 1.0), hinoko sends a `POST` to it, in the background, whenever a hub session the app was signed in from ends: signing out, revoking the session from the security or account page, the app's own sign-out, an account's removal, or the session's expiry. Apps without a URI are not called. The discovery document advertises `backchannel_logout_supported` and `backchannel_logout_session_supported`.
+An app that keeps its own session cookie stays signed in after the hub session ends, unless hinoko tells it. With a **Back-channel logout URI** set (OpenID Connect Back-Channel Logout 1.0), hinoko sends a `POST` to it, in the background, whenever a hub session the app was signed in from ends: signing out, signing the session out from the **Sign-in** page or the profile, the app's own sign-out, an account's removal, or the session's expiry. Apps without a URI are not called. The discovery document advertises `backchannel_logout_supported` and `backchannel_logout_session_supported`.
 
 The body is `application/x-www-form-urlencoded` with a single `logout_token`: a JWT signed like ID tokens (RS256, a key of the JWKS, `typ` header `logout+jwt`) with these claims:
 
