@@ -8,7 +8,7 @@ import { useProxy } from '../api/proxy'
 import type { DomainSummary, ResponseHeader } from '../api/types'
 import { Dialog } from '../components/Dialog'
 import { useApiError } from '../lib/apiError'
-import { BUTTON, CHIP, FIELD, ICON_BUTTON, SECONDARY } from '../lib/styles'
+import { CHIP, CONFIRM, FIELD, ICON_BUTTON, SECONDARY } from '../lib/styles'
 
 /** Most headers per domain (`MAX_RESPONSE_HEADERS` of the protocol). */
 const MAX_HEADERS = 20
@@ -97,7 +97,7 @@ function HeadersDialog({ domain, onClose }: { domain: DomainSummary; onClose: ()
           <button type="button" className={SECONDARY} onClick={onClose}>
             {t('common.cancel')}
           </button>
-          <button type="submit" form={formId} className={`${BUTTON} !self-auto py-[6px] text-[12px]`} disabled={save.isPending || same}>
+          <button type="submit" form={formId} className={CONFIRM} disabled={save.isPending || same}>
             {t('domainHeaders.save')}
           </button>
         </>
