@@ -182,6 +182,17 @@ How it runs:
 - When the server reboots, Docker starts the container again with its last routes, before the agent is back.
 - **Disable** stops and removes the container; `/var/lib/hinoko/proxy` stays, so its certificates are reused next time. Enabling, disabling and failures (once per distinct error) appear in the activity journal; **Try again** applies the configuration again after a failure.
 
+### Headers apps receive
+
+The proxy sets these on every request it forwards to an app, replacing any value the visitor sent:
+
+- `X-Forwarded-For`: the address of the connection alone, not a list.
+- `X-Real-IP`: the same address, for apps that read this header.
+- `X-Forwarded-Proto`: `https`. `X-Forwarded-Host`: the name the visitor asked for.
+- `X-Hinoko-User`: the signed-in user, on [protected domains](#protected-domains) only.
+
+The address is the visitor's: when hinoko is behind a CDN or another proxy, it is theirs instead, as the proxy trusts no `X-Forwarded-For` from anyone. Through the hub's tunnel ([VPN mode](#vpn-mode)), it is the visitor's address in the tunnel. Trust these headers only from the proxy: for an app on the server itself, that is `127.0.0.1`; for an app in a container, the gateway of its Docker network. Agents before 0.3.0 pass on the `X-Real-IP` a visitor sends.
+
 ### Protected domains
 
 A project's domains can ask for a hinoko sign-in before anything reaches the app: on the project's page, **Sign-in protection** → **Protect**. Every hinoko account gets in; there is no per-project access list yet. It needs the hub's public address in `HINOKO_PUBLIC_URL` ([Configuration](configuration.md)), where visitors sign in (not in VPN-only mode, see below), and works on the domains the server's reverse proxy serves.
