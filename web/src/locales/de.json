@@ -851,6 +851,9 @@
     "attention": "Prüfen",
     "down": "Nicht erreichbar"
   },
+  "cdn": {
+    "cloudflare": "Cloudflare"
+  },
   "domainProblem": {
     "dns_not_found": "Der Name wird in keine Adresse aufgelöst.",
     "dns_timeout": "Die DNS-Abfrage ist abgelaufen.",
@@ -903,7 +906,14 @@
     "factProbe": "Geprüft als",
     "probeHint": "Ein zufälliger Name unter dem Platzhalter, bei jeder Prüfung neu.",
     "factContainer": "Container",
-    "containerHint": "Veröffentlicht Port {{port}} auf dem Server."
+    "containerHint": "Veröffentlicht Port {{port}} auf dem Server.",
+    "behindCdn": "Hinter {{cdn}}",
+    "factHttpsCdn": "HTTPS ({{cdn}})",
+    "factCertificateCdn": "Zertifikat ({{cdn}})",
+    "factHttpsOrigin": "HTTPS (Origin)",
+    "factCertificateOrigin": "Zertifikat (Origin)",
+    "originHint": "Direkt beim Server abgefragt, unter seinen öffentlichen Adressen: {{addresses}}",
+    "originNotChecked": "Nicht geprüft: öffentliche Serveradresse unbekannt"
   },
   "domainAdd": {
     "label": "Domainnamen",

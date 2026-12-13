@@ -833,6 +833,9 @@
     "attention": "要確認",
     "down": "停止中"
   },
+  "cdn": {
+    "cloudflare": "Cloudflare"
+  },
   "domainProblem": {
     "dns_not_found": "この名前はどのアドレスにも解決されません。",
     "dns_timeout": "DNS の問い合わせがタイムアウトしました。",
@@ -885,7 +888,14 @@
     "factProbe": "確認に使った名前",
     "probeHint": "ワイルドカード配下のランダムな名前（確認のたびに変わります）。",
     "factContainer": "コンテナ",
-    "containerHint": "サーバーのポート {{port}} を公開しています。"
+    "containerHint": "サーバーのポート {{port}} を公開しています。",
+    "behindCdn": "{{cdn}} 経由",
+    "factHttpsCdn": "HTTPS（{{cdn}}）",
+    "factCertificateCdn": "証明書（{{cdn}}）",
+    "factHttpsOrigin": "HTTPS（オリジン）",
+    "factCertificateOrigin": "証明書（オリジン）",
+    "originHint": "サーバー自体のパブリックアドレスで確認：{{addresses}}",
+    "originNotChecked": "未確認：サーバーのパブリックアドレスが不明"
   },
   "domainAdd": {
     "label": "ドメイン名",

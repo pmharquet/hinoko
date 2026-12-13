@@ -851,6 +851,9 @@
     "attention": "Needs attention",
     "down": "Down"
   },
+  "cdn": {
+    "cloudflare": "Cloudflare"
+  },
   "domainProblem": {
     "dns_not_found": "The name doesn’t resolve to any address.",
     "dns_timeout": "The DNS lookup timed out.",
@@ -903,7 +906,14 @@
     "factProbe": "Checked as",
     "probeHint": "A random name under the wildcard, new at each check.",
     "factContainer": "Container",
-    "containerHint": "Publishes port {{port}} on the server."
+    "containerHint": "Publishes port {{port}} on the server.",
+    "behindCdn": "Behind {{cdn}}",
+    "factHttpsCdn": "HTTPS ({{cdn}})",
+    "factCertificateCdn": "Certificate ({{cdn}})",
+    "factHttpsOrigin": "HTTPS (origin)",
+    "factCertificateOrigin": "Certificate (origin)",
+    "originHint": "Asked at the server itself, at its public addresses: {{addresses}}",
+    "originNotChecked": "Not checked: server’s public address unknown"
   },
   "domainAdd": {
     "label": "Domain names",

@@ -851,6 +851,9 @@
     "attention": "À surveiller",
     "down": "Hors service"
   },
+  "cdn": {
+    "cloudflare": "Cloudflare"
+  },
   "domainProblem": {
     "dns_not_found": "Le nom ne correspond à aucune adresse.",
     "dns_timeout": "La résolution DNS a expiré.",
@@ -903,7 +906,14 @@
     "factProbe": "Vérifié via",
     "probeHint": "Un nom au hasard sous le joker, nouveau à chaque vérification.",
     "factContainer": "Conteneur",
-    "containerHint": "Publie le port {{port}} sur le serveur."
+    "containerHint": "Publie le port {{port}} sur le serveur.",
+    "behindCdn": "Derrière {{cdn}}",
+    "factHttpsCdn": "HTTPS ({{cdn}})",
+    "factCertificateCdn": "Certificat ({{cdn}})",
+    "factHttpsOrigin": "HTTPS (origine)",
+    "factCertificateOrigin": "Certificat (origine)",
+    "originHint": "Demandé au serveur lui-même, à ses adresses publiques\u00a0: {{addresses}}",
+    "originNotChecked": "Non vérifié\u00a0: adresse publique du serveur inconnue"
   },
   "domainAdd": {
     "label": "Noms de domaine",

@@ -833,6 +833,9 @@
     "attention": "需要关注",
     "down": "无法访问"
   },
+  "cdn": {
+    "cloudflare": "Cloudflare"
+  },
   "domainProblem": {
     "dns_not_found": "该域名没有解析到任何地址。",
     "dns_timeout": "DNS 查询超时。",
@@ -885,7 +888,14 @@
     "factProbe": "检查所用名称",
     "probeHint": "通配符下的随机名称，每次检查都会更换。",
     "factContainer": "容器",
-    "containerHint": "在服务器上发布端口 {{port}}。"
+    "containerHint": "在服务器上发布端口 {{port}}。",
+    "behindCdn": "经 {{cdn}} 代理",
+    "factHttpsCdn": "HTTPS（{{cdn}}）",
+    "factCertificateCdn": "证书（{{cdn}}）",
+    "factHttpsOrigin": "HTTPS（源服务器）",
+    "factCertificateOrigin": "证书（源服务器）",
+    "originHint": "直接在服务器的公网地址上检查：{{addresses}}",
+    "originNotChecked": "未检查：服务器公网地址未知"
   },
   "domainAdd": {
     "label": "域名",
