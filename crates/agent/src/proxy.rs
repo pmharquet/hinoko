@@ -35,6 +35,8 @@ use std::{
     time::Duration,
 };
 
+mod access_log;
+
 use hinoko_protocol::{
     AgentError, AgentMessage, AgentReply, ContainerState, GATE_CALLBACK, GATE_COOKIE,
     GATE_USER_HEADER, PortHolder, ProxyConfig, ProxyError, ProxyRoute, ProxyState, ProxyStatus,
@@ -80,6 +82,9 @@ const START_TIMEOUT: Duration = Duration::from_secs(20);
 /// Longest wait for Caddy to load a configuration (it may stop old servers
 /// gracefully first).
 const LOAD_TIMEOUT: Duration = Duration::from_secs(60);
+/// Docker keeps the container's output in files of this size, and this many.
+const LOG_MAX_SIZE: &str = "20m";
+const LOG_MAX_FILES: &str = "5";
 /// Interval between two looks at a container that should run.
 const WATCH_EVERY: Duration = Duration::from_secs(30);
 /// Lines of a stopped container's output told.
@@ -254,12 +259,13 @@ impl Proxy {
                 });
             }
         }
-        let caddy = caddy_config(&config.routes, tunnel, &PORTS);
+        let mut caddy = caddy_config(&config.routes, tunnel, &PORTS);
+        if config.access_log {
+            access_log::apply(&mut caddy, &config.routes, tunnel);
+        }
         match existing {
             Some(container) if !is_ours(&container) => failed(ProxyError::NameTaken),
-            Some(container)
-                if container.state == ContainerState::Running && container.image == self.image =>
-            {
+            Some(container) if can_keep(&container, &self.image) => {
                 match self.load(&caddy).await {
                     Ok(()) => running(&container, None),
                     // It keeps the routes it had.
@@ -476,6 +482,15 @@ fn is_ours(container: &Details) -> bool {
     container.labels.get(ROLE_LABEL).map(String::as_str) == Some(ROLE)
 }
 
+/// The running container is loaded with the new configuration as it is. Not
+/// when it runs another image, or keeps every line it wrote: it starts over,
+/// bounded.
+fn can_keep(container: &Details, image: &str) -> bool {
+    container.state == ContainerState::Running
+        && container.image == image
+        && !container.log.is_unbounded()
+}
+
 fn stopped() -> ProxyStatus {
     ProxyStatus {
         state: ProxyState::Stopped,
@@ -547,6 +562,8 @@ fn container_spec(image: &str, mount: &DataMount) -> Value {
             "CapDrop": ["ALL"],
             "CapAdd": ["NET_BIND_SERVICE"],
             "ReadonlyRootfs": true,
+            // The access log makes it write as much as the sites get visits.
+            "LogConfig": { "Type": "json-file", "Config": { "max-size": LOG_MAX_SIZE, "max-file": LOG_MAX_FILES } },
             "Mounts": [mount],
         },
     })
@@ -1793,6 +1810,10 @@ mod tests {
         assert_eq!(host["CapAdd"], json!(["NET_BIND_SERVICE"]));
         assert_eq!(host["ReadonlyRootfs"], true);
         assert_eq!(
+            host["LogConfig"],
+            json!({ "Type": "json-file", "Config": { "max-size": "20m", "max-file": "5" } })
+        );
+        assert_eq!(
             host["Mounts"],
             json!([{ "Type": "bind", "Source": "/var/lib/hinoko/proxy", "Target": "/hinoko" }])
         );
@@ -1819,6 +1840,38 @@ mod tests {
             volume["HostConfig"]["Mounts"][0]["VolumeOptions"],
             json!({ "Subpath": "var/lib/hinoko/proxy" })
         );
+    }
+
+    #[test]
+    fn creates_again_a_container_that_keeps_all_its_output() {
+        let log = |driver: &str, size: Option<&str>| crate::docker::LogConfig {
+            driver: driver.into(),
+            config: size.map(|s| [("max-size".to_owned(), s.to_owned())].into()),
+        };
+        let container = |log| Details {
+            id: "abc".into(),
+            state: ContainerState::Running,
+            image: "caddy:2.11.9".into(),
+            labels: Default::default(),
+            mounts: Vec::new(),
+            log,
+        };
+        assert!(can_keep(
+            &container(log("json-file", Some("20m"))),
+            "caddy:2.11.9"
+        ));
+        // How an older agent made it.
+        assert!(!can_keep(
+            &container(log("json-file", None)),
+            "caddy:2.11.9"
+        ));
+        assert!(!can_keep(
+            &container(crate::docker::LogConfig::default()),
+            "caddy:2.11.9"
+        ));
+        // The daemon or the user bounded it another way: left alone.
+        assert!(can_keep(&container(log("local", None)), "caddy:2.11.9"));
+        assert!(!can_keep(&container(log("local", None)), "caddy:2.11.10"));
     }
 
     #[test]

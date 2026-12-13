@@ -200,6 +200,8 @@
       "backup_restore_failed": "Wiederherstellung fehlgeschlagen",
       "proxy_enabled": "Reverse-Proxy aktiviert",
       "proxy_disabled": "Reverse-Proxy deaktiviert",
+      "proxy_access_log_enabled": "Zugriffslog des Reverse-Proxys aktiviert",
+      "proxy_access_log_disabled": "Zugriffslog des Reverse-Proxys deaktiviert",
       "proxy_failed": "Reverse-Proxy fehlgeschlagen",
       "app_added": "App hinzugefügt",
       "app_removed": "App entfernt",
@@ -1242,6 +1244,15 @@
     "routes_other": "{{count}} Routen",
     "notRouted_one": "{{count}} Domain nicht weitergeleitet",
     "notRouted_other": "{{count}} Domains nicht weitergeleitet",
+    "accessLog": {
+      "title": "Zugriffslog",
+      "on": "Aktiv",
+      "enable": "Einschalten",
+      "disable": "Ausschalten",
+      "hint": "Wenn aktiviert, wird jede Anfrage an eine geroutete Domain als JSON-Zeile in das Log des Proxys geschrieben: Zeit, Domain, Methode, Pfad, Status, Dauer, Größe und Adresse des Besuchers. Anmeldecodes werden nie geschrieben, Cookies und Autorisierungs-Header werden durch REDACTED ersetzt. Anfragen an nicht geroutete Domains werden nicht erfasst.",
+      "logs": "In den Logs ansehen",
+      "outdated": "Der Agent dieses Servers ist zu alt, um das Zugriffslog zu schreiben. Aktualisiere ihn und versuche es dann erneut."
+    },
     "publication": {
       "published": "An Port {{port}} weitergeleitet.",
       "no_port": "Kein Port: Gib ihr einen, um sie weiterzuleiten.",

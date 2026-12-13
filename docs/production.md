@@ -191,6 +191,7 @@ How it runs:
 - The agent refuses to start it while something else listens on port 80 or 443, and names it (process or container): stop that web server, or put its sites behind hinoko's proxy as domains with a port. It needs Docker and the server's root (`-v /:/host -e HINOKO_HOST_ROOT=/host`, see [Add a server](#add-a-server)): without them, the panel says the proxy is unavailable and why.
 - The image is `caddy:2.11.9`, pulled the first time; `HINOKO_PROXY_IMAGE` on the agent names another one (a mirror, a newer version), used when the container is next recreated.
 - When the server reboots, Docker starts the container again with its last routes, before the agent is back.
+- Docker keeps the container's output in files of 20 MB, five at most, so the [access log](#access-log) cannot fill the disk. A `hinoko-proxy` created by an agent before 0.3.0 kept every line: the first time the newer agent applies a configuration, it recreates the container (a few seconds without service, like an image change), unless its log is already bounded.
 - **Disable** stops and removes the container; `/var/lib/hinoko/proxy` stays, so its certificates are reused next time. Enabling, disabling and failures (once per distinct error) appear in the activity journal; **Try again** applies the configuration again after a failure.
 
 ### Headers apps receive
@@ -203,6 +204,16 @@ The proxy sets these on every request it forwards to an app, replacing any value
 - `X-Hinoko-User`: the signed-in user, on [protected domains](#protected-domains) only.
 
 The address is the visitor's: when hinoko is behind a CDN or another proxy, it is theirs instead, as the proxy trusts no `X-Forwarded-For` from anyone. Through the hub's tunnel ([VPN mode](#vpn-mode)), it is the visitor's address in the tunnel. Trust these headers only from the proxy: for an app on the server itself, that is `127.0.0.1`; for an app in a container, the gateway of its Docker network. Agents before 0.3.0 pass on the `X-Real-IP` a visitor sends.
+
+### Access log
+
+Off by default. **Reverse proxy** → **Access log** → **Turn on** makes Caddy write each request for a routed name, on ports 80 and 443, to the standard output of `hinoko-proxy` as one JSON line. It applies live, without restarting the proxy, and turning it on or off appears in the activity journal.
+
+- Each line holds the time (`ts`, Unix seconds), the request (`request.host`, `method`, `uri`, `remote_ip` and `client_ip`, headers) and the answer (`status`, `duration`, `size`). Caddy's own messages stay on its error output, so the access lines are the standard output alone.
+- Read it on the **Logs** page (the panel links to `hinoko-proxy`) or on the server with `docker logs -f hinoko-proxy 2>/dev/null`. The format is Caddy's default JSON, which log tools such as GoAccess read.
+- Never written: the sign-in code of [protected domains](#protected-domains) (requests to `/.hinoko/callback` are skipped), and the values of the `Cookie`, `Authorization`, `Proxy-Authorization` and `Set-Cookie` headers, which Caddy replaces with `REDACTED`. A secret an app puts in its own URLs or other headers is written as it is.
+- Only names the proxy routes are logged: requests for any other name (scanners hitting the server's address) are not. Visitors the hub relays from its tunnel appear with their own address.
+- An agent before 0.3.0 cannot write it: the panel says so, and nothing is sent to it.
 
 ### Protected domains
 

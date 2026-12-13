@@ -427,6 +427,7 @@ mod tests {
             local_key: None,
             gate: false,
             tunnel: false,
+            access_log: false,
             headers: false,
         };
         let id = db::upsert_server(&db, "web", &hello).await.unwrap();

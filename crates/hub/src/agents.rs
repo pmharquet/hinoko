@@ -222,6 +222,7 @@ async fn wait_hello(
                 tunnel: hello.tunnel,
                 headers: hello.headers,
                 local,
+                access_log: hello.access_log,
             };
             Ok((server_id, install_dir, compose_project, can))
         }

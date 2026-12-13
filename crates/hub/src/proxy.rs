@@ -28,12 +28,12 @@ use std::{
 use axum::{
     Extension, Json, Router,
     extract::{Path, State},
-    routing::get,
+    routing::{get, put},
 };
 use hinoko_protocol::{
     ActivityKind, AgentReply, AgentRequest, DomainOverlap, DomainProblem, LiveEvent, OverlapKind,
-    PortHolder, ProxyConfig, ProxyDomain, ProxyError, ProxyOverview, ProxyPublication, ProxyRoute,
-    ProxySetting, ProxyState, ProxyStatus, ProxyTunnel, RouteGate,
+    PortHolder, ProxyAccessLogSetting, ProxyConfig, ProxyDomain, ProxyError, ProxyOverview,
+    ProxyPublication, ProxyRoute, ProxySetting, ProxyState, ProxyStatus, ProxyTunnel, RouteGate,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -56,7 +56,9 @@ const APPLY_TIMEOUT: Duration = Duration::from_secs(7 * 60);
 const PROXY_PORTS: [u16; 2] = [80, 443];
 
 pub fn router() -> Router<AppState> {
-    Router::new().route("/servers/{id}/proxy", get(get_one).put(set))
+    Router::new()
+        .route("/servers/{id}/proxy", get(get_one).put(set))
+        .route("/servers/{id}/proxy/access-log", put(set_access_log))
 }
 
 // ---------------------------------------------------------------- routes
@@ -94,6 +96,32 @@ async fn set(
         domains::publish_server(&state, server_id).await?;
     }
     sync(&state, server_id, true)
+        .await
+        .map(Json)
+        .ok_or_else(ApiError::not_found)
+}
+
+/// Turns the access log on or off, and sends the configuration again so that
+/// Caddy applies it live, without a restart. The same value again changes
+/// nothing: no journal entry, nothing sent.
+async fn set_access_log(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(server_id): Path<Uuid>,
+    Json(body): Json<ProxyAccessLogSetting>,
+) -> Result<Json<ProxyOverview>, ApiError> {
+    let was = set_access_log_enabled(&state.db, server_id, body.enabled)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    if was != body.enabled {
+        let kind = if body.enabled {
+            ActivityKind::ProxyAccessLogEnabled
+        } else {
+            ActivityKind::ProxyAccessLogDisabled
+        };
+        activity::record(&state, Entry::new(kind).server(server_id).user(user.id)).await;
+    }
+    sync(&state, server_id, false)
         .await
         .map(Json)
         .ok_or_else(ApiError::not_found)
@@ -199,6 +227,8 @@ fn desired(overview: &ProxyOverview, gates: &RouteGates) -> ProxyConfig {
             }),
         routes,
         gate_url: gates.entry.clone().filter(|_| gated),
+        // An agent too old to write it is not sent it.
+        access_log: overview.access_log && !overview.access_log_outdated,
     }
 }
 
@@ -267,6 +297,8 @@ pub struct Capabilities {
     pub headers: bool,
     /// It runs on the hub's own machine.
     pub local: bool,
+    /// The access log (`AgentHello::access_log`).
+    pub access_log: bool,
 }
 
 #[derive(Debug, Default)]
@@ -299,6 +331,16 @@ impl Proxies {
             .lock()
             .expect("proxies lock poisoned")
             .remove(&server_id);
+    }
+
+    /// Whether the connected agent of the server cannot write the access log;
+    /// false when none is connected.
+    fn lacks_access_log(&self, server_id: Uuid) -> bool {
+        self.agents
+            .lock()
+            .expect("proxies lock poisoned")
+            .get(&server_id)
+            .is_some_and(|can| !can.access_log)
     }
 
     /// What the connected agent of the server can do; nothing when none is.
@@ -335,7 +377,7 @@ impl Proxies {
 
 /// The server's proxy as the web shows it; none when there is no such server.
 pub async fn overview(state: &AppState, server_id: Uuid) -> sqlx::Result<Option<ProxyOverview>> {
-    let Some(enabled) = enabled(&state.db, server_id).await? else {
+    let Some((enabled, access_log)) = enabled(&state.db, server_id).await? else {
         return Ok(None);
     };
     let domains = ordered(domains::of_server(&state.db, server_id).await?);
@@ -348,6 +390,8 @@ pub async fn overview(state: &AppState, server_id: Uuid) -> sqlx::Result<Option<
         status,
         applying,
         domains,
+        access_log,
+        access_log_outdated: access_log && state.proxies.lacks_access_log(server_id),
         headers_unsupported,
     }))
 }
@@ -546,12 +590,32 @@ async fn journal(state: &AppState, server_id: Uuid, status: &ProxyStatus) {
 
 // -------------------------------------------------------------- database
 
-/// Whether the server's proxy is enabled; none when there is no such server.
-async fn enabled(db: &PgPool, server_id: Uuid) -> sqlx::Result<Option<bool>> {
-    sqlx::query_scalar("SELECT proxy_enabled FROM servers WHERE id = $1")
+/// Whether the server's proxy is enabled, and its access log; none when
+/// there is no such server.
+async fn enabled(db: &PgPool, server_id: Uuid) -> sqlx::Result<Option<(bool, bool)>> {
+    sqlx::query_as("SELECT proxy_enabled, proxy_access_log FROM servers WHERE id = $1")
         .bind(server_id)
         .fetch_optional(db)
         .await
+}
+
+/// Turns the server's access log on or off: whether it was on before; none
+/// when there is no such server.
+async fn set_access_log_enabled(
+    db: &PgPool,
+    server_id: Uuid,
+    enabled: bool,
+) -> sqlx::Result<Option<bool>> {
+    sqlx::query_scalar(
+        "UPDATE servers s SET proxy_access_log = $2
+         FROM (SELECT id, proxy_access_log FROM servers WHERE id = $1 FOR UPDATE) old
+         WHERE s.id = old.id
+         RETURNING old.proxy_access_log",
+    )
+    .bind(server_id)
+    .bind(enabled)
+    .fetch_optional(db)
+    .await
 }
 
 /// Enables or disables the server's proxy: whether it was enabled before;
@@ -707,6 +771,8 @@ mod tests {
             enabled,
             status: None,
             applying: false,
+            access_log: false,
+            access_log_outdated: false,
             domains: vec![domain(
                 "a.example.com",
                 Some(8080),
@@ -717,6 +783,24 @@ mod tests {
         let gates = RouteGates::default();
         assert_eq!(desired(&overview(true), &gates).routes.len(), 1);
         assert_eq!(desired(&overview(false), &gates), ProxyConfig::default());
+    }
+
+    #[test]
+    fn sends_the_access_log_only_to_an_agent_that_has_it() {
+        let overview = |access_log, access_log_outdated| ProxyOverview {
+            server_id: Uuid::nil(),
+            enabled: true,
+            status: None,
+            applying: false,
+            access_log,
+            access_log_outdated,
+            domains: Vec::new(),
+            headers_unsupported: false,
+        };
+        let gates = RouteGates::default();
+        assert!(desired(&overview(true, false), &gates).access_log);
+        assert!(!desired(&overview(true, true), &gates).access_log);
+        assert!(!desired(&overview(false, false), &gates).access_log);
     }
 
     #[test]
@@ -731,6 +815,8 @@ mod tests {
             enabled: true,
             status: None,
             applying: false,
+            access_log: false,
+            access_log_outdated: false,
             domains: vec![
                 protected("admin.example.com"),
                 domain("www.example.com", Some(3000), ProxyPublication::Published),
@@ -1048,6 +1134,92 @@ mod tests {
             Extension(user()),
             Path(Uuid::new_v4()),
             Json(ProxySetting { enabled: true }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            axum::response::IntoResponse::into_response(err).status(),
+            axum::http::StatusCode::NOT_FOUND
+        );
+    }
+
+    /// Turns the access log on or off as a signed-in user would.
+    async fn log_access(state: &AppState, server_id: Uuid, enabled: bool) -> ProxyOverview {
+        let user = user();
+        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, $2, '!')")
+            .bind(user.id)
+            .bind(format!("ada-{}", user.id.simple()))
+            .execute(&state.db)
+            .await
+            .unwrap();
+        set_access_log(
+            State(state.clone()),
+            Extension(user),
+            Path(server_id),
+            Json(ProxyAccessLogSetting { enabled }),
+        )
+        .await
+        .unwrap()
+        .0
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn the_access_log_is_sent_live_and_journaled(db: PgPool) {
+        let server_id = server(&db).await;
+        project_with(&db, server_id, "/srv/a", &[("app.example.com", Some(8080))]).await;
+        let state = AppState::new(db.clone(), false);
+        let (tx, mut agent) = mpsc::unbounded_channel();
+        state.attach_agent(server_id, Arc::new(AgentLink::new(tx)));
+        let can = Capabilities {
+            access_log: true,
+            ..Capabilities::default()
+        };
+        connected(&state, server_id, can).await;
+        next_config(&mut agent).unwrap();
+        switch(&state, server_id, true).await;
+        let (_, config) = next_config(&mut agent).unwrap();
+        assert!(config.enabled && !config.access_log, "off by default");
+
+        // On: sent at once, without a restart, and journaled.
+        let overview = log_access(&state, server_id, true).await;
+        assert!(overview.access_log && !overview.access_log_outdated);
+        let (_, config) = next_config(&mut agent).unwrap();
+        assert!(config.enabled && config.access_log);
+        assert_eq!(config.routes.len(), 1, "the routes stay");
+        // The same value again: nothing is sent or journaled.
+        log_access(&state, server_id, true).await;
+        assert!(next_config(&mut agent).is_none());
+        assert!(overview_of(&state, server_id).await.access_log);
+
+        let overview = log_access(&state, server_id, false).await;
+        assert!(!overview.access_log);
+        assert!(!next_config(&mut agent).unwrap().1.access_log);
+        assert_eq!(
+            kinds(&db).await,
+            [
+                "proxy_enabled",
+                "proxy_access_log_enabled",
+                "proxy_access_log_disabled"
+            ]
+        );
+
+        // An agent that cannot write it is not sent it, and the web is told.
+        connected(&state, server_id, Capabilities::default()).await;
+        next_config(&mut agent).unwrap();
+        let overview = log_access(&state, server_id, true).await;
+        assert!(overview.access_log && overview.access_log_outdated);
+        assert!(next_config(&mut agent).is_none(), "nothing changed for it");
+        // Off the server, nobody is outdated.
+        disconnected(&state, server_id).await;
+        let overview = overview_of(&state, server_id).await;
+        assert!(overview.access_log && !overview.access_log_outdated);
+
+        let err = set_access_log(
+            State(state.clone()),
+            Extension(user()),
+            Path(Uuid::new_v4()),
+            Json(ProxyAccessLogSetting { enabled: true }),
         )
         .await
         .unwrap_err();

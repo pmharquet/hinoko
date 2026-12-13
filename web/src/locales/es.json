@@ -200,6 +200,8 @@
       "backup_restore_failed": "Restauración fallida",
       "proxy_enabled": "Proxy inverso activado",
       "proxy_disabled": "Proxy inverso desactivado",
+      "proxy_access_log_enabled": "Log de acceso del proxy inverso activado",
+      "proxy_access_log_disabled": "Log de acceso del proxy inverso desactivado",
       "proxy_failed": "Fallo del proxy inverso",
       "app_added": "Aplicación añadida",
       "app_removed": "Aplicación eliminada",
@@ -1242,6 +1244,15 @@
     "routes_other": "{{count}} rutas",
     "notRouted_one": "{{count}} dominio sin enrutar",
     "notRouted_other": "{{count}} dominios sin enrutar",
+    "accessLog": {
+      "title": "Log de acceso",
+      "on": "Activado",
+      "enable": "Activar",
+      "disable": "Desactivar",
+      "hint": "Al activarlo, cada petición a un dominio enrutado se escribe en el log del proxy como una línea JSON: hora, dominio, método, ruta, estado, duración, tamaño y dirección del visitante. Los códigos de inicio de sesión nunca se escriben, y las cookies y las cabeceras de autorización se sustituyen por REDACTED. Las peticiones a dominios no enrutados no se registran.",
+      "logs": "Ver en los logs",
+      "outdated": "El agente de este servidor es demasiado antiguo para escribir el log de acceso. Actualízalo y vuelve a intentarlo."
+    },
     "publication": {
       "published": "Enrutado al puerto {{port}}.",
       "no_port": "Sin puerto: asígnale uno para enrutarlo.",

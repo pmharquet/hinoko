@@ -195,6 +195,8 @@
       "backup_restore_failed": "恢复失败",
       "proxy_enabled": "已启用反向代理",
       "proxy_disabled": "已停用反向代理",
+      "proxy_access_log_enabled": "已启用反向代理访问日志",
+      "proxy_access_log_disabled": "已停用反向代理访问日志",
       "proxy_failed": "反向代理失败",
       "app_added": "应用已添加",
       "app_removed": "应用已移除",
@@ -1210,6 +1212,15 @@
     "noDomains": "此服务器的项目还没有域名。请在项目页面添加带端口的域名，添加后会立即路由。",
     "routes_other": "{{count}} 条路由",
     "notRouted_other": "{{count}} 个域名未路由",
+    "accessLog": {
+      "title": "访问日志",
+      "on": "已开启",
+      "enable": "开启",
+      "disable": "关闭",
+      "hint": "开启后，每个发往已路由域名的请求都会以一行 JSON 写入代理的日志：时间、域名、方法、路径、状态、耗时、大小和访客地址。登录代码绝不会写入，Cookie 和授权标头会被替换为 REDACTED。发往未路由域名的请求不会记录。",
+      "logs": "在日志中查看",
+      "outdated": "此服务器的 Agent 版本过旧，无法写入访问日志。请更新后重试。"
+    },
     "publication": {
       "published": "已路由到端口 {{port}}。",
       "no_port": "没有端口：请设置一个端口以进行路由。",
