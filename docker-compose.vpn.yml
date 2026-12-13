@@ -31,10 +31,18 @@ services:
     networks: [default, local-agent]
 
   agent:
-    # Talks to the hub only, on a network nothing else can reach it from.
-    networks: [local-agent]
+    # Talks to the hub over `local-agent`, which nothing else can reach it from,
+    # and gets its way out (DNS, default route) from `agent-egress`: the
+    # projects it fetches and clones, the terminal and the deployment commands
+    # run in its network. The hub is not on `agent-egress`, so `hub` resolves
+    # to its `local-agent` address only. Docker puts the default route through
+    # a non-internal network, whatever the order here.
+    networks: [local-agent, agent-egress]
 
 networks:
+  # A plain bridge with only the agent on it, and nothing listening there. The
+  # hub's allow rule does not name it: no subnet needs to be fixed.
+  agent-egress: {}
   local-agent:
     internal: true
     ipam:
