@@ -5,7 +5,7 @@ import type { ProjectSummary, ServerSummary } from '../api/types'
 import { Panel } from '../components/Panel'
 import { StatusPill } from '../components/StatusPill'
 import { useFormat } from '../lib/format'
-import { projectStatus } from '../lib/projectStatus'
+import { projectStatus, stackOf } from '../lib/projectStatus'
 import { ProjectMenu } from './ProjectMenu'
 import { VersionLabel } from './VersionLabel'
 
@@ -26,6 +26,7 @@ export function ProjectCard({
   const format = useFormat()
   const { status, tone } = projectStatus(project, server)
   const head = project.repo?.head
+  const stack = stackOf(project)
   const { data: domains } = useDomains()
   // The project's primary domain, as on the mock-up; its path when it has none.
   const domain = domains?.find((d) => d.project_id === project.id && d.primary)?.hostname
@@ -57,7 +58,7 @@ export function ProjectCard({
           {t(`projectStatus.${status}`)}
         </StatusPill>
         <span className="flex-1" />
-        {project.repo?.stack && <span className="truncate text-[11px] text-muted">{project.repo.stack}</span>}
+        {stack && <span className="truncate text-[11px] text-muted">{stack}</span>}
       </div>
 
       <div className="flex flex-col gap-[6px] border-t border-line pt-[11px]">
@@ -67,6 +68,8 @@ export function ProjectCard({
           </p>
         ) : project.state === 'cloning' ? (
           <p className="truncate text-muted">{t('projects.cloningHint')}</p>
+        ) : project.kind === 'folder' ? (
+          <p className="truncate text-muted">{t('projects.noVersionTracking')}</p>
         ) : (
           <p className={`truncate ${head ? '' : 'text-muted'}`} title={head?.summary}>
             {head?.summary ?? t('projects.noCommit')}

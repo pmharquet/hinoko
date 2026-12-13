@@ -14,7 +14,7 @@ import { StatusPill } from '../components/StatusPill'
 import { BackupPanel } from '../backups/BackupPanel'
 import { useApiError } from '../lib/apiError'
 import { useFormat } from '../lib/format'
-import { projectStatus } from '../lib/projectStatus'
+import { projectStatus, stackOf } from '../lib/projectStatus'
 import { useNow } from '../lib/useNow'
 import { Monogram } from '../projects/ProjectCard'
 import { DomainsPanel } from '../domains/DomainsPanel'
@@ -64,8 +64,9 @@ export function ProjectPage({
 
   const server = servers.find((s) => s.id === project.server_id)
   const { status, tone } = projectStatus(project, server)
-  const repo = project.repo
-  const remote = repo?.remote_url
+  // A folder without git: no versions, commits or remote.
+  const git = project.kind === 'git'
+  const remote = project.repo?.remote_url
 
   return (
     <div className="flex flex-col gap-6 px-4 pt-7 pb-10 sm:px-6 lg:px-9 lg:pt-9">
@@ -97,23 +98,25 @@ export function ProjectPage({
                 '—'
               )}
             </Fact>
-            <Fact label={t('project.version')}>
+            <Fact label={git ? t('project.version') : t('project.type')}>
               <VersionLabel project={project} />
             </Fact>
-            <Fact label={t('project.stack')}>{repo?.stack ?? '—'}</Fact>
-            <Fact label={t('project.remote')} wide>
-              {remote ? (
-                /^https?:\/\//.test(remote) ? (
-                  <a href={remote} target="_blank" rel="noreferrer noopener" className="hover:text-braise" title={remote}>
-                    {remote.replace(/^https?:\/\//, '')}
-                  </a>
+            <Fact label={t('project.stack')}>{stackOf(project) ?? '—'}</Fact>
+            {git && (
+              <Fact label={t('project.remote')} wide>
+                {remote ? (
+                  /^https?:\/\//.test(remote) ? (
+                    <a href={remote} target="_blank" rel="noreferrer noopener" className="hover:text-braise" title={remote}>
+                      {remote.replace(/^https?:\/\//, '')}
+                    </a>
+                  ) : (
+                    <span title={remote}>{remote}</span>
+                  )
                 ) : (
-                  <span title={remote}>{remote}</span>
-                )
-              ) : (
-                <span className="text-muted">{t('project.noRemote')}</span>
-              )}
-            </Fact>
+                  <span className="text-muted">{t('project.noRemote')}</span>
+                )}
+              </Fact>
+            )}
             <Fact label={t('project.added')}>{format.date(project.created_at)}</Fact>
           </div>
         </Panel>
@@ -130,11 +133,11 @@ export function ProjectPage({
       )}
       {project.state === 'ready' && !project.found && (
         <Rise index={2}>
-          <Panel className="border-attention/40 px-5 py-4 text-attention">{t('project.missing')}</Panel>
+          <Panel className="border-attention/40 px-5 py-4 text-attention">{git ? t('project.missing') : t('project.missingFolder')}</Panel>
         </Rise>
       )}
 
-      {project.state !== 'cloning' && (
+      {project.state !== 'cloning' && git && (
         <Rise index={3}>
           <VersionPanel project={project} server={server} />
         </Rise>
@@ -170,9 +173,11 @@ export function ProjectPage({
         </Rise>
       )}
 
-      <Rise index={10}>
-        <Commits project={project} server={server} />
-      </Rise>
+      {git && (
+        <Rise index={10}>
+          <Commits project={project} server={server} />
+        </Rise>
+      )}
     </div>
   )
 }
