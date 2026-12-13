@@ -6,14 +6,14 @@ This guide installs hinoko on a Linux server (a VPS for instance), puts it behin
 
 - **The hub machine** runs three containers with Docker Compose: Postgres, the hub (web UI, API and agent endpoint on port `8080`) and an agent that watches this machine. They restart on their own after a crash or a reboot.
 - **Every other server** runs only the agent container. The agent opens the connection to the hub (WebSocket), so monitored servers need no inbound port.
-- The hub keeps 8 days of metrics. It applies its database migrations at start, so an update is a rebuild and a restart.
+- The hub keeps 8 days of metrics. It applies its database migrations at start, so an update is a pull of the new images and a restart.
 - Two ways to expose the hub, pick one:
   - **Public HTTPS** (below): the UI and the agents reach the hub through a TLS reverse proxy on port `443`.
   - **VPN only** ([VPN mode](#vpn-mode)): the hub is reachable only through its WireGuard tunnel; only a UDP port is open.
 
 ## Requirements
 
-- A Linux server with Docker Engine and the Compose plugin (`docker compose version`). The first `--build` compiles the hub from source, which takes several minutes on a small server.
+- A Linux server with Docker Engine and the Compose plugin (`docker compose version`). Nothing is compiled on the server: it pulls the release's images (amd64 and arm64) from GitHub's container registry. To build them from source instead, see [Build from source](#build-from-source).
 - For public HTTPS: a domain name pointing to the server (e.g. `hinoko.example.com`).
 - For VPN mode: a kernel with WireGuard (5.6 or later, the case of current distributions).
 
@@ -27,8 +27,6 @@ cd hinoko
 git checkout "$(git tag --list 'v*' --sort=-v:refname | head -n 1)"   # the latest release
 cp .env.example .env
 ```
-
-Until the first release is published, `git checkout dev` instead, and use `#dev` in place of `#vX.Y.Z` in the agent commands below.
 
 Edit `.env`:
 
@@ -44,7 +42,7 @@ Edit `.env`:
 Start the database and the hub, issue the token of this machine's agent, then start everything:
 
 ```sh
-docker compose up -d --build db hub
+docker compose up -d db hub
 docker compose run --rm hub token create local   # prints the token once
 # put it in .env as HINOKO_AGENT_TOKEN, then:
 docker compose up -d
@@ -89,15 +87,14 @@ The CLI does the same on the hub's machine:
 docker compose run --rm hub token create web-02
 ```
 
-On the server to monitor, Docker is enough: build the agent image straight from the repository (no clone needed), from the release the hub runs (`vX.Y.Z`, the tag checked out on the hub; the UI fills it in), then run it with the token. Use `wss://` and your domain with public HTTPS:
+On the server to monitor, Docker is enough, with no clone: run the agent image of the release the hub runs (`vX.Y.Z`, the tag checked out on the hub; the UI fills it in) with the token. Use `wss://` and your domain with public HTTPS:
 
 ```sh
-docker build --target agent -t hinoko-agent https://github.com/pmharquet/hinoko.git#vX.Y.Z
 docker run -d --name hinoko-agent --restart unless-stopped --pid host \
   -v /:/host -e HINOKO_HOST_ROOT=/host \
   -e HINOKO_HUB_URL=wss://hinoko.example.com/api/agent \
   -e HINOKO_AGENT_TOKEN=<token> \
-  hinoko-agent
+  ghcr.io/pmharquet/hinoko-agent:vX.Y.Z
 ```
 
 The server appears in the UI within seconds. `-v /:/host` gives the agent the server's files for [projects](#projects); leave it (and `HINOKO_HOST_ROOT`) out on a server that should only be monitored.
@@ -135,7 +132,7 @@ Each project has an ordered list of **commands**, edited in the **Deployment** s
 - the first command that fails (non-zero exit code, or 30 minutes without finishing) stops the deployment;
 - the output appears live and is kept, with who started it, for the last 20 deployments of the project. One deployment runs at a time per project.
 
-The built-in **hinoko** project deploys by running `docker compose up -d --build` from a temporary container, `hinoko-self-update`, which outlives the hub and agent it recreates: its deployment is marked successful once that container has started, and `docker logs -f hinoko-self-update` on the server follows the rebuild.
+The built-in **hinoko** project deploys with `docker compose pull`, then `docker compose up -d` run from a temporary container, `hinoko-self-update`, which outlives the hub and agent it recreates. The pull and its errors (a missing tag, a package that is not public) show in the deployment's log, and a failed pull stops the deployment before anything restarts; the deployment is marked successful once the temporary container has started, and `docker logs -f hinoko-self-update` on the server follows the restart. The pull also refreshes `postgres:18-alpine` to the latest 18.x, which recreates the database container when a minor version came out. With an install [built from source](#build-from-source), the same commands rebuild the images.
 
 ### Backups
 
@@ -247,7 +244,7 @@ With VPN mode the hub runs a WireGuard interface; servers and your own devices r
 
 1. In `.env`: `HINOKO_VPN_ENDPOINT=hinoko.example.com:51820` (the public address of the UDP port) and, for VPN only, `HINOKO_VPN_ONLY=true`. Keep `HINOKO_PORT=127.0.0.1:8080`. In VPN only, no reverse proxy goes in front of the hub (its connections do not come through the tunnel): skip Caddy, and open `80`/`443` only if this machine's [reverse proxy](#reverse-proxy) serves public project domains.
 2. Every command now takes the VPN compose file too. To save typing, put it in `.env`: `COMPOSE_FILE=docker-compose.yml:docker-compose.vpn.yml`, then plain `docker compose …` uses both files.
-3. Restart with `docker compose up -d --build`. This machine's agent reaches the hub over an internal Docker network, not the tunnel, and the internet (projects, terminal, deployment commands) over a second one, `agent-egress`: re-issue its token with `docker compose run --rm hub token rotate local --no-vpn` and put it in `.env`.
+3. Restart with `docker compose up -d`. This machine's agent reaches the hub over an internal Docker network, not the tunnel, and the internet (projects, terminal, deployment commands) over a second one, `agent-egress`: re-issue its token with `docker compose run --rm hub token rotate local --no-vpn` and put it in `.env`.
 
 ### Getting the WireGuard configs
 
@@ -295,17 +292,31 @@ On the hub machine (with `COMPOSE_FILE` set in VPN mode):
 ```sh
 git fetch --tags
 git checkout "$(git tag --list 'v*' --sort=-v:refname | head -n 1)"   # the latest release
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 docker compose logs --tail 20 hub   # "hub listening"
 ```
 
-Migrations run at start. Then update the agents on the other servers by rebuilding their image from the same release and recreating the container with the same settings:
+Migrations run at start. Then update the agents on the other servers by recreating the container with the image of the same release and the same settings:
 
 ```sh
-docker build --target agent -t hinoko-agent https://github.com/pmharquet/hinoko.git#vX.Y.Z
 docker rm -f hinoko-agent
-docker run -d --name hinoko-agent ...   # same command as when adding the server
+docker run -d --name hinoko-agent ... ghcr.io/pmharquet/hinoko-agent:vX.Y.Z   # same command as when adding the server, with the new tag
 ```
+
+The hub's own update (the **hinoko** project's deployment, or the commands above) does the same for the hub, the database and the agent of its machine.
+
+## Build from source
+
+For a fork or a branch, build the images instead of pulling the release's: add `docker-compose.build.yml` last to the compose files, and list them in `.env` so that every `docker compose` command, hinoko's own update included, uses them:
+
+```sh
+COMPOSE_FILE=docker-compose.yml:docker-compose.build.yml
+# VPN mode: docker-compose.yml:docker-compose.vpn.yml:docker-compose.build.yml
+# and, to build the VPN hub image: HINOKO_HUB_TARGET=hub-vpn
+```
+
+The first `docker compose up -d` compiles the hub and the agent, which takes several minutes on a small server. These images are named `hinoko-hub` and `hinoko-agent` locally, and `docker compose pull` skips them; every `up` builds them again (from cache when nothing changed). Other servers' agents can be built with `docker build --target agent -t hinoko-agent <repository>#<ref>` and started with `hinoko-agent` as the image.
 
 ## Back up and restore
 
@@ -325,7 +336,7 @@ To move to a new machine: install as above with the same `POSTGRES_PASSWORD`, st
 
 ## Troubleshooting
 
-- **The hub restarts in a loop**: `docker compose logs hub`. "migration … was previously applied but is missing" means the running image is older than the database: rebuild it with `docker compose up -d --build`.
+- **The hub restarts in a loop**: `docker compose logs hub`. "migration … was previously applied but is missing" means the running image is older than the database: pull the release that matches the database (`docker compose pull`, then `docker compose up -d`), or rebuild it if you build from source.
 - **An agent does not show up**: `docker logs hinoko-agent` on that server. A rejected token means it was revoked or rotated; "cannot reach hub" means a wrong `HINOKO_HUB_URL` or, in VPN mode, a tunnel that is down (`wg show hinoko`).
 - **"The agent isn't allowed to read this folder" or no folders in the file browser**: the agent runs without the host's files. Recreate its container with `-v /:/host -e HINOKO_HOST_ROOT=/host` (see [Add a server](#add-a-server)).
 - **"Docker isn't available" on a server's containers**: the agent cannot reach the Docker socket. Check that Docker runs there and that the agent has the server's root (`-v /:/host -e HINOKO_HOST_ROOT=/host`), or set `HINOKO_DOCKER_SOCKET` to the socket's path inside the agent's container.
