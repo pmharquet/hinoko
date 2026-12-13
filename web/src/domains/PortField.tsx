@@ -3,17 +3,21 @@ import { useTranslation } from 'react-i18next'
 import { parsePort, type PublishedPort } from '../lib/domains'
 import { CHIP, FIELD } from '../lib/styles'
 
-/** A server port, typed or picked among those the project's containers publish. */
+/** A port, typed or picked among suggestions: by default those the project's containers publish on the server. */
 export function PortField({
   value,
   onChange,
   suggestions,
+  suggested,
   label,
   note,
 }: {
   value: string
   onChange: (value: string) => void
+  /** Without containers, a chip shows the port alone. */
   suggestions: PublishedPort[]
+  /** Introduces the suggestions. */
+  suggested?: string
   label: string
   /** Shown under the field. */
   note?: string
@@ -47,7 +51,7 @@ export function PortField({
       )}
       {suggestions.length > 0 && (
         <div className="flex flex-wrap items-center gap-[6px] text-[11px]">
-          <span className="text-muted">{t('domainPort.suggested')}</span>
+          <span className="text-muted">{suggested ?? t('domainPort.suggested')}</span>
           {suggestions.map((s) => {
             const picked = value.trim() === String(s.port)
             const containers = s.containers.join(', ')
@@ -57,10 +61,10 @@ export function PortField({
                 type="button"
                 className={`${CHIP} max-w-[220px] truncate font-mono`}
                 aria-pressed={picked}
-                title={containers}
+                title={containers || undefined}
                 onClick={() => onChange(String(s.port))}
               >
-                {t('domainPort.suggestion', { port: s.port, containers })}
+                {containers ? t('domainPort.suggestion', { port: s.port, containers }) : s.port}
               </button>
             )
           })}

@@ -67,6 +67,7 @@ The agent maintains this list itself; it does not wait to be asked.
 - Create an issue for every bug the user reports, even when you fix it right away, and link it from the PR. Why: the user asked for it after a fix shipped without one. (#27)
 - Remove temporary worktrees as soon as their branch is pushed. Why: the user tests branches in the main checkout, and a branch held by a worktree cannot be checked out there.
 - Open every PR against `dev` with `Closes #N` for each issue it solves: never base a PR on another working branch, and when work is split into several PRs, split the issue too instead of writing `Part of #N`. Why: such a PR closes no issue and its branch is linked to none. (#96)
+- Keep temporary files (scripts, PR bodies, captures) in a folder of the temp directory named after the task (e.g. `i110/`), never under a generic name at its top. Why: parallel agents share that directory, and one replaced another's `loc.py` locale script with its own, which would have written its keys into the wrong branch. (#110)
 
 ## Translations
 

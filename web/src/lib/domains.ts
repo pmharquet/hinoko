@@ -1,4 +1,4 @@
-import type { ContainerInfo, DomainStatus, DomainSummary } from '../api/types'
+import type { ContainerInfo, DomainContainer, DomainPort, DomainStatus, DomainSummary } from '../api/types'
 import type { Tone } from './tones'
 
 const TONE: Record<DomainStatus, Tone> = {
@@ -49,3 +49,62 @@ export function publishedPorts(containers: ContainerInfo[] | undefined): Publish
   }
   return [...ports].map(([port, containers]) => ({ port, containers })).sort((a, b) => a.port - b.port)
 }
+
+/** A Compose service name typed by the user, as the hub accepts it: a letter or digit, then letters, digits, `.`, `_` or `-`. */
+export const isServiceName = (text: string) => /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(text)
+
+/** A Compose service of a project, and the TCP ports its containers expose. */
+export interface ProjectService {
+  service: string
+  ports: number[]
+}
+
+/** The Compose services of the project's containers by name, each with the TCP ports it exposes, lowest first. */
+export function projectServices(containers: ContainerInfo[] | undefined): ProjectService[] {
+  const services = new Map<string, Set<number>>()
+  for (const c of containers ?? []) {
+    if (!c.compose_service) continue
+    const ports = services.get(c.compose_service) ?? new Set<number>()
+    for (const p of c.ports) if (p.protocol === 'tcp') ports.add(p.private)
+    services.set(c.compose_service, ports)
+  }
+  return [...services]
+    .map(([service, ports]) => ({ service, ports: [...ports].sort((a, b) => a - b) }))
+    .sort((a, b) => a.service.localeCompare(b.service))
+}
+
+/** Where a domain leads, as typed: a port of the server, or a service of the project and a port of its container. */
+export interface TargetDraft {
+  mode: 'port' | 'container'
+  port: string
+  service: string
+  containerPort: string
+}
+
+/** The draft of what a domain leads to now; a port of the server when nothing yet. */
+export function draftOf(target?: { port: number | null; container?: DomainContainer | null }): TargetDraft {
+  const container = target?.container
+  return {
+    mode: container ? 'container' : 'port',
+    port: target?.port == null ? '' : String(target.port),
+    service: container?.service ?? '',
+    containerPort: container ? String(container.port) : '',
+  }
+}
+
+/** The target a draft sends (neither port nor container when it is empty); null while it is incomplete or invalid. */
+export function parseTarget(draft: TargetDraft): DomainPort | null {
+  if (draft.mode === 'port') {
+    const port = parsePort(draft.port)
+    return Number.isNaN(port) ? null : { port, container: null }
+  }
+  const service = draft.service.trim()
+  const port = parsePort(draft.containerPort)
+  if (!service && port === null) return { port: null, container: null }
+  if (!isServiceName(service) || port === null || Number.isNaN(port)) return null
+  return { port: null, container: { service, port } }
+}
+
+/** Whether two targets lead to the same place. */
+export const sameTarget = (a: DomainPort, b: DomainPort) =>
+  a.port === b.port && a.container?.service === b.container?.service && a.container?.port === b.container?.port

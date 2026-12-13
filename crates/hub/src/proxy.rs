@@ -18,6 +18,12 @@
 //! (`ProxyRoute::gate`, see `gate`), only by an agent that has it. In
 //! tunnel-only mode they are closed, but for the visitors the hub relays
 //! from its tunnel (`vpn::relay`), with certificates of its own authority.
+//!
+//! A domain may lead to a container of its project instead (a Compose
+//! service, `ProxyRoute::container`): the agent finds the container from the
+//! project's folder and sends the requests to its address. An agent that
+//! does not say it can (`AgentHello::containers`) gets no such route: those
+//! domains are `ProxyPublication::AgentOutdated`.
 
 use std::{
     collections::HashMap,
@@ -31,9 +37,10 @@ use axum::{
     routing::{get, put},
 };
 use hinoko_protocol::{
-    ActivityKind, AgentReply, AgentRequest, DomainOverlap, DomainProblem, LiveEvent, OverlapKind,
-    PortHolder, ProxyAccessLogSetting, ProxyConfig, ProxyDomain, ProxyError, ProxyOverview,
-    ProxyPublication, ProxyRoute, ProxySetting, ProxyState, ProxyStatus, ProxyTunnel, RouteGate,
+    ActivityKind, AgentReply, AgentRequest, DomainContainer, DomainOverlap, DomainProblem,
+    LiveEvent, OverlapKind, PortHolder, ProxyAccessLogSetting, ProxyConfig, ProxyDomain,
+    ProxyError, ProxyOverview, ProxyPublication, ProxyRoute, ProxySetting, ProxyState, ProxyStatus,
+    ProxyTunnel, RouteContainer, RouteGate,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -150,6 +157,70 @@ pub fn publication(
     }
 }
 
+/// Like `publication`, for a domain that may lead to a container instead: a
+/// container's ports are its own, nothing to share.
+pub fn target_publication(
+    port: Option<u16>,
+    container: Option<&DomainContainer>,
+    overlaps: &[DomainOverlap],
+    problems: &[DomainProblem],
+) -> ProxyPublication {
+    match container {
+        Some(_) => ProxyPublication::Published,
+        None => publication(port, overlaps, problems),
+    }
+}
+
+/// Leaves out the domains that lead to a container when the server's
+/// connected agent cannot route to one.
+fn outdated(mut domains: Vec<ProxyDomain>, connected: bool, can: Capabilities) -> Vec<ProxyDomain> {
+    if connected && !can.containers {
+        for d in domains.iter_mut().filter(|d| d.container.is_some()) {
+            d.publication = ProxyPublication::AgentOutdated;
+        }
+    }
+    domains
+}
+
+/// Where the containers of a project are: its folder, and for the built-in
+/// project hinoko's own Compose project (Compose may have run elsewhere).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Folder {
+    path: String,
+    compose_project: Option<String>,
+}
+
+/// The folders of the server's projects, by project, when a domain there
+/// leads to a container.
+async fn folders(
+    state: &AppState,
+    server_id: Uuid,
+    overview: &ProxyOverview,
+) -> sqlx::Result<HashMap<Uuid, Folder>> {
+    if overview.domains.iter().all(|d| d.container.is_none()) {
+        return Ok(HashMap::new());
+    }
+    let rows: Vec<(Uuid, String, bool)> =
+        sqlx::query_as("SELECT id, path, builtin FROM projects WHERE server_id = $1")
+            .bind(server_id)
+            .fetch_all(&state.db)
+            .await?;
+    let own = state.own_compose(server_id);
+    Ok(rows
+        .into_iter()
+        .map(|(id, path, builtin)| {
+            let compose_project = own.clone().filter(|_| builtin);
+            (
+                id,
+                Folder {
+                    path,
+                    compose_project,
+                },
+            )
+        })
+        .collect())
+}
+
 /// The server's domains in the order the proxy sees them: those it serves
 /// first, exact names before wildcards, each by name; then the others by name.
 fn ordered(mut domains: Vec<ProxyDomain>) -> Vec<ProxyDomain> {
@@ -170,8 +241,13 @@ fn ordered(mut domains: Vec<ProxyDomain>) -> Vec<ProxyDomain> {
 
 /// The routes of the published domains among `ordered` ones, in their order.
 /// A protected domain goes through the gate; it is left out when the agent
-/// does not have it.
-fn routes(ordered: &[ProxyDomain], gates: &RouteGates) -> Vec<ProxyRoute> {
+/// does not have it. One leading to a container names it in its project's
+/// folder, out of `folders`.
+fn routes(
+    ordered: &[ProxyDomain],
+    gates: &RouteGates,
+    folders: &HashMap<Uuid, Folder>,
+) -> Vec<ProxyRoute> {
     ordered
         .iter()
         .filter(|d| d.publication == ProxyPublication::Published)
@@ -192,10 +268,23 @@ fn routes(ordered: &[ProxyDomain], gates: &RouteGates) -> Vec<ProxyRoute> {
                 closed: gates.closed,
                 tunnel,
             });
+            let (port, container) = match &d.container {
+                Some(c) => {
+                    let folder = folders.get(&d.project_id)?;
+                    let container = RouteContainer {
+                        working_dir: folder.path.clone(),
+                        compose_project: folder.compose_project.clone(),
+                        service: c.service.clone(),
+                    };
+                    (c.port, Some(container))
+                }
+                None => (d.port?, None),
+            };
             Some(ProxyRoute {
                 hostname: d.hostname.clone(),
-                port: d.port?,
+                port,
                 gate,
+                container,
                 headers: d.headers.clone(),
             })
         })
@@ -205,11 +294,15 @@ fn routes(ordered: &[ProxyDomain], gates: &RouteGates) -> Vec<ProxyRoute> {
 /// What the agent should make of the proxy, from the server's overview; the
 /// certificates of the names served inside the tunnel come later
 /// (`tunnel_names`).
-fn desired(overview: &ProxyOverview, gates: &RouteGates) -> ProxyConfig {
+fn desired(
+    overview: &ProxyOverview,
+    gates: &RouteGates,
+    folders: &HashMap<Uuid, Folder>,
+) -> ProxyConfig {
     if !overview.enabled {
         return ProxyConfig::default();
     }
-    let routes = routes(&overview.domains, gates);
+    let routes = routes(&overview.domains, gates, folders);
     let gated = routes.iter().any(|r| r.gate.is_some());
     let relayed = routes
         .iter()
@@ -299,6 +392,8 @@ pub struct Capabilities {
     pub headers: bool,
     /// It runs on the hub's own machine.
     pub local: bool,
+    /// Routes to containers (`AgentHello::containers`).
+    pub containers: bool,
     /// The access log (`AgentHello::access_log`).
     pub access_log: bool,
 }
@@ -382,7 +477,14 @@ pub async fn overview(state: &AppState, server_id: Uuid) -> sqlx::Result<Option<
     let Some((enabled, access_log)) = enabled(&state.db, server_id).await? else {
         return Ok(None);
     };
-    let domains = ordered(domains::of_server(&state.db, server_id).await?);
+    let connected = state.agent(server_id).is_some();
+    let can = state.proxies.capabilities(server_id);
+    let domains = outdated(
+        domains::of_server(&state.db, server_id).await?,
+        connected,
+        can,
+    );
+    let domains = ordered(domains);
     let (status, applying) = state.proxies.runtime(server_id);
     let headers_unsupported =
         state.agent(server_id).is_some() && !state.proxies.capabilities(server_id).headers;
@@ -423,7 +525,14 @@ pub async fn sync(state: &AppState, server_id: Uuid, force: bool) -> Option<Prox
             return None;
         }
     };
-    let mut config = desired(&overview, &gates);
+    let folders = match folders(state, server_id, &overview).await {
+        Ok(folders) => folders,
+        Err(err) => {
+            tracing::warn!(%err, %server_id, "cannot find the folders of the proxy's containers");
+            return None;
+        }
+    };
+    let mut config = desired(&overview, &gates, &folders);
     if overview.headers_unsupported {
         // Served without them: what is sent is what the agent applies.
         for route in &mut config.routes {
@@ -496,6 +605,12 @@ pub async fn reported(state: &AppState, server_id: Uuid, seq: u64, status: Proxy
         journal(state, server_id, &status).await;
     }
     publish(state, server_id).await;
+}
+
+/// The server's agent said hello and is about to be attached: what it can do
+/// is known before any route is worked out for it.
+pub fn announced(state: &AppState, server_id: Uuid, can: Capabilities) {
+    state.proxies.set_capabilities(server_id, Some(can));
 }
 
 /// The server's agent connected: it knows nothing of what the previous
@@ -662,12 +777,23 @@ mod tests {
     use super::*;
     use crate::projects::tests::server;
 
+    /// The routes of domains that lead to ports of the server.
+    fn routes(ordered: &[ProxyDomain], gates: &RouteGates) -> Vec<ProxyRoute> {
+        super::routes(ordered, gates, &HashMap::new())
+    }
+
+    /// What the agent should make of a proxy without routes to containers.
+    fn desired(overview: &ProxyOverview, gates: &RouteGates) -> ProxyConfig {
+        super::desired(overview, gates, &HashMap::new())
+    }
+
     fn domain(hostname: &str, port: Option<u16>, publication: ProxyPublication) -> ProxyDomain {
         ProxyDomain {
             domain_id: Uuid::new_v4(),
             project_id: Uuid::from_u128(7),
             hostname: hostname.into(),
             port,
+            container: None,
             publication,
             protected: false,
             headers: Vec::new(),
@@ -681,6 +807,7 @@ mod tests {
             hostname: "other.example.com".into(),
             project_id: Uuid::new_v4(),
             port: Some(8080),
+            container: None,
         }
     }
 
@@ -753,6 +880,7 @@ mod tests {
             hostname: hostname.into(),
             port,
             gate: None,
+            container: None,
             headers: Vec::new(),
         };
         assert_eq!(
@@ -922,6 +1050,7 @@ mod tests {
             state: ProxyState::Running,
             error,
             image: None,
+            containers: Vec::new(),
         };
         assert!(failure_of(&running(None)).is_none());
         assert!(failure_of(&running(Some(ProxyError::NoDocker))).is_some());
@@ -929,6 +1058,7 @@ mod tests {
             state: ProxyState::Stopped,
             error: Some(ProxyError::NoDocker),
             image: None,
+            containers: Vec::new(),
         };
         assert!(failure_of(&stopped).is_none(), "disabled: nothing to tell");
     }
@@ -941,6 +1071,7 @@ mod tests {
             state,
             error: None,
             image: None,
+            containers: Vec::new(),
         };
         assert!(proxies.report(id, 2, status(ProxyState::Running)));
         assert!(
@@ -1073,6 +1204,7 @@ mod tests {
             state: ProxyState::Stopped,
             error: None,
             image: None,
+            containers: Vec::new(),
         };
         link.resolve(
             first,
@@ -1102,6 +1234,7 @@ mod tests {
             state: ProxyState::Running,
             error: None,
             image: Some("caddy:2".into()),
+            containers: Vec::new(),
         };
         link.resolve(
             id,
@@ -1251,6 +1384,7 @@ mod tests {
                 }],
             }),
             image: None,
+            containers: Vec::new(),
         };
         // Disabled: a failure is nobody's business.
         reported(&state, server_id, 1, failed(80)).await;
@@ -1266,6 +1400,7 @@ mod tests {
             state: ProxyState::Running,
             error: None,
             image: None,
+            containers: Vec::new(),
         };
         reported(&state, server_id, 5, running).await;
         reported(&state, server_id, 6, failed(443)).await;
@@ -1535,8 +1670,215 @@ mod tests {
             state: ProxyState::Running,
             error: None,
             image: None,
+            containers: Vec::new(),
         };
         answered(&state, id, &old, Ok(AgentReply::Proxy { seq: 9, status })).await;
         assert_eq!(state.proxies.runtime(id), (None, true));
+    }
+
+    fn to_container(hostname: &str, project_id: Uuid, service: &str, port: u16) -> ProxyDomain {
+        ProxyDomain {
+            project_id,
+            container: Some(DomainContainer {
+                service: service.into(),
+                port,
+            }),
+            ..domain(hostname, None, ProxyPublication::Published)
+        }
+    }
+
+    #[test]
+    fn a_container_is_published_unless_the_agent_cannot_route_to_it() {
+        let web = DomainContainer {
+            service: "web".into(),
+            port: 80,
+        };
+        let shared = [overlap(OverlapKind::PortShared)];
+        let problems = [DomainProblem::PortOtherProject];
+        assert_eq!(
+            target_publication(None, Some(&web), &shared, &problems),
+            ProxyPublication::Published
+        );
+        assert_eq!(
+            target_publication(Some(8080), None, &shared, &[]),
+            ProxyPublication::PortShared
+        );
+        assert_eq!(
+            target_publication(None, None, &[], &[]),
+            ProxyPublication::NoPort
+        );
+
+        let all = vec![
+            to_container("app.example.com", Uuid::from_u128(7), "web", 80),
+            domain("port.example.com", Some(3000), ProxyPublication::Published),
+        ];
+        let can = Capabilities {
+            containers: true,
+            ..Capabilities::default()
+        };
+        assert_eq!(outdated(all.clone(), true, can), all);
+        // No agent: what it can do is unknown, nothing is sent anyway.
+        assert_eq!(outdated(all.clone(), false, Capabilities::default()), all);
+        let marked = outdated(all, true, Capabilities::default());
+        assert_eq!(
+            marked.iter().map(|d| d.publication).collect::<Vec<_>>(),
+            [ProxyPublication::AgentOutdated, ProxyPublication::Published]
+        );
+    }
+
+    #[test]
+    fn routes_to_containers_name_their_projects_folder() {
+        let (app, own, gone) = (Uuid::from_u128(7), Uuid::from_u128(8), Uuid::from_u128(9));
+        let folders = HashMap::from([
+            (
+                app,
+                Folder {
+                    path: "/srv/app".into(),
+                    compose_project: None,
+                },
+            ),
+            (
+                own,
+                Folder {
+                    path: "/opt/hinoko".into(),
+                    compose_project: Some("hinoko".into()),
+                },
+            ),
+        ]);
+        let all = ordered(vec![
+            to_container("app.example.com", app, "web", 80),
+            to_container("*.example.com", app, "web", 80),
+            to_container("hub.example.com", own, "hub", 8080),
+            // Its project went meanwhile.
+            to_container("gone.example.com", gone, "web", 80),
+            domain("port.example.com", Some(3000), ProxyPublication::Published),
+            ProxyDomain {
+                publication: ProxyPublication::AgentOutdated,
+                ..to_container("old.example.com", app, "web", 80)
+            },
+        ]);
+        let in_folder = |dir: &str, compose_project: Option<&str>, service: &str| {
+            Some(RouteContainer {
+                working_dir: dir.into(),
+                compose_project: compose_project.map(Into::into),
+                service: service.into(),
+            })
+        };
+        let route = |hostname: &str, port, container| ProxyRoute {
+            hostname: hostname.into(),
+            port,
+            gate: None,
+            container,
+            headers: Vec::new(),
+        };
+        assert_eq!(
+            super::routes(&all, &RouteGates::default(), &folders),
+            [
+                route("app.example.com", 80, in_folder("/srv/app", None, "web")),
+                route(
+                    "hub.example.com",
+                    8080,
+                    in_folder("/opt/hinoko", Some("hinoko"), "hub")
+                ),
+                route("port.example.com", 3000, None),
+                route("*.example.com", 80, in_folder("/srv/app", None, "web")),
+            ]
+        );
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn only_an_agent_that_can_gets_routes_to_containers(db: PgPool) {
+        let server_id = server(&db).await;
+        let project_id = project_with(
+            &db,
+            server_id,
+            "/srv/app",
+            &[("port.example.com", Some(3000))],
+        )
+        .await;
+        sqlx::query(
+            "INSERT INTO domains (id, project_id, hostname, container_service, container_port)
+             VALUES ($1, $2, 'app.example.com', 'web', 80)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(project_id)
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE servers SET proxy_enabled = true WHERE id = $1")
+            .bind(server_id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let state = AppState::new(db.clone(), false);
+        let hostnames = |config: &ProxyConfig| {
+            config
+                .routes
+                .iter()
+                .map(|r| (r.hostname.clone(), r.container.clone()))
+                .collect::<Vec<_>>()
+        };
+
+        // Before 0.3.0: the domain is left out, and says why.
+        let (tx, mut agent) = mpsc::unbounded_channel();
+        announced(&state, server_id, Capabilities::default());
+        state.attach_agent(server_id, Arc::new(AgentLink::new(tx)));
+        connected(&state, server_id, Capabilities::default()).await;
+        let (_, config) = next_config(&mut agent).unwrap();
+        assert_eq!(hostnames(&config), [("port.example.com".into(), None)]);
+        let publication = |overview: &ProxyOverview, hostname: &str| {
+            overview
+                .domains
+                .iter()
+                .find(|d| d.hostname == hostname)
+                .map(|d| d.publication)
+        };
+        let overview = overview_of(&state, server_id).await;
+        assert_eq!(
+            publication(&overview, "app.example.com"),
+            Some(ProxyPublication::AgentOutdated)
+        );
+
+        // A newer agent, of hinoko's own install: its Compose project too.
+        sqlx::query("UPDATE projects SET builtin = true WHERE id = $1")
+            .bind(project_id)
+            .execute(&db)
+            .await
+            .unwrap();
+        state.set_own_compose(server_id, Some("hinoko".into()));
+        let can = Capabilities {
+            containers: true,
+            ..Capabilities::default()
+        };
+        let (tx, mut agent) = mpsc::unbounded_channel();
+        announced(&state, server_id, can);
+        state.attach_agent(server_id, Arc::new(AgentLink::new(tx)));
+        connected(&state, server_id, can).await;
+        let (_, config) = next_config(&mut agent).unwrap();
+        let web = RouteContainer {
+            working_dir: "/srv/app".into(),
+            compose_project: Some("hinoko".into()),
+            service: "web".into(),
+        };
+        assert_eq!(
+            hostnames(&config),
+            [
+                ("app.example.com".into(), Some(web)),
+                ("port.example.com".into(), None),
+            ]
+        );
+        assert_eq!(config.routes[0].port, 80);
+        let overview = overview_of(&state, server_id).await;
+        assert_eq!(
+            publication(&overview, "app.example.com"),
+            Some(ProxyPublication::Published)
+        );
+        // Offline: what the next agent can do is unknown.
+        disconnected(&state, server_id).await;
+        assert_eq!(
+            state.proxies.capabilities(server_id),
+            Capabilities::default()
+        );
     }
 }

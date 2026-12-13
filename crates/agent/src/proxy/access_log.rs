@@ -78,6 +78,7 @@ mod tests {
             hostname: hostname.into(),
             port: 8080,
             gate,
+            container: None,
             headers: Vec::new(),
         }
     }
@@ -91,7 +92,7 @@ mod tests {
     }
 
     fn logged(routes: &[ProxyRoute], tunnel: Option<&ProxyTunnel>) -> Value {
-        let mut caddy = caddy_config(routes, tunnel, &PORTS);
+        let mut caddy = caddy_config(routes, tunnel, &PORTS, &Default::default());
         apply(&mut caddy, routes, tunnel);
         caddy
     }
@@ -130,7 +131,7 @@ mod tests {
     #[test]
     fn logs_nothing_unless_asked() {
         let routes = [route("app.example.com", None)];
-        let caddy = caddy_config(&routes, None, &PORTS);
+        let caddy = caddy_config(&routes, None, &PORTS, &Default::default());
         assert!(caddy.get("logging").is_none());
         assert!(
             caddy["apps"]["http"]["servers"]["https"]
@@ -138,7 +139,7 @@ mod tests {
                 .is_none()
         );
         // Nothing routed, nothing to log.
-        let mut empty = caddy_config(&[], None, &PORTS);
+        let mut empty = caddy_config(&[], None, &PORTS, &Default::default());
         let before = empty.clone();
         apply(&mut empty, &[], None);
         assert_eq!(empty, before);

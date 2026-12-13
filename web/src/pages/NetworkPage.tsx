@@ -54,7 +54,11 @@ export function NetworkPage() {
                       <StatusPill tone={domainTone(d.status)} flame>
                         {t(`domainStatus.${d.status}`)}
                       </StatusPill>
-                      {d.port !== null && <span className="font-mono text-[11px] text-muted">{t('domainPort.value', { port: d.port })}</span>}
+                      {d.container ? (
+                        <span className="font-mono text-[11px] text-muted">{t('domainTarget.value', { service: d.container.service, port: d.container.port })}</span>
+                      ) : (
+                        d.port !== null && <span className="font-mono text-[11px] text-muted">{t('domainPort.value', { port: d.port })}</span>
+                      )}
                       <span className="flex-1" />
                       {project && (
                         <Link to="/projets/$projectId" params={{ projectId: project.id }} className="truncate text-[11.5px] text-muted hover:text-braise">

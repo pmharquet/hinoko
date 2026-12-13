@@ -65,6 +65,7 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
         };
     let (outgoing_tx, mut outgoing) = mpsc::unbounded_channel::<HubMessage>();
     let link = Arc::new(AgentLink::new(outgoing_tx));
+    proxy::announced(&state, server_id, can);
     state.attach_agent(server_id, link.clone());
     state.set_online(server_id, true);
     state.set_own_compose(server_id, compose_project);
@@ -223,6 +224,7 @@ async fn wait_hello(
                 folders: hello.folders,
                 headers: hello.headers,
                 local,
+                containers: hello.containers,
                 access_log: hello.access_log,
             };
             Ok((server_id, install_dir, compose_project, can))

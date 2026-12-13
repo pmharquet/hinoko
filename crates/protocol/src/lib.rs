@@ -61,6 +61,11 @@ pub struct AgentHello {
     /// (`RouteGate::tunnel`): an older one keeps them closed.
     #[serde(default)]
     pub tunnel: bool,
+    /// The agent routes domains to containers (`ProxyRoute::container`): a
+    /// hub sends such routes only to an agent that says so, since an older
+    /// one would send them to a port of the server.
+    #[serde(default)]
+    pub containers: bool,
     /// The agent reports projects that are plain folders, without git
     /// (`ProjectReport::folder`), and answers `AgentRequest::InspectFolder`:
     /// a hub sends that only to an agent that says so.
@@ -1299,10 +1304,12 @@ pub enum LiveEvent {
 /// - `ProjectTrackChanged`: `track` (`branch` or the release pattern);
 /// - containers: `container` (names, comma-separated, when a whole project is
 ///   restarted); `ContainerAutoRestarted` adds `count`, the restarts it tells of;
-/// - domain kinds: `domain` (the host name); `DomainAdded` adds `port` when
-///   it has one, `DomainPortChanged` `from` and `to` (each absent for none),
-///   `DomainHeadersChanged` `headers`, the names of the response headers set
-///   (comma-separated, absent for none; never their values).
+/// - domain kinds: `domain` (the host name); `DomainAdded` adds `port` or
+///   `container` (`service:port`) when it leads to one, `DomainPortChanged`
+///   `from` and `to` (ports), or `from_container` and `to_container` (each
+///   absent for none), `DomainHeadersChanged` `headers`, the names of the
+///   response headers set (comma-separated, absent for none; never their
+///   values).
 /// - backups: `size` in bytes on success, `trigger` (`manual` or `scheduled`),
 ///   `error` on failure.
 /// - `ProxyFailed`: `error`, the kind of `ProxyError`, and `message`, what
@@ -1787,13 +1794,32 @@ pub struct NewDomains {
     /// The port of the project's server they all lead to.
     #[serde(default)]
     pub port: Option<u16>,
+    /// Or the container of the project they all lead to.
+    #[serde(default)]
+    pub container: Option<DomainContainer>,
 }
 
-/// Body of `PUT /api/domains/{id}/port`; none to clear it.
+/// Body of `PUT /api/domains/{id}/port`: the port of the server or the
+/// container the domain leads to; neither to clear it.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct DomainPort {
     pub port: Option<u16>,
+    #[serde(default)]
+    pub container: Option<DomainContainer>,
+}
+
+/// A container of a domain's project and the port it listens on inside it:
+/// where the domain leads instead of a port of the server, with no port
+/// published on the server.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DomainContainer {
+    /// Its Compose service (`com.docker.compose.service`): the container may
+    /// be recreated, the service stays.
+    pub service: String,
+    /// The port inside the container.
+    pub port: u16,
 }
 
 /// A response header a domain sets on its app's answers, replacing the app's
@@ -1866,6 +1892,9 @@ pub struct DomainSummary {
     pub primary: bool,
     /// The port of the project's server it leads to: the entry point it is for.
     pub port: Option<u16>,
+    /// Or the container of the project it leads to.
+    #[serde(default)]
+    pub container: Option<DomainContainer>,
     pub created_at: DateTime<Utc>,
     pub status: DomainStatus,
     /// What is wrong, when `status` is not ok.
@@ -1894,6 +1923,8 @@ pub struct DomainOverlap {
     pub hostname: String,
     pub project_id: Uuid,
     pub port: Option<u16>,
+    #[serde(default)]
+    pub container: Option<DomainContainer>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -2056,9 +2087,9 @@ pub struct CertificateInfo {
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub enum ProxyPublication {
-    /// A route leads it to its port on the server.
+    /// A route leads it to its port on the server, or to its container.
     Published,
-    /// It has no port to lead to.
+    /// It leads to no port and no container.
     NoPort,
     /// Its port is 80 or 443, the proxy's own.
     ProxyPort,
@@ -2068,10 +2099,14 @@ pub enum ProxyPublication {
     /// A container of another project publishes its port
     /// (`DomainProblem::PortOtherProject`).
     PortOtherProject,
+    /// It leads to a container, which the connected agent is too old to
+    /// route to: left out until the agent is updated.
+    AgentOutdated,
 }
 
 /// A route of a server's reverse proxy: requests for `hostname` go to the
-/// server's own `port`, on `127.0.0.1`.
+/// server's own `port`, on `127.0.0.1`; or, with `container`, to that port
+/// of the container, at its address.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct ProxyRoute {
@@ -2083,10 +2118,28 @@ pub struct ProxyRoute {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub gate: Option<RouteGate>,
+    /// The container the agent looks up and sends the requests to; none: a
+    /// port of the server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub container: Option<RouteContainer>,
     /// Headers set on the app's responses, replacing its own; an agent without
     /// `AgentHello::headers` is sent none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub headers: Vec<ResponseHeader>,
+}
+
+/// The container of a route: the one Compose started for `service` from the
+/// project's folder (`working_dir`), or, for the built-in project, in
+/// hinoko's own Compose project (`compose_project`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct RouteContainer {
+    pub working_dir: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub compose_project: Option<String>,
+    pub service: String,
 }
 
 /// The sign-in gate in front of a route (see `ProjectGate`).
@@ -2169,6 +2222,41 @@ pub struct ProxyStatus {
     pub error: Option<ProxyError>,
     /// The image `hinoko-proxy` runs, when it exists (`caddy:2.11.9`).
     pub image: Option<String>,
+    /// Where the routes to a container lead, one per name, once loaded.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub containers: Vec<ContainerRoute>,
+}
+
+/// Where the proxy sends the requests of a route to a container.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ContainerRoute {
+    pub hostname: String,
+    pub reach: ContainerReach,
+}
+
+/// Whether the proxy reaches the container of a route, or why it answers
+/// `502` instead.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum ContainerReach {
+    /// At `address` (IPv4, else IPv6) on its bridge network `network`.
+    Reached {
+        container: String,
+        network: String,
+        address: String,
+    },
+    /// No container of the project runs that service, stopped or not.
+    Missing,
+    /// Its container does not run.
+    Stopped { container: String },
+    /// Its container is only on networks the server cannot reach (internal,
+    /// `host`, `none`, another driver than `bridge`): these.
+    Unreachable {
+        container: String,
+        networks: Vec<String>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -2226,6 +2314,8 @@ pub struct ProxyDomain {
     pub project_id: Uuid,
     pub hostname: String,
     pub port: Option<u16>,
+    #[serde(default)]
+    pub container: Option<DomainContainer>,
     pub publication: ProxyPublication,
     /// Its project asks for a hinoko sign-in (`ProjectGate`).
     pub protected: bool,
@@ -2636,6 +2726,7 @@ mod tests {
             hostname: "a.example.com".into(),
             port: 8080,
             gate: None,
+            container: None,
             headers: Vec::new(),
         };
         assert!(!serde_json::to_string(&route).unwrap().contains("headers"));
@@ -2731,6 +2822,7 @@ mod tests {
                         hostname: "*.example.com".into(),
                         port: 8080,
                         gate: None,
+                        container: None,
                         headers: Vec::new(),
                     }],
                     gate_url: None,
@@ -2754,6 +2846,7 @@ mod tests {
                 }],
             }),
             image: None,
+            containers: Vec::new(),
         };
         let json = serde_json_like(&AgentMessage::ProxyStatus { seq: 2, status });
         assert_eq!(
@@ -2790,6 +2883,7 @@ mod tests {
                 closed: false,
                 tunnel: false,
             }),
+            container: None,
             headers: Vec::new(),
         };
         assert_eq!(
@@ -2837,6 +2931,76 @@ mod tests {
                 answer: GateAnswer::Allowed { .. }
             }
         ));
+    }
+
+    #[test]
+    fn container_routes_and_their_reach_travel_only_when_there_are_some() {
+        let route = ProxyRoute {
+            hostname: "app.example.com".into(),
+            port: 8080,
+            gate: None,
+            container: Some(RouteContainer {
+                working_dir: "/srv/app".into(),
+                compose_project: None,
+                service: "web".into(),
+            }),
+            headers: Vec::new(),
+        };
+        assert_eq!(
+            serde_json_like(&route),
+            r#"{"hostname":"app.example.com","port":8080,"container":{"working_dir":"/srv/app","service":"web"}}"#
+        );
+        // An older agent says nothing of containers, nor of where they are.
+        let hello: AgentHello = serde_json::from_str(
+            r#"{"name":"n","hostname":"h","os":"Linux","ip":null,"cpu_cores":1,"memory_total":1,"disk_total":1,"agent_version":"0.2.1"}"#,
+        )
+        .unwrap();
+        assert!(!hello.containers);
+        let status: ProxyStatus =
+            serde_json::from_str(r#"{"state":"running","error":null,"image":"caddy:2"}"#).unwrap();
+        assert!(status.containers.is_empty());
+        assert!(!serde_json_like(&status).contains("containers"));
+
+        let status = ProxyStatus {
+            containers: vec![
+                ContainerRoute {
+                    hostname: "app.example.com".into(),
+                    reach: ContainerReach::Reached {
+                        container: "app-web-1".into(),
+                        network: "app_default".into(),
+                        address: "172.18.0.5".into(),
+                    },
+                },
+                ContainerRoute {
+                    hostname: "db.example.com".into(),
+                    reach: ContainerReach::Unreachable {
+                        container: "app-db-1".into(),
+                        networks: vec!["backend".into()],
+                    },
+                },
+            ],
+            ..status
+        };
+        let json = serde_json_like(&status);
+        assert!(
+            json.ends_with(r#""containers":[{"hostname":"app.example.com","reach":{"kind":"reached","container":"app-web-1","network":"app_default","address":"172.18.0.5"}},{"hostname":"db.example.com","reach":{"kind":"unreachable","container":"app-db-1","networks":["backend"]}}]}"#),
+            "{json}"
+        );
+        assert_eq!(serde_json::from_str::<ProxyStatus>(&json).unwrap(), status);
+
+        // A domain's target: a port, or a container, never both (the hub checks).
+        let body: DomainPort =
+            serde_json::from_str(r#"{"port":null,"container":{"service":"web","port":80}}"#)
+                .unwrap();
+        assert_eq!(
+            body.container,
+            Some(DomainContainer {
+                service: "web".into(),
+                port: 80
+            })
+        );
+        let body: DomainPort = serde_json::from_str(r#"{"port":8080}"#).unwrap();
+        assert_eq!((body.port, body.container), (Some(8080), None));
     }
 
     #[test]

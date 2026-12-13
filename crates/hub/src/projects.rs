@@ -1058,6 +1058,7 @@ pub(crate) mod tests {
             local_key: None,
             gate: false,
             tunnel: false,
+            containers: false,
             folders: false,
             access_log: false,
             headers: false,

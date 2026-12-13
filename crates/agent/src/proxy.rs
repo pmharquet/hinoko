@@ -25,6 +25,10 @@
 //! relays alone. Those come with a PROXY protocol header saying who the
 //! visitor is, read only from the hub's address; anyone else asking for that
 //! name gets no certificate, and no answer.
+//!
+//! A route to a container (`ProxyRoute::container`) goes to the container's
+//! address on a network the server reaches, which the agent looks up and
+//! follows (see `upstreams`); while there is none, its name answers `502`.
 
 use std::{
     path::Path,
@@ -50,6 +54,7 @@ use crate::{
     files::{Failure, HostFs},
     gate::{self, Gate},
     install,
+    upstreams::{self, Lookup, Moves, Upstreams},
 };
 
 /// The container's name.
@@ -115,6 +120,9 @@ pub struct Proxy {
     busy: tokio::sync::Mutex<()>,
     /// The sign-in gate of protected routes.
     gate: Arc<Gate>,
+    /// Where Caddy was last loaded to send the routes to containers; none
+    /// when unknown.
+    loaded: Mutex<Option<Upstreams>>,
 }
 
 impl Proxy {
@@ -133,13 +141,15 @@ impl Proxy {
             last: Mutex::new(None),
             busy: tokio::sync::Mutex::new(()),
             gate,
+            loaded: Mutex::new(None),
         }
     }
 
     /// Applies the hub's requests in the order they come, each answered once
     /// applied; requests that pile up meanwhile are applied as one, the last.
     /// Also looks at the container while it should run, and tells the hub
-    /// when it stops or comes back. For one connection.
+    /// when it stops or comes back, or when a container of the routes moved.
+    /// For one connection.
     pub async fn run(
         self: Arc<Self>,
         mut requests: mpsc::UnboundedReceiver<(u64, ProxyConfig)>,
@@ -148,6 +158,12 @@ impl Proxy {
         let mut tick = tokio::time::interval(WATCH_EVERY);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         tick.tick().await;
+        let mut moves = Moves::follow(self.docker.clone());
+        let tell = |said: Option<(u64, ProxyStatus)>| {
+            if let Some((seq, status)) = said {
+                let _ = out.send(AgentMessage::ProxyStatus { seq, status });
+            }
+        };
         loop {
             tokio::select! {
                 Some((id, config)) = requests.recv() => {
@@ -164,10 +180,10 @@ impl Proxy {
                     }
                 }
                 _ = tick.tick() => {
-                    if let Some((seq, status)) = self.watch().await {
-                        let _ = out.send(AgentMessage::ProxyStatus { seq, status });
-                    }
+                    tell(self.watch().await);
+                    tell(self.refresh().await);
                 }
+                () = moves.next() => tell(self.refresh().await),
                 else => return,
             }
         }
@@ -208,7 +224,12 @@ impl Proxy {
                 match &last {
                     // Still the change it refused, if any.
                     Some(last) if last.state == ProxyState::Running => last.clone(),
-                    _ => running(&container, None),
+                    // Back on its own: what it loaded is unknown, the next
+                    // look at the containers loads them again.
+                    _ => {
+                        *self.loaded.lock().expect("proxy lock poisoned") = None;
+                        running(&container, None)
+                    }
                 }
             }
             Ok(Some(container)) => self.stopped(&container).await,
@@ -216,6 +237,54 @@ impl Proxy {
         let changed = last.as_ref() != Some(&status);
         let said = self.said(status);
         changed.then_some(said)
+    }
+
+    /// Looks the containers of the routes up again, and loads Caddy again
+    /// when one moved: how the proxy is then, when that changed. Only while
+    /// it runs what the hub asked for.
+    async fn refresh(&self) -> Option<(u64, ProxyStatus)> {
+        let _busy = self.busy.lock().await;
+        let wanted = self.wanted.lock().expect("proxy lock poisoned").clone();
+        let wanted =
+            wanted.filter(|w| w.enabled && w.routes.iter().any(|r| r.container.is_some()))?;
+        let last = self.last.lock().expect("proxy lock poisoned").clone();
+        let last = last.filter(|l| l.state == ProxyState::Running && l.error.is_none())?;
+        let lookup = upstreams::look_up(&self.docker, &wanted.routes)
+            .await
+            .ok()?;
+        let loaded = self.loaded.lock().expect("proxy lock poisoned").clone();
+        if loaded.as_ref() != Some(&lookup.upstreams) {
+            let caddy = caddy_for(&wanted, &lookup.upstreams);
+            match self.load(&caddy).await {
+                Ok(()) => tracing::info!("a container of the routes moved: routes loaded again"),
+                Err(Load::Refused(message)) => {
+                    let error = Some(ProxyError::Caddy { message });
+                    return Some(self.said(ProxyStatus { error, ..last }));
+                }
+                // The next look at the container sees to it.
+                Err(Load::Unreachable(err)) => {
+                    tracing::warn!(%err, "the reverse proxy does not answer");
+                    return None;
+                }
+            }
+            *self.loaded.lock().expect("proxy lock poisoned") = Some(lookup.upstreams);
+        }
+        (lookup.reports != last.containers).then(|| {
+            self.said(ProxyStatus {
+                containers: lookup.reports,
+                ..last
+            })
+        })
+    }
+
+    /// Keeps where Caddy sends the routes to containers once it loaded them,
+    /// and tells it in `status`.
+    fn loaded(&self, mut status: ProxyStatus, lookup: Lookup) -> ProxyStatus {
+        if status.state == ProxyState::Running && status.error.is_none() {
+            *self.loaded.lock().expect("proxy lock poisoned") = Some(lookup.upstreams);
+            status.containers = lookup.reports;
+        }
+        status
     }
 
     /// Numbers a status and keeps it as the last one said.
@@ -259,11 +328,16 @@ impl Proxy {
                 });
             }
         }
-        let mut caddy = caddy_config(&config.routes, tunnel, &PORTS);
-        if config.access_log {
-            access_log::apply(&mut caddy, &config.routes, tunnel);
-        }
-        match existing {
+        let lookup = match upstreams::look_up(&self.docker, &config.routes).await {
+            Ok(lookup) => lookup,
+            // Those routes answer 502 until the next look.
+            Err(failure) => {
+                tracing::warn!(message = %failure.message, "cannot look up the containers of the routes");
+                Lookup::default()
+            }
+        };
+        let caddy = caddy_for(config, &lookup.upstreams);
+        let status = match existing {
             Some(container) if !is_ours(&container) => failed(ProxyError::NameTaken),
             Some(container) if can_keep(&container, &self.image) => {
                 match self.load(&caddy).await {
@@ -280,7 +354,8 @@ impl Proxy {
                 }
             }
             other => self.create(&caddy, &mount, other).await,
-        }
+        };
+        self.loaded(status, lookup)
     }
 
     /// Replaces the container, if any, with a new one loaded with `caddy`.
@@ -349,6 +424,7 @@ impl Proxy {
                 state: ProxyState::Running,
                 error: None,
                 image: Some(self.image.clone()),
+                containers: Vec::new(),
             },
         }
     }
@@ -361,6 +437,7 @@ impl Proxy {
                 output: self.output(&container.id).await,
             }),
             image: Some(container.image.clone()),
+            containers: Vec::new(),
         }
     }
 
@@ -496,6 +573,7 @@ fn stopped() -> ProxyStatus {
         state: ProxyState::Stopped,
         error: None,
         image: None,
+        containers: Vec::new(),
     }
 }
 
@@ -504,6 +582,7 @@ fn unavailable(error: ProxyError) -> ProxyStatus {
         state: ProxyState::Unavailable,
         error: Some(error),
         image: None,
+        containers: Vec::new(),
     }
 }
 
@@ -512,6 +591,7 @@ fn failed(error: ProxyError) -> ProxyStatus {
         state: ProxyState::Failed,
         error: Some(error),
         image: None,
+        containers: Vec::new(),
     }
 }
 
@@ -520,6 +600,7 @@ fn running(container: &Details, error: Option<ProxyError>) -> ProxyStatus {
         state: ProxyState::Running,
         error,
         image: Some(container.image.clone()),
+        containers: Vec::new(),
     }
 }
 
@@ -664,8 +745,26 @@ enum Load {
 }
 
 /// Caddy's configuration: see the module's comment. `routes` come in the
-/// order they are matched, exact names first.
-pub fn caddy_config(routes: &[ProxyRoute], tunnel: Option<&ProxyTunnel>, ports: &Ports) -> Value {
+/// order they are matched, exact names first; those to a container go where
+/// `upstreams` says.
+/// Caddy's configuration for what the hub asked: `caddy_config` with the
+/// routes to containers sent to `upstreams`, and the access log when it is
+/// on. Every load goes through it, those after a container moved included.
+fn caddy_for(config: &ProxyConfig, upstreams: &Upstreams) -> Value {
+    let tunnel = config.tunnel.as_ref();
+    let mut caddy = caddy_config(&config.routes, tunnel, &PORTS, upstreams);
+    if config.access_log {
+        access_log::apply(&mut caddy, &config.routes, tunnel);
+    }
+    caddy
+}
+
+pub fn caddy_config(
+    routes: &[ProxyRoute],
+    tunnel: Option<&ProxyTunnel>,
+    ports: &Ports,
+    upstreams: &Upstreams,
+) -> Value {
     let (all_exact, all_wildcards): (Vec<&ProxyRoute>, Vec<&ProxyRoute>) =
         routes.iter().partition(|r| !r.hostname.starts_with("*."));
     // Closed routes are names not routed, but for a name they would cover.
@@ -695,7 +794,7 @@ pub fn caddy_config(routes: &[ProxyRoute], tunnel: Option<&ProxyTunnel>, ports: 
         }
         let mut app = json!({
             "handler": "reverse_proxy",
-            "upstreams": [{ "dial": format!("127.0.0.1:{}", r.port) }],
+            "upstreams": [{ "dial": upstreams.dial(r) }],
             "headers": to_app_headers(),
         });
         with_response_headers(&mut app, &r.headers);
@@ -1180,11 +1279,38 @@ mod admin {
 mod tests {
     use super::*;
 
+    /// The configuration of routes to ports of the server alone.
+    fn caddy_config(routes: &[ProxyRoute], tunnel: Option<&ProxyTunnel>, ports: &Ports) -> Value {
+        super::caddy_config(routes, tunnel, ports, &Upstreams::default())
+    }
+
+    #[test]
+    fn keeps_the_access_log_when_the_routes_are_loaded_again() {
+        let config = ProxyConfig {
+            enabled: true,
+            routes: vec![route("app.example.com", 8080)],
+            access_log: true,
+            ..ProxyConfig::default()
+        };
+        let on = caddy_for(&config, &Upstreams::default());
+        assert!(on["logging"]["logs"].get("access").is_some());
+        let config = ProxyConfig {
+            access_log: false,
+            ..config
+        };
+        assert!(
+            caddy_for(&config, &Upstreams::default())
+                .get("logging")
+                .is_none()
+        );
+    }
+
     fn route(hostname: &str, port: u16) -> ProxyRoute {
         ProxyRoute {
             hostname: hostname.into(),
             port,
             gate: None,
+            container: None,
             headers: Vec::new(),
         }
     }
@@ -1758,6 +1884,122 @@ mod tests {
                 .is_none()
         );
         assert!(!closed.to_string().contains("gate.sock"));
+    }
+
+    fn to_container(hostname: &str, service: &str, port: u16) -> ProxyRoute {
+        ProxyRoute {
+            container: Some(hinoko_protocol::RouteContainer {
+                working_dir: "/srv/app".into(),
+                compose_project: None,
+                service: service.into(),
+            }),
+            ..route(hostname, port)
+        }
+    }
+
+    #[test]
+    fn sends_routes_to_a_container_to_its_address_behind_the_gate_too() {
+        let web = to_container("app.example.com", "web", 80);
+        let upstreams: Upstreams = [(web.container.clone().unwrap(), "172.18.0.5".to_owned())]
+            .into_iter()
+            .collect();
+        let routes = [
+            web,
+            ProxyRoute {
+                gate: protected("admin.example.com", 8080, &["/health"], false).gate,
+                ..to_container("admin.example.com", "web", 8080)
+            },
+            to_container("gone.example.com", "worker", 80),
+            route("port.example.com", 3000),
+            to_container("*.example.com", "web", 80),
+        ];
+        let config = super::caddy_config(&routes, None, &PORTS, &upstreams);
+        let https = config["apps"]["http"]["servers"]["https"]["routes"]
+            .as_array()
+            .unwrap();
+        assert_eq!(
+            https[0]["handle"][1],
+            json!({
+                "handler": "reverse_proxy",
+                "upstreams": [{ "dial": "172.18.0.5:80" }],
+                "headers": to_app_headers(),
+            })
+        );
+        // Its open paths, and what the gate lets through.
+        let gated = &https[1]["handle"][1]["routes"];
+        assert_eq!(
+            gated[1]["handle"][1]["upstreams"][0]["dial"],
+            "172.18.0.5:8080"
+        );
+        assert_eq!(
+            gated[2]["handle"][2]["upstreams"][0]["dial"],
+            "172.18.0.5:8080"
+        );
+        // Not reached: nothing listens there, Caddy answers 502.
+        assert_eq!(https[2]["handle"][1]["upstreams"][0]["dial"], "127.0.0.1:0");
+        assert_eq!(
+            https[3]["handle"][1]["upstreams"][0]["dial"],
+            "127.0.0.1:3000"
+        );
+        assert_eq!(
+            https[4]["handle"][1]["upstreams"][0]["dial"],
+            "172.18.0.5:80"
+        );
+        // Named and certified like any route.
+        assert_eq!(
+            config["apps"]["tls"]["certificates"]["automate"],
+            json!([
+                "app.example.com",
+                "admin.example.com",
+                "gone.example.com",
+                "port.example.com"
+            ])
+        );
+        assert_eq!(
+            config["apps"]["tls"]["automation"]["policies"][0]["subjects"],
+            json!(["*.example.com"])
+        );
+    }
+
+    #[test]
+    fn tells_where_the_containers_are_once_caddy_loaded_them() {
+        let dir = std::env::temp_dir().join("hinoko-no-docker-here");
+        let fs = HostFs::new(dir);
+        let proxy = Proxy::new(Docker::new(fs.clone()), fs, Arc::default());
+        let web = to_container("app.example.com", "web", 80);
+        let lookup = Lookup {
+            upstreams: [(web.container.unwrap(), "172.18.0.5".to_owned())]
+                .into_iter()
+                .collect(),
+            reports: vec![hinoko_protocol::ContainerRoute {
+                hostname: "app.example.com".into(),
+                reach: hinoko_protocol::ContainerReach::Missing,
+            }],
+        };
+        let running = ProxyStatus {
+            state: ProxyState::Running,
+            error: None,
+            image: Some(DEFAULT_IMAGE.into()),
+            containers: Vec::new(),
+        };
+        let told = proxy.loaded(running.clone(), lookup.clone());
+        assert_eq!(told.containers, lookup.reports);
+        let loaded = || proxy.loaded.lock().unwrap().clone();
+        assert_eq!(loaded(), Some(lookup.upstreams.clone()));
+        // Refused: Caddy keeps what it had.
+        let refused = ProxyStatus {
+            error: Some(ProxyError::Caddy {
+                message: "bad".into(),
+            }),
+            ..running
+        };
+        assert!(
+            proxy
+                .loaded(refused, Lookup::default())
+                .containers
+                .is_empty()
+        );
+        assert_eq!(loaded(), Some(lookup.upstreams));
     }
 
     #[test]
