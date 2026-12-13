@@ -29,6 +29,8 @@ use tokio::{
 use tokio_rustls::TlsConnector;
 use uuid::Uuid;
 
+use crate::cdn;
+
 /// A certificate expiring within this many days needs attention.
 pub const EXPIRY_WARNING_DAYS: i64 = 14;
 const DNS_TIMEOUT: Duration = Duration::from_secs(5);
@@ -205,6 +207,7 @@ pub async fn check(hostname: &str, server_addresses: &[IpAddr], reach: Reach) ->
     let (addresses, dns_error) = resolve(name).await;
     let points_to_server = (!addresses.is_empty() && !server_addresses.is_empty())
         .then(|| addresses.iter().any(|a| server_addresses.contains(a)));
+    let cdn = cdn::serving(&addresses, server_addresses);
     let (https, certificate) = if addresses.is_empty() || !https {
         (None, None)
     } else {
@@ -220,7 +223,7 @@ pub async fn check(hostname: &str, server_addresses: &[IpAddr], reach: Reach) ->
         https,
         certificate,
         port: None,
-        cdn: None,
+        cdn,
         origin: None,
     }
 }
@@ -291,7 +294,8 @@ pub fn evaluate(
             attention.push(DomainProblem::CertExpiring);
         }
     }
-    if check.points_to_server == Some(false) {
+    // Behind a CDN, the name points to the CDN, and to nothing else.
+    if check.points_to_server == Some(false) && check.cdn.is_none() {
         attention.push(DomainProblem::NotPointingToServer);
     }
     if let Some(found) = check.port.as_ref().filter(|p| Some(p.port) == port) {
@@ -1009,6 +1013,19 @@ mod tests {
         assert_eq!(
             evaluate(Some(&unknown), None, PROJECT, at(0)).0,
             DomainStatus::Ok
+        );
+    }
+
+    #[test]
+    fn a_name_behind_a_cdn_is_not_pointing_elsewhere() {
+        let check = check_with(Some(80), |c| {
+            c.addresses = vec!["104.21.3.4".into()];
+            c.points_to_server = Some(false);
+            c.cdn = Some(hinoko_protocol::Cdn::Cloudflare);
+        });
+        assert_eq!(
+            evaluate(Some(&check), None, PROJECT, at(0)),
+            (DomainStatus::Ok, vec![])
         );
     }
 
