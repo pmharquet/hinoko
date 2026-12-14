@@ -1,4 +1,4 @@
-import { AppWindow, ArchiveRestore, BellRing, CheckCircle2, CircleAlert, Database, FolderMinus, FolderPlus, GitBranch, Globe, KeyRound, Layers, ListPlus, Lock, LockOpen, LogIn, LogOut, Network, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCw, Route, ScrollText, ServerCog, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, Trash2, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
+import { AppWindow, ArchiveRestore, BellRing, CheckCircle2, CircleAlert, Database, FolderMinus, FolderPlus, GitBranch, Globe, KeyRound, Layers, ListPlus, Lock, LockOpen, LogIn, LogOut, Network, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCw, Route, ScrollText, ServerCog, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, Trash2, UserCog, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import type { ActivityEntry, ActivityKind, AlertKind, BackupError, ProxyError } from '../api/types'
 import i18n from '../i18n'
@@ -105,6 +105,15 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
   },
   member_added: { icon: UserPlus, tone: 'veille', detail: (e) => e.details.username },
   member_removed: { icon: UserMinus, tone: 'attention', detail: (e) => e.details.username },
+  // `role`: what the account is now.
+  member_access_changed: {
+    icon: UserCog,
+    tone: 'attention',
+    detail: (e, t) => {
+      const { username, role } = e.details
+      return [username, role === 'admin' || role === 'member' ? t(`settings.members.roles.${role}`) : undefined].filter(Boolean).join(' · ')
+    },
+  },
   workspace_renamed: { icon: Pencil, tone: 'veille', detail: change },
   project_track_changed: {
     icon: Route,

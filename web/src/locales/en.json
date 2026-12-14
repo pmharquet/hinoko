@@ -179,8 +179,9 @@
       "project_renamed": "Project renamed",
       "project_version_changed": "Version switched",
       "project_track_changed": "Tracking changed",
-      "member_added": "Member added",
-      "member_removed": "Member removed",
+      "member_added": "Account added",
+      "member_removed": "Account removed",
+      "member_access_changed": "Account access changed",
       "workspace_renamed": "Workspace renamed",
       "session_revoked": "Session signed out",
       "sign_ins_throttled": "Sign-ins blocked",
@@ -376,22 +377,39 @@
       "invalid": "Enter a name of up to 64 characters."
     },
     "members": {
-      "title": "Members",
+      "title": "Accounts",
       "hint": "Everyone who can sign in to this hub.",
       "you": "You",
       "details": "Created {{created}} · last active {{active}}",
       "never": "never",
-      "rights": "Every account has the same rights, including running commands as root on the servers.",
-      "add": "Add a member",
-      "addTitle": "Add a member",
+      "projects": "Signs in to {{projects}}",
+      "noProjects": "No project to sign in to.",
+      "rights": "Administrators run commands as root on every server. Members only sign in to the projects you give them.",
+      "add": "Add an account",
+      "addTitle": "Add an account",
       "addHint": "They sign in with this password and can change it from their profile.",
       "initialPassword": "Initial password",
+      "role": "Role",
+      "roles": {
+        "admin": "Administrator",
+        "member": "Member"
+      },
+      "roleHints": {
+        "admin": "Manages the hub, with root on every server.",
+        "member": "Signs in only to the projects chosen below."
+      },
+      "projectsLabel": "Projects it can sign in to",
       "create": "Create account",
+      "access": "Access",
+      "accessTitle": "Change {{username}}’s access",
+      "signsOut": "Saving signs {{username}} out everywhere.",
+      "unknownProject": "A chosen project no longer exists. Reload the page, then try again.",
       "remove": "Remove",
       "removeTitle": "Remove {{username}}",
       "removeHint": "{{username}} will be signed out everywhere and lose access. Enter your password to confirm.",
       "yourPassword": "Your password",
-      "gone": "This account no longer exists."
+      "gone": "This account no longer exists.",
+      "lastAdmin": "The hub must keep at least one administrator."
     },
     "alerts": {
       "title": "Alerts",
@@ -551,7 +569,7 @@
     "delete": {
       "title": "Delete account",
       "hint": "Deletes your account and signs out all its sessions. This can’t be undone.",
-      "lastAccount": "This is the hub’s only account, so it can’t be deleted: the hub would go back to first-run setup, and anyone who can reach it could claim it.",
+      "lastAdmin": "You are the hub’s only administrator. Make another account an administrator before deleting yours.",
       "confirm": "Type {{username}} to confirm",
       "mismatch": "The username doesn’t match.",
       "submit": "Delete my account"
@@ -559,7 +577,8 @@
     "errors": {
       "tooMany": "Too many wrong passwords. Try again in a few minutes.",
       "wrongPassword": "Wrong password."
-    }
+    },
+    "memberNote": "Your account signs in only to the projects an administrator chose."
   },
   "projectStatus": {
     "cloning": "Cloning…",
@@ -1136,8 +1155,8 @@
     "disable": "Remove protection",
     "enabling": "Protecting…",
     "disabling": "Removing…",
-    "intro": "Ask for a hinoko sign-in before anyone reaches this project’s domains. Every hinoko account gets in.",
-    "onIntro": "Visitors sign in to hinoko before reaching this project’s domains. Every hinoko account gets in.",
+    "intro": "Ask visitors of this project’s domains to sign in to hinoko. Administrators and this project’s members get in.",
+    "onIntro": "Visitors of this project’s domains sign in to hinoko. Administrators and this project’s members get in.",
     "noPublicUrl": "To protect domains, set the hub’s public address in <b>HINOKO_PUBLIC_URL</b>: that’s where visitors sign in.",
     "tunnelOnly": "The hub only answers inside the VPN tunnel, and so do protected domains: a device of the tunnel opens them once it trusts the <a>tunnel’s root certificate</a>.",
     "tunnelClosed": "The hub can’t reach this server through the VPN tunnel: its protected domains stay closed to everyone, tunnel included. Connect the server to the tunnel to open them there.",

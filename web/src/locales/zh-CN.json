@@ -174,8 +174,9 @@
       "project_renamed": "项目已重命名",
       "project_version_changed": "版本已切换",
       "project_track_changed": "跟踪方式已更改",
-      "member_added": "成员已添加",
-      "member_removed": "成员已移除",
+      "member_added": "账户已添加",
+      "member_removed": "账户已移除",
+      "member_access_changed": "账户访问权限已更改",
       "workspace_renamed": "工作区已重命名",
       "session_revoked": "会话已注销",
       "sign_ins_throttled": "登录已被拦截",
@@ -367,22 +368,39 @@
       "invalid": "请输入不超过 64 个字符的名称。"
     },
     "members": {
-      "title": "成员",
+      "title": "账户",
       "hint": "所有可以登录此 hub 的人。",
       "you": "你",
       "details": "创建于 {{created}} · 最近活动：{{active}}",
       "never": "从未",
-      "rights": "所有账户权限相同，包括在服务器上以 root 身份执行命令。",
-      "add": "添加成员",
-      "addTitle": "添加成员",
+      "projects": "可登录：{{projects}}",
+      "noProjects": "没有可登录的项目。",
+      "rights": "管理员可以在所有服务器上以 root 身份执行命令。成员只能登录你分配给他们的项目。",
+      "add": "添加账户",
+      "addTitle": "添加账户",
       "addHint": "对方使用此密码登录，并可在个人资料中修改。",
       "initialPassword": "初始密码",
+      "role": "角色",
+      "roles": {
+        "admin": "管理员",
+        "member": "成员"
+      },
+      "roleHints": {
+        "admin": "管理 Hub，并在所有服务器上拥有 root 权限。",
+        "member": "只能登录下方选择的项目。"
+      },
+      "projectsLabel": "可登录的项目",
       "create": "创建账户",
+      "access": "访问权限",
+      "accessTitle": "更改 {{username}} 的访问权限",
+      "signsOut": "保存后，{{username}} 将在所有设备上退出登录。",
+      "unknownProject": "所选项目已不存在。请刷新页面后重试。",
       "remove": "移除",
       "removeTitle": "移除 {{username}}",
       "removeHint": "{{username}} 将在所有设备上退出登录并失去访问权限。请输入你的密码以确认。",
       "yourPassword": "你的密码",
-      "gone": "此账户已不存在。"
+      "gone": "此账户已不存在。",
+      "lastAdmin": "Hub 至少需要保留一名管理员。"
     },
     "alerts": {
       "title": "告警",
@@ -541,7 +559,7 @@
     "delete": {
       "title": "删除账号",
       "hint": "删除你的账号并退出其所有会话。此操作无法撤销。",
-      "lastAccount": "这是 Hub 唯一的账号，无法删除：删除后 Hub 会回到初始设置，任何能访问它的人都可以占用它。",
+      "lastAdmin": "你是 Hub 唯一的管理员。删除你的账户前，请先将另一个账户设为管理员。",
       "confirm": "输入 {{username}} 以确认",
       "mismatch": "用户名不一致。",
       "submit": "删除我的账号"
@@ -549,7 +567,8 @@
     "errors": {
       "tooMany": "密码错误次数过多，请几分钟后再试。",
       "wrongPassword": "密码错误。"
-    }
+    },
+    "memberNote": "你的账户只能登录管理员选择的项目。"
   },
   "projectStatus": {
     "cloning": "正在克隆…",
@@ -1116,8 +1135,8 @@
     "disable": "取消保护",
     "enabling": "正在保护…",
     "disabling": "正在取消…",
-    "intro": "访问此项目的域名前，要求先登录 hinoko。所有 hinoko 账户都可以访问。",
-    "onIntro": "访客需先登录 hinoko，才能访问此项目的域名。所有 hinoko 账户都可以访问。",
+    "intro": "要求此项目域名的访客先登录 hinoko。管理员和此项目的成员可以访问。",
+    "onIntro": "此项目域名的访客需先登录 hinoko。管理员和此项目的成员可以访问。",
     "noPublicUrl": "要保护域名，请在 <b>HINOKO_PUBLIC_URL</b> 中设置 Hub 的公网地址：访客会在那里登录。",
     "tunnelOnly": "Hub 只在 VPN 隧道内响应，受保护的域名也是如此：隧道内的设备信任<a>隧道根证书</a>后即可打开它们。",
     "tunnelClosed": "Hub 无法通过 VPN 隧道访问此服务器：其受保护的域名对所有人保持关闭，包括隧道内。将该服务器接入隧道，即可在隧道内打开它们。",
