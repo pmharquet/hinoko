@@ -214,11 +214,13 @@ fn is_root() -> bool {
     false
 }
 
-/// The user and group owning `path`.
+/// The user and group owning `path`. A symbolic link counts as its own
+/// owner's, never its target's: a `.git` that links to a folder of root's,
+/// such as `/tmp`, still gets git as whoever made the link.
 #[cfg(unix)]
 fn owner(path: &Path) -> Option<(u32, u32)> {
     use std::os::unix::fs::MetadataExt;
-    let meta = std::fs::metadata(path).ok()?;
+    let meta = std::fs::symlink_metadata(path).ok()?;
     Some((meta.uid(), meta.gid()))
 }
 
@@ -1057,6 +1059,13 @@ mod tests {
         assert_eq!(owner(&file).map(|(uid, _)| uid), Some(me));
         std::fs::remove_file(&file).unwrap();
         assert_eq!(owner(&file), None);
+
+        // A `.git` linking to root's `/`: the link's owner, not root.
+        let repo = std::env::temp_dir().join(format!("hinoko-link-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&repo).unwrap();
+        std::os::unix::fs::symlink("/", repo.join(".git")).unwrap();
+        assert_eq!(owner(&repo.join(".git")).map(|(uid, _)| uid), Some(me));
+        std::fs::remove_dir_all(&repo).unwrap();
     }
 
     #[test]
