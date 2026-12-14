@@ -4,6 +4,7 @@
 //! every `REPORT_EVERY`, from one look at Docker's disk use.
 
 use std::{
+    collections::HashSet,
     path::Path,
     time::{Duration, Instant},
 };
@@ -76,14 +77,16 @@ pub async fn projects(
 }
 
 /// What the files under `dir` take on disk, like `du -sx`: on its own file
-/// system, links not followed. None when it cannot be read, or measuring it
-/// goes on past `deadline`; what cannot be read inside is left out.
+/// system, links not followed, a file with several hard links counted once.
+/// None when it cannot be read, or measuring it goes on past `deadline`;
+/// what cannot be read inside is left out.
 pub fn folder_size(dir: &Path, deadline: Instant) -> Option<u64> {
     let top = std::fs::symlink_metadata(dir)
         .ok()
         .filter(std::fs::Metadata::is_dir)?;
     let own = device(&top);
     let mut total = on_disk(&top);
+    let mut linked = HashSet::new();
     let mut pending = vec![dir.to_path_buf()];
     while let Some(folder) = pending.pop() {
         let Ok(entries) = std::fs::read_dir(&folder) else {
@@ -97,6 +100,9 @@ pub fn folder_size(dir: &Path, deadline: Instant) -> Option<u64> {
                 continue;
             };
             if device(&meta) != own {
+                continue;
+            }
+            if hard_linked(&meta).is_some_and(|file| !linked.insert(file)) {
                 continue;
             }
             total = total.saturating_add(on_disk(&meta));
@@ -117,6 +123,20 @@ fn device(meta: &std::fs::Metadata) -> Option<u64> {
 
 #[cfg(not(unix))]
 fn device(_meta: &std::fs::Metadata) -> Option<u64> {
+    None
+}
+
+/// A file with more than one hard link, by its file system and inode: the
+/// same for each of its links. None for the others, and where it cannot be
+/// told.
+#[cfg(unix)]
+fn hard_linked(meta: &std::fs::Metadata) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    (!meta.is_dir() && meta.nlink() > 1).then(|| (meta.dev(), meta.ino()))
+}
+
+#[cfg(not(unix))]
+fn hard_linked(_meta: &std::fs::Metadata) -> Option<(u64, u64)> {
     None
 }
 
@@ -178,6 +198,23 @@ mod tests {
         );
         assert_eq!(folder_size(&dir.join("missing"), far), None);
         assert_eq!(folder_size(&dir.join("compose.yaml"), far), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn counts_a_hard_linked_file_once() {
+        let dir = std::env::temp_dir().join(format!("hinoko-links-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("node_modules")).unwrap();
+        std::fs::write(dir.join("store"), vec![b'a'; 50_000]).unwrap();
+        let far = Instant::now() + Duration::from_secs(60);
+        let once = folder_size(&dir, far).unwrap();
+        // Like a pnpm store: the same file, linked in again.
+        std::fs::hard_link(dir.join("store"), dir.join("node_modules/copy")).unwrap();
+        assert_eq!(folder_size(&dir, far), Some(once));
+        // A copy of its own counts.
+        std::fs::write(dir.join("other"), vec![b'b'; 50_000]).unwrap();
+        assert!(folder_size(&dir, far).unwrap() >= once + 50_000);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
