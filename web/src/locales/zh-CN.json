@@ -304,7 +304,7 @@
     "ended": {
       "exited": "Shell 已退出。",
       "exitedWithCode": "Shell 已退出，退出码为 {{code}}。",
-      "serverOffline": "服务器已离线。",
+      "serverOffline": "$t(deploy.error.server_offline)",
       "tooMany": "这台服务器打开的终端已达上限。请先关闭一个，再重新连接。",
       "failed": "无法启动 shell。",
       "signedOut": "你的会话已结束，请重新登录后再打开终端。",
@@ -350,7 +350,6 @@
       "title": "关于",
       "hint": "版本低于 hub 的 agent 应当更新。",
       "hub": "Hub 版本",
-      "noServers": "暂无服务器。",
       "outdated": "低于 hub（{{version}}）"
     }
   },
@@ -455,7 +454,6 @@
     },
     "errors": {
       "tooMany": "密码错误次数过多，请几分钟后再试。",
-      "generic": "出错了（{{message}}）。",
       "wrongPassword": "密码错误。"
     }
   },
@@ -601,7 +599,7 @@
     "too_many_open_paths": "开放路径最多 20 个。",
     "invalid_schedule": "请选择时间和日期，并将保留数量设为 1 到 100 之间。",
     "restore_running": "此项目正在恢复：请等待其完成。",
-    "invalid_app_name": "请输入 1 到 64 个字符的名称。",
+    "invalid_app_name": "$t(errors.invalid_server_name)",
     "invalid_redirect_uri": "请使用完整的 http:// 或 https:// 地址，不含 # 或空格，每个列表最多 10 个；应用至少需要一个重定向 URI。",
     "invalid_backchannel_logout_uri": "后端通道退出 URI 请使用完整的 http:// 或 https:// 地址，不含 # 或空格。",
     "unknown_project": "该项目已不存在。",
@@ -936,7 +934,6 @@
   "domainPort": {
     "label": "端口",
     "placeholder": "例如 8080",
-    "invalid": "请输入 1 到 65535 之间的端口。",
     "suggested": "项目发布的端口：",
     "suggestion": "{{port}} · {{containers}}",
     "value": "端口 {{port}}"
@@ -949,7 +946,6 @@
     "forAll": "这些名称的指向，适用于整个列表。",
     "service": "服务",
     "servicePlaceholder": "例如 web",
-    "invalidService": "请输入 Compose 服务名称：可使用字母、数字、点、连字符或下划线，并以字母或数字开头。",
     "services": "项目的服务：",
     "containerPort": "容器端口",
     "exposed": "暴露的端口：",
@@ -1089,7 +1085,6 @@
       "stopBody": "<b>{{name}}</b> 会一直停止，直到你再次启动它；在此期间，它提供的服务不可用。",
       "restartTitle": "重启 {{name}}？",
       "restartBody": "<b>{{name}}</b> 会先停止再启动；它提供的服务会短暂不可用。",
-      "restartAllTitle": "重启 {{name}}？",
       "restartAllBody_other": "<b>{{name}}</b> 的 {{count}} 个容器会同时停止再启动；项目会短暂不可用。"
     }
   },
@@ -1177,14 +1172,14 @@
       "compose_failed": "仅文件夹：无法读取 Compose 文件"
     },
     "error": {
-      "server_offline": "服务器已离线。",
-      "timed_out": "耗时过长。",
+      "server_offline": "$t(deploy.error.server_offline)",
+      "timed_out": "$t(deploy.error.timed_out)",
       "interrupted": "因 hinoko 重启而中断。",
       "agent_failed": "代理未能完成。"
     },
     "blocked": {
       "notReady": "项目不在其服务器上。",
-      "serverOffline": "服务器离线。",
+      "serverOffline": "$t(errors.server_offline)",
       "backupRunning": "此项目正在进行备份或恢复。"
     },
     "step": {
@@ -1264,7 +1259,7 @@
     },
     "error": {
       "ports_taken_other": "未启动：所需端口已被占用。",
-      "no_docker": "Agent 无法连接此服务器上的 Docker。请安装 Docker，或让 Agent 能访问它的套接字（/var/run/docker.sock）。",
+      "no_docker": "$t(containers.noDockerHint)",
       "no_host_root": "Agent 看不到服务器的文件（HINOKO_HOST_ROOT）：代理把证书保存在那里，即 /var/lib/hinoko/proxy。",
       "name_taken": "已存在一个名为 hinoko-proxy 的容器，且并非由 hinoko 创建。请删除或重命名它，然后重试。",
       "docker": "Docker 拒绝了操作：{{message}}",

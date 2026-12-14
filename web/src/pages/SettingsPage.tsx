@@ -274,7 +274,7 @@ function AboutSection() {
             <span className="ml-2 font-mono">{about.hub_version}</span>
           </p>
           {about.agents.length === 0 ? (
-            <p className="text-muted">{t('settings.about.noServers')}</p>
+            <p className="text-muted">{t('network.noServers')}</p>
           ) : (
             <ul className="flex flex-col divide-y divide-line rounded-md border border-line">
               {about.agents.map((a) => (
