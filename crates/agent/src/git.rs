@@ -5,7 +5,9 @@ use std::{path::Path, process::Stdio, time::Duration};
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     AgentError, CheckoutTarget, CommitInfo, FetchError, FetchFailure, ProjectTrack, RemoteRefs,
-    RepoInfo, paths::is_clone_url, refs,
+    RepoInfo,
+    paths::{is_clone_url, strip_credentials},
+    refs,
 };
 use tokio::process::Command;
 
@@ -345,20 +347,6 @@ pub async fn clone(url: &str, target: &Path) -> Result<RepoInfo, Failure> {
 }
 
 /// `https://user:token@host/repo` → `https://host/repo`, so no secret leaves the server.
-fn strip_credentials(url: &str) -> String {
-    let Some((scheme, rest)) = url.split_once("://") else {
-        return url.to_owned();
-    };
-    let (authority, path) = rest.find('/').map_or((rest, ""), |i| rest.split_at(i));
-    match authority.rsplit_once('@') {
-        // Keep a plain SSH user (`ssh://git@host`): it is not a secret.
-        Some((user, host)) if scheme.starts_with("http") || user.contains(':') => {
-            format!("{scheme}://{host}{path}")
-        }
-        _ => url.to_owned(),
-    }
-}
-
 fn parse_commit(line: &str) -> Option<CommitInfo> {
     let mut fields = line.trim().splitn(4, SEP);
     let sha = fields.next()?.to_owned();
@@ -378,30 +366,6 @@ fn parse_commit(line: &str) -> Option<CommitInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn strips_credentials() {
-        assert_eq!(
-            strip_credentials("https://user:secret@github.com/a/b.git"),
-            "https://github.com/a/b.git"
-        );
-        assert_eq!(
-            strip_credentials("https://token@github.com/a/b"),
-            "https://github.com/a/b"
-        );
-        assert_eq!(
-            strip_credentials("ssh://git@host/a.git"),
-            "ssh://git@host/a.git"
-        );
-        assert_eq!(
-            strip_credentials("git@github.com:a/b.git"),
-            "git@github.com:a/b.git"
-        );
-        assert_eq!(
-            strip_credentials("https://github.com/a"),
-            "https://github.com/a"
-        );
-    }
 
     /// Runs git in `dir` for a test, with a fixed identity.
     fn sh(dir: &Path, args: &[&str]) {
