@@ -294,6 +294,7 @@ async fn wait_hello(
                 redirects: hello.redirects,
                 backup_files: hello.backup_files,
                 traffic: hello.traffic,
+                network_on_demand: hello.network_on_demand,
             };
             Ok((server_id, install_dir, compose_project, can))
         }
