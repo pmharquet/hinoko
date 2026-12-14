@@ -179,8 +179,9 @@
       "project_renamed": "Projekt umbenannt",
       "project_version_changed": "Version gewechselt",
       "project_track_changed": "Nachverfolgung geändert",
-      "member_added": "Mitglied hinzugefügt",
-      "member_removed": "Mitglied entfernt",
+      "member_added": "Konto hinzugefügt",
+      "member_removed": "Konto entfernt",
+      "member_access_changed": "Kontozugriff geändert",
       "workspace_renamed": "Arbeitsbereich umbenannt",
       "session_revoked": "Sitzung beendet",
       "sign_ins_throttled": "Anmeldungen blockiert",
@@ -250,7 +251,10 @@
       "recoveryLeft_one": "{{count}} Code übrig",
       "recoveryLeft_other": "{{count}} Codes übrig",
       "twoFactorRequired": "Für alle Konten verlangt",
-      "twoFactorOptional": "Nicht mehr verlangt"
+      "twoFactorOptional": "Nicht mehr verlangt",
+      "projectsAllowed": "Meldet sich an bei {{projects}}",
+      "projectsGiven": "Meldet sich jetzt an bei {{projects}}",
+      "projectsTaken": "Meldet sich nicht mehr an bei {{projects}}"
     }
   },
   "alerts": {
@@ -397,22 +401,39 @@
       "invalid": "Gib einen Namen mit höchstens 64 Zeichen ein."
     },
     "members": {
-      "title": "Mitglieder",
+      "title": "Konten",
       "hint": "Alle, die sich an diesem Hub anmelden können.",
       "you": "Du",
       "details": "Erstellt am {{created}} · zuletzt aktiv {{active}}",
       "never": "nie",
-      "rights": "Alle Konten haben dieselben Rechte, auch das Ausführen von Befehlen als root auf den Servern.",
-      "add": "Mitglied hinzufügen",
-      "addTitle": "Mitglied hinzufügen",
+      "projects": "Meldet sich an bei {{projects}}",
+      "noProjects": "Kein Projekt zum Anmelden.",
+      "rights": "Administratoren führen auf jedem Server Befehle als root aus. Mitglieder melden sich nur bei den Projekten an, die du ihnen gibst.",
+      "add": "Konto hinzufügen",
+      "addTitle": "Konto hinzufügen",
       "addHint": "Die Person meldet sich mit diesem Passwort an und kann es im eigenen Profil ändern.",
       "initialPassword": "Startpasswort",
+      "role": "Rolle",
+      "roles": {
+        "admin": "Administrator",
+        "member": "Mitglied"
+      },
+      "roleHints": {
+        "admin": "Verwaltet den Hub, mit root auf jedem Server.",
+        "member": "Meldet sich nur bei den unten gewählten Projekten an."
+      },
+      "projectsLabel": "Projekte, bei denen es sich anmelden kann",
       "create": "Konto erstellen",
+      "access": "Zugriff ändern",
+      "accessTitle": "Zugriff von {{username}} ändern",
+      "signsOut": "Beim Speichern wird {{username}} überall abgemeldet.",
+      "unknownProject": "Ein gewähltes Projekt existiert nicht mehr. Lade die Seite neu und versuche es dann erneut.",
       "remove": "Entfernen",
       "removeTitle": "{{username}} entfernen",
       "removeHint": "{{username}} wird überall abgemeldet und verliert den Zugriff. Gib zur Bestätigung dein Passwort ein.",
       "yourPassword": "Dein Passwort",
-      "gone": "Dieses Konto existiert nicht mehr."
+      "gone": "Dieses Konto existiert nicht mehr.",
+      "lastAdmin": "Der Hub braucht mindestens einen Administrator."
     },
     "alerts": {
       "title": "Alarme",
@@ -476,7 +497,7 @@
   },
   "apps": {
     "title": "Apps",
-    "hint": "Andere Apps, bei denen sich Mitglieder mit ihrem hinoko-Konto anmelden (OpenID Connect), etwa Grafana oder Gitea.",
+    "hint": "Andere Apps, die sich über OpenID Connect mit hinoko anmelden, etwa Grafana oder Gitea.",
     "off": "Die Anmeldung mit hinoko ist aus: Setze HINOKO_PUBLIC_URL auf die öffentliche Adresse des Hubs und starte den Hub neu.",
     "issuer": "Aussteller",
     "discovery": "Discovery-URL",
@@ -500,6 +521,8 @@
     "refreshHint": "Die App erneuert ihren Zugriff, ohne den Browser zu hinoko zurückzuschicken, solange die hinoko-Sitzung besteht.",
     "project": "Projekt",
     "noProject": "Keins",
+    "noProjectHint": "Bei einer App ohne Projekt melden sich nur Administratoren an.",
+    "adminsOnly": "Nur Administratoren",
     "publicBadge": "Öffentlich",
     "enabled": "Aktiviert",
     "disabled": "Deaktiviert",
@@ -523,7 +546,7 @@
     "removeTitle": "{{name}} entfernen?",
     "removeBody": "{{name}} kann niemanden mehr anmelden, und alles, was die App hält, wird widerrufen. Das lässt sich nicht rückgängig machen.",
     "projectTitle": "Mit hinoko anmelden",
-    "projectHint": "Apps dieses Projekts, bei denen sich Mitglieder mit ihrem hinoko-Konto anmelden (OpenID Connect).",
+    "projectHint": "Apps dieses Projekts, die sich über OpenID Connect mit hinoko anmelden.",
     "suggestions": "Aus den Domains des Projekts:"
   },
   "profile": {
@@ -531,7 +554,7 @@
     "saved": "Gespeichert.",
     "account": {
       "title": "Konto",
-      "memberSince": "Mitglied seit {{date}}.",
+      "created": "Erstellt am {{date}}.",
       "taken": "Dieser Benutzername ist bereits vergeben.",
       "invalid": "Gib einen Benutzernamen mit 1 bis 256 Zeichen ein.",
       "email": "E-Mail-Adresse",
@@ -572,7 +595,7 @@
     "delete": {
       "title": "Konto löschen",
       "hint": "Löscht dein Konto und meldet alle seine Sitzungen ab. Das lässt sich nicht rückgängig machen.",
-      "lastAccount": "Dies ist das einzige Konto des Hubs und kann nicht gelöscht werden: Der Hub würde zur Ersteinrichtung zurückkehren, und jeder, der ihn erreicht, könnte ihn übernehmen.",
+      "lastAdmin": "Du bist der einzige Administrator des Hubs. Mach ein anderes Konto zum Administrator, bevor du deines löschst.",
       "confirm": "Gib zur Bestätigung {{username}} ein",
       "mismatch": "Der Benutzername stimmt nicht überein.",
       "submit": "Mein Konto löschen"
@@ -580,7 +603,8 @@
     "errors": {
       "tooMany": "Zu viele falsche Passwörter. Versuche es in ein paar Minuten erneut.",
       "wrongPassword": "Falsches Passwort."
-    }
+    },
+    "memberNote": "Dein Konto meldet sich nur bei den Projekten an, die ein Administrator gewählt hat."
   },
   "projectStatus": {
     "cloning": "Wird geklont…",
@@ -1290,8 +1314,8 @@
     "disable": "Schutz entfernen",
     "enabling": "Wird geschützt…",
     "disabling": "Wird entfernt…",
-    "intro": "Verlange eine hinoko-Anmeldung, bevor jemand die Domains dieses Projekts öffnet. Jedes hinoko-Konto hat Zugang.",
-    "onIntro": "Besucher melden sich bei hinoko an, bevor sie die Domains dieses Projekts erreichen. Jedes hinoko-Konto hat Zugang.",
+    "intro": "Verlange von Besuchern der Domains dieses Projekts eine hinoko-Anmeldung. Administratoren und die Mitglieder dieses Projekts haben Zugang.",
+    "onIntro": "Besucher der Domains dieses Projekts melden sich bei hinoko an. Administratoren und die Mitglieder dieses Projekts haben Zugang.",
     "noPublicUrl": "Um Domains zu schützen, trage die öffentliche Adresse des Hubs in <b>HINOKO_PUBLIC_URL</b> ein: Dort melden sich die Besucher an.",
     "tunnelOnly": "Der Hub antwortet nur im VPN-Tunnel, geschützte Domains ebenso: Ein Gerät im Tunnel öffnet sie, sobald es dem <a>Stammzertifikat des Tunnels</a> vertraut.",
     "tunnelClosed": "Der Hub erreicht diesen Server nicht über den VPN-Tunnel: Seine geschützten Domains bleiben für alle geschlossen, auch im Tunnel. Verbinde den Server mit dem Tunnel, um sie dort zu öffnen.",

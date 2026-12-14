@@ -28,6 +28,131 @@ fn state(pool: &PgPool, public_url: Option<&str>) -> AppState {
     AppState::new(pool.clone(), false).with_public_url(public_url.map(|u| Url::parse(u).unwrap()))
 }
 
+/// A member given `projects`, and a session cookie of theirs.
+async fn member(pool: &PgPool, username: &str, projects: &[Uuid]) -> (Uuid, String) {
+    let (id, cookie) = signed_in(pool, username).await;
+    sqlx::query("UPDATE users SET role = 'member' WHERE id = $1")
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
+    for project in projects {
+        sqlx::query("INSERT INTO user_projects (user_id, project_id) VALUES ($1, $2)")
+            .bind(id)
+            .bind(project)
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+    (id, cookie)
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_member_who_loses_an_app_is_signed_out_of_it(pool: PgPool) {
+    let hub = hub(&pool);
+    let (_, cookie) = signed_in(&pool, "alice").await;
+    let (chat, wiki) = (project(&pool, "chat").await, project(&pool, "wiki").await);
+    let (uri, mut rx) = logout_receiver().await;
+    let app = create_app(
+        &hub,
+        &cookie,
+        json!({ "project_id": chat, "backchannel_logout_uri": uri }),
+    )
+    .await;
+    let (_, bob_cookie) = member(&pool, "bob", &[chat]).await;
+    let (_, carol_cookie) = member(&pool, "carol", &[chat, wiki]).await;
+    // Each signs in to the app: its access token and the sid of its ID token.
+    let mut held = Vec::new();
+    for account in [&cookie, &bob_cookie, &carol_cookie] {
+        let code = code_for(&hub, account, &app.0, &[]).await;
+        let tokens = exchange(&hub, &app.0, app.1.as_deref(), &code, None)
+            .await
+            .json();
+        let id = keys::verify(&pool, tokens["id_token"].as_str().unwrap())
+            .await
+            .unwrap()
+            .unwrap();
+        held.push((
+            tokens["access_token"].as_str().unwrap().to_owned(),
+            id["sid"].clone(),
+        ));
+    }
+    let [admin, bob, carol] = &held[..] else {
+        unreachable!()
+    };
+    let moved = |project: Value| {
+        json!({
+            "name": "Grafana", "redirect_uris": [REDIRECT], "post_logout_redirect_uris": [SIGNED_OUT],
+            "refresh_tokens": false, "backchannel_logout_uri": uri, "project_id": project,
+            "enabled": true,
+        })
+    };
+
+    // Saved without moving: nobody is signed out.
+    let path = format!("/api/oidc/apps/{}", app.0);
+    let res = send(&hub, api("PUT", &path, &cookie, Some(moved(json!(chat))))).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text);
+    nothing_more(&mut rx).await;
+
+    // Moved to a project bob does not have: bob is signed out of the app.
+    let res = send(&hub, api("PUT", &path, &cookie, Some(moved(json!(wiki))))).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text);
+    let (_, claims) = next_logout_token(&pool, &mut rx).await;
+    assert_eq!(claims["sid"], bob.1);
+    nothing_more(&mut rx).await;
+    assert_eq!(
+        userinfo(&hub, &bob.0).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    for (token, _) in [admin, carol] {
+        assert_eq!(userinfo(&hub, token).await.status, StatusCode::OK);
+    }
+
+    // Its project removed, the app is for administrators only.
+    let res = send(
+        &hub,
+        api("DELETE", &format!("/api/projects/{wiki}"), &cookie, None),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::NO_CONTENT, "{}", res.text);
+    let (_, claims) = next_logout_token(&pool, &mut rx).await;
+    assert_eq!(claims["sid"], carol.1);
+    nothing_more(&mut rx).await;
+    assert_eq!(
+        userinfo(&hub, &carol.0).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(userinfo(&hub, &admin.0).await.status, StatusCode::OK);
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn userinfo_refuses_a_member_without_the_project(pool: PgPool) {
+    let hub = hub(&pool);
+    let (_, cookie) = signed_in(&pool, "alice").await;
+    let chat = project(&pool, "chat").await;
+    let app = create_app(&hub, &cookie, json!({ "project_id": chat })).await;
+    let (bob, bob_cookie) = member(&pool, "bob", &[chat]).await;
+    let code = code_for(&hub, &bob_cookie, &app.0, &[]).await;
+    let tokens = exchange(&hub, &app.0, app.1.as_deref(), &code, None)
+        .await
+        .json();
+    let access = tokens["access_token"].as_str().unwrap();
+    assert_eq!(userinfo(&hub, access).await.status, StatusCode::OK);
+
+    // The project taken away behind the hub's back: its grant still exists.
+    sqlx::query("DELETE FROM user_projects WHERE user_id = $1")
+        .bind(bob)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        userinfo(&hub, access).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
 /// The hub as `main` assembles it, without the web UI.
 fn hub_with(state: AppState) -> Router {
     Router::new()
@@ -42,12 +167,14 @@ fn hub(pool: &PgPool) -> Router {
 
 async fn create_user(pool: &PgPool, username: &str) -> Uuid {
     let id = Uuid::new_v4();
-    sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, $2, 'x')")
-        .bind(id)
-        .bind(username)
-        .execute(pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO users (id, username, password_hash, role) VALUES ($1, $2, 'x', 'admin')",
+    )
+    .bind(id)
+    .bind(username)
+    .execute(pool)
+    .await
+    .unwrap();
     id
 }
 
@@ -1678,5 +1805,96 @@ async fn a_failed_delivery_is_retried_without_following_redirects() {
         seen.load(Ordering::SeqCst),
         0,
         "the redirect is not followed"
+    );
+}
+
+/// A project of the test server, with no domain.
+async fn project(pool: &PgPool, name: &str) -> Uuid {
+    let server = crate::projects::tests::server(pool).await;
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO projects (id, server_id, name, path, state)
+         VALUES ($1, $2, $3, '/srv/' || $3, 'ready')",
+    )
+    .bind(id)
+    .bind(server)
+    .bind(name)
+    .execute(pool)
+    .await
+    .unwrap();
+    id
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_member_signs_in_only_to_the_apps_of_its_projects(pool: PgPool) {
+    let hub = hub(&pool);
+    let (_, cookie) = signed_in(&pool, "alice").await;
+    let (chat, wiki) = (project(&pool, "chat").await, project(&pool, "wiki").await);
+    let (chat_app, chat_secret) = create_app(
+        &hub,
+        &cookie,
+        json!({ "project_id": chat, "refresh_tokens": true }),
+    )
+    .await;
+    let chat_secret = chat_secret.unwrap();
+    let (wiki_app, _) = create_app(&hub, &cookie, json!({ "project_id": wiki })).await;
+    let (workspace_app, _) = create_app(&hub, &cookie, json!({})).await;
+    let (bob, bob_cookie) = signed_in(&pool, "bob").await;
+    sqlx::query("UPDATE users SET role = 'member' WHERE id = $1")
+        .bind(bob)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO user_projects (user_id, project_id) VALUES ($1, $2)")
+        .bind(bob)
+        .bind(chat)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // Another project's app, or an app of no project: back to the app, refused.
+    for client_id in [&wiki_app, &workspace_app] {
+        let res = send(&hub, get(&authorize_uri(client_id, &[]), Some(&bob_cookie))).await;
+        assert_eq!(res.status, StatusCode::SEE_OTHER);
+        let back = res.location();
+        assert!(back.as_str().starts_with(REDIRECT), "{back}");
+        assert_eq!(param(&back, "error").as_deref(), Some("access_denied"));
+        assert_eq!(param(&back, "state").as_deref(), Some("the state"));
+        assert_eq!(param(&back, "code"), None);
+    }
+    // An administrator gets in everywhere.
+    code_for(&hub, &cookie, &workspace_app, &[]).await;
+
+    // Its project's app: in.
+    let code = code_for(&hub, &bob_cookie, &chat_app, &[]).await;
+    let res = exchange(&hub, &chat_app, Some(&chat_secret), &code, None).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text);
+    let refresh_token = res.json()["refresh_token"].as_str().unwrap().to_owned();
+
+    // The project taken away: neither a code issued before nor a refresh
+    // gives tokens any more.
+    let code = code_for(&hub, &bob_cookie, &chat_app, &[]).await;
+    sqlx::query("DELETE FROM user_projects WHERE user_id = $1")
+        .bind(bob)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let res = exchange(&hub, &chat_app, Some(&chat_secret), &code, None).await;
+    assert_eq!(res.json()["error"], "invalid_grant");
+    let pairs = [
+        ("grant_type", "refresh_token"),
+        ("refresh_token", refresh_token.as_str()),
+    ];
+    let res = send(
+        &hub,
+        post_form("/oidc/token", &pairs, Some((&chat_app, &chat_secret))),
+    )
+    .await;
+    assert_eq!(res.json()["error"], "invalid_grant");
+    let res = send(&hub, get(&authorize_uri(&chat_app, &[]), Some(&bob_cookie))).await;
+    assert_eq!(
+        param(&res.location(), "error").as_deref(),
+        Some("access_denied")
     );
 }

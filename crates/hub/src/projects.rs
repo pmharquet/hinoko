@@ -262,17 +262,24 @@ async fn rename(
     Ok(Json(project))
 }
 
-/// Stops tracking a project; its files stay on the server.
+/// Stops tracking a project; its files stay on the server. Its apps stay,
+/// with no project: the members who signed in to them through it are signed
+/// out of them.
 async fn remove(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
+    let mut tx = state.db.begin().await?;
+    let apps: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM oidc_apps WHERE project_id = $1")
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await?;
     let removed: Option<(Uuid, String)> = sqlx::query_as(
         "DELETE FROM projects WHERE id = $1 AND NOT builtin RETURNING server_id, name",
     )
     .bind(id)
-    .fetch_optional(&state.db)
+    .fetch_optional(&mut *tx)
     .await?;
     let Some((server_id, name)) = removed else {
         return Err(match get_project(&state.db, id).await? {
@@ -280,6 +287,9 @@ async fn remove(
             None => ApiError::not_found(),
         });
     };
+    let lost = crate::oidc::revoke_lost(&mut tx, &apps).await?;
+    tx.commit().await?;
+    crate::oidc::logout::notify(&state, lost);
     state.publish(LiveEvent::ProjectRemoved { project_id: id });
     let entry = Entry::new(ActivityKind::ProjectRemoved)
         .server(server_id)
@@ -1067,6 +1077,7 @@ pub(crate) mod tests {
         CurrentUser {
             id: Uuid::new_v4(),
             username: "ada".into(),
+            role: hinoko_protocol::AccountRole::Admin,
             preferences: Default::default(),
             session_id: Uuid::new_v4(),
         }

@@ -59,7 +59,7 @@ function ServerView({ id }: { id: string }) {
         <ServerMenu server={server} onRemoved={() => void navigate({ to: '/serveurs' })} />
       </Rise>
       <Rise index={1}>
-        <ServerCard server={server} servers={servers} onSelect={(serverId) => void navigate({ to: '/serveurs/$serverId', params: { serverId } })} />
+        <ServerCard heading server={server} servers={servers} onSelect={(serverId) => void navigate({ to: '/serveurs/$serverId', params: { serverId } })} />
       </Rise>
       <Rise index={2}>
         <MetricCards server={server} />

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { request } from './auth'
-import type { About, Member, MemberDeletion, NewMember, Settings, SettingsUpdate } from './types'
+import type { About, Member, MemberAccess, MemberDeletion, NewMember, Settings, SettingsUpdate } from './types'
 
 const settingsKey = ['settings'] as const
 const aboutKey = ['settings', 'about'] as const
@@ -41,6 +41,15 @@ export function useCreateMember() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (member: NewMember) => request<Member>('/api/users', json('POST', member)),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: membersKey }),
+  })
+}
+
+/** Changes another account's role and projects; taking a right away signs it out everywhere. */
+export function useSetMemberAccess() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, ...access }: MemberAccess & { id: string }) => request<Member>(`/api/users/${id}/access`, json('PUT', access)),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: membersKey }),
   })
 }
