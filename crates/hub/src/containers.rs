@@ -764,6 +764,21 @@ mod tests {
     }
 
     #[test]
+    fn refuses_a_log_since_out_of_range_in_utc() {
+        let query = |since: &str| {
+            let uri = format!("/logs?since={since}").parse().unwrap();
+            Query::<LogsQuery>::try_from_uri(&uri).map(|Query(q)| q.since)
+        };
+        assert_eq!(
+            query("2026-12-14T22:15:00%2B01:00").unwrap(),
+            Some("2026-12-14T21:15:00Z".parse().unwrap())
+        );
+        // In year 9999 in its own offset, past it in UTC: a 400, not a panic.
+        let refused = query("9999-12-31T23:30:00-01:00").unwrap_err();
+        assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[test]
     fn a_project_has_the_containers_started_from_its_folder() {
         let list = ContainerList {
             docker: true,
