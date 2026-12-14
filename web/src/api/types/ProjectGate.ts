@@ -38,4 +38,10 @@ outside_zones: Array<string>,
  * gate (tunnel-only: for serving it inside the tunnel): until it is
  * updated, its proxy leaves protected domains out (keeps them closed).
  */
-agent_outdated: boolean, };
+agent_outdated: boolean, 
+/**
+ * The agent of the project's server is connected and too old for access
+ * tokens (`GateToken`): until it is updated, requests with one are
+ * treated like requests without a session.
+ */
+tokens_outdated: boolean, };

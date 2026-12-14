@@ -3,14 +3,16 @@
 //! the proxy's folder that root alone can open (`gate/gate.sock`, mode 0600).
 //!
 //! - `GET /check`, for each request (Caddy's `forward_auth`): 200 with
-//!   `X-Hinoko-User` for a visitor whose gate cookie the hub knows; else a
-//!   redirect to the hub's sign-in for a page (GET or HEAD), 401 otherwise.
+//!   `X-Hinoko-User` for a visitor whose gate cookie the hub knows, or for a
+//!   request with an access token of the project in `X-Hinoko-Token` (the
+//!   user is then `token:<name>`); else a redirect to the hub's sign-in for a
+//!   page (GET or HEAD), 401 otherwise.
 //! - `GET /callback?code=…`, the callback path of the domain: redeems the
 //!   hub's single-use code for the domain's own cookie, then goes back to the
 //!   page asked for.
 //!
 //! Both ask the hub over the agent's connection (`AgentMessage::Gate`); its
-//! answers about a cookie are kept a few seconds. Without the hub, nothing
+//! answers about a cookie or a token are kept a few seconds. Without the hub, nothing
 //! goes through (503).
 // The socket's server is unix only.
 #![cfg_attr(not(unix), allow(dead_code))]
@@ -25,15 +27,18 @@ use std::{
 };
 
 use bytes::Bytes;
-use hinoko_protocol::{AgentMessage, GATE_COOKIE, GATE_USER_HEADER, GateAnswer, GateQuery};
+use hinoko_protocol::{
+    AgentMessage, GATE_COOKIE, GATE_TOKEN_HEADER, GATE_TOKEN_PREFIX, GATE_USER_HEADER, GateAnswer,
+    GateQuery,
+};
 use http_body_util::Full;
 use hyper::{HeaderMap, Response, StatusCode, header};
 use tokio::sync::{mpsc, oneshot};
 
 /// Where the socket is, under the proxy's folder.
 pub const SOCKET: &str = "gate/gate.sock";
-/// How long an answer about a cookie is kept: how long a signed-out visitor
-/// may still go through.
+/// How long an answer about a cookie or a token is kept: how long a
+/// signed-out visitor, or a revoked token, may still go through.
 const CACHE_TTL: Duration = Duration::from_secs(5);
 /// Answers kept at most; past it, they are all forgotten.
 const CACHE_MAX: usize = 10_000;
@@ -42,9 +47,18 @@ const HUB_TIMEOUT: Duration = Duration::from_secs(5);
 /// Longest page address sent to the hub's sign-in.
 const MAX_URI: usize = 2000;
 
-/// The hub's answers about a cookie: (host, token) → the user, if allowed,
-/// and when the hub said so.
-type Answers = HashMap<(String, String), (Option<String>, Instant)>;
+/// What a request shows the gate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Credential {
+    /// The token of a browser's gate cookie.
+    Cookie,
+    /// An access token of the project, sent by a script.
+    Token,
+}
+
+/// The hub's answers: (what, host, token) → the user, if allowed, and when
+/// the hub said so.
+type Answers = HashMap<(Credential, String, String), (Option<String>, Instant)>;
 
 /// The gate, across the connections to the hub.
 #[derive(Default)]
@@ -121,18 +135,24 @@ impl Gate {
         answer
     }
 
-    /// The user a cookie of `host` belongs to, if the hub lets them through;
-    /// `Err` when the hub cannot say.
-    async fn user(&self, host: &str, token: &str) -> Result<Option<String>, ()> {
-        let key = (host.to_owned(), token.to_owned());
+    /// The user a cookie or an access token of `host` stands for, if the hub
+    /// lets them through; `Err` when the hub cannot say.
+    async fn user(
+        &self,
+        credential: Credential,
+        host: &str,
+        token: &str,
+    ) -> Result<Option<String>, ()> {
+        let key = (credential, host.to_owned(), token.to_owned());
         if let Some((user, at)) = self.cache.lock().expect("gate lock poisoned").get(&key)
             && at.elapsed() < CACHE_TTL
         {
             return Ok(user.clone());
         }
-        let query = GateQuery::Check {
-            host: key.0.clone(),
-            token: key.1.clone(),
+        let (host, token) = (key.1.clone(), key.2.clone());
+        let query = match credential {
+            Credential::Cookie => GateQuery::Check { host, token },
+            Credential::Token => GateQuery::Token { host, token },
         };
         let user = match self.ask(query).await.ok_or(())? {
             GateAnswer::Allowed { username } => Some(username),
@@ -159,8 +179,16 @@ impl Gate {
     }
 
     async fn check(&self, host: &str, headers: &HeaderMap) -> Response<Full<Bytes>> {
-        if let Some(token) = cookie(headers, GATE_COOKIE).filter(|t| is_token(t)) {
-            match self.user(host, token).await {
+        // A browser's cookie first, then a script's token: either lets the
+        // request through, whatever its method.
+        let cookie = cookie(headers, GATE_COOKIE)
+            .filter(|t| is_token(t))
+            .map(|t| (Credential::Cookie, t));
+        let token = header_str(headers, GATE_TOKEN_HEADER)
+            .filter(|t| is_access_token(t))
+            .map(|t| (Credential::Token, t));
+        for (credential, token) in cookie.into_iter().chain(token) {
+            match self.user(credential, host, token).await {
                 Ok(Some(user)) => {
                     let mut response = status(StatusCode::OK);
                     if let Ok(value) = encode_user(&user).parse() {
@@ -348,6 +376,11 @@ fn is_token(value: &str) -> bool {
             .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+/// An access token as the hub makes them: `hk_` and a token.
+fn is_access_token(value: &str) -> bool {
+    value.strip_prefix(GATE_TOKEN_PREFIX).is_some_and(is_token)
+}
+
 /// A path of the same site: `/…`, but neither `//…` nor with a backslash.
 fn is_local_path(path: &str) -> bool {
     path.starts_with('/')
@@ -487,6 +520,109 @@ mod tests {
         let response = ask(&gate, "/check", None, &other).await;
         assert_eq!(response.status(), StatusCode::FOUND);
         assert_eq!(asked.load(Ordering::Relaxed), 2);
+    }
+
+    /// An access token as the hub makes them.
+    fn access_token() -> String {
+        format!("{GATE_TOKEN_PREFIX}{TOKEN}")
+    }
+
+    #[tokio::test]
+    async fn lets_an_access_token_through_whatever_the_method() {
+        let (gate, asked) = gate_with(|query| match query {
+            GateQuery::Token { host, token }
+                if host == "api.example.com" && *token == access_token() =>
+            {
+                GateAnswer::Allowed {
+                    username: "token:ci".into(),
+                }
+            }
+            _ => GateAnswer::Denied,
+        });
+        let token = access_token();
+        for method in ["POST", "GET", "DELETE"] {
+            let request = headers(&[
+                ("x-forwarded-host", "api.example.com"),
+                ("x-forwarded-method", method),
+                ("x-forwarded-uri", "/v1"),
+                ("x-hinoko-token", &token),
+            ]);
+            let response = ask(&gate, "/check", None, &request).await;
+            assert_eq!(response.status(), StatusCode::OK, "{method}");
+            assert_eq!(response.headers()[GATE_USER_HEADER], "token:ci");
+        }
+        assert_eq!(asked.load(Ordering::Relaxed), 1, "the answer is kept");
+
+        // The same token on another name is another question.
+        let other = headers(&[
+            ("x-forwarded-host", "admin.example.com"),
+            ("x-forwarded-method", "POST"),
+            ("x-hinoko-token", &token),
+        ]);
+        let response = ask(&gate, "/check", None, &other).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(asked.load(Ordering::Relaxed), 2);
+    }
+
+    #[tokio::test]
+    async fn treats_a_wrong_token_like_no_session() {
+        let (gate, asked) = gate_with(|_| GateAnswer::Denied);
+        let wrong = format!("{GATE_TOKEN_PREFIX}{CODE}");
+        let upper = wrong.to_uppercase();
+        // Not one the hub makes: not asked about.
+        for token in [TOKEN, "hk_short", "Bearer hk_x", upper.as_str()] {
+            let call = headers(&[
+                ("x-forwarded-host", "api.example.com"),
+                ("x-forwarded-method", "POST"),
+                ("x-hinoko-token", token),
+            ]);
+            let response = ask(&gate, "/check", None, &call).await;
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{token}");
+        }
+        assert_eq!(asked.load(Ordering::Relaxed), 0);
+        // Unknown, expired or revoked: a call gets 401, a page the sign-in.
+        let call = headers(&[
+            ("x-forwarded-host", "api.example.com"),
+            ("x-forwarded-method", "POST"),
+            ("x-hinoko-token", &wrong),
+        ]);
+        let response = ask(&gate, "/check", None, &call).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert!(response.headers().get(GATE_USER_HEADER).is_none());
+        let page = headers(&[
+            ("x-forwarded-host", "api.example.com"),
+            ("x-forwarded-method", "GET"),
+            ("x-forwarded-uri", "/"),
+            ("x-hinoko-token", &wrong),
+        ]);
+        let response = ask(&gate, "/check", None, &page).await;
+        assert_eq!(response.status(), StatusCode::FOUND);
+        assert_eq!(asked.load(Ordering::Relaxed), 1);
+    }
+
+    #[tokio::test]
+    async fn asks_about_the_token_when_the_cookie_does_not_hold() {
+        let (gate, asked) = gate_with(|query| match query {
+            GateQuery::Check { .. } => GateAnswer::Denied,
+            GateQuery::Token { .. } => GateAnswer::Allowed {
+                username: "token:ci".into(),
+            },
+            GateQuery::Redeem { .. } => unreachable!(),
+        });
+        let request = headers(&[
+            ("x-forwarded-host", "api.example.com"),
+            ("cookie", &format!("{GATE_COOKIE}={TOKEN}")),
+            ("x-hinoko-token", &access_token()),
+        ]);
+        let response = ask(&gate, "/check", None, &request).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[GATE_USER_HEADER], "token:ci");
+        assert_eq!(asked.load(Ordering::Relaxed), 2);
+
+        // Without the hub, nothing goes through.
+        let offline = Gate::default();
+        let response = ask(&offline, "/check", None, &request).await;
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
 
     #[tokio::test]
