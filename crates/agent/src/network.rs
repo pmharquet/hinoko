@@ -27,13 +27,18 @@ pub fn collect(host_root: &Path) -> NetworkFacts {
     read(host_root).unwrap_or_default()
 }
 
+/// The `/proc` whose process 1 is in the host's network namespace, if any.
+#[cfg(target_os = "linux")]
+fn host_proc(host_root: &Path) -> Option<std::path::PathBuf> {
+    [host_root.join("proc"), std::path::PathBuf::from("/proc")]
+        .into_iter()
+        .find(|p| std::fs::read_to_string(p.join("1/net/tcp")).is_ok())
+}
+
 /// The host's addresses and listening ports; none when they cannot be read; blocking.
 #[cfg(target_os = "linux")]
 pub fn read(host_root: &Path) -> Option<NetworkFacts> {
-    let candidates = [host_root.join("proc"), std::path::PathBuf::from("/proc")];
-    let proc = candidates
-        .iter()
-        .find(|p| std::fs::read_to_string(p.join("1/net/tcp")).is_ok())?;
+    let proc = host_proc(host_root)?;
     let net = proc.join("1/net");
     let read = |name: &str| std::fs::read_to_string(net.join(name)).unwrap_or_default();
 
@@ -51,7 +56,7 @@ pub fn read(host_root: &Path) -> Option<NetworkFacts> {
         );
     }
     let wanted: HashSet<u64> = sockets.iter().map(|(_, s)| s.inode).collect();
-    let owners = socket_owners(proc, &wanted);
+    let owners = socket_owners(&proc, &wanted);
     let listening = sockets
         .into_iter()
         .map(|(protocol, s)| {
@@ -79,6 +84,23 @@ pub fn read(host_root: &Path) -> Option<NetworkFacts> {
 #[cfg(not(target_os = "linux"))]
 pub fn read(_host_root: &Path) -> Option<NetworkFacts> {
     None
+}
+
+/// Whether the host has IPv6 turned off: not even loopback has an IPv6
+/// address (`disable_ipv6`, or `ipv6.disable=1` at boot). False when its
+/// network cannot be read; blocking.
+#[cfg(target_os = "linux")]
+pub fn ipv6_off(host_root: &Path) -> bool {
+    host_proc(host_root).is_some_and(|proc| {
+        std::fs::read_to_string(proc.join("1/net/if_inet6"))
+            .ok()
+            .is_none_or(|text| text.trim().is_empty())
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn ipv6_off(_host_root: &Path) -> bool {
+    false
 }
 
 /// The listening TCP sockets (state `0A`) or bound UDP sockets (state `07`).

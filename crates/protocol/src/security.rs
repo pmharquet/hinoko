@@ -17,7 +17,8 @@ use crate::TransportProtocol;
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub enum SecurityCheckId {
-    /// ufw, nftables or iptables drops incoming connections by default.
+    /// ufw, nftables or iptables drops incoming connections by default,
+    /// over IPv4 and IPv6.
     Firewall,
     /// SSH refuses passwords.
     SshPassword,
@@ -95,6 +96,9 @@ pub enum SecurityFinding {
     FirewallOn,
     /// `firewall`, failed: the firewall (`facts.tool`) is on but accepts them.
     FirewallAccepts,
+    /// `firewall`, failed: the firewall (`facts.tool`) drops them over IPv4
+    /// only, on a server with IPv6.
+    FirewallIpv4Only,
     /// `firewall`, failed: no firewall is on.
     NoFirewall,
     /// `ssh_password`, passed: only keys sign in.

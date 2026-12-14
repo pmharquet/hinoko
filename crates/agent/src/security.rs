@@ -79,9 +79,13 @@ pub async fn report(fs: &HostFs, docker: &Docker, own_compose: Option<&str>) -> 
     }
     let files = {
         let root = root.clone();
-        tokio::task::spawn_blocking(move || HostFiles::read(&root))
-            .await
-            .unwrap_or_default()
+        tokio::task::spawn_blocking(move || {
+            let mut files = HostFiles::read(&root);
+            files.firewall.ipv6_off = network::ipv6_off(&root);
+            files
+        })
+        .await
+        .unwrap_or_default()
     };
     let debian = files.os.as_deref().is_some_and(is_debian_like);
 
@@ -132,11 +136,16 @@ struct FirewallFiles {
     nftables: Option<String>,
     /// `/etc/iptables/rules.v4`, when `netfilter-persistent` restores it at boot.
     iptables: Option<String>,
+    /// `/etc/iptables/rules.v6`, the same for IPv6.
+    ip6tables: Option<String>,
+    /// The server has IPv6 turned off: a firewall for IPv4 is enough.
+    ipv6_off: bool,
 }
 
 impl HostFiles {
     fn read(root: &Path) -> Self {
         let at_boot = |service: &str| enabled(root, service);
+        let persistent = at_boot("netfilter-persistent.service");
         Self {
             os: host::read(root, "/etc/os-release")
                 .or_else(|| host::read(root, "/usr/lib/os-release")),
@@ -146,9 +155,13 @@ impl HostFiles {
                 nftables: at_boot("nftables.service")
                     .then(|| host::read(root, "/etc/nftables.conf"))
                     .flatten(),
-                iptables: at_boot("netfilter-persistent.service")
+                iptables: persistent
                     .then(|| host::read(root, "/etc/iptables/rules.v4"))
                     .flatten(),
+                ip6tables: persistent
+                    .then(|| host::read(root, "/etc/iptables/rules.v6"))
+                    .flatten(),
+                ipv6_off: false,
             },
             // `/var/run` is a link to `/run` on current systems.
             reboot: ["/run/reboot-required", "/var/run/reboot-required"]
@@ -214,24 +227,41 @@ fn is_debian_like(os_release: &str) -> bool {
 
 // ---------------------------------------------------------------- firewall
 
+/// The IP versions whose incoming connections a firewall drops by default.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct Drops {
+    v4: bool,
+    v6: bool,
+}
+
+/// Passed only when the firewall drops both IPv4 and IPv6, or IPv4 on a
+/// server without IPv6: a port it leaves open over IPv6 is as reachable.
 fn firewall(files: &FirewallFiles, debian: bool) -> SecurityCheck {
-    let verdict = |tool: &str, drops: bool| {
-        let check = if drops {
+    let verdict = |tool: &str, drops: Drops| {
+        let check = if drops.v4 && (drops.v6 || files.ipv6_off) {
             passed(Id::Firewall, Finding::FirewallOn)
+        } else if drops.v4 {
+            failed(Id::Firewall, Finding::FirewallIpv4Only)
         } else {
             failed(Id::Firewall, Finding::FirewallAccepts)
         };
         check.fact("tool", tool)
     };
     if files.ufw.as_deref().is_some_and(ufw_enabled) {
-        let policy = files.ufw_defaults.as_deref().and_then(ufw_input_policy);
-        return verdict("ufw", policy.is_some_and(|p| p == "DROP" || p == "REJECT"));
+        return verdict("ufw", ufw_drops(files.ufw_defaults.as_deref()));
     }
     if let Some(conf) = &files.nftables {
         return verdict("nftables", nft_drops_input(conf));
     }
-    if let Some(rules) = &files.iptables {
-        return verdict("iptables", iptables_drops_input(rules));
+    if files.iptables.is_some() || files.ip6tables.is_some() {
+        let drops = |rules: &Option<String>| rules.as_deref().is_some_and(iptables_drops_input);
+        return verdict(
+            "iptables",
+            Drops {
+                v4: drops(&files.iptables),
+                v6: drops(&files.ip6tables),
+            },
+        );
     }
     if debian {
         failed(Id::Firewall, Finding::NoFirewall)
@@ -256,36 +286,88 @@ fn ufw_enabled(conf: &str) -> bool {
     shell_value(conf, "ENABLED").is_some_and(|v| v.eq_ignore_ascii_case("yes"))
 }
 
-/// `DEFAULT_INPUT_POLICY` of `/etc/default/ufw`, which `ufw default deny incoming` sets.
-fn ufw_input_policy(defaults: &str) -> Option<String> {
-    shell_value(defaults, "DEFAULT_INPUT_POLICY").map(|p| p.to_ascii_uppercase())
+/// What ufw drops, from `/etc/default/ufw`: `DEFAULT_INPUT_POLICY`, which
+/// `ufw default deny incoming` sets, applies to IPv6 only with `IPV6=yes`.
+fn ufw_drops(defaults: Option<&str>) -> Drops {
+    let Some(defaults) = defaults else {
+        return Drops::default();
+    };
+    let drops = shell_value(defaults, "DEFAULT_INPUT_POLICY")
+        .is_some_and(|p| p.eq_ignore_ascii_case("DROP") || p.eq_ignore_ascii_case("REJECT"));
+    let ipv6 = shell_value(defaults, "IPV6").is_some_and(|v| v.eq_ignore_ascii_case("yes"));
+    Drops {
+        v4: drops,
+        v6: drops && ipv6,
+    }
 }
 
-/// Whether a chain of the nftables configuration hooked on input drops by default.
-fn nft_drops_input(conf: &str) -> bool {
+/// What the nftables configuration drops: a chain hooked on input with
+/// `policy drop`, in an `inet` table (both versions), an `ip` one (IPv4, the
+/// family of a table that names none) or an `ip6` one.
+fn nft_drops_input(conf: &str) -> Drops {
     let text: String = conf
         .lines()
         .map(|line| line.split('#').next().unwrap_or_default())
         .collect::<Vec<_>>()
         .join("\n");
-    let mut rest = text.as_str();
-    while let Some(at) = find_word(rest, "chain") {
-        let after = &rest[at + "chain".len()..];
-        let Some(open) = after.find('{') else {
-            break;
+    // `table [family] name {`: where each table's block runs.
+    let mut tables: Vec<(std::ops::Range<usize>, &str)> = Vec::new();
+    let mut from = 0;
+    while let Some(at) = find_word(&text[from..], "table").map(|i| from + i) {
+        from = at + "table".len();
+        let Some((header, start)) = opens_block(&text, from) else {
+            continue;
         };
-        let body = block(&after[open + 1..]);
+        let words: Vec<&str> = header.split_whitespace().collect();
+        let family = if words.len() >= 2 { words[0] } else { "ip" };
+        tables.push((start..start + block(&text[start..]).len(), family));
+    }
+    let mut drops = Drops::default();
+    let mut from = 0;
+    while let Some(at) = find_word(&text[from..], "chain").map(|i| from + i) {
+        from = at + "chain".len();
+        let Some((header, start)) = opens_block(&text, from) else {
+            continue;
+        };
+        let body = block(&text[start..]);
+        from = start + body.len();
+        // `chain name {` in a table's block, or `add chain [family] table name {`.
+        let named: Vec<&str> = header.split_whitespace().collect();
+        let family = match named.len() {
+            0 => continue,
+            1 => tables
+                .iter()
+                .find(|(range, _)| range.contains(&at))
+                .map_or("ip", |(_, family)| family),
+            2 => "ip",
+            _ => named[0],
+        };
         let words: Vec<&str> = body
             .split(|c: char| c.is_whitespace() || c == ';')
             .filter(|w| !w.is_empty())
             .collect();
         let has = |a: &str, b: &str| words.windows(2).any(|w| w[0] == a && w[1] == b);
         if has("hook", "input") && has("policy", "drop") {
-            return true;
+            match family {
+                "inet" => drops = Drops { v4: true, v6: true },
+                "ip" => drops.v4 = true,
+                "ip6" => drops.v6 = true,
+                _ => {}
+            }
         }
-        rest = &after[open + 1 + body.len()..];
     }
-    false
+    drops
+}
+
+/// The words of a statement from `from` up to the `{` that opens its block on
+/// the same line, and where the block's text starts; none for a statement
+/// without a block (`flush table inet filter`).
+fn opens_block(text: &str, from: usize) -> Option<(&str, usize)> {
+    let rest = &text[from..];
+    let end = rest.find(['{', '}', ';', '\n'])?;
+    rest[end..]
+        .starts_with('{')
+        .then(|| (&rest[..end], from + end + 1))
 }
 
 /// Where `word` first stands alone in `text`.
@@ -806,19 +888,93 @@ mod tests {
             firewall_of(off, true),
             (SecurityStatus::Failed, Finding::NoFirewall, None)
         );
+        // `IPV6=no`: IPv6 goes through, unless the server has none.
+        let ipv4_only = || FirewallFiles {
+            ufw: Some("ENABLED=yes\n".into()),
+            ufw_defaults: Some("IPV6=no\nDEFAULT_INPUT_POLICY=\"DROP\"\n".into()),
+            ..FirewallFiles::default()
+        };
+        assert_eq!(
+            firewall_of(ipv4_only(), true),
+            (
+                SecurityStatus::Failed,
+                Finding::FirewallIpv4Only,
+                Some("ufw".into())
+            )
+        );
+        assert_eq!(
+            firewall_of(
+                FirewallFiles {
+                    ipv6_off: true,
+                    ..ipv4_only()
+                },
+                true
+            )
+            .1,
+            Finding::FirewallOn
+        );
+        assert_eq!(
+            ufw_drops(Some("DEFAULT_INPUT_POLICY=\"REJECT\"\n")),
+            Drops {
+                v4: true,
+                v6: false
+            },
+            "IPv6 is filtered only when ufw says so"
+        );
     }
 
     #[test]
     fn reads_nftables_and_iptables() {
         let nft = "#!/usr/sbin/nft -f\nflush ruleset\n\ntable inet filter {\n\tchain input {\n\t\ttype filter hook input priority filter; policy drop;\n\t\tct state established,related accept\n\t\tiif lo accept\n\t\ttcp dport { 22, 80, 443 } accept\n\t}\n\tchain forward {\n\t\ttype filter hook forward priority filter; policy drop;\n\t}\n\tchain output {\n\t\ttype filter hook output priority filter;\n\t}\n}\n";
-        assert!(nft_drops_input(nft));
+        let both = Drops { v4: true, v6: true };
+        let v4 = Drops {
+            v4: true,
+            v6: false,
+        };
+        assert_eq!(nft_drops_input(nft), both);
         // Debian's default: an input chain that accepts everything.
         let default = "flush ruleset\ntable inet filter {\n\tchain input {\n\t\ttype filter hook input priority filter;\n\t}\n\tchain forward {\n\t\ttype filter hook forward priority filter; policy drop;\n\t}\n}\n";
-        assert!(!nft_drops_input(default));
+        assert_eq!(nft_drops_input(default), Drops::default());
         // A comment does not count.
-        assert!(!nft_drops_input(
-            "table ip t {\n chain input {\n type filter hook input priority 0; # policy drop;\n }\n}\n"
-        ));
+        assert_eq!(
+            nft_drops_input(
+                "table ip t {\n chain input {\n type filter hook input priority 0; # policy drop;\n }\n}\n"
+            ),
+            Drops::default()
+        );
+        // An `ip` table, named or not, filters IPv4 only; with an `ip6` one, both.
+        let ip = "table ip filter {\n chain input {\n type filter hook input priority 0; policy drop;\n }\n}\n";
+        assert_eq!(nft_drops_input(ip), v4);
+        assert_eq!(nft_drops_input(&ip.replace("ip filter", "filter")), v4);
+        let ip6 = ip.replace("table ip ", "table ip6 ");
+        assert_eq!(nft_drops_input(&format!("{ip}{ip6}")), both);
+        // A table's family does not leak into the next one's chains.
+        let accepting_ip6 =
+            "table ip6 filter {\n chain input {\n type filter hook input priority 0;\n }\n}\n";
+        assert_eq!(nft_drops_input(&format!("{accepting_ip6}{ip}")), v4);
+        // Statements that name the family and table of their chain.
+        let added = "add table inet filter\nflush table inet filter\nadd chain inet filter input { type filter hook input priority 0; policy drop; }\n";
+        assert_eq!(nft_drops_input(added), both);
+        assert_eq!(
+            nft_drops_input(
+                "add chain filter input { type filter hook input priority 0; policy drop; }\n"
+            ),
+            v4
+        );
+        assert_eq!(
+            firewall_of(
+                FirewallFiles {
+                    nftables: Some(ip.into()),
+                    ..FirewallFiles::default()
+                },
+                true
+            ),
+            (
+                SecurityStatus::Failed,
+                Finding::FirewallIpv4Only,
+                Some("nftables".into())
+            )
+        );
         assert_eq!(
             firewall_of(
                 FirewallFiles {
@@ -844,6 +1000,7 @@ mod tests {
             firewall_of(
                 FirewallFiles {
                     iptables: Some(open.into()),
+                    ip6tables: Some(policy.into()),
                     ..FirewallFiles::default()
                 },
                 true
@@ -851,6 +1008,42 @@ mod tests {
             (
                 SecurityStatus::Failed,
                 Finding::FirewallAccepts,
+                Some("iptables".into())
+            )
+        );
+        // rules.v4 drops, but rules.v6 keeps Debian's `:INPUT ACCEPT`, or is missing.
+        let v6_open =
+            "*filter\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\nCOMMIT\n";
+        for ip6tables in [Some(v6_open.to_owned()), None] {
+            assert_eq!(
+                firewall_of(
+                    FirewallFiles {
+                        iptables: Some(policy.into()),
+                        ip6tables,
+                        ..FirewallFiles::default()
+                    },
+                    true
+                ),
+                (
+                    SecurityStatus::Failed,
+                    Finding::FirewallIpv4Only,
+                    Some("iptables".into())
+                )
+            );
+        }
+        let v6_drop = "*filter\n:INPUT DROP [0:0]\n-A INPUT -i lo -j ACCEPT\n-A INPUT -p ipv6-icmp -j ACCEPT\nCOMMIT\n";
+        assert_eq!(
+            firewall_of(
+                FirewallFiles {
+                    iptables: Some(policy.into()),
+                    ip6tables: Some(v6_drop.into()),
+                    ..FirewallFiles::default()
+                },
+                true
+            ),
+            (
+                SecurityStatus::Passed,
+                Finding::FirewallOn,
                 Some("iptables".into())
             )
         );
@@ -1304,6 +1497,25 @@ mod tests {
         .unwrap();
         let files = HostFiles::read(&root);
         assert_eq!(firewall(&files.firewall, true).finding, Finding::FirewallOn);
+        assert!(files.firewall.iptables.is_none() && files.firewall.ip6tables.is_none());
+
+        write(
+            &root,
+            "/etc/iptables/rules.v4",
+            "*filter\n:INPUT DROP [0:0]\nCOMMIT\n",
+        );
+        write(
+            &root,
+            "/etc/iptables/rules.v6",
+            "*filter\n:INPUT DROP [0:0]\nCOMMIT\n",
+        );
+        std::os::unix::fs::symlink(
+            "/lib/systemd/system/netfilter-persistent.service",
+            root.join("etc/systemd/system/sysinit.target.wants/netfilter-persistent.service"),
+        )
+        .unwrap();
+        let files = HostFiles::read(&root);
+        assert!(files.firewall.iptables.is_some() && files.firewall.ip6tables.is_some());
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

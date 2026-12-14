@@ -643,6 +643,7 @@
     "finding": {
       "firewall_on": "{{tool}} drops the incoming connections that no rule allows.",
       "firewall_accepts": "{{tool}} is on but lets in the incoming connections that no rule allows.",
+      "firewall_ipv4_only": "{{tool}} filters IPv4 only. Open ports can be reached over IPv6.",
       "no_firewall": "No firewall is on. Every open port can be reached from the internet.",
       "keys_only": "SSH only accepts keys.",
       "passwords": "SSH accepts passwords, which bots try all day long.",

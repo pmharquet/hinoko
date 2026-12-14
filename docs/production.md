@@ -337,7 +337,13 @@ A check to fix opens a **Security check failed** [alert](#alerts), resolved once
 
 ### Firewall check
 
-The agent reads the firewall the server starts at boot: `ufw`, else `nftables` (`/etc/nftables.conf`, enabled at boot), else `iptables-persistent` (`/etc/iptables/rules.v4`). The check passes when incoming connections that no rule allows are dropped. It fails when no firewall is on, or when the firewall accepts them.
+The agent reads the firewall the server starts at boot: `ufw`, else `nftables` (`/etc/nftables.conf`, enabled at boot), else `iptables-persistent` (`/etc/iptables/rules.v4` and `rules.v6`). The check passes when incoming connections that no rule allows are dropped over both IPv4 and IPv6. It fails when no firewall is on, or when the firewall accepts them.
+
+The firewall must drop them over IPv4 and IPv6. SSH and most programs also listen on IPv6. A server with IPv6 turned off only needs IPv4. Each tool filters IPv6 when:
+
+- `ufw` has `IPV6=yes` in `/etc/default/ufw`, its default. Run `ufw reload` after changing it.
+- `nftables` drops input in an `inet` table, or in both an `ip` and an `ip6` table. A table without a family is an `ip` table.
+- `iptables-persistent` has `:INPUT DROP` in `rules.v6` too, or a last `-A INPUT -j DROP` rule.
 
 With `ufw`, open SSH before turning it on:
 

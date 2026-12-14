@@ -643,6 +643,7 @@
     "finding": {
       "firewall_on": "{{tool}} descarta as conexões de entrada que nenhuma regra permite.",
       "firewall_accepts": "{{tool}} está ativado, mas deixa passar as conexões de entrada que nenhuma regra permite.",
+      "firewall_ipv4_only": "{{tool}} filtra só IPv4. As portas abertas podem ser acessadas por IPv6.",
       "no_firewall": "Nenhum firewall está ativado. Qualquer porta aberta pode ser acessada pela internet.",
       "keys_only": "O SSH só aceita chaves.",
       "passwords": "O SSH aceita senhas, que bots testam o dia todo.",

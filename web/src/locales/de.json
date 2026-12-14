@@ -643,6 +643,7 @@
     "finding": {
       "firewall_on": "{{tool}} verwirft eingehende Verbindungen, die keine Regel erlaubt.",
       "firewall_accepts": "{{tool}} ist an, lässt aber eingehende Verbindungen durch, die keine Regel erlaubt.",
+      "firewall_ipv4_only": "{{tool}} filtert nur IPv4. Offene Ports sind über IPv6 erreichbar.",
       "no_firewall": "Keine Firewall ist aktiv. Jeder offene Port ist aus dem Internet erreichbar.",
       "keys_only": "SSH akzeptiert nur Schlüssel.",
       "passwords": "SSH akzeptiert Passwörter, die Bots rund um die Uhr durchprobieren.",

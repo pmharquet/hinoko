@@ -632,6 +632,7 @@
     "finding": {
       "firewall_on": "{{tool}} 会丢弃未被任何规则允许的入站连接。",
       "firewall_accepts": "{{tool}} 已开启，但会放行未被任何规则允许的入站连接。",
+      "firewall_ipv4_only": "{{tool}} 只过滤 IPv4。开放的端口可以通过 IPv6 访问。",
       "no_firewall": "未开启防火墙。所有开放端口都可以从互联网访问。",
       "keys_only": "SSH 只接受密钥。",
       "passwords": "SSH 接受密码，而机器人会全天不停地尝试。",

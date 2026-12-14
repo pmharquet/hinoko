@@ -3,4 +3,4 @@
 /**
  * What a check found: the reason for its status, which the UI words.
  */
-export type SecurityFinding = "firewall_on" | "firewall_accepts" | "no_firewall" | "keys_only" | "passwords" | "keyboard_interactive" | "root_refused" | "root_keys_only" | "root_password" | "no_ssh_server" | "only_expected_ports" | "unexpected_ports" | "up_to_date" | "updates_pending" | "no_reboot_needed" | "reboot_needed" | "automatic_updates_on" | "automatic_updates_off" | "hub_port_private" | "hub_port_public" | "all_accounts" | "required" | "accounts_without" | "unsupported_system" | "cannot_run" | "no_host_access";
+export type SecurityFinding = "firewall_on" | "firewall_accepts" | "firewall_ipv4_only" | "no_firewall" | "keys_only" | "passwords" | "keyboard_interactive" | "root_refused" | "root_keys_only" | "root_password" | "no_ssh_server" | "only_expected_ports" | "unexpected_ports" | "up_to_date" | "updates_pending" | "no_reboot_needed" | "reboot_needed" | "automatic_updates_on" | "automatic_updates_off" | "hub_port_private" | "hub_port_public" | "all_accounts" | "required" | "accounts_without" | "unsupported_system" | "cannot_run" | "no_host_access";
