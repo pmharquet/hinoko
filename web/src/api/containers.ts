@@ -1,14 +1,21 @@
-import { type QueryClient, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type Query, type QueryClient, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { request } from './auth'
+import { projectsKey } from './projects'
 import type { ContainerAction, ContainerInfo, ContainerList, ContainerLogEvent, LogLine, LogsEnd, ProjectSummary, ServerSummary } from './types'
 import { countByProject } from '../lib/containers'
 
 export const serverContainersKey = (serverId: string) => ['containers', 'server', serverId] as const
 export const projectContainersKey = (projectId: string) => ['containers', 'project', projectId] as const
 
-/** Docker changes container states by itself (crashes, restarts): lists on screen refresh this often. */
+/**
+ * How often a list on screen is asked again when its changes do not come live (an older agent, Docker's events not
+ * followed, an error): Docker changes container states by itself (crashes, restarts).
+ */
 const REFRESH = 10_000
+
+/** A live list waits for `containers_changed`; any other is asked again every `REFRESH`. */
+const refreshUnlessLive = (query: Query<ContainerList>) => (query.state.data?.live ? false : REFRESH)
 
 const serverContainers = (serverId: string) => request<ContainerList>(`/api/servers/${serverId}/containers`)
 
@@ -18,7 +25,7 @@ export function useServerContainers(serverId: string | undefined, enabled = true
     queryKey: serverContainersKey(serverId ?? ''),
     enabled: !!serverId && enabled,
     queryFn: () => serverContainers(serverId!),
-    refetchInterval: REFRESH,
+    refetchInterval: refreshUnlessLive,
     retry: false,
   })
 }
@@ -29,7 +36,7 @@ export function useProjectContainers(projectId: string, enabled: boolean) {
     queryKey: projectContainersKey(projectId),
     enabled,
     queryFn: () => request<ContainerList>(`/api/projects/${projectId}/containers`),
-    refetchInterval: REFRESH,
+    refetchInterval: refreshUnlessLive,
     retry: false,
   })
 }
@@ -52,6 +59,16 @@ export function useProjectContainerCounts(projects: ProjectSummary[] | undefined
             projects,
             results.flatMap((r, i) => (r.data ? [{ serverId: hosts[i].id, list: r.data }] : [])),
           ),
+  })
+}
+
+/** The server's containers changed: every list showing them, its projects' too, is asked again. */
+export function containersChanged(queryClient: QueryClient, serverId: string) {
+  const projects = queryClient.getQueryData<ProjectSummary[]>(projectsKey)
+  void queryClient.invalidateQueries({
+    predicate: ({ queryKey: [kind, scope, id] }) =>
+      kind === 'containers' &&
+      (scope === 'server' ? id === serverId : !projects || projects.some((p) => p.id === id && p.server_id === serverId)),
   })
 }
 
