@@ -355,7 +355,7 @@ function AppDialog({
 
   return (
     <Dialog
-      title={app ? t('apps.editTitle', { name: app.name }) : t('apps.addTitle')}
+      title={app ? t('apps.editTitle', { name: app.name }) : t('apps.add')}
       onClose={onClose}
       className="max-w-[560px]"
       footer={
@@ -575,7 +575,7 @@ function RotateSecretDialog({ app, onClose, onRotated }: { app: OidcApp; onClose
             {t('common.cancel')}
           </button>
           <button type="button" className={DANGER} disabled={rotate.isPending} onClick={() => rotate.mutate(app.id, { onSuccess: onRotated })}>
-            {t('apps.rotateConfirm')}
+            {t('apps.rotate')}
           </button>
         </>
       }

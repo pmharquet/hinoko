@@ -68,7 +68,7 @@ export function AlertThresholdsSection({ settings }: { settings: Settings }) {
         </div>
         <Outcome error={errorText(update.error)} success={update.isSuccess && !changed ? t('profile.saved') : null} />
         <button type="submit" disabled={!changed || update.isPending} className={BUTTON}>
-          {t('profile.save')}
+          {t('common.save')}
         </button>
       </form>
     </Section>
