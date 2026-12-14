@@ -603,8 +603,13 @@ async fn finish(
     .bind(pending.user_id)
     .fetch_one(&state.db)
     .await?;
-    let token =
-        auth::create_session(&state.db, pending.user_id, auth::device_from(headers)).await?;
+    let token = auth::create_session_from(
+        &state.db,
+        pending.user_id,
+        auth::device_from(headers),
+        Some(client),
+    )
+    .await?;
     let mut response = auth::signed_in(
         state,
         &token,

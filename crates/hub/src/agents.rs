@@ -11,8 +11,9 @@
 //! as they come.
 
 use axum::{
+    Extension,
     extract::{
-        State, WebSocketUpgrade,
+        ConnectInfo, State, WebSocketUpgrade,
         ws::{Message, WebSocket},
     },
     http::{HeaderMap, StatusCode, header},
@@ -20,14 +21,15 @@ use axum::{
 };
 use futures_util::StreamExt;
 use hinoko_protocol::{AgentMessage, HubMessage, LiveEvent, SAMPLE_INTERVAL_SECS};
-use std::{sync::Arc, time::Duration};
+use std::{net::IpAddr, sync::Arc, time::Duration};
 use tokio::sync::mpsc;
 
 use uuid::Uuid;
 
 use crate::{
-    activity, backups, containers, db, deployments, domain_history, gate, projects, proxy,
-    resources,
+    activity,
+    auth::{self, ClientAddr},
+    backups, bans, containers, db, deployments, domain_history, gate, projects, proxy, resources,
     revocations::Credential,
     security_checks,
     state::{AgentLink, AppState},
@@ -43,9 +45,13 @@ const IDLE_LIMIT: Duration = Duration::from_secs(SAMPLE_INTERVAL_SECS * 6);
 
 pub async fn connect(
     State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<ClientAddr>>>,
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
+    // Where the server connects from: never banned (see `bans`).
+    let peer = peer.map(|Extension(ConnectInfo(ClientAddr(addr)))| addr.ip());
+    let address = auth::client_ip(state.trust_proxy, &headers, peer);
     let Some(token) = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
@@ -54,7 +60,9 @@ pub async fn connect(
         return StatusCode::UNAUTHORIZED.into_response();
     };
     match tokens::authenticate(&state.db, token).await {
-        Ok(Some(grant)) => ws.on_upgrade(move |socket| handle(socket, state, grant, IDLE_LIMIT)),
+        Ok(Some(grant)) => {
+            ws.on_upgrade(move |socket| handle(socket, state, grant, address, IDLE_LIMIT))
+        }
         Ok(None) => StatusCode::UNAUTHORIZED.into_response(),
         Err(err) => {
             tracing::error!(%err, "cannot check agent token");
@@ -63,7 +71,13 @@ pub async fn connect(
     }
 }
 
-async fn handle(mut socket: WebSocket, state: AppState, grant: Grant, idle_limit: Duration) {
+async fn handle(
+    mut socket: WebSocket,
+    state: AppState,
+    grant: Grant,
+    address: Option<IpAddr>,
+    idle_limit: Duration,
+) {
     let (server_id, install_dir, compose_project, can) =
         match wait_hello(&mut socket, &state, &grant).await {
             Ok(hello) => hello,
@@ -89,6 +103,7 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant, idle_limit
         activity::server_connected(&state, server_id).await;
     }
     proxy::connected(&state, server_id, can).await;
+    bans::connected(&state, server_id, address).await;
 
     // A revocation or rotation, done from the CLI too, cuts this connection
     // within a second or so.
@@ -252,6 +267,7 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant, idle_limit
     }
     state.publish(LiveEvent::ServerOffline { server_id });
     proxy::disconnected(&state, server_id).await;
+    bans::disconnected(&state, server_id);
     activity::server_disconnected(&state, server_id);
     tracing::info!(%server_id, "agent disconnected");
 }
@@ -302,6 +318,7 @@ async fn wait_hello(
                 backup_files: hello.backup_files,
                 traffic: hello.traffic,
                 network_on_demand: hello.network_on_demand,
+                bans: hello.bans,
             };
             Ok((server_id, install_dir, compose_project, can))
         }
@@ -326,15 +343,18 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        let app = Router::new()
-            .route(
-                "/agent",
-                get(move |State(state): State<AppState>, ws: WebSocketUpgrade| {
-                    let grant = grant.clone();
-                    async move { ws.on_upgrade(move |socket| handle(socket, state, grant, idle)) }
-                }),
-            )
-            .with_state(state);
+        let app =
+            Router::new()
+                .route(
+                    "/agent",
+                    get(move |State(state): State<AppState>, ws: WebSocketUpgrade| {
+                        let grant = grant.clone();
+                        async move {
+                            ws.on_upgrade(move |socket| handle(socket, state, grant, None, idle))
+                        }
+                    }),
+                )
+                .with_state(state);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });

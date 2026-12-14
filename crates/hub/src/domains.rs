@@ -2538,6 +2538,7 @@ mod tests {
             backup_files: false,
             traffic: false,
             network_on_demand: false,
+            bans: false,
         };
         crate::db::upsert_server(db, "db", &hello).await.unwrap()
     }

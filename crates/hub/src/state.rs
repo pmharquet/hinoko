@@ -73,6 +73,8 @@ pub struct AppState {
     /// The sessions and agent tokens that ended, told to the connections
     /// standing on them.
     pub revocations: Arc<crate::revocations::Revocations>,
+    /// What each connected server's firewall holds of the bans.
+    pub bans: Arc<crate::bans::Bans>,
 }
 
 impl AppState {
@@ -103,6 +105,7 @@ impl AppState {
             public_url: None,
             downloads: Arc::default(),
             revocations: Arc::default(),
+            bans: Arc::default(),
         }
     }
 
