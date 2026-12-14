@@ -139,7 +139,11 @@
     "agentDisconnected": "Agente v{{version}} desconectado",
     "refresh": "Se actualiza cada 5 segundos",
     "serverCount_one": "{{count}} servidor",
-    "serverCount_other": "{{count}} servidores"
+    "serverCount_other": "{{count}} servidores",
+    "backups": {
+      "last": "Última copia {{ago}}",
+      "never": "Sin copia de seguridad"
+    }
   },
   "activity": {
     "title": "Actividad reciente",
@@ -213,7 +217,9 @@
       "app_access_revoked": "Acceso de aplicación revocado",
       "gate_enabled": "Protección con inicio de sesión activada",
       "gate_disabled": "Protección con inicio de sesión quitada",
-      "gate_open_paths_changed": "Rutas abiertas modificadas"
+      "gate_open_paths_changed": "Rutas abiertas modificadas",
+      "alert_opened": "Alerta abierta",
+      "alert_resolved": "Alerta resuelta"
     },
     "detail": {
       "target": "a {{target}}",
@@ -231,6 +237,31 @@
       "recoveryLeft_other": "quedan {{count}} códigos",
       "twoFactorRequired": "Obligatoria para todas las cuentas",
       "twoFactorOptional": "Ya no es obligatoria"
+    }
+  },
+  "alerts": {
+    "title": "Alertas abiertas",
+    "openCount_one": "{{count}} alerta abierta",
+    "openCount_other": "{{count}} alertas abiertas",
+    "kinds": {
+      "server_offline": "$t(activity.kinds.server_offline)",
+      "disk_full": "Disco casi lleno",
+      "domain_down": "$t(activity.kinds.domain_down)",
+      "cert_expiring": "$t(activity.kinds.domain_cert_expiring)",
+      "deployment_failed": "$t(activity.kinds.deployment_failed)",
+      "backup_stale": "Copia de seguridad atrasada"
+    },
+    "severity": {
+      "critical": "Crítica",
+      "warning": "Advertencia",
+      "info": "Info"
+    },
+    "detail": {
+      "lastSeen": "visto por última vez {{ago}}",
+      "diskUsed": "{{percent}} usado",
+      "expires": "caduca el {{date}}",
+      "lastBackup": "última copia {{ago}}",
+      "neverBackedUp": "sin copia de seguridad"
     }
   },
   "projects": {
@@ -347,6 +378,52 @@
       "removeHint": "{{username}} cerrará sesión en todas partes y perderá el acceso. Introduce tu contraseña para confirmar.",
       "yourPassword": "Tu contraseña",
       "gone": "Esta cuenta ya no existe."
+    },
+    "alerts": {
+      "title": "Alertas",
+      "hint": "Se abre una alerta cuando un servidor supera uno de estos umbrales.",
+      "offline": "Servidor sin conexión durante más de (minutos)",
+      "disk": "Disco lleno por encima de (%)",
+      "range": "Introduce un número entero de {{min}} a {{max}}."
+    },
+    "channels": {
+      "title": "Canales de notificación",
+      "hint": "Adónde se envían las alertas cuando se abren y cuando se resuelven.",
+      "empty": "Aún no hay canales. Añade uno para recibir alertas fuera de hinoko.",
+      "add": "Añadir un canal",
+      "addTitle": "Añadir un canal de notificación",
+      "name": "Nombre",
+      "type": "Tipo",
+      "minSeverity": "Alertas enviadas",
+      "min": {
+        "info": "Todas las alertas",
+        "warning": "Advertencias y críticas",
+        "critical": "Solo críticas"
+      },
+      "kind": {
+        "webhook": "Webhook",
+        "ntfy": "ntfy",
+        "discord": "Discord",
+        "telegram": "Telegram"
+      },
+      "url": {
+        "webhook": "URL",
+        "ntfy": "URL del tema",
+        "discord": "URL del webhook"
+      },
+      "accessToken": "Token de acceso",
+      "accessTokenNote": "Solo para un tema protegido.",
+      "botToken": "Token del bot",
+      "chatId": "ID del chat",
+      "secretNote": "La URL y el token no se pueden volver a ver una vez guardados.",
+      "create": "Añadir",
+      "test": "Probar",
+      "testing": "Enviando…",
+      "testSent": "Mensaje de prueba enviado.",
+      "testFailed": "El mensaje de prueba no se entregó. Revisa la URL y el token del canal.",
+      "remove": "Eliminar",
+      "removeTitle": "$t(apps.removeTitle)",
+      "removeHint": "Las alertas dejan de enviarse a este canal."
     },
     "data": {
       "title": "Datos",
@@ -613,7 +690,11 @@
     "invalid_redirect_uri": "Usa direcciones completas http:// o https://, sin # ni espacios, 10 como máximo por lista; la aplicación necesita al menos una URI de redirección.",
     "invalid_backchannel_logout_uri": "Usa una dirección completa http:// o https:// para la URI de cierre de sesión por canal trasero, sin # ni espacios.",
     "unknown_project": "Este proyecto ya no existe.",
-    "public_app": "Una aplicación pública no tiene secreto que reemplazar."
+    "public_app": "Una aplicación pública no tiene secreto que reemplazar.",
+    "invalid_channel_name": "$t(errors.invalid_server_name)",
+    "invalid_channel_url": "Introduce una URL completa con http:// o https://. Para ntfy, termínala con el tema.",
+    "invalid_channel_token": "Introduce el token tal cual, sin espacios.",
+    "invalid_chat_id": "Introduce el ID numérico del chat, o @nombre para un canal público."
   },
   "addServer": {
     "title": "Añadir un servidor",

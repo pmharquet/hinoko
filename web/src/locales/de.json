@@ -139,7 +139,11 @@
     "agentDisconnected": "Agent v{{version}} getrennt",
     "refresh": "Aktualisierung alle 5 Sekunden",
     "serverCount_one": "{{count}} Server",
-    "serverCount_other": "{{count}} Server"
+    "serverCount_other": "{{count}} Server",
+    "backups": {
+      "last": "Gesichert {{ago}}",
+      "never": "Nie gesichert"
+    }
   },
   "activity": {
     "title": "Letzte Aktivität",
@@ -213,7 +217,9 @@
       "app_access_revoked": "App-Zugriff widerrufen",
       "gate_enabled": "Anmeldeschutz aktiviert",
       "gate_disabled": "Anmeldeschutz entfernt",
-      "gate_open_paths_changed": "Offene Pfade geändert"
+      "gate_open_paths_changed": "Offene Pfade geändert",
+      "alert_opened": "Alarm ausgelöst",
+      "alert_resolved": "Alarm behoben"
     },
     "detail": {
       "target": "auf {{target}}",
@@ -231,6 +237,31 @@
       "recoveryLeft_other": "{{count}} Codes übrig",
       "twoFactorRequired": "Für alle Konten verlangt",
       "twoFactorOptional": "Nicht mehr verlangt"
+    }
+  },
+  "alerts": {
+    "title": "Offene Alarme",
+    "openCount_one": "{{count}} offener Alarm",
+    "openCount_other": "{{count}} offene Alarme",
+    "kinds": {
+      "server_offline": "$t(activity.kinds.server_offline)",
+      "disk_full": "Festplatte fast voll",
+      "domain_down": "$t(activity.kinds.domain_down)",
+      "cert_expiring": "$t(activity.kinds.domain_cert_expiring)",
+      "deployment_failed": "$t(activity.kinds.deployment_failed)",
+      "backup_stale": "Backup überfällig"
+    },
+    "severity": {
+      "critical": "Kritisch",
+      "warning": "Warnung",
+      "info": "Info"
+    },
+    "detail": {
+      "lastSeen": "zuletzt gesehen {{ago}}",
+      "diskUsed": "{{percent}} belegt",
+      "expires": "läuft am {{date}} ab",
+      "lastBackup": "letztes Backup {{ago}}",
+      "neverBackedUp": "nie gesichert"
     }
   },
   "projects": {
@@ -347,6 +378,52 @@
       "removeHint": "{{username}} wird überall abgemeldet und verliert den Zugriff. Gib zur Bestätigung dein Passwort ein.",
       "yourPassword": "Dein Passwort",
       "gone": "Dieses Konto existiert nicht mehr."
+    },
+    "alerts": {
+      "title": "Alarme",
+      "hint": "Ein Alarm wird ausgelöst, wenn ein Server einen dieser Schwellenwerte überschreitet.",
+      "offline": "Server offline seit mehr als (Minuten)",
+      "disk": "Festplatte voller als (%)",
+      "range": "Gib eine ganze Zahl zwischen {{min}} und {{max}} ein."
+    },
+    "channels": {
+      "title": "Benachrichtigungskanäle",
+      "hint": "Wohin Alarme gesendet werden, wenn sie ausgelöst und wenn sie behoben werden.",
+      "empty": "Noch kein Kanal. Füge einen hinzu, um Alarme außerhalb von hinoko zu erhalten.",
+      "add": "Kanal hinzufügen",
+      "addTitle": "Benachrichtigungskanal hinzufügen",
+      "name": "Name",
+      "type": "Typ",
+      "minSeverity": "Gesendete Alarme",
+      "min": {
+        "info": "Alle Alarme",
+        "warning": "Warnungen und kritische",
+        "critical": "Nur kritische"
+      },
+      "kind": {
+        "webhook": "Webhook",
+        "ntfy": "ntfy",
+        "discord": "Discord",
+        "telegram": "Telegram"
+      },
+      "url": {
+        "webhook": "URL",
+        "ntfy": "Topic-URL",
+        "discord": "Webhook-URL"
+      },
+      "accessToken": "Zugriffstoken",
+      "accessTokenNote": "Nur für ein geschütztes Topic.",
+      "botToken": "Bot-Token",
+      "chatId": "Chat-ID",
+      "secretNote": "URL und Token lassen sich nach dem Speichern nicht mehr anzeigen.",
+      "create": "Hinzufügen",
+      "test": "Testen",
+      "testing": "Wird gesendet…",
+      "testSent": "Testnachricht gesendet.",
+      "testFailed": "Die Testnachricht wurde nicht zugestellt. Prüfe URL und Token des Kanals.",
+      "remove": "Entfernen",
+      "removeTitle": "$t(apps.removeTitle)",
+      "removeHint": "Alarme werden nicht mehr an diesen Kanal gesendet."
     },
     "data": {
       "title": "Daten",
@@ -613,7 +690,11 @@
     "invalid_redirect_uri": "Verwende vollständige http://- oder https://-Adressen ohne # und Leerzeichen, höchstens 10 pro Liste; die App braucht mindestens eine Weiterleitungs-URI.",
     "invalid_backchannel_logout_uri": "Verwende für die Back-Channel-Logout-URI eine vollständige http://- oder https://-Adresse ohne # und Leerzeichen.",
     "unknown_project": "Dieses Projekt existiert nicht mehr.",
-    "public_app": "Eine öffentliche App hat kein Geheimnis, das sich ersetzen ließe."
+    "public_app": "Eine öffentliche App hat kein Geheimnis, das sich ersetzen ließe.",
+    "invalid_channel_name": "$t(errors.invalid_server_name)",
+    "invalid_channel_url": "Gib eine vollständige http://- oder https://-URL ein. Bei ntfy endet sie mit dem Topic.",
+    "invalid_channel_token": "Gib das Token unverändert ein, ohne Leerzeichen.",
+    "invalid_chat_id": "Gib die numerische Chat-ID ein, oder @name für einen öffentlichen Kanal."
   },
   "addServer": {
     "title": "Server hinzufügen",

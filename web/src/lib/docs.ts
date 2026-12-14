@@ -8,6 +8,8 @@ export type DocsPage = 'configuration' | 'development' | 'oidc' | 'production' |
 export const DOCS = {
   /** What the hub checks behind a CDN, and the firewall rule the origin check needs. */
   behindCdn: { page: 'production', heading: 'Behind a CDN' },
+  /** What each kind of notification channel needs, and what a webhook receives. */
+  notificationChannels: { page: 'production', heading: 'Notification channels' },
   production: { page: 'production' },
   vpn: { page: 'vpn' },
 } as const satisfies Record<string, { page: DocsPage; heading?: string }>

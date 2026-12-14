@@ -135,7 +135,11 @@
     "agentConnected": "エージェント v{{version}} 接続中",
     "agentDisconnected": "エージェント v{{version}} 切断",
     "refresh": "5 秒ごとに更新",
-    "serverCount_other": "{{count}} 台のサーバー"
+    "serverCount_other": "{{count}} 台のサーバー",
+    "backups": {
+      "last": "{{ago}}にバックアップ済み",
+      "never": "未バックアップ"
+    }
   },
   "activity": {
     "title": "最近のアクティビティ",
@@ -208,7 +212,9 @@
       "app_access_revoked": "アプリのアクセスを失効",
       "gate_enabled": "サインインによる保護を有効化",
       "gate_disabled": "サインインによる保護を解除",
-      "gate_open_paths_changed": "公開パスを変更"
+      "gate_open_paths_changed": "公開パスを変更",
+      "alert_opened": "アラート発生",
+      "alert_resolved": "アラート解決"
     },
     "detail": {
       "target": "{{target}} へ",
@@ -224,6 +230,30 @@
       "recoveryLeft_other": "残り {{count}} 個",
       "twoFactorRequired": "すべてのアカウントで必須",
       "twoFactorOptional": "必須ではなくなりました"
+    }
+  },
+  "alerts": {
+    "title": "未解決のアラート",
+    "openCount_other": "未解決のアラート {{count}} 件",
+    "kinds": {
+      "server_offline": "$t(activity.kinds.server_offline)",
+      "disk_full": "ディスク容量不足",
+      "domain_down": "$t(activity.kinds.domain_down)",
+      "cert_expiring": "$t(activity.kinds.domain_cert_expiring)",
+      "deployment_failed": "$t(activity.kinds.deployment_failed)",
+      "backup_stale": "バックアップの遅延"
+    },
+    "severity": {
+      "critical": "重大",
+      "warning": "警告",
+      "info": "情報"
+    },
+    "detail": {
+      "lastSeen": "最終接続 {{ago}}",
+      "diskUsed": "{{percent}} 使用",
+      "expires": "{{date}} に期限切れ",
+      "lastBackup": "最終バックアップ {{ago}}",
+      "neverBackedUp": "バックアップなし"
     }
   },
   "projects": {
@@ -339,6 +369,52 @@
       "removeHint": "{{username}} はすべての場所からサインアウトされ、アクセスできなくなります。確認のため、あなたのパスワードを入力してください。",
       "yourPassword": "あなたのパスワード",
       "gone": "このアカウントは既に存在しません。"
+    },
+    "alerts": {
+      "title": "アラート",
+      "hint": "サーバーがいずれかのしきい値を超えると、アラートが発生します。",
+      "offline": "サーバーのオフライン継続時間（分）",
+      "disk": "ディスク使用率の上限（%）",
+      "range": "{{min}}～{{max}} の整数を入力してください。"
+    },
+    "channels": {
+      "title": "通知チャネル",
+      "hint": "アラートの発生時と解決時に、通知を送る先です。",
+      "empty": "通知チャネルはまだありません。追加すると、hinoko の外でアラートを受け取れます。",
+      "add": "チャネルを追加",
+      "addTitle": "通知チャネルを追加",
+      "name": "名前",
+      "type": "種類",
+      "minSeverity": "送信するアラート",
+      "min": {
+        "info": "すべてのアラート",
+        "warning": "警告と重大",
+        "critical": "重大のみ"
+      },
+      "kind": {
+        "webhook": "Webhook",
+        "ntfy": "ntfy",
+        "discord": "Discord",
+        "telegram": "Telegram"
+      },
+      "url": {
+        "webhook": "URL",
+        "ntfy": "トピックの URL",
+        "discord": "Webhook の URL"
+      },
+      "accessToken": "アクセストークン",
+      "accessTokenNote": "保護されたトピックの場合のみ。",
+      "botToken": "ボットのトークン",
+      "chatId": "チャット ID",
+      "secretNote": "URL とトークンは、保存後に表示できません。",
+      "create": "追加",
+      "test": "テスト",
+      "testing": "送信中…",
+      "testSent": "テストメッセージを送信しました。",
+      "testFailed": "テストメッセージを届けられませんでした。チャネルの URL とトークンを確認してください。",
+      "remove": "削除",
+      "removeTitle": "$t(apps.removeTitle)",
+      "removeHint": "このチャネルにはアラートが送られなくなります。"
     },
     "data": {
       "title": "データ",
@@ -603,7 +679,11 @@
     "invalid_redirect_uri": "# や空白を含まない http:// または https:// の完全なアドレスを、リストごとに 10 個まで入力してください。リダイレクト URI は 1 つ以上必要です。",
     "invalid_backchannel_logout_uri": "バックチャネルログアウト URI には、# や空白を含まない http:// または https:// の完全なアドレスを入力してください。",
     "unknown_project": "このプロジェクトは既に存在しません。",
-    "public_app": "公開アプリには置き換えるシークレットがありません。"
+    "public_app": "公開アプリには置き換えるシークレットがありません。",
+    "invalid_channel_name": "$t(errors.invalid_server_name)",
+    "invalid_channel_url": "http:// または https:// で始まる完全な URL を入力してください。ntfy の場合は、末尾をトピックにします。",
+    "invalid_channel_token": "トークンを空白なしでそのまま入力してください。",
+    "invalid_chat_id": "チャットの数値 ID、または公開チャンネルの @名前 を入力してください。"
   },
   "addServer": {
     "title": "サーバーを追加",

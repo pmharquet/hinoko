@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { activityRecorded } from './activity'
+import { alertUpdated } from './alerts'
 import { authKey, HttpError } from './auth'
 import { backupProgressed, removeBackup, upsertBackup, upsertSchedule } from './backups'
 import { appendDeploymentLog, deploymentLogKey, upsertDeployment } from './deployments'
@@ -104,6 +105,8 @@ export function useLiveUpdates(enabled: boolean) {
           upsertSchedule(queryClient, event.schedule)
         } else if (event.type === 'proxy_updated') {
           queryClient.setQueryData<ProxyOverview>(proxyKey(event.proxy.server_id), event.proxy)
+        } else if (event.type === 'alert_updated') {
+          alertUpdated(queryClient, event.alert)
         } else {
           // A server came online: maybe a pending one, connecting for the first time.
           void queryClient.invalidateQueries({ queryKey: serversKey })
