@@ -2,6 +2,7 @@ import { AppWindow, ArchiveRestore, BellRing, CheckCircle2, CircleAlert, Databas
 import type { TFunction } from 'i18next'
 import type { ActivityEntry, ActivityKind, AlertKind, BackupError, ProxyError, SecurityCheckId } from '../api/types'
 import i18n from '../i18n'
+import { redirectTarget } from '../lib/domains'
 import { formatBytes } from '../lib/format'
 import type { Tone } from '../lib/tones'
 
@@ -19,8 +20,9 @@ const backupError = (entry: ActivityEntry, t: TFunction) => (entry.details.error
 /** A domain's port in an entry: `port 8080`, or none. */
 const port = (value: string | undefined, t: TFunction) => (value ? t('activity.detail.port', { port: value }) : t('activity.detail.noPort'))
 
-/** Where a domain leads in an entry's details: a container (`service:port`), else a port. */
-const target = (portValue: string | undefined, container: string | undefined, t: TFunction) => {
+/** Where a domain leads in an entry's details: the URL it redirects to, a container (`service:port`), else a port. */
+const target = (portValue: string | undefined, container: string | undefined, redirect: string | undefined, t: TFunction) => {
+  if (redirect) return t('domainTarget.redirectValue', { to: redirectTarget(redirect) })
   if (!container) return port(portValue, t)
   const colon = container.lastIndexOf(':')
   return t('domainTarget.value', { service: container.slice(0, colon), port: container.slice(colon + 1) })
@@ -74,7 +76,10 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
   domain_added: {
     icon: Globe,
     tone: 'veille',
-    detail: (e, t) => (e.details.port || e.details.container ? `${e.details.domain} · ${target(e.details.port, e.details.container, t)}` : e.details.domain),
+    detail: (e, t) =>
+      e.details.port || e.details.container || e.details.redirect
+        ? `${e.details.domain} · ${target(e.details.port, e.details.container, e.details.redirect, t)}`
+        : e.details.domain,
   },
   domain_removed: { icon: Globe, tone: 'attention', detail: (e) => e.details.domain },
   domain_port_changed: {
@@ -83,8 +88,8 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
     detail: (e, t) =>
       t('activity.detail.portChange', {
         domain: e.details.domain,
-        from: target(e.details.from, e.details.from_container, t),
-        to: target(e.details.to, e.details.to_container, t),
+        from: target(e.details.from, e.details.from_container, e.details.from_redirect, t),
+        to: target(e.details.to, e.details.to_container, e.details.to_redirect, t),
       }),
   },
   domain_headers_changed: {
