@@ -626,7 +626,7 @@
       "security_updates": "セキュリティアップデート",
       "reboot_required": "再起動",
       "automatic_updates": "自動アップデート",
-      "hub_port": "hinoko のポート",
+      "hub_port": "ハブのポート",
       "two_factor": "$t(twoFactor.title)"
     },
     "finding": {
@@ -650,15 +650,15 @@
       "reboot_needed": "再起動後に有効になるアップデートがあります。",
       "automatic_updates_on": "unattended-upgrades がセキュリティアップデートを自動でインストールします。",
       "automatic_updates_off": "セキュリティアップデートは手動でインストールするまで適用されません。",
-      "hub_port_private": "hub のポートはループバックにのみ公開されています。",
-      "hub_port_public": "hub のポートがパブリックアドレスに公開され、ファイアウォールを素通りしています。",
+      "hub_port_private": "ハブのポートはループバックにのみ公開されています。",
+      "hub_port_public": "ハブのポートがパブリックアドレスに公開され、ファイアウォールを素通りしています。",
       "all_accounts": "すべてのアカウントで 2 段階認証が有効です。",
       "required": "ワークスペースですべてのアカウントに 2 段階認証が必須になっています。",
       "not_set_up_other": "{{count}} 個のアカウントがまだ 2 段階認証を設定していません。パスワードだけで設定できてしまいます。",
       "accounts_without_other": "{{count}} 個のアカウントで 2 段階認証が無効です。",
       "unsupported_system": "このシステムはまだ確認できません。hinoko は Debian と Ubuntu を確認します。",
       "cannot_run": "エージェントがサーバー上でこれを読み取れませんでした。",
-      "no_host_access": "エージェントはサーバーのファイルにアクセスできません（-v /:/host）。"
+      "no_host_access": "エージェントはサーバーのファイルを読み取れません。コンテナに -v /:/host が必要です。"
     }
   },
   "addProject": {

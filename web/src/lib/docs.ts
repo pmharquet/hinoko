@@ -18,7 +18,7 @@ export const DOCS = {
   sshSignIn: { page: 'production', heading: 'SSH sign-in' },
   openPorts: { page: 'production', heading: 'Open ports' },
   systemUpdates: { page: 'production', heading: 'System updates' },
-  hubPort: { page: 'production', heading: "hinoko's port" },
+  hubPort: { page: 'production', heading: 'Hub port' },
   twoFactor: { page: 'production', heading: 'Two-factor authentication' },
   /** The zones the tunnel's root certificate vouches for, and installing it again. */
   tunnelZones: { page: 'vpn', heading: 'Tunnel zones' },

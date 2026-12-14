@@ -388,7 +388,7 @@ Docker publishes ports through its own iptables rules, which `ufw` does not filt
 - **Reboot** is to watch when updates wait for a reboot (`/run/reboot-required`), such as a new kernel.
 - **Automatic updates** are to watch when `unattended-upgrades` is missing or off. Turn them on with `apt install unattended-upgrades`, then `dpkg-reconfigure -plow unattended-upgrades`.
 
-### hinoko's port
+### Hub port
 
 On the hub's server, the check fails when Docker publishes the hub's port on a public address, past the reverse proxy and the firewall. Set `HINOKO_PORT=127.0.0.1:8080` in `.env`, then run `docker compose up -d`. The check shows "Not checked" while Docker cannot be read or the hub restarts.
 

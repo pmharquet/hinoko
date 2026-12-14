@@ -626,7 +626,7 @@
       "security_updates": "安全更新",
       "reboot_required": "重启",
       "automatic_updates": "自动更新",
-      "hub_port": "hinoko 端口",
+      "hub_port": "Hub 端口",
       "two_factor": "$t(twoFactor.title)"
     },
     "finding": {
@@ -635,7 +635,7 @@
       "firewall_ipv4_only": "{{tool}} 只过滤 IPv4。开放的端口可以通过 IPv6 访问。",
       "no_firewall": "未开启防火墙。所有开放端口都可以从互联网访问。",
       "keys_only": "SSH 只接受密钥。",
-      "passwords": "SSH 接受密码，而机器人会全天不停地尝试。",
+      "passwords": "SSH 接受密码。机器人会全天不停地尝试。",
       "keyboard_interactive": "SSH 通过 keyboard-interactive 登录接受密码。",
       "root_refused": "root 无法通过 SSH 登录。",
       "root_keys_only": "root 可以使用密钥通过 SSH 登录。",
@@ -650,15 +650,15 @@
       "reboot_needed": "部分更新需要重启后才能生效。",
       "automatic_updates_on": "unattended-upgrades 会自动安装安全更新。",
       "automatic_updates_off": "安全更新需要有人手动安装。",
-      "hub_port_private": "hub 端口仅发布在本地回环地址上。",
-      "hub_port_public": "hub 端口发布在公网地址上，绕过了防火墙。",
+      "hub_port_private": "Hub 端口仅发布在本地回环地址上。",
+      "hub_port_public": "Hub 端口发布在公网地址上，绕过了防火墙。",
       "all_accounts": "所有账户都已开启两步验证。",
       "required": "你的工作区要求所有账户使用两步验证。",
       "not_set_up_other": "有 {{count}} 个账户尚未设置两步验证。仅凭密码即可完成设置。",
       "accounts_without_other": "有 {{count}} 个账户未开启两步验证。",
       "unsupported_system": "暂不支持检查此系统。hinoko 目前检查 Debian 和 Ubuntu。",
       "cannot_run": "Agent 无法在服务器上读取此项。",
-      "no_host_access": "Agent 无法访问服务器的文件（-v /:/host）。"
+      "no_host_access": "Agent 无法读取服务器的文件。其容器需要 -v /:/host。"
     }
   },
   "addProject": {

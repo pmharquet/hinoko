@@ -637,7 +637,7 @@
       "security_updates": "Security updates",
       "reboot_required": "Reboot",
       "automatic_updates": "Automatic updates",
-      "hub_port": "hinoko’s port",
+      "hub_port": "Hub port",
       "two_factor": "$t(twoFactor.title)"
     },
     "finding": {
@@ -646,7 +646,7 @@
       "firewall_ipv4_only": "{{tool}} filters IPv4 only. Open ports can be reached over IPv6.",
       "no_firewall": "No firewall is on. Every open port can be reached from the internet.",
       "keys_only": "SSH only accepts keys.",
-      "passwords": "SSH accepts passwords, which bots try all day long.",
+      "passwords": "SSH accepts passwords. Bots try them all day long.",
       "keyboard_interactive": "SSH accepts passwords through keyboard-interactive sign-in.",
       "root_refused": "root cannot sign in over SSH.",
       "root_keys_only": "root can sign in over SSH with a key.",
@@ -674,7 +674,7 @@
       "accounts_without_other": "{{count}} accounts sign in without two-factor authentication.",
       "unsupported_system": "Not checked on this system yet. hinoko checks Debian and Ubuntu.",
       "cannot_run": "The agent could not read this on the server.",
-      "no_host_access": "The agent has no access to the server’s files (-v /:/host)."
+      "no_host_access": "The agent cannot read the server’s files. Its container needs -v /:/host."
     }
   },
   "addProject": {

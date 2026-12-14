@@ -637,7 +637,7 @@
       "security_updates": "Actualizaciones de seguridad",
       "reboot_required": "Reinicio",
       "automatic_updates": "Actualizaciones automáticas",
-      "hub_port": "Puerto de hinoko",
+      "hub_port": "Puerto del hub",
       "two_factor": "$t(twoFactor.title)"
     },
     "finding": {
@@ -646,7 +646,7 @@
       "firewall_ipv4_only": "{{tool}} solo filtra IPv4. Los puertos abiertos son accesibles por IPv6.",
       "no_firewall": "No hay ningún cortafuegos activado. Cualquier puerto abierto es accesible desde internet.",
       "keys_only": "SSH solo acepta claves.",
-      "passwords": "SSH acepta contraseñas, que los bots prueban sin parar.",
+      "passwords": "SSH acepta contraseñas. Los bots las prueban sin parar.",
       "keyboard_interactive": "SSH acepta contraseñas mediante el inicio de sesión keyboard-interactive.",
       "root_refused": "root no puede iniciar sesión por SSH.",
       "root_keys_only": "root puede iniciar sesión por SSH con una clave.",
@@ -674,7 +674,7 @@
       "accounts_without_other": "{{count}} cuentas inician sesión sin autenticación en dos pasos.",
       "unsupported_system": "Aún no se comprueba en este sistema. hinoko comprueba Debian y Ubuntu.",
       "cannot_run": "El agente no pudo leerlo en el servidor.",
-      "no_host_access": "El agente no tiene acceso a los archivos del servidor (-v /:/host)."
+      "no_host_access": "El agente no puede leer los archivos del servidor. Su contenedor necesita -v /:/host."
     }
   },
   "addProject": {
