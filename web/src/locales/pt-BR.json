@@ -1704,6 +1704,7 @@
     "showNamed": "Tráfego e disponibilidade de {{name}}",
     "notProxied": "O proxy reverso do hinoko não serve este domínio. As requisições dele não são contadas.",
     "agentOutdated": "O agente deste servidor é antigo demais para contar requisições. Atualize-o para ver o tráfego.",
+    "stopped": "As requisições não são contadas desde {{date}}. Não é possível ler os contadores do proxy reverso.",
     "requests": "Requisições",
     "serverErrors": "Erros do servidor",
     "p95": "Tempo de resposta p95",

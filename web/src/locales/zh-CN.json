@@ -1657,6 +1657,7 @@
     "showNamed": "{{name}} 的流量与可用性",
     "notProxied": "hinoko 的反向代理不服务此域名。其请求不会被统计。",
     "agentOutdated": "此服务器的 Agent 版本过旧，无法统计请求。请更新后查看流量。",
+    "stopped": "自 {{date}} 起，请求未被统计。无法读取反向代理的计数器。",
     "requests": "请求",
     "serverErrors": "服务器错误",
     "p95": "p95 响应时间",

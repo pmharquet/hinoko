@@ -3,4 +3,4 @@
 /**
  * Whether hinoko counts the traffic of a domain, or why not.
  */
-export type TrafficCounting = "counting" | "not_proxied" | "agent_outdated";
+export type TrafficCounting = "counting" | "not_proxied" | "agent_outdated" | "stopped";

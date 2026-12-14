@@ -38,6 +38,14 @@ export function DomainTraffic({ domain, serverId }: { domain: DomainSummary; ser
   const { data, error } = useDomainHistory(domain.id, range, BUCKETS[range])
   const counting = data?.counting
   const label = (ts: number) => format.clock(new Date(ts).toISOString(), range === '7d')
+  const note =
+    counting === 'not_proxied'
+      ? t('domainTraffic.notProxied')
+      : counting === 'agent_outdated'
+        ? t('domainTraffic.agentOutdated')
+        : counting === 'stopped' && data?.stopped_since
+          ? t('domainTraffic.stopped', { date: format.dateTime(data.stopped_since) })
+          : null
 
   return (
     <section aria-label={t('domainTraffic.title')} className="flex flex-col gap-4 rounded-md border border-line px-4 py-3">
@@ -61,15 +69,13 @@ export function DomainTraffic({ domain, serverId }: { domain: DomainSummary; ser
         <p className={error ? 'text-panne' : 'text-muted'}>{error ? errorText(error) : t('common.loading')}</p>
       ) : (
         <>
-          {counting !== 'counting' && (
-            <p className="text-[11.5px] text-muted">{counting === 'not_proxied' ? t('domainTraffic.notProxied') : t('domainTraffic.agentOutdated')}</p>
-          )}
+          {note && <p className={`text-[11.5px] ${counting === 'stopped' ? 'text-surveiller' : 'text-muted'}`}>{note}</p>}
           <Totals traffic={data.traffic} uptime={data.uptime} format={format} />
           <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
             <TrafficCharts points={data.traffic} range={range} label={label} />
             <ChecksChart points={data.checks} range={range} label={label} />
           </div>
-          {counting === 'counting' && <TopLists domain={domain} serverId={serverId} />}
+          {(counting === 'counting' || counting === 'stopped') && <TopLists domain={domain} serverId={serverId} />}
         </>
       )}
     </section>

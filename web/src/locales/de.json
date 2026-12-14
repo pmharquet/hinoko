@@ -1704,6 +1704,7 @@
     "showNamed": "Traffic und Verfügbarkeit von {{name}}",
     "notProxied": "Der Reverse-Proxy von hinoko bedient diese Domain nicht. Ihre Anfragen werden nicht gezählt.",
     "agentOutdated": "Der Agent dieses Servers ist zu alt, um Anfragen zu zählen. Aktualisiere ihn, um den Traffic zu sehen.",
+    "stopped": "Seit {{date}} werden keine Anfragen gezählt. Die Zähler des Reverse-Proxys lassen sich nicht lesen.",
     "requests": "Anfragen",
     "serverErrors": "Serverfehler",
     "p95": "Antwortzeit p95",

@@ -66,8 +66,11 @@ async fn history(
     let published = domain.proxy == Some(ProxyPublication::Published);
     let outdated =
         state.agent(server_id).is_some() && !state.proxies.capabilities(server_id).traffic;
+    let stopped_since = state.proxies.traffic_stopped(server_id);
+    let counting = counting(published, outdated, stopped_since.is_some());
     Ok(Json(DomainHistory {
-        counting: counting(published, outdated),
+        counting,
+        stopped_since: stopped_since.filter(|_| counting == TrafficCounting::Stopped),
         traffic: traffic_points(&state.db, id, range, buckets, now).await?,
         checks: check_points(&state.db, id, range, check_buckets(range, buckets), now).await?,
         uptime: uptime(&state.db, id, now).await?,
@@ -75,12 +78,15 @@ async fn history(
 }
 
 /// Whether the traffic of a domain is counted: by the proxy that serves it,
-/// through an agent that can (or none connected yet).
-fn counting(published: bool, agent_outdated: bool) -> TrafficCounting {
+/// through an agent that can (or none connected yet), while that agent reads
+/// the proxy's counters.
+fn counting(published: bool, agent_outdated: bool, stopped: bool) -> TrafficCounting {
     if !published {
         TrafficCounting::NotProxied
     } else if agent_outdated {
         TrafficCounting::AgentOutdated
+    } else if stopped {
+        TrafficCounting::Stopped
     } else {
         TrafficCounting::Counting
     }
@@ -437,10 +443,11 @@ mod tests {
 
     #[test]
     fn tells_why_traffic_is_not_counted() {
-        assert_eq!(counting(true, false), TrafficCounting::Counting);
-        assert_eq!(counting(true, true), TrafficCounting::AgentOutdated);
-        assert_eq!(counting(false, true), TrafficCounting::NotProxied);
-        assert_eq!(counting(false, false), TrafficCounting::NotProxied);
+        assert_eq!(counting(true, false, false), TrafficCounting::Counting);
+        assert_eq!(counting(true, false, true), TrafficCounting::Stopped);
+        assert_eq!(counting(true, true, false), TrafficCounting::AgentOutdated);
+        assert_eq!(counting(false, true, false), TrafficCounting::NotProxied);
+        assert_eq!(counting(false, false, true), TrafficCounting::NotProxied);
     }
 
     /// A domain of project `shop` on server `web`.
@@ -681,6 +688,17 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(get(&state, &uri).await.1["counting"], "counting");
+        // Its agent cannot read the proxy's counters.
+        state
+            .proxies
+            .counting(server_id, Some("2026-12-14T10:00:02Z".parse().unwrap()));
+        let body = get(&state, &uri).await.1;
+        assert_eq!(body["counting"], "stopped");
+        assert_eq!(body["stopped_since"], "2026-12-14T10:00:02Z");
+        state.proxies.counting(server_id, None);
+        let body = get(&state, &uri).await.1;
+        assert_eq!(body["counting"], "counting");
+        assert_eq!(body["stopped_since"], serde_json::Value::Null);
         let (tx, _agent) = tokio::sync::mpsc::unbounded_channel();
         proxy::announced(&state, server_id, proxy::Capabilities::default());
         state.attach_agent(server_id, Arc::new(crate::state::AgentLink::new(tx)));

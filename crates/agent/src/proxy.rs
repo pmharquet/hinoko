@@ -79,7 +79,9 @@ pub const NAME: &str = "hinoko-proxy";
 /// The label telling hinoko's own proxy container from another of that name.
 const ROLE_LABEL: &str = "hinoko.role";
 const ROLE: &str = "proxy";
-/// The image run unless `HINOKO_PROXY_IMAGE` says otherwise.
+/// The image run unless `HINOKO_PROXY_IMAGE` says otherwise. Read `traffic`'s
+/// comment before moving past Caddy 2.11: a later Caddy labels the requests
+/// it counts differently.
 pub const DEFAULT_IMAGE: &str =
     "caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7";
 /// Set to `true`, Caddy's own certificate authority issues the certificates.
@@ -148,6 +150,9 @@ pub struct Proxy {
     /// Where Caddy was last loaded to send the routes to containers; none
     /// when unknown.
     loaded: Mutex<Option<Upstreams>>,
+    /// The configuration Caddy last accepted from the agent; none when
+    /// unknown.
+    running: Mutex<Option<Value>>,
 }
 
 impl Proxy {
@@ -176,6 +181,7 @@ impl Proxy {
             busy: tokio::sync::Mutex::new(()),
             gate,
             loaded: Mutex::new(None),
+            running: Mutex::new(None),
         }
     }
 
@@ -262,6 +268,7 @@ impl Proxy {
                     // look at the containers loads them again.
                     _ => {
                         *self.loaded.lock().expect("proxy lock poisoned") = None;
+                        *self.running.lock().expect("proxy lock poisoned") = None;
                         running(&container, None)
                     }
                 }
@@ -490,7 +497,9 @@ impl Proxy {
     /// Loads the whole configuration through the admin socket.
     async fn load(&self, caddy: &Value) -> Result<(), Load> {
         let socket = self.fs.root().join(DATA_DIR).join(ADMIN_SOCKET);
-        admin::post(&socket, "/load", caddy, LOAD_TIMEOUT).await
+        admin::post(&socket, "/load", caddy, LOAD_TIMEOUT, false).await?;
+        *self.running.lock().expect("proxy lock poisoned") = Some(caddy.clone());
+        Ok(())
     }
 
     /// Where the proxy's folder is on the Docker host, to mount it.
@@ -1352,17 +1361,43 @@ mod admin {
 
     use super::Load;
 
+    /// Why an answer of Caddy's was not read.
+    #[derive(Debug)]
+    #[cfg_attr(not(unix), allow(dead_code))]
+    pub enum Unread {
+        /// It is longer than the limit.
+        TooLarge,
+        /// Caddy did not answer, or refused: why.
+        Failed(String),
+    }
+
+    impl From<Unread> for Load {
+        fn from(unread: Unread) -> Self {
+            match unread {
+                Unread::TooLarge => Load::Unreachable("Caddy's answer is too long".into()),
+                Unread::Failed(message) => Load::Unreachable(message),
+            }
+        }
+    }
+
+    /// Sends `body` to `path`. With `force`, Caddy loads a configuration
+    /// even when it runs the same one already (`Cache-Control:
+    /// must-revalidate`).
     #[cfg(unix)]
     pub async fn post(
         socket: &Path,
         path: &str,
         body: &serde_json::Value,
         timeout: Duration,
+        force: bool,
     ) -> Result<(), Load> {
         let body = bytes::Bytes::from(body.to_string());
-        let answer = tokio::time::timeout(timeout, send(socket, hyper::Method::POST, path, body))
-            .await
-            .map_err(|_| Load::Unreachable("Caddy did not answer in time".into()))??;
+        let answer = tokio::time::timeout(
+            timeout,
+            send_limited(socket, hyper::Method::POST, path, body, 1 << 20, force),
+        )
+        .await
+        .map_err(|_| Load::Unreachable("Caddy did not answer in time".into()))??;
         let (status, body) = answer;
         if status.is_success() {
             return Ok(());
@@ -1392,17 +1427,24 @@ mod admin {
         path: &str,
         timeout: Duration,
         limit: usize,
-    ) -> Result<String, Load> {
+    ) -> Result<String, Unread> {
         let (status, body) = tokio::time::timeout(
             timeout,
-            send_limited(socket, hyper::Method::GET, path, bytes::Bytes::new(), limit),
+            send_limited(
+                socket,
+                hyper::Method::GET,
+                path,
+                bytes::Bytes::new(),
+                limit,
+                false,
+            ),
         )
         .await
-        .map_err(|_| Load::Unreachable("Caddy did not answer in time".into()))??;
+        .map_err(|_| Unread::Failed("Caddy did not answer in time".into()))??;
         if !status.is_success() {
-            return Err(Load::Refused(refusal(&body)));
+            return Err(Unread::Failed(refusal(&body)));
         }
-        String::from_utf8(body.to_vec()).map_err(|e| Load::Unreachable(e.to_string()))
+        String::from_utf8(body.to_vec()).map_err(|e| Unread::Failed(e.to_string()))
     }
 
     #[cfg(unix)]
@@ -1412,7 +1454,9 @@ mod admin {
         path: &str,
         body: bytes::Bytes,
     ) -> Result<(hyper::StatusCode, bytes::Bytes), Load> {
-        send_limited(socket, method, path, body, 1 << 20).await
+        send_limited(socket, method, path, body, 1 << 20, false)
+            .await
+            .map_err(Load::from)
     }
 
     #[cfg(unix)]
@@ -1422,11 +1466,12 @@ mod admin {
         path: &str,
         body: bytes::Bytes,
         limit: usize,
-    ) -> Result<(hyper::StatusCode, bytes::Bytes), Load> {
-        use http_body_util::{BodyExt, Full, Limited};
+        force: bool,
+    ) -> Result<(hyper::StatusCode, bytes::Bytes), Unread> {
+        use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
         use hyper_util::rt::TokioIo;
 
-        let unreachable = |err: &dyn std::fmt::Display| Load::Unreachable(err.to_string());
+        let unreachable = |err: &dyn std::fmt::Display| Unread::Failed(err.to_string());
         let stream = tokio::net::UnixStream::connect(socket)
             .await
             .map_err(|e| unreachable(&e))?;
@@ -1437,13 +1482,15 @@ mod admin {
             let _ = connection.await;
         });
         // The socket checks no origin; an empty Host is still refused.
-        let request = hyper::Request::builder()
+        let mut request = hyper::Request::builder()
             .method(method)
             .uri(path)
             .header(hyper::header::HOST, "localhost")
-            .header(hyper::header::CONTENT_TYPE, "application/json")
-            .body(Full::new(body))
-            .map_err(|e| unreachable(&e))?;
+            .header(hyper::header::CONTENT_TYPE, "application/json");
+        if force {
+            request = request.header(hyper::header::CACHE_CONTROL, "must-revalidate");
+        }
+        let request = request.body(Full::new(body)).map_err(|e| unreachable(&e))?;
         let result = async {
             let response = sender
                 .send_request(request)
@@ -1453,7 +1500,13 @@ mod admin {
             let body = Limited::new(response.into_body(), limit)
                 .collect()
                 .await
-                .map_err(|e| unreachable(&e))?
+                .map_err(|e| {
+                    if e.is::<LengthLimitError>() {
+                        Unread::TooLarge
+                    } else {
+                        unreachable(&e)
+                    }
+                })?
                 .to_bytes();
             Ok((status, body))
         }
@@ -1468,6 +1521,7 @@ mod admin {
         _path: &str,
         _body: &serde_json::Value,
         _timeout: Duration,
+        _force: bool,
     ) -> Result<(), Load> {
         Err(Load::Unreachable(
             "Caddy is reached through a unix socket".into(),
@@ -1487,8 +1541,8 @@ mod admin {
         _path: &str,
         _timeout: Duration,
         _limit: usize,
-    ) -> Result<String, Load> {
-        Err(Load::Unreachable(
+    ) -> Result<String, Unread> {
+        Err(Unread::Failed(
             "Caddy is reached through a unix socket".into(),
         ))
     }

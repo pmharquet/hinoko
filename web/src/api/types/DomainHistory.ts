@@ -15,6 +15,10 @@ export type DomainHistory = {
  */
 counting: TrafficCounting, 
 /**
+ * Since when nothing is counted, while `counting` is `Stopped`.
+ */
+stopped_since: string | null, 
+/**
  * The slots with traffic, oldest first; a slot without is left out.
  */
 traffic: Array<TrafficPoint>, 

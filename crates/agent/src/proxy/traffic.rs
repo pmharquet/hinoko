@@ -10,16 +10,33 @@
 //! the agent reads that handler's counters alone. Requests on port 80 only get
 //! redirected: they are left out.
 //!
-//! Counters only grow while Caddy runs, across configuration loads; the
-//! agent sends what grew since its last look, by route: the route's name, or
-//! the wildcard covering a name no route of its own serves. A counter that
-//! shrank means Caddy started again: all of it is new.
+//! Caddy starts every counter from zero with each configuration it loads, and
+//! when it starts again. The agent sends what grew since its last look, by
+//! route: the route's name, or the wildcard covering a name no route of its
+//! own serves. When Caddy loaded a configuration since (its
+//! `caddy_config_last_reload_success_timestamp_seconds` changed), or a
+//! counter shrank, all of it is new.
+//!
+//! Caddy 2.11 keeps counters for every name an HTTPS request asks for, with
+//! the port the client wrote: anyone can make it keep more of them, asking
+//! for names no route serves or for a routed name with any port. Past
+//! `MAX_UNKNOWN_HOSTS` such names, or once its counters outgrow
+//! `MAX_METRICS`, the agent has Caddy load its configuration again, which
+//! starts them over (at most once every `START_OVER_EVERY`; open WebSocket
+//! connections close, as with any load). While the counters cannot be read,
+//! the hub is told since when nothing is counted
+//! (`AgentMessage::ProxyCounting`).
+//!
+//! A later Caddy labels a request with its name alone, without the port, and
+//! counts the names that no host matcher names outright, those under a
+//! wildcard, as `_other` unless `observe_catchall_hosts` is set: check this
+//! module before `DEFAULT_IMAGE` moves past 2.11.
 //!
 //! The most asked paths and clients come from the access log, when it is on:
 //! its last lines, read when the hub asks.
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     sync::Arc,
     time::Duration,
 };
@@ -32,12 +49,18 @@ use hinoko_protocol::{
 use serde::Deserialize;
 use tokio::sync::mpsc;
 
-use super::{ADMIN_SOCKET, DATA_DIR, NAME, Proxy, admin};
+use super::{
+    ADMIN_SOCKET, DATA_DIR, LOAD_TIMEOUT, Load, NAME, Proxy,
+    admin::{self, Unread},
+};
 
 /// The handler every route serving a name starts with (`caddy_config`).
 pub const COUNTED_HANDLER: &str = "headers";
 /// The server of the routes, as Caddy labels it.
 const SERVER: &str = "https";
+/// The host Caddy counts the requests of names it keeps no counters for
+/// under.
+const OTHER_HOSTS: &str = "_other";
 /// Time between two looks at the counters.
 const COUNT_EVERY: TimeDelta = TimeDelta::minutes(1);
 /// How long after the minute starts the counters are read, so a look a
@@ -47,14 +70,26 @@ const READ_AFTER: Duration = Duration::from_secs(2);
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
 /// Longest answer read: Caddy's counters for every name it serves.
 pub const MAX_METRICS: usize = 16 << 20;
+/// Hosts Caddy may keep counters for that no route serves as they are
+/// (other names, or routed names with a port) before they are started over.
+const MAX_UNKNOWN_HOSTS: usize = 1000;
+/// Shortest time between two starts over of Caddy's counters.
+const START_OVER_EVERY: TimeDelta = TimeDelta::minutes(10);
 /// Entries in each list of `TrafficTop`.
 const TOP: usize = 10;
 
 impl Proxy {
     /// Sends what each route served, every minute, while the proxy runs and
-    /// the hub asks for it. For one connection: stops when it ends.
+    /// the hub asks for it, and whether its counters can be read. For one
+    /// connection: stops when it ends.
     pub async fn report_traffic(self: Arc<Self>, out: mpsc::UnboundedSender<AgentMessage>) {
         let mut counter = Counter::default();
+        let mut health = Health::default();
+        // Whether the hub was told.
+        let tell = |stopped_since| {
+            out.send(AgentMessage::ProxyCounting { stopped_since })
+                .is_ok()
+        };
         loop {
             tokio::time::sleep(until_next_minute(Utc::now())).await;
             if out.is_closed() {
@@ -62,26 +97,69 @@ impl Proxy {
             }
             let Some(routes) = self.counted_routes() else {
                 counter.forget();
+                if health.idle() && !tell(None) {
+                    return;
+                }
                 continue;
             };
-            let socket = self.fs.root().join(DATA_DIR).join(ADMIN_SOCKET);
-            let text = match admin::read(&socket, "/metrics", READ_TIMEOUT, MAX_METRICS).await {
-                Ok(text) => text,
-                Err(err) => {
-                    tracing::debug!(?err, "cannot read the reverse proxy's counters");
-                    counter.forget();
-                    continue;
-                }
-            };
             let now = Utc::now();
-            if let Some((minute, served)) = counter.count(now, parse(&text), &routes)
-                && !served.is_empty()
-                && out
-                    .send(AgentMessage::ProxyTraffic {
-                        minute,
-                        routes: served,
-                    })
-                    .is_err()
+            let socket = self.fs.root().join(DATA_DIR).join(ADMIN_SOCKET);
+            let looked = match admin::read(&socket, "/metrics", READ_TIMEOUT, MAX_METRICS).await {
+                Ok(text) => {
+                    let read = parse(&text);
+                    if read.load_failed {
+                        // Its admin socket shows the counters of the
+                        // configuration it refused, not of the one serving.
+                        Looked::Failed("Caddy refused its last configuration".into())
+                    } else {
+                        let unknown = read.unknown_hosts(&hostnames(&routes));
+                        if let Some((minute, served)) = counter.count(now, read, &routes)
+                            && !served.is_empty()
+                            && out
+                                .send(AgentMessage::ProxyTraffic {
+                                    minute,
+                                    routes: served,
+                                })
+                                .is_err()
+                        {
+                            return;
+                        }
+                        Looked::Read { unknown }
+                    }
+                }
+                Err(Unread::TooLarge) => Looked::TooLarge,
+                Err(Unread::Failed(err)) => Looked::Failed(err),
+            };
+            let next = health.after(now, &looked);
+            if let Some(Some(since)) = next.tell {
+                tracing::warn!(?looked, %since, "the reverse proxy's requests are not counted");
+            }
+            let mut started_over = false;
+            if next.start_over {
+                match self.start_counters_over().await {
+                    Ok(()) => {
+                        tracing::warn!(
+                            ?looked,
+                            "too many names in the reverse proxy's counters: started them over"
+                        );
+                        health.started_over(now);
+                        counter.started_over(now);
+                        started_over = true;
+                    }
+                    Err(err) => {
+                        tracing::warn!(
+                            ?looked,
+                            ?err,
+                            "cannot start the reverse proxy's counters over"
+                        );
+                    }
+                }
+            }
+            if !started_over && !matches!(looked, Looked::Read { .. }) {
+                counter.forget();
+            }
+            if let Some(stopped_since) = next.tell
+                && !tell(stopped_since)
             {
                 return;
             }
@@ -99,6 +177,20 @@ impl Proxy {
             .as_ref()
             .is_some_and(|l| l.state == ProxyState::Running);
         (wanted.enabled && wanted.traffic && running).then_some(wanted.routes)
+    }
+
+    /// Has Caddy load the configuration it runs once more, forced: it starts
+    /// every counter from zero.
+    async fn start_counters_over(&self) -> Result<(), Load> {
+        let _busy = self.busy.lock().await;
+        let caddy = self
+            .running
+            .lock()
+            .expect("proxy lock poisoned")
+            .clone()
+            .ok_or_else(|| Load::Unreachable("what Caddy runs is unknown".into()))?;
+        let socket = self.fs.root().join(DATA_DIR).join(ADMIN_SOCKET);
+        admin::post(&socket, "/load", &caddy, LOAD_TIMEOUT, true).await
     }
 
     /// The paths and clients that asked for the route `hostname` most often,
@@ -120,6 +212,84 @@ impl Proxy {
                 message: failure.message,
             },
         }
+    }
+}
+
+// ---------------------------------------------------------------- health
+
+/// What a look at Caddy's counters found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Looked {
+    /// They were read, with that many hosts no route serves as they are.
+    Read { unknown: usize },
+    /// They are larger than `MAX_METRICS`.
+    TooLarge,
+    /// They could not be read: why.
+    Failed(String),
+}
+
+/// What to do after a look.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Next {
+    /// What to tell the hub (`AgentMessage::ProxyCounting`), when it is
+    /// news: since when nothing is counted, or none when counting goes on
+    /// again.
+    pub tell: Option<Option<DateTime<Utc>>>,
+    /// Have Caddy start its counters over.
+    pub start_over: bool,
+}
+
+/// Whether the counters can be read, as the hub was told, and when the agent
+/// last had Caddy start them over.
+#[derive(Debug, Default)]
+pub struct Health {
+    /// The last look that read them.
+    read: Option<DateTime<Utc>>,
+    /// Since when nothing is counted, while so: the last look that read
+    /// them, or the first that could not.
+    stopped: Option<DateTime<Utc>>,
+    started_over: Option<DateTime<Utc>>,
+}
+
+impl Health {
+    /// After a look at `now`: whether counting stopped or goes on again, and
+    /// whether Caddy keeps too many counters, the most once every
+    /// `START_OVER_EVERY`.
+    pub fn after(&mut self, now: DateTime<Utc>, looked: &Looked) -> Next {
+        let tell = match looked {
+            Looked::Read { .. } => {
+                self.read = Some(now);
+                self.stopped.take().map(|_| None)
+            }
+            Looked::TooLarge | Looked::Failed(_) if self.stopped.is_none() => {
+                let since = self.read.unwrap_or(now);
+                self.stopped = Some(since);
+                Some(Some(since))
+            }
+            Looked::TooLarge | Looked::Failed(_) => None,
+        };
+        let crowded = match looked {
+            Looked::Read { unknown } => *unknown > MAX_UNKNOWN_HOSTS,
+            Looked::TooLarge => true,
+            Looked::Failed(_) => false,
+        };
+        let start_over = crowded
+            && self
+                .started_over
+                .is_none_or(|at| now - at >= START_OVER_EVERY);
+        Next { tell, start_over }
+    }
+
+    /// Caddy started its counters over at `now`.
+    pub fn started_over(&mut self, now: DateTime<Utc>) {
+        self.started_over = Some(now);
+    }
+
+    /// Nothing to count: the proxy is off, or the hub does not ask. Whether
+    /// the hub was told counting stopped, and is to be told it no longer is.
+    pub fn idle(&mut self) -> bool {
+        self.read = None;
+        self.stopped.take().is_some()
     }
 }
 
@@ -275,14 +445,54 @@ pub fn quantile(buckets: &[(f64, f64)], q: f64) -> Option<f64> {
     Some(lower.0)
 }
 
-/// Caddy's counters of the routes serving names, by name (lowercase,
-/// without a port), from its metrics in Prometheus' text format.
-pub fn parse(text: &str) -> HashMap<String, Counters> {
-    let mut found: HashMap<String, Counters> = HashMap::new();
+/// What the agent reads of Caddy's metrics.
+#[derive(Debug, Default)]
+pub struct Read {
+    /// The counters of the routes serving names, by name (lowercase, without
+    /// a port).
+    by_host: HashMap<String, Counters>,
+    /// Every host Caddy keeps counters for, as it labels them, but
+    /// `OTHER_HOSTS`.
+    hosts: HashSet<String>,
+    /// When Caddy last loaded a configuration, in seconds since the epoch:
+    /// every counter started from zero then.
+    loaded_at: Option<f64>,
+    /// Caddy's last load of a configuration failed.
+    load_failed: bool,
+}
+
+impl Read {
+    /// The hosts Caddy keeps counters for that no route serves as they are:
+    /// other names, and routed names with a port.
+    pub fn unknown_hosts(&self, routes: &[String]) -> usize {
+        self.hosts
+            .iter()
+            .filter(|h| route_of(h, routes).is_none())
+            .count()
+    }
+}
+
+/// Caddy's counters of the routes serving names, and what tells how far to
+/// trust them, from its metrics in Prometheus' text format.
+pub fn parse(text: &str) -> Read {
+    let mut read = Read::default();
+    let found = &mut read.by_host;
     for line in text.lines() {
         let Some((name, labels, value)) = sample(line) else {
             continue;
         };
+        match name {
+            "caddy_config_last_reload_success_timestamp_seconds" => read.loaded_at = Some(value),
+            "caddy_config_last_reload_successful" => read.load_failed = value < 0.5,
+            _ => {}
+        }
+        if let Some(host) = label(&labels, "host")
+            && name.starts_with("caddy_http_")
+            && host != OTHER_HOSTS
+            && !read.hosts.contains(host)
+        {
+            read.hosts.insert(host.to_owned());
+        }
         let wanted = matches!(
             name,
             "caddy_http_request_duration_seconds_count"
@@ -322,7 +532,7 @@ pub fn parse(text: &str) -> HashMap<String, Counters> {
             _ => counters.bytes_out += value,
         }
     }
-    found
+    read
 }
 
 /// The labels of a sample: name and value.
@@ -434,11 +644,22 @@ pub fn route_of<'a>(host: &str, routes: &'a [String]) -> Option<&'a str> {
         .map(String::as_str)
 }
 
+/// Caddy's counters as last read.
+#[derive(Debug)]
+struct Baseline {
+    /// When they were read, or started over.
+    at: DateTime<Utc>,
+    /// When Caddy had last loaded a configuration then.
+    loaded_at: Option<f64>,
+    /// The counters, by name; none once they started over at the agent's
+    /// request, until the next read.
+    by_host: Option<HashMap<String, Counters>>,
+}
+
 /// The counters as last read, and what grew since.
 #[derive(Debug, Default)]
 pub struct Counter {
-    /// When they were read, and what they were.
-    last: Option<(DateTime<Utc>, HashMap<String, Counters>)>,
+    last: Option<Baseline>,
 }
 
 impl Counter {
@@ -448,25 +669,51 @@ impl Counter {
         self.last = None;
     }
 
+    /// Caddy started its counters over at `now`, at the agent's request: the
+    /// next read tells everything counted since, once it shows that load.
+    pub fn started_over(&mut self, now: DateTime<Utc>) {
+        let loaded_at = self.last.as_ref().and_then(|b| b.loaded_at);
+        self.last = Some(Baseline {
+            at: now,
+            loaded_at,
+            by_host: None,
+        });
+    }
+
     /// Keeps the counters read at `now`, and tells what each route served
     /// since the last read, with the minute that read was in; nothing on the
     /// first read.
     pub fn count(
         &mut self,
         now: DateTime<Utc>,
-        read: HashMap<String, Counters>,
+        read: Read,
         routes: &[ProxyRoute],
     ) -> Option<(DateTime<Utc>, Vec<RouteTraffic>)> {
         let names = hostnames(routes);
-        let last = self.last.replace((now, read));
-        let (then, before) = last?;
-        let (_, read) = self.last.as_ref().expect("set above");
+        let before = self.last.replace(Baseline {
+            at: now,
+            loaded_at: read.loaded_at,
+            by_host: Some(read.by_host),
+        })?;
+        let after = self
+            .last
+            .as_ref()
+            .and_then(|b| b.by_host.as_ref())
+            .expect("set above");
+        let none = HashMap::new();
+        // Caddy loaded a configuration since: every counter is new.
+        let since = if read.loaded_at == before.loaded_at {
+            // Started over, but Caddy did not load anything: nothing to tell.
+            before.by_host.as_ref()?
+        } else {
+            &none
+        };
         let mut by_route: BTreeMap<&str, Counters> = BTreeMap::new();
-        for (host, counters) in read {
+        for (host, counters) in after {
             let Some(route) = route_of(host, &names) else {
                 continue;
             };
-            let grown = counters.since(before.get(host));
+            let grown = counters.since(since.get(host));
             by_route.entry(route).or_default().add(&grown);
         }
         let served = by_route
@@ -474,7 +721,7 @@ impl Counter {
             .map(|(route, counters)| counters.served(route.to_owned()))
             .filter(|t| t.requests > 0)
             .collect();
-        let minute = then.duration_trunc(COUNT_EVERY).unwrap_or(then);
+        let minute = before.at.duration_trunc(COUNT_EVERY).unwrap_or(before.at);
         Some((minute, served))
     }
 }
@@ -577,8 +824,16 @@ mod tests {
     /// Caddy 2.11's metrics for two requests to `app.example.com` (one `200`
     /// in 3 ms, one `500` in 40 ms) and one to a name under a wildcard, as
     /// read on its admin socket; with the access log's skip route counting
-    /// one of them again under `vars`, and the upstream server's own.
-    const METRICS: &str = r#"# HELP caddy_http_request_duration_seconds Histogram of round-trip request durations.
+    /// one of them again under `vars`, the upstream server's own, and two
+    /// requests refused: for a name no route serves, and for a routed name
+    /// with a port.
+    const METRICS: &str = r#"# HELP caddy_config_last_reload_success_timestamp_seconds Timestamp of the last successful configuration reload.
+# TYPE caddy_config_last_reload_success_timestamp_seconds gauge
+caddy_config_last_reload_success_timestamp_seconds 1.797261148526416e+09
+# HELP caddy_config_last_reload_successful Whether the last configuration reload attempt was successful.
+# TYPE caddy_config_last_reload_successful gauge
+caddy_config_last_reload_successful 1
+# HELP caddy_http_request_duration_seconds Histogram of round-trip request durations.
 # TYPE caddy_http_request_duration_seconds histogram
 caddy_http_request_duration_seconds_bucket{code="200",handler="headers",host="app.example.com",method="GET",server="https",le="0.005"} 1
 caddy_http_request_duration_seconds_bucket{code="200",handler="headers",host="app.example.com",method="GET",server="https",le="0.01"} 1
@@ -602,7 +857,14 @@ caddy_http_response_size_bytes_sum{code="200",handler="headers",host="app.exampl
 caddy_http_response_size_bytes_sum{code="500",handler="headers",host="app.example.com",method="POST",server="https"} 4
 caddy_http_requests_total{handler="headers",host="app.example.com",server="https"} 2
 caddy_http_requests_total{handler="headers",host="_other",server="https"} 3
+caddy_http_requests_in_flight{handler="static_response",host="r17.attacker.example",server="https"} 0
+caddy_http_requests_in_flight{handler="static_response",host="app.example.com:1001",server="https"} 0
 "#;
+
+    /// `METRICS` after Caddy loaded a configuration again.
+    fn reloaded(text: &str) -> String {
+        text.replace("1.797261148526416e+09", "1.797261208123e+09")
+    }
 
     fn route(hostname: &str) -> ProxyRoute {
         ProxyRoute {
@@ -623,7 +885,8 @@ caddy_http_requests_total{handler="headers",host="_other",server="https"} 3
 
     #[test]
     fn reads_the_counters_of_the_routes_serving_names() {
-        let found = parse(METRICS);
+        let read = parse(METRICS);
+        let found = &read.by_host;
         let mut hosts: Vec<&String> = found.keys().collect();
         hosts.sort();
         assert_eq!(hosts, ["app.example.com", "shop.w.example.com"]);
@@ -636,6 +899,19 @@ caddy_http_requests_total{handler="headers",host="_other",server="https"} 3
             [(0.005, 1.0), (0.01, 1.0), (0.05, 2.0), (f64::INFINITY, 2.0)]
         );
         assert_eq!((app.bytes_in, app.bytes_out), (200.0, 1028.0));
+        assert_eq!(read.loaded_at, Some(1_797_261_148.526_416));
+        assert!(!read.load_failed);
+    }
+
+    #[test]
+    fn counts_the_hosts_no_route_serves_as_they_are() {
+        let read = parse(METRICS);
+        let routes = ["app.example.com".to_owned(), "*.w.example.com".to_owned()];
+        // The name no route serves, the routed name with a port, and the
+        // name under the wildcard as the client wrote it; not `_other`.
+        assert_eq!(read.unknown_hosts(&routes), 3);
+        let refused = parse("caddy_config_last_reload_successful 0\n");
+        assert!(refused.load_failed);
     }
 
     #[test]
@@ -647,7 +923,7 @@ caddy_http_requests_total{handler="headers",host="_other",server="https"} 3
             "caddy_http_request_duration_seconds_count{code=\"200\",handler=\"headers\",host=\"c.example.com\",server=\"https\"} NaN\n",
             "garbage\n",
         );
-        let found = parse(text);
+        let found = parse(text).by_host;
         assert_eq!(found.len(), 1);
         assert_eq!(found["a.example.com"].requests(), 4.0);
     }
@@ -754,6 +1030,132 @@ caddy_http_requests_total{handler="headers",host="_other",server="https"} 3
         // One answer within 5 ms, the other within 50 ms.
         assert!((app.latency_p50_ms.unwrap() - 5.0).abs() < 1e-6);
         assert!(app.latency_p95_ms.unwrap() > 40.0 && app.latency_p95_ms.unwrap() <= 50.0);
+    }
+
+    #[test]
+    fn counts_everything_again_after_caddy_loads_a_configuration() {
+        let routes = [route("app.example.com")];
+        let mut counter = Counter::default();
+        let busy = METRICS.replace(r#"server="https"} 1"#, r#"server="https"} 50"#);
+        counter.count(at("2026-12-14T10:00:02Z"), parse(&busy), &routes);
+        // As many requests as before, but all of them since the load.
+        let (_, served) = counter
+            .count(at("2026-12-14T10:01:02Z"), parse(&reloaded(&busy)), &routes)
+            .unwrap();
+        let app = &served[0];
+        assert_eq!(
+            (app.requests, app.status_2xx, app.status_5xx),
+            (100, 50, 50)
+        );
+        // Without a load since, nothing grew.
+        let (_, served) = counter
+            .count(at("2026-12-14T10:02:02Z"), parse(&reloaded(&busy)), &routes)
+            .unwrap();
+        assert!(served.is_empty());
+    }
+
+    #[test]
+    fn counts_from_the_start_over_it_asked_for() {
+        let routes = [route("app.example.com")];
+        let mut counter = Counter::default();
+        counter.count(at("2026-12-14T10:00:02Z"), parse(METRICS), &routes);
+        counter.started_over(at("2026-12-14T10:00:03Z"));
+        let (minute, served) = counter
+            .count(
+                at("2026-12-14T10:01:02Z"),
+                parse(&reloaded(METRICS)),
+                &routes,
+            )
+            .unwrap();
+        assert_eq!(minute, at("2026-12-14T10:00:00Z"));
+        assert_eq!(served[0].requests, 2);
+
+        // Caddy did not load anything: nothing to tell, counting goes on
+        // from that read.
+        let mut counter = Counter::default();
+        counter.count(at("2026-12-14T10:00:02Z"), parse(METRICS), &routes);
+        counter.started_over(at("2026-12-14T10:00:03Z"));
+        assert_eq!(
+            counter.count(at("2026-12-14T10:01:02Z"), parse(METRICS), &routes),
+            None
+        );
+        let more = METRICS.replace(
+            r#"method="GET",server="https"} 1"#,
+            r#"method="GET",server="https"} 3"#,
+        );
+        let (_, served) = counter
+            .count(at("2026-12-14T10:02:02Z"), parse(&more), &routes)
+            .unwrap();
+        assert_eq!(served[0].requests, 2);
+    }
+
+    #[test]
+    fn tells_once_when_counting_stops_and_when_it_goes_on() {
+        let mut health = Health::default();
+        let read = Looked::Read { unknown: 0 };
+        let failed = Looked::Failed("no answer".into());
+        assert_eq!(health.after(at("2026-12-14T10:00:02Z"), &read).tell, None);
+        // Nothing counted since the last read.
+        assert_eq!(
+            health.after(at("2026-12-14T10:01:02Z"), &failed).tell,
+            Some(Some(at("2026-12-14T10:00:02Z")))
+        );
+        assert_eq!(
+            health
+                .after(at("2026-12-14T10:02:02Z"), &Looked::TooLarge)
+                .tell,
+            None
+        );
+        assert_eq!(
+            health.after(at("2026-12-14T10:03:02Z"), &read).tell,
+            Some(None)
+        );
+        // Stopped from the first look: since then.
+        let mut health = Health::default();
+        assert_eq!(
+            health.after(at("2026-12-14T10:00:02Z"), &failed).tell,
+            Some(Some(at("2026-12-14T10:00:02Z")))
+        );
+        // Nothing to count any more: no longer stopped, told once.
+        assert!(health.idle());
+        assert!(!health.idle());
+    }
+
+    #[test]
+    fn starts_the_counters_over_when_they_hold_too_many_names() {
+        let mut health = Health::default();
+        let start_over = |health: &mut Health, now: &str, looked: Looked| {
+            health.after(at(now), &looked).start_over
+        };
+        let crowded = || Looked::Read {
+            unknown: MAX_UNKNOWN_HOSTS + 1,
+        };
+        assert!(!start_over(
+            &mut health,
+            "2026-12-14T10:00:02Z",
+            Looked::Read {
+                unknown: MAX_UNKNOWN_HOSTS
+            }
+        ));
+        assert!(!start_over(
+            &mut health,
+            "2026-12-14T10:00:02Z",
+            Looked::Failed("no answer".into())
+        ));
+        assert!(start_over(&mut health, "2026-12-14T10:01:02Z", crowded()));
+        health.started_over(at("2026-12-14T10:01:03Z"));
+        // Not again within ten minutes.
+        assert!(!start_over(&mut health, "2026-12-14T10:05:02Z", crowded()));
+        assert!(!start_over(
+            &mut health,
+            "2026-12-14T10:10:02Z",
+            Looked::TooLarge
+        ));
+        assert!(start_over(
+            &mut health,
+            "2026-12-14T10:11:03Z",
+            Looked::TooLarge
+        ));
     }
 
     #[test]

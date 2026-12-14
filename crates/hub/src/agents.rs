@@ -197,6 +197,9 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant, idle_limit
                     tracing::warn!(%err, "cannot store the proxy's traffic");
                 }
             }
+            Ok(AgentMessage::ProxyCounting { stopped_since }) => {
+                state.proxies.counting(server_id, stopped_since);
+            }
             Ok(AgentMessage::TerminalOpened { session }) => {
                 state
                     .terminals

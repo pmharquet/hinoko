@@ -1704,6 +1704,7 @@
     "showNamed": "Traffic and uptime of {{name}}",
     "notProxied": "hinoko’s reverse proxy doesn’t serve this domain. Its requests aren’t counted.",
     "agentOutdated": "This server’s agent is too old to count requests. Update it to see the traffic.",
+    "stopped": "Requests haven’t been counted since {{date}}. The reverse proxy’s counters can’t be read.",
     "requests": "Requests",
     "serverErrors": "Server errors",
     "p95": "p95 response time",

@@ -246,6 +246,13 @@ pub enum AgentMessage {
         minute: DateTime<Utc>,
         routes: Vec<RouteTraffic>,
     },
+    /// Whether the reverse proxy's traffic is counted, sent when that changes
+    /// while the hub asks for it (`ProxyConfig::traffic`): since when Caddy's
+    /// counters cannot be read, or none once they can again. Counting is on
+    /// at the start of a connection.
+    ProxyCounting {
+        stopped_since: Option<DateTime<Utc>>,
+    },
     /// The shell of a terminal the hub opened is running.
     TerminalOpened {
         session: Uuid,
@@ -2796,6 +2803,8 @@ pub struct TopEntry {
 pub struct DomainHistory {
     /// Whether the traffic of the domain is counted now.
     pub counting: TrafficCounting,
+    /// Since when nothing is counted, while `counting` is `Stopped`.
+    pub stopped_since: Option<DateTime<Utc>>,
     /// The slots with traffic, oldest first; a slot without is left out.
     pub traffic: Vec<TrafficPoint>,
     /// The slots with checks, oldest first; a slot without is left out.
@@ -2815,6 +2824,9 @@ pub enum TrafficCounting {
     NotProxied,
     /// The connected agent of its server is too old to count requests.
     AgentOutdated,
+    /// Its server's proxy serves it, but the agent cannot read the proxy's
+    /// counters: its requests are not counted for now.
+    Stopped,
 }
 
 /// What the proxy served for a domain during a slot.
@@ -4318,6 +4330,13 @@ mod tests {
         let back: AgentMessage = serde_json::from_str(&json).unwrap();
         assert!(
             matches!(back, AgentMessage::ProxyTraffic { routes, .. } if routes[0].status_5xx == 1)
+        );
+        let stopped = AgentMessage::ProxyCounting {
+            stopped_since: Some("2026-12-14T10:00:02Z".parse().unwrap()),
+        };
+        assert_eq!(
+            serde_json_like(&stopped),
+            r#"{"type":"proxy_counting","stopped_since":"2026-12-14T10:00:02Z"}"#
         );
 
         let asked = AgentRequest::ProxyTop {
