@@ -7,11 +7,10 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use chrono::{DateTime, Utc};
 use futures_util::future::BoxFuture;
 use hinoko_protocol::{
     AgentError, AgentMessage, AgentReply, AgentRequest, FetchError, FetchFailure, FolderInfo,
-    ProjectReport, ProjectTrack, RepoInfo, WatchedProject,
+    ProjectReport, ProjectTrack, RepoInfo, Timestamp, WatchedProject,
 };
 use tokio::{
     sync::{Mutex, Notify, mpsc},
@@ -192,7 +191,7 @@ fn plain_folder(dir: &Path) -> Option<FolderInfo> {
 struct FetchState {
     /// Last attempt, successful or not: the next one waits `fetch_every`.
     tried: Option<Instant>,
-    at: Option<DateTime<Utc>>,
+    at: Option<Timestamp>,
     error: Option<FetchError>,
     /// The last attempts in a row the remote refused access.
     refused: u32,
@@ -279,7 +278,7 @@ impl Watchlist {
         state.tried = Some(Instant::now());
         match error {
             None => {
-                state.at = Some(Utc::now());
+                state.at = Some(Timestamp::now());
                 state.error = None;
                 state.refused = 0;
             }

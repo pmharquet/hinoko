@@ -15,11 +15,11 @@
 use std::{collections::HashMap, io::Read, sync::Arc, sync::OnceLock, time::Duration};
 
 use anyhow::{Context, anyhow, bail};
-use chrono::{DateTime, NaiveDate, Utc};
-use hinoko_protocol::{LiveEvent, VulnFeed, VulnFeedStatus};
+use hinoko_protocol::{LiveEvent, Timestamp, VulnFeed, VulnFeedStatus};
 use rustls::{ClientConfig, pki_types::ServerName};
 use serde::Deserialize;
 use sqlx::PgPool;
+use time::{Date, macros::format_description};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     net::TcpStream,
@@ -61,9 +61,9 @@ pub const EOL_PRODUCTS: &[&str] = &[
 ];
 
 /// How old a feed may get before it is downloaded again.
-const REFRESH_EVERY: chrono::TimeDelta = chrono::TimeDelta::hours(24);
+const REFRESH_EVERY: time::Duration = time::Duration::hours(24);
 /// How long after a failed download it is tried again.
-const RETRY_AFTER: chrono::TimeDelta = chrono::TimeDelta::hours(1);
+const RETRY_AFTER: time::Duration = time::Duration::hours(1);
 /// How often the feeds are looked at, when no scan comes meanwhile.
 const CHECK_EVERY: Duration = Duration::from_secs(10 * 60);
 /// Longest download of one file.
@@ -134,7 +134,7 @@ pub async fn refresh_due(state: &AppState, sources: &Sources) {
         }
     }
     for feed in VulnFeed::ALL {
-        match due(&state.db, feed, Utc::now()).await {
+        match due(&state.db, feed, Timestamp::now()).await {
             Ok(true) => {}
             Ok(false) => continue,
             Err(err) => {
@@ -174,8 +174,8 @@ async fn any_scan(db: &PgPool) -> sqlx::Result<bool> {
 
 /// Whether the feed is to be downloaded: older than a day, and not tried
 /// within the hour.
-async fn due(db: &PgPool, feed: VulnFeed, now: DateTime<Utc>) -> sqlx::Result<bool> {
-    let row: Option<(Option<DateTime<Utc>>, DateTime<Utc>)> = sqlx::query_as(
+async fn due(db: &PgPool, feed: VulnFeed, now: Timestamp) -> sqlx::Result<bool> {
+    let row: Option<(Option<Timestamp>, Timestamp)> = sqlx::query_as(
         "SELECT refreshed_at, attempted_at FROM vulnerability_feeds WHERE feed = $1",
     )
     .bind(feed.as_str())
@@ -216,11 +216,11 @@ async fn record(
 
 /// When each feed was last downloaded, in `VulnFeed::ALL`'s order.
 pub async fn statuses(db: &PgPool) -> sqlx::Result<Vec<VulnFeedStatus>> {
-    let rows: Vec<(String, Option<DateTime<Utc>>, Option<String>)> =
+    let rows: Vec<(String, Option<Timestamp>, Option<String>)> =
         sqlx::query_as("SELECT feed, refreshed_at, error FROM vulnerability_feeds")
             .fetch_all(db)
             .await?;
-    let mut known: HashMap<VulnFeed, (Option<DateTime<Utc>>, Option<String>)> = rows
+    let mut known: HashMap<VulnFeed, (Option<Timestamp>, Option<String>)> = rows
         .into_iter()
         .filter_map(|(feed, at, error)| Some((VulnFeed::parse(&feed)?, (at, error))))
         .collect();
@@ -307,7 +307,7 @@ pub async fn refresh(db: &PgPool, sources: &Sources, feed: VulnFeed) -> anyhow::
 pub struct Kev {
     pub cve: String,
     pub name: String,
-    pub added_on: NaiveDate,
+    pub added_on: Date,
     pub ransomware: bool,
 }
 
@@ -323,7 +323,8 @@ fn parse_kev(body: &[u8]) -> anyhow::Result<Vec<Kev>> {
         cve_id: String,
         #[serde(default)]
         vulnerability_name: String,
-        date_added: NaiveDate,
+        #[serde(with = "hinoko_protocol::iso_date")]
+        date_added: Date,
         #[serde(default)]
         known_ransomware_campaign_use: String,
     }
@@ -388,7 +389,7 @@ fn parse_epss(body: &[u8]) -> anyhow::Result<Vec<Epss>> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cycle {
     pub cycle: String,
-    pub ends_on: Option<NaiveDate>,
+    pub ends_on: Option<Date>,
     pub ended: bool,
 }
 
@@ -404,7 +405,10 @@ fn parse_eol(body: &[u8]) -> anyhow::Result<Vec<Cycle>> {
                 _ => return None,
             };
             let (ends_on, ended) = match entry.get("eol") {
-                Some(serde_json::Value::String(date)) => (date.parse().ok(), false),
+                Some(serde_json::Value::String(date)) => {
+                    let day = format_description!("[year]-[month]-[day]");
+                    (Date::parse(date, day).ok(), false)
+                }
                 Some(serde_json::Value::Bool(ended)) => (None, *ended),
                 _ => (None, false),
             };
@@ -447,7 +451,7 @@ async fn store_kev(db: &PgPool, entries: &[Kev]) -> sqlx::Result<()> {
     for chunk in entries.chunks(5_000) {
         let cves: Vec<&str> = chunk.iter().map(|e| e.cve.as_str()).collect();
         let names: Vec<&str> = chunk.iter().map(|e| e.name.as_str()).collect();
-        let added: Vec<NaiveDate> = chunk.iter().map(|e| e.added_on).collect();
+        let added: Vec<Date> = chunk.iter().map(|e| e.added_on).collect();
         let ransomware: Vec<bool> = chunk.iter().map(|e| e.ransomware).collect();
         sqlx::query(
             "INSERT INTO kev_vulnerabilities (cve, name, added_on, ransomware) \
@@ -492,7 +496,7 @@ async fn store_eol(db: &PgPool, product: &str, cycles: &[Cycle]) -> sqlx::Result
         .execute(&mut *tx)
         .await?;
     let names: Vec<&str> = cycles.iter().map(|c| c.cycle.as_str()).collect();
-    let ends: Vec<Option<NaiveDate>> = cycles.iter().map(|c| c.ends_on).collect();
+    let ends: Vec<Option<Date>> = cycles.iter().map(|c| c.ends_on).collect();
     let ended: Vec<bool> = cycles.iter().map(|c| c.ended).collect();
     sqlx::query(
         "INSERT INTO end_of_life_cycles (product, cycle, ends_on, ended) \
@@ -510,7 +514,7 @@ async fn store_eol(db: &PgPool, product: &str, cycles: &[Cycle]) -> sqlx::Result
 
 /// Every release cycle kept, by product.
 pub async fn cycles(db: &PgPool) -> sqlx::Result<HashMap<String, Vec<Cycle>>> {
-    let rows: Vec<(String, String, Option<NaiveDate>, bool)> =
+    let rows: Vec<(String, String, Option<Date>, bool)> =
         sqlx::query_as("SELECT product, cycle, ends_on, ended FROM end_of_life_cycles")
             .fetch_all(db)
             .await?;
@@ -682,6 +686,7 @@ fn tls_config() -> Arc<ClientConfig> {
 pub(crate) mod tests {
     use std::io::Write;
 
+    use time::macros::date;
     use tokio::net::TcpListener;
 
     use super::*;
@@ -720,7 +725,7 @@ pub(crate) mod tests {
             Kev {
                 cve: "CVE-2024-3094".into(),
                 name: "XZ Utils Embedded Malicious Code Vulnerability".into(),
-                added_on: "2024-04-01".parse().unwrap(),
+                added_on: date!(2024 - 04 - 01),
                 ransomware: false,
             }
         );
@@ -750,17 +755,17 @@ pub(crate) mod tests {
             vec![
                 Cycle {
                     cycle: "8.4".into(),
-                    ends_on: Some("2028-12-31".parse().unwrap()),
+                    ends_on: Some(date!(2028 - 12 - 31)),
                     ended: false
                 },
                 Cycle {
                     cycle: "8.1".into(),
-                    ends_on: Some("2025-12-31".parse().unwrap()),
+                    ends_on: Some(date!(2025 - 12 - 31)),
                     ended: false
                 },
                 Cycle {
                     cycle: "7.4".into(),
-                    ends_on: Some("2022-11-28".parse().unwrap()),
+                    ends_on: Some(date!(2022 - 11 - 28)),
                     ended: false
                 },
                 Cycle {
@@ -877,17 +882,17 @@ pub(crate) mod tests {
         assert!(failed.contains("nodejs: "), "{failed}");
         assert!(!failed.contains("php: "), "{failed}");
         assert_eq!(cycles(&db).await.unwrap()["php"].len(), 4);
-        let added: NaiveDate = sqlx::query_scalar(
+        let added: Date = sqlx::query_scalar(
             "SELECT added_on FROM kev_vulnerabilities WHERE cve = 'CVE-2024-3094'",
         )
         .fetch_one(&db)
         .await
         .unwrap();
-        assert_eq!(added, "2024-04-01".parse::<NaiveDate>().unwrap());
+        assert_eq!(added, date!(2024 - 04 - 01));
 
-        let now = Utc::now();
+        let now = Timestamp::now();
         // Past the database's clock at the time of `record`.
-        let later = |delay| now + delay + chrono::TimeDelta::minutes(1);
+        let later = |delay| now + delay + time::Duration::minutes(1);
         assert!(due(&db, VulnFeed::Kev, now).await.unwrap());
         record(&db, VulnFeed::Kev, true, None).await.unwrap();
         record(&db, VulnFeed::Epss, false, Some("answered 404"))

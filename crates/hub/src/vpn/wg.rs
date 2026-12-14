@@ -8,7 +8,7 @@ use std::{
 };
 
 use anyhow::{Context, bail};
-use chrono::{DateTime, Utc};
+use hinoko_protocol::Timestamp;
 use tokio::{io::AsyncWriteExt, process::Command};
 
 use super::net::Ipv4Net;
@@ -63,7 +63,7 @@ pub fn peer_conf(c: &PeerConf<'_>) -> String {
 
 /// Latest handshake per peer public key, from `wg show <iface> dump`
 /// (`None`: never). The first line describes the interface itself.
-pub fn parse_dump(dump: &str) -> HashMap<String, Option<DateTime<Utc>>> {
+pub fn parse_dump(dump: &str) -> HashMap<String, Option<Timestamp>> {
     dump.lines()
         .skip(1)
         .filter_map(|line| {
@@ -75,7 +75,7 @@ pub fn parse_dump(dump: &str) -> HashMap<String, Option<DateTime<Utc>>> {
                 .parse::<i64>()
                 .ok()
                 .filter(|secs| *secs > 0)
-                .and_then(|secs| DateTime::from_timestamp(secs, 0));
+                .and_then(Timestamp::from_unix_seconds);
             Some((fields[0].to_owned(), handshake))
         })
         .collect()
@@ -248,7 +248,7 @@ mod tests {
         assert_eq!(hs.len(), 2);
         assert_eq!(
             hs["peerA="],
-            Some(DateTime::from_timestamp(1_765_000_000, 0).unwrap())
+            Some(Timestamp::from_unix_seconds(1_765_000_000).unwrap())
         );
         assert_eq!(hs["peerB="], None);
         assert!(parse_dump("").is_empty());

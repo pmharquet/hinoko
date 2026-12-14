@@ -15,10 +15,9 @@ use axum::{
     http::StatusCode,
     routing::get,
 };
-use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     AgentReply, AgentRequest, CheckPoint, DomainHistory, DomainStatus, DomainTop, MetricRange,
-    ProxyPublication, RouteTraffic, TrafficCounting, TrafficPoint, Uptime,
+    ProxyPublication, RouteTraffic, Timestamp, TrafficCounting, TrafficPoint, Uptime,
 };
 use serde::Deserialize;
 use sqlx::{FromRow, PgPool};
@@ -62,7 +61,7 @@ async fn history(
         .ok_or_else(ApiError::not_found)?;
     let range = q.range.unwrap_or(MetricRange::Day);
     let buckets = q.buckets.unwrap_or(DEFAULT_BUCKETS).clamp(1, MAX_BUCKETS);
-    let now = Utc::now();
+    let now = Timestamp::now();
     let published = domain.proxy == Some(ProxyPublication::Published);
     let outdated =
         state.agent(server_id).is_some() && !state.proxies.capabilities(server_id).traffic;
@@ -159,7 +158,7 @@ fn to_u64(value: i64) -> u64 {
 pub async fn store_traffic(
     db: &PgPool,
     server_id: Uuid,
-    minute: DateTime<Utc>,
+    minute: Timestamp,
     routes: &[RouteTraffic],
 ) -> sqlx::Result<()> {
     let mut tx = db.begin().await?;
@@ -209,7 +208,7 @@ pub async fn store_traffic(
 
 #[derive(FromRow)]
 struct TrafficRow {
-    bucket: DateTime<Utc>,
+    bucket: Timestamp,
     requests: i64,
     status_2xx: i64,
     status_3xx: i64,
@@ -222,11 +221,11 @@ struct TrafficRow {
 }
 
 /// The start of the period ending at `now`, and the length of its slots in seconds.
-fn period(range: MetricRange, buckets: u32, now: DateTime<Utc>) -> (DateTime<Utc>, f64) {
+fn period(range: MetricRange, buckets: u32, now: Timestamp) -> (Timestamp, f64) {
     let span = range.seconds();
     #[allow(clippy::cast_precision_loss)]
     let step = (span as f64 / f64::from(buckets.max(1))).max(1.0);
-    (now - chrono::Duration::seconds(span), step)
+    (now - time::Duration::seconds(span), step)
 }
 
 /// Adds up the minutes of the period into slots; the percentiles of a slot
@@ -236,7 +235,7 @@ async fn traffic_points(
     domain_id: Uuid,
     range: MetricRange,
     buckets: u32,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> sqlx::Result<Vec<TrafficPoint>> {
     let (since, step) = period(range, buckets, now);
     let rows: Vec<TrafficRow> = sqlx::query_as(
@@ -280,10 +279,7 @@ async fn traffic_points(
 
 /// The requests and server errors (5xx) of each domain that served any
 /// since `since`.
-pub async fn errors_since(
-    db: &PgPool,
-    since: DateTime<Utc>,
-) -> sqlx::Result<Vec<(Uuid, u64, u64)>> {
+pub async fn errors_since(db: &PgPool, since: Timestamp) -> sqlx::Result<Vec<(Uuid, u64, u64)>> {
     let rows: Vec<(Uuid, i64, i64)> = sqlx::query_as(
         "SELECT domain_id, sum(requests)::int8, sum(status_5xx)::int8 FROM domain_traffic \
          WHERE minute >= $1 GROUP BY domain_id",
@@ -303,7 +299,7 @@ pub async fn errors_since(
 pub async fn record_check(
     db: &PgPool,
     domain_id: Uuid,
-    checked_at: DateTime<Utc>,
+    checked_at: Timestamp,
     status: DomainStatus,
     latency_ms: Option<u32>,
 ) -> sqlx::Result<()> {
@@ -331,10 +327,10 @@ async fn check_points(
     domain_id: Uuid,
     range: MetricRange,
     buckets: u32,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> sqlx::Result<Vec<CheckPoint>> {
     let (since, step) = period(range, buckets, now);
-    let rows: Vec<(DateTime<Utc>, i64, i64, Option<f64>)> = sqlx::query_as(
+    let rows: Vec<(Timestamp, i64, i64, Option<f64>)> = sqlx::query_as(
         r"
         SELECT date_bin(make_interval(secs => $2), checked_at, $3) AS bucket,
                count(*)::int8, (count(*) FILTER (WHERE status = 'down'))::int8,
@@ -370,10 +366,10 @@ pub fn up_percent(checks: i64, down: i64) -> Option<f64> {
 
 /// The domain's uptime over the last day, week and 30 days, from its checks:
 /// time without checks does not count.
-async fn uptime(db: &PgPool, domain_id: Uuid, now: DateTime<Utc>) -> sqlx::Result<Uptime> {
-    let day = now - chrono::Duration::days(1);
-    let week = now - chrono::Duration::days(7);
-    let month = now - chrono::Duration::days(30);
+async fn uptime(db: &PgPool, domain_id: Uuid, now: Timestamp) -> sqlx::Result<Uptime> {
+    let day = now - time::Duration::days(1);
+    let week = now - time::Duration::days(7);
+    let month = now - time::Duration::days(30);
     let row: (i64, i64, i64, i64, i64, i64) = sqlx::query_as(
         r"
         SELECT count(*) FILTER (WHERE checked_at >= $2),
@@ -400,7 +396,7 @@ async fn uptime(db: &PgPool, domain_id: Uuid, now: DateTime<Utc>) -> sqlx::Resul
 }
 
 /// Deletes the traffic and checks older than `before`.
-pub async fn prune(db: &PgPool, before: DateTime<Utc>) -> sqlx::Result<u64> {
+pub async fn prune(db: &PgPool, before: Timestamp) -> sqlx::Result<u64> {
     let traffic = sqlx::query("DELETE FROM domain_traffic WHERE minute < $1")
         .bind(before)
         .execute(db)
@@ -417,7 +413,7 @@ mod tests {
     use std::sync::Arc;
 
     use axum::{body::Body, http::Request};
-    use chrono::Duration as Span;
+    use time::Duration as Span;
     use tower::ServiceExt;
 
     use super::*;
@@ -507,7 +503,7 @@ mod tests {
         }
     }
 
-    fn at(text: &str) -> DateTime<Utc> {
+    fn at(text: &str) -> Timestamp {
         text.parse().unwrap()
     }
 
@@ -565,7 +561,7 @@ mod tests {
     #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn adds_up_the_minutes_into_slots(db: PgPool) {
         let (shop, server_id) = domain(&db, "shop.example.com").await;
-        let now = Utc::now();
+        let now = Timestamp::now();
         for (minutes_ago, requests, p95) in [(3, 10, 100.0), (2, 30, 20.0), (90, 5, 1.0)] {
             store_traffic(
                 &db,
@@ -596,7 +592,7 @@ mod tests {
     #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn uptime_counts_the_checks_of_each_period(db: PgPool) {
         let (shop, _) = domain(&db, "shop.example.com").await;
-        let now = Utc::now();
+        let now = Timestamp::now();
         let checks = [
             (Span::minutes(10), DomainStatus::Ok, Some(120)),
             (Span::minutes(20), DomainStatus::Down, None),
@@ -648,7 +644,7 @@ mod tests {
     async fn answers_the_history_and_why_traffic_is_not_counted(db: PgPool) {
         let state = AppState::new(db.clone(), false);
         let (shop, server_id) = domain(&db, "shop.example.com").await;
-        let now = Utc::now();
+        let now = Timestamp::now();
         store_traffic(
             &db,
             server_id,
@@ -728,7 +724,7 @@ mod tests {
     #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn forgets_what_is_older_than_the_retention(db: PgPool) {
         let (shop, server_id) = domain(&db, "shop.example.com").await;
-        let now = Utc::now();
+        let now = Timestamp::now();
         store_traffic(
             &db,
             server_id,

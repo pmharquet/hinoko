@@ -7,10 +7,9 @@ use std::{
     time::Duration,
 };
 
-use chrono::Utc;
 use hinoko_protocol::{
     AgentReply, AgentRequest, HubMessage, LiveEvent, LogLine, LogsEnd, MAX_LOG_STREAMS,
-    NetworkFacts, ServerNetwork, ServerSummary,
+    NetworkFacts, ServerNetwork, ServerSummary, Timestamp,
 };
 use sqlx::PgPool;
 use tokio::sync::{
@@ -229,7 +228,7 @@ impl AppState {
             server_id,
             ServerNetwork {
                 server_id,
-                updated_at: Utc::now(),
+                updated_at: Timestamp::now(),
                 facts,
             },
         );

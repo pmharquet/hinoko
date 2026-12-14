@@ -8,11 +8,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     Cdn, CertificateInfo, ContainerInfo, ContainerState, DomainCheck, DomainProblem,
     DomainRefusalReason, DomainStatus, HttpsCheck, ListeningPort, OriginCheck, PortCheck,
-    TransportProtocol,
+    Timestamp, TransportProtocol,
 };
 use rustls::{
     ClientConfig, DigitallySignedStruct, Error as TlsError, RootCertStore, SignatureScheme,
@@ -193,7 +192,7 @@ pub async fn check(
     reach: Reach,
     limited: bool,
 ) -> DomainCheck {
-    let checked_at = Utc::now();
+    let checked_at = Timestamp::now();
     let probe = probe_name(hostname);
     let name = probe.as_deref().unwrap_or(hostname);
     if let Reach::Tunnel { relay, root } = &reach {
@@ -374,7 +373,7 @@ pub fn evaluate(
     check: Option<&DomainCheck>,
     port: Option<u16>,
     project_id: Uuid,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> (DomainStatus, Vec<DomainProblem>) {
     let Some(check) = check else {
         return (DomainStatus::Pending, Vec::new());
@@ -393,7 +392,7 @@ pub fn evaluate(
     if let Some(cert) = &check.certificate {
         if !cert.valid {
             down.push(DomainProblem::CertInvalid);
-        } else if cert.not_after - now < chrono::Duration::days(EXPIRY_WARNING_DAYS) {
+        } else if cert.not_after - now < time::Duration::days(EXPIRY_WARNING_DAYS) {
             attention.push(DomainProblem::CertExpiring);
         }
     }
@@ -429,7 +428,7 @@ pub fn evaluate(
         if let Some(cert) = &origin.certificate {
             if !cert.valid {
                 down.push(DomainProblem::OriginCertInvalid);
-            } else if cert.not_after - now < chrono::Duration::days(EXPIRY_WARNING_DAYS) {
+            } else if cert.not_after - now < time::Duration::days(EXPIRY_WARNING_DAYS) {
                 attention.push(DomainProblem::OriginCertExpiring);
             }
         }
@@ -589,7 +588,7 @@ async fn talk(
         }
     }
     .await;
-    (outcome, recorder.certificate(Utc::now()))
+    (outcome, recorder.certificate(Timestamp::now()))
 }
 
 /// The code of an HTTP status line (`HTTP/1.1 200 OK`).
@@ -669,7 +668,7 @@ impl Recorder {
     }
 
     /// The certificate presented, if the handshake got that far.
-    fn certificate(&self, now: DateTime<Utc>) -> Option<CertificateInfo> {
+    fn certificate(&self, now: Timestamp) -> Option<CertificateInfo> {
         let seen = self.seen.lock().expect("seen lock poisoned");
         let (der, error) = seen.as_ref()?;
         certificate_info(der, error.clone(), now)
@@ -730,7 +729,7 @@ impl ServerCertVerifier for Recorder {
 fn certificate_info(
     der: &[u8],
     verdict: Option<String>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Option<CertificateInfo> {
     let (_, cert) = x509_parser::parse_x509_certificate(der).ok()?;
     let issuer = cert.issuer();
@@ -740,8 +739,8 @@ fn certificate_info(
         .find_map(|attr| attr.as_str().ok())
         .map_or_else(|| issuer.to_string(), str::to_string);
     let validity = cert.validity();
-    let not_before = DateTime::from_timestamp(validity.not_before.timestamp(), 0)?;
-    let not_after = DateTime::from_timestamp(validity.not_after.timestamp(), 0)?;
+    let not_before = Timestamp::from_unix_seconds(validity.not_before.timestamp())?;
+    let not_after = Timestamp::from_unix_seconds(validity.not_after.timestamp())?;
     let expired = now < not_before || now > not_after;
     let error = verdict.or_else(|| expired.then(|| "certificate expired or not yet valid".into()));
     Some(CertificateInfo {
@@ -760,8 +759,8 @@ mod tests {
     /// The project of the domain evaluated.
     const PROJECT: Uuid = Uuid::from_u128(1);
 
-    fn at(day: i64) -> DateTime<Utc> {
-        DateTime::from_timestamp(1_800_000_000 + day * 86_400, 0).unwrap()
+    fn at(day: i64) -> Timestamp {
+        Timestamp::from_unix_seconds(1_800_000_000 + day * 86_400).unwrap()
     }
 
     fn check_with(
@@ -1635,20 +1634,20 @@ mod tests {
 
     #[test]
     fn describes_a_certificate() {
-        let now = DateTime::from_timestamp(1_800_000_000, 0).unwrap(); // 2027-01-15
+        let now = Timestamp::from_unix_seconds(1_800_000_000).unwrap(); // 2027-01-15
         let info = certificate_info(&cert(), None, now).unwrap();
         assert_eq!(info.issuer, "Hinoko Test CA");
-        assert_eq!(info.not_before.to_rfc3339(), "2026-12-12T13:44:21+00:00");
-        assert_eq!(info.not_after.to_rfc3339(), "2126-11-18T13:44:21+00:00");
+        assert_eq!(info.not_before.to_string(), "2026-12-12T13:44:21Z");
+        assert_eq!(info.not_after.to_string(), "2126-11-18T13:44:21Z");
         assert!(info.valid && info.error.is_none());
 
         let rejected = certificate_info(&cert(), Some("UnknownIssuer".into()), now).unwrap();
         assert!(!rejected.valid);
         assert_eq!(rejected.error.as_deref(), Some("UnknownIssuer"));
 
-        let too_late = DateTime::from_timestamp(5_000_000_000, 0).unwrap(); // 2128
+        let too_late = Timestamp::from_unix_seconds(5_000_000_000).unwrap(); // 2128
         assert!(!certificate_info(&cert(), None, too_late).unwrap().valid);
-        let too_early = DateTime::from_timestamp(1_700_000_000, 0).unwrap(); // 2023
+        let too_early = Timestamp::from_unix_seconds(1_700_000_000).unwrap(); // 2023
         assert!(!certificate_info(&cert(), None, too_early).unwrap().valid);
         assert!(certificate_info(b"not a certificate", None, now).is_none());
     }

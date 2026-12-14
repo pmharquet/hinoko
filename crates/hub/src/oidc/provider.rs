@@ -14,8 +14,7 @@ use base64::{
     Engine,
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
-use chrono::{DateTime, Utc};
-use hinoko_protocol::{AccountRole, ActivityKind};
+use hinoko_protocol::{AccountRole, ActivityKind, Timestamp};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -193,7 +192,7 @@ async fn app_used(db: &sqlx::PgPool, app: Uuid) {
          WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < $2)",
     )
     .bind(app)
-    .bind(Utc::now() - LAST_USED_GRANULARITY)
+    .bind(Timestamp::now() - LAST_USED_GRANULARITY)
     .execute(db)
     .await;
     if let Err(err) = res {
@@ -426,7 +425,7 @@ async fn authorize(state: AppState, headers: HeaderMap, params: AuthorizeParams)
     .bind(known_scopes(params.scope.as_deref().unwrap_or_default()))
     .bind(params.nonce.as_deref())
     .bind(params.code_challenge.as_deref())
-    .bind(Utc::now() + CODE_TTL)
+    .bind(Timestamp::now() + CODE_TTL)
     .execute(&state.db)
     .await;
     if let Err(err) = res {
@@ -626,8 +625,8 @@ struct Session {
     username: String,
     email: Option<String>,
     role: String,
-    created_at: DateTime<Utc>,
-    expires_at: DateTime<Utc>,
+    created_at: Timestamp,
+    expires_at: Timestamp,
 }
 
 async fn live_session(db: &sqlx::PgPool, id: Uuid) -> sqlx::Result<Option<Session>> {
@@ -660,7 +659,7 @@ async fn exchange_code(
         scope: String,
         nonce: Option<String>,
         code_challenge: Option<String>,
-        expires_at: DateTime<Utc>,
+        expires_at: Timestamp,
     }
     // Used up by this exchange, whatever comes next.
     let issued: Option<Code> = sqlx::query_as(
@@ -702,7 +701,7 @@ async fn exchange_code(
         _ => false,
     };
     if issued.app_id != app.id
-        || issued.expires_at <= Utc::now()
+        || issued.expires_at <= Timestamp::now()
         || form.redirect_uri.as_deref() != Some(issued.redirect_uri.as_str())
         || !pkce_ok
     {
@@ -780,8 +779,8 @@ async fn refresh(
         app_id: Uuid,
         session_id: Uuid,
         scope: String,
-        expires_at: DateTime<Utc>,
-        used_at: Option<DateTime<Utc>>,
+        expires_at: Timestamp,
+        used_at: Option<Timestamp>,
     }
     // Locked: a token sent twice at once is used once, then reused.
     let found: Option<Found> = sqlx::query_as(
@@ -813,7 +812,7 @@ async fn refresh(
         reused(state, app, grant_id, session_id).await?;
         return Err(OAuthError::new("invalid_grant"));
     }
-    if !app.refresh_tokens || expires_at <= Utc::now() {
+    if !app.refresh_tokens || expires_at <= Timestamp::now() {
         return Err(OAuthError::new("invalid_grant"));
     }
     // A narrower scope may be asked for, never a wider one.
@@ -909,7 +908,7 @@ async fn issue(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     issue: Issue<'_>,
 ) -> Result<Value, OAuthError> {
-    let now = Utc::now();
+    let now = Timestamp::now();
     let access_token = random_secret();
     sqlx::query(
         "INSERT INTO oidc_tokens (token_hash, grant_id, kind, scope, expires_at) \
@@ -944,9 +943,9 @@ async fn issue(
         "iss": issue.issuer,
         "sub": issue.session.user_id.to_string(),
         "aud": issue.app.id.to_string(),
-        "iat": now.timestamp(),
-        "exp": (now + ACCESS_TTL).timestamp(),
-        "auth_time": issue.session.created_at.timestamp(),
+        "iat": now.unix_seconds(),
+        "exp": (now + ACCESS_TTL).unix_seconds(),
+        "auth_time": issue.session.created_at.unix_seconds(),
         "at_hash": URL_SAFE_NO_PAD.encode(&digest[..16]),
         "sid": issue.grant_id.to_string(),
     });
@@ -965,7 +964,7 @@ async fn issue(
     let mut answer = json!({
         "access_token": access_token,
         "token_type": "Bearer",
-        "expires_in": ACCESS_TTL.num_seconds(),
+        "expires_in": ACCESS_TTL.whole_seconds(),
         "id_token": id_token,
         "scope": issue.scope,
     });
@@ -1065,7 +1064,7 @@ async fn userinfo(State(state): State<AppState>, headers: HeaderMap) -> Response
         "UPDATE oidc_grants SET last_used_at = now() WHERE id = $1 AND last_used_at < $2",
     )
     .bind(grant_id)
-    .bind(Utc::now() - LAST_USED_GRANULARITY)
+    .bind(Timestamp::now() - LAST_USED_GRANULARITY)
     .execute(&state.db)
     .await;
     if let Err(err) = res {

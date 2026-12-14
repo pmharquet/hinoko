@@ -9,11 +9,10 @@ use axum::{
     http::StatusCode,
     routing::{get, post},
 };
-use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     ActivityKind, AgentReply, AgentRequest, CheckoutTarget, DeploymentError, DeploymentLog,
     DeploymentStatus, DeploymentSummary, LiveEvent, MAX_DEPLOYMENT_LOG, ProjectKind, ProjectReport,
-    ProjectState, ProjectSummary, StartDeployment,
+    ProjectState, ProjectSummary, StartDeployment, Timestamp,
 };
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
@@ -405,8 +404,8 @@ struct DeploymentRow {
     status: String,
     target: Option<String>,
     started_by: Option<String>,
-    started_at: DateTime<Utc>,
-    finished_at: Option<DateTime<Utc>>,
+    started_at: Timestamp,
+    finished_at: Option<Timestamp>,
     error: Option<String>,
     failed_command: Option<i32>,
     exit_code: Option<i32>,

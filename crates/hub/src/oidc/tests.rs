@@ -10,6 +10,7 @@ use base64::{
     Engine,
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
+use hinoko_protocol::Timestamp;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
@@ -1651,7 +1652,7 @@ async fn a_logout_token_verifies_against_the_jwks(pool: PgPool) {
         claims["exp"].as_i64().unwrap(),
     );
     assert_eq!(exp - iat, 120);
-    assert!((chrono::Utc::now().timestamp() - iat).abs() < 30);
+    assert!((Timestamp::now().unix_seconds() - iat).abs() < 30);
 
     // Any other signature does not verify.
     let key = keys::signing_key(&pool).await.unwrap();
@@ -1777,7 +1778,7 @@ async fn every_way_a_session_ends_tells_the_apps(pool: PgPool) {
     .unwrap();
     let state = state(&pool, Some(ISSUER));
     assert_eq!(
-        auth::prune_sessions(&state, chrono::Utc::now())
+        auth::prune_sessions(&state, Timestamp::now())
             .await
             .unwrap(),
         1

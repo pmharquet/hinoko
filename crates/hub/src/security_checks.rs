@@ -12,10 +12,9 @@ use axum::{
     http::StatusCode,
     routing::get,
 };
-use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     AgentReply, AgentRequest, AlertKind, LiveEvent, SecurityCheck, SecurityCheckId,
-    SecurityFinding, SecurityReport, SecurityStatus, ServerSecurity,
+    SecurityFinding, SecurityReport, SecurityStatus, ServerSecurity, Timestamp,
 };
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, types::Json as Jsonb};
@@ -210,7 +209,7 @@ async fn server_exists(db: &PgPool, id: Uuid) -> sqlx::Result<bool> {
 }
 
 async fn stored(db: &PgPool, server_id: Uuid) -> sqlx::Result<Option<SecurityReport>> {
-    let row: Option<(DateTime<Utc>, Jsonb<Vec<serde_json::Value>>)> =
+    let row: Option<(Timestamp, Jsonb<Vec<serde_json::Value>>)> =
         sqlx::query_as("SELECT checked_at, checks FROM security_reports WHERE server_id = $1")
             .bind(server_id)
             .fetch_optional(db)

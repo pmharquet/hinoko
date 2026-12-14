@@ -41,10 +41,9 @@ use std::{
     time::Duration,
 };
 
-use chrono::{DateTime, DurationRound, TimeDelta, Utc};
 use hinoko_protocol::{
-    AgentMessage, AgentReply, MAX_LOG_TAIL, ProxyRoute, ProxyState, RouteTraffic, TopEntry,
-    TrafficTop,
+    AgentMessage, AgentReply, MAX_LOG_TAIL, ProxyRoute, ProxyState, RouteTraffic, Timestamp,
+    TopEntry, TrafficTop,
 };
 use serde::Deserialize;
 use tokio::sync::mpsc;
@@ -62,7 +61,7 @@ const SERVER: &str = "https";
 /// under.
 const OTHER_HOSTS: &str = "_other";
 /// Time between two looks at the counters.
-const COUNT_EVERY: TimeDelta = TimeDelta::minutes(1);
+const COUNT_EVERY: time::Duration = time::Duration::minutes(1);
 /// How long after the minute starts the counters are read, so a look a
 /// little early still falls in the right minute.
 const READ_AFTER: Duration = Duration::from_secs(2);
@@ -74,7 +73,7 @@ pub const MAX_METRICS: usize = 16 << 20;
 /// (other names, or routed names with a port) before they are started over.
 const MAX_UNKNOWN_HOSTS: usize = 1000;
 /// Shortest time between two starts over of Caddy's counters.
-const START_OVER_EVERY: TimeDelta = TimeDelta::minutes(10);
+const START_OVER_EVERY: time::Duration = time::Duration::minutes(10);
 /// Entries in each list of `TrafficTop`.
 const TOP: usize = 10;
 
@@ -91,7 +90,7 @@ impl Proxy {
                 .is_ok()
         };
         loop {
-            tokio::time::sleep(until_next_minute(Utc::now())).await;
+            tokio::time::sleep(until_next_minute(Timestamp::now())).await;
             if out.is_closed() {
                 return;
             }
@@ -102,7 +101,7 @@ impl Proxy {
                 }
                 continue;
             };
-            let now = Utc::now();
+            let now = Timestamp::now();
             let socket = self.fs.root().join(DATA_DIR).join(ADMIN_SOCKET);
             let looked = match admin::read(&socket, "/metrics", READ_TIMEOUT, MAX_METRICS).await {
                 Ok(text) => {
@@ -234,7 +233,7 @@ pub struct Next {
     /// What to tell the hub (`AgentMessage::ProxyCounting`), when it is
     /// news: since when nothing is counted, or none when counting goes on
     /// again.
-    pub tell: Option<Option<DateTime<Utc>>>,
+    pub tell: Option<Option<Timestamp>>,
     /// Have Caddy start its counters over.
     pub start_over: bool,
 }
@@ -244,18 +243,18 @@ pub struct Next {
 #[derive(Debug, Default)]
 pub struct Health {
     /// The last look that read them.
-    read: Option<DateTime<Utc>>,
+    read: Option<Timestamp>,
     /// Since when nothing is counted, while so: the last look that read
     /// them, or the first that could not.
-    stopped: Option<DateTime<Utc>>,
-    started_over: Option<DateTime<Utc>>,
+    stopped: Option<Timestamp>,
+    started_over: Option<Timestamp>,
 }
 
 impl Health {
     /// After a look at `now`: whether counting stopped or goes on again, and
     /// whether Caddy keeps too many counters, the most once every
     /// `START_OVER_EVERY`.
-    pub fn after(&mut self, now: DateTime<Utc>, looked: &Looked) -> Next {
+    pub fn after(&mut self, now: Timestamp, looked: &Looked) -> Next {
         let tell = match looked {
             Looked::Read { .. } => {
                 self.read = Some(now);
@@ -281,7 +280,7 @@ impl Health {
     }
 
     /// Caddy started its counters over at `now`.
-    pub fn started_over(&mut self, now: DateTime<Utc>) {
+    pub fn started_over(&mut self, now: Timestamp) {
         self.started_over = Some(now);
     }
 
@@ -294,10 +293,9 @@ impl Health {
 }
 
 /// How long until `READ_AFTER` past the next minute.
-fn until_next_minute(now: DateTime<Utc>) -> Duration {
-    let start = now.duration_trunc(COUNT_EVERY).unwrap_or(now);
-    let next = start + COUNT_EVERY;
-    (next - now).to_std().unwrap_or_default() + READ_AFTER
+fn until_next_minute(now: Timestamp) -> Duration {
+    let next = now.truncate(COUNT_EVERY) + COUNT_EVERY;
+    Duration::try_from(next - now).unwrap_or_default() + READ_AFTER
 }
 
 // ---------------------------------------------------------------- counters
@@ -648,7 +646,7 @@ pub fn route_of<'a>(host: &str, routes: &'a [String]) -> Option<&'a str> {
 #[derive(Debug)]
 struct Baseline {
     /// When they were read, or started over.
-    at: DateTime<Utc>,
+    at: Timestamp,
     /// When Caddy had last loaded a configuration then.
     loaded_at: Option<f64>,
     /// The counters, by name; none once they started over at the agent's
@@ -671,7 +669,7 @@ impl Counter {
 
     /// Caddy started its counters over at `now`, at the agent's request: the
     /// next read tells everything counted since, once it shows that load.
-    pub fn started_over(&mut self, now: DateTime<Utc>) {
+    pub fn started_over(&mut self, now: Timestamp) {
         let loaded_at = self.last.as_ref().and_then(|b| b.loaded_at);
         self.last = Some(Baseline {
             at: now,
@@ -685,10 +683,10 @@ impl Counter {
     /// first read.
     pub fn count(
         &mut self,
-        now: DateTime<Utc>,
+        now: Timestamp,
         read: Read,
         routes: &[ProxyRoute],
-    ) -> Option<(DateTime<Utc>, Vec<RouteTraffic>)> {
+    ) -> Option<(Timestamp, Vec<RouteTraffic>)> {
         let names = hostnames(routes);
         let before = self.last.replace(Baseline {
             at: now,
@@ -721,7 +719,7 @@ impl Counter {
             .map(|(route, counters)| counters.served(route.to_owned()))
             .filter(|t| t.requests > 0)
             .collect();
-        let minute = before.at.duration_trunc(COUNT_EVERY).unwrap_or(before.at);
+        let minute = before.at.truncate(COUNT_EVERY);
         Some((minute, served))
     }
 }
@@ -800,10 +798,10 @@ pub fn top_of<'a>(
 }
 
 #[allow(clippy::cast_possible_truncation)]
-fn timestamp(seconds: f64) -> Option<DateTime<Utc>> {
+fn timestamp(seconds: f64) -> Option<Timestamp> {
     let whole = seconds.floor();
     let nanos = ((seconds - whole) * 1e9).round().clamp(0.0, 999_999_999.0);
-    DateTime::from_timestamp(whole as i64, nanos as u32)
+    Timestamp::from_unix(whole as i64, nanos as u32)
 }
 
 /// The `TOP` entries counting the most requests, then by value.
@@ -879,7 +877,7 @@ caddy_http_requests_in_flight{handler="static_response",host="app.example.com:10
         }
     }
 
-    fn at(text: &str) -> DateTime<Utc> {
+    fn at(text: &str) -> Timestamp {
         text.parse().unwrap()
     }
 

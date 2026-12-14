@@ -40,10 +40,9 @@ use axum::{
     http::{HeaderMap, StatusCode},
     routing::{delete, get, put},
 };
-use chrono::{DateTime, SecondsFormat, Utc};
 use hinoko_protocol::{
     ActivityKind, AgentReply, AgentRequest, Ban, BanAllowlist, BanOverview, BanServer,
-    BannedAddress, FirewallStatus, MAX_BAN_ALLOWLIST, MAX_BAN_MINUTES, MAX_BANS, NewBan,
+    BannedAddress, FirewallStatus, MAX_BAN_ALLOWLIST, MAX_BAN_MINUTES, MAX_BANS, NewBan, Timestamp,
 };
 use sqlx::PgPool;
 use url::Url;
@@ -332,7 +331,7 @@ async fn resolve(hosts: &[(String, u16)]) -> Vec<IpAddr> {
 /// The bans in force, those ending soonest first: what the firewalls and
 /// the reverse proxies get.
 pub async fn active(db: &PgPool) -> sqlx::Result<Vec<BannedAddress>> {
-    let rows: Vec<(String, DateTime<Utc>)> =
+    let rows: Vec<(String, Timestamp)> =
         sqlx::query_as("SELECT address, until FROM bans WHERE until > now() ORDER BY until")
             .fetch_all(db)
             .await?;
@@ -558,8 +557,8 @@ fn refused(code: &'static str) -> ApiError {
 #[derive(sqlx::FromRow)]
 struct BanRow {
     address: String,
-    since: DateTime<Utc>,
-    until: DateTime<Utc>,
+    since: Timestamp,
+    until: Timestamp,
     by: Option<String>,
 }
 
@@ -661,7 +660,7 @@ async fn ban(
     if usize::try_from(others).unwrap_or(usize::MAX) >= MAX_BANS {
         return Err(refused("too_many_bans"));
     }
-    let until: DateTime<Utc> = sqlx::query_scalar(
+    let until: Timestamp = sqlx::query_scalar(
         "INSERT INTO bans (address, until, banned_by) \
          VALUES ($1, now() + make_interval(mins => $2), $3) \
          ON CONFLICT (address) DO UPDATE \
@@ -680,7 +679,7 @@ async fn ban(
         Entry::new(ActivityKind::AddressBanned)
             .user(user.id)
             .detail("address", &address)
-            .detail("until", until.to_rfc3339_opts(SecondsFormat::Secs, true)),
+            .detail("until", until.truncate(time::Duration::SECOND).to_string()),
     )
     .await;
     changed(&state).await;
@@ -1127,9 +1126,9 @@ mod tests {
         assert_eq!(bans.len(), 1);
         assert_eq!(bans[0]["address"], "203.0.113.7");
         assert!(bans[0]["by"].as_str().unwrap().starts_with("admin-"));
-        let since: DateTime<Utc> = bans[0]["since"].as_str().unwrap().parse().unwrap();
-        let until: DateTime<Utc> = bans[0]["until"].as_str().unwrap().parse().unwrap();
-        assert_eq!((until - since).num_minutes(), 60);
+        let since: Timestamp = bans[0]["since"].as_str().unwrap().parse().unwrap();
+        let until: Timestamp = bans[0]["until"].as_str().unwrap().parse().unwrap();
+        assert_eq!((until - since).whole_minutes(), 60);
         assert_eq!(addresses(&pool).await.unwrap(), ["203.0.113.7"]);
 
         // Banned again: a new end, still one ban.
@@ -1138,7 +1137,7 @@ mod tests {
         assert_eq!(status, StatusCode::NO_CONTENT);
         let banned = active(&pool).await.unwrap();
         assert_eq!(banned.len(), 1);
-        assert!(banned[0].until < Utc::now() + chrono::Duration::minutes(6));
+        assert!(banned[0].until < Timestamp::now() + time::Duration::minutes(6));
 
         let (status, _) = call(
             &hub,

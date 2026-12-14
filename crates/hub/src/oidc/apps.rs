@@ -8,9 +8,8 @@ use axum::{
     http::StatusCode,
     routing::{delete, get, post, put},
 };
-use chrono::{DateTime, Utc};
 use hinoko_protocol::{
-    ActivityKind, AppToken, NewOidcApp, OidcApp, OidcAppSecret, OidcAppUpdate, OidcApps,
+    ActivityKind, AppToken, NewOidcApp, OidcApp, OidcAppSecret, OidcAppUpdate, OidcApps, Timestamp,
 };
 use uuid::Uuid;
 
@@ -63,9 +62,9 @@ struct Row {
     backchannel_logout_session_required: bool,
     project_id: Option<Uuid>,
     enabled: bool,
-    created_at: DateTime<Utc>,
-    secret_rotated_at: Option<DateTime<Utc>>,
-    last_used_at: Option<DateTime<Utc>>,
+    created_at: Timestamp,
+    secret_rotated_at: Option<Timestamp>,
+    last_used_at: Option<Timestamp>,
 }
 
 impl From<Row> for OidcApp {
@@ -410,8 +409,8 @@ async fn app_tokens(State(state): State<AppState>) -> Result<Json<Vec<AppToken>>
         String,
         String,
         Option<String>,
-        DateTime<Utc>,
-        DateTime<Utc>,
+        Timestamp,
+        Timestamp,
         bool,
     );
     let rows: Vec<Row> = sqlx::query_as(

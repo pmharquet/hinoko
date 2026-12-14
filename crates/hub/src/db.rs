@@ -1,7 +1,8 @@
 //! Postgres queries.
 
-use chrono::{DateTime, Utc};
-use hinoko_protocol::{AgentHello, MetricPoint, MetricRange, MetricSample, ServerSummary};
+use hinoko_protocol::{
+    AgentHello, MetricPoint, MetricRange, MetricSample, ServerSummary, Timestamp,
+};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
@@ -16,9 +17,9 @@ struct ServerRow {
     memory_total: i64,
     disk_total: i64,
     agent_version: String,
-    last_seen: DateTime<Utc>,
+    last_seen: Timestamp,
     // Latest sample, if any.
-    ts: Option<DateTime<Utc>>,
+    ts: Option<Timestamp>,
     cpu: Option<f32>,
     mem_used: Option<i64>,
     disk_used: Option<i64>,
@@ -209,10 +210,10 @@ pub async fn metric_points(
 ) -> sqlx::Result<Vec<MetricPoint>> {
     let span = range.seconds();
     let step = (span as f64 / f64::from(buckets.max(1))).max(1.0);
-    let since = Utc::now() - chrono::Duration::seconds(span);
+    let since = Timestamp::now() - time::Duration::seconds(span);
     #[derive(FromRow)]
     struct Row {
-        bucket: DateTime<Utc>,
+        bucket: Timestamp,
         cpu: f64,
         mem_used: f64,
         disk_used: f64,
@@ -257,7 +258,7 @@ pub async fn metric_points(
         .collect())
 }
 
-pub async fn prune_metrics(db: &PgPool, before: DateTime<Utc>) -> sqlx::Result<u64> {
+pub async fn prune_metrics(db: &PgPool, before: Timestamp) -> sqlx::Result<u64> {
     let res = sqlx::query("DELETE FROM metrics WHERE ts < $1")
         .bind(before)
         .execute(db)
@@ -269,7 +270,7 @@ pub async fn prune_metrics(db: &PgPool, before: DateTime<Utc>) -> sqlx::Result<u
 mod tests {
     use super::*;
 
-    fn sample(ts: DateTime<Utc>) -> MetricSample {
+    fn sample(ts: Timestamp) -> MetricSample {
         MetricSample {
             ts,
             cpu: 12.5,
@@ -288,7 +289,7 @@ mod tests {
         }
     }
 
-    async fn last_seen(db: &PgPool, id: Uuid) -> DateTime<Utc> {
+    async fn last_seen(db: &PgPool, id: Uuid) -> Timestamp {
         sqlx::query_scalar("SELECT last_seen FROM servers WHERE id = $1")
             .bind(id)
             .fetch_one(db)
@@ -314,10 +315,10 @@ mod tests {
             .await
             .unwrap();
         let before = last_seen(&db, id).await;
-        let ts = Utc::now();
+        let ts = Timestamp::now();
         insert_sample(&db, id, &sample(ts)).await.unwrap();
         assert_eq!(count(&db, id).await, 1);
-        assert!(last_seen(&db, id).await > before + chrono::Duration::minutes(59));
+        assert!(last_seen(&db, id).await > before + time::Duration::minutes(59));
         // The same timestamp again is ignored.
         insert_sample(&db, id, &sample(ts)).await.unwrap();
         assert_eq!(count(&db, id).await, 1);
@@ -327,8 +328,8 @@ mod tests {
     #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn keeps_the_pressure_figures_and_charts_them(db: PgPool) {
         let id = crate::projects::tests::server(&db).await;
-        let now = Utc::now();
-        insert_sample(&db, id, &sample(now - chrono::Duration::seconds(10)))
+        let now = Timestamp::now();
+        insert_sample(&db, id, &sample(now - time::Duration::seconds(10)))
             .await
             .unwrap();
         // An older agent's sample, without them.
@@ -357,7 +358,7 @@ mod tests {
         assert_eq!(point.iowait, Some(1.0));
         assert_eq!(point.swap, Some(25.0));
 
-        insert_sample(&db, id, &sample(now + chrono::Duration::seconds(5)))
+        insert_sample(&db, id, &sample(now + time::Duration::seconds(5)))
             .await
             .unwrap();
         let latest = get_server(&db, id, true)
@@ -377,7 +378,7 @@ mod tests {
         let no_swap = MetricSample {
             swap_used: Some(0),
             swap_total: Some(0),
-            ..sample(Utc::now())
+            ..sample(Timestamp::now())
         };
         insert_sample(&db, id, &no_swap).await.unwrap();
         let points = metric_points(&db, id, MetricRange::Hour, 1).await.unwrap();
@@ -394,7 +395,9 @@ mod tests {
             .await
             .unwrap();
         let before = last_seen(&db, id).await;
-        insert_sample(&db, id, &sample(Utc::now())).await.unwrap();
+        insert_sample(&db, id, &sample(Timestamp::now()))
+            .await
+            .unwrap();
         assert_eq!(count(&db, id).await, 1);
         assert_eq!(last_seen(&db, id).await, before);
     }
@@ -410,6 +413,6 @@ mod tests {
             .unwrap();
         let before = last_seen(&db, id).await;
         touch_last_seen(&db, id).await.unwrap();
-        assert!(last_seen(&db, id).await > before + chrono::Duration::seconds(20));
+        assert!(last_seen(&db, id).await > before + time::Duration::seconds(20));
     }
 }

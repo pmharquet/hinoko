@@ -4,7 +4,7 @@
 //! there is nothing to brute-force. The plain token is shown once, at
 //! creation or rotation, and never stored.
 
-use chrono::{DateTime, Utc};
+use hinoko_protocol::Timestamp;
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -130,9 +130,9 @@ pub async fn rotate(db: &PgPool, server_name: &str, hash: &[u8]) -> sqlx::Result
 #[derive(sqlx::FromRow)]
 pub struct TokenInfo {
     pub server_name: String,
-    pub created_at: DateTime<Utc>,
-    pub revoked_at: Option<DateTime<Utc>>,
-    pub last_used: Option<DateTime<Utc>>,
+    pub created_at: Timestamp,
+    pub revoked_at: Option<Timestamp>,
+    pub last_used: Option<Timestamp>,
 }
 
 pub async fn list(db: &PgPool) -> sqlx::Result<Vec<TokenInfo>> {
