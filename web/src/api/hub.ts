@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { activityRecorded } from './activity'
-import { alertUpdated } from './alerts'
+import { alertsKey, alertUpdated } from './alerts'
 import { authKey, HttpError } from './auth'
 import { backupProgressed, removeBackup, upsertBackup, upsertSchedule } from './backups'
 import { containersChanged } from './containers'
@@ -63,8 +63,11 @@ export function useLiveUpdates(enabled: boolean) {
       socket = new WebSocket(`${scheme}://${location.host}/api/live`)
       socket.onopen = () => {
         delay = 1_000
-        // Back after a gap: the container changes told meanwhile were missed.
-        if (opened) void queryClient.invalidateQueries({ queryKey: ['containers'] })
+        // Back after a gap: the container and alert changes told meanwhile were missed.
+        if (opened) {
+          void queryClient.invalidateQueries({ queryKey: ['containers'] })
+          void queryClient.invalidateQueries({ queryKey: alertsKey })
+        }
         opened = true
       }
       socket.onmessage = (message) => {
