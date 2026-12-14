@@ -7,14 +7,15 @@ const TerminalPanel = lazy(() => import('./TerminalPanel'))
 
 /** The terminal panel, when one is open (see `openTerminal`). */
 export function TerminalHost({ servers }: { servers: ServerSummary[] | undefined }) {
-  const serverId = useOpenTerminal()
+  const target = useOpenTerminal()
   // Signed out: the terminal does not come back with the next sign-in.
   useEffect(() => closeTerminal, [])
-  const server = servers?.find((s) => s.id === serverId)
+  const server = servers?.find((s) => s.id === target?.serverId)
   if (!server) return null
+  const container = target?.container
   return (
     <Suspense fallback={null}>
-      <TerminalPanel key={server.id} server={server} onClose={closeTerminal} />
+      <TerminalPanel key={`${server.id}/${container ?? ''}`} server={server} container={container} onClose={closeTerminal} />
     </Suspense>
   )
 }

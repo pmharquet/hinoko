@@ -1,9 +1,11 @@
 import type { TerminalCommand } from './types'
 
-/** WebSocket address of a new terminal on the server, `cols` × `rows` characters. */
-export function terminalUrl(serverId: string, cols: number, rows: number) {
+/** WebSocket address of a new terminal on the server, or in one of its containers, `cols` × `rows` characters. */
+export function terminalUrl(serverId: string, cols: number, rows: number, container?: string) {
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
-  return `${scheme}://${location.host}/api/servers/${serverId}/terminal?cols=${cols}&rows=${rows}`
+  const params = new URLSearchParams({ cols: String(cols), rows: String(rows) })
+  if (container) params.set('container', container)
+  return `${scheme}://${location.host}/api/servers/${serverId}/terminal?${params}`
 }
 
 /** A text message of the terminal's WebSocket; keystrokes go as binary messages. */

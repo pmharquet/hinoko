@@ -1,4 +1,4 @@
-import { AppWindow, ArchiveRestore, BellRing, CheckCircle2, CircleAlert, Database, FolderMinus, FolderPlus, GitBranch, Globe, KeyRound, ListPlus, Lock, LockOpen, LogIn, LogOut, Network, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCw, Route, ScrollText, ServerCog, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
+import { AppWindow, ArchiveRestore, BellRing, CheckCircle2, CircleAlert, Database, FolderMinus, FolderPlus, GitBranch, Globe, KeyRound, Layers, ListPlus, Lock, LockOpen, LogIn, LogOut, Network, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCw, Route, ScrollText, ServerCog, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, Trash2, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import type { ActivityEntry, ActivityKind, AlertKind, BackupError, ProxyError } from '../api/types'
 import i18n from '../i18n'
@@ -124,7 +124,8 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
       return track === 'branch' ? t('activity.detail.trackBranch') : track ? t('activity.detail.trackRelease', { pattern: track }) : undefined
     },
   },
-  terminal_opened: { icon: SquareTerminal, tone: 'attention' },
+  // In a container: its name.
+  terminal_opened: { icon: SquareTerminal, tone: 'attention', detail: (e) => e.details.container },
   container_started: { icon: Play, tone: 'ok', detail: (e) => e.details.container },
   container_stopped: { icon: Square, tone: 'veille', detail: (e) => e.details.container },
   container_restarted: { icon: RotateCw, tone: 'encours', detail: (e) => e.details.container },
@@ -136,6 +137,12 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
       const count = Number(e.details.count) || 1
       return [e.details.container, count > 1 ? t('activity.detail.restarts', { count }) : undefined].filter(Boolean).join(' · ')
     },
+  },
+  container_deleted: { icon: Trash2, tone: 'attention', detail: (e) => e.details.container },
+  images_pruned: {
+    icon: Layers,
+    tone: 'veille',
+    detail: (e, t) => (e.details.size ? t('activity.detail.freed', { size: formatBytes(Number(e.details.size), i18n.resolvedLanguage ?? 'en') }) : undefined),
   },
   backup_succeeded: {
     icon: Database,

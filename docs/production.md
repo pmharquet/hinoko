@@ -112,14 +112,14 @@ A server's **…** menu, on its page, renames it (nothing changes on the server)
 
 ## Projects
 
-A project is a folder on one of the servers, usually a git repository. From the **Servers** or **Projects** page, **Add a project** either picks a folder already on the server, in a file browser, or clones a repository URL into a folder of the server. The server's agent then reports the project's branch, last commit, uncommitted changes and stack every 15 seconds.
+A project is a folder on one of the servers, usually a git repository. From the **Servers** or **Projects** page, **Add a project** either picks a folder already on the server, in a file browser, or clones a repository URL into a folder of the server. The server's agent then reports the project's branch, last commit, uncommitted changes and stack. A commit, checkout or fetch shows within 15 seconds. A file edited on the server without git shows as an uncommitted change within 5 minutes.
 
 A folder without git (files copied by hand, a Compose stack…) is a project too, without versions: its card and page say "Folder without git" and show its stack, and it has no **Version** section, commits or remote, nor fetches. Domains, the reverse proxy, sign-in protection, deployment commands, containers and backups work as for a repository. Adding one needs an agent of hinoko 0.3.0 or later; the dialog says when the server's agent is older. The server's root `/` can only be added as a git repository: backing it up, restoring or deploying it would touch the whole server. A folder that gains a `.git` (`git init`, a clone moved in) becomes a git project at the agent's next scan, and back again when it loses it; its settings stay.
 
 The agent does the work on its server, through the host's root mounted at `/host` (`-v /:/host` and `HINOKO_HOST_ROOT=/host`, already set for the hub machine's agent in `docker-compose.yml`):
 
 - it runs as root in its container, so it can read every folder and repository;
-- it runs git as the owner of the repository, or for a clone as the owner of the folder it goes into. git gets that user's home, so their SSH keys, config and known hosts apply. Every file git writes belongs to that user, a clone included. An agent of 0.3.0 or older ran git as root. [Troubleshooting](#troubleshooting) shows how to repair the files it left. git is the server's own, run in a `chroot` into the mounted root like deployment commands. On a server without git, the agent's own git runs as that user, without their SSH keys;
+- it runs git as the owner of the repository, or for a clone as the owner of the folder it goes into. git gets that user's home, so their SSH keys, config and known hosts apply. Every file git writes belongs to that user, a clone included. An agent of 0.3.0 or older ran git as root. [Troubleshooting](#troubleshooting) shows how to repair the files it left. git is the server's own, run in a `chroot` into the mounted root like deployment commands. The server's git must be 2.15 or later. On a server without git, the agent's own git runs as that user, without their SSH keys;
 - it clones and fetches over HTTPS or SSH without prompting: public repositories work as is; for a private one, use a URL the owner can already fetch (an SSH key of that user on the server, or a token in an HTTPS URL; hinoko never shows the credentials of a remote URL);
 - over SSH, it accepts the key of a host it hasn't met yet and gives up after 10 seconds without an answer. A `core.sshCommand` set in the repository or in the owner's git config replaces these settings. It is where a deploy key that serves one repository goes;
 - in VPN mode, the hub machine's own agent reaches the hub over an internal network and the internet over a second one (`agent-egress`), so it fetches and clones like any other; an install still on a `docker-compose.vpn.yml` from before 0.3.0 has to update it ([Troubleshooting](#troubleshooting)).
@@ -169,9 +169,15 @@ Deleting a backup in hinoko deletes its archive; removing a project leaves its a
 
 The agent reaches the server's Docker through the socket of the mounted root (`/var/run/docker.sock`; `HINOKO_DOCKER_SOCKET` names another one), so `-v /:/host` is all it needs. A server's page lists its containers, stopped ones included, with their state, image, ports and restarts; each can be started, stopped or restarted. A project's page lists the containers Docker Compose started from its folder (their `com.docker.compose.project.working_dir` label is the project's path) and restarts them all at once; the command palette's **Restart a container** does the same. A container that starts, stops, crashes or changes health shows on these pages within a second or two, because the agent follows Docker's events. When it can't follow them, or runs an older version, the pages ask for the list every 10 seconds instead.
 
+While a list shows running containers, it shows the CPU and memory each one uses, measured every 5 seconds. CPU counts in percent of one core, like `docker stats`. 200 % means two busy cores. Memory leaves out the page cache the container could give back. Its limit shows on hover. The agent measures only while a page shows running containers.
+
+A stopped container can be deleted from its menu. Docker deletes it with its logs and the files it wrote outside its volumes. Its volumes stay. A running container has to be stopped first. The menu of hinoko's own containers has no **Delete**.
+
+**Delete unused images** on a server's page deletes every image that no container uses, running or stopped, like `docker image prune -a`. It shows the disk space freed. A deleted image is pulled or built again when a container needs it.
+
 The **Logs** page follows a container's output live (`/logs?server=…&container=…` links to one): its last lines, then the new ones, with the error output highlighted, a filter and a pause. When the container stops, the log ends, and it follows again once the container is back. Up to 16 logs are followed at once per server.
 
-Starts, stops and restarts done from hinoko appear in the activity journal, and so do the restarts Docker does by itself (restart policy), as Docker reports them: one entry per container and per hour at most, counting the restarts in between, so a container crashing in a loop does not flood the journal.
+Starts, stops, restarts, deletions and image cleanups done from hinoko appear in the activity journal, and so do the restarts Docker does by itself (restart policy), as Docker reports them: one entry per container and per hour at most, counting the restarts in between, so a container crashing in a loop does not flood the journal.
 
 ## Network and domains
 
@@ -361,6 +367,12 @@ The **Terminal** button of a server (on its card and on its page) or the palette
 - **Every hinoko account gets a root shell on every server**, as with deployment commands. Only give accounts to people you would give root to.
 - The shell is root's login shell in the server's `/etc/passwd` (`/bin/sh` if it is missing), run like deployment commands: in a `chroot` into the server's root mounted by the agent, with root's usual environment and none of the agent's settings. It sees the server's files and processes (`--pid host`); its network and hostname are those of the agent's container. On a server whose agent has no `-v /:/host`, it is a shell in the agent's container.
 - It ends, killing what it runs (as a closed SSH session does: a hangup, then a kill), when its panel is closed, when the server goes offline, and within seconds of the session it was opened from being signed out or revoked. Each opening is recorded in the activity journal.
+- **Open a shell** in a running container's menu opens the same panel on a shell in that container, like `docker exec -it`. The shell is bash when the container has it, else `sh`. It runs as the container's default user, with the container's environment. Closing the panel hangs up, then kills, the processes the shell started in the container. So does a lost connection to the hub. It counts among the server's terminals, and the journal names the container. It needs an agent of the hub's version. An older agent is not asked, and the panel says to update it.
+- A container shell still open when its agent stops or is updated keeps running in its container. Restarting the container ends it. This command ends it without a restart:
+
+  ```sh
+  docker exec <container> sh -c 'for p in /proc/[0-9]*; do if grep -qsF HINOKO_TERMINAL= "$p/environ"; then kill -KILL "${p#/proc/}"; fi; done'
+  ```
 - At most 8 terminals are open on a server at once.
 - The hub only accepts a terminal from its own pages (the `Origin` must match the host): behind a reverse proxy, keep the `Host` header the visitor sent (Caddy does) or send it as `X-Forwarded-Host` with `HINOKO_TRUST_PROXY=true`.
 

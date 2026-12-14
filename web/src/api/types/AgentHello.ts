@@ -59,6 +59,14 @@ access_log: boolean,
  */
 headers: boolean, 
 /**
+ * The agent measures containers (`AgentRequest::ContainerStats`), deletes
+ * them (`RemoveContainer`), prunes images (`PruneImages`) and opens a
+ * shell in a container (`HubMessage::TerminalOpen::container`): a hub
+ * asks none of that of an older one, which would open a shell on the
+ * server instead of in the container.
+ */
+container_tools: boolean, 
+/**
  * The gate of the agent lets requests with a project's access token
  * through (`GATE_TOKEN_HEADER`): an older one refuses them.
  */

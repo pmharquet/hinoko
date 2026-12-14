@@ -122,8 +122,9 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
                 }
                 state.publish(LiveEvent::Metrics { server_id, sample });
             }
-            Ok(AgentMessage::Projects { projects }) => {
+            Ok(AgentMessage::Projects { projects, checked }) => {
                 projects::apply_reports(&state, server_id, projects).await;
+                projects::mark_checked(&state, server_id, &checked).await;
             }
             Ok(AgentMessage::Network(facts)) => state.set_network(server_id, facts),
             Ok(AgentMessage::DeployLog { deployment, text }) => {
@@ -235,6 +236,7 @@ async fn wait_hello(
                 containers: hello.containers,
                 access_log: hello.access_log,
                 limits: hello.limits,
+                container_tools: hello.container_tools,
             };
             Ok((server_id, install_dir, compose_project, can))
         }

@@ -17,7 +17,7 @@ use chrono::{DateTime, Utc};
 use futures_util::{StreamExt, stream};
 use hinoko_protocol::{
     AgentError, ContainerAction, ContainerHealth, ContainerInfo, ContainerPort, ContainerState,
-    LogLine, LogSource, MAX_LOG_TAIL, is_container_name,
+    LogLine, LogSource, MAX_LOG_TAIL, PrunedImages, is_container_name,
 };
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::{Method, Request, Response, StatusCode, body::Incoming};
@@ -32,6 +32,8 @@ const ANSWER_TIMEOUT: Duration = Duration::from_secs(20);
 /// Longest wait for a start, stop or restart: stopping waits for the
 /// container's own stop timeout before killing it.
 pub const ACTION_TIMEOUT: Duration = Duration::from_secs(180);
+/// Longest wait for Docker to prune unused images: it deletes them one by one.
+pub const PRUNE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// Largest answer read whole, in bytes.
 const MAX_ANSWER: usize = 16 << 20;
 /// Containers inspected at once while listing.
@@ -75,6 +77,15 @@ impl Docker {
             .filter(|s| !s.is_empty())
             .map(PathBuf::from);
         Self { socket, fs }
+    }
+
+    /// Docker behind another socket, for tests.
+    #[cfg(all(test, unix))]
+    pub fn at(socket: PathBuf) -> Self {
+        Self {
+            socket: Some(socket),
+            fs: HostFs::new("/".into()),
+        }
     }
 
     /// Where the socket is, seen from the agent.
@@ -255,6 +266,166 @@ impl Docker {
         self.get(&id).await
     }
 
+    /// The running containers, as their id and name.
+    pub async fn running(&self) -> Result<Vec<(String, String)>, Failure> {
+        let summaries: Vec<Summary> = self.json("/containers/json").await?;
+        Ok(summaries
+            .into_iter()
+            .map(|s| {
+                let name = s
+                    .names
+                    .first()
+                    .map_or("", |n| n.trim_start_matches('/'))
+                    .to_owned();
+                (s.id, name)
+            })
+            .collect())
+    }
+
+    /// What a running container uses now (`GET /containers/{id}/stats`).
+    /// With `one_shot`, at once and without Docker's previous measure;
+    /// otherwise once Docker measured twice, a second apart, to compare.
+    pub async fn stats(&self, id: &str, one_shot: bool) -> Result<Stats, Failure> {
+        if !is_container_name(id) {
+            return Err(Failure::new(
+                AgentError::NotFound,
+                format!("no such container: {id}"),
+            ));
+        }
+        let once = if one_shot { "&one-shot=true" } else { "" };
+        self.json(&format!("/containers/{id}/stats?stream=false{once}"))
+            .await
+    }
+
+    /// Deletes a container that does not run, keeping its volumes.
+    pub async fn delete_stopped(&self, container: &str) -> Result<(), Failure> {
+        let inspect = self.inspect(container).await?;
+        let state = container_state(&inspect.state.status);
+        if matches!(
+            state,
+            ContainerState::Running | ContainerState::Restarting | ContainerState::Paused
+        ) {
+            return Err(Failure::new(
+                AgentError::ContainerRunning,
+                format!("{} is running", inspect.name.trim_start_matches('/')),
+            ));
+        }
+        self.call(
+            Method::DELETE,
+            &format!("/containers/{}", inspect.id),
+            ACTION_TIMEOUT,
+        )
+        .await
+        .map(drop)
+    }
+
+    /// Deletes every image no container uses, stopped ones included, like
+    /// `docker image prune --all`.
+    pub async fn prune_images(&self) -> Result<PrunedImages, Failure> {
+        let path = format!("/images/prune?filters={}", escape(UNUSED_IMAGES));
+        let (_, body) = self.call(Method::POST, &path, PRUNE_TIMEOUT).await?;
+        pruned(&body)
+    }
+
+    /// Creates a process to run in a running container (`POST
+    /// /containers/{id}/exec` with `config`): its exec id.
+    pub async fn create_exec(
+        &self,
+        container: &str,
+        config: &serde_json::Value,
+    ) -> Result<String, Failure> {
+        if !is_container_name(container) {
+            return Err(Failure::new(
+                AgentError::NotFound,
+                format!("no such container: {container}"),
+            ));
+        }
+        let path = format!("/containers/{container}/exec");
+        let (_, body) = self
+            .call_json(Method::POST, &path, Some(config), ANSWER_TIMEOUT)
+            .await?;
+        created_id(&body)
+    }
+
+    /// Starts an exec created with a terminal and attaches to it: what is
+    /// written goes to its terminal, what is read comes from it, until its
+    /// process ends.
+    pub async fn attach_exec(&self, exec: &str, cols: u16, rows: u16) -> Result<Attached, Failure> {
+        let exec = valid_exec(exec)?;
+        let io = self.connect().await.map_err(|err| {
+            Failure::new(
+                AgentError::NoDocker,
+                format!("{}: {err}", self.socket().display()),
+            )
+        })?;
+        let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(io))
+            .await
+            .map_err(broken)?;
+        // Ends once the connection is handed over to the terminal.
+        tokio::spawn(async move {
+            let _ = connection.with_upgrades().await;
+        });
+        let body = serde_json::json!({"Detach": false, "Tty": true, "ConsoleSize": [rows, cols]});
+        let request = Request::post(format!("/exec/{exec}/start"))
+            .header(hyper::header::HOST, "docker")
+            .header(hyper::header::CONTENT_TYPE, "application/json")
+            .header(hyper::header::CONNECTION, "Upgrade")
+            .header(hyper::header::UPGRADE, "tcp")
+            .body(Full::new(Bytes::from(body.to_string())))
+            .map_err(|err| Failure::new(AgentError::Other, err.to_string()))?;
+        let response = tokio::time::timeout(ANSWER_TIMEOUT, sender.send_request(request))
+            .await
+            .map_err(|_| Failure::new(AgentError::Docker, "Docker did not answer in time"))?
+            .map_err(broken)?;
+        let status = response.status();
+        if status != StatusCode::SWITCHING_PROTOCOLS {
+            let body = Limited::new(response.into_body(), MAX_ANSWER)
+                .collect()
+                .await
+                .map(http_body_util::Collected::to_bytes)
+                .unwrap_or_default();
+            return Err(refused(status, &body));
+        }
+        let upgraded = hyper::upgrade::on(response).await.map_err(broken)?;
+        Ok(TokioIo::new(upgraded))
+    }
+
+    /// Starts an exec created without a terminal, and lets it run.
+    pub async fn start_exec(&self, exec: &str) -> Result<(), Failure> {
+        let exec = valid_exec(exec)?;
+        let body = serde_json::json!({"Detach": true, "Tty": false});
+        self.call_json(
+            Method::POST,
+            &format!("/exec/{exec}/start"),
+            Some(&body),
+            ANSWER_TIMEOUT,
+        )
+        .await
+        .map(drop)
+    }
+
+    /// Gives an exec's terminal a new size.
+    pub async fn resize_exec(&self, exec: &str, cols: u16, rows: u16) -> Result<(), Failure> {
+        let exec = valid_exec(exec)?;
+        let path = format!("/exec/{exec}/resize?h={rows}&w={cols}");
+        self.call(Method::POST, &path, ANSWER_TIMEOUT)
+            .await
+            .map(drop)
+    }
+
+    /// How an exec's process ended: none while it runs; its exit code once ended.
+    pub async fn exec_ended(&self, exec: &str) -> Result<Option<Option<i32>>, Failure> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct ExecState {
+            running: bool,
+            exit_code: Option<i32>,
+        }
+        let exec = valid_exec(exec)?;
+        let state: ExecState = self.json(&format!("/exec/{exec}/json")).await?;
+        Ok((!state.running).then_some(state.exit_code))
+    }
+
     /// Whether Docker answers.
     pub async fn ping(&self) -> Result<(), Failure> {
         self.call(Method::GET, "/_ping", ANSWER_TIMEOUT)
@@ -313,18 +484,11 @@ impl Docker {
 
     /// Creates a container named `name` (`POST /containers/create`): its id.
     pub async fn create(&self, name: &str, config: &serde_json::Value) -> Result<String, Failure> {
-        #[derive(Deserialize)]
-        #[serde(rename_all = "PascalCase")]
-        struct Created {
-            id: String,
-        }
         let path = format!("/containers/create?name={}", escape(name));
         let (_, body) = self
             .call_json(Method::POST, &path, Some(config), ANSWER_TIMEOUT)
             .await?;
-        serde_json::from_slice::<Created>(&body)
-            .map(|c| c.id)
-            .map_err(|err| Failure::new(AgentError::Docker, format!("unexpected answer: {err}")))
+        created_id(&body)
     }
 
     pub async fn start(&self, id: &str) -> Result<(), Failure> {
@@ -510,6 +674,52 @@ impl EventDecoder {
     }
 }
 
+/// The connection of an attached exec: its terminal, both ways.
+pub type Attached = TokioIo<hyper::upgrade::Upgraded>;
+
+/// The filter of `docker image prune --all`: every image no container uses,
+/// tagged or not.
+const UNUSED_IMAGES: &str = r#"{"dangling":["false"]}"#;
+
+/// An exec id as Docker gives it, which goes into a path.
+fn valid_exec(exec: &str) -> Result<&str, Failure> {
+    if !exec.is_empty() && exec.len() <= 128 && exec.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        Ok(exec)
+    } else {
+        Err(Failure::new(
+            AgentError::NotFound,
+            format!("no such exec: {exec}"),
+        ))
+    }
+}
+
+/// The id Docker gave what it created (`{"Id": …}`).
+fn created_id(body: &[u8]) -> Result<String, Failure> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Created {
+        id: String,
+    }
+    serde_json::from_slice::<Created>(body)
+        .map(|c| c.id)
+        .map_err(|err| Failure::new(AgentError::Docker, format!("unexpected answer: {err}")))
+}
+
+/// What a prune freed, from Docker's answer.
+fn pruned(body: &[u8]) -> Result<PrunedImages, Failure> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Pruned {
+        #[serde(default)]
+        space_reclaimed: u64,
+    }
+    serde_json::from_slice::<Pruned>(body)
+        .map(|p| PrunedImages {
+            space: p.space_reclaimed,
+        })
+        .map_err(|err| Failure::new(AgentError::Docker, format!("unexpected answer: {err}")))
+}
+
 /// A connection that failed after Docker accepted it.
 fn broken(err: hyper::Error) -> Failure {
     Failure::new(
@@ -612,6 +822,88 @@ impl LogReader {
 #[serde(rename_all = "PascalCase")]
 struct Summary {
     id: String,
+    /// With Docker's leading slash.
+    #[serde(default)]
+    names: Vec<String>,
+}
+
+/// `GET /containers/{id}/stats` of a Linux container, as far as hinoko reads it.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Stats {
+    pub cpu_stats: CpuStats,
+    /// Docker's measure a second before `cpu_stats`; zero with `one-shot`.
+    pub precpu_stats: CpuStats,
+    pub memory_stats: MemoryStats,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct CpuStats {
+    pub cpu_usage: CpuUsage,
+    /// Time every CPU of the server spent, in nanoseconds, since it booted.
+    pub system_cpu_usage: u64,
+    /// CPUs the container may use; zero from older Docker versions.
+    pub online_cpus: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct CpuUsage {
+    /// CPU time the container used, in nanoseconds.
+    pub total_usage: u64,
+    /// The same per CPU (cgroup v1 only).
+    pub percpu_usage: Option<Vec<u64>>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct MemoryStats {
+    /// Bytes, page cache included.
+    pub usage: u64,
+    pub limit: u64,
+    /// The cgroup's counters (`inactive_file`, `total_inactive_file`…).
+    pub stats: HashMap<String, serde_json::Value>,
+}
+
+impl Stats {
+    /// CPU used between `before` and this measure, in percent of one core,
+    /// as `docker stats` counts it; none when they cannot be compared.
+    pub fn cpu_since(&self, before: &CpuStats) -> Option<f32> {
+        let now = &self.cpu_stats;
+        if before.system_cpu_usage == 0 || now.system_cpu_usage <= before.system_cpu_usage {
+            return None;
+        }
+        let cpus = match now.online_cpus {
+            0 => now
+                .cpu_usage
+                .percpu_usage
+                .as_ref()
+                .map_or(1, Vec::len)
+                .max(1),
+            n => n as usize,
+        };
+        let used = now
+            .cpu_usage
+            .total_usage
+            .saturating_sub(before.cpu_usage.total_usage);
+        let elapsed = now.system_cpu_usage - before.system_cpu_usage;
+        #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+        Some((used as f64 / elapsed as f64 * cpus as f64 * 100.0) as f32)
+    }
+
+    /// Memory used, in bytes, without the page cache the container could
+    /// give back: what `docker stats` shows.
+    pub fn memory_used(&self) -> u64 {
+        let memory = &self.memory_stats;
+        let counter = |name: &str| memory.stats.get(name).and_then(serde_json::Value::as_u64);
+        let below_usage = |name: &str| counter(name).filter(|cache| *cache < memory.usage);
+        // cgroup v1 counts `total_inactive_file`, v2 `inactive_file`.
+        let cache = below_usage("total_inactive_file")
+            .or_else(|| below_usage("inactive_file"))
+            .unwrap_or(0);
+        memory.usage - cache
+    }
 }
 
 /// `GET /containers/{id}/json`, as far as hinoko reads it.
@@ -1263,6 +1555,88 @@ mod tests {
         assert_eq!(decoder.next(), Some(event("network", "connect", "c260")));
         // Endless: the stream is given up.
         assert!(!decoder.push(&vec![b'x'; MAX_EVENT + 1]));
+    }
+
+    /// A Linux container's stats as Docker 29 sends them on cgroup v2, after
+    /// two measures (`stream=false`).
+    const STATS_V2: &str = r#"{"read":"2026-12-14T08:00:01.5Z","preread":"2026-12-14T08:00:00.5Z",
+        "pids_stats":{"current":3,"limit":38274},"num_procs":0,"storage_stats":{},
+        "cpu_stats":{"cpu_usage":{"total_usage":2500000000,"usage_in_kernelmode":500000000,"usage_in_usermode":2000000000},
+                     "system_cpu_usage":1000000000000,"online_cpus":4,
+                     "throttling_data":{"periods":0,"throttled_periods":0,"throttled_time":0}},
+        "precpu_stats":{"cpu_usage":{"total_usage":2000000000,"usage_in_kernelmode":400000000,"usage_in_usermode":1600000000},
+                        "system_cpu_usage":996000000000,"online_cpus":4,
+                        "throttling_data":{"periods":0,"throttled_periods":0,"throttled_time":0}},
+        "memory_stats":{"usage":104857600,"limit":8589934592,
+                        "stats":{"anon":73400320,"file":31457280,"inactive_file":20971520,"active_file":10485760,"pgfault":1234}},
+        "name":"/web","id":"4f1c2a9b8e7d"}"#;
+
+    #[test]
+    fn reads_what_a_container_uses() {
+        let stats: Stats = serde_json::from_str(STATS_V2).unwrap();
+        // Half a second of CPU in 4 s of the server's 4 CPUs: half a core.
+        assert_eq!(stats.cpu_since(&stats.precpu_stats), Some(50.0));
+        // The inactive page cache is not counted, as in `docker stats`.
+        assert_eq!(stats.memory_used(), 104_857_600 - 20_971_520);
+        assert_eq!(stats.memory_stats.limit, 8_589_934_592);
+
+        // `one-shot`: no previous measure from Docker.
+        let one_shot: Stats = serde_json::from_str(
+            r#"{"cpu_stats":{"cpu_usage":{"total_usage":7},"system_cpu_usage":9,"online_cpus":2},
+                "precpu_stats":{"cpu_usage":{"total_usage":0},"throttling_data":{}},
+                "memory_stats":{"usage":0,"limit":0}}"#,
+        )
+        .unwrap();
+        assert_eq!(one_shot.cpu_since(&one_shot.precpu_stats), None);
+        assert_eq!(one_shot.memory_used(), 0);
+        // A previous measure that is not older: nothing to compare.
+        assert_eq!(stats.cpu_since(&stats.cpu_stats), None);
+    }
+
+    #[test]
+    fn reads_what_a_container_uses_on_cgroup_v1() {
+        let stats: Stats = serde_json::from_str(
+            r#"{"cpu_stats":{"cpu_usage":{"total_usage":1300,"percpu_usage":[700,600]},"system_cpu_usage":3000},
+                "precpu_stats":{"cpu_usage":{"total_usage":1000,"percpu_usage":[500,500]},"system_cpu_usage":2000},
+                "memory_stats":{"usage":5000,"limit":9000,
+                                "stats":{"cache":3000,"total_inactive_file":1000,"inactive_file":1500}}}"#,
+        )
+        .unwrap();
+        // No `online_cpus` from older Docker: one per `percpu_usage`.
+        assert_eq!(stats.cpu_since(&stats.precpu_stats), Some(60.0));
+        assert_eq!(stats.memory_used(), 4000);
+        // A counter above the usage is not taken.
+        let mut odd = stats.clone();
+        odd.memory_stats.usage = 1200;
+        assert_eq!(odd.memory_used(), 1200 - 1000);
+        odd.memory_stats.usage = 900;
+        assert_eq!(odd.memory_used(), 900);
+    }
+
+    #[test]
+    fn reads_what_a_prune_freed() {
+        let answer = br#"{"ImagesDeleted":[{"Untagged":"caddy:2.10"},{"Deleted":"sha256:abc"},{"Deleted":"sha256:def"}],"SpaceReclaimed":52428800}"#;
+        assert_eq!(pruned(answer).unwrap(), PrunedImages { space: 52_428_800 });
+        let nothing = br#"{"ImagesDeleted":null,"SpaceReclaimed":0}"#;
+        assert_eq!(pruned(nothing).unwrap(), PrunedImages { space: 0 });
+        assert!(pruned(b"oops").is_err());
+        assert_eq!(UNUSED_IMAGES, r#"{"dangling":["false"]}"#);
+        assert_eq!(
+            escape(UNUSED_IMAGES),
+            "%7B%22dangling%22%3A%5B%22false%22%5D%7D"
+        );
+    }
+
+    #[test]
+    fn exec_ids_stay_in_their_path() {
+        assert_eq!(
+            created_id(br#"{"Id":"e2c27a73679d"}"#).unwrap(),
+            "e2c27a73679d"
+        );
+        assert!(valid_exec("e2c27a73679dbf148242711bc1c69b79").is_ok());
+        for bad in ["", "../containers/json", "a/b", "abc?x=1", &"a".repeat(129)] {
+            assert!(valid_exec(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

@@ -53,6 +53,7 @@ const END_MESSAGES = {
   too_many: 'tooMany',
   failed: 'failed',
   signed_out: 'signedOut',
+  agent_outdated: 'agentOutdated',
   disconnected: 'disconnected',
 } as const satisfies Record<End['reason'], string>
 type Phase = { kind: 'connecting' } | { kind: 'open' } | { kind: 'ended'; end: End }
@@ -77,8 +78,8 @@ function clipboardKeys(term: Terminal) {
   }
 }
 
-/** A root shell on the server, in a large panel; closing it ends the shell. */
-export default function TerminalPanel({ server, onClose }: { server: ServerSummary; onClose: () => void }) {
+/** A root shell on the server, or a shell in one of its containers, in a large panel; closing it ends the shell. */
+export default function TerminalPanel({ server, container, onClose }: { server: ServerSummary; container?: string; onClose: () => void }) {
   useScrollLock(true)
   const { t } = useTranslation()
   const titleId = useId()
@@ -154,7 +155,7 @@ export default function TerminalPanel({ server, onClose }: { server: ServerSumma
     ]
     // Not right away: React's development double mount would open a shell for nothing.
     const timer = setTimeout(() => {
-      const ws = new WebSocket(terminalUrl(server.id, term.cols, term.rows))
+      const ws = new WebSocket(terminalUrl(server.id, term.cols, term.rows, container))
       socket = ws
       ws.binaryType = 'arraybuffer'
       ws.onopen = () => setPhase({ kind: 'open' })
@@ -181,7 +182,7 @@ export default function TerminalPanel({ server, onClose }: { server: ServerSumma
         socket.close()
       }
     }
-  }, [term, server.id, attempt])
+  }, [term, server.id, container, attempt])
 
   const reconnect = () => {
     term?.reset()
@@ -209,7 +210,7 @@ export default function TerminalPanel({ server, onClose }: { server: ServerSumma
         <div className="flex items-center gap-3 border-b border-line px-4 py-[11px]">
           <SquareTerminal className="size-4 shrink-0 text-muted" strokeWidth={1.5} />
           <h2 id={titleId} className="min-w-0 flex-1 truncate text-[13px] font-medium">
-            {t('terminal.title', { name: server.name })}
+            {container ? t('terminal.containerTitle', { container, name: server.name }) : t('terminal.title', { name: server.name })}
           </h2>
           {phase.kind === 'connecting' && <span className="shrink-0 text-[11.5px] text-muted">{t('terminal.connecting')}</span>}
           <button
@@ -242,7 +243,7 @@ export default function TerminalPanel({ server, onClose }: { server: ServerSumma
         </div>
 
         <div className="flex items-center gap-4 border-t border-line bg-[#110f14] px-4 py-2 text-[11px] text-muted">
-          <span className="min-w-0 flex-1 truncate">{t('terminal.root')}</span>
+          <span className="min-w-0 flex-1 truncate">{container ? t('terminal.inContainer') : t('terminal.root')}</span>
           <span className="shrink-0 max-sm:hidden">{t('terminal.shortcuts', { copy: COPY, paste: PASTE })}</span>
         </div>
       </div>
