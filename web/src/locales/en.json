@@ -681,7 +681,7 @@
     "stableHint": "Leaves out pre-releases: tags with a suffix after the version number, such as v1.2.0-rc.1 or v2.0-beta.",
     "fetchError": {
       "read_only": "Check failed: hinoko can’t write in this project’s folder (read-only).",
-      "auth": "Check failed: the remote refused access. Check the server’s SSH key or credentials.",
+      "auth": "Check failed: the remote refused access. Check the SSH key or credentials of the folder’s owner.",
       "unreachable": "Check failed: the remote can’t be reached.",
       "timeout": "Check failed: the remote didn’t answer in time.",
       "other": "Check failed. Hover for git’s message."

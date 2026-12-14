@@ -27,4 +27,6 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 uuid = { version = "1.29.3", features = ["v4"] }
 
 [target.'cfg(unix)'.dependencies]
+# Whether the agent runs as root, to run git as a repository's owner.
+libc = "0.2.191"
 pty-process = { version = "0.5.4", features = ["async"] }

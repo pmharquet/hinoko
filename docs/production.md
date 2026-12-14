@@ -115,8 +115,9 @@ A folder without git (files copied by hand, a Compose stack…) is a project too
 
 The agent does the work on its server, through the host's root mounted at `/host` (`-v /:/host` and `HINOKO_HOST_ROOT=/host`, already set for the hub machine's agent in `docker-compose.yml`):
 
-- it runs as root in its container, so it can read every folder and repository, and the folders it clones belong to root;
-- it clones over HTTPS or SSH without prompting: public repositories work as is; for a private one, use a URL the server can already fetch (SSH keys of the root user mounted into the container, or a token in an HTTPS URL; hinoko never shows the credentials of a remote URL);
+- it runs as root in its container, so it can read every folder and repository;
+- it runs git as the owner of the repository (for a clone, the owner of the folder it goes into), with that user's home: their SSH keys, config and known hosts apply, and every file git writes, a clone included, belongs to them. git is the server's own, run in a `chroot` into the mounted root like deployment commands; on a server without git, the agent's own git runs as that user, without their SSH keys;
+- it clones and fetches over HTTPS or SSH without prompting: public repositories work as is; for a private one, use a URL the owner can already fetch (an SSH key of that user on the server, or a token in an HTTPS URL; hinoko never shows the credentials of a remote URL);
 - in VPN mode, the hub machine's own agent reaches the hub over an internal network and the internet over a second one (`agent-egress`), so it fetches and clones like any other; an install still on a `docker-compose.vpn.yml` from before 0.3.0 has to update it ([Troubleshooting](#troubleshooting)).
 
 Removing a project only stops hinoko from following it: its files stay on the server.

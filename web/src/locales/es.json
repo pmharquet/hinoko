@@ -681,7 +681,7 @@
     "stableHint": "Deja fuera las versiones preliminares: tags con un sufijo tras el número de versión, como v1.2.0-rc.1 o v2.0-beta.",
     "fetchError": {
       "read_only": "Falló la comprobación: hinoko no puede escribir en la carpeta del proyecto (solo lectura).",
-      "auth": "Falló la comprobación: el remoto rechaza el acceso. Revisa la clave SSH o las credenciales del servidor.",
+      "auth": "Falló la comprobación: el remoto rechaza el acceso. Revisa la clave SSH o las credenciales del propietario de la carpeta.",
       "unreachable": "Falló la comprobación: no se puede acceder al remoto.",
       "timeout": "Falló la comprobación: el remoto no respondió a tiempo.",
       "other": "Falló la comprobación. Pasa el cursor para ver el mensaje de git."

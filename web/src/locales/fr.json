@@ -681,7 +681,7 @@
     "stableHint": "Écarte les pré-versions\u00a0: les tags avec un suffixe après le numéro, comme v1.2.0-rc.1 ou v2.0-beta.",
     "fetchError": {
       "read_only": "Échec de la vérification\u00a0: hinoko ne peut pas écrire dans le dossier du projet (lecture seule).",
-      "auth": "Échec de la vérification\u00a0: le dépôt distant refuse l’accès. Vérifie la clé SSH ou les identifiants du serveur.",
+      "auth": "Échec de la vérification\u00a0: le dépôt distant refuse l’accès. Vérifie la clé SSH ou les identifiants du propriétaire du dossier.",
       "unreachable": "Échec de la vérification\u00a0: le dépôt distant est injoignable.",
       "timeout": "Échec de la vérification\u00a0: le dépôt distant n’a pas répondu à temps.",
       "other": "Échec de la vérification. Survole pour voir le message de git."

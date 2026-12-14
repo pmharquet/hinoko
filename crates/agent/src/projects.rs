@@ -38,28 +38,28 @@ pub async fn answer(
             .map(|listing| AgentReply::Dir { listing }),
         AgentRequest::InspectRepo { path } => match fs.resolve(&path) {
             Ok(dir) => Ok(AgentReply::Repo {
-                repo: git::inspect(&dir, &ProjectTrack::Branch).await,
+                repo: git::inspect(fs, &dir, &ProjectTrack::Branch).await,
             }),
             Err(failure) => Err(failure),
         },
         AgentRequest::InspectFolder { path } => match fs.resolve(&path) {
-            Ok(dir) => inspect_folder(&dir, &path).await,
+            Ok(dir) => inspect_folder(fs, &dir, &path).await,
             Err(failure) => Err(failure),
         },
         AgentRequest::Clone { url, path } => match fs.resolve(&path) {
-            Ok(dir) => git::clone(&url, &dir)
+            Ok(dir) => git::clone(fs, &url, &dir)
                 .await
                 .map(|repo| AgentReply::Repo { repo: Some(repo) }),
             Err(failure) => Err(failure),
         },
         AgentRequest::Log { path, limit } => match fs.resolve(&path) {
-            Ok(dir) => git::log(&dir, limit)
+            Ok(dir) => git::log(fs, &dir, limit)
                 .await
                 .map(|commits| AgentReply::Log { commits }),
             Err(failure) => Err(failure),
         },
         AgentRequest::Refs { path } => match fs.resolve(&path) {
-            Ok(dir) => git::remote_refs(&dir)
+            Ok(dir) => git::remote_refs(fs, &dir)
                 .await
                 .map(|refs| AgentReply::Refs { refs }),
             Err(failure) => Err(failure),
@@ -71,10 +71,10 @@ pub async fn answer(
         } => match fs.resolve(&path) {
             Ok(dir) => {
                 // A failed fetch is told like a periodic one: in the repository.
-                let result = git::fetch(&dir).await;
+                let result = git::fetch(fs, &dir).await;
                 watchlist.fetched(project, result.as_ref().err());
                 Ok(AgentReply::Repo {
-                    repo: watchlist.inspect(project, &dir, &track).await,
+                    repo: watchlist.inspect(fs, project, &dir, &track).await,
                 })
             }
             Err(failure) => Err(failure),
@@ -98,12 +98,12 @@ pub async fn answer(
             target,
             track,
         } => match fs.resolve(&path) {
-            Ok(dir) => match git::checkout(&dir, &target).await {
+            Ok(dir) => match git::checkout(fs, &dir, &target).await {
                 Ok(()) => {
                     // The checkout fetched first.
                     watchlist.fetched(project, None);
                     Ok(AgentReply::Repo {
-                        repo: watchlist.inspect(project, &dir, &track).await,
+                        repo: watchlist.inspect(fs, project, &dir, &track).await,
                     })
                 }
                 Err(failure) => Err(failure),
@@ -124,7 +124,7 @@ pub async fn answer(
 }
 
 /// The repository at `dir` (`path` on the server), or else the plain folder.
-async fn inspect_folder(dir: &Path, path: &str) -> Result<AgentReply, Failure> {
+async fn inspect_folder(fs: &HostFs, dir: &Path, path: &str) -> Result<AgentReply, Failure> {
     let meta = std::fs::metadata(dir).map_err(|e| Failure::io(&e, path))?;
     if !meta.is_dir() {
         return Err(Failure::new(
@@ -134,7 +134,7 @@ async fn inspect_folder(dir: &Path, path: &str) -> Result<AgentReply, Failure> {
     }
     if is_repo(dir) {
         // A repository git cannot read is not taken for a plain folder.
-        let repo = git::inspect(dir, &ProjectTrack::Branch)
+        let repo = git::inspect(fs, dir, &ProjectTrack::Branch)
             .await
             .ok_or_else(|| Failure::new(AgentError::Git, "git cannot read this repository"))?;
         return Ok(AgentReply::Folder {
@@ -196,8 +196,14 @@ impl Watchlist {
     }
 
     /// The repository, with what the last fetch said.
-    async fn inspect(&self, project: Uuid, dir: &Path, track: &ProjectTrack) -> Option<RepoInfo> {
-        let mut repo = git::inspect(dir, track).await?;
+    async fn inspect(
+        &self,
+        fs: &HostFs,
+        project: Uuid,
+        dir: &Path,
+        track: &ProjectTrack,
+    ) -> Option<RepoInfo> {
+        let mut repo = git::inspect(fs, dir, track).await?;
         let fetches = self.fetches.lock().expect("fetches lock poisoned");
         if let Some(state) = fetches.get(&project) {
             repo.fetched_at = state.at;
@@ -248,10 +254,10 @@ impl Watchlist {
             return report;
         }
         if self.fetch_due(project.id) {
-            let result = git::fetch(&dir).await;
+            let result = git::fetch(fs, &dir).await;
             self.fetched(project.id, result.as_ref().err());
         }
-        report.repo = self.inspect(project.id, &dir, &project.track).await;
+        report.repo = self.inspect(fs, project.id, &dir, &project.track).await;
         report
     }
 }
@@ -292,7 +298,7 @@ mod tests {
 
         let report = watchlist.report(&fs, &project).await;
         assert_eq!((report.repo, &report.folder), (None, &docker));
-        let reply = inspect_folder(&site, "/srv/site").await.unwrap();
+        let reply = inspect_folder(&fs, &site, "/srv/site").await.unwrap();
         assert!(
             matches!(&reply, AgentReply::Folder { repo: None, folder } if *folder == docker),
             "{reply:?}"
@@ -303,7 +309,7 @@ mod tests {
         let report = watchlist.report(&fs, &project).await;
         assert_eq!(report.folder, None);
         assert_eq!(report.repo.unwrap().stack.as_deref(), Some("Docker"));
-        let reply = inspect_folder(&site, "/srv/site").await.unwrap();
+        let reply = inspect_folder(&fs, &site, "/srv/site").await.unwrap();
         assert!(
             matches!(
                 reply,
@@ -322,7 +328,7 @@ mod tests {
         std::fs::remove_dir_all(&site).unwrap();
         let report = watchlist.report(&fs, &project).await;
         assert_eq!((report.repo, report.folder), (None, None));
-        let missing = inspect_folder(&site, "/srv/site").await.unwrap_err();
+        let missing = inspect_folder(&fs, &site, "/srv/site").await.unwrap_err();
         assert_eq!(missing.code, AgentError::NotFound);
 
         let _ = std::fs::remove_dir_all(&root);
