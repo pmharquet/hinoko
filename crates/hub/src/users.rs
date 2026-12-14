@@ -951,32 +951,47 @@ mod tests {
     #[sqlx::test(migrations = false)]
     #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn accounts_made_before_roles_stay_administrators(pool: PgPool) {
+        roles_after_upgrade(&pool, |version| version < 35).await;
+    }
+
+    /// The upgrade of a hub that already ran the later migrations of `dev`
+    /// (up to 0045) when 0035 arrives: sqlx applies a missing one whatever
+    /// its order.
+    #[sqlx::test(migrations = false)]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn roles_arrive_after_later_migrations(pool: PgPool) {
+        roles_after_upgrade(&pool, |version| version != 35 && version <= 45).await;
+    }
+
+    /// Runs the migrations `before` keeps, adds an account, then runs them
+    /// all: that account is an administrator, a new one a member.
+    async fn roles_after_upgrade(pool: &PgPool, before: impl Fn(i64) -> bool) {
         let all = sqlx::migrate!();
-        let before = sqlx::migrate::Migrator {
+        let first = sqlx::migrate::Migrator {
             migrations: all
                 .migrations
                 .iter()
-                .filter(|m| m.version < 35)
+                .filter(|m| before(m.version))
                 .cloned()
                 .collect::<Vec<_>>()
                 .into(),
             ..sqlx::migrate::Migrator::DEFAULT
         };
-        before.run(&pool).await.unwrap();
+        first.run(pool).await.unwrap();
         sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, 'old', '!')")
             .bind(Uuid::new_v4())
-            .execute(&pool)
+            .execute(pool)
             .await
             .unwrap();
-        all.run(&pool).await.unwrap();
+        all.run(pool).await.unwrap();
         sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, 'new', '!')")
             .bind(Uuid::new_v4())
-            .execute(&pool)
+            .execute(pool)
             .await
             .unwrap();
         let roles: Vec<(String, String)> =
             sqlx::query_as("SELECT username, role FROM users ORDER BY username")
-                .fetch_all(&pool)
+                .fetch_all(pool)
                 .await
                 .unwrap();
         assert_eq!(
