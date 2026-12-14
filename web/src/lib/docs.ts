@@ -30,6 +30,8 @@ export const DOCS = {
   systemUpdates: { page: 'production', heading: 'System updates' },
   hubPort: { page: 'production', heading: 'Hub port' },
   twoFactor: { page: 'production', heading: 'Two-factor authentication' },
+  /** Turning on a server's vulnerability scanner, what it scans and what the results mean. */
+  vulnerabilities: { page: 'production', heading: 'Vulnerabilities' },
   /** The zones the tunnel's root certificate vouches for, and installing it again. */
   tunnelZones: { page: 'vpn', heading: 'Tunnel zones' },
   vpn: { page: 'vpn' },

@@ -31,6 +31,7 @@
     "network": "ネットワークとドメイン",
     "backups": "バックアップ",
     "security": "セキュリティ",
+    "vulnerabilities": "脆弱性",
     "signIn": "サインイン",
     "settings": "設定",
     "profile": "プロフィール"
@@ -266,7 +267,9 @@
       "security_check_failed": "セキュリティチェック不合格",
       "disk_filling": "ディスク使用量の増加",
       "oom_kill": "メモリ不足による強制終了",
-      "cpu_steal": "ホストによる CPU 時間の占有"
+      "cpu_steal": "ホストによる CPU 時間の占有",
+      "vulnerability_exploited": "悪用されている脆弱性",
+      "vulnerability_critical": "重大な脆弱性"
     },
     "severity": {
       "critical": "重大",
@@ -282,7 +285,9 @@
       "fullIn_other": "約 {{count}} 日で満杯",
       "processIn": "{{container}} の {{process}}",
       "kills_other": "直近 1 時間で {{count}} 件",
-      "stolen": "CPU 時間の {{percent}}"
+      "stolen": "CPU 時間の {{percent}}",
+      "systemPackages": "システムパッケージ",
+      "vulnerabilities_other": "脆弱性 {{count}} 件"
     }
   },
   "projects": {
@@ -775,9 +780,89 @@
     "truncated": "フォルダーが多すぎるため、最初の一部のみ表示しています。パスを入力して移動してください。",
     "showHidden_other": "隠しフォルダーを表示（{{count}}）"
   },
+  "vulnerabilities": {
+    "exploitedCount_other": "悪用されている脆弱性 {{count}} 件",
+    "turnOn": "有効にする方法",
+    "off": {
+      "title": "スキャナーはまだ動いていません",
+      "what": "スキャナーは、各サーバーのパッケージ、イメージ、プロジェクトにある既知の脆弱性を一覧にします。",
+      "how": "エージェントの隣にある任意のコンテナで動きます。"
+    },
+    "filters": {
+      "severity": "深刻度",
+      "allSeverities": "すべての深刻度",
+      "atLeast": {
+        "critical": "$t(vulnerabilities.severity.critical)",
+        "high": "高以上",
+        "medium": "中以上",
+        "low": "低以上"
+      },
+      "location": "場所",
+      "allLocations": "すべての場所",
+      "locations": {
+        "host": "システム",
+        "image": "イメージ",
+        "project": "$t(nav.projects)"
+      },
+      "server": "$t(activity.filters.server)",
+      "allServers": "$t(activity.filters.allServers)",
+      "project": "$t(activity.filters.project)",
+      "allProjects": "$t(activity.filters.allProjects)",
+      "exploited": "$t(vulnerabilities.exploited)",
+      "fixable": "修正あり"
+    },
+    "server": {
+      "scanning": "スキャン中…",
+      "scannedAgo": "{{ago}}にスキャン",
+      "never": "まだスキャンしていません",
+      "scanNow": "今すぐスキャン",
+      "agentTooOld": "スキャンするには、このサーバーのエージェントを更新してください。",
+      "noScanner": "このサーバーではスキャナーが動いていません。"
+    },
+    "location": {
+      "host": "システムパッケージ",
+      "removedProject": "削除されたプロジェクト",
+      "packages_other": "{{count}} パッケージ",
+      "usedBy": "{{containers}} が使用",
+      "endOfLife": "{{software}} はサポートが終了しています。",
+      "endOfLifeSince": "{{software}} は {{date}} にサポートが終了しました。",
+      "failed": "このスキャンは失敗しました。スキャナーのログを確認してから、もう一度スキャンしてください。",
+      "details": "詳細を表示"
+    },
+    "fix": {
+      "host": "サーバーのパッケージマネージャーで、これらのパッケージを更新してください。",
+      "image": "新しいタグを取得するかイメージを再ビルドしてから、コンテナを作り直してください。",
+      "project": "各依存関係を修正済みのバージョンに上げてから、プロジェクトをデプロイしてください。"
+    },
+    "none": "既知の脆弱性はありません。",
+    "noneFiltered": "このフィルターに一致する脆弱性はありません。",
+    "severity": {
+      "critical": "重大",
+      "high": "高",
+      "medium": "中",
+      "low": "低",
+      "unknown": "不明"
+    },
+    "exploited": "悪用あり",
+    "exploitedSince": "{{date}} から CISA の悪用された脆弱性カタログに掲載",
+    "noFix": "修正はまだありません",
+    "epss": "EPSS {{percent}}",
+    "epssHint": "30 日以内に悪用される確率",
+    "showMore": "さらに {{count}} 件表示",
+    "feeds": {
+      "kev": "悪用された脆弱性カタログ",
+      "epss": "EPSS スコア",
+      "end_of_life": "サポート終了日",
+      "downloadedAgo": "{{ago}}にダウンロード",
+      "never": "まだダウンロードしていません",
+      "failed": "前回のダウンロードに失敗しました"
+    }
+  },
   "errors": {
     "server_offline": "サーバーがオフラインです。",
     "security_unsupported": "このサーバーのエージェントは古く、セキュリティを確認できません。先に更新してください。",
+    "scanner_unsupported": "このサーバーのエージェントは古く、脆弱性をスキャンできません。先に更新してください。",
+    "scanner_missing": "このサーバーではスキャナーが動いていません。有効にしてから、もう一度スキャンしてください。",
     "not_found": "このフォルダーは存在しません。",
     "not_a_directory": "フォルダーではありません。",
     "permission_denied": "エージェントにはこのフォルダーを読む権限がありません。",

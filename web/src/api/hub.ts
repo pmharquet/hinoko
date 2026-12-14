@@ -12,6 +12,7 @@ import { projectsKey } from './projects'
 import { proxyKey } from './proxy'
 import { serverSecurityKey } from './serverSecurity'
 import type { DeploymentLog, DomainSummary, LiveCommand, LiveEvent, MetricPoint, MetricRange, ProjectSummary, ProxyOverview, ServerSecurity, ServerSummary } from './types'
+import { vulnerabilitiesKey } from './vulnerabilities'
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(path, { headers: { Accept: 'application/json' } })
@@ -153,6 +154,9 @@ export function useLiveUpdates(enabled: boolean) {
           alertUpdated(queryClient, event.alert)
         } else if (event.type === 'security_updated') {
           queryClient.setQueryData<ServerSecurity>(serverSecurityKey(event.security.server_id), event.security)
+        } else if (event.type === 'vulnerabilities_changed') {
+          // A scan arrived or started, a scanner came or went, a feed was downloaded.
+          void queryClient.invalidateQueries({ queryKey: vulnerabilitiesKey })
         } else if (event.type === 'servers_changed') {
           // Renamed, pending added or cancelled, tunnel up or down: the servers and the pending ones are asked again.
           void queryClient.invalidateQueries({ queryKey: serversKey })

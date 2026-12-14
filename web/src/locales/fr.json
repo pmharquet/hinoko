@@ -31,6 +31,7 @@
     "network": "Réseau & domaines",
     "backups": "Sauvegardes",
     "security": "Sécurité",
+    "vulnerabilities": "Vulnérabilités",
     "signIn": "Connexion",
     "settings": "Paramètres",
     "profile": "Profil"
@@ -274,7 +275,9 @@
       "security_check_failed": "Contrôle de sécurité échoué",
       "disk_filling": "Disque qui se remplit",
       "oom_kill": "Processus tué faute de mémoire",
-      "cpu_steal": "CPU pris par l’hôte"
+      "cpu_steal": "CPU pris par l’hôte",
+      "vulnerability_exploited": "Vulnérabilité exploitée",
+      "vulnerability_critical": "Vulnérabilité critique"
     },
     "severity": {
       "critical": "Critique",
@@ -292,7 +295,10 @@
       "processIn": "{{process}} dans {{container}}",
       "kills_one": "{{count}} processus tué dans la dernière heure",
       "kills_other": "{{count}} processus tués dans la dernière heure",
-      "stolen": "{{percent}} du temps CPU"
+      "stolen": "{{percent}} du temps CPU",
+      "systemPackages": "paquets système",
+      "vulnerabilities_one": "{{count}} vulnérabilité",
+      "vulnerabilities_other": "{{count}} vulnérabilités"
     }
   },
   "projects": {
@@ -795,9 +801,91 @@
     "showHidden_one": "Afficher {{count}} dossier caché",
     "showHidden_other": "Afficher les dossiers cachés ({{count}})"
   },
+  "vulnerabilities": {
+    "exploitedCount_one": "{{count}} vulnérabilité exploitée",
+    "exploitedCount_other": "{{count}} vulnérabilités exploitées",
+    "turnOn": "Comment l’activer",
+    "off": {
+      "title": "Aucun scanner ne tourne encore",
+      "what": "Le scanner liste les vulnérabilités connues des paquets, images et projets de chaque serveur.",
+      "how": "Il tourne dans un conteneur optionnel à côté de l’agent."
+    },
+    "filters": {
+      "severity": "Gravité",
+      "allSeverities": "Toutes les gravités",
+      "atLeast": {
+        "critical": "$t(vulnerabilities.severity.critical)",
+        "high": "Élevée et plus",
+        "medium": "Moyenne et plus",
+        "low": "Faible et plus"
+      },
+      "location": "Emplacement",
+      "allLocations": "Tous les emplacements",
+      "locations": {
+        "host": "Système",
+        "image": "Images",
+        "project": "$t(nav.projects)"
+      },
+      "server": "$t(activity.filters.server)",
+      "allServers": "$t(activity.filters.allServers)",
+      "project": "$t(activity.filters.project)",
+      "allProjects": "$t(activity.filters.allProjects)",
+      "exploited": "$t(vulnerabilities.exploited)",
+      "fixable": "Correctif disponible"
+    },
+    "server": {
+      "scanning": "Analyse en cours…",
+      "scannedAgo": "analysé {{ago}}",
+      "never": "Pas encore analysé",
+      "scanNow": "Analyser maintenant",
+      "agentTooOld": "Mets à jour l’agent de ce serveur pour l’analyser.",
+      "noScanner": "Aucun scanner ne tourne sur ce serveur."
+    },
+    "location": {
+      "host": "Paquets système",
+      "removedProject": "Projet supprimé",
+      "packages_one": "{{count}} paquet",
+      "packages_other": "{{count}} paquets",
+      "usedBy": "utilisée par {{containers}}",
+      "endOfLife": "{{software}} est en fin de vie.",
+      "endOfLifeSince": "{{software}} est en fin de vie depuis le {{date}}.",
+      "failed": "Cette analyse a échoué. Consulte les logs du scanner, puis relance l’analyse.",
+      "details": "Détails"
+    },
+    "fix": {
+      "host": "Mets à jour ces paquets avec le gestionnaire de paquets du serveur.",
+      "image": "Tire un tag plus récent ou reconstruis l’image, puis recrée ses conteneurs.",
+      "project": "Passe chaque dépendance à sa version corrigée, puis déploie le projet."
+    },
+    "none": "Aucune vulnérabilité connue.",
+    "noneFiltered": "Aucune vulnérabilité ne correspond à ces filtres.",
+    "severity": {
+      "critical": "Critique",
+      "high": "Élevée",
+      "medium": "Moyenne",
+      "low": "Faible",
+      "unknown": "Inconnue"
+    },
+    "exploited": "Exploitée",
+    "exploitedSince": "Dans le catalogue des vulnérabilités exploitées de la CISA depuis le {{date}}",
+    "noFix": "pas encore de correctif",
+    "epss": "EPSS {{percent}}",
+    "epssHint": "Probabilité d’une exploitation dans les 30 jours",
+    "showMore": "Afficher {{count}} de plus",
+    "feeds": {
+      "kev": "Catalogue des vulnérabilités exploitées",
+      "epss": "Scores EPSS",
+      "end_of_life": "Dates de fin de vie",
+      "downloadedAgo": "téléchargé {{ago}}",
+      "never": "pas encore téléchargé",
+      "failed": "échec du dernier téléchargement"
+    }
+  },
   "errors": {
     "server_offline": "Le serveur est hors ligne.",
     "security_unsupported": "L’agent de ce serveur est trop ancien pour vérifier sa sécurité. Mets-le d’abord à jour.",
+    "scanner_unsupported": "L’agent de ce serveur est trop ancien pour rechercher des vulnérabilités. Mets-le d’abord à jour.",
+    "scanner_missing": "Aucun scanner ne tourne sur ce serveur. Active-le, puis relance l’analyse.",
     "not_found": "Ce dossier n’existe pas.",
     "not_a_directory": "Ce n’est pas un dossier.",
     "permission_denied": "L’agent n’a pas le droit de lire ce dossier.",

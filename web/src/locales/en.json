@@ -31,6 +31,7 @@
     "network": "Network & domains",
     "backups": "Backups",
     "security": "Security",
+    "vulnerabilities": "Vulnerabilities",
     "signIn": "Sign-in",
     "settings": "Settings",
     "profile": "Profile"
@@ -274,7 +275,9 @@
       "security_check_failed": "Security check failed",
       "disk_filling": "Disk filling up",
       "oom_kill": "Out-of-memory kill",
-      "cpu_steal": "CPU taken by the host"
+      "cpu_steal": "CPU taken by the host",
+      "vulnerability_exploited": "Exploited vulnerability",
+      "vulnerability_critical": "Critical vulnerability"
     },
     "severity": {
       "critical": "Critical",
@@ -292,7 +295,10 @@
       "processIn": "{{process}} in {{container}}",
       "kills_one": "{{count}} kill in the last hour",
       "kills_other": "{{count}} kills in the last hour",
-      "stolen": "{{percent}} of CPU time"
+      "stolen": "{{percent}} of CPU time",
+      "systemPackages": "system packages",
+      "vulnerabilities_one": "{{count}} vulnerability",
+      "vulnerabilities_other": "{{count}} vulnerabilities"
     }
   },
   "projects": {
@@ -795,9 +801,91 @@
     "showHidden_one": "Show {{count}} hidden folder",
     "showHidden_other": "Show hidden folders ({{count}})"
   },
+  "vulnerabilities": {
+    "exploitedCount_one": "{{count}} exploited vulnerability",
+    "exploitedCount_other": "{{count}} exploited vulnerabilities",
+    "turnOn": "How to turn it on",
+    "off": {
+      "title": "No scanner runs yet",
+      "what": "The scanner lists the known vulnerabilities of each server’s packages, images and projects.",
+      "how": "It runs in an optional container next to the agent."
+    },
+    "filters": {
+      "severity": "Severity",
+      "allSeverities": "Every severity",
+      "atLeast": {
+        "critical": "$t(vulnerabilities.severity.critical)",
+        "high": "High and above",
+        "medium": "Medium and above",
+        "low": "Low and above"
+      },
+      "location": "Location",
+      "allLocations": "Every location",
+      "locations": {
+        "host": "System",
+        "image": "Images",
+        "project": "$t(nav.projects)"
+      },
+      "server": "$t(activity.filters.server)",
+      "allServers": "$t(activity.filters.allServers)",
+      "project": "$t(activity.filters.project)",
+      "allProjects": "$t(activity.filters.allProjects)",
+      "exploited": "$t(vulnerabilities.exploited)",
+      "fixable": "Fix available"
+    },
+    "server": {
+      "scanning": "Scanning…",
+      "scannedAgo": "scanned {{ago}}",
+      "never": "Not scanned yet",
+      "scanNow": "Scan now",
+      "agentTooOld": "Update this server’s agent to scan it.",
+      "noScanner": "No scanner runs on this server."
+    },
+    "location": {
+      "host": "System packages",
+      "removedProject": "Removed project",
+      "packages_one": "{{count}} package",
+      "packages_other": "{{count}} packages",
+      "usedBy": "used by {{containers}}",
+      "endOfLife": "{{software}} is past its end of life.",
+      "endOfLifeSince": "{{software}} reached its end of life on {{date}}.",
+      "failed": "This scan failed. Check the scanner’s logs, then scan again.",
+      "details": "Details"
+    },
+    "fix": {
+      "host": "Upgrade these packages with the server’s package manager.",
+      "image": "Pull a newer tag or rebuild the image, then recreate its containers.",
+      "project": "Bump each dependency to its fixed version, then deploy the project."
+    },
+    "none": "No known vulnerability.",
+    "noneFiltered": "No vulnerability matches these filters.",
+    "severity": {
+      "critical": "Critical",
+      "high": "High",
+      "medium": "Medium",
+      "low": "Low",
+      "unknown": "Unknown"
+    },
+    "exploited": "Exploited",
+    "exploitedSince": "In CISA’s catalog of exploited vulnerabilities since {{date}}",
+    "noFix": "no fix yet",
+    "epss": "EPSS {{percent}}",
+    "epssHint": "Probability of an exploitation within 30 days",
+    "showMore": "Show {{count}} more",
+    "feeds": {
+      "kev": "Catalog of exploited vulnerabilities",
+      "epss": "EPSS scores",
+      "end_of_life": "End-of-life dates",
+      "downloadedAgo": "downloaded {{ago}}",
+      "never": "not downloaded yet",
+      "failed": "last download failed"
+    }
+  },
   "errors": {
     "server_offline": "The server is offline.",
     "security_unsupported": "This server’s agent is too old to check its security. Update it first.",
+    "scanner_unsupported": "This server’s agent is too old to scan for vulnerabilities. Update it first.",
+    "scanner_missing": "No scanner runs on this server. Turn it on, then scan again.",
     "not_found": "This folder doesn’t exist.",
     "not_a_directory": "This isn’t a folder.",
     "permission_denied": "The agent isn’t allowed to read this folder.",
