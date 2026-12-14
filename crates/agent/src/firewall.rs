@@ -24,7 +24,7 @@
 //! agent off from the hub, which could then not lift the ban.
 //!
 //! `HINOKO_FIREWALL=false` leaves the firewall alone: the reverse proxy still
-//! refuses banned addresses.
+//! refuses banned addresses. A table left from before is deleted once.
 
 use std::{fmt::Write as _, net::IpAddr, path::Path, time::Duration};
 
@@ -117,16 +117,15 @@ impl Firewall {
     }
 
     /// Makes the firewall drop `bans` and no other address: how it is then.
+    /// Turned off, it drops none.
     async fn apply(&self, bans: &[BannedAddress]) -> FirewallStatus {
-        if !self.enabled {
-            return FirewallStatus::Off;
-        }
         let _busy = self.busy.lock().await;
         let dir = self.fs.root().join(DATA_DIR);
         let file = dir.join(RULES);
+        let bans = if self.enabled { bans } else { &[] };
         // Never written: no table to take away, and no container to run.
         if bans.is_empty() && !file.exists() {
-            return FirewallStatus::Applied;
+            return self.state();
         }
         let rules = ruleset(bans, Utc::now());
         if let Err(err) = write_rules(&dir, &file, &rules) {
@@ -138,12 +137,21 @@ impl Firewall {
                 if bans.is_empty() {
                     let _ = std::fs::remove_file(&file);
                 }
-                FirewallStatus::Applied
+                self.state()
             }
             Err(message) => {
                 tracing::warn!(%message, "cannot apply the firewall");
                 failed(message)
             }
+        }
+    }
+
+    /// How the firewall holds the bans once applied.
+    fn state(&self) -> FirewallStatus {
+        if self.enabled {
+            FirewallStatus::Applied
+        } else {
+            FirewallStatus::Off
         }
     }
 
