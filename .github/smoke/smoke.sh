@@ -238,6 +238,11 @@ logs() {
     echo "== $container"
     docker logs --timestamps --tail 300 "$container" 2>&1 || true
   done
+  # What holds the proxy's ports, when it says they are taken.
+  if command -v ss >/dev/null; then
+    echo "== listening on ports 80 and 443"
+    { sudo -n ss -ltnp 2>/dev/null || ss -ltn; } | grep -E 'State|:(80|443)\b' || true
+  fi
 }
 
 down() {
