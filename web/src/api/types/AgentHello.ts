@@ -57,4 +57,9 @@ access_log: boolean,
  * The agent sets a route's response headers (`ProxyRoute::headers`): an
  * older one serves the route without them.
  */
-headers: boolean, };
+headers: boolean, 
+/**
+ * The gate of the agent lets requests with a project's access token
+ * through (`GATE_TOKEN_HEADER`): an older one refuses them.
+ */
+gate_tokens: boolean, };
