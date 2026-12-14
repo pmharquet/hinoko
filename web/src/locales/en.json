@@ -10,13 +10,17 @@
     "close": "Close",
     "cancel": "Cancel",
     "add": "Add",
+    "remove": "Remove",
     "download": "Download",
     "copy": "Copy",
     "copied": "Copied",
     "copyNamed": "Copy {{name}}",
     "save": "Save",
     "tokenOnce": "Copy this token now. It won’t be shown again.",
-    "learnMore": "Learn more"
+    "learnMore": "Learn more",
+    "name": "Name",
+    "server": "Server",
+    "project": "Project"
   },
   "language": {
     "label": "Language",
@@ -89,9 +93,7 @@
       "goTo": "Go to"
     },
     "hints": {
-      "server": "Server",
-      "page": "Page",
-      "project": "Project"
+      "page": "Page"
     },
     "actions": {
       "deploy": "Deploy a project",
@@ -105,7 +107,7 @@
       "noCommands": "No deployment commands",
       "running": "Deployment running",
       "checking": "Checking…",
-      "noContainers": "No containers",
+      "noContainers": "$t(containers.empty)",
       "backupRunning": "Backup running"
     },
     "pick": {
@@ -156,8 +158,6 @@
     "bellUnread_one": "Notifications, {{count}} unread",
     "bellUnread_other": "Notifications, {{count}} unread",
     "filters": {
-      "server": "Server",
-      "project": "Project",
       "kind": "Event",
       "allServers": "All servers",
       "allProjects": "All projects",
@@ -255,7 +255,6 @@
       "recoveryLeft_other": "{{count}} codes left",
       "twoFactorRequired": "Required for every account",
       "twoFactorOptional": "No longer required",
-      "projectsAllowed": "Signs in to {{projects}}",
       "projectsGiven": "Now signs in to {{projects}}",
       "projectsTaken": "No longer signs in to {{projects}}",
       "noAddress": "no address",
@@ -407,9 +406,7 @@
   },
   "settings": {
     "workspace": {
-      "title": "Workspace",
       "hint": "Its name appears in the sidebar, the top bar and the browser tab.",
-      "name": "Name",
       "invalid": "Enter a name of up to 64 characters."
     },
     "members": {
@@ -459,7 +456,6 @@
       "empty": "No channel yet. Add one to get alerts outside hinoko.",
       "add": "Add a channel",
       "addTitle": "Add a notification channel",
-      "name": "Name",
       "type": "Type",
       "minSeverity": "Alerts sent",
       "min": {
@@ -487,7 +483,6 @@
       "testing": "Sending…",
       "testSent": "Test message sent.",
       "testFailed": "The test message wasn’t delivered. Check the channel’s URL and token.",
-      "remove": "Remove",
       "removeTitle": "Remove the {{name}} channel?",
       "removeHint": "Alerts are no longer sent to this channel. This can’t be undone."
     },
@@ -652,7 +647,6 @@
     "cancelConfirm": "Cancel adding",
     "keep": "Keep",
     "menu": "Actions for {{name}}",
-    "name": "Name",
     "namePlaceholder": "web-02",
     "rename": "Rename",
     "renameTitle": "Rename the server",
@@ -663,7 +657,6 @@
     "rotateBody": "Disables the current token and disconnects the agent. Restart the agent with the new token.",
     "rotatePendingBody": "Disables the token issued with the server. The next step shows new install commands.",
     "rotateVpn": "Replaces its VPN keys too.",
-    "remove": "Remove",
     "removeTitle": "Remove the {{name}} server?",
     "removeBody": "Removes <b>{{name}}</b> from hinoko with its metrics and projects. Nothing changes on the server.",
     "removeHint": "The agent keeps running on the server. To stop it:"
@@ -842,9 +835,9 @@
         "image": "Images",
         "project": "$t(nav.projects)"
       },
-      "server": "$t(activity.filters.server)",
+      "server": "$t(common.server)",
       "allServers": "$t(activity.filters.allServers)",
-      "project": "$t(activity.filters.project)",
+      "project": "$t(common.project)",
       "allProjects": "$t(activity.filters.allProjects)",
       "exploited": "$t(vulnerabilities.exploited)",
       "fixable": "Fix available"
@@ -1558,7 +1551,6 @@
   "containers": {
     "title": "Containers",
     "openLogs": "View logs",
-    "logs": "Logs",
     "restartAll": "Restart all",
     "empty": "No containers",
     "emptyServer": "Containers created on this server with Docker show up here.",
@@ -1621,7 +1613,6 @@
     }
   },
   "logs": {
-    "server": "Server",
     "container": "Container",
     "pickServer": "Pick a server",
     "pickContainer": "Pick a container",
@@ -1635,7 +1626,6 @@
     "of": "Log of {{name}}",
     "live": "Live",
     "connecting": "Connecting…",
-    "paused": "Paused",
     "pause": "Pause",
     "follow": "Follow",
     "followWaiting_one": "Follow ({{count}} new line)",
@@ -1650,7 +1640,7 @@
     "capped": "Only the last {{max, number}} lines are kept.",
     "ended": {
       "stopped": "Container stopped",
-      "server_offline": "Server offline",
+      "server_offline": "$t(activity.kinds.server_offline)",
       "not_found": "Container not found",
       "no_docker": "Docker unavailable",
       "busy": "Too many logs followed",

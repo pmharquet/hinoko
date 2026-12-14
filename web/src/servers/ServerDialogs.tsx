@@ -28,7 +28,7 @@ export function RenameServerDialog({ server, onClose }: { server: ServerSummary;
     <Dialog title={t('servers.renameTitle')} onClose={onClose} className="max-w-[460px]">
       <form onSubmit={submit} className="flex flex-col gap-3">
         <label htmlFor={fieldId} className="text-[12px] text-muted">
-          {t('servers.name')}
+          {t('common.name')}
         </label>
         <input
           id={fieldId}
@@ -143,7 +143,7 @@ export function RemoveServerDialog({ server, onClose, onRemoved }: { server: Ser
               )
             }
           >
-            {t('servers.remove')}
+            {t('common.remove')}
           </button>
         </>
       }

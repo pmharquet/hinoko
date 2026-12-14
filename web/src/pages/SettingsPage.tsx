@@ -51,9 +51,9 @@ function WorkspaceSection({ settings }: { settings: Settings }) {
   }
 
   return (
-    <Section title={t('settings.workspace.title')} hint={t('settings.workspace.hint')}>
+    <Section title={t('shell.workspace')} hint={t('settings.workspace.hint')}>
       <form onSubmit={submit} className="flex flex-col gap-3">
-        <Field label={t('settings.workspace.name')}>
+        <Field label={t('common.name')}>
           <input
             className={FIELD}
             value={name}

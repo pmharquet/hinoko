@@ -10,13 +10,17 @@
     "close": "Fermer",
     "cancel": "Annuler",
     "add": "Ajouter",
+    "remove": "Retirer",
     "download": "Télécharger",
     "copy": "Copier",
     "copied": "Copié",
     "copyNamed": "Copier {{name}}",
     "save": "Enregistrer",
     "tokenOnce": "Copie ce jeton maintenant. Il ne sera plus affiché.",
-    "learnMore": "En savoir plus"
+    "learnMore": "En savoir plus",
+    "name": "Nom",
+    "server": "Serveur",
+    "project": "Projet"
   },
   "language": {
     "label": "Langue",
@@ -89,9 +93,7 @@
       "goTo": "Aller à"
     },
     "hints": {
-      "server": "Serveur",
-      "page": "Page",
-      "project": "Projet"
+      "page": "Page"
     },
     "actions": {
       "deploy": "Déployer un projet",
@@ -105,7 +107,7 @@
       "noCommands": "Aucune commande de déploiement",
       "running": "Déploiement en cours",
       "checking": "Vérification…",
-      "noContainers": "Aucun conteneur",
+      "noContainers": "$t(containers.empty)",
       "backupRunning": "Sauvegarde en cours"
     },
     "pick": {
@@ -156,8 +158,6 @@
     "bellUnread_one": "Notifications, {{count}} non lue",
     "bellUnread_other": "Notifications, {{count}} non lues",
     "filters": {
-      "server": "Serveur",
-      "project": "Projet",
       "kind": "Événement",
       "allServers": "Tous les serveurs",
       "allProjects": "Tous les projets",
@@ -255,7 +255,6 @@
       "recoveryLeft_other": "{{count}} codes restants",
       "twoFactorRequired": "Obligatoire pour tous les comptes",
       "twoFactorOptional": "Plus obligatoire",
-      "projectsAllowed": "Se connecte à {{projects}}",
       "projectsGiven": "Se connecte désormais à {{projects}}",
       "projectsTaken": "Ne se connecte plus à {{projects}}",
       "noAddress": "aucune adresse",
@@ -407,9 +406,7 @@
   },
   "settings": {
     "workspace": {
-      "title": "Espace de travail",
       "hint": "Son nom apparaît dans la barre latérale, la barre du haut et l’onglet du navigateur.",
-      "name": "Nom",
       "invalid": "Saisis un nom de 64 caractères au plus."
     },
     "members": {
@@ -459,7 +456,6 @@
       "empty": "Aucun canal pour l’instant. Ajoutes-en un pour recevoir les alertes hors de hinoko.",
       "add": "Ajouter un canal",
       "addTitle": "Ajouter un canal de notification",
-      "name": "Nom",
       "type": "Type",
       "minSeverity": "Alertes envoyées",
       "min": {
@@ -487,7 +483,6 @@
       "testing": "Envoi…",
       "testSent": "Message de test envoyé.",
       "testFailed": "Le message de test n’a pas été remis. Vérifie l’URL et le jeton du canal.",
-      "remove": "Retirer",
       "removeTitle": "Retirer le canal {{name}}\u00a0?",
       "removeHint": "Les alertes ne sont plus envoyées à ce canal. C’est définitif."
     },
@@ -652,7 +647,6 @@
     "cancelConfirm": "Annuler l’ajout",
     "keep": "Garder",
     "menu": "Actions pour {{name}}",
-    "name": "Nom",
     "namePlaceholder": "web-02",
     "rename": "Renommer",
     "renameTitle": "Renommer le serveur",
@@ -663,7 +657,6 @@
     "rotateBody": "Désactive le jeton actuel et déconnecte l’agent. Redémarre l’agent avec le nouveau jeton.",
     "rotatePendingBody": "Désactive le jeton créé avec le serveur. L’étape suivante affiche de nouvelles commandes d’installation.",
     "rotateVpn": "Remplace aussi ses clés VPN.",
-    "remove": "Retirer",
     "removeTitle": "Retirer le serveur {{name}}\u00a0?",
     "removeBody": "Retire <b>{{name}}</b> de hinoko avec ses métriques et ses projets. Rien ne change sur le serveur.",
     "removeHint": "L’agent continue de tourner sur le serveur. Pour l’arrêter\u00a0:"
@@ -842,9 +835,9 @@
         "image": "Images",
         "project": "$t(nav.projects)"
       },
-      "server": "$t(activity.filters.server)",
+      "server": "$t(common.server)",
       "allServers": "$t(activity.filters.allServers)",
-      "project": "$t(activity.filters.project)",
+      "project": "$t(common.project)",
       "allProjects": "$t(activity.filters.allProjects)",
       "exploited": "$t(vulnerabilities.exploited)",
       "fixable": "Correctif disponible"
@@ -1558,7 +1551,6 @@
   "containers": {
     "title": "Conteneurs",
     "openLogs": "Voir les logs",
-    "logs": "Logs",
     "restartAll": "Tout redémarrer",
     "empty": "Aucun conteneur",
     "emptyServer": "Les conteneurs créés avec Docker sur ce serveur apparaissent ici.",
@@ -1621,7 +1613,6 @@
     }
   },
   "logs": {
-    "server": "Serveur",
     "container": "Conteneur",
     "pickServer": "Choisis un serveur",
     "pickContainer": "Choisis un conteneur",
@@ -1635,7 +1626,6 @@
     "of": "Logs de {{name}}",
     "live": "En direct",
     "connecting": "Connexion…",
-    "paused": "En pause",
     "pause": "Pause",
     "follow": "Suivre",
     "followWaiting_one": "Suivre ({{count}} nouvelle ligne)",
@@ -1650,7 +1640,7 @@
     "capped": "Seules les {{max, number}} dernières lignes sont gardées.",
     "ended": {
       "stopped": "Conteneur arrêté",
-      "server_offline": "Serveur hors ligne",
+      "server_offline": "$t(activity.kinds.server_offline)",
       "not_found": "Conteneur introuvable",
       "no_docker": "Docker indisponible",
       "busy": "Trop de logs suivis",

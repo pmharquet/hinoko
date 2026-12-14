@@ -10,13 +10,17 @@
     "close": "关闭",
     "cancel": "取消",
     "add": "添加",
+    "remove": "移除",
     "download": "下载",
     "copy": "复制",
     "copied": "已复制",
     "copyNamed": "复制 {{name}}",
     "save": "保存",
     "tokenOnce": "请立即复制此令牌。它不会再次显示。",
-    "learnMore": "了解更多"
+    "learnMore": "了解更多",
+    "name": "名称",
+    "server": "服务器",
+    "project": "项目"
   },
   "language": {
     "label": "语言",
@@ -87,9 +91,7 @@
       "goTo": "跳转到"
     },
     "hints": {
-      "server": "服务器",
-      "page": "页面",
-      "project": "项目"
+      "page": "页面"
     },
     "actions": {
       "deploy": "部署项目",
@@ -103,7 +105,7 @@
       "noCommands": "没有部署命令",
       "running": "正在部署",
       "checking": "正在检查…",
-      "noContainers": "没有容器",
+      "noContainers": "$t(containers.empty)",
       "backupRunning": "正在备份"
     },
     "pick": {
@@ -151,8 +153,6 @@
     "unread": "新",
     "bellUnread_other": "通知，{{count}} 条未读",
     "filters": {
-      "server": "服务器",
-      "project": "项目",
       "kind": "事件",
       "allServers": "所有服务器",
       "allProjects": "所有项目",
@@ -248,7 +248,6 @@
       "recoveryLeft_other": "剩余 {{count}} 个",
       "twoFactorRequired": "所有账户必须使用",
       "twoFactorOptional": "不再强制",
-      "projectsAllowed": "可登录：{{projects}}",
       "projectsGiven": "新增可登录：{{projects}}",
       "projectsTaken": "不再可登录：{{projects}}",
       "noAddress": "无地址",
@@ -395,9 +394,7 @@
   },
   "settings": {
     "workspace": {
-      "title": "工作区",
       "hint": "名称会显示在侧边栏、顶部栏和浏览器标签页中。",
-      "name": "名称",
       "invalid": "请输入不超过 64 个字符的名称。"
     },
     "members": {
@@ -447,7 +444,6 @@
       "empty": "还没有通知渠道。添加一个，即可在 hinoko 之外接收告警。",
       "add": "添加渠道",
       "addTitle": "添加通知渠道",
-      "name": "名称",
       "type": "类型",
       "minSeverity": "发送的告警",
       "min": {
@@ -475,7 +471,6 @@
       "testing": "正在发送…",
       "testSent": "测试消息已发送。",
       "testFailed": "测试消息未送达。请检查渠道的 URL 和令牌。",
-      "remove": "移除",
       "removeTitle": "移除渠道 {{name}}？",
       "removeHint": "告警将不再发送到此渠道。此操作无法撤销。"
     },
@@ -639,7 +634,6 @@
     "cancelConfirm": "取消添加",
     "keep": "保留",
     "menu": "{{name}} 的操作",
-    "name": "名称",
     "namePlaceholder": "web-02",
     "rename": "重命名",
     "renameTitle": "重命名服务器",
@@ -650,7 +644,6 @@
     "rotateBody": "停用当前令牌并断开 Agent。请用新令牌重启 Agent。",
     "rotatePendingBody": "停用添加服务器时签发的令牌。下一步会显示新的安装命令。",
     "rotateVpn": "同时替换它的 VPN 密钥。",
-    "remove": "移除",
     "removeTitle": "移除服务器 {{name}}？",
     "removeBody": "从 hinoko 移除 <b>{{name}}</b> 及其指标和项目。服务器上不会有任何改动。",
     "removeHint": "Agent 会继续在服务器上运行。如需停止它："
@@ -819,9 +812,9 @@
         "image": "镜像",
         "project": "$t(nav.projects)"
       },
-      "server": "$t(activity.filters.server)",
+      "server": "$t(common.server)",
       "allServers": "$t(activity.filters.allServers)",
-      "project": "$t(activity.filters.project)",
+      "project": "$t(common.project)",
       "allProjects": "$t(activity.filters.allProjects)",
       "exploited": "$t(vulnerabilities.exploited)",
       "fixable": "有修复"
@@ -1520,7 +1513,6 @@
   "containers": {
     "title": "容器",
     "openLogs": "查看日志",
-    "logs": "日志",
     "restartAll": "全部重启",
     "empty": "没有容器",
     "emptyServer": "在此服务器上用 Docker 创建的容器会显示在这里。",
@@ -1581,7 +1573,6 @@
     }
   },
   "logs": {
-    "server": "服务器",
     "container": "容器",
     "pickServer": "选择服务器",
     "pickContainer": "选择容器",
@@ -1594,7 +1585,6 @@
     "of": "{{name}} 的日志",
     "live": "实时",
     "connecting": "正在连接…",
-    "paused": "已暂停",
     "pause": "暂停",
     "follow": "跟踪",
     "followWaiting_other": "跟踪（{{count}} 行新内容）",
@@ -1607,7 +1597,7 @@
     "capped": "仅保留最近 {{max, number}} 行。",
     "ended": {
       "stopped": "容器已停止",
-      "server_offline": "服务器已离线",
+      "server_offline": "$t(activity.kinds.server_offline)",
       "not_found": "找不到容器",
       "no_docker": "Docker 不可用",
       "busy": "跟踪的日志过多",

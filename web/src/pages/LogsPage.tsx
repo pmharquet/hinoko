@@ -40,7 +40,7 @@ export function LogsPage({ server: serverParam, container }: { server?: string; 
           <Dropdown
             value={server?.id ?? ''}
             onChange={(id) => pick({ server: id })}
-            label={t('logs.server')}
+            label={t('common.server')}
             placeholder={t('logs.pickServer')}
             options={servers.map((s) => ({ value: s.id, label: s.name, icon: <PixelFlame color={TONE_HEX[s.online ? 'ok' : 'panne']} /> }))}
           />
@@ -140,7 +140,7 @@ function LogView({ server, name, container }: { server: ServerSummary; name: str
     : log.connecting
       ? { tone: 'encours' as const, label: t('logs.connecting') }
       : pausedAt !== null
-        ? { tone: 'veille' as const, label: t('logs.paused') }
+        ? { tone: 'veille' as const, label: t('containers.status.paused') }
         : { tone: 'ok' as const, label: t('logs.live') }
 
   return (

@@ -10,13 +10,17 @@
     "close": "閉じる",
     "cancel": "キャンセル",
     "add": "追加",
+    "remove": "hinoko から削除",
     "download": "ダウンロード",
     "copy": "コピー",
     "copied": "コピーしました",
     "copyNamed": "{{name}} をコピー",
     "save": "保存",
     "tokenOnce": "今すぐこのトークンをコピーしてください。再表示されません。",
-    "learnMore": "詳細"
+    "learnMore": "詳細",
+    "name": "名前",
+    "server": "サーバー",
+    "project": "プロジェクト"
   },
   "language": {
     "label": "言語",
@@ -87,9 +91,7 @@
       "goTo": "移動"
     },
     "hints": {
-      "server": "サーバー",
-      "page": "ページ",
-      "project": "プロジェクト"
+      "page": "ページ"
     },
     "actions": {
       "deploy": "プロジェクトをデプロイ",
@@ -103,7 +105,7 @@
       "noCommands": "デプロイコマンドがありません",
       "running": "デプロイ実行中",
       "checking": "確認中…",
-      "noContainers": "コンテナがありません",
+      "noContainers": "$t(containers.empty)",
       "backupRunning": "バックアップ実行中"
     },
     "pick": {
@@ -151,8 +153,6 @@
     "unread": "新着",
     "bellUnread_other": "通知、未読 {{count}} 件",
     "filters": {
-      "server": "サーバー",
-      "project": "プロジェクト",
       "kind": "イベント",
       "allServers": "すべてのサーバー",
       "allProjects": "すべてのプロジェクト",
@@ -248,7 +248,6 @@
       "recoveryLeft_other": "残り {{count}} 個",
       "twoFactorRequired": "すべてのアカウントで必須",
       "twoFactorOptional": "必須ではなくなりました",
-      "projectsAllowed": "サインイン先：{{projects}}",
       "projectsGiven": "サインイン先を追加：{{projects}}",
       "projectsTaken": "サインイン先を解除：{{projects}}",
       "noAddress": "アドレスなし",
@@ -395,9 +394,7 @@
   },
   "settings": {
     "workspace": {
-      "title": "ワークスペース",
       "hint": "名前はサイドバー、トップバー、ブラウザのタブに表示されます。",
-      "name": "名前",
       "invalid": "64文字以内の名前を入力してください。"
     },
     "members": {
@@ -447,7 +444,6 @@
       "empty": "通知チャネルはまだありません。追加すると、hinoko の外でアラートを受け取れます。",
       "add": "チャネルを追加",
       "addTitle": "通知チャネルを追加",
-      "name": "名前",
       "type": "種類",
       "minSeverity": "送信するアラート",
       "min": {
@@ -475,7 +471,6 @@
       "testing": "送信中…",
       "testSent": "テストメッセージを送信しました。",
       "testFailed": "テストメッセージを届けられませんでした。チャネルの URL とトークンを確認してください。",
-      "remove": "hinoko から削除",
       "removeTitle": "チャネル {{name}} を hinoko から削除しますか？",
       "removeHint": "このチャネルにはアラートが送られなくなります。元に戻せません。"
     },
@@ -639,7 +634,6 @@
     "cancelConfirm": "追加を取り消す",
     "keep": "残す",
     "menu": "{{name}} の操作",
-    "name": "名前",
     "namePlaceholder": "web-02",
     "rename": "名前を変更",
     "renameTitle": "サーバー名を変更",
@@ -650,7 +644,6 @@
     "rotateBody": "現在のトークンを無効にし、エージェントを切断します。新しいトークンでエージェントを再起動してください。",
     "rotatePendingBody": "サーバーとともに発行したトークンを無効にします。次の画面に新しいインストールコマンドが表示されます。",
     "rotateVpn": "VPN の鍵も置き換えます。",
-    "remove": "hinoko から削除",
     "removeTitle": "サーバー {{name}} を hinoko から削除しますか？",
     "removeBody": "<b>{{name}}</b> をメトリクスとプロジェクトごと hinoko から削除します。サーバー上では何も変わりません。",
     "removeHint": "エージェントはサーバー上で動き続けます。停止するには："
@@ -819,9 +812,9 @@
         "image": "イメージ",
         "project": "$t(nav.projects)"
       },
-      "server": "$t(activity.filters.server)",
+      "server": "$t(common.server)",
       "allServers": "$t(activity.filters.allServers)",
-      "project": "$t(activity.filters.project)",
+      "project": "$t(common.project)",
       "allProjects": "$t(activity.filters.allProjects)",
       "exploited": "$t(vulnerabilities.exploited)",
       "fixable": "修正あり"
@@ -1520,7 +1513,6 @@
   "containers": {
     "title": "コンテナ",
     "openLogs": "ログを見る",
-    "logs": "ログ",
     "restartAll": "すべて再起動",
     "empty": "コンテナがありません",
     "emptyServer": "このサーバーで Docker により作成されたコンテナがここに表示されます。",
@@ -1581,7 +1573,6 @@
     }
   },
   "logs": {
-    "server": "サーバー",
     "container": "コンテナ",
     "pickServer": "サーバーを選択",
     "pickContainer": "コンテナを選択",
@@ -1594,7 +1585,6 @@
     "of": "{{name}} のログ",
     "live": "ライブ",
     "connecting": "接続中…",
-    "paused": "一時停止中",
     "pause": "一時停止",
     "follow": "追跡",
     "followWaiting_other": "追跡（新しい行 {{count}} 件）",
@@ -1607,7 +1597,7 @@
     "capped": "最新の {{max, number}} 行のみ保持されます。",
     "ended": {
       "stopped": "コンテナが停止",
-      "server_offline": "サーバーがオフライン",
+      "server_offline": "$t(activity.kinds.server_offline)",
       "not_found": "コンテナが見つかりません",
       "no_docker": "Docker を利用できません",
       "busy": "追跡中のログが多すぎます",

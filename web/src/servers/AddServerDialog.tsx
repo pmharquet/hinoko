@@ -51,7 +51,7 @@ export function AddServerDialog({ onClose }: { onClose: () => void }) {
     <Dialog title={t('servers.add')} onClose={onClose} className="max-w-[460px]">
       <form onSubmit={submit} className="flex flex-col gap-3">
         <label htmlFor={fieldId} className="text-[12px] text-muted">
-          {t('servers.name')}
+          {t('common.name')}
         </label>
         <input
           id={fieldId}
