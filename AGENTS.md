@@ -35,7 +35,7 @@ The agent maintains this list itself; it does not wait to be asked.
 
 ### Docs
 
-- Add every environment variable hinoko reads (hub, agent, compose files, dev stack) to the one table of `docs/configuration.md`, in alphabetical order, in the PR that adds the variable. Why: seven variables were missing from the docs, and the VPN ones sat in a second table. (#175)
+- Add every environment variable hinoko reads (hub, agent, compose files, dev stack and tests) to the one table of `docs/configuration.md`, in alphabetical order, with where it is set on the hub's machine (`.env` only when a compose file names it), in the PR that adds the variable. Why: seven variables were missing from the docs, and the docs said `.env` set variables that no compose file passes to the containers. (#175)
 
 ### UI and design
 
