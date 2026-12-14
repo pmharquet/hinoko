@@ -31,3 +31,25 @@ jobs:
           # the action's image.
           rust-version: stable
 
+  # Tags can be moved: actions are pinned by commit SHA and base images by
+  # digest, both kept up to date by Dependabot (.github/dependabot.yml).
+  pins:
+    name: Pins
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Check that actions and base images are pinned
+        run: |
+          status=0
+          if grep -rnE '^\s*(-\s+)?uses:' .github/workflows | grep -vE 'uses:\s+(\./|[^@ ]+@[0-9a-f]{40}(\s|$))'; then
+            echo "::error::Pin the actions above by commit SHA, with the version in a comment: owner/action@<sha> # vX.Y.Z"
+            status=1
+          fi
+          stages=$(sed -nE 's/^FROM .+ AS ([^ ]+)$/\1/p' Dockerfile)
+          while read -r image; do
+            if ! grep -qxF "$image" <<< "$stages" && [[ "$image" != *@sha256:* ]]; then
+              echo "::error file=Dockerfile::Pin $image by digest: image:tag@sha256:<digest>"
+              status=1
+            fi
+          done < <(sed -nE 's/^FROM ([^ ]+).*/\1/p' Dockerfile)
+          exit "$status"
