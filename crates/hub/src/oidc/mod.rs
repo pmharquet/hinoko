@@ -32,18 +32,18 @@ use std::time::Duration;
 
 use axum::Router;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use chrono::Utc;
+use hinoko_protocol::Timestamp;
 
 use crate::state::AppState;
 
 /// Scopes the provider knows, in the order claims are added; others are ignored.
 const SCOPES: [&str; 3] = ["openid", "profile", "email"];
 /// How long an authorization code may wait for its exchange.
-const CODE_TTL: chrono::Duration = chrono::Duration::seconds(60);
+const CODE_TTL: time::Duration = time::Duration::seconds(60);
 /// How long an access token (and an ID token) is valid.
-const ACCESS_TTL: chrono::Duration = chrono::Duration::hours(1);
+const ACCESS_TTL: time::Duration = time::Duration::hours(1);
 /// Last-use times are written at most this often.
-const LAST_USED_GRANULARITY: chrono::Duration = chrono::Duration::minutes(1);
+const LAST_USED_GRANULARITY: time::Duration = time::Duration::minutes(1);
 
 /// The protocol endpoints, when the provider is on (`HINOKO_PUBLIC_URL`).
 pub fn router(state: &AppState) -> Router<AppState> {
@@ -103,7 +103,7 @@ pub async fn maintain(state: AppState) {
             Ok(false) => {}
             Err(err) => tracing::warn!(%err, "OpenID Connect key rotation failed"),
         }
-        let now = Utc::now();
+        let now = Timestamp::now();
         for (what, query) in [
             ("codes", "DELETE FROM oidc_codes WHERE expires_at <= $1"),
             ("tokens", "DELETE FROM oidc_tokens WHERE expires_at <= $1"),

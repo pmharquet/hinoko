@@ -4,16 +4,17 @@
 //! the trend of the last days (`DiskForecast`), gathered for the web in
 //! `ServerResources`.
 
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
+
+use crate::Timestamp;
 
 /// A server's inodes and Docker's disk use, as its agent last found them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct DiskReport {
-    pub checked_at: DateTime<Utc>,
+    pub checked_at: Timestamp,
     /// Inodes of the server's root file system; none where it has no fixed
     /// number of them (btrfs) or the agent cannot tell.
     #[ts(type = "number | null")]
@@ -53,7 +54,7 @@ pub struct DockerDiskShare {
 pub struct OomKill {
     /// When the kernel logged it, or when the agent noticed it when the
     /// kernel's log cannot be read.
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
     /// The process, as the kernel names it; none when its log cannot be read.
     pub process: Option<String>,
     pub pid: Option<u32>,
@@ -73,7 +74,7 @@ pub enum DiskForecast {
     Steady,
     /// It fills up by `per_day` bytes a day, and is full at `full_at`.
     Filling {
-        full_at: DateTime<Utc>,
+        full_at: Timestamp,
         #[ts(type = "number")]
         per_day: u64,
     },
@@ -98,7 +99,7 @@ mod tests {
 
     #[test]
     fn reports_travel_tagged() {
-        let at = DateTime::from_timestamp(1_765_530_000, 0).unwrap();
+        let at = Timestamp::from_unix_seconds(1_765_530_000).unwrap();
         let report = AgentMessage::Disk(DiskReport {
             checked_at: at,
             inodes_used: Some(10),
@@ -133,7 +134,7 @@ mod tests {
     #[test]
     fn a_forecast_says_its_kind() {
         let filling = DiskForecast::Filling {
-            full_at: DateTime::from_timestamp(0, 0).unwrap(),
+            full_at: Timestamp::from_unix_seconds(0).unwrap(),
             per_day: 1_000,
         };
         assert_eq!(

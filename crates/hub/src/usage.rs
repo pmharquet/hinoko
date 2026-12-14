@@ -18,13 +18,13 @@ use axum::{
     extract::{Path, Query, State},
     routing::get,
 };
-use chrono::{DateTime, TimeDelta, Utc};
 use hinoko_protocol::{
     ContainerPoint, GroupDisk, GroupUse, MetricRange, ProjectDiskReport, ProjectUsage, ServerUsage,
-    USAGE_INTERVAL_SECS, UsageGroup, UsageGroupKind, UsagePoint, UsageReport, paths,
+    Timestamp, USAGE_INTERVAL_SECS, UsageGroup, UsageGroupKind, UsagePoint, UsageReport, paths,
 };
 use serde::Deserialize;
 use sqlx::{FromRow, PgPool};
+use time::Duration;
 use uuid::Uuid;
 
 use crate::{api::ApiError, db, state::AppState};
@@ -35,7 +35,7 @@ const DEFAULT_BUCKETS: u32 = 60;
 /// left empty by the reports' small delays.
 const MIN_SLOT_SECS: i64 = 2 * USAGE_INTERVAL_SECS.cast_signed();
 /// The last report tells the current use while this recent.
-const CURRENT_WITHIN: TimeDelta = TimeDelta::seconds(3 * USAGE_INTERVAL_SECS.cast_signed());
+const CURRENT_WITHIN: Duration = Duration::seconds(3 * USAGE_INTERVAL_SECS.cast_signed());
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -224,7 +224,7 @@ fn disk_rows(owners: &Owners, report: &ProjectDiskReport) -> BTreeMap<Option<Uui
 }
 
 /// Forgets the reports older than `before`.
-pub async fn prune(db: &PgPool, before: DateTime<Utc>) -> sqlx::Result<u64> {
+pub async fn prune(db: &PgPool, before: Timestamp) -> sqlx::Result<u64> {
     let containers = sqlx::query("DELETE FROM container_usage WHERE ts < $1")
         .bind(before)
         .execute(db)
@@ -254,13 +254,13 @@ struct UsageQuery {
 
 /// A period ending now, cut in equal slots.
 struct Period {
-    since: DateTime<Utc>,
+    since: Timestamp,
     /// Length of a slot, in seconds.
     step: f64,
 }
 
 impl Period {
-    fn new(query: &UsageQuery, now: DateTime<Utc>) -> Self {
+    fn new(query: &UsageQuery, now: Timestamp) -> Self {
         let span = query.range.unwrap_or(MetricRange::Day).seconds();
         let most = u32::try_from(span / MIN_SLOT_SECS).unwrap_or(u32::MAX);
         let buckets = query
@@ -271,7 +271,7 @@ impl Period {
         #[allow(clippy::cast_precision_loss)]
         let step = span as f64 / f64::from(buckets.max(1));
         Self {
-            since: now - TimeDelta::seconds(span),
+            since: now - Duration::seconds(span),
             step,
         }
     }
@@ -330,7 +330,7 @@ struct Totals {
 /// A slot's average use by a project (none: the other containers).
 #[derive(Debug, FromRow)]
 struct GroupSlot {
-    bucket: DateTime<Utc>,
+    bucket: Timestamp,
     project_id: Option<Uuid>,
     cpu: f64,
     memory: f64,
@@ -353,7 +353,7 @@ struct ContainerRow {
 #[derive(Debug, FromRow)]
 struct StoredDisk {
     project_id: Option<Uuid>,
-    checked_at: DateTime<Utc>,
+    checked_at: Timestamp,
     folder: Option<i64>,
     images: Option<i64>,
     volumes: Option<i64>,
@@ -367,7 +367,7 @@ async fn server_usage(
     let Some(server) = db::get_server(&state.db, id, state.is_online(id)).await? else {
         return Err(ApiError::not_found());
     };
-    let now = Utc::now();
+    let now = Timestamp::now();
     let period = Period::new(&query, now);
     let projects: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT id, name FROM projects WHERE server_id = $1 ORDER BY lower(name), id",
@@ -381,7 +381,7 @@ async fn server_usage(
     let totals = server_slots(&state.db, id, &period).await?;
     let points = points(&layout, &slots, &totals);
 
-    let current_at: Option<DateTime<Utc>> =
+    let current_at: Option<Timestamp> =
         sqlx::query_scalar("SELECT max(ts) FROM usage_reports WHERE server_id = $1 AND ts >= $2")
             .bind(id)
             .bind(now - CURRENT_WITHIN)
@@ -468,10 +468,10 @@ async fn server_slots(
     db: &PgPool,
     server_id: Uuid,
     period: &Period,
-) -> sqlx::Result<HashMap<DateTime<Utc>, Totals>> {
+) -> sqlx::Result<HashMap<Timestamp, Totals>> {
     #[derive(FromRow)]
     struct Row {
-        bucket: DateTime<Utc>,
+        bucket: Timestamp,
         #[sqlx(flatten)]
         totals: Totals,
     }
@@ -497,7 +497,7 @@ async fn server_slots(
 async fn containers_at(
     db: &PgPool,
     server_id: Uuid,
-    at: DateTime<Utc>,
+    at: Timestamp,
 ) -> sqlx::Result<Vec<ContainerRow>> {
     sqlx::query_as(
         "SELECT container, project_id, cpu, memory, net_rx, net_tx, block_read, block_write \
@@ -510,7 +510,7 @@ async fn containers_at(
 }
 
 /// The server's own figures over the minute the report at `at` measured.
-async fn server_at(db: &PgPool, server_id: Uuid, at: DateTime<Utc>) -> sqlx::Result<Totals> {
+async fn server_at(db: &PgPool, server_id: Uuid, at: Timestamp) -> sqlx::Result<Totals> {
     sqlx::query_as(
         "SELECT avg(cpu)::float8 AS cpu, avg(mem_used)::float8 AS memory, \
                 avg(net_rx)::float8 AS net_rx, avg(net_tx)::float8 AS net_tx \
@@ -528,9 +528,9 @@ async fn server_at(db: &PgPool, server_id: Uuid, at: DateTime<Utc>) -> sqlx::Res
 fn points(
     layout: &Layout,
     slots: &[GroupSlot],
-    totals: &HashMap<DateTime<Utc>, Totals>,
+    totals: &HashMap<Timestamp, Totals>,
 ) -> Vec<UsagePoint> {
-    let mut points: BTreeMap<DateTime<Utc>, UsagePoint> = BTreeMap::new();
+    let mut points: BTreeMap<Timestamp, UsagePoint> = BTreeMap::new();
     for slot in slots {
         let point = points.entry(slot.bucket).or_insert_with(|| UsagePoint {
             ts: slot.bucket,
@@ -667,7 +667,7 @@ fn group_disks(
 /// for a slot when none of the project's ran.
 #[derive(Debug, FromRow)]
 struct ContainerSlot {
-    bucket: DateTime<Utc>,
+    bucket: Timestamp,
     container: Option<String>,
     cpu: f64,
     memory: f64,
@@ -689,7 +689,7 @@ async fn project_usage(
     let Some(server_id) = server_id else {
         return Err(ApiError::not_found());
     };
-    let period = Period::new(&query, Utc::now());
+    let period = Period::new(&query, Timestamp::now());
     let slots: Vec<ContainerSlot> = sqlx::query_as(
         r"
         WITH reports AS (
@@ -735,7 +735,7 @@ fn by_container(project_id: Uuid, slots: &[ContainerSlot]) -> ProjectUsage {
         .collect();
     // Shared when it never had a network of its own in the period.
     let mut own_network: HashSet<&str> = HashSet::new();
-    let mut points: BTreeMap<DateTime<Utc>, ContainerPoint> = BTreeMap::new();
+    let mut points: BTreeMap<Timestamp, ContainerPoint> = BTreeMap::new();
     for slot in slots {
         let point = points.entry(slot.bucket).or_insert_with(|| ContainerPoint {
             ts: slot.bucket,
@@ -815,7 +815,7 @@ mod tests {
             volumes,
         };
         let report = ProjectDiskReport {
-            checked_at: Utc::now(),
+            checked_at: Timestamp::now(),
             folders: vec![
                 FolderSize {
                     project: shop,
@@ -862,8 +862,8 @@ mod tests {
         assert_eq!(rows[&Some(shop)], row(Some(100), None, None));
     }
 
-    fn at(minute: i64) -> DateTime<Utc> {
-        DateTime::from_timestamp(1_800_000_000 + minute * 60, 0).unwrap()
+    fn at(minute: i64) -> Timestamp {
+        Timestamp::from_unix_seconds(1_800_000_000 + minute * 60).unwrap()
     }
 
     #[test]
@@ -1069,7 +1069,7 @@ mod tests {
         assert_eq!(period(MetricRange::Week, Some(0)).step, 604_800.0);
         assert_eq!(
             period(MetricRange::Day, None).since,
-            now - TimeDelta::days(1)
+            now - Duration::days(1)
         );
     }
 
@@ -1088,7 +1088,7 @@ mod tests {
         }
     }
 
-    async fn sample(db: &PgPool, server_id: Uuid, ts: DateTime<Utc>, cpu: f32, mem_used: u64) {
+    async fn sample(db: &PgPool, server_id: Uuid, ts: Timestamp, cpu: f32, mem_used: u64) {
         let sample = MetricSample {
             ts,
             cpu,
@@ -1125,12 +1125,12 @@ mod tests {
         let shop = project(&db, server_id, "shop", "/srv/shop").await;
         let blog = project(&db, server_id, "blog", "/srv/blog").await;
         // Postgres keeps microseconds.
-        let now = chrono::SubsecRound::trunc_subsecs(Utc::now(), 6);
+        let now = Timestamp::now().truncate(Duration::MICROSECOND);
         let report = |at, containers| UsageReport { at, containers };
         let traffic = Some(Traffic { rx: 100, tx: 50 });
         for minutes in [2, 1] {
-            let at = now - TimeDelta::minutes(minutes);
-            sample(&db, server_id, at - TimeDelta::seconds(5), 50.0, 8_000).await;
+            let at = now - Duration::minutes(minutes);
+            sample(&db, server_id, at - Duration::seconds(5), 50.0, 8_000).await;
             sample(&db, server_id, at, 50.0, 8_000).await;
             reported(
                 &state,
@@ -1149,7 +1149,7 @@ mod tests {
         }
         // The same report again changes nothing.
         let again = report(
-            now - TimeDelta::minutes(1),
+            now - Duration::minutes(1),
             vec![container("shop-web-1", Some("/srv/shop"), 99.0, traffic)],
         );
         reported(&state, server_id, again).await.unwrap();
@@ -1212,7 +1212,7 @@ mod tests {
             assert_eq!(point.cpu, vec![0.0, 30.0, 5.0, 15.0], "{point:?}");
             assert_eq!(point.memory, vec![0.0, 2_000.0, 1_000.0, 5_000.0]);
         }
-        assert_eq!(usage.current_at, Some(now - TimeDelta::minutes(1)));
+        assert_eq!(usage.current_at, Some(now - Duration::minutes(1)));
         let shop_now = usage.groups[1].current.clone().unwrap();
         assert_eq!((shop_now.cpu, shop_now.memory), (30.0, 2_000));
         assert_eq!((shop_now.net_rx, shop_now.net_tx), (100, 50));
@@ -1223,8 +1223,8 @@ mod tests {
         assert_eq!((system.net_rx, system.net_tx), (300, 400));
 
         assert_eq!(
-            usage.disk_checked_at.map(|t| t.timestamp()),
-            Some(now.timestamp())
+            usage.disk_checked_at.map(Timestamp::unix_seconds),
+            Some(now.unix_seconds())
         );
         let shop_disk = usage.groups[1].disk.unwrap();
         assert_eq!((shop_disk.total, shop_disk.folder), (1_700, Some(1_000)));

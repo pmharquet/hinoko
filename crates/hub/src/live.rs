@@ -149,9 +149,8 @@ mod tests {
         http::{Request, StatusCode, header},
         routing::get,
     };
-    use chrono::Utc;
     use futures_util::{SinkExt, StreamExt};
-    use hinoko_protocol::{MetricSample, Preferences};
+    use hinoko_protocol::{MetricSample, Preferences, Timestamp};
     use sqlx::{PgPool, postgres::PgPoolOptions};
     use tokio::net::TcpStream;
     use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, tungstenite::Message as Ws};
@@ -176,7 +175,7 @@ mod tests {
         LiveEvent::Metrics {
             server_id,
             sample: MetricSample {
-                ts: Utc::now(),
+                ts: Timestamp::now(),
                 cpu: 1.0,
                 mem_used: 1,
                 disk_used: 1,

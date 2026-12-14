@@ -28,8 +28,7 @@
 
 use std::{fmt::Write as _, net::IpAddr, path::Path, time::Duration};
 
-use chrono::{DateTime, Utc};
-use hinoko_protocol::{AgentMessage, AgentReply, BannedAddress, FirewallStatus};
+use hinoko_protocol::{AgentMessage, AgentReply, BannedAddress, FirewallStatus, Timestamp};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
@@ -127,7 +126,7 @@ impl Firewall {
         if bans.is_empty() && !file.exists() {
             return self.state();
         }
-        let rules = ruleset(bans, Utc::now());
+        let rules = ruleset(bans, Timestamp::now());
         if let Err(err) = write_rules(&dir, &file, &rules) {
             return failed(format!("{}: {err}", file.display()));
         }
@@ -308,14 +307,14 @@ fn group(ip: IpAddr) -> IpAddr {
 /// each address until its end, as of `now`: the table replaced whole, or
 /// deleted without bans. Those already ended, and anything but an address
 /// (the hub sends none), are left out.
-pub fn ruleset(bans: &[BannedAddress], now: DateTime<Utc>) -> String {
+pub fn ruleset(bans: &[BannedAddress], now: Timestamp) -> String {
     let mut v4 = Vec::new();
     let mut v6 = Vec::new();
     for ban in bans {
         let Ok(address) = ban.address.parse::<IpAddr>() else {
             continue;
         };
-        let left = (ban.until - now).num_seconds();
+        let left = (ban.until - now).whole_seconds();
         if left <= 0 {
             continue;
         }
@@ -354,16 +353,16 @@ pub fn ruleset(bans: &[BannedAddress], now: DateTime<Utc>) -> String {
 mod tests {
     use super::*;
 
-    fn ban(address: &str, minutes: i64, now: DateTime<Utc>) -> BannedAddress {
+    fn ban(address: &str, minutes: i64, now: Timestamp) -> BannedAddress {
         BannedAddress {
             address: address.into(),
-            until: now + chrono::Duration::minutes(minutes),
+            until: now + time::Duration::minutes(minutes),
         }
     }
 
     #[test]
     fn drops_banned_addresses_on_input_and_forward_until_their_end() {
-        let now: DateTime<Utc> = "2026-12-14T10:00:00Z".parse().unwrap();
+        let now: Timestamp = "2026-12-14T10:00:00Z".parse().unwrap();
         let rules = ruleset(
             &[
                 ban("203.0.113.7", 60, now),
@@ -403,7 +402,7 @@ mod tests {
 
     #[test]
     fn deletes_the_table_when_no_ban_is_left() {
-        let now: DateTime<Utc> = "2026-12-14T10:00:00Z".parse().unwrap();
+        let now: Timestamp = "2026-12-14T10:00:00Z".parse().unwrap();
         let only_delete = "table inet hinoko {}\ndelete table inet hinoko\n";
         assert_eq!(ruleset(&[], now), only_delete);
         // Ended, or not an address: nothing to drop.
@@ -419,7 +418,7 @@ mod tests {
 
     #[test]
     fn keeps_an_empty_set_for_the_family_without_bans() {
-        let now: DateTime<Utc> = "2026-12-14T10:00:00Z".parse().unwrap();
+        let now: Timestamp = "2026-12-14T10:00:00Z".parse().unwrap();
         let rules = ruleset(&[ban("::ffff:203.0.113.7", 1, now)], now);
         // An IPv4 address mapped in IPv6 is the IPv4 one.
         assert!(rules.contains("elements = { 203.0.113.7 timeout 60s }"));
@@ -431,7 +430,7 @@ mod tests {
 
     #[test]
     fn never_drops_the_hub_s_own_address() {
-        let now: DateTime<Utc> = "2026-12-14T10:00:00Z".parse().unwrap();
+        let now: Timestamp = "2026-12-14T10:00:00Z".parse().unwrap();
         let all = vec![
             ban("203.0.113.7", 60, now),
             ban("::ffff:198.51.100.5", 60, now),

@@ -21,11 +21,10 @@ use std::{
     time::Duration,
 };
 
-use chrono::Utc;
 use hinoko_protocol::{
     AgentError, AgentMessage, AgentReply, ContainerState, InstalledSoftware, ScanProject,
-    ScannedLocation, ScannerStatus, VulnFinding, VulnLocation, VulnSeverity, VulnerabilityScan,
-    paths,
+    ScannedLocation, ScannerStatus, Timestamp, VulnFinding, VulnLocation, VulnSeverity,
+    VulnerabilityScan, paths,
 };
 use serde::Deserialize;
 use tokio::{io::AsyncWrite, sync::Notify};
@@ -196,7 +195,7 @@ impl Scanner {
 
     /// Scans every location, one after the other.
     async fn scan(&self, container: &str, projects: &[ScanProject]) -> VulnerabilityScan {
-        let scanned_at = Utc::now();
+        let scanned_at = Timestamp::now();
         let mut version = None;
         let mut locations = Vec::new();
         let mut images_error = None;

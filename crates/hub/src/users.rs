@@ -17,8 +17,9 @@ use axum::{
     http::StatusCode,
     routing::{delete, get, put},
 };
-use chrono::{DateTime, Utc};
-use hinoko_protocol::{AccountRole, ActivityKind, Member, MemberAccess, MemberDeletion, NewMember};
+use hinoko_protocol::{
+    AccountRole, ActivityKind, Member, MemberAccess, MemberDeletion, NewMember, Timestamp,
+};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -91,8 +92,8 @@ async fn lock_as_admin(db: &mut PgConnection, caller: Uuid) -> Result<(), ApiErr
 struct Row {
     id: Uuid,
     username: String,
-    created_at: DateTime<Utc>,
-    last_active: Option<DateTime<Utc>>,
+    created_at: Timestamp,
+    last_active: Option<Timestamp>,
     two_factor: bool,
     role: String,
     projects: Vec<Uuid>,

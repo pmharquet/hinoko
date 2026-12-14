@@ -21,10 +21,11 @@ use axum::{
     response::Response,
     routing::{get, post},
 };
-use chrono::{DateTime, SecondsFormat, Utc};
 use hinoko_protocol::{
     ActivityKind, AgentError, AgentReply, AgentRequest, BackupDownload, BackupStatus, DownloadLink,
+    Timestamp,
 };
+use time::{format_description::BorrowedFormatItem, macros::format_description};
 use uuid::Uuid;
 
 use crate::{
@@ -37,6 +38,9 @@ use crate::{
 
 /// How long a download link stays valid.
 const LINK_LIFETIME: Duration = Duration::from_secs(60);
+/// When a backup was taken, at the start of its file's name, in UTC.
+const FILE_STAMP: &[BorrowedFormatItem<'_>] =
+    format_description!("[year][month][day]-[hour][minute][second]");
 /// Most links waiting to be followed.
 const MAX_LINKS: usize = 100;
 /// Bytes asked of the agent at once.
@@ -62,7 +66,7 @@ struct Ticket {
     filename: String,
     /// The project backed up; none for the hub's database.
     project_id: Option<Uuid>,
-    taken_at: DateTime<Utc>,
+    taken_at: Timestamp,
     expires: Instant,
 }
 
@@ -126,7 +130,7 @@ async fn project_link(
     let filename = format!(
         "hinoko-{}-{}.tar.gz",
         file_part(&project.name),
-        backup.started_at.format("%Y%m%d-%H%M%S")
+        backup.started_at.format(FILE_STAMP)
     );
     link(
         &state,
@@ -158,10 +162,7 @@ async fn hub_link(
     else {
         return Err(ApiError::code(StatusCode::CONFLICT, "backup_unavailable"));
     };
-    let filename = format!(
-        "hinoko-hub-{}.dump",
-        backup.started_at.format("%Y%m%d-%H%M%S")
-    );
+    let filename = format!("hinoko-hub-{}.dump", backup.started_at.format(FILE_STAMP));
     link(
         &state,
         Ticket {
@@ -208,7 +209,7 @@ async fn download(
         .user(user.id)
         .detail(
             "backup_at",
-            ticket.taken_at.to_rfc3339_opts(SecondsFormat::Secs, true),
+            ticket.taken_at.truncate(time::Duration::SECOND).to_string(),
         );
     let entry = match ticket.project_id {
         Some(project_id) => entry.project(project_id),
@@ -342,7 +343,7 @@ mod tests {
             archive: "/var/backups/hinoko/hub/a.dump".into(),
             filename: "hinoko-hub-20261214-030000.dump".into(),
             project_id: None,
-            taken_at: Utc::now(),
+            taken_at: Timestamp::now(),
             expires,
         }
     }

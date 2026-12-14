@@ -17,10 +17,9 @@ use std::{
 };
 
 use axum::{Json, Router, extract::State, routing::get};
-use chrono::{DateTime, SecondsFormat, Utc};
 use hinoko_protocol::{
     ActivityKind, Alert, AlertKind, AlertSeverity, AlertThresholds, BackupFrequency, DomainProblem,
-    DomainStatus, DomainSummary, LiveEvent, ServerSummary,
+    DomainStatus, DomainSummary, LiveEvent, ServerSummary, Timestamp,
 };
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
@@ -128,23 +127,23 @@ impl Condition {
 /// What the rules compare against.
 #[derive(Debug, Clone, Copy)]
 pub struct Inputs {
-    pub now: DateTime<Utc>,
+    pub now: Timestamp,
     /// When the hub started: a server has not been offline for longer than
     /// the hub has been up to see it.
-    pub started_at: DateTime<Utc>,
+    pub started_at: Timestamp,
     pub thresholds: AlertThresholds,
 }
 
 /// A time as alert details hold it: RFC 3339, UTC, to the second.
-pub(crate) fn timestamp(at: DateTime<Utc>) -> String {
-    at.to_rfc3339_opts(SecondsFormat::Secs, true)
+pub(crate) fn timestamp(at: Timestamp) -> String {
+    at.truncate(time::Duration::SECOND).to_string()
 }
 
 /// Servers whose agent has been disconnected for longer than the threshold.
 /// Until the hub has been up that long, an agent may just not have reconnected
 /// yet: an alert open before the restart stays, but none opens.
 fn servers_offline(servers: &[ServerSummary], inputs: &Inputs) -> Vec<Condition> {
-    let limit = chrono::Duration::minutes(i64::from(inputs.thresholds.offline_minutes));
+    let limit = time::Duration::minutes(i64::from(inputs.thresholds.offline_minutes));
     let seen_long_enough = inputs.now - inputs.started_at > limit;
     servers
         .iter()
@@ -311,12 +310,12 @@ async fn deployments_failed(db: &PgPool) -> sqlx::Result<Vec<Condition>> {
 /// Projects with a backup schedule and no backup succeeded for
 /// `LATE_INTERVALS` of its intervals, counted from the last success or, when
 /// later, from when the schedule was turned on.
-async fn backups_late(db: &PgPool, now: DateTime<Utc>) -> sqlx::Result<Vec<Condition>> {
+async fn backups_late(db: &PgPool, now: Timestamp) -> sqlx::Result<Vec<Condition>> {
     #[derive(FromRow)]
     struct Row {
         frequency: String,
-        on_since: Option<DateTime<Utc>>,
-        last_success: Option<DateTime<Utc>>,
+        on_since: Option<Timestamp>,
+        last_success: Option<Timestamp>,
         #[sqlx(flatten)]
         project: ProjectNames,
     }
@@ -339,8 +338,8 @@ async fn backups_late(db: &PgPool, now: DateTime<Utc>) -> sqlx::Result<Vec<Condi
             let frequency: BackupFrequency = crate::deployments::parse(&r.frequency)?;
             let interval = match frequency {
                 BackupFrequency::Off => return None,
-                BackupFrequency::Daily => chrono::Duration::days(1),
-                BackupFrequency::Weekly => chrono::Duration::days(7),
+                BackupFrequency::Daily => time::Duration::days(1),
+                BackupFrequency::Weekly => time::Duration::days(7),
             };
             let since = r.last_success.max(r.on_since)?;
             if now - since <= interval * LATE_INTERVALS {
@@ -387,7 +386,7 @@ async fn evaluate(state: &AppState, inputs: &Inputs) -> Vec<(AlertKind, Option<V
                 .zip(projects.as_ref())
                 .map(|(d, p)| rule(d, p))
         };
-    let since = inputs.now - chrono::Duration::minutes(ERROR_WINDOW_MINUTES);
+    let since = inputs.now - time::Duration::minutes(ERROR_WINDOW_MINUTES);
     let errors = logged(
         domain_history::errors_since(&state.db, since).await,
         "the domains' traffic",
@@ -457,7 +456,7 @@ async fn evaluate(state: &AppState, inputs: &Inputs) -> Vec<(AlertKind, Option<V
 
 /// Evaluates the rules every `EVALUATE_EVERY`, and opens or resolves alerts.
 pub async fn run(state: AppState) {
-    let started_at = Utc::now();
+    let started_at = Timestamp::now();
     let mut tick = tokio::time::interval(EVALUATE_EVERY);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
@@ -470,7 +469,7 @@ pub async fn run(state: AppState) {
             }
         };
         let inputs = Inputs {
-            now: Utc::now(),
+            now: Timestamp::now(),
             started_at,
             thresholds,
         };
@@ -630,7 +629,7 @@ fn journal_entry(alert: &Alert, kind: ActivityKind) -> Entry {
 }
 
 /// Deletes the alerts resolved before `before`, and what was sent about them.
-pub async fn prune(db: &PgPool, before: DateTime<Utc>) -> sqlx::Result<u64> {
+pub async fn prune(db: &PgPool, before: Timestamp) -> sqlx::Result<u64> {
     let done = sqlx::query("DELETE FROM alerts WHERE resolved_at < $1")
         .bind(before)
         .execute(db)
@@ -653,8 +652,8 @@ pub(crate) struct AlertRow {
     domain_id: Option<Uuid>,
     domain: Option<String>,
     details: sqlx::types::Json<BTreeMap<String, String>>,
-    opened_at: DateTime<Utc>,
-    resolved_at: Option<DateTime<Utc>>,
+    opened_at: Timestamp,
+    resolved_at: Option<Timestamp>,
 }
 
 impl AlertRow {
@@ -718,9 +717,9 @@ pub(crate) async fn get_alert(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Aler
 
 #[cfg(test)]
 mod tests {
-    use chrono::Duration as Span;
     use hinoko_protocol::{CertificateInfo, DomainCheck, MetricSample, OriginCheck};
     use serde_json::json;
+    use time::Duration as Span;
 
     use super::*;
     use crate::{
@@ -728,7 +727,7 @@ mod tests {
         secrets::{self, Column},
     };
 
-    fn at(text: &str) -> DateTime<Utc> {
+    fn at(text: &str) -> Timestamp {
         text.parse().unwrap()
     }
 
@@ -1261,7 +1260,7 @@ mod tests {
     #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn a_backup_schedule_is_late_after_two_intervals_without_success(db: PgPool) {
         let project_id = project(&db).await;
-        let now = Utc::now();
+        let now = Timestamp::now();
         sqlx::query(
             "INSERT INTO backup_schedules (project_id, frequency, at_minute, keep, on_since) \
              VALUES ($1, 'daily', 180, 7, $2)",
@@ -1328,7 +1327,7 @@ mod tests {
             .execute(&db)
             .await
             .unwrap();
-        let now = Utc::now();
+        let now = Timestamp::now();
         let found = evaluate(
             &state,
             &Inputs {
@@ -1366,7 +1365,10 @@ mod tests {
             .unwrap();
         let open = some_alert(AlertKind::DiskFull);
         crate::notify::tests::insert_alert(&db, &open).await;
-        assert_eq!(prune(&db, Utc::now() - Span::days(90)).await.unwrap(), 1);
+        assert_eq!(
+            prune(&db, Timestamp::now() - Span::days(90)).await.unwrap(),
+            1
+        );
         assert_eq!(rows(&db).await.len(), 1);
     }
 

@@ -29,10 +29,9 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     AccountRole, ActivityKind, AuthStatus, Credentials, DateFormat, Preferences, SetupInput,
-    ThrottledClient, TimeFormat, UserInfo,
+    ThrottledClient, TimeFormat, Timestamp, UserInfo,
 };
 use rand::RngCore;
 use sha2::{Digest, Sha256};
@@ -55,9 +54,9 @@ pub const COOKIE_NAME: &str = "hinoko_session";
 /// `Domain`, so a sibling subdomain cannot set one for the hub.
 pub const SECURE_COOKIE_NAME: &str = "__Host-hinoko_session";
 /// How long a session stays valid after login.
-const SESSION_TTL: chrono::Duration = chrono::Duration::days(30);
+const SESSION_TTL: time::Duration = time::Duration::days(30);
 /// A session's last-seen time is written at most this often.
-const LAST_SEEN_GRANULARITY: chrono::Duration = chrono::Duration::minutes(1);
+const LAST_SEEN_GRANULARITY: time::Duration = time::Duration::minutes(1);
 pub const MIN_PASSWORD_LEN: usize = 8;
 const MAX_FIELD_LEN: usize = 256;
 /// Wrong passwords allowed per user on sensitive account actions, per window.
@@ -76,7 +75,7 @@ const HASHING_WAIT: Duration = Duration::from_secs(2);
 pub(crate) const JOURNAL_USERNAME_LEN: usize = 64;
 pub(crate) const JOURNAL_USER_AGENT_LEN: usize = 200;
 /// How long the sign-in journal is kept.
-const JOURNAL_RETENTION: chrono::Duration = chrono::Duration::days(90);
+const JOURNAL_RETENTION: time::Duration = time::Duration::days(90);
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -336,7 +335,7 @@ pub async fn create_session_from(
     )
     .bind(hash_token(&token))
     .bind(user_id)
-    .bind(Utc::now() + SESSION_TTL)
+    .bind(Timestamp::now() + SESSION_TTL)
     .bind(device)
     .bind(
         client
@@ -352,7 +351,7 @@ pub async fn user_for_token(db: &PgPool, token: &str) -> Result<Option<CurrentUs
     #[derive(sqlx::FromRow)]
     struct Row {
         session_id: Uuid,
-        last_seen_at: DateTime<Utc>,
+        last_seen_at: Timestamp,
         user_id: Uuid,
         username: String,
         role: String,
@@ -371,7 +370,7 @@ pub async fn user_for_token(db: &PgPool, token: &str) -> Result<Option<CurrentUs
     let Some(row) = row else {
         return Ok(None);
     };
-    if Utc::now() - row.last_seen_at > LAST_SEEN_GRANULARITY {
+    if Timestamp::now() - row.last_seen_at > LAST_SEEN_GRANULARITY {
         sqlx::query("UPDATE sessions SET last_seen_at = now() WHERE id = $1")
             .bind(row.session_id)
             .execute(db)
@@ -389,7 +388,7 @@ pub async fn user_for_token(db: &PgPool, token: &str) -> Result<Option<CurrentUs
 /// Whether the session `id` still holds, and until when: a sign-out, a
 /// revocation, the account's removal or its expiry ends it.
 pub async fn session_standing(db: &PgPool, id: Uuid) -> Result<Standing, sqlx::Error> {
-    let until: Option<DateTime<Utc>> =
+    let until: Option<Timestamp> =
         sqlx::query_scalar("SELECT expires_at FROM sessions WHERE id = $1 AND expires_at > now()")
             .bind(id)
             .fetch_optional(db)
@@ -409,7 +408,7 @@ pub async fn session_ended(state: &AppState, id: Uuid) {
 }
 
 /// Deletes the expired sessions, and tells the apps signed in from them.
-pub async fn prune_sessions(state: &AppState, now: DateTime<Utc>) -> Result<u64, sqlx::Error> {
+pub async fn prune_sessions(state: &AppState, now: Timestamp) -> Result<u64, sqlx::Error> {
     let mut tx = state.db.begin().await?;
     let apps = logout::collect(&mut *tx, &Ended::Expired(now)).await?;
     let pruned = sqlx::query("DELETE FROM sessions WHERE expires_at <= $1")
@@ -455,7 +454,7 @@ pub(crate) fn truncate(text: &str, max_chars: usize) -> String {
     text.chars().take(max_chars).collect()
 }
 
-pub async fn prune_sign_ins(db: &PgPool, now: DateTime<Utc>) -> Result<u64, sqlx::Error> {
+pub async fn prune_sign_ins(db: &PgPool, now: Timestamp) -> Result<u64, sqlx::Error> {
     Ok(sqlx::query("DELETE FROM sign_in_attempts WHERE at <= $1")
         .bind(now - JOURNAL_RETENTION)
         .execute(db)
@@ -1112,7 +1111,7 @@ pub(crate) fn signed_in(state: &AppState, token: &str, user: UserInfo) -> Respon
     (
         [(
             header::SET_COOKIE,
-            session_cookie(token, state.secure_cookie, SESSION_TTL.num_seconds()),
+            session_cookie(token, state.secure_cookie, SESSION_TTL.whole_seconds()),
         )],
         Json(user),
     )

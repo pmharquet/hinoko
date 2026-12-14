@@ -5,10 +5,12 @@
 //! exploited vulnerabilities (CISA KEV), the EPSS scores and the end of life
 //! of the software found (`VulnerabilityOverview`).
 
-use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
+use time::Date;
 use ts_rs::TS;
 use uuid::Uuid;
+
+use crate::Timestamp;
 
 /// How severe a vulnerability is, as the scanner rates it; ordered from the
 /// least severe.
@@ -119,7 +121,7 @@ pub struct ScannedLocation {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VulnerabilityScan {
     /// When the scan started.
-    pub scanned_at: DateTime<Utc>,
+    pub scanned_at: Timestamp,
     /// The scanner's version.
     pub scanner_version: Option<String>,
     pub locations: Vec<ScannedLocation>,
@@ -168,7 +170,7 @@ pub struct ServerVulnerabilities {
     /// What its agent says of its scanner; none while it is offline.
     pub scanner: Option<ScannerStatus>,
     /// When its last scan started; none before the first.
-    pub scanned_at: Option<DateTime<Utc>>,
+    pub scanned_at: Option<Timestamp>,
     pub scanner_version: Option<String>,
     pub locations: Vec<LocationVulnerabilities>,
 }
@@ -201,7 +203,9 @@ pub struct EndOfLife {
     /// The release cycle it belongs to (`8.1`), when known.
     pub cycle: Option<String>,
     /// When its support ended, when known.
-    pub ended_on: Option<NaiveDate>,
+    #[serde(default, with = "crate::iso_date::option")]
+    #[ts(as = "Option<String>")]
+    pub ended_on: Option<Date>,
 }
 
 /// A vulnerable package, with what the hub knows of the vulnerability.
@@ -216,7 +220,9 @@ pub struct Vulnerability {
     pub title: Option<String>,
     pub file: Option<String>,
     /// In CISA's catalog of vulnerabilities exploited in the wild: since when.
-    pub exploited_since: Option<NaiveDate>,
+    #[serde(default, with = "crate::iso_date::option")]
+    #[ts(as = "Option<String>")]
+    pub exploited_since: Option<Date>,
     /// EPSS: the probability of an exploitation within 30 days, 0 to 1.
     pub epss: Option<f32>,
 }
@@ -256,7 +262,7 @@ impl VulnFeed {
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct VulnFeedStatus {
     pub feed: VulnFeed,
-    pub refreshed_at: Option<DateTime<Utc>>,
+    pub refreshed_at: Option<Timestamp>,
     pub error: Option<String>,
 }
 

@@ -54,12 +54,11 @@ use axum::{
     extract::{Path, State},
     routing::{get, put},
 };
-use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     ActivityKind, AgentReply, AgentRequest, BannedAddress, DomainContainer, DomainOverlap,
     DomainProblem, DomainRedirect, LiveEvent, OverlapKind, PortHolder, ProxyAccessLogSetting,
     ProxyConfig, ProxyDomain, ProxyError, ProxyOverview, ProxyPublication, ProxyRoute,
-    ProxySetting, ProxyState, ProxyStatus, ProxyTunnel, RouteContainer, RouteGate,
+    ProxySetting, ProxyState, ProxyStatus, ProxyTunnel, RouteContainer, RouteGate, Timestamp,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -593,7 +592,7 @@ struct Runtime {
     seq: u64,
     /// Since when the agent cannot read the proxy's counters, while so
     /// (`AgentMessage::ProxyCounting`).
-    traffic_stopped: Option<DateTime<Utc>>,
+    traffic_stopped: Option<Timestamp>,
 }
 
 impl Proxies {
@@ -647,13 +646,13 @@ impl Proxies {
 
     /// Since when the connected agent of the server cannot read its proxy's
     /// counters, while so.
-    pub fn traffic_stopped(&self, server_id: Uuid) -> Option<DateTime<Utc>> {
+    pub fn traffic_stopped(&self, server_id: Uuid) -> Option<Timestamp> {
         let servers = self.servers.lock().expect("proxies lock poisoned");
         servers.get(&server_id).and_then(|r| r.traffic_stopped)
     }
 
     /// The agent said whether it can read its proxy's counters.
-    pub fn counting(&self, server_id: Uuid, stopped_since: Option<DateTime<Utc>>) {
+    pub fn counting(&self, server_id: Uuid, stopped_since: Option<Timestamp>) {
         self.with(server_id, |r| r.traffic_stopped = stopped_since);
     }
 
@@ -1486,7 +1485,7 @@ mod tests {
         let proxies = Proxies::default();
         let id = Uuid::new_v4();
         assert_eq!(proxies.traffic_stopped(id), None);
-        let since: DateTime<Utc> = "2026-12-14T10:00:02Z".parse().unwrap();
+        let since: Timestamp = "2026-12-14T10:00:02Z".parse().unwrap();
         proxies.counting(id, Some(since));
         assert_eq!(proxies.traffic_stopped(id), Some(since));
         proxies.counting(id, None);

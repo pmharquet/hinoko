@@ -27,12 +27,11 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post, put},
 };
-use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     ActivityKind, DomainCheck, DomainContainer, DomainHeaders, DomainLimits, DomainOverlap,
     DomainPort, DomainProblem, DomainRedirect, DomainRefusal, DomainRefusalReason, DomainStatus,
     DomainSummary, DomainsRefused, HubMessage, LiveEvent, NewDomains, OverlapKind, PortCheck,
-    ProxyDomain, ProxyPublication, ResponseHeader, ServerNetwork, is_container_name,
+    ProxyDomain, ProxyPublication, ResponseHeader, ServerNetwork, Timestamp, is_container_name,
 };
 use sqlx::{FromRow, PgPool};
 use tokio::sync::Semaphore;
@@ -800,7 +799,7 @@ struct DomainRow {
     redirect_to: Option<String>,
     redirect_permanent: bool,
     redirect_keep_path: bool,
-    created_at: DateTime<Utc>,
+    created_at: Timestamp,
     last_check: Option<String>,
     /// Whether the server runs hinoko's reverse proxy.
     proxy_enabled: bool,
@@ -831,7 +830,7 @@ impl DomainRow {
         }
     }
 
-    fn into_summary(self, now: DateTime<Utc>, overlaps: Vec<DomainOverlap>) -> DomainSummary {
+    fn into_summary(self, now: Timestamp, overlaps: Vec<DomainOverlap>) -> DomainSummary {
         let lead = self.endpoint().lead();
         let (port, container, redirect) = (
             lead.port(),
@@ -889,7 +888,7 @@ pub(crate) async fn list_with_servers(db: &PgPool) -> sqlx::Result<Vec<(Uuid, Do
         .fetch_all(db)
         .await?;
     let mut overlaps = overlaps(&rows.iter().map(DomainRow::endpoint).collect::<Vec<_>>());
-    let now = Utc::now();
+    let now = Timestamp::now();
     Ok(rows
         .into_iter()
         .map(|r| {
@@ -953,7 +952,7 @@ pub(crate) async fn get_domain(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Dom
     let found = overlaps(&endpoints(db).await?)
         .remove(&id)
         .unwrap_or_default();
-    Ok(Some(row.into_summary(Utc::now(), found)))
+    Ok(Some(row.into_summary(Timestamp::now(), found)))
 }
 
 async fn endpoints(db: &PgPool) -> sqlx::Result<Vec<Endpoint>> {
@@ -2248,7 +2247,7 @@ mod tests {
 
     fn check() -> DomainCheck {
         DomainCheck {
-            checked_at: Utc::now(),
+            checked_at: Timestamp::now(),
             probe: None,
             addresses: vec!["203.0.113.5".into()],
             points_to_server: Some(true),
@@ -2632,7 +2631,7 @@ mod tests {
             compose_service: Some("hub".into()),
             working_dir: Some("/srv/hinoko".into()),
             restart_count: 0,
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
             started_at: None,
             finished_at: None,
         };
@@ -2808,7 +2807,7 @@ mod tests {
             primary: true,
             port: None,
             container: None,
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
             status,
             problems,
             check: None,

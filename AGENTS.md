@@ -84,7 +84,7 @@ The agent maintains this list itself; it does not wait to be asked.
 
 ### Data
 
-- Store and send every timestamp in UTC (`TIMESTAMPTZ`, `DateTime<Utc>`, RFC 3339 with `Z`); convert to the user's time zone only when displaying, through `useFormat`. Why: the user asked for UTC everywhere so offsets stay simple; time zone and formats are display preferences on the account.
+- Store and send every timestamp in UTC (`TIMESTAMPTZ`, `hinoko_protocol::Timestamp`, RFC 3339 with `Z`); convert to the user's time zone only when displaying, through `useFormat`. Why: the user asked for UTC everywhere so offsets stay simple; time zone and formats are display preferences on the account.
 - Never let a check that failed or could not tell resolve an alert: keep the last known result, or emit a keep-only condition (`opens: false`). Why: a failed Trivy run stored a location with no findings, so its vulnerability alerts resolved and reopened the next night, with notifications each time. (#165)
 - Keep every message an agent sends to the hub under the hub's 16 MiB WebSocket frame (the agent sends each message in one frame): bound or split whatever grows with the server. Why: the scan of a server with many old images could pass it, and the hub dropped the connection and the scan. (#165)
 
