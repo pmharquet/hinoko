@@ -3,8 +3,9 @@
 //! Protocol: the agent authenticates with `Authorization: Bearer <token>`, its
 //! own per-server token (see `tokens`), then sends one `hello` message, then a
 //! `metrics` message per sample, a `projects` message per scan of the projects
-//! it watches, the lines of the container logs it follows, what changed among
-//! its containers, and a `reply` to each of the hub's requests (`HubMessage`).
+//! it watches, its server's security checklist, the lines of the container
+//! logs it follows, what changed among its containers, and a `reply` to each
+//! of the hub's requests (`HubMessage`).
 //! The sign-in gate of its proxy asks questions of its own (`gate`), answered
 //! as they come.
 
@@ -24,7 +25,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::{
-    activity, backups, containers, db, deployments, gate, projects, proxy,
+    activity, backups, containers, db, deployments, gate, projects, proxy, security_checks,
     state::{AgentLink, AppState},
     terminal::FromAgent,
     tokens::{self, Grant},
@@ -126,6 +127,11 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
                 projects::apply_reports(&state, server_id, projects).await;
             }
             Ok(AgentMessage::Network(facts)) => state.set_network(server_id, facts),
+            Ok(AgentMessage::Security(report)) => {
+                if let Err(err) = security_checks::reported(&state, server_id, report).await {
+                    tracing::warn!(%err, "cannot store the security checklist");
+                }
+            }
             Ok(AgentMessage::DeployLog { deployment, text }) => {
                 deployments::append(&state, server_id, deployment, &text).await;
             }
@@ -233,6 +239,7 @@ async fn wait_hello(
                 local,
                 containers: hello.containers,
                 access_log: hello.access_log,
+                security: hello.security,
             };
             Ok((server_id, install_dir, compose_project, can))
         }

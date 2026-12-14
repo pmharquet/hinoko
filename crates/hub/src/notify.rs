@@ -23,7 +23,7 @@ use axum::{
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     Alert, AlertKind, AlertSeverity, ChannelKind, NewNotificationChannel, NotificationChannel,
-    NotificationChannelUpdate,
+    NotificationChannelUpdate, SecurityCheckId,
 };
 use serde_json::json;
 use sqlx::{FromRow, PgExecutor, PgPool};
@@ -459,6 +459,13 @@ pub fn summary(alert: &Alert) -> String {
             Some(date) => format!("No backup of {project} succeeded since {date}"),
             None => format!("No backup of {project} succeeded yet"),
         },
+        AlertKind::SecurityCheckFailed => crate::security_checks::failure_summary(
+            alert
+                .details
+                .get("check")
+                .and_then(|c| SecurityCheckId::parse(c)),
+            server,
+        ),
     }
 }
 

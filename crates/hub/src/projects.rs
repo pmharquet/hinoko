@@ -1066,6 +1066,7 @@ pub(crate) mod tests {
             folders: false,
             access_log: false,
             headers: false,
+            security: false,
         };
         crate::db::upsert_server(db, "web", &hello).await.unwrap()
     }

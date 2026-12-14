@@ -430,6 +430,7 @@ mod tests {
             folders: false,
             access_log: false,
             headers: false,
+            security: false,
         };
         let id = db::upsert_server(&db, "web", &hello).await.unwrap();
         assert!(list_pending(&db).await.unwrap().is_empty());

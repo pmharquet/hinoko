@@ -433,6 +433,8 @@ pub struct Capabilities {
     pub containers: bool,
     /// The access log (`AgentHello::access_log`).
     pub access_log: bool,
+    /// The security checklist (`AgentHello::security`).
+    pub security: bool,
 }
 
 #[derive(Debug, Default)]
