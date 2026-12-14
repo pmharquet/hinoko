@@ -275,9 +275,93 @@ impl Runner {
 
 /// The server's root, seen from the agent, when git runs there: in a chroot,
 /// with the server's own git.
+/// A git older than [`MIN_GIT`] is not used: the agent's own git runs instead.
 fn server_git(fs: &HostFs) -> Option<&Path> {
     let root = fs.root();
-    (deploy::use_chroot(root) && has_git(root)).then_some(root)
+    (deploy::use_chroot(root) && has_git(root) && recent_git(root)).then_some(root)
+}
+
+/// The oldest server git hinoko runs: 2.15 added `--no-optional-locks`, which
+/// every command passes, and older git rejects it before running anything.
+const MIN_GIT: (u32, u32) = (2, 15);
+
+/// Whether the git of the server at `root` is new enough, see [`MIN_GIT`].
+/// Its version is read once per root, in the chroot; a git whose version
+/// cannot be read is kept, as before. Logs once when the git is too old.
+fn recent_git(root: &Path) -> bool {
+    static CACHE: std::sync::Mutex<Vec<(PathBuf, bool)>> = std::sync::Mutex::new(Vec::new());
+    let mut cache = CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some((_, recent)) = cache.iter().find(|(known, _)| known == root) {
+        return *recent;
+    }
+    let version = probe_git_version(root);
+    let recent = version_is_recent(version);
+    if let Some((major, minor)) = version.filter(|_| !recent) {
+        tracing::warn!(
+            "the server's git is {major}.{minor}, older than {}.{}: using the agent's own git \
+             until the agent restarts, so the owner's SSH keys do not apply",
+            MIN_GIT.0,
+            MIN_GIT.1
+        );
+    }
+    cache.push((root.to_owned(), recent));
+    recent
+}
+
+/// How long `git version` may take before its version counts as unknown.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Whether a server git of this version (`None` when unknown, which keeps the
+/// server's git) is new enough, see [`MIN_GIT`].
+fn version_is_recent(version: Option<(u32, u32)>) -> bool {
+    version.is_none_or(|version| version >= MIN_GIT)
+}
+
+/// The version of the git of the server at `root`, read in the chroot. `None`
+/// when it fails or takes longer than [`PROBE_TIMEOUT`] (the probe is killed).
+fn probe_git_version(root: &Path) -> Option<(u32, u32)> {
+    let mut child = std::process::Command::new("chroot")
+        .arg(root)
+        .args(["git", "version"])
+        .env_clear()
+        .env("PATH", deploy::PATH)
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let deadline = std::time::Instant::now() + PROBE_TIMEOUT;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    let mut output = String::new();
+    std::io::Read::read_to_string(&mut child.stdout.take()?, &mut output).ok()?;
+    status.success().then(|| parse_git_version(&output))?
+}
+
+/// The major and minor version in the output of `git version`
+/// (`git version 2.34.1`, `git version 2.39.3 (Apple Git-146)`).
+fn parse_git_version(output: &str) -> Option<(u32, u32)> {
+    let mut numbers = output
+        .trim()
+        .strip_prefix("git version ")?
+        .split(|c: char| !c.is_ascii_digit() && c != '.')
+        .next()?
+        .split('.');
+    Some((numbers.next()?.parse().ok()?, numbers.next()?.parse().ok()?))
 }
 
 /// The `/etc/passwd` of the system whose root is at `system`.
@@ -1206,7 +1290,6 @@ pub async fn clone(fs: &HostFs, url: &str, target: &Path) -> Result<RepoInfo, Fa
 
 /// Whether `git log` failed for want of `--decorate-refs`, from its stderr:
 /// git 2.15 does not know it ("unrecognized argument: --decorate-refs=…").
-/// Older git knows no `--no-optional-locks`, which every command passes.
 fn lacks_decorate_refs(stderr: &[u8]) -> bool {
     String::from_utf8_lossy(stderr).contains("unrecognized argument: --decorate-refs")
 }
@@ -2028,6 +2111,28 @@ mod tests {
         std::fs::write(root.join("usr/bin/git"), "").unwrap();
         assert!(has_git(&root));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn reads_the_git_version() {
+        assert_eq!(parse_git_version("git version 2.34.1\n"), Some((2, 34)));
+        assert_eq!(parse_git_version("git version 1.8.3.1"), Some((1, 8)));
+        assert_eq!(
+            parse_git_version("git version 2.39.3 (Apple Git-146)"),
+            Some((2, 39))
+        );
+        assert_eq!(parse_git_version("git version 2.15.0"), Some(MIN_GIT));
+        assert_eq!(parse_git_version("not git"), None);
+        assert_eq!(parse_git_version(""), None);
+    }
+
+    #[test]
+    fn keeps_a_git_of_2_15_or_newer_or_unknown() {
+        assert!(!version_is_recent(Some((2, 14))));
+        assert!(!version_is_recent(Some((1, 8))));
+        assert!(version_is_recent(Some((2, 15))));
+        assert!(version_is_recent(Some((3, 0))));
+        assert!(version_is_recent(None));
     }
 
     #[cfg(unix)]
