@@ -351,7 +351,7 @@ Images of 0.3.0 and earlier releases are not signed.
 
 For a fork or a branch, build the images instead of pulling the release's.
 
-1. List the compose files in `.env`, with `docker-compose.build.yml` last. Every `docker compose` command then uses them, hinoko's own update included.
+1. List the compose files in `.env`, with `docker-compose.build.yml` last, or just before an [override file](configuration.md#in-an-override-file). Every `docker compose` command then uses them, hinoko's own update included.
 
    ```
    COMPOSE_FILE=docker-compose.yml:docker-compose.build.yml
@@ -385,7 +385,7 @@ Everything the hub knows lives in Postgres: the accounts with their two-factor s
 The **Hub database** section at the top of the **Backups** page backs it up now, or every day or every week. It keeps the number of backups you choose.
 
 - The hub's own agent, the `agent` service of the same Compose project, runs `pg_dump` inside the `db` container. Its version always matches the server's.
-- It writes the dump to `/var/backups/hinoko/hub/` on the hub's machine, readable by root only. `HINOKO_BACKUP_DIR` on the agent sets another folder.
+- It writes the dump to `/var/backups/hinoko/hub/` on the hub's machine, readable by root only. `HINOKO_BACKUP_DIR` on the agent sets another folder. Set it in an [override file](configuration.md#in-an-override-file).
 - It checks the dump with `pg_restore --list` before keeping it. A dump that fails, or that `pg_restore` can't read, is deleted and never replaces a good one.
 - It needs the hub's own agent connected and up to date, and the database served by the `db` service of hinoko's Compose project, as in [Install](#install).
 - A backup due while the agent is offline runs once it is back.
@@ -642,7 +642,7 @@ An agent of 0.3.0 or older ran git as root. [Permission denied from git](#permis
 
 The **hinoko** project is there from the start. It is the folder hinoko runs from, and it follows stable releases, `v*`.
 
-- The agent of the hinoko machine finds the folder. It is the Compose project of the agent's own container, read through the Docker socket of the mounted root. Set `HINOKO_INSTALL_DIR` on the agent to name it yourself.
+- The agent of the hinoko machine finds the folder. It is the Compose project of the agent's own container, read through the Docker socket of the mounted root. Set `HINOKO_INSTALL_DIR` on the agent, in an [override file](configuration.md#in-an-override-file), to name it yourself.
 - The project can be renamed or switched to a branch, not removed.
 - If hinoko moves to another folder, the new one takes its place, and the old one becomes an ordinary project.
 - Only the agent of this hub's own install counts. It writes a random key to the `local` volume it shares with the hub, at `HINOKO_LOCAL_KEY_FILE`, and sends it when it connects.
@@ -710,7 +710,7 @@ The **Backups** section of a project's page, and the **Backups** page for every 
 
 What a backup is:
 
-- A `.tar.gz` archive, written by the server's agent to `/var/backups/hinoko/<project id>/` on that server. `HINOKO_BACKUP_DIR` on the agent sets another folder, outside every project.
+- A `.tar.gz` archive, written by the server's agent to `/var/backups/hinoko/<project id>/` on that server. `HINOKO_BACKUP_DIR` on the agent sets another folder, outside every project. See [Change a setting](configuration.md#change-a-setting).
 - It is written to a temporary file, then renamed once complete.
 - It is readable by root only. It holds the project's files, `.env` included, so treat it as a secret.
 - Inside are a `hinoko-backup.json` manifest, the folder under `folder/` and each volume under `volumes/<name>/`.
@@ -757,7 +757,7 @@ A server's page lists its containers, stopped ones included, with their state, i
 
 A project's page lists the containers Docker Compose started from its folder, whose `com.docker.compose.project.working_dir` label is the project's path. It restarts them all at once. The command palette's **Restart a container** does the same.
 
-- The agent reaches the server's Docker through the socket of the mounted root, `/var/run/docker.sock`, so `-v /:/host` is all it needs. `HINOKO_DOCKER_SOCKET` names another socket.
+- The agent reaches the server's Docker through the socket of the mounted root, `/var/run/docker.sock`, so `-v /:/host` is all it needs. `HINOKO_DOCKER_SOCKET` names another socket. See [Change a setting](configuration.md#change-a-setting).
 - A container that starts, stops, crashes or changes health shows on these pages within a second or two. The agent follows Docker's events. When it can't follow them, or runs an older version, the pages ask for the list every 10 seconds instead.
 - While a list shows running containers, it shows the CPU and memory each one uses, measured every 5 seconds. The agent measures only while a page shows them.
 - CPU counts in percent of one core, like `docker stats`. 200 % means two busy cores.
@@ -910,7 +910,7 @@ caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b
 ```
 
 - It is pulled the first time.
-- `HINOKO_PROXY_IMAGE` on the agent names another one: a mirror, a newer version, a plain `name:tag` or a reference with a digest. It is used when the container is next recreated.
+- `HINOKO_PROXY_IMAGE` on the agent names another one: a mirror, a newer version, a plain `name:tag` or a reference with a digest. It is used when the container is next recreated. See [Change a setting](configuration.md#change-a-setting).
 
 A newer agent recreates a `hinoko-proxy` once, the first time it applies a configuration, when the container:
 
@@ -1398,7 +1398,7 @@ Each agent gets the whole list when it connects and on every change.
 The firewall:
 
 - The agent changes the firewall through a short-lived container, `hinoko-firewall`. It starts from the agent's own image, on the server's network, with `NET_ADMIN` as its only capability.
-- `HINOKO_FIREWALL=false` leaves the firewall alone. The proxy then refuses banned addresses on its own, and the server's firewall shows as off. Set after bans were applied, it deletes the agent's table once.
+- `HINOKO_FIREWALL=false` leaves the firewall alone. The proxy then refuses banned addresses on its own, and the server's firewall shows as off. Set after bans were applied, it deletes the agent's table once. See [Change a setting](configuration.md#change-a-setting).
 - **Server firewalls** shows the state of each server.
 - An agent older than the hub applies no ban until it is updated.
 
@@ -1483,7 +1483,7 @@ Once a server has sent a scan, the hub downloads these every day. It downloads t
 | FIRST's [EPSS](https://www.first.org/epss/) scores | The probability that a vulnerability is exploited within 30 days. | `HINOKO_EPSS_URL` |
 | [endoflife.date](https://endoflife.date) | The release cycles of the distributions, runtimes and servers the scanner recognizes. | `HINOKO_EOL_URL` |
 
-A failed download keeps the previous one, and the hub tries again an hour later. [Configuration](configuration.md) describes the mirror settings.
+A failed download keeps the previous one, and the hub tries again an hour later. Set a mirror on the hub in an [override file](configuration.md#in-an-override-file).
 
 ### Reading the results
 
@@ -1623,7 +1623,7 @@ docker logs hinoko-agent
 
 ### An agent logs "refusing the clear-text connection"
 
-Its `HINOKO_HUB_URL` is a `ws://` address that is not on a private network or the VPN. Serve the hub over HTTPS and use a `wss://` URL. `HINOKO_ALLOW_INSECURE_HUB=true` accepts the risk instead.
+Its `HINOKO_HUB_URL` is a `ws://` address that is not on a private network or the VPN. Serve the hub over HTTPS and use a `wss://` URL. `-e HINOKO_ALLOW_INSECURE_HUB=true` on its `docker run` accepts the risk instead.
 
 ### "The agent isn't allowed to read this folder", or no folders in the file browser
 
@@ -1635,7 +1635,7 @@ The agent cannot reach the Docker socket.
 
 1. Check that Docker runs on the server.
 2. Check that the agent has the server's root, `-v /:/host -e HINOKO_HOST_ROOT=/host`.
-3. Otherwise set `HINOKO_DOCKER_SOCKET` to the socket's path inside the agent's container.
+3. Otherwise set `HINOKO_DOCKER_SOCKET` to the socket's path inside the agent's container. See [Change a setting](configuration.md#change-a-setting).
 
 ### The reverse proxy does not start
 
