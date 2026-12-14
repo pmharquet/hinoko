@@ -614,13 +614,14 @@ async fn token(
 struct Session {
     user_id: Uuid,
     username: String,
+    email: Option<String>,
     created_at: DateTime<Utc>,
     expires_at: DateTime<Utc>,
 }
 
 async fn live_session(db: &sqlx::PgPool, id: Uuid) -> sqlx::Result<Option<Session>> {
     sqlx::query_as(
-        "SELECT s.user_id, u.username, s.created_at, s.expires_at \
+        "SELECT s.user_id, u.username, u.email, s.created_at, s.expires_at \
          FROM sessions s JOIN users u ON u.id = s.user_id \
          WHERE s.id = $1 AND s.expires_at > now()",
     )
@@ -935,15 +936,11 @@ async fn issue(
     if let Some(nonce) = issue.nonce {
         claims["nonce"] = json!(nonce);
     }
-    let email: Option<String> = sqlx::query_scalar("SELECT email FROM users WHERE id = $1")
-        .bind(issue.session.user_id)
-        .fetch_one(&mut **tx)
-        .await?;
     add_profile(
         &mut claims,
         issue.scope,
         &issue.session.username,
-        email.as_deref(),
+        issue.session.email.as_deref(),
     );
     let id_token = issue.key.sign(&claims)?;
 
