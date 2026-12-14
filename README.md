@@ -66,7 +66,7 @@ The hub only listens on this machine, on `127.0.0.1:8080`. On a remote server, o
 - Only the operator can create the first account. It needs a one-time setup token from the hub's logs, and the hub's port is published on `127.0.0.1` only. With `HINOKO_PUBLIC_URL` set, the hub closes requests for any other host without an answer.
 - Failed sign-ins are limited per address: 10 in 15 minutes. Expose the hub behind a reverse proxy with HTTPS, or only through the [VPN](docs/vpn.md).
 - Each agent authenticates with its own token, revocable at any time.
-- Postgres holds every secret the hub needs: two-factor secrets, the keys that sign ID tokens, the WireGuard private key and the tunnel's certificate authority. Treat backups as secrets.
+- The hub's secrets in Postgres are encrypted with a key kept outside the database. They are the two-factor secrets, the keys that sign ID tokens, the WireGuard private key and the tunnel's certificate authority. [Back up the key](docs/production.md#back-up-and-restore) apart from the database dumps.
 
 ## License
 
