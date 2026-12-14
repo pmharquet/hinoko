@@ -118,12 +118,15 @@
     "setupTitle": "创建管理员账号",
     "signInTitle": "登录",
     "setupHint": "首次使用：请设置登录凭据。",
+    "setupToken": "初始化令牌",
+    "setupTokenHint": "Hub 启动时会将其输出到日志：<code>docker compose logs hub</code>",
     "username": "用户名",
     "password": "密码",
     "confirm": "确认密码",
     "minLength_other": "至少 {{count}} 个字符。",
     "mismatch": "两次输入的密码不一致。",
     "setupFailed": "无法创建账号（{{message}}）。",
+    "wrongSetupToken": "初始化令牌不正确。请从 Hub 最新的日志中复制。每次重启都会生成新的令牌。",
     "signInFailed": "用户名或密码错误（{{message}}）。",
     "tooManyAttempts": "失败次数过多，请几分钟后再试。",
     "create": "创建账号",
@@ -693,6 +696,7 @@
     "logUnavailable": "无法读取输出。",
     "waiting": "正在等待输出…",
     "emptyLog": "没有输出。",
+    "truncated": "输出在 {{size}} 处截断，其余部分未保留。",
     "confirmTitle": "部署 {{name}}？",
     "confirmBody": "以下命令将以 root 身份在 <b>{{server}}</b> 的 <code>{{path}}</code> 中执行：",
     "status": {
@@ -752,7 +756,7 @@
       },
       "cookie": {
         "title": "安全会话 Cookie",
-        "body": "会话 Cookie 仅通过 HTTPS 发送（HINOKO_SECURE_COOKIE）。中心启用 HTTPS 后请立即开启。"
+        "body": "会话 Cookie 仅通过 HTTPS 发送。HINOKO_PUBLIC_URL 为 https 时自动开启。"
       },
       "proxy": {
         "title": "受信任的反向代理",
