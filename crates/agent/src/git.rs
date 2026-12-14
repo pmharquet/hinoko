@@ -494,9 +494,9 @@ impl<'a> Repo<'a> {
         checked(done).ok()
     }
 
-    /// The `git log` of [`Repo::decorated_log`]. `only_tags` leaves branches
-    /// out of the decorations, whatever `log.excludeDecoration` says; it needs
-    /// git 2.16 or later.
+    /// The `git log` of [`Repo::decorated_log`]. With `only_tags`, tags alone
+    /// decorate the commits, even those `log.excludeDecoration` leaves out.
+    /// It needs git 2.16 or later.
     fn log(&self, all_tags: bool, only_tags: bool) -> Command {
         let mut cmd = self.git.command(Some(self.dir));
         // `--decorate=short`: `v1.0` rather than `refs/tags/v1.0`, even
