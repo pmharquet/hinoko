@@ -142,14 +142,24 @@ pub async fn refresh_due(state: &AppState, sources: &Sources) {
                 return;
             }
         }
-        let result = refresh(&state.db, sources, feed).await;
-        match &result {
-            Ok(count) => {
-                tracing::info!(feed = feed.as_str(), count, "vulnerability feed downloaded")
+        let (refreshed, error) = match refresh(&state.db, sources, feed).await {
+            Ok(done) => {
+                tracing::info!(
+                    feed = feed.as_str(),
+                    count = done.count,
+                    "vulnerability feed downloaded"
+                );
+                if let Some(failed) = &done.failed {
+                    tracing::warn!(feed = feed.as_str(), "vulnerability feed: {failed}");
+                }
+                (true, done.failed)
             }
-            Err(err) => tracing::warn!(feed = feed.as_str(), "vulnerability feed: {err:#}"),
-        }
-        if let Err(err) = record(&state.db, feed, result.map(drop)).await {
+            Err(err) => {
+                tracing::warn!(feed = feed.as_str(), "vulnerability feed: {err:#}");
+                (false, Some(format!("{err:#}")))
+            }
+        };
+        if let Err(err) = record(&state.db, feed, refreshed, error.as_deref()).await {
             tracing::warn!(%err, "vulnerability feeds: cannot keep their state");
         }
         state.publish(LiveEvent::VulnerabilitiesChanged);
@@ -180,21 +190,24 @@ async fn due(db: &PgPool, feed: VulnFeed, now: DateTime<Utc>) -> sqlx::Result<bo
     })
 }
 
-async fn record(db: &PgPool, feed: VulnFeed, result: anyhow::Result<()>) -> sqlx::Result<()> {
-    let error = result.err().map(|err| {
-        format!("{err:#}")
-            .chars()
-            .take(MAX_ERROR)
-            .collect::<String>()
-    });
+/// Keeps a try at downloading a feed: whether it brought the feed, and what
+/// failed, even of a feed it brought (some products of endoflife.date).
+async fn record(
+    db: &PgPool,
+    feed: VulnFeed,
+    refreshed: bool,
+    error: Option<&str>,
+) -> sqlx::Result<()> {
+    let error = error.map(|err| err.chars().take(MAX_ERROR).collect::<String>());
     sqlx::query(
         "INSERT INTO vulnerability_feeds (feed, refreshed_at, attempted_at, error) \
-         VALUES ($1, CASE WHEN $2::text IS NULL THEN now() END, now(), $2) \
+         VALUES ($1, CASE WHEN $2 THEN now() END, now(), $3) \
          ON CONFLICT (feed) DO UPDATE SET \
              refreshed_at = COALESCE(EXCLUDED.refreshed_at, vulnerability_feeds.refreshed_at), \
              attempted_at = EXCLUDED.attempted_at, error = EXCLUDED.error",
     )
     .bind(feed.as_str())
+    .bind(refreshed)
     .bind(error)
     .execute(db)
     .await?;
@@ -224,22 +237,42 @@ pub async fn statuses(db: &PgPool) -> sqlx::Result<Vec<VulnFeedStatus>> {
         .collect())
 }
 
-/// Downloads a feed and replaces what was kept of it; how many entries it holds.
-pub async fn refresh(db: &PgPool, sources: &Sources, feed: VulnFeed) -> anyhow::Result<usize> {
+/// A feed downloaded.
+#[derive(Debug)]
+pub struct Downloaded {
+    /// How many entries it holds.
+    pub count: usize,
+    /// The products of endoflife.date that did not come while others did:
+    /// what failed of each.
+    pub failed: Option<String>,
+}
+
+impl Downloaded {
+    fn whole(count: usize) -> Self {
+        Self {
+            count,
+            failed: None,
+        }
+    }
+}
+
+/// Downloads a feed and replaces what was kept of it.
+pub async fn refresh(db: &PgPool, sources: &Sources, feed: VulnFeed) -> anyhow::Result<Downloaded> {
     match feed {
         VulnFeed::Kev => {
             let entries = parse_kev(&get(&sources.kev).await?)?;
             store_kev(db, &entries).await?;
-            Ok(entries.len())
+            Ok(Downloaded::whole(entries.len()))
         }
         VulnFeed::Epss => {
             let body = gunzip(get(&sources.epss).await?)?;
             let scores = parse_epss(&body)?;
             store_epss(db, &scores).await?;
-            Ok(scores.len())
+            Ok(Downloaded::whole(scores.len()))
         }
         VulnFeed::EndOfLife => {
             let mut count = 0;
+            let mut stored = 0;
             let mut failed = Vec::new();
             for product in EOL_PRODUCTS {
                 let url = Url::parse(&format!("{}/{product}.json", sources.eol))?;
@@ -252,12 +285,17 @@ pub async fn refresh(db: &PgPool, sources: &Sources, feed: VulnFeed) -> anyhow::
                 };
                 store_eol(db, product, &cycles).await?;
                 count += cycles.len();
+                stored += 1;
             }
-            if failed.is_empty() {
-                Ok(count)
-            } else {
-                Err(anyhow!(failed.join("; ")))
+            // One product missing (renamed, dropped) leaves the others in use:
+            // the feed waits a day, not an hour, with what failed.
+            if stored == 0 {
+                bail!(failed.join("; "));
             }
+            Ok(Downloaded {
+                count,
+                failed: (!failed.is_empty()).then(|| failed.join("; ")),
+            })
         }
     }
 }
@@ -783,16 +821,33 @@ pub(crate) mod tests {
         }
     }
 
+    /// Serves not one release cycle: every product answers 404.
+    async fn fixture_sources_without_eol() -> Sources {
+        let missing = b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_vec();
+        let base = serve(vec![missing; EOL_PRODUCTS.len()]).await;
+        Sources {
+            kev: base.join("kev.json").unwrap(),
+            epss: base.join("epss.csv").unwrap(),
+            eol: base.join("eol").unwrap().to_string(),
+        }
+    }
+
     #[sqlx::test]
     #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn keeps_the_feeds_and_when_they_were_downloaded(db: PgPool) {
         let sources = fixture_sources().await;
-        assert_eq!(refresh(&db, &sources, VulnFeed::Kev).await.unwrap(), 3);
-        assert_eq!(refresh(&db, &sources, VulnFeed::Epss).await.unwrap(), 4);
-        let err = refresh(&db, &sources, VulnFeed::EndOfLife)
-            .await
-            .unwrap_err();
-        assert!(format!("{err}").contains("nodejs: "), "{err}");
+        let kev = refresh(&db, &sources, VulnFeed::Kev).await.unwrap();
+        assert_eq!((kev.count, kev.failed), (3, None));
+        assert_eq!(
+            refresh(&db, &sources, VulnFeed::Epss).await.unwrap().count,
+            4
+        );
+        // PHP came, the other products did not: downloaded, with what failed.
+        let eol = refresh(&db, &sources, VulnFeed::EndOfLife).await.unwrap();
+        assert_eq!(eol.count, 4);
+        let failed = eol.failed.unwrap();
+        assert!(failed.contains("nodejs: "), "{failed}");
+        assert!(!failed.contains("php: "), "{failed}");
         assert_eq!(cycles(&db).await.unwrap()["php"].len(), 4);
         let added: NaiveDate = sqlx::query_scalar(
             "SELECT added_on FROM kev_vulnerabilities WHERE cve = 'CVE-2024-3094'",
@@ -806,25 +861,31 @@ pub(crate) mod tests {
         // Past the database's clock at the time of `record`.
         let later = |delay| now + delay + chrono::TimeDelta::minutes(1);
         assert!(due(&db, VulnFeed::Kev, now).await.unwrap());
-        record(&db, VulnFeed::Kev, Ok(())).await.unwrap();
-        record(
-            &db,
-            VulnFeed::EndOfLife,
-            Err(anyhow!("nodejs: answered 404")),
-        )
-        .await
-        .unwrap();
+        record(&db, VulnFeed::Kev, true, None).await.unwrap();
+        record(&db, VulnFeed::Epss, false, Some("answered 404"))
+            .await
+            .unwrap();
+        record(&db, VulnFeed::EndOfLife, true, Some("nodejs: answered 404"))
+            .await
+            .unwrap();
         assert!(!due(&db, VulnFeed::Kev, now).await.unwrap());
         assert!(due(&db, VulnFeed::Kev, later(REFRESH_EVERY)).await.unwrap());
         // A failed download waits an hour before the next try.
-        assert!(!due(&db, VulnFeed::EndOfLife, now).await.unwrap());
+        assert!(!due(&db, VulnFeed::Epss, now).await.unwrap());
+        assert!(due(&db, VulnFeed::Epss, later(RETRY_AFTER)).await.unwrap());
+        // A partial one waits a day, like a whole one.
         assert!(
-            due(&db, VulnFeed::EndOfLife, later(RETRY_AFTER))
+            !due(&db, VulnFeed::EndOfLife, later(RETRY_AFTER))
+                .await
+                .unwrap()
+        );
+        assert!(
+            due(&db, VulnFeed::EndOfLife, later(REFRESH_EVERY))
                 .await
                 .unwrap()
         );
         // A later failure keeps when the last download succeeded.
-        record(&db, VulnFeed::Kev, Err(anyhow!("answered 503")))
+        record(&db, VulnFeed::Kev, false, Some("answered 503"))
             .await
             .unwrap();
         let statuses = statuses(&db).await.unwrap();
@@ -832,6 +893,12 @@ pub(crate) mod tests {
         assert!(statuses[0].refreshed_at.is_some());
         assert_eq!(statuses[0].error.as_deref(), Some("answered 503"));
         assert_eq!(statuses[1].refreshed_at, None);
+        assert_eq!(statuses[1].error.as_deref(), Some("answered 404"));
+        assert!(statuses[2].refreshed_at.is_some());
         assert_eq!(statuses[2].error.as_deref(), Some("nodejs: answered 404"));
+        // Not one product came: the feed failed.
+        let none = fixture_sources_without_eol().await;
+        let err = refresh(&db, &none, VulnFeed::EndOfLife).await.unwrap_err();
+        assert!(format!("{err}").contains("php: "), "{err}");
     }
 }
