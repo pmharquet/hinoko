@@ -668,6 +668,8 @@
       "hub_port_public": "The hub’s port is published on a public address, past the firewall.",
       "all_accounts": "Every account uses two-factor authentication.",
       "required": "Your workspace requires two-factor authentication for every account.",
+      "not_set_up_one": "{{count}} account has not set up two-factor authentication yet. Its password is enough to set it up.",
+      "not_set_up_other": "{{count}} accounts have not set up two-factor authentication yet. Their password is enough to set it up.",
       "accounts_without_one": "{{count}} account signs in without two-factor authentication.",
       "accounts_without_other": "{{count}} accounts sign in without two-factor authentication.",
       "unsupported_system": "Not checked on this system yet. hinoko checks Debian and Ubuntu.",

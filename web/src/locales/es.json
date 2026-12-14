@@ -668,6 +668,8 @@
       "hub_port_public": "El puerto del hub se publica en una dirección pública, saltándose el cortafuegos.",
       "all_accounts": "Todas las cuentas usan la autenticación en dos pasos.",
       "required": "Tu espacio de trabajo exige la autenticación en dos pasos a todas las cuentas.",
+      "not_set_up_one": "{{count}} cuenta aún no ha configurado la autenticación en dos pasos. Su contraseña basta para configurarla.",
+      "not_set_up_other": "{{count}} cuentas aún no han configurado la autenticación en dos pasos. Su contraseña basta para configurarla.",
       "accounts_without_one": "{{count}} cuenta inicia sesión sin autenticación en dos pasos.",
       "accounts_without_other": "{{count}} cuentas inician sesión sin autenticación en dos pasos.",
       "unsupported_system": "Aún no se comprueba en este sistema. hinoko comprueba Debian y Ubuntu.",

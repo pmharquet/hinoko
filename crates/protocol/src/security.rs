@@ -141,8 +141,12 @@ pub enum SecurityFinding {
     HubPortPublic,
     /// `two_factor`, passed: every account uses it.
     AllAccounts,
-    /// `two_factor`, passed: the workspace requires it.
+    /// `two_factor`, passed: the workspace requires it, and every account
+    /// has set it up.
     Required,
+    /// `two_factor`, warning: the workspace requires it, but `facts.count`
+    /// accounts have not set it up yet. Their password alone sets it up.
+    NotSetUp,
     /// `two_factor`, warning: `facts.count` accounts do not.
     AccountsWithout,
     /// Not checked: the agent checks Debian and Ubuntu only.

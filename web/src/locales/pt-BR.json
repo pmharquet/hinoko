@@ -668,6 +668,8 @@
       "hub_port_public": "A porta do hub está publicada em um endereço público, passando por fora do firewall.",
       "all_accounts": "Todas as contas usam a autenticação em duas etapas.",
       "required": "Seu espaço de trabalho exige a autenticação em duas etapas de todas as contas.",
+      "not_set_up_one": "{{count}} conta ainda não configurou a autenticação em duas etapas. A senha dela basta para configurá-la.",
+      "not_set_up_other": "{{count}} contas ainda não configuraram a autenticação em duas etapas. A senha delas basta para configurá-la.",
       "accounts_without_one": "{{count}} conta faz login sem autenticação em duas etapas.",
       "accounts_without_other": "{{count}} contas fazem login sem autenticação em duas etapas.",
       "unsupported_system": "Ainda não verificado neste sistema. O hinoko verifica Debian e Ubuntu.",

@@ -668,6 +668,8 @@
       "hub_port_public": "Der Port des Hubs ist auf einer öffentlichen Adresse veröffentlicht, an der Firewall vorbei.",
       "all_accounts": "Alle Konten nutzen die Zwei-Faktor-Authentifizierung.",
       "required": "Dein Arbeitsbereich verlangt die Zwei-Faktor-Authentifizierung für alle Konten.",
+      "not_set_up_one": "{{count}} Konto hat die Zwei-Faktor-Authentifizierung noch nicht eingerichtet. Sein Passwort genügt, um sie einzurichten.",
+      "not_set_up_other": "{{count}} Konten haben die Zwei-Faktor-Authentifizierung noch nicht eingerichtet. Ihr Passwort genügt, um sie einzurichten.",
       "accounts_without_one": "{{count}} Konto meldet sich ohne Zwei-Faktor-Authentifizierung an.",
       "accounts_without_other": "{{count}} Konten melden sich ohne Zwei-Faktor-Authentifizierung an.",
       "unsupported_system": "Auf diesem System noch nicht geprüft. hinoko prüft Debian und Ubuntu.",

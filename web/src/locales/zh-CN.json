@@ -654,6 +654,7 @@
       "hub_port_public": "hub 端口发布在公网地址上，绕过了防火墙。",
       "all_accounts": "所有账户都已开启两步验证。",
       "required": "你的工作区要求所有账户使用两步验证。",
+      "not_set_up_other": "有 {{count}} 个账户尚未设置两步验证。仅凭密码即可完成设置。",
       "accounts_without_other": "有 {{count}} 个账户未开启两步验证。",
       "unsupported_system": "暂不支持检查此系统。hinoko 目前检查 Debian 和 Ubuntu。",
       "cannot_run": "Agent 无法在服务器上读取此项。",

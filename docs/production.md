@@ -390,7 +390,7 @@ Docker publishes ports through its own iptables rules, which `ufw` does not filt
 
 On the hub's server, the check fails when Docker publishes the hub's port on a public address, past the reverse proxy and the firewall. Set `HINOKO_PORT=127.0.0.1:8080` in `.env`, then run `docker compose up -d`. The check shows "Not checked" while Docker cannot be read or the hub restarts.
 
-The same server also shows whether every account signs in with a second factor: see [Two-factor authentication](#two-factor-authentication).
+The same server also shows whether every account signs in with a second factor: see [Two-factor authentication](#two-factor-authentication). It is to watch while an account has not set it up, even when the workspace requires it. Until then, whoever has the account's password can set it up.
 
 ## Terminal
 

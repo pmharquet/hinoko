@@ -114,9 +114,9 @@ async fn view(
     })
 }
 
-/// Whether every account signs in with a second factor: they do, or the
-/// workspace requires it (an account without one sets it up at its next
-/// sign-in).
+/// Whether every account signs in with a second factor. When the workspace
+/// requires it, an account without one sets it up at its next sign-in, with
+/// its password alone: still to watch until every account has.
 async fn two_factor(db: &PgPool) -> sqlx::Result<SecurityCheck> {
     let (required, without): (bool, i64) = sqlx::query_as(
         "SELECT COALESCE((SELECT require_two_factor FROM settings), false), \
@@ -126,17 +126,17 @@ async fn two_factor(db: &PgPool) -> sqlx::Result<SecurityCheck> {
     .fetch_one(db)
     .await?;
     let id = SecurityCheckId::TwoFactor;
-    Ok(if required {
-        SecurityCheck::new(id, SecurityStatus::Passed, SecurityFinding::Required)
-    } else if without == 0 {
-        SecurityCheck::new(id, SecurityStatus::Passed, SecurityFinding::AllAccounts)
+    let (status, finding) = match (required, without) {
+        (true, 0) => (SecurityStatus::Passed, SecurityFinding::Required),
+        (true, _) => (SecurityStatus::Warning, SecurityFinding::NotSetUp),
+        (false, 0) => (SecurityStatus::Passed, SecurityFinding::AllAccounts),
+        (false, _) => (SecurityStatus::Warning, SecurityFinding::AccountsWithout),
+    };
+    let check = SecurityCheck::new(id, status, finding);
+    Ok(if without == 0 {
+        check
     } else {
-        SecurityCheck::new(
-            id,
-            SecurityStatus::Warning,
-            SecurityFinding::AccountsWithout,
-        )
-        .fact("count", without)
+        check.fact("count", without)
     })
 }
 
@@ -423,10 +423,20 @@ mod tests {
             .execute(&db)
             .await
             .unwrap();
+        // Required, but whoever has their password sets the factor up.
+        let found = two_factor(&db).await.unwrap();
         assert_eq!(
-            two_factor(&db).await.unwrap().finding,
-            SecurityFinding::Required
+            (found.status, found.finding),
+            (SecurityStatus::Warning, SecurityFinding::NotSetUp)
         );
+        assert_eq!(found.facts["count"], "2");
+        sqlx::query("DELETE FROM users").execute(&db).await.unwrap();
+        let found = two_factor(&db).await.unwrap();
+        assert_eq!(
+            (found.status, found.finding),
+            (SecurityStatus::Passed, SecurityFinding::Required)
+        );
+        assert!(found.facts.is_empty());
     }
 
     #[sqlx::test]

@@ -668,6 +668,8 @@
       "hub_port_public": "Le port du hub est publié sur une adresse publique, sans passer par le pare-feu.",
       "all_accounts": "Tous les comptes utilisent l’authentification à deux facteurs.",
       "required": "Ton espace de travail impose l’authentification à deux facteurs à tous les comptes.",
+      "not_set_up_one": "{{count}} compte n’a pas encore configuré l’authentification à deux facteurs. Son mot de passe suffit pour la configurer.",
+      "not_set_up_other": "{{count}} comptes n’ont pas encore configuré l’authentification à deux facteurs. Leur mot de passe suffit pour la configurer.",
       "accounts_without_one": "{{count}} compte se connecte sans authentification à deux facteurs.",
       "accounts_without_other": "{{count}} comptes se connectent sans authentification à deux facteurs.",
       "unsupported_system": "Pas encore vérifié sur ce système. hinoko vérifie Debian et Ubuntu.",
