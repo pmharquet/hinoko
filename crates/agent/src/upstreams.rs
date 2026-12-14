@@ -559,13 +559,12 @@ mod tests {
 
     #[test]
     fn skips_the_containers_it_does_not_reach_and_serves_the_others() {
-        let mut isolated = summary(
+        let isolated = summary(
             "smoke-web-1",
             "web",
             "running",
             &[("smoke_backend", "c260", "172.25.0.2", "")],
         );
-        isolated.state = "running".into();
         let up = summary(
             "smoke-web-2",
             "web",

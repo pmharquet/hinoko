@@ -1261,7 +1261,7 @@
   },
   "domainReach": {
     "reached": "Reaches the container {{container}} at {{address}}, on the {{network}} network.",
-    "reachedSpread": "Spreads requests over {{replicas}} containers. The first is {{container}}, at {{address}} on the {{network}} network.",
+    "reachedSpread": "Spreads requests over {{replicas}} containers.",
     "missing": "No container of the {{service}} service in the project: the domain answers 502 until one runs.",
     "stopped": "The container {{container}} isn’t running: the domain answers 502 until it starts.",
     "unreachable": "The container {{container}} is only on networks the proxy can’t reach ({{networks}}): connect it to a bridge network that isn’t internal. Until then, the domain answers 502.",

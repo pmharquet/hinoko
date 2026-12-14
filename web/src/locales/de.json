@@ -1261,7 +1261,7 @@
   },
   "domainReach": {
     "reached": "Erreicht den Container {{container}} unter {{address}} im Netzwerk {{network}}.",
-    "reachedSpread": "Verteilt Anfragen auf {{replicas}} Container. Der erste ist {{container}} unter {{address}} im Netzwerk {{network}}.",
+    "reachedSpread": "Verteilt Anfragen auf {{replicas}} Container.",
     "missing": "Kein Container des Dienstes {{service}} im Projekt: Die Domain antwortet mit 502, bis einer läuft.",
     "stopped": "Der Container {{container}} läuft nicht: Die Domain antwortet mit 502, bis er startet.",
     "unreachable": "Der Container {{container}} ist nur in Netzwerken, die der Proxy nicht erreicht ({{networks}}): Verbinde ihn mit einem Bridge-Netzwerk, das nicht intern ist. Bis dahin antwortet die Domain mit 502.",
