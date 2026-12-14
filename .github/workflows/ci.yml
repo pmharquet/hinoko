@@ -61,6 +61,22 @@ jobs:
             exit 1
           fi
 
+  # A pull request against its base branch.
+  changes:
+    name: Migrations
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      # sqlx checksums each migration: a hub whose database applied the old
+      # file refuses to start.
+      - name: Check that the migrations of the base branch are unchanged, and LF
+        run: .github/scripts/check-migrations.sh "origin/$BASE"
+        env:
+          BASE: ${{ github.base_ref }}
+
   web:
     name: Web
     if: github.event_name != 'push'
