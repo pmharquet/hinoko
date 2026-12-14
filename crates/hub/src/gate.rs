@@ -644,7 +644,9 @@ pub async fn answer(state: &AppState, server_id: Uuid, query: GateQuery) -> Gate
     })
 }
 
-/// Who the token of a gate cookie belongs to, on `host` of `server_id`.
+/// Who the token of a gate cookie belongs to, on `host` of `server_id`: a
+/// gate session of the protected project that `host` still leads to there,
+/// whose account may still sign in to it.
 async fn check(
     state: &AppState,
     server_id: Uuid,
@@ -654,26 +656,28 @@ async fn check(
     if !is_token(token) {
         return Ok(GateAnswer::Denied);
     }
-    let username: Option<String> = sqlx::query_scalar(
-        "SELECT u.username FROM gate_sessions g
+    let row: Option<(String, Uuid)> = sqlx::query_as(
+        "SELECT u.username, g.project_id FROM gate_sessions g
          JOIN sessions s ON s.id = g.session_id
          JOIN users u ON u.id = s.user_id
-         JOIN projects p ON p.id = g.project_id
-         WHERE g.token_hash = $1 AND g.hostname = $2 AND p.server_id = $3 AND p.gate_enabled
+         WHERE g.token_hash = $1 AND g.hostname = $2
            AND g.expires_at > now() AND s.expires_at > now()
            AND (u.role = 'admin' OR EXISTS (SELECT 1 FROM user_projects a
-                                            WHERE a.user_id = u.id AND a.project_id = p.id))",
+                                            WHERE a.user_id = u.id AND a.project_id = g.project_id))",
     )
     .bind(hash(token))
     .bind(host.to_ascii_lowercase())
-    .bind(server_id)
     .fetch_optional(&state.db)
     .await?;
-    Ok(
-        username.map_or(GateAnswer::Denied, |username| GateAnswer::Allowed {
-            username,
-        }),
-    )
+    let Some((username, project_id)) = row else {
+        return Ok(GateAnswer::Denied);
+    };
+    // The name may lead to another project since the session was issued: a
+    // domain added, deleted or moved. Checked as `redeem` does.
+    if protected_project(&state.db, host).await? != Some((project_id, server_id)) {
+        return Ok(GateAnswer::Denied);
+    }
+    Ok(GateAnswer::Allowed { username })
 }
 
 /// Whether an access token lets a request in on `host` of `server_id`: a
@@ -1383,6 +1387,98 @@ mod tests {
         );
         let response = authorize_as(&state, Some(&hub_token), "https://wiki.example.com/").await;
         assert_eq!(response.status(), StatusCode::FOUND);
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn keeps_a_member_out_of_a_name_given_to_another_project(db: PgPool) {
+        // Project A answers on every name of example.com; the member has it.
+        let (server_id, a) = protected_site(&db, "*.example.com").await;
+        let (bob, hub_token) = user_with_session(&db, "bob").await;
+        sqlx::query("UPDATE users SET role = 'member' WHERE id = $1")
+            .bind(bob)
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO user_projects (user_id, project_id) VALUES ($1, $2)")
+            .bind(bob)
+            .bind(a)
+            .execute(&db)
+            .await
+            .unwrap();
+        let state = AppState::new(db.clone(), true);
+        let response = authorize_as(&state, Some(&hub_token), "https://app.example.com/").await;
+        let code = location(&response).rsplit('=').next().unwrap().to_owned();
+        let GateAnswer::Redeemed { token, .. } = answer(
+            &state,
+            server_id,
+            GateQuery::Redeem {
+                host: "app.example.com".into(),
+                code,
+                client: None,
+                user_agent: None,
+            },
+        )
+        .await
+        else {
+            panic!("not redeemed");
+        };
+        let check = || {
+            answer(
+                &state,
+                server_id,
+                GateQuery::Check {
+                    host: "app.example.com".into(),
+                    token: token.clone(),
+                },
+            )
+        };
+        let allowed = GateAnswer::Allowed {
+            username: "bob".into(),
+        };
+        assert_eq!(check().await, allowed);
+
+        // The name given to project B, which the member lacks: its own
+        // domain wins over A's wildcard, and the gate session of A is refused.
+        let b = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO projects (id, server_id, name, path, state, gate_enabled)
+             VALUES ($1, $2, 'b', '/srv/b', 'ready', true)",
+        )
+        .bind(b)
+        .bind(server_id)
+        .execute(&db)
+        .await
+        .unwrap();
+        let add_to_b = || {
+            sqlx::query(
+                "INSERT INTO domains (id, project_id, hostname, port)
+                 VALUES ($1, $2, 'app.example.com', 8081)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(b)
+            .execute(&db)
+        };
+        add_to_b().await.unwrap();
+        assert_eq!(check().await, GateAnswer::Denied);
+
+        // Deleted from B: the name leads to A again.
+        sqlx::query("DELETE FROM domains WHERE project_id = $1")
+            .bind(b)
+            .execute(&db)
+            .await
+            .unwrap();
+        assert_eq!(check().await, allowed);
+
+        // A's wildcard deleted, then the name added to B: refused as well.
+        sqlx::query("DELETE FROM domains WHERE project_id = $1")
+            .bind(a)
+            .execute(&db)
+            .await
+            .unwrap();
+        assert_eq!(check().await, GateAnswer::Denied);
+        add_to_b().await.unwrap();
+        assert_eq!(check().await, GateAnswer::Denied);
     }
 
     #[test]
