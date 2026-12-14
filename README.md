@@ -24,7 +24,7 @@ docker compose run --rm hub token create local   # prints the token once
 docker compose up -d
 ```
 
-Open http://localhost:8080 and create the admin account. To install on a server with HTTPS and connect other machines, follow the [production guide](docs/production.md).
+Open http://localhost:8080 and create the admin account with the setup token the hub printed in its log (`docker compose logs hub | grep setup_token`). The hub only listens on this machine (`127.0.0.1:8080`): on a remote server, open an SSH tunnel first (`ssh -L 8080:127.0.0.1:8080 <server>`). To install on a server with HTTPS and connect other machines, follow the [production guide](docs/production.md).
 
 ## Architecture
 
@@ -56,7 +56,8 @@ Open http://localhost:8080 and create the admin account. To install on a server 
 
 ## Security
 
-- The UI and API require a login: Argon2id password hashes, HTTP-only `SameSite=Strict` session cookie, only token hashes stored. Accounts can be asked for a one-time code after the password ([two-factor authentication](docs/production.md#two-factor-authentication)).
+- The UI and API require a login: Argon2id password hashes, HTTP-only `SameSite=Strict` session cookie (`Secure` with an `https` public URL), only token hashes stored. Accounts can be asked for a one-time code after the password ([two-factor authentication](docs/production.md#two-factor-authentication)).
+- The first account needs a one-time setup token from the hub's log, and the hub port is published on `127.0.0.1` only: whoever reaches a new hub before you cannot claim it. With `HINOKO_PUBLIC_URL` set, a request for another host is closed unanswered.
 - Failed sign-ins are limited per address: 10 in 15 minutes. Expose the hub behind a reverse proxy with HTTPS, or only through the [VPN](docs/vpn.md).
 - Each agent authenticates with its own token, revocable at any time.
 - Postgres holds every secret the hub needs: two-factor secrets, the keys that sign ID tokens, the WireGuard private key and the tunnel's certificate authority. Treat backups as secrets.

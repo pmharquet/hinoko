@@ -8,12 +8,12 @@ Set them in `.env` (see `.env.example`); Docker Compose passes them to the conta
 | --- | --- | --- |
 | `DATABASE_URL` | hub | required (set by the compose file) |
 | `POSTGRES_PASSWORD` | compose | `hinoko`; set a strong one before the first start |
-| `HINOKO_PORT` | compose | `8080`, the hub's published port; `127.0.0.1:8080` behind a local reverse proxy |
+| `HINOKO_PORT` | compose | `127.0.0.1:8080`, the hub's published port: only this machine reaches it (a reverse proxy, an SSH tunnel). `8080` publishes it on every interface, which `ufw` does not filter |
 | `HINOKO_BIND` | hub | `0.0.0.0:8080` |
 | `HINOKO_WEB_DIR` | hub | `web/dist` |
-| `HINOKO_SECURE_COOKIE` | hub | `false`; `true` behind HTTPS so the session cookie is `Secure` |
+| `HINOKO_SECURE_COOKIE` | hub | empty: the session cookie is `Secure` (sent over HTTPS only) when `HINOKO_PUBLIC_URL` is `https`; `true` or `false` to choose |
 | `HINOKO_TRUST_PROXY` | hub | `false`; `true` when a reverse proxy is the only way to reach the hub: the client address (used to limit failed sign-ins) is then the last `X-Forwarded-For` entry. Never with a hub reachable directly, where anyone could send that header |
-| `HINOKO_PUBLIC_URL` | hub | none; the hub's public base URL, as browsers and apps reach it: `https://hinoko.example.com` (scheme, host and optional port, no path or trailing slash). Visitors of [protected domains](production.md#protected-domains) sign in there (in VPN-only mode, on the hub's tunnel address instead), and other apps [sign in with hinoko](oidc.md) through it: without it, neither can be turned on |
+| `HINOKO_PUBLIC_URL` | hub | none; the hub's public base URL, as browsers and apps reach it: `https://hinoko.example.com` (scheme, host and optional port, no path or trailing slash). Visitors of [protected domains](production.md#protected-domains) sign in there (in VPN-only mode, on the hub's tunnel address instead), and other apps [sign in with hinoko](oidc.md) through it: without it, neither can be turned on. Once set, the hub answers only the requests whose `Host` (`X-Forwarded-Host` with `HINOKO_TRUST_PROXY`) is this URL's host, a loopback address or `localhost`, a name without a dot (a Compose service such as `hub`) or, in VPN mode, its tunnel address, whatever the port; it closes the others without an answer, so that a site pointing its name at the hub (DNS rebinding) gets nothing. An `https` URL also makes the session cookie `Secure` |
 | `HINOKO_HUB_URL` | agent | required, e.g. `wss://hinoko.example.com/api/agent` |
 | `HINOKO_AGENT_TOKEN` | agent | required, the server's own token |
 | `HINOKO_SERVER_NAME` | agent | informational (the token names the server) |
@@ -58,6 +58,8 @@ In VPN mode, `create` and `rotate` also print the server's WireGuard config, and
 A server that existed before tokens keeps its history: create a token with the same name and give it to its agent.
 
 ### Accounts
+
+The first account is created in the UI, with the one-time setup token the hub writes to its log when it starts without any account (`docker compose logs hub | grep setup_token`). It works once, and each restart makes a new one.
 
 | Command | Effect |
 | --- | --- |
