@@ -124,7 +124,9 @@ impl ChannelRow {
 }
 
 /// Where a channel sends, without its secrets: the host of its URL (and its
-/// port, when it says one), or the Telegram chat.
+/// port, when it says one), or the Telegram chat. A webhook's host name shows
+/// its last two labels only, since some services put the secret in the
+/// subdomain (`<id>.m.pipedream.net`).
 fn target(kind: ChannelKind, url: Option<&str>, chat_id: Option<&str>) -> String {
     if kind == ChannelKind::Telegram {
         return chat_id.unwrap_or_default().to_owned();
@@ -132,10 +134,20 @@ fn target(kind: ChannelKind, url: Option<&str>, chat_id: Option<&str>) -> String
     let Some(url) = url.and_then(|u| Url::parse(u).ok()) else {
         return String::new();
     };
-    match (url.host_str(), url.port()) {
-        (Some(host), Some(port)) => format!("{host}:{port}"),
-        (Some(host), None) => host.to_owned(),
-        _ => String::new(),
+    let host = match url.host() {
+        Some(url::Host::Domain(name)) if kind == ChannelKind::Webhook => {
+            let labels: Vec<&str> = name.trim_end_matches('.').split('.').collect();
+            match labels.len() {
+                0..=2 => name.to_owned(),
+                n => format!("…{}", labels[n - 2..].join(".")),
+            }
+        }
+        Some(host) => host.to_string(),
+        None => return String::new(),
+    };
+    match url.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host,
     }
 }
 
@@ -1023,6 +1035,26 @@ pub(crate) mod tests {
         assert_eq!(
             target(ChannelKind::Telegram, None, Some("-100123")),
             "-100123"
+        );
+        assert_eq!(
+            target(
+                ChannelKind::Webhook,
+                Some("https://eo1a2b3c4d.m.pipedream.net/"),
+                None
+            ),
+            "…pipedream.net"
+        );
+        assert_eq!(
+            target(ChannelKind::Webhook, Some("https://example.com/hook"), None),
+            "example.com"
+        );
+        assert_eq!(
+            target(
+                ChannelKind::Ntfy,
+                Some("https://ntfy.example.com/ops"),
+                None
+            ),
+            "ntfy.example.com"
         );
     }
 
