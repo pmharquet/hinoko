@@ -35,6 +35,12 @@ const CLONE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 /// Longest a fetch or a remote listing may take.
 const NETWORK_TIMEOUT: Duration = Duration::from_secs(60);
+/// How git reaches an ssh remote, unless the owner set their own command: it
+/// never prompts, accepts the key of a host it has not met yet, and gives up
+/// soon on a host that does not answer, so the Version panel falls back on the
+/// local branches without waiting for [`NETWORK_TIMEOUT`].
+const SSH_COMMAND: &str =
+    "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10";
 /// git's exit code when it does not know an option.
 const USAGE_ERROR: i32 = 129;
 /// Field separator in `git log` output.
@@ -144,14 +150,33 @@ impl Runner {
         }
         cmd.args(["-c", "safe.directory=*", "--no-optional-locks"])
             .env("GIT_TERMINAL_PROMPT", "0")
-            .env(
-                "GIT_SSH_COMMAND",
-                "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new",
-            )
             .env("LC_ALL", "C")
             .stdin(Stdio::null())
             .kill_on_drop(true);
         cmd
+    }
+
+    /// A `git` command in `dir` that reaches the remote: over ssh, with
+    /// `ssh`, as given by [`Runner::ssh`].
+    fn remote(&self, dir: Option<&Path>, ssh: Option<&str>) -> Command {
+        let mut cmd = self.command(dir);
+        if let Some(ssh) = ssh {
+            cmd.env("GIT_SSH_COMMAND", ssh);
+        }
+        cmd
+    }
+
+    /// The ssh command for git to reach the remote of `dir` (none: a clone):
+    /// [`SSH_COMMAND`], unless the owner set their own in the repository or
+    /// their git config (`core.sshCommand`, a deploy key for instance), which
+    /// then applies as is.
+    async fn ssh(&self, dir: Option<&Path>) -> Option<&'static str> {
+        let mut config = self.command(dir);
+        config.args(["config", "--get", "core.sshCommand"]);
+        match run(config, COMMAND_TIMEOUT).await {
+            Ok(own) if !own.is_empty() => None,
+            _ => Some(SSH_COMMAND),
+        }
     }
 
     /// `path` (seen from the agent) as git sees it: in the chroot, the
@@ -366,8 +391,9 @@ pub async fn fetch(fs: &HostFs, dir: &Path) -> Result<(), Failure> {
 
 /// Fetches `origin` with `git`, the runner of the repository at `dir`.
 async fn fetch_as(git: &Runner, dir: &Path) -> Result<(), Failure> {
+    let ssh = git.ssh(Some(dir)).await;
     let fetch = |keep_fetch_head: bool| {
-        let mut cmd = git.command(Some(dir));
+        let mut cmd = git.remote(Some(dir), ssh);
         cmd.args(["fetch", "--quiet", "--prune", "--tags"]);
         // The owner's `FETCH_HEAD` is left alone: a failing fetch would empty it.
         if keep_fetch_head {
@@ -428,7 +454,7 @@ pub fn fetch_error(failure: &Failure) -> FetchError {
 pub async fn remote_refs(fs: &HostFs, dir: &Path) -> Result<RemoteRefs, Failure> {
     require_repo(dir)?;
     let git = in_repo(fs, dir);
-    let mut cmd = git.command(Some(dir));
+    let mut cmd = git.remote(Some(dir), git.ssh(Some(dir)).await);
     cmd.args(["ls-remote", "--heads", "--tags", "--refs", "origin"]);
     let failure = match run(cmd, NETWORK_TIMEOUT).await {
         Ok(out) => {
@@ -600,7 +626,7 @@ pub async fn clone(fs: &HostFs, url: &str, target: &Path) -> Result<RepoInfo, Fa
         ));
     };
     let git = Runner::new(fs, parent);
-    let mut cmd = git.command(None);
+    let mut cmd = git.remote(None, git.ssh(None).await);
     cmd.args(["clone", "--quiet", "--"])
         .arg(url)
         .arg(git.path(target));
@@ -976,6 +1002,30 @@ mod tests {
                 user: None
             }
         );
+    }
+
+    #[tokio::test]
+    async fn uses_the_owner_s_ssh_command() {
+        let repo = std::env::temp_dir().join(format!("hinoko-ssh-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&repo).unwrap();
+        sh(&repo, &["init", "--quiet"]);
+        let git = Runner {
+            chroot: None,
+            user: None,
+        };
+        assert_eq!(git.ssh(Some(&repo)).await, Some(SSH_COMMAND));
+        let cmd = git.remote(Some(&repo), Some(SSH_COMMAND));
+        assert_eq!(env(&cmd, "GIT_SSH_COMMAND"), Some(SSH_COMMAND));
+
+        // A deploy key of this repository: git applies it, not hinoko's.
+        sh(
+            &repo,
+            &["config", "core.sshCommand", "ssh -i ~/.ssh/deploy_app"],
+        );
+        assert_eq!(git.ssh(Some(&repo)).await, None);
+        let cmd = git.remote(Some(&repo), None);
+        assert_eq!(env(&cmd, "GIT_SSH_COMMAND"), None);
+        let _ = std::fs::remove_dir_all(&repo);
     }
 
     #[test]
