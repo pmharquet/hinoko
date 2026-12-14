@@ -543,6 +543,8 @@ async fn read_repo(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use tokio::sync::Semaphore;
 
     use super::*;
@@ -584,14 +586,62 @@ mod tests {
     /// A fetch that never reaches a remote: it waits for `gate` to let it
     /// through, as long as a slow remote would.
     fn held_fetch(gate: &Arc<Semaphore>) -> Fetch {
-        let gate = gate.clone();
+        counted_fetch(gate, &Arc::default())
+    }
+
+    /// [`held_fetch`], counting in `started` the fetches started.
+    fn counted_fetch(gate: &Arc<Semaphore>, started: &Arc<AtomicUsize>) -> Fetch {
+        let (gate, started) = (gate.clone(), started.clone());
         Arc::new(move |_, _| {
+            started.fetch_add(1, Ordering::SeqCst);
             let gate = gate.clone();
             Box::pin(async move {
                 gate.acquire().await.expect("gate open").forget();
                 Ok(())
             })
         })
+    }
+
+    /// `watchlist` scanning `projects` on its own, as for a connected hub,
+    /// and the reports it sends.
+    async fn watch(
+        watchlist: &Arc<Watchlist>,
+        fs: &HostFs,
+        projects: &[WatchedProject],
+    ) -> (
+        task::JoinHandle<()>,
+        mpsc::UnboundedReceiver<Vec<ProjectReport>>,
+    ) {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let scanner = {
+            let (watchlist, fs) = (watchlist.clone(), fs.clone());
+            tokio::spawn(async move {
+                watchlist
+                    .run(&fs, |changed, _| {
+                        let _ = tx.send(changed);
+                    })
+                    .await;
+            })
+        };
+        watchlist.replace(projects.to_vec()).await;
+        (scanner, rx)
+    }
+
+    /// Git repositories at `/srv/<name>` under `root`, watched as projects.
+    fn repos(root: &Path, names: &[&str]) -> Vec<WatchedProject> {
+        names
+            .iter()
+            .map(|name| {
+                let dir = root.join("srv").join(name);
+                std::fs::create_dir_all(&dir).unwrap();
+                git_init(&dir);
+                WatchedProject {
+                    id: Uuid::new_v4(),
+                    path: format!("/srv/{name}"),
+                    track: ProjectTrack::Branch,
+                }
+            })
+            .collect()
     }
 
     /// The report of a lone scan, without what earlier scans read.
@@ -930,32 +980,11 @@ mod tests {
     #[tokio::test]
     async fn a_slow_fetch_holds_back_no_report() {
         let root = temp_root("slow-fetch");
-        let mut projects = Vec::new();
-        for name in ["a", "b"] {
-            let dir = root.join("srv").join(name);
-            std::fs::create_dir_all(&dir).unwrap();
-            git_init(&dir);
-            projects.push(WatchedProject {
-                id: Uuid::new_v4(),
-                path: format!("/srv/{name}"),
-                track: ProjectTrack::Branch,
-            });
-        }
+        let projects = repos(&root, &["a", "b"]);
         let fs = HostFs::new(root.clone());
         let gate = Arc::new(Semaphore::new(0));
         let watchlist = Arc::new(Watchlist::with_fetch(held_fetch(&gate)));
-        let (tx, mut rx) = mpsc::unbounded_channel();
-        let scanner = {
-            let (watchlist, fs) = (watchlist.clone(), fs.clone());
-            tokio::spawn(async move {
-                watchlist
-                    .run(&fs, |changed, _| {
-                        let _ = tx.send(changed);
-                    })
-                    .await;
-            })
-        };
-        watchlist.replace(projects.clone()).await;
+        let (scanner, mut rx) = watch(&watchlist, &fs, &projects).await;
         let ids = |reports: &[ProjectReport]| {
             let mut ids: Vec<Uuid> = reports.iter().map(|r| r.id).collect();
             ids.sort();
@@ -984,6 +1013,39 @@ mod tests {
             .unwrap();
         assert_eq!(next.len(), 1, "{next:?}");
         assert!(next[0].repo.as_ref().unwrap().fetched_at.is_some());
+
+        scanner.abort();
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn fetches_a_few_projects_at_once() {
+        let root = temp_root("fetches");
+        let names: Vec<String> = (0..FETCHES_AT_ONCE + 2).map(|n| n.to_string()).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let projects = repos(&root, &names);
+        let fs = HostFs::new(root.clone());
+        let gate = Arc::new(Semaphore::new(0));
+        let started = Arc::new(AtomicUsize::new(0));
+        let watchlist = Arc::new(Watchlist::with_fetch(counted_fetch(&gate, &started)));
+        let (scanner, mut rx) = watch(&watchlist, &fs, &projects).await;
+
+        // Every project is reported while `FETCHES_AT_ONCE` fetches hang.
+        let first = tokio::time::timeout(Duration::from_secs(30), rx.recv())
+            .await
+            .expect("reported while the fetches run")
+            .unwrap();
+        assert_eq!(first.len(), projects.len());
+        assert_eq!(started.load(Ordering::SeqCst), FETCHES_AT_ONCE);
+
+        // One ends: another starts at once, still `FETCHES_AT_ONCE` in all.
+        gate.add_permits(1);
+        let next = tokio::time::timeout(SCAN_EVERY / 2, rx.recv())
+            .await
+            .expect("reported once fetched")
+            .unwrap();
+        assert_eq!(next.len(), 1, "{next:?}");
+        assert_eq!(started.load(Ordering::SeqCst), FETCHES_AT_ONCE + 1);
 
         scanner.abort();
         let _ = std::fs::remove_dir_all(&root);
