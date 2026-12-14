@@ -924,16 +924,23 @@ fn escape(value: &str) -> String {
 }
 
 /// An image reference's repository and tag (or digest): `caddy:2.11.9` is
-/// `caddy` and `2.11.9`, `registry:5000/caddy` is that and `latest`.
+/// `caddy` and `2.11.9`, `registry:5000/caddy` is that and `latest`. A digest
+/// wins over the tag next to it: `caddy:2.11.9@sha256:abc` is `caddy` and
+/// `sha256:abc`.
 fn split_image(image: &str) -> (&str, &str) {
-    if let Some((name, digest)) = image.split_once('@') {
-        return (name, digest);
-    }
-    let last_slash = image.rfind('/').map_or(0, |i| i + 1);
-    match image[last_slash..].rfind(':') {
-        Some(i) => (&image[..last_slash + i], &image[last_slash + i + 1..]),
-        None => (image, "latest"),
-    }
+    let (reference, digest) = match image.split_once('@') {
+        Some((reference, digest)) => (reference, Some(digest)),
+        None => (image, None),
+    };
+    let last_slash = reference.rfind('/').map_or(0, |i| i + 1);
+    let (name, tag) = match reference[last_slash..].rfind(':') {
+        Some(i) => (
+            &reference[..last_slash + i],
+            &reference[last_slash + i + 1..],
+        ),
+        None => (reference, "latest"),
+    };
+    (name, digest.unwrap_or(tag))
 }
 
 /// The failure told in the progress of a pull, if any: its last `error`.
@@ -1643,6 +1650,14 @@ mod tests {
             ("registry.example.com:5000/caddy", "2")
         );
         assert_eq!(split_image("caddy@sha256:abc"), ("caddy", "sha256:abc"));
+        assert_eq!(
+            split_image("caddy:2.11.9@sha256:abc"),
+            ("caddy", "sha256:abc")
+        );
+        assert_eq!(
+            split_image("registry.example.com:5000/caddy:2@sha256:abc"),
+            ("registry.example.com:5000/caddy", "sha256:abc")
+        );
         assert_eq!(escape("caddy:2.11.9"), "caddy%3A2.11.9");
         assert_eq!(escape("a/b c"), "a%2Fb%20c");
     }
