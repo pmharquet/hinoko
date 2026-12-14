@@ -44,7 +44,7 @@ use crate::{
     auth::CurrentUser,
     containers,
     domain_check::{self, covering_wildcard, evaluate, parse_list, validate, wildcard_base},
-    domain_headers, domain_limits, domain_redirect, gate, proxy,
+    domain_headers, domain_history, domain_limits, domain_redirect, gate, proxy,
     state::AppState,
 };
 
@@ -462,6 +462,12 @@ async fn run_check(state: &AppState, id: Uuid, target: &Target) -> Result<Domain
     let domain = save_check(&state.db, id, &result)
         .await?
         .ok_or_else(ApiError::not_found)?;
+    let latency = result.https.as_ref().and_then(|h| h.latency_ms);
+    if let Err(err) =
+        domain_history::record_check(&state.db, id, result.checked_at, domain.status, latency).await
+    {
+        tracing::warn!(%err, domain = %target.hostname, "cannot keep the check in the history");
+    }
     for kind in transitions(before.as_ref(), &domain) {
         let entry = Entry::new(kind)
             .server(target.server_id)
@@ -915,7 +921,7 @@ pub(crate) async fn publish_server(state: &AppState, server_id: Uuid) -> sqlx::R
     Ok(())
 }
 
-async fn get_domain(db: &PgPool, id: Uuid) -> sqlx::Result<Option<DomainSummary>> {
+pub(crate) async fn get_domain(db: &PgPool, id: Uuid) -> sqlx::Result<Option<DomainSummary>> {
     let row: Option<DomainRow> = sqlx::query_as(select!("WHERE d.id = $1"))
         .bind(id)
         .fetch_optional(db)
@@ -2484,6 +2490,7 @@ mod tests {
             limits: false,
             security: false,
             redirects: false,
+            traffic: false,
         };
         crate::db::upsert_server(db, "db", &hello).await.unwrap()
     }

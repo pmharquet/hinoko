@@ -28,7 +28,7 @@ use uuid::Uuid;
 use crate::{
     activity::{self, Entry},
     api::ApiError,
-    db, domains,
+    db, domain_history, domains,
     notify::{self, Change},
     resources, security_checks, settings,
     state::AppState,
@@ -48,6 +48,11 @@ const LATE_INTERVALS: i32 = 2;
 /// Percentage points a full disk must fall below the threshold for its alert
 /// to resolve: a disk hovering at the threshold keeps one alert open.
 const DISK_MARGIN: f64 = 2.0;
+/// The minutes a domain's share of server errors is measured over.
+const ERROR_WINDOW_MINUTES: i64 = 5;
+/// Requests a domain must serve over that window for its share of server
+/// errors to open an alert: a few requests say too little.
+const ERROR_MIN_REQUESTS: u64 = 20;
 
 pub fn router() -> Router<AppState> {
     Router::new().route("/alerts", get(list))
@@ -230,6 +235,35 @@ fn certificates_expiring(
         .collect()
 }
 
+/// Domains that answered more than the threshold's share of their requests
+/// with a server error (5xx) over the last `ERROR_WINDOW_MINUTES`, from what
+/// their proxy counted (`errors`: domain, requests, errors). Below
+/// `ERROR_MIN_REQUESTS`, it only keeps an open alert.
+fn domains_erroring(
+    domains: &[DomainSummary],
+    projects: &HashMap<Uuid, ProjectNames>,
+    errors: &[(Uuid, u64, u64)],
+    inputs: &Inputs,
+) -> Vec<Condition> {
+    let threshold = u64::from(inputs.thresholds.error_percent);
+    let counted: HashMap<Uuid, (u64, u64)> = errors
+        .iter()
+        .map(|&(id, requests, errors)| (id, (requests, errors)))
+        .collect();
+    domains
+        .iter()
+        .filter_map(|d| {
+            let &(requests, errors) = counted.get(&d.id)?;
+            let above = requests > 0 && errors.saturating_mul(100) > threshold * requests;
+            above.then(|| Condition {
+                opens: requests >= ERROR_MIN_REQUESTS,
+                ..Condition::of_domain(AlertKind::DomainErrors, d, projects.get(&d.project_id))
+                    .detail("percent", errors.saturating_mul(100) / requests)
+            })
+        })
+        .collect()
+}
+
 /// Projects whose last deployment failed.
 async fn deployments_failed(db: &PgPool) -> sqlx::Result<Vec<Condition>> {
     #[derive(FromRow)]
@@ -338,6 +372,11 @@ async fn evaluate(state: &AppState, inputs: &Inputs) -> Vec<(AlertKind, Option<V
                 .zip(projects.as_ref())
                 .map(|(d, p)| rule(d, p))
         };
+    let since = inputs.now - chrono::Duration::minutes(ERROR_WINDOW_MINUTES);
+    let errors = logged(
+        domain_history::errors_since(&state.db, since).await,
+        "the domains' traffic",
+    );
     vec![
         (
             AlertKind::ServerOffline,
@@ -387,6 +426,14 @@ async fn evaluate(state: &AppState, inputs: &Inputs) -> Vec<(AlertKind, Option<V
                 resources::cpu_stolen(&state.db, inputs.now).await,
                 "the CPU steal",
             ),
+        ),
+        (
+            AlertKind::DomainErrors,
+            domains
+                .as_deref()
+                .zip(projects.as_ref())
+                .zip(errors.as_deref())
+                .map(|((d, p), e)| domains_erroring(d, p, e, inputs)),
         ),
     ]
 }
@@ -675,6 +722,7 @@ mod tests {
             thresholds: AlertThresholds {
                 offline_minutes: 5,
                 disk_percent: 90,
+                error_percent: 5,
             },
         }
     }
@@ -847,6 +895,46 @@ mod tests {
             expiring[1].details["expires_at"], "2026-12-18T00:00:00Z",
             "the first of the two to expire"
         );
+    }
+
+    #[test]
+    fn a_domain_answering_server_errors_above_the_threshold_opens_an_alert() {
+        let project = ProjectNames {
+            id: Uuid::new_v4(),
+            name: "shop".into(),
+            server_id: Uuid::new_v4(),
+            server: "web".into(),
+        };
+        let projects = HashMap::from([(project.id, project.clone())]);
+        let domains: Vec<DomainSummary> = (0..5)
+            .map(|_| domain(project.id, DomainStatus::Ok, vec![]))
+            .collect();
+        let errors = [
+            // 10 % of 100: above 5 %.
+            (domains[0].id, 100, 10),
+            // Exactly 5 %: not above.
+            (domains[1].id, 100, 5),
+            // Above, but too few requests to tell: only keeps an open alert.
+            (domains[2].id, 10, 5),
+            // No error.
+            (domains[3].id, 500, 0),
+            // domains[4] served nothing.
+        ];
+        let found = domains_erroring(
+            &domains,
+            &projects,
+            &errors,
+            &inputs("2026-12-14T10:00:00Z"),
+        );
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].kind, AlertKind::DomainErrors);
+        assert_eq!(found[0].subject_id, domains[0].id);
+        assert!(found[0].opens);
+        assert_eq!(found[0].details["percent"], "10");
+        assert_eq!(found[0].project.as_ref().unwrap().1, "shop");
+        assert_eq!(found[1].subject_id, domains[2].id);
+        assert!(!found[1].opens);
+        assert_eq!(found[1].details["percent"], "50");
     }
 
     fn condition(kind: AlertKind, subject_id: Uuid) -> Condition {
@@ -1223,6 +1311,7 @@ mod tests {
                 thresholds: AlertThresholds {
                     offline_minutes: 5,
                     disk_percent: 90,
+                    error_percent: 5,
                 },
             },
         )

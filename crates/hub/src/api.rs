@@ -18,8 +18,8 @@ use crate::{
     activity::{self, Entry},
     agents, alerts,
     auth::{self, CurrentUser},
-    backups, containers, db, deployments, domains, gate, live, me, notify, oidc, projects, proxy,
-    resources, security, security_checks, servers, settings,
+    backups, containers, db, deployments, domain_history, domains, gate, live, me, notify, oidc,
+    projects, proxy, resources, security, security_checks, servers, settings,
     state::AppState,
     terminal, twofactor, users,
     vpn::{
@@ -63,6 +63,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(resources::router())
         .merge(containers::router(state.clone()))
         .merge(domains::router())
+        .merge(domain_history::router())
         .merge(proxy::router())
         .merge(gate::router())
         .merge(settings::router())

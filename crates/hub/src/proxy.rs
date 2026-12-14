@@ -428,6 +428,8 @@ fn desired(
         } else {
             Vec::new()
         },
+        // Counted whatever the agent: an older one ignores it.
+        traffic: true,
         routes,
     }
 }
@@ -550,6 +552,9 @@ pub struct Capabilities {
     pub container_tools: bool,
     /// Redirects on routes (`AgentHello::redirects`).
     pub redirects: bool,
+    /// Traffic counted per route and the access log's top paths
+    /// (`AgentHello::traffic`).
+    pub traffic: bool,
 }
 
 #[derive(Debug, Default)]

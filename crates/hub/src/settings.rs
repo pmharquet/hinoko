@@ -23,6 +23,7 @@ const MAX_NAME_LEN: usize = 64;
 /// Bounds of the alert thresholds, as the database checks them.
 pub const OFFLINE_MINUTES: std::ops::RangeInclusive<u32> = 1..=1440;
 pub const DISK_PERCENT: std::ops::RangeInclusive<u32> = 50..=99;
+pub const ERROR_PERCENT: std::ops::RangeInclusive<u32> = 1..=99;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -37,12 +38,13 @@ struct Row {
     require_two_factor: bool,
     alert_offline_minutes: i32,
     alert_disk_percent: i32,
+    alert_error_percent: i32,
 }
 
 pub async fn load(db: &PgPool) -> sqlx::Result<Settings> {
     let row: Row = sqlx::query_as(
         "SELECT workspace_name, metrics_retention_days, require_two_factor, \
-         alert_offline_minutes, alert_disk_percent FROM settings",
+         alert_offline_minutes, alert_disk_percent, alert_error_percent FROM settings",
     )
     .fetch_one(db)
     .await?;
@@ -56,6 +58,7 @@ pub async fn load(db: &PgPool) -> sqlx::Result<Settings> {
         alerts: AlertThresholds {
             offline_minutes: u32::try_from(row.alert_offline_minutes).unwrap_or(5),
             disk_percent: u32::try_from(row.alert_disk_percent).unwrap_or(90),
+            error_percent: u32::try_from(row.alert_error_percent).unwrap_or(5),
         },
     })
 }
@@ -78,17 +81,23 @@ fn validate_retention(days: u32) -> Result<i32, ApiError> {
     Ok(i32::try_from(days).unwrap_or(i32::MAX))
 }
 
-fn validate_thresholds(thresholds: AlertThresholds) -> Result<(i32, i32), ApiError> {
+fn validate_thresholds(thresholds: AlertThresholds) -> Result<(i32, i32, i32), ApiError> {
     let AlertThresholds {
         offline_minutes,
         disk_percent,
+        error_percent,
     } = thresholds;
-    if !OFFLINE_MINUTES.contains(&offline_minutes) || !DISK_PERCENT.contains(&disk_percent) {
+    if !OFFLINE_MINUTES.contains(&offline_minutes)
+        || !DISK_PERCENT.contains(&disk_percent)
+        || !ERROR_PERCENT.contains(&error_percent)
+    {
         return Err(ApiError::bad_request("alert thresholds out of range"));
     }
+    let to_i32 = |value: u32| i32::try_from(value).unwrap_or(i32::MAX);
     Ok((
-        i32::try_from(offline_minutes).unwrap_or(i32::MAX),
-        i32::try_from(disk_percent).unwrap_or(i32::MAX),
+        to_i32(offline_minutes),
+        to_i32(disk_percent),
+        to_i32(error_percent),
     ))
 }
 
@@ -129,12 +138,16 @@ async fn update_settings(
             .execute(&mut *tx)
             .await?;
     }
-    if let Some((minutes, percent)) = thresholds {
-        sqlx::query("UPDATE settings SET alert_offline_minutes = $1, alert_disk_percent = $2")
-            .bind(minutes)
-            .bind(percent)
-            .execute(&mut *tx)
-            .await?;
+    if let Some((minutes, disk, errors)) = thresholds {
+        sqlx::query(
+            "UPDATE settings SET alert_offline_minutes = $1, alert_disk_percent = $2, \
+             alert_error_percent = $3",
+        )
+        .bind(minutes)
+        .bind(disk)
+        .bind(errors)
+        .execute(&mut *tx)
+        .await?;
     }
     tx.commit().await?;
     let settings = load(&state.db).await?;
@@ -216,19 +229,22 @@ mod tests {
 
     #[test]
     fn bounds_the_alert_thresholds() {
-        let at = |offline_minutes, disk_percent| {
+        let at = |offline_minutes, disk_percent, error_percent| {
             validate_thresholds(AlertThresholds {
                 offline_minutes,
                 disk_percent,
+                error_percent,
             })
         };
-        assert_eq!(at(5, 90).unwrap(), (5, 90));
-        assert_eq!(at(1, 50).unwrap(), (1, 50));
-        assert_eq!(at(1440, 99).unwrap(), (1440, 99));
-        assert!(at(0, 90).is_err());
-        assert!(at(1441, 90).is_err());
-        assert!(at(5, 49).is_err());
-        assert!(at(5, 100).is_err());
+        assert_eq!(at(5, 90, 5).unwrap(), (5, 90, 5));
+        assert_eq!(at(1, 50, 1).unwrap(), (1, 50, 1));
+        assert_eq!(at(1440, 99, 99).unwrap(), (1440, 99, 99));
+        assert!(at(0, 90, 5).is_err());
+        assert!(at(1441, 90, 5).is_err());
+        assert!(at(5, 49, 5).is_err());
+        assert!(at(5, 100, 5).is_err());
+        assert!(at(5, 90, 0).is_err());
+        assert!(at(5, 90, 100).is_err());
     }
 
     #[test]

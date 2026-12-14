@@ -26,8 +26,8 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::{
-    activity, backups, containers, db, deployments, gate, projects, proxy, resources,
-    security_checks,
+    activity, backups, containers, db, deployments, domain_history, gate, projects, proxy,
+    resources, security_checks,
     state::{AgentLink, AppState},
     terminal::FromAgent,
     tokens::{self, Grant},
@@ -190,6 +190,13 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant, idle_limit
             Ok(AgentMessage::ProxyStatus { seq, status }) => {
                 proxy::reported(&state, server_id, seq, status).await;
             }
+            Ok(AgentMessage::ProxyTraffic { minute, routes }) => {
+                if let Err(err) =
+                    domain_history::store_traffic(&state.db, server_id, minute, &routes).await
+                {
+                    tracing::warn!(%err, "cannot store the proxy's traffic");
+                }
+            }
             Ok(AgentMessage::TerminalOpened { session }) => {
                 state
                     .terminals
@@ -282,6 +289,7 @@ async fn wait_hello(
                 security: hello.security,
                 container_tools: hello.container_tools,
                 redirects: hello.redirects,
+                traffic: hello.traffic,
             };
             Ok((server_id, install_dir, compose_project, can))
         }

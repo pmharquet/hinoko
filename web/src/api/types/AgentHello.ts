@@ -88,4 +88,11 @@ security: boolean,
  * older one would send its requests to port 0, so it gets no such route
  * (`ProxyPublication::RedirectUnsupported`).
  */
-redirects: boolean, };
+redirects: boolean, 
+/**
+ * The agent counts the requests its proxy serves for each route
+ * (`ProxyConfig::traffic`, `AgentMessage::ProxyTraffic`) and reads the
+ * most asked paths of the access log (`AgentRequest::ProxyTop`): a hub
+ * asks that only of an agent that says so.
+ */
+traffic: boolean, };
