@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+pub mod bans;
 pub mod paths;
 pub mod refs;
 pub mod resources;
@@ -15,6 +16,7 @@ pub mod security;
 pub mod two_factor;
 pub mod usage;
 
+pub use bans::*;
 pub use resources::*;
 pub use security::*;
 pub use two_factor::*;
@@ -126,6 +128,11 @@ pub struct AgentHello {
     /// asks that only of an agent that says so.
     #[serde(default)]
     pub traffic: bool,
+    /// The agent applies banned addresses at its server's firewall
+    /// (`AgentRequest::Bans`) and proxy (`ProxyConfig::banned`): a hub sends
+    /// them only to an agent that says so.
+    #[serde(default)]
+    pub bans: bool,
 }
 
 /// One measurement of a server's resources.
@@ -583,6 +590,11 @@ pub enum AgentRequest {
     /// `AgentReply::ProxyTop`. Only for an agent that announces
     /// `AgentHello::traffic`.
     ProxyTop { hostname: String },
+    /// Makes the server's firewall drop the packets of `bans`, each until
+    /// its end, and of no other address: the whole list each time. Applied
+    /// in the order sent; answered with `AgentReply::Bans`. Only for an agent
+    /// that announces `AgentHello::bans`.
+    Bans { bans: Vec<BannedAddress> },
 }
 
 /// Answer of an agent to an `AgentRequest`.
@@ -666,6 +678,10 @@ pub enum AgentReply {
     },
     ProxyTop {
         top: TrafficTop,
+    },
+    /// How the firewall holds the bans once a `Bans` request was applied.
+    Bans {
+        firewall: FirewallStatus,
     },
     Error {
         code: AgentError,
@@ -1671,6 +1687,10 @@ pub enum LiveCommand {
 ///   `token`, the name of the access token, for the token kinds.
 /// - alert kinds: `alert`, the `AlertKind`, `severity`, `domain` for an alert
 ///   about a domain, and the alert's own `details`.
+/// - ban kinds: `address`; `AddressBanned` adds `until`, when the ban ends
+///   (RFC 3339). `BanAllowlistChanged`: `entries`, the new allowlist
+///   (comma-separated, absent when empty), and `lifted`, the bans it lifted
+///   (comma-separated, absent for none).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/api/types/")]
@@ -1764,6 +1784,11 @@ pub enum ActivityKind {
     /// The tunnel's zones changed, and with them its root certificate
     /// (`zones`: the new ones, comma-separated; none when there are none).
     TunnelZonesChanged,
+    /// An address banned by an account, or banned again with a new end.
+    AddressBanned,
+    /// A ban lifted by an account before its end.
+    AddressUnbanned,
+    BanAllowlistChanged,
 }
 
 impl ActivityKind {
@@ -1837,6 +1862,9 @@ impl ActivityKind {
             Self::AlertOpened => "alert_opened",
             Self::AlertResolved => "alert_resolved",
             Self::TunnelZonesChanged => "tunnel_zones_changed",
+            Self::AddressBanned => "address_banned",
+            Self::AddressUnbanned => "address_unbanned",
+            Self::BanAllowlistChanged => "ban_allowlist_changed",
         }
     }
 }
@@ -2751,6 +2779,12 @@ pub struct ProxyConfig {
     /// (`AgentMessage::ProxyTraffic`). An older agent ignores it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub traffic: bool,
+    /// Banned addresses (`BannedAddress::address`): the proxy gives them no
+    /// answer, on every name. Behind Cloudflare (`trusted_proxies`), the
+    /// visitor its edge names. Sent only to an agent that announces
+    /// `AgentHello::bans`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub banned: Vec<String>,
 }
 
 /// What the reverse proxy served for one route during a count: the requests
@@ -4088,6 +4122,7 @@ mod tests {
                     access_log: false,
                     trusted_proxies: Vec::new(),
                     traffic: false,
+                    banned: Vec::new(),
                 },
             },
         };
@@ -4312,6 +4347,66 @@ mod tests {
         )
         .unwrap();
         assert!(!hello.access_log);
+    }
+
+    #[test]
+    fn bans_are_sent_to_agents_that_apply_them_and_older_peers_still_read() {
+        let config = ProxyConfig {
+            banned: vec!["203.0.113.7".into()],
+            ..ProxyConfig::default()
+        };
+        assert_eq!(
+            serde_json_like(&config),
+            r#"{"enabled":false,"routes":[],"banned":["203.0.113.7"]}"#
+        );
+        let older: ProxyConfig = serde_json::from_str(r#"{"enabled":true,"routes":[]}"#).unwrap();
+        assert!(older.banned.is_empty());
+        // An older agent does not say it applies bans: it gets none.
+        let hello: AgentHello = serde_json::from_str(
+            r#"{"name":"n","hostname":"h","os":"Linux","ip":null,"cpu_cores":1,"memory_total":1,"disk_total":1,"agent_version":"0.1.0"}"#,
+        )
+        .unwrap();
+        assert!(!hello.bans);
+
+        let request = HubMessage::Request {
+            id: 9,
+            request: AgentRequest::Bans {
+                bans: vec![BannedAddress {
+                    address: "2001:db8::7".into(),
+                    until: "2026-12-15T10:00:00Z".parse().unwrap(),
+                }],
+            },
+        };
+        assert_eq!(
+            serde_json::to_value(&request).unwrap(),
+            serde_json::json!({
+                "type": "request",
+                "id": 9,
+                "request": {
+                    "kind": "bans",
+                    "bans": [{ "address": "2001:db8::7", "until": "2026-12-15T10:00:00Z" }],
+                },
+            })
+        );
+        let reply = AgentMessage::Reply {
+            id: 9,
+            reply: AgentReply::Bans {
+                firewall: FirewallStatus::Failed {
+                    message: "nft: not found".into(),
+                },
+            },
+        };
+        assert_eq!(
+            serde_json::to_value(&reply).unwrap(),
+            serde_json::json!({
+                "type": "reply",
+                "id": 9,
+                "reply": {
+                    "kind": "bans",
+                    "firewall": { "state": "failed", "message": "nft: not found" },
+                },
+            })
+        );
     }
 
     #[test]

@@ -101,4 +101,10 @@ backup_files: boolean,
  * most asked paths of the access log (`AgentRequest::ProxyTop`): a hub
  * asks that only of an agent that says so.
  */
-traffic: boolean, };
+traffic: boolean, 
+/**
+ * The agent applies banned addresses at its server's firewall
+ * (`AgentRequest::Bans`) and proxy (`ProxyConfig::banned`): a hub sends
+ * them only to an agent that says so.
+ */
+bans: boolean, };
