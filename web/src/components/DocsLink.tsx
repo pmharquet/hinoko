@@ -11,7 +11,7 @@ export function DocsLink({ section }: { section: DocsSection }) {
       href={docsUrl(section, about?.hub_version)}
       target="_blank"
       rel="noreferrer noopener"
-      className="underline decoration-dotted underline-offset-2 hover:text-braise"
+      className="whitespace-nowrap underline decoration-dotted underline-offset-2 hover:text-braise"
     >
       {t('common.learnMore')}
     </a>
