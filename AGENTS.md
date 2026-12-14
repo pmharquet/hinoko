@@ -49,6 +49,7 @@ The agent maintains this list itself; it does not wait to be asked.
 - Publish the hub's port on loopback by default (`127.0.0.1:8080` in the compose files, `.env.example` and the docs); publishing it on every interface is the operator's explicit choice. Why: Docker's published ports bypass ufw, and a new hub could be claimed by whoever reached it first. (#144)
 - In a folder another user controls, read an owner without following links (`symlink_metadata`, `stat` without `-L`), and let `find`, which never follows a link, pick what a root command changes there (code or documented commands): run the command with `-execdir`, or stop the owner's processes first when it gets `find`'s paths. Why: a `.git` linked to `/tmp` made git run as root, and `chown -h` on a listed path followed a tracked folder swapped for a link to a root file outside the repository. (#190)
 - Make a check of what the network reaches (firewall, open ports) pass only when it covers IPv4 and IPv6 alike, unless the server has IPv6 turned off. Why: the security checklist's firewall check passed with only IPv4 filtered, while sshd and every `::` listener stayed reachable over IPv6. (#207)
+- On every use of a session or code issued for what a name led to (a gate session, a gate code), check that the name still leads there (`gate::protected_project`), not only that the account may enter. Why: a domain moved to another project let a member in through a gate session of their own project. (#215)
 
 ### Development environment
 
@@ -130,6 +131,8 @@ How UI text and docs read. Write the English source by these rules; every transl
 | backup, back up, restore | backup, back up, restore | sauvegarde, sauvegarder, restaurer | Backup, sichern, wiederherstellen | copia de seguridad, hacer una copia, restaurar | backup, fazer backup, restaurar | バックアップ, 復元 | 备份, 恢复 |
 | logs | logs | logs | Logs | logs | logs | ログ | 日志 |
 | token | token | jeton | Token | token | token | トークン | 令牌 |
+| account | account | compte | Konto | cuenta | conta | アカウント | 账户 |
+| administrator, member: the two account roles, never "member" for any account | administrator, member | administrateur, membre | Administrator, Mitglied | administrador, miembro | administrador, membro | 管理者, メンバー | 管理员, 成员 |
 | sign in (verb), sign-in (noun) | sign in, sign-in | se connecter, connexion | anmelden, Anmeldung | iniciar sesión, inicio de sesión | entrar, login | サインイン | 登录 |
 | sign-in protection | sign-in protection | protection par connexion | Anmeldeschutz | protección con inicio de sesión | proteção por login | サインインによる保護 | 登录保护 |
 | two-factor authentication | two-factor authentication | authentification à deux facteurs | Zwei-Faktor-Authentifizierung | autenticación en dos pasos | autenticação em duas etapas | 2 段階認証 | 两步验证 |

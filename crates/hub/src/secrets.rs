@@ -707,7 +707,7 @@ pub(crate) mod tests {
             .await
             .unwrap();
         let user = uuid::Uuid::new_v4();
-        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, 'ada', 'x')")
+        sqlx::query("INSERT INTO users (id, username, password_hash, role) VALUES ($1, 'ada', 'x', 'admin')")
             .bind(user)
             .execute(&db)
             .await

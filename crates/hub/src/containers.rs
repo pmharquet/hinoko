@@ -754,6 +754,7 @@ mod tests {
         Extension(CurrentUser {
             id: Uuid::new_v4(),
             username: "ada".into(),
+            role: hinoko_protocol::AccountRole::Admin,
             preferences: hinoko_protocol::Preferences::default(),
             session_id: Uuid::new_v4(),
         })
@@ -1075,7 +1076,7 @@ mod tests {
         });
         can_use_tools(&state, server_id);
         let Extension(ada) = user();
-        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, 'ada', '!')")
+        sqlx::query("INSERT INTO users (id, username, password_hash, role) VALUES ($1, 'ada', '!', 'admin')")
             .bind(ada.id)
             .execute(&db)
             .await
@@ -1192,7 +1193,7 @@ mod tests {
         assert_eq!(own.containers.len(), 2);
 
         let Extension(ada) = user();
-        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, 'ada', '!')")
+        sqlx::query("INSERT INTO users (id, username, password_hash, role) VALUES ($1, 'ada', '!', 'admin')")
             .bind(ada.id)
             .execute(&db)
             .await
@@ -1261,7 +1262,7 @@ mod tests {
     /// A user with a session: its id and its cookie's token.
     async fn signed_in(db: &PgPool) -> (Uuid, String) {
         let user = Uuid::new_v4();
-        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, 'alice', 'x')")
+        sqlx::query("INSERT INTO users (id, username, password_hash, role) VALUES ($1, 'alice', 'x', 'admin')")
             .bind(user)
             .execute(db)
             .await

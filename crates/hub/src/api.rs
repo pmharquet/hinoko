@@ -32,10 +32,14 @@ use crate::{
 /// Everything but `/auth/*`, `/gate/authorize` and `/agent` requires a session.
 /// Every request but `GET` and `HEAD` must come from a page of the hub, or
 /// from no web page at all (see [`auth::cross_origin_write`]).
+///
+/// Behind the session, every route is for administrators only
+/// ([`auth::require_admin`]) but the signed-in account's own (`/me`,
+/// `/me/2fa`): a new route is closed to members unless added to `own`.
 pub fn router(state: AppState) -> Router<AppState> {
     let same_origin_writes =
         middleware::from_fn_with_state(state.clone(), auth::refuse_cross_origin_writes);
-    let protected = Router::new()
+    let admin = Router::new()
         .route("/servers/{id}/metrics", get(get_metrics))
         .route(
             "/live",
@@ -50,7 +54,6 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(activity::router())
         .merge(alerts::router())
         .merge(notify::router())
-        .merge(me::router())
         .merge(security::router())
         .merge(projects::router())
         .merge(deployments::router())
@@ -63,10 +66,14 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(proxy::router())
         .merge(gate::router())
         .merge(settings::router())
-        .merge(twofactor::router())
+        .merge(twofactor::admin_router())
         .merge(users::router())
         .merge(oidc::api_router())
         .merge(terminal::router(state.clone()))
+        .route_layer(middleware::from_fn(auth::require_admin));
+    let own = Router::new().merge(me::router()).merge(twofactor::router());
+    let protected = admin
+        .merge(own)
         .route_layer(middleware::from_fn_with_state(state, auth::require_session));
     Router::new()
         .merge(protected)
@@ -482,7 +489,7 @@ mod tests {
 
     async fn signed_in(db: &PgPool) -> String {
         let id = Uuid::new_v4();
-        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, 'ada', '!')")
+        sqlx::query("INSERT INTO users (id, username, password_hash, role) VALUES ($1, 'ada', '!', 'admin')")
             .bind(id)
             .execute(db)
             .await
