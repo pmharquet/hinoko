@@ -23,6 +23,10 @@ pub const MAX_LOG_STREAMS: usize = 16;
 /// Most lines of a container's log read back before following it.
 pub const MAX_LOG_TAIL: u32 = 5_000;
 
+/// Longest output of a deployment kept, in bytes: the hub stores none past
+/// it, and an agent stops sending it once past it.
+pub const MAX_DEPLOYMENT_LOG: usize = 512 * 1024;
+
 /// Static facts an agent reports once, right after connecting.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
@@ -938,6 +942,8 @@ pub struct DeploymentSummary {
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct DeploymentLog {
     pub log: String,
+    /// The output went past `MAX_DEPLOYMENT_LOG`: the rest was not kept.
+    pub truncated: bool,
 }
 
 /// Where a backup, or a restore, stands.
@@ -1249,11 +1255,13 @@ pub enum LiveEvent {
     DeploymentUpdated {
         deployment: DeploymentSummary,
     },
-    /// More output of a running deployment.
+    /// More output of a running deployment; `truncated` once it went past
+    /// `MAX_DEPLOYMENT_LOG`, after which none comes.
     DeploymentLog {
         deployment_id: Uuid,
         project_id: Uuid,
         text: String,
+        truncated: bool,
     },
     /// A project's domain was added, changed or checked.
     DomainUpdated {

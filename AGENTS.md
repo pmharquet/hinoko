@@ -57,6 +57,7 @@ The agent maintains this list itself; it does not wait to be asked.
 
 - Never end a message key with a plural suffix (`_zero`, `_one`, `_two`, `_few`, `_many`, `_other`) unless it is a plural: map such enum values (e.g. `too_many`) to camelCase keys. Why: i18next and `check:locales` read the suffix as a plural form. (#79)
 - Never name a `<Trans>` component tag after an HTML void element (`link`, `br`, `img`, `input`, `meta`, `area`, `col`, `hr`, `source`…): use `a`, `b` or a custom name. Why: react-i18next parses the message as HTML, so the text meant inside `<link>…</link>` landed after an empty link. (#79)
+- Never copy a sentence under a second key: use the existing key in the code, or, when the key is built from a code (`backups.error.${code}`), set the second key to `"$t(<first key>)"`, the same in every locale. Keys that some language must translate apart (gender agreement) go to `SAME_SENTENCE` in `web/scripts/locales.mjs`, with the reason. Why: copies drift apart, and `check:locales` fails on a sentence found under two keys. (#170)
 
 ### Data
 
@@ -69,6 +70,72 @@ The agent maintains this list itself; it does not wait to be asked.
 - Create a working branch with `git switch -c <branch> origin/dev`, never from the HEAD a new worktree starts at, and check that `git log origin/dev..HEAD` lists only its own commits before the first push. Why: agent worktrees start from `main`'s last back-merge of `dev`, so a branch cut there brought three `main` merge commits into `dev`. (#120)
 - Open every PR against `dev` with `Closes #N` for each issue it solves: never base a PR on another working branch, and when work is split into several PRs, split the issue too instead of writing `Part of #N`. Why: such a PR closes no issue and its branch is linked to none. (#96)
 - Keep temporary files (scripts, PR bodies, captures) in a folder of the temp directory named after the task (e.g. `i110/`), never under a generic name at its top. Why: parallel agents share that directory, and one replaced another's `loc.py` locale script with its own, which would have written its keys into the wrong branch. (#110)
+- Stage files by path rather than a whole folder (`git add web/src`), and read `git diff --cached --stat` before each commit. Why: a dev stack had regenerated two files of `web/src/api/types` in the worktree, a folder-wide add committed them, and CI failed on stale types. (#170)
+
+## Writing
+
+How UI text and docs read. Write the English source by these rules; every translation follows them in its own language (see **Translations**). `npm run check:locales` enforces what it can.
+
+**Voice**: a terse tool for developers, like a CLI or a Git host.
+
+- State the fact, then the action.
+- No greeting, no marketing adjective ("free", "easy", "powerful"), no exclamation mark, no emoji.
+- Say what the user sees or gets, not what hinoko does inside: no "hinoko will…", no internal step the user doesn't act on.
+
+**Sentences**
+
+- One idea per sentence. Two clauses make two sentences. Never join them with a colon or a comma.
+- A colon only introduces a value, a list or a command. No parentheses for asides: drop the aside or make it a sentence.
+- Present tense, active voice.
+
+**Labels and buttons**: a verb for an action ("Deploy"), a noun for a place or a thing ("Access log"); sentence case, no final period. A dialog's confirm button repeats the action ("Remove"), never "OK" or "Yes".
+
+**Hints and empty states**
+
+- One short sentence. `check:locales` warns about an English message over 110 characters.
+- Details (field lists, exceptions, setup steps) go to the docs, behind a "Learn more" link: `<DocsLink section="…" />`, with the section added to `DOCS` in `web/src/lib/docs.ts`. It opens the docs at the hub's release tag. Never cite a repository path.
+- An empty state says what is missing and how to add it.
+
+**Errors**: what failed, then what to do ("The server is offline. Start its agent, then try again."). The raw message of the hub goes to a details area (a `title`, a collapsible block), never into the sentence. No apology, no bare "Something went wrong".
+
+**Confirmations**: the title names the action and its target ("Remove web-01?"); the body says what will happen and whether it can be undone, in one or two sentences.
+
+**Docs**: the same voice. Steps and commands first, explanations after. A heading the UI links to is listed in `DOCS` (`web/src/lib/docs.ts`), and `npm test` fails when it disappears. Rename both together.
+
+**Glossary**: one term per concept, in every message.
+
+| Concept | en | fr | de | es | pt-BR | ja | zh-CN |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| hub | hub | hub | Hub | hub | hub | ハブ | Hub |
+| agent | agent | agent | Agent | agente | agente | エージェント | Agent |
+| server | server | serveur | Server | servidor | servidor | サーバー | 服务器 |
+| project | project | projet | Projekt | proyecto | projeto | プロジェクト | 项目 |
+| container | container | conteneur | Container | contenedor | contêiner | コンテナ | 容器 |
+| domain | domain | domaine | Domain | dominio | domínio | ドメイン | 域名 |
+| deployment, deploy | deployment, deploy | déploiement, déployer | Bereitstellung, bereitstellen | despliegue, desplegar | implantação, implantar | デプロイ | 部署 |
+| backup, back up, restore | backup, back up, restore | sauvegarde, sauvegarder, restaurer | Backup, sichern, wiederherstellen | copia de seguridad, hacer una copia, restaurar | backup, fazer backup, restaurar | バックアップ, 復元 | 备份, 恢复 |
+| logs | logs | logs | Logs | logs | logs | ログ | 日志 |
+| token | token | jeton | Token | token | token | トークン | 令牌 |
+| sign in (verb), sign-in (noun) | sign in, sign-in | se connecter, connexion | anmelden, Anmeldung | iniciar sesión, inicio de sesión | entrar, login | サインイン | 登录 |
+| sign-in protection | sign-in protection | protection par connexion | Anmeldeschutz | protección con inicio de sesión | proteção por login | サインインによる保護 | 登录保护 |
+| two-factor authentication | two-factor authentication | authentification à deux facteurs | Zwei-Faktor-Authentifizierung | autenticación en dos pasos | autenticação em duas etapas | 2 段階認証 | 两步验证 |
+| reverse proxy | reverse proxy | proxy inverse | Reverse-Proxy | proxy inverso | proxy reverso | リバースプロキシ | 反向代理 |
+| VPN tunnel | tunnel | tunnel | Tunnel | túnel | túnel | トンネル | 隧道 |
+| remove: out of hinoko, the thing itself stays | remove | retirer | entfernen | quitar | remover | hinoko から削除 | 移除 |
+| delete: gone for good | delete | supprimer | löschen | eliminar | excluir | 削除 | 删除 |
+
+**Before and after**, from the current UI:
+
+- "Copy this now: it won’t be shown again, hinoko doesn’t keep the token." → "Copy this token now. It won’t be shown again."
+- "hinoko will forget <b>{{name}}</b>, its metrics history and its projects. Its token is deleted and its agent disconnected." → "Removes <b>{{name}}</b> from hinoko with its metrics and projects, and disconnects its agent. Nothing changes on the server."
+- "The hub can’t reach this server through the VPN tunnel: its protected domains stay closed to everyone, tunnel included." → "The hub can’t reach this server through the VPN tunnel. Its protected domains stay closed, even inside the tunnel."
+- "The hub can’t connect to the origin server (refused or timed out), while the site answers through the CDN." → "The hub can’t connect to the origin server, but the site answers through the CDN."
+- `proxy.accessLog.hint`, 316 characters listing every field of the log line and the redaction rules → "Logs one JSON line per request to a routed domain." and a "Learn more" link.
+- "Wrong username or password ({{message}})." → "Wrong username or password."
+- "Something went wrong ({{message}})." → "The request failed. Try again." and the message in the details.
+- "…let the hub’s address in too (docs/production.md, Network and domains)." → "…let the hub’s address in too." and a "Learn more" link.
+- "Good evening, {{name}}" → no greeting: the page title says where you are.
+- "…with a free Let’s Encrypt certificate." → "…with a Let’s Encrypt certificate."
 
 ## Translations
 

@@ -3,11 +3,11 @@ import { useEffect } from 'react'
 import { activityRecorded } from './activity'
 import { authKey, HttpError } from './auth'
 import { backupProgressed, removeBackup, upsertBackup, upsertSchedule } from './backups'
-import { deploymentLogKey, upsertDeployment } from './deployments'
+import { appendDeploymentLog, deploymentLogKey, upsertDeployment } from './deployments'
 import { domainsKey, upsertDomain } from './domains'
 import { projectsKey } from './projects'
 import { proxyKey } from './proxy'
-import type { DomainSummary, LiveEvent, MetricPoint, MetricRange, ProjectSummary, ProxyOverview, ServerSummary } from './types'
+import type { DeploymentLog, DomainSummary, LiveEvent, MetricPoint, MetricRange, ProjectSummary, ProxyOverview, ServerSummary } from './types'
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(path, { headers: { Accept: 'application/json' } })
@@ -80,7 +80,7 @@ export function useLiveUpdates(enabled: boolean) {
           upsertDeployment(queryClient, event.deployment)
         } else if (event.type === 'deployment_log') {
           // Only logs already loaded grow; others are read whole when opened.
-          queryClient.setQueryData<string>(deploymentLogKey(event.deployment_id), (log) => (log === undefined ? log : log + event.text))
+          queryClient.setQueryData<DeploymentLog>(deploymentLogKey(event.deployment_id), (log) => log && appendDeploymentLog(log, event.text, event.truncated))
         } else if (event.type === 'domain_updated') {
           upsertDomain(queryClient, event.domain)
         } else if (event.type === 'domain_removed') {

@@ -46,7 +46,7 @@ export function PortField({
       />
       {invalid && (
         <p id={errorId} className="text-[11.5px] text-panne">
-          {t('domainPort.invalid')}
+          {t('errors.invalid_port')}
         </p>
       )}
       {suggestions.length > 0 && (

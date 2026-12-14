@@ -76,6 +76,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run check:locales
+      - run: npm test
       - run: npm run build
 
   # Builds every image the release publishes. The three targets share the

@@ -14,7 +14,8 @@
     "copy": "Copiar",
     "copied": "Copiado",
     "copyNamed": "Copiar {{name}}",
-    "save": "Guardar"
+    "save": "Guardar",
+    "learnMore": "Más información"
   },
   "language": {
     "label": "Idioma",
@@ -311,7 +312,7 @@
     "ended": {
       "exited": "El shell ha terminado.",
       "exitedWithCode": "El shell ha terminado con el código {{code}}.",
-      "serverOffline": "El servidor se ha quedado sin conexión.",
+      "serverOffline": "$t(deploy.error.server_offline)",
       "tooMany": "Este servidor ya tiene abiertos todos los terminales permitidos. Cierra uno y vuelve a conectar.",
       "failed": "No se pudo iniciar el shell.",
       "signedOut": "Tu sesión ha terminado: vuelve a iniciar sesión para abrir un terminal.",
@@ -358,7 +359,6 @@
       "title": "Acerca de",
       "hint": "Los agentes más antiguos que el hub deben actualizarse.",
       "hub": "Versión del hub",
-      "noServers": "Aún no hay servidores.",
       "outdated": "Más antiguo que el hub ({{version}})"
     }
   },
@@ -463,7 +463,6 @@
     },
     "errors": {
       "tooMany": "Demasiadas contraseñas incorrectas. Vuelve a intentarlo en unos minutos.",
-      "generic": "Algo ha fallado ({{message}}).",
       "wrongPassword": "Contraseña incorrecta."
     }
   },
@@ -610,7 +609,7 @@
     "too_many_open_paths": "Como máximo 20 rutas abiertas.",
     "invalid_schedule": "Elige una hora, un día y entre 1 y 100 copias para conservar.",
     "restore_running": "Hay una restauración de este proyecto en curso: espera a que termine.",
-    "invalid_app_name": "Escribe un nombre de 1 a 64 caracteres.",
+    "invalid_app_name": "$t(errors.invalid_server_name)",
     "invalid_redirect_uri": "Usa direcciones completas http:// o https://, sin # ni espacios, 10 como máximo por lista; la aplicación necesita al menos una URI de redirección.",
     "invalid_backchannel_logout_uri": "Usa una dirección completa http:// o https:// para la URI de cierre de sesión por canal trasero, sin # ni espacios.",
     "unknown_project": "Este proyecto ya no existe.",
@@ -709,6 +708,7 @@
     "logUnavailable": "No se puede leer la salida.",
     "waiting": "Esperando la salida…",
     "emptyLog": "Sin salida.",
+    "truncated": "Salida cortada en {{size}}: el resto no se conservó.",
     "confirmTitle": "¿Desplegar {{name}}?",
     "confirmBody": "Estos comandos se ejecutarán como root en <b>{{server}}</b>, en <code>{{path}}</code>:",
     "status": {
@@ -764,7 +764,6 @@
       "hint": "Cómo está configurado este hub. Estos ajustes provienen de variables de entorno y no se cambian aquí.",
       "on": "Activado",
       "off": "Desactivado",
-      "docs": "Documentación: {{file}}",
       "vpn": {
         "title": "VPN",
         "body": "Los agentes y los navegadores llegan al hub por un túnel WireGuard cifrado. En el modo solo túnel, cualquier otra petición se descarta."
@@ -893,7 +892,7 @@
     "origin_cert_invalid": "El certificado del servidor de origen no es válido: caducado, emitido para otro nombre o no confiable.",
     "origin_server_error": "El servidor de origen ha respondido con un error del servidor (5xx).",
     "origin_cert_expiring": "El certificado del servidor de origen caduca en menos de 14 días.",
-    "origin_blocked": "El hub no puede conectarse al servidor de origen (rechazo o tiempo agotado), aunque el sitio responde a través de la CDN. Si el cortafuegos del servidor solo deja pasar a la CDN, permite también la dirección del hub (docs/production.md, Network and domains)."
+    "origin_blocked": "El hub no puede conectarse al servidor de origen (rechazo o tiempo agotado), aunque el sitio responde a través de la CDN. Si el cortafuegos del servidor solo deja pasar a la CDN, permite también la dirección del hub."
   },
   "domains": {
     "title": "Dominios",
@@ -955,7 +954,6 @@
   "domainPort": {
     "label": "Puerto",
     "placeholder": "p. ej., 8080",
-    "invalid": "Introduce un puerto del 1 al 65535.",
     "suggested": "Publicados por el proyecto:",
     "suggestion": "{{port}} · {{containers}}",
     "value": "puerto {{port}}"
@@ -968,7 +966,6 @@
     "forAll": "Adónde llevan estos nombres; se aplica a toda la lista.",
     "service": "Servicio",
     "servicePlaceholder": "p. ej., web",
-    "invalidService": "Escribe un nombre de servicio de Compose: letras, dígitos, puntos, guiones o guiones bajos, empezando por una letra o un dígito.",
     "services": "Servicios del proyecto:",
     "containerPort": "Puerto del contenedor",
     "exposed": "Expuestos:",
@@ -1109,7 +1106,6 @@
       "stopBody": "<b>{{name}}</b> seguirá detenido hasta que lo vuelvas a iniciar: lo que sirve no estará disponible mientras tanto.",
       "restartTitle": "¿Reiniciar {{name}}?",
       "restartBody": "<b>{{name}}</b> se detiene y vuelve a iniciarse: lo que sirve no estará disponible por un momento.",
-      "restartAllTitle": "¿Reiniciar {{name}}?",
       "restartAllBody_one": "El contenedor de <b>{{name}}</b> se detiene y vuelve a iniciarse: el proyecto no estará disponible por un momento.",
       "restartAllBody_other": "Los {{count}} contenedores de <b>{{name}}</b> se detienen y vuelven a iniciarse a la vez: el proyecto no estará disponible por un momento."
     }
@@ -1204,14 +1200,14 @@
       "compose_failed": "Solo la carpeta: no se pudo leer el archivo Compose"
     },
     "error": {
-      "server_offline": "El servidor se desconectó.",
-      "timed_out": "Tardó demasiado.",
+      "server_offline": "$t(deploy.error.server_offline)",
+      "timed_out": "$t(deploy.error.timed_out)",
       "interrupted": "Interrumpida por un reinicio de hinoko.",
       "agent_failed": "El agente no pudo terminarla."
     },
     "blocked": {
       "notReady": "El proyecto no está en su servidor.",
-      "serverOffline": "El servidor está sin conexión.",
+      "serverOffline": "$t(errors.server_offline)",
       "backupRunning": "Hay una copia o una restauración de este proyecto en curso."
     },
     "step": {
@@ -1297,7 +1293,7 @@
     "error": {
       "ports_taken_one": "No se inició: un puerto que necesita ya está en uso.",
       "ports_taken_other": "No se inició: los puertos que necesita ya están en uso.",
-      "no_docker": "El agente no logra conectar con Docker en este servidor. Instala Docker o haz que su socket (/var/run/docker.sock) sea accesible para el agente.",
+      "no_docker": "$t(containers.noDockerHint)",
       "no_host_root": "El agente no ve los archivos del servidor (HINOKO_HOST_ROOT): el proxy guarda allí sus certificados, en /var/lib/hinoko/proxy.",
       "name_taken": "Ya existe un contenedor llamado hinoko-proxy, creado fuera de hinoko. Elimínalo o cámbiale el nombre y vuelve a intentarlo.",
       "docker": "Docker lo rechazó: {{message}}",

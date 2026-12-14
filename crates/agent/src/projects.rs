@@ -16,7 +16,7 @@ use tokio::sync::{Mutex, Notify, mpsc};
 use uuid::Uuid;
 
 use crate::{
-    backups, deploy,
+    backups,
     files::{Failure, HostFs, is_repo},
     git, stack,
 };
@@ -79,13 +79,6 @@ pub async fn answer(
             }
             Err(failure) => Err(failure),
         },
-        AgentRequest::Deploy {
-            deployment,
-            path,
-            commands,
-        } => deploy::run(fs, deployment, &path, &commands, out)
-            .await
-            .map(|failed| AgentReply::Deployed { failed }),
         AgentRequest::Backup {
             backup,
             project,
@@ -117,10 +110,11 @@ pub async fn answer(
             },
             Err(failure) => Err(failure),
         },
-        // Answered by `containers` and `proxy`.
+        // Answered by `containers`, `deploy` and `proxy`.
         AgentRequest::Containers
         | AgentRequest::Container { .. }
         | AgentRequest::FollowLogs { .. }
+        | AgentRequest::Deploy { .. }
         | AgentRequest::Proxy { .. } => Err(Failure::new(
             hinoko_protocol::AgentError::Other,
             "not a project request",
