@@ -879,7 +879,7 @@
     },
     "fix": {
       "host": "Mets à jour ces paquets avec le gestionnaire de paquets du serveur.",
-      "image": "Tire un tag plus récent ou reconstruis l’image, puis recrée ses conteneurs.",
+      "image": "Récupère un tag plus récent ou reconstruis l’image, puis recrée ses conteneurs.",
       "project": "Passe chaque dépendance à sa version corrigée, puis déploie le projet."
     },
     "none": "Aucune vulnérabilité connue.",
