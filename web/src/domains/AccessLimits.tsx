@@ -64,12 +64,17 @@ function LimitsDialog({ domain, onClose }: { domain: DomainSummary; onClose: () 
   const { data: projects = [] } = useProjects()
   const serverId = projects.find((p) => p.id === domain.project_id)?.server_id
   const { data: proxy } = useProxy(serverId ?? '')
-  // Its agent cannot apply them: the proxy closes the domain to everyone.
-  const unsupported = !!serverId && domain.proxy === 'published' && !!proxy?.limits_unsupported
 
   const sizeValue = size.trim() === '' ? null : Number(size)
   const sizeValid = sizeValue === null || (Number.isInteger(sizeValue) && sizeValue >= 1 && sizeValue <= MAX_REQUEST_MB)
   const sent: DomainLimits = { allowed: addressList(addresses), max_request_mb: sizeValid ? sizeValue : null }
+  // Its agent cannot apply the limits typed: the proxy closes the domain to
+  // everyone. Saved without limits, the domain is served again.
+  const unsupported =
+    !!serverId &&
+    domain.proxy === 'published' &&
+    !!proxy?.limits_unsupported &&
+    (sent.allowed.length > 0 || sent.max_request_mb !== null)
   const same = JSON.stringify(sent) === JSON.stringify(domain.limits)
   const addressError = save.error instanceof HttpError && ADDRESS_ERRORS.has(save.error.message)
   const cdn = domain.check?.cdn ? t(`cdn.${domain.check.cdn}`) : null
