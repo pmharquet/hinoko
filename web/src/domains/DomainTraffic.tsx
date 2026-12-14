@@ -98,12 +98,10 @@ function Totals({ traffic, uptime, format }: { traffic: TrafficPoint[]; uptime: 
     { label: t('domainTraffic.uptimeMonth'), value: share(uptime.month) },
   ]
   return (
-    <dl className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-4 lg:grid-cols-7">
+    <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
       {facts.map((f) => (
         <div key={f.label} className="flex min-w-0 flex-col gap-[2px]">
-          <dt className="truncate text-[11px] text-muted" title={f.label}>
-            {f.label}
-          </dt>
+          <dt className="text-[11px] text-muted">{f.label}</dt>
           <dd className="font-mono text-[13px]">{f.value}</dd>
         </div>
       ))}
