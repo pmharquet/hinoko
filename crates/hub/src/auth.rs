@@ -44,6 +44,7 @@ use crate::{
     activity::{self, Entry},
     api::ApiError,
     oidc::logout::{self, Ended},
+    revocations::{Credential, Standing},
     state::AppState,
 };
 
@@ -366,15 +367,26 @@ pub async fn user_for_token(db: &PgPool, token: &str) -> Result<Option<CurrentUs
     }))
 }
 
-/// Whether the session `id` still holds: a sign-out, a revocation, the
-/// account's removal or its expiry ends it.
-pub async fn session_is_active(db: &PgPool, id: Uuid) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM sessions WHERE id = $1 AND expires_at > now())",
-    )
-    .bind(id)
-    .fetch_one(db)
-    .await
+/// Whether the session `id` still holds, and until when: a sign-out, a
+/// revocation, the account's removal or its expiry ends it.
+pub async fn session_standing(db: &PgPool, id: Uuid) -> Result<Standing, sqlx::Error> {
+    let until: Option<DateTime<Utc>> =
+        sqlx::query_scalar("SELECT expires_at FROM sessions WHERE id = $1 AND expires_at > now()")
+            .bind(id)
+            .fetch_optional(db)
+            .await?;
+    Ok(until.map_or(Standing::Ended, |until| Standing::Holds {
+        until: Some(until),
+    }))
+}
+
+/// Resolves once the session `id` no longer holds, within a second or so of
+/// its end (see `revocations`).
+pub async fn session_ended(state: &AppState, id: Uuid) {
+    state
+        .revocations
+        .ended(Credential::Session(id), || session_standing(&state.db, id))
+        .await;
 }
 
 /// Deletes the expired sessions, and tells the apps signed in from them.

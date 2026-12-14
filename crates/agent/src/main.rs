@@ -52,7 +52,7 @@ use futures_util::{SinkExt, StreamExt};
 use hinoko_protocol::{
     AgentMessage, AgentReply, AgentRequest, HubMessage, SAMPLE_INTERVAL_SECS, USAGE_INTERVAL_SECS,
 };
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest, http::HeaderValue};
 use tracing_subscriber::EnvFilter;
 
@@ -68,7 +68,9 @@ use crate::{
 };
 
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
-/// Interval between two reads of the host's network.
+/// Interval between two reads of the host's network: its addresses and
+/// sockets, a few small files. The programs holding the sockets are found
+/// again only when `network::OwnerScans` says so.
 const NETWORK_EVERY: Duration = Duration::from_secs(30);
 
 struct Config {
@@ -234,9 +236,14 @@ async fn run(
         }))
     };
 
+    // Told each time the hub says someone shows the server's network.
+    let network_shown = Arc::new(Notify::new());
     let _network = {
         let (root, out) = (config.fs.root().to_path_buf(), out.clone());
-        AbortOnDrop(tokio::spawn(async move { report_network(root, out).await }))
+        let shown = network_shown.clone();
+        AbortOnDrop(tokio::spawn(async move {
+            report_network(root, out, &shown).await
+        }))
     };
 
     let _security = {
@@ -345,6 +352,7 @@ async fn run(
                         });
                     }
                     Ok(HubMessage::Gate { id, answer }) => config.gate.answered(id, answer),
+                    Ok(HubMessage::NetworkShown) => network_shown.notify_one(),
                     Ok(HubMessage::StopLogs { stream }) => logs.stop(stream),
                     Ok(HubMessage::TerminalOpen { session, cols, rows, container }) => terminals.open(session, cols, rows, container),
                     Ok(HubMessage::TerminalInput { session, data }) => terminals.input(session, data),
@@ -367,16 +375,39 @@ async fn run(
     result
 }
 
-/// Sends the host's network facts now, then whenever they change.
-async fn report_network(root: PathBuf, out: mpsc::UnboundedSender<AgentMessage>) {
+/// Sends the host's network facts now, then whenever they change. Reads
+/// them every `NETWORK_EVERY`, and when the network is `shown` and that makes
+/// finding the programs holding its sockets due.
+async fn report_network(root: PathBuf, out: mpsc::UnboundedSender<AgentMessage>, shown: &Notify) {
     let mut last = None;
+    let mut owners = network::Owners::default();
+    let mut scans = network::OwnerScans::default();
     let mut tick = tokio::time::interval(NETWORK_EVERY);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
-        tick.tick().await;
+        let scan = tokio::select! {
+            _ = tick.tick() => scans.due(std::time::Instant::now()),
+            () = shown.notified() => {
+                if !scans.shown(std::time::Instant::now()) {
+                    continue;
+                }
+                true
+            }
+        };
+        if scan {
+            scans.scanned(std::time::Instant::now());
+        }
         let dir = root.clone();
-        let Ok(facts) = tokio::task::spawn_blocking(move || network::collect(&dir)).await else {
+        let read = tokio::task::spawn_blocking(move || {
+            let facts = network::read_with(&dir, &mut owners, scan).unwrap_or_default();
+            (facts, owners)
+        })
+        .await;
+        let Ok((facts, found)) = read else {
+            owners = network::Owners::default();
             continue;
         };
+        owners = found;
         if last.as_ref() != Some(&facts) {
             let _ = out.send(AgentMessage::Network(facts.clone()));
             last = Some(facts);

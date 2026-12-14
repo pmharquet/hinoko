@@ -12,7 +12,7 @@
 //! The agent keeps at most `TERMINAL_WINDOW` output messages unacknowledged,
 //! so a flood or a slow browser holds the shell back: what waits here per
 //! terminal is bounded. A terminal ends with its shell, when the browser
-//! leaves, when the server goes offline, or within `REVALIDATE_EVERY` of its
+//! leaves, when the server goes offline, or within a second or so of its
 //! session being signed out or revoked; the hub then has the agent close it.
 
 use std::{
@@ -50,8 +50,6 @@ use crate::{
 pub const MAX_PER_SERVER: usize = 8;
 /// How long the agent may take to start the shell.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
-/// How often an open terminal checks that its session is still signed in.
-const REVALIDATE_EVERY: Duration = Duration::from_secs(3);
 /// Largest message from the browser: keystrokes, a paste is cut in pieces.
 const MAX_MESSAGE: usize = 64 * 1024;
 /// Largest terminal, in characters.
@@ -249,8 +247,8 @@ async fn pump(
     let mut opened = false;
     let open_timeout = tokio::time::sleep(OPEN_TIMEOUT);
     tokio::pin!(open_timeout);
-    let mut revalidate = tokio::time::interval(REVALIDATE_EVERY);
-    revalidate.tick().await;
+    let signed_out = auth::session_ended(state, user.session_id);
+    tokio::pin!(signed_out);
     // Output messages sent to the browser that it has not acknowledged yet.
     let mut unacked = 0usize;
     loop {
@@ -302,11 +300,7 @@ async fn pump(
                 tracing::warn!(terminal = %id, "the agent did not open the terminal (outdated agent?)");
                 return Some(ended(TerminalEnd::Failed));
             }
-            _ = revalidate.tick() => match auth::session_is_active(&state.db, user.session_id).await {
-                Ok(true) => {}
-                Ok(false) => return Some(ended(TerminalEnd::SignedOut)),
-                Err(err) => tracing::warn!(%err, "cannot revalidate a terminal's session"),
-            },
+            () = &mut signed_out => return Some(ended(TerminalEnd::SignedOut)),
         }
     }
 }
