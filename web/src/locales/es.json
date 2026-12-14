@@ -759,6 +759,27 @@
     "noOomKills": "Ningún proceso terminado por falta de memoria en los últimos 7 días.",
     "unknownProcess": "Proceso desconocido"
   },
+  "usage": {
+    "title": "Uso por proyecto",
+    "hint": "Lo que usan los contenedores de cada proyecto. Sistema es lo que el servidor usa aparte de sus contenedores.",
+    "projectHint": "Lo que usa cada contenedor de este proyecto.",
+    "other": "Otros contenedores",
+    "system": "Sistema",
+    "free": "Libre",
+    "group": "Proyecto",
+    "diskIo": "E/S de disco",
+    "memoryNow": "Memoria por proyecto",
+    "diskNow": "Disco por proyecto",
+    "empty": "Aún no hay uso medido. Un agente actualizado lo envía cada minuto.",
+    "noCurrent": "No hay medidas recientes. Comprueba que el servidor esté en línea y su agente actualizado.",
+    "noDisk": "Aún sin medir. El agente lo mide cada hora.",
+    "noContainers": "Ningún contenedor de este proyecto se ejecutó en este periodo.",
+    "ioDetail": "{{read}} leídos · {{write}} escritos",
+    "diskDetail": "Carpeta {{folder}} · imágenes {{images}} · volúmenes {{volumes}}",
+    "notMeasured": "sin medir",
+    "sharedNetwork_one": "{{containers}} usa la red del host. Su tráfico no se cuenta aquí.",
+    "sharedNetwork_other": "{{containers}} usan la red del host. Su tráfico no se cuenta aquí."
+  },
   "addProject": {
     "title": "Añadir un proyecto",
     "mode": "Forma de añadirlo",
