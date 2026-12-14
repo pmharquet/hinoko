@@ -28,7 +28,8 @@ services:
     restart: unless-stopped
     environment:
       DATABASE_URL: postgres://hinoko:${POSTGRES_PASSWORD:-hinoko}@db:5432/hinoko
-      HINOKO_SECURE_COOKIE: ${HINOKO_SECURE_COOKIE:-false}
+      # Empty: the session cookie is Secure when HINOKO_PUBLIC_URL is https.
+      HINOKO_SECURE_COOKIE: ${HINOKO_SECURE_COOKIE:-}
       HINOKO_TRUST_PROXY: ${HINOKO_TRUST_PROXY:-false}
       HINOKO_PUBLIC_URL: ${HINOKO_PUBLIC_URL:-}
       # Written by the agent below: the hub knows it runs next to it, and only
@@ -37,8 +38,10 @@ services:
       RUST_LOG: ${RUST_LOG:-info}
     volumes:
       - local:/run/hinoko-local:ro
+    # This machine only by default. Docker's published ports bypass ufw.
+    # A reverse proxy or an SSH tunnel reaches it, see docs/production.md.
     ports:
-      - "${HINOKO_PORT:-8080}:8080"
+      - "${HINOKO_PORT:-127.0.0.1:8080}:8080"
     depends_on:
       db:
         condition: service_healthy

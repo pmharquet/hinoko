@@ -18,7 +18,7 @@ use argon2::{
 };
 use axum::{
     Extension, Json, Router,
-    extract::{ConnectInfo, Request, State, connect_info::Connected},
+    extract::{ConnectInfo, Request, State},
     http::{HeaderMap, StatusCode, header},
     middleware::Next,
     response::{IntoResponse, Response},
@@ -26,8 +26,8 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
-    ActivityKind, AuthStatus, Credentials, DateFormat, Preferences, ThrottledClient, TimeFormat,
-    UserInfo,
+    ActivityKind, AuthStatus, Credentials, DateFormat, Preferences, SetupInput, ThrottledClient,
+    TimeFormat, UserInfo,
 };
 use rand::RngCore;
 use sha2::{Digest, Sha256};
@@ -161,6 +161,38 @@ pub fn token_from_headers(headers: &HeaderMap) -> Option<&str> {
         .filter_map(|pair| pair.trim().split_once('='))
         .find_map(|(name, value)| (name == COOKIE_NAME).then_some(value))
         .filter(|v| !v.is_empty())
+}
+
+/// The one-time token that creating the first account asks for, so that
+/// whoever reaches a new hub before its operator cannot claim it. The hub
+/// makes one when it starts without any account and writes it to its log;
+/// the setup spends it. Kept in memory only: a restart makes a new one.
+#[derive(Debug, Default)]
+pub struct SetupToken(Mutex<Option<String>>);
+
+impl SetupToken {
+    /// A new token, which replaces any previous one.
+    pub fn issue(&self) -> String {
+        let mut bytes = [0u8; 16];
+        rand::rng().fill_bytes(&mut bytes);
+        let token = hex(&bytes);
+        *self.0.lock().expect("setup token lock poisoned") = Some(token.clone());
+        token
+    }
+
+    /// Whether `given` is the current token, compared in constant time.
+    fn matches(&self, given: &str) -> bool {
+        use subtle::ConstantTimeEq;
+        self.0
+            .lock()
+            .expect("setup token lock poisoned")
+            .as_deref()
+            .is_some_and(|token| token.as_bytes().ct_eq(given.trim().as_bytes()).into())
+    }
+
+    fn spend(&self) {
+        *self.0.lock().expect("setup token lock poisoned") = None;
+    }
 }
 
 pub fn session_cookie(token: &str, secure: bool, max_age_secs: i64) -> String {
@@ -476,21 +508,9 @@ impl SignInThrottle {
     }
 }
 
-/// The TCP peer of a connection, for both of the hub's listeners.
+/// The TCP peer of a connection, set on each request by [`crate::serve`].
 #[derive(Debug, Clone, Copy)]
 pub struct ClientAddr(pub SocketAddr);
-
-impl Connected<axum::serve::IncomingStream<'_, tokio::net::TcpListener>> for ClientAddr {
-    fn connect_info(stream: axum::serve::IncomingStream<'_, tokio::net::TcpListener>) -> Self {
-        Self(*stream.remote_addr())
-    }
-}
-
-impl Connected<axum::serve::IncomingStream<'_, crate::vpn::TunnelOnly>> for ClientAddr {
-    fn connect_info(stream: axum::serve::IncomingStream<'_, crate::vpn::TunnelOnly>) -> Self {
-        Self(*stream.remote_addr())
-    }
-}
 
 /// The address a request comes from: the TCP peer or, behind a trusted
 /// reverse proxy (`HINOKO_TRUST_PROXY`), the last `X-Forwarded-For` entry,
@@ -563,21 +583,30 @@ pub async fn require_session(
     }
 }
 
-/// Whether a WebSocket upgrade comes from a page of this hub: the `Origin` a
-/// browser sends must name the host the request was sent to (as the reverse
-/// proxy received it, with `HINOKO_TRUST_PROXY`).
-pub fn same_origin(headers: &HeaderMap, trust_proxy: bool) -> bool {
+/// The host (and port) a request was sent to: as the reverse proxy received
+/// it (`X-Forwarded-Host`, with `HINOKO_TRUST_PROXY`), else its `Host`.
+pub fn request_host(headers: &HeaderMap, trust_proxy: bool) -> Option<&str> {
     let value = |name| headers.get(name).and_then(|v| v.to_str().ok());
-    let Some((scheme, origin)) = value(header::ORIGIN).and_then(|o| o.split_once("://")) else {
-        return false;
-    };
-    let host = trust_proxy
+    trust_proxy
         .then(|| value(header::HeaderName::from_static("x-forwarded-host")))
         .flatten()
         // The first host when proxies added theirs.
         .map(|h| h.split(',').next().unwrap_or_default())
-        .or_else(|| value(header::HOST));
-    let Some(host) = host else {
+        .or_else(|| value(header::HOST))
+}
+
+/// Whether a WebSocket upgrade comes from a page of this hub: the `Origin` a
+/// browser sends must name the host the request was sent to (see
+/// [`request_host`]).
+pub fn same_origin(headers: &HeaderMap, trust_proxy: bool) -> bool {
+    let Some((scheme, origin)) = headers
+        .get(header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|o| o.split_once("://"))
+    else {
+        return false;
+    };
+    let Some(host) = request_host(headers, trust_proxy) else {
         return false;
     };
     let normalize = |authority: &str| {
@@ -646,11 +675,6 @@ pub fn validate_password(password: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-fn validate(creds: &Credentials) -> Result<(), ApiError> {
-    validate_username(&creds.username)?;
-    validate_password(&creds.password)
-}
-
 pub(crate) fn signed_in(state: &AppState, token: &str, user: UserInfo) -> Response {
     (
         [(
@@ -674,15 +698,25 @@ pub fn signed_out(state: &AppState) -> Response {
         .into_response()
 }
 
-/// First-run setup: creates the admin account, only while no user exists.
+/// First-run setup: creates the admin account, only while no user exists and
+/// with the setup token of the hub's log (see [`SetupToken`]).
 async fn setup(
     State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<ClientAddr>>>,
     headers: HeaderMap,
-    Json(creds): Json<Credentials>,
+    Json(input): Json<SetupInput>,
 ) -> Result<Response, ApiError> {
-    validate(&creds)?;
-    let username = creds.username.trim().to_owned();
-    let hash = hash_blocking(creds.password).await?;
+    // First: a request without the token costs no Argon2 work.
+    if !state.setup_token.matches(&input.token) {
+        let peer = peer.map(|Extension(ConnectInfo(ClientAddr(addr)))| addr.ip());
+        let client = client_address(state.trust_proxy, &headers, peer);
+        tracing::warn!(%client, "setup refused: wrong setup token");
+        return Err(ApiError::code(StatusCode::FORBIDDEN, "invalid_setup_token"));
+    }
+    validate_username(&input.username)?;
+    validate_password(&input.password)?;
+    let username = input.username.trim().to_owned();
+    let hash = hash_blocking(input.password).await?;
     let id = Uuid::new_v4();
 
     // The advisory lock serialises concurrent setups: only the first one sees an empty table.
@@ -703,6 +737,7 @@ async fn setup(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    state.setup_token.spend();
 
     tracing::info!(%username, "admin account created");
     let token = create_session(&state.db, id, device_from(&headers)).await?;
@@ -1082,6 +1117,86 @@ mod tests {
         assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
         let status = login_from(&hub, user, "alice", "correct horse").await;
         assert_eq!(status, StatusCode::OK);
+    }
+
+    /// `POST /api/auth/setup` with `body`: its status and error code.
+    async fn setup_with(hub: &Router, body: serde_json::Value) -> (StatusCode, String) {
+        use tower::ServiceExt;
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/auth/setup")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(axum::body::Body::from(body.to_string()))
+            .unwrap();
+        let res = hub.clone().oneshot(req).await.unwrap();
+        let status = res.status();
+        let body = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let error = serde_json::from_slice::<serde_json::Value>(&body)
+            .ok()
+            .and_then(|v| v["error"].as_str().map(str::to_owned))
+            .unwrap_or_default();
+        (status, error)
+    }
+
+    #[test]
+    fn checks_the_setup_token() {
+        let setup = SetupToken::default();
+        // None issued: nothing matches, the empty string included.
+        assert!(!setup.matches(""));
+        let token = setup.issue();
+        assert_eq!(token.len(), 32);
+        assert!(setup.matches(&token));
+        // Pasted with the line break of the log.
+        assert!(setup.matches(&format!(" {token}\n")));
+        assert!(!setup.matches(&token[..31]));
+        assert!(!setup.matches(&token.to_uppercase()));
+        assert!(!setup.matches(""));
+        // A new token replaces the previous one.
+        let new = setup.issue();
+        assert!(!setup.matches(&token) && setup.matches(&new));
+        setup.spend();
+        assert!(!setup.matches(&new));
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn setup_needs_the_token_once(pool: PgPool) {
+        let state = AppState::new(pool.clone(), false);
+        let token = state.setup_token.issue();
+        let hub: Router = Router::new()
+            .nest("/api", crate::api::router(state.clone()))
+            .with_state(state);
+        let admin = |token: Option<&str>| {
+            let mut body = serde_json::json!({ "username": "admin", "password": "correct horse" });
+            if let Some(token) = token {
+                body["token"] = token.into();
+            }
+            body
+        };
+        let refused = (StatusCode::FORBIDDEN, "invalid_setup_token".to_owned());
+
+        // Without the token, with an empty or a wrong one: refused.
+        assert_eq!(setup_with(&hub, admin(None)).await, refused);
+        assert_eq!(setup_with(&hub, admin(Some(""))).await, refused);
+        let wrong = "0".repeat(token.len());
+        assert_eq!(setup_with(&hub, admin(Some(&wrong))).await, refused);
+        assert_eq!(user_count(&pool).await.unwrap(), 0);
+
+        // The right token is checked before the fields, and kept when they
+        // are wrong.
+        let short = serde_json::json!({ "username": "admin", "password": "short", "token": token });
+        assert_eq!(setup_with(&hub, short).await.0, StatusCode::BAD_REQUEST);
+        let (status, _) = setup_with(&hub, admin(Some(&token))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(user_count(&pool).await.unwrap(), 1);
+
+        // Once used, it is spent.
+        let again =
+            serde_json::json!({ "username": "other", "password": "correct horse", "token": token });
+        assert_eq!(setup_with(&hub, again).await, refused);
+        assert_eq!(user_count(&pool).await.unwrap(), 1);
     }
 
     #[test]
