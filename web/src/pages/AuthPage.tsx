@@ -107,7 +107,7 @@ export function AuthPage({ setup }: { setup: boolean }) {
         {mutation.isError && (
           <p role="alert" className="text-[11px] text-panne">
             {mutation.error instanceof HttpError && mutation.error.status === 429
-              ? t('auth.tooManyAttempts')
+              ? t(mutation.error.message === 'busy' ? 'errors.busy' : 'auth.tooManyAttempts')
               : mutation.error.message === 'invalid_setup_token'
                 ? t('auth.wrongSetupToken')
                 : t(setup ? 'auth.setupFailed' : 'auth.signInFailed', { message: mutation.error.message })}

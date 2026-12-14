@@ -74,7 +74,7 @@ async fn create(
 ) -> Result<(StatusCode, Json<Member>), ApiError> {
     let username = auth::validate_username(&new.username)?.to_owned();
     auth::validate_password(&new.password)?;
-    let hash = auth::hash_blocking(new.password).await?;
+    let hash = auth::hash_blocking(&state, new.password).await?;
     let row: Row = sqlx::query_as(
         "INSERT INTO users (id, username, password_hash) VALUES ($1, $2, $3)
          RETURNING id, username, created_at, NULL::timestamptz AS last_active,
