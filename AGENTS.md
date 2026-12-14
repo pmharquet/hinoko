@@ -33,6 +33,10 @@ The agent maintains this list itself; it does not wait to be asked.
 - Bump the workspace version (`Cargo.toml`, the `hinoko-protocol` requirements of the crates, `Cargo.lock`, the image tags of `docker-compose.yml` and `docker-compose.vpn.yml`) to the release's version on `dev` before opening the release PR to `main`. Why: v0.2.0 shipped reporting `0.1.0`, so the agent setup built new agents from `#v0.1.0`. (#107)
 - Install, update and start agents from the release images on GHCR (`ghcr.io/pmharquet/hinoko-{hub,hub-vpn,agent}:vX.Y.Z`), never with a build on the server (`--build`, `docker build`); building from source is the opt-in `docker-compose.build.yml`. Why: compiling the hub took several minutes on a small server. (#115)
 
+### Docs
+
+- Add every environment variable hinoko reads (hub, agent, compose files, dev stack) to the one table of `docs/configuration.md`, in alphabetical order, in the PR that adds the variable. Why: seven variables were missing from the docs, and the VPN ones sat in a second table. (#175)
+
 ### UI and design
 
 - Show server and project statuses with the pixel flame in the status tone (red for offline), never a plain dot. Why: the flame is the status language of the UI. (#13)
