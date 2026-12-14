@@ -124,6 +124,9 @@ pub enum SecurityFinding {
     UpToDate,
     /// `security_updates`, warning: `facts.count` of them wait.
     UpdatesPending,
+    /// `security_updates`, warning: none waits, but the package lists are
+    /// `facts.count` days old.
+    PackageListsOld,
     /// `reboot_required`, passed.
     NoRebootNeeded,
     /// `reboot_required`, warning: `facts.packages` asked for it, when known.

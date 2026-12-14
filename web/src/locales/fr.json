@@ -658,6 +658,8 @@
       "up_to_date": "Aucune mise à jour de sécurité en attente.",
       "updates_pending_one": "{{count}} mise à jour de sécurité en attente.",
       "updates_pending_other": "{{count}} mises à jour de sécurité en attente.",
+      "package_lists_old_one": "Les listes de paquets datent de {{count}} jour. Les mises à jour de sécurité plus récentes ne sont pas comptées.",
+      "package_lists_old_other": "Les listes de paquets datent de {{count}} jours. Les mises à jour de sécurité plus récentes ne sont pas comptées.",
       "no_reboot_needed": "Aucune mise à jour n’attend de redémarrage.",
       "reboot_needed": "Des mises à jour prendront effet après un redémarrage.",
       "automatic_updates_on": "unattended-upgrades installe les mises à jour de sécurité tout seul.",

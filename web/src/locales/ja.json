@@ -645,6 +645,7 @@
       "unexpected_ports_other": "ほかに {{count}} 個のポートがネットワークに開いています。",
       "up_to_date": "保留中のセキュリティアップデートはありません。",
       "updates_pending_other": "{{count}} 件のセキュリティアップデートが保留中です。",
+      "package_lists_old_other": "パッケージリストは {{count}} 日前のものです。それ以降のセキュリティアップデートは数えられていません。",
       "no_reboot_needed": "再起動待ちのアップデートはありません。",
       "reboot_needed": "再起動後に有効になるアップデートがあります。",
       "automatic_updates_on": "unattended-upgrades がセキュリティアップデートを自動でインストールします。",

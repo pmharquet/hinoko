@@ -12,7 +12,7 @@ use std::{
     collections::HashMap,
     net::IpAddr,
     path::{Path, PathBuf},
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 use chrono::Utc;
@@ -29,6 +29,9 @@ const SSHD_TIMEOUT: Duration = Duration::from_secs(20);
 const APT_TIMEOUT: Duration = Duration::from_secs(120);
 /// Packages named at most in the reason for a reboot.
 const MAX_PACKAGES: usize = 10;
+/// Days after which package lists are too old to tell that no security
+/// update waits.
+const LISTS_MAX_AGE: u64 = 7;
 
 use SecurityCheckId as Id;
 use SecurityFinding as Finding;
@@ -130,6 +133,8 @@ struct HostFiles {
     unattended: bool,
     /// `/etc/apt/apt.conf.d`, in the order apt reads it.
     apt_conf: Vec<String>,
+    /// When the package lists were last refreshed.
+    lists_refreshed: Option<SystemTime>,
 }
 
 /// What says whether a firewall runs.
@@ -191,6 +196,7 @@ impl HostFiles {
                 .filter(|name| apt_reads(name))
                 .filter_map(|name| host::read(root, &format!("/etc/apt/apt.conf.d/{name}")))
                 .collect(),
+            lists_refreshed: lists_refreshed(root),
         }
     }
 }
@@ -783,10 +789,11 @@ async fn updates(root: &Path, files: &HostFiles, debian: bool) -> [SecurityCheck
     )
     .await;
     let pending = match simulated {
-        Ok(out) => match security_upgrades(&out) {
-            0 => passed(Id::SecurityUpdates, Finding::UpToDate),
-            n => warning(Id::SecurityUpdates, Finding::UpdatesPending).fact("count", n),
-        },
+        Ok(out) => pending_upgrades(
+            security_upgrades(&out),
+            files.lists_refreshed,
+            SystemTime::now(),
+        ),
         Err(err) => {
             tracing::debug!(?err, "security: cannot simulate an upgrade");
             not_checked(Id::SecurityUpdates, Finding::CannotRun)
@@ -811,6 +818,53 @@ async fn updates(root: &Path, files: &HostFiles, debian: bool) -> [SecurityCheck
         warning(Id::AutomaticUpdates, Finding::AutomaticUpdatesOff)
     };
     [pending, reboot, automatic]
+}
+
+/// The security updates check, from the upgrades waiting: none is a pass
+/// only with package lists refreshed in the last `LISTS_MAX_AGE` days, or
+/// updates published since are missed.
+fn pending_upgrades(
+    security: usize,
+    lists_refreshed: Option<SystemTime>,
+    now: SystemTime,
+) -> SecurityCheck {
+    if security > 0 {
+        return warning(Id::SecurityUpdates, Finding::UpdatesPending).fact("count", security);
+    }
+    let Some(refreshed) = lists_refreshed else {
+        // No package list: apt knows of no update at all.
+        return not_checked(Id::SecurityUpdates, Finding::CannotRun);
+    };
+    let days = now
+        .duration_since(refreshed)
+        .map_or(0, |age| age.as_secs() / 86_400);
+    if days >= LISTS_MAX_AGE {
+        warning(Id::SecurityUpdates, Finding::PackageListsOld).fact("count", days)
+    } else {
+        passed(Id::SecurityUpdates, Finding::UpToDate)
+    }
+}
+
+/// When the package lists were last refreshed, as far as their files tell:
+/// the newest file of `/var/lib/apt/lists` (apt dates each as the archive's
+/// copy, and the security archives republish theirs every day), or the
+/// stamp of the daily refresh. None without any list.
+fn lists_refreshed(root: &Path) -> Option<SystemTime> {
+    let modified = |path: PathBuf| -> Option<SystemTime> {
+        let meta = path.symlink_metadata().ok()?;
+        meta.is_file().then(|| meta.modified().ok()).flatten()
+    };
+    let lists = host::resolve(root, "/var/lib/apt/lists")?;
+    let newest = std::fs::read_dir(lists)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_name() != "lock")
+        .filter_map(|e| modified(e.path()))
+        .max()?;
+    let stamp =
+        host::resolve(root, "/var/lib/apt/periodic/update-success-stamp").and_then(modified);
+    Some(stamp.map_or(newest, |stamp| stamp.max(newest)))
 }
 
 /// The upgrades of `apt-get -s dist-upgrade` coming from a security archive
@@ -1434,6 +1488,39 @@ mod tests {
     }
 
     #[test]
+    fn old_package_lists_do_not_pass() {
+        let now = SystemTime::now();
+        let ago = |days: u64| Some(now - Duration::from_secs(days * 86_400 + 60));
+        assert_eq!(
+            status(&pending_upgrades(0, ago(1), now)),
+            (
+                Id::SecurityUpdates,
+                SecurityStatus::Passed,
+                Finding::UpToDate
+            )
+        );
+        let old = pending_upgrades(0, ago(30), now);
+        assert_eq!(
+            status(&old),
+            (
+                Id::SecurityUpdates,
+                SecurityStatus::Warning,
+                Finding::PackageListsOld
+            )
+        );
+        assert_eq!(old.facts["count"], "30");
+        // Updates found in old lists still wait.
+        assert_eq!(
+            pending_upgrades(2, ago(30), now).finding,
+            Finding::UpdatesPending
+        );
+        assert_eq!(
+            pending_upgrades(0, None, now).status,
+            SecurityStatus::NotChecked
+        );
+    }
+
+    #[test]
     fn reads_unattended_upgrades() {
         let auto = "APT::Periodic::Update-Package-Lists \"1\";\nAPT::Periodic::Unattended-Upgrade \"1\";\n".to_owned();
         assert!(unattended_upgrades_on(std::slice::from_ref(&auto)));
@@ -1494,7 +1581,45 @@ mod tests {
             "/etc/apt/apt.conf.d/20auto-upgrades",
             "APT::Periodic::Unattended-Upgrade \"1\";\n",
         );
+        let lists = "/var/lib/apt/lists";
+        write(&root, &format!("{lists}/lock"), "");
+        write(&root, &format!("{lists}/partial/x"), "");
+        let dated = |path: &str, days: u64| {
+            let at = SystemTime::now() - Duration::from_secs(days * 86_400);
+            std::fs::File::options()
+                .write(true)
+                .open(root.join(path.trim_start_matches('/')))
+                .unwrap()
+                .set_modified(at)
+                .unwrap();
+            at
+        };
+        for (file, days) in [
+            ("deb.debian.org_debian_dists_bookworm_InRelease", 40),
+            (
+                "security.debian.org_debian-security_dists_bookworm-security_InRelease",
+                9,
+            ),
+        ] {
+            write(&root, &format!("{lists}/{file}"), "");
+            dated(&format!("{lists}/{file}"), days);
+        }
         let files = HostFiles::read(&root);
+        let days = |at: Option<SystemTime>| {
+            SystemTime::now()
+                .duration_since(at.unwrap())
+                .unwrap()
+                .as_secs()
+                / 86_400
+        };
+        assert_eq!(
+            days(files.lists_refreshed),
+            9,
+            "the newest list, folders left out"
+        );
+        write(&root, "/var/lib/apt/periodic/update-success-stamp", "");
+        dated("/var/lib/apt/periodic/update-success-stamp", 2);
+        assert_eq!(days(HostFiles::read(&root).lists_refreshed), 2);
         assert!(files.os.as_deref().is_some_and(is_debian_like));
         assert_eq!(firewall(&files.firewall, true).finding, Finding::NoFirewall);
 

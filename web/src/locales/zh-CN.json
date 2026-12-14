@@ -645,6 +645,7 @@
       "unexpected_ports_other": "另有 {{count}} 个端口对网络开放。",
       "up_to_date": "没有待安装的安全更新。",
       "updates_pending_other": "有 {{count}} 个安全更新待安装。",
+      "package_lists_old_other": "软件包列表已有 {{count}} 天未更新。之后发布的安全更新未被计入。",
       "no_reboot_needed": "没有等待重启的更新。",
       "reboot_needed": "部分更新需要重启后才能生效。",
       "automatic_updates_on": "unattended-upgrades 会自动安装安全更新。",

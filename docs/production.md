@@ -382,7 +382,7 @@ Docker publishes ports through its own iptables rules, which `ufw` does not filt
 
 ### System updates
 
-- **Security updates** are to watch when `apt-get` would install updates from a security archive. Install them with `apt update && apt upgrade`. The count is as fresh as the package lists, which `apt update` refreshes.
+- **Security updates** are to watch when `apt-get` would install updates from a security archive. Install them with `apt update && apt upgrade`. The count is as fresh as the package lists, which `apt update` refreshes. Package lists older than 7 days are to watch too, even with no update waiting. Automatic updates refresh them every day.
 - **Reboot** is to watch when updates wait for a reboot (`/run/reboot-required`), such as a new kernel.
 - **Automatic updates** are to watch when `unattended-upgrades` is missing or off. Turn them on with `apt install unattended-upgrades`, then `dpkg-reconfigure -plow unattended-upgrades`.
 

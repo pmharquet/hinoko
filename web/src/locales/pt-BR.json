@@ -658,6 +658,8 @@
       "up_to_date": "Nenhuma atualização de segurança pendente.",
       "updates_pending_one": "{{count}} atualização de segurança pendente.",
       "updates_pending_other": "{{count}} atualizações de segurança pendentes.",
+      "package_lists_old_one": "As listas de pacotes têm {{count}} dia. Atualizações de segurança mais recentes não são contadas.",
+      "package_lists_old_other": "As listas de pacotes têm {{count}} dias. Atualizações de segurança mais recentes não são contadas.",
       "no_reboot_needed": "Nenhuma atualização aguarda reinicialização.",
       "reboot_needed": "Há atualizações que só valem após reinicializar.",
       "automatic_updates_on": "O unattended-upgrades instala as atualizações de segurança sozinho.",

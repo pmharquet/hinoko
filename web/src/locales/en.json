@@ -658,6 +658,8 @@
       "up_to_date": "No security update is waiting.",
       "updates_pending_one": "{{count}} security update is waiting.",
       "updates_pending_other": "{{count}} security updates are waiting.",
+      "package_lists_old_one": "The package lists are {{count}} day old. Newer security updates are not counted.",
+      "package_lists_old_other": "The package lists are {{count}} days old. Newer security updates are not counted.",
       "no_reboot_needed": "No update is waiting for a reboot.",
       "reboot_needed": "Updates take effect after a reboot.",
       "automatic_updates_on": "unattended-upgrades installs the security updates by itself.",

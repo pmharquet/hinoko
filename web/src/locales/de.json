@@ -658,6 +658,8 @@
       "up_to_date": "Keine Sicherheitsupdates ausstehend.",
       "updates_pending_one": "{{count}} Sicherheitsupdate steht aus.",
       "updates_pending_other": "{{count}} Sicherheitsupdates stehen aus.",
+      "package_lists_old_one": "Die Paketlisten sind {{count}} Tag alt. Neuere Sicherheitsupdates werden nicht mitgezählt.",
+      "package_lists_old_other": "Die Paketlisten sind {{count}} Tage alt. Neuere Sicherheitsupdates werden nicht mitgezählt.",
       "no_reboot_needed": "Kein Update wartet auf einen Neustart.",
       "reboot_needed": "Updates werden erst nach einem Neustart wirksam.",
       "automatic_updates_on": "unattended-upgrades installiert Sicherheitsupdates selbst.",
