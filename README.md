@@ -64,7 +64,7 @@ The hub only listens on this machine, on `127.0.0.1:8080`. On a remote server, o
 
 - The UI and API require a login: Argon2id password hashes, HTTP-only `SameSite=Strict` session cookie, only token hashes stored. With an `https` public URL, the session cookie is also `Secure`. Accounts can be asked for a one-time code after the password ([two-factor authentication](docs/production.md#two-factor-authentication)).
 - Only the operator can create the first account. It needs a one-time setup token from the hub's logs, and the hub's port is published on `127.0.0.1` only. With `HINOKO_PUBLIC_URL` set, the hub closes requests for any other host without an answer.
-- Failed sign-ins are limited per address: 10 in 15 minutes. Expose the hub behind a reverse proxy with HTTPS, or only through the [VPN](docs/vpn.md).
+- Failed sign-ins are limited per address: 10 in 15 minutes, sign-ins still being checked included. The hub checks at most 4 passwords at once and answers `429` to a password that waits more than 2 seconds, so a burst of sign-ins cannot use up its memory. Expose the hub behind a reverse proxy with HTTPS, or only through the [VPN](docs/vpn.md).
 - Each agent authenticates with its own token, revocable at any time.
 - Postgres holds every secret the hub needs: two-factor secrets, the keys that sign ID tokens, the WireGuard private key and the tunnel's certificate authority. Treat backups as secrets.
 
