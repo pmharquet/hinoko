@@ -821,7 +821,7 @@
     },
     "location": {
       "host": "系统软件包",
-      "removedProject": "已删除的项目",
+      "removedProject": "已移除的项目",
       "packages_other": "{{count}} 个软件包",
       "usedBy": "由 {{containers}} 使用",
       "endOfLife": "{{software}} 已停止支持。",

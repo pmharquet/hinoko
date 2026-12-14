@@ -843,7 +843,7 @@
     },
     "location": {
       "host": "Paquets système",
-      "removedProject": "Projet supprimé",
+      "removedProject": "Projet retiré",
       "packages_one": "{{count}} paquet",
       "packages_other": "{{count}} paquets",
       "usedBy": "utilisée par {{containers}}",

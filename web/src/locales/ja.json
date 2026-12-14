@@ -821,7 +821,7 @@
     },
     "location": {
       "host": "システムパッケージ",
-      "removedProject": "削除されたプロジェクト",
+      "removedProject": "hinoko から削除されたプロジェクト",
       "packages_other": "{{count}} パッケージ",
       "usedBy": "{{containers}} が使用",
       "endOfLife": "{{software}} はサポートが終了しています。",
