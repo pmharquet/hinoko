@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AlertThresholdsSection, ChannelsSection } from '../alerts/AlertSettings'
+import { HttpError } from '../api/auth'
 import { useAbout, useCreateMember, useDeleteMember, useMembers, useSettings, useUpdateSettings } from '../api/settings'
 import type { Member, MemberAccess, Settings } from '../api/types'
 import { AccessButton, AccessFields, MemberProjects, RoleChip } from '../accounts/AccountAccess'
@@ -181,7 +182,13 @@ function AddMemberDialog({ onClose }: { onClose: () => void }) {
           <input className={FIELD} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" required />
         </Field>
         <AccessFields access={access} onChange={setAccess} />
-        <Outcome error={errorText(create.error, { 409: t('profile.account.taken'), 400: t('profile.account.invalid') })} />
+        <Outcome
+          error={
+            create.error instanceof HttpError && create.error.message === 'unknown_project'
+              ? t('settings.members.unknownProject')
+              : errorText(create.error, { 409: t('profile.account.taken'), 400: t('profile.account.invalid') })
+          }
+        />
       </form>
     </Dialog>
   )
