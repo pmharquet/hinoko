@@ -18,7 +18,7 @@ use argon2::{
 };
 use axum::{
     Extension, Json, Router,
-    extract::{ConnectInfo, Request, State, connect_info::Connected},
+    extract::{ConnectInfo, Request, State},
     http::{HeaderMap, StatusCode, header},
     middleware::Next,
     response::{IntoResponse, Response},
@@ -508,21 +508,9 @@ impl SignInThrottle {
     }
 }
 
-/// The TCP peer of a connection, for both of the hub's listeners.
+/// The TCP peer of a connection, set on each request by [`crate::serve`].
 #[derive(Debug, Clone, Copy)]
 pub struct ClientAddr(pub SocketAddr);
-
-impl Connected<axum::serve::IncomingStream<'_, tokio::net::TcpListener>> for ClientAddr {
-    fn connect_info(stream: axum::serve::IncomingStream<'_, tokio::net::TcpListener>) -> Self {
-        Self(*stream.remote_addr())
-    }
-}
-
-impl Connected<axum::serve::IncomingStream<'_, crate::vpn::TunnelOnly>> for ClientAddr {
-    fn connect_info(stream: axum::serve::IncomingStream<'_, crate::vpn::TunnelOnly>) -> Self {
-        Self(*stream.remote_addr())
-    }
-}
 
 /// The address a request comes from: the TCP peer or, behind a trusted
 /// reverse proxy (`HINOKO_TRUST_PROXY`), the last `X-Forwarded-For` entry,
@@ -595,21 +583,30 @@ pub async fn require_session(
     }
 }
 
-/// Whether a WebSocket upgrade comes from a page of this hub: the `Origin` a
-/// browser sends must name the host the request was sent to (as the reverse
-/// proxy received it, with `HINOKO_TRUST_PROXY`).
-pub fn same_origin(headers: &HeaderMap, trust_proxy: bool) -> bool {
+/// The host (and port) a request was sent to: as the reverse proxy received
+/// it (`X-Forwarded-Host`, with `HINOKO_TRUST_PROXY`), else its `Host`.
+pub fn request_host(headers: &HeaderMap, trust_proxy: bool) -> Option<&str> {
     let value = |name| headers.get(name).and_then(|v| v.to_str().ok());
-    let Some((scheme, origin)) = value(header::ORIGIN).and_then(|o| o.split_once("://")) else {
-        return false;
-    };
-    let host = trust_proxy
+    trust_proxy
         .then(|| value(header::HeaderName::from_static("x-forwarded-host")))
         .flatten()
         // The first host when proxies added theirs.
         .map(|h| h.split(',').next().unwrap_or_default())
-        .or_else(|| value(header::HOST));
-    let Some(host) = host else {
+        .or_else(|| value(header::HOST))
+}
+
+/// Whether a WebSocket upgrade comes from a page of this hub: the `Origin` a
+/// browser sends must name the host the request was sent to (see
+/// [`request_host`]).
+pub fn same_origin(headers: &HeaderMap, trust_proxy: bool) -> bool {
+    let Some((scheme, origin)) = headers
+        .get(header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|o| o.split_once("://"))
+    else {
+        return false;
+    };
+    let Some(host) = request_host(headers, trust_proxy) else {
         return false;
     };
     let normalize = |authority: &str| {

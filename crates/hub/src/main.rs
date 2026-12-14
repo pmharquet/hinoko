@@ -20,6 +20,7 @@ mod oidc;
 mod projects;
 mod proxy;
 mod security;
+mod serve;
 mod servers;
 mod settings;
 mod state;
@@ -116,6 +117,14 @@ async fn main() -> anyhow::Result<()> {
         .as_ref()
         .filter(|v| v.config.only)
         .map(|v| Arc::new(v.config.clone()));
+    let hosts = public_url.as_ref().and_then(|url| {
+        tracing::info!(
+            host = url.host_str().unwrap_or_default(),
+            "requests for other hosts are closed unanswered"
+        );
+        let tunnel = vpn.as_ref().map(|v| v.config.address.addr);
+        serve::Hosts::new(url, tunnel, trust_proxy)
+    });
     let state = AppState::new(pool, secure_cookie)
         .with_vpn(vpn)
         .with_trust_proxy(trust_proxy)
@@ -144,25 +153,17 @@ async fn main() -> anyhow::Result<()> {
         .nest("/api", api::router(state.clone()))
         .merge(oidc::router(&state))
         .fallback_service(spa);
-    let app = app
-        .layer(TraceLayer::new_for_http())
-        .with_state(state)
-        .into_make_service_with_connect_info::<auth::ClientAddr>();
+    let app = app.layer(TraceLayer::new_for_http()).with_state(state);
 
     let listener = tokio::net::TcpListener::bind(bind).await?;
     tracing::info!(%bind, "hub listening");
     match vpn_only {
         // Connections from outside the tunnel are closed unanswered.
         Some(config) => {
-            axum::serve(vpn::TunnelOnly::new(listener, config), app)
-                .with_graceful_shutdown(shutdown_signal())
-                .await?
+            let listener = vpn::TunnelOnly::new(listener, config);
+            serve::serve(listener, app, hosts, shutdown_signal()).await;
         }
-        None => {
-            axum::serve(listener, app)
-                .with_graceful_shutdown(shutdown_signal())
-                .await?
-        }
+        None => serve::serve(listener, app, hosts, shutdown_signal()).await,
     }
     Ok(())
 }
