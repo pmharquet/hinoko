@@ -1232,6 +1232,7 @@
   },
   "domainReach": {
     "reached": "通过 {{network}} 网络访问容器 {{container}}，地址为 {{address}}。",
+    "reachedSpread": "请求分发到 {{replicas}} 个容器。第一个是 {{container}}，网络 {{network}} 上的地址为 {{address}}。",
     "missing": "项目中没有 {{service}} 服务的容器：在有容器运行之前，该域名会返回 502。",
     "stopped": "容器 {{container}} 未运行：在它启动之前，该域名会返回 502。",
     "unreachable": "容器 {{container}} 只连接了代理无法访问的网络（{{networks}}）：请将它连接到一个非 internal 的 bridge 网络。在此之前，该域名会返回 502。",

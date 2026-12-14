@@ -10,7 +10,12 @@ import { outdatedPublication } from '../lib/domains'
 function reachText(reach: ContainerReach, service: string, t: TFunction): string {
   switch (reach.kind) {
     case 'reached':
-      return t('domainReach.reached', { container: reach.container, address: reach.address, network: reach.network })
+      return t(reach.replicas > 1 ? 'domainReach.reachedSpread' : 'domainReach.reached', {
+        container: reach.container,
+        address: reach.address,
+        network: reach.network,
+        replicas: reach.replicas,
+      })
     case 'missing':
       return t('domainReach.missing', { service })
     case 'stopped':

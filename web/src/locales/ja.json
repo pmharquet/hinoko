@@ -1232,6 +1232,7 @@
   },
   "domainReach": {
     "reached": "{{network}} ネットワーク上のコンテナ {{container}}（{{address}}）に接続しています。",
+    "reachedSpread": "リクエストを {{replicas}} 個のコンテナーに分散します。先頭は {{network}} ネットワーク上の {{container}}（{{address}}）です。",
     "missing": "プロジェクトに {{service}} サービスのコンテナがありません。コンテナが起動するまで、このドメインは 502 を返します。",
     "stopped": "コンテナ {{container}} は実行されていません。起動するまで、このドメインは 502 を返します。",
     "unreachable": "コンテナ {{container}} は、プロキシから到達できないネットワーク（{{networks}}）にしか接続されていません。internal ではない bridge ネットワークに接続してください。それまでは、このドメインは 502 を返します。",

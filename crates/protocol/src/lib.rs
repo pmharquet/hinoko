@@ -2947,17 +2947,26 @@ pub struct ContainerRoute {
     pub reach: ContainerReach,
 }
 
+fn one_replica() -> u32 {
+    1
+}
+
 /// Whether the proxy reaches the container of a route, or why it answers
 /// `502` instead.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub enum ContainerReach {
-    /// At `address` (IPv4, else IPv6) on its bridge network `network`.
+    /// At `address` (IPv4, else IPv6) on its bridge network `network`: the
+    /// first of the `replicas` running containers of the service it reaches,
+    /// among which the proxy spreads the requests.
     Reached {
         container: String,
         network: String,
         address: String,
+        /// One for an agent that does not say.
+        #[serde(default = "one_replica")]
+        replicas: u32,
     },
     /// No container of the project runs that service, stopped or not.
     Missing,
@@ -4233,6 +4242,7 @@ mod tests {
                         container: "app-web-1".into(),
                         network: "app_default".into(),
                         address: "172.18.0.5".into(),
+                        replicas: 3,
                     },
                 },
                 ContainerRoute {
@@ -4247,10 +4257,16 @@ mod tests {
         };
         let json = serde_json_like(&status);
         assert!(
-            json.ends_with(r#""containers":[{"hostname":"app.example.com","reach":{"kind":"reached","container":"app-web-1","network":"app_default","address":"172.18.0.5"}},{"hostname":"db.example.com","reach":{"kind":"unreachable","container":"app-db-1","networks":["backend"]}}]}"#),
+            json.ends_with(r#""containers":[{"hostname":"app.example.com","reach":{"kind":"reached","container":"app-web-1","network":"app_default","address":"172.18.0.5","replicas":3}},{"hostname":"db.example.com","reach":{"kind":"unreachable","container":"app-db-1","networks":["backend"]}}]}"#),
             "{json}"
         );
         assert_eq!(serde_json::from_str::<ProxyStatus>(&json).unwrap(), status);
+        // An older agent counts no containers: one.
+        let old: ContainerReach = serde_json::from_str(
+            r#"{"kind":"reached","container":"a","network":"n","address":"172.18.0.5"}"#,
+        )
+        .unwrap();
+        assert!(matches!(old, ContainerReach::Reached { replicas: 1, .. }));
 
         // A domain's target: a port, or a container, never both (the hub checks).
         let body: DomainPort =
