@@ -35,13 +35,16 @@ With `HINOKO_VPN_ONLY=true`, the domains of a project under [sign-in protection]
 - Visitors sign in on the hub's tunnel address (`http://10.73.0.1:8080`), not `HINOKO_PUBLIC_URL`, which is not needed.
 - Only HTTPS is relayed: open `https://<domain>`.
 - On the hub's own machine, the hub's Docker network must be able to reach port 443 of the host: a host firewall that drops it closes those domains.
+- Only names under the [tunnel zones](#tunnel-zones) are resolved, relayed and given a certificate. Any other domain stays closed, even inside the tunnel.
 - The domain checks go through the relay and verify the certificate against the root below.
 
 ### Certificates
 
-Let's Encrypt would have to reach those names, and publishes every certificate it issues in public logs: the hub has its own certificate authority instead. It makes an ECDSA root, valid ten years, the first time it is needed, and a certificate of 90 days for each name, renewed 30 days before its end; the root may only sign server certificates. Its key is kept in the database, encrypted with the hub's [secret key](production.md#back-up-and-restore) like the WireGuard key. A database backup and that key together can make certificates that devices trusting the root accept. Keep them apart, and both safe.
+Let's Encrypt would have to reach those names, and publishes every certificate it issues in public logs: the hub has its own certificate authority instead. It makes an ECDSA root, valid two years, once the [tunnel zones](#tunnel-zones) are set, and a certificate of 90 days for each name, renewed 30 days before its end. The root may only sign server certificates, for names under the zones: it carries them as Name Constraints, which devices check. Its key is kept in the database, encrypted with the hub's [secret key](production.md#back-up-and-restore) like the WireGuard key. A database backup and that key together can make certificates for names under the zones that devices trusting the root accept. Keep them apart, and both safe.
 
-Each device that opens protected domains trusts that root once. Download it from the link in the project's **Sign-in protection** panel, or from a shell:
+The hub makes a new root 90 days before the end of the current one, and when the zones change. The proxies get certificates of the new root within the hour, and each device installs it again. The **Tunnel zones** panel shows the date of the next one.
+
+Each device that opens protected domains trusts that root. Download it from the **Tunnel zones** panel of **Network & domains**, or from a shell:
 
 ```sh
 docker compose run --rm -T hub vpn ca > hinoko-tunnel.crt
@@ -56,6 +59,26 @@ Then install it as a trusted root certificate authority:
 - **Android**: *Settings* → *Security* → *Encryption & credentials* → *Install a certificate* → *CA certificate*.
 - **Firefox** keeps its own list: *Settings* → *Privacy & Security* → *View Certificates* → *Authorities* → *Import*, and tick *Trust this CA to identify websites*.
 
+### Tunnel zones
+
+The zones are the domains you own, such as `example.com`. The tunnel's root vouches only for them and the names under them, so a device that trusts it trusts nothing else. Until a zone is set, protected domains stay closed inside the tunnel and there is no root to download.
+
+1. Open **Network & domains**. The **Tunnel zones** panel is there in tunnel-only mode.
+2. Add each domain your protected domains are under: `example.com` covers `example.com`, `app.example.com` and `*.apps.example.com`.
+3. Download the root from the panel and install it on each device, as described in [Certificates](#certificates).
+
+A zone is a domain name you can own: not a public suffix such as `com`, `co.uk` or `github.io`, not a wildcard and not an address. The tunnel takes 20 zones at most. Adding or removing one makes a new root: install it again on each device.
+
+A protected domain outside the zones gets no certificate, the hub's resolver passes its name on like any other, and the relay closes connections for it. The project's **Sign-in protection** panel lists such domains. Without that check, anyone who can add a domain to a project, or who holds the root's key, could have the devices of the tunnel trust the hub for any site.
+
+### Upgrading from 0.3
+
+Hubs up to 0.3 made a root with no zones, valid ten years, that vouched for any name. The upgrade deletes it with the certificates it signed: protected domains stay closed inside the tunnel until you set the zones.
+
+1. Set the [tunnel zones](#tunnel-zones).
+2. Install the new root on each device.
+3. Remove the old root from each device. Both are named *hinoko tunnel*: the old one is valid ten years and has no Name Constraints. A database backup made before the upgrade still holds its key.
+
 ## Turning it off
 
-Switch the agents back to the public URL, then start the stack without the VPN file (`docker compose up -d`) and close the UDP port. The hub then ignores the stored peers. Peers, the hub key and the tunnel's certificate authority stay in the database (`vpn_peers`, `vpn_hub`, `tunnel_ca`) for when it is turned on again.
+Switch the agents back to the public URL, then start the stack without the VPN file (`docker compose up -d`) and close the UDP port. The hub then ignores the stored peers. Peers, the hub key, the tunnel zones and the tunnel's certificate authority stay in the database (`vpn_peers`, `vpn_hub`, `settings`, `tunnel_ca`) for when it is turned on again.

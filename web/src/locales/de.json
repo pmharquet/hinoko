@@ -216,7 +216,8 @@
       "app_access_revoked": "App-Zugriff widerrufen",
       "gate_enabled": "Anmeldeschutz aktiviert",
       "gate_disabled": "Anmeldeschutz entfernt",
-      "gate_open_paths_changed": "Offene Pfade geändert"
+      "gate_open_paths_changed": "Offene Pfade geändert",
+      "tunnel_zones_changed": "Tunnel-Zonen geändert"
     },
     "detail": {
       "target": "auf {{target}}",
@@ -230,6 +231,7 @@
       "noHeaders": "keine Header",
       "openPaths": "offen: {{paths}}",
       "noOpenPath": "kein offener Pfad",
+      "noZone": "keine Zone",
       "recoveryLeft_one": "{{count}} Code übrig",
       "recoveryLeft_other": "{{count}} Codes übrig",
       "twoFactorRequired": "Für alle Konten verlangt",
@@ -610,6 +612,8 @@
     "confirmation_mismatch": "Der eingegebene Name stimmt nicht mit dem des Projekts überein.",
     "no_public_url": "Trage zuerst die öffentliche Adresse des Hubs ein (HINOKO_PUBLIC_URL).",
     "invalid_open_path": "„{{detail}}“ kann kein offener Pfad sein: Gib einen einfachen Pfad wie /health ein.",
+    "invalid_tunnel_zone": "„{{detail}}“ kann keine Tunnel-Zone sein. Gib eine Domain ein, die dir gehört, z. B. example.com.",
+    "too_many_tunnel_zones": "Der Tunnel nimmt höchstens 20 Zonen. Entferne zuerst eine.",
     "too_many_open_paths": "Höchstens 20 offene Pfade.",
     "invalid_schedule": "Wähle eine Uhrzeit, einen Tag und zwischen 1 und 100 zu behaltende Backups.",
     "restore_running": "Für dieses Projekt läuft eine Wiederherstellung: Warte, bis sie abgeschlossen ist.",
@@ -1032,6 +1036,8 @@
     "noPublicUrl": "Um Domains zu schützen, trage die öffentliche Adresse des Hubs in <b>HINOKO_PUBLIC_URL</b> ein: Dort melden sich die Besucher an.",
     "tunnelOnly": "Der Hub antwortet nur im VPN-Tunnel, geschützte Domains ebenso: Ein Gerät im Tunnel öffnet sie, sobald es dem <a>Stammzertifikat des Tunnels</a> vertraut.",
     "tunnelClosed": "Der Hub erreicht diesen Server nicht über den VPN-Tunnel: Seine geschützten Domains bleiben für alle geschlossen, auch im Tunnel. Verbinde den Server mit dem Tunnel, um sie dort zu öffnen.",
+    "outsideZones_one": "Keine Tunnel-Zone umfasst {{domains}}. Sie bleibt geschlossen, auch im Tunnel. Füge eine <a>Tunnel-Zone</a> hinzu.",
+    "outsideZones_other": "Keine Tunnel-Zone umfasst {{domains}}. Sie bleiben geschlossen, auch im Tunnel. Füge eine <a>Tunnel-Zone</a> hinzu.",
     "agentOutdated": "Der Agent dieses Servers ist zu alt für den Schutz: Geschützte Domains werden erst bereitgestellt, wenn er aktualisiert ist.",
     "notRouted": "Der Reverse-Proxy stellt noch keine dieser Domains bereit: Der Schutz greift, sobald er es tut.",
     "openPaths": "Offene Pfade",
@@ -1064,7 +1070,22 @@
     "port": "Port",
     "protocol": "Protokoll",
     "address": "Adresse",
-    "process": "Prozess"
+    "process": "Prozess",
+    "zones": {
+      "title": "Tunnel-Zonen",
+      "hint": "Das Stammzertifikat des Tunnels bürgt nur für Domains in diesen Zonen.",
+      "empty": "Noch keine Zone. Füge eine Domain hinzu, die dir gehört, um ihre geschützten Domains im Tunnel zu öffnen.",
+      "field": "Zone",
+      "placeholder": "example.com",
+      "add": "Hinzufügen",
+      "remove": "{{zone}} entfernen",
+      "root": "Installiere das <a>Stammzertifikat</a> auf jedem Gerät. Es ändert sich am {{date}}.",
+      "addTitle": "{{zone}} hinzufügen?",
+      "removeTitle": "{{zone}} entfernen?",
+      "removeBody": "Geschützte Domains unter <b>{{zone}}</b> werden auch im Tunnel geschlossen.",
+      "removeConfirm": "Entfernen",
+      "newRoot": "Der Tunnel erhält ein neues Stammzertifikat. Installiere es auf jedem Gerät, um geschützte Domains wieder zu öffnen."
+    }
   },
   "containers": {
     "title": "Container",

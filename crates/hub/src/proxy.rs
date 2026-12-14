@@ -17,7 +17,8 @@
 //! The domains of a project whose sign-in gate is on are routed through it
 //! (`ProxyRoute::gate`, see `gate`), only by an agent that has it. In
 //! tunnel-only mode they are closed, but for the visitors the hub relays
-//! from its tunnel (`vpn::relay`), with certificates of its own authority.
+//! from its tunnel (`vpn::relay`), with certificates of its own authority;
+//! those outside the tunnel's zones (`vpn::zones`) stay closed to them too.
 //!
 //! A domain may lead to a container of its project instead (a Compose
 //! service, `ProxyRoute::container`): the agent finds the container from the
@@ -241,8 +242,8 @@ fn ordered(mut domains: Vec<ProxyDomain>) -> Vec<ProxyDomain> {
 
 /// The routes of the published domains among `ordered` ones, in their order.
 /// A protected domain goes through the gate; it is left out when the agent
-/// does not have it. One leading to a container names it in its project's
-/// folder, out of `folders`.
+/// does not have it, and served inside the tunnel only under its zones. One
+/// leading to a container names it in its project's folder, out of `folders`.
 fn routes(
     ordered: &[ProxyDomain],
     gates: &RouteGates,
@@ -253,7 +254,7 @@ fn routes(
         .filter(|d| d.publication == ProxyPublication::Published)
         .filter(|d| !d.protected || gates.supported)
         .filter_map(|d| {
-            let tunnel = gates.closed && gates.tunnel.is_some();
+            let tunnel = gates.closed && gates.tunnel.is_some() && gates.zones.covers(&d.hostname);
             let gate = d.protected.then(|| RouteGate {
                 // Closed: nothing is served, open or not; but inside the tunnel.
                 open_paths: if gates.closed && !tunnel {
@@ -358,12 +359,29 @@ async fn with_tunnel(
             .tunnel
             .as_ref()
             .zip(gates.tunnel.as_ref())
-            .map(|(_, path)| Target {
+            .map(|(tunnel, path)| Target {
                 dial: path.dial,
-                hostnames: names,
+                // Those the root vouches for, and no other.
+                hostnames: tunnel
+                    .certificates
+                    .iter()
+                    .map(|c| c.hostname.clone())
+                    .collect(),
             });
         vpn.routes.set(server_id, target);
     }
+}
+
+/// Sends every server's proxy again, after the tunnel's zones changed: the
+/// certificates of the new root, and the names now in or out.
+pub async fn sync_all(state: &AppState) -> sqlx::Result<()> {
+    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM servers")
+        .fetch_all(&state.db)
+        .await?;
+    for id in ids {
+        sync(state, id, false).await;
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------- runtime
@@ -775,7 +793,7 @@ mod tests {
     use tokio::sync::mpsc;
 
     use super::*;
-    use crate::projects::tests::server;
+    use crate::{projects::tests::server, vpn::zones};
 
     /// The routes of domains that lead to ports of the server.
     fn routes(ordered: &[ProxyDomain], gates: &RouteGates) -> Vec<ProxyRoute> {
@@ -957,6 +975,7 @@ mod tests {
             supported: true,
             closed: false,
             tunnel: None,
+            zones: zones::for_tests(&["example.com"]),
             entry: Some("https://hinoko.example.com/api/gate/authorize".into()),
             open_paths: HashMap::from([(project, vec!["/health".to_owned()])]),
         };
@@ -1013,6 +1032,21 @@ mod tests {
             })
         );
         assert_eq!(tunnel_names(&config), ["admin.example.com"]);
+
+        // Outside the tunnel's zones: closed to its visitors too.
+        gates.zones = zones::for_tests(&["example.org"]);
+        let config = desired(&overview, &gates);
+        assert_eq!(
+            config.routes[0].gate,
+            Some(RouteGate {
+                open_paths: Vec::new(),
+                closed: true,
+                tunnel: false,
+            })
+        );
+        assert_eq!(config.tunnel, None);
+        assert!(tunnel_names(&config).is_empty());
+        gates.zones = zones::for_tests(&["example.com"]);
         gates.tunnel = None;
 
         // An older agent would serve it to anyone: it is left out.

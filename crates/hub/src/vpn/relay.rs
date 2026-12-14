@@ -28,7 +28,7 @@ use tokio::{
 };
 use uuid::Uuid;
 
-use super::net::Ipv4Net;
+use super::{net::Ipv4Net, zones::Zones};
 
 /// The port the relay listens on, and the one it reaches proxies on.
 pub const HTTPS_PORT: u16 = 443;
@@ -41,10 +41,12 @@ const MAX_HELLO: usize = 64 * 1024;
 const MAX_CONNECTIONS: usize = 1_024;
 
 /// Where the relay sends each name: the names a server's proxy serves inside
-/// the tunnel, and how the hub reaches that proxy.
+/// the tunnel, and how the hub reaches that proxy. Only names under the
+/// tunnel's zones, whatever a server serves.
 #[derive(Default)]
 pub struct Routes {
     servers: RwLock<HashMap<Uuid, Target>>,
+    zones: RwLock<Zones>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,6 +67,19 @@ impl Routes {
         };
     }
 
+    /// The tunnel's zones, as the operator declared them now.
+    pub fn set_zones(&self, zones: Zones) {
+        *self.zones.write().expect("tunnel zones lock poisoned") = zones;
+    }
+
+    /// Whether `hostname` is under the tunnel's zones.
+    pub fn covers(&self, hostname: &str) -> bool {
+        self.zones
+            .read()
+            .expect("tunnel zones lock poisoned")
+            .covers(hostname)
+    }
+
     /// Whether the server's proxy serves names inside the tunnel.
     pub fn serves(&self, server_id: Uuid) -> bool {
         self.servers
@@ -74,11 +89,11 @@ impl Routes {
     }
 
     /// Where to relay `name`: a server naming it outright, else one with a
-    /// wildcard right above it.
+    /// wildcard right above it; nowhere when it is outside the zones.
     pub fn dial(&self, name: &str) -> Option<Ipv4Addr> {
         let name = name.trim_end_matches('.').to_ascii_lowercase();
         // A wildcard is a pattern, not a name anyone may ask for.
-        if name.contains('*') {
+        if name.contains('*') || !self.covers(&name) {
             return None;
         }
         let servers = self.servers.read().expect("tunnel routes lock poisoned");
@@ -291,6 +306,7 @@ mod tests {
     use rustls::{ClientConfig, ClientConnection, RootCertStore, pki_types::ServerName};
 
     use super::*;
+    use crate::vpn::zones;
 
     /// The first flight of a real TLS client asking for `name`.
     #[allow(deprecated)] // `ring` without post-quantum key exchange: enough for a hello
@@ -311,8 +327,15 @@ mod tests {
         out
     }
 
-    fn routes() -> Routes {
+    /// Routes under the zone `example.com`.
+    fn zoned() -> Routes {
         let routes = Routes::default();
+        routes.set_zones(zones::for_tests(&["example.com"]));
+        routes
+    }
+
+    fn routes() -> Routes {
+        let routes = zoned();
         let a = Uuid::new_v4();
         let b = Uuid::new_v4();
         routes.set(
@@ -403,8 +426,29 @@ mod tests {
     }
 
     #[test]
+    fn relays_no_name_outside_the_zones() {
+        let routes = routes();
+        routes.set(
+            Uuid::new_v4(),
+            Some(Target {
+                dial: Ipv4Addr::new(10, 73, 0, 4),
+                hostnames: vec!["github.com".into(), "*.github.io".into()],
+            }),
+        );
+        assert_eq!(routes.dial("github.com"), None);
+        assert_eq!(routes.dial("pages.github.io"), None);
+        assert!(routes.dial("admin.example.com").is_some());
+        assert!(routes.covers("*.apps.example.com"));
+        assert!(!routes.covers("github.com"));
+
+        // Without zones, nothing at all.
+        routes.set_zones(Zones::default());
+        assert_eq!(routes.dial("admin.example.com"), None);
+    }
+
+    #[test]
     fn forgets_a_server_without_names() {
-        let routes = Routes::default();
+        let routes = zoned();
         let id = Uuid::new_v4();
         let target = Target {
             dial: Ipv4Addr::new(10, 73, 0, 2),
@@ -441,7 +485,7 @@ mod tests {
     async fn relays_a_tunnel_visitor_behind_a_proxy_header() {
         // The server's proxy: records what reaches it, then answers.
         let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let routes = Arc::new(Routes::default());
+        let routes = Arc::new(zoned());
         routes.set(
             Uuid::new_v4(),
             Some(Target {

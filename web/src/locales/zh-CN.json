@@ -211,7 +211,8 @@
       "app_access_revoked": "应用访问已吊销",
       "gate_enabled": "已启用登录保护",
       "gate_disabled": "已取消登录保护",
-      "gate_open_paths_changed": "开放路径已更改"
+      "gate_open_paths_changed": "开放路径已更改",
+      "tunnel_zones_changed": "隧道区域已更改"
     },
     "detail": {
       "target": "切换到 {{target}}",
@@ -224,6 +225,7 @@
       "noHeaders": "无响应头",
       "openPaths": "开放：{{paths}}",
       "noOpenPath": "无开放路径",
+      "noZone": "无区域",
       "recoveryLeft_other": "剩余 {{count}} 个",
       "twoFactorRequired": "所有账户必须使用",
       "twoFactorOptional": "不再强制"
@@ -600,6 +602,8 @@
     "confirmation_mismatch": "输入的名称与项目名称不符。",
     "no_public_url": "请先设置 Hub 的公网地址（HINOKO_PUBLIC_URL）。",
     "invalid_open_path": "“{{detail}}”不能作为开放路径：请输入 /health 这样的简单路径。",
+    "invalid_tunnel_zone": "“{{detail}}”不能作为隧道区域。请输入你拥有的域名，例如 example.com。",
+    "too_many_tunnel_zones": "隧道最多支持 20 个区域。请先移除一个。",
     "too_many_open_paths": "开放路径最多 20 个。",
     "invalid_schedule": "请选择时间和日期，并将保留数量设为 1 到 100 之间。",
     "restore_running": "此项目正在恢复：请等待其完成。",
@@ -1013,6 +1017,7 @@
     "noPublicUrl": "要保护域名，请在 <b>HINOKO_PUBLIC_URL</b> 中设置 Hub 的公网地址：访客会在那里登录。",
     "tunnelOnly": "Hub 只在 VPN 隧道内响应，受保护的域名也是如此：隧道内的设备信任<a>隧道根证书</a>后即可打开它们。",
     "tunnelClosed": "Hub 无法通过 VPN 隧道访问此服务器：其受保护的域名对所有人保持关闭，包括隧道内。将该服务器接入隧道，即可在隧道内打开它们。",
+    "outsideZones_other": "没有隧道区域涵盖 {{domains}}。它们即使在隧道内也保持关闭。请添加<a>隧道区域</a>。",
     "agentOutdated": "此服务器的 Agent 版本太旧，不支持保护：更新之前，受保护的域名不会提供服务。",
     "notRouted": "反向代理尚未提供这些域名中的任何一个：一旦提供，保护即会生效。",
     "openPaths": "开放路径",
@@ -1045,7 +1050,22 @@
     "port": "端口",
     "protocol": "协议",
     "address": "地址",
-    "process": "进程"
+    "process": "进程",
+    "zones": {
+      "title": "隧道区域",
+      "hint": "隧道根证书只为这些区域下的域名担保。",
+      "empty": "还没有区域。添加你拥有的域名，即可在隧道内打开其受保护的域名。",
+      "field": "区域",
+      "placeholder": "example.com",
+      "add": "添加",
+      "remove": "移除 {{zone}}",
+      "root": "在每台设备上安装<a>根证书</a>。它将于 {{date}} 更换。",
+      "addTitle": "要添加 {{zone}} 吗？",
+      "removeTitle": "要移除 {{zone}} 吗？",
+      "removeBody": "<b>{{zone}}</b> 下的受保护域名在隧道内也会关闭。",
+      "removeConfirm": "移除",
+      "newRoot": "隧道将获得新的根证书。在每台设备上安装后，受保护的域名才会重新打开。"
+    }
   },
   "containers": {
     "title": "容器",

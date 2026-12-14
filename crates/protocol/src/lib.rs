@@ -1412,6 +1412,9 @@ pub enum ActivityKind {
     GateDisabled,
     /// The paths a protected project leaves open changed.
     GateOpenPathsChanged,
+    /// The tunnel's zones changed, and with them its root certificate
+    /// (`zones`: the new ones, comma-separated; none when there are none).
+    TunnelZonesChanged,
 }
 
 impl ActivityKind {
@@ -1472,6 +1475,7 @@ impl ActivityKind {
             Self::GateEnabled => "gate_enabled",
             Self::GateDisabled => "gate_disabled",
             Self::GateOpenPathsChanged => "gate_open_paths_changed",
+            Self::TunnelZonesChanged => "tunnel_zones_changed",
         }
     }
 }
@@ -1770,6 +1774,27 @@ pub struct VpnStatus {
     pub vpn_only: bool,
     /// The hub's address inside the tunnel, when enabled.
     pub hub_address: Option<String>,
+}
+
+/// The tunnel's zones: `GET` and `PUT /api/vpn/zones`, in VPN mode. The
+/// tunnel's root certificate vouches only for names under them, and inside the
+/// tunnel the hub serves no protected domain outside them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct TunnelZones {
+    /// Domains such as `example.com`, sorted.
+    pub zones: Vec<String>,
+    /// When the hub replaces the root that vouches for them: devices then
+    /// install the new one. None without zones, when there is no root.
+    pub root_replaced_at: Option<DateTime<Utc>>,
+}
+
+/// Body of `PUT /api/vpn/zones`: every zone, in place of the current ones.
+/// Other zones make a new root certificate.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct TunnelZonesUpdate {
+    pub zones: Vec<String>,
 }
 
 /// A server's network, as its agent sees the host.
@@ -2435,6 +2460,11 @@ pub struct ProjectGate {
     /// domains stay closed to everyone.
     #[serde(default)]
     pub tunnel_closed: bool,
+    /// Tunnel-only and protected: the project's domains that no zone of the
+    /// tunnel covers (`TunnelZones`). They stay closed to everyone, tunnel
+    /// included.
+    #[serde(default)]
+    pub outside_zones: Vec<String>,
     /// The agent of the project's server is connected and too old for the
     /// gate (tunnel-only: for serving it inside the tunnel): until it is
     /// updated, its proxy leaves protected domains out (keeps them closed).

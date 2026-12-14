@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useDomains } from '../api/domains'
 import { useServers } from '../api/hub'
 import { useProjects } from '../api/projects'
+import { useVpnStatus } from '../api/vpn'
 import { HubError } from '../components/HubError'
 import { Panel } from '../components/Panel'
 import { Rise } from '../components/Rise'
@@ -12,13 +13,15 @@ import { byUrgency, domainTone } from '../lib/domains'
 import { useFormat } from '../lib/format'
 import { useNow } from '../lib/useNow'
 import { ServerNetworkPanel } from '../network/ServerNetworkPanel'
+import { TunnelZonesPanel } from '../network/TunnelZonesPanel'
 
-/** The domains of every project and their checks, and each server's addresses and listening ports. */
+/** The domains of every project and their checks, the tunnel's zones in tunnel-only mode, and each server's addresses and listening ports. */
 export function NetworkPage() {
   const { t } = useTranslation()
   const { data: domains, isError, isFetching, refetch } = useDomains()
   const { data: servers } = useServers()
   const { data: projects = [] } = useProjects()
+  const tunnelOnly = useVpnStatus()?.vpn_only ?? false
   const format = useFormat()
   const now = useNow(30_000)
 
@@ -83,7 +86,13 @@ export function NetworkPage() {
         </Panel>
       </Rise>
 
-      <Rise index={2} className="flex flex-col gap-4">
+      {tunnelOnly && (
+        <Rise index={2}>
+          <TunnelZonesPanel />
+        </Rise>
+      )}
+
+      <Rise index={tunnelOnly ? 3 : 2} className="flex flex-col gap-4">
         <h2 className="text-[14px] font-medium">{t('network.servers')}</h2>
         {!servers ? (
           <p className="text-muted">{t('common.loading')}</p>

@@ -28,6 +28,12 @@ tunnel_only: boolean,
  */
 tunnel_closed: boolean, 
 /**
+ * Tunnel-only and protected: the project's domains that no zone of the
+ * tunnel covers (`TunnelZones`). They stay closed to everyone, tunnel
+ * included.
+ */
+outside_zones: Array<string>, 
+/**
  * The agent of the project's server is connected and too old for the
  * gate (tunnel-only: for serving it inside the tunnel): until it is
  * updated, its proxy leaves protected domains out (keeps them closed).

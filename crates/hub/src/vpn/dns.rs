@@ -1,7 +1,8 @@
 //! The tunnel's DNS resolver, on the hub's tunnel address: the configs of
 //! devices point at it (`DNS =`). It answers the names the hub relays (see
-//! `relay`) with the hub's own tunnel address, and passes every other
-//! question on to the resolver of the hub's container, as it is.
+//! `relay`), all under the tunnel's zones, with the hub's own tunnel address,
+//! and passes every other question on to the resolver of the hub's
+//! container, as it is.
 //!
 //! Questions come over UDP, and over TCP after a truncated answer. Only
 //! tunnel peers and the hub itself are answered.
@@ -295,7 +296,10 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::vpn::relay::Target;
+    use crate::vpn::{
+        relay::Target,
+        zones::{self, Zones},
+    };
 
     /// A standard query for `name`, of `kind`, with an EDNS record after it.
     fn query(id: u16, name: &str, kind: u16) -> Vec<u8> {
@@ -316,11 +320,17 @@ mod tests {
 
     fn resolver(upstream: Option<SocketAddr>) -> Resolver {
         let routes = Arc::new(Routes::default());
+        routes.set_zones(zones::for_tests(&["example.com"]));
         routes.set(
             Uuid::new_v4(),
             Some(Target {
                 dial: Ipv4Addr::new(10, 73, 0, 2),
-                hostnames: vec!["app.example.com".into(), "*.apps.example.com".into()],
+                hostnames: vec![
+                    "app.example.com".into(),
+                    "*.apps.example.com".into(),
+                    // Declared on a project, but outside the zones.
+                    "github.com".into(),
+                ],
             }),
         );
         Resolver {
@@ -359,6 +369,25 @@ mod tests {
             resolver
                 .local_answer(&query(9, "a.b.apps.example.com", TYPE_A))
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn leaves_names_outside_the_zones_to_the_upstream_resolver() {
+        let resolver = resolver(None);
+        for kind in [TYPE_A, 28] {
+            assert!(
+                resolver
+                    .local_answer(&query(10, "github.com", kind))
+                    .is_none()
+            );
+        }
+        resolver.routes.set_zones(Zones::default());
+        assert!(
+            resolver
+                .local_answer(&query(11, "app.example.com", TYPE_A))
+                .is_none(),
+            "no zone, no answer"
         );
     }
 

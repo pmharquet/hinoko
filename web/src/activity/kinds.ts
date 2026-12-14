@@ -141,6 +141,7 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
   gate_enabled: { icon: Lock, tone: 'ok', detail: openPaths },
   gate_disabled: { icon: LockOpen, tone: 'veille' },
   gate_open_paths_changed: { icon: Lock, tone: 'veille', detail: (e, t) => openPaths(e, t) ?? t('activity.detail.noOpenPath') },
+  tunnel_zones_changed: { icon: ShieldCheck, tone: 'attention', detail: (e, t) => e.details.zones ?? t('activity.detail.noZone') },
 }
 
 /** Kinds in the order the filter lists them. */

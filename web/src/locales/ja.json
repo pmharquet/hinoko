@@ -211,7 +211,8 @@
       "app_access_revoked": "アプリのアクセスを失効",
       "gate_enabled": "サインインによる保護を有効化",
       "gate_disabled": "サインインによる保護を解除",
-      "gate_open_paths_changed": "公開パスを変更"
+      "gate_open_paths_changed": "公開パスを変更",
+      "tunnel_zones_changed": "トンネルゾーンを変更"
     },
     "detail": {
       "target": "{{target}} へ",
@@ -224,6 +225,7 @@
       "noHeaders": "ヘッダーなし",
       "openPaths": "公開：{{paths}}",
       "noOpenPath": "公開パスなし",
+      "noZone": "ゾーンなし",
       "recoveryLeft_other": "残り {{count}} 個",
       "twoFactorRequired": "すべてのアカウントで必須",
       "twoFactorOptional": "必須ではなくなりました"
@@ -600,6 +602,8 @@
     "confirmation_mismatch": "入力した名前がプロジェクト名と一致しません。",
     "no_public_url": "まずハブの公開アドレス（HINOKO_PUBLIC_URL）を設定してください。",
     "invalid_open_path": "「{{detail}}」は公開パスにできません。/health のような単純なパスを入力してください。",
+    "invalid_tunnel_zone": "「{{detail}}」はトンネルゾーンにできません。example.com のような、所有するドメインを入力してください。",
+    "too_many_tunnel_zones": "トンネルゾーンは最大 20 個です。先にひとつ削除してください。",
     "too_many_open_paths": "公開パスは 20 件までです。",
     "invalid_schedule": "時刻と曜日を選び、保持数を 1〜100 の範囲で指定してください。",
     "restore_running": "このプロジェクトの復元が実行中です。完了するまでお待ちください。",
@@ -1013,6 +1017,7 @@
     "noPublicUrl": "ドメインを保護するには、<b>HINOKO_PUBLIC_URL</b> にハブの公開アドレスを設定してください。訪問者はそこでサインインします。",
     "tunnelOnly": "ハブは VPN トンネル内でのみ応答し、保護されたドメインも同様です。トンネル内のデバイスは<a>トンネルのルート証明書</a>を信頼すると、それらを開けるようになります。",
     "tunnelClosed": "ハブは VPN トンネル経由でこのサーバーに到達できません。保護されたドメインは、トンネル内を含めすべての人に対して閉じたままです。トンネル内で開くには、サーバーをトンネルに接続してください。",
+    "outsideZones_other": "{{domains}} はどのトンネルゾーンにも含まれません。トンネル内でも閉じたままです。<a>トンネルゾーン</a>を追加してください。",
     "agentOutdated": "このサーバーのエージェントは古く、保護に対応していません。更新されるまで、保護されたドメインは配信されません。",
     "notRouted": "リバースプロキシはまだこれらのドメインを配信していません。配信が始まりしだい保護が適用されます。",
     "openPaths": "公開パス",
@@ -1045,7 +1050,22 @@
     "port": "ポート",
     "protocol": "プロトコル",
     "address": "アドレス",
-    "process": "プロセス"
+    "process": "プロセス",
+    "zones": {
+      "title": "トンネルゾーン",
+      "hint": "トンネルのルート証明書は、これらのゾーン配下のドメインだけを保証します。",
+      "empty": "ゾーンはまだありません。所有するドメインを追加すると、その保護されたドメインをトンネル内で開けます。",
+      "field": "ゾーン",
+      "placeholder": "example.com",
+      "add": "追加",
+      "remove": "{{zone}} を削除",
+      "root": "各デバイスに<a>ルート証明書</a>をインストールしてください。{{date}} に変わります。",
+      "addTitle": "{{zone}} を追加しますか？",
+      "removeTitle": "{{zone}} を削除しますか？",
+      "removeBody": "<b>{{zone}}</b> 配下の保護されたドメインは、トンネル内でも閉じられます。",
+      "removeConfirm": "削除",
+      "newRoot": "トンネルに新しいルート証明書が発行されます。保護されたドメインを再び開くには、各デバイスにインストールしてください。"
+    }
   },
   "containers": {
     "title": "コンテナ",

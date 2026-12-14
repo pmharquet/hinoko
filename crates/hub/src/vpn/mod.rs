@@ -9,7 +9,8 @@
 //!
 //! The hub also resolves names for its devices (`dns`) and, in VPN-only
 //! mode, relays the protected domains of its servers to them (`relay`),
-//! with certificates of its own authority (`ca`).
+//! with certificates of its own authority (`ca`): only names under the
+//! zones the operator declares (`zones`).
 
 pub mod ca;
 pub mod dns;
@@ -18,6 +19,7 @@ pub mod net;
 pub mod relay;
 pub mod store;
 pub mod wg;
+pub mod zones;
 
 use std::{
     collections::HashMap,
@@ -192,6 +194,26 @@ impl Vpn {
         Some(latest.is_some_and(|t| Utc::now() - t < HANDSHAKE_FRESH))
     }
 
+    /// A VPN with no interface behind it, tunnel-only or not, for tests of
+    /// what uses it.
+    #[cfg(test)]
+    pub fn for_tests(only: bool) -> Self {
+        let only = only.to_string();
+        let config = Config::from_lookup(8080, |name| match name {
+            "HINOKO_VPN" => Some("true".into()),
+            "HINOKO_VPN_ONLY" => Some(only.clone()),
+            _ => None,
+        })
+        .expect("a valid test config")
+        .expect("VPN mode on");
+        Self {
+            config,
+            handshakes: RwLock::default(),
+            routes: Arc::default(),
+            local: None,
+        }
+    }
+
     pub fn status(this: Option<&Self>) -> VpnStatus {
         VpnStatus {
             enabled: this.is_some(),
@@ -219,6 +241,7 @@ pub async fn start(db: PgPool, config: Config) -> anyhow::Result<Arc<Vpn>> {
         routes: Arc::default(),
         local: LocalPath::find(),
     });
+    vpn.routes.set_zones(zones::load(&db).await?);
     tokio::spawn(sync_loop(db, vpn.clone(), private_key, conf));
     serve_tunnel(&vpn).await;
     Ok(vpn)

@@ -216,7 +216,8 @@
       "app_access_revoked": "App access revoked",
       "gate_enabled": "Sign-in protection on",
       "gate_disabled": "Sign-in protection off",
-      "gate_open_paths_changed": "Open paths changed"
+      "gate_open_paths_changed": "Open paths changed",
+      "tunnel_zones_changed": "Tunnel zones changed"
     },
     "detail": {
       "target": "to {{target}}",
@@ -230,6 +231,7 @@
       "noHeaders": "no headers",
       "openPaths": "open: {{paths}}",
       "noOpenPath": "no open path",
+      "noZone": "no zone",
       "recoveryLeft_one": "{{count}} code left",
       "recoveryLeft_other": "{{count}} codes left",
       "twoFactorRequired": "Required for every account",
@@ -610,6 +612,8 @@
     "confirmation_mismatch": "The name typed doesn’t match the project’s.",
     "no_public_url": "Set the hub’s public address (HINOKO_PUBLIC_URL) first.",
     "invalid_open_path": "“{{detail}}” can’t be an open path: enter a plain path such as /health.",
+    "invalid_tunnel_zone": "“{{detail}}” can’t be a tunnel zone. Enter a domain you own, such as example.com.",
+    "too_many_tunnel_zones": "The tunnel takes 20 zones at most. Remove one first.",
     "too_many_open_paths": "Up to 20 open paths.",
     "invalid_schedule": "Choose a time, a day, and between 1 and 100 backups to keep.",
     "restore_running": "A restore of this project is running: wait for it to end.",
@@ -1032,6 +1036,8 @@
     "noPublicUrl": "To protect domains, set the hub’s public address in <b>HINOKO_PUBLIC_URL</b>: that’s where visitors sign in.",
     "tunnelOnly": "The hub only answers inside the VPN tunnel, and so do protected domains: a device of the tunnel opens them once it trusts the <a>tunnel’s root certificate</a>.",
     "tunnelClosed": "The hub can’t reach this server through the VPN tunnel: its protected domains stay closed to everyone, tunnel included. Connect the server to the tunnel to open them there.",
+    "outsideZones_one": "No tunnel zone covers {{domains}}. It stays closed, even inside the tunnel. Add a <a>tunnel zone</a>.",
+    "outsideZones_other": "No tunnel zone covers {{domains}}. They stay closed, even inside the tunnel. Add a <a>tunnel zone</a>.",
     "agentOutdated": "This server’s agent is too old for the protection: protected domains aren’t served until it’s updated.",
     "notRouted": "The reverse proxy doesn’t serve any of these domains yet: the protection applies as soon as it does.",
     "openPaths": "Open paths",
@@ -1064,7 +1070,22 @@
     "port": "Port",
     "protocol": "Protocol",
     "address": "Address",
-    "process": "Process"
+    "process": "Process",
+    "zones": {
+      "title": "Tunnel zones",
+      "hint": "The tunnel’s root certificate vouches only for domains under these zones.",
+      "empty": "No zone yet. Add a domain you own to open its protected domains inside the tunnel.",
+      "field": "Zone",
+      "placeholder": "example.com",
+      "add": "Add",
+      "remove": "Remove {{zone}}",
+      "root": "Install the <a>root certificate</a> on each device. It changes on {{date}}.",
+      "addTitle": "Add {{zone}}?",
+      "removeTitle": "Remove {{zone}}?",
+      "removeBody": "Protected domains under <b>{{zone}}</b> close inside the tunnel too.",
+      "removeConfirm": "Remove",
+      "newRoot": "The tunnel gets a new root certificate. Install it on each device to open protected domains again."
+    }
   },
   "containers": {
     "title": "Containers",

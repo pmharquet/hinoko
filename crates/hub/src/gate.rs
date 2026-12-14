@@ -23,7 +23,8 @@
 //! Protected domains are exposed like the hub: with `HINOKO_VPN_ONLY`, the
 //! proxy closes them to everyone (no route, no certificate), but for the
 //! visitors the hub relays from its tunnel (`vpn::relay`); they sign in on
-//! the hub's tunnel address.
+//! the hub's tunnel address. A domain outside the tunnel's zones
+//! (`vpn::zones`) is not relayed: it stays closed to everyone.
 
 use std::{collections::HashMap, net::Ipv4Addr};
 
@@ -53,6 +54,7 @@ use crate::{
     domains,
     proxy::{self, Capabilities},
     state::AppState,
+    vpn::zones::{self, Zones},
 };
 
 /// How long a code stays valid: the browser is redirected with it at once.
@@ -171,6 +173,11 @@ async fn gate_of(state: &AppState, project_id: Uuid) -> sqlx::Result<Option<Proj
         && connected
         && can.tunnel
         && tunnel_path(state, server_id, can).await?.is_none();
+    let outside_zones = if tunnel_only && enabled {
+        outside_zones(state, project_id).await?
+    } else {
+        Vec::new()
+    };
     Ok(Some(ProjectGate {
         project_id,
         enabled,
@@ -178,8 +185,20 @@ async fn gate_of(state: &AppState, project_id: Uuid) -> sqlx::Result<Option<Proj
         sign_in_url: sign_in_origin(state),
         tunnel_only,
         tunnel_closed,
+        outside_zones,
         agent_outdated: connected && (!can.gate || (tunnel_only && !can.tunnel)),
     }))
+}
+
+/// The domains of a project that no zone of the tunnel covers, by name.
+async fn outside_zones(state: &AppState, project_id: Uuid) -> sqlx::Result<Vec<String>> {
+    let zones = zones::load(&state.db).await?;
+    let hostnames: Vec<String> =
+        sqlx::query_scalar("SELECT hostname FROM domains WHERE project_id = $1 ORDER BY hostname")
+            .bind(project_id)
+            .fetch_all(&state.db)
+            .await?;
+    Ok(hostnames.into_iter().filter(|h| !zones.covers(h)).collect())
 }
 
 /// The open paths of a request as stored: trimmed, without a trailing slash,
@@ -577,6 +596,9 @@ pub struct RouteGates {
     /// ...but for the visitors the hub relays from its tunnel, this way;
     /// none: closed to them too.
     pub tunnel: Option<TunnelPath>,
+    /// The tunnel's zones: a domain outside them is closed to its visitors
+    /// too.
+    pub zones: Zones,
     /// Where visitors who are not signed in go.
     pub entry: Option<String>,
     /// The open paths of each protected project of the server.
@@ -608,10 +630,15 @@ pub async fn route_gates(state: &AppState, server_id: Uuid) -> sqlx::Result<Rout
     } else {
         None
     };
+    let zones = match tunnel {
+        Some(_) => zones::load(&state.db).await?,
+        None => Zones::default(),
+    };
     Ok(RouteGates {
         supported: can.gate,
         closed,
         tunnel,
+        zones,
         entry: sign_in_origin(state).map(|origin| format!("{origin}/api/gate/authorize")),
         open_paths: rows.into_iter().collect(),
     })
@@ -675,8 +702,8 @@ pub async fn reach(state: &AppState, domain_id: Uuid) -> Reach {
     if !tunnel_only(state) {
         return Reach::Public;
     }
-    let row: Option<(bool, Uuid)> = sqlx::query_as(
-        "SELECT p.gate_enabled AND s.proxy_enabled, s.id
+    let row: Option<(bool, Uuid, String)> = sqlx::query_as(
+        "SELECT p.gate_enabled AND s.proxy_enabled, s.id, d.hostname
          FROM domains d JOIN projects p ON p.id = d.project_id JOIN servers s ON s.id = p.server_id
          WHERE d.id = $1",
     )
@@ -685,13 +712,13 @@ pub async fn reach(state: &AppState, domain_id: Uuid) -> Reach {
     .await
     .ok()
     .flatten();
-    let Some((true, server_id)) = row else {
+    let Some((true, server_id, hostname)) = row else {
         return Reach::Public;
     };
     let relayed = state
         .vpn
         .as_ref()
-        .filter(|vpn| vpn.routes.serves(server_id));
+        .filter(|vpn| vpn.routes.serves(server_id) && vpn.routes.covers(&hostname));
     let Some(vpn) = relayed else {
         return Reach::Closed;
     };
@@ -1074,5 +1101,60 @@ mod tests {
         )
         .await;
         assert!(refused.is_err());
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn keeps_domains_outside_the_tunnels_zones_closed(db: PgPool) {
+        use crate::vpn::{
+            Vpn,
+            relay::Target,
+            zones::{self as tunnel_zones},
+        };
+
+        let (server_id, project_id) = protected_site(&db, "admin.example.com").await;
+        let outside = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO domains (id, project_id, hostname, port) VALUES ($1, $2, 'github.com', 8081)",
+        )
+        .bind(outside)
+        .bind(project_id)
+        .execute(&db)
+        .await
+        .unwrap();
+        let inside: Uuid =
+            sqlx::query_scalar("SELECT id FROM domains WHERE hostname = 'admin.example.com'")
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        let vpn = std::sync::Arc::new(Vpn::for_tests(true));
+        let state = AppState::new(db.clone(), true).with_vpn(Some(vpn.clone()));
+
+        // No zone yet: every domain is outside.
+        let gate = gate_of(&state, project_id).await.unwrap().unwrap();
+        assert_eq!(gate.outside_zones, ["admin.example.com", "github.com"]);
+
+        let zones = tunnel_zones::for_tests(&["example.com"]);
+        tunnel_zones::save(&db, &zones).await.unwrap();
+        vpn.routes.set_zones(zones);
+        let gate = gate_of(&state, project_id).await.unwrap().unwrap();
+        assert_eq!(gate.outside_zones, ["github.com"]);
+
+        // Checked through the relay inside the zones, closed outside them.
+        vpn.routes.set(
+            server_id,
+            Some(Target {
+                dial: "10.73.0.2".parse().unwrap(),
+                hostnames: vec!["admin.example.com".into(), "github.com".into()],
+            }),
+        );
+        assert!(matches!(reach(&state, inside).await, Reach::Tunnel { .. }));
+        assert_eq!(reach(&state, outside).await, Reach::Closed);
+
+        // Without tunnel-only mode, zones do not matter.
+        let open = AppState::new(db.clone(), true)
+            .with_vpn(Some(std::sync::Arc::new(Vpn::for_tests(false))));
+        let gate = gate_of(&open, project_id).await.unwrap().unwrap();
+        assert!(gate.outside_zones.is_empty());
     }
 }

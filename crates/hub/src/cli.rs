@@ -189,9 +189,21 @@ pub async fn run_vpn(
             if vpn.is_none() {
                 anyhow::bail!("VPN mode is off: set HINOKO_VPN=true (see docs/vpn.md)");
             }
+            let root = match vpn::ca::root(db).await {
+                Ok(root) => root,
+                Err(err) if err.is::<vpn::ca::NoZones>() => anyhow::bail!(
+                    "the tunnel has no zone yet. Add the domains you own under Network, Tunnel zones, in the web UI. See docs/vpn.md."
+                ),
+                Err(err) => return Err(err),
+            };
             // Only the certificate goes to stdout:
             // `docker compose run --rm -T hub vpn ca > hinoko-tunnel.crt`.
-            print!("{}", vpn::ca::root(db).await?.certificate);
+            print!("{}", root.certificate);
+            eprintln!(
+                "It vouches for names under {}. The hub replaces it on {}.",
+                root.zones.as_slice().join(", "),
+                root.replaced_at().format("%F")
+            );
             eprintln!(
                 "Install it on each device as a trusted root (see docs/vpn.md), to open protected domains inside the tunnel."
             );

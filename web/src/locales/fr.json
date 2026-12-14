@@ -216,7 +216,8 @@
       "app_access_revoked": "Accès d’une application révoqué",
       "gate_enabled": "Protection par connexion activée",
       "gate_disabled": "Protection par connexion retirée",
-      "gate_open_paths_changed": "Chemins ouverts modifiés"
+      "gate_open_paths_changed": "Chemins ouverts modifiés",
+      "tunnel_zones_changed": "Zones du tunnel modifiées"
     },
     "detail": {
       "target": "vers {{target}}",
@@ -230,6 +231,7 @@
       "noHeaders": "aucun en-tête",
       "openPaths": "ouverts\u00a0: {{paths}}",
       "noOpenPath": "aucun chemin ouvert",
+      "noZone": "aucune zone",
       "recoveryLeft_one": "{{count}} code restant",
       "recoveryLeft_other": "{{count}} codes restants",
       "twoFactorRequired": "Obligatoire pour tous les comptes",
@@ -610,6 +612,8 @@
     "confirmation_mismatch": "Le nom saisi ne correspond pas à celui du projet.",
     "no_public_url": "Indique d’abord l’adresse publique du hub (HINOKO_PUBLIC_URL).",
     "invalid_open_path": "«\u00a0{{detail}}\u00a0» ne peut pas être un chemin ouvert\u00a0: saisis un chemin simple comme /health.",
+    "invalid_tunnel_zone": "« {{detail}} » ne peut pas être une zone du tunnel. Saisis un domaine qui t’appartient, comme example.com.",
+    "too_many_tunnel_zones": "Le tunnel accepte 20 zones au plus. Retires-en une d’abord.",
     "too_many_open_paths": "20 chemins ouverts au maximum.",
     "invalid_schedule": "Choisis une heure, un jour, et entre 1 et 100 sauvegardes à conserver.",
     "restore_running": "Une restauration de ce projet est en cours\u00a0: attends qu’elle se termine.",
@@ -1032,6 +1036,8 @@
     "noPublicUrl": "Pour protéger des domaines, indique l’adresse publique du hub dans <b>HINOKO_PUBLIC_URL</b>\u00a0: c’est là que les visiteurs se connectent.",
     "tunnelOnly": "Le hub ne répond que dans le tunnel VPN, et les domaines protégés aussi\u00a0: un appareil du tunnel les ouvre une fois qu’il fait confiance au <a>certificat racine du tunnel</a>.",
     "tunnelClosed": "Le hub ne joint pas ce serveur par le tunnel VPN\u00a0: ses domaines protégés restent fermés à tous, tunnel compris. Relie le serveur au tunnel pour les y ouvrir.",
+    "outsideZones_one": "Aucune zone du tunnel ne couvre {{domains}}. Il reste fermé, même dans le tunnel. Ajoute une <a>zone du tunnel</a>.",
+    "outsideZones_other": "Aucune zone du tunnel ne couvre {{domains}}. Ils restent fermés, même dans le tunnel. Ajoute une <a>zone du tunnel</a>.",
     "agentOutdated": "L’agent de ce serveur est trop ancien pour la protection\u00a0: les domaines protégés ne sont pas servis tant qu’il n’est pas mis à jour.",
     "notRouted": "Le proxy inverse ne sert encore aucun de ces domaines\u00a0: la protection s’appliquera dès qu’il les servira.",
     "openPaths": "Chemins ouverts",
@@ -1064,7 +1070,22 @@
     "port": "Port",
     "protocol": "Protocole",
     "address": "Adresse",
-    "process": "Processus"
+    "process": "Processus",
+    "zones": {
+      "title": "Zones du tunnel",
+      "hint": "Le certificat racine du tunnel ne garantit que les domaines de ces zones.",
+      "empty": "Aucune zone pour l’instant. Ajoute un domaine qui t’appartient pour ouvrir ses domaines protégés dans le tunnel.",
+      "field": "Zone",
+      "placeholder": "example.com",
+      "add": "Ajouter",
+      "remove": "Retirer {{zone}}",
+      "root": "Installe le <a>certificat racine</a> sur chaque appareil. Il change le {{date}}.",
+      "addTitle": "Ajouter {{zone}} ?",
+      "removeTitle": "Retirer {{zone}} ?",
+      "removeBody": "Les domaines protégés sous <b>{{zone}}</b> se ferment aussi dans le tunnel.",
+      "removeConfirm": "Retirer",
+      "newRoot": "Le tunnel reçoit un nouveau certificat racine. Installe-le sur chaque appareil pour rouvrir les domaines protégés."
+    }
   },
   "containers": {
     "title": "Conteneurs",
