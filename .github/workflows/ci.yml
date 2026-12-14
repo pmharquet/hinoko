@@ -61,6 +61,27 @@ jobs:
             exit 1
           fi
 
+  # Each crate alone, with the features its own Cargo.toml asks for: a
+  # workspace build unifies them, which hid a crate that did not build alone.
+  crates:
+    name: Crates
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install the Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build each crate alone
+        run: |
+          for crate in $(cargo metadata --no-deps --format-version 1 | jq -r '.packages[].name'); do
+            echo "::group::cargo build -p $crate"
+            cargo build -p "$crate"
+            echo "::endgroup::"
+          done
+
   # A pull request against its base branch.
   changes:
     name: Migrations
