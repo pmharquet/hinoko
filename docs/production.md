@@ -284,7 +284,7 @@ Open alerts show at the top of the overview and in the bell, the most severe fir
 
 Set the thresholds under **Settings › Alerts**. By default, a server alerts after 5 minutes offline and above 90 % disk use.
 
-The time offline counts from the hub's start at the earliest. Restarting the hub opens no alert for servers that have not reconnected yet. Removing a server, project or domain resolves its alerts at the next check. Resolved alerts are kept as long as the activity journal.
+After a hub restart, offline alerts wait for the threshold again before opening. Alerts open before the restart stay open. Removing a server, project or domain resolves its alerts at the next check. Resolved alerts are kept as long as the activity journal.
 
 ### Notification channels
 

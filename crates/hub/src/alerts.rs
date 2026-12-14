@@ -67,6 +67,9 @@ pub struct Condition {
     pub project: Option<(Uuid, String)>,
     pub domain: Option<(Uuid, String)>,
     pub details: BTreeMap<String, String>,
+    /// Whether it opens an alert. When false, it only keeps an open one: the
+    /// hub cannot tell yet whether the condition started.
+    pub opens: bool,
 }
 
 impl Condition {
@@ -78,6 +81,7 @@ impl Condition {
             project: None,
             domain: None,
             details: BTreeMap::new(),
+            opens: true,
         }
     }
 
@@ -89,6 +93,7 @@ impl Condition {
             project: Some((project.id, project.name.clone())),
             domain: None,
             details: BTreeMap::new(),
+            opens: true,
         }
     }
 
@@ -100,6 +105,7 @@ impl Condition {
             project: project.map(|p| (p.id, p.name.clone())),
             domain: Some((domain.id, domain.hostname.clone())),
             details: BTreeMap::new(),
+            opens: true,
         }
     }
 
@@ -125,13 +131,17 @@ fn timestamp(at: DateTime<Utc>) -> String {
 }
 
 /// Servers whose agent has been disconnected for longer than the threshold.
+/// Until the hub has been up that long, an agent may just not have reconnected
+/// yet: an alert open before the restart stays, but none opens.
 fn servers_offline(servers: &[ServerSummary], inputs: &Inputs) -> Vec<Condition> {
     let limit = chrono::Duration::minutes(i64::from(inputs.thresholds.offline_minutes));
+    let seen_long_enough = inputs.now - inputs.started_at > limit;
     servers
         .iter()
-        .filter(|s| !s.online && inputs.now - s.last_seen.max(inputs.started_at) > limit)
-        .map(|s| {
-            Condition::of_server(AlertKind::ServerOffline, s)
+        .filter(|s| !s.online && inputs.now - s.last_seen > limit)
+        .map(|s| Condition {
+            opens: seen_long_enough,
+            ..Condition::of_server(AlertKind::ServerOffline, s)
                 .detail("last_seen", timestamp(s.last_seen))
         })
         .collect()
@@ -371,9 +381,10 @@ pub async fn run(state: AppState) {
 
 // ---------------------------------------------------------------- opening and resolving
 
-/// Opens an alert for each condition that has none open, updates the details
-/// of those still open, and resolves the open alerts of the kinds evaluated
-/// whose condition no longer holds. A kind evaluated as none is left alone.
+/// Opens an alert for each condition that has none open (and `opens`),
+/// updates the details of those still open, and resolves the open alerts of
+/// the kinds evaluated whose condition no longer holds. A kind evaluated as
+/// none is left alone.
 pub async fn reconcile(
     state: &AppState,
     found: Vec<(AlertKind, Option<Vec<Condition>>)>,
@@ -393,9 +404,10 @@ pub async fn reconcile(
                 continue;
             }
             match open.get(&(kind, condition.subject_id)) {
-                None => {
+                None if condition.opens => {
                     open_alert(state, &condition).await?;
                 }
+                None => {}
                 Some(row) if row.details.0 != condition.details => {
                     update_details(state, row.id, &condition.details).await?;
                 }
@@ -665,10 +677,16 @@ mod tests {
         assert_eq!(found[0].server.as_ref().unwrap().1, "gone");
         assert_eq!(found[0].details["last_seen"], "2026-12-14T09:50:00Z");
 
-        // The hub just started: it has not seen the server offline for long.
+        assert!(found[0].opens);
+
+        // The hub just started: it has not seen the server offline for long,
+        // so the condition only keeps an alert opened before.
         let mut restarted = inputs("2026-12-14T10:00:00Z");
         restarted.started_at = at("2026-12-14T09:58:00Z");
-        assert!(servers_offline(&servers, &restarted).is_empty());
+        let found = servers_offline(&servers, &restarted);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].subject_id, servers[2].id);
+        assert!(!found[0].opens);
     }
 
     #[test]
@@ -790,6 +808,7 @@ mod tests {
             project: None,
             domain: None,
             details: BTreeMap::new(),
+            opens: true,
         }
     }
 
@@ -916,6 +935,45 @@ mod tests {
             details,
             json!({"alert": "disk_full", "severity": "warning", "percent": "95"})
         );
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn a_condition_that_cannot_open_keeps_an_open_alert(db: PgPool) {
+        let state = AppState::new(db.clone(), false);
+        let (gone, still) = (Uuid::new_v4(), Uuid::new_v4());
+        let offline = |subject, opens| Condition {
+            opens,
+            ..condition(AlertKind::ServerOffline, subject)
+        };
+        reconcile(
+            &state,
+            vec![(AlertKind::ServerOffline, Some(vec![offline(gone, true)]))],
+        )
+        .await
+        .unwrap();
+
+        // The hub restarted: the alert opened before stays, no other opens.
+        reconcile(
+            &state,
+            vec![(
+                AlertKind::ServerOffline,
+                Some(vec![offline(gone, false), offline(still, false)]),
+            )],
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            rows(&db).await,
+            [("server_offline".into(), true, json!({}))]
+        );
+        assert_eq!(journal(&db).await, ["alert_opened"]);
+
+        // The server is back: resolved.
+        reconcile(&state, vec![(AlertKind::ServerOffline, Some(vec![]))])
+            .await
+            .unwrap();
+        assert_eq!(journal(&db).await, ["alert_opened", "alert_resolved"]);
     }
 
     #[sqlx::test]
