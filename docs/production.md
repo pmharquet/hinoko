@@ -276,7 +276,7 @@ Open alerts show at the top of the overview and in the bell, the most severe fir
 | Alert | Severity | Opens when | Resolves when |
 | --- | --- | --- | --- |
 | Server offline | critical | the server has been offline for longer than the threshold | the server is back |
-| Disk almost full | warning | the server's last known disk use is above the threshold | the disk use is at or below the threshold |
+| Disk almost full | warning | the server's last known disk use is above the threshold | the disk use is at least 2 points below the threshold |
 | Domain down | critical | the domain's checks find it down | the domain answers again |
 | Certificate expiring | warning | the domain's certificate, or the origin certificate behind a CDN, expires within 14 days | the certificate is renewed |
 | Deployment failed | warning | the project's last deployment failed | a deployment succeeds |

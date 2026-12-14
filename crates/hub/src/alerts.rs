@@ -45,6 +45,9 @@ macro_rules! alert_columns {
 const EVALUATE_EVERY: Duration = Duration::from_secs(30);
 /// A backup schedule is late once no backup succeeded for this many of its intervals.
 const LATE_INTERVALS: i32 = 2;
+/// Percentage points a full disk must fall below the threshold for its alert
+/// to resolve: a disk hovering at the threshold keeps one alert open.
+const DISK_MARGIN: f64 = 2.0;
 
 pub fn router() -> Router<AppState> {
     Router::new().route("/alerts", get(list))
@@ -68,7 +71,8 @@ pub struct Condition {
     pub domain: Option<(Uuid, String)>,
     pub details: BTreeMap<String, String>,
     /// Whether it opens an alert. When false, it only keeps an open one: the
-    /// hub cannot tell yet whether the condition started.
+    /// hub cannot tell yet whether the condition started, or the condition is
+    /// past the level that resolves it but not the one that opens it.
     pub opens: bool,
 }
 
@@ -147,8 +151,10 @@ fn servers_offline(servers: &[ServerSummary], inputs: &Inputs) -> Vec<Condition>
         .collect()
 }
 
-/// Servers whose disk, as last reported, is fuller than the threshold.
+/// Servers whose disk, as last reported, is fuller than the threshold. An
+/// open alert holds until the disk falls `DISK_MARGIN` points below it.
 fn disks_full(servers: &[ServerSummary], inputs: &Inputs) -> Vec<Condition> {
+    let threshold = f64::from(inputs.thresholds.disk_percent);
     servers
         .iter()
         .filter_map(|s| {
@@ -157,8 +163,9 @@ fn disks_full(servers: &[ServerSummary], inputs: &Inputs) -> Vec<Condition> {
                 return None;
             }
             let percent = used as f64 * 100.0 / s.disk_total as f64;
-            (percent > f64::from(inputs.thresholds.disk_percent)).then(|| {
-                Condition::of_server(AlertKind::DiskFull, s)
+            (percent > threshold - DISK_MARGIN).then(|| Condition {
+                opens: percent > threshold,
+                ..Condition::of_server(AlertKind::DiskFull, s)
                     .detail("percent", format!("{:.0}", percent.floor()))
             })
         })
@@ -690,16 +697,21 @@ mod tests {
     }
 
     #[test]
-    fn a_disk_is_full_above_the_threshold() {
+    fn a_disk_is_full_above_the_threshold_until_it_falls_below_the_margin() {
         let servers = [
-            server("ok", true, "2026-12-14T10:00:00Z", Some(900)),
+            server("ok", true, "2026-12-14T10:00:00Z", Some(880)),
             server("full", true, "2026-12-14T10:00:00Z", Some(937)),
             server("unknown", true, "2026-12-14T10:00:00Z", None),
+            server("hovering", true, "2026-12-14T10:00:00Z", Some(900)),
         ];
         let found = disks_full(&servers, &inputs("2026-12-14T10:00:00Z"));
-        assert_eq!(found.len(), 1);
+        assert_eq!(found.len(), 2);
         assert_eq!(found[0].subject_id, servers[1].id);
         assert_eq!(found[0].details["percent"], "93");
+        assert!(found[0].opens);
+        // At the threshold, within the margin: keeps an open alert only.
+        assert_eq!(found[1].subject_id, servers[3].id);
+        assert!(!found[1].opens);
     }
 
     fn certificate(not_after: &str) -> CertificateInfo {
