@@ -123,7 +123,7 @@ function AccountSection({ profile }: { profile: Profile }) {
           success={update.isSuccess && !changed ? t('profile.saved') : null}
         />
         <button type="submit" disabled={!changed || !valid || update.isPending} className={BUTTON}>
-          {t('profile.save')}
+          {t('common.save')}
         </button>
       </form>
     </Section>
@@ -258,7 +258,7 @@ function PasswordSection() {
   }
 
   return (
-    <Section title={t('profile.password.title')} hint={t('profile.password.hint')}>
+    <Section title={t('auth.password')} hint={t('profile.password.hint')}>
       <form onSubmit={submit} className="flex flex-col gap-3">
         {/* Lets password managers tie the new password to the account. */}
         <input type="text" autoComplete="username" hidden readOnly />

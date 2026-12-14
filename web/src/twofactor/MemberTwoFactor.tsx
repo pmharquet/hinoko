@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useResetTwoFactor } from '../api/twofactor'
 import type { Member } from '../api/types'
 import { Dialog } from '../components/Dialog'
+import { DocsLink } from '../components/DocsLink'
 import { Field, Outcome } from '../components/FormParts'
 import { DANGER, FIELD, SECONDARY } from '../lib/styles'
 import { useCodeError } from './useCodeError'
@@ -56,7 +57,9 @@ function ResetDialog({ member, onClose }: { member: Member; onClose: () => void 
       }
     >
       <form id="reset-two-factor" onSubmit={submit} className="flex flex-col gap-3">
-        <p className="text-[12px] text-muted">{t('twoFactor.members.resetHint', { username: member.username })}</p>
+        <p className="text-[12px] text-muted">
+          {t('twoFactor.members.resetHint', { username: member.username })} <DocsLink section="twoFactor" />
+        </p>
         <Field label={t('settings.members.yourPassword')}>
           <input className={FIELD} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
         </Field>

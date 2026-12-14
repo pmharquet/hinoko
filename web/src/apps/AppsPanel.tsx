@@ -8,6 +8,7 @@ import { useProjects } from '../api/projects'
 import type { OidcApp, OidcAppSecret, ProjectSummary } from '../api/types'
 import { CodeBlock } from '../components/CodeBlock'
 import { Dialog } from '../components/Dialog'
+import { DocsLink } from '../components/DocsLink'
 import { Dropdown } from '../components/Dropdown'
 import { Field } from '../components/FormParts'
 import { Empty, ListSection } from '../components/ListSection'
@@ -35,7 +36,15 @@ export function AppsPanel() {
   const [action, setAction] = useState<Action | null>(null)
 
   return (
-    <ListSection title={t('apps.title')} hint={t('apps.hint')} action={<AddButton onClick={() => setAction({ kind: 'add' })} />}>
+    <ListSection
+      title={t('apps.title')}
+      hint={
+        <>
+          {t('apps.hint')} <DocsLink section="oidc" />
+        </>
+      }
+      action={<AddButton onClick={() => setAction({ kind: 'add' })} />}
+    >
       {!data ? (
         <Empty>{error ? errorText(error) : t('common.loading')}</Empty>
       ) : (
@@ -48,7 +57,7 @@ export function AppsPanel() {
               </dl>
             ) : (
               <p role="note" className="max-w-[64ch] text-[12px] text-attention">
-                {t('apps.off')}
+                {t('apps.off')} <DocsLink section="oidcSetup" />
               </p>
             )}
           </div>
@@ -90,10 +99,12 @@ export function ProjectAppsPanel({ project }: { project: ProjectSummary }) {
           </p>
         ) : (
           <>
-            <p className="px-5 py-4 text-muted">{t('apps.projectHint')}</p>
+            <p className="px-5 py-4 text-muted">
+              {t('apps.projectHint')} <DocsLink section="oidc" />
+            </p>
             {!data.issuer && (
               <p role="note" className="border-t border-line px-5 py-3 text-attention">
-                {t('apps.off')}
+                {t('apps.off')} <DocsLink section="oidcSetup" />
               </p>
             )}
             {apps.length === 0 ? (
@@ -344,7 +355,7 @@ function AppDialog({
 
   return (
     <Dialog
-      title={app ? t('apps.editTitle', { name: app.name }) : t('apps.addTitle')}
+      title={app ? t('apps.editTitle', { name: app.name }) : t('apps.add')}
       onClose={onClose}
       className="max-w-[560px]"
       footer={
@@ -389,7 +400,7 @@ function AppDialog({
             onChange={(e) => setRedirects(e.target.value)}
           />
           <p id={`${id}-redirects-hint`} className="text-[11px] text-muted">
-            {t('apps.redirectHint')}
+            {t('apps.redirectHint')} <DocsLink section="oidcApps" />
           </p>
           <RedirectSuggestions project={project} onPick={suggest} />
         </div>
@@ -430,7 +441,7 @@ function AppDialog({
               onChange={(e) => setBackchannel(e.target.value)}
             />
             <p id={`${id}-backchannel-hint`} className="text-[11px] text-muted">
-              {t('apps.backchannelHint')}
+              {t('apps.backchannelHint')} <DocsLink section="backchannelLogout" />
             </p>
           </div>
           {backchannel.trim() !== '' && (
@@ -564,7 +575,7 @@ function RotateSecretDialog({ app, onClose, onRotated }: { app: OidcApp; onClose
             {t('common.cancel')}
           </button>
           <button type="button" className={DANGER} disabled={rotate.isPending} onClick={() => rotate.mutate(app.id, { onSuccess: onRotated })}>
-            {t('apps.rotateConfirm')}
+            {t('apps.rotate')}
           </button>
         </>
       }

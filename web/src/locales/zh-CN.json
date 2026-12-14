@@ -117,8 +117,8 @@
   },
   "auth": {
     "setupTitle": "创建管理员账户",
-    "signInTitle": "登录",
-    "setupHint": "首次使用：请设置登录凭据。",
+    "signInTitle": "登录 hinoko",
+    "setupHint": "还没有任何账户。请设置管理员的用户名和密码。",
     "setupToken": "初始化令牌",
     "setupTokenHint": "Hub 启动时会将其输出到日志：<code>docker compose logs hub</code>",
     "username": "用户名",
@@ -126,9 +126,11 @@
     "confirm": "确认密码",
     "minLength_other": "至少 {{count}} 个字符。",
     "mismatch": "两次输入的密码不一致。",
-    "setupFailed": "无法创建账户（{{message}}）。",
+    "setupFailed": "无法创建账户。请重试。",
+    "setupDone": "已有账户。请刷新页面后登录。",
     "wrongSetupToken": "初始化令牌不正确。请从 Hub 最新的日志中复制。每次重启都会生成新的令牌。",
-    "signInFailed": "用户名或密码错误（{{message}}）。",
+    "signInFailed": "用户名或密码错误。",
+    "signInError": "无法登录。请重试。",
     "tooManyAttempts": "失败次数过多，请几分钟后再试。",
     "create": "创建账户",
     "signIn": "登录"
@@ -501,28 +503,27 @@
   },
   "apps": {
     "title": "应用",
-    "hint": "通过 OpenID Connect 使用 hinoko 登录的其他应用，例如 Grafana 或 Gitea。",
-    "off": "使用 hinoko 登录尚未开启：请将 HINOKO_PUBLIC_URL 设为中心的公开地址，然后重启中心。",
+    "hint": "通过 OpenID Connect 使用 hinoko 账户登录的应用。",
+    "off": "使用 hinoko 登录尚未开启。请将 HINOKO_PUBLIC_URL 设为 Hub 的公网地址，然后重启 Hub。",
     "issuer": "签发者（Issuer）",
     "discovery": "发现地址",
-    "empty": "暂无应用。",
+    "empty": "暂无应用。添加应用后，其用户即可使用 hinoko 登录。",
     "add": "添加应用",
-    "addTitle": "添加应用",
     "editTitle": "编辑 {{name}}",
     "create": "添加应用",
     "name": "名称",
     "redirectUris": "重定向 URI",
-    "redirectHint": "每行一个，与应用发送的完全一致，例如 https://grafana.example.com/login/generic_oauth。",
+    "redirectHint": "每行一个，与应用发送的完全一致。",
     "logoutUris": "退出后的重定向 URI（可选）",
     "logoutHint": "退出 hinoko 后，应用可以将浏览器跳转到的地址。每行一个。",
     "backchannelUri": "后端通道退出 URI（可选）",
-    "backchannelHint": "hinoko 会话结束时，hinoko 会以服务器到服务器的方式通知该地址，让应用结束自己的会话。请填写完整的 http:// 或 https:// 地址。",
+    "backchannelHint": "hinoko 会话结束时，应用会在此地址收到通知。应用随后可结束自己的会话。",
     "backchannelSession": "应用要求会话 ID（sid）",
     "backchannelSessionHint": "如果应用要求退出令牌中包含 sid 声明，请勾选。",
     "public": "公开应用（无密钥）",
-    "publicHint": "适用于完全在浏览器中运行、无法保管密钥的应用：必须使用 PKCE。之后无法更改。",
+    "publicHint": "适用于只在浏览器中运行的应用。必须使用 PKCE。之后无法更改。",
     "refreshTokens": "刷新令牌",
-    "refreshHint": "在 hinoko 会话有效期间，应用无需将浏览器送回 hinoko 即可续期访问。",
+    "refreshHint": "在 hinoko 会话有效期间，应用无需重新登录即可续期访问。",
     "project": "项目",
     "noProject": "无",
     "noProjectHint": "没有项目的应用只有管理员可以登录。",
@@ -538,28 +539,26 @@
     "rotate": "更换密钥",
     "enable": "启用",
     "disable": "停用",
-    "remove": "删除",
+    "remove": "移除",
     "createdTitle": "已添加 {{name}}",
     "rotatedTitle": "{{name}} 的新密钥",
-    "secretOnce": "请立即复制密钥：它不会再次显示，仅存储其哈希值。",
-    "publicCreated": "公开应用没有密钥：它通过 PKCE 证明身份。",
+    "secretOnce": "请立即复制此密钥。它不会再次显示。",
+    "publicCreated": "公开应用没有密钥。它改用 PKCE。",
     "done": "完成",
     "rotateTitle": "更换 {{name}} 的密钥？",
-    "rotateBody": "当前密钥会立即失效：在你为应用配置新密钥之前，它无法让任何人登录。",
-    "rotateConfirm": "更换",
-    "removeTitle": "删除 {{name}}？",
-    "removeBody": "{{name}} 将无法再让任何人登录，其持有的一切都会被吊销。此操作无法撤销。",
+    "rotateBody": "当前密钥会立即失效。在应用获得新密钥之前，它无法让任何人登录。",
+    "removeTitle": "移除 {{name}}？",
+    "removeBody": "{{name}} 将无法再让任何人登录。其令牌会被吊销。此操作无法撤销。",
     "projectTitle": "使用 hinoko 登录",
     "projectHint": "此项目中通过 OpenID Connect 使用 hinoko 登录的应用。",
     "suggestions": "来自项目的域名："
   },
   "profile": {
-    "save": "保存",
     "saved": "已保存。",
     "account": {
       "title": "账户",
       "created": "创建于 {{date}}",
-      "taken": "该用户名已被占用。",
+      "taken": "该用户名已被占用。请换一个。",
       "invalid": "请输入 1–256 个字符的用户名。",
       "email": "电子邮件地址",
       "emailHint": "可选。会提供给使用 hinoko 登录的应用。",
@@ -568,7 +567,7 @@
     },
     "preferences": {
       "title": "显示偏好",
-      "hint": "在你的所有设备上生效。",
+      "hint": "在你登录的所有设备上生效。",
       "preview": "预览：{{value}}",
       "timeZone": "时区",
       "dateFormat": "日期格式",
@@ -579,13 +578,12 @@
       "h12": "12 小时制（{{example}}）"
     },
     "password": {
-      "title": "密码",
       "hint": "修改密码后，你的其他会话都会退出登录。",
       "current": "当前密码",
       "new": "新密码",
       "confirm": "确认新密码",
       "submit": "修改密码",
-      "changed": "密码已修改，你的其他会话已退出登录。"
+      "changed": "密码已修改。你的其他会话已退出登录。"
     },
     "sessions": {
       "title": "会话",
@@ -961,19 +959,19 @@
     "no_hub_agent": "Hub 自身的 Agent 未连接。请启动后重试。",
     "hub_backup_running": "Hub 数据库的备份已在进行中。",
     "confirmation_mismatch": "输入的名称与项目名称不符。",
-    "no_public_url": "请先设置 Hub 的公网地址（HINOKO_PUBLIC_URL）。",
-    "invalid_open_path": "“{{detail}}”不能作为开放路径：请输入 /health 这样的简单路径。",
+    "no_public_url": "Hub 没有公网地址。请设置 HINOKO_PUBLIC_URL 后重试。",
+    "invalid_open_path": "“{{detail}}”不能作为开放路径。请输入 /health 这样的路径。",
     "invalid_tunnel_zone": "“{{detail}}”不能作为隧道区域。请输入你拥有的域名，例如 example.com。",
     "too_many_tunnel_zones": "隧道最多支持 20 个区域。请先移除一个。",
-    "too_many_open_paths": "开放路径最多 20 个。",
+    "too_many_open_paths": "每个项目最多 20 个开放路径。请先移除一个。",
     "invalid_token_name": "$t(errors.invalid_server_name)",
-    "token_name_taken": "此项目的另一个令牌已使用该名称。",
+    "token_name_taken": "此项目的另一个令牌已使用该名称。请换一个。",
     "invalid_token_expiry": "请选择一个未来的过期日期。",
-    "too_many_tokens": "每个项目最多可以有 100 个访问令牌。",
+    "too_many_tokens": "每个项目最多 100 个访问令牌。请先吊销一个。",
     "invalid_schedule": "请选择时间和日期，并将保留数量设为 1 到 100 之间。",
     "restore_running": "此项目正在恢复：请等待其完成。",
     "invalid_app_name": "$t(errors.invalid_server_name)",
-    "invalid_redirect_uri": "请使用完整的 http:// 或 https:// 地址，不含 # 或空格，每个列表最多 10 个；应用至少需要一个重定向 URI。",
+    "invalid_redirect_uri": "请输入完整的 http:// 或 https:// 地址，不含 # 或空格。每个列表最多 10 个。",
     "invalid_backchannel_logout_uri": "后端通道退出 URI 请使用完整的 http:// 或 https:// 地址，不含 # 或空格。",
     "unknown_project": "该项目已不存在。",
     "public_app": "公开应用没有可更换的密钥。",
@@ -1104,15 +1102,15 @@
       "refused": "当前被拒绝的地址",
       "failures_other": "{{count}} 次登录失败",
       "retryIn": "{{minutes}} 分钟后可重试",
-      "noUsername": "（用户名为空）",
+      "noUsername": "无用户名",
       "unknownAgent": "未知浏览器",
       "through": "在 {{host}}",
       "failureSecondFactor": "验证码错误"
     },
     "tokens": {
-      "title": "代理令牌",
-      "hint": "每台服务器一个令牌，仅存储其哈希值。更换令牌会断开代理。",
-      "empty": "暂无服务器令牌。",
+      "title": "Agent 令牌",
+      "hint": "每台服务器一个令牌。更换令牌会断开其 Agent。",
+      "empty": "暂无 Agent 令牌。添加服务器即可获得。",
       "issued": "签发于 {{date}}",
       "rotated": "更换于 {{date}}",
       "lastUsed": "最近使用：{{when}}",
@@ -1123,20 +1121,20 @@
     },
     "hardening": {
       "title": "安全加固",
-      "hint": "此中心的配置情况。这些设置来自环境变量，无法在此处修改。",
+      "hint": "这些设置来自 Hub 的环境变量。请在其 .env 文件中修改。",
       "on": "已开启",
       "off": "未开启",
       "vpn": {
         "title": "VPN",
-        "body": "代理和浏览器通过加密的 WireGuard 隧道访问中心。在仅限隧道模式下，其他请求都会被丢弃。"
+        "body": "Agent 和浏览器通过 WireGuard 隧道访问 Hub。仅限隧道模式会丢弃其他所有连接。"
       },
       "cookie": {
         "title": "安全会话 Cookie",
-        "body": "会话 Cookie 仅通过 HTTPS 发送。HINOKO_PUBLIC_URL 为 https 时自动开启。"
+        "body": "浏览器仅通过 HTTPS 发送会话 Cookie。HINOKO_PUBLIC_URL 为 https 时自动开启。"
       },
       "proxy": {
         "title": "受信任的反向代理",
-        "body": "从 X-Forwarded-For 读取客户端地址，以限制失败的登录次数（HINOKO_TRUST_PROXY）。仅适用于只能通过反向代理访问的中心。"
+        "body": "登录限制会从 X-Forwarded-For 读取每个客户端的地址。仅在反向代理之后使用。"
       }
     },
     "bans": {
@@ -1152,7 +1150,7 @@
       "hours_other": "{{count}} 小时",
       "days_other": "{{count}} 天",
       "firewalls": "服务器防火墙",
-      "firewallsBody": "每台服务器的防火墙都会丢弃已封禁地址的流量，包括 Docker 发布的端口。",
+      "firewallsBody": "每台服务器的防火墙都会丢弃已封禁地址的流量。Docker 发布的端口也包括在内。",
       "applied": "已应用",
       "applying": "应用中",
       "firewallOff": "防火墙已关闭",
@@ -1162,7 +1160,7 @@
       "allowlist": {
         "title": "永不封禁",
         "body": "隧道、你的服务器和已登录的账户也永远不会被封禁。",
-        "empty": "尚未添加地址。",
+        "empty": "暂无地址。编辑列表即可添加。",
         "edit": "编辑",
         "dialogTitle": "永不封禁的地址",
         "dialogBody": "保存后，列表中地址的封禁将被解除。",
@@ -1170,7 +1168,6 @@
         "hint": "每行一个，或用逗号、空格分隔。"
       },
       "dialog": {
-        "title": "封禁地址",
         "body": "在封禁结束前，所有服务器都会在全部端口上丢弃此地址的流量。",
         "address": "IP 地址",
         "yours": "你的地址：{{address}}",
@@ -1181,13 +1178,13 @@
   },
   "signIn": {
     "sessions": {
-      "title": "会话",
-      "hint": "所有账户中已登录的设备。注销某个会话后，其实时连接也会在几秒内关闭。"
+      "title": "所有会话",
+      "hint": "所有账户中已登录的设备。退出登录会在几秒内生效。"
     },
     "appTokens": {
       "title": "应用令牌",
-      "hint": "通过 hinoko 登录的应用所持有的令牌，按账户和会话列出。注销该会话也会吊销它们。",
-      "empty": "暂无已登录的应用。",
+      "hint": "通过 hinoko 登录的应用所持有的令牌。退出某个会话会吊销其令牌。",
+      "empty": "暂无应用令牌。账户登录某个应用时，该应用会获得令牌。",
       "details": "{{device}} · 登录于 {{created}} · 最近使用：{{used}}",
       "refresh": "刷新令牌",
       "revoke": "吊销"
@@ -1195,49 +1192,46 @@
   },
   "twoFactor": {
     "title": "两步验证",
-    "hint": "输入密码后，hinoko 会要求输入验证器应用生成的一次性验证码。",
+    "hint": "登录时，输入密码后还需输入验证器应用中的验证码。",
     "off": "两步验证已关闭。",
-    "on": "两步验证自 {{date}} 起已开启。",
+    "on": "自 {{date}} 起已开启。",
     "recoveryLeft_other": "剩余 {{count}} 个恢复码。",
     "start": "设置",
     "turnOff": "关闭",
-    "newCodes": "新的恢复码",
-    "requiredNote": "你的工作区要求使用两步验证，因此无法关闭。",
+    "newCodes": "更换恢复码",
+    "requiredNote": "你的工作区要求使用两步验证。无法关闭。",
     "setup": {
       "passwordHint": "请输入密码以设置两步验证。",
       "continue": "继续",
-      "scan": "用验证器应用（如 Aegis、2FAS、Google Authenticator）扫描此二维码。",
+      "scan": "用 Aegis、2FAS 等验证器应用扫描此二维码。",
       "qrAlt": "用验证器应用扫描的二维码",
       "secretHint": "无法扫描？请改为在应用中输入此密钥。",
       "secretLabel": "密钥",
-      "confirm": "应用显示的验证码，用于开启",
+      "confirm": "应用中的验证码",
       "submit": "开启"
     },
     "code": {
       "label": "验证码",
       "recoveryLabel": "恢复码",
-      "appOrRecovery": "应用中的验证码，或恢复码"
+      "appOrRecovery": "应用验证码或恢复码"
     },
-    "wrongCode": "验证码错误。请核对应用当前显示的验证码。",
+    "wrongCode": "验证码错误。请输入应用当前显示的验证码。",
     "codeUsed": "此验证码已使用过，请等待下一个。",
     "recoveryCodes": {
       "title": "你的恢复码",
-      "hint": "请妥善保存，不要与手机放在一起。若丢失验证器应用，每个恢复码可使用一次。它们不会再次显示。",
+      "hint": "丢失应用时，每个恢复码可使用一次。请勿与手机放在一起保存。它们不会再次显示。",
       "label": "恢复码",
       "done": "我已保存"
     },
     "disable": {
       "title": "关闭两步验证",
-      "hint": "你的账户将仅由密码保护。请输入密码和当前验证码。",
-      "submit": "关闭"
+      "hint": "之后登录只需输入密码。请输入密码和验证码以确认。"
     },
     "regenerate": {
-      "title": "新的恢复码",
-      "hint": "旧的恢复码将失效。请输入密码和当前验证码。",
-      "submit": "生成"
+      "hint": "当前的恢复码将失效。请输入密码和验证码以确认。",
+      "submit": "更换"
     },
     "signIn": {
-      "title": "两步验证",
       "hint": "请输入验证器应用显示的验证码。",
       "recoveryHint": "请输入一个恢复码，每个恢复码只能使用一次。",
       "useRecovery": "使用恢复码",
@@ -1251,14 +1245,14 @@
     "members": {
       "on": "已开启两步验证",
       "reset": "重置两步验证",
-      "resetTitle": "重置 {{username}} 的两步验证",
-      "resetHint": "{{username}} 将仅用密码登录，并可重新设置两步验证。验证器应用和恢复码都丢失时使用。请输入你自己的密码以确认。",
+      "resetTitle": "重置 {{username}} 的两步验证？",
+      "resetHint": "{{username}} 之后只需密码即可登录，并可重新设置两步验证。请输入你自己的密码以确认。",
       "resetSubmit": "重置"
     },
     "require": {
       "label": "要求所有账户使用两步验证",
-      "effect": "尚未设置的账户必须在下次登录时先完成设置，才能进行其他操作。已打开的会话不受影响。",
-      "needFirst": "请先在个人资料中设置你自己的两步验证。"
+      "effect": "尚未设置的账户会在下次登录时完成设置。已打开的会话保持登录。",
+      "needFirst": "你自己的账户还未启用两步验证。请先在个人资料中设置。"
     },
     "accounts": {
       "hint": "哪些账户在密码之后会要求验证码。",
@@ -1457,27 +1451,27 @@
     "disabling": "正在取消…",
     "intro": "要求此项目域名的访客先登录 hinoko。管理员和此项目的成员可以访问。",
     "onIntro": "此项目域名的访客需先登录 hinoko。管理员和此项目的成员可以访问。",
-    "noPublicUrl": "要保护域名，请在 <b>HINOKO_PUBLIC_URL</b> 中设置 Hub 的公网地址：访客会在那里登录。",
-    "tunnelOnly": "Hub 只在 VPN 隧道内响应，受保护的域名也是如此：隧道内的设备信任<a>隧道根证书</a>后即可打开它们。",
-    "tunnelClosed": "Hub 无法通过 VPN 隧道访问此服务器：其受保护的域名对所有人保持关闭，包括隧道内。将该服务器接入隧道，即可在隧道内打开它们。",
+    "noPublicUrl": "访客在 Hub 的公网地址登录。在 <b>HINOKO_PUBLIC_URL</b> 中设置该地址即可保护域名。",
+    "tunnelOnly": "受保护的域名只在隧道内响应。请在每台设备上安装<a>隧道根证书</a>。",
+    "tunnelClosed": "Hub 无法通过隧道访问此服务器。在你将其接入之前，它的受保护域名保持关闭。",
     "outsideZones_other": "没有隧道区域涵盖 {{domains}}。它们即使在隧道内也保持关闭。请添加<a>隧道区域</a>。",
-    "agentOutdated": "此服务器的 Agent 版本太旧，不支持保护：更新之前，受保护的域名不会提供服务。",
-    "notRouted": "反向代理尚未提供这些域名中的任何一个：一旦提供，保护即会生效。",
+    "agentOutdated": "此服务器的 Agent 版本太旧，不支持登录保护。请更新 Agent 以开放受保护的域名。",
+    "notRouted": "反向代理尚未提供这些域名。一旦提供，保护即会生效。",
     "openPaths": "开放路径",
-    "openPathsHint": "无需登录即可访问，包括其下的所有内容，例如 /health 或 /webhooks。",
-    "openPathsNone": "无：每个页面都需要登录。",
+    "openPathsHint": "无需登录即可访问，包括其下的所有路径。",
+    "openPathsNone": "无开放路径。每个页面都需要登录。",
     "pathPlaceholder": "/health",
     "addPath": "添加",
     "removePath": "移除 {{path}}",
     "enableTitle": "要保护 {{name}} 的域名吗？",
-    "enableBody": "除开放路径外，需要登录 hinoko 才能打开 <b>{{name}}</b> 的域名。",
-    "enableUser": "应用仍会收到每个请求，用户名通过 <b>X-Hinoko-User</b> 请求头传递。",
+    "enableBody": "除开放路径外，访客需登录 hinoko 才能打开 <b>{{name}}</b> 的域名。",
+    "enableUser": "应用会通过 <b>X-Hinoko-User</b> 请求头收到用户名。",
     "disableTitle": "要取消 {{name}} 的保护吗？",
-    "disableBody": "<b>{{name}}</b> 的域名将重新对所有人开放，通过保护登录的访客将被退出登录。",
+    "disableBody": "<b>{{name}}</b> 的域名将重新对所有人开放。通过保护登录的访客将退出登录。",
     "protected": "受保护",
     "protectedHint": "访客需先登录 hinoko",
     "closed": "已关闭",
-    "closedHint": "受保护：在 VPN 隧道外关闭",
+    "closedHint": "受保护，在隧道外关闭",
     "tokens": {
       "title": "访问令牌",
       "hint": "脚本和其他服务器在 <c>{{header}}</c> 请求头中发送令牌，无需登录。",

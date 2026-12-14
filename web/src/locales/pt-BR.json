@@ -119,8 +119,8 @@
   },
   "auth": {
     "setupTitle": "Criar a conta de administrador",
-    "signInTitle": "Entrar",
-    "setupHint": "Primeiro acesso: escolha suas credenciais.",
+    "signInTitle": "Entrar no hinoko",
+    "setupHint": "Ainda não há nenhuma conta. Escolha o nome de usuário e a senha do administrador.",
     "setupToken": "Token de instalação",
     "setupTokenHint": "Aparece nos logs do hub ao iniciar: <code>docker compose logs hub</code>",
     "username": "Nome de usuário",
@@ -129,9 +129,11 @@
     "minLength_one": "No mínimo {{count}} caractere.",
     "minLength_other": "No mínimo {{count}} caracteres.",
     "mismatch": "As senhas não coincidem.",
-    "setupFailed": "Não foi possível criar a conta ({{message}}).",
+    "setupFailed": "Não foi possível criar a conta. Tente de novo.",
+    "setupDone": "Já existe uma conta. Recarregue a página para entrar.",
     "wrongSetupToken": "Token de instalação incorreto. Copie o dos logs mais recentes do hub. Cada reinício gera um novo.",
-    "signInFailed": "Usuário ou senha incorretos ({{message}}).",
+    "signInFailed": "Usuário ou senha incorretos.",
+    "signInError": "Não foi possível entrar. Tente de novo.",
     "tooManyAttempts": "Muitas tentativas sem sucesso. Tente de novo em alguns minutos.",
     "create": "Criar conta",
     "signIn": "Entrar"
@@ -514,28 +516,27 @@
   },
   "apps": {
     "title": "Aplicativos",
-    "hint": "Outros aplicativos que entram com o hinoko via OpenID Connect, como Grafana ou Gitea.",
-    "off": "O login com o hinoko está desativado: defina HINOKO_PUBLIC_URL com o endereço público do hub e reinicie o hub.",
+    "hint": "Aplicativos que entram com contas do hinoko via OpenID Connect.",
+    "off": "O login com o hinoko está desativado. Defina HINOKO_PUBLIC_URL com o endereço público do hub e reinicie o hub.",
     "issuer": "Emissor",
     "discovery": "URL de descoberta",
-    "empty": "Nenhum aplicativo ainda.",
+    "empty": "Nenhum aplicativo ainda. Adicione um para que os usuários dele entrem com o hinoko.",
     "add": "Adicionar um aplicativo",
-    "addTitle": "Adicionar um aplicativo",
     "editTitle": "Editar {{name}}",
     "create": "Adicionar o aplicativo",
     "name": "Nome",
     "redirectUris": "URIs de redirecionamento",
-    "redirectHint": "Uma por linha, exatamente como o aplicativo as envia, por exemplo https://grafana.example.com/login/generic_oauth.",
+    "redirectHint": "Uma por linha, exatamente como o aplicativo as envia.",
     "logoutUris": "URIs de redirecionamento após sair (opcional)",
     "logoutHint": "Para onde o aplicativo pode mandar o navegador depois de sair do hinoko. Uma por linha.",
     "backchannelUri": "URI de logout back-channel (opcional)",
-    "backchannelHint": "Endereço que o hinoko chama, de servidor para servidor, quando uma sessão do hinoko termina, para que o aplicativo encerre a sua. Um endereço completo http:// ou https://.",
+    "backchannelHint": "O aplicativo recebe aqui uma chamada quando uma sessão do hinoko termina. Assim ele pode encerrar a sua.",
     "backchannelSession": "O aplicativo exige o ID da sessão (sid)",
     "backchannelSessionHint": "Marque se o aplicativo espera a claim sid no token de logout.",
     "public": "Aplicativo público, sem segredo",
-    "publicHint": "Para um aplicativo que roda inteiramente no navegador e não consegue guardar um segredo: ele precisa usar PKCE. Não pode ser alterado depois.",
+    "publicHint": "Para um aplicativo que roda só no navegador. Ele precisa usar PKCE. Isso não pode ser alterado depois.",
     "refreshTokens": "Tokens de atualização",
-    "refreshHint": "O aplicativo renova o acesso sem mandar o navegador de volta ao hinoko, enquanto durar a sessão do hinoko.",
+    "refreshHint": "O aplicativo renova o acesso sem novo login enquanto durar a sessão do hinoko.",
     "project": "Projeto",
     "noProject": "Nenhum",
     "noProjectHint": "Só administradores entram em um aplicativo sem projeto.",
@@ -554,25 +555,23 @@
     "remove": "Remover",
     "createdTitle": "{{name}} adicionado",
     "rotatedTitle": "Novo segredo para {{name}}",
-    "secretOnce": "Copie o segredo agora: ele não será mostrado de novo, só o hash dele fica armazenado.",
-    "publicCreated": "Um aplicativo público não tem segredo: ele se identifica com PKCE.",
+    "secretOnce": "Copie este segredo agora. Ele não será mostrado de novo.",
+    "publicCreated": "Um aplicativo público não tem segredo. Ele usa PKCE no lugar.",
     "done": "Concluído",
     "rotateTitle": "Substituir o segredo de {{name}}?",
-    "rotateBody": "O segredo atual para de funcionar na hora: o aplicativo não consegue fazer o login de ninguém até você passar o novo para ele.",
-    "rotateConfirm": "Substituir",
+    "rotateBody": "O segredo atual para de funcionar na hora. O aplicativo não consegue fazer o login de ninguém até receber o novo.",
     "removeTitle": "Remover {{name}}?",
-    "removeBody": "{{name}} não poderá mais fazer o login de ninguém, e tudo o que ele tem é revogado. Não dá para desfazer.",
+    "removeBody": "{{name}} não pode mais fazer o login de ninguém. Os tokens dele são revogados. Não dá para desfazer.",
     "projectTitle": "Entrar com o hinoko",
     "projectHint": "Os aplicativos deste projeto que entram com o hinoko via OpenID Connect.",
     "suggestions": "A partir dos domínios do projeto:"
   },
   "profile": {
-    "save": "Salvar",
     "saved": "Salvo.",
     "account": {
       "title": "Conta",
       "created": "Criada em {{date}}.",
-      "taken": "Este nome de usuário já está em uso.",
+      "taken": "Este nome de usuário já está em uso. Escolha outro.",
       "invalid": "Digite um nome de usuário de 1 a 256 caracteres.",
       "email": "E-mail",
       "emailHint": "Opcional. Enviado aos apps que entram com o hinoko.",
@@ -581,7 +580,7 @@
     },
     "preferences": {
       "title": "Preferências de exibição",
-      "hint": "Valem em todos os seus dispositivos.",
+      "hint": "Valem em todos os dispositivos em que você entrar.",
       "preview": "Prévia: {{value}}",
       "timeZone": "Fuso horário",
       "dateFormat": "Formato de data",
@@ -592,13 +591,12 @@
       "h12": "12 horas ({{example}})"
     },
     "password": {
-      "title": "Senha",
       "hint": "Ao alterá-la, todas as suas outras sessões são encerradas.",
       "current": "Senha atual",
       "new": "Nova senha",
       "confirm": "Confirmar a nova senha",
       "submit": "Alterar senha",
-      "changed": "Senha alterada. Suas outras sessões foram encerradas."
+      "changed": "Senha alterada. Suas outras sessões estão encerradas."
     },
     "sessions": {
       "title": "Sessões",
@@ -985,19 +983,19 @@
     "no_hub_agent": "O agente do próprio hub não está conectado. Inicie-o e tente novamente.",
     "hub_backup_running": "Um backup do banco de dados do hub já está em andamento.",
     "confirmation_mismatch": "O nome digitado não corresponde ao do projeto.",
-    "no_public_url": "Defina primeiro o endereço público do hub (HINOKO_PUBLIC_URL).",
-    "invalid_open_path": "“{{detail}}” não pode ser um caminho aberto: digite um caminho simples como /health.",
+    "no_public_url": "O hub não tem endereço público. Defina HINOKO_PUBLIC_URL e tente de novo.",
+    "invalid_open_path": "“{{detail}}” não pode ser um caminho aberto. Digite um caminho como /health.",
     "invalid_tunnel_zone": "“{{detail}}” não pode ser uma zona do túnel. Digite um domínio seu, como example.com.",
     "too_many_tunnel_zones": "O túnel aceita no máximo 20 zonas. Remova uma primeiro.",
-    "too_many_open_paths": "No máximo 20 caminhos abertos.",
+    "too_many_open_paths": "Um projeto tem no máximo 20 caminhos abertos. Remova um primeiro.",
     "invalid_token_name": "$t(errors.invalid_server_name)",
-    "token_name_taken": "Outro token deste projeto já usa este nome.",
+    "token_name_taken": "Outro token deste projeto já usa este nome. Escolha outro.",
     "invalid_token_expiry": "Escolha uma data de expiração no futuro.",
-    "too_many_tokens": "Um projeto pode ter no máximo 100 tokens de acesso.",
+    "too_many_tokens": "Um projeto tem no máximo 100 tokens de acesso. Revogue um primeiro.",
     "invalid_schedule": "Escolha um horário, um dia e entre 1 e 100 backups para manter.",
     "restore_running": "Há uma restauração deste projeto em andamento: espere ela terminar.",
     "invalid_app_name": "$t(errors.invalid_server_name)",
-    "invalid_redirect_uri": "Use endereços completos http:// ou https://, sem # nem espaços, no máximo 10 por lista; o aplicativo precisa de pelo menos uma URI de redirecionamento.",
+    "invalid_redirect_uri": "Digite endereços completos http:// ou https://, sem # nem espaços. Cada lista aceita no máximo 10.",
     "invalid_backchannel_logout_uri": "Use um endereço completo http:// ou https:// para a URI de logout back-channel, sem # nem espaços.",
     "unknown_project": "Este projeto não existe mais.",
     "public_app": "Um aplicativo público não tem segredo para substituir.",
@@ -1135,15 +1133,15 @@
       "failures_one": "{{count}} login com falha",
       "failures_other": "{{count}} logins com falha",
       "retryIn": "tente de novo em {{minutes}} min",
-      "noUsername": "(nome de usuário vazio)",
+      "noUsername": "Sem nome de usuário",
       "unknownAgent": "Navegador desconhecido",
       "through": "em {{host}}",
       "failureSecondFactor": "Código incorreto"
     },
     "tokens": {
       "title": "Tokens dos agentes",
-      "hint": "Um token por servidor. Só o hash dele é armazenado. Trocar um token desconecta o agente.",
-      "empty": "Nenhum token de servidor ainda.",
+      "hint": "Um token por servidor. Substituir um desconecta o agente dele.",
+      "empty": "Nenhum token de agente. Adicione um servidor para obter um.",
       "issued": "Emitido {{date}}",
       "rotated": "trocado {{date}}",
       "lastUsed": "último uso {{when}}",
@@ -1154,20 +1152,20 @@
     },
     "hardening": {
       "title": "Reforço de segurança",
-      "hint": "Como este hub está configurado. Estes ajustes vêm de variáveis de ambiente e não são alterados aqui.",
+      "hint": "Estes ajustes vêm das variáveis de ambiente do hub. Altere-os no arquivo .env dele.",
       "on": "Ativado",
       "off": "Desativado",
       "vpn": {
         "title": "VPN",
-        "body": "Agentes e navegadores acessam o hub por um túnel WireGuard criptografado. No modo somente túnel, qualquer outra requisição é descartada."
+        "body": "Agentes e navegadores acessam o hub por um túnel WireGuard. O modo somente túnel descarta qualquer outra conexão."
       },
       "cookie": {
         "title": "Cookie de sessão seguro",
-        "body": "O cookie de sessão só é enviado por HTTPS. Uma HINOKO_PUBLIC_URL em https o ativa."
+        "body": "Os navegadores só enviam o cookie de sessão por HTTPS. Uma HINOKO_PUBLIC_URL em https o ativa."
       },
       "proxy": {
         "title": "Proxy reverso confiável",
-        "body": "O endereço de um cliente é lido de X-Forwarded-For para limitar logins com falha (HINOKO_TRUST_PROXY). Somente para um hub acessível apenas por um proxy reverso."
+        "body": "O limite de login lê o endereço de cada cliente de X-Forwarded-For. Use só atrás de um proxy reverso."
       }
     },
     "bans": {
@@ -1185,7 +1183,7 @@
       "days_one": "{{count}} dia",
       "days_other": "{{count}} dias",
       "firewalls": "Firewalls dos servidores",
-      "firewallsBody": "O firewall de cada servidor descarta os endereços banidos, inclusive nas portas publicadas pelo Docker.",
+      "firewallsBody": "O firewall de cada servidor descarta os endereços banidos. Isso vale também para as portas publicadas pelo Docker.",
       "applied": "Aplicado",
       "applying": "Aplicando",
       "firewallOff": "Firewall desativado",
@@ -1195,7 +1193,7 @@
       "allowlist": {
         "title": "Nunca banidos",
         "body": "O túnel, seus servidores e as contas com login ativo também nunca são banidos.",
-        "empty": "Nenhum endereço adicionado.",
+        "empty": "Nenhum endereço. Edite a lista para adicionar um.",
         "edit": "Editar",
         "dialogTitle": "Endereços nunca banidos",
         "dialogBody": "Salvar remove os banimentos dos endereços listados.",
@@ -1203,7 +1201,6 @@
         "hint": "Um por linha, ou separados por vírgulas ou espaços."
       },
       "dialog": {
-        "title": "Banir um endereço",
         "body": "Cada servidor descarta o tráfego deste endereço em todas as portas até o banimento terminar.",
         "address": "Endereço IP",
         "yours": "Seu endereço: {{address}}",
@@ -1214,13 +1211,13 @@
   },
   "signIn": {
     "sessions": {
-      "title": "Sessões",
-      "hint": "Todos os dispositivos conectados, em todas as contas. Encerrar uma sessão também fecha sua conexão em tempo real em poucos segundos."
+      "title": "Todas as sessões",
+      "hint": "Cada dispositivo conectado, em qualquer conta. Encerrar uma sessão tem efeito em poucos segundos."
     },
     "appTokens": {
       "title": "Tokens de aplicativos",
-      "hint": "O que os aplicativos conectados com o hinoko têm, por conta e por sessão. Encerrar a sessão também os revoga.",
-      "empty": "Nenhum aplicativo conectado.",
+      "hint": "Tokens dos aplicativos que entram com o hinoko. Encerrar uma sessão revoga os tokens dela.",
+      "empty": "Nenhum token de aplicativo. Um aplicativo recebe um quando uma conta entra nele.",
       "details": "{{device}} · login {{created}} · usado {{used}}",
       "refresh": "token de atualização",
       "revoke": "Revogar"
@@ -1228,50 +1225,47 @@
   },
   "twoFactor": {
     "title": "Autenticação em duas etapas",
-    "hint": "Depois da sua senha, o hinoko pede um código de uso único gerado por um app autenticador.",
+    "hint": "O login pede, depois da senha, um código de um app autenticador.",
     "off": "A autenticação em duas etapas está desativada.",
-    "on": "A autenticação em duas etapas está ativada desde {{date}}.",
+    "on": "Ativada desde {{date}}.",
     "recoveryLeft_one": "{{count}} código de recuperação restante.",
     "recoveryLeft_other": "{{count}} códigos de recuperação restantes.",
     "start": "Configurar",
     "turnOff": "Desativar",
-    "newCodes": "Novos códigos de recuperação",
-    "requiredNote": "Seu espaço de trabalho exige a autenticação em duas etapas: ela não pode ser desativada.",
+    "newCodes": "Substituir os códigos de recuperação",
+    "requiredNote": "Seu espaço de trabalho exige a autenticação em duas etapas. Ela não pode ser desativada.",
     "setup": {
       "passwordHint": "Confirme sua senha para configurar a autenticação em duas etapas.",
       "continue": "Continuar",
-      "scan": "Escaneie este QR code com um app autenticador (Aegis, 2FAS, Google Authenticator…).",
+      "scan": "Escaneie este QR code com um app autenticador, como Aegis ou 2FAS.",
       "qrAlt": "QR code para escanear com seu app autenticador",
       "secretHint": "Não consegue escanear? Digite esta chave secreta no app.",
       "secretLabel": "chave secreta",
-      "confirm": "Código exibido pelo app, para ativá-la",
+      "confirm": "Código do app",
       "submit": "Ativar"
     },
     "code": {
       "label": "Código",
       "recoveryLabel": "Código de recuperação",
-      "appOrRecovery": "Código do seu app ou código de recuperação"
+      "appOrRecovery": "Código do app ou código de recuperação"
     },
-    "wrongCode": "Código incorreto. Confira o que o app mostra agora.",
+    "wrongCode": "Código incorreto. Digite o que o app mostra agora.",
     "codeUsed": "Este código já foi usado. Aguarde o próximo.",
     "recoveryCodes": {
       "title": "Seus códigos de recuperação",
-      "hint": "Guarde-os em um lugar seguro, separado do seu celular. Cada um funciona uma única vez, caso você perca seu app autenticador. Eles não serão exibidos novamente.",
+      "hint": "Cada código funciona uma vez se você perder o app. Guarde-os longe do celular. Eles não serão mostrados de novo.",
       "label": "códigos de recuperação",
       "done": "Já os salvei"
     },
     "disable": {
       "title": "Desativar a autenticação em duas etapas",
-      "hint": "Sua conta ficará protegida apenas pela senha. Digite sua senha e um código atual.",
-      "submit": "Desativar"
+      "hint": "O login passa a pedir só a sua senha. Confirme com sua senha e um código."
     },
     "regenerate": {
-      "title": "Novos códigos de recuperação",
-      "hint": "Os códigos antigos deixam de funcionar. Digite sua senha e um código atual.",
-      "submit": "Gerar"
+      "hint": "Seus códigos de recuperação atuais deixam de funcionar. Confirme com sua senha e um código.",
+      "submit": "Substituir"
     },
     "signIn": {
-      "title": "Autenticação em duas etapas",
       "hint": "Digite o código exibido pelo seu app autenticador.",
       "recoveryHint": "Digite um dos seus códigos de recuperação. Ele funciona uma única vez.",
       "useRecovery": "Usar um código de recuperação",
@@ -1285,14 +1279,14 @@
     "members": {
       "on": "2FA ativada",
       "reset": "Redefinir 2FA",
-      "resetTitle": "Redefinir a autenticação em duas etapas de {{username}}",
-      "resetHint": "{{username}} entrará apenas com a senha e poderá configurá-la de novo. Use quando o app autenticador e os códigos de recuperação forem perdidos. Digite sua própria senha para confirmar.",
+      "resetTitle": "Redefinir a autenticação em duas etapas de {{username}}?",
+      "resetHint": "{{username}} passa a entrar só com a senha e pode configurá-la de novo. Confirme com a sua própria senha.",
       "resetSubmit": "Redefinir"
     },
     "require": {
       "label": "Exigir a autenticação em duas etapas de todas as contas",
-      "effect": "As contas sem ela terão de configurá-la no próximo login, antes de poderem fazer qualquer outra coisa. As sessões já abertas continuam abertas.",
-      "needFirst": "Configure primeiro a sua própria autenticação em duas etapas, no seu perfil."
+      "effect": "As contas sem ela a configuram no próximo login. As sessões abertas continuam conectadas.",
+      "needFirst": "A sua própria conta ainda não usa a autenticação em duas etapas. Configure-a primeiro no seu perfil."
     },
     "accounts": {
       "hint": "Quais contas pedem um código depois da senha.",
@@ -1493,28 +1487,28 @@
     "disabling": "Removendo…",
     "intro": "Exija login no hinoko dos visitantes dos domínios deste projeto. Administradores e membros deste projeto têm acesso.",
     "onIntro": "Os visitantes dos domínios deste projeto fazem login no hinoko. Administradores e membros deste projeto têm acesso.",
-    "noPublicUrl": "Para proteger domínios, defina o endereço público do hub em <b>HINOKO_PUBLIC_URL</b>: é lá que os visitantes fazem login.",
-    "tunnelOnly": "O hub só responde dentro do túnel VPN, e os domínios protegidos também: um dispositivo do túnel os abre assim que confia no <a>certificado raiz do túnel</a>.",
-    "tunnelClosed": "O hub não alcança este servidor pelo túnel VPN: os domínios protegidos dele continuam fechados para todos, inclusive no túnel. Conecte o servidor ao túnel para abri-los lá.",
+    "noPublicUrl": "Os visitantes entram pelo endereço público do hub. Defina-o em <b>HINOKO_PUBLIC_URL</b> para proteger domínios.",
+    "tunnelOnly": "Os domínios protegidos só respondem dentro do túnel. Instale o <a>certificado raiz do túnel</a> em cada dispositivo.",
+    "tunnelClosed": "O hub não alcança este servidor pelo túnel. Os domínios protegidos dele continuam fechados até você conectá-lo.",
     "outsideZones_one": "Nenhuma zona do túnel cobre {{domains}}. Ele continua fechado, inclusive no túnel. Adicione uma <a>zona do túnel</a>.",
     "outsideZones_other": "Nenhuma zona do túnel cobre {{domains}}. Eles continuam fechados, inclusive no túnel. Adicione uma <a>zona do túnel</a>.",
-    "agentOutdated": "O agente deste servidor é antigo demais para a proteção: os domínios protegidos não são servidos até que ele seja atualizado.",
-    "notRouted": "O proxy reverso ainda não serve nenhum destes domínios: a proteção vale assim que ele servir.",
+    "agentOutdated": "O agente deste servidor é antigo demais para a proteção por login. Atualize-o para abrir os domínios protegidos.",
+    "notRouted": "O proxy reverso ainda não serve estes domínios. A proteção vale assim que ele servir.",
     "openPaths": "Caminhos abertos",
-    "openPathsHint": "Acessíveis sem login, junto com tudo o que está abaixo deles, como /health ou /webhooks.",
-    "openPathsNone": "Nenhum: toda página pede login.",
+    "openPathsHint": "Acessíveis sem login, junto com todos os caminhos abaixo deles.",
+    "openPathsNone": "Nenhum caminho aberto. Toda página pede login.",
     "pathPlaceholder": "/health",
     "addPath": "Adicionar",
     "removePath": "Remover {{path}}",
     "enableTitle": "Proteger os domínios de {{name}}?",
-    "enableBody": "Será preciso fazer login no hinoko para abrir os domínios de <b>{{name}}</b>, exceto nos caminhos abertos.",
-    "enableUser": "O app continua recebendo cada requisição, com o nome do usuário no cabeçalho <b>X-Hinoko-User</b>.",
+    "enableBody": "Os visitantes entram no hinoko para abrir os domínios de <b>{{name}}</b>, exceto os caminhos abertos.",
+    "enableUser": "O app recebe o nome do usuário no cabeçalho <b>X-Hinoko-User</b>.",
     "disableTitle": "Remover a proteção de {{name}}?",
-    "disableBody": "Os domínios de <b>{{name}}</b> voltam a ficar abertos para todos, e os visitantes conectados pela proteção são desconectados.",
+    "disableBody": "Os domínios de <b>{{name}}</b> voltam a ficar abertos para todos. Os visitantes conectados pela proteção são desconectados.",
     "protected": "Protegido",
     "protectedHint": "Os visitantes fazem login no hinoko antes",
     "closed": "Fechado",
-    "closedHint": "Protegido: fechado fora do túnel VPN",
+    "closedHint": "Protegido e fechado fora do túnel",
     "tokens": {
       "title": "Tokens de acesso",
       "hint": "Scripts e outros servidores enviam um no cabeçalho <c>{{header}}</c> em vez de entrar.",

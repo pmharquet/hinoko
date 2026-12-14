@@ -71,7 +71,7 @@ function WorkspaceSection({ settings }: { settings: Settings }) {
           success={update.isSuccess && !changed ? t('profile.saved') : null}
         />
         <button type="submit" disabled={!changed || update.isPending} className={BUTTON}>
-          {t('profile.save')}
+          {t('common.save')}
         </button>
       </form>
     </Section>
@@ -276,7 +276,7 @@ function DataSection({ settings }: { settings: Settings }) {
           success={update.isSuccess && !changed ? t('profile.saved') : null}
         />
         <button type="submit" disabled={!changed || update.isPending} className={BUTTON}>
-          {t('profile.save')}
+          {t('common.save')}
         </button>
       </form>
     </Section>

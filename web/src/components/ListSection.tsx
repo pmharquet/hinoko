@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Panel } from './Panel'
 
 /** A panel titled in its header, above rows that run edge to edge. `action` sits on the header's right. */
-export function ListSection({ title, hint, action, children }: { title: string; hint: string; action?: ReactNode; children: ReactNode }) {
+export function ListSection({ title, hint, action, children }: { title: string; hint: ReactNode; action?: ReactNode; children: ReactNode }) {
   return (
     <Panel>
       <div className="flex flex-wrap items-start gap-x-4 gap-y-2 border-b border-line px-5 py-4">
