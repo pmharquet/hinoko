@@ -1,8 +1,7 @@
 import { CircleAlert, DatabaseBackup, Globe, HardDrive, PowerOff, ShieldAlert, type LucideIcon } from 'lucide-react'
 import type { TFunction } from 'i18next'
-import type { Alert, AlertKind, AlertSeverity } from '../api/types'
+import type { Alert, AlertKind } from '../api/types'
 import type { useFormat } from '../lib/format'
-import type { Tone } from '../lib/tones'
 
 type Format = ReturnType<typeof useFormat>
 
@@ -39,8 +38,6 @@ export const ALERT_KINDS: Record<AlertKind, KindView> = {
       a.details.last_success ? t('alerts.detail.lastBackup', { ago: format.ago(a.details.last_success, now) }) : t('alerts.detail.neverBackedUp'),
   },
 }
-
-export const SEVERITY_TONE: Record<AlertSeverity, Tone> = { critical: 'panne', warning: 'attention', info: 'veille' }
 
 /** Where the alert is: "server / project · domain". */
 export const alertSubject = (alert: Alert) =>
