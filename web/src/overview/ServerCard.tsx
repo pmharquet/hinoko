@@ -18,14 +18,36 @@ export function ServerCard({
   server,
   servers,
   onSelect,
+  heading = false,
 }: {
   server: ServerSummary
   servers: ServerSummary[]
   onSelect: (id: string) => void
+  /** The server's page: the name is the page's h1 (the overview has its own). */
+  heading?: boolean
 }) {
   const { t } = useTranslation()
   const format = useFormat()
   useLiveMetrics(server.id)
+  const name =
+    servers.length > 1 ? (
+      <Dropdown
+        label={t('server.selected')}
+        value={server.id}
+        onChange={onSelect}
+        options={servers.map((s) => ({
+          value: s.id,
+          label: s.name,
+          icon: <PixelFlame color={TONE_HEX[s.online ? 'ok' : 'panne']} />,
+        }))}
+        className="font-medium"
+        iconInTrigger={false}
+      />
+    ) : (
+      <span className="min-w-0 truncate font-medium" title={server.name}>
+        {server.name}
+      </span>
+    )
   return (
     <Panel
       id="serveur"
@@ -40,24 +62,7 @@ export function ServerCard({
       <div className="min-w-0 xl:max-w-[320px]">
         {/* One row whatever the name's length: the name truncates, the pill stays. */}
         <div className="flex min-w-0 items-center gap-2">
-          {servers.length > 1 ? (
-            <Dropdown
-              label={t('server.selected')}
-              value={server.id}
-              onChange={onSelect}
-              options={servers.map((s) => ({
-                value: s.id,
-                label: s.name,
-                icon: <PixelFlame color={TONE_HEX[s.online ? 'ok' : 'panne']} />,
-              }))}
-              className="font-medium"
-              iconInTrigger={false}
-            />
-          ) : (
-            <span className="min-w-0 truncate font-medium" title={server.name}>
-              {server.name}
-            </span>
-          )}
+          {heading ? <h1 className="contents">{name}</h1> : name}
           {server.online ? (
             <StatusPill tone="ok" flame>
               {t('status.online')}
