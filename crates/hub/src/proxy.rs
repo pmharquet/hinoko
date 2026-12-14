@@ -445,16 +445,20 @@ async fn with_tunnel(
 }
 
 /// Sends every server's proxy again when it changed, after the tunnel's zones
-/// changed or as time goes by: the certificates of a new root, those renewed,
-/// and the names now in or out.
+/// or Cloudflare's ranges changed, or as time goes by: the certificates of a
+/// new root, those renewed, and the names now in or out. Every server is
+/// tried; an error when the routes of one could not be worked out.
 pub async fn sync_all(state: &AppState) -> sqlx::Result<()> {
     let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM servers")
         .fetch_all(&state.db)
         .await?;
+    let mut failed = None;
     for id in ids {
-        sync(state, id, false).await;
+        if let Err(err) = send(state, id, false).await {
+            failed = Some(err);
+        }
     }
-    Ok(())
+    failed.map_or(Ok(()), Err)
 }
 
 /// In tunnel-only mode, keeps the tunnel's certificates of every proxy
@@ -614,8 +618,19 @@ pub async fn overview(state: &AppState, server_id: Uuid) -> sqlx::Result<Option<
 
 /// Sends the server's desired proxy to its agent, when connected: when it
 /// changed since it was last sent, or anyway with `force`. Tells the web
-/// clients; the overview, none when there is no such server.
+/// clients; the overview, none when there is no such server or its routes
+/// could not be worked out.
 pub async fn sync(state: &AppState, server_id: Uuid, force: bool) -> Option<ProxyOverview> {
+    send(state, server_id, force).await.unwrap_or(None)
+}
+
+/// `sync`, with the error (already logged) when the server's routes could
+/// not be worked out.
+async fn send(
+    state: &AppState,
+    server_id: Uuid,
+    force: bool,
+) -> sqlx::Result<Option<ProxyOverview>> {
     let turn = state.proxies.sending.lock().await;
     let mut overview = match overview(state, server_id).await {
         Ok(Some(overview)) => overview,
@@ -623,25 +638,25 @@ pub async fn sync(state: &AppState, server_id: Uuid, force: bool) -> Option<Prox
             if let Some(vpn) = &state.vpn {
                 vpn.routes.set(server_id, None);
             }
-            return None;
+            return Ok(None);
         }
         Err(err) => {
             tracing::warn!(%err, %server_id, "cannot work out the proxy's routes");
-            return None;
+            return Err(err);
         }
     };
     let gates = match gate::route_gates(state, server_id).await {
         Ok(gates) => gates,
         Err(err) => {
             tracing::warn!(%err, %server_id, "cannot work out the proxy's gates");
-            return None;
+            return Err(err);
         }
     };
     let folders = match folders(state, server_id, &overview).await {
         Ok(folders) => folders,
         Err(err) => {
             tracing::warn!(%err, %server_id, "cannot find the folders of the proxy's containers");
-            return None;
+            return Err(err);
         }
     };
     let mut config = desired(&overview, &gates, &folders);
@@ -678,7 +693,7 @@ pub async fn sync(state: &AppState, server_id: Uuid, force: bool) -> Option<Prox
     state.publish(LiveEvent::ProxyUpdated {
         proxy: overview.clone(),
     });
-    Some(overview)
+    Ok(Some(overview))
 }
 
 /// The agent answered a `Proxy` request, or did not.

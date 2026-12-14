@@ -219,8 +219,8 @@ pub fn serving(addresses: &[IpAddr], server: &[IpAddr]) -> Option<Cdn> {
 }
 
 /// The ranges a proxy trusts to name the visitor of a request (Cloudflare's,
-/// in its `CF-Connecting-IP` header), those in use: a proxy gets a new list
-/// with the next change of its routes.
+/// in its `CF-Connecting-IP` header), those in use: the proxies get a new
+/// list as soon as it is downloaded (`maintain`).
 pub fn trusted_proxies() -> Vec<String> {
     cloudflare().list()
 }
@@ -269,6 +269,7 @@ fn is_public(ip: IpAddr) -> bool {
 /// Keeps Cloudflare's ranges up to date: at start, then every day; an hour
 /// after a failure. New ranges reach the proxies that trust them.
 pub async fn maintain(state: AppState) {
+    let mut unsent = Unsent::default();
     loop {
         let downloaded = match timeout(DOWNLOAD_TIMEOUT, download_cloudflare()).await {
             Ok(result) => result,
@@ -277,12 +278,40 @@ pub async fn maintain(state: AppState) {
                 DOWNLOAD_TIMEOUT.as_secs()
             )),
         };
-        let (wait, changed) = cloudflare().update(downloaded);
+        let (mut wait, changed) = cloudflare().update(downloaded);
         // Sent only where they are in use: domains with allowed addresses.
-        if changed && let Err(err) = proxy::sync_all(&state).await {
-            tracing::warn!(%err, "cannot send Cloudflare's new ranges to the proxies");
+        if unsent.downloaded(changed) {
+            let sent = proxy::sync_all(&state).await;
+            if let Err(err) = &sent {
+                tracing::warn!(%err, "cannot send Cloudflare's new ranges to the proxies");
+            }
+            wait = unsent.sent(sent.is_ok(), wait);
         }
         tokio::time::sleep(wait).await;
+    }
+}
+
+/// New ranges that some proxy may lack: sent again at the next round, an
+/// hour later at most, until every proxy got them.
+#[derive(Debug, Default)]
+struct Unsent(bool);
+
+impl Unsent {
+    /// The ranges were downloaded, `changed` or not: whether to send them.
+    fn downloaded(&mut self, changed: bool) -> bool {
+        self.0 |= changed;
+        self.0
+    }
+
+    /// They were sent, to every proxy or not: how long until the next round,
+    /// `wait` at most.
+    fn sent(&mut self, everywhere: bool, wait: Duration) -> Duration {
+        self.0 = !everywhere;
+        if everywhere {
+            wait
+        } else {
+            wait.min(RETRY_AFTER)
+        }
     }
 }
 
@@ -530,6 +559,24 @@ mod tests {
             (REFRESH_EVERY, false),
             "the same again: the proxies have them"
         );
+    }
+
+    #[test]
+    fn sends_new_ranges_again_until_every_proxy_has_them() {
+        let mut unsent = Unsent::default();
+        assert!(!unsent.downloaded(false), "nothing new");
+
+        assert!(unsent.downloaded(true), "new ranges");
+        assert_eq!(
+            unsent.sent(false, REFRESH_EVERY),
+            RETRY_AFTER,
+            "a proxy missed them: again within the hour"
+        );
+        assert!(unsent.downloaded(false), "the same ranges, still unsent");
+        assert_eq!(unsent.sent(false, RETRY_AFTER), RETRY_AFTER);
+        assert!(unsent.downloaded(false));
+        assert_eq!(unsent.sent(true, REFRESH_EVERY), REFRESH_EVERY, "sent");
+        assert!(!unsent.downloaded(false), "every proxy has them");
     }
 
     #[test]
