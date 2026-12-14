@@ -537,14 +537,21 @@ async fn get(url: &Url) -> anyhow::Result<Vec<u8>> {
             .with_context(|| url.to_string())?;
         match answer {
             Answer::Body(body) => return Ok(body),
-            Answer::Redirect(location) => {
-                url = url
-                    .join(&location)
-                    .with_context(|| format!("{url}: redirected to {location}"))?;
-            }
+            Answer::Redirect(location) => url = follow(&url, &location)?,
         }
     }
     bail!("{url}: too many redirects")
+}
+
+/// Where a redirect from `url` leads, never from HTTPS down to plain HTTP.
+fn follow(url: &Url, location: &str) -> anyhow::Result<Url> {
+    let next = url
+        .join(location)
+        .with_context(|| format!("{url}: redirected to {location}"))?;
+    if url.scheme() == "https" && next.scheme() != "https" {
+        bail!("{url}: redirected to {next}, without HTTPS");
+    }
+    Ok(next)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -682,6 +689,27 @@ pub(crate) mod tests {
     pub(crate) const KEV: &str = include_str!("../fixtures/kev.json");
     pub(crate) const EPSS: &str = include_str!("../fixtures/epss.csv");
     pub(crate) const PHP: &str = include_str!("../fixtures/eol-php.json");
+
+    #[test]
+    fn follows_no_redirect_from_https_down_to_http() {
+        let from = Url::parse("https://www.cisa.gov/feeds/kev.json").unwrap();
+        let to = |location: &str| follow(&from, location).map(String::from);
+        assert_eq!(
+            to("/v2/kev.json").unwrap(),
+            "https://www.cisa.gov/v2/kev.json"
+        );
+        assert_eq!(
+            to("https://mirror.example/kev.json").unwrap(),
+            "https://mirror.example/kev.json"
+        );
+        assert!(to("http://www.cisa.gov/feeds/kev.json").is_err());
+        // A mirror on plain HTTP, set by the operator, may redirect there.
+        let mirror = Url::parse("http://mirror.lan/kev.json").unwrap();
+        assert_eq!(
+            String::from(follow(&mirror, "/kev-2.json").unwrap()),
+            "http://mirror.lan/kev-2.json"
+        );
+    }
 
     #[test]
     fn reads_the_catalog_of_exploited_vulnerabilities() {
