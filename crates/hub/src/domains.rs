@@ -31,8 +31,8 @@ use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     ActivityKind, DomainCheck, DomainContainer, DomainHeaders, DomainLimits, DomainOverlap,
     DomainPort, DomainProblem, DomainRefusal, DomainRefusalReason, DomainStatus, DomainSummary,
-    DomainsRefused, LiveEvent, NewDomains, OverlapKind, PortCheck, ProxyDomain, ResponseHeader,
-    ServerNetwork, is_container_name,
+    DomainsRefused, LiveEvent, NewDomains, OverlapKind, PortCheck, ProxyDomain, ProxyPublication,
+    ResponseHeader, ServerNetwork, is_container_name,
 };
 use sqlx::{FromRow, PgPool};
 use tokio::sync::Semaphore;
@@ -396,10 +396,14 @@ async fn run_check(state: &AppState, id: Uuid, target: &Target) -> Result<Domain
     // A domain closed to everyone has no HTTPS to check; inside the tunnel,
     // it is checked through the hub's relay.
     let reach = gate::reach(state, id).await;
-    // Its proxy may close the hub's request, like any client not allowed.
-    let limited = before
-        .as_ref()
-        .is_some_and(|d| !d.limits.allowed.is_empty());
+    // Its proxy may close the hub's request, like any client not allowed:
+    // when hinoko's proxy serves it, through an agent that applies limits.
+    let outdated = state.agent(target.server_id).is_some()
+        && !state.proxies.capabilities(target.server_id).limits;
+    let limited = !outdated
+        && before.as_ref().is_some_and(|d| {
+            !d.limits.allowed.is_empty() && d.proxy == Some(ProxyPublication::Published)
+        });
     let mut result = domain_check::check(&target.hostname, &addresses, reach, limited).await;
     if let Some(port) = target.port() {
         result.port = Some(port_check(state, target.server_id, port).await);
