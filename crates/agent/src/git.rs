@@ -533,15 +533,18 @@ impl<'a> Repo<'a> {
 /// When the files holding a repository's state last changed: as long as they
 /// stay the same, so does what git says about its refs and config. Files
 /// edited in the working tree leave them as they are.
+///
+/// Each group is none once [`Marks::settled`] finds it changed too recently
+/// to tell a later change apart: it then differs from any later read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Marks {
     /// `HEAD` and the index: the commit checked out, the staged changes.
-    head: [Stamp; 2],
+    head: Option<[Stamp; 2]>,
     /// Every folder of `refs/`, `packed-refs` and `reftable/`: git renames a
     /// ref into its folder, or rewrites the file listing them.
-    pub refs: Vec<Stamp>,
+    refs: Option<Vec<Stamp>>,
     /// `config`, which holds the remote's address and the upstreams.
-    pub config: Stamp,
+    config: Option<Stamp>,
 }
 
 /// When a file last changed, and its length; none when it is missing.
@@ -551,7 +554,49 @@ type Stamp = Option<(SystemTime, u64)>;
 /// a huge tree of them: past it, git runs on every scan.
 const MAX_REF_FOLDERS: usize = 10_000;
 
+/// How long a file's time may stay the same across two changes: some file
+/// systems keep it to the second, or coarser.
+const RACY: Duration = Duration::from_secs(2);
+
 impl Marks {
+    /// Nothing changed since `self`, an earlier read, to `now`.
+    pub fn same(&self, now: &Self) -> bool {
+        self.head.is_some() && self.head == now.head && self.same_refs(now) && self.same_config(now)
+    }
+
+    /// The refs did not change since `self`, an earlier read, to `now`.
+    pub fn same_refs(&self, now: &Self) -> bool {
+        self.refs.is_some() && self.refs == now.refs
+    }
+
+    /// The config did not change since `self`, an earlier read, to `now`.
+    pub fn same_config(&self, now: &Self) -> bool {
+        self.config.is_some() && self.config == now.config
+    }
+
+    /// These marks, read at `now`, as a later read may trust them. A file
+    /// changed less than [`RACY`] before may change again without its time
+    /// moving, as git's own index knows: its group counts as changed at the
+    /// next read.
+    pub fn settled(mut self, now: SystemTime) -> Self {
+        let racy = |stamps: &[Stamp]| {
+            stamps
+                .iter()
+                .flatten()
+                .any(|(at, _)| !now.duration_since(*at).is_ok_and(|age| age >= RACY))
+        };
+        if self.head.as_ref().is_some_and(|head| racy(head)) {
+            self.head = None;
+        }
+        if self.refs.as_deref().is_some_and(racy) {
+            self.refs = None;
+        }
+        if self.config.as_ref().is_some_and(|config| racy(&[*config])) {
+            self.config = None;
+        }
+        self
+    }
+
     /// The marks of the repository at `dir`. None when its `.git` is not a
     /// folder (a worktree or a submodule keeps its state elsewhere).
     pub fn read(dir: &Path) -> Option<Self> {
@@ -583,9 +628,9 @@ impl Marks {
             folders.extend(inside);
         }
         Some(Self {
-            head: [stamp(&git.join("HEAD")), stamp(&git.join("index"))],
-            refs,
-            config: stamp(&git.join("config")),
+            head: Some([stamp(&git.join("HEAD")), stamp(&git.join("index"))]),
+            refs: Some(refs),
+            config: Some(stamp(&git.join("config"))),
         })
     }
 }
@@ -1433,16 +1478,34 @@ mod tests {
         assert_eq!(Marks::read(&repo), None);
         std::fs::remove_file(repo.join(".git")).unwrap();
         sh(&repo, &["init", "--quiet"]);
-        let marks = Marks::read(&repo).unwrap();
-        assert_eq!(
-            Marks::read(&repo).unwrap(),
-            marks,
+        let later = SystemTime::now() + Duration::from_secs(60);
+        let marks = Marks::read(&repo).unwrap().settled(later);
+        assert!(
+            marks.same(&Marks::read(&repo).unwrap()),
             "the same until git writes"
         );
         sh(&repo, &["commit", "--quiet", "--allow-empty", "-m", "one"]);
         let committed = Marks::read(&repo).unwrap();
-        assert_ne!(committed.refs, marks.refs);
-        assert_eq!(committed.config, marks.config);
+        assert!(!marks.same(&committed));
+        assert!(!marks.same_refs(&committed));
+        assert!(marks.same_config(&committed));
+
+        // Read as soon as git wrote, the refs and `HEAD` may change again
+        // without their times moving: they count as changed next time.
+        let written = std::fs::metadata(repo.join(".git").join("config"))
+            .unwrap()
+            .modified()
+            .unwrap();
+        let racy = Marks::read(&repo).unwrap().settled(written + RACY / 2);
+        assert_eq!(
+            (racy.head, racy.refs, racy.config),
+            (None, None, None),
+            "everything was written within `RACY`"
+        );
+        let racy = Marks::read(&repo).unwrap();
+        let settled = racy.clone().settled(later);
+        assert!(settled.same(&racy));
+        assert!(!racy.clone().settled(written).same(&racy));
         let _ = std::fs::remove_dir_all(&repo);
     }
 

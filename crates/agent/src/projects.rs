@@ -4,7 +4,7 @@ use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::{Arc, Mutex as SyncMutex},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 use chrono::{DateTime, Utc};
@@ -197,7 +197,8 @@ type Fetch = Arc<dyn Fn(HostFs, PathBuf) -> BoxFuture<'static, Result<(), Failur
 /// A repository as the last scan read it with git.
 #[derive(Clone)]
 struct Scanned {
-    /// Its `.git` before git ran; none when it cannot be read, and then git
+    /// Its `.git` before git ran, without what changed just before (see
+    /// [`git::Marks::settled`]); none when it cannot be read, and then git
     /// runs on every scan.
     marks: Option<git::Marks>,
     /// When `git status` ran.
@@ -368,21 +369,25 @@ impl Watchlist {
                 let fetch = (self.fetch)(fs.clone(), dir);
                 fetching.insert(fetches.spawn(fetch).id(), project.id);
             }
-            let (changed, checked) = self.scan(fs, &projects, &mut scans, Instant::now()).await;
+            let (changed, checked) = self
+                .scan(fs, &projects, &mut scans, Instant::now(), SystemTime::now())
+                .await;
             if !changed.is_empty() || !checked.is_empty() {
                 send(changed, checked);
             }
         }
     }
 
-    /// One scan of `projects`: the reports that changed since they were last
-    /// sent, and when due, the projects checked unchanged.
+    /// One scan of `projects`, at `now` and on the system's clock at `wall`:
+    /// the reports that changed since they were last sent, and when due,
+    /// the projects checked unchanged.
     async fn scan(
         &self,
         fs: &HostFs,
         projects: &[WatchedProject],
         scans: &mut Scans,
         now: Instant,
+        wall: SystemTime,
     ) -> (Vec<ProjectReport>, Vec<Uuid>) {
         let touched = std::mem::take(&mut *self.touched.lock().expect("touched lock poisoned"));
         for project in touched {
@@ -398,7 +403,7 @@ impl Watchlist {
         let mut changed = Vec::new();
         let mut checked = Vec::new();
         for project in projects {
-            let report = self.report(fs, project, &mut scans.repos, now).await;
+            let report = self.report(fs, project, &mut scans.repos, now, wall).await;
             if scans.sent.get(&project.id) == Some(&report) {
                 checked.push(project.id);
             } else {
@@ -426,6 +431,7 @@ impl Watchlist {
         project: &WatchedProject,
         repos: &mut HashMap<Uuid, Scanned>,
         now: Instant,
+        wall: SystemTime,
     ) -> ProjectReport {
         let mut report = ProjectReport {
             id: project.id,
@@ -440,7 +446,7 @@ impl Watchlist {
             report.folder = plain_folder(&dir);
             return report;
         }
-        let Some(scanned) = read_repo(fs, &dir, &project.track, last, now).await else {
+        let Some(scanned) = read_repo(fs, &dir, &project.track, last, now, wall).await else {
             return report;
         };
         let repo = git::repo_info(
@@ -458,21 +464,26 @@ impl Watchlist {
 /// The repository at `dir`, as git reads it now; `last` when its `.git`
 /// stayed the same since. git runs only for what may have changed: `git
 /// status`, then the refs when the commit, the branch or the refs changed,
-/// and the remote's address when the config did. None when git cannot read
-/// the repository.
+/// and the remote's address when the config did. What changed just before
+/// `wall`, the system's time, is read again at the next scan. None when git
+/// cannot read the repository.
 async fn read_repo(
     fs: &HostFs,
     dir: &Path,
     track: &ProjectTrack,
     last: Option<Scanned>,
     now: Instant,
+    wall: SystemTime,
 ) -> Option<Scanned> {
     // Read before git runs: a change made meanwhile shows at the next scan.
     let marks = git::Marks::read(dir);
     let fresh = |last: &Scanned| {
         !last.stale
-            && last.marks.is_some()
-            && last.marks == marks
+            && last
+                .marks
+                .as_ref()
+                .zip(marks.as_ref())
+                .is_some_and(|(was, is)| was.same(is))
             && now.saturating_duration_since(last.at) < RECHECK_EVERY
     };
     if last.as_ref().is_some_and(fresh) {
@@ -487,7 +498,7 @@ async fn read_repo(
                 ..
             }),
             Some(is),
-        ) => (!stale && was.refs == is.refs, was.config == is.config),
+        ) => (!stale && was.same_refs(is), was.same_config(is)),
         _ => (false, false),
     };
     let repo = git::Repo::open(fs, dir)?;
@@ -509,7 +520,7 @@ async fn read_repo(
         _ => repo.remote_url().await,
     };
     Some(Scanned {
-        marks,
+        marks: marks.map(|marks| marks.settled(wall)),
         at: now,
         stale: false,
         status,
@@ -579,7 +590,7 @@ mod tests {
     ) -> ProjectReport {
         let mut repos = HashMap::new();
         watchlist
-            .report(fs, project, &mut repos, Instant::now())
+            .report(fs, project, &mut repos, Instant::now(), SystemTime::now())
             .await
     }
 
@@ -681,18 +692,29 @@ mod tests {
         git::RUNS.with(|runs| runs.replace(0))
     }
 
-    /// The scan of `projects` at `secs` seconds after `start`: the reports
-    /// sent, the projects told checked, and the git processes it ran.
+    /// The scan of `projects` at `at`, on the agent's clock and the system's:
+    /// the reports sent, the projects told checked, and the git processes it
+    /// ran.
     async fn scan_at(
         watchlist: &Watchlist,
         fs: &HostFs,
         projects: &[WatchedProject],
         scans: &mut Scans,
-        at: Instant,
+        (now, wall): (Instant, SystemTime),
     ) -> (Vec<ProjectReport>, Vec<Uuid>, usize) {
         runs();
-        let (changed, checked) = watchlist.scan(fs, projects, scans, at).await;
+        let (changed, checked) = watchlist.scan(fs, projects, scans, now, wall).await;
         (changed, checked, runs())
+    }
+
+    /// The time `secs` seconds into a test, on both clocks. The system's
+    /// runs a minute ahead: git's files are past `RACY` at every scan.
+    fn test_clock() -> impl Fn(u64) -> (Instant, SystemTime) {
+        let (start, wall) = (Instant::now(), SystemTime::now() + Duration::from_secs(60));
+        move |secs| {
+            let elapsed = Duration::from_secs(secs);
+            (start + elapsed, wall + elapsed)
+        }
     }
 
     #[tokio::test]
@@ -721,8 +743,7 @@ mod tests {
         };
         let projects = [project.clone()];
         let mut scans = Scans::default();
-        let start = Instant::now();
-        let at = |secs: u64| start + Duration::from_secs(secs);
+        let at = test_clock();
         let repo = |changed: Vec<ProjectReport>| {
             assert_eq!(changed.len(), 1, "{changed:?}");
             changed[0].repo.clone().expect("a repository")
@@ -819,6 +840,67 @@ mod tests {
         let (changed, _, ran) = scan_at(&watchlist, &fs, &projects, &mut scans, at(told + 5)).await;
         assert_eq!((changed[0].repo.as_ref(), ran), (None, 0));
         assert!(scans.repos.is_empty());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The time `path` last changed, on the system's clock.
+    fn modified(path: &Path) -> SystemTime {
+        std::fs::metadata(path).unwrap().modified().unwrap()
+    }
+
+    #[tokio::test]
+    async fn reads_again_what_changed_just_before_a_scan() {
+        let root = temp_root("racy");
+        let work = root.join("srv").join("app");
+        std::fs::create_dir_all(&work).unwrap();
+        git_init(&work);
+        sh(&work, &["commit", "--quiet", "--allow-empty", "-m", "one"]);
+        let fs = HostFs::new(root.clone());
+        let watchlist = Watchlist::with_fetch(held_fetch(&Arc::new(Semaphore::new(0))));
+        let projects = [WatchedProject {
+            id: Uuid::new_v4(),
+            path: "/srv/app".into(),
+            track: ProjectTrack::Branch,
+        }];
+        let mut scans = Scans::default();
+        let start = Instant::now();
+        let at = |secs: u64, wall: SystemTime| (start + Duration::from_secs(secs), wall);
+        let git = work.join(".git");
+
+        // Scanned right as git wrote: a ref or a commit made a moment later,
+        // within the same tick of the file system's clock, would leave the
+        // marks as they are. The next scan reads everything again: `status`,
+        // `log`, `rev-list` for a branch without an upstream, and `config`.
+        let just_written = modified(&git.join("config"));
+        let (_, _, ran) =
+            scan_at(&watchlist, &fs, &projects, &mut scans, at(0, just_written)).await;
+        assert_eq!(ran, 4);
+        let settled = just_written + Duration::from_secs(60);
+        let (changed, _, ran) =
+            scan_at(&watchlist, &fs, &projects, &mut scans, at(15, settled)).await;
+        assert_eq!((changed.len(), ran), (0, 4));
+        let (_, _, ran) = scan_at(&watchlist, &fs, &projects, &mut scans, at(30, settled)).await;
+        assert_eq!(ran, 0, "trusted once settled");
+
+        // Only the index changed just before: only `git status` runs again.
+        std::fs::write(work.join("app.txt"), "one\n").unwrap();
+        sh(&work, &["add", "app.txt"]);
+        let staged = settled + Duration::from_secs(60);
+        std::fs::File::options()
+            .write(true)
+            .open(git.join("index"))
+            .unwrap()
+            .set_modified(staged)
+            .unwrap();
+        let (changed, _, ran) =
+            scan_at(&watchlist, &fs, &projects, &mut scans, at(45, staged)).await;
+        assert_eq!((changed.len(), ran), (1, 1));
+        let settled = staged + Duration::from_secs(60);
+        let (_, _, ran) = scan_at(&watchlist, &fs, &projects, &mut scans, at(60, settled)).await;
+        assert_eq!(ran, 1);
+        let (_, _, ran) = scan_at(&watchlist, &fs, &projects, &mut scans, at(75, settled)).await;
+        assert_eq!(ran, 0);
 
         let _ = std::fs::remove_dir_all(&root);
     }
