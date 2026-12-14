@@ -10,6 +10,16 @@ import { pageHubUrl } from '../lib/hubAddress'
 
 const CONTAINER = 'hinoko-agent'
 
+/** Shown in place of the action that would issue credentials the agent could not use. */
+export function HttpsFirst() {
+  const { t } = useTranslation()
+  return (
+    <p role="alert" className="text-surveiller">
+      {t('setup.httpsFirst')}
+    </p>
+  )
+}
+
 export const removeAgentCommand = `docker rm -f ${CONTAINER}`
 
 /**
@@ -61,9 +71,11 @@ export function AgentSetup({ credentials, replacing = false, onOpen }: { credent
               <p className="text-[11.5px] text-muted">{t('setup.files')}</p>
             </>
           ) : (
-            <p role="alert" className="text-surveiller">
-              {t('setup.httpsFirst')}
-            </p>
+            // Issued anyway (the page's address changed): never hide the token.
+            <>
+              <HttpsFirst />
+              <CodeBlock code={token} label="HINOKO_AGENT_TOKEN" />
+            </>
           )}
         </li>
       </ol>

@@ -1,4 +1,4 @@
-/** Whether `host` (a `location.hostname`) is on a private network or is the machine itself, where a clear-text `ws://` is acceptable. Mirrors the agent's own check. */
+/** Whether `host` (a `location.hostname`) is on a private network or is the machine itself, where a clear-text `ws://` is acceptable. The agent resolves every other name itself, which the page cannot: a name outside these private shapes counts as public here. */
 export function isPrivateHost(host: string): boolean {
   const h = host.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase()
   const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h)

@@ -633,7 +633,7 @@
     "run": "Sur le serveur, démarre l’agent avec son jeton :",
     "replace": "Sur le serveur, remplace le conteneur de l’agent avec le nouveau jeton, à la version du hub :",
     "files": "-v /:/host donne à l’agent les fichiers du serveur, pour les projets. Retire-le (avec HINOKO_HOST_ROOT) si ce serveur doit seulement être surveillé.",
-    "httpsFirst": "hinoko est ouvert en HTTP simple à une adresse publique : le jeton de l’agent circulerait en clair et l’agent le refuserait. Mets d’abord le hub derrière HTTPS, puis ouvre-le à son adresse https://.",
+    "httpsFirst": "hinoko est ouvert en HTTP simple à une adresse hors d’un réseau privé : le jeton de l’agent circulerait en clair et l’agent le refuserait. Mets d’abord le hub derrière HTTPS, puis ouvre-le à son adresse https://.",
     "waiting": "En attente de la connexion de l’agent…",
     "connected": "{{name}} est connecté",
     "open": "Voir le serveur"
