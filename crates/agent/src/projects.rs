@@ -9,8 +9,8 @@ use std::{
 
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
-    AgentError, AgentMessage, AgentReply, AgentRequest, FetchError, FolderInfo, ProjectReport,
-    ProjectTrack, RepoInfo, WatchedProject,
+    AgentError, AgentMessage, AgentReply, AgentRequest, FetchError, FetchFailure, FolderInfo,
+    ProjectReport, ProjectTrack, RepoInfo, WatchedProject,
 };
 use tokio::sync::{Mutex, Notify, mpsc};
 use uuid::Uuid;
@@ -25,6 +25,9 @@ use crate::{
 const SCAN_EVERY: Duration = Duration::from_secs(15);
 /// Interval between two fetches of a project from its remote.
 const FETCH_EVERY: Duration = Duration::from_secs(10 * 60);
+/// Longest interval between two fetches, reached by doubling `FETCH_EVERY`
+/// each time in a row the remote refuses access.
+const MAX_FETCH_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 
 pub async fn answer(
     fs: &HostFs,
@@ -158,10 +161,21 @@ fn plain_folder(dir: &Path) -> Option<FolderInfo> {
 /// The outcome of a project's last fetch.
 #[derive(Default)]
 struct FetchState {
-    /// Last attempt, successful or not: the next one waits `FETCH_EVERY`.
+    /// Last attempt, successful or not: the next one waits `fetch_every`.
     tried: Option<Instant>,
     at: Option<DateTime<Utc>>,
     error: Option<FetchError>,
+    /// The last attempts in a row the remote refused access.
+    refused: u32,
+}
+
+/// The wait before the next periodic fetch: longer each time in a row the
+/// remote refuses access, as trying again changes nothing until someone fixes
+/// the credentials.
+fn fetch_every(refused: u32) -> Duration {
+    FETCH_EVERY
+        .saturating_mul(2u32.saturating_pow(refused))
+        .min(MAX_FETCH_EVERY)
 }
 
 /// The projects the hub asked to watch, and a signal to scan them right away.
@@ -182,17 +196,33 @@ impl Watchlist {
             None => {
                 state.at = Some(Utc::now());
                 state.error = None;
+                state.refused = 0;
             }
-            Some(failure) => state.error = Some(git::fetch_error(failure)),
+            Some(failure) => {
+                let error = git::fetch_error(failure);
+                state.refused = if error.reason == FetchFailure::Auth {
+                    state.refused.saturating_add(1)
+                } else {
+                    0
+                };
+                state.error = Some(error);
+            }
         }
     }
 
+    /// Whether the periodic fetch of `project` is due. Asked by someone, a
+    /// fetch runs at once instead.
     fn fetch_due(&self, project: Uuid) -> bool {
+        self.fetch_due_at(project, Instant::now())
+    }
+
+    fn fetch_due_at(&self, project: Uuid, now: Instant) -> bool {
         let fetches = self.fetches.lock().expect("fetches lock poisoned");
-        fetches
-            .get(&project)
-            .and_then(|s| s.tried)
-            .is_none_or(|t| t.elapsed() >= FETCH_EVERY)
+        fetches.get(&project).is_none_or(|state| {
+            state.tried.is_none_or(|tried| {
+                now.saturating_duration_since(tried) >= fetch_every(state.refused)
+            })
+        })
     }
 
     /// The repository, with what the last fetch said.
@@ -332,5 +362,42 @@ mod tests {
         assert_eq!(missing.code, AgentError::NotFound);
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn waits_longer_while_the_remote_refuses_access() {
+        assert_eq!(fetch_every(0), FETCH_EVERY);
+        assert_eq!(fetch_every(1), FETCH_EVERY * 2);
+        assert_eq!(fetch_every(3), FETCH_EVERY * 8);
+        assert_eq!(fetch_every(6), MAX_FETCH_EVERY);
+        assert_eq!(fetch_every(u32::MAX), MAX_FETCH_EVERY);
+
+        let watchlist = Watchlist::default();
+        let project = Uuid::new_v4();
+        // Whether the fetch is due `minutes` after the last attempt.
+        let due_after = |minutes: u64| {
+            let tried = watchlist.fetches.lock().unwrap()[&project].tried.unwrap();
+            watchlist.fetch_due_at(project, tried + Duration::from_secs(minutes * 60))
+        };
+        let refused = Failure::new(
+            AgentError::Git,
+            "git@github.com: Permission denied (publickey).",
+        );
+        assert!(watchlist.fetch_due(project), "never fetched");
+        watchlist.fetched(project, Some(&refused));
+        assert!(!watchlist.fetch_due(project));
+        assert!(!due_after(15), "refused once: 20 minutes");
+        assert!(due_after(20));
+        watchlist.fetched(project, Some(&refused));
+        assert!(!due_after(30), "refused twice: 40 minutes");
+        assert!(due_after(40));
+
+        // Any other outcome: every 10 minutes again.
+        let unreachable = Failure::new(AgentError::Git, "Could not resolve host: x.example");
+        watchlist.fetched(project, Some(&unreachable));
+        assert!(due_after(10));
+        watchlist.fetched(project, Some(&refused));
+        watchlist.fetched(project, None);
+        assert!(due_after(10));
     }
 }
