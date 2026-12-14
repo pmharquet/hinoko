@@ -653,6 +653,7 @@
     "git_failed": "git ist fehlgeschlagen: {{detail}}",
     "agent_failed": "Der Agent konnte das nicht ausführen.",
     "timeout": "Der Server hat zu lange nicht geantwortet.",
+    "busy": "Der Hub ist ausgelastet. Versuche es gleich noch einmal.",
     "generic": "Etwas ist schiefgelaufen ({{message}}).",
     "name_taken": "Dieser Name wird bereits von einem anderen Server verwendet.",
     "invalid_server_name": "Gib einen Namen mit 1 bis 64 Zeichen ein.",

@@ -47,6 +47,7 @@ use crate::{
     activity::{self, Entry},
     api::ApiError,
     auth::{self, ClientAddr, CurrentUser, PreferenceRow},
+    secrets::{self, Column},
     state::AppState,
     totp,
 };
@@ -153,6 +154,9 @@ async fn check_code_at(db: &PgPool, user: Uuid, input: &str, now: u64) -> sqlx::
         .bind(user)
         .fetch_optional(db)
         .await?;
+        let secret = secret
+            .map(|s| secrets::open(Column::TotpSecret, &s))
+            .transpose()?;
         let Some(step) = secret.and_then(|s| totp::matching_step(&s, &code, now)) else {
             return Ok(Checked::Wrong);
         };
@@ -210,7 +214,7 @@ async fn start_setup(db: &PgPool, user: Uuid) -> sqlx::Result<Option<Vec<u8>>> {
     match existing {
         Some((_, Some(_), _)) => return Ok(None),
         Some((secret, None, created)) if Utc::now() - created < UNCONFIRMED_TTL => {
-            return Ok(Some(secret));
+            return Ok(Some(secrets::open(Column::TotpSecret, &secret)?));
         }
         _ => {}
     }
@@ -222,7 +226,7 @@ async fn start_setup(db: &PgPool, user: Uuid) -> sqlx::Result<Option<Vec<u8>>> {
          WHERE user_totp.enabled_at IS NULL",
     )
     .bind(user)
-    .bind(&secret)
+    .bind(secrets::seal(Column::TotpSecret, &secret))
     .execute(db)
     .await?
     .rows_affected();
@@ -248,6 +252,7 @@ async fn confirm_setup(
             "two-factor authentication is not being set up",
         ));
     };
+    let secret = secrets::open(Column::TotpSecret, &secret).map_err(sqlx::Error::from)?;
     let step = totp::totp_input(code).and_then(|c| totp::matching_step(&secret, &c, unix_now()));
     let Some(step) = step else {
         return Ok(None);
@@ -940,7 +945,7 @@ mod tests {
     async fn enable_for(pool: &PgPool, user: Uuid, secret: &[u8]) -> Vec<String> {
         sqlx::query("INSERT INTO user_totp (user_id, secret, enabled_at) VALUES ($1, $2, now())")
             .bind(user)
-            .bind(secret)
+            .bind(secrets::seal(Column::TotpSecret, secret))
             .execute(pool)
             .await
             .unwrap();
@@ -1435,6 +1440,7 @@ mod tests {
             .fetch_one(&pool)
             .await
             .unwrap();
+        let secret = secrets::open(Column::TotpSecret, &secret).unwrap();
         assert_eq!(setup.body["secret"], totp::base32_encode(&secret));
         assert!(
             setup.body["uri"]
@@ -1531,6 +1537,7 @@ mod tests {
             .fetch_one(&pool)
             .await
             .unwrap();
+        let secret = secrets::open(Column::TotpSecret, &secret).unwrap();
         assert_eq!(setup["secret"], totp::base32_encode(&secret));
         // Not protected before a first code.
         assert!(!is_enabled(&pool, alice).await.unwrap());

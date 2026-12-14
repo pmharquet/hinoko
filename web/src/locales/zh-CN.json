@@ -642,6 +642,7 @@
     "git_failed": "git 执行失败：{{detail}}",
     "agent_failed": "代理无法完成该操作。",
     "timeout": "服务器响应超时。",
+    "busy": "Hub 正忙，请稍后再试。",
     "generic": "出错了（{{message}}）。",
     "name_taken": "此名称已被另一台服务器使用。",
     "invalid_server_name": "请输入 1 到 64 个字符的名称。",
