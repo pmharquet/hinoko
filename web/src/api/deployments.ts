@@ -7,6 +7,8 @@ export const deploymentLogKey = (id: string) => ['deployments', id, 'log'] as co
 export const latestDeploymentsKey = ['deployments', 'latest'] as const
 /** How many the hub lists across projects. */
 const LATEST = 50
+/** Longest output of a deployment the hub keeps, in bytes (`MAX_DEPLOYMENT_LOG`). */
+export const MAX_DEPLOYMENT_LOG = 512 * 1024
 
 /** The latest deployments of every project, newest first; kept up to date live. */
 export function useLatestDeployments() {
@@ -29,9 +31,19 @@ export function useDeploymentLog(id: string, enabled: boolean) {
   return useQuery({
     queryKey: deploymentLogKey(id),
     enabled,
-    queryFn: () => request<DeploymentLog>(`/api/deployments/${id}/log`).then((d) => d.log),
+    queryFn: () => request<DeploymentLog>(`/api/deployments/${id}/log`),
     staleTime: Infinity,
   })
+}
+
+/**
+ * A log with more output: none once it was cut, and never longer than the hub keeps
+ * (a string is never more characters than its UTF-8 bytes).
+ */
+export function appendDeploymentLog(current: DeploymentLog, text: string, truncated: boolean): DeploymentLog {
+  if (current.truncated) return current
+  const log = current.log + text
+  return log.length > MAX_DEPLOYMENT_LOG ? { log: log.slice(0, MAX_DEPLOYMENT_LOG), truncated: true } : { log, truncated }
 }
 
 /** Switches to a target, if given, then runs the project's commands, on the server. */
@@ -52,5 +64,5 @@ export function upsertDeployment(queryClient: ReturnType<typeof useQueryClient>,
   queryClient.setQueryData<DeploymentSummary[]>(latestDeploymentsKey, (list) => upsert(list)?.slice(0, LATEST))
   // A new deployment starts with an empty log, already followed live.
   if (deployment.status === 'running' && !queryClient.getQueryData(deploymentLogKey(deployment.id)))
-    queryClient.setQueryData(deploymentLogKey(deployment.id), '')
+    queryClient.setQueryData<DeploymentLog>(deploymentLogKey(deployment.id), { log: '', truncated: false })
 }

@@ -138,7 +138,7 @@ Each project has an ordered list of **commands**, edited in the **Deployment** s
 
 - they run one after the other, in the project folder, **as root on the server**: the agent `chroot`s into the server's root it has mounted, so `docker compose` and the rest are the server's own, with its paths. They run in a login shell, with root's usual environment (its profile, e.g. `~/.cargo/bin` added by rustup). Every hinoko account can edit and run them.
 - the first command that fails (non-zero exit code, or 30 minutes without finishing) stops the deployment;
-- the output appears live and is kept, with who started it, for the last 20 deployments of the project. One deployment runs at a time per project.
+- the output appears live and is kept, with who started it, for the last 20 deployments of the project. Only its first 512 KB are kept: past that the log says it was cut, the commands go on and their output is dropped. One deployment runs at a time per project.
 
 The built-in **hinoko** project deploys with `docker compose pull`, then `docker compose up -d` run from a temporary container, `hinoko-self-update`, which outlives the hub and agent it recreates. The pull and its errors (a missing tag, a package that is not public) show in the deployment's log, and a failed pull stops the deployment before anything restarts; the deployment is marked successful once the temporary container has started, and `docker logs -f hinoko-self-update` on the server follows the restart. The pull also refreshes `postgres:18-alpine` to the latest 18.x, which recreates the database container when a minor version came out. With an install [built from source](#build-from-source), the same commands rebuild the images.
 

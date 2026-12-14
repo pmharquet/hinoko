@@ -133,13 +133,23 @@ pub async fn upsert_server(db: &PgPool, name: &str, hello: &AgentHello) -> sqlx:
     .await
 }
 
+/// How stale `servers.last_seen` may get while samples keep coming: the status
+/// comes from the live connection, `last_seen` only dates a server that is gone.
+const LAST_SEEN_GRANULARITY_SECS: i32 = 30;
+
+/// Stores a sample and refreshes the server's `last_seen` (at most every
+/// `LAST_SEEN_GRANULARITY_SECS`), in a single statement (the pool still pings an
+/// idle connection before handing it out).
 pub async fn insert_sample(db: &PgPool, server_id: Uuid, s: &MetricSample) -> sqlx::Result<()> {
-    let mut tx = db.begin().await?;
     sqlx::query(
         r"
-        INSERT INTO metrics (server_id, ts, cpu, mem_used, disk_used, net_rx, net_tx, uptime_secs)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-        ON CONFLICT DO NOTHING
+        WITH sample AS (
+            INSERT INTO metrics (server_id, ts, cpu, mem_used, disk_used, net_rx, net_tx, uptime_secs)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            ON CONFLICT DO NOTHING
+        )
+        UPDATE servers SET last_seen = now()
+        WHERE id = $1 AND last_seen < now() - make_interval(secs => $9)
         ",
     )
     .bind(server_id)
@@ -150,13 +160,10 @@ pub async fn insert_sample(db: &PgPool, server_id: Uuid, s: &MetricSample) -> sq
     .bind(to_i64(s.net_rx))
     .bind(to_i64(s.net_tx))
     .bind(to_i64(s.uptime_secs))
-    .execute(&mut *tx)
+    .bind(LAST_SEEN_GRANULARITY_SECS)
+    .execute(db)
     .await?;
-    sqlx::query("UPDATE servers SET last_seen = now() WHERE id = $1")
-        .bind(server_id)
-        .execute(&mut *tx)
-        .await?;
-    tx.commit().await
+    Ok(())
 }
 
 /// Averages metrics of the last `range` into `buckets` equal slots.
@@ -203,4 +210,71 @@ pub async fn prune_metrics(db: &PgPool, before: DateTime<Utc>) -> sqlx::Result<u
         .execute(db)
         .await?;
     Ok(res.rows_affected())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(ts: DateTime<Utc>) -> MetricSample {
+        MetricSample {
+            ts,
+            cpu: 12.5,
+            mem_used: 100,
+            disk_used: 200,
+            net_rx: 3,
+            net_tx: 4,
+            uptime_secs: 5,
+        }
+    }
+
+    async fn last_seen(db: &PgPool, id: Uuid) -> DateTime<Utc> {
+        sqlx::query_scalar("SELECT last_seen FROM servers WHERE id = $1")
+            .bind(id)
+            .fetch_one(db)
+            .await
+            .unwrap()
+    }
+
+    async fn count(db: &PgPool, id: Uuid) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM metrics WHERE server_id = $1")
+            .bind(id)
+            .fetch_one(db)
+            .await
+            .unwrap()
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn stores_a_sample_and_refreshes_a_stale_last_seen(db: PgPool) {
+        let id = crate::projects::tests::server(&db).await;
+        sqlx::query("UPDATE servers SET last_seen = now() - interval '1 hour' WHERE id = $1")
+            .bind(id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let before = last_seen(&db, id).await;
+        let ts = Utc::now();
+        insert_sample(&db, id, &sample(ts)).await.unwrap();
+        assert_eq!(count(&db, id).await, 1);
+        assert!(last_seen(&db, id).await > before + chrono::Duration::minutes(59));
+        // The same timestamp again is ignored.
+        insert_sample(&db, id, &sample(ts)).await.unwrap();
+        assert_eq!(count(&db, id).await, 1);
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn leaves_a_recent_last_seen_alone(db: PgPool) {
+        let id = crate::projects::tests::server(&db).await;
+        sqlx::query("UPDATE servers SET last_seen = now() - interval '5 seconds' WHERE id = $1")
+            .bind(id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let before = last_seen(&db, id).await;
+        insert_sample(&db, id, &sample(Utc::now())).await.unwrap();
+        assert_eq!(count(&db, id).await, 1);
+        assert_eq!(last_seen(&db, id).await, before);
+    }
 }
