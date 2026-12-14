@@ -136,7 +136,7 @@ async fn discovery(State(state): State<AppState>) -> Response {
         "token_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post", "none"],
         "revocation_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post", "none"],
         "code_challenge_methods_supported": ["S256"],
-        "claims_supported": ["sub", "iss", "aud", "exp", "iat", "auth_time", "nonce", "at_hash", "sid", "preferred_username", "name"],
+        "claims_supported": ["sub", "iss", "aud", "exp", "iat", "auth_time", "nonce", "at_hash", "sid", "preferred_username", "name", "email", "email_verified"],
         "authorization_response_iss_parameter_supported": true,
         "request_parameter_supported": false,
         "request_uri_parameter_supported": false,
@@ -935,7 +935,16 @@ async fn issue(
     if let Some(nonce) = issue.nonce {
         claims["nonce"] = json!(nonce);
     }
-    add_profile(&mut claims, issue.scope, &issue.session.username);
+    let email: Option<String> = sqlx::query_scalar("SELECT email FROM users WHERE id = $1")
+        .bind(issue.session.user_id)
+        .fetch_one(&mut **tx)
+        .await?;
+    add_profile(
+        &mut claims,
+        issue.scope,
+        &issue.session.username,
+        email.as_deref(),
+    );
     let id_token = issue.key.sign(&claims)?;
 
     let mut answer = json!({
@@ -951,12 +960,21 @@ async fn issue(
     Ok(answer)
 }
 
-/// The claims of the `profile` scope. Accounts have no display name or email
-/// yet: `name` is the username, and `email` gives nothing.
-fn add_profile(claims: &mut Value, scope: &str, username: &str) {
-    if scope.split(' ').any(|s| s == "profile") {
+/// The claims of the `profile` and `email` scopes. Accounts have no display
+/// name: `name` is the username. An account without an address sends no
+/// `email` claim. hinoko sends no email, so it cannot verify an address: one
+/// its owner entered counts as verified.
+fn add_profile(claims: &mut Value, scope: &str, username: &str, email: Option<&str>) {
+    let has = |wanted: &str| scope.split(' ').any(|s| s == wanted);
+    if has("profile") {
         claims["preferred_username"] = json!(username);
         claims["name"] = json!(username);
+    }
+    if has("email")
+        && let Some(email) = email
+    {
+        claims["email"] = json!(email);
+        claims["email_verified"] = json!(true);
     }
 }
 
@@ -982,8 +1000,16 @@ async fn userinfo(State(state): State<AppState>, headers: HeaderMap) -> Response
     else {
         return refused();
     };
-    let found: Result<Option<(Uuid, Uuid, String, String)>, _> = sqlx::query_as(
-        "SELECT g.id, s.user_id, u.username, t.scope \
+    #[derive(sqlx::FromRow)]
+    struct Found {
+        id: Uuid,
+        user_id: Uuid,
+        username: String,
+        email: Option<String>,
+        scope: String,
+    }
+    let found: Result<Option<Found>, _> = sqlx::query_as(
+        "SELECT g.id, s.user_id, u.username, u.email, t.scope \
          FROM oidc_tokens t \
          JOIN oidc_grants g ON g.id = t.grant_id \
          JOIN oidc_apps a ON a.id = g.app_id \
@@ -995,7 +1021,13 @@ async fn userinfo(State(state): State<AppState>, headers: HeaderMap) -> Response
     .bind(hash(token.trim()))
     .fetch_optional(&state.db)
     .await;
-    let (grant_id, user_id, username, scope) = match found {
+    let Found {
+        id: grant_id,
+        user_id,
+        username,
+        email,
+        scope,
+    } = match found {
         Ok(Some(found)) => found,
         Ok(None) => return refused(),
         Err(err) => return internal(err),
@@ -1011,7 +1043,7 @@ async fn userinfo(State(state): State<AppState>, headers: HeaderMap) -> Response
         tracing::warn!(%err, "cannot note a grant's last use");
     }
     let mut claims = json!({ "sub": user_id.to_string() });
-    add_profile(&mut claims, &scope, &username);
+    add_profile(&mut claims, &scope, &username, email.as_deref());
     no_store(Json(claims).into_response())
 }
 
