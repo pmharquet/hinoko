@@ -194,11 +194,8 @@ async fn run(
         let (watchlist, fs, out) = (watchlist.clone(), config.fs.clone(), out.clone());
         AbortOnDrop(tokio::spawn(async move {
             watchlist
-                .run(&fs, |projects| {
-                    let _ = out.send(AgentMessage::Projects {
-                        projects,
-                        checked: Vec::new(),
-                    });
+                .run(&fs, |projects, checked| {
+                    let _ = out.send(AgentMessage::Projects { projects, checked });
                 })
                 .await;
         }))

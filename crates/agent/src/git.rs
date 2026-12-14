@@ -12,7 +12,7 @@ use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
     process::{Output, Stdio},
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 use chrono::{DateTime, Utc};
@@ -505,6 +505,71 @@ impl<'a> Repo<'a> {
             .filter(|r| !r.is_empty())
             .map(|r| strip_credentials(&r))
     }
+}
+
+/// When the files holding a repository's state last changed: as long as they
+/// stay the same, so does what git says about its refs and config. Files
+/// edited in the working tree leave them as they are.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Marks {
+    /// `HEAD` and the index: the commit checked out, the staged changes.
+    head: [Stamp; 2],
+    /// Every folder of `refs/`, `packed-refs` and `reftable/`: git renames a
+    /// ref into its folder, or rewrites the file listing them.
+    pub refs: Vec<Stamp>,
+    /// `config`, which holds the remote's address and the upstreams.
+    pub config: Stamp,
+}
+
+/// When a file last changed, and its length; none when it is missing.
+type Stamp = Option<(SystemTime, u64)>;
+
+/// Most folders of `refs/` looked at, against a repository that would hold
+/// a huge tree of them: past it, git runs on every scan.
+const MAX_REF_FOLDERS: usize = 10_000;
+
+impl Marks {
+    /// The marks of the repository at `dir`. None when its `.git` is not a
+    /// folder (a worktree or a submodule keeps its state elsewhere).
+    pub fn read(dir: &Path) -> Option<Self> {
+        let git = dir.join(".git");
+        if !std::fs::metadata(&git).ok()?.is_dir() {
+            return None;
+        }
+        let mut refs = vec![
+            stamp(&git.join("packed-refs")),
+            stamp(&git.join("reftable")),
+        ];
+        // Links are not followed: a ref is never one.
+        let mut folders = vec![git.join("refs")];
+        while let Some(folder) = folders.pop() {
+            refs.push(stamp(&folder));
+            if refs.len() > MAX_REF_FOLDERS {
+                return None;
+            }
+            let Ok(entries) = std::fs::read_dir(&folder) else {
+                continue;
+            };
+            // In a set order, as `read_dir` has none.
+            let mut inside: Vec<PathBuf> = entries
+                .flatten()
+                .filter(|entry| entry.file_type().is_ok_and(|t| t.is_dir()))
+                .map(|entry| entry.path())
+                .collect();
+            inside.sort();
+            folders.extend(inside);
+        }
+        Some(Self {
+            head: [stamp(&git.join("HEAD")), stamp(&git.join("index"))],
+            refs,
+            config: stamp(&git.join("config")),
+        })
+    }
+}
+
+fn stamp(path: &Path) -> Stamp {
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.modified().ok()?, meta.len()))
 }
 
 /// Updates the remote branches and tags from `origin`.
@@ -1259,6 +1324,29 @@ mod tests {
         let bare = format!("abc{SEP}feat: x{SEP}Ada{SEP}2026-12-01T10:00:00Z{SEP}");
         assert_eq!(parse_decorated(&bare).unwrap().1, Vec::<&str>::new());
         assert!(parse_decorated("gpg: Signature made").is_none());
+    }
+
+    #[test]
+    fn marks_only_a_repository_folder() {
+        let repo = std::env::temp_dir().join(format!("hinoko-marks-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&repo).unwrap();
+        assert_eq!(Marks::read(&repo), None, "no .git");
+        // A worktree's `.git` is a file naming the folder its state is in.
+        std::fs::write(repo.join(".git"), "gitdir: /srv/app/.git/worktrees/x\n").unwrap();
+        assert_eq!(Marks::read(&repo), None);
+        std::fs::remove_file(repo.join(".git")).unwrap();
+        sh(&repo, &["init", "--quiet"]);
+        let marks = Marks::read(&repo).unwrap();
+        assert_eq!(
+            Marks::read(&repo).unwrap(),
+            marks,
+            "the same until git writes"
+        );
+        sh(&repo, &["commit", "--quiet", "--allow-empty", "-m", "one"]);
+        let committed = Marks::read(&repo).unwrap();
+        assert_ne!(committed.refs, marks.refs);
+        assert_eq!(committed.config, marks.config);
+        let _ = std::fs::remove_dir_all(&repo);
     }
 
     #[test]

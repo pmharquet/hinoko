@@ -1,18 +1,22 @@
 //! Answers the hub's requests and reports on the watched projects.
 
 use std::{
-    collections::HashMap,
-    path::Path,
-    sync::Mutex as SyncMutex,
+    collections::{HashMap, HashSet},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex as SyncMutex},
     time::{Duration, Instant},
 };
 
 use chrono::{DateTime, Utc};
+use futures_util::future::BoxFuture;
 use hinoko_protocol::{
     AgentError, AgentMessage, AgentReply, AgentRequest, FetchError, FetchFailure, FolderInfo,
     ProjectReport, ProjectTrack, RepoInfo, WatchedProject,
 };
-use tokio::sync::{Mutex, Notify, mpsc};
+use tokio::{
+    sync::{Mutex, Notify, mpsc},
+    task::{self, JoinSet},
+};
 use uuid::Uuid;
 
 use crate::{
@@ -23,11 +27,19 @@ use crate::{
 
 /// Interval between two scans of the watched projects.
 const SCAN_EVERY: Duration = Duration::from_secs(15);
+/// Longest a repository goes without `git status` while its `.git` stays the
+/// same: files edited in the working tree leave no trace there.
+const RECHECK_EVERY: Duration = Duration::from_secs(5 * 60);
+/// Interval between two reports to the hub of the projects checked unchanged,
+/// so it can date the last look (`checked_at`).
+const CHECKED_EVERY: Duration = Duration::from_secs(60);
 /// Interval between two fetches of a project from its remote.
 const FETCH_EVERY: Duration = Duration::from_secs(10 * 60);
 /// Longest interval between two fetches, reached by doubling `FETCH_EVERY`
 /// each time in a row the remote refuses access.
 const MAX_FETCH_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+/// Most periodic fetches running at once; the others wait for a later scan.
+const FETCHES_AT_ONCE: usize = 4;
 
 pub async fn answer(
     fs: &HostFs,
@@ -178,15 +190,65 @@ fn fetch_every(refused: u32) -> Duration {
         .min(MAX_FETCH_EVERY)
 }
 
-/// The projects the hub asked to watch, and a signal to scan them right away.
+/// Fetches the repository at a path from its remote: `git::fetch`, unless a
+/// test stands in for it.
+type Fetch = Arc<dyn Fn(HostFs, PathBuf) -> BoxFuture<'static, Result<(), Failure>> + Send + Sync>;
+
+/// A repository as the last scan read it with git.
+#[derive(Clone)]
+struct Scanned {
+    /// Its `.git` before git ran; none when it cannot be read, and then git
+    /// runs on every scan.
+    marks: Option<git::Marks>,
+    /// When `git status` ran.
+    at: Instant,
+    /// Read again whatever its marks say: it was fetched, or checked out.
+    stale: bool,
+    status: git::Status,
+    refs: git::HeadRefs,
+    remote_url: Option<String>,
+}
+
+/// What the scans of one connection to the hub know: what git said about
+/// each repository, and the reports the hub has.
 #[derive(Default)]
+struct Scans {
+    repos: HashMap<Uuid, Scanned>,
+    sent: HashMap<Uuid, ProjectReport>,
+    /// When the projects checked unchanged were last told to the hub.
+    told_checked: Option<Instant>,
+}
+
+/// The projects the hub asked to watch, and a signal to scan them right away.
 pub struct Watchlist {
     projects: Mutex<Vec<WatchedProject>>,
     changed: Notify,
     fetches: SyncMutex<HashMap<Uuid, FetchState>>,
+    /// Projects fetched or checked out since the last scan: read again with
+    /// git, and reported again.
+    touched: SyncMutex<HashSet<Uuid>>,
+    fetch: Fetch,
+}
+
+impl Default for Watchlist {
+    fn default() -> Self {
+        Self::with_fetch(Arc::new(|fs, dir| {
+            Box::pin(async move { git::fetch(&fs, &dir).await })
+        }))
+    }
 }
 
 impl Watchlist {
+    fn with_fetch(fetch: Fetch) -> Self {
+        Self {
+            projects: Mutex::default(),
+            changed: Notify::new(),
+            fetches: SyncMutex::default(),
+            touched: SyncMutex::default(),
+            fetch,
+        }
+    }
+
     /// Records the outcome of a fetch of `project`.
     fn fetched(&self, project: Uuid, error: Option<&Failure>) {
         let mut fetches = self.fetches.lock().expect("fetches lock poisoned");
@@ -208,6 +270,11 @@ impl Watchlist {
                 state.error = Some(error);
             }
         }
+        // Only a fetch changes the remote branches: the next scan reads them.
+        self.touched
+            .lock()
+            .expect("touched lock poisoned")
+            .insert(project);
     }
 
     /// Whether the periodic fetch of `project` is due. Asked by someone, a
@@ -225,6 +292,16 @@ impl Watchlist {
         })
     }
 
+    /// `repo` with what the last fetch of `project` said.
+    fn with_fetch_state(&self, project: Uuid, mut repo: RepoInfo) -> RepoInfo {
+        let fetches = self.fetches.lock().expect("fetches lock poisoned");
+        if let Some(state) = fetches.get(&project) {
+            repo.fetched_at = state.at;
+            repo.fetch_error.clone_from(&state.error);
+        }
+        repo
+    }
+
     /// The repository, with what the last fetch said.
     async fn inspect(
         &self,
@@ -233,13 +310,8 @@ impl Watchlist {
         dir: &Path,
         track: &ProjectTrack,
     ) -> Option<RepoInfo> {
-        let mut repo = git::inspect(fs, dir, track).await?;
-        let fetches = self.fetches.lock().expect("fetches lock poisoned");
-        if let Some(state) = fetches.get(&project) {
-            repo.fetched_at = state.at;
-            repo.fetch_error.clone_from(&state.error);
-        }
-        Some(repo)
+        let repo = git::inspect(fs, dir, track).await?;
+        Some(self.with_fetch_state(project, repo))
     }
 
     pub async fn replace(&self, projects: Vec<WatchedProject>) {
@@ -247,65 +319,268 @@ impl Watchlist {
         self.changed.notify_one();
     }
 
-    /// Scans the watched projects every `SCAN_EVERY`, and as soon as the list
-    /// changes; hands each round's reports to `send`.
-    pub async fn run(&self, fs: &HostFs, send: impl Fn(Vec<ProjectReport>)) {
+    /// Scans the watched projects every `SCAN_EVERY`, as soon as the list
+    /// changes, and after each periodic fetch, which runs on its own. Hands
+    /// `send` the reports that changed since they were last sent (all of
+    /// them after the list changes), and every `CHECKED_EVERY` the projects
+    /// checked unchanged.
+    pub async fn run(&self, fs: &HostFs, send: impl Fn(Vec<ProjectReport>, Vec<Uuid>)) {
+        let mut scans = Scans::default();
+        let mut fetches: JoinSet<Result<(), Failure>> = JoinSet::new();
+        let mut fetching: HashMap<task::Id, Uuid> = HashMap::new();
         loop {
             tokio::select! {
                 () = tokio::time::sleep(SCAN_EVERY) => {}
-                () = self.changed.notified() => {}
+                // A new list, maybe with new tracks: everything is read and sent again.
+                () = self.changed.notified() => scans = Scans::default(),
+                Some(done) = fetches.join_next_with_id() => {
+                    match done {
+                        Ok((task, result)) => {
+                            if let Some(project) = fetching.remove(&task) {
+                                self.fetched(project, result.as_ref().err());
+                            }
+                        }
+                        // Cut short: tried again when due.
+                        Err(err) => {
+                            fetching.remove(&err.id());
+                        }
+                    }
+                }
             }
             let projects = self.projects.lock().await.clone();
             if projects.is_empty() {
                 continue;
             }
-            let mut reports = Vec::with_capacity(projects.len());
             for project in &projects {
-                reports.push(self.report(fs, project).await);
+                if fetching.len() >= FETCHES_AT_ONCE {
+                    break;
+                }
+                if fetching.values().any(|id| *id == project.id) || !self.fetch_due(project.id) {
+                    continue;
+                }
+                // A plain folder, or a missing one, is never fetched.
+                let Ok(dir) = fs.resolve(&project.path) else {
+                    continue;
+                };
+                if !is_repo(&dir) {
+                    continue;
+                }
+                let fetch = (self.fetch)(fs.clone(), dir);
+                fetching.insert(fetches.spawn(fetch).id(), project.id);
             }
-            send(reports);
+            let (changed, checked) = self.scan(fs, &projects, &mut scans, Instant::now()).await;
+            if !changed.is_empty() || !checked.is_empty() {
+                send(changed, checked);
+            }
         }
     }
 
-    /// What is at the project's path now: its repository, fetched first when
-    /// due, or else the plain folder; neither when nothing is there.
-    async fn report(&self, fs: &HostFs, project: &WatchedProject) -> ProjectReport {
+    /// One scan of `projects`: the reports that changed since they were last
+    /// sent, and when due, the projects checked unchanged.
+    async fn scan(
+        &self,
+        fs: &HostFs,
+        projects: &[WatchedProject],
+        scans: &mut Scans,
+        now: Instant,
+    ) -> (Vec<ProjectReport>, Vec<Uuid>) {
+        let touched = std::mem::take(&mut *self.touched.lock().expect("touched lock poisoned"));
+        for project in touched {
+            if let Some(scanned) = scans.repos.get_mut(&project) {
+                scanned.stale = true;
+            }
+            scans.sent.remove(&project);
+        }
+        let watched: HashSet<Uuid> = projects.iter().map(|p| p.id).collect();
+        scans.repos.retain(|id, _| watched.contains(id));
+        scans.sent.retain(|id, _| watched.contains(id));
+
+        let mut changed = Vec::new();
+        let mut checked = Vec::new();
+        for project in projects {
+            let report = self.report(fs, project, &mut scans.repos, now).await;
+            if scans.sent.get(&project.id) == Some(&report) {
+                checked.push(project.id);
+            } else {
+                scans.sent.insert(project.id, report.clone());
+                changed.push(report);
+            }
+        }
+        let tell = scans
+            .told_checked
+            .is_none_or(|at| now.saturating_duration_since(at) >= CHECKED_EVERY);
+        if tell {
+            scans.told_checked = Some(now);
+        } else {
+            checked.clear();
+        }
+        (changed, checked)
+    }
+
+    /// What is at the project's path now: its repository, or else the plain
+    /// folder; neither when nothing is there. git runs only when the
+    /// repository changed since `repos` last read it.
+    async fn report(
+        &self,
+        fs: &HostFs,
+        project: &WatchedProject,
+        repos: &mut HashMap<Uuid, Scanned>,
+        now: Instant,
+    ) -> ProjectReport {
         let mut report = ProjectReport {
             id: project.id,
             repo: None,
             folder: None,
         };
+        let last = repos.remove(&project.id);
         let Ok(dir) = fs.resolve(&project.path) else {
             return report;
         };
-        // A plain folder, or a missing one, is never fetched.
         if !is_repo(&dir) {
             report.folder = plain_folder(&dir);
             return report;
         }
-        if self.fetch_due(project.id) {
-            let result = git::fetch(fs, &dir).await;
-            self.fetched(project.id, result.as_ref().err());
-        }
-        report.repo = self.inspect(fs, project.id, &dir, &project.track).await;
+        let Some(scanned) = read_repo(fs, &dir, &project.track, last, now).await else {
+            return report;
+        };
+        let repo = git::repo_info(
+            &scanned.status,
+            &scanned.refs,
+            scanned.remote_url.clone(),
+            &dir,
+        );
+        report.repo = Some(self.with_fetch_state(project.id, repo));
+        repos.insert(project.id, scanned);
         report
     }
 }
 
+/// The repository at `dir`, as git reads it now; `last` when its `.git`
+/// stayed the same since. git runs only for what may have changed: `git
+/// status`, then the refs when the commit, the branch or the refs changed,
+/// and the remote's address when the config did. None when git cannot read
+/// the repository.
+async fn read_repo(
+    fs: &HostFs,
+    dir: &Path,
+    track: &ProjectTrack,
+    last: Option<Scanned>,
+    now: Instant,
+) -> Option<Scanned> {
+    // Read before git runs: a change made meanwhile shows at the next scan.
+    let marks = git::Marks::read(dir);
+    let fresh = |last: &Scanned| {
+        !last.stale
+            && last.marks.is_some()
+            && last.marks == marks
+            && now.saturating_duration_since(last.at) < RECHECK_EVERY
+    };
+    if last.as_ref().is_some_and(fresh) {
+        return last;
+    }
+    // What the marks say stayed the same; without them, nothing did.
+    let (same_refs, same_config) = match (&last, &marks) {
+        (
+            Some(Scanned {
+                marks: Some(was),
+                stale,
+                ..
+            }),
+            Some(is),
+        ) => (!stale && was.refs == is.refs, was.config == is.config),
+        _ => (false, false),
+    };
+    let repo = git::Repo::open(fs, dir)?;
+    let status = repo.status().await?;
+    let refs = match &last {
+        // Same refs, same commit and branch, still with or without an upstream.
+        Some(last)
+            if same_refs
+                && last.status.oid == status.oid
+                && last.status.branch == status.branch
+                && last.status.behind.is_some() == status.behind.is_some() =>
+        {
+            last.refs.clone()
+        }
+        _ => repo.refs(&status, track).await,
+    };
+    let remote_url = match last {
+        Some(last) if same_config => last.remote_url,
+        _ => repo.remote_url().await,
+    };
+    Some(Scanned {
+        marks,
+        at: now,
+        stale: false,
+        status,
+        refs,
+        remote_url,
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use tokio::sync::Semaphore;
 
     use super::*;
 
     fn git_init(dir: &Path) {
+        sh(dir, &["init", "--quiet"]);
+    }
+
+    /// Runs git in `dir` for a test, with a fixed identity.
+    fn sh(dir: &Path, args: &[&str]) {
         let output = std::process::Command::new("git")
             .arg("-C")
             .arg(dir)
-            .args(["init", "--quiet"])
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "init.defaultBranch=main",
+            ])
+            .args(args)
             .output()
             .expect("git runs");
-        assert!(output.status.success(), "git init failed");
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    /// A fresh folder for a test.
+    fn temp_root(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("hinoko-{name}-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    /// A fetch that never reaches a remote: it waits for `gate` to let it
+    /// through, as long as a slow remote would.
+    fn held_fetch(gate: &Arc<Semaphore>) -> Fetch {
+        let gate = gate.clone();
+        Arc::new(move |_, _| {
+            let gate = gate.clone();
+            Box::pin(async move {
+                gate.acquire().await.expect("gate open").forget();
+                Ok(())
+            })
+        })
+    }
+
+    /// The report of a lone scan, without what earlier scans read.
+    async fn scan_once(
+        watchlist: &Watchlist,
+        fs: &HostFs,
+        project: &WatchedProject,
+    ) -> ProjectReport {
+        let mut repos = HashMap::new();
+        watchlist
+            .report(fs, project, &mut repos, Instant::now())
+            .await
     }
 
     #[tokio::test]
@@ -326,7 +601,7 @@ mod tests {
             stack: Some("Docker".into()),
         });
 
-        let report = watchlist.report(&fs, &project).await;
+        let report = scan_once(&watchlist, &fs, &project).await;
         assert_eq!((report.repo, &report.folder), (None, &docker));
         let reply = inspect_folder(&fs, &site, "/srv/site").await.unwrap();
         assert!(
@@ -336,7 +611,7 @@ mod tests {
 
         // It gains `.git`: a repository from the next scan on.
         git_init(&site);
-        let report = watchlist.report(&fs, &project).await;
+        let report = scan_once(&watchlist, &fs, &project).await;
         assert_eq!(report.folder, None);
         assert_eq!(report.repo.unwrap().stack.as_deref(), Some("Docker"));
         let reply = inspect_folder(&fs, &site, "/srv/site").await.unwrap();
@@ -353,10 +628,10 @@ mod tests {
 
         // It loses it: a plain folder again; then gone.
         std::fs::remove_dir_all(site.join(".git")).unwrap();
-        let report = watchlist.report(&fs, &project).await;
+        let report = scan_once(&watchlist, &fs, &project).await;
         assert_eq!((report.repo, report.folder), (None, docker));
         std::fs::remove_dir_all(&site).unwrap();
-        let report = watchlist.report(&fs, &project).await;
+        let report = scan_once(&watchlist, &fs, &project).await;
         assert_eq!((report.repo, report.folder), (None, None));
         let missing = inspect_folder(&fs, &site, "/srv/site").await.unwrap_err();
         assert_eq!(missing.code, AgentError::NotFound);
@@ -399,5 +674,214 @@ mod tests {
         watchlist.fetched(project, Some(&refused));
         watchlist.fetched(project, None);
         assert!(due_after(10));
+    }
+
+    /// git processes started on this thread since the last call.
+    fn runs() -> usize {
+        git::RUNS.with(|runs| runs.replace(0))
+    }
+
+    /// The scan of `projects` at `secs` seconds after `start`: the reports
+    /// sent, the projects told checked, and the git processes it ran.
+    async fn scan_at(
+        watchlist: &Watchlist,
+        fs: &HostFs,
+        projects: &[WatchedProject],
+        scans: &mut Scans,
+        at: Instant,
+    ) -> (Vec<ProjectReport>, Vec<Uuid>, usize) {
+        runs();
+        let (changed, checked) = watchlist.scan(fs, projects, scans, at).await;
+        (changed, checked, runs())
+    }
+
+    #[tokio::test]
+    async fn runs_git_only_for_what_changed() {
+        let root = temp_root("scans");
+        let (origin, work) = (root.join("origin"), root.join("srv").join("app"));
+        std::fs::create_dir_all(&origin).unwrap();
+        std::fs::create_dir_all(root.join("srv")).unwrap();
+        sh(&origin, &["init", "--quiet"]);
+        sh(
+            &origin,
+            &["commit", "--quiet", "--allow-empty", "-m", "one"],
+        );
+        let (origin_url, work_path) = (origin.to_str().unwrap(), work.to_str().unwrap());
+        sh(&root, &["clone", "--quiet", origin_url, work_path]);
+        std::fs::write(work.join("app.txt"), "one\n").unwrap();
+        sh(&work, &["add", "app.txt"]);
+        sh(&work, &["commit", "--quiet", "-m", "two"]);
+
+        let fs = HostFs::new(root.clone());
+        let watchlist = Watchlist::with_fetch(held_fetch(&Arc::new(Semaphore::new(0))));
+        let project = WatchedProject {
+            id: Uuid::new_v4(),
+            path: "/srv/app".into(),
+            track: ProjectTrack::Branch,
+        };
+        let projects = [project.clone()];
+        let mut scans = Scans::default();
+        let start = Instant::now();
+        let at = |secs: u64| start + Duration::from_secs(secs);
+        let repo = |changed: Vec<ProjectReport>| {
+            assert_eq!(changed.len(), 1, "{changed:?}");
+            changed[0].repo.clone().expect("a repository")
+        };
+
+        // First scan: `status`, `log` and the remote's address.
+        let (changed, checked, ran) = scan_at(&watchlist, &fs, &projects, &mut scans, at(0)).await;
+        assert_eq!((ran, checked.len()), (3, 0));
+        let first = repo(changed);
+        assert_eq!(first.branch.as_deref(), Some("main"));
+        assert_eq!(first.head.as_ref().unwrap().summary, "two");
+        assert_eq!((first.behind, first.dirty), (Some(0), false));
+        assert!(first.remote_url.is_some());
+
+        // Nothing changed: no git, nothing sent.
+        let (changed, checked, ran) = scan_at(&watchlist, &fs, &projects, &mut scans, at(15)).await;
+        assert_eq!((changed.len(), checked.len(), ran), (0, 0, 0));
+
+        // A file edited in the working tree leaves `.git` as it was: seen at
+        // the next `git status`, at most `RECHECK_EVERY` later.
+        std::fs::write(work.join("app.txt"), "two\n").unwrap();
+        let (changed, _, ran) = scan_at(&watchlist, &fs, &projects, &mut scans, at(30)).await;
+        assert_eq!((changed.len(), ran), (0, 0));
+        let later = RECHECK_EVERY.as_secs();
+        let (changed, _, ran) = scan_at(&watchlist, &fs, &projects, &mut scans, at(later)).await;
+        assert_eq!(ran, 1, "only git status");
+        assert!(repo(changed).dirty);
+
+        // Staged: the index changed, the report did not.
+        sh(&work, &["add", "app.txt"]);
+        let (changed, _, ran) =
+            scan_at(&watchlist, &fs, &projects, &mut scans, at(later + 1)).await;
+        assert_eq!((changed.len(), ran), (0, 1));
+
+        // A commit: `status` and `log`.
+        sh(&work, &["commit", "--quiet", "-m", "three"]);
+        let (changed, _, ran) =
+            scan_at(&watchlist, &fs, &projects, &mut scans, at(later + 2)).await;
+        assert_eq!(ran, 2);
+        let committed = repo(changed);
+        assert_eq!(committed.head.unwrap().summary, "three");
+        assert!(!committed.dirty);
+
+        // Another remote: `status` and `config`.
+        let elsewhere = root.join("elsewhere");
+        sh(
+            &work,
+            &["remote", "set-url", "origin", elsewhere.to_str().unwrap()],
+        );
+        let (changed, _, ran) =
+            scan_at(&watchlist, &fs, &projects, &mut scans, at(later + 3)).await;
+        assert_eq!(ran, 2);
+        assert_ne!(repo(changed).remote_url, first.remote_url);
+        sh(&work, &["remote", "set-url", "origin", origin_url]);
+        scan_at(&watchlist, &fs, &projects, &mut scans, at(later + 4)).await;
+
+        // A release tagged: `status` and `log`.
+        sh(&work, &["tag", "v1.0.0"]);
+        let (changed, _, ran) =
+            scan_at(&watchlist, &fs, &projects, &mut scans, at(later + 5)).await;
+        assert_eq!(ran, 2);
+        assert_eq!(repo(changed).tag.as_deref(), Some("v1.0.0"));
+
+        // Unchanged for a while: told checked, without git.
+        let told = later + CHECKED_EVERY.as_secs();
+        let (changed, checked, ran) =
+            scan_at(&watchlist, &fs, &projects, &mut scans, at(told)).await;
+        assert_eq!((changed.len(), checked, ran), (0, vec![project.id], 0));
+        let (_, checked, _) = scan_at(&watchlist, &fs, &projects, &mut scans, at(told + 1)).await;
+        assert!(checked.is_empty(), "not before `CHECKED_EVERY` again");
+
+        // Fetched: read again and reported, with when.
+        watchlist.fetched(project.id, None);
+        let (changed, _, ran) = scan_at(&watchlist, &fs, &projects, &mut scans, at(told + 2)).await;
+        assert_eq!(ran, 2);
+        assert!(repo(changed).fetched_at.is_some());
+
+        // A branch without an upstream: behind `origin/<branch>`, counted
+        // with one more process (and its config changed).
+        sh(
+            &origin,
+            &["commit", "--quiet", "--allow-empty", "-m", "upstream"],
+        );
+        sh(&work, &["fetch", "--quiet", "origin"]);
+        sh(&work, &["branch", "--unset-upstream"]);
+        let (changed, _, ran) = scan_at(&watchlist, &fs, &projects, &mut scans, at(told + 3)).await;
+        assert_eq!(ran, 4);
+        assert_eq!(repo(changed).behind, Some(1));
+        let (changed, _, ran) = scan_at(&watchlist, &fs, &projects, &mut scans, at(told + 4)).await;
+        assert_eq!((changed.len(), ran), (0, 0));
+
+        // Gone: reported as missing, and forgotten.
+        std::fs::remove_dir_all(&work).unwrap();
+        let (changed, _, ran) = scan_at(&watchlist, &fs, &projects, &mut scans, at(told + 5)).await;
+        assert_eq!((changed[0].repo.as_ref(), ran), (None, 0));
+        assert!(scans.repos.is_empty());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn a_slow_fetch_holds_back_no_report() {
+        let root = temp_root("slow-fetch");
+        let mut projects = Vec::new();
+        for name in ["a", "b"] {
+            let dir = root.join("srv").join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            git_init(&dir);
+            projects.push(WatchedProject {
+                id: Uuid::new_v4(),
+                path: format!("/srv/{name}"),
+                track: ProjectTrack::Branch,
+            });
+        }
+        let fs = HostFs::new(root.clone());
+        let gate = Arc::new(Semaphore::new(0));
+        let watchlist = Arc::new(Watchlist::with_fetch(held_fetch(&gate)));
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let scanner = {
+            let (watchlist, fs) = (watchlist.clone(), fs.clone());
+            tokio::spawn(async move {
+                watchlist
+                    .run(&fs, |changed, _| {
+                        let _ = tx.send(changed);
+                    })
+                    .await;
+            })
+        };
+        watchlist.replace(projects.clone()).await;
+        let ids = |reports: &[ProjectReport]| {
+            let mut ids: Vec<Uuid> = reports.iter().map(|r| r.id).collect();
+            ids.sort();
+            ids
+        };
+        let mut all: Vec<Uuid> = projects.iter().map(|p| p.id).collect();
+        all.sort();
+
+        // Both fetches hang: both projects are reported all the same.
+        let first = tokio::time::timeout(Duration::from_secs(30), rx.recv())
+            .await
+            .expect("reported while the fetches run")
+            .unwrap();
+        assert_eq!(ids(&first), all);
+        assert!(
+            first
+                .iter()
+                .all(|r| r.repo.as_ref().unwrap().fetched_at.is_none())
+        );
+
+        // One ends: its project is reported again at once, not at the next scan.
+        gate.add_permits(1);
+        let next = tokio::time::timeout(SCAN_EVERY / 2, rx.recv())
+            .await
+            .expect("reported once fetched")
+            .unwrap();
+        assert_eq!(next.len(), 1, "{next:?}");
+        assert!(next[0].repo.as_ref().unwrap().fetched_at.is_some());
+
+        scanner.abort();
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
