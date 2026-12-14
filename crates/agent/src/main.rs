@@ -225,8 +225,9 @@ async fn run(
     let _security = {
         let (fs, docker, out) = (config.fs.clone(), config.docker.clone(), out.clone());
         let own = config.compose_project.clone();
+        let next_to_hub = config.local_key.is_some();
         AbortOnDrop(tokio::spawn(async move {
-            report_security(&fs, &docker, own.as_deref(), &out).await;
+            report_security(&fs, &docker, own.as_deref(), next_to_hub, &out).await;
         }))
     };
 
@@ -273,10 +274,12 @@ async fn run(
                         let (docker, logs) = (config.docker.clone(), logs.clone());
                         let watch = config.containers.clone();
                         let own = config.compose_project.clone();
+                        let next_to_hub = config.local_key.is_some();
                         tokio::spawn(async move {
                             let reply = match request {
                                 AgentRequest::Security => AgentReply::Security {
-                                    report: security::report(&fs, &docker, own.as_deref()).await,
+                                    report: security::report(&fs, &docker, own.as_deref(), next_to_hub)
+                                        .await,
                                 },
                                 AgentRequest::Containers => containers::list(&docker, &watch).await,
                                 AgentRequest::Container { container, action } => {
@@ -335,13 +338,14 @@ async fn report_security(
     fs: &HostFs,
     docker: &Docker,
     own_compose: Option<&str>,
+    next_to_hub: bool,
     out: &mpsc::UnboundedSender<AgentMessage>,
 ) {
     let mut tick = tokio::time::interval(security::CHECK_EVERY);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tick.tick().await;
-        let report = security::report(fs, docker, own_compose).await;
+        let report = security::report(fs, docker, own_compose, next_to_hub).await;
         if out.send(AgentMessage::Security(report)).is_err() {
             return;
         }

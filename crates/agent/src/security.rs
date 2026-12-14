@@ -65,17 +65,25 @@ fn not_checked(id: Id, finding: Finding) -> SecurityCheck {
 }
 
 /// Checks the server now. `own_compose` is the Compose project of hinoko's
-/// own containers on this server, whose UDP port is its VPN tunnel's.
-pub async fn report(fs: &HostFs, docker: &Docker, own_compose: Option<&str>) -> SecurityReport {
+/// own containers on this server, whose `hub` service publishes the hub's
+/// port and its VPN tunnel's. `next_to_hub`: the agent runs next to the hub
+/// (it shares a local key with it).
+pub async fn report(
+    fs: &HostFs,
+    docker: &Docker,
+    own_compose: Option<&str>,
+    next_to_hub: bool,
+) -> SecurityReport {
     let root = fs.root().to_path_buf();
     let checked_at = Utc::now();
+    let containers = docker.list().await.ok();
+    let hub = hub_port(containers.as_deref(), own_compose, next_to_hub);
     if host::sees_own_container(&root) {
-        return SecurityReport {
-            checked_at,
-            checks: AGENT_CHECKS
-                .map(|id| not_checked(id, Finding::NoHostAccess))
-                .to_vec(),
-        };
+        let mut checks = AGENT_CHECKS
+            .map(|id| not_checked(id, Finding::NoHostAccess))
+            .to_vec();
+        checks.extend(hub);
+        return SecurityReport { checked_at, checks };
     }
     let files = {
         let root = root.clone();
@@ -98,14 +106,13 @@ pub async fn report(fs: &HostFs, docker: &Docker, own_compose: Option<&str>) -> 
             .ok()
             .flatten()
     };
-    let containers = docker.list().await.ok();
     checks.push(exposed_ports(
         facts.as_ref(),
         containers.as_deref(),
         own_compose,
     ));
     checks.extend(updates(&root, &files, debian).await);
-    checks.extend(hub_port(containers.as_deref(), own_compose));
+    checks.extend(hub);
     SecurityReport { checked_at, checks }
 }
 
@@ -645,23 +652,26 @@ fn exposed_ports(
 
 /// The ports of hinoko's hub, when it runs on this server: the `hub` service
 /// of the agent's own Compose project. Its TCP port belongs on loopback, a
-/// reverse proxy or the tunnel in front. None on another server, or when
-/// Docker cannot tell.
+/// reverse proxy or the tunnel in front. Not checked when Docker cannot be
+/// read or the hub is not running at that moment; none on another server.
 fn hub_port(
     containers: Option<&[ContainerInfo]>,
     own_compose: Option<&str>,
+    next_to_hub: bool,
 ) -> Option<SecurityCheck> {
-    let own = own_compose?;
-    let hubs: Vec<&ContainerInfo> = containers?
+    let ours: Vec<&ContainerInfo> = containers
+        .unwrap_or_default()
         .iter()
-        .filter(|c| {
-            c.state == ContainerState::Running
-                && c.compose_project.as_deref() == Some(own)
-                && c.compose_service.as_deref() == Some("hub")
-        })
+        .filter(|c| is_own_hub(c, own_compose))
+        .collect();
+    let hubs: Vec<&ContainerInfo> = ours
+        .iter()
+        .copied()
+        .filter(|c| c.state == ContainerState::Running)
         .collect();
     if hubs.is_empty() {
-        return None;
+        let here = next_to_hub || !ours.is_empty();
+        return here.then(|| not_checked(Id::HubPort, Finding::CannotRun));
     }
     let mut public: Vec<ExposedPort> = hubs
         .iter()
@@ -694,6 +704,12 @@ fn hub_port(
     let mut check = failed(Id::HubPort, Finding::HubPortPublic);
     check.ports = public;
     Some(check)
+}
+
+/// The `hub` service of hinoko's own Compose project.
+fn is_own_hub(container: &ContainerInfo, own_compose: Option<&str>) -> bool {
+    own_compose.is_some_and(|own| container.compose_project.as_deref() == Some(own))
+        && container.compose_service.as_deref() == Some("hub")
 }
 
 /// SSH, HTTP and HTTPS (with HTTP/3), and the ports hinoko's own containers
@@ -1308,7 +1324,7 @@ mod tests {
         };
         let mut public = hub("0.0.0.0");
         public.compose_service = Some("hub".into());
-        let check = hub_port(Some(&[public.clone()]), Some("hinoko")).unwrap();
+        let check = hub_port(Some(&[public.clone()]), Some("hinoko"), true).unwrap();
         assert_eq!(
             status(&check),
             (Id::HubPort, SecurityStatus::Failed, Finding::HubPortPublic)
@@ -1323,13 +1339,31 @@ mod tests {
         let mut private = hub("127.0.0.1");
         private.compose_service = Some("hub".into());
         assert_eq!(
-            hub_port(Some(&[private]), Some("hinoko")).unwrap().finding,
+            hub_port(Some(&[private]), Some("hinoko"), false)
+                .unwrap()
+                .finding,
             Finding::HubPortPrivate
         );
-        // Another server, or Docker out of reach: nothing to tell.
-        assert!(hub_port(Some(&[public.clone()]), Some("other")).is_none());
-        assert!(hub_port(Some(&[public]), None).is_none());
-        assert!(hub_port(None, Some("hinoko")).is_none());
+        // Another server: nothing to tell.
+        assert!(hub_port(Some(&[public.clone()]), Some("other"), false).is_none());
+        assert!(hub_port(Some(&[public.clone()]), None, false).is_none());
+        assert!(hub_port(None, Some("hinoko"), false).is_none());
+        // The hub's server, while Docker is out of reach or the hub restarts:
+        // not checked, which keeps an alert open.
+        let unknown = (Id::HubPort, SecurityStatus::NotChecked, Finding::CannotRun);
+        assert_eq!(
+            status(&hub_port(None, Some("hinoko"), true).unwrap()),
+            unknown
+        );
+        assert_eq!(status(&hub_port(Some(&[]), None, true).unwrap()), unknown);
+        let restarting = ContainerInfo {
+            state: ContainerState::Restarting,
+            ..public
+        };
+        assert_eq!(
+            status(&hub_port(Some(&[restarting]), Some("hinoko"), false).unwrap()),
+            unknown
+        );
     }
 
     #[test]
