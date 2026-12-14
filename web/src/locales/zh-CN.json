@@ -751,6 +751,26 @@
     "noOomKills": "过去 7 天内没有进程因内存不足被终止。",
     "unknownProcess": "未知进程"
   },
+  "usage": {
+    "title": "按项目的使用情况",
+    "hint": "各项目的容器所使用的量。系统是服务器在容器之外使用的量。",
+    "projectHint": "此项目每个容器所使用的量。",
+    "other": "其他容器",
+    "system": "系统",
+    "free": "空闲",
+    "group": "项目",
+    "diskIo": "磁盘 I/O",
+    "memoryNow": "按项目的内存",
+    "diskNow": "按项目的磁盘",
+    "empty": "尚未测量到使用情况。最新版 Agent 每分钟发送一次。",
+    "noCurrent": "最近没有测量数据。请检查服务器是否在线，Agent 是否为最新版本。",
+    "noDisk": "尚未测量。Agent 每小时测量一次。",
+    "noContainers": "此时间段内此项目没有容器运行。",
+    "ioDetail": "读取 {{read}} · 写入 {{write}}",
+    "diskDetail": "文件夹 {{folder}} · 镜像 {{images}} · 卷 {{volumes}}",
+    "notMeasured": "未测量",
+    "sharedNetwork_other": "{{containers}} 没有独立的网络。其流量不单独统计。"
+  },
   "addProject": {
     "title": "添加项目",
     "mode": "添加方式",
