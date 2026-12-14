@@ -927,12 +927,12 @@ pub fn validate_username(username: &str) -> Result<&str, ApiError> {
 }
 
 /// The address in lowercase, if it looks like one: a local part and a domain
-/// around a single `@`, no whitespace, 254 characters at most. hinoko cannot
+/// around a single `@`, no whitespace or control character, 254 characters at most. hinoko cannot
 /// check more, since it sends no email.
 pub fn validate_email(email: &str) -> Result<String, ApiError> {
     let email = email.trim().to_lowercase();
     let valid = email.len() <= 254
-        && !email.contains(char::is_whitespace)
+        && !email.contains(|c: char| c.is_whitespace() || c.is_control())
         && email.split_once('@').is_some_and(|(local, domain)| {
             !local.is_empty() && !domain.is_empty() && !domain.contains('@')
         });
@@ -1126,6 +1126,24 @@ mod tests {
             headers.insert(*name, HeaderValue::from_str(value).unwrap());
         }
         headers
+    }
+
+    #[test]
+    fn email_is_lowercased_and_free_of_control_characters() {
+        assert_eq!(
+            validate_email(" Bob@Example.COM ").unwrap(),
+            "bob@example.com"
+        );
+        for bad in [
+            "a\u{7}b@c.d",
+            "a\u{0}b@c.d",
+            "a b@c.d",
+            "a@@c.d",
+            "@c.d",
+            "a@",
+        ] {
+            assert!(validate_email(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]
