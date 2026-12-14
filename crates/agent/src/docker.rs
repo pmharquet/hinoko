@@ -17,7 +17,8 @@ use chrono::{DateTime, Utc};
 use futures_util::{StreamExt, stream};
 use hinoko_protocol::{
     AgentError, ContainerAction, ContainerHealth, ContainerInfo, ContainerPort, ContainerState,
-    LogLine, LogSource, MAX_LOG_TAIL, PrunedImages, is_container_name,
+    DockerDiskShare, DockerDiskUsage, LogLine, LogSource, MAX_LOG_TAIL, PrunedImages,
+    is_container_name,
 };
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::{Method, Request, Response, StatusCode, body::Incoming};
@@ -34,6 +35,8 @@ const ANSWER_TIMEOUT: Duration = Duration::from_secs(20);
 pub const ACTION_TIMEOUT: Duration = Duration::from_secs(180);
 /// Longest wait for Docker to prune unused images: it deletes them one by one.
 pub const PRUNE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+/// Longest wait for Docker's disk use: it measures every volume.
+const DISK_USAGE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 /// Largest answer read whole, in bytes.
 const MAX_ANSWER: usize = 16 << 20;
 /// Containers inspected at once while listing.
@@ -325,6 +328,15 @@ impl Docker {
         let path = format!("/images/prune?filters={}", escape(UNUSED_IMAGES));
         let (_, body) = self.call(Method::POST, &path, PRUNE_TIMEOUT).await?;
         pruned(&body)
+    }
+
+    /// What Docker's images, containers, volumes and build cache take on
+    /// disk, like `docker system df`.
+    pub async fn disk_usage(&self) -> Result<DockerDiskUsage, Failure> {
+        let (_, body) = self
+            .call(Method::GET, "/system/df", DISK_USAGE_TIMEOUT)
+            .await?;
+        disk_usage(&body)
     }
 
     /// Creates a process to run in a running container (`POST
@@ -642,6 +654,9 @@ pub struct Actor {
     /// The container's id, for a container's event.
     #[serde(rename = "ID")]
     pub id: String,
+    /// The container's `name`, `image`… for a container's event.
+    #[serde(rename = "Attributes", default)]
+    pub attributes: HashMap<String, String>,
 }
 
 /// Turns the bytes Docker sends while following its events into events: one
@@ -718,6 +733,155 @@ fn pruned(body: &[u8]) -> Result<PrunedImages, Failure> {
             space: p.space_reclaimed,
         })
         .map_err(|err| Failure::new(AgentError::Docker, format!("unexpected answer: {err}")))
+}
+
+/// Docker's disk use from its answer to `/system/df`: the totals it works
+/// out since Engine 29 (API 1.52), else worked out from its lists as
+/// `docker system df` does.
+fn disk_usage(body: &[u8]) -> Result<DockerDiskUsage, Failure> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Totals {
+        #[serde(default)]
+        total_count: u32,
+        #[serde(default)]
+        total_size: i64,
+        #[serde(default)]
+        reclaimable: i64,
+    }
+    #[derive(Deserialize, Default)]
+    #[serde(rename_all = "PascalCase", default)]
+    struct Image {
+        size: i64,
+        shared_size: i64,
+        containers: i64,
+    }
+    #[derive(Deserialize, Default)]
+    #[serde(rename_all = "PascalCase", default)]
+    struct Container {
+        size_rw: i64,
+        state: String,
+    }
+    #[derive(Deserialize, Default)]
+    #[serde(rename_all = "PascalCase", default)]
+    struct Volume {
+        usage_data: Option<VolumeUsage>,
+    }
+    #[derive(Deserialize, Default)]
+    #[serde(rename_all = "PascalCase", default)]
+    struct VolumeUsage {
+        size: i64,
+        ref_count: i64,
+    }
+    #[derive(Deserialize, Default)]
+    #[serde(rename_all = "PascalCase", default)]
+    struct Cache {
+        size: i64,
+        in_use: bool,
+        shared: bool,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Df {
+        image_usage: Option<Totals>,
+        container_usage: Option<Totals>,
+        volume_usage: Option<Totals>,
+        build_cache_usage: Option<Totals>,
+        #[serde(default)]
+        layers_size: i64,
+        #[serde(default, deserialize_with = "null_as_empty")]
+        images: Vec<Image>,
+        #[serde(default, deserialize_with = "null_as_empty")]
+        containers: Vec<Container>,
+        #[serde(default, deserialize_with = "null_as_empty")]
+        volumes: Vec<Volume>,
+        #[serde(default, deserialize_with = "null_as_empty")]
+        build_cache: Vec<Cache>,
+    }
+    fn null_as_empty<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+        T: Deserialize<'de>,
+    {
+        Ok(Option::<Vec<T>>::deserialize(deserializer)?.unwrap_or_default())
+    }
+    /// Docker says -1 for a size it did not measure.
+    fn bytes(size: i64) -> u64 {
+        u64::try_from(size).unwrap_or_default()
+    }
+    fn share(totals: &Totals) -> DockerDiskShare {
+        DockerDiskShare {
+            count: totals.total_count,
+            size: bytes(totals.total_size),
+            reclaimable: bytes(totals.reclaimable),
+        }
+    }
+    fn count<T>(items: &[T]) -> u32 {
+        u32::try_from(items.len()).unwrap_or(u32::MAX)
+    }
+
+    let df: Df = serde_json::from_slice(body)
+        .map_err(|err| Failure::new(AgentError::Docker, format!("unexpected answer: {err}")))?;
+    let images = df.image_usage.as_ref().map_or_else(
+        || {
+            let used: u64 = df
+                .images
+                .iter()
+                .filter(|i| i.containers > 0 && i.size >= 0 && i.shared_size >= 0)
+                .map(|i| bytes(i.size - i.shared_size))
+                .sum();
+            DockerDiskShare {
+                count: count(&df.images),
+                size: bytes(df.layers_size),
+                reclaimable: bytes(df.layers_size).saturating_sub(used),
+            }
+        },
+        share,
+    );
+    let containers = df.container_usage.as_ref().map_or_else(
+        || DockerDiskShare {
+            count: count(&df.containers),
+            size: df.containers.iter().map(|c| bytes(c.size_rw)).sum(),
+            reclaimable: df
+                .containers
+                .iter()
+                .filter(|c| c.state != "running")
+                .map(|c| bytes(c.size_rw))
+                .sum(),
+        },
+        share,
+    );
+    let volumes = df.volume_usage.as_ref().map_or_else(
+        || {
+            let usage = || df.volumes.iter().filter_map(|v| v.usage_data.as_ref());
+            DockerDiskShare {
+                count: count(&df.volumes),
+                size: usage().map(|u| bytes(u.size)).sum(),
+                reclaimable: usage()
+                    .filter(|u| u.ref_count == 0)
+                    .map(|u| bytes(u.size))
+                    .sum(),
+            }
+        },
+        share,
+    );
+    let build_cache = df.build_cache_usage.as_ref().map_or_else(
+        || {
+            let own = || df.build_cache.iter().filter(|c| !c.shared);
+            DockerDiskShare {
+                count: count(&df.build_cache),
+                size: own().map(|c| bytes(c.size)).sum(),
+                reclaimable: own().filter(|c| !c.in_use).map(|c| bytes(c.size)).sum(),
+            }
+        },
+        share,
+    );
+    Ok(DockerDiskUsage {
+        images,
+        containers,
+        volumes,
+        build_cache,
+    })
 }
 
 /// A connection that failed after Docker accepted it.
@@ -1522,6 +1686,68 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_disk_use_totals_of_docker_29() {
+        // As Docker 29 answers, its lists cut short.
+        let body = br#"{"LayersSize":63753736739,"Images":[{"Containers":1,"Size":10,"SharedSize":0}],
+            "Containers":[],"Volumes":null,"BuildCache":[],
+            "ImageUsage":{"ActiveCount":25,"Reclaimable":49888579040,"TotalCount":39,"TotalSize":63753736739,"Items":[]},
+            "ContainerUsage":{"ActiveCount":4,"Reclaimable":252973056,"TotalCount":30,"TotalSize":265113600,"Items":[]},
+            "VolumeUsage":{"ActiveCount":25,"Reclaimable":14210117408,"TotalCount":143,"TotalSize":114832401080,"Items":[]},
+            "BuildCacheUsage":{"Reclaimable":12641944391,"TotalCount":644,"TotalSize":37377984165,"Items":[]}}"#;
+        let usage = disk_usage(body).unwrap();
+        assert_eq!(
+            usage.images,
+            DockerDiskShare {
+                count: 39,
+                size: 63_753_736_739,
+                reclaimable: 49_888_579_040
+            }
+        );
+        assert_eq!(usage.containers.count, 30);
+        assert_eq!(usage.volumes.size, 114_832_401_080);
+        assert_eq!(usage.build_cache.reclaimable, 12_641_944_391);
+    }
+
+    #[test]
+    fn works_out_the_disk_use_of_an_older_docker() {
+        // As Docker 28 answers: lists only.
+        let body = br#"{"LayersSize":1000,
+            "Images":[{"Size":600,"SharedSize":100,"Containers":2},{"Size":400,"SharedSize":100,"Containers":0}],
+            "Containers":[{"SizeRw":50,"State":"running"},{"SizeRw":20,"State":"exited"},{"State":"created"}],
+            "Volumes":[{"UsageData":{"Size":300,"RefCount":1}},{"UsageData":{"Size":70,"RefCount":0}},
+                       {"UsageData":{"Size":-1,"RefCount":-1}},{"Name":"no usage"}],
+            "BuildCache":[{"Size":40,"InUse":false,"Shared":false},{"Size":30,"InUse":true,"Shared":false},
+                          {"Size":500,"InUse":false,"Shared":true}]}"#;
+        let usage = disk_usage(body).unwrap();
+        assert_eq!(
+            usage,
+            DockerDiskUsage {
+                images: DockerDiskShare {
+                    count: 2,
+                    size: 1000,
+                    reclaimable: 500
+                },
+                containers: DockerDiskShare {
+                    count: 3,
+                    size: 70,
+                    reclaimable: 20
+                },
+                volumes: DockerDiskShare {
+                    count: 4,
+                    size: 370,
+                    reclaimable: 70
+                },
+                build_cache: DockerDiskShare {
+                    count: 3,
+                    size: 70,
+                    reclaimable: 40
+                },
+            }
+        );
+        assert!(disk_usage(b"not json").is_err());
+    }
+
+    #[test]
     fn reads_events_as_docker_sends_them() {
         // As Docker 29 sends them, cut anywhere.
         let bytes = concat!(
@@ -1543,9 +1769,17 @@ mod tests {
         let event = |kind: &str, action: &str, id: &str| Event {
             kind: kind.into(),
             action: action.into(),
-            actor: Actor { id: id.into() },
+            actor: Actor {
+                id: id.into(),
+                attributes: HashMap::new(),
+            },
         };
-        assert_eq!(decoder.next(), Some(event("container", "die", "4f1c")));
+        let mut died = event("container", "die", "4f1c");
+        died.actor.attributes = HashMap::from([
+            ("exitCode".to_owned(), "1".to_owned()),
+            ("name".to_owned(), "web".to_owned()),
+        ]);
+        assert_eq!(decoder.next(), Some(died));
         assert_eq!(
             decoder.next(),
             Some(event("container", "health_status: healthy", "9a2b"))

@@ -264,7 +264,10 @@
       "cert_expiring": "$t(activity.kinds.domain_cert_expiring)",
       "deployment_failed": "$t(activity.kinds.deployment_failed)",
       "backup_stale": "Backup overdue",
-      "security_check_failed": "Security check failed"
+      "security_check_failed": "Security check failed",
+      "disk_filling": "Disk filling up",
+      "oom_kill": "Out-of-memory kill",
+      "cpu_steal": "CPU taken by the host"
     },
     "severity": {
       "critical": "Critical",
@@ -276,7 +279,13 @@
       "diskUsed": "{{percent}} used",
       "expires": "expires {{date}}",
       "lastBackup": "last backup {{ago}}",
-      "neverBackedUp": "never backed up"
+      "neverBackedUp": "never backed up",
+      "fullIn_one": "full in about {{count}} day",
+      "fullIn_other": "full in about {{count}} days",
+      "processIn": "{{process}} in {{container}}",
+      "kills_one": "{{count}} kill in the last hour",
+      "kills_other": "{{count}} kills in the last hour",
+      "stolen": "{{percent}} of CPU time"
     }
   },
   "projects": {
@@ -322,7 +331,11 @@
     "ofTotal": "/ {{total}}",
     "memoryUsed": "{{percent}} of memory in use",
     "diskUsed": "{{percent}} of disk in use",
-    "netDetail": "{{rx}} in · {{tx}} out"
+    "netDetail": "{{rx}} in · {{tx}} out",
+    "load": "Load",
+    "steal": "Steal",
+    "iowait": "I/O wait",
+    "swap": "Swap"
   },
   "chart": {
     "title": "Resource usage",
@@ -335,7 +348,11 @@
       "6h": "6h",
       "24h": "24h",
       "7d": "7d"
-    }
+    },
+    "load": "load {{load}}",
+    "loadScale": "Full height is a load equal to the number of cores.",
+    "noSwap": "This server has no swap.",
+    "notCollected": "Its agent doesn’t collect this yet. Update the agent to see it."
   },
   "server": {
     "selected": "Server shown",
@@ -691,6 +708,32 @@
       "cannot_run": "The agent could not read this on the server.",
       "no_host_access": "The agent cannot read the server’s files. Its container needs -v /:/host."
     }
+  },
+  "resources": {
+    "disk": "Disk",
+    "diskHint": "When the disk fills up and what takes it.",
+    "forecast": "Forecast",
+    "fullIn_one": "Full in about {{count}} day",
+    "fullIn_other": "Full in about {{count}} days",
+    "fullLater": "Full in more than a year",
+    "growth": "+{{size}} a day",
+    "steady": "Not filling up",
+    "tooEarly": "After a day of samples",
+    "inodes": "Inodes",
+    "inodesUsed": "{{percent}} in use · {{used}} of {{total}}",
+    "noInodes": "Not counted on this file system",
+    "docker": {
+      "images": "Images",
+      "containers": "Containers",
+      "volumes": "Volumes",
+      "build_cache": "Build cache"
+    },
+    "reclaimable": "{{size}} reclaimable",
+    "noReport": "No report from this server’s agent yet.",
+    "oomKills": "Out-of-memory kills",
+    "oomHint": "Processes the kernel killed for lack of memory in the last 7 days.",
+    "noOomKills": "No out-of-memory kill in the last 7 days.",
+    "unknownProcess": "Unknown process"
   },
   "addProject": {
     "title": "Add a project",

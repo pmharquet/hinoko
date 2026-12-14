@@ -3,7 +3,8 @@
 //! Protocol: the agent authenticates with `Authorization: Bearer <token>`, its
 //! own per-server token (see `tokens`), then sends one `hello` message, then a
 //! `metrics` message per sample, a `projects` message per scan of the projects
-//! it watches, its server's security checklist, the lines of the container
+//! it watches, its server's security checklist and disk report, the
+//! out-of-memory kills of its kernel, the lines of the container
 //! logs it follows, what changed among its containers, and a `reply` to each
 //! of the hub's requests (`HubMessage`).
 //! The sign-in gate of its proxy asks questions of its own (`gate`), answered
@@ -25,7 +26,8 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::{
-    activity, backups, containers, db, deployments, gate, projects, proxy, security_checks,
+    activity, backups, containers, db, deployments, gate, projects, proxy, resources,
+    security_checks,
     state::{AgentLink, AppState},
     terminal::FromAgent,
     tokens::{self, Grant},
@@ -131,6 +133,17 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
             Ok(AgentMessage::Security(report)) => {
                 if let Err(err) = security_checks::reported(&state, server_id, report).await {
                     tracing::warn!(%err, "cannot store the security checklist");
+                }
+            }
+            Ok(AgentMessage::Disk(report)) => {
+                if let Err(err) = resources::disk_reported(&state.db, server_id, &report).await {
+                    tracing::warn!(%err, "cannot store the disk report");
+                }
+            }
+            Ok(AgentMessage::OomKills { kills }) => {
+                tracing::info!(%server_id, count = kills.len(), "out-of-memory kills");
+                if let Err(err) = resources::oom_killed(&state.db, server_id, &kills).await {
+                    tracing::warn!(%err, "cannot store the out-of-memory kills");
                 }
             }
             Ok(AgentMessage::DeployLog { deployment, text }) => {

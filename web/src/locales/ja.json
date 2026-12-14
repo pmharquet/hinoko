@@ -256,7 +256,10 @@
       "cert_expiring": "$t(activity.kinds.domain_cert_expiring)",
       "deployment_failed": "$t(activity.kinds.deployment_failed)",
       "backup_stale": "バックアップの遅延",
-      "security_check_failed": "セキュリティチェック不合格"
+      "security_check_failed": "セキュリティチェック不合格",
+      "disk_filling": "ディスク使用量の増加",
+      "oom_kill": "メモリ不足による強制終了",
+      "cpu_steal": "ホストによる CPU 時間の占有"
     },
     "severity": {
       "critical": "重大",
@@ -268,7 +271,11 @@
       "diskUsed": "{{percent}} 使用",
       "expires": "{{date}} に期限切れ",
       "lastBackup": "最終バックアップ {{ago}}",
-      "neverBackedUp": "バックアップなし"
+      "neverBackedUp": "バックアップなし",
+      "fullIn_other": "約 {{count}} 日で満杯",
+      "processIn": "{{container}} の {{process}}",
+      "kills_other": "直近 1 時間で {{count}} 件",
+      "stolen": "CPU 時間の {{percent}}"
     }
   },
   "projects": {
@@ -313,7 +320,11 @@
     "ofTotal": "/ {{total}}",
     "memoryUsed": "メモリ使用率 {{percent}}",
     "diskUsed": "ディスク使用率 {{percent}}",
-    "netDetail": "受信 {{rx}} · 送信 {{tx}}"
+    "netDetail": "受信 {{rx}} · 送信 {{tx}}",
+    "load": "負荷",
+    "steal": "スティール",
+    "iowait": "I/O 待ち",
+    "swap": "スワップ"
   },
   "chart": {
     "title": "リソース使用状況",
@@ -326,7 +337,11 @@
       "6h": "6時間",
       "24h": "24時間",
       "7d": "7日"
-    }
+    },
+    "load": "負荷 {{load}}",
+    "loadScale": "最大の高さはコア数と同じ負荷を表します。",
+    "noSwap": "このサーバーにはスワップがありません。",
+    "notCollected": "このサーバーのエージェントはまだこの値を収集していません。表示するにはエージェントを更新してください。"
   },
   "server": {
     "selected": "表示中のサーバー",
@@ -675,6 +690,31 @@
       "cannot_run": "エージェントがサーバー上でこれを読み取れませんでした。",
       "no_host_access": "エージェントはサーバーのファイルを読み取れません。コンテナに -v /:/host が必要です。"
     }
+  },
+  "resources": {
+    "disk": "ディスク",
+    "diskHint": "ディスクが満杯になる時期と、その使用内訳です。",
+    "forecast": "予測",
+    "fullIn_other": "約 {{count}} 日で満杯になります",
+    "fullLater": "満杯になるのは 1 年以上先です",
+    "growth": "1 日あたり +{{size}}",
+    "steady": "増加していません",
+    "tooEarly": "1 日分の計測後に表示されます",
+    "inodes": "inode",
+    "inodesUsed": "{{percent}} 使用中 · {{total}} 中 {{used}}",
+    "noInodes": "このファイルシステムではカウントされません",
+    "docker": {
+      "images": "イメージ",
+      "containers": "コンテナ",
+      "volumes": "ボリューム",
+      "build_cache": "ビルドキャッシュ"
+    },
+    "reclaimable": "{{size}} 解放可能",
+    "noReport": "このサーバーのエージェントからのレポートはまだありません。",
+    "oomKills": "メモリ不足で強制終了されたプロセス",
+    "oomHint": "過去 7 日間にカーネルがメモリ不足で強制終了したプロセスです。",
+    "noOomKills": "過去 7 日間にメモリ不足で強制終了されたプロセスはありません。",
+    "unknownProcess": "不明なプロセス"
   },
   "addProject": {
     "title": "プロジェクトを追加",

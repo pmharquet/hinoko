@@ -264,7 +264,10 @@
       "cert_expiring": "$t(activity.kinds.domain_cert_expiring)",
       "deployment_failed": "$t(activity.kinds.deployment_failed)",
       "backup_stale": "Backup überfällig",
-      "security_check_failed": "Sicherheitsprüfung fehlgeschlagen"
+      "security_check_failed": "Sicherheitsprüfung fehlgeschlagen",
+      "disk_filling": "Festplatte läuft voll",
+      "oom_kill": "Prozess wegen Speichermangel beendet",
+      "cpu_steal": "CPU-Zeit vom Host belegt"
     },
     "severity": {
       "critical": "Kritisch",
@@ -276,7 +279,13 @@
       "diskUsed": "{{percent}} belegt",
       "expires": "läuft am {{date}} ab",
       "lastBackup": "letztes Backup {{ago}}",
-      "neverBackedUp": "nie gesichert"
+      "neverBackedUp": "nie gesichert",
+      "fullIn_one": "voll in etwa {{count}} Tag",
+      "fullIn_other": "voll in etwa {{count}} Tagen",
+      "processIn": "{{process}} in {{container}}",
+      "kills_one": "{{count}} beendeter Prozess in der letzten Stunde",
+      "kills_other": "{{count}} beendete Prozesse in der letzten Stunde",
+      "stolen": "{{percent}} der CPU-Zeit"
     }
   },
   "projects": {
@@ -322,7 +331,11 @@
     "ofTotal": "/ {{total}}",
     "memoryUsed": "{{percent}} des Arbeitsspeichers belegt",
     "diskUsed": "{{percent}} der Festplatte belegt",
-    "netDetail": "{{rx}} eingehend · {{tx}} ausgehend"
+    "netDetail": "{{rx}} eingehend · {{tx}} ausgehend",
+    "load": "Last",
+    "steal": "Steal-Zeit",
+    "iowait": "I/O-Wartezeit",
+    "swap": "Swap"
   },
   "chart": {
     "title": "Ressourcennutzung",
@@ -335,7 +348,11 @@
       "6h": "6\u00a0h",
       "24h": "24\u00a0h",
       "7d": "7\u00a0T"
-    }
+    },
+    "load": "Last {{load}}",
+    "loadScale": "Volle Höhe entspricht einer Last gleich der Anzahl der Kerne.",
+    "noSwap": "Dieser Server hat keinen Swap.",
+    "notCollected": "Sein Agent erfasst das noch nicht. Aktualisiere den Agent, um es zu sehen."
   },
   "server": {
     "selected": "Angezeigter Server",
@@ -691,6 +708,32 @@
       "cannot_run": "Der Agent konnte das auf dem Server nicht auslesen.",
       "no_host_access": "Der Agent kann die Dateien des Servers nicht lesen. Sein Container braucht -v /:/host."
     }
+  },
+  "resources": {
+    "disk": "Festplatte",
+    "diskHint": "Wann die Festplatte voll ist und was sie belegt.",
+    "forecast": "Prognose",
+    "fullIn_one": "Voll in etwa {{count}} Tag",
+    "fullIn_other": "Voll in etwa {{count}} Tagen",
+    "fullLater": "Voll in über einem Jahr",
+    "growth": "+{{size}} pro Tag",
+    "steady": "Füllt sich nicht",
+    "tooEarly": "Nach einem Tag an Messwerten",
+    "inodes": "Inodes",
+    "inodesUsed": "{{percent}} belegt · {{used}} von {{total}}",
+    "noInodes": "Auf diesem Dateisystem nicht gezählt",
+    "docker": {
+      "images": "Images",
+      "containers": "Container",
+      "volumes": "Volumes",
+      "build_cache": "Build-Cache"
+    },
+    "reclaimable": "{{size}} freigebbar",
+    "noReport": "Noch kein Bericht vom Agent dieses Servers.",
+    "oomKills": "Wegen Speichermangel beendete Prozesse",
+    "oomHint": "Prozesse, die der Kernel in den letzten 7 Tagen wegen Speichermangel beendet hat.",
+    "noOomKills": "In den letzten 7 Tagen wurde kein Prozess wegen Speichermangel beendet.",
+    "unknownProcess": "Unbekannter Prozess"
   },
   "addProject": {
     "title": "Projekt hinzufügen",

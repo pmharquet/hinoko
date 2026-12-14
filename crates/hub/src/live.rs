@@ -192,6 +192,7 @@ mod tests {
                 net_rx: 0,
                 net_tx: 0,
                 uptime_secs: 1,
+                ..MetricSample::default()
             },
         }
     }

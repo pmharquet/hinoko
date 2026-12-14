@@ -110,6 +110,27 @@ The server appears in the UI within seconds. `-v /:/host` gives the agent the se
 
 A server's **…** menu, on its page, renames it (nothing changes on the server), issues a new token (the agent is cut off until it restarts with it) or removes it: hinoko forgets its metrics and projects and disconnects the agent, but leaves the server itself alone (`docker rm -f hinoko-agent` there stops the agent). From a shell, `token list`, `token revoke <server>` and `token rotate <server>` do the same (see [Configuration](configuration.md#tokens)). Renewing or removing `local` cuts off the hub machine's own agent until `HINOKO_AGENT_TOKEN` in `.env` holds its new token.
 
+## Server resources
+
+A server's page charts its CPU, memory and network, and also:
+
+- **Load**: the load average over 1 minute. A full bar is a load equal to the number of cores.
+- **Steal**: the share of CPU time the hypervisor gave to other machines. A high steal on a VPS means a crowded host.
+- **I/O wait**: the share of CPU time spent idle, waiting for the disk.
+- **Swap**: the share of the swap in use. A server without swap says so.
+
+The agent reads them from the host's `/proc` with every sample. An agent older than the hub sends none: its charts say to update it.
+
+Below the chart, **Disk** gives:
+
+- the forecast: when the root disk is full, at the trend of the last 7 days (a least-squares fit of its hourly use). It needs a day of samples, and says the disk is not filling up when its use is flat or falling.
+- the inodes of the root file system in use. Some file systems (btrfs) have no fixed number of inodes, so none are shown.
+- what Docker takes: images, containers, volumes and build cache, with their count and what `docker system prune` could reclaim.
+
+The agent sends the inodes and Docker's figures when it connects, then every hour.
+
+**Out-of-memory kills** lists the processes the kernel killed for lack of memory in the last 7 days. The agent follows the kernel's kill counter. It names the process and its container from the kernel log, which it reads with `journalctl -k` on the host: this needs `-v /:/host` and systemd's journal. Otherwise a kill in a container is named after the container, from Docker's events, and any other kill shows as an unknown process.
+
 ## Projects
 
 A project is a folder on one of the servers, usually a git repository. From the **Servers** or **Projects** page, **Add a project** either picks a folder already on the server, in a file browser, or clones a repository URL into a folder of the server. The server's agent then reports the project's branch, last commit, uncommitted changes and stack. A commit, checkout or fetch shows within 15 seconds. A file edited on the server without git shows as an uncommitted change within 5 minutes.
@@ -335,8 +356,11 @@ Open alerts show at the top of the overview and in the bell, the most severe fir
 | Deployment failed | warning | the project's last deployment failed | a deployment succeeds |
 | Backup overdue | warning | automatic backups are on and none succeeded for twice their interval, 2 days for daily ones | a backup succeeds, or automatic backups are turned off |
 | Security check failed | warning | a check of the server's [security checklist](#security-checklist) fails | the check passes |
+| Disk filling up | warning | the server's [disk forecast](#server-resources) says it is full within 7 days | the forecast says 8 days or more, or the disk stops filling up |
+| Out-of-memory kill | warning | the kernel killed a process of the server for lack of memory in the last hour | an hour passes without a kill |
+| CPU taken by the host | warning | the server's CPU steal averaged more than 10 % over the last 15 minutes | the steal averages 5 % or less |
 
-Set the thresholds under **Settings › Alerts**. By default, a server alerts after 5 minutes offline and above 90 % disk use.
+Set the thresholds under **Settings › Alerts**. By default, a server alerts after 5 minutes offline and above 90 % disk use. The last three alerts have fixed thresholds.
 
 After a hub restart, offline alerts wait for the threshold again before opening. Alerts open before the restart stay open. Removing a server, project or domain resolves its alerts at the next check. Resolved alerts are kept as long as the activity journal.
 

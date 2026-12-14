@@ -1,4 +1,4 @@
-import { CircleAlert, DatabaseBackup, Globe, HardDrive, PowerOff, ShieldAlert, ShieldX, type LucideIcon } from 'lucide-react'
+import { CircleAlert, Cpu, DatabaseBackup, Globe, HardDrive, MemoryStick, PowerOff, ShieldAlert, ShieldX, TrendingUp, type LucideIcon } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import type { Alert, AlertKind, SecurityCheckId } from '../api/types'
 import type { useFormat } from '../lib/format'
@@ -41,6 +41,27 @@ export const ALERT_KINDS: Record<AlertKind, KindView> = {
     icon: ShieldX,
     detail: (a, t) => (a.details.check ? t(`serverSecurity.checks.${a.details.check as SecurityCheckId}`) : undefined),
   },
+  disk_filling: {
+    icon: TrendingUp,
+    detail: (a, t) => (a.details.days ? t('alerts.detail.fullIn', { count: Number(a.details.days) }) : undefined),
+  },
+  oom_kill: {
+    icon: MemoryStick,
+    detail: (a, t) => {
+      const count = Number(a.details.count ?? 1)
+      return [oomVictim(a.details, t), count > 1 ? t('alerts.detail.kills', { count }) : undefined].filter(Boolean).join(' · ') || undefined
+    },
+  },
+  cpu_steal: {
+    icon: Cpu,
+    detail: (a, t, format) => (a.details.percent ? t('alerts.detail.stolen', { percent: format.percent(Number(a.details.percent)) }) : undefined),
+  },
+}
+
+/** "python3 in shop-web-1": what an out-of-memory kill took, as far as its agent knows. */
+export const oomVictim = (details: { process?: string; container?: string }, t: TFunction) => {
+  const { process, container } = details
+  return process && container ? t('alerts.detail.processIn', { process, container }) : (process ?? container)
 }
 
 /** Where the alert is: "server / project · domain". */

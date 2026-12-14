@@ -23,6 +23,7 @@ mod collector;
 mod compose;
 mod containers;
 mod deploy;
+mod disk;
 mod docker;
 mod files;
 mod gate;
@@ -32,6 +33,8 @@ mod hub_addr;
 mod install;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod network;
+mod oom;
+mod procfs;
 mod projects;
 mod proxy;
 mod security;
@@ -83,6 +86,8 @@ struct Config {
     proxy: Arc<Proxy>,
     /// The sign-in gate of the proxy's protected routes, across connections.
     gate: Arc<Gate>,
+    /// The out-of-memory kills not told yet, across connections.
+    oom: Arc<tokio::sync::Mutex<oom::Tracker>>,
 }
 
 #[tokio::main]
@@ -113,6 +118,7 @@ async fn main() -> anyhow::Result<()> {
         local_key: install::write_local_key(),
         containers: Arc::default(),
         measures: Arc::default(),
+        oom: Arc::new(tokio::sync::Mutex::new(oom::Tracker::now())),
     };
     config.install_dir = install::detect(&config.fs, &config.docker).await;
     if let Some(dir) = &config.install_dir {
@@ -232,6 +238,23 @@ async fn run(
         AbortOnDrop(tokio::spawn(async move {
             report_security(&fs, &docker, own.as_deref(), next_to_hub, &out).await;
         }))
+    };
+
+    let _disk = {
+        let (root, docker, out) = (
+            config.fs.root().to_path_buf(),
+            config.docker.clone(),
+            out.clone(),
+        );
+        AbortOnDrop(tokio::spawn(async move {
+            report_disk(&root, &docker, &out).await
+        }))
+    };
+
+    let _oom = {
+        let (root, docker) = (config.fs.root().to_path_buf(), config.docker.clone());
+        let (tracker, out) = (config.oom.clone(), out.clone());
+        AbortOnDrop(tokio::spawn(oom::watch(root, docker, tracker, out)))
     };
 
     // Applied in the order they come, one at a time: not in a task each.
@@ -354,6 +377,23 @@ async fn report_security(
         tick.tick().await;
         let report = security::report(fs, docker, own_compose, next_to_hub).await;
         if out.send(AgentMessage::Security(report)).is_err() {
+            return;
+        }
+    }
+}
+
+/// Sends the server's disk report now, then every `disk::REPORT_EVERY`.
+async fn report_disk(
+    root: &std::path::Path,
+    docker: &Docker,
+    out: &mpsc::UnboundedSender<AgentMessage>,
+) {
+    let mut tick = tokio::time::interval(disk::REPORT_EVERY);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tick.tick().await;
+        let report = disk::report(root, docker).await;
+        if out.send(AgentMessage::Disk(report)).is_err() {
             return;
         }
     }

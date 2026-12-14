@@ -11,8 +11,12 @@
  * - `DeploymentFailed`: `deployment_id`, and `error` when there is one;
  * - `BackupStale`: `frequency` (`daily` or `weekly`), and `last_success`
  *   when the project was ever backed up;
- * - `SecurityCheckFailed`: `check`, the `SecurityCheckId` that failed.
+ * - `SecurityCheckFailed`: `check`, the `SecurityCheckId` that failed;
+ * - `DiskFilling`: `days`, the days left before it is full (at least 1);
+ * - `OomKill`: `count`, the kills within the hour, and of the last one
+ *   `at`, and `process` and `container` when known;
+ * - `CpuSteal`: `percent`, the average share stolen (whole number).
  *
  * Times are RFC 3339, in UTC.
  */
-export type AlertKind = "server_offline" | "disk_full" | "domain_down" | "cert_expiring" | "deployment_failed" | "backup_stale" | "security_check_failed";
+export type AlertKind = "server_offline" | "disk_full" | "domain_down" | "cert_expiring" | "deployment_failed" | "backup_stale" | "security_check_failed" | "disk_filling" | "oom_kill" | "cpu_steal";
