@@ -12,22 +12,29 @@
 //! when the list changed and which containers their restart policy restarted
 //! (their restart count grew). A server where nothing happens costs no call
 //! to Docker.
+//!
+//! What running containers use is measured only when the hub asks, while a
+//! page shows them. Docker gives a container's CPU time, not its use: the
+//! agent keeps each one's last measure and compares the next with it, so a
+//! measure is quick (`one-shot`); without a recent one, Docker measures twice,
+//! a second apart.
 
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap, HashSet},
     sync::Mutex,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use chrono::{DateTime, Utc};
+use futures_util::{StreamExt, stream};
 use hinoko_protocol::{
-    AgentError, AgentMessage, AgentReply, AutoRestart, ContainerAction, ContainerInfo, LogLine,
-    LogsEnd, MAX_LOG_STREAMS,
+    AgentError, AgentMessage, AgentReply, AutoRestart, ContainerAction, ContainerInfo,
+    ContainerState, ContainerStats, LogLine, LogsEnd, MAX_LOG_STREAMS,
 };
 use tokio::{sync::mpsc, task::JoinHandle};
 
 use crate::{
-    docker::{self, Docker, LogReader},
+    docker::{self, CpuStats, Docker, LogReader, Stats},
     files::Failure,
 };
 
@@ -46,6 +53,14 @@ const EVENTS: &str = r#"{"type":["container"],"event":["create","start","restart
 const SETTLE: Duration = Duration::from_millis(250);
 /// Wait before following Docker's events again after they stopped.
 const FOLLOW_AGAIN: Duration = Duration::from_secs(10);
+/// Containers measured at once.
+const MEASURE_AT_ONCE: usize = 16;
+/// How old a container's last measure may be to compare the next with it; an
+/// older one would average its CPU over too long.
+const RECENT: Duration = Duration::from_secs(30);
+/// Shortest time between two measures compared: closer ones (two pages asking
+/// at once) give the last figure again.
+const MIN_GAP: Duration = Duration::from_secs(1);
 
 /// The containers, from what the watch keeps while it follows Docker's
 /// events; asked of Docker otherwise.
@@ -74,6 +89,132 @@ pub async fn act(docker: &Docker, container: &str, action: ContainerAction) -> A
             .await
             .map(|container| AgentReply::Container { container }),
     )
+}
+
+/// Deletes a container that does not run.
+pub async fn delete(docker: &Docker, container: &str) -> AgentReply {
+    reply(
+        docker
+            .delete_stopped(container)
+            .await
+            .map(|()| AgentReply::Deleted),
+    )
+}
+
+/// Deletes the images no container uses.
+pub async fn prune_images(docker: &Docker) -> AgentReply {
+    reply(
+        docker
+            .prune_images()
+            .await
+            .map(|pruned| AgentReply::ImagesPruned { pruned }),
+    )
+}
+
+/// What the running containers use now.
+pub async fn stats(docker: &Docker, watch: &ContainerWatch, measures: &Measures) -> AgentReply {
+    let running = match watch.list() {
+        Some(list) => list
+            .into_iter()
+            .filter(|c| c.state == ContainerState::Running)
+            .map(|c| (c.id, c.name))
+            .collect(),
+        None => match docker.running().await {
+            Ok(running) => running,
+            Err(Failure { code, message }) => return AgentReply::Error { code, message },
+        },
+    };
+    let now = Instant::now();
+    let measured: Vec<_> = stream::iter(running)
+        .map(|(id, name)| async move {
+            let one_shot = measures.has_recent(&id, now);
+            let stats = docker.stats(&id, one_shot).await;
+            (id, name, stats)
+        })
+        .buffer_unordered(MEASURE_AT_ONCE)
+        .collect()
+        .await;
+    let mut stats = Vec::with_capacity(measured.len());
+    for (id, name, measure) in measured {
+        match measure {
+            Ok(measure) => stats.push(ContainerStats {
+                cpu: measures.cpu(&id, &measure, now),
+                memory: measure.memory_used(),
+                memory_limit: measure.memory_stats.limit,
+                id,
+                name,
+            }),
+            Err(Failure {
+                code: AgentError::NoDocker,
+                message,
+            }) => {
+                return AgentReply::Error {
+                    code: AgentError::NoDocker,
+                    message,
+                };
+            }
+            // Stopped or removed since it was listed.
+            Err(failure) => {
+                tracing::debug!(%id, message = %failure.message, "cannot measure a container")
+            }
+        }
+    }
+    measures.keep(stats.iter().map(|s| s.id.as_str()));
+    stats.sort_by(|a, b| a.name.cmp(&b.name));
+    AgentReply::ContainerStats { stats }
+}
+
+/// The last CPU measure of each running container, to tell the CPU it used
+/// until the next one.
+#[derive(Default)]
+pub struct Measures {
+    last: Mutex<HashMap<String, Measure>>,
+}
+
+struct Measure {
+    cpu: CpuStats,
+    at: Instant,
+    /// The CPU it told.
+    told: Option<f32>,
+}
+
+impl Measures {
+    /// Whether the container has a measure recent enough to compare the next with.
+    fn has_recent(&self, id: &str, now: Instant) -> bool {
+        let last = self.last.lock().expect("measures lock poisoned");
+        last.get(id)
+            .is_some_and(|m| now.saturating_duration_since(m.at) < RECENT)
+    }
+
+    /// The CPU the container used: since Docker's own previous measure when
+    /// it gave one, else since the last one kept here; none without either.
+    fn cpu(&self, id: &str, stats: &Stats, now: Instant) -> Option<f32> {
+        let mut last = self.last.lock().expect("measures lock poisoned");
+        let told = match stats.cpu_since(&stats.precpu_stats) {
+            Some(cpu) => Some(cpu),
+            None => match last.get(id) {
+                Some(m) if now.saturating_duration_since(m.at) < MIN_GAP => return m.told,
+                Some(m) if now.saturating_duration_since(m.at) < RECENT => stats.cpu_since(&m.cpu),
+                _ => None,
+            },
+        };
+        last.insert(
+            id.to_owned(),
+            Measure {
+                cpu: stats.cpu_stats.clone(),
+                at: now,
+                told,
+            },
+        );
+        told
+    }
+
+    /// Forgets the containers that no longer run.
+    fn keep<'a>(&self, running: impl Iterator<Item = &'a str>) {
+        let running: HashSet<_> = running.collect();
+        let mut last = self.last.lock().expect("measures lock poisoned");
+        last.retain(|id, _| running.contains(id.as_str()));
+    }
 }
 
 fn reply(result: Result<AgentReply, Failure>) -> AgentReply {
@@ -726,6 +867,100 @@ mod tests {
         watch.stale();
         assert!(matches!(
             list(&docker, &watch).await,
+            AgentReply::Error {
+                code: AgentError::NoDocker,
+                ..
+            }
+        ));
+    }
+
+    /// A measure of Docker's: the container's CPU time and the server's, on
+    /// 2 CPUs; Docker's own previous one when it measured twice.
+    fn measure(total: u64, system: u64, before: Option<(u64, u64)>) -> Stats {
+        let cpu = |total_usage, system_cpu_usage| CpuStats {
+            cpu_usage: docker::CpuUsage {
+                total_usage,
+                percpu_usage: None,
+            },
+            system_cpu_usage,
+            online_cpus: 2,
+        };
+        Stats {
+            cpu_stats: cpu(total, system),
+            precpu_stats: before.map_or_else(CpuStats::default, |(t, s)| cpu(t, s)),
+            memory_stats: docker::MemoryStats::default(),
+        }
+    }
+
+    #[test]
+    fn compares_each_measure_with_the_last() {
+        let measures = Measures::default();
+        let start = Instant::now();
+        let at = |secs: f64| start + Duration::from_secs_f64(secs);
+        assert!(!measures.has_recent("a", start));
+        // Docker measured twice: its own comparison, a core out of two.
+        let first = measure(2_000, 10_000, Some((1_000, 8_000)));
+        assert_eq!(measures.cpu("a", &first, start), Some(100.0));
+        assert!(measures.has_recent("a", at(5.0)));
+        // One shot 5 s later: compared with the last measure kept.
+        assert_eq!(
+            measures.cpu("a", &measure(2_500, 20_000, None), at(5.0)),
+            Some(10.0)
+        );
+        // Asked again at once (another page): the same figure.
+        assert_eq!(
+            measures.cpu("a", &measure(2_600, 20_100, None), at(5.1)),
+            Some(10.0)
+        );
+        assert_eq!(
+            measures.cpu("a", &measure(3_500, 30_000, None), at(6.0)),
+            Some(20.0)
+        );
+        // Too long without a measure: nothing to compare with until the next.
+        let late = at(6.0) + RECENT;
+        assert!(!measures.has_recent("a", late));
+        assert_eq!(measures.cpu("a", &measure(9_000, 90_000, None), late), None);
+        assert!(measures.has_recent("a", late));
+
+        // A first measure without Docker's previous one tells nothing yet.
+        assert_eq!(measures.cpu("b", &measure(100, 1_000, None), start), None);
+        assert_eq!(
+            measures.cpu("b", &measure(300, 2_000, None), at(2.0)),
+            Some(40.0)
+        );
+        // Containers that stopped are forgotten.
+        measures.keep(["b"].into_iter());
+        assert!(!measures.has_recent("a", late));
+        assert!(measures.has_recent("b", at(3.0)));
+    }
+
+    #[tokio::test]
+    async fn measures_nothing_when_nothing_runs() {
+        let docker = Docker::new(HostFs::new(
+            std::env::temp_dir().join("hinoko-no-docker-here"),
+        ));
+        let watch = ContainerWatch::default();
+        let mut stopped = container("a", 0);
+        stopped.state = ContainerState::Exited;
+        watch.reset(vec![stopped]);
+        let measures = Measures::default();
+        // From the watch: Docker is not asked.
+        assert!(matches!(
+            stats(&docker, &watch, &measures).await,
+            AgentReply::ContainerStats { stats } if stats.is_empty()
+        ));
+        // One runs: Docker is asked (and is not there).
+        watch.reset(vec![container("b", 0)]);
+        assert!(matches!(
+            stats(&docker, &watch, &measures).await,
+            AgentReply::Error {
+                code: AgentError::NoDocker,
+                ..
+            }
+        ));
+        watch.stale();
+        assert!(matches!(
+            stats(&docker, &watch, &measures).await,
             AgentReply::Error {
                 code: AgentError::NoDocker,
                 ..

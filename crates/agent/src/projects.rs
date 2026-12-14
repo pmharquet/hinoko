@@ -131,6 +131,9 @@ pub async fn answer(
         // Answered by `containers`, `deploy` and `proxy`.
         AgentRequest::Containers
         | AgentRequest::Container { .. }
+        | AgentRequest::ContainerStats
+        | AgentRequest::RemoveContainer { .. }
+        | AgentRequest::PruneImages
         | AgentRequest::FollowLogs { .. }
         | AgentRequest::Deploy { .. }
         | AgentRequest::Proxy { .. } => Err(Failure::new(

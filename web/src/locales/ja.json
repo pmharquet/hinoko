@@ -197,6 +197,8 @@
       "container_stopped": "コンテナを停止",
       "container_restarted": "コンテナを再起動",
       "container_auto_restarted": "コンテナが自動で再起動",
+      "container_deleted": "コンテナを削除",
+      "images_pruned": "未使用のイメージを削除",
       "backup_succeeded": "バックアップ完了",
       "backup_failed": "バックアップに失敗",
       "backup_restored": "バックアップを復元",
@@ -228,6 +230,7 @@
       "trackBranch": "ブランチを追跡",
       "trackRelease": "リリース {{pattern}} を追跡",
       "restarts_other": "再起動 {{count}} 回",
+      "freed": "{{size}} を解放",
       "port": "ポート {{port}}",
       "noPort": "ポートなし",
       "portChange": "{{domain}} · {{from}} → {{to}}",
@@ -334,7 +337,9 @@
     "open": "{{name}} でターミナルを開く",
     "offline": "{{name}} はオフラインです。復帰するまでターミナルは使えません。",
     "title": "ターミナル · {{name}}",
+    "containerTitle": "シェル · {{name}} の {{container}}",
     "root": "サーバー上の root シェルです。すべてのコマンドが root で実行されます。",
+    "inContainer": "コンテナ内のシェルです。既定のユーザーで実行されます。閉じると、そこで起動したものも終了します。",
     "connecting": "接続中…",
     "close": "ターミナルを閉じてシェルを終了",
     "reconnect": "再接続",
@@ -346,6 +351,7 @@
       "tooMany": "このサーバーで開けるターミナルの上限に達しています。いずれかを閉じてから再接続してください。",
       "failed": "シェルを起動できませんでした。",
       "signedOut": "セッションが終了しました。ターミナルを開くには再度サインインしてください。",
+      "agentOutdated": "$t(errors.agent_outdated)",
       "disconnected": "ハブとの接続が切れました。"
     }
   },
@@ -678,6 +684,9 @@
     "no_docker": "このサーバーでは Docker を利用できません。",
     "docker_failed": "Docker に拒否されました：{{detail}}",
     "container_not_found": "このコンテナは存在しません（または削除されました）。",
+    "container_running": "このコンテナは実行中です。停止してから削除してください。",
+    "own_container": "hinoko 自身のコンテナはここからは削除できません。",
+    "agent_outdated": "このサーバーのエージェントが古いため、この操作はできません。更新してから再試行してください。",
     "no_containers": "このプロジェクトには再起動するコンテナがありません。",
     "too_many_logs": "このサーバーで追跡中のログが多すぎます。いずれかを閉じてから、もう一度お試しください。",
     "backup_running": "このプロジェクトのバックアップまたは復元はすでに実行中です。",
@@ -1207,6 +1216,9 @@
     "downSince": "{{ago}}に停止",
     "createdAgo": "{{ago}}に作成",
     "restarts_other": "再起動 {{count}} 回",
+    "cpu": "CPU {{value}}",
+    "memory": "メモリ {{value}}",
+    "memoryOf": "メモリ：{{used}} / {{limit}}",
     "status": {
       "running": "実行中",
       "starting": "起動中",
@@ -1222,18 +1234,32 @@
     "actions": {
       "start": "起動",
       "stop": "停止",
-      "restart": "再起動"
+      "restart": "再起動",
+      "shell": "シェルを開く",
+      "delete": "削除"
     },
     "pending": {
       "stop": "停止中…",
-      "restart": "再起動中…"
+      "restart": "再起動中…",
+      "delete": "削除中…"
     },
     "confirm": {
       "stopTitle": "{{name}} を停止しますか？",
       "stopBody": "<b>{{name}}</b> は再び起動するまで停止したままになり、その間は提供しているサービスを利用できません。",
       "restartTitle": "{{name}} を再起動しますか？",
       "restartBody": "<b>{{name}}</b> を停止してから再び起動します。その間、提供しているサービスは一時的に利用できません。",
-      "restartAllBody_other": "<b>{{name}}</b> の {{count}} 個のコンテナを同時に停止してから再び起動します。その間、プロジェクトは一時的に利用できません。"
+      "restartAllBody_other": "<b>{{name}}</b> の {{count}} 個のコンテナを同時に停止してから再び起動します。その間、プロジェクトは一時的に利用できません。",
+      "deleteTitle": "コンテナ {{name}} を削除しますか？",
+      "deleteBody": "<b>{{name}}</b> をログやファイルとともに削除します。ボリュームは残ります。この操作は元に戻せません。"
+    },
+    "prune": {
+      "open": "未使用のイメージを削除",
+      "title": "{{name}} の未使用イメージを削除しますか？",
+      "body": "どのコンテナにも使われていないイメージを削除し、ディスク容量を解放します。この操作は元に戻せません。",
+      "confirm": "イメージを削除",
+      "pending": "$t(containers.pending.delete)",
+      "freed": "未使用のイメージを削除し、{{size}} のディスク容量を解放しました。",
+      "nothing": "未使用のイメージはありませんでした。解放された容量はありません。"
     }
   },
   "logs": {
