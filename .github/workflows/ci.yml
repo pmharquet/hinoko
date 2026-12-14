@@ -76,8 +76,6 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
-      # Known vulnerabilities in the packages the UI ships (not the build tools).
-      - run: npm audit --omit=dev
       - run: npm run lint
       - run: npm run check:locales
       - run: npm test

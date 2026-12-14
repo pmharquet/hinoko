@@ -1,9 +1,9 @@
 name: Dependencies
 
-# Checks the Rust dependencies with cargo-deny against deny.toml: RustSec
-# advisories, licenses and sources. Runs on every pull request, and every
-# Monday on `dev`, since a new advisory can concern a crate nobody changed.
-# The web's dependencies are checked by `npm audit` in ci.yml.
+# Checks the Rust dependencies with cargo-deny against deny.toml (RustSec
+# advisories, licenses and sources), and the web's with `npm audit` against
+# web/audit-ignore.json. Runs on every pull request, and every Monday on
+# `dev`. A new advisory can concern a package nobody changed.
 on:
   pull_request:
     branches: [dev, main]
@@ -30,6 +30,21 @@ jobs:
           # Read the manifests with the current Cargo, not the older one of
           # the action's image.
           rust-version: stable
+
+  # Known vulnerabilities in the packages the UI ships, not its build tools.
+  # npm audit reads package-lock.json. It needs no `npm ci`.
+  npm-audit:
+    name: npm audit
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - run: npm run check:audit
 
   # Tags can be moved: actions are pinned by commit SHA and base images by
   # digest, both kept up to date by Dependabot (.github/dependabot.yml).
