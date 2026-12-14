@@ -14,7 +14,8 @@
     "copy": "复制",
     "copied": "已复制",
     "copyNamed": "复制 {{name}}",
-    "save": "保存"
+    "save": "保存",
+    "learnMore": "了解更多"
   },
   "language": {
     "label": "语言",
@@ -747,7 +748,6 @@
       "hint": "此中心的配置情况。这些设置来自环境变量，无法在此处修改。",
       "on": "已开启",
       "off": "未开启",
-      "docs": "文档：{{file}}",
       "vpn": {
         "title": "VPN",
         "body": "代理和浏览器通过加密的 WireGuard 隧道访问中心。在仅限隧道模式下，其他请求都会被丢弃。"
@@ -875,7 +875,7 @@
     "origin_cert_invalid": "源服务器的证书无效：已过期、签发给其他域名或不受信任。",
     "origin_server_error": "源服务器返回了服务器错误（5xx）。",
     "origin_cert_expiring": "源服务器的证书将在 14 天内到期。",
-    "origin_blocked": "Hub 无法连接到源服务器（被拒绝或超时），但网站可通过 CDN 正常响应。如果服务器的防火墙只允许 CDN 访问，请同时放行 Hub 的地址（docs/production.md，Network and domains）。"
+    "origin_blocked": "Hub 无法连接到源服务器（被拒绝或超时），但网站可通过 CDN 正常响应。如果服务器的防火墙只允许 CDN 访问，请同时放行 Hub 的地址。"
   },
   "domains": {
     "title": "域名",

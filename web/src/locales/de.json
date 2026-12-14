@@ -14,7 +14,8 @@
     "copy": "Kopieren",
     "copied": "Kopiert",
     "copyNamed": "{{name}} kopieren",
-    "save": "Speichern"
+    "save": "Speichern",
+    "learnMore": "Mehr erfahren"
   },
   "language": {
     "label": "Sprache",
@@ -764,7 +765,6 @@
       "hint": "So ist dieser Hub konfiguriert. Die Einstellungen stammen aus Umgebungsvariablen und werden hier nicht geändert.",
       "on": "An",
       "off": "Aus",
-      "docs": "Dokumentation: {{file}}",
       "vpn": {
         "title": "VPN",
         "body": "Agents und Browser erreichen den Hub über einen verschlüsselten WireGuard-Tunnel. Im reinen Tunnelmodus wird jede andere Anfrage verworfen."
@@ -893,7 +893,7 @@
     "origin_cert_invalid": "Das Zertifikat des Origin-Servers ist ungültig: abgelaufen, für einen anderen Namen ausgestellt oder nicht vertrauenswürdig.",
     "origin_server_error": "Der Origin-Server hat mit einem Serverfehler (5xx) geantwortet.",
     "origin_cert_expiring": "Das Zertifikat des Origin-Servers läuft in weniger als 14 Tagen ab.",
-    "origin_blocked": "Der Hub kann sich nicht mit dem Origin-Server verbinden (abgelehnt oder Zeitüberschreitung), obwohl die Website über das CDN antwortet. Wenn die Firewall des Servers nur das CDN durchlässt, lass auch die Adresse des Hubs durch (docs/production.md, Network and domains)."
+    "origin_blocked": "Der Hub kann sich nicht mit dem Origin-Server verbinden (abgelehnt oder Zeitüberschreitung), obwohl die Website über das CDN antwortet. Wenn die Firewall des Servers nur das CDN durchlässt, lass auch die Adresse des Hubs durch."
   },
   "domains": {
     "title": "Domains",

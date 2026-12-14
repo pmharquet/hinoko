@@ -14,7 +14,8 @@
     "copy": "Copiar",
     "copied": "Copiado",
     "copyNamed": "Copiar {{name}}",
-    "save": "Guardar"
+    "save": "Guardar",
+    "learnMore": "Más información"
   },
   "language": {
     "label": "Idioma",
@@ -764,7 +765,6 @@
       "hint": "Cómo está configurado este hub. Estos ajustes provienen de variables de entorno y no se cambian aquí.",
       "on": "Activado",
       "off": "Desactivado",
-      "docs": "Documentación: {{file}}",
       "vpn": {
         "title": "VPN",
         "body": "Los agentes y los navegadores llegan al hub por un túnel WireGuard cifrado. En el modo solo túnel, cualquier otra petición se descarta."
@@ -893,7 +893,7 @@
     "origin_cert_invalid": "El certificado del servidor de origen no es válido: caducado, emitido para otro nombre o no confiable.",
     "origin_server_error": "El servidor de origen ha respondido con un error del servidor (5xx).",
     "origin_cert_expiring": "El certificado del servidor de origen caduca en menos de 14 días.",
-    "origin_blocked": "El hub no puede conectarse al servidor de origen (rechazo o tiempo agotado), aunque el sitio responde a través de la CDN. Si el cortafuegos del servidor solo deja pasar a la CDN, permite también la dirección del hub (docs/production.md, Network and domains)."
+    "origin_blocked": "El hub no puede conectarse al servidor de origen (rechazo o tiempo agotado), aunque el sitio responde a través de la CDN. Si el cortafuegos del servidor solo deja pasar a la CDN, permite también la dirección del hub."
   },
   "domains": {
     "title": "Dominios",

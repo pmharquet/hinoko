@@ -14,7 +14,8 @@
     "copy": "Copy",
     "copied": "Copied",
     "copyNamed": "Copy {{name}}",
-    "save": "Save"
+    "save": "Save",
+    "learnMore": "Learn more"
   },
   "language": {
     "label": "Language",
@@ -764,7 +765,6 @@
       "hint": "How this hub is configured. These settings come from environment variables, they are not changed here.",
       "on": "On",
       "off": "Off",
-      "docs": "Documentation: {{file}}",
       "vpn": {
         "title": "VPN",
         "body": "Agents and browsers reach the hub through an encrypted WireGuard tunnel. In tunnel-only mode, any other request is dropped."
@@ -893,7 +893,7 @@
     "origin_cert_invalid": "The origin server’s certificate isn’t valid: expired, issued for another name or not trusted.",
     "origin_server_error": "The origin server answered with a server error (5xx).",
     "origin_cert_expiring": "The origin server’s certificate expires within 14 days.",
-    "origin_blocked": "The hub can’t connect to the origin server (refused or timed out), while the site answers through the CDN. If the server’s firewall only lets the CDN in, let the hub’s address in too (docs/production.md, Network and domains)."
+    "origin_blocked": "The hub can’t connect to the origin server (refused or timed out), while the site answers through the CDN. If the server’s firewall only lets the CDN in, let the hub’s address in too."
   },
   "domains": {
     "title": "Domains",

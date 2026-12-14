@@ -30,6 +30,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace          # also regenerates web/src/api/types
 npm --prefix web run lint
 npm --prefix web run check:locales   # same keys, plural forms and placeholders in every locale
+npm --prefix web test                # the links to the docs
 npm --prefix web run build
 ```
 

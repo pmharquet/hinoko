@@ -3,7 +3,9 @@ import { Lock, Network } from 'lucide-react'
 import { Trans, useTranslation } from 'react-i18next'
 import { useProjects } from '../api/projects'
 import { useVpnStatus } from '../api/vpn'
-import type { CertificateInfo, DomainOverlap, DomainSummary, HttpsCheck, OriginCheck } from '../api/types'
+import type { CertificateInfo, DomainOverlap, DomainProblem, DomainSummary, HttpsCheck, OriginCheck } from '../api/types'
+import { DocsLink } from '../components/DocsLink'
+import type { DocsSection } from '../lib/docs'
 import { isWildcard } from '../lib/domains'
 import { useFormat } from '../lib/format'
 import { ContainerProxy } from './ContainerProxy'
@@ -149,15 +151,28 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   )
 }
 
+/** The problems the docs explain further. */
+const PROBLEM_DOCS: Partial<Record<DomainProblem, DocsSection>> = { origin_blocked: 'behindCdn' }
+
 /** The reasons a domain is not ok. */
 export function DomainProblems({ domain }: { domain: DomainSummary }) {
   const { t } = useTranslation()
   if (domain.problems.length === 0) return null
   return (
     <ul className={`flex flex-col gap-[2px] text-[11.5px] ${domain.status === 'down' ? 'text-panne' : 'text-attention'}`}>
-      {domain.problems.map((problem) => (
-        <li key={problem}>{problem === 'port_other_project' ? <OtherProjectPort domain={domain} /> : t(`domainProblem.${problem}`, { port: domain.port ?? '' })}</li>
-      ))}
+      {domain.problems.map((problem) => {
+        const docs = PROBLEM_DOCS[problem]
+        return (
+          <li key={problem}>
+            {problem === 'port_other_project' ? <OtherProjectPort domain={domain} /> : t(`domainProblem.${problem}`, { port: domain.port ?? '' })}
+            {docs && (
+              <span className="ms-1">
+                <DocsLink section={docs} />
+              </span>
+            )}
+          </li>
+        )
+      })}
     </ul>
   )
 }

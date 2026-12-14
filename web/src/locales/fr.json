@@ -14,7 +14,8 @@
     "copy": "Copier",
     "copied": "Copié",
     "copyNamed": "Copier {{name}}",
-    "save": "Enregistrer"
+    "save": "Enregistrer",
+    "learnMore": "En savoir plus"
   },
   "language": {
     "label": "Langue",
@@ -764,7 +765,6 @@
       "hint": "La configuration de ce hub. Ces réglages viennent de variables d’environnement et ne se changent pas ici.",
       "on": "Activé",
       "off": "Désactivé",
-      "docs": "Documentation\u00a0: {{file}}",
       "vpn": {
         "title": "VPN",
         "body": "Les agents et les navigateurs joignent le hub par un tunnel WireGuard chiffré. En mode tunnel uniquement, toute autre requête est abandonnée."
@@ -893,7 +893,7 @@
     "origin_cert_invalid": "Le certificat du serveur d’origine n’est pas valide\u00a0: expiré, émis pour un autre nom ou non approuvé.",
     "origin_server_error": "Le serveur d’origine a répondu par une erreur serveur (5xx).",
     "origin_cert_expiring": "Le certificat du serveur d’origine expire dans moins de 14 jours.",
-    "origin_blocked": "Le hub ne parvient pas à se connecter au serveur d’origine (refus ou délai dépassé), alors que le site répond via le CDN. Si le pare-feu du serveur ne laisse entrer que le CDN, autorise aussi l’adresse du hub (docs/production.md, Network and domains)."
+    "origin_blocked": "Le hub ne parvient pas à se connecter au serveur d’origine (refus ou délai dépassé), alors que le site répond via le CDN. Si le pare-feu du serveur ne laisse entrer que le CDN, autorise aussi l’adresse du hub."
   },
   "domains": {
     "title": "Domaines",
