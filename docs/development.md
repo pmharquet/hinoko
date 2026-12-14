@@ -44,7 +44,7 @@ CI also runs these on every pull request:
 - `cargo build -p <crate>` for each crate. A workspace build unifies the features of shared dependencies and can hide a crate that does not build alone.
 - The migration check above, against the pull request's base branch.
 - The build of the arm64 images, when the pull request changes the `Dockerfile` or `Cargo.lock`.
-- The [smoke test](#smoke-test), on the images of the pull request.
+- The [smoke test](#smoke-test) and Playwright, on the images of the pull request.
 
 `check:size` fails when a total is over its budget. CI writes the sizes and the largest files to the job's summary. A budget is the size when it was set, plus about 10 %. Raise it in the pull request that needs it, and say why there.
 
@@ -70,11 +70,21 @@ The "End-to-end" job of CI runs the images of each pull request together. To run
 
 ```sh
 .github/smoke/smoke.sh build   # the hub and agent images of the checkout
-.github/smoke/smoke.sh run
+E2E_PASSWORD=$(openssl rand -hex 16) .github/smoke/smoke.sh run
 .github/smoke/smoke.sh down
 ```
 
-`run` starts `docker-compose.yml` like the quick start, with the hub on port 8080. `SMOKE_PORT` sets another port. It creates an account with the setup token and signs in. On the local agent, it adds a project, a domain that leads to a small app, and the sign-in protection. The agent's reverse proxy gets its certificates from its own authority (`HINOKO_PROXY_LOCAL_CA`). The script then asks for the domain through the proxy. Without signing in, the visitor goes to the hub's sign-in. Signed in, the app answers with the user's name. The stack stays up, and `down` removes it with the proxy and its folder.
+`run` starts `docker-compose.yml` like the quick start, with the hub on port 8080. `SMOKE_PORT` sets another port. It creates the account `smoke` with the setup token and signs in. On the local agent, it adds a project, a domain that leads to a small app, and the sign-in protection. The agent's reverse proxy gets its certificates from its own authority (`HINOKO_PROXY_LOCAL_CA`). The script then asks for the domain through the proxy. Without signing in, the visitor goes to the hub's sign-in. Signed in, the app answers with the user's name. The stack stays up, and `down` removes it with the proxy and its folder.
+
+Playwright then signs in and opens the main pages in German and Japanese, on the same stack. It fails on a console error, and on a page or a text wider than its box:
+
+```sh
+cd web
+npx playwright install chromium   # once
+E2E_URL=http://127.0.0.1:8080 E2E_USERNAME=smoke E2E_PASSWORD=<password> npm run test:e2e
+```
+
+Without `E2E_URL`, it opens the development stack on http://localhost:5173. Sign in there with your own account.
 
 ## Releases
 
@@ -96,6 +106,7 @@ Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`, which builds the `h
 | `crates/protocol` | types shared by hub and agent, exported to TypeScript with ts-rs |
 | `web/src` | React app: `api/` client and generated types, `pages/`, `overview/`, `components/`, `i18n/` setup |
 | `web/src/locales` | UI messages, one file per locale; `en.json` types the keys |
+| `web/e2e` | Playwright tests of the UI (see [Smoke test](#smoke-test)) |
 | `.github/smoke` | the smoke test's script and its Compose file |
 
 Contribution workflow and project rules: [AGENTS.md](../AGENTS.md).
