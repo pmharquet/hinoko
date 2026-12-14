@@ -204,6 +204,16 @@ Starts, stops, restarts, deletions and image cleanups done from hinoko appear in
 
 A project's domains are listed on its page, and every project's on **Network & domains**. The hub checks each one every 10 minutes, and at once with **Check now**: its DNS records (A and AAAA), `GET /` over HTTPS, and the certificate, verified like a browser would. A name that does not resolve, cannot be reached, answers a server error (`5xx`) or presents an invalid certificate is down. A certificate expiring within 14 days, a name pointing elsewhere than the project's server, or a domain's port that nothing listens on or that another project's container publishes needs attention. Going down, coming back and a certificate starting to expire appear in the activity journal.
 
+### Traffic and uptime
+
+The chart button of a domain's row shows its traffic and availability over the last hour, 6 hours, day or week.
+
+- **Traffic**: requests by status class, response time (median and 95th percentile) and bytes received and sent, minute by minute. Only the domains the server's [reverse proxy](#reverse-proxy) serves are counted. Caddy counts the requests of each name, and the agent reads those counters on Caddy's admin socket every minute: nothing is reloaded and no log is read. A name under a wildcard domain counts for the wildcard. Requests on port 80, which only redirect to HTTPS, are left out. Response times are estimates within the buckets of Caddy's histogram.
+- **Uptime**: the share of the domain's checks that did not find it down, over the last 24 hours, 7 days and 30 days. Time without checks, while the hub is stopped, does not count. The checks chart gives each check's response time, in red when one found the domain down.
+- **Top paths and clients**: with the [access log](#access-log) on, the paths (without their query) and client addresses seen most often in the last lines of the log. The agent reads them when the panel opens, and the hub keeps none of them.
+- Traffic and checks are kept as long as the server metrics, and deleted with them.
+- An agent older than the hub counts nothing: the panel says to update it.
+
 ### Behind a CDN
 
 A domain proxied by Cloudflare resolves to Cloudflare's addresses, and its HTTPS check only meets Cloudflare's edge. hinoko recognises Cloudflare (other CDNs are not recognised yet):
@@ -353,6 +363,7 @@ Open alerts show at the top of the overview and in the bell, the most severe fir
 | Disk almost full | warning | the server's last known disk use is above the threshold | the disk use is at least 2 points below the threshold |
 | Domain down | critical | the domain's checks find it down | the domain answers again |
 | Certificate expiring | warning | the domain's certificate, or the origin certificate behind a CDN, expires within 14 days | the certificate is renewed |
+| Server errors | warning | more than the threshold's share of the domain's requests got a server error (`5xx`) over the last 5 minutes, out of 20 requests or more | the share is at the threshold or below, or the domain served nothing for 5 minutes |
 | Deployment failed | warning | the project's last deployment failed | a deployment succeeds |
 | Backup overdue | warning | automatic backups are on and none succeeded for twice their interval, 2 days for daily ones | a backup succeeds, or automatic backups are turned off |
 | Security check failed | warning | a check of the server's [security checklist](#security-checklist) fails | the check passes |
@@ -360,7 +371,7 @@ Open alerts show at the top of the overview and in the bell, the most severe fir
 | Out-of-memory kill | warning | the kernel killed a process of the server for lack of memory in the last hour | an hour passes without a kill |
 | CPU taken by the host | warning | the server's CPU steal averaged more than 10 % over the last 15 minutes | the steal averages 5 % or less |
 
-Set the thresholds under **Settings › Alerts**. By default, a server alerts after 5 minutes offline and above 90 % disk use. The last three alerts have fixed thresholds.
+Set the thresholds under **Settings › Alerts**. By default, a server alerts after 5 minutes offline and above 90 % disk use, and a domain above 5 % of server errors. The last three alerts have fixed thresholds.
 
 After a hub restart, offline alerts wait for the threshold again before opening. Alerts open before the restart stay open. Removing a server, project or domain resolves its alerts at the next check. Resolved alerts are kept as long as the activity journal.
 
