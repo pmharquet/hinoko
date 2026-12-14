@@ -658,8 +658,8 @@
     "rotatePendingBody": "Disables the token issued with the server. The next step shows new install commands.",
     "rotateVpn": "Replaces its VPN keys too.",
     "removeTitle": "Remove the {{name}} server?",
-    "removeBody": "Removes <b>{{name}}</b> from hinoko with its metrics and projects. Nothing changes on the server.",
-    "removeHint": "The agent keeps running on the server. To stop it:"
+    "removeBody": "Removes <b>{{name}}</b> from hinoko with its metrics and projects, and disconnects its agent.",
+    "removeHint": "Nothing changes on the server. The agent keeps running there. To stop it:"
   },
   "serverSecurity": {
     "title": "Security checklist",

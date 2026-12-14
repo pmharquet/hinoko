@@ -658,8 +658,8 @@
     "rotatePendingBody": "Désactive le jeton créé avec le serveur. L’étape suivante affiche de nouvelles commandes d’installation.",
     "rotateVpn": "Remplace aussi ses clés VPN.",
     "removeTitle": "Retirer le serveur {{name}}\u00a0?",
-    "removeBody": "Retire <b>{{name}}</b> de hinoko avec ses métriques et ses projets. Rien ne change sur le serveur.",
-    "removeHint": "L’agent continue de tourner sur le serveur. Pour l’arrêter\u00a0:"
+    "removeBody": "Retire <b>{{name}}</b> de hinoko avec ses métriques et ses projets, et déconnecte son agent.",
+    "removeHint": "Rien ne change sur le serveur. L’agent continue d’y tourner. Pour l’arrêter\u00a0:"
   },
   "serverSecurity": {
     "title": "Contrôles de sécurité",

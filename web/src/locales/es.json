@@ -658,8 +658,8 @@
     "rotatePendingBody": "Desactiva el token creado con el servidor. El siguiente paso muestra nuevos comandos de instalación.",
     "rotateVpn": "También reemplaza sus claves VPN.",
     "removeTitle": "¿Quitar el servidor {{name}}?",
-    "removeBody": "Quita <b>{{name}}</b> de hinoko con sus métricas y proyectos. Nada cambia en el servidor.",
-    "removeHint": "El agente sigue en marcha en el servidor. Para detenerlo:"
+    "removeBody": "Quita <b>{{name}}</b> de hinoko con sus métricas y proyectos, y desconecta su agente.",
+    "removeHint": "Nada cambia en el servidor. El agente sigue en marcha allí. Para detenerlo:"
   },
   "serverSecurity": {
     "title": "Comprobaciones de seguridad",

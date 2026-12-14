@@ -645,8 +645,8 @@
     "rotatePendingBody": "停用添加服务器时签发的令牌。下一步会显示新的安装命令。",
     "rotateVpn": "同时替换它的 VPN 密钥。",
     "removeTitle": "移除服务器 {{name}}？",
-    "removeBody": "从 hinoko 移除 <b>{{name}}</b> 及其指标和项目。服务器上不会有任何改动。",
-    "removeHint": "Agent 会继续在服务器上运行。如需停止它："
+    "removeBody": "从 hinoko 移除 <b>{{name}}</b> 及其指标和项目，并断开其 Agent 的连接。",
+    "removeHint": "服务器上不会有任何改动。Agent 仍会继续运行。如需停止它："
   },
   "serverSecurity": {
     "title": "安全检查",
