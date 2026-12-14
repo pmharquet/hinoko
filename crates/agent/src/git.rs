@@ -366,13 +366,13 @@ async fn fetch_as(git: &Runner, dir: &Path) -> Result<(), Failure> {
     checked(done).map(drop)
 }
 
-/// What a failed fetch means, from git's message.
+/// What a failed fetch means, from git's message. A file git cannot write
+/// ("Permission denied") is not a read-only folder: it belongs to another user,
+/// such as root after a `sudo git pull`, and git's message names it.
 pub fn fetch_error(failure: &Failure) -> FetchError {
     let message = failure.message.as_str();
     let has = |needles: &[&str]| needles.iter().any(|n| message.contains(n));
-    let reason = if has(&["Read-only file system"])
-        || (message.contains("Permission denied") && message.contains(".git/"))
-    {
+    let reason = if has(&["Read-only file system"]) {
         FetchFailure::ReadOnly
     } else if has(&[
         "Authentication failed",
@@ -770,9 +770,18 @@ mod tests {
             reason("error: cannot open '.git/FETCH_HEAD': Read-only file system"),
             FetchFailure::ReadOnly
         );
+        // A file that belongs to another user, such as root after an agent
+        // of 0.3.0 or older fetched: git's message names it.
         assert_eq!(
             reason("error: cannot open '.git/FETCH_HEAD': Permission denied"),
-            FetchFailure::ReadOnly
+            FetchFailure::Other
+        );
+        assert_eq!(
+            reason(
+                "error: cannot update the ref 'refs/remotes/origin/main': unable to append to \
+                 '.git/logs/refs/remotes/origin/main': Permission denied"
+            ),
+            FetchFailure::Other
         );
         assert_eq!(
             reason(

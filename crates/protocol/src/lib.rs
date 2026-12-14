@@ -588,7 +588,7 @@ pub struct FetchError {
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub enum FetchFailure {
-    /// The agent cannot write in the repository (read-only mount, rights).
+    /// The repository is on a read-only file system.
     ReadOnly,
     /// The remote refused the server's credentials (SSH key, token).
     Auth,
@@ -596,6 +596,8 @@ pub enum FetchFailure {
     Unreachable,
     /// The remote did not answer in time.
     Timeout,
+    /// Anything else, such as a file of the repository that belongs to
+    /// another user: `detail` names it.
     Other,
 }
 
