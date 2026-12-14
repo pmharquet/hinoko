@@ -19,4 +19,4 @@
  *
  * Times are RFC 3339, in UTC.
  */
-export type AlertKind = "server_offline" | "disk_full" | "domain_down" | "cert_expiring" | "deployment_failed" | "backup_stale" | "security_check_failed" | "disk_filling" | "oom_kill" | "cpu_steal";
+export type AlertKind = "server_offline" | "disk_full" | "domain_down" | "cert_expiring" | "deployment_failed" | "backup_stale" | "security_check_failed" | "disk_filling" | "oom_kill" | "cpu_steal" | "domain_errors";

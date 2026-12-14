@@ -1,4 +1,4 @@
-import { Box, CornerUpRight, Plug, RefreshCw, Star, Trash2 } from 'lucide-react'
+import { Box, ChartColumn, CornerUpRight, Plug, RefreshCw, Star, Trash2 } from 'lucide-react'
 import { type FormEvent, type KeyboardEvent, useId, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { useProjectContainers } from '../api/containers'
@@ -14,6 +14,7 @@ import { useFormat } from '../lib/format'
 import { BUTTON, CHIP, DANGER, FIELD, ICON_BUTTON, SECONDARY } from '../lib/styles'
 import { useNow } from '../lib/useNow'
 import { DomainFacts, DomainName, DomainOverlaps, DomainProblems, DomainProxy, ProtectedChip } from './DomainFacts'
+import { DomainTraffic } from './DomainTraffic'
 import { TargetField } from './TargetField'
 import { LimitsChip } from './AccessLimits'
 import { HeadersChip, HeadersIgnored } from './ResponseHeaders'
@@ -39,7 +40,7 @@ export function DomainsPanel({ project, server }: { project: ProjectSummary; ser
         ) : (
           <ul className="flex flex-col">
             {domains.map((d) => (
-              <DomainRow key={d.id} domain={d} ports={ports} services={services} />
+              <DomainRow key={d.id} domain={d} serverId={project.server_id} ports={ports} services={services} />
             ))}
           </ul>
         )}
@@ -173,7 +174,7 @@ function Refused({ refused, projectId }: { refused: DomainRefusal[]; projectId: 
   )
 }
 
-function DomainRow({ domain, ports, services }: { domain: DomainSummary; ports: PublishedPort[]; services: ProjectService[] }) {
+function DomainRow({ domain, serverId, ports, services }: { domain: DomainSummary; serverId: string; ports: PublishedPort[]; services: ProjectService[] }) {
   const { t } = useTranslation()
   const format = useFormat()
   const errorText = useApiError()
@@ -182,6 +183,8 @@ function DomainRow({ domain, ports, services }: { domain: DomainSummary; ports: 
   const primary = useSetPrimaryDomain(domain.id)
   const [removing, setRemoving] = useState(false)
   const [editingTarget, setEditingTarget] = useState(false)
+  const [traffic, setTraffic] = useState(false)
+  const trafficId = useId()
   const checkedAt = domain.check?.checked_at
   const { container, redirect } = domain
   const TargetIcon = redirect ? CornerUpRight : container ? Box : Plug
@@ -236,6 +239,17 @@ function DomainRow({ domain, ports, services }: { domain: DomainSummary; ports: 
         )}
         <button
           type="button"
+          className={`${ICON_BUTTON} aria-expanded:border-braise aria-expanded:text-braise`}
+          title={t('domainTraffic.title')}
+          aria-label={t('domainTraffic.showNamed', { name: domain.hostname })}
+          aria-expanded={traffic}
+          aria-controls={traffic ? trafficId : undefined}
+          onClick={() => setTraffic((open) => !open)}
+        >
+          <ChartColumn className="size-[13px]" />
+        </button>
+        <button
+          type="button"
           className={ICON_BUTTON}
           title={t('domains.recheck')}
           aria-label={t('domains.recheckNamed', { name: domain.hostname })}
@@ -259,6 +273,11 @@ function DomainRow({ domain, ports, services }: { domain: DomainSummary; ports: 
       <DomainOverlaps domain={domain} />
       <DomainProxy domain={domain} />
       <HeadersIgnored domain={domain} />
+      {traffic && (
+        <div id={trafficId}>
+          <DomainTraffic domain={domain} serverId={serverId} />
+        </div>
+      )}
       {(recheck.isError || primary.isError) && (
         <p role="alert" className="text-panne">
           {errorText(recheck.error ?? primary.error)}

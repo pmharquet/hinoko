@@ -54,6 +54,7 @@ use axum::{
     extract::{Path, State},
     routing::{get, put},
 };
+use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     ActivityKind, AgentReply, AgentRequest, DomainContainer, DomainOverlap, DomainProblem,
     DomainRedirect, LiveEvent, OverlapKind, PortHolder, ProxyAccessLogSetting, ProxyConfig,
@@ -428,6 +429,8 @@ fn desired(
         } else {
             Vec::new()
         },
+        // Counted whatever the agent: an older one ignores it.
+        traffic: true,
         routes,
     }
 }
@@ -553,6 +556,9 @@ pub struct Capabilities {
     /// Backup downloads and dumps of the hub's database
     /// (`AgentHello::backup_files`).
     pub backup_files: bool,
+    /// Traffic counted per route and the access log's top paths
+    /// (`AgentHello::traffic`).
+    pub traffic: bool,
 }
 
 #[derive(Debug, Default)]
@@ -564,6 +570,9 @@ struct Runtime {
     /// What the agent said last, and its `seq`.
     status: Option<ProxyStatus>,
     seq: u64,
+    /// Since when the agent cannot read the proxy's counters, while so
+    /// (`AgentMessage::ProxyCounting`).
+    traffic_stopped: Option<DateTime<Utc>>,
 }
 
 impl Proxies {
@@ -613,6 +622,18 @@ impl Proxies {
             Some(can) => agents.insert(server_id, can),
             None => agents.remove(&server_id),
         };
+    }
+
+    /// Since when the connected agent of the server cannot read its proxy's
+    /// counters, while so.
+    pub fn traffic_stopped(&self, server_id: Uuid) -> Option<DateTime<Utc>> {
+        let servers = self.servers.lock().expect("proxies lock poisoned");
+        servers.get(&server_id).and_then(|r| r.traffic_stopped)
+    }
+
+    /// The agent said whether it can read its proxy's counters.
+    pub fn counting(&self, server_id: Uuid, stopped_since: Option<DateTime<Utc>>) {
+        self.with(server_id, |r| r.traffic_stopped = stopped_since);
     }
 
     /// Keeps what the agent said, unless it already said something newer.
@@ -1391,6 +1412,22 @@ mod tests {
             containers: Vec::new(),
         };
         assert!(failure_of(&stopped).is_none(), "disabled: nothing to tell");
+    }
+
+    #[test]
+    fn keeps_since_when_an_agent_cannot_count_while_it_is_connected() {
+        let proxies = Proxies::default();
+        let id = Uuid::new_v4();
+        assert_eq!(proxies.traffic_stopped(id), None);
+        let since: DateTime<Utc> = "2026-12-14T10:00:02Z".parse().unwrap();
+        proxies.counting(id, Some(since));
+        assert_eq!(proxies.traffic_stopped(id), Some(since));
+        proxies.counting(id, None);
+        assert_eq!(proxies.traffic_stopped(id), None);
+        // A new connection counts until its agent says otherwise.
+        proxies.counting(id, Some(since));
+        proxies.forget(id);
+        assert_eq!(proxies.traffic_stopped(id), None);
     }
 
     #[test]

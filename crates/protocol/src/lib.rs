@@ -118,6 +118,12 @@ pub struct AgentHello {
     /// only an agent that says so.
     #[serde(default)]
     pub backup_files: bool,
+    /// The agent counts the requests its proxy serves for each route
+    /// (`ProxyConfig::traffic`, `AgentMessage::ProxyTraffic`) and reads the
+    /// most asked paths of the access log (`AgentRequest::ProxyTop`): a hub
+    /// asks that only of an agent that says so.
+    #[serde(default)]
+    pub traffic: bool,
 }
 
 /// One measurement of a server's resources.
@@ -231,6 +237,21 @@ pub enum AgentMessage {
     ProxyStatus {
         seq: u64,
         status: ProxyStatus,
+    },
+    /// What the reverse proxy served for each route since the last count,
+    /// sent every minute while the hub asks for it (`ProxyConfig::traffic`).
+    /// `minute` is when that count began, to the minute; routes that served
+    /// nothing are left out.
+    ProxyTraffic {
+        minute: DateTime<Utc>,
+        routes: Vec<RouteTraffic>,
+    },
+    /// Whether the reverse proxy's traffic is counted, sent when that changes
+    /// while the hub asks for it (`ProxyConfig::traffic`): since when Caddy's
+    /// counters cannot be read, or none once they can again. Counting is on
+    /// at the start of a connection.
+    ProxyCounting {
+        stopped_since: Option<DateTime<Utc>>,
     },
     /// The shell of a terminal the hub opened is running.
     TerminalOpened {
@@ -551,6 +572,11 @@ pub enum AgentRequest {
     /// Checks the server's security now; answered with `AgentReply::Security`.
     /// Only for an agent that announces `AgentHello::security`.
     Security,
+    /// The paths and clients asked most often of the route `hostname`, from
+    /// the last lines of the proxy's access log; answered with
+    /// `AgentReply::ProxyTop`. Only for an agent that announces
+    /// `AgentHello::traffic`.
+    ProxyTop { hostname: String },
 }
 
 /// Answer of an agent to an `AgentRequest`.
@@ -631,6 +657,9 @@ pub enum AgentReply {
     },
     Security {
         report: SecurityReport,
+    },
+    ProxyTop {
+        top: TrafficTop,
     },
     Error {
         code: AgentError,
@@ -2711,6 +2740,155 @@ pub struct ProxyConfig {
     /// header names, which those addresses are matched against.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub trusted_proxies: Vec<String>,
+    /// Caddy counts the requests of each routed name (its per-host metrics),
+    /// and the agent sends what each route served every minute
+    /// (`AgentMessage::ProxyTraffic`). An older agent ignores it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub traffic: bool,
+}
+
+/// What the reverse proxy served for one route during a count: the requests
+/// for its name, or for the names its wildcard covers that no route of their
+/// own serves.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RouteTraffic {
+    /// The route's name, or wildcard, as the hub sent it.
+    pub hostname: String,
+    pub requests: u64,
+    /// Answers by status class.
+    pub status_2xx: u64,
+    pub status_3xx: u64,
+    pub status_4xx: u64,
+    pub status_5xx: u64,
+    /// The median and 95th percentile of the time to answer, in
+    /// milliseconds, read from Caddy's histogram: an estimate within its
+    /// buckets. None without requests.
+    pub latency_p50_ms: Option<f64>,
+    pub latency_p95_ms: Option<f64>,
+    /// Bytes received (requests, headers included) and sent (response bodies).
+    pub bytes_in: u64,
+    pub bytes_out: u64,
+}
+
+/// The paths and clients a route was asked by most often, among the last
+/// lines of the access log.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct TrafficTop {
+    /// The requests of the route among the lines read.
+    #[ts(type = "number")]
+    pub requests: u64,
+    /// When the oldest of those requests was served; none without requests.
+    pub since: Option<DateTime<Utc>>,
+    /// The most asked paths, without their query, the most first.
+    pub paths: Vec<TopEntry>,
+    /// The clients that asked most, by address, the most first.
+    pub clients: Vec<TopEntry>,
+}
+
+/// A path or a client, and how many requests it counts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct TopEntry {
+    pub value: String,
+    #[ts(type = "number")]
+    pub requests: u64,
+}
+
+/// Answer of `GET /api/domains/{id}/history`: a domain's traffic and checks
+/// over a period, in equal slots (the period of a `MetricRange`), and its
+/// uptime.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DomainHistory {
+    /// Whether the traffic of the domain is counted now.
+    pub counting: TrafficCounting,
+    /// Since when nothing is counted, while `counting` is `Stopped`.
+    pub stopped_since: Option<DateTime<Utc>>,
+    /// The slots with traffic, oldest first; a slot without is left out.
+    pub traffic: Vec<TrafficPoint>,
+    /// The slots with checks, oldest first; a slot without is left out.
+    pub checks: Vec<CheckPoint>,
+    pub uptime: Uptime,
+}
+
+/// Whether hinoko counts the traffic of a domain, or why not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum TrafficCounting {
+    /// Its server's proxy serves it and counts its requests, or will once
+    /// its agent connects.
+    Counting,
+    /// hinoko's reverse proxy does not serve it: its requests go elsewhere.
+    NotProxied,
+    /// The connected agent of its server is too old to count requests.
+    AgentOutdated,
+    /// Its server's proxy serves it, but the agent cannot read the proxy's
+    /// counters: its requests are not counted for now.
+    Stopped,
+}
+
+/// What the proxy served for a domain during a slot.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct TrafficPoint {
+    /// The start of the slot.
+    pub ts: DateTime<Utc>,
+    #[ts(type = "number")]
+    pub requests: u64,
+    #[ts(type = "number")]
+    pub status_2xx: u64,
+    #[ts(type = "number")]
+    pub status_3xx: u64,
+    #[ts(type = "number")]
+    pub status_4xx: u64,
+    #[ts(type = "number")]
+    pub status_5xx: u64,
+    /// Time to answer, in milliseconds: the minutes' percentiles weighted by
+    /// their requests.
+    pub latency_p50_ms: Option<f64>,
+    pub latency_p95_ms: Option<f64>,
+    #[ts(type = "number")]
+    pub bytes_in: u64,
+    #[ts(type = "number")]
+    pub bytes_out: u64,
+}
+
+/// The checks of a domain during a slot.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct CheckPoint {
+    /// The start of the slot.
+    pub ts: DateTime<Utc>,
+    pub checks: u32,
+    /// Those that found it down.
+    pub down: u32,
+    /// The average time of its HTTPS answers, in milliseconds; none when
+    /// nothing answered.
+    pub latency_ms: Option<f64>,
+}
+
+/// The share of a domain's checks that did not find it down, in percent,
+/// over the last 24 hours, 7 days and 30 days; none without a check in that
+/// period. Time without checks (the hub stopped) does not count.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct Uptime {
+    pub day: Option<f64>,
+    pub week: Option<f64>,
+    pub month: Option<f64>,
+}
+
+/// Answer of `GET /api/domains/{id}/top`: the paths and clients asked most
+/// often, when the access log of the domain's server is on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DomainTop {
+    /// The access log of the domain's server is on (`ProxyOverview::access_log`).
+    pub access_log: bool,
+    /// What its last lines hold; none while the access log is off.
+    pub top: Option<TrafficTop>,
 }
 
 /// How a server's proxy serves protected routes inside the hub's tunnel. The
@@ -3207,6 +3385,14 @@ pub struct AlertThresholds {
     pub offline_minutes: u32,
     /// A server's disk is fuller than this percentage.
     pub disk_percent: u32,
+    /// More than this percentage of a domain's requests are answered with a
+    /// server error (5xx).
+    #[serde(default = "default_error_percent")]
+    pub error_percent: u32,
+}
+
+fn default_error_percent() -> u32 {
+    5
 }
 
 /// Body of `PATCH /api/settings`: only the fields present change.
@@ -3379,10 +3565,13 @@ pub enum AlertKind {
     /// About a server: the hypervisor took a large share of its CPU time
     /// over the last 15 minutes.
     CpuSteal,
+    /// About a domain: more of its requests than the threshold were answered
+    /// with a server error (5xx) over the last minutes.
+    DomainErrors,
 }
 
 impl AlertKind {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::ServerOffline,
         Self::DiskFull,
         Self::DomainDown,
@@ -3393,6 +3582,7 @@ impl AlertKind {
         Self::DiskFilling,
         Self::OomKill,
         Self::CpuSteal,
+        Self::DomainErrors,
     ];
 
     /// The name stored in the database and sent over the wire.
@@ -3408,6 +3598,7 @@ impl AlertKind {
             Self::DiskFilling => "disk_filling",
             Self::OomKill => "oom_kill",
             Self::CpuSteal => "cpu_steal",
+            Self::DomainErrors => "domain_errors",
         }
     }
 
@@ -3425,7 +3616,8 @@ impl AlertKind {
             | Self::SecurityCheckFailed
             | Self::DiskFilling
             | Self::OomKill
-            | Self::CpuSteal => AlertSeverity::Warning,
+            | Self::CpuSteal
+            | Self::DomainErrors => AlertSeverity::Warning,
         }
     }
 }
@@ -3880,6 +4072,7 @@ mod tests {
                     tunnel: None,
                     access_log: false,
                     trusted_proxies: Vec::new(),
+                    traffic: false,
                 },
             },
         };
@@ -4097,6 +4290,66 @@ mod tests {
         )
         .unwrap();
         assert!(!hello.access_log);
+    }
+
+    #[test]
+    fn traffic_is_asked_and_told_and_older_peers_still_read() {
+        let config = ProxyConfig {
+            traffic: true,
+            ..ProxyConfig::default()
+        };
+        assert_eq!(
+            serde_json_like(&config),
+            r#"{"enabled":false,"routes":[],"traffic":true}"#
+        );
+        let older: ProxyConfig = serde_json::from_str(r#"{"enabled":true,"routes":[]}"#).unwrap();
+        assert!(!older.traffic);
+        let hello: AgentHello = serde_json::from_str(
+            r#"{"name":"n","hostname":"h","os":"Linux","ip":null,"cpu_cores":1,"memory_total":1,"disk_total":1,"agent_version":"0.1.0"}"#,
+        )
+        .unwrap();
+        assert!(!hello.traffic);
+
+        let told = AgentMessage::ProxyTraffic {
+            minute: "2026-12-14T10:00:00Z".parse().unwrap(),
+            routes: vec![RouteTraffic {
+                hostname: "app.example.com".into(),
+                requests: 3,
+                status_2xx: 2,
+                status_3xx: 0,
+                status_4xx: 0,
+                status_5xx: 1,
+                latency_p50_ms: Some(2.5),
+                latency_p95_ms: None,
+                bytes_in: 10,
+                bytes_out: 20,
+            }],
+        };
+        let json = serde_json_like(&told);
+        assert!(json.starts_with(r#"{"type":"proxy_traffic","minute":"2026-12-14T10:00:00Z","#));
+        let back: AgentMessage = serde_json::from_str(&json).unwrap();
+        assert!(
+            matches!(back, AgentMessage::ProxyTraffic { routes, .. } if routes[0].status_5xx == 1)
+        );
+        let stopped = AgentMessage::ProxyCounting {
+            stopped_since: Some("2026-12-14T10:00:02Z".parse().unwrap()),
+        };
+        assert_eq!(
+            serde_json_like(&stopped),
+            r#"{"type":"proxy_counting","stopped_since":"2026-12-14T10:00:02Z"}"#
+        );
+
+        let asked = AgentRequest::ProxyTop {
+            hostname: "*.example.com".into(),
+        };
+        assert_eq!(
+            serde_json_like(&asked),
+            r#"{"kind":"proxy_top","hostname":"*.example.com"}"#
+        );
+        // Thresholds saved before the server error alert get its default.
+        let thresholds: AlertThresholds =
+            serde_json::from_str(r#"{"offline_minutes":5,"disk_percent":90}"#).unwrap();
+        assert_eq!(thresholds.error_percent, 5);
     }
 
     #[test]

@@ -274,7 +274,8 @@
       "security_check_failed": "Security check failed",
       "disk_filling": "Disk filling up",
       "oom_kill": "Out-of-memory kill",
-      "cpu_steal": "CPU taken by the host"
+      "cpu_steal": "CPU taken by the host",
+      "domain_errors": "$t(domainTraffic.serverErrors)"
     },
     "severity": {
       "critical": "Critical",
@@ -292,7 +293,8 @@
       "processIn": "{{process}} in {{container}}",
       "kills_one": "{{count}} kill in the last hour",
       "kills_other": "{{count}} kills in the last hour",
-      "stolen": "{{percent}} of CPU time"
+      "stolen": "{{percent}} of CPU time",
+      "serverErrors": "{{percent}} of requests"
     }
   },
   "projects": {
@@ -440,9 +442,10 @@
     },
     "alerts": {
       "title": "Alerts",
-      "hint": "An alert opens when a server crosses one of these thresholds.",
+      "hint": "An alert opens when a server or a domain crosses one of these thresholds.",
       "offline": "Minutes offline before an alert",
       "disk": "Percent of disk used before an alert",
+      "errors": "Percent of a domain’s requests with a server error before an alert",
       "range": "Enter a whole number from {{min}} to {{max}}."
     },
     "channels": {
@@ -1695,6 +1698,37 @@
     "enableNone": "No domain is routed yet: those you add with a port are, as soon as they’re added.",
     "disableTitle": "Disable the reverse proxy on {{name}}?",
     "disableBody": "The <b>hinoko-proxy</b> container is stopped and removed: the domains it serves stop answering. Its certificates stay on the server, in <b>/var/lib/hinoko/proxy</b>, for next time."
+  },
+  "domainTraffic": {
+    "title": "Traffic and uptime",
+    "showNamed": "Traffic and uptime of {{name}}",
+    "notProxied": "hinoko’s reverse proxy doesn’t serve this domain. Its requests aren’t counted.",
+    "agentOutdated": "This server’s agent is too old to count requests. Update it to see the traffic.",
+    "stopped": "Requests haven’t been counted since {{date}}. The reverse proxy’s counters can’t be read.",
+    "requests": "Requests",
+    "serverErrors": "Server errors",
+    "p95": "p95 response time",
+    "bandwidth": "Bandwidth",
+    "uptimeDay": "Uptime over 24 h",
+    "uptimeWeek": "Uptime over 7 days",
+    "uptimeMonth": "Uptime over 30 days",
+    "responseTime": "Response time",
+    "median": "Median",
+    "p95th": "95th percentile",
+    "received": "Received",
+    "sent": "Sent",
+    "checks": "Checks",
+    "up": "Up",
+    "downChecks_one": "{{count}} check down",
+    "downChecks_other": "{{count}} checks down",
+    "noTraffic": "No requests in this period.",
+    "noChecks": "No checks in this period.",
+    "accessLogOff": "The access log is off. Turn it on in the server’s <a>reverse proxy</a> to see the top paths and clients.",
+    "topEmpty": "No request for this domain in the access log yet.",
+    "topPaths": "Top paths",
+    "topClients": "Top clients",
+    "topFrom_one": "From {{count}} request in the access log since {{date}}.",
+    "topFrom_other": "From {{count}} requests in the access log since {{date}}."
   },
   "domainProxy": {
     "published": "Routed to port {{port}} by the server’s <a>reverse proxy</a>.",

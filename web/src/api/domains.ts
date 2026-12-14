@@ -1,6 +1,6 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { HttpError, request } from './auth'
-import type { DomainHeaders, DomainLimits, DomainPort, DomainRefusal, DomainsRefused, DomainSummary, NewDomains, ResponseHeader, ServerNetwork } from './types'
+import type { DomainHeaders, DomainHistory, DomainLimits, DomainPort, DomainRefusal, DomainsRefused, DomainSummary, DomainTop, MetricRange, NewDomains, ResponseHeader, ServerNetwork } from './types'
 
 export const domainsKey = ['domains'] as const
 
@@ -9,6 +9,27 @@ export function useDomains() {
   return useQuery({
     queryKey: domainsKey,
     queryFn: () => request<DomainSummary[]>('/api/domains'),
+  })
+}
+
+/** A domain's traffic and checks over a period, in `buckets` slots, and its uptime; refreshed every minute while shown. */
+export function useDomainHistory(id: string, range: MetricRange, buckets: number) {
+  return useQuery({
+    queryKey: ['domainHistory', id, range, buckets],
+    queryFn: () => request<DomainHistory>(`/api/domains/${id}/history?range=${range}&buckets=${buckets}`),
+    refetchInterval: 60_000,
+    placeholderData: (previous) => previous,
+  })
+}
+
+/** The paths and clients that asked for a domain most, read from its server's access log when shown. */
+export function useDomainTop(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['domainTop', id],
+    queryFn: () => request<DomainTop>(`/api/domains/${id}/top`),
+    enabled,
+    staleTime: 60_000,
+    retry: false,
   })
 }
 

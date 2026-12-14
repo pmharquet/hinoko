@@ -266,7 +266,8 @@
       "security_check_failed": "安全检查未通过",
       "disk_filling": "磁盘正在填满",
       "oom_kill": "因内存不足被终止",
-      "cpu_steal": "CPU 时间被宿主机占用"
+      "cpu_steal": "CPU 时间被宿主机占用",
+      "domain_errors": "$t(domainTraffic.serverErrors)"
     },
     "severity": {
       "critical": "严重",
@@ -282,7 +283,8 @@
       "fullIn_other": "约 {{count}} 天后写满",
       "processIn": "{{container}} 中的 {{process}}",
       "kills_other": "过去 1 小时内 {{count}} 次",
-      "stolen": "占 CPU 时间的 {{percent}}"
+      "stolen": "占 CPU 时间的 {{percent}}",
+      "serverErrors": "占请求的 {{percent}}"
     }
   },
   "projects": {
@@ -429,9 +431,10 @@
     },
     "alerts": {
       "title": "告警",
-      "hint": "服务器超过以下任一阈值时，会触发告警。",
+      "hint": "服务器或域名超过以下任一阈值时，会触发告警。",
       "offline": "触发告警的离线时长（分钟）",
       "disk": "触发告警的磁盘使用率（%）",
+      "errors": "触发告警的域名服务器错误率（%）",
       "range": "请输入 {{min}} 到 {{max}} 之间的整数。"
     },
     "channels": {
@@ -1648,6 +1651,35 @@
     "enableNone": "目前还没有域名被路由：你添加的带端口的域名会在添加后立即被路由。",
     "disableTitle": "要在 {{name}} 上停用反向代理吗？",
     "disableBody": "<b>hinoko-proxy</b> 容器会被停止并删除：它提供服务的域名将不再响应。证书会保留在服务器的 <b>/var/lib/hinoko/proxy</b> 中，供下次使用。"
+  },
+  "domainTraffic": {
+    "title": "流量与可用性",
+    "showNamed": "{{name}} 的流量与可用性",
+    "notProxied": "hinoko 的反向代理不服务此域名。其请求不会被统计。",
+    "agentOutdated": "此服务器的 Agent 版本过旧，无法统计请求。请更新后查看流量。",
+    "stopped": "自 {{date}} 起，请求未被统计。无法读取反向代理的计数器。",
+    "requests": "请求",
+    "serverErrors": "服务器错误",
+    "p95": "p95 响应时间",
+    "bandwidth": "带宽",
+    "uptimeDay": "24 小时可用性",
+    "uptimeWeek": "7 天可用性",
+    "uptimeMonth": "30 天可用性",
+    "responseTime": "响应时间",
+    "median": "中位数",
+    "p95th": "第 95 百分位",
+    "received": "接收",
+    "sent": "发送",
+    "checks": "检查",
+    "up": "可访问",
+    "downChecks_other": "{{count}} 次检查无法访问",
+    "noTraffic": "此时间段内没有请求。",
+    "noChecks": "此时间段内没有检查。",
+    "accessLogOff": "访问日志已关闭。在服务器的<a>反向代理</a>中开启后，可查看最常访问的路径和客户端。",
+    "topEmpty": "访问日志中暂无此域名的请求。",
+    "topPaths": "最常访问的路径",
+    "topClients": "最活跃的客户端",
+    "topFrom_other": "基于 {{date}} 以来访问日志中的 {{count}} 个请求。"
   },
   "domainProxy": {
     "published": "由服务器的<a>反向代理</a>路由到端口 {{port}}。",

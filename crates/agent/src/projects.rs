@@ -143,6 +143,7 @@ pub async fn answer(
         | AgentRequest::Deploy { .. }
         | AgentRequest::Proxy { .. }
         | AgentRequest::DumpHub { .. }
+        | AgentRequest::ProxyTop { .. }
         | AgentRequest::Security => Err(Failure::new(
             hinoko_protocol::AgentError::Other,
             "not a project request",
