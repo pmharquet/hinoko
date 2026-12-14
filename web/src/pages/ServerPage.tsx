@@ -1,4 +1,4 @@
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { ArrowLeft } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -18,7 +18,13 @@ import { SecurityChecklist } from '../servers/SecurityChecklist'
 import { ServerResources } from '../servers/ServerResources'
 import { ServerMenu } from '../servers/ServerMenu'
 
-export function ServerPage({ id }: { id: string }) {
+/** Route component of `/serveurs/$serverId`: remounts the page when the server changes. */
+export function ServerPage() {
+  const { serverId } = useParams({ strict: false })
+  return serverId ? <ServerView key={serverId} id={serverId} /> : null
+}
+
+function ServerView({ id }: { id: string }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { data: servers, isError, isFetching, refetch } = useServers()
