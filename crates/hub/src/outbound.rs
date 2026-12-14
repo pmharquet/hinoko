@@ -127,10 +127,19 @@ pub async fn download(url: &Url, to: &std::path::Path, most: u64) -> anyhow::Res
         };
         match answer {
             Answer::Done(done) => return Ok(done),
-            Answer::Moved(location) => url = url.join(&location)?,
+            Answer::Moved(location) => url = moved(&url, &location)?,
         }
     }
     anyhow::bail!("too many redirects")
+}
+
+/// Where a redirect from `url` leads; never from HTTPS to plain HTTP.
+fn moved(url: &Url, location: &str) -> anyhow::Result<Url> {
+    let next = url.join(location)?;
+    if url.scheme() == "https" && next.scheme() != "https" {
+        anyhow::bail!("{url} redirects to {next}, without HTTPS");
+    }
+    Ok(next)
 }
 
 /// What one `GET` got.
@@ -275,6 +284,26 @@ mod tests {
         assert!(request.contains("\r\nContent-Length: 7\r\n"));
         assert!(request.contains("\r\nTitle: Disk\r\n"));
         assert!(request.ends_with("\r\n\r\n{\"a\":1}"));
+    }
+
+    #[test]
+    fn follows_no_redirect_out_of_https() {
+        let secure = Url::parse("https://download.example.com/free/a.mmdb.gz").unwrap();
+        assert_eq!(
+            moved(&secure, "/b.mmdb.gz").unwrap().as_str(),
+            "https://download.example.com/b.mmdb.gz"
+        );
+        assert_eq!(
+            moved(&secure, "https://mirror.example.net/a.mmdb.gz")
+                .unwrap()
+                .host_str(),
+            Some("mirror.example.net")
+        );
+        assert!(moved(&secure, "http://mirror.example.net/a.mmdb.gz").is_err());
+        assert!(moved(&secure, "ftp://mirror.example.net/a.mmdb.gz").is_err());
+        // A plain HTTP mirror, as set: it may move on.
+        let plain = Url::parse("http://10.0.0.2/free/a.mmdb.gz").unwrap();
+        assert!(moved(&plain, "https://10.0.0.3/a.mmdb.gz").is_ok());
     }
 
     #[tokio::test]
