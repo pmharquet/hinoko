@@ -2,16 +2,18 @@
 # Targets: `hub` (API + web UI) and `agent` (metrics collector);
 # `hub-vpn` (hub + WireGuard tools) for docker-compose.vpn.yml;
 # `rust-dev` and `web-dev` for docker-compose.dev.yml.
+# Base images are pinned by digest, which Dependabot moves weekly
+# (.github/dependabot.yml): a build always starts from the same images.
 
-FROM node:22-alpine AS web
+FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS web
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
 RUN npm run build
 
-FROM rust:1-slim-trixie AS chef
-RUN cargo install cargo-chef --locked
+FROM rust:1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS chef
+RUN cargo install cargo-chef --version 0.1.78 --locked
 WORKDIR /src
 
 FROM chef AS planner
@@ -29,7 +31,7 @@ RUN cargo build --release --bin hinoko-hub --bin hinoko-agent
 
 # Development images, used by docker-compose.dev.yml: `docker compose watch`
 # syncs source changes in, and cargo's target dir lives in a volume.
-FROM rust:1-slim-trixie AS rust-dev
+FROM rust:1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS rust-dev
 # git for the agent's projects (see the `agent` target); procps (top, ps) for
 # its terminals, which run in this container on the development stack.
 RUN apt-get update \
@@ -39,13 +41,13 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 
-FROM node:22-alpine AS web-dev
+FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS web-dev
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
 
-FROM gcr.io/distroless/cc-debian13:nonroot AS hub
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS hub
 COPY --from=builder /src/target/release/hinoko-hub /usr/local/bin/hinoko-hub
 COPY --from=web /web/dist /app/web
 ENV HINOKO_WEB_DIR=/app/web \
@@ -57,7 +59,7 @@ ENTRYPOINT ["/usr/local/bin/hinoko-hub"]
 # to drive its kernel WireGuard interface. It runs as root because `ip` drops
 # file capabilities for other users; the compose file grants it NET_ADMIN and
 # NET_BIND_SERVICE only.
-FROM debian:trixie-slim AS hub-vpn
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS hub-vpn
 RUN apt-get update \
     && apt-get install -y --no-install-recommends iproute2 wireguard-tools \
     && rm -rf /var/lib/apt/lists/*
@@ -71,7 +73,7 @@ ENTRYPOINT ["/usr/local/bin/hinoko-hub"]
 # The agent reads the server's projects and clones repositories with git, as
 # root: the files it browses and the repositories it inspects belong to the
 # server's users.
-FROM debian:trixie-slim AS agent
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS agent
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates git openssh-client \
     && rm -rf /var/lib/apt/lists/*
