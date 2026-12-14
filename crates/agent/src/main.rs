@@ -49,15 +49,21 @@ mod upstreams;
 mod usage;
 mod vulns;
 
-use std::{env, path::PathBuf, sync::Arc, time::Duration};
+use std::{env, net::IpAddr, path::PathBuf, sync::Arc, time::Duration};
 
 use anyhow::Context;
 use futures_util::{SinkExt, StreamExt};
 use hinoko_protocol::{
     AgentMessage, AgentReply, AgentRequest, HubMessage, SAMPLE_INTERVAL_SECS, USAGE_INTERVAL_SECS,
 };
-use tokio::sync::{Notify, mpsc};
-use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest, http::HeaderValue};
+use tokio::{
+    net::TcpStream,
+    sync::{Notify, mpsc},
+};
+use tokio_tungstenite::{
+    MaybeTlsStream,
+    tungstenite::{Message, client::IntoClientRequest, http::HeaderValue},
+};
 use tracing_subscriber::EnvFilter;
 
 use crate::{
@@ -204,6 +210,8 @@ async fn run(
             .context("cannot reach hub")?,
     };
     *backoff = Duration::from_secs(1);
+    // Never banned here: see `firewall::spare_hub`.
+    let hub = hub_address(ws.get_ref());
     let (mut tx, mut rx) = ws.split();
 
     let mut hello = collector.hello(config.name.clone());
@@ -335,10 +343,12 @@ async fn run(
                 Some(Err(err)) => break Err(err.into()),
                 Some(Ok(Message::Text(text))) => match serde_json::from_str::<HubMessage>(&text) {
                     Ok(HubMessage::Watch { projects }) => watchlist.replace(projects).await,
-                    Ok(HubMessage::Request { id, request: AgentRequest::Proxy { config } }) => {
+                    Ok(HubMessage::Request { id, request: AgentRequest::Proxy { mut config } }) => {
+                        firewall::spare_hub(&mut config.banned, hub);
                         let _ = proxy_requests.send((id, config));
                     }
-                    Ok(HubMessage::Request { id, request: AgentRequest::Bans { bans } }) => {
+                    Ok(HubMessage::Request { id, request: AgentRequest::Bans { mut bans } }) => {
+                        firewall::spare_hub(&mut bans, hub);
                         let _ = firewall_requests.send((id, bans));
                     }
                     Ok(HubMessage::Request { id, request: AgentRequest::Deploy { deployment, path, commands } }) => {
@@ -405,6 +415,16 @@ async fn run(
     // The logs still followed stop (once no request still holds them).
     drop(logs);
     result
+}
+
+/// The address of the hub at the other end of `stream`; none when unknown.
+fn hub_address(stream: &MaybeTlsStream<TcpStream>) -> Option<IpAddr> {
+    let tcp = match stream {
+        MaybeTlsStream::Plain(tcp) => tcp,
+        MaybeTlsStream::Rustls(tls) => tls.get_ref().0,
+        _ => return None,
+    };
+    tcp.peer_addr().ok().map(|addr| addr.ip().to_canonical())
 }
 
 /// Sends the host's network facts now, then whenever they change. Reads

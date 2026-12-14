@@ -19,6 +19,10 @@
 //! only. An agent that runs on the server itself, outside a container, runs
 //! `nft` there.
 //!
+//! The address the agent reaches the hub at is never dropped, by the
+//! firewall or the reverse proxy ([`spare_hub`]): banned, it would cut the
+//! agent off from the hub, which could then not lift the ban.
+//!
 //! `HINOKO_FIREWALL=false` leaves the firewall alone: the reverse proxy still
 //! refuses banned addresses.
 
@@ -267,6 +271,31 @@ fn container_spec(image: &str, mount: &DataMount) -> Value {
     })
 }
 
+/// Leaves the address of `hub`, the hub this agent reaches, out of `bans`,
+/// with its /64 for IPv6, like the hub protects its servers'. The agent
+/// knows it from its connection, whatever NAT the hub sits behind.
+pub fn spare_hub(bans: &mut Vec<BannedAddress>, hub: Option<IpAddr>) {
+    let Some(hub) = hub.map(group) else {
+        return;
+    };
+    bans.retain(|ban| {
+        ban.address
+            .parse::<IpAddr>()
+            .map_or(true, |address| group(address) != hub)
+    });
+}
+
+/// An address, an IPv6 one as its /64.
+fn group(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(v6) => {
+            let s = v6.segments();
+            IpAddr::V6(std::net::Ipv6Addr::new(s[0], s[1], s[2], s[3], 0, 0, 0, 0))
+        }
+        v4 => v4,
+    }
+}
+
 /// The rules making the table drop the packets of `bans` and nothing else,
 /// each address until its end, as of `now`: the table replaced whole, or
 /// deleted without bans. Those already ended, and anything but an address
@@ -390,6 +419,37 @@ mod tests {
             rules.contains("\tset banned_ipv6 {\n\t\ttype ipv6_addr\n\t\tflags timeout\n\t}\n")
         );
         assert_eq!(rules.matches("elements").count(), 1);
+    }
+
+    #[test]
+    fn never_drops_the_hub_s_own_address() {
+        let now: DateTime<Utc> = "2026-12-14T10:00:00Z".parse().unwrap();
+        let all = vec![
+            ban("203.0.113.7", 60, now),
+            ban("::ffff:198.51.100.5", 60, now),
+            ban("2001:db8:1:2::9", 60, now),
+            ban("2001:db8:1:3::9", 60, now),
+        ];
+        let left = |hub: Option<&str>| {
+            let mut bans = all.clone();
+            spare_hub(&mut bans, hub.map(|h| h.parse().unwrap()));
+            bans.into_iter().map(|b| b.address).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            left(Some("198.51.100.5")),
+            ["203.0.113.7", "2001:db8:1:2::9", "2001:db8:1:3::9"]
+        );
+        // The hub's /64.
+        assert_eq!(
+            left(Some("2001:db8:1:2::1")),
+            ["203.0.113.7", "::ffff:198.51.100.5", "2001:db8:1:3::9"]
+        );
+        // Unknown, or private (through Docker or the tunnel): nothing spared.
+        assert_eq!(left(None).len(), 4);
+        assert_eq!(left(Some("10.73.0.1")).len(), 4);
+        let mut bans = all;
+        spare_hub(&mut bans, Some("203.0.113.7".parse().unwrap()));
+        assert!(!ruleset(&bans, now).contains("203.0.113.7"));
     }
 
     #[test]
