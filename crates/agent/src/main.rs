@@ -150,9 +150,9 @@ async fn run(
         HeaderValue::from_str(&format!("Bearer {}", config.token))?,
     );
     let (ws, _) = match approved {
-        // A name that was resolved to approve it: connect to that very address.
-        Some(addr) => {
-            let stream = tokio::net::TcpStream::connect(addr)
+        // A name that was resolved to approve it: connect to its private addresses only.
+        Some(addrs) => {
+            let stream = tokio::net::TcpStream::connect(&addrs[..])
                 .await
                 .context("cannot reach hub")?;
             tokio_tungstenite::client_async_tls(request, stream)

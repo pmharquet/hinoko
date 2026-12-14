@@ -58,19 +58,20 @@ pub fn classify(host: &str) -> Host {
         };
     }
     let name = host.trim_end_matches('.').to_ascii_lowercase();
-    if name == "localhost" || name.ends_with(".localhost") {
+    // Only the bare name: `*.localhost` is not pinned to loopback by every resolver.
+    if name == "localhost" {
         Host::Private
     } else {
         Host::Name
     }
 }
 
-/// The first address to connect to, when every address of a name is private.
-fn approve(ips: &[IpAddr]) -> Option<IpAddr> {
-    if ips.is_empty() || !ips.iter().all(|ip| is_private_ip(*ip)) {
-        return None;
-    }
-    ips.first().copied()
+/// The private addresses of a name, the only ones the agent may connect to.
+fn private_addrs(addrs: Vec<SocketAddr>) -> Vec<SocketAddr> {
+    addrs
+        .into_iter()
+        .filter(|addr| is_private_ip(addr.ip()))
+        .collect()
 }
 
 fn insecure_allowed() -> bool {
@@ -80,42 +81,44 @@ fn insecure_allowed() -> bool {
 /// Refuses a `ws://` hub that is not on a trusted network, unless
 /// `HINOKO_ALLOW_INSECURE_HUB=true`. `wss://` always passes.
 ///
-/// For a name that was resolved to approve it, returns the address approved:
-/// connect to it, not to the name again, which could resolve elsewhere.
-pub async fn check(url: &str) -> anyhow::Result<Option<SocketAddr>> {
+/// For a name that resolves to private addresses, returns them: connect to
+/// one of those, not to the name again, which could resolve elsewhere.
+pub async fn check(url: &str) -> anyhow::Result<Option<Vec<SocketAddr>>> {
     check_with(url, insecure_allowed()).await
 }
 
-async fn check_with(url: &str, allowed: bool) -> anyhow::Result<Option<SocketAddr>> {
+async fn check_with(url: &str, allowed: bool) -> anyhow::Result<Option<Vec<SocketAddr>>> {
     let uri: Uri = url.parse()?;
     if uri.scheme_str() != Some("ws") {
         return Ok(None);
     }
-    if allowed {
-        tracing::warn!(
-            "{ALLOW_ENV} is set: the token and every request cross the network in clear"
-        );
-        return Ok(None);
-    }
     let host = uri.host().unwrap_or_default();
-    let refuse = |why: &str| {
-        anyhow::anyhow!(
-            "refusing the clear-text connection to {host}: {why}. Use a wss:// hub URL (HTTPS on the hub), or set {ALLOW_ENV}=true to accept the risk"
-        )
+    let refuse = || {
+        if allowed {
+            tracing::warn!(
+                "{ALLOW_ENV} is set: the token and every request cross the network in clear"
+            );
+            return Ok(None);
+        }
+        Err(anyhow::anyhow!(
+            "refusing the clear-text connection to {host}: it is not on a private network or the VPN. Use a wss:// hub URL (HTTPS on the hub), or set {ALLOW_ENV}=true to accept the risk"
+        ))
     };
     match classify(host) {
         Host::Private => Ok(None),
-        Host::Public => Err(refuse("it is not on a private network or the VPN")),
+        Host::Public => refuse(),
         Host::Name => {
             let port = uri.port_u16().unwrap_or(80);
+            // A name that does not resolve is a connection problem, not a refusal.
             let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host, port))
                 .await
-                .map_err(|err| refuse(&format!("cannot resolve it ({err})")))?
+                .map_err(|err| anyhow::anyhow!("cannot reach hub: cannot resolve {host}: {err}"))?
                 .collect();
-            let ips: Vec<IpAddr> = addrs.iter().map(SocketAddr::ip).collect();
-            match approve(&ips) {
-                Some(ip) => Ok(addrs.into_iter().find(|a| a.ip() == ip)),
-                None => Err(refuse("it is not on a private network or the VPN")),
+            let private = private_addrs(addrs);
+            if private.is_empty() {
+                refuse()
+            } else {
+                Ok(Some(private))
             }
         }
     }
@@ -143,7 +146,6 @@ mod tests {
             "[::ffff:192.168.0.1]",
             "localhost",
             "Localhost.",
-            "app.localhost",
         ] {
             assert_eq!(classify(host), Host::Private, "{host}");
         }
@@ -172,22 +174,27 @@ mod tests {
             "db.internal",
             "nas.local",
             "Hub.",
+            "app.localhost",
         ] {
             assert_eq!(classify(host), Host::Name, "{host}");
         }
     }
 
     #[test]
-    fn a_name_is_approved_only_if_every_address_is_private() {
-        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
-        assert_eq!(approve(&[ip("172.18.0.2")]), Some(ip("172.18.0.2")));
+    fn a_name_keeps_only_its_private_addresses() {
+        let addr = |s: &str| s.parse::<SocketAddr>().unwrap();
+        let all = vec![
+            addr("[2001:db8::1]:80"),
+            addr("10.0.0.1:80"),
+            addr("203.0.113.5:80"),
+            addr("[fd00::1]:80"),
+        ];
         assert_eq!(
-            approve(&[ip("10.0.0.1"), ip("fd00::1")]),
-            Some(ip("10.0.0.1"))
+            private_addrs(all),
+            vec![addr("10.0.0.1:80"), addr("[fd00::1]:80")]
         );
-        assert_eq!(approve(&[ip("10.0.0.1"), ip("203.0.113.5")]), None);
-        assert_eq!(approve(&[ip("203.0.113.5")]), None);
-        assert_eq!(approve(&[]), None);
+        assert!(private_addrs(vec![addr("203.0.113.5:80")]).is_empty());
+        assert!(private_addrs(vec![]).is_empty());
     }
 
     #[tokio::test]
@@ -222,5 +229,9 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("cannot resolve"), "{err}");
+        assert!(
+            !err.contains("refusing") && !err.contains(ALLOW_ENV),
+            "{err}"
+        );
     }
 }

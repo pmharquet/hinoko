@@ -636,7 +636,7 @@
     "run": "En el servidor, inicia el agente con su token:",
     "replace": "En el servidor, reemplaza el contenedor del agente con el nuevo token, en la versión del hub:",
     "files": "-v /:/host da al agente acceso a los archivos del servidor, para los proyectos. Quítalo (junto con HINOKO_HOST_ROOT) si este servidor solo debe supervisarse.",
-    "httpsFirst": "hinoko está abierto por HTTP sin cifrar en una dirección fuera de una red privada: el token del agente viajaría en claro y el agente lo rechazaría. Configura primero HTTPS para el hub y ábrelo después en su dirección https://.",
+    "httpsFirst": "Los agentes necesitan el hub por HTTPS. Configura HTTPS y abre hinoko en su dirección https://.",
     "waiting": "Esperando a que se conecte el agente…",
     "connected": "{{name}} está conectado",
     "open": "Ver el servidor"

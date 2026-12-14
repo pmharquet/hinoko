@@ -94,7 +94,7 @@ The CLI does the same on the hub's machine:
 docker compose run --rm hub token create web-02
 ```
 
-On the server to monitor, Docker is enough, with no clone: run the agent image of the release the hub runs (`vX.Y.Z`, the tag checked out on the hub; the UI fills it in) with the token. Use `wss://` and your domain with public HTTPS: an agent refuses a clear-text `ws://` URL to a public address (the UI gives no command until the hub is served over HTTPS):
+On the server to monitor, Docker is enough, with no clone: run the agent image of the release the hub runs (`vX.Y.Z`, the tag checked out on the hub; the UI fills it in) with the token. Use `wss://` and your domain with public HTTPS. An agent refuses a clear-text `ws://` URL to a public address, so the UI gives no command until the hub is served over HTTPS:
 
 ```sh
 docker run -d --name hinoko-agent --restart unless-stopped --pid host \
@@ -361,7 +361,7 @@ docker run -d --name hinoko-agent ... ghcr.io/pmharquet/hinoko-agent:vX.Y.Z   # 
 
 The hub's own update (the **hinoko** project's deployment, or the commands above) does the same for the hub, the database and the agent of its machine.
 
-**Before updating agents that use `ws://` to a public address** (what the UI generated for a hub opened over `http://<public ip>:8080`): from this release on, an agent refuses a clear-text connection to a public address and no longer connects, and the hub's terminal and file access to that server go with it. Put the hub behind HTTPS and recreate the agent with a `wss://` `HINOKO_HUB_URL`, or, until then, add `-e HINOKO_ALLOW_INSECURE_HUB=true` to its `docker run` before updating it (the token then crosses the network in clear). Agents on a private network, on the VPN or on the hub's own machine are not affected. A tunnel on a public IPv4 range (`HINOKO_VPN_ADDRESS`) needs the opt-in too.
+**Before updating agents that use `ws://` to a public address.** The UI generated that for a hub opened over `http://<public ip>:8080`. From this release on, such an agent refuses the connection and no longer connects, so the hub loses its terminal and file access to that server. Put the hub behind HTTPS and recreate the agent with a `wss://` `HINOKO_HUB_URL`. Until then, add `-e HINOKO_ALLOW_INSECURE_HUB=true` to its `docker run` before updating it. The token then crosses the network in clear. Agents on a private network, on the VPN or on the hub's own machine are not affected. A tunnel on a public IPv4 range (`HINOKO_VPN_ADDRESS`) needs the opt-in too.
 
 ## Verify the images
 
@@ -423,7 +423,7 @@ Restoring into the same install keeps the key in its volume. To move to a new ma
 ## Troubleshooting
 
 - **The hub restarts in a loop**: `docker compose logs hub`. "migration … was previously applied but is missing" means the running image is older than the database: pull the release that matches the database (`docker compose pull`, then `docker compose up -d`), or rebuild it if you build from source.
-- **An agent logs "refusing the clear-text connection"**: its `HINOKO_HUB_URL` is a `ws://` address that is not on a private network or the VPN, or a name that cannot be resolved. Use a `wss://` URL (HTTPS on the hub); `HINOKO_ALLOW_INSECURE_HUB=true` accepts the risk.
+- **An agent logs "refusing the clear-text connection"**: its `HINOKO_HUB_URL` is a `ws://` address that is not on a private network or the VPN. Use a `wss://` URL (HTTPS on the hub). `HINOKO_ALLOW_INSECURE_HUB=true` accepts the risk.
 - **The hub stops at start about its secret key**: the database comes from a hub with another key, after a restored dump or a deleted `hub` volume. Set `HINOKO_SECRET_KEY` in `.env` to that hub's key, then run `docker compose up -d`. A lost key cannot be recovered, nor the secrets it encrypted. To start over with new secrets, delete the old ones, then start the hub:
 
   ```sh

@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { useServers } from '../api/hub'
 import type { ServerCredentials } from '../api/types'
 import { CodeBlock } from '../components/CodeBlock'
+import { DocsLink } from '../components/DocsLink'
 import { StatusPill } from '../components/StatusPill'
 import { pageHubUrl } from '../lib/hubAddress'
 
@@ -15,7 +16,7 @@ export function HttpsFirst() {
   const { t } = useTranslation()
   return (
     <p role="alert" className="text-surveiller">
-      {t('setup.httpsFirst')}
+      {t('setup.httpsFirst')} <DocsLink section="addServer" />
     </p>
   )
 }
