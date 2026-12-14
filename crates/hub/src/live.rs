@@ -8,6 +8,7 @@ use std::{collections::HashSet, time::Duration};
 
 use axum::{
     Extension,
+    body::Bytes,
     extract::{
         State, WebSocketUpgrade,
         ws::{Message, Utf8Bytes, WebSocket},
@@ -15,13 +16,22 @@ use axum::{
     response::Response,
 };
 use hinoko_protocol::{LiveCommand, LiveEvent};
-use tokio::sync::broadcast::error::RecvError;
+use tokio::{
+    sync::broadcast::error::RecvError,
+    time::{Instant, MissedTickBehavior},
+};
 use uuid::Uuid;
 
 use crate::{auth::CurrentUser, state::AppState};
 
 /// How often a connection checks that its session still exists.
 const SESSION_CHECK: Duration = Duration::from_secs(10);
+
+/// How often the hub pings each client. A page that shows no server can get
+/// no event for minutes, and proxies close a connection idle for a minute or
+/// so (nginx by default, Cloudflare): the web would then reconnect and ask
+/// again for everything the stream keeps up to date.
+const PING: Duration = Duration::from_secs(30);
 
 /// Largest message a client may send: a `LiveCommand` naming over a thousand
 /// servers fits.
@@ -77,15 +87,17 @@ pub async fn connect(
 ) -> Response {
     ws.max_message_size(MAX_COMMAND)
         .max_frame_size(MAX_COMMAND)
-        .on_upgrade(move |socket| handle(socket, state, user))
+        .on_upgrade(move |socket| handle(socket, state, user, PING))
 }
 
 /// Streams events until the client leaves or its session ends (sign-out,
 /// revocation, password change, expiry), so a revoked session loses its
 /// live connection within seconds.
-async fn handle(mut socket: WebSocket, state: AppState, user: CurrentUser) {
+async fn handle(mut socket: WebSocket, state: AppState, user: CurrentUser, ping_every: Duration) {
     let mut events = state.live.subscribe();
     let mut check = tokio::time::interval(SESSION_CHECK);
+    let mut ping = tokio::time::interval_at(Instant::now() + ping_every, ping_every);
+    ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut watched = Watched::default();
     loop {
         tokio::select! {
@@ -98,6 +110,11 @@ async fn handle(mut socket: WebSocket, state: AppState, user: CurrentUser) {
                 .await;
                 // A database hiccup keeps the connection; only a gone session ends it.
                 if matches!(alive, Ok(false)) {
+                    break;
+                }
+            }
+            _ = ping.tick() => {
+                if socket.send(Message::Ping(Bytes::new())).await.is_err() {
                     break;
                 }
             }
@@ -173,23 +190,27 @@ mod tests {
         }
     }
 
-    /// Serves the live stream to anyone, as one signed-in user.
-    async fn serve(state: AppState) -> SocketAddr {
+    /// Serves the live stream to anyone, as one signed-in user, pinging every
+    /// `ping_every`.
+    async fn serve(state: AppState, ping_every: Duration) -> SocketAddr {
         let user = CurrentUser {
             id: Uuid::new_v4(),
             username: "pol".into(),
             preferences: Preferences::default(),
             session_id: Uuid::new_v4(),
         };
-        let app = Router::new()
-            .route(
-                "/live",
-                get(move |State(state): State<AppState>, ws: WebSocketUpgrade| {
-                    let user = user.clone();
-                    async move { ws.on_upgrade(move |socket| handle(socket, state, user)) }
-                }),
-            )
-            .with_state(state);
+        let app =
+            Router::new()
+                .route(
+                    "/live",
+                    get(move |State(state): State<AppState>, ws: WebSocketUpgrade| {
+                        let user = user.clone();
+                        async move {
+                            ws.on_upgrade(move |socket| handle(socket, state, user, ping_every))
+                        }
+                    }),
+                )
+                .with_state(state);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -293,7 +314,7 @@ mod tests {
     #[tokio::test]
     async fn sends_each_client_the_metrics_of_the_servers_it_watches() {
         let state = state();
-        let addr = serve(state.clone()).await;
+        let addr = serve(state.clone(), PING).await;
         let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
         let mut watching_a = client(addr, Some(&[a])).await;
         let mut watching_both = client(addr, Some(&[a, b])).await;
@@ -351,6 +372,29 @@ mod tests {
         state.publish(LiveEvent::ServerRemoved { server_id: end });
         let after = received(&mut watching_a, is_end).await;
         assert!(!metrics_of(&after).contains(&a), "{after:?}");
+    }
+
+    /// The next frame, within five seconds; `None` once the connection ended.
+    async fn next_frame(client: &mut Client) -> Option<Ws> {
+        match tokio::time::timeout(Duration::from_secs(5), client.next())
+            .await
+            .expect("timed out")
+        {
+            Some(Ok(Ws::Close(_)) | Err(_)) | None => None,
+            Some(Ok(frame)) => Some(frame),
+        }
+    }
+
+    #[tokio::test]
+    async fn pings_a_quiet_client() {
+        let addr = serve(state(), Duration::from_millis(50)).await;
+        // No event, no metrics watched: only the pings keep proxies from
+        // closing the connection.
+        let mut client = client(addr, None).await;
+        for _ in 0..2 {
+            let frame = next_frame(&mut client).await;
+            assert!(matches!(frame, Some(Ws::Ping(_))), "{frame:?}");
+        }
     }
 
     /// Needs Postgres: see `me.rs`.
