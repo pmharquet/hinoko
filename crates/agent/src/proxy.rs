@@ -852,6 +852,24 @@ fn use_local_ca(caddy: &mut Value) {
     policies.push(json!({ "issuers": internal }));
 }
 
+/// Spreads the requests of a `reverse_proxy` handler over its upstreams, round
+/// robin. A request that cannot connect to one tries another, for a short time.
+/// There is no passive health check on purpose: Caddy counts every round-trip
+/// error as a failure, including the ones a visitor causes (a body over the
+/// size limit), so one visitor could take a container out of its route.
+/// The application's own `5xx` answers pass through.
+fn spread_over_upstreams(handler: &mut Value) {
+    handler["load_balancing"] = json!({
+        "selection_policy": { "policy": "round_robin" },
+        "try_duration": UPSTREAM_RETRY,
+        "try_interval": "250ms",
+    });
+}
+
+/// How long a request may look for an upstream that answers: longer than
+/// Caddy's dial timeout (3s), so a silent address still leaves time to move on.
+const UPSTREAM_RETRY: &str = "7s";
+
 pub fn caddy_config(
     routes: &[ProxyRoute],
     tunnel: Option<&ProxyTunnel>,
@@ -888,11 +906,15 @@ pub fn caddy_config(
         let app = match &r.redirect {
             Some(redirect) => redirect_answer(redirect),
             None => {
+                let dials = upstreams.dials(r);
                 let mut app = json!({
                     "handler": "reverse_proxy",
-                    "upstreams": [{ "dial": upstreams.dial(r) }],
+                    "upstreams": dials.iter().map(|d| json!({ "dial": d })).collect::<Vec<_>>(),
                     "headers": to_app_headers(),
                 });
+                if dials.len() > 1 {
+                    spread_over_upstreams(&mut app);
+                }
                 with_response_headers(&mut app, &r.headers);
                 app
             }
@@ -2574,9 +2596,12 @@ mod tests {
     #[test]
     fn sends_routes_to_a_container_to_its_address_behind_the_gate_too() {
         let web = to_container("app.example.com", "web", 80);
-        let upstreams: Upstreams = [(web.container.clone().unwrap(), "172.18.0.5".to_owned())]
-            .into_iter()
-            .collect();
+        let upstreams: Upstreams = [(
+            web.container.clone().unwrap(),
+            vec!["172.18.0.5".to_owned()],
+        )]
+        .into_iter()
+        .collect();
         let routes = [
             web,
             ProxyRoute {
@@ -2636,13 +2661,35 @@ mod tests {
     }
 
     #[test]
+    fn spreads_a_route_over_every_container_of_its_service() {
+        let web = to_container("app.example.com", "web", 80);
+        let upstreams: Upstreams = [(
+            web.container.clone().unwrap(),
+            vec!["172.18.0.5".to_owned(), "172.18.0.6".to_owned()],
+        )]
+        .into_iter()
+        .collect();
+        let config = super::caddy_config(&[web], None, &PORTS, &upstreams);
+        let handler = &config["apps"]["http"]["servers"]["https"]["routes"][0]["handle"][1];
+        assert_eq!(
+            handler["upstreams"],
+            json!([{ "dial": "172.18.0.5:80" }, { "dial": "172.18.0.6:80" }])
+        );
+        assert_eq!(
+            handler["load_balancing"]["selection_policy"],
+            json!({ "policy": "round_robin" })
+        );
+        assert!(handler.get("health_checks").is_none());
+    }
+
+    #[test]
     fn tells_where_the_containers_are_once_caddy_loaded_them() {
         let dir = std::env::temp_dir().join("hinoko-no-docker-here");
         let fs = HostFs::new(dir);
         let proxy = Proxy::new(Docker::new(fs.clone()), fs, Arc::default());
         let web = to_container("app.example.com", "web", 80);
         let lookup = Lookup {
-            upstreams: [(web.container.unwrap(), "172.18.0.5".to_owned())]
+            upstreams: [(web.container.unwrap(), vec!["172.18.0.5".to_owned()])]
                 .into_iter()
                 .collect(),
             reports: vec![hinoko_protocol::ContainerRoute {

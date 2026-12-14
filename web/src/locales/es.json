@@ -1282,6 +1282,7 @@
   },
   "domainReach": {
     "reached": "Llega al contenedor {{container}} en {{address}}, en la red {{network}}.",
+    "reachedSpread": "Reparte las solicitudes entre {{replicas}} contenedores.",
     "missing": "No hay ningún contenedor del servicio {{service}} en el proyecto: el dominio responde 502 hasta que se ejecute uno.",
     "stopped": "El contenedor {{container}} no está en ejecución: el dominio responde 502 hasta que arranque.",
     "unreachable": "El contenedor {{container}} solo está en redes a las que el proxy no llega ({{networks}}): conéctalo a una red bridge que no sea interna. Mientras tanto, el dominio responde 502.",
