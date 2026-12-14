@@ -2073,6 +2073,7 @@ mod tests {
             folders: false,
             access_log: false,
             headers: false,
+            container_tools: false,
         };
         crate::db::upsert_server(db, "db", &hello).await.unwrap()
     }

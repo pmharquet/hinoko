@@ -545,6 +545,7 @@ fn agent_error(code: AgentError, message: String) -> ApiError {
             return ApiError::code(StatusCode::BAD_GATEWAY, "docker_failed").with_detail(message);
         }
         AgentError::Busy => (StatusCode::TOO_MANY_REQUESTS, "too_many_logs"),
+        AgentError::ContainerRunning => (StatusCode::CONFLICT, "container_running"),
         AgentError::Other => {
             tracing::warn!(%message, "agent request failed");
             (StatusCode::BAD_GATEWAY, "agent_failed")
@@ -1066,6 +1067,7 @@ pub(crate) mod tests {
             folders: false,
             access_log: false,
             headers: false,
+            container_tools: false,
         };
         crate::db::upsert_server(db, "web", &hello).await.unwrap()
     }

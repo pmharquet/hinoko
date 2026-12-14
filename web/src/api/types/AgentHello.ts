@@ -57,4 +57,12 @@ access_log: boolean,
  * The agent sets a route's response headers (`ProxyRoute::headers`): an
  * older one serves the route without them.
  */
-headers: boolean, };
+headers: boolean, 
+/**
+ * The agent measures containers (`AgentRequest::ContainerStats`), deletes
+ * them (`RemoveContainer`), prunes images (`PruneImages`) and opens a
+ * shell in a container (`HubMessage::TerminalOpen::container`): a hub
+ * asks none of that of an older one, which would open a shell on the
+ * server instead of in the container.
+ */
+container_tools: boolean, };

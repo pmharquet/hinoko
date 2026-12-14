@@ -47,6 +47,7 @@ impl Collector {
             folders: true,
             access_log: true,
             headers: true,
+            container_tools: true,
         }
     }
 

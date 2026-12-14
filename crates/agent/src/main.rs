@@ -48,7 +48,7 @@ use tracing_subscriber::EnvFilter;
 
 use crate::{
     collector::Collector,
-    containers::{ContainerWatch, LogStreams},
+    containers::{ContainerWatch, LogStreams, Measures},
     docker::Docker,
     files::HostFs,
     gate::Gate,
@@ -75,6 +75,8 @@ struct Config {
     local_key: Option<String>,
     /// The containers as Docker's events left them, across connections.
     containers: Arc<ContainerWatch>,
+    /// The last measure of each running container.
+    measures: Arc<Measures>,
     /// The reverse proxy, across connections.
     proxy: Arc<Proxy>,
     /// The sign-in gate of the proxy's protected routes, across connections.
@@ -108,6 +110,7 @@ async fn main() -> anyhow::Result<()> {
         compose_project: None,
         local_key: install::write_local_key(),
         containers: Arc::default(),
+        measures: Arc::default(),
     };
     config.install_dir = install::detect(&config.fs, &config.docker).await;
     if let Some(dir) = &config.install_dir {
@@ -186,7 +189,7 @@ async fn run(
     let (deploy_out, mut deploy_in) = mpsc::channel::<AgentMessage>(deploy::OUTPUT_QUEUE);
     config.gate.connected(out.clone());
     // Handled here, in the order they come: a terminal exists before its input.
-    let mut terminals = Terminals::new(config.fs.clone(), out.clone());
+    let mut terminals = Terminals::new(config.fs.clone(), config.docker.clone(), out.clone());
     let (logs_out, mut logs_in) = mpsc::channel::<AgentMessage>(containers::LOG_QUEUE);
     let logs = Arc::new(LogStreams::new(logs_out));
     let watchlist = Arc::new(Watchlist::default());
@@ -261,13 +264,16 @@ async fn run(
                     Ok(HubMessage::Request { id, request }) => {
                         let (fs, out, watchlist) = (config.fs.clone(), out.clone(), watchlist.clone());
                         let (docker, logs) = (config.docker.clone(), logs.clone());
-                        let watch = config.containers.clone();
+                        let (watch, measures) = (config.containers.clone(), config.measures.clone());
                         tokio::spawn(async move {
                             let reply = match request {
                                 AgentRequest::Containers => containers::list(&docker, &watch).await,
                                 AgentRequest::Container { container, action } => {
                                     containers::act(&docker, &container, action).await
                                 }
+                                AgentRequest::ContainerStats => containers::stats(&docker, &watch, &measures).await,
+                                AgentRequest::RemoveContainer { container } => containers::delete(&docker, &container).await,
+                                AgentRequest::PruneImages => containers::prune_images(&docker).await,
                                 AgentRequest::FollowLogs { stream, container, tail, since } => {
                                     logs.start(&docker, stream, &container, tail, since).await
                                 }
@@ -278,7 +284,7 @@ async fn run(
                     }
                     Ok(HubMessage::Gate { id, answer }) => config.gate.answered(id, answer),
                     Ok(HubMessage::StopLogs { stream }) => logs.stop(stream),
-                    Ok(HubMessage::TerminalOpen { session, cols, rows }) => terminals.open(session, cols, rows),
+                    Ok(HubMessage::TerminalOpen { session, cols, rows, container }) => terminals.open(session, cols, rows, container),
                     Ok(HubMessage::TerminalInput { session, data }) => terminals.input(session, data),
                     Ok(HubMessage::TerminalResize { session, cols, rows }) => terminals.resize(session, cols, rows),
                     Ok(HubMessage::TerminalAck { session }) => terminals.ack(session),
