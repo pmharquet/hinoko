@@ -774,7 +774,7 @@
       },
       "cookie": {
         "title": "Sicheres Sitzungs-Cookie",
-        "body": "Das Sitzungs-Cookie wird nur über HTTPS gesendet (HINOKO_SECURE_COOKIE). Aktivieren, sobald der Hub per HTTPS ausgeliefert wird."
+        "body": "Das Sitzungs-Cookie wird nur über HTTPS gesendet: automatisch bei einer HINOKO_PUBLIC_URL mit https, sonst mit HINOKO_SECURE_COOKIE=true."
       },
       "proxy": {
         "title": "Vertrauenswürdiger Reverse-Proxy",

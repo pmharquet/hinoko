@@ -2497,7 +2497,8 @@ pub struct AgentTokenInfo {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct Hardening {
-    /// `HINOKO_SECURE_COOKIE`: the session cookie is only sent over HTTPS.
+    /// The session cookie is only sent over HTTPS: `HINOKO_SECURE_COOKIE`,
+    /// on by default with an `https` `HINOKO_PUBLIC_URL`.
     pub secure_cookie: bool,
     /// `HINOKO_TRUST_PROXY`: the client address is read from `X-Forwarded-For`.
     pub trust_proxy: bool,

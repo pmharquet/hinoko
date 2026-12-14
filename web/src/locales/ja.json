@@ -757,7 +757,7 @@
       },
       "cookie": {
         "title": "セキュアなセッション Cookie",
-        "body": "セッション Cookie は HTTPS でのみ送信されます（HINOKO_SECURE_COOKIE）。ハブを HTTPS で公開したらすぐにオンにしてください。"
+        "body": "セッション Cookie は HTTPS でのみ送信されます。HINOKO_PUBLIC_URL が https なら自動でオンになり、HINOKO_SECURE_COOKIE=true でもオンにできます。"
       },
       "proxy": {
         "title": "信頼するリバースプロキシ",
