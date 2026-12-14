@@ -19,7 +19,7 @@ use crate::{
     agents, alerts,
     auth::{self, CurrentUser},
     backups, containers, db, deployments, domains, gate, live, me, notify, oidc, projects, proxy,
-    security, security_checks, servers, settings,
+    resources, security, security_checks, servers, settings,
     state::AppState,
     terminal, twofactor, users,
     vpn::{
@@ -60,6 +60,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(backups::router())
         .merge(servers::router())
         .merge(security_checks::router())
+        .merge(resources::router())
         .merge(containers::router(state.clone()))
         .merge(domains::router())
         .merge(proxy::router())
@@ -321,6 +322,7 @@ mod tests {
             "/api/servers",
             "/api/servers/00000000-0000-4000-8000-000000000001",
             "/api/servers/00000000-0000-4000-8000-000000000001/metrics",
+            "/api/servers/00000000-0000-4000-8000-000000000001/resources",
             "/api/live",
             "/api/vpn",
             "/api/me",

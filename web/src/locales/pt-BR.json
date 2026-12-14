@@ -267,7 +267,10 @@
       "cert_expiring": "$t(activity.kinds.domain_cert_expiring)",
       "deployment_failed": "$t(activity.kinds.deployment_failed)",
       "backup_stale": "Backup atrasado",
-      "security_check_failed": "Verificação de segurança falhou"
+      "security_check_failed": "Verificação de segurança falhou",
+      "disk_filling": "Disco enchendo",
+      "oom_kill": "Processo encerrado por falta de memória",
+      "cpu_steal": "CPU tomada pelo host"
     },
     "severity": {
       "critical": "Crítico",
@@ -279,7 +282,13 @@
       "diskUsed": "{{percent}} usado",
       "expires": "expira em {{date}}",
       "lastBackup": "último backup {{ago}}",
-      "neverBackedUp": "sem backup"
+      "neverBackedUp": "sem backup",
+      "fullIn_one": "cheio em cerca de {{count}} dia",
+      "fullIn_other": "cheio em cerca de {{count}} dias",
+      "processIn": "{{process}} em {{container}}",
+      "kills_one": "{{count}} processo encerrado na última hora",
+      "kills_other": "{{count}} processos encerrados na última hora",
+      "stolen": "{{percent}} do tempo de CPU"
     }
   },
   "projects": {
@@ -325,7 +334,11 @@
     "ofTotal": "/ {{total}}",
     "memoryUsed": "{{percent}} da memória em uso",
     "diskUsed": "{{percent}} do disco em uso",
-    "netDetail": "{{rx}} de entrada · {{tx}} de saída"
+    "netDetail": "{{rx}} de entrada · {{tx}} de saída",
+    "load": "Carga",
+    "steal": "Tempo roubado",
+    "iowait": "Espera de E/S",
+    "swap": "Swap"
   },
   "chart": {
     "title": "Uso de recursos",
@@ -338,7 +351,11 @@
       "6h": "6\u00a0h",
       "24h": "24\u00a0h",
       "7d": "7\u00a0d"
-    }
+    },
+    "load": "carga {{load}}",
+    "loadScale": "A altura máxima é uma carga igual ao número de núcleos.",
+    "noSwap": "Este servidor não tem swap.",
+    "notCollected": "O agente dele ainda não coleta este dado. Atualize o agente para vê-lo."
   },
   "server": {
     "selected": "Servidor exibido",
@@ -714,6 +731,32 @@
       "cannot_run": "O agente não conseguiu ler isso no servidor.",
       "no_host_access": "O agente não consegue ler os arquivos do servidor. O contêiner dele precisa de -v /:/host."
     }
+  },
+  "resources": {
+    "disk": "Disco",
+    "diskHint": "Quando o disco vai encher e o que o ocupa.",
+    "forecast": "Previsão",
+    "fullIn_one": "Cheio em cerca de {{count}} dia",
+    "fullIn_other": "Cheio em cerca de {{count}} dias",
+    "fullLater": "Cheio em mais de um ano",
+    "growth": "+{{size}} por dia",
+    "steady": "Não está enchendo",
+    "tooEarly": "Após um dia de medições",
+    "inodes": "Inodes",
+    "inodesUsed": "{{percent}} em uso · {{used}} de {{total}}",
+    "noInodes": "Não contados neste sistema de arquivos",
+    "docker": {
+      "images": "Imagens",
+      "containers": "Contêineres",
+      "volumes": "Volumes",
+      "build_cache": "Cache de build"
+    },
+    "reclaimable": "{{size}} recuperáveis",
+    "noReport": "Ainda não há relatório do agente deste servidor.",
+    "oomKills": "Processos encerrados por falta de memória",
+    "oomHint": "Processos que o kernel encerrou por falta de memória nos últimos 7 dias.",
+    "noOomKills": "Nenhum processo encerrado por falta de memória nos últimos 7 dias.",
+    "unknownProcess": "Processo desconhecido"
   },
   "addProject": {
     "title": "Adicionar projeto",

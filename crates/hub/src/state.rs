@@ -61,6 +61,8 @@ pub struct AppState {
     pub own_compose: Arc<RwLock<HashMap<Uuid, String>>>,
     /// Automatic container restarts told in the activity journal.
     pub restarts: Arc<crate::containers::RestartJournal>,
+    /// The trend of each server's disk, for its forecast.
+    pub trends: Arc<crate::resources::Trends>,
     /// The reverse proxy of each connected server: what was sent, what its
     /// agent said.
     pub proxies: Arc<crate::proxy::Proxies>,
@@ -91,6 +93,7 @@ impl AppState {
             local_key_file: None,
             own_compose: Arc::default(),
             restarts: Arc::default(),
+            trends: Arc::default(),
             proxies: Arc::default(),
             public_url: None,
         }

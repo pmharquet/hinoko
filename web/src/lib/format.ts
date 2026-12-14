@@ -123,6 +123,7 @@ export function useFormat() {
       }),
     }))
     const gigabytes = new Intl.NumberFormat(locale, { style: 'unit', unit: 'gigabyte', maximumFractionDigits: 0 })
+    const compact = new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 })
     const mbPerSec = new Intl.NumberFormat(locale, {
       style: 'unit',
       unit: 'megabyte-per-second',
@@ -136,6 +137,8 @@ export function useFormat() {
     return {
       /** "12.3" */
       oneDecimal: (n: number) => oneDecimal.format(n),
+      /** A large count, short: "6.5M", "650万"… */
+      compact: (n: number) => compact.format(n),
       /** `value` is out of 100: "12 %", "+1.5%"… */
       percent: (value: number, digits: 0 | 1 = 0, signed = false) =>
         percentFormats[digits][signed ? 'signed' : 'plain'].format(value / 100),

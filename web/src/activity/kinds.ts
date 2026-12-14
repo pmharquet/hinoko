@@ -1,5 +1,6 @@
 import { AppWindow, ArchiveRestore, BellRing, CheckCircle2, CircleAlert, Database, FolderMinus, FolderPlus, GitBranch, Globe, KeyRound, Layers, ListPlus, Lock, LockOpen, LogIn, LogOut, Network, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCw, Route, ScrollText, ServerCog, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, Trash2, UserCog, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
 import type { TFunction } from 'i18next'
+import { oomVictim } from '../alerts/kinds'
 import type { ActivityEntry, ActivityKind, AlertKind, BackupError, ProxyError, SecurityCheckId } from '../api/types'
 import i18n from '../i18n'
 import { redirectTarget } from '../lib/domains'
@@ -47,10 +48,10 @@ const accountProjects = (entry: ActivityEntry, t: TFunction) => {
   return [given && t('activity.detail.projectsGiven', { projects: given }), taken && t('activity.detail.projectsTaken', { projects: taken })]
 }
 
-/** What an alert was about: its title, and its domain or the security check that failed. */
+/** What an alert was about: its title, and its domain, the security check that failed or what ran out of memory. */
 const alertDetail = (entry: ActivityEntry, t: TFunction) => {
   const { alert, domain, check } = entry.details
-  const about = check ? t(`serverSecurity.checks.${check as SecurityCheckId}`) : domain
+  const about = check ? t(`serverSecurity.checks.${check as SecurityCheckId}`) : alert === 'oom_kill' ? oomVictim(entry.details, t) : domain
   return alert ? [t(`alerts.kinds.${alert as AlertKind}`), about].filter(Boolean).join(' · ') : undefined
 }
 

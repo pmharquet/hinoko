@@ -30,7 +30,7 @@ use crate::{
     api::ApiError,
     db, domains,
     notify::{self, Change},
-    security_checks, settings,
+    resources, security_checks, settings,
     state::AppState,
 };
 
@@ -130,7 +130,7 @@ pub struct Inputs {
 }
 
 /// A time as alert details hold it: RFC 3339, UTC, to the second.
-fn timestamp(at: DateTime<Utc>) -> String {
+pub(crate) fn timestamp(at: DateTime<Utc>) -> String {
     at.to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
@@ -362,6 +362,30 @@ async fn evaluate(state: &AppState, inputs: &Inputs) -> Vec<(AlertKind, Option<V
             logged(
                 security_checks::failed_checks(&state.db).await,
                 "the security checklists",
+            ),
+        ),
+        (
+            AlertKind::DiskFilling,
+            match servers.as_deref() {
+                Some(servers) => logged(
+                    resources::disks_filling(state, servers, inputs.now).await,
+                    "the disk forecasts",
+                ),
+                None => None,
+            },
+        ),
+        (
+            AlertKind::OomKill,
+            logged(
+                resources::oom_kills(&state.db, inputs.now).await,
+                "the out-of-memory kills",
+            ),
+        ),
+        (
+            AlertKind::CpuSteal,
+            logged(
+                resources::cpu_stolen(&state.db, inputs.now).await,
+                "the CPU steal",
             ),
         ),
     ]
@@ -676,6 +700,7 @@ mod tests {
                 net_rx: 0,
                 net_tx: 0,
                 uptime_secs: 1,
+                ..MetricSample::default()
             }),
             tunnel_up: None,
         }

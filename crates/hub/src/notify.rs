@@ -466,6 +466,24 @@ pub fn summary(alert: &Alert) -> String {
                 .and_then(|c| SecurityCheckId::parse(c)),
             server,
         ),
+        AlertKind::DiskFilling => match alert.details.get("days") {
+            Some(days) if days == "1" => format!("Disk of {server} is full within a day"),
+            Some(days) => format!("Disk of {server} is full in about {days} days"),
+            None => format!("Disk of {server} is filling up"),
+        },
+        AlertKind::OomKill => {
+            let what = match (alert.details.get("process"), alert.details.get("container")) {
+                (Some(process), Some(container)) => format!(": {process} in {container}"),
+                (Some(process), None) => format!(": {process}"),
+                (None, Some(container)) => format!(": a process in {container}"),
+                (None, None) => String::new(),
+            };
+            format!("Out-of-memory kill on {server}{what}")
+        }
+        AlertKind::CpuSteal => match alert.details.get("percent") {
+            Some(percent) => format!("The host takes {percent}% of the CPU time of {server}"),
+            None => format!("The host takes CPU time from {server}"),
+        },
     }
 }
 
