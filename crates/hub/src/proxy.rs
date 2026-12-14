@@ -421,6 +421,8 @@ pub struct Proxies {
 pub struct Capabilities {
     /// The sign-in gate (`AgentHello::gate`).
     pub gate: bool,
+    /// Access tokens through the gate (`AgentHello::gate_tokens`).
+    pub gate_tokens: bool,
     /// Protected routes served inside the tunnel (`AgentHello::tunnel`).
     pub tunnel: bool,
     /// Projects that are plain folders (`AgentHello::folders`).

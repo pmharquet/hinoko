@@ -48,6 +48,7 @@ impl Collector {
             access_log: true,
             headers: true,
             container_tools: true,
+            gate_tokens: true,
         }
     }
 

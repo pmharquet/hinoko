@@ -20,6 +20,11 @@
 //! seconds. Redirects only go to the domains of protected projects that the
 //! proxy serves.
 //!
+//! A script or another server gets through with an access token of the
+//! project instead (`GATE_TOKEN_HEADER`): created on the project's page,
+//! shown once, only its SHA-256 kept, optionally expiring. The proxy removes
+//! the header before the app, which gets `token:<name>` as the user.
+//!
 //! Protected domains are exposed like the hub: with `HINOKO_VPN_ONLY`, the
 //! proxy closes them to everyone (no route, no certificate), but for the
 //! visitors the hub relays from its tunnel (`vpn::relay`); they sign in on
@@ -33,12 +38,13 @@ use axum::{
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{delete, get},
 };
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
-    ActivityKind, GATE_CALLBACK, GATE_PREFIX, GateAnswer, GateQuery, GateSetting,
-    MAX_OPEN_PATH_LEN, MAX_OPEN_PATHS, ProjectGate, ProxyPublication,
+    ActivityKind, GATE_CALLBACK, GATE_PREFIX, GATE_TOKEN_PREFIX, GateAnswer, GateQuery,
+    GateSetting, GateToken, GateTokenSecret, MAX_GATE_TOKEN_NAME, MAX_GATE_TOKENS,
+    MAX_OPEN_PATH_LEN, MAX_OPEN_PATHS, NewGateToken, ProjectGate, ProxyPublication,
 };
 use rand::RngCore;
 use serde::Deserialize;
@@ -65,9 +71,18 @@ const MAX_TARGET: usize = 2048;
 const JOURNAL_USERNAME_LEN: usize = 64;
 const JOURNAL_USER_AGENT_LEN: usize = 200;
 
-/// `/projects/{id}/gate`, behind the session middleware.
+/// `/projects/{id}/gate` and its access tokens, behind the session middleware.
 pub fn router() -> Router<AppState> {
-    Router::new().route("/projects/{id}/gate", get(get_one).put(set))
+    Router::new()
+        .route("/projects/{id}/gate", get(get_one).put(set))
+        .route(
+            "/projects/{id}/gate/tokens",
+            get(list_tokens).post(create_token),
+        )
+        .route(
+            "/projects/{id}/gate/tokens/{token_id}",
+            delete(revoke_token),
+        )
 }
 
 /// `/gate/authorize`, which reads the session cookie itself: without one, it
@@ -187,6 +202,7 @@ async fn gate_of(state: &AppState, project_id: Uuid) -> sqlx::Result<Option<Proj
         tunnel_closed,
         outside_zones,
         agent_outdated: connected && (!can.gate || (tunnel_only && !can.tunnel)),
+        tokens_outdated: connected && can.gate && !can.gate_tokens,
     }))
 }
 
@@ -256,6 +272,175 @@ fn open_path(path: &str) -> Option<String> {
         return None;
     }
     Some(path.to_owned())
+}
+
+// ---------------------------------------------------------------- tokens
+
+/// The columns read into a [`TokenRow`], `t` being `gate_tokens`.
+macro_rules! token_columns {
+    () => {
+        "t.id, t.name, t.created_at, u.username AS created_by, t.expires_at, t.last_used_at"
+    };
+}
+
+#[derive(FromRow)]
+struct TokenRow {
+    id: Uuid,
+    name: String,
+    created_at: DateTime<Utc>,
+    created_by: Option<String>,
+    expires_at: Option<DateTime<Utc>>,
+    last_used_at: Option<DateTime<Utc>>,
+}
+
+impl From<TokenRow> for GateToken {
+    fn from(row: TokenRow) -> Self {
+        Self {
+            id: row.id,
+            name: row.name,
+            created_at: row.created_at,
+            created_by: row.created_by,
+            expires_at: row.expires_at,
+            last_used_at: row.last_used_at,
+        }
+    }
+}
+
+/// The access tokens of a project, by name; expired ones too, until revoked.
+async fn list_tokens(
+    State(state): State<AppState>,
+    Path(project_id): Path<Uuid>,
+) -> Result<Json<Vec<GateToken>>, ApiError> {
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM projects WHERE id = $1)")
+        .bind(project_id)
+        .fetch_one(&state.db)
+        .await?;
+    if !exists {
+        return Err(ApiError::not_found());
+    }
+    let rows: Vec<TokenRow> = sqlx::query_as(concat!(
+        "SELECT ",
+        token_columns!(),
+        " FROM gate_tokens t LEFT JOIN users u ON u.id = t.created_by
+          WHERE t.project_id = $1 ORDER BY lower(t.name), t.created_at"
+    ))
+    .bind(project_id)
+    .fetch_all(&state.db)
+    .await?;
+    Ok(Json(rows.into_iter().map(Into::into).collect()))
+}
+
+/// A new access token, shown this once: only its hash is kept.
+async fn create_token(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(project_id): Path<Uuid>,
+    Json(body): Json<NewGateToken>,
+) -> Result<(StatusCode, Json<GateTokenSecret>), ApiError> {
+    let name = token_name(&body.name)?;
+    if body.expires_at.is_some_and(|at| at <= Utc::now()) {
+        return Err(ApiError::code(
+            StatusCode::BAD_REQUEST,
+            "invalid_token_expiry",
+        ));
+    }
+    let mut tx = state.db.begin().await?;
+    // Locked, so that two creations cannot both pass the count.
+    let server_id: Option<Uuid> =
+        sqlx::query_scalar("SELECT server_id FROM projects WHERE id = $1 FOR UPDATE")
+            .bind(project_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let server_id = server_id.ok_or_else(ApiError::not_found)?;
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM gate_tokens WHERE project_id = $1")
+        .bind(project_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if usize::try_from(count).unwrap_or(usize::MAX) >= MAX_GATE_TOKENS {
+        return Err(ApiError::code(StatusCode::BAD_REQUEST, "too_many_tokens"));
+    }
+    let secret = format!("{GATE_TOKEN_PREFIX}{}", random_token());
+    let id = Uuid::new_v4();
+    let inserted = sqlx::query(
+        "INSERT INTO gate_tokens (id, project_id, name, token_hash, created_by, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (project_id, name) DO NOTHING",
+    )
+    .bind(id)
+    .bind(project_id)
+    .bind(&name)
+    .bind(hash(&secret))
+    .bind(user.id)
+    .bind(body.expires_at)
+    .execute(&mut *tx)
+    .await?;
+    if inserted.rows_affected() == 0 {
+        return Err(ApiError::code(StatusCode::CONFLICT, "token_name_taken"));
+    }
+    let row: TokenRow = sqlx::query_as(concat!(
+        "SELECT ",
+        token_columns!(),
+        " FROM gate_tokens t LEFT JOIN users u ON u.id = t.created_by WHERE t.id = $1"
+    ))
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    tracing::info!(project = %project_id, by = %user.username, "gate access token created");
+    let entry = Entry::new(ActivityKind::GateTokenCreated)
+        .server(server_id)
+        .project(project_id)
+        .user(user.id)
+        .detail("token", &name);
+    activity::record(&state, entry).await;
+    Ok((
+        StatusCode::CREATED,
+        Json(GateTokenSecret {
+            token: row.into(),
+            secret,
+        }),
+    ))
+}
+
+/// Revokes an access token: it is deleted, and the gate refuses it once the
+/// agent's answer about it is past (seconds).
+async fn revoke_token(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path((project_id, token_id)): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode, ApiError> {
+    let row: Option<(String, Uuid)> = sqlx::query_as(
+        "DELETE FROM gate_tokens t USING projects p
+         WHERE t.id = $1 AND t.project_id = $2 AND p.id = t.project_id
+         RETURNING t.name, p.server_id",
+    )
+    .bind(token_id)
+    .bind(project_id)
+    .fetch_optional(&state.db)
+    .await?;
+    let (name, server_id) = row.ok_or_else(ApiError::not_found)?;
+    tracing::info!(project = %project_id, by = %user.username, "gate access token revoked");
+    let entry = Entry::new(ActivityKind::GateTokenRevoked)
+        .server(server_id)
+        .project(project_id)
+        .user(user.id)
+        .detail("token", &name);
+    activity::record(&state, entry).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The trimmed name of a token, if it is one.
+fn token_name(name: &str) -> Result<String, ApiError> {
+    let name = name.trim();
+    if name.is_empty()
+        || name.chars().count() > MAX_GATE_TOKEN_NAME
+        || name.chars().any(char::is_control)
+    {
+        return Err(ApiError::code(
+            StatusCode::BAD_REQUEST,
+            "invalid_token_name",
+        ));
+    }
+    Ok(name.to_owned())
 }
 
 // -------------------------------------------------------------- sign-in
@@ -425,6 +610,7 @@ async fn protected_project(db: &PgPool, host: &str) -> sqlx::Result<Option<(Uuid
 pub async fn answer(state: &AppState, server_id: Uuid, query: GateQuery) -> GateAnswer {
     let result = match query {
         GateQuery::Check { host, token } => check(state, server_id, &host, &token).await,
+        GateQuery::Token { host, token } => check_token(state, server_id, &host, &token).await,
         GateQuery::Redeem {
             host,
             code,
@@ -469,6 +655,40 @@ async fn check(
             username,
         }),
     )
+}
+
+/// Whether an access token lets a request in on `host` of `server_id`: a
+/// token, not expired, of the protected project that `host` leads to there.
+async fn check_token(
+    state: &AppState,
+    server_id: Uuid,
+    host: &str,
+    token: &str,
+) -> sqlx::Result<GateAnswer> {
+    if !is_access_token(token) {
+        return Ok(GateAnswer::Denied);
+    }
+    let token_hash = hash(token);
+    let row: Option<(Uuid, String)> = sqlx::query_as(
+        "SELECT project_id, name FROM gate_tokens
+         WHERE token_hash = $1 AND (expires_at IS NULL OR expires_at > now())",
+    )
+    .bind(&token_hash)
+    .fetch_optional(&state.db)
+    .await?;
+    let Some((project_id, name)) = row else {
+        return Ok(GateAnswer::Denied);
+    };
+    if protected_project(&state.db, host).await? != Some((project_id, server_id)) {
+        return Ok(GateAnswer::Denied);
+    }
+    sqlx::query("UPDATE gate_tokens SET last_used_at = now() WHERE token_hash = $1")
+        .bind(&token_hash)
+        .execute(&state.db)
+        .await?;
+    Ok(GateAnswer::Allowed {
+        username: format!("token:{name}"),
+    })
 }
 
 /// The visitor redeeming a code, for the sign-in journal.
@@ -766,6 +986,11 @@ fn is_token(value: &str) -> bool {
             .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+/// An access token as `create_token` makes them.
+fn is_access_token(value: &str) -> bool {
+    value.strip_prefix(GATE_TOKEN_PREFIX).is_some_and(is_token)
+}
+
 fn hash(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
@@ -878,7 +1103,8 @@ mod tests {
         (id, auth::create_session(db, id, None).await.unwrap())
     }
 
-    /// A served server with a protected project answering on `hostname`.
+    /// A served server (the same one each time) with a new protected project
+    /// answering on `hostname`.
     async fn protected_site(db: &PgPool, hostname: &str) -> (Uuid, Uuid) {
         let server_id = crate::projects::tests::server(db).await;
         sqlx::query("UPDATE servers SET proxy_enabled = true WHERE id = $1")
@@ -889,10 +1115,11 @@ mod tests {
         let project_id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO projects (id, server_id, name, path, state, gate_enabled)
-             VALUES ($1, $2, 'app', '/srv/app', 'ready', true)",
+             VALUES ($1, $2, 'app', '/srv/' || $3, 'ready', true)",
         )
         .bind(project_id)
         .bind(server_id)
+        .bind(hostname)
         .execute(db)
         .await
         .unwrap();
@@ -1032,6 +1259,251 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn names_a_token_plainly() {
+        assert_eq!(token_name("  ci  ").unwrap(), "ci");
+        assert_eq!(token_name("Zoé’s runner").unwrap(), "Zoé’s runner");
+        assert!(token_name(&"é".repeat(MAX_GATE_TOKEN_NAME)).is_ok());
+        for bad in [
+            String::new(),
+            " ".into(),
+            "a\nb".into(),
+            "é".repeat(MAX_GATE_TOKEN_NAME + 1),
+        ] {
+            assert!(token_name(&bad).is_err(), "{bad:?}");
+        }
+        assert!(is_access_token(&format!("hk_{}", random_token())));
+        assert!(!is_access_token(&random_token()));
+        assert!(!is_access_token("hk_"));
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn lets_a_script_through_with_a_token_until_revoked(db: PgPool) {
+        use crate::projects::tests::code;
+
+        let (server_id, project_id) = protected_site(&db, "api.example.com").await;
+        let (_, hub_token) = user_with_session(&db, "ada").await;
+        let user = auth::user_for_token(&db, &hub_token)
+            .await
+            .unwrap()
+            .unwrap();
+        let state = AppState::new(db.clone(), true);
+        let create = |project: Uuid, name: &str, expires_at: Option<DateTime<Utc>>| {
+            create_token(
+                State(state.clone()),
+                Extension(user.clone()),
+                Path(project),
+                Json(NewGateToken {
+                    name: name.into(),
+                    expires_at,
+                }),
+            )
+        };
+        let (status, Json(created)) = create(project_id, " ci ", None).await.unwrap();
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(created.token.name, "ci");
+        assert_eq!(created.token.created_by.as_deref(), Some("ada"));
+        assert_eq!(created.token.expires_at, None);
+        assert_eq!(created.token.last_used_at, None);
+        let secret = created.secret.clone();
+        assert!(is_access_token(&secret), "{secret}");
+        // Only its hash is kept.
+        let stored: Vec<u8> = sqlx::query_scalar("SELECT token_hash FROM gate_tokens")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(stored, hash(&secret));
+
+        // A name once per project, a plain one, and an expiry to come.
+        let refused = create(project_id, "ci", None).await.unwrap_err();
+        assert_eq!(code(refused).await, "token_name_taken");
+        let refused = create(project_id, " ", None).await.unwrap_err();
+        assert_eq!(code(refused).await, "invalid_token_name");
+        let past = Utc::now() - chrono::Duration::minutes(1);
+        let refused = create(project_id, "late", Some(past)).await.unwrap_err();
+        assert_eq!(code(refused).await, "invalid_token_expiry");
+        let refused = create(Uuid::new_v4(), "ci", None).await.unwrap_err();
+        assert_eq!(refused.into_response().status(), StatusCode::NOT_FOUND);
+
+        let ask = |server: Uuid, host: &str, token: &str| {
+            answer(
+                &state,
+                server,
+                GateQuery::Token {
+                    host: host.into(),
+                    token: token.into(),
+                },
+            )
+        };
+        assert_eq!(
+            ask(server_id, "api.example.com", &secret).await,
+            GateAnswer::Allowed {
+                username: "token:ci".into()
+            }
+        );
+        let Json(listed) = list_tokens(State(state.clone()), Path(project_id))
+            .await
+            .unwrap();
+        assert_eq!(listed.len(), 1);
+        assert!(listed[0].last_used_at.is_some(), "its use is dated");
+
+        // Not on a name of another project, nor through another proxy, nor
+        // as a cookie, nor a token that is not one.
+        let (same_server, other_project) = protected_site(&db, "admin.example.com").await;
+        assert_eq!(same_server, server_id);
+        // Its own port: two projects on one port are served neither.
+        sqlx::query("UPDATE domains SET port = 8081 WHERE hostname = 'admin.example.com'")
+            .execute(&db)
+            .await
+            .unwrap();
+        assert_eq!(
+            ask(server_id, "admin.example.com", &secret).await,
+            GateAnswer::Denied
+        );
+        assert_eq!(
+            ask(Uuid::new_v4(), "api.example.com", &secret).await,
+            GateAnswer::Denied
+        );
+        let (_, Json(other)) = create(other_project, "ci", None).await.unwrap();
+        assert_eq!(
+            ask(server_id, "api.example.com", &other.secret).await,
+            GateAnswer::Denied
+        );
+        let cookie = GateQuery::Check {
+            host: "api.example.com".into(),
+            token: secret.clone(),
+        };
+        assert_eq!(answer(&state, server_id, cookie).await, GateAnswer::Denied);
+        let wrong = format!("hk_{}", random_token());
+        assert_eq!(
+            ask(server_id, "api.example.com", &wrong).await,
+            GateAnswer::Denied
+        );
+
+        // Expired: refused, still listed.
+        let soon = Utc::now() + chrono::Duration::days(30);
+        let (_, Json(expiring)) = create(project_id, "deploy", Some(soon)).await.unwrap();
+        assert!(expiring.token.expires_at.is_some());
+        assert_eq!(
+            ask(server_id, "api.example.com", &expiring.secret).await,
+            GateAnswer::Allowed {
+                username: "token:deploy".into()
+            }
+        );
+        sqlx::query(
+            "UPDATE gate_tokens SET expires_at = now() - interval '1 second' WHERE id = $1",
+        )
+        .bind(expiring.token.id)
+        .execute(&db)
+        .await
+        .unwrap();
+        assert_eq!(
+            ask(server_id, "api.example.com", &expiring.secret).await,
+            GateAnswer::Denied
+        );
+
+        // Without the protection, no token is needed nor taken; turned back
+        // on, tokens work again.
+        sqlx::query("UPDATE projects SET gate_enabled = false WHERE id = $1")
+            .bind(project_id)
+            .execute(&db)
+            .await
+            .unwrap();
+        assert_eq!(
+            ask(server_id, "api.example.com", &secret).await,
+            GateAnswer::Denied
+        );
+        sqlx::query("UPDATE projects SET gate_enabled = true WHERE id = $1")
+            .bind(project_id)
+            .execute(&db)
+            .await
+            .unwrap();
+
+        // Revoked: gone, refused.
+        let revoked = revoke_token(
+            State(state.clone()),
+            Extension(user.clone()),
+            Path((project_id, created.token.id)),
+        )
+        .await
+        .unwrap();
+        assert_eq!(revoked, StatusCode::NO_CONTENT);
+        assert_eq!(
+            ask(server_id, "api.example.com", &secret).await,
+            GateAnswer::Denied
+        );
+        // Only through its own project.
+        let elsewhere = revoke_token(
+            State(state.clone()),
+            Extension(user.clone()),
+            Path((project_id, other.token.id)),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(elsewhere.into_response().status(), StatusCode::NOT_FOUND);
+        let Json(listed) = list_tokens(State(state.clone()), Path(project_id))
+            .await
+            .unwrap();
+        assert_eq!(
+            listed.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(),
+            ["deploy"]
+        );
+
+        let journal: Vec<(String, Option<String>)> = sqlx::query_as(
+            "SELECT kind, details->>'token' FROM activity WHERE project_id = $1 ORDER BY id",
+        )
+        .bind(project_id)
+        .fetch_all(&db)
+        .await
+        .unwrap();
+        assert_eq!(
+            journal,
+            [
+                ("gate_token_created".into(), Some("ci".into())),
+                ("gate_token_created".into(), Some("deploy".into())),
+                ("gate_token_revoked".into(), Some("ci".into())),
+            ]
+        );
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn keeps_to_a_hundred_tokens_a_project(db: PgPool) {
+        use crate::projects::tests::code;
+
+        let (_, project_id) = protected_site(&db, "api.example.com").await;
+        let (_, hub_token) = user_with_session(&db, "ada").await;
+        let user = auth::user_for_token(&db, &hub_token)
+            .await
+            .unwrap()
+            .unwrap();
+        for i in 0..MAX_GATE_TOKENS {
+            sqlx::query(
+                "INSERT INTO gate_tokens (id, project_id, name, token_hash) VALUES ($1, $2, $3, $4)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(project_id)
+            .bind(format!("t{i}"))
+            .bind(hash(&format!("hk_{}", random_token())))
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+        let refused = create_token(
+            State(AppState::new(db.clone(), true)),
+            Extension(user),
+            Path(project_id),
+            Json(NewGateToken {
+                name: "one more".into(),
+                expires_at: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(code(refused).await, "too_many_tokens");
     }
 
     #[sqlx::test]

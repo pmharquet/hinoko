@@ -227,7 +227,7 @@ The proxy sets these on every request it forwards to an app, replacing any value
 - `X-Forwarded-For`: the address of the connection alone, not a list.
 - `X-Real-IP`: the same address, for apps that read this header.
 - `X-Forwarded-Proto`: `https`. `X-Forwarded-Host`: the name the visitor asked for.
-- `X-Hinoko-User`: the signed-in user, on [protected domains](#protected-domains) only.
+- `X-Hinoko-User`: the signed-in user, or `token:<name>` for an [access token](#access-tokens), on [protected domains](#protected-domains) only.
 
 The address is the visitor's: when hinoko is behind a CDN or another proxy, it is theirs instead, as the proxy trusts no `X-Forwarded-For` from anyone. Through the hub's tunnel ([VPN mode](#vpn-mode)), it is the visitor's address in the tunnel. Trust these headers only from the proxy: for an app on the server itself, that is `127.0.0.1`; for an app in a container, the gateway of its Docker network. Agents before 0.3.0 pass on the `X-Real-IP` a visitor sends.
 
@@ -249,10 +249,26 @@ A project's domains can ask for a hinoko sign-in before anything reaches the app
 - Coming back, the browser goes through `https://<domain>/.hinoko/callback` with a single-use code valid one minute; the proxy answers that path itself (the app never sees it) and sets a cookie for that domain alone (`__Host-hinoko-gate`: `Secure`, `HttpOnly`, `SameSite=Lax`, no `Domain`). The hub's own session cookie is left as it is, and only declared domains of protected projects are ever redirected to.
 - The app gets the request with the user's name in `X-Hinoko-User` (percent-encoded UTF-8 when it holds anything but printable ASCII); the proxy drops any `X-Hinoko-User` a visitor sends, and its underscore spellings (`X_Hinoko_User`, which many app servers read as the same header), on every domain, and the gate's cookie before the app.
 - **Open paths** are reached without signing in, with everything below them (`/health` opens `/health` and `/health/…`, not `/healthz`): health checks, webhooks.
+- **Access tokens** let scripts and other servers through without signing in, on every path and with any method: see [Access tokens](#access-tokens).
 - A domain session ends with the hub session that opened it: signing out, revoking that session from the **Sign-in** page, or its expiry ends it within seconds. Removing the protection ends them all.
 - Each sign-in to a domain is recorded in the sign-in journal with its domain; turning the protection on or off and changing its open paths appear in the activity journal.
 - The proxy asks the server's agent about each request, on a unix socket in its folder (`gate/gate.sock`, mode `0600`), and the agent asks the hub over its connection, keeping each answer five seconds: while the agent cannot reach the hub, protected domains answer `503`. An agent older than the hub does not serve protected domains at all; the panel says so until it is updated.
 - With `HINOKO_VPN_ONLY=true`, protected domains are hidden like the hub: outside the tunnel, no certificate and no answer. Inside it, the hub relays those under the tunnel zones you declare, with certificates of its own authority that each device trusts, and visitors sign in on its tunnel address: see [Protected domains in the tunnel](vpn.md#protected-domains-in-the-tunnel). Unprotected domains are not affected.
+
+#### Access tokens
+
+An API on a protected domain, called by scripts or other servers, takes an access token of its project instead of a sign-in. On the project's page, **Sign-in protection** → **Access tokens** → **Create token**: give it a name and an expiry (none by default), then copy the token. It is shown once.
+
+```sh
+curl -H "X-Hinoko-Token: hk_…" https://api.example.com/v1/status
+```
+
+- A valid token lets the request through on every domain of its project, whatever its method and path. The app gets `token:<name>` in `X-Hinoko-User`. Its own `Authorization` header is left as it is.
+- A missing, unknown, expired or revoked token gets the same answer as a visitor without a session: `GET` and `HEAD` go to the sign-in, anything else gets `401`. A token of another project is refused.
+- The proxy removes `X-Hinoko-Token`, and its underscore spellings, before any app gets the request, on every domain. The access log writes it as `REDACTED`.
+- **Revoke** deletes it. The agent keeps each answer five seconds, so a revoked token stops working within seconds. Turning the protection off keeps the tokens: they work again when it is back on.
+- The hub keeps only each token's SHA-256, the account that created it and when it was last used. Creating and revoking a token appear in the activity journal; using one does not.
+- A project has 100 tokens at most. An agent older than the hub refuses every token, and the panel says so until it is updated.
 
 ### Response headers
 

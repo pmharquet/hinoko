@@ -65,4 +65,9 @@ headers: boolean,
  * asks none of that of an older one, which would open a shell on the
  * server instead of in the container.
  */
-container_tools: boolean, };
+container_tools: boolean, 
+/**
+ * The gate of the agent lets requests with a project's access token
+ * through (`GATE_TOKEN_HEADER`): an older one refuses them.
+ */
+gate_tokens: boolean, };
