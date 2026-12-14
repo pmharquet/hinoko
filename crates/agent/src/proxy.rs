@@ -1094,6 +1094,25 @@ const TOKEN_HEADER_NAMES: [&str; 4] = [
     "X_Hinoko-Token",
 ];
 
+/// The underscore spellings of the headers `to_app_headers` sets: an app
+/// server (WSGI, Rack) folds `X_Real_IP` into `X-Real-IP`'s variable, so one
+/// left in would win over, or stand in for, the address set. Deleted like
+/// `USER_HEADER_NAMES`; the dashed spellings are set, so replaced.
+const SET_HEADER_SPOOFS: [&str; 12] = [
+    "X_Real_IP",
+    "X-Real_IP",
+    "X_Real-IP",
+    "X_Forwarded_For",
+    "X-Forwarded_For",
+    "X_Forwarded-For",
+    "X_Forwarded_Proto",
+    "X-Forwarded_Proto",
+    "X_Forwarded-Proto",
+    "X_Forwarded_Host",
+    "X-Forwarded_Host",
+    "X_Forwarded-Host",
+];
+
 /// Closed to everyone: see `RouteGate::closed`.
 fn is_closed(route: &ProxyRoute) -> bool {
     route.gate.as_ref().is_some_and(|g| g.closed)
@@ -1206,6 +1225,10 @@ fn literal(text: &str) -> String {
 /// otherwise pass on what was sent through the CDN. The gate's access token
 /// goes no further: the gate read it already.
 fn to_app_headers() -> Value {
+    let deleted: Vec<&str> = TOKEN_HEADER_NAMES
+        .into_iter()
+        .chain(SET_HEADER_SPOOFS)
+        .collect();
     json!({
         "request": {
             "set": {
@@ -1214,7 +1237,7 @@ fn to_app_headers() -> Value {
                 "X-Forwarded-Proto": ["{http.request.scheme}"],
                 "X-Forwarded-Host": ["{http.request.hostport}"],
             },
-            "delete": TOKEN_HEADER_NAMES,
+            "delete": deleted,
         },
     })
 }
@@ -1735,6 +1758,35 @@ mod tests {
     }
 
     #[test]
+    fn deletes_every_underscore_spelling_of_the_headers_it_sets() {
+        let headers = to_app_headers();
+        let set = headers["request"]["set"].as_object().unwrap();
+        let deleted: Vec<&str> = headers["request"]["delete"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        for name in set.keys() {
+            // Every spelling mixing `-` and `_` apart from the set one.
+            let parts: Vec<&str> = name.split('-').collect();
+            let seps = parts.len() - 1;
+            for mask in 1..(1u32 << seps) {
+                let mut spelling = parts[0].to_string();
+                for (i, part) in parts[1..].iter().enumerate() {
+                    spelling.push(if mask >> i & 1 == 1 { '_' } else { '-' });
+                    spelling.push_str(part);
+                }
+                assert!(deleted.contains(&spelling.as_str()), "{spelling}");
+            }
+            assert!(!deleted.contains(&name.as_str()), "{name}");
+        }
+        let mut sorted = deleted.clone();
+        sorted.sort();
+        assert!(sorted.windows(2).all(|w| w[0] != w[1]));
+    }
+
+    #[test]
     fn says_nothing_of_itself() {
         let config = sample();
         let https = &config["apps"]["http"]["servers"]["https"];
@@ -1806,7 +1858,13 @@ mod tests {
                             "X-Forwarded-Proto": ["{http.request.scheme}"],
                             "X-Forwarded-Host": ["{http.request.hostport}"],
                         },
-                        "delete": ["X-Hinoko-Token", "X_Hinoko_Token", "X-Hinoko_Token", "X_Hinoko-Token"],
+                        "delete": [
+                            "X-Hinoko-Token", "X_Hinoko_Token", "X-Hinoko_Token", "X_Hinoko-Token",
+                            "X_Real_IP", "X-Real_IP", "X_Real-IP",
+                            "X_Forwarded_For", "X-Forwarded_For", "X_Forwarded-For",
+                            "X_Forwarded_Proto", "X-Forwarded_Proto", "X_Forwarded-Proto",
+                            "X_Forwarded_Host", "X-Forwarded_Host", "X_Forwarded-Host",
+                        ],
                     },
                 }),
                 "{handler}"
