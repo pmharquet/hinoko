@@ -860,8 +860,8 @@ async fn regenerate(
 }
 
 /// Removes another account's two-factor authentication, for someone who lost
-/// their authenticator and recovery codes. There are no roles, so any account
-/// may, with its own password (as for deleting an account).
+/// their authenticator and recovery codes. An administrator does it, with its
+/// own password (as for deleting an account).
 async fn reset_account(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
