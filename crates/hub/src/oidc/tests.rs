@@ -160,10 +160,13 @@ fn authorize_uri(client_id: &str, extra: &[(&str, &str)]) -> String {
         ("response_type", "code"),
         ("client_id", client_id),
         ("redirect_uri", REDIRECT),
-        ("scope", "openid profile email"),
         ("state", "the state"),
         ("nonce", "the nonce"),
     ]);
+    // The scope can be replaced, not sent twice.
+    if !extra.iter().any(|(k, _)| *k == "scope") {
+        query.append_pair("scope", "openid profile email");
+    }
     query.extend_pairs(extra);
     format!("/oidc/authorize?{}", query.finish())
 }
@@ -290,6 +293,118 @@ async fn publishes_its_configuration_and_keys(pool: PgPool) {
         !res.headers
             .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN)
     );
+}
+
+/// Sets an account's email address through its profile.
+async fn set_email(hub: &Router, cookie: &str, email: Value) -> Answer {
+    send(
+        hub,
+        api("PATCH", "/api/me", cookie, Some(json!({ "email": email }))),
+    )
+    .await
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn sends_the_email_with_the_email_scope(pool: PgPool) {
+    let hub = hub(&pool);
+    let (_, cookie) = signed_in(&pool, "alice").await;
+    let (_, bob_cookie) = signed_in(&pool, "bob").await;
+    let (client_id, _) = create_app(&hub, &cookie, json!({ "public": true })).await;
+    let (verifier, challenge) = pkce();
+    let pkce_params = [
+        ("code_challenge", challenge.as_str()),
+        ("code_challenge_method", "S256"),
+    ];
+    let discovery = send(&hub, get("/.well-known/openid-configuration", None)).await;
+    let supported = discovery.json()["claims_supported"].clone();
+    assert!(supported.as_array().unwrap().contains(&json!("email")));
+    assert!(
+        supported
+            .as_array()
+            .unwrap()
+            .contains(&json!("email_verified"))
+    );
+
+    // Without an address, the scope gives nothing.
+    let code = code_for(&hub, &cookie, &client_id, &pkce_params).await;
+    let tokens = exchange(&hub, &client_id, None, &code, Some(&verifier))
+        .await
+        .json();
+    let claims = keys::verify(&pool, tokens["id_token"].as_str().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(claims.get("email").is_none() && claims.get("email_verified").is_none());
+    let info = userinfo(&hub, tokens["access_token"].as_str().unwrap()).await;
+    assert!(info.json().get("email").is_none());
+
+    // The address is stored in lowercase, and unique whatever the case.
+    let res = set_email(&hub, &cookie, json!("  Alice@Example.COM ")).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text);
+    assert_eq!(res.json()["email"], "alice@example.com");
+    let res = set_email(&hub, &bob_cookie, json!("ALICE@example.com")).await;
+    assert_eq!(res.status, StatusCode::CONFLICT);
+    for bad in ["alice", "a@b@c", "@example.com", "alice@", "a b@c.d"] {
+        let res = set_email(&hub, &bob_cookie, json!(bad)).await;
+        assert_eq!(res.status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    let too_long = format!("{}@example.com", "a".repeat(250));
+    let res = set_email(&hub, &bob_cookie, json!(too_long)).await;
+    assert_eq!(res.status, StatusCode::BAD_REQUEST);
+
+    // Now both the ID token and userinfo carry it, with the scope only.
+    let (verifier, challenge) = pkce();
+    let pkce_params = [
+        ("code_challenge", challenge.as_str()),
+        ("code_challenge_method", "S256"),
+    ];
+    let code = code_for(&hub, &cookie, &client_id, &pkce_params).await;
+    let tokens = exchange(&hub, &client_id, None, &code, Some(&verifier))
+        .await
+        .json();
+    let claims = keys::verify(&pool, tokens["id_token"].as_str().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(claims["email"], "alice@example.com");
+    assert_eq!(claims["email_verified"], true);
+    let info = userinfo(&hub, tokens["access_token"].as_str().unwrap()).await;
+    assert_eq!(info.json()["email"], "alice@example.com");
+    assert_eq!(info.json()["email_verified"], true);
+
+    let (verifier, challenge) = pkce();
+    let code = code_for(
+        &hub,
+        &cookie,
+        &client_id,
+        &[
+            ("scope", "openid profile"),
+            ("code_challenge", challenge.as_str()),
+            ("code_challenge_method", "S256"),
+        ],
+    )
+    .await;
+    let tokens = exchange(&hub, &client_id, None, &code, Some(&verifier))
+        .await
+        .json();
+    let info = userinfo(&hub, tokens["access_token"].as_str().unwrap()).await;
+    assert!(
+        info.json().get("email").is_none(),
+        "email was not asked for"
+    );
+
+    // Removing it, with `null` or an empty text.
+    let res = set_email(&hub, &cookie, Value::Null).await;
+    assert_eq!(res.json()["email"], Value::Null);
+    assert_eq!(
+        set_email(&hub, &bob_cookie, json!("alice@example.com"))
+            .await
+            .status,
+        StatusCode::OK
+    );
+    let res = set_email(&hub, &bob_cookie, json!("")).await;
+    assert_eq!(res.json()["email"], Value::Null);
 }
 
 #[sqlx::test]

@@ -12,6 +12,10 @@ export type ProfileUpdate = { username?: string,
  */
 password?: string, 
 /**
+ * `null` removes the address.
+ */
+email?: string | null, 
+/**
  * `null` goes back to the browser's language.
  */
 locale?: string | null, 

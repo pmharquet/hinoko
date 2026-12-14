@@ -47,15 +47,41 @@ Most apps only need the issuer (or the discovery URL), the client id and the sec
 
 | Setting | Value |
 | --- | --- |
-| Scopes | `openid profile` (`email` is accepted) |
+| Scopes | `openid profile email` (`email` only when the app needs an address) |
 | Client authentication | `client_secret_basic` or `client_secret_post`; `none` for a public app |
 | PKCE | `S256`; required for a public app, recommended for the others |
 | User id claim | `sub`: the account's id, which never changes |
 | Username claim | `preferred_username` |
 | Display name claim | `name` (the username for now) |
+| Email claim | `email`, with the `email` scope |
 | ID token signature | `RS256` |
 
-Accounts have no email address yet, so there is no `email` claim: an app that requires one cannot use hinoko until accounts have one.
+### Email address
+
+An account can have an email address. Set it on the **Profile** page. Two accounts cannot have the same address, whatever the case.
+
+With the `email` scope, the ID token and userinfo carry `email` and `email_verified`. An account without an address sends neither claim. An app that requires one refuses that account until it sets one.
+
+hinoko sends no email, so it cannot check that an address belongs to its owner. It sends `email_verified` as `true` for every address. Every hinoko account is already trusted with root on the servers. An app that refuses an unverified address would refuse every account.
+
+Any account can enter any address. Do not let an app trust it to link or merge accounts with the app's own users.
+
+### Example: Open WebUI
+
+Register the app with the redirect URI `https://chat.example.com/oauth/oidc/callback` (your Open WebUI's address), then set these environment variables on Open WebUI:
+
+```
+ENABLE_OAUTH_SIGNUP=true
+OAUTH_CLIENT_ID=<the client id>
+OAUTH_CLIENT_SECRET=<the client secret>
+OPENID_PROVIDER_URL=https://hinoko.example.com/.well-known/openid-configuration
+OAUTH_SCOPES=openid email profile
+OAUTH_PROVIDER_NAME=hinoko
+```
+
+Open WebUI creates the user from the `email` claim. Each account that signs in needs an email address on its hinoko profile.
+
+Leave `OAUTH_MERGE_ACCOUNTS_BY_EMAIL` off. Any account can enter any address, so merging by email would let it take over another user's account in Open WebUI.
 
 ## Tokens and sessions
 

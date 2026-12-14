@@ -46,12 +46,13 @@ async fn load_profile(state: &AppState, user_id: Uuid) -> Result<Profile, ApiErr
     #[derive(sqlx::FromRow)]
     struct Row {
         username: String,
+        email: Option<String>,
         created_at: DateTime<Utc>,
         #[sqlx(flatten)]
         preferences: PreferenceRow,
     }
     let row: Row = sqlx::query_as(
-        "SELECT username, created_at, locale, time_zone, date_format, time_format \
+        "SELECT username, email, created_at, locale, time_zone, date_format, time_format \
          FROM users WHERE id = $1",
     )
     .bind(user_id)
@@ -59,6 +60,7 @@ async fn load_profile(state: &AppState, user_id: Uuid) -> Result<Profile, ApiErr
     .await?;
     Ok(Profile {
         username: row.username,
+        email: row.email,
         preferences: row.preferences.into(),
         created_at: row.created_at,
         last_account: auth::user_count(&state.db).await? <= 1,
@@ -82,6 +84,13 @@ async fn update_profile(
         .as_deref()
         .map(auth::validate_username)
         .transpose()?;
+    // An empty address removes it, like `null`.
+    let email = match &update.email {
+        None => None,
+        Some(None) => Some(None),
+        Some(Some(email)) if email.trim().is_empty() => Some(None),
+        Some(Some(email)) => Some(Some(auth::validate_email(email)?)),
+    };
     if let Some(Some(locale)) = &update.locale
         && !LOCALES.contains(&locale.as_str())
     {
@@ -117,6 +126,19 @@ async fn update_profile(
             .map_err(|err| match &err {
                 sqlx::Error::Database(db) if db.is_unique_violation() => {
                     ApiError::new(StatusCode::CONFLICT, "username already taken")
+                }
+                _ => err.into(),
+            })?;
+    }
+    if let Some(email) = email {
+        sqlx::query("UPDATE users SET email = $1 WHERE id = $2")
+            .bind(email)
+            .bind(user.id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| match &err {
+                sqlx::Error::Database(db) if db.is_unique_violation() => {
+                    ApiError::new(StatusCode::CONFLICT, "email already used")
                 }
                 _ => err.into(),
             })?;

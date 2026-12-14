@@ -228,6 +228,7 @@ async fn wait_hello(
             };
             let can = proxy::Capabilities {
                 gate: hello.gate,
+                gate_tokens: hello.gate_tokens,
                 tunnel: hello.tunnel,
                 folders: hello.folders,
                 headers: hello.headers,
