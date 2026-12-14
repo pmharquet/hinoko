@@ -359,8 +359,9 @@ Open alerts show at the top of the overview and in the bell, the most severe fir
 | Disk filling up | warning | the server's [disk forecast](#server-resources) says it is full within 7 days | the forecast says 8 days or more, or the disk stops filling up |
 | Out-of-memory kill | warning | the kernel killed a process of the server for lack of memory in the last hour | an hour passes without a kill |
 | CPU taken by the host | warning | the server's CPU steal averaged more than 10 % over the last 15 minutes | the steal averages 5 % or less |
+| Attack spike | warning | the server got at least 200 [attempts to get in](#attacks) in the last hour, and at least 5 times its hourly average of the 7 days before | the attempts of the last hour fall below half of that |
 
-Set the thresholds under **Settings › Alerts**. By default, a server alerts after 5 minutes offline and above 90 % disk use. The last three alerts have fixed thresholds.
+Set the thresholds under **Settings › Alerts**. By default, a server alerts after 5 minutes offline and above 90 % disk use. The last four alerts have fixed thresholds.
 
 After a hub restart, offline alerts wait for the threshold again before opening. Alerts open before the restart stay open. Removing a server, project or domain resolves its alerts at the next check. Resolved alerts are kept as long as the activity journal.
 
@@ -465,6 +466,29 @@ Docker publishes ports through its own iptables rules, which `ufw` does not filt
 On the hub's server, the check fails when Docker publishes the hub's port on a public address, past the reverse proxy and the firewall. Set `HINOKO_PORT=127.0.0.1:8080` in `.env`, then run `docker compose up -d`. The check shows "Not checked" while Docker cannot be read or the hub restarts.
 
 The same server also shows whether every account signs in with a second factor: see [Two-factor authentication](#two-factor-authentication). It is to watch while an account has not set it up, even when the workspace requires it. Until then, whoever has the account's password can set it up.
+
+## Attacks
+
+**Attacks**, under **Infrastructure**, shows who tries to get into the servers and the hub, and from where. Pick a period of 24 hours, 7 days or 30 days, and every server or one. The page shows the attempts over time by source, a map of the countries they come from, what they try, and the addresses, networks, usernames and paths tried the most. The overview shows the last 24 hours. Only administrators see it.
+
+What is counted:
+
+- **SSH**: a wrong password, an unknown user, and a connection closed before any password was tried. The agent reads the systemd journal with `journalctl`, else `/var/log/auth.log` (Debian, Ubuntu) or `/var/log/secure`. It needs `-v /:/host`. **Sources** at the bottom of the page shows which log each server uses, or that none can be read.
+- **Web**: requests for paths that scanners probe, such as `/.env`, `/.git/config` or `/wp-login.php`, whatever the answer. Also bursts of 30 client errors (`4xx`) or more from one address within a minute. Both come from the [access log](#access-log) of the reverse proxy. While it is off they are not counted, and **Sources** says so.
+- **Sign-in protection**: the requests a [protected domain](#protected-domains) turns away. That is a wrong access token, a wrong sign-in code, or a call without a session. A page sent to the sign-in is not counted.
+- **The hub**: wrong usernames or passwords at its sign-in, and in VPN-only mode the connections from outside the tunnel it closes. Attempts the sign-in limit refuses before checking the password are not counted.
+
+The agent reads only what is new in the logs, every 15 seconds: from the journal's cursor, or from where it stopped in the file, following its rotation. After an agent restart it starts at the end of the logs. Lines written while it was stopped are not counted.
+
+Each attempt is kept 3 days as it came, for the **Attack spike** [alert](#alerts). The counts per hour are kept as long as the metrics.
+
+### Location databases
+
+The hub places each address in its country, its approximate city and its network (autonomous system) with the [DB-IP Lite](https://db-ip.com) databases, under the CC BY 4.0 license. They run inside the hub: no address leaves it. The hub downloads them into its volume, over 100 MB in all, at start and when DB-IP publishes the month's release. It needs to reach `download.db-ip.com` over HTTPS.
+
+Set `HINOKO_GEOIP=false` in `.env` to never download them. The page then lists addresses without their place. To use a mirror or databases copied by hand, see `HINOKO_GEOIP_URL` and `HINOKO_GEOIP_DIR` in the [configuration](configuration.md).
+
+**From hosting networks** is the share of attempts from the networks of hosting and cloud providers, known by their number or their name. Bots run there, rather than people.
 
 ## Terminal
 
