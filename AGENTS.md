@@ -79,7 +79,8 @@ The agent maintains this list itself; it does not wait to be asked.
 ### Data
 
 - Store and send every timestamp in UTC (`TIMESTAMPTZ`, `DateTime<Utc>`, RFC 3339 with `Z`); convert to the user's time zone only when displaying, through `useFormat`. Why: the user asked for UTC everywhere so offsets stay simple; time zone and formats are display preferences on the account.
-- Read a Docker log on from where the last read stopped with `since` and no `tail` (`Docker::lines_between`); a `tail` read with `since` gets the last lines, so when it returns as many as asked, read on from `since`. Why: Docker counts `tail` from the end of the log, then filters by `since`, and the access log reader skipped every line past 5,000 per read. (#236)
+- Read a Docker log on from where the last read stopped with `since` and no `tail` (`Docker::lines_between`); a `tail` read with `since` gets the last lines, so ask for both outputs (`stdout=1&stderr=1`), and when it returns as many entries as asked, read on from `since`. Why: Docker counts `tail` from the end of the log over both outputs, then filters by `since` and output, and the access log reader skipped every line past 5,000 per read. (#236)
+- In a task aborted when the hub's connection ends (`AbortOnDrop`), move a reader's position (cursor, offset, `since`) only after its last await, and keep what one reader returned before the next one runs. Why: the access log's read in order moved `since` chunk by chunk, so a disconnect lost the lines read so far. (#236)
 
 ### Workflow
 
