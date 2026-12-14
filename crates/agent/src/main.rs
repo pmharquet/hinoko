@@ -9,12 +9,14 @@
 //!   default; projects and the file browser see the server through it
 //! - `HINOKO_INSTALL_DIR`: the hinoko checkout on this server, for the built-in
 //!   hinoko project; found from the agent's own Compose project when unset
-//! - `HINOKO_BACKUP_DIR`: where project backups are written, a path on the
-//!   server; `/var/backups/hinoko` by default
+//! - `HINOKO_BACKUP_DIR`: where project backups (and the hub's own agent's
+//!   dumps of the hub's database) are written, a path on the server;
+//!   `/var/backups/hinoko` by default
 //! - `HINOKO_DOCKER_SOCKET`: the server's Docker socket, as seen by the agent;
 //!   `<HINOKO_HOST_ROOT>/var/run/docker.sock` by default
 //! - `HINOKO_PROXY_IMAGE`: the Caddy image of the reverse proxy hinoko runs on
-//!   the server when enabled, `caddy:2.11.9` by default (see `proxy`)
+//!   the server when enabled, `caddy:2.11.9` pinned by digest by default (see
+//!   `proxy`); a plain `name:tag` works too
 //! - `HINOKO_PROXY_LOCAL_CA`: `true` to get that proxy's certificates from its
 //!   own certificate authority instead of Let's Encrypt, for test stacks
 
@@ -315,6 +317,9 @@ async fn run(
                                 AgentRequest::ContainerStats => containers::stats(&docker, &watch, &measures).await,
                                 AgentRequest::RemoveContainer { container } => containers::delete(&docker, &container).await,
                                 AgentRequest::PruneImages => containers::prune_images(&docker).await,
+                                AgentRequest::DumpHub { backup, service, user, database } => {
+                                    backups::dump_hub(&fs, &docker, own.as_deref(), backup, &service, &user, &database).await
+                                }
                                 AgentRequest::FollowLogs { stream, container, tail, since } => {
                                     logs.start(&docker, stream, &container, tail, since).await
                                 }

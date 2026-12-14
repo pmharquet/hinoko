@@ -9,11 +9,15 @@
 //! A restore extracts everything next to what it replaces, then stops the
 //! folder's containers, swaps the folders and starts the containers again: they
 //! are down for the swap only, and a failed extraction changes nothing.
+//!
+//! The hub's own agent also dumps the hub's database into `hub/` of the backup
+//! folder, and every agent sends a backup's file to the hub in chunks, for a
+//! download.
 
 use std::{
     ffi::{OsStr, OsString},
     fs::{self, File},
-    io::{self, BufReader, BufWriter, ErrorKind, Read, Write},
+    io::{self, BufReader, BufWriter, ErrorKind, Read, Seek, SeekFrom, Write},
     path::{Component, Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -28,6 +32,7 @@ use uuid::Uuid;
 
 use crate::{
     compose::{self, Compose, Volume},
+    docker::{Docker, Piped},
     files::{Failure, HostFs},
 };
 
@@ -42,6 +47,15 @@ const FORMAT: u32 = 1;
 const PROGRESS_EVERY: Duration = Duration::from_millis(500);
 /// Longest manifest read, in bytes.
 const MAX_MANIFEST: u64 = 1024 * 1024;
+/// The folder of the hub's database dumps, in the backup folder.
+const HUB_FOLDER: &str = "hub";
+/// How a project's archive ends, and a dump of the hub's database.
+const ARCHIVE_EXTENSION: &str = ".tar.gz";
+const DUMP_EXTENSION: &str = ".dump";
+/// Longest a dump of the hub's database may take, and its check.
+const DUMP_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+/// Largest chunk of a backup's file sent at once, in bytes.
+const MAX_CHUNK: u32 = 1 << 20;
 
 /// What an archive holds, its first entry.
 #[derive(Debug, Serialize, Deserialize)]
@@ -289,6 +303,198 @@ pub fn delete(fs: &HostFs, archive: &str) -> Result<AgentReply, Failure> {
     Ok(AgentReply::Deleted)
 }
 
+/// Up to `length` bytes of `archive` from `offset`, and its size.
+pub async fn read(
+    fs: &HostFs,
+    archive: &str,
+    offset: u64,
+    length: u32,
+) -> Result<AgentReply, Failure> {
+    let file = archive_path(fs, archive)?;
+    let archive = archive.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let failure = |err: io::Error| Failure::io(&err, &archive);
+        let mut file = open_no_link(&file).map_err(failure)?;
+        let meta = file.metadata().map_err(failure)?;
+        if !meta.is_file() {
+            return Err(Failure::new(
+                AgentError::NotFound,
+                format!("{archive} is not a file"),
+            ));
+        }
+        let size = meta.len();
+        file.seek(SeekFrom::Start(offset.min(size)))
+            .map_err(failure)?;
+        let mut data = Vec::new();
+        file.take(u64::from(length.min(MAX_CHUNK)))
+            .read_to_end(&mut data)
+            .map_err(failure)?;
+        Ok(AgentReply::BackupChunk { data, size })
+    })
+    .await
+    .map_err(|e| failed("the read stopped", e))?
+}
+
+/// Opens a file to read, refusing a link in its place.
+fn open_no_link(path: &Path) -> io::Result<File> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    options.open(path)
+}
+
+/// Dumps the hub's database into `<backup root>/hub/`: `pg_dump` in the
+/// container of Compose service `service` of `own`, the agent's Compose
+/// project, then `pg_restore --list` on the dump. A dump that fails or does
+/// not read back is deleted: the folder holds complete dumps only.
+pub async fn dump_hub(
+    fs: &HostFs,
+    docker: &Docker,
+    own: Option<&str>,
+    id: Uuid,
+    service: &str,
+    user: &str,
+    database: &str,
+) -> AgentReply {
+    dump(fs, docker, own, id, service, user, database)
+        .await
+        .unwrap_or_else(|Failure { code, message }| AgentReply::Error { code, message })
+}
+
+async fn dump(
+    fs: &HostFs,
+    docker: &Docker,
+    own: Option<&str>,
+    id: Uuid,
+    service: &str,
+    user: &str,
+    database: &str,
+) -> Result<AgentReply, Failure> {
+    let Some(project) = own else {
+        return Err(Failure::new(
+            AgentError::NotFound,
+            "the agent doesn't run in hinoko's Compose project",
+        ));
+    };
+    let container = docker
+        .service_container(project, service)
+        .await?
+        .ok_or_else(|| {
+            Failure::new(
+                AgentError::NotFound,
+                format!("no running container of service {service} in Compose project {project}"),
+            )
+        })?;
+    let name = format!(
+        "{}-{}{DUMP_EXTENSION}",
+        Utc::now().format("%Y%m%d-%H%M%S"),
+        id.simple()
+    );
+    let archive = paths::join(&paths::join(&backup_root(), HUB_FOLDER), &name);
+    let file = fs.resolve(&archive)?;
+    let dir = file
+        .parent()
+        .ok_or_else(|| failed("cannot write the dump", "no parent folder"))?
+        .to_owned();
+    let mut part = file.as_os_str().to_owned();
+    part.push(".part");
+    let part = PathBuf::from(part);
+    let out = {
+        let part = part.clone();
+        tokio::task::spawn_blocking(move || {
+            private_dir(&dir)?;
+            remove_leftovers(&dir, ".dump.part");
+            private_file(&part)
+        })
+        .await
+        .map_err(|e| failed("the dump stopped", e))?
+        .map_err(|e| failed(&format!("cannot write {archive}"), e))?
+    };
+    let written = write_dump(docker, &container, out, &part, user, database).await;
+    let renamed = match written {
+        Ok(()) => tokio::fs::rename(&part, &file)
+            .await
+            .map_err(|e| failed(&format!("cannot write {archive}"), e)),
+        Err(failure) => Err(failure),
+    };
+    if let Err(failure) = renamed {
+        let _ = tokio::fs::remove_file(&part).await;
+        return Err(failure);
+    }
+    let size = tokio::fs::metadata(&file)
+        .await
+        .map_err(|e| Failure::io(&e, &archive))?
+        .len();
+    Ok(AgentReply::Dumped { archive, size })
+}
+
+/// Writes the dump to `part`, then reads it back with `pg_restore --list`.
+async fn write_dump(
+    docker: &Docker,
+    container: &str,
+    out: File,
+    part: &Path,
+    user: &str,
+    database: &str,
+) -> Result<(), Failure> {
+    let mut out = tokio::fs::File::from_std(out);
+    let dumped = docker
+        .exec_piped(
+            container,
+            &[
+                "pg_dump",
+                "--format=custom",
+                "--username",
+                user,
+                "--dbname",
+                database,
+            ],
+            None::<tokio::io::Empty>,
+            &mut out,
+            DUMP_TIMEOUT,
+        )
+        .await?;
+    out.sync_all()
+        .await
+        .map_err(|e| failed("cannot write the dump", e))?;
+    drop(out);
+    ended_well("pg_dump", &dumped)?;
+    let input = tokio::fs::File::open(part)
+        .await
+        .map_err(|e| failed("cannot read the dump back", e))?;
+    let checked = docker
+        .exec_piped(
+            container,
+            &["pg_restore", "--list"],
+            Some(input),
+            &mut tokio::io::sink(),
+            DUMP_TIMEOUT,
+        )
+        .await?;
+    ended_well("pg_restore --list", &checked)
+}
+
+/// A failure unless the command exited with 0.
+fn ended_well(command: &str, piped: &Piped) -> Result<(), Failure> {
+    if piped.exit_code == Some(0) {
+        return Ok(());
+    }
+    let status = piped.exit_code.map_or_else(
+        || "it was stopped".to_owned(),
+        |code| format!("exit code {code}"),
+    );
+    let said = if piped.stderr.is_empty() {
+        status
+    } else {
+        format!("{status}: {}", piped.stderr)
+    };
+    Err(failed(&format!("{command} failed"), said))
+}
+
 fn failed(context: &str, err: impl std::fmt::Display) -> Failure {
     Failure::new(AgentError::Other, format!("{context}: {err}"))
 }
@@ -298,7 +504,8 @@ fn invalid(message: impl Into<String>) -> io::Error {
 }
 
 /// Where `archive` is, when it is a backup of this agent:
-/// `<backup root>/<project>/<name>.tar.gz`.
+/// `<backup root>/<project>/<name>.tar.gz`, or a dump of the hub's database,
+/// `<backup root>/hub/<name>.dump`.
 fn archive_path(fs: &HostFs, archive: &str) -> Result<PathBuf, Failure> {
     let refused = || {
         Failure::new(
@@ -314,7 +521,12 @@ fn archive_path(fs: &HostFs, archive: &str) -> Result<PathBuf, Failure> {
         .and_then(|rest| rest.split_once('/'))
         .ok_or_else(refused)?;
     let plain = |part: &str| !part.is_empty() && !part.starts_with('.') && !part.contains('/');
-    if !plain(folder) || !plain(name) || !name.ends_with(".tar.gz") {
+    let extension = if folder == HUB_FOLDER {
+        DUMP_EXTENSION
+    } else {
+        ARCHIVE_EXTENSION
+    };
+    if !plain(folder) || !plain(name) || !name.ends_with(extension) {
         return Err(refused());
     }
     fs.resolve(&path)
@@ -443,7 +655,7 @@ fn write_archive(
 ) -> io::Result<u64> {
     let dir = file.parent().ok_or_else(|| invalid("no parent folder"))?;
     private_dir(dir)?;
-    remove_leftovers(dir);
+    remove_leftovers(dir, ".tar.gz.part");
     let mut part = file.as_os_str().to_owned();
     part.push(".part");
     let part = PathBuf::from(part);
@@ -456,15 +668,16 @@ fn write_archive(
     Ok(fs::metadata(file)?.len())
 }
 
-/// Deletes the partial archives an agent stopped mid-backup left behind: one
-/// backup runs at a time per project, so none of them is still being written.
-fn remove_leftovers(dir: &Path) {
+/// Deletes the partial files (ending with `suffix`) an agent stopped
+/// mid-backup left behind: one backup runs at a time per project, and one dump
+/// of the hub's database, so none of them is still being written.
+fn remove_leftovers(dir: &Path, suffix: &str) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
         let name = entry.file_name();
-        if name.to_string_lossy().ends_with(".tar.gz.part") {
+        if name.to_string_lossy().ends_with(suffix) {
             let _ = fs::remove_file(entry.path());
         }
     }
@@ -1341,5 +1554,413 @@ mod tests {
         ] {
             assert!(archive_path(&fs, bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn accepts_the_hub_s_dumps() {
+        let fs = HostFs::new(PathBuf::from("/host"));
+        assert_eq!(
+            archive_path(&fs, "/var/backups/hinoko/hub/20261214-030000-ab.dump").unwrap(),
+            PathBuf::from("/host/var/backups/hinoko/hub/20261214-030000-ab.dump")
+        );
+        for bad in [
+            "/var/backups/hinoko/hub/a.tar.gz",
+            "/var/backups/hinoko/hub/a.dump.part",
+            "/var/backups/hinoko/hub/.dump",
+            "/var/backups/hinoko/x/a.dump",
+            "/var/backups/hinoko/hub/x/a.dump",
+        ] {
+            assert!(archive_path(&fs, bad).is_err(), "{bad}");
+        }
+    }
+
+    async fn chunk(fs: &HostFs, archive: &str, offset: u64, length: u32) -> (Vec<u8>, u64) {
+        match read(fs, archive, offset, length).await.unwrap() {
+            AgentReply::BackupChunk { data, size } => (data, size),
+            other => panic!("unexpected reply: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn sends_a_backup_by_chunks() {
+        let server = Server::new();
+        let archive = format!("/var/backups/hinoko/{}/a.tar.gz", Uuid::new_v4());
+        server.write(&archive, "0123456789");
+        assert_eq!(
+            chunk(&server.fs, &archive, 0, 4).await,
+            (b"0123".to_vec(), 10)
+        );
+        assert_eq!(
+            chunk(&server.fs, &archive, 8, 4).await,
+            (b"89".to_vec(), 10)
+        );
+        assert_eq!(chunk(&server.fs, &archive, 20, 4).await, (Vec::new(), 10));
+        let missing = format!("/var/backups/hinoko/{}/b.tar.gz", Uuid::new_v4());
+        assert!(matches!(
+            read(&server.fs, &missing, 0, 4).await,
+            Err(Failure {
+                code: AgentError::NotFound,
+                ..
+            })
+        ));
+        assert!(matches!(
+            read(&server.fs, "/etc/passwd", 0, 4).await,
+            Err(Failure {
+                code: AgentError::InvalidPath,
+                ..
+            })
+        ));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn sends_no_file_through_a_link() {
+        let server = Server::new();
+        server.write("/etc/shadow", "root:secret");
+        let archive = "/var/backups/hinoko/hub/a.dump";
+        fs::create_dir_all(server.path("/var/backups/hinoko/hub")).unwrap();
+        std::os::unix::fs::symlink(server.path("/etc/shadow"), server.path(archive)).unwrap();
+        assert!(read(&server.fs, archive, 0, 100).await.is_err());
+    }
+
+    /// A Docker with one running container, `db1`, of service `db` in
+    /// Compose project `hinoko`: its `pg_dump` prints `dump` and exits with
+    /// `exit_code`; its `pg_restore --list` reads its input and exits with 0
+    /// only when it starts like a dump.
+    #[cfg(unix)]
+    mod postgres {
+        use std::{
+            convert::Infallible,
+            sync::{Arc, Mutex},
+        };
+
+        use bytes::Bytes;
+        use http_body_util::{BodyExt, Full};
+        use hyper::{
+            Request, Response, StatusCode, body::Incoming, server::conn::http1, service::service_fn,
+        };
+        use hyper_util::rt::TokioIo;
+        use tokio::{
+            io::{AsyncReadExt, AsyncWriteExt},
+            net::UnixListener,
+        };
+
+        use super::*;
+
+        pub struct Postgres {
+            dump: Vec<u8>,
+            exit_code: i32,
+            /// What `pg_restore` read, once it read it all.
+            pub restored: Mutex<Option<Vec<u8>>>,
+        }
+
+        pub fn docker(dump: &[u8], exit_code: i32) -> (Docker, Arc<Postgres>) {
+            let dir = std::env::temp_dir().join(format!("hinoko-fake-pg-{}", Uuid::new_v4()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let socket = dir.join("docker.sock");
+            let listener = UnixListener::bind(&socket).unwrap();
+            let pg = Arc::new(Postgres {
+                dump: dump.to_vec(),
+                exit_code,
+                restored: Mutex::new(None),
+            });
+            let kept = pg.clone();
+            tokio::spawn(async move {
+                while let Ok((stream, _)) = listener.accept().await {
+                    let pg = kept.clone();
+                    let service = service_fn(move |request| answer(pg.clone(), request));
+                    tokio::spawn(
+                        http1::Builder::new()
+                            .serve_connection(TokioIo::new(stream), service)
+                            .with_upgrades(),
+                    );
+                }
+            });
+            (Docker::at(socket), pg)
+        }
+
+        /// A frame of Docker's multiplexed output: 1 for stdout, 2 for stderr.
+        fn frame(stream: u8, data: &[u8]) -> Vec<u8> {
+            let mut frame = vec![stream, 0, 0, 0];
+            frame.extend_from_slice(&u32::try_from(data.len()).unwrap().to_be_bytes());
+            frame.extend_from_slice(data);
+            frame
+        }
+
+        fn json(status: u16, body: &str) -> Result<Response<Full<Bytes>>, Infallible> {
+            Ok(Response::builder()
+                .status(status)
+                .header("content-type", "application/json")
+                .body(Full::new(Bytes::from(body.to_owned())))
+                .unwrap())
+        }
+
+        fn upgraded() -> Result<Response<Full<Bytes>>, Infallible> {
+            Ok(Response::builder()
+                .status(StatusCode::SWITCHING_PROTOCOLS)
+                .header("connection", "Upgrade")
+                .header("upgrade", "tcp")
+                .body(Full::default())
+                .unwrap())
+        }
+
+        async fn answer(
+            pg: Arc<Postgres>,
+            mut request: Request<Incoming>,
+        ) -> Result<Response<Full<Bytes>>, Infallible> {
+            let call = format!("{} {}", request.method(), request.uri().path());
+            let query = request.uri().query().unwrap_or_default().to_owned();
+            let upgrade = hyper::upgrade::on(&mut request);
+            let body = request.into_body().collect().await.unwrap().to_bytes();
+            match call.as_str() {
+                "GET /containers/json" => {
+                    let ours = query.contains("com.docker.compose.project%3Dhinoko%22")
+                        && query.contains("com.docker.compose.service%3Ddb%22");
+                    json(
+                        200,
+                        if ours {
+                            r#"[{"Id":"db1","Names":["/hinoko-db-1"]}]"#
+                        } else {
+                            "[]"
+                        },
+                    )
+                }
+                "POST /containers/db1/exec" => {
+                    let config: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                    assert_eq!(config["Tty"], false);
+                    match config["Cmd"][0].as_str() {
+                        Some("pg_dump") => {
+                            assert_eq!(
+                                config["Cmd"],
+                                serde_json::json!([
+                                    "pg_dump",
+                                    "--format=custom",
+                                    "--username",
+                                    "hinoko",
+                                    "--dbname",
+                                    "hinoko"
+                                ])
+                            );
+                            json(201, r#"{"Id":"dump"}"#)
+                        }
+                        _ => {
+                            assert_eq!(config["Cmd"], serde_json::json!(["pg_restore", "--list"]));
+                            assert_eq!(config["AttachStdin"], true);
+                            json(201, r#"{"Id":"restore"}"#)
+                        }
+                    }
+                }
+                "POST /exec/dump/start" => {
+                    tokio::spawn(async move {
+                        let mut io = TokioIo::new(upgrade.await.unwrap());
+                        let (head, tail) = pg.dump.split_at(pg.dump.len() / 2);
+                        io.write_all(&frame(1, head)).await.unwrap();
+                        io.write_all(&frame(2, b"pg_dump: reading schemas\n"))
+                            .await
+                            .unwrap();
+                        io.write_all(&frame(1, tail)).await.unwrap();
+                        if pg.exit_code != 0 {
+                            io.write_all(&frame(2, b"pg_dump: error: connection lost"))
+                                .await
+                                .unwrap();
+                        }
+                        io.shutdown().await.unwrap();
+                    });
+                    upgraded()
+                }
+                "GET /exec/dump/json" => json(
+                    200,
+                    &format!(r#"{{"Running":false,"ExitCode":{}}}"#, pg.exit_code),
+                ),
+                "POST /exec/restore/start" => {
+                    tokio::spawn(async move {
+                        let mut io = TokioIo::new(upgrade.await.unwrap());
+                        let mut read = Vec::new();
+                        io.read_to_end(&mut read).await.unwrap();
+                        let valid = read.starts_with(b"PGDMP");
+                        *pg.restored.lock().unwrap() = Some(read);
+                        if valid {
+                            io.write_all(&frame(1, b";\n; Archive created at 2026-12-14\n"))
+                                .await
+                                .unwrap();
+                        } else {
+                            io.write_all(&frame(
+                                2,
+                                b"pg_restore: error: input file does not appear to be a valid archive",
+                            ))
+                            .await
+                            .unwrap();
+                        }
+                        io.shutdown().await.unwrap();
+                    });
+                    upgraded()
+                }
+                "GET /exec/restore/json" => {
+                    let state = match pg.restored.lock().unwrap().as_deref() {
+                        None => r#"{"Running":true,"ExitCode":null}"#,
+                        Some(read) if read.starts_with(b"PGDMP") => {
+                            r#"{"Running":false,"ExitCode":0}"#
+                        }
+                        Some(_) => r#"{"Running":false,"ExitCode":1}"#,
+                    };
+                    json(200, state)
+                }
+                _ => json(404, r#"{"message":"page not found"}"#),
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    fn hub_dumps(server: &Server) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(server.path("/var/backups/hinoko/hub"))
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn dumps_the_hub_s_database_and_reads_it_back() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let server = Server::new();
+        let dump = b"PGDMP\x01\x0f\x00 a whole database".repeat(10_000);
+        let (docker, pg) = postgres::docker(&dump, 0);
+        let id = Uuid::new_v4();
+        let reply = dump_hub(
+            &server.fs,
+            &docker,
+            Some("hinoko"),
+            id,
+            "db",
+            "hinoko",
+            "hinoko",
+        )
+        .await;
+        let AgentReply::Dumped { archive, size } = reply else {
+            panic!("unexpected reply: {reply:?}");
+        };
+        assert!(archive.starts_with("/var/backups/hinoko/hub/"), "{archive}");
+        assert!(
+            archive.ends_with(&format!("-{}.dump", id.simple())),
+            "{archive}"
+        );
+        assert_eq!(size, dump.len() as u64);
+        assert_eq!(fs::read(server.path(&archive)).unwrap(), dump);
+        assert_eq!(
+            pg.restored.lock().unwrap().as_deref(),
+            Some(&dump[..]),
+            "read back whole"
+        );
+        let mode = |path: &str| {
+            fs::metadata(server.path(path))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777
+        };
+        assert_eq!(mode(&archive), 0o600);
+        assert_eq!(mode("/var/backups/hinoko/hub"), 0o700);
+        assert_eq!(hub_dumps(&server).len(), 1, "no partial file left");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_failed_or_unreadable_dump_leaves_no_file() {
+        let server = Server::new();
+        let (docker, _) = postgres::docker(b"PGDMP good", 0);
+        let reply = dump_hub(
+            &server.fs,
+            &docker,
+            Some("hinoko"),
+            Uuid::new_v4(),
+            "db",
+            "hinoko",
+            "hinoko",
+        )
+        .await;
+        assert!(matches!(reply, AgentReply::Dumped { .. }), "{reply:?}");
+        let good = hub_dumps(&server);
+
+        let (docker, _) = postgres::docker(b"PGDMP cut short", 1);
+        let reply = dump_hub(
+            &server.fs,
+            &docker,
+            Some("hinoko"),
+            Uuid::new_v4(),
+            "db",
+            "hinoko",
+            "hinoko",
+        )
+        .await;
+        let AgentReply::Error { message, .. } = reply else {
+            panic!("unexpected reply: {reply:?}");
+        };
+        assert!(
+            message.starts_with("pg_dump failed: exit code 1"),
+            "{message}"
+        );
+        assert!(message.contains("connection lost"), "{message}");
+        assert_eq!(hub_dumps(&server), good);
+
+        let (docker, pg) = postgres::docker(b"not a dump", 0);
+        let reply = dump_hub(
+            &server.fs,
+            &docker,
+            Some("hinoko"),
+            Uuid::new_v4(),
+            "db",
+            "hinoko",
+            "hinoko",
+        )
+        .await;
+        let AgentReply::Error { message, .. } = reply else {
+            panic!("unexpected reply: {reply:?}");
+        };
+        assert!(
+            message.starts_with("pg_restore --list failed: exit code 1"),
+            "{message}"
+        );
+        assert_eq!(
+            pg.restored.lock().unwrap().as_deref(),
+            Some(&b"not a dump"[..])
+        );
+        assert_eq!(hub_dumps(&server), good, "the good dump stays, alone");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn dumps_only_its_own_compose_project_s_database() {
+        let server = Server::new();
+        let (docker, _) = postgres::docker(b"PGDMP", 0);
+        for own in [None, Some("other")] {
+            let reply = dump_hub(
+                &server.fs,
+                &docker,
+                own,
+                Uuid::new_v4(),
+                "db",
+                "hinoko",
+                "hinoko",
+            )
+            .await;
+            assert!(
+                matches!(
+                    reply,
+                    AgentReply::Error {
+                        code: AgentError::NotFound,
+                        ..
+                    }
+                ),
+                "{reply:?}"
+            );
+        }
+        assert!(hub_dumps(&server).is_empty());
     }
 }

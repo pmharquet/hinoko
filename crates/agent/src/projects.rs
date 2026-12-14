@@ -110,6 +110,11 @@ pub async fn answer(
             stack,
         } => backups::restore(fs, backup, &path, &archive, stack, out).await,
         AgentRequest::DeleteBackup { archive } => backups::delete(fs, &archive),
+        AgentRequest::ReadBackup {
+            archive,
+            offset,
+            length,
+        } => backups::read(fs, &archive, offset, length).await,
         AgentRequest::Checkout {
             path,
             project,
@@ -128,7 +133,7 @@ pub async fn answer(
             },
             Err(failure) => Err(failure),
         },
-        // Answered by `containers`, `deploy`, `proxy` and `security`.
+        // Answered by `containers`, `deploy`, `proxy`, `security` and `backups`.
         AgentRequest::Containers
         | AgentRequest::Container { .. }
         | AgentRequest::ContainerStats
@@ -137,6 +142,7 @@ pub async fn answer(
         | AgentRequest::FollowLogs { .. }
         | AgentRequest::Deploy { .. }
         | AgentRequest::Proxy { .. }
+        | AgentRequest::DumpHub { .. }
         | AgentRequest::Security => Err(Failure::new(
             hinoko_protocol::AgentError::Other,
             "not a project request",

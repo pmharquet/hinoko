@@ -16,9 +16,11 @@ mod domain_headers;
 mod domain_limits;
 mod domain_redirect;
 mod domains;
+mod downloads;
 mod forecast;
 mod gate;
 mod headers;
+mod hub_backups;
 mod live;
 mod me;
 mod notify;
@@ -119,6 +121,9 @@ async fn main() -> anyhow::Result<()> {
     backups::interrupt_running(&pool)
         .await
         .context("cannot close interrupted backups")?;
+    hub_backups::interrupt_running(&pool)
+        .await
+        .context("cannot close interrupted hub backups")?;
     match projects::fail_interrupted_clones(&pool).await {
         Ok(n) if n > 0 => tracing::warn!(
             projects = n,
@@ -165,6 +170,7 @@ async fn main() -> anyhow::Result<()> {
         tokio::spawn(vpn::publish_tunnel_changes(vpn.clone(), state.clone()));
     }
     tokio::spawn(backups::run_scheduler(state.clone()));
+    tokio::spawn(hub_backups::run_scheduler(state.clone()));
     tokio::spawn(cdn::maintain(state.clone()));
     tokio::spawn(domains::run_checks(state.clone()));
     tokio::spawn(oidc::maintain(state.clone()));

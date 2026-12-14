@@ -79,7 +79,8 @@ pub const NAME: &str = "hinoko-proxy";
 const ROLE_LABEL: &str = "hinoko.role";
 const ROLE: &str = "proxy";
 /// The image run unless `HINOKO_PROXY_IMAGE` says otherwise.
-pub const DEFAULT_IMAGE: &str = "caddy:2.11.9";
+pub const DEFAULT_IMAGE: &str =
+    "caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7";
 /// Set to `true`, Caddy's own certificate authority issues the certificates.
 const LOCAL_CA_VAR: &str = "HINOKO_PROXY_LOCAL_CA";
 /// The proxy's folder, relative to the server's root.
@@ -1094,6 +1095,25 @@ const TOKEN_HEADER_NAMES: [&str; 4] = [
     "X_Hinoko-Token",
 ];
 
+/// The underscore spellings of the headers `to_app_headers` sets: an app
+/// server (WSGI, Rack) folds `X_Real_IP` into `X-Real-IP`'s variable, so one
+/// left in would win over, or stand in for, the address set. Deleted like
+/// `USER_HEADER_NAMES`; the dashed spellings are set, so replaced.
+const SET_HEADER_SPOOFS: [&str; 12] = [
+    "X_Real_IP",
+    "X-Real_IP",
+    "X_Real-IP",
+    "X_Forwarded_For",
+    "X-Forwarded_For",
+    "X_Forwarded-For",
+    "X_Forwarded_Proto",
+    "X-Forwarded_Proto",
+    "X_Forwarded-Proto",
+    "X_Forwarded_Host",
+    "X-Forwarded_Host",
+    "X_Forwarded-Host",
+];
+
 /// Closed to everyone: see `RouteGate::closed`.
 fn is_closed(route: &ProxyRoute) -> bool {
     route.gate.as_ref().is_some_and(|g| g.closed)
@@ -1206,6 +1226,10 @@ fn literal(text: &str) -> String {
 /// otherwise pass on what was sent through the CDN. The gate's access token
 /// goes no further: the gate read it already.
 fn to_app_headers() -> Value {
+    let deleted: Vec<&str> = TOKEN_HEADER_NAMES
+        .into_iter()
+        .chain(SET_HEADER_SPOOFS)
+        .collect();
     json!({
         "request": {
             "set": {
@@ -1214,7 +1238,7 @@ fn to_app_headers() -> Value {
                 "X-Forwarded-Proto": ["{http.request.scheme}"],
                 "X-Forwarded-Host": ["{http.request.hostport}"],
             },
-            "delete": TOKEN_HEADER_NAMES,
+            "delete": deleted,
         },
     })
 }
@@ -1735,6 +1759,35 @@ mod tests {
     }
 
     #[test]
+    fn deletes_every_underscore_spelling_of_the_headers_it_sets() {
+        let headers = to_app_headers();
+        let set = headers["request"]["set"].as_object().unwrap();
+        let deleted: Vec<&str> = headers["request"]["delete"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        for name in set.keys() {
+            // Every spelling mixing `-` and `_` apart from the set one.
+            let parts: Vec<&str> = name.split('-').collect();
+            let seps = parts.len() - 1;
+            for mask in 1..(1u32 << seps) {
+                let mut spelling = parts[0].to_string();
+                for (i, part) in parts[1..].iter().enumerate() {
+                    spelling.push(if mask >> i & 1 == 1 { '_' } else { '-' });
+                    spelling.push_str(part);
+                }
+                assert!(deleted.contains(&spelling.as_str()), "{spelling}");
+            }
+            assert!(!deleted.contains(&name.as_str()), "{name}");
+        }
+        let mut sorted = deleted.clone();
+        sorted.sort();
+        assert!(sorted.windows(2).all(|w| w[0] != w[1]));
+    }
+
+    #[test]
     fn says_nothing_of_itself() {
         let config = sample();
         let https = &config["apps"]["http"]["servers"]["https"];
@@ -1806,7 +1859,13 @@ mod tests {
                             "X-Forwarded-Proto": ["{http.request.scheme}"],
                             "X-Forwarded-Host": ["{http.request.hostport}"],
                         },
-                        "delete": ["X-Hinoko-Token", "X_Hinoko_Token", "X-Hinoko_Token", "X_Hinoko-Token"],
+                        "delete": [
+                            "X-Hinoko-Token", "X_Hinoko_Token", "X-Hinoko_Token", "X_Hinoko-Token",
+                            "X_Real_IP", "X-Real_IP", "X_Real-IP",
+                            "X_Forwarded_For", "X-Forwarded_For", "X_Forwarded-For",
+                            "X_Forwarded_Proto", "X-Forwarded_Proto", "X_Forwarded-Proto",
+                            "X_Forwarded_Host", "X-Forwarded_Host", "X_Forwarded-Host",
+                        ],
                     },
                 }),
                 "{handler}"
@@ -2550,6 +2609,28 @@ mod tests {
         // The daemon or the user bounded it another way: left alone.
         assert!(can_keep(&container(log("local", None)), "caddy:2.11.9"));
         assert!(!can_keep(&container(log("local", None)), "caddy:2.11.10"));
+    }
+
+    #[test]
+    fn default_image_is_pinned_by_digest() {
+        let (reference, digest) = DEFAULT_IMAGE.split_once('@').unwrap();
+        assert!(reference.starts_with("caddy:2."));
+        let hex = digest.strip_prefix("sha256:").unwrap();
+        assert_eq!(hex.len(), 64);
+        assert!(hex.bytes().all(|b| b.is_ascii_hexdigit()));
+        // A container started from the bare tag is replaced once.
+        let old = Details {
+            id: "abc".into(),
+            state: ContainerState::Running,
+            image: reference.into(),
+            labels: Default::default(),
+            mounts: Vec::new(),
+            log: crate::docker::LogConfig {
+                driver: "json-file".into(),
+                config: Some([("max-size".to_owned(), "20m".to_owned())].into()),
+            },
+        };
+        assert!(!can_keep(&old, DEFAULT_IMAGE));
     }
 
     #[test]

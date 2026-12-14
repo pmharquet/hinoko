@@ -162,7 +162,7 @@ The agent fetches each git project from its remote every 10 minutes (**Check** d
 
 Each project has an ordered list of **commands**, edited in the **Deployment** section of its page (prefilled from the detected stack, e.g. `docker compose up -d --build`, until saved). A script of the project folder is run like any command (`./deploy.sh`). **Deploy** runs them, and so does switching version with "then deploy" ticked:
 
-- they run one after the other, in the project folder, **as root on the server**: the agent `chroot`s into the server's root it has mounted, so `docker compose` and the rest are the server's own, with its paths. They run in a login shell, with root's usual environment (its profile, e.g. `~/.cargo/bin` added by rustup). Every hinoko account can edit and run them.
+- they run one after the other, in the project folder, **as root on the server**: the agent `chroot`s into the server's root it has mounted, so `docker compose` and the rest are the server's own, with its paths. They run in a login shell, with root's usual environment (its profile, e.g. `~/.cargo/bin` added by rustup). Every administrator can edit and run them.
 - the first command that fails (non-zero exit code, or 30 minutes without finishing) stops the deployment;
 - the output appears live and is kept, with who started it, for the last 20 deployments of the project. Only its first 512 KB are kept: past that the log says it was cut, the commands go on and their output is dropped. One deployment runs at a time per project.
 
@@ -170,7 +170,7 @@ The built-in **hinoko** project deploys with `docker compose pull`, then `docker
 
 ### Backups
 
-The **Backups** section of a project's page, and the **Backups** page for every project, take a backup now, set automatic backups, and restore or delete a backup:
+The **Backups** section of a project's page, and the **Backups** page for every project, take a backup now, set automatic backups, and restore, download or delete a backup:
 
 - A backup is a `.tar.gz` archive written by the server's agent to `/var/backups/hinoko/<project id>/` **on that server** (`HINOKO_BACKUP_DIR` on the agent for another folder, outside every project). It is written to a temporary file, then renamed once complete, and is readable by root only: it holds the project's files, `.env` included, so treat it as a secret. Inside: a `hinoko-backup.json` manifest, the folder under `folder/` and each volume under `volumes/<name>/`.
 - When the folder has a Compose file and Docker is reachable on the server (the server's own `docker`, run as root in the mounted root like deployment commands), the named volumes of its Compose project, external ones excepted, are archived too. They are copied while the containers run: for a database, have a deployment command or a cron job write a dump into the folder, or stop the stack first. Otherwise the backup holds the folder only and says why (Docker not reachable, Compose file unreadable, or the built-in **hinoko** project, whose volumes hold the hub's own database).
@@ -178,7 +178,7 @@ The **Backups** section of a project's page, and the **Backups** page for every 
 - **Automatic backups** run every day or every week, at a time chosen in your time zone (stored in UTC). A backup due while the server is offline, or the folder missing, runs once when it can, then on schedule again. After each one, the oldest scheduled backups beyond the number kept are deleted; manual ones stay until deleted. The last 10 failed attempts stay in the history.
 - One backup or restore runs at a time per project, and deploying waits for a restore to end. A backup or restore cut short by the server going offline or the hub restarting is marked failed.
 
-The archives can't be downloaded from the browser yet. Copy them off the server with the usual tools, for example from another machine (in a cron job for a regular copy):
+To download a backup, use the download button beside it and type your password again. The hub streams the archive from the server's agent through a link that works once, for a minute, and records the download in the activity journal. For a regular copy off the server, use the usual tools, for example from another machine in a cron job:
 
 ```sh
 rsync -a root@server:/var/backups/hinoko/ ./hinoko-backups/
@@ -229,7 +229,7 @@ How it runs:
 - The container uses the server's network (`--network host`) and restarts unless stopped. Its root file system is read-only, it runs with `no-new-privileges` and no capability but binding ports below 1024, and it sees nothing of the server but `/var/lib/hinoko/proxy` (certificates in `data/`, its last configuration in `config/`), readable by root only.
 - Caddy's admin API listens only on a unix socket in that folder (`admin/caddy.sock`, mode `0600`), never on a TCP port; the agent loads the configuration through it. With wildcards, Caddy also asks `127.0.0.1:20190` (its own loopback-only endpoint) before getting a certificate.
 - The agent refuses to start it while something else listens on port 80 or 443, and names it (process or container): stop that web server, or put its sites behind hinoko's proxy as domains with a port. It needs Docker and the server's root (`-v /:/host -e HINOKO_HOST_ROOT=/host`, see [Add a server](#add-a-server)): without them, the panel says the proxy is unavailable and why.
-- The image is `caddy:2.11.9`, pulled the first time; `HINOKO_PROXY_IMAGE` on the agent names another one (a mirror, a newer version), used when the container is next recreated.
+- The image is `caddy:2.11.9`, pinned by the digest of its multi-arch index (`caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7`, so amd64 and arm64 servers both resolve it): a moved tag on Docker Hub changes nothing. It is pulled the first time; `HINOKO_PROXY_IMAGE` on the agent names another one (a mirror, a newer version, a plain `name:tag` or a reference with a digest), used when the container is next recreated. A container started by an older agent from `caddy:2.11.9` is recreated once, the first time the newer agent applies a configuration (a few seconds without service).
 - When the server reboots, Docker starts the container again with its last routes, before the agent is back.
 - Docker keeps the container's output in files of 20 MB, five at most, so the [access log](#access-log) cannot fill the disk. A `hinoko-proxy` created by an agent before 0.3.0 kept every line: the first time the newer agent applies a configuration, it recreates the container (a few seconds without service, like an image change), unless its log is already bounded.
 - **Disable** stops and removes the container; `/var/lib/hinoko/proxy` stays, so its certificates are reused next time. Enabling, disabling and failures (once per distinct error) appear in the activity journal; **Try again** applies the configuration again after a failure.
@@ -282,7 +282,7 @@ Off by default. **Reverse proxy** → **Access log** → **Turn on** makes Caddy
 
 ### Protected domains
 
-A project's domains can ask for a hinoko sign-in before anything reaches the app: on the project's page, **Sign-in protection** → **Protect**. Every hinoko account gets in; there is no per-project access list yet. It needs the hub's public address in `HINOKO_PUBLIC_URL` ([Configuration](configuration.md)), where visitors sign in (not in VPN-only mode, see below), and works on the domains the server's reverse proxy serves.
+A project's domains can ask for a hinoko sign-in before anything reaches the app: on the project's page, **Sign-in protection** → **Protect**. Administrators get in, and the members given the project (see [Accounts](#accounts)). It needs the hub's public address in `HINOKO_PUBLIC_URL` ([Configuration](configuration.md)), where visitors sign in (not in VPN-only mode, see below), and works on the domains the server's reverse proxy serves.
 
 - A visitor without a session for that domain is sent to the hub, which sends them on to its sign-in page when they are not signed in there either, then back to the page they asked for. Only pages (`GET`, `HEAD`) are sent there; anything else gets `401`.
 - Coming back, the browser goes through `https://<domain>/.hinoko/callback` with a single-use code valid one minute; the proxy answers that path itself (the app never sees it) and sets a cookie for that domain alone (`__Host-hinoko-gate`: `Secure`, `HttpOnly`, `SameSite=Lax`, no `Domain`). The hub's own session cookie is left as it is, and only declared domains of protected projects are ever redirected to.
@@ -470,7 +470,7 @@ The same server also shows whether every account signs in with a second factor: 
 
 The **Terminal** button of a server (on its card and on its page) or the palette's **Open a terminal** opens a shell on that server in the browser, through the agent's own connection to the hub: no SSH port to open, no key to hand out.
 
-- **Every hinoko account gets a root shell on every server**, as with deployment commands. Only give accounts to people you would give root to.
+- **Every administrator gets a root shell on every server**, as with deployment commands. Only make administrators of people you would give root to. Members never reach a terminal.
 - The shell is root's login shell in the server's `/etc/passwd` (`/bin/sh` if it is missing), run like deployment commands: in a `chroot` into the server's root mounted by the agent, with root's usual environment and none of the agent's settings. It sees the server's files and processes (`--pid host`); its network and hostname are those of the agent's container. On a server whose agent has no `-v /:/host`, it is a shell in the agent's container.
 - It ends, killing what it runs (as a closed SSH session does: a hangup, then a kill), when its panel is closed, when the server goes offline, and within seconds of the session it was opened from being signed out or revoked. Each opening is recorded in the activity journal.
 - **Open a shell** in a running container's menu opens the same panel on a shell in that container, like `docker exec -it`. The shell is bash when the container has it, else `sh`. It runs as the container's default user, with the container's environment. Closing the panel hangs up, then kills, the processes the shell started in the container. So does a lost connection to the hub. It counts among the server's terminals, and the journal names the container. It needs an agent of the hub's version. An older agent is not asked, and the panel says to update it.
@@ -482,15 +482,32 @@ The **Terminal** button of a server (on its card and on its page) or the palette
 - At most 8 terminals are open on a server at once.
 - The hub only accepts a terminal from its own pages (the `Origin` must match the host): behind a reverse proxy, keep the `Host` header the visitor sent (Caddy does) or send it as `X-Forwarded-Host` with `HINOKO_TRUST_PROXY=true`.
 
+## Accounts
+
+The account made at setup is an administrator. Add the others in **Settings → Accounts**, each with a role:
+
+- An **administrator** has every right: servers, projects, deployments, terminals, settings and accounts. It gets a root shell on every server. Only make administrators of people you would give root to.
+- A **member** only signs in to the projects an administrator chose for it: their [protected domains](#protected-domains) and the [apps that sign in with hinoko](oidc.md) of those projects. On the hub, it sees its own profile and nothing else: its password, email address, preferences, two-factor setup and sessions. Every other route of the API answers `403`, and live updates and terminals are closed to it.
+
+Rules:
+
+- **Change access** on an account changes its role and its projects. Taking a right away, the administrator role or a project, signs the account out everywhere, with the domains and apps it was signed in to. Adding one keeps its sessions.
+- An administrator does not change its own access: another administrator does.
+- The hub always keeps an administrator. The last one can neither lose the role nor delete its account.
+- A member reaching a protected domain of another project gets an empty `403` page. An app of another project, or of no project, gets `access_denied`.
+- Moving an app to another project, or removing its project, signs the members who lose it out of that app.
+- The workspace's [two-factor requirement](#two-factor-authentication) applies to members too.
+- Accounts made before roles existed are administrators. Changes of access are in the activity journal.
+
 ## Two-factor authentication
 
-An account can ask for a one-time code (TOTP, the 6 digits of any authenticator app: Aegis, 2FAS, Google Authenticator, a password manager…) after its password. Every hinoko account can open a root shell on every server, so turn it on.
+An account can ask for a one-time code (TOTP, the 6 digits of any authenticator app: Aegis, 2FAS, Google Authenticator, a password manager…) after its password. Every administrator can open a root shell on every server, so turn it on.
 
 - **Set it up** on the **Profile** page: enter your password, scan the QR code (or type the secret), enter a first code, and keep the 10 **recovery codes** shown once. Each works once if you lose the app; only their hashes are stored. Turning it off, or getting new recovery codes, asks for your password and a current code.
 - **Signing in** takes two steps. After a right password the hub creates no session, only a pending sign-in that lasts 5 minutes and is deleted after 5 wrong codes. A code is accepted within one 30-second step either side of the current one, and only once: a code already used (even a few seconds ago) is refused, so wait for the next one. Every way of signing in to the hub goes through this check.
 - **Wrong codes** count in the sign-in limit (per address, like wrong passwords) and in the **sign-in journal** of the Security page, which tells a wrong code from a wrong password. An account whose code was guessed wrong 10 times in 15 minutes refuses codes for a while. Turning it on or off, its reset, new recovery codes and the use of a recovery code are in the activity journal.
-- **Require it** on the **Sign-in** page to make every account use it: an account without it must set it up at its next sign-in before doing anything else (sessions already open stay open). You need it on your own account first, and it can then no longer be turned off.
-- **Lost the app and the recovery codes?** Another account resets it in **Settings → Members** with its own password, or from the machine: `docker compose run --rm hub user reset-2fa <username>` (see [Command line](configuration.md#accounts)).
+- **Require it** on the **Sign-in** page to make every account use it, members included: an account without it must set it up at its next sign-in before doing anything else (sessions already open stay open). You need it on your own account first, and it can then no longer be turned off.
+- **Lost the app and the recovery codes?** An administrator resets it in **Settings → Accounts** with its own password, or from the machine: `docker compose run --rm hub user reset-2fa <username>` (see [Command line](configuration.md#accounts)).
 - The **Sign-in** page lists which accounts have it on.
 
 The secrets are stored in Postgres, encrypted with the hub's [secret key](#back-up-and-restore). Behind a reverse proxy, keep `HINOKO_TRUST_PROXY=true`, or every wrong code counts against the proxy's address.
@@ -606,6 +623,15 @@ The first `docker compose up -d` compiles the hub and the agent, which takes sev
 
 This section is about hinoko's own data; projects have their [backups](#backups). Everything the hub knows lives in Postgres: accounts (with their two-factor secrets), tokens, metrics, the apps that sign in with hinoko and the keys that sign their ID tokens and, in VPN mode, the hub's WireGuard private key and the tunnel's certificate authority.
 
+The **Hub database** section at the top of the **Backups** page backs it up now, or every day or every week, keeping the number of backups you choose:
+
+- The hub's own agent (the `agent` service of the same Compose project) runs `pg_dump` inside the `db` container, so its version always matches the server's. It writes the dump to `/var/backups/hinoko/hub/` on the hub's machine (`HINOKO_BACKUP_DIR` on the agent for another folder), readable by root only. It checks the dump with `pg_restore --list` before keeping it: a dump that fails, or that `pg_restore` can't read, is deleted and never replaces a good one.
+- It needs the hub's own agent connected and up to date, and the database served by the `db` service of hinoko's Compose project, as in the install above. A backup due while the agent is offline runs once it is back.
+- After each automatic backup, the oldest automatic ones beyond the number kept are deleted; manual ones stay until deleted. The last 10 failed attempts stay in the history.
+- The download button beside a backup asks for your password again, then saves the dump, a `pg_dump` custom-format file. The download is recorded in the activity journal.
+
+The secret key is never part of a backup: keep it apart, as below. Without hinoko's backups, the same can be done by hand:
+
 ```sh
 # the hub's secret key, once: it does not change
 # with HINOKO_SECRET_KEY set in .env, keep that value instead
@@ -613,16 +639,19 @@ docker compose cp hub:/var/lib/hinoko/secret.key hinoko-secret.key
 
 # back up (from the hinoko directory; add it to cron for a daily copy)
 docker compose exec -T db pg_dump -U hinoko -Fc hinoko > hinoko-$(date +%F).dump
+```
 
-# restore into a running stack (replaces the current data)
+To restore a dump, from hinoko's backups or made by hand, run as root from the hinoko directory. It replaces the current data:
+
+```sh
 docker compose stop hub agent
-docker compose exec -T db pg_restore -U hinoko -d hinoko --clean --if-exists < hinoko-2026-01-31.dump
+docker compose exec -T db pg_restore -U hinoko -d hinoko --clean --if-exists < /var/backups/hinoko/hub/20260131-030000-<id>.dump
 docker compose start hub agent
 ```
 
 The hub encrypts its secrets in the database with its **secret key**. They are the two-factor secrets, the signing keys, the WireGuard key, the certificate authority's keys, and the URLs and tokens of the notification channels. The key is the file `/var/lib/hinoko/secret.key` in the `hub` volume, made on first start. When `HINOKO_SECRET_KEY` is set, its value is the key instead, and the one to keep. A key file left in the volume then decrypts nothing. The hub logs a warning when the two differ. A dump cannot be restored without it. With it, a dump gives every secret away. Keep the key apart from the dumps, in a password manager or on another machine. Keep the dumps safe too. They hold the accounts and the hashes of their passwords and tokens.
 
-Restoring into the same install keeps the key in its volume. To move to a new machine, install as above with the same `POSTGRES_PASSWORD`. Set `HINOKO_SECRET_KEY` in `.env` to the content of the saved key file. Start only `db`, restore the dump, then start everything. Keep the same `HINOKO_VPN_ENDPOINT` (or update it, then rotate the configs) so the VPN peers keep working, and the same `HINOKO_PUBLIC_URL`, the issuer the apps that sign in with hinoko are configured with.
+Restoring into the same install keeps the key in its volume. To restore on another hub, set its `HINOKO_SECRET_KEY` to the source hub's key. To move to a new machine, install as above with the same `POSTGRES_PASSWORD`. Set `HINOKO_SECRET_KEY` in `.env` to the content of the saved key file. Start only `db`, restore the dump, then start everything. Keep the same `HINOKO_VPN_ENDPOINT` (or update it, then rotate the configs) so the VPN peers keep working, and the same `HINOKO_PUBLIC_URL`, the issuer the apps that sign in with hinoko are configured with.
 
 ## Troubleshooting
 

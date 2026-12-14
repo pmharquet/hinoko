@@ -68,6 +68,8 @@ pub struct AppState {
     pub proxies: Arc<crate::proxy::Proxies>,
     /// The hub's public base URL (`HINOKO_PUBLIC_URL`): scheme, host and port.
     pub public_url: Option<url::Url>,
+    /// The backup download links given and not followed yet.
+    pub downloads: Arc<crate::downloads::Downloads>,
 }
 
 impl AppState {
@@ -96,6 +98,7 @@ impl AppState {
             trends: Arc::default(),
             proxies: Arc::default(),
             public_url: None,
+            downloads: Arc::default(),
         }
     }
 
@@ -167,11 +170,16 @@ impl AppState {
     }
 
     /// Forgets `link`, unless a newer connection of the same server replaced it.
-    pub fn detach_agent(&self, server_id: Uuid, link: &Arc<AgentLink>) {
+    /// Returns whether `link` was still the attached one: false when a newer
+    /// connection of the same server has replaced it.
+    pub fn detach_agent(&self, server_id: Uuid, link: &Arc<AgentLink>) -> bool {
         let mut agents = self.agents.write().expect("agents lock poisoned");
         if agents.get(&server_id).is_some_and(|l| Arc::ptr_eq(l, link)) {
             agents.remove(&server_id);
             self.set_own_compose(server_id, None);
+            true
+        } else {
+            false
         }
     }
 
@@ -182,6 +190,17 @@ impl AppState {
             Some(name) => own.insert(server_id, name),
             None => own.remove(&server_id),
         };
+    }
+
+    /// The server of the agent that runs next to the hub, in hinoko's own
+    /// Compose project, while it is connected.
+    pub fn hub_server(&self) -> Option<Uuid> {
+        self.own_compose
+            .read()
+            .expect("own compose lock poisoned")
+            .keys()
+            .min()
+            .copied()
     }
 
     /// The Compose project of hinoko's own containers on `server_id`, while

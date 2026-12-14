@@ -179,8 +179,9 @@
       "project_renamed": "Proyecto renombrado",
       "project_version_changed": "Versión cambiada",
       "project_track_changed": "Seguimiento modificado",
-      "member_added": "Miembro añadido",
-      "member_removed": "Miembro quitado",
+      "member_added": "Cuenta añadida",
+      "member_removed": "Cuenta quitada",
+      "member_access_changed": "Acceso de una cuenta cambiado",
       "workspace_renamed": "Espacio de trabajo renombrado",
       "session_revoked": "Sesión cerrada",
       "sign_ins_throttled": "Inicios de sesión bloqueados",
@@ -209,6 +210,9 @@
       "backup_failed": "Copia fallida",
       "backup_restored": "Copia restaurada",
       "backup_restore_failed": "Restauración fallida",
+      "hub_backup_succeeded": "Copia del hub completada",
+      "hub_backup_failed": "Copia del hub fallida",
+      "backup_downloaded": "Copia descargada",
       "proxy_enabled": "Proxy inverso activado",
       "proxy_disabled": "Proxy inverso desactivado",
       "proxy_access_log_enabled": "Log de acceso del proxy inverso activado",
@@ -250,7 +254,10 @@
       "recoveryLeft_one": "queda {{count}} código",
       "recoveryLeft_other": "quedan {{count}} códigos",
       "twoFactorRequired": "Obligatoria para todas las cuentas",
-      "twoFactorOptional": "Ya no es obligatoria"
+      "twoFactorOptional": "Ya no es obligatoria",
+      "projectsAllowed": "Inicia sesión en {{projects}}",
+      "projectsGiven": "Ahora inicia sesión en {{projects}}",
+      "projectsTaken": "Ya no inicia sesión en {{projects}}"
     }
   },
   "alerts": {
@@ -397,22 +404,39 @@
       "invalid": "Introduce un nombre de 64 caracteres como máximo."
     },
     "members": {
-      "title": "Miembros",
+      "title": "Cuentas",
       "hint": "Todas las personas que pueden iniciar sesión en este hub.",
       "you": "Tú",
       "details": "Creada el {{created}} · activa {{active}}",
       "never": "nunca",
-      "rights": "Todas las cuentas tienen los mismos derechos, incluido el de ejecutar comandos como root en los servidores.",
-      "add": "Añadir miembro",
-      "addTitle": "Añadir miembro",
+      "projects": "Inicia sesión en {{projects}}",
+      "noProjects": "Ningún proyecto en el que iniciar sesión.",
+      "rights": "Los administradores ejecutan comandos como root en todos los servidores. Los miembros solo inician sesión en los proyectos que les des.",
+      "add": "Añadir cuenta",
+      "addTitle": "Añadir cuenta",
       "addHint": "Inicia sesión con esta contraseña y puede cambiarla desde su perfil.",
       "initialPassword": "Contraseña inicial",
+      "role": "Rol",
+      "roles": {
+        "admin": "Administrador",
+        "member": "Miembro"
+      },
+      "roleHints": {
+        "admin": "Gestiona el hub, con root en todos los servidores.",
+        "member": "Solo inicia sesión en los proyectos elegidos abajo."
+      },
+      "projectsLabel": "Proyectos en los que puede iniciar sesión",
       "create": "Crear cuenta",
+      "access": "Cambiar el acceso",
+      "accessTitle": "Cambiar el acceso de {{username}}",
+      "signsOut": "Guardar cierra la sesión de {{username}} en todas partes.",
+      "unknownProject": "Un proyecto elegido ya no existe. Recarga la página y vuelve a intentarlo.",
       "remove": "Quitar",
       "removeTitle": "Quitar a {{username}}",
       "removeHint": "{{username}} cerrará sesión en todas partes y perderá el acceso. Introduce tu contraseña para confirmar.",
       "yourPassword": "Tu contraseña",
-      "gone": "Esta cuenta ya no existe."
+      "gone": "Esta cuenta ya no existe.",
+      "lastAdmin": "El hub debe conservar al menos un administrador."
     },
     "alerts": {
       "title": "Alertas",
@@ -476,7 +500,7 @@
   },
   "apps": {
     "title": "Aplicaciones",
-    "hint": "Otras aplicaciones en las que los miembros inician sesión con su cuenta de hinoko (OpenID Connect), como Grafana o Gitea.",
+    "hint": "Otras aplicaciones que inician sesión con hinoko mediante OpenID Connect, como Grafana o Gitea.",
     "off": "El inicio de sesión con hinoko está desactivado: define HINOKO_PUBLIC_URL con la dirección pública del hub y reinicia el hub.",
     "issuer": "Emisor",
     "discovery": "URL de descubrimiento",
@@ -500,6 +524,8 @@
     "refreshHint": "La aplicación renueva su acceso sin devolver el navegador a hinoko, mientras dure la sesión de hinoko.",
     "project": "Proyecto",
     "noProject": "Ninguno",
+    "noProjectHint": "Solo los administradores inician sesión en una aplicación sin proyecto.",
+    "adminsOnly": "Solo administradores",
     "publicBadge": "Pública",
     "enabled": "Activada",
     "disabled": "Desactivada",
@@ -523,7 +549,7 @@
     "removeTitle": "¿Eliminar {{name}}?",
     "removeBody": "{{name}} ya no podrá iniciar la sesión de nadie y se revoca todo lo que tiene. No se puede deshacer.",
     "projectTitle": "Iniciar sesión con hinoko",
-    "projectHint": "Las aplicaciones de este proyecto en las que los miembros inician sesión con su cuenta de hinoko (OpenID Connect).",
+    "projectHint": "Las aplicaciones de este proyecto que inician sesión con hinoko mediante OpenID Connect.",
     "suggestions": "Desde los dominios del proyecto:"
   },
   "profile": {
@@ -531,7 +557,7 @@
     "saved": "Guardado.",
     "account": {
       "title": "Cuenta",
-      "memberSince": "Miembro desde el {{date}}.",
+      "created": "Creada el {{date}}.",
       "taken": "Este nombre de usuario ya está en uso.",
       "invalid": "Escribe un nombre de usuario de 1 a 256 caracteres.",
       "email": "Correo electrónico",
@@ -572,7 +598,7 @@
     "delete": {
       "title": "Eliminar la cuenta",
       "hint": "Elimina tu cuenta y cierra todas sus sesiones. No se puede deshacer.",
-      "lastAccount": "Es la única cuenta del hub, así que no se puede eliminar: el hub volvería a la configuración inicial y cualquiera que pudiera acceder a él podría apropiárselo.",
+      "lastAdmin": "Eres el único administrador del hub. Haz administradora a otra cuenta antes de eliminar la tuya.",
       "confirm": "Escribe {{username}} para confirmar",
       "mismatch": "El nombre de usuario no coincide.",
       "submit": "Eliminar mi cuenta"
@@ -580,7 +606,8 @@
     "errors": {
       "tooMany": "Demasiadas contraseñas incorrectas. Vuelve a intentarlo en unos minutos.",
       "wrongPassword": "Contraseña incorrecta."
-    }
+    },
+    "memberNote": "Tu cuenta solo inicia sesión en los proyectos que eligió un administrador."
   },
   "projectStatus": {
     "cloning": "Clonando…",
@@ -824,7 +851,9 @@
     "no_containers": "Este proyecto no tiene contenedores que reiniciar.",
     "too_many_logs": "Se están siguiendo demasiados logs en este servidor: cierra uno y vuelve a intentarlo.",
     "backup_running": "Ya hay una copia o una restauración de este proyecto en curso.",
-    "backup_unavailable": "Esta copia no se puede restaurar: falló o su archivo ya no existe.",
+    "backup_unavailable": "Esta copia falló o su archivo ya no existe.",
+    "no_hub_agent": "El agente propio del hub no está conectado. Inícialo y vuelve a intentarlo.",
+    "hub_backup_running": "Ya hay una copia de la base de datos del hub en curso.",
     "confirmation_mismatch": "El nombre escrito no coincide con el del proyecto.",
     "no_public_url": "Indica primero la dirección pública del hub (HINOKO_PUBLIC_URL).",
     "invalid_open_path": "«{{detail}}» no puede ser una ruta abierta: escribe una ruta simple como /health.",
@@ -1290,8 +1319,8 @@
     "disable": "Quitar la protección",
     "enabling": "Protegiendo…",
     "disabling": "Quitando…",
-    "intro": "Pide iniciar sesión en hinoko antes de abrir los dominios de este proyecto. Todas las cuentas de hinoko tienen acceso.",
-    "onIntro": "Los visitantes inician sesión en hinoko antes de llegar a los dominios de este proyecto. Todas las cuentas de hinoko tienen acceso.",
+    "intro": "Pide a los visitantes de los dominios de este proyecto que inicien sesión en hinoko. Tienen acceso los administradores y los miembros de este proyecto.",
+    "onIntro": "Los visitantes de los dominios de este proyecto inician sesión en hinoko. Tienen acceso los administradores y los miembros de este proyecto.",
     "noPublicUrl": "Para proteger dominios, indica la dirección pública del hub en <b>HINOKO_PUBLIC_URL</b>: ahí es donde los visitantes inician sesión.",
     "tunnelOnly": "El hub solo responde dentro del túnel VPN, y los dominios protegidos también: un dispositivo del túnel los abre en cuanto confía en el <a>certificado raíz del túnel</a>.",
     "tunnelClosed": "El hub no llega a este servidor por el túnel VPN: sus dominios protegidos siguen cerrados para todos, incluso dentro del túnel. Conecta el servidor al túnel para abrirlos ahí.",
@@ -1494,13 +1523,16 @@
     "last": "la última {{ago}}",
     "restore": "Restaurar",
     "delete": "Eliminar",
+    "download": "Descargar",
+    "downloadTitle": "¿Descargar esta copia?",
+    "downloadBody": "El archivo del {{date}} ({{size}}) contiene los archivos del proyecto, secretos incluidos.",
     "restored": "Restaurada {{ago}} por {{user}}",
     "restoreFailed": "La restauración falló: {{reason}}",
     "progress": "{{done}} de {{total}}",
     "confirmTitle": "¿Hacer una copia de {{name}}?",
     "confirmBody": "hinoko archiva la carpeta <code>{{path}}</code> en <b>{{server}}</b>, con los volúmenes Docker de su proyecto Compose cuando Docker está accesible.",
     "confirmBuiltin": "hinoko archiva la carpeta <code>{{path}}</code> en <b>{{server}}</b>. Es el propio proyecto de hinoko: sus volúmenes, que guardan la base de datos del hub, se dejan fuera.",
-    "confirmWhere": "El archivo se queda en el servidor, en <code>/var/backups/hinoko</code> salvo que se configure otra ruta. Aún no se puede descargar desde el navegador.",
+    "confirmWhere": "El archivo se queda en el servidor, en <code>/var/backups/hinoko</code> salvo que se configure otra ruta.",
     "restoreTitle": "¿Restaurar {{name}}?",
     "restoreBody": "La carpeta <code>{{path}}</code> en <b>{{server}}</b> se sustituye por su copia del {{date}}. Se pierde todo lo que haya cambiado desde entonces.",
     "restoreVolumes": "Estos volúmenes Docker también se sustituyen: <code>{{volumes}}</code>.",
@@ -1581,6 +1613,14 @@
       "weekly_one": "Cada {{day}} a las {{time}}, conserva la última",
       "weekly_other": "Cada {{day}} a las {{time}}, conserva las {{count}} últimas"
     }
+  },
+  "hubBackups": {
+    "title": "Base de datos del hub",
+    "confirmTitle": "¿Hacer una copia de la base de datos del hub?",
+    "confirmBody": "El volcado se guarda en <code>/var/backups/hinoko/hub</code> en el servidor del hub salvo que se configure otra ruta. Solo root puede leerlo.",
+    "secretKey": "El volcado no contiene la clave secreta del hub. Una restauración también la necesita.",
+    "downloadBody": "El volcado del {{date}} ({{size}}) contiene las cuentas, los servidores y los ajustes del hub.",
+    "deleteBody": "El volcado del {{date}} ({{size}}) se elimina de <b>{{server}}</b>. No se puede deshacer."
   },
   "proxy": {
     "title": "Proxy inverso",

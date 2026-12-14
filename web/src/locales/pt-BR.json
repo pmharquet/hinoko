@@ -179,8 +179,9 @@
       "project_renamed": "Projeto renomeado",
       "project_version_changed": "Versão alterada",
       "project_track_changed": "Acompanhamento alterado",
-      "member_added": "Membro adicionado",
-      "member_removed": "Membro removido",
+      "member_added": "Conta adicionada",
+      "member_removed": "Conta removida",
+      "member_access_changed": "Acesso de uma conta alterado",
       "workspace_renamed": "Espaço de trabalho renomeado",
       "session_revoked": "Sessão encerrada",
       "sign_ins_throttled": "Logins bloqueados",
@@ -209,6 +210,9 @@
       "backup_failed": "Backup com falha",
       "backup_restored": "Backup restaurado",
       "backup_restore_failed": "Restauração com falha",
+      "hub_backup_succeeded": "Backup do hub concluído",
+      "hub_backup_failed": "Backup do hub com falha",
+      "backup_downloaded": "Backup baixado",
       "proxy_enabled": "Proxy reverso ativado",
       "proxy_disabled": "Proxy reverso desativado",
       "proxy_access_log_enabled": "Log de acesso do proxy reverso ativado",
@@ -250,7 +254,10 @@
       "recoveryLeft_one": "{{count}} código restante",
       "recoveryLeft_other": "{{count}} códigos restantes",
       "twoFactorRequired": "Obrigatória para todas as contas",
-      "twoFactorOptional": "Não é mais obrigatória"
+      "twoFactorOptional": "Não é mais obrigatória",
+      "projectsAllowed": "Entra em {{projects}}",
+      "projectsGiven": "Agora entra em {{projects}}",
+      "projectsTaken": "Não entra mais em {{projects}}"
     }
   },
   "alerts": {
@@ -397,22 +404,39 @@
       "invalid": "Informe um nome com até 64 caracteres."
     },
     "members": {
-      "title": "Membros",
+      "title": "Contas",
       "hint": "Todas as pessoas que podem entrar neste hub.",
       "you": "Você",
       "details": "Criado em {{created}} · ativo {{active}}",
       "never": "nunca",
-      "rights": "Todas as contas têm os mesmos direitos, inclusive o de executar comandos como root nos servidores.",
-      "add": "Adicionar membro",
-      "addTitle": "Adicionar membro",
+      "projects": "Entra em {{projects}}",
+      "noProjects": "Nenhum projeto para entrar.",
+      "rights": "Administradores executam comandos como root em todos os servidores. Membros só entram nos projetos que você der a eles.",
+      "add": "Adicionar conta",
+      "addTitle": "Adicionar conta",
       "addHint": "A pessoa entra com esta senha e pode alterá-la no próprio perfil.",
       "initialPassword": "Senha inicial",
+      "role": "Função",
+      "roles": {
+        "admin": "Administrador",
+        "member": "Membro"
+      },
+      "roleHints": {
+        "admin": "Gerencia o hub, com root em todos os servidores.",
+        "member": "Só entra nos projetos escolhidos abaixo."
+      },
+      "projectsLabel": "Projetos em que pode entrar",
       "create": "Criar conta",
+      "access": "Alterar o acesso",
+      "accessTitle": "Alterar o acesso de {{username}}",
+      "signsOut": "Salvar desconecta {{username}} de todos os dispositivos.",
+      "unknownProject": "Um projeto escolhido não existe mais. Recarregue a página e tente de novo.",
       "remove": "Remover",
       "removeTitle": "Remover {{username}}",
       "removeHint": "{{username}} será desconectado de todos os dispositivos e perderá o acesso. Informe sua senha para confirmar.",
       "yourPassword": "Sua senha",
-      "gone": "Esta conta não existe mais."
+      "gone": "Esta conta não existe mais.",
+      "lastAdmin": "O hub precisa manter pelo menos um administrador."
     },
     "alerts": {
       "title": "Alertas",
@@ -476,7 +500,7 @@
   },
   "apps": {
     "title": "Aplicativos",
-    "hint": "Outros aplicativos em que os membros entram com a conta do hinoko (OpenID Connect), como Grafana ou Gitea.",
+    "hint": "Outros aplicativos que entram com o hinoko via OpenID Connect, como Grafana ou Gitea.",
     "off": "O login com o hinoko está desativado: defina HINOKO_PUBLIC_URL com o endereço público do hub e reinicie o hub.",
     "issuer": "Emissor",
     "discovery": "URL de descoberta",
@@ -500,6 +524,8 @@
     "refreshHint": "O aplicativo renova o acesso sem mandar o navegador de volta ao hinoko, enquanto durar a sessão do hinoko.",
     "project": "Projeto",
     "noProject": "Nenhum",
+    "noProjectHint": "Só administradores entram em um aplicativo sem projeto.",
+    "adminsOnly": "Só administradores",
     "publicBadge": "Público",
     "enabled": "Ativado",
     "disabled": "Desativado",
@@ -523,7 +549,7 @@
     "removeTitle": "Remover {{name}}?",
     "removeBody": "{{name}} não poderá mais fazer o login de ninguém, e tudo o que ele tem é revogado. Não dá para desfazer.",
     "projectTitle": "Entrar com o hinoko",
-    "projectHint": "Os aplicativos deste projeto em que os membros entram com a conta do hinoko (OpenID Connect).",
+    "projectHint": "Os aplicativos deste projeto que entram com o hinoko via OpenID Connect.",
     "suggestions": "A partir dos domínios do projeto:"
   },
   "profile": {
@@ -531,7 +557,7 @@
     "saved": "Salvo.",
     "account": {
       "title": "Conta",
-      "memberSince": "Membro desde {{date}}.",
+      "created": "Criada em {{date}}.",
       "taken": "Este nome de usuário já está em uso.",
       "invalid": "Digite um nome de usuário de 1 a 256 caracteres.",
       "email": "E-mail",
@@ -572,7 +598,7 @@
     "delete": {
       "title": "Excluir conta",
       "hint": "Exclui sua conta e encerra todas as sessões dela. Não é possível desfazer.",
-      "lastAccount": "Esta é a única conta do hub, por isso não pode ser excluída: o hub voltaria à configuração inicial, e qualquer pessoa com acesso a ele poderia assumi-lo.",
+      "lastAdmin": "Você é o único administrador do hub. Torne outra conta administradora antes de excluir a sua.",
       "confirm": "Digite {{username}} para confirmar",
       "mismatch": "O nome de usuário não confere.",
       "submit": "Excluir minha conta"
@@ -580,7 +606,8 @@
     "errors": {
       "tooMany": "Muitas senhas incorretas. Tente novamente em alguns minutos.",
       "wrongPassword": "Senha incorreta."
-    }
+    },
+    "memberNote": "Sua conta só entra nos projetos escolhidos por um administrador."
   },
   "projectStatus": {
     "cloning": "Clonando…",
@@ -824,7 +851,9 @@
     "no_containers": "Este projeto não tem contêineres para reiniciar.",
     "too_many_logs": "Há logs demais sendo acompanhados neste servidor: feche um e tente novamente.",
     "backup_running": "Já há um backup ou uma restauração deste projeto em andamento.",
-    "backup_unavailable": "Este backup não pode ser restaurado: ele falhou ou o arquivo dele não existe mais.",
+    "backup_unavailable": "Este backup falhou ou o arquivo dele não existe mais.",
+    "no_hub_agent": "O agente do próprio hub não está conectado. Inicie-o e tente novamente.",
+    "hub_backup_running": "Um backup do banco de dados do hub já está em andamento.",
     "confirmation_mismatch": "O nome digitado não corresponde ao do projeto.",
     "no_public_url": "Defina primeiro o endereço público do hub (HINOKO_PUBLIC_URL).",
     "invalid_open_path": "“{{detail}}” não pode ser um caminho aberto: digite um caminho simples como /health.",
@@ -1290,8 +1319,8 @@
     "disable": "Remover proteção",
     "enabling": "Protegendo…",
     "disabling": "Removendo…",
-    "intro": "Exija login no hinoko antes de abrir os domínios deste projeto. Todas as contas do hinoko têm acesso.",
-    "onIntro": "Os visitantes fazem login no hinoko antes de chegar aos domínios deste projeto. Todas as contas do hinoko têm acesso.",
+    "intro": "Exija login no hinoko dos visitantes dos domínios deste projeto. Administradores e membros deste projeto têm acesso.",
+    "onIntro": "Os visitantes dos domínios deste projeto fazem login no hinoko. Administradores e membros deste projeto têm acesso.",
     "noPublicUrl": "Para proteger domínios, defina o endereço público do hub em <b>HINOKO_PUBLIC_URL</b>: é lá que os visitantes fazem login.",
     "tunnelOnly": "O hub só responde dentro do túnel VPN, e os domínios protegidos também: um dispositivo do túnel os abre assim que confia no <a>certificado raiz do túnel</a>.",
     "tunnelClosed": "O hub não alcança este servidor pelo túnel VPN: os domínios protegidos dele continuam fechados para todos, inclusive no túnel. Conecte o servidor ao túnel para abri-los lá.",
@@ -1494,13 +1523,16 @@
     "last": "último {{ago}}",
     "restore": "Restaurar",
     "delete": "Excluir",
+    "download": "Baixar",
+    "downloadTitle": "Baixar este backup?",
+    "downloadBody": "O arquivo de {{date}} ({{size}}) contém os arquivos do projeto, incluindo os segredos.",
     "restored": "Restaurado {{ago}} por {{user}}",
     "restoreFailed": "A restauração falhou: {{reason}}",
     "progress": "{{done}} de {{total}}",
     "confirmTitle": "Fazer backup de {{name}}?",
     "confirmBody": "O hinoko arquiva a pasta <code>{{path}}</code> em <b>{{server}}</b>, com os volumes Docker do projeto Compose dela quando o Docker está acessível.",
     "confirmBuiltin": "O hinoko arquiva a pasta <code>{{path}}</code> em <b>{{server}}</b>. Este é o projeto do próprio hinoko: os volumes dele, que guardam o banco de dados do hub, ficam de fora.",
-    "confirmWhere": "O arquivo fica no servidor, em <code>/var/backups/hinoko</code>, salvo configuração diferente. Ainda não é possível baixá-lo pelo navegador.",
+    "confirmWhere": "O arquivo fica no servidor, em <code>/var/backups/hinoko</code>, salvo configuração diferente.",
     "restoreTitle": "Restaurar {{name}}?",
     "restoreBody": "A pasta <code>{{path}}</code> em <b>{{server}}</b> é substituída pelo backup de {{date}}. Tudo o que mudou desde então é perdido.",
     "restoreVolumes": "Estes volumes Docker também são substituídos: <code>{{volumes}}</code>.",
@@ -1581,6 +1613,14 @@
       "weekly_one": "Toda semana ({{day}}) às {{time}}, mantém o último",
       "weekly_other": "Toda semana ({{day}}) às {{time}}, mantém os {{count}} últimos"
     }
+  },
+  "hubBackups": {
+    "title": "Banco de dados do hub",
+    "confirmTitle": "Fazer backup do banco de dados do hub?",
+    "confirmBody": "O dump vai para <code>/var/backups/hinoko/hub</code> no servidor do hub, salvo configuração diferente. Só o root pode lê-lo.",
+    "secretKey": "O dump não contém a chave secreta do hub. Uma restauração também precisa dela.",
+    "downloadBody": "O dump de {{date}} ({{size}}) contém as contas, os servidores e as configurações do hub.",
+    "deleteBody": "O dump de {{date}} ({{size}}) é excluído de <b>{{server}}</b>. Isso não pode ser desfeito."
   },
   "proxy": {
     "title": "Proxy reverso",

@@ -179,8 +179,9 @@
       "project_renamed": "Project renamed",
       "project_version_changed": "Version switched",
       "project_track_changed": "Tracking changed",
-      "member_added": "Member added",
-      "member_removed": "Member removed",
+      "member_added": "Account added",
+      "member_removed": "Account removed",
+      "member_access_changed": "Account access changed",
       "workspace_renamed": "Workspace renamed",
       "session_revoked": "Session signed out",
       "sign_ins_throttled": "Sign-ins blocked",
@@ -209,6 +210,9 @@
       "backup_failed": "Backup failed",
       "backup_restored": "Backup restored",
       "backup_restore_failed": "Restore failed",
+      "hub_backup_succeeded": "Hub backup completed",
+      "hub_backup_failed": "Hub backup failed",
+      "backup_downloaded": "Backup downloaded",
       "proxy_enabled": "Reverse proxy enabled",
       "proxy_disabled": "Reverse proxy disabled",
       "proxy_access_log_enabled": "Reverse proxy access log enabled",
@@ -250,7 +254,10 @@
       "recoveryLeft_one": "{{count}} code left",
       "recoveryLeft_other": "{{count}} codes left",
       "twoFactorRequired": "Required for every account",
-      "twoFactorOptional": "No longer required"
+      "twoFactorOptional": "No longer required",
+      "projectsAllowed": "Signs in to {{projects}}",
+      "projectsGiven": "Now signs in to {{projects}}",
+      "projectsTaken": "No longer signs in to {{projects}}"
     }
   },
   "alerts": {
@@ -397,22 +404,39 @@
       "invalid": "Enter a name of up to 64 characters."
     },
     "members": {
-      "title": "Members",
+      "title": "Accounts",
       "hint": "Everyone who can sign in to this hub.",
       "you": "You",
       "details": "Created {{created}} · last active {{active}}",
       "never": "never",
-      "rights": "Every account has the same rights, including running commands as root on the servers.",
-      "add": "Add a member",
-      "addTitle": "Add a member",
+      "projects": "Signs in to {{projects}}",
+      "noProjects": "No project to sign in to.",
+      "rights": "Administrators run commands as root on every server. Members only sign in to the projects you give them.",
+      "add": "Add an account",
+      "addTitle": "Add an account",
       "addHint": "They sign in with this password and can change it from their profile.",
       "initialPassword": "Initial password",
+      "role": "Role",
+      "roles": {
+        "admin": "Administrator",
+        "member": "Member"
+      },
+      "roleHints": {
+        "admin": "Manages the hub, with root on every server.",
+        "member": "Signs in only to the projects chosen below."
+      },
+      "projectsLabel": "Projects it can sign in to",
       "create": "Create account",
+      "access": "Change access",
+      "accessTitle": "Change {{username}}’s access",
+      "signsOut": "Saving signs {{username}} out everywhere.",
+      "unknownProject": "A chosen project no longer exists. Reload the page, then try again.",
       "remove": "Remove",
       "removeTitle": "Remove {{username}}",
       "removeHint": "{{username}} will be signed out everywhere and lose access. Enter your password to confirm.",
       "yourPassword": "Your password",
-      "gone": "This account no longer exists."
+      "gone": "This account no longer exists.",
+      "lastAdmin": "The hub must keep at least one administrator."
     },
     "alerts": {
       "title": "Alerts",
@@ -476,7 +500,7 @@
   },
   "apps": {
     "title": "Apps",
-    "hint": "Other apps where members sign in with their hinoko account (OpenID Connect), such as Grafana or Gitea.",
+    "hint": "Other apps that sign in with hinoko over OpenID Connect, such as Grafana or Gitea.",
     "off": "Signing in with hinoko is off: set HINOKO_PUBLIC_URL to the hub’s public address, then restart the hub.",
     "issuer": "Issuer",
     "discovery": "Discovery URL",
@@ -500,6 +524,8 @@
     "refreshHint": "The app renews its access without sending the browser back to hinoko, for as long as the hinoko session lasts.",
     "project": "Project",
     "noProject": "None",
+    "noProjectHint": "Only administrators sign in to an app without a project.",
+    "adminsOnly": "Administrators only",
     "publicBadge": "Public",
     "enabled": "Enabled",
     "disabled": "Disabled",
@@ -523,7 +549,7 @@
     "removeTitle": "Remove {{name}}?",
     "removeBody": "{{name}} will no longer be able to sign anyone in, and everything it holds is revoked. This can’t be undone.",
     "projectTitle": "Sign in with hinoko",
-    "projectHint": "Apps of this project where members sign in with their hinoko account (OpenID Connect).",
+    "projectHint": "Apps of this project that sign in with hinoko over OpenID Connect.",
     "suggestions": "From the project’s domains:"
   },
   "profile": {
@@ -531,7 +557,7 @@
     "saved": "Saved.",
     "account": {
       "title": "Account",
-      "memberSince": "Member since {{date}}.",
+      "created": "Created {{date}}.",
       "taken": "This username is already taken.",
       "invalid": "Enter a username of 1 to 256 characters.",
       "email": "Email address",
@@ -572,7 +598,7 @@
     "delete": {
       "title": "Delete account",
       "hint": "Deletes your account and signs out all its sessions. This can’t be undone.",
-      "lastAccount": "This is the hub’s only account, so it can’t be deleted: the hub would go back to first-run setup, and anyone who can reach it could claim it.",
+      "lastAdmin": "You are the hub’s only administrator. Make another account an administrator before deleting yours.",
       "confirm": "Type {{username}} to confirm",
       "mismatch": "The username doesn’t match.",
       "submit": "Delete my account"
@@ -580,7 +606,8 @@
     "errors": {
       "tooMany": "Too many wrong passwords. Try again in a few minutes.",
       "wrongPassword": "Wrong password."
-    }
+    },
+    "memberNote": "Your account signs in only to the projects an administrator chose."
   },
   "projectStatus": {
     "cloning": "Cloning…",
@@ -824,7 +851,9 @@
     "no_containers": "This project has no containers to restart.",
     "too_many_logs": "Too many logs are being followed on this server: close one, then try again.",
     "backup_running": "A backup or restore of this project is already running.",
-    "backup_unavailable": "This backup can’t be restored: it failed, or its archive is gone.",
+    "backup_unavailable": "This backup failed, or its file is gone.",
+    "no_hub_agent": "The hub’s own agent isn’t connected. Start it, then try again.",
+    "hub_backup_running": "A backup of the hub database is already running.",
     "confirmation_mismatch": "The name typed doesn’t match the project’s.",
     "no_public_url": "Set the hub’s public address (HINOKO_PUBLIC_URL) first.",
     "invalid_open_path": "“{{detail}}” can’t be an open path: enter a plain path such as /health.",
@@ -1290,8 +1319,8 @@
     "disable": "Remove protection",
     "enabling": "Protecting…",
     "disabling": "Removing…",
-    "intro": "Ask for a hinoko sign-in before anyone reaches this project’s domains. Every hinoko account gets in.",
-    "onIntro": "Visitors sign in to hinoko before reaching this project’s domains. Every hinoko account gets in.",
+    "intro": "Ask visitors of this project’s domains to sign in to hinoko. Administrators and this project’s members get in.",
+    "onIntro": "Visitors of this project’s domains sign in to hinoko. Administrators and this project’s members get in.",
     "noPublicUrl": "To protect domains, set the hub’s public address in <b>HINOKO_PUBLIC_URL</b>: that’s where visitors sign in.",
     "tunnelOnly": "The hub only answers inside the VPN tunnel, and so do protected domains: a device of the tunnel opens them once it trusts the <a>tunnel’s root certificate</a>.",
     "tunnelClosed": "The hub can’t reach this server through the VPN tunnel: its protected domains stay closed to everyone, tunnel included. Connect the server to the tunnel to open them there.",
@@ -1494,13 +1523,16 @@
     "last": "last one {{ago}}",
     "restore": "Restore",
     "delete": "Delete",
+    "download": "Download",
+    "downloadTitle": "Download this backup?",
+    "downloadBody": "The archive from {{date}} ({{size}}) holds the project’s files, secrets included.",
     "restored": "Restored {{ago}} by {{user}}",
     "restoreFailed": "Restore failed: {{reason}}",
     "progress": "{{done}} of {{total}}",
     "confirmTitle": "Back up {{name}}?",
     "confirmBody": "hinoko archives the folder <code>{{path}}</code> on <b>{{server}}</b>, with the Docker volumes of its Compose project when Docker is reachable.",
     "confirmBuiltin": "hinoko archives the folder <code>{{path}}</code> on <b>{{server}}</b>. This is hinoko’s own project: its volumes, which hold the hub’s database, are left out.",
-    "confirmWhere": "The archive stays on the server, in <code>/var/backups/hinoko</code> unless configured otherwise. It can’t be downloaded from the browser yet.",
+    "confirmWhere": "The archive stays on the server, in <code>/var/backups/hinoko</code> unless configured otherwise.",
     "restoreTitle": "Restore {{name}}?",
     "restoreBody": "The folder <code>{{path}}</code> on <b>{{server}}</b> is replaced with its backup from {{date}}. Anything changed since then is lost.",
     "restoreVolumes": "These Docker volumes are replaced too: <code>{{volumes}}</code>.",
@@ -1581,6 +1613,14 @@
       "weekly_one": "Every {{day}} at {{time}}, keeps the latest",
       "weekly_other": "Every {{day}} at {{time}}, keeps the latest {{count}}"
     }
+  },
+  "hubBackups": {
+    "title": "Hub database",
+    "confirmTitle": "Back up the hub database?",
+    "confirmBody": "The dump goes to <code>/var/backups/hinoko/hub</code> on the hub’s server unless configured otherwise. Only root can read it.",
+    "secretKey": "The dump doesn’t hold the hub’s secret key. A restore needs it too.",
+    "downloadBody": "The dump from {{date}} ({{size}}) holds the hub’s accounts, servers and settings.",
+    "deleteBody": "The dump from {{date}} ({{size}}) is deleted from <b>{{server}}</b>. This can’t be undone."
   },
   "proxy": {
     "title": "Reverse proxy",

@@ -115,7 +115,7 @@
     "soon": "此功能即将推出。"
   },
   "auth": {
-    "setupTitle": "创建管理员账号",
+    "setupTitle": "创建管理员账户",
     "signInTitle": "登录",
     "setupHint": "首次使用：请设置登录凭据。",
     "setupToken": "初始化令牌",
@@ -125,11 +125,11 @@
     "confirm": "确认密码",
     "minLength_other": "至少 {{count}} 个字符。",
     "mismatch": "两次输入的密码不一致。",
-    "setupFailed": "无法创建账号（{{message}}）。",
+    "setupFailed": "无法创建账户（{{message}}）。",
     "wrongSetupToken": "初始化令牌不正确。请从 Hub 最新的日志中复制。每次重启都会生成新的令牌。",
     "signInFailed": "用户名或密码错误（{{message}}）。",
     "tooManyAttempts": "失败次数过多，请几分钟后再试。",
-    "create": "创建账号",
+    "create": "创建账户",
     "signIn": "登录"
   },
   "overview": {
@@ -174,8 +174,9 @@
       "project_renamed": "项目已重命名",
       "project_version_changed": "版本已切换",
       "project_track_changed": "跟踪方式已更改",
-      "member_added": "成员已添加",
-      "member_removed": "成员已移除",
+      "member_added": "账户已添加",
+      "member_removed": "账户已移除",
+      "member_access_changed": "账户访问权限已更改",
       "workspace_renamed": "工作区已重命名",
       "session_revoked": "会话已注销",
       "sign_ins_throttled": "登录已被拦截",
@@ -204,6 +205,9 @@
       "backup_failed": "备份失败",
       "backup_restored": "备份已恢复",
       "backup_restore_failed": "恢复失败",
+      "hub_backup_succeeded": "Hub 备份完成",
+      "hub_backup_failed": "Hub 备份失败",
+      "backup_downloaded": "备份已下载",
       "proxy_enabled": "已启用反向代理",
       "proxy_disabled": "已停用反向代理",
       "proxy_access_log_enabled": "已启用反向代理访问日志",
@@ -243,7 +247,10 @@
       "noZone": "无区域",
       "recoveryLeft_other": "剩余 {{count}} 个",
       "twoFactorRequired": "所有账户必须使用",
-      "twoFactorOptional": "不再强制"
+      "twoFactorOptional": "不再强制",
+      "projectsAllowed": "可登录：{{projects}}",
+      "projectsGiven": "新增可登录：{{projects}}",
+      "projectsTaken": "不再可登录：{{projects}}"
     }
   },
   "alerts": {
@@ -386,22 +393,39 @@
       "invalid": "请输入不超过 64 个字符的名称。"
     },
     "members": {
-      "title": "成员",
+      "title": "账户",
       "hint": "所有可以登录此 hub 的人。",
       "you": "你",
       "details": "创建于 {{created}} · 最近活动：{{active}}",
       "never": "从未",
-      "rights": "所有账户权限相同，包括在服务器上以 root 身份执行命令。",
-      "add": "添加成员",
-      "addTitle": "添加成员",
+      "projects": "可登录：{{projects}}",
+      "noProjects": "没有可登录的项目。",
+      "rights": "管理员可以在所有服务器上以 root 身份执行命令。成员只能登录你分配给他们的项目。",
+      "add": "添加账户",
+      "addTitle": "添加账户",
       "addHint": "对方使用此密码登录，并可在个人资料中修改。",
       "initialPassword": "初始密码",
+      "role": "角色",
+      "roles": {
+        "admin": "管理员",
+        "member": "成员"
+      },
+      "roleHints": {
+        "admin": "管理 Hub，并在所有服务器上拥有 root 权限。",
+        "member": "只能登录下方选择的项目。"
+      },
+      "projectsLabel": "可登录的项目",
       "create": "创建账户",
+      "access": "更改访问权限",
+      "accessTitle": "更改 {{username}} 的访问权限",
+      "signsOut": "保存后，{{username}} 将在所有设备上退出登录。",
+      "unknownProject": "所选项目已不存在。请刷新页面后重试。",
       "remove": "移除",
       "removeTitle": "移除 {{username}}",
       "removeHint": "{{username}} 将在所有设备上退出登录并失去访问权限。请输入你的密码以确认。",
       "yourPassword": "你的密码",
-      "gone": "此账户已不存在。"
+      "gone": "此账户已不存在。",
+      "lastAdmin": "Hub 至少需要保留一名管理员。"
     },
     "alerts": {
       "title": "告警",
@@ -464,7 +488,7 @@
   },
   "apps": {
     "title": "应用",
-    "hint": "成员使用 hinoko 账户登录的其他应用（OpenID Connect），例如 Grafana 或 Gitea。",
+    "hint": "通过 OpenID Connect 使用 hinoko 登录的其他应用，例如 Grafana 或 Gitea。",
     "off": "使用 hinoko 登录尚未开启：请将 HINOKO_PUBLIC_URL 设为中心的公开地址，然后重启中心。",
     "issuer": "签发者（Issuer）",
     "discovery": "发现地址",
@@ -488,6 +512,8 @@
     "refreshHint": "在 hinoko 会话有效期间，应用无需将浏览器送回 hinoko 即可续期访问。",
     "project": "项目",
     "noProject": "无",
+    "noProjectHint": "没有项目的应用只有管理员可以登录。",
+    "adminsOnly": "仅限管理员",
     "publicBadge": "公开",
     "enabled": "已启用",
     "disabled": "已停用",
@@ -511,20 +537,20 @@
     "removeTitle": "删除 {{name}}？",
     "removeBody": "{{name}} 将无法再让任何人登录，其持有的一切都会被吊销。此操作无法撤销。",
     "projectTitle": "使用 hinoko 登录",
-    "projectHint": "此项目中成员使用 hinoko 账户登录的应用（OpenID Connect）。",
+    "projectHint": "此项目中通过 OpenID Connect 使用 hinoko 登录的应用。",
     "suggestions": "来自项目的域名："
   },
   "profile": {
     "save": "保存",
     "saved": "已保存。",
     "account": {
-      "title": "账号",
-      "memberSince": "注册于 {{date}}",
+      "title": "账户",
+      "created": "创建于 {{date}}",
       "taken": "该用户名已被占用。",
       "invalid": "请输入 1–256 个字符的用户名。",
       "email": "电子邮件地址",
       "emailHint": "可选。会提供给使用 hinoko 登录的应用。",
-      "emailTaken": "该电子邮件地址已被其他账号使用。",
+      "emailTaken": "该电子邮件地址已被其他账户使用。",
       "emailInvalid": "请输入有效的电子邮件地址。"
     },
     "preferences": {
@@ -550,7 +576,7 @@
     },
     "sessions": {
       "title": "会话",
-      "hint": "已登录你账号的设备。",
+      "hint": "已登录你账户的设备。",
       "unknownDevice": "未知设备",
       "thisDevice": "当前设备",
       "details": "登录于 {{created}} · 最近活动：{{seen}} · {{expires}} 过期",
@@ -558,17 +584,18 @@
       "signOutOthers": "退出其他所有会话"
     },
     "delete": {
-      "title": "删除账号",
-      "hint": "删除你的账号并退出其所有会话。此操作无法撤销。",
-      "lastAccount": "这是 Hub 唯一的账号，无法删除：删除后 Hub 会回到初始设置，任何能访问它的人都可以占用它。",
+      "title": "删除账户",
+      "hint": "删除你的账户并退出其所有会话。此操作无法撤销。",
+      "lastAdmin": "你是 Hub 唯一的管理员。删除你的账户前，请先将另一个账户设为管理员。",
       "confirm": "输入 {{username}} 以确认",
       "mismatch": "用户名不一致。",
-      "submit": "删除我的账号"
+      "submit": "删除我的账户"
     },
     "errors": {
       "tooMany": "密码错误次数过多，请几分钟后再试。",
       "wrongPassword": "密码错误。"
-    }
+    },
+    "memberNote": "你的账户只能登录管理员选择的项目。"
   },
   "projectStatus": {
     "cloning": "正在克隆…",
@@ -804,7 +831,9 @@
     "no_containers": "此项目没有可重启的容器。",
     "too_many_logs": "此服务器上跟踪的日志过多：请关闭一个后重试。",
     "backup_running": "此项目已有备份或恢复正在进行。",
-    "backup_unavailable": "无法恢复此备份：备份失败，或其归档已不存在。",
+    "backup_unavailable": "此备份失败，或其文件已不存在。",
+    "no_hub_agent": "Hub 自身的 Agent 未连接。请启动后重试。",
+    "hub_backup_running": "Hub 数据库的备份已在进行中。",
     "confirmation_mismatch": "输入的名称与项目名称不符。",
     "no_public_url": "请先设置 Hub 的公网地址（HINOKO_PUBLIC_URL）。",
     "invalid_open_path": "“{{detail}}”不能作为开放路径：请输入 /health 这样的简单路径。",
@@ -1260,8 +1289,8 @@
     "disable": "取消保护",
     "enabling": "正在保护…",
     "disabling": "正在取消…",
-    "intro": "访问此项目的域名前，要求先登录 hinoko。所有 hinoko 账户都可以访问。",
-    "onIntro": "访客需先登录 hinoko，才能访问此项目的域名。所有 hinoko 账户都可以访问。",
+    "intro": "要求此项目域名的访客先登录 hinoko。管理员和此项目的成员可以访问。",
+    "onIntro": "此项目域名的访客需先登录 hinoko。管理员和此项目的成员可以访问。",
     "noPublicUrl": "要保护域名，请在 <b>HINOKO_PUBLIC_URL</b> 中设置 Hub 的公网地址：访客会在那里登录。",
     "tunnelOnly": "Hub 只在 VPN 隧道内响应，受保护的域名也是如此：隧道内的设备信任<a>隧道根证书</a>后即可打开它们。",
     "tunnelClosed": "Hub 无法通过 VPN 隧道访问此服务器：其受保护的域名对所有人保持关闭，包括隧道内。将该服务器接入隧道，即可在隧道内打开它们。",
@@ -1455,13 +1484,16 @@
     "last": "最近一次：{{ago}}",
     "restore": "恢复",
     "delete": "删除",
+    "download": "下载",
+    "downloadTitle": "下载此备份？",
+    "downloadBody": "{{date}} 的归档（{{size}}）包含项目的全部文件，其中含有机密信息。",
     "restored": "{{user}} 于{{ago}}恢复",
     "restoreFailed": "恢复失败：{{reason}}",
     "progress": "{{done}} / {{total}}",
     "confirmTitle": "备份 {{name}}？",
     "confirmBody": "hinoko 会归档 <b>{{server}}</b> 上的文件夹 <code>{{path}}</code>；Docker 可用时，还会一并归档其 Compose 项目的 Docker 卷。",
     "confirmBuiltin": "hinoko 会归档 <b>{{server}}</b> 上的文件夹 <code>{{path}}</code>。这是 hinoko 自身的项目：其卷（存放 hub 的数据库）不会被归档。",
-    "confirmWhere": "归档保存在服务器上，默认位于 <code>/var/backups/hinoko</code>。暂时还不能通过浏览器下载。",
+    "confirmWhere": "归档保存在服务器上，默认位于 <code>/var/backups/hinoko</code>。",
     "restoreTitle": "恢复 {{name}}？",
     "restoreBody": "<b>{{server}}</b> 上的文件夹 <code>{{path}}</code> 将被替换为 {{date}} 的备份。此后的所有改动都会丢失。",
     "restoreVolumes": "以下 Docker 卷也会被替换：<code>{{volumes}}</code>。",
@@ -1538,6 +1570,14 @@
       "daily_other": "每天 {{time}}，保留最近 {{count}} 个",
       "weekly_other": "每{{day}} {{time}}，保留最近 {{count}} 个"
     }
+  },
+  "hubBackups": {
+    "title": "Hub 数据库",
+    "confirmTitle": "备份 Hub 数据库？",
+    "confirmBody": "转储文件默认保存在 Hub 所在服务器的 <code>/var/backups/hinoko/hub</code>。只有 root 可以读取。",
+    "secretKey": "转储文件不包含 Hub 的密钥。恢复时也需要该密钥。",
+    "downloadBody": "{{date}} 的转储（{{size}}）包含 Hub 的账户、服务器和设置。",
+    "deleteBody": "{{date}} 的转储（{{size}}）将从 <b>{{server}}</b> 上删除。此操作无法撤销。"
   },
   "proxy": {
     "title": "反向代理",

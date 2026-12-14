@@ -19,7 +19,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use futures_util::StreamExt;
-use hinoko_protocol::{AgentMessage, HubMessage, LiveEvent};
+use hinoko_protocol::{AgentMessage, HubMessage, LiveEvent, SAMPLE_INTERVAL_SECS};
 use std::{sync::Arc, time::Duration};
 use tokio::sync::mpsc;
 
@@ -36,6 +36,11 @@ use crate::{
 /// How often a live connection checks that its token is still valid.
 const REVALIDATE_EVERY: Duration = Duration::from_secs(3);
 
+/// How long a connection may stay silent before the agent is taken offline.
+/// An agent sends a sample every `SAMPLE_INTERVAL_SECS`, so a few missed ones
+/// mean a dead peer (a lost network, a frozen host) that never closed the socket.
+const IDLE_LIMIT: Duration = Duration::from_secs(SAMPLE_INTERVAL_SECS * 6);
+
 pub async fn connect(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -49,7 +54,7 @@ pub async fn connect(
         return StatusCode::UNAUTHORIZED.into_response();
     };
     match tokens::authenticate(&state.db, token).await {
-        Ok(Some(grant)) => ws.on_upgrade(move |socket| handle(socket, state, grant)),
+        Ok(Some(grant)) => ws.on_upgrade(move |socket| handle(socket, state, grant, IDLE_LIMIT)),
         Ok(None) => StatusCode::UNAUTHORIZED.into_response(),
         Err(err) => {
             tracing::error!(%err, "cannot check agent token");
@@ -58,7 +63,7 @@ pub async fn connect(
     }
 }
 
-async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
+async fn handle(mut socket: WebSocket, state: AppState, grant: Grant, idle_limit: Duration) {
     let (server_id, install_dir, compose_project, can) =
         match wait_hello(&mut socket, &state, &grant).await {
             Ok(hello) => hello,
@@ -89,9 +94,25 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
     // done from another process (the CLI) cuts this connection within seconds.
     let mut revalidate = tokio::time::interval(REVALIDATE_EVERY);
     revalidate.tick().await;
+    // Pushed back by every message of the agent, and by nothing else.
+    let idle = tokio::time::sleep(idle_limit);
+    tokio::pin!(idle);
+    let mut heard = false;
     loop {
+        // Reset once the message is handled: a slow handler must not eat the limit.
+        if std::mem::take(&mut heard) {
+            idle.as_mut()
+                .reset(tokio::time::Instant::now() + idle_limit);
+        }
         let msg = tokio::select! {
-            msg = socket.next() => msg,
+            msg = socket.next() => {
+                heard = true;
+                msg
+            }
+            () = &mut idle => {
+                tracing::warn!(name = %grant.server_name, "agent silent, disconnecting");
+                break;
+            }
             Some(out) = outgoing.recv() => {
                 let Ok(json) = serde_json::to_string(&out) else { continue };
                 if socket.send(Message::Text(json.into())).await.is_err() {
@@ -202,15 +223,18 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
     // No request can start waiting once the receiver is gone: fail the waiting ones.
     drop(outgoing);
     link.close();
-    state.detach_agent(server_id, &link);
+    if !state.detach_agent(server_id, &link) {
+        // A newer connection of this server replaced this one: it is the one
+        // that decides whether the server is online.
+        tracing::info!(%server_id, "replaced agent connection ended");
+        return;
+    }
     state.set_online(server_id, false);
     if let Err(err) = db::touch_last_seen(&state.db, server_id).await {
         tracing::warn!(%err, "cannot date the agent's disconnection");
     }
     state.publish(LiveEvent::ServerOffline { server_id });
-    if state.agent(server_id).is_none() {
-        proxy::disconnected(&state, server_id).await;
-    }
+    proxy::disconnected(&state, server_id).await;
     activity::server_disconnected(&state, server_id);
     tracing::info!(%server_id, "agent disconnected");
 }
@@ -258,9 +282,130 @@ async fn wait_hello(
                 security: hello.security,
                 container_tools: hello.container_tools,
                 redirects: hello.redirects,
+                backup_files: hello.backup_files,
             };
             Ok((server_id, install_dir, compose_project, can))
         }
         _ => anyhow::bail!("message sent before hello"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{projects::tests::server, state::AppState};
+    use axum::{Router, routing::get};
+    use futures_util::SinkExt;
+    use sqlx::PgPool;
+    use tokio_tungstenite::tungstenite::Message as Ws;
+
+    /// Serves `handle` with the token of server "web" and a short idle limit.
+    async fn serve(state: AppState, idle: Duration) -> std::net::SocketAddr {
+        let hash = tokens::hash("hk_test");
+        tokens::create(&state.db, "web", &hash).await.unwrap();
+        let grant = tokens::authenticate(&state.db, "hk_test")
+            .await
+            .unwrap()
+            .unwrap();
+        let app = Router::new()
+            .route(
+                "/agent",
+                get(move |State(state): State<AppState>, ws: WebSocketUpgrade| {
+                    let grant = grant.clone();
+                    async move { ws.on_upgrade(move |socket| handle(socket, state, grant, idle)) }
+                }),
+            )
+            .with_state(state);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        addr
+    }
+
+    fn hello() -> Ws {
+        let hello = serde_json::json!({
+            "type": "hello", "name": "web", "hostname": "web", "os": "Linux", "ip": null,
+            "cpu_cores": 2, "memory_total": 1, "disk_total": 1, "agent_version": "0.1.0",
+            "install_dir": null, "compose_project": null, "local_key": null,
+            "gate": false, "tunnel": false, "containers": false, "folders": false,
+            "access_log": false, "headers": false, "container_tools": false,
+            "gate_tokens": false, "limits": false, "security": false, "redirects": false,
+        });
+        Ws::text(hello.to_string())
+    }
+
+    async fn wait_for(what: &str, condition: impl Fn() -> bool) {
+        for _ in 0..100 {
+            if condition() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("timed out waiting for {what}");
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn a_silent_agent_goes_offline(db: PgPool) {
+        let server_id = server(&db).await;
+        let state = AppState::new(db, false);
+        let mut live = state.live.subscribe();
+        let addr = serve(state.clone(), Duration::from_millis(400)).await;
+        let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/agent"))
+            .await
+            .unwrap();
+        socket.send(hello()).await.unwrap();
+        wait_for("the agent to be online", || state.is_online(server_id)).await;
+        // The socket stays open and says nothing: the hub must give up.
+        wait_for("the silent agent to go offline", || {
+            !state.is_online(server_id)
+        })
+        .await;
+        let mut offline = false;
+        while let Ok(message) = live.try_recv() {
+            offline |= matches!(message.event, LiveEvent::ServerOffline { server_id: id } if id == server_id);
+        }
+        assert!(offline, "the offline event is published");
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn a_replaced_silent_connection_does_not_take_the_server_offline(db: PgPool) {
+        let server_id = server(&db).await;
+        let state = AppState::new(db, false);
+        let addr = serve(state.clone(), Duration::from_millis(400)).await;
+        let url = format!("ws://{addr}/agent");
+        // A goes half-open: it said hello, then nothing.
+        let (mut a, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+        a.send(hello()).await.unwrap();
+        wait_for("A to be online", || state.is_online(server_id)).await;
+        // The agent reconnects (B) and keeps talking, well past A's idle limit.
+        let (mut b, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+        b.send(hello()).await.unwrap();
+        for _ in 0..12 {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            b.send(hello()).await.unwrap();
+            assert!(state.is_online(server_id), "B keeps the server online");
+        }
+        assert!(state.agent(server_id).is_some(), "B stays attached");
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn an_agent_that_keeps_talking_stays_online(db: PgPool) {
+        let server_id = server(&db).await;
+        let state = AppState::new(db, false);
+        let addr = serve(state.clone(), Duration::from_millis(400)).await;
+        let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/agent"))
+            .await
+            .unwrap();
+        socket.send(hello()).await.unwrap();
+        wait_for("the agent to be online", || state.is_online(server_id)).await;
+        // Well past the idle limit, with a message every 150 ms.
+        for _ in 0..12 {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            socket.send(hello()).await.unwrap();
+            assert!(state.is_online(server_id));
+        }
     }
 }

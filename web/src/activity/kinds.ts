@@ -1,4 +1,4 @@
-import { AppWindow, ArchiveRestore, BellRing, CheckCircle2, CircleAlert, Database, FolderMinus, FolderPlus, GitBranch, Globe, KeyRound, Layers, ListPlus, Lock, LockOpen, LogIn, LogOut, Network, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCw, Route, ScrollText, ServerCog, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, Trash2, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
+import { AppWindow, ArchiveRestore, BellRing, CheckCircle2, CircleAlert, Database, Download, FolderMinus, FolderPlus, GitBranch, Globe, KeyRound, Layers, ListPlus, Lock, LockOpen, LogIn, LogOut, Network, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCw, Route, ScrollText, ServerCog, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, Trash2, UserCog, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import { oomVictim } from '../alerts/kinds'
 import type { ActivityEntry, ActivityKind, AlertKind, BackupError, ProxyError, SecurityCheckId } from '../api/types'
@@ -38,6 +38,23 @@ const proxyError = (entry: ActivityEntry, t: TFunction) => {
 
 /** The paths a project's sign-in gate leaves open. */
 const openPaths = (entry: ActivityEntry, t: TFunction) => (entry.details.paths ? t('activity.detail.openPaths', { paths: entry.details.paths }) : undefined)
+
+/** Project names given one per line, as a list in the UI's language. */
+const projectNames = (value: string | undefined) =>
+  value ? new Intl.ListFormat(i18n.resolvedLanguage ?? 'en', { style: 'long', type: 'conjunction' }).format(value.split('\n')) : undefined
+
+/** The projects an account got and lost, from its `given` and `taken`. */
+const accountProjects = (entry: ActivityEntry, t: TFunction) => {
+  const given = projectNames(entry.details.given)
+  const taken = projectNames(entry.details.taken)
+  return [given && t('activity.detail.projectsGiven', { projects: given }), taken && t('activity.detail.projectsTaken', { projects: taken })]
+}
+
+/** The projects a new account signs in to, from its `given`. */
+const newAccountProjects = (entry: ActivityEntry, t: TFunction) => {
+  const given = projectNames(entry.details.given)
+  return given && t('activity.detail.projectsAllowed', { projects: given })
+}
 
 /** What an alert was about: its title, and its domain, the security check that failed or what ran out of memory. */
 const alertDetail = (entry: ActivityEntry, t: TFunction) => {
@@ -120,8 +137,19 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
     tone: 'veille',
     detail: (e, t) => (e.details.required === 'true' ? t('activity.detail.twoFactorRequired') : t('activity.detail.twoFactorOptional')),
   },
-  member_added: { icon: UserPlus, tone: 'veille', detail: (e) => e.details.username },
+  // `given`: the projects a member signs in to.
+  member_added: { icon: UserPlus, tone: 'veille', detail: (e, t) => [e.details.username, newAccountProjects(e, t)].filter(Boolean).join(' · ') },
   member_removed: { icon: UserMinus, tone: 'attention', detail: (e) => e.details.username },
+  // `role`: what the account is now; `given`, `taken`: the projects it got and lost.
+  member_access_changed: {
+    icon: UserCog,
+    tone: 'attention',
+    detail: (e, t) => {
+      const { username, role } = e.details
+      const roleName = role === 'admin' || role === 'member' ? t(`settings.members.roles.${role}`) : undefined
+      return [username, roleName, ...accountProjects(e, t)].filter(Boolean).join(' · ')
+    },
+  },
   workspace_renamed: { icon: Pencil, tone: 'veille', detail: change },
   project_track_changed: {
     icon: Route,
@@ -159,6 +187,14 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
   backup_failed: { icon: CircleAlert, tone: 'panne', detail: backupError },
   backup_restored: { icon: ArchiveRestore, tone: 'ok' },
   backup_restore_failed: { icon: CircleAlert, tone: 'panne', detail: backupError },
+  hub_backup_succeeded: {
+    icon: Database,
+    tone: 'ok',
+    detail: (e) => (e.details.size ? formatBytes(Number(e.details.size), i18n.resolvedLanguage ?? 'en') : undefined),
+  },
+  hub_backup_failed: { icon: CircleAlert, tone: 'panne', detail: backupError },
+  // A dump of the hub database, or else the project's archive (the project is in the entry).
+  backup_downloaded: { icon: Download, tone: 'attention', detail: (e, t) => (e.details.hub ? t('hubBackups.title') : undefined) },
   proxy_enabled: { icon: Network, tone: 'ok' },
   proxy_disabled: { icon: Network, tone: 'veille' },
   proxy_access_log_enabled: { icon: ScrollText, tone: 'ok' },

@@ -1,4 +1,4 @@
-import { RotateCcw, Trash2 } from 'lucide-react'
+import { Download, RotateCcw, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { useBackupProgress, useDeleteBackup, useRestoreBackup } from '../api/backups'
@@ -11,6 +11,7 @@ import { backupStatus, isRunning } from '../lib/backup'
 import { useFormat } from '../lib/format'
 import { DANGER, FIELD, SECONDARY } from '../lib/styles'
 import { useNow } from '../lib/useNow'
+import { DownloadDialog } from './DownloadDialog'
 
 /** A project's backups, newest first, each with its restore and delete actions. */
 export function BackupList({ project, server, backups }: { project: ProjectSummary; server: ServerSummary | undefined; backups: BackupSummary[] | undefined }) {
@@ -37,11 +38,12 @@ function BackupRow({ backup: b, project, server, busy }: { backup: BackupSummary
   const { t } = useTranslation()
   const format = useFormat()
   const now = useNow(isRunning(b) ? 1_000 : 30_000)
-  const [dialog, setDialog] = useState<'restore' | 'delete' | null>(null)
+  const [dialog, setDialog] = useState<'download' | 'restore' | 'delete' | null>(null)
   const status = backupStatus(b)
   const offline = !server?.online
   const restoreBlocked = busy || offline || b.status !== 'succeeded' || project.state !== 'ready'
   const deleteBlocked = busy || (offline && !!b.location)
+  const downloadBlocked = offline || b.status !== 'succeeded' || !b.location
   const why = (blocked: boolean) => (!blocked ? undefined : offline ? t('backups.blocked.serverOffline') : busy ? t('backups.blocked.backupRunning') : undefined)
 
   return (
@@ -71,6 +73,14 @@ function BackupRow({ backup: b, project, server, busy }: { backup: BackupSummary
           </time>
         </span>
         <span className="flex shrink-0 items-center gap-1">
+          <IconButton
+            label={t('backups.download')}
+            title={offline && b.status === 'succeeded' ? t('backups.blocked.serverOffline') : undefined}
+            disabled={downloadBlocked}
+            onClick={() => setDialog('download')}
+          >
+            <Download className="size-[13px]" />
+          </IconButton>
           <IconButton label={t('backups.restore')} title={why(restoreBlocked)} disabled={restoreBlocked} onClick={() => setDialog('restore')}>
             <RotateCcw className="size-[13px]" />
           </IconButton>
@@ -80,13 +90,14 @@ function BackupRow({ backup: b, project, server, busy }: { backup: BackupSummary
         </span>
       </div>
       {isRunning(b) && <Progress backup={b} />}
+      {dialog === 'download' && <DownloadDialog kind="project" backup={b} onClose={() => setDialog(null)} />}
       {dialog === 'restore' && <RestoreDialog backup={b} project={project} server={server} onClose={() => setDialog(null)} />}
       {dialog === 'delete' && <DeleteDialog backup={b} server={server} onClose={() => setDialog(null)} />}
     </li>
   )
 }
 
-function IconButton({ label, title, disabled, onClick, children }: { label: string; title?: string; disabled: boolean; onClick: () => void; children: React.ReactNode }) {
+export function IconButton({ label, title, disabled, onClick, children }: { label: string; title?: string; disabled: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
       type="button"

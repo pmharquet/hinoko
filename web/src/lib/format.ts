@@ -131,6 +131,7 @@ export function useFormat() {
       maximumFractionDigits: 1,
     })
     const relative = new Intl.RelativeTimeFormat(locale, { style: 'short', numeric: 'always' })
+    const list = new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' })
     const dates = dateTimeFormats(locale, prefs)
 
     return {
@@ -172,6 +173,8 @@ export function useFormat() {
       date: (iso: string | number) => dates.date(new Date(iso)),
       /** "Dec 11, 2026, 3:08 PM" */
       dateTime: (iso: string | number) => dates.dateTime(new Date(iso)),
+      /** "chat, wiki and docs", "chat、wiki、docs"… */
+      list: (items: string[]) => list.format(items),
       /** "2.4 GB", "512 kB"… */
       bytes: (bytes: number) => formatBytes(bytes, locale),
       /** A time of day given in minutes after midnight: "03:30", "3:30 AM". */

@@ -4,6 +4,11 @@
 //! in the `sessions` table. `/api/auth/*` is the only unauthenticated part of
 //! the API besides `/api/agent`, which has its own token. The signed-in user's
 //! own account is managed under `/api/me` (see `me.rs`).
+//!
+//! An account is an administrator or a member ([`AccountRole`]). Members reach
+//! only their own account (`/api/me`): every other route of the API is behind
+//! [`require_admin`]. They sign in to the projects an administrator chose
+//! (see [`crate::users::may_sign_in_to`]).
 
 use std::{
     collections::HashMap,
@@ -26,8 +31,8 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
-    ActivityKind, AuthStatus, Credentials, DateFormat, Preferences, SetupInput, ThrottledClient,
-    TimeFormat, UserInfo,
+    AccountRole, ActivityKind, AuthStatus, Credentials, DateFormat, Preferences, SetupInput,
+    ThrottledClient, TimeFormat, UserInfo,
 };
 use rand::RngCore;
 use sha2::{Digest, Sha256};
@@ -85,9 +90,27 @@ pub fn router() -> Router<AppState> {
 pub struct CurrentUser {
     pub id: Uuid,
     pub username: String,
+    pub role: AccountRole,
     pub preferences: Preferences,
     /// Public id of the session the request was made with.
     pub session_id: Uuid,
+}
+
+impl CurrentUser {
+    /// What the web UI shows of the user.
+    pub fn info(&self) -> UserInfo {
+        UserInfo {
+            username: self.username.clone(),
+            role: self.role,
+            preferences: self.preferences.clone(),
+        }
+    }
+}
+
+/// An account's role as stored; the table's CHECK constraint keeps it one of
+/// them, and anything else counts as the narrower one.
+pub fn role_of(stored: &str) -> AccountRole {
+    AccountRole::parse(stored).unwrap_or(AccountRole::Member)
 }
 
 /// The preference columns of `users`, read with `#[sqlx(flatten)]`.
@@ -312,11 +335,12 @@ pub async fn user_for_token(db: &PgPool, token: &str) -> Result<Option<CurrentUs
         last_seen_at: DateTime<Utc>,
         user_id: Uuid,
         username: String,
+        role: String,
         #[sqlx(flatten)]
         preferences: PreferenceRow,
     }
     let row: Option<Row> = sqlx::query_as(
-        "SELECT s.id AS session_id, s.last_seen_at, u.id AS user_id, u.username, \
+        "SELECT s.id AS session_id, s.last_seen_at, u.id AS user_id, u.username, u.role, \
          u.locale, u.time_zone, u.date_format, u.time_format \
          FROM sessions s JOIN users u ON u.id = s.user_id \
          WHERE s.token_hash = $1 AND s.expires_at > now()",
@@ -336,6 +360,7 @@ pub async fn user_for_token(db: &PgPool, token: &str) -> Result<Option<CurrentUs
     Ok(Some(CurrentUser {
         id: row.user_id,
         username: row.username,
+        role: role_of(&row.role),
         preferences: row.preferences.into(),
         session_id: row.session_id,
     }))
@@ -439,48 +464,130 @@ pub fn device_from(headers: &HeaderMap) -> Option<String> {
     }
 }
 
-/// Counts wrong passwords per user on sensitive account actions, and refuses
-/// further attempts for a while once there are too many.
+/// Counts wrong passwords and codes per user on sensitive account actions,
+/// and refuses further attempts for a while once there are too many.
+///
+/// A password or code being checked counts against the limit until its
+/// outcome is known (see [`PasswordThrottle::begin`]), so attempts sent all at
+/// once cannot get past it.
 #[derive(Default)]
 pub struct PasswordThrottle {
-    failures: Mutex<HashMap<Uuid, (u32, Instant)>>,
+    users: Mutex<HashMap<Uuid, PasswordFailures>>,
 }
 
+struct PasswordFailures {
+    failures: u32,
+    /// When the first failure of the window was counted.
+    since: Instant,
+    /// Passwords or codes of this user being checked right now.
+    pending: u32,
+}
+
+type Users = HashMap<Uuid, PasswordFailures>;
+
 impl PasswordThrottle {
-    /// 429 while the user has used up their attempts.
-    pub fn check(&self, user: Uuid) -> Result<(), ApiError> {
-        self.check_at(user, Instant::now())
+    fn lock(&self) -> MutexGuard<'_, Users> {
+        self.users.lock().expect("throttle lock poisoned")
     }
 
-    fn check_at(&self, user: Uuid, now: Instant) -> Result<(), ApiError> {
-        let mut failures = self.failures.lock().expect("throttle lock poisoned");
-        match failures.get(&user) {
-            Some(&(_, since)) if now.duration_since(since) >= PASSWORD_FAILURE_WINDOW => {
-                failures.remove(&user);
-                Ok(())
-            }
-            Some(&(count, _)) if count >= MAX_PASSWORD_FAILURES => Err(ApiError::new(
+    /// Starts a password or code check for `user`: 429 while the user has
+    /// used up their attempts, those still being checked included. The
+    /// attempt counts against the limit until it ends, and no longer counts if
+    /// it is dropped without an outcome.
+    pub fn begin(&self, user: Uuid) -> Result<PasswordAttempt<'_>, ApiError> {
+        self.begin_at(user, Instant::now())
+    }
+
+    fn begin_at(&self, user: Uuid, now: Instant) -> Result<PasswordAttempt<'_>, ApiError> {
+        let mut users = self.lock();
+        let f = users.entry(user).or_insert(PasswordFailures {
+            failures: 0,
+            since: now,
+            pending: 0,
+        });
+        if f.failures > 0 && now.duration_since(f.since) >= PASSWORD_FAILURE_WINDOW {
+            // The window ends, and so does the block.
+            f.failures = 0;
+        }
+        if f.failures + f.pending >= MAX_PASSWORD_FAILURES {
+            return Err(ApiError::new(
                 StatusCode::TOO_MANY_REQUESTS,
                 "too many wrong passwords, try again later",
-            )),
-            _ => Ok(()),
+            ));
+        }
+        f.pending += 1;
+        Ok(PasswordAttempt {
+            throttle: self,
+            user,
+            ended: false,
+        })
+    }
+
+    /// Ends a check started by [`PasswordThrottle::begin`].
+    fn end(&self, user: Uuid, outcome: Outcome, now: Instant) {
+        let mut users = self.lock();
+        let Some(f) = users.get_mut(&user) else {
+            return;
+        };
+        f.pending = f.pending.saturating_sub(1);
+        match outcome {
+            Outcome::Wrong => {
+                if f.failures == 0 || now.duration_since(f.since) >= PASSWORD_FAILURE_WINDOW {
+                    // The window starts at the first failure.
+                    f.failures = 0;
+                    f.since = now;
+                }
+                f.failures += 1;
+            }
+            Outcome::Right => f.failures = 0,
+            Outcome::Unknown => {}
+        }
+        if f.failures == 0 && f.pending == 0 {
+            users.remove(&user);
         }
     }
+}
 
-    pub fn failed(&self, user: Uuid) {
-        self.failed_at(user, Instant::now());
+/// How a [`PasswordAttempt`] ended.
+enum Outcome {
+    Wrong,
+    Right,
+    /// Dropped before the check was over, as when the hub is busy.
+    Unknown,
+}
+
+/// A password or code check for one user, counted by its [`PasswordThrottle`]
+/// until it ends.
+pub struct PasswordAttempt<'a> {
+    throttle: &'a PasswordThrottle,
+    user: Uuid,
+    ended: bool,
+}
+
+impl PasswordAttempt<'_> {
+    /// A wrong password or code: counted against the user's limit.
+    pub fn failed(self) {
+        self.failed_at(Instant::now());
     }
 
-    fn failed_at(&self, user: Uuid, now: Instant) {
-        let mut failures = self.failures.lock().expect("throttle lock poisoned");
-        failures.entry(user).or_insert((0, now)).0 += 1;
+    fn failed_at(mut self, now: Instant) {
+        self.ended = true;
+        self.throttle.end(self.user, Outcome::Wrong, now);
     }
 
-    pub fn succeeded(&self, user: Uuid) {
-        self.failures
-            .lock()
-            .expect("throttle lock poisoned")
-            .remove(&user);
+    /// The right password or code: clears the user's failures.
+    pub fn succeeded(mut self) {
+        self.ended = true;
+        self.throttle.end(self.user, Outcome::Right, Instant::now());
+    }
+}
+
+impl Drop for PasswordAttempt<'_> {
+    fn drop(&mut self) {
+        if !self.ended {
+            self.throttle
+                .end(self.user, Outcome::Unknown, Instant::now());
+        }
     }
 }
 
@@ -745,16 +852,18 @@ pub async fn confirm_password(
     user: &CurrentUser,
     password: String,
 ) -> Result<(), ApiError> {
-    state.password_throttle.check(user.id)?;
+    // Before the password check: a refused user costs no Argon2 work, and the
+    // attempt counts until its outcome is known.
+    let attempt = state.password_throttle.begin(user.id)?;
     let hash: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1")
         .bind(user.id)
         .fetch_one(&state.db)
         .await?;
     if verify_blocking(state, password, hash).await? {
-        state.password_throttle.succeeded(user.id);
+        attempt.succeeded();
         Ok(())
     } else {
-        state.password_throttle.failed(user.id);
+        attempt.failed();
         Err(ApiError::new(StatusCode::FORBIDDEN, "wrong password"))
     }
 }
@@ -777,6 +886,17 @@ pub async fn require_session(
         }
         Ok(None) => ApiError::unauthorized().into_response(),
         Err(err) => ApiError::from(err).into_response(),
+    }
+}
+
+/// Refuses, with `403` (`admin_required`), a request of a member: behind
+/// [`require_session`], on every route but the user's own account. Default
+/// deny: a route a member may use is left out of this layer on purpose.
+pub async fn require_admin(req: Request, next: Next) -> Response {
+    match req.extensions().get::<CurrentUser>() {
+        Some(user) if user.role == AccountRole::Admin => next.run(req).await,
+        Some(_) => ApiError::code(StatusCode::FORBIDDEN, "admin_required").into_response(),
+        None => ApiError::unauthorized().into_response(),
     }
 }
 
@@ -910,10 +1030,7 @@ async fn status(
     let setup_required = user.is_none() && user_count(&state.db).await? == 0;
     Ok(Json(AuthStatus {
         setup_required,
-        user: user.map(|u| UserInfo {
-            username: u.username,
-            preferences: u.preferences,
-        }),
+        user: user.map(|u| u.info()),
     }))
 }
 
@@ -1006,12 +1123,14 @@ async fn setup(
     if existing > 0 {
         return Err(ApiError::new(StatusCode::CONFLICT, "setup already done"));
     }
-    sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, $2, $3)")
-        .bind(id)
-        .bind(&username)
-        .bind(hash)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "INSERT INTO users (id, username, password_hash, role) VALUES ($1, $2, $3, 'admin')",
+    )
+    .bind(id)
+    .bind(&username)
+    .bind(hash)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     state.setup_token.spend();
 
@@ -1022,6 +1141,7 @@ async fn setup(
         &token,
         UserInfo {
             username,
+            role: AccountRole::Admin,
             preferences: Preferences::default(),
         },
     ))
@@ -1045,11 +1165,12 @@ async fn login(
         id: Uuid,
         username: String,
         password_hash: String,
+        role: String,
         #[sqlx(flatten)]
         preferences: PreferenceRow,
     }
     let row: Option<Row> = sqlx::query_as(
-        "SELECT id, username, password_hash, locale, time_zone, date_format, time_format \
+        "SELECT id, username, password_hash, role, locale, time_zone, date_format, time_format \
          FROM users WHERE username = $1",
     )
     .bind(username)
@@ -1077,6 +1198,7 @@ async fn login(
             let token = create_session(&state.db, row.id, device_from(&headers)).await?;
             let user = UserInfo {
                 username: row.username,
+                role: role_of(&row.role),
                 preferences: row.preferences.into(),
             };
             Ok(signed_in(&state, &token, user))
@@ -1377,21 +1499,69 @@ mod tests {
         let (alice, bob) = (Uuid::new_v4(), Uuid::new_v4());
         let start = Instant::now();
         for _ in 0..MAX_PASSWORD_FAILURES {
-            assert!(throttle.check_at(alice, start).is_ok());
-            throttle.failed_at(alice, start);
+            throttle.begin_at(alice, start).unwrap().failed_at(start);
         }
-        assert!(throttle.check_at(alice, start).is_err());
-        assert!(throttle.check_at(bob, start).is_ok());
+        assert_eq!(
+            throttle
+                .begin_at(alice, start)
+                .err()
+                .unwrap()
+                .into_response()
+                .status(),
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        assert!(throttle.begin_at(bob, start).is_ok());
         // The window ends, and so does the block.
         assert!(
             throttle
-                .check_at(alice, start + PASSWORD_FAILURE_WINDOW)
+                .begin_at(alice, start + PASSWORD_FAILURE_WINDOW)
                 .is_ok()
         );
         // A right password clears the count.
-        throttle.failed_at(bob, start);
-        throttle.succeeded(bob);
-        assert!(throttle.failures.lock().unwrap().get(&bob).is_none());
+        throttle.begin_at(bob, start).unwrap().failed_at(start);
+        throttle.begin_at(bob, start).unwrap().succeeded();
+        assert!(throttle.users.lock().unwrap().get(&bob).is_none());
+    }
+
+    #[test]
+    fn counts_the_passwords_of_a_user_being_checked() {
+        let throttle = PasswordThrottle::default();
+        let (alice, bob) = (Uuid::new_v4(), Uuid::new_v4());
+        let now = Instant::now();
+        let counted = |throttle: &PasswordThrottle| {
+            throttle
+                .users
+                .lock()
+                .unwrap()
+                .get(&alice)
+                .map(|f| (f.failures, f.pending))
+        };
+
+        // Sent all at once: the attempts beyond the limit are refused before
+        // any outcome is known.
+        let attempts: Vec<_> = (0..MAX_PASSWORD_FAILURES)
+            .map(|_| throttle.begin_at(alice, now).unwrap())
+            .collect();
+        assert!(throttle.begin_at(alice, now).is_err());
+        assert!(throttle.begin_at(bob, now).is_ok());
+        // Dropped without an outcome, as when the hub is busy: no longer counted.
+        drop(attempts);
+        assert_eq!(counted(&throttle), None);
+
+        // A wrong password counts as a failure while the others still count
+        // as pending; a right one clears the failures.
+        let (a, b, c) = (
+            throttle.begin_at(alice, now).unwrap(),
+            throttle.begin_at(alice, now).unwrap(),
+            throttle.begin_at(alice, now).unwrap(),
+        );
+        assert_eq!(counted(&throttle), Some((0, 3)));
+        a.failed_at(now);
+        assert_eq!(counted(&throttle), Some((1, 2)));
+        b.succeeded();
+        assert_eq!(counted(&throttle), Some((0, 1)));
+        c.failed_at(now);
+        assert_eq!(counted(&throttle), Some((1, 0)));
     }
 
     #[test]
@@ -1613,7 +1783,7 @@ mod tests {
             .nest("/api", crate::api::router(state.clone()))
             .with_state(state);
         let (attacker, user) = ("203.0.113.7", "198.51.100.2");
-        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, 'alice', $2)")
+        sqlx::query("INSERT INTO users (id, username, password_hash, role) VALUES ($1, 'alice', $2, 'admin')")
             .bind(Uuid::new_v4())
             .bind(hash_password("correct horse").unwrap())
             .execute(&pool)
@@ -1656,7 +1826,7 @@ mod tests {
         let hub: Router = Router::new()
             .nest("/api", crate::api::router(state.clone()))
             .with_state(state.clone());
-        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, 'alice', $2)")
+        sqlx::query("INSERT INTO users (id, username, password_hash, role) VALUES ($1, 'alice', $2, 'admin')")
             .bind(Uuid::new_v4())
             .bind(hash_password("correct horse").unwrap())
             .execute(pool)
@@ -1722,6 +1892,76 @@ mod tests {
         // The slots are all free again.
         assert_eq!(state.password_hashing.slots.available_permits(), 2);
         let status = login_from(&hub, attacker, "alice", "correct horse").await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn concurrent_password_confirmations_are_capped(pool: PgPool) {
+        let (_, state) = hub_with_slots(&pool, 2, Duration::from_secs(60)).await;
+        let id: Uuid = sqlx::query_scalar("SELECT id FROM users WHERE username = 'alice'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let user = CurrentUser {
+            id,
+            username: "alice".to_owned(),
+            role: AccountRole::Admin,
+            preferences: Preferences::default(),
+            session_id: Uuid::new_v4(),
+        };
+        let confirm = |password: String| {
+            let (state, user) = (state.clone(), user.clone());
+            tokio::spawn(async move {
+                match confirm_password(&state, &user, password).await {
+                    Ok(()) => StatusCode::OK,
+                    Err(e) => e.into_response().status(),
+                }
+            })
+        };
+        let counted = || {
+            state
+                .password_throttle
+                .users
+                .lock()
+                .unwrap()
+                .get(&id)
+                .map_or((0, 0), |f| (f.failures, f.pending))
+        };
+
+        // Every slot taken: the confirmations sent at once wait for one.
+        let slots = Arc::clone(&state.password_hashing.slots)
+            .acquire_many_owned(2)
+            .await
+            .unwrap();
+        let extra = 5;
+        let tries: Vec<_> = (0..MAX_PASSWORD_FAILURES + extra)
+            .map(|i| confirm(format!("guess {i}")))
+            .collect();
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while counted() != (0, MAX_PASSWORD_FAILURES)
+                || tries.iter().filter(|t| t.is_finished()).count() < extra as usize
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the confirmations beyond the limit are refused at once");
+
+        // The ones beyond the user's limit were refused before Argon2; the
+        // others are counted once checked.
+        drop(slots);
+        let mut answers = Vec::new();
+        for task in tries {
+            answers.push(task.await.unwrap());
+        }
+        let count = |status| answers.iter().filter(|s| **s == status).count() as u32;
+        assert_eq!(count(StatusCode::FORBIDDEN), MAX_PASSWORD_FAILURES);
+        assert_eq!(count(StatusCode::TOO_MANY_REQUESTS), extra);
+        assert_eq!(counted(), (MAX_PASSWORD_FAILURES, 0));
+        assert_eq!(state.password_hashing.slots.available_permits(), 2);
+        // Even the right password is refused now.
+        let status = confirm("correct horse".to_owned()).await.unwrap();
         assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
     }
 
