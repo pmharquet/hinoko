@@ -25,6 +25,13 @@ struct ServerRow {
     net_rx: Option<i64>,
     net_tx: Option<i64>,
     uptime_secs: Option<i64>,
+    load1: Option<f32>,
+    load5: Option<f32>,
+    load15: Option<f32>,
+    steal: Option<f32>,
+    iowait: Option<f32>,
+    swap_used: Option<i64>,
+    swap_total: Option<i64>,
 }
 
 impl ServerRow {
@@ -37,6 +44,13 @@ impl ServerRow {
             net_rx: to_u64(self.net_rx),
             net_tx: to_u64(self.net_tx),
             uptime_secs: to_u64(self.uptime_secs),
+            load1: self.load1,
+            load5: self.load5,
+            load15: self.load15,
+            steal: self.steal,
+            iowait: self.iowait,
+            swap_used: self.swap_used.map(|v| to_u64(Some(v))),
+            swap_total: self.swap_total.map(|v| to_u64(Some(v))),
         });
         ServerSummary {
             id: self.id,
@@ -69,7 +83,8 @@ macro_rules! server_select {
         r"
     SELECT s.id, s.name, s.hostname, s.os, s.ip, s.cpu_cores, s.memory_total, s.disk_total,
            s.agent_version, s.last_seen,
-           m.ts, m.cpu, m.mem_used, m.disk_used, m.net_rx, m.net_tx, m.uptime_secs
+           m.ts, m.cpu, m.mem_used, m.disk_used, m.net_rx, m.net_tx, m.uptime_secs,
+           m.load1, m.load5, m.load15, m.steal, m.iowait, m.swap_used, m.swap_total
     FROM servers s
     LEFT JOIN LATERAL (
         SELECT * FROM metrics WHERE server_id = s.id ORDER BY ts DESC LIMIT 1
@@ -144,8 +159,9 @@ pub async fn insert_sample(db: &PgPool, server_id: Uuid, s: &MetricSample) -> sq
     sqlx::query(
         r"
         WITH sample AS (
-            INSERT INTO metrics (server_id, ts, cpu, mem_used, disk_used, net_rx, net_tx, uptime_secs)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            INSERT INTO metrics (server_id, ts, cpu, mem_used, disk_used, net_rx, net_tx, uptime_secs,
+                                 load1, load5, load15, steal, iowait, swap_used, swap_total)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $11, $12, $13, $14, $15, $16)
             ON CONFLICT DO NOTHING
         )
         UPDATE servers SET last_seen = now()
@@ -161,6 +177,13 @@ pub async fn insert_sample(db: &PgPool, server_id: Uuid, s: &MetricSample) -> sq
     .bind(to_i64(s.net_tx))
     .bind(to_i64(s.uptime_secs))
     .bind(LAST_SEEN_GRANULARITY_SECS)
+    .bind(s.load1)
+    .bind(s.load5)
+    .bind(s.load15)
+    .bind(s.steal)
+    .bind(s.iowait)
+    .bind(s.swap_used.map(to_i64))
+    .bind(s.swap_total.map(to_i64))
     .execute(db)
     .await?;
     Ok(())
@@ -187,11 +210,26 @@ pub async fn metric_points(
     let span = range.seconds();
     let step = (span as f64 / f64::from(buckets.max(1))).max(1.0);
     let since = Utc::now() - chrono::Duration::seconds(span);
-    let rows: Vec<(DateTime<Utc>, f64, f64, f64, f64)> = sqlx::query_as(
+    #[derive(FromRow)]
+    struct Row {
+        bucket: DateTime<Utc>,
+        cpu: f64,
+        mem_used: f64,
+        disk_used: f64,
+        net: f64,
+        load: Option<f64>,
+        steal: Option<f64>,
+        iowait: Option<f64>,
+        swap: Option<f64>,
+    }
+    let rows: Vec<Row> = sqlx::query_as(
         r"
         SELECT date_bin(make_interval(secs => $2), ts, $3) AS bucket,
-               avg(cpu)::float8, avg(mem_used)::float8, avg(disk_used)::float8,
-               avg(net_rx + net_tx)::float8
+               avg(cpu)::float8 AS cpu, avg(mem_used)::float8 AS mem_used,
+               avg(disk_used)::float8 AS disk_used, avg(net_rx + net_tx)::float8 AS net,
+               avg(load1)::float8 AS load, avg(steal)::float8 AS steal,
+               avg(iowait)::float8 AS iowait,
+               avg(swap_used::float8 * 100 / NULLIF(swap_total, 0)) AS swap
         FROM metrics
         WHERE server_id = $1 AND ts >= $3
         GROUP BY bucket
@@ -205,12 +243,16 @@ pub async fn metric_points(
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(ts, cpu, mem_used, disk_used, net)| MetricPoint {
-            ts,
-            cpu,
-            mem_used,
-            disk_used,
-            net,
+        .map(|r| MetricPoint {
+            ts: r.bucket,
+            cpu: r.cpu,
+            mem_used: r.mem_used,
+            disk_used: r.disk_used,
+            net: r.net,
+            load: r.load,
+            steal: r.steal,
+            iowait: r.iowait,
+            swap: r.swap,
         })
         .collect())
 }
@@ -236,6 +278,13 @@ mod tests {
             net_rx: 3,
             net_tx: 4,
             uptime_secs: 5,
+            load1: Some(0.5),
+            load5: Some(0.25),
+            load15: Some(0.125),
+            steal: Some(2.0),
+            iowait: Some(1.0),
+            swap_used: Some(25),
+            swap_total: Some(100),
         }
     }
 
@@ -272,6 +321,67 @@ mod tests {
         // The same timestamp again is ignored.
         insert_sample(&db, id, &sample(ts)).await.unwrap();
         assert_eq!(count(&db, id).await, 1);
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn keeps_the_pressure_figures_and_charts_them(db: PgPool) {
+        let id = crate::projects::tests::server(&db).await;
+        let now = Utc::now();
+        insert_sample(&db, id, &sample(now - chrono::Duration::seconds(10)))
+            .await
+            .unwrap();
+        // An older agent's sample, without them.
+        let old = MetricSample {
+            ts: now,
+            cpu: 12.5,
+            mem_used: 100,
+            disk_used: 200,
+            net_rx: 3,
+            net_tx: 4,
+            uptime_secs: 5,
+            ..MetricSample::default()
+        };
+        insert_sample(&db, id, &old).await.unwrap();
+
+        let server = get_server(&db, id, true).await.unwrap().unwrap();
+        let latest = server.latest.unwrap();
+        assert_eq!(latest.load1, None, "the latest sample is the older agent's");
+
+        let points = metric_points(&db, id, MetricRange::Hour, 1).await.unwrap();
+        assert_eq!(points.len(), 1);
+        let point = &points[0];
+        // Averages leave out the samples without them.
+        assert_eq!(point.load, Some(0.5));
+        assert_eq!(point.steal, Some(2.0));
+        assert_eq!(point.iowait, Some(1.0));
+        assert_eq!(point.swap, Some(25.0));
+
+        insert_sample(&db, id, &sample(now + chrono::Duration::seconds(5)))
+            .await
+            .unwrap();
+        let latest = get_server(&db, id, true)
+            .await
+            .unwrap()
+            .unwrap()
+            .latest
+            .unwrap();
+        assert_eq!((latest.load1, latest.load15), (Some(0.5), Some(0.125)));
+        assert_eq!((latest.swap_used, latest.swap_total), (Some(25), Some(100)));
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn a_server_without_swap_has_no_swap_share(db: PgPool) {
+        let id = crate::projects::tests::server(&db).await;
+        let no_swap = MetricSample {
+            swap_used: Some(0),
+            swap_total: Some(0),
+            ..sample(Utc::now())
+        };
+        insert_sample(&db, id, &no_swap).await.unwrap();
+        let points = metric_points(&db, id, MetricRange::Hour, 1).await.unwrap();
+        assert_eq!(points[0].swap, None);
     }
 
     #[sqlx::test]

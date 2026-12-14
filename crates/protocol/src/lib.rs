@@ -10,9 +10,11 @@ use uuid::Uuid;
 
 pub mod paths;
 pub mod refs;
+pub mod resources;
 pub mod security;
 pub mod two_factor;
 
+pub use resources::*;
 pub use security::*;
 pub use two_factor::*;
 
@@ -103,7 +105,7 @@ pub struct AgentHello {
 }
 
 /// One measurement of a server's resources.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct MetricSample {
     pub ts: DateTime<Utc>,
@@ -121,6 +123,29 @@ pub struct MetricSample {
     pub net_tx: u64,
     #[ts(type = "number")]
     pub uptime_secs: u64,
+    /// Load average over 1, 5 and 15 minutes. None from an older agent, like
+    /// every field below, or when the system does not tell.
+    #[serde(default)]
+    pub load1: Option<f32>,
+    #[serde(default)]
+    pub load5: Option<f32>,
+    #[serde(default)]
+    pub load15: Option<f32>,
+    /// Share of CPU time the hypervisor gave to other machines since the
+    /// previous sample, 0–100.
+    #[serde(default)]
+    pub steal: Option<f32>,
+    /// Share of CPU time spent idle waiting for the disk since the previous
+    /// sample, 0–100.
+    #[serde(default)]
+    pub iowait: Option<f32>,
+    #[serde(default)]
+    #[ts(type = "number | null")]
+    pub swap_used: Option<u64>,
+    /// 0 when the server has no swap.
+    #[serde(default)]
+    #[ts(type = "number | null")]
+    pub swap_total: Option<u64>,
 }
 
 /// Messages an agent sends to the hub over its WebSocket.
@@ -143,6 +168,12 @@ pub enum AgentMessage {
     Network(NetworkFacts),
     /// The server's security checklist, sent on connect and every hour.
     Security(SecurityReport),
+    /// The server's inodes and Docker's disk use, sent on connect and every hour.
+    Disk(DiskReport),
+    /// Processes the kernel killed for lack of memory since the agent last told.
+    OomKills {
+        kills: Vec<OomKill>,
+    },
     /// Output of a running deployment's commands, in arrival order.
     DeployLog {
         deployment: Uuid,
@@ -1317,6 +1348,14 @@ pub struct MetricPoint {
     pub disk_used: f64,
     /// Received + sent bytes per second.
     pub net: f64,
+    /// Load average over 1 minute. None without samples of a recent agent,
+    /// like the fields below.
+    pub load: Option<f64>,
+    /// Shares of CPU time, 0–100 (see `MetricSample`).
+    pub steal: Option<f64>,
+    pub iowait: Option<f64>,
+    /// Swap in use, as a percentage of the swap; none without swap.
+    pub swap: Option<f64>,
 }
 
 /// Time window of a metrics query.
@@ -3015,7 +3054,11 @@ impl AlertSeverity {
 /// - `DeploymentFailed`: `deployment_id`, and `error` when there is one;
 /// - `BackupStale`: `frequency` (`daily` or `weekly`), and `last_success`
 ///   when the project was ever backed up;
-/// - `SecurityCheckFailed`: `check`, the `SecurityCheckId` that failed.
+/// - `SecurityCheckFailed`: `check`, the `SecurityCheckId` that failed;
+/// - `DiskFilling`: `days`, the days left before it is full (at least 1);
+/// - `OomKill`: `count`, the kills within the hour, and of the last one
+///   `at`, and `process` and `container` when known;
+/// - `CpuSteal`: `percent`, the average share stolen (whole number).
 ///
 /// Times are RFC 3339, in UTC.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -3039,10 +3082,19 @@ pub enum AlertKind {
     /// About a check of a server's security checklist: it failed. One alert
     /// per server and check.
     SecurityCheckFailed,
+    /// About a server: its disk is full within 7 days, at the trend of the
+    /// last 7.
+    DiskFilling,
+    /// About a server: its kernel killed a process for lack of memory
+    /// within the hour.
+    OomKill,
+    /// About a server: the hypervisor took a large share of its CPU time
+    /// over the last 15 minutes.
+    CpuSteal,
 }
 
 impl AlertKind {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 10] = [
         Self::ServerOffline,
         Self::DiskFull,
         Self::DomainDown,
@@ -3050,6 +3102,9 @@ impl AlertKind {
         Self::DeploymentFailed,
         Self::BackupStale,
         Self::SecurityCheckFailed,
+        Self::DiskFilling,
+        Self::OomKill,
+        Self::CpuSteal,
     ];
 
     /// The name stored in the database and sent over the wire.
@@ -3062,6 +3117,9 @@ impl AlertKind {
             Self::DeploymentFailed => "deployment_failed",
             Self::BackupStale => "backup_stale",
             Self::SecurityCheckFailed => "security_check_failed",
+            Self::DiskFilling => "disk_filling",
+            Self::OomKill => "oom_kill",
+            Self::CpuSteal => "cpu_steal",
         }
     }
 
@@ -3076,7 +3134,10 @@ impl AlertKind {
             | Self::CertExpiring
             | Self::DeploymentFailed
             | Self::BackupStale
-            | Self::SecurityCheckFailed => AlertSeverity::Warning,
+            | Self::SecurityCheckFailed
+            | Self::DiskFilling
+            | Self::OomKill
+            | Self::CpuSteal => AlertSeverity::Warning,
         }
     }
 }
@@ -3289,9 +3350,22 @@ mod tests {
             net_rx: 3,
             net_tx: 4,
             uptime_secs: 5,
+            load1: Some(0.5),
+            ..MetricSample::default()
         });
         let json = serde_json_like(&msg);
         assert!(json.contains(r#""type":"metrics""#), "{json}");
+    }
+
+    #[test]
+    fn a_sample_of_an_older_agent_has_no_pressure_figures() {
+        let old = r#"{"type":"metrics","ts":"2026-01-01T00:00:00Z","cpu":1.5,"mem_used":1,
+            "disk_used":2,"net_rx":3,"net_tx":4,"uptime_secs":5}"#;
+        let AgentMessage::Metrics(sample) = serde_json::from_str(old).unwrap() else {
+            panic!("not a sample");
+        };
+        assert_eq!(sample.uptime_secs, 5);
+        assert!(sample.load1.is_none() && sample.steal.is_none() && sample.swap_used.is_none());
     }
 
     #[test]

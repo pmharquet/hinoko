@@ -14,6 +14,7 @@ mod deployments;
 mod domain_check;
 mod domain_headers;
 mod domains;
+mod forecast;
 mod gate;
 mod headers;
 mod live;
@@ -23,6 +24,7 @@ mod oidc;
 mod outbound;
 mod projects;
 mod proxy;
+mod resources;
 mod secrets;
 mod security;
 mod security_checks;
@@ -275,6 +277,11 @@ async fn prune_expired(state: AppState) {
                     Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old metrics"),
                     Ok(_) => {}
                     Err(err) => tracing::warn!(%err, "metrics pruning failed"),
+                }
+                match resources::prune_kills(&state.db, chrono::Utc::now() - keep).await {
+                    Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old out-of-memory kills"),
+                    Ok(_) => {}
+                    Err(err) => tracing::warn!(%err, "out-of-memory kills pruning failed"),
                 }
             }
             Err(err) => tracing::warn!(%err, "reading the settings failed"),
