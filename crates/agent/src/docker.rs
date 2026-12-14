@@ -679,8 +679,9 @@ impl Docker {
             inspect.id,
             tail.min(MAX_LOG_TAIL)
         );
-        // Docker counts a line written at `since` in; after it, a nanosecond later.
-        if let Some(since) = since.map(|s| s + time::Duration::nanoseconds(1)) {
+        // Docker counts a line written at `since` in; after it, a nanosecond
+        // later. Nothing is later than the last instant: then the whole tail.
+        if let Some(since) = since.and_then(|s| s.checked_add(time::Duration::NANOSECOND)) {
             let _ = write!(
                 path,
                 "&since={}.{:09}",
