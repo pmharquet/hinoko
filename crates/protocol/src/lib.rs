@@ -85,6 +85,13 @@ pub struct AgentHello {
     /// older one serves the route without them.
     #[serde(default)]
     pub headers: bool,
+    /// The agent measures containers (`AgentRequest::ContainerStats`), deletes
+    /// them (`RemoveContainer`), prunes images (`PruneImages`) and opens a
+    /// shell in a container (`HubMessage::TerminalOpen::container`): a hub
+    /// asks none of that of an older one, which would open a shell on the
+    /// server instead of in the container.
+    #[serde(default)]
+    pub container_tools: bool,
     /// The gate of the agent lets requests with a project's access token
     /// through (`GATE_TOKEN_HEADER`): an older one refuses them.
     #[serde(default)]
@@ -122,9 +129,15 @@ pub struct MetricSample {
 pub enum AgentMessage {
     Hello(AgentHello),
     Metrics(MetricSample),
-    /// State of every watched project, sent after each scan.
+    /// The watched projects whose state changed since the agent last
+    /// reported them, sent after a scan: every one after the agent connects
+    /// or the list changes. An older agent reports every project each time.
     Projects {
         projects: Vec<ProjectReport>,
+        /// Other watched projects the agent checked and found unchanged, told
+        /// now and then rather than after every scan.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        checked: Vec<Uuid>,
     },
     /// The server's addresses and listening ports, sent on connect and when they change.
     Network(NetworkFacts),
@@ -279,6 +292,11 @@ pub enum HubMessage {
         session: Uuid,
         cols: u16,
         rows: u16,
+        /// A shell in this running container (a name or an id), as its
+        /// default user, instead of the server's root shell. Only for an agent
+        /// that announces `AgentHello::container_tools`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        container: Option<String>,
     },
     /// Keystrokes for a terminal's shell, as raw bytes.
     TerminalInput {
@@ -438,6 +456,17 @@ pub enum AgentRequest {
         container: String,
         action: ContainerAction,
     },
+    /// CPU and memory of every running container; answered with
+    /// `ContainerStats`. Only for an agent with `AgentHello::container_tools`,
+    /// like the next two.
+    ContainerStats,
+    /// Deletes a container that does not run, given by name or id, keeping
+    /// its volumes; refused with `AgentError::ContainerRunning` while it runs.
+    /// Answered with `Deleted`.
+    RemoveContainer { container: String },
+    /// Deletes every image no container uses, stopped ones included; answered
+    /// with `ImagesPruned`.
+    PruneImages,
     /// Follows a container's log: its last `tail` lines (written after
     /// `since`, when given), then the new ones as they come, as
     /// `AgentMessage::Logs`, until `HubMessage::StopLogs` or the end of the
@@ -506,6 +535,14 @@ pub enum AgentReply {
     Container {
         container: ContainerInfo,
     },
+    /// The running containers' CPU and memory, by name.
+    ContainerStats {
+        stats: Vec<ContainerStats>,
+    },
+    /// Unused images were deleted.
+    ImagesPruned {
+        pruned: PrunedImages,
+    },
     /// The log is followed: its lines come as `AgentMessage::Logs`.
     Following,
     /// How the reverse proxy is once a `Proxy` request was applied; `seq` as
@@ -555,11 +592,13 @@ pub enum AgentError {
     Docker,
     /// Too many container logs are followed at once on the server.
     Busy,
+    /// The container runs: it has to be stopped first.
+    ContainerRunning,
     Other,
 }
 
 /// What an agent found at a project's path during its last scan.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectReport {
     pub id: Uuid,
     /// `None` when there is no git repository at the path anymore.
@@ -779,6 +818,40 @@ pub struct ContainerList {
     /// Every change comes as `LiveEvent::ContainersChanged`: no need to ask
     /// again until then (see `AgentReply::Containers`).
     pub live: bool,
+    /// The Compose project of hinoko's own containers on the server, which
+    /// hinoko does not delete.
+    pub own_compose: Option<String>,
+}
+
+/// What a running container uses, as Docker measures it; an item of
+/// `GET /api/servers/{id}/container-stats`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ContainerStats {
+    pub id: String,
+    pub name: String,
+    /// CPU used since the previous measure, in percent of one core (200 is two
+    /// cores busy), as `docker stats` counts it; none when Docker gave no
+    /// time to compare with.
+    pub cpu: Option<f32>,
+    /// Memory used, in bytes, without the page cache it could give back (as
+    /// `docker stats` counts it).
+    #[ts(type = "number")]
+    pub memory: u64,
+    /// The most memory it may use, in bytes: its limit, else the server's memory.
+    #[ts(type = "number")]
+    pub memory_limit: u64,
+}
+
+/// What pruning a server's unused images freed; the answer of
+/// `POST /api/servers/{id}/images/prune`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct PrunedImages {
+    /// Disk space given back, in bytes. (Docker's list of what it deleted
+    /// mixes tags, images and layers: it gives no count of images.)
+    #[ts(type = "number")]
+    pub space: u64,
 }
 
 /// One line of a container's log.
@@ -1385,6 +1458,8 @@ pub enum LiveCommand {
 /// - `ProjectTrackChanged`: `track` (`branch` or the release pattern);
 /// - containers: `container` (names, comma-separated, when a whole project is
 ///   restarted); `ContainerAutoRestarted` adds `count`, the restarts it tells of;
+///   `TerminalOpened` has `container` too for a shell in a container;
+///   `ImagesPruned`: `size`, the disk space freed, in bytes;
 /// - domain kinds: `domain` (the host name); `DomainAdded` adds `port` or
 ///   `container` (`service:port`) when it leads to one, `DomainPortChanged`
 ///   `from` and `to` (ports), or `from_container` and `to_container` (each
@@ -1448,6 +1523,10 @@ pub enum ActivityKind {
     ContainerRestarted,
     /// By its restart policy, as Docker counted (`AutoRestart`).
     ContainerAutoRestarted,
+    /// A stopped container deleted, by a user like the next one.
+    ContainerDeleted,
+    /// A server's unused images deleted (`size`: the space freed, in bytes).
+    ImagesPruned,
     BackupSucceeded,
     BackupFailed,
     BackupRestored,
@@ -1524,6 +1603,8 @@ impl ActivityKind {
             Self::ContainerStopped => "container_stopped",
             Self::ContainerRestarted => "container_restarted",
             Self::ContainerAutoRestarted => "container_auto_restarted",
+            Self::ContainerDeleted => "container_deleted",
+            Self::ImagesPruned => "images_pruned",
             Self::BackupSucceeded => "backup_succeeded",
             Self::BackupFailed => "backup_failed",
             Self::BackupRestored => "backup_restored",
@@ -1634,6 +1715,8 @@ pub enum TerminalEnd {
     Failed,
     /// The session was signed out or revoked.
     SignedOut,
+    /// A shell in a container was asked of an agent too old to open one.
+    AgentOutdated,
 }
 
 /// The signed-in user, as shown by the web UI.
@@ -3153,6 +3236,33 @@ mod tests {
     }
 
     #[test]
+    fn checked_projects_are_unknown_to_older_peers() {
+        // An older agent reports every project after each scan, and says
+        // nothing of the others.
+        let old: AgentMessage =
+            serde_json::from_str(r#"{"type":"projects","projects":[]}"#).unwrap();
+        assert!(matches!(old, AgentMessage::Projects { checked, .. } if checked.is_empty()));
+        // Nothing checked: nothing an older hub would not expect.
+        let quiet = AgentMessage::Projects {
+            projects: Vec::new(),
+            checked: Vec::new(),
+        };
+        assert_eq!(
+            serde_json::to_string(&quiet).unwrap(),
+            r#"{"type":"projects","projects":[]}"#
+        );
+        let id = Uuid::from_u128(1);
+        let told = AgentMessage::Projects {
+            projects: Vec::new(),
+            checked: vec![id],
+        };
+        let json = serde_json::to_string(&told).unwrap();
+        assert!(
+            matches!(serde_json::from_str(&json).unwrap(), AgentMessage::Projects { checked, .. } if checked == [id])
+        );
+    }
+
+    #[test]
     fn response_headers_are_optional_for_old_peers() {
         let hello = r#"{"name":"n","hostname":"h","os":"Linux","ip":null,"cpu_cores":1,"memory_total":1,"disk_total":1,"agent_version":"0.2.1"}"#;
         assert!(!serde_json::from_str::<AgentHello>(hello).unwrap().headers);
@@ -3244,6 +3354,72 @@ mod tests {
             }),
             r#"{"type":"ended","reason":"no_docker"}"#
         );
+    }
+
+    #[test]
+    fn container_tools_travel_only_to_agents_that_have_them() {
+        let hello = r#"{"name":"n","hostname":"h","os":"Linux","ip":null,"cpu_cores":1,"memory_total":1,"disk_total":1,"agent_version":"0.3.0"}"#;
+        assert!(
+            !serde_json::from_str::<AgentHello>(hello)
+                .unwrap()
+                .container_tools
+        );
+        // The server's terminal says nothing of containers: an older agent
+        // reads it as before.
+        let server = HubMessage::TerminalOpen {
+            session: Uuid::nil(),
+            cols: 80,
+            rows: 24,
+            container: None,
+        };
+        assert_eq!(
+            serde_json_like(&server),
+            r#"{"type":"terminal_open","session":"00000000-0000-0000-0000-000000000000","cols":80,"rows":24}"#
+        );
+        let shell = HubMessage::TerminalOpen {
+            session: Uuid::nil(),
+            cols: 80,
+            rows: 24,
+            container: Some("web".into()),
+        };
+        assert!(serde_json_like(&shell).ends_with(r#""rows":24,"container":"web"}"#));
+        for (request, json) in [
+            (
+                AgentRequest::ContainerStats,
+                r#"{"kind":"container_stats"}"#,
+            ),
+            (
+                AgentRequest::RemoveContainer {
+                    container: "web".into(),
+                },
+                r#"{"kind":"remove_container","container":"web"}"#,
+            ),
+            (AgentRequest::PruneImages, r#"{"kind":"prune_images"}"#),
+        ] {
+            assert_eq!(serde_json_like(&request), json);
+        }
+        let stats: AgentReply = serde_json::from_str(
+            r#"{"kind":"container_stats","stats":[{"id":"a1","name":"web","cpu":12.5,"memory":1048576,"memory_limit":2097152}]}"#,
+        )
+        .unwrap();
+        assert!(
+            matches!(stats, AgentReply::ContainerStats { stats } if stats[0].cpu == Some(12.5))
+        );
+        let pruned: AgentReply =
+            serde_json::from_str(r#"{"kind":"images_pruned","pruned":{"space":42}}"#).unwrap();
+        assert!(
+            matches!(pruned, AgentReply::ImagesPruned { pruned } if pruned == PrunedImages { space: 42 })
+        );
+        let running: AgentReply =
+            serde_json::from_str(r#"{"kind":"error","code":"container_running","message":"x"}"#)
+                .unwrap();
+        assert!(matches!(
+            running,
+            AgentReply::Error {
+                code: AgentError::ContainerRunning,
+                ..
+            }
+        ));
     }
 
     #[test]

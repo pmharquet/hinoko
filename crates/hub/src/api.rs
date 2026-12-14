@@ -331,6 +331,7 @@ mod tests {
             "/api/backups/schedules",
             "/api/servers/00000000-0000-4000-8000-000000000001/containers",
             "/api/servers/00000000-0000-4000-8000-000000000001/containers/web/logs",
+            "/api/servers/00000000-0000-4000-8000-000000000001/container-stats",
             "/api/projects/00000000-0000-4000-8000-000000000001/containers",
             "/api/domains",
             "/api/network",
@@ -440,6 +441,14 @@ mod tests {
             (
                 "POST",
                 "/api/servers/00000000-0000-4000-8000-000000000001/containers/web/restart",
+            ),
+            (
+                "DELETE",
+                "/api/servers/00000000-0000-4000-8000-000000000001/containers/web",
+            ),
+            (
+                "POST",
+                "/api/servers/00000000-0000-4000-8000-000000000001/images/prune",
             ),
             (
                 "POST",

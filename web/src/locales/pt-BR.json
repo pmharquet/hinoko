@@ -202,6 +202,8 @@
       "container_stopped": "Contêiner parado",
       "container_restarted": "Contêiner reiniciado",
       "container_auto_restarted": "Contêiner reiniciado automaticamente",
+      "container_deleted": "Contêiner excluído",
+      "images_pruned": "Imagens sem uso excluídas",
       "backup_succeeded": "Backup concluído",
       "backup_failed": "Backup com falha",
       "backup_restored": "Backup restaurado",
@@ -234,6 +236,7 @@
       "trackRelease": "acompanha as versões {{pattern}}",
       "restarts_one": "{{count}} reinício",
       "restarts_other": "{{count}} reinícios",
+      "freed": "{{size}} liberados",
       "port": "porta {{port}}",
       "noPort": "sem porta",
       "portChange": "{{domain}} · {{from}} → {{to}}",
@@ -344,7 +347,9 @@
     "open": "Abrir um terminal em {{name}}",
     "offline": "{{name}} está offline: sem terminal até ele voltar.",
     "title": "Terminal · {{name}}",
+    "containerTitle": "Shell · {{container}} em {{name}}",
     "root": "Shell root no servidor: todo comando roda como root.",
+    "inContainer": "Shell no contêiner, com o usuário padrão dele. Fechar encerra o que ele iniciou.",
     "connecting": "Conectando…",
     "close": "Fechar o terminal e encerrar o shell",
     "reconnect": "Reconectar",
@@ -356,6 +361,7 @@
       "tooMany": "Este servidor já tem o máximo de terminais abertos permitido. Feche um e reconecte.",
       "failed": "Não foi possível iniciar o shell.",
       "signedOut": "Sua sessão terminou: entre novamente para abrir um terminal.",
+      "agentOutdated": "$t(errors.agent_outdated)",
       "disconnected": "A conexão com o hub foi perdida."
     }
   },
@@ -760,6 +766,9 @@
     "no_docker": "O Docker não está disponível neste servidor.",
     "docker_failed": "O Docker recusou: {{detail}}",
     "container_not_found": "Este contêiner não existe (mais).",
+    "container_running": "Este contêiner está em execução. Pare-o e depois exclua-o.",
+    "own_container": "Os contêineres do hinoko não podem ser excluídos daqui.",
+    "agent_outdated": "O agente deste servidor é antigo demais para isso. Atualize-o e tente novamente.",
     "no_containers": "Este projeto não tem contêineres para reiniciar.",
     "too_many_logs": "Há logs demais sendo acompanhados neste servidor: feche um e tente novamente.",
     "backup_running": "Já há um backup ou uma restauração deste projeto em andamento.",
@@ -1301,6 +1310,9 @@
     "createdAgo": "Criado {{ago}}",
     "restarts_one": "Reiniciado {{count}} vez",
     "restarts_other": "Reiniciado {{count}} vezes",
+    "cpu": "CPU {{value}}",
+    "memory": "RAM {{value}}",
+    "memoryOf": "Memória: {{used}} de {{limit}}",
     "status": {
       "running": "Em execução",
       "starting": "Iniciando",
@@ -1316,11 +1328,14 @@
     "actions": {
       "start": "Iniciar",
       "stop": "Parar",
-      "restart": "Reiniciar"
+      "restart": "Reiniciar",
+      "shell": "Abrir um shell",
+      "delete": "Excluir"
     },
     "pending": {
       "stop": "Parando…",
-      "restart": "Reiniciando…"
+      "restart": "Reiniciando…",
+      "delete": "Excluindo…"
     },
     "confirm": {
       "stopTitle": "Parar {{name}}?",
@@ -1328,7 +1343,18 @@
       "restartTitle": "Reiniciar {{name}}?",
       "restartBody": "<b>{{name}}</b> para e inicia de novo: o que ele serve fica indisponível por um instante.",
       "restartAllBody_one": "O contêiner de <b>{{name}}</b> para e inicia de novo: o projeto fica indisponível por um instante.",
-      "restartAllBody_other": "Os {{count}} contêineres de <b>{{name}}</b> param e iniciam de novo, todos ao mesmo tempo: o projeto fica indisponível por um instante."
+      "restartAllBody_other": "Os {{count}} contêineres de <b>{{name}}</b> param e iniciam de novo, todos ao mesmo tempo: o projeto fica indisponível por um instante.",
+      "deleteTitle": "Excluir o contêiner {{name}}?",
+      "deleteBody": "<b>{{name}}</b> é excluído, com os logs e arquivos dele. Os volumes dele são mantidos. Não dá para desfazer."
+    },
+    "prune": {
+      "open": "Excluir imagens sem uso",
+      "title": "Excluir as imagens sem uso em {{name}}?",
+      "body": "As imagens que nenhum contêiner usa são excluídas para liberar espaço em disco. Não dá para desfazer.",
+      "confirm": "Excluir imagens",
+      "pending": "$t(containers.pending.delete)",
+      "freed": "Imagens sem uso excluídas. {{size}} de espaço em disco liberados.",
+      "nothing": "Não havia imagens sem uso. Nenhum espaço foi liberado."
     }
   },
   "logs": {

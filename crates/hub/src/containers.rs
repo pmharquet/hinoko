@@ -1,6 +1,7 @@
-//! Docker containers of the servers: list, start / stop / restart, and their
-//! logs followed live over a WebSocket. The agent talks to Docker; the hub
-//! relays.
+//! Docker containers of the servers: list, start / stop / restart, delete
+//! once stopped, what the running ones use, their logs followed live over a
+//! WebSocket, and the server's unused images pruned. The agent talks to
+//! Docker; the hub relays.
 //!
 //! The agent keeps the list from Docker's events and says when it changed;
 //! the web clients hear it as `LiveEvent::ContainersChanged` and ask again,
@@ -16,10 +17,16 @@
 //! A log is followed only from the hub's own pages (`Origin` checked), and
 //! ends within `REVALIDATE_EVERY` of its session being signed out or revoked.
 //!
-//! Starts, stops and restarts go to the activity journal, and so do the
-//! restarts done by Docker itself (restart policies), which the agent reports:
-//! at most one entry per container and `QUIET`, so a container restarting in a
-//! loop does not flood the journal.
+//! What running containers use is measured by the agent only when asked:
+//! the web asks every few seconds while it shows them.
+//!
+//! A container of hinoko's own Compose project is not deleted from here: the
+//! hub and its agent run in it.
+//!
+//! Starts, stops, restarts, deletions and prunes go to the activity journal,
+//! and so do the restarts done by Docker itself (restart policies), which the
+//! agent reports: at most one entry per container and `QUIET`, so a container
+//! restarting in a loop does not flood the journal.
 
 use std::{
     collections::HashMap,
@@ -36,14 +43,14 @@ use axum::{
     http::StatusCode,
     middleware,
     response::Response,
-    routing::{get, post},
+    routing::{delete, get, post},
 };
 use chrono::{DateTime, Utc};
 use futures_util::future::join_all;
 use hinoko_protocol::{
     ActivityKind, AgentError, AgentReply, AgentRequest, AutoRestart, ContainerAction,
-    ContainerInfo, ContainerList, ContainerLogEvent, LogsEnd, MAX_LOG_TAIL, is_container_name,
-    paths,
+    ContainerInfo, ContainerList, ContainerLogEvent, ContainerState, ContainerStats, LogsEnd,
+    MAX_LOG_TAIL, PrunedImages, is_container_name, paths,
 };
 use serde::Deserialize;
 use sqlx::PgPool;
@@ -68,6 +75,8 @@ const REVALIDATE_EVERY: Duration = Duration::from_secs(3);
 /// Shortest time between two journal entries about a container's automatic
 /// restarts; those in between are counted in the next one.
 const QUIET: Duration = Duration::from_secs(60 * 60);
+/// Longest wait for a prune: a bit more than the agent's own.
+const PRUNE_TIMEOUT: Duration = Duration::from_secs(10 * 60 + 10);
 
 pub fn router(state: AppState) -> Router<AppState> {
     Router::new()
@@ -82,6 +91,9 @@ pub fn router(state: AppState) -> Router<AppState> {
             )),
         )
         .route("/servers/{id}/containers/{container}/{action}", post(act))
+        .route("/servers/{id}/containers/{container}", delete(remove))
+        .route("/servers/{id}/container-stats", get(stats))
+        .route("/servers/{id}/images/prune", post(prune_images))
         .route("/projects/{id}/containers", get(project_containers))
         .route("/projects/{id}/restart", post(restart_project))
 }
@@ -121,6 +133,99 @@ async fn act(
         .detail("container", &container.name);
     activity::record(&state, with_project(entry, project)).await;
     Ok(Json(container))
+}
+
+/// Deletes a container that does not run, keeping its volumes.
+async fn remove(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path((server_id, container)): Path<(Uuid, String)>,
+) -> Result<StatusCode, ApiError> {
+    let name = valid_container(container)?;
+    let link = with_tools(&state, server_id)?;
+    let list = server_containers(&state, server_id).await?;
+    if !list.docker {
+        return Err(ApiError::code(StatusCode::CONFLICT, "no_docker"));
+    }
+    let container = list
+        .containers
+        .into_iter()
+        .find(|c| c.name == name || c.id == name)
+        .ok_or_else(|| ApiError::code(StatusCode::NOT_FOUND, "container_not_found"))?;
+    if is_own_compose(
+        state.own_compose(server_id).as_deref(),
+        container.compose_project.as_deref(),
+    ) {
+        return Err(ApiError::code(StatusCode::CONFLICT, "own_container"));
+    }
+    if runs(&container) {
+        return Err(ApiError::code(StatusCode::CONFLICT, "container_running"));
+    }
+    let request = AgentRequest::RemoveContainer {
+        container: container.id.clone(),
+    };
+    match link.request(request, ACTION_TIMEOUT).await {
+        Ok(AgentReply::Error {
+            code: AgentError::NotFound,
+            ..
+        }) => return Err(ApiError::code(StatusCode::NOT_FOUND, "container_not_found")),
+        Ok(AgentReply::Error {
+            code: AgentError::ContainerRunning,
+            ..
+        }) => return Err(ApiError::code(StatusCode::CONFLICT, "container_running")),
+        result => match projects::answer(result)? {
+            AgentReply::Deleted => {}
+            other => return Err(projects::unexpected(other)),
+        },
+    }
+    let project = project_of(&state, server_id, &container).await;
+    let entry = Entry::new(ActivityKind::ContainerDeleted)
+        .server(server_id)
+        .user(user.id)
+        .detail("container", &container.name);
+    activity::record(&state, with_project(entry, project)).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// What the server's running containers use now; none without Docker.
+async fn stats(
+    State(state): State<AppState>,
+    Path(server_id): Path<Uuid>,
+) -> Result<Json<Vec<ContainerStats>>, ApiError> {
+    let link = with_tools(&state, server_id)?;
+    match link
+        .request(AgentRequest::ContainerStats, REQUEST_TIMEOUT)
+        .await
+    {
+        Ok(AgentReply::Error {
+            code: AgentError::NoDocker,
+            ..
+        }) => Ok(Json(Vec::new())),
+        result => match projects::answer(result)? {
+            AgentReply::ContainerStats { stats } => Ok(Json(stats)),
+            other => Err(projects::unexpected(other)),
+        },
+    }
+}
+
+/// Deletes every image of the server that no container uses.
+async fn prune_images(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(server_id): Path<Uuid>,
+) -> Result<Json<PrunedImages>, ApiError> {
+    let link = with_tools(&state, server_id)?;
+    let reply = link.request(AgentRequest::PruneImages, PRUNE_TIMEOUT).await;
+    let pruned = match projects::answer(reply)? {
+        AgentReply::ImagesPruned { pruned } => pruned,
+        other => return Err(projects::unexpected(other)),
+    };
+    let entry = Entry::new(ActivityKind::ImagesPruned)
+        .server(server_id)
+        .user(user.id)
+        .detail("size", pruned.space);
+    activity::record(&state, entry).await;
+    Ok(Json(pruned))
 }
 
 /// The containers of the project, from its server.
@@ -181,6 +286,7 @@ async fn restart_project(
         docker: true,
         containers,
         live: list.live,
+        own_compose: list.own_compose,
     }))
 }
 
@@ -378,6 +484,26 @@ fn with_project(entry: Entry, project: Option<Uuid>) -> Entry {
     }
 }
 
+/// The server's agent, when it measures, deletes and prunes
+/// (`AgentHello::container_tools`).
+fn with_tools(state: &AppState, server_id: Uuid) -> Result<Arc<AgentLink>, ApiError> {
+    let link = projects::connected(state, server_id)?;
+    if state.proxies.capabilities(server_id).container_tools {
+        Ok(link)
+    } else {
+        Err(ApiError::code(StatusCode::CONFLICT, "agent_outdated"))
+    }
+}
+
+/// Whether the container runs, or is about to: it has to be stopped before
+/// it is deleted.
+fn runs(container: &ContainerInfo) -> bool {
+    matches!(
+        container.state,
+        ContainerState::Running | ContainerState::Restarting | ContainerState::Paused
+    )
+}
+
 fn valid_container(container: String) -> Result<String, ApiError> {
     if is_container_name(&container) {
         Ok(container)
@@ -414,6 +540,7 @@ async fn server_containers(state: &AppState, server_id: Uuid) -> Result<Containe
                 docker: false,
                 containers: Vec::new(),
                 live: false,
+                own_compose: None,
             })
         }
         result => match projects::answer(result)? {
@@ -421,6 +548,7 @@ async fn server_containers(state: &AppState, server_id: Uuid) -> Result<Containe
                 docker: true,
                 containers,
                 live,
+                own_compose: state.own_compose(server_id),
             }),
             other => Err(projects::unexpected(other)),
         },
@@ -665,6 +793,7 @@ mod tests {
                 container("plain", None),
             ],
             live: true,
+            own_compose: None,
         };
         let own = of_project("/srv/app", None, list);
         let names: Vec<_> = own.containers.iter().map(|c| c.name.as_str()).collect();
@@ -688,6 +817,7 @@ mod tests {
                 container("plain", None),
             ],
             live: false,
+            own_compose: Some("hinoko".into()),
         };
         let names = |own: Option<&str>| -> Vec<String> {
             of_project("/srv/hinoko-dev", own, list())
@@ -775,6 +905,214 @@ mod tests {
         assert_eq!(status(invalid), StatusCode::NOT_FOUND);
         seen.recv().await.unwrap();
         assert!(seen.try_recv().is_err());
+    }
+
+    /// The error code of a refusal.
+    fn refusal(err: &ApiError) -> String {
+        let debug = format!("{err:?}");
+        debug.split('"').nth(1).unwrap_or_default().to_owned()
+    }
+
+    /// The server's agent measures, deletes and prunes.
+    fn can_use_tools(state: &AppState, server_id: Uuid) {
+        let can = crate::proxy::Capabilities {
+            container_tools: true,
+            ..Default::default()
+        };
+        crate::proxy::announced(state, server_id, can);
+    }
+
+    #[tokio::test]
+    async fn measures_containers_on_agents_that_can() {
+        let id = Uuid::new_v4();
+        let measured = ContainerStats {
+            id: "web-id".into(),
+            name: "web".into(),
+            cpu: Some(12.5),
+            memory: 1 << 20,
+            memory_limit: 1 << 30,
+        };
+        let reply = measured.clone();
+        let (state, mut seen) = with_agent(lazy_pool(), id, move |_| AgentReply::ContainerStats {
+            stats: vec![reply.clone()],
+        });
+        // An older agent is not asked.
+        let outdated = stats(State(state.clone()), Path(id)).await.unwrap_err();
+        assert_eq!(refusal(&outdated), "agent_outdated");
+        assert_eq!(status(outdated), StatusCode::CONFLICT);
+        assert!(seen.try_recv().is_err());
+
+        can_use_tools(&state, id);
+        let Json(found) = stats(State(state.clone()), Path(id)).await.unwrap();
+        assert_eq!(found, [measured]);
+        assert!(matches!(
+            seen.recv().await,
+            Some(AgentRequest::ContainerStats)
+        ));
+        let offline = stats(State(state), Path(Uuid::new_v4())).await.unwrap_err();
+        assert_eq!(refusal(&offline), "server_offline");
+
+        let (state, _) = with_agent(lazy_pool(), id, |_| AgentReply::Error {
+            code: AgentError::NoDocker,
+            message: "no socket".into(),
+        });
+        can_use_tools(&state, id);
+        let Json(none) = stats(State(state), Path(id)).await.unwrap();
+        assert!(none.is_empty());
+    }
+
+    #[tokio::test]
+    async fn deletes_stopped_containers_but_not_hinoko_s_own() {
+        let id = Uuid::new_v4();
+        let stopped = |name: &str, compose: Option<&str>| {
+            let mut c = container(name, None);
+            c.state = ContainerState::Exited;
+            c.compose_project = compose.map(Into::into);
+            c
+        };
+        let containers = vec![
+            container("web", None),
+            stopped("job", None),
+            stopped("raced", None),
+            stopped("hinoko-hub-1", Some("hinoko")),
+        ];
+        let (state, mut seen) = with_agent(lazy_pool(), id, move |request| match request {
+            AgentRequest::Containers => AgentReply::Containers {
+                containers: containers.clone(),
+                live: true,
+            },
+            AgentRequest::RemoveContainer { container } if container == "raced-id" => {
+                AgentReply::Error {
+                    code: AgentError::ContainerRunning,
+                    message: "raced is running".into(),
+                }
+            }
+            AgentRequest::RemoveContainer { .. } => AgentReply::Deleted,
+            _ => AgentReply::Following,
+        });
+        state.set_own_compose(id, Some("hinoko".into()));
+        let delete = |name: &str| remove(State(state.clone()), user(), Path((id, name.to_owned())));
+
+        assert_eq!(refusal(&delete("job").await.unwrap_err()), "agent_outdated");
+        can_use_tools(&state, id);
+        assert_eq!(delete("job").await.unwrap(), StatusCode::NO_CONTENT);
+        let mut removed = Vec::new();
+        while let Ok(request) = seen.try_recv() {
+            if let AgentRequest::RemoveContainer { container } = request {
+                removed.push(container);
+            }
+        }
+        assert_eq!(removed, ["job-id"], "by id, once");
+
+        for (name, code) in [
+            ("web", "container_running"),
+            ("raced", "container_running"),
+            ("hinoko-hub-1", "own_container"),
+            ("gone", "container_not_found"),
+            ("../images", "container_not_found"),
+        ] {
+            let refused = delete(name).await.unwrap_err();
+            assert_eq!(refusal(&refused), code, "{name}");
+        }
+        // Only `raced` reached the agent, which found it running by then.
+        let mut asked = Vec::new();
+        while let Ok(request) = seen.try_recv() {
+            if let AgentRequest::RemoveContainer { container } = request {
+                asked.push(container);
+            }
+        }
+        assert_eq!(asked, ["raced-id"]);
+    }
+
+    #[tokio::test]
+    async fn prunes_images_on_agents_that_can() {
+        let id = Uuid::new_v4();
+        let (state, mut seen) = with_agent(lazy_pool(), id, |_| AgentReply::ImagesPruned {
+            pruned: PrunedImages { space: 42 << 20 },
+        });
+        let outdated = prune_images(State(state.clone()), user(), Path(id))
+            .await
+            .unwrap_err();
+        assert_eq!(refusal(&outdated), "agent_outdated");
+        can_use_tools(&state, id);
+        let Json(pruned) = prune_images(State(state), user(), Path(id)).await.unwrap();
+        assert_eq!(pruned.space, 42 << 20);
+        assert!(matches!(seen.recv().await, Some(AgentRequest::PruneImages)));
+
+        let (state, _) = with_agent(lazy_pool(), id, |_| AgentReply::Error {
+            code: AgentError::Docker,
+            message: "409 Conflict: a prune operation is already running".into(),
+        });
+        can_use_tools(&state, id);
+        let failed = prune_images(State(state), user(), Path(id))
+            .await
+            .unwrap_err();
+        assert_eq!(refusal(&failed), "docker_failed");
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn journals_deletions_and_prunes(db: PgPool) {
+        let server_id = crate::projects::tests::server(&db).await;
+        let app = Uuid::new_v4();
+        sqlx::query("INSERT INTO projects (id, server_id, name, path, state) VALUES ($1, $2, 'app', '/srv/app', 'ready')")
+            .bind(app)
+            .bind(server_id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let mut job = container("app-job-1", Some("/srv/app"));
+        job.state = ContainerState::Exited;
+        let (state, _) = with_agent(db.clone(), server_id, move |request| match request {
+            AgentRequest::Containers => AgentReply::Containers {
+                containers: vec![job.clone()],
+                live: true,
+            },
+            AgentRequest::PruneImages => AgentReply::ImagesPruned {
+                pruned: PrunedImages { space: 1_048_576 },
+            },
+            _ => AgentReply::Deleted,
+        });
+        can_use_tools(&state, server_id);
+        let Extension(ada) = user();
+        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, 'ada', '!')")
+            .bind(ada.id)
+            .execute(&db)
+            .await
+            .unwrap();
+        remove(
+            State(state.clone()),
+            Extension(ada.clone()),
+            Path((server_id, "app-job-1".into())),
+        )
+        .await
+        .unwrap();
+        let Json(pruned) = prune_images(State(state), Extension(ada), Path(server_id))
+            .await
+            .unwrap();
+        assert_eq!(pruned.space, 1_048_576);
+        let entries: Vec<(String, Option<Uuid>, Option<String>, serde_json::Value)> =
+            sqlx::query_as("SELECT kind, project_id, username, details FROM activity ORDER BY id")
+                .fetch_all(&db)
+                .await
+                .unwrap();
+        assert_eq!(
+            entries,
+            [
+                (
+                    "container_deleted".to_owned(),
+                    Some(app),
+                    Some("ada".to_owned()),
+                    serde_json::json!({"container": "app-job-1"})
+                ),
+                (
+                    "images_pruned".to_owned(),
+                    None,
+                    Some("ada".to_owned()),
+                    serde_json::json!({"size": "1048576"})
+                ),
+            ]
+        );
     }
 
     #[sqlx::test]

@@ -24,6 +24,8 @@ The agent maintains this list itself; it does not wait to be asked.
 - Keep project updates manual (no automatic update) until the user asks for it. Why: user decision when designing project updates.
 - Define a project's deployment commands as an ordered list stored in hinoko (prefilled from the stack; a script of the repository runs as one of the commands), never read from a file in the repository. Why: user decision; it also works for repositories one cannot change.
 - Run deployment commands as root on the host (chroot into the mounted root), not inside the agent container. Why: `docker compose` must see the host's paths; the user accepted that every hinoko account can run root commands on the servers.
+- Pin the output format of every git command whose output the agent parses (`--decorate=short`, `--no-color`, `--porcelain=v2`, `LC_ALL=C`), never leaving it to the owner's git config. Why: `log.decorate = full` in a repository's config turned tag names into `refs/tags/v1.0.0`, and release tracking broke. (#209)
+- Pass the agent's git only options of git 2.15, the minimum set by `--no-optional-locks`, or run the command again without a newer option when git rejects it, like `fetch_as` and `decorated_log`. Why: the agent runs the server's own git, and the scan briefly needed git 2.16 for `--decorate-refs`. (#209)
 
 ### Install and update instructions
 
