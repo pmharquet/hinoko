@@ -14,11 +14,13 @@ mod domain_check;
 mod domain_headers;
 mod domains;
 mod gate;
+mod headers;
 mod live;
 mod me;
 mod oidc;
 mod projects;
 mod proxy;
+mod secrets;
 mod security;
 mod serve;
 mod servers;
@@ -32,7 +34,13 @@ mod users;
 mod vpn;
 mod web;
 
-use std::{env, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    env,
+    net::SocketAddr,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 
 use anyhow::{Context, bail};
 use axum::{Router, routing::get};
@@ -80,6 +88,8 @@ async fn main() -> anyhow::Result<()> {
         .run(&pool)
         .await
         .context("migrations failed")?;
+    // Before anything reads or writes a secret, the CLI's commands included.
+    secrets::init(&pool).await?;
     deployments::interrupt_running(&pool)
         .await
         .context("cannot close interrupted deployments")?;
@@ -143,18 +153,15 @@ async fn main() -> anyhow::Result<()> {
         );
     }
     tokio::spawn(prune_expired(state.clone()));
+    if let Some(vpn) = &state.vpn {
+        tokio::spawn(vpn::publish_tunnel_changes(vpn.clone(), state.clone()));
+    }
     tokio::spawn(backups::run_scheduler(state.clone()));
     tokio::spawn(cdn::maintain());
     tokio::spawn(domains::run_checks(state.clone()));
     tokio::spawn(oidc::maintain(state.clone()));
 
-    let spa = web::router(&web_dir);
-    let app = Router::new()
-        .route("/healthz", get(|| async { "ok" }))
-        .nest("/api", api::router(state.clone()))
-        .merge(oidc::router(&state))
-        .fallback_service(spa);
-    let app = app.layer(TraceLayer::new_for_http()).with_state(state);
+    let app = app(state, &web_dir);
 
     let listener = tokio::net::TcpListener::bind(bind).await?;
     tracing::info!(%bind, "hub listening");
@@ -167,6 +174,27 @@ async fn main() -> anyhow::Result<()> {
         None => serve::serve(listener, app, hosts, shutdown_signal()).await,
     }
     Ok(())
+}
+
+/// The router of the hub: the API, the OIDC provider and the web UI, all behind the security headers.
+///
+/// Every route is added before the layers, so none goes without headers.
+fn app(state: AppState, web_dir: &Path) -> Router {
+    let https = state
+        .public_url
+        .as_ref()
+        .is_some_and(|u| u.scheme() == "https");
+    Router::new()
+        .route("/healthz", get(|| async { "ok" }))
+        .nest("/api", api::router(state.clone()))
+        .merge(oidc::router(&state))
+        .fallback_service(web::router(web_dir))
+        .layer(axum::middleware::from_fn_with_state(
+            headers::Headers::new(https),
+            headers::apply,
+        ))
+        .layer(TraceLayer::new_for_http())
+        .with_state(state)
 }
 
 /// Boolean environment variable: unset or empty is false.
@@ -289,7 +317,44 @@ async fn shutdown_signal() {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_public_url, secure_cookie};
+    use super::{AppState, app, parse_public_url, secure_cookie};
+
+    #[tokio::test]
+    async fn every_route_of_the_hub_sends_the_security_headers() {
+        use axum::{body::Body, http::Request};
+        use tower::ServiceExt;
+
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .acquire_timeout(std::time::Duration::from_millis(100))
+            .connect_lazy("postgres://hinoko@127.0.0.1:1/hinoko")
+            .unwrap();
+        let state = AppState::new(pool, false)
+            .with_public_url(parse_public_url("https://hinoko.example.com").unwrap());
+        let dir = std::env::temp_dir();
+        for path in [
+            "/",
+            "/servers/unknown",
+            "/healthz",
+            "/api/auth/status",
+            "/.well-known/openid-configuration",
+            "/oidc/jwks",
+        ] {
+            let res = app(state.clone(), &dir)
+                .oneshot(Request::get(path).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            let h = res.headers();
+            for name in [
+                "content-security-policy",
+                "x-frame-options",
+                "x-content-type-options",
+                "referrer-policy",
+                "strict-transport-security",
+            ] {
+                assert!(h.contains_key(name), "{path} has no {name}");
+            }
+        }
+    }
 
     #[test]
     fn the_session_cookie_follows_an_https_public_url() {

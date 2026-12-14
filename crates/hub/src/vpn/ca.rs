@@ -19,6 +19,8 @@ use rcgen::{
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
+use crate::secrets::{self, Column};
+
 /// The root's name, as devices show it in their trusted certificates.
 const ROOT_NAME: &str = "hinoko tunnel";
 const ROOT_LIFE: Duration = Duration::days(3_653);
@@ -60,7 +62,7 @@ pub async fn root(db: &PgPool) -> anyhow::Result<Root> {
         "INSERT INTO tunnel_ca (id, key_der, certificate) VALUES (true, $1, $2)
          ON CONFLICT DO NOTHING",
     )
-    .bind(key.serialize_der())
+    .bind(secrets::seal(Column::TunnelCaKey, &key.serialize_der()))
     .bind(&certificate)
     .execute(&mut *tx)
     .await?
@@ -86,7 +88,7 @@ async fn stored_root(db: &PgPool) -> anyhow::Result<Option<Root>> {
     row.map(|(key, certificate)| {
         Ok(Root {
             certificate,
-            key: KeyPair::try_from(key)?,
+            key: KeyPair::try_from(secrets::open(Column::TunnelCaKey, &key)?)?,
         })
     })
     .transpose()
@@ -116,11 +118,11 @@ pub async fn certificates(
             let cert = TunnelCertificate {
                 hostname: hostname.clone(),
                 certificate,
-                key,
+                key: secrets::open_text(Column::TunnelCertificateKey, &key)?,
             };
-            (hostname, cert)
+            Ok((hostname, cert))
         })
-        .collect();
+        .collect::<Result<_, secrets::Unreadable>>()?;
     let mut root = None;
     let mut out = Vec::with_capacity(hostnames.len());
     for hostname in hostnames {
@@ -142,7 +144,7 @@ pub async fn certificates(
         )
         .bind(hostname)
         .bind(&cert.certificate)
-        .bind(&cert.key)
+        .bind(secrets::seal_text(Column::TunnelCertificateKey, &cert.key))
         .bind(not_after)
         .execute(db)
         .await?;

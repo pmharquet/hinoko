@@ -1264,6 +1264,10 @@ pub enum LiveEvent {
     ServerRemoved {
         server_id: Uuid,
     },
+    /// The server list changed in a way no other event tells: a server
+    /// renamed, a pending one added or cancelled, a tunnel up or down. The
+    /// list is to be asked again.
+    ServersChanged,
     ProjectUpdated {
         project: ProjectSummary,
     },
@@ -1326,6 +1330,17 @@ pub enum LiveEvent {
     },
 }
 
+/// What a web client asks over `/api/live`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum LiveCommand {
+    /// The servers whose metrics the client shows, replacing the previous
+    /// list: `LiveEvent::Metrics` comes only for them. A new connection
+    /// watches none. Every other event comes for every server.
+    WatchMetrics { server_ids: Vec<Uuid> },
+}
+
 /// What happened, in the activity journal. Features add their own kinds here
 /// (and one entry in `web/src/activity/kinds.ts` for how to show them).
 ///
@@ -1346,7 +1361,8 @@ pub enum LiveEvent {
 /// - `ProxyFailed`: `error`, the kind of `ProxyError`, and `message`, what
 ///   Docker or Caddy said or who holds the ports, when there is one.
 /// - apps (OpenID Connect clients): `app`, the app's name; `AppAccessRevoked`
-///   adds `username`, the account whose access was revoked.
+///   and `AppTokenReused` add `username`, the account whose access was
+///   revoked.
 /// - gate kinds: `paths`, the open paths (comma-separated), when there are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -1413,6 +1429,8 @@ pub enum ActivityKind {
     AppSignedIn,
     /// From the security page.
     AppAccessRevoked,
+    /// A refresh token came back after it was used: its grant is revoked.
+    AppTokenReused,
     /// A project's domains ask for a hinoko sign-in, or no longer do.
     GateEnabled,
     GateDisabled,
@@ -1475,6 +1493,7 @@ impl ActivityKind {
             Self::AppSecretRotated => "app_secret_rotated",
             Self::AppSignedIn => "app_signed_in",
             Self::AppAccessRevoked => "app_access_revoked",
+            Self::AppTokenReused => "app_token_reused",
             Self::GateEnabled => "gate_enabled",
             Self::GateDisabled => "gate_disabled",
             Self::GateOpenPathsChanged => "gate_open_paths_changed",
@@ -1693,6 +1712,11 @@ pub struct ProfileUpdate {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub username: Option<String>,
+    /// The account's password: needed to change the username, so that a
+    /// stolen session cannot take the account's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub password: Option<String>,
     /// `null` goes back to the browser's language.
     #[serde(
         default,

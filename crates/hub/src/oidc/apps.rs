@@ -376,13 +376,14 @@ async fn app_tokens(State(state): State<AppState>) -> Result<Json<Vec<AppToken>>
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT g.id, a.id, a.name, u.username, s.device, g.created_at, g.last_used_at, \
          EXISTS (SELECT 1 FROM oidc_tokens t WHERE t.grant_id = g.id \
-                 AND t.kind = 'refresh' AND t.expires_at > now()) \
+                 AND t.kind = 'refresh' AND t.used_at IS NULL AND t.expires_at > now()) \
          FROM oidc_grants g \
          JOIN oidc_apps a ON a.id = g.app_id \
          JOIN sessions s ON s.id = g.session_id \
          JOIN users u ON u.id = s.user_id \
          WHERE s.expires_at > now() \
-         AND EXISTS (SELECT 1 FROM oidc_tokens t WHERE t.grant_id = g.id AND t.expires_at > now()) \
+         AND EXISTS (SELECT 1 FROM oidc_tokens t WHERE t.grant_id = g.id \
+                     AND t.used_at IS NULL AND t.expires_at > now()) \
          ORDER BY g.last_used_at DESC, g.id",
     )
     .fetch_all(&state.db)

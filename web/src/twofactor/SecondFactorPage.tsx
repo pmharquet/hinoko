@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HttpError, useCompleteSignIn, useVerifySecondFactor } from '../api/auth'
+import { useSignInTwoFactorSetup } from '../api/twofactor'
 import type { SignInChallenge } from '../api/types'
 import { Outcome } from '../components/FormParts'
 import { LanguageSelect } from '../components/LanguageSelect'
@@ -112,8 +113,17 @@ function SetupStep() {
           <Outcome error={complete.isError ? codeError(complete.error) : null} />
         </>
       ) : (
-        <SetupPanel base="/api/auth/2fa" onEnabled={setCodes} />
+        <SignInSetupPanel onEnabled={setCodes} />
       )}
     </div>
   )
+}
+
+/** The setup, loaded only until it is turned on: the hub refuses it afterwards. */
+function SignInSetupPanel({ onEnabled }: { onEnabled: (codes: string[]) => void }) {
+  const { t } = useTranslation()
+  const codeError = useCodeError()
+  const { data: setup, error } = useSignInTwoFactorSetup()
+  if (!setup) return <p className="text-muted">{error ? codeError(error) : t('common.loading')}</p>
+  return <SetupPanel base="/api/auth/2fa" setup={setup} onEnabled={onEnabled} />
 }

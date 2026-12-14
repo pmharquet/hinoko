@@ -265,6 +265,13 @@ async fn print_server_peer(db: &PgPool, vpn: &vpn::Config, name: &str) -> anyhow
         "Then point its agent at the hub through the tunnel:\n  HINOKO_HUB_URL=ws://{}:{}/api/agent",
         vpn.address.addr, vpn.http_port
     );
+    let ip = vpn.address.addr;
+    let o = ip.octets();
+    if !(ip.is_private() || (o[0] == 100 && (64..128).contains(&o[1]))) {
+        println!(
+            "The tunnel is on a public address range: add -e HINOKO_ALLOW_INSECURE_HUB=true to the agent, which refuses a clear-text ws:// address otherwise (WireGuard encrypts the traffic)."
+        );
+    }
     Ok(())
 }
 

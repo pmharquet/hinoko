@@ -209,6 +209,7 @@
       "app_secret_rotated": "アプリのシークレットを置き換えました",
       "app_signed_in": "アプリにログイン",
       "app_access_revoked": "アプリのアクセスを失効",
+      "app_token_reused": "アプリのトークンが再利用されました",
       "gate_enabled": "サインインによる保護を有効化",
       "gate_disabled": "サインインによる保護を解除",
       "gate_open_paths_changed": "公開パスを変更"
@@ -626,6 +627,7 @@
     "run": "サーバーで、トークンを指定してエージェントを起動します：",
     "replace": "サーバーで、新しいトークンを使い、ハブと同じバージョンでエージェントのコンテナを置き換えます：",
     "files": "-v /:/host はプロジェクト用にサーバーのファイルをエージェントに渡します。監視だけでよいサーバーでは、HINOKO_HOST_ROOT とともに省いてください。",
+    "httpsFirst": "エージェントにはハブへの HTTPS 接続が必要です。HTTPS を設定し、https:// のアドレスで hinoko を開いてください。",
     "waiting": "エージェントの接続を待っています…",
     "connected": "{{name}} が接続しました",
     "open": "サーバーを表示"
@@ -791,6 +793,8 @@
     "newCodes": "新しいリカバリーコード",
     "requiredNote": "ワークスペースで 2 段階認証が必須になっているため、オフにできません。",
     "setup": {
+      "passwordHint": "2 段階認証を設定するには、パスワードを入力してください。",
+      "continue": "続行",
       "scan": "認証アプリ（Aegis、2FAS、Google Authenticator など）でこの QR コードを読み取ってください。",
       "qrAlt": "認証アプリで読み取る QR コード",
       "secretHint": "読み取れませんか？ 代わりにこのシークレットキーをアプリに入力してください。",

@@ -214,6 +214,7 @@
       "app_secret_rotated": "App-Geheimnis ersetzt",
       "app_signed_in": "Bei einer App angemeldet",
       "app_access_revoked": "App-Zugriff widerrufen",
+      "app_token_reused": "App-Token wiederverwendet",
       "gate_enabled": "Anmeldeschutz aktiviert",
       "gate_disabled": "Anmeldeschutz entfernt",
       "gate_open_paths_changed": "Offene Pfade geändert"
@@ -636,6 +637,7 @@
     "run": "Starte auf dem Server den Agent mit seinem Token:",
     "replace": "Ersetze auf dem Server den Container des Agents mit dem neuen Token, in der Version des Hubs:",
     "files": "-v /:/host gibt dem Agent Zugriff auf die Dateien des Servers, für Projekte. Lass es (zusammen mit HINOKO_HOST_ROOT) weg, wenn dieser Server nur überwacht werden soll.",
+    "httpsFirst": "Agents brauchen den Hub über HTTPS. Richte HTTPS ein und öffne hinoko dann unter seiner https://-Adresse.",
     "waiting": "Warte auf die Verbindung des Agents…",
     "connected": "{{name}} ist verbunden",
     "open": "Server ansehen"
@@ -809,6 +811,8 @@
     "newCodes": "Neue Wiederherstellungscodes",
     "requiredNote": "Dein Arbeitsbereich verlangt die Zwei-Faktor-Authentifizierung: Sie lässt sich nicht ausschalten.",
     "setup": {
+      "passwordHint": "Bestätige dein Passwort, um die Zwei-Faktor-Authentifizierung einzurichten.",
+      "continue": "Weiter",
       "scan": "Scanne diesen QR-Code mit einer Authenticator-App (Aegis, 2FAS, Google Authenticator …).",
       "qrAlt": "QR-Code zum Scannen mit deiner Authenticator-App",
       "secretHint": "Scannen klappt nicht? Gib stattdessen diesen geheimen Schlüssel in der App ein.",

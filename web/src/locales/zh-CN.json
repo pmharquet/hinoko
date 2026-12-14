@@ -209,6 +209,7 @@
       "app_secret_rotated": "应用密钥已更换",
       "app_signed_in": "已登录应用",
       "app_access_revoked": "应用访问已吊销",
+      "app_token_reused": "应用令牌已被重复使用",
       "gate_enabled": "已启用登录保护",
       "gate_disabled": "已取消登录保护",
       "gate_open_paths_changed": "开放路径已更改"
@@ -626,6 +627,7 @@
     "run": "在服务器上，用令牌启动代理：",
     "replace": "在服务器上，用新令牌替换代理的容器，版本与 hub 一致：",
     "files": "-v /:/host 让代理访问服务器的文件，用于项目。如果此服务器只需监控，请将它与 HINOKO_HOST_ROOT 一起去掉。",
+    "httpsFirst": "代理需要通过 HTTPS 连接 hub。请先配置 HTTPS，再用 https:// 地址打开 hinoko。",
     "waiting": "正在等待代理连接…",
     "connected": "{{name}} 已连接",
     "open": "查看服务器"
@@ -791,6 +793,8 @@
     "newCodes": "新的恢复码",
     "requiredNote": "你的工作区要求使用两步验证，因此无法关闭。",
     "setup": {
+      "passwordHint": "请输入密码以设置两步验证。",
+      "continue": "继续",
       "scan": "用验证器应用（如 Aegis、2FAS、Google Authenticator）扫描此二维码。",
       "qrAlt": "用验证器应用扫描的二维码",
       "secretHint": "无法扫描？请改为在应用中输入此密钥。",

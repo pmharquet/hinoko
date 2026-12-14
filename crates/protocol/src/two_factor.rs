@@ -54,6 +54,14 @@ pub struct TwoFactorStatus {
     pub required: bool,
 }
 
+/// Body of `POST /api/me/2fa/setup`: the account's password, so that a stolen
+/// session cannot add its own authenticator.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct TwoFactorEnrollment {
+    pub password: String,
+}
+
 /// What an authenticator app needs, from `POST /api/me/2fa/setup`. The secret
 /// is shown again at each setup, until a first code confirms it.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
