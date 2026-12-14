@@ -629,8 +629,8 @@ fn os_software(family: &str, name: &str) -> Option<InstalledSoftware> {
     software(product, upstream_version(name))
 }
 
-/// A runtime or a server among a system's packages: PHP, Node.js, nginx,
-/// Apache, PostgreSQL, MySQL, MariaDB or Redis.
+/// A runtime or a server among a system's packages: PHP, Node.js, Python,
+/// nginx, Apache, PostgreSQL, MySQL, MariaDB or Redis.
 fn package_software(name: &str, version: &str) -> Option<InstalledSoftware> {
     let name = name.to_ascii_lowercase();
     let product = if name == "nodejs" {
@@ -660,6 +660,8 @@ fn package_software(name: &str, version: &str) -> Option<InstalledSoftware> {
         "postgresql"
     } else if is_versioned(&name, "php", &["", "-common", "-cli", "-fpm"]) {
         "php"
+    } else if is_versioned(&name, "python", &["", "-minimal"]) {
+        "python"
     } else {
         return None;
     };
@@ -919,6 +921,16 @@ mod tests {
             found("mariadb-server", "1:10.11.6-0+deb12u1"),
             Some(("mariadb".into(), "10.11.6".into()))
         );
+        assert_eq!(
+            found("python3.11-minimal", "3.11.2-6+deb12u2"),
+            Some(("python".into(), "3.11.2".into()))
+        );
+        assert_eq!(
+            found("python3", "3.9.18"),
+            Some(("python".into(), "3.9.18".into()))
+        );
+        assert_eq!(found("python3-pip", "23.0.1+dfsg-1"), None);
+        assert_eq!(found("python-is-python3", "3.11.2-1"), None);
         assert_eq!(found("php-pear", "1:1.10.13"), None);
         assert_eq!(found("phpmyadmin", "4:5.2.1"), None);
         assert_eq!(found("postgresql-common", "248"), None);
