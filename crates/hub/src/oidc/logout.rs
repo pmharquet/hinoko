@@ -6,6 +6,8 @@
 //! `DELETE`: [`collect`] the grants of the sessions about to end, in the same
 //! transaction (the grants go with the session), then [`notify`] once it has
 //! committed. Deliveries run in the background: they never delay an answer.
+//! Revoking an app's grants while their hub sessions go on (a member who may
+//! no longer sign in to the app) tells the app the same way.
 
 use std::time::Duration;
 
@@ -25,7 +27,7 @@ const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(5);
 const RETRY_DELAYS: [Duration; 2] = [Duration::from_secs(2), Duration::from_secs(8)];
 const EVENT: &str = "http://schemas.openid.net/event/backchannel-logout";
 
-/// The hub sessions about to end.
+/// The hub sessions about to end, or the grants about to be revoked.
 pub enum Ended {
     /// One session, by id.
     Session(Uuid),
@@ -37,6 +39,8 @@ pub enum Ended {
     User(Uuid),
     /// The sessions that expired by this time.
     Expired(DateTime<Utc>),
+    /// These grants, while their sessions go on.
+    Grants(Vec<Uuid>),
 }
 
 /// An app to tell, and what it was signed in with. The `sid` goes in the
@@ -112,6 +116,12 @@ pub async fn collect<'e>(
         Ended::Expired(now) => {
             sqlx::query_as(grants!("s.expires_at <= $1"))
                 .bind(now)
+                .fetch_all(db)
+                .await
+        }
+        Ended::Grants(ids) => {
+            sqlx::query_as(grants!("g.id = ANY($1)"))
+                .bind(ids)
                 .fetch_all(db)
                 .await
         }

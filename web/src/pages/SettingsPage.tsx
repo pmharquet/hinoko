@@ -1,9 +1,12 @@
 import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AlertThresholdsSection, ChannelsSection } from '../alerts/AlertSettings'
+import { HttpError } from '../api/auth'
 import { useAbout, useCreateMember, useDeleteMember, useMembers, useSettings, useUpdateSettings } from '../api/settings'
-import type { Member, Settings } from '../api/types'
+import type { Member, MemberAccess, Settings } from '../api/types'
+import { AccessButton, AccessFields, MemberProjects, RoleChip } from '../accounts/AccountAccess'
 import { Dialog } from '../components/Dialog'
+import { DocsLink } from '../components/DocsLink'
 import { Field, Note, Outcome, Section } from '../components/FormParts'
 import { HubError } from '../components/HubError'
 import { useFormat } from '../lib/format'
@@ -85,7 +88,14 @@ function MembersSection() {
   const [removing, setRemoving] = useState<Member | null>(null)
 
   return (
-    <Section title={t('settings.members.title')} hint={t('settings.members.hint')}>
+    <Section
+      title={t('settings.members.title')}
+      hint={
+        <>
+          {t('settings.members.hint')} <DocsLink section="accounts" />
+        </>
+      }
+    >
       {!members ? (
         <p className="text-muted">{error ? errorText(error) : t('common.loading')}</p>
       ) : (
@@ -98,6 +108,7 @@ function MembersSection() {
                   {m.current && (
                     <span className="rounded-md bg-ok/12 px-2 py-[2px] text-[11px] font-medium text-ok">{t('settings.members.you')}</span>
                   )}
+                  <RoleChip member={m} />
                   <TwoFactorChip member={m} />
                 </p>
                 <p className="mt-[2px] text-[11px] text-muted">
@@ -106,8 +117,10 @@ function MembersSection() {
                     active: m.last_active ? format.ago(m.last_active, now) : t('settings.members.never'),
                   })}
                 </p>
+                <MemberProjects member={m} />
               </div>
               <ResetTwoFactorButton member={m} />
+              <AccessButton member={m} />
               {!m.current && (
                 <button type="button" className={SECONDARY} onClick={() => setRemoving(m)}>
                   {t('settings.members.remove')}
@@ -135,12 +148,14 @@ function AddMemberDialog({ onClose }: { onClose: () => void }) {
   const create = useCreateMember()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
+  // A member until said otherwise: the narrower rights.
+  const [access, setAccess] = useState<MemberAccess>({ role: 'member', projects: [] })
   const tooShort = password !== '' && password.length < MIN_PASSWORD
   const invalid = !username.trim() || password.length < MIN_PASSWORD
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (!invalid) create.mutate({ username: username.trim(), password }, { onSuccess: onClose })
+    if (!invalid) create.mutate({ username: username.trim(), password, ...access }, { onSuccess: onClose })
   }
 
   return (
@@ -166,7 +181,14 @@ function AddMemberDialog({ onClose }: { onClose: () => void }) {
         <Field label={t('settings.members.initialPassword')} note={tooShort && <Note>{t('auth.minLength', { count: MIN_PASSWORD })}</Note>}>
           <input className={FIELD} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" required />
         </Field>
-        <Outcome error={errorText(create.error, { 409: t('profile.account.taken'), 400: t('profile.account.invalid') })} />
+        <AccessFields access={access} onChange={setAccess} />
+        <Outcome
+          error={
+            create.error instanceof HttpError && create.error.message === 'unknown_project'
+              ? t('settings.members.unknownProject')
+              : errorText(create.error, { 409: t('profile.account.taken'), 400: t('profile.account.invalid') })
+          }
+        />
       </form>
     </Dialog>
   )
@@ -207,7 +229,7 @@ function RemoveMemberDialog({ member, onClose }: { member: Member; onClose: () =
           error={errorText(remove.error, {
             403: t('profile.errors.wrongPassword'),
             404: t('settings.members.gone'),
-            409: t('profile.delete.lastAccount'),
+            409: t('settings.members.lastAdmin'),
           })}
         />
       </form>

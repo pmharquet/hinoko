@@ -54,8 +54,8 @@ export function watchErrors(page: Page, from = () => true) {
 export async function checkPage(page: Page, info: TestInfo, path: string) {
   const errors = watchErrors(page)
   await page.goto(path)
-  // Every page has a heading once its data is there.
-  await expect(page.locator('main').locator('h1, h2').first()).toBeVisible()
+  // Every page has an h1 once its data is there.
+  await expect(page.locator('main').locator('h1').first()).toBeVisible()
   await page.waitForLoadState('networkidle')
   await expect(page.locator('html')).toHaveAttribute('lang', language(info))
   expect.soft(await page.evaluate(overflows, BOXES)).toEqual([])

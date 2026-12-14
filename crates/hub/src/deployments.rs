@@ -529,7 +529,7 @@ mod tests {
         .await
         .unwrap();
         let user_id = Uuid::new_v4();
-        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, 'ada', '!')")
+        sqlx::query("INSERT INTO users (id, username, password_hash, role) VALUES ($1, 'ada', '!', 'admin')")
             .bind(user_id)
             .execute(db)
             .await

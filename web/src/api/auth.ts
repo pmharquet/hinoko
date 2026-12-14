@@ -1,11 +1,11 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { AuthStatus, CodeInput, Credentials, Preferences, SetupInput, SignInChallenge, UserInfo } from './types'
+import type { AccountRole, AuthStatus, CodeInput, Credentials, Preferences, SetupInput, SignInChallenge, UserInfo } from './types'
 
 /** Who is looking at the UI: a hub user, or nobody yet (first account to create, or signed out). */
 export type AuthState =
   | { kind: 'setup' }
   | { kind: 'anonymous' }
-  | { kind: 'user'; username: string; preferences: Preferences }
+  | { kind: 'user'; username: string; role: AccountRole; preferences: Preferences }
 
 export const authKey = ['auth'] as const
 
