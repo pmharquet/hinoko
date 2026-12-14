@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { AlertThresholdsSection, ChannelsSection } from '../alerts/AlertSettings'
 import { useAbout, useCreateMember, useDeleteMember, useMembers, useSettings, useUpdateSettings } from '../api/settings'
 import type { Member, Settings } from '../api/types'
 import { Dialog } from '../components/Dialog'
@@ -25,6 +26,8 @@ export function SettingsPage() {
       <h1 className="text-[26px] leading-[1.3] font-semibold">{t('nav.settings')}</h1>
       <WorkspaceSection settings={settings} />
       <MembersSection />
+      <AlertThresholdsSection settings={settings} />
+      <ChannelsSection />
       <DataSection settings={settings} />
       <AboutSection />
     </div>

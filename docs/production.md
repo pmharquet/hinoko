@@ -250,7 +250,7 @@ A project's domains can ask for a hinoko sign-in before anything reaches the app
 - A domain session ends with the hub session that opened it: signing out, revoking that session from the **Sign-in** page, or its expiry ends it within seconds. Removing the protection ends them all.
 - Each sign-in to a domain is recorded in the sign-in journal with its domain; turning the protection on or off and changing its open paths appear in the activity journal.
 - The proxy asks the server's agent about each request, on a unix socket in its folder (`gate/gate.sock`, mode `0600`), and the agent asks the hub over its connection, keeping each answer five seconds: while the agent cannot reach the hub, protected domains answer `503`. An agent older than the hub does not serve protected domains at all; the panel says so until it is updated.
-- With `HINOKO_VPN_ONLY=true`, protected domains are hidden like the hub: outside the tunnel, no certificate and no answer. Inside it, the hub relays them, with certificates of its own authority that each device trusts once, and visitors sign in on its tunnel address: see [Protected domains in the tunnel](vpn.md#protected-domains-in-the-tunnel). Unprotected domains are not affected.
+- With `HINOKO_VPN_ONLY=true`, protected domains are hidden like the hub: outside the tunnel, no certificate and no answer. Inside it, the hub relays those under the tunnel zones you declare, with certificates of its own authority that each device trusts, and visitors sign in on its tunnel address: see [Protected domains in the tunnel](vpn.md#protected-domains-in-the-tunnel). Unprotected domains are not affected.
 
 ### Response headers
 
@@ -273,6 +273,58 @@ On the hub's machine, the built-in proxy can serve hinoko itself, in place of th
 5. In the tunnelled UI, on the hub machine's server page, enable the reverse proxy. `https://hinoko.example.com` answers again within seconds; close the tunnel.
 
 In VPN-only mode, keep the hub out of its own proxy: the proxy's connections do not come through the tunnel, so the hub would close them. The domains of projects are not concerned: see [Protected domains in the tunnel](vpn.md#protected-domains-in-the-tunnel).
+
+## Alerts
+
+Open alerts show at the top of the overview and in the bell, the most severe first. The hub checks the rules below every 30 seconds. An alert opens when its condition starts and resolves when it ends. A condition has at most one open alert per subject. Each opening and resolution goes to the activity journal.
+
+| Alert | Severity | Opens when | Resolves when |
+| --- | --- | --- | --- |
+| Server offline | critical | the server has been offline for longer than the threshold | the server is back |
+| Disk almost full | warning | the server's last known disk use is above the threshold | the disk use is at least 2 points below the threshold |
+| Domain down | critical | the domain's checks find it down | the domain answers again |
+| Certificate expiring | warning | the domain's certificate, or the origin certificate behind a CDN, expires within 14 days | the certificate is renewed |
+| Deployment failed | warning | the project's last deployment failed | a deployment succeeds |
+| Backup overdue | warning | automatic backups are on and none succeeded for twice their interval, 2 days for daily ones | a backup succeeds, or automatic backups are turned off |
+
+Set the thresholds under **Settings › Alerts**. By default, a server alerts after 5 minutes offline and above 90 % disk use.
+
+After a hub restart, offline alerts wait for the threshold again before opening. Alerts open before the restart stay open. Removing a server, project or domain resolves its alerts at the next check. Resolved alerts are kept as long as the activity journal.
+
+### Notification channels
+
+Add a channel under **Settings › Notification channels**. It gets a message when an alert opens and when it resolves. Each channel picks the alerts it gets: all, warning and critical, or critical only. **Test** sends a test message at once and shows the answer when it fails.
+
+What each type needs:
+
+- **Webhook**: an `http://` or `https://` URL. It receives a `POST` with this JSON body:
+
+  ```json
+  {
+    "event": "alert_opened",
+    "title": "Server web-1 is offline",
+    "text": "Critical alert on web-1, opened 2026-05-01 09:12 UTC.",
+    "severity": "critical",
+    "alert": {
+      "id": "…", "kind": "server_offline", "severity": "critical",
+      "server_id": "…", "server": "web-1", "project_id": null, "project": null, "domain_id": null, "domain": null,
+      "details": { "last_seen": "2026-05-01T09:06:41Z" },
+      "opened_at": "2026-05-01T09:12:00Z", "resolved_at": null
+    },
+    "url": "https://hinoko.example.com"
+  }
+  ```
+
+  `event` is `alert_opened`, `alert_resolved` or `test`. A test has `alert` set to `null`. `url` is the hub's `HINOKO_PUBLIC_URL`, when set.
+- **ntfy**: the topic's URL, e.g. `https://ntfy.sh/my-servers`, or a topic on your own server. A protected topic also needs an access token. A critical alert opens with the highest priority, a warning with a high one.
+- **Discord**: a channel's webhook URL, from **Edit channel › Integrations › Webhooks**. Messages never mention anyone.
+- **Telegram**: the token of a bot created with `@BotFather`, and the ID of the chat it writes to. The ID is a number, negative for a group, or `@name` for a public channel. Add the bot to the group or channel first.
+
+Messages are in English. A failed delivery is tried again after 30 seconds, then after 2, 10 and 30 minutes, 5 attempts in all. A `4xx` answer other than `408` and `429` refuses the message and ends the attempts.
+
+A channel gets an alert's resolution only after its opening. When an alert resolves before its opening is delivered, the channel gets neither.
+
+A channel's URL and token can't be read back once saved. To change them, remove the channel and add it again. The hub stores them encrypted with its [secret key](#back-up-and-restore).
 
 ## Terminal
 
@@ -332,7 +384,7 @@ Run the agent as in [Add a server](#add-a-server), with `HINOKO_HUB_URL=ws://10.
 docker compose run --rm -T hub vpn peer add laptop > laptop.conf
 ```
 
-Copy it to the laptop (`scp server:hinoko/laptop.conf .`), delete it from the server, then in the WireGuard app (Windows, macOS) choose *Import tunnel(s) from file* and *Activate*; on Linux, `wg-quick up ./laptop.conf`. Open `http://10.73.0.1:8080`. To open [protected domains](vpn.md#protected-domains-in-the-tunnel) in VPN-only mode, the device also trusts the hub's root certificate (`vpn ca`).
+Copy it to the laptop (`scp server:hinoko/laptop.conf .`), delete it from the server, then in the WireGuard app (Windows, macOS) choose *Import tunnel(s) from file* and *Activate*; on Linux, `wg-quick up ./laptop.conf`. Open `http://10.73.0.1:8080`. To open [protected domains](vpn.md#protected-domains-in-the-tunnel) in VPN-only mode, the device also trusts the hub's root certificate (`vpn ca`), made once the [tunnel zones](vpn.md#tunnel-zones) are set.
 
 **A phone.** Show the config as a QR code in the terminal and scan it from the WireGuard app (*+*, *Scan from QR code*):
 
@@ -422,7 +474,7 @@ docker compose exec -T db pg_restore -U hinoko -d hinoko --clean --if-exists < h
 docker compose start hub agent
 ```
 
-The hub encrypts its secrets in the database with its **secret key**. They are the two-factor secrets, the signing keys, the WireGuard key and the certificate authority's keys. The key is the file `/var/lib/hinoko/secret.key` in the `hub` volume, made on first start. When `HINOKO_SECRET_KEY` is set, its value is the key instead, and the one to keep. A key file left in the volume then decrypts nothing. The hub logs a warning when the two differ. A dump cannot be restored without it. With it, a dump gives every secret away. Keep the key apart from the dumps, in a password manager or on another machine. Keep the dumps safe too. They hold the accounts and the hashes of their passwords and tokens.
+The hub encrypts its secrets in the database with its **secret key**. They are the two-factor secrets, the signing keys, the WireGuard key, the certificate authority's keys, and the URLs and tokens of the notification channels. The key is the file `/var/lib/hinoko/secret.key` in the `hub` volume, made on first start. When `HINOKO_SECRET_KEY` is set, its value is the key instead, and the one to keep. A key file left in the volume then decrypts nothing. The hub logs a warning when the two differ. A dump cannot be restored without it. With it, a dump gives every secret away. Keep the key apart from the dumps, in a password manager or on another machine. Keep the dumps safe too. They hold the accounts and the hashes of their passwords and tokens.
 
 Restoring into the same install keeps the key in its volume. To move to a new machine, install as above with the same `POSTGRES_PASSWORD`. Set `HINOKO_SECRET_KEY` in `.env` to the content of the saved key file. Start only `db`, restore the dump, then start everything. Keep the same `HINOKO_VPN_ENDPOINT` (or update it, then rotate the configs) so the VPN peers keep working, and the same `HINOKO_PUBLIC_URL`, the issuer the apps that sign in with hinoko are configured with.
 
@@ -433,11 +485,11 @@ Restoring into the same install keeps the key in its volume. To move to a new ma
 - **The hub stops at start about its secret key**: the database comes from a hub with another key, after a restored dump or a deleted `hub` volume. Set `HINOKO_SECRET_KEY` in `.env` to that hub's key, then run `docker compose up -d`. A lost key cannot be recovered, nor the secrets it encrypted. To start over with new secrets, delete the old ones, then start the hub:
 
   ```sh
-  docker compose exec -T db psql -U hinoko hinoko -c "DELETE FROM secret_key_check; DELETE FROM user_totp; DELETE FROM recovery_codes; DELETE FROM oidc_keys; DELETE FROM tunnel_certificates; DELETE FROM tunnel_ca; DELETE FROM vpn_hub"
+  docker compose exec -T db psql -U hinoko hinoko -c "DELETE FROM secret_key_check; DELETE FROM user_totp; DELETE FROM recovery_codes; DELETE FROM oidc_keys; DELETE FROM tunnel_certificates; DELETE FROM tunnel_ca; DELETE FROM vpn_hub; DELETE FROM notification_channels"
   docker compose up -d
   ```
 
-  Every account then sets up two-factor authentication again. In VPN mode, every peer needs a new config (`token rotate`, or `vpn peer remove` then `add`), and devices trust the new root certificate (`vpn ca`).
+  Every account then sets up two-factor authentication again. Add the notification channels again. In VPN mode, every peer needs a new config (`token rotate`, or `vpn peer remove` then `add`), and devices trust the new root certificate (`vpn ca`).
 - **An agent does not show up**: `docker logs hinoko-agent` on that server. A rejected token means it was revoked or rotated; "cannot reach hub" means a wrong `HINOKO_HUB_URL` or, in VPN mode, a tunnel that is down (`wg show hinoko`).
 - **"The agent isn't allowed to read this folder" or no folders in the file browser**: the agent runs without the host's files. Recreate its container with `-v /:/host -e HINOKO_HOST_ROOT=/host` (see [Add a server](#add-a-server)).
 - **"Docker isn't available" on a server's containers**: the agent cannot reach the Docker socket. Check that Docker runs there and that the agent has the server's root (`-v /:/host -e HINOKO_HOST_ROOT=/host`), or set `HINOKO_DOCKER_SOCKET` to the socket's path inside the agent's container.
@@ -461,4 +513,4 @@ Restoring into the same install keeps the key in its volume. To move to a new ma
   The first `find` gives git's own files back to the owner. The second `find` lists root's entries in the working tree, and `comm` keeps the files and folders git tracks. Untracked files keep their owner, a container's data among them. `find` never follows a symbolic link, so nothing behind a link in the folder changes. It also skips a file with a second hard link. The last `chown` would still follow a folder replaced by a link after `find` listed it. That is why the owner's processes stop first. When git's message then names another path, give it back the same way.
 - **"Wrong setup token" when creating the first account**: copy the token from the hub's latest start with `docker compose logs hub | grep setup_token`. Each restart makes a new one.
 - **The hub machine's agent cannot fetch or clone in VPN mode** (a timeout, or a name that does not resolve): its `docker-compose.vpn.yml` is older than 0.3.0 and keeps it on the internal network alone. Update the file (`git pull`, or fetch it from the release you run), then `docker compose up -d`; `docker compose exec agent git ls-remote https://github.com/pmharquet/hinoko.git HEAD` should print a commit, and `docker network inspect hinoko_agent-egress` should list the agent only.
-- **A protected domain does not open inside the tunnel**: from the device, `nslookup <domain>` must answer `10.73.0.1`; if not, its WireGuard config lacks `DNS = 10.73.0.1` ([VPN mode](vpn.md#how-it-works)). A certificate warning means the device does not trust the [tunnel's root certificate](vpn.md#certificates) yet. `docker compose logs hub` saying the hub needs `NET_BIND_SERVICE` means it runs with an older `docker-compose.vpn.yml`. The project's **Sign-in protection** panel says when the hub cannot reach the server through the tunnel.
+- **A protected domain does not open inside the tunnel**: from the device, `nslookup <domain>` must answer `10.73.0.1`; if not, its WireGuard config lacks `DNS = 10.73.0.1` ([VPN mode](vpn.md#how-it-works)), or the domain is outside the [tunnel zones](vpn.md#tunnel-zones). A certificate warning means the device does not trust the [tunnel's root certificate](vpn.md#certificates) yet. `docker compose logs hub` saying the hub needs `NET_BIND_SERVICE` means it runs with an older `docker-compose.vpn.yml`. The project's **Sign-in protection** panel says when the hub cannot reach the server through the tunnel.

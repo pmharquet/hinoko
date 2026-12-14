@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { isLiveKey, WatchedServers } from '../lib/live'
 import { activityRecorded } from './activity'
+import { alertUpdated } from './alerts'
 import { authKey, HttpError } from './auth'
 import { backupProgressed, removeBackup, upsertBackup, upsertSchedule } from './backups'
 import { containersChanged } from './containers'
@@ -141,6 +142,8 @@ export function useLiveUpdates(enabled: boolean) {
           queryClient.setQueryData<ProxyOverview>(proxyKey(event.proxy.server_id), event.proxy)
         } else if (event.type === 'containers_changed') {
           containersChanged(queryClient, event.server_id)
+        } else if (event.type === 'alert_updated') {
+          alertUpdated(queryClient, event.alert)
         } else if (event.type === 'servers_changed') {
           // Renamed, pending added or cancelled, tunnel up or down: the servers and the pending ones are asked again.
           void queryClient.invalidateQueries({ queryKey: serversKey })

@@ -138,7 +138,11 @@
     "agentConnected": "エージェント v{{version}} 接続中",
     "agentDisconnected": "エージェント v{{version}} 切断",
     "refresh": "5 秒ごとに更新",
-    "serverCount_other": "{{count}} 台のサーバー"
+    "serverCount_other": "{{count}} 台のサーバー",
+    "backups": {
+      "last": "{{ago}}にバックアップ済み",
+      "never": "未バックアップ"
+    }
   },
   "activity": {
     "title": "最近のアクティビティ",
@@ -212,7 +216,10 @@
       "app_token_reused": "アプリのトークンが再利用されました",
       "gate_enabled": "サインインによる保護を有効化",
       "gate_disabled": "サインインによる保護を解除",
-      "gate_open_paths_changed": "公開パスを変更"
+      "gate_open_paths_changed": "公開パスを変更",
+      "alert_opened": "アラート発生",
+      "alert_resolved": "アラート解決",
+      "tunnel_zones_changed": "トンネルゾーンを変更"
     },
     "detail": {
       "target": "{{target}} へ",
@@ -225,9 +232,34 @@
       "noHeaders": "ヘッダーなし",
       "openPaths": "公開：{{paths}}",
       "noOpenPath": "公開パスなし",
+      "noZone": "ゾーンなし",
       "recoveryLeft_other": "残り {{count}} 個",
       "twoFactorRequired": "すべてのアカウントで必須",
       "twoFactorOptional": "必須ではなくなりました"
+    }
+  },
+  "alerts": {
+    "title": "未解決のアラート",
+    "openCount_other": "未解決のアラート {{count}} 件",
+    "kinds": {
+      "server_offline": "$t(activity.kinds.server_offline)",
+      "disk_full": "ディスク容量不足",
+      "domain_down": "$t(activity.kinds.domain_down)",
+      "cert_expiring": "$t(activity.kinds.domain_cert_expiring)",
+      "deployment_failed": "$t(activity.kinds.deployment_failed)",
+      "backup_stale": "バックアップの遅延"
+    },
+    "severity": {
+      "critical": "重大",
+      "warning": "警告",
+      "info": "情報"
+    },
+    "detail": {
+      "lastSeen": "最終接続 {{ago}}",
+      "diskUsed": "{{percent}} 使用",
+      "expires": "{{date}} に期限切れ",
+      "lastBackup": "最終バックアップ {{ago}}",
+      "neverBackedUp": "バックアップなし"
     }
   },
   "projects": {
@@ -343,6 +375,52 @@
       "removeHint": "{{username}} はすべての場所からサインアウトされ、アクセスできなくなります。確認のため、あなたのパスワードを入力してください。",
       "yourPassword": "あなたのパスワード",
       "gone": "このアカウントは既に存在しません。"
+    },
+    "alerts": {
+      "title": "アラート",
+      "hint": "サーバーがいずれかのしきい値を超えると、アラートが発生します。",
+      "offline": "アラートまでのオフライン時間（分）",
+      "disk": "アラートを出すディスク使用率（%）",
+      "range": "{{min}}～{{max}} の整数を入力してください。"
+    },
+    "channels": {
+      "title": "通知チャネル",
+      "hint": "アラートの発生時と解決時に、通知を送る先です。",
+      "empty": "通知チャネルはまだありません。追加すると、hinoko の外でアラートを受け取れます。",
+      "add": "チャネルを追加",
+      "addTitle": "通知チャネルを追加",
+      "name": "名前",
+      "type": "種類",
+      "minSeverity": "送信するアラート",
+      "min": {
+        "info": "すべてのアラート",
+        "warning": "警告と重大",
+        "critical": "重大のみ"
+      },
+      "kind": {
+        "webhook": "Webhook",
+        "ntfy": "ntfy",
+        "discord": "Discord",
+        "telegram": "Telegram"
+      },
+      "url": {
+        "webhook": "URL",
+        "ntfy": "トピックの URL",
+        "discord": "Webhook の URL"
+      },
+      "accessToken": "アクセストークン",
+      "accessTokenNote": "保護されたトピックの場合のみ。",
+      "botToken": "ボットのトークン",
+      "chatId": "チャット ID",
+      "secretNote": "URL とトークンは、保存後に表示できません。",
+      "create": "追加",
+      "test": "テスト",
+      "testing": "送信中…",
+      "testSent": "テストメッセージを送信しました。",
+      "testFailed": "テストメッセージを届けられませんでした。チャネルの URL とトークンを確認してください。",
+      "remove": "hinoko から削除",
+      "removeTitle": "チャネル {{name}} を hinoko から削除しますか？",
+      "removeHint": "このチャネルにはアラートが送られなくなります。元に戻せません。"
     },
     "data": {
       "title": "データ",
@@ -601,6 +679,8 @@
     "confirmation_mismatch": "入力した名前がプロジェクト名と一致しません。",
     "no_public_url": "まずハブの公開アドレス（HINOKO_PUBLIC_URL）を設定してください。",
     "invalid_open_path": "「{{detail}}」は公開パスにできません。/health のような単純なパスを入力してください。",
+    "invalid_tunnel_zone": "「{{detail}}」はトンネルゾーンにできません。example.com のような、所有するドメインを入力してください。",
+    "too_many_tunnel_zones": "トンネルゾーンは最大 20 個です。先にひとつ削除してください。",
     "too_many_open_paths": "公開パスは 20 件までです。",
     "invalid_schedule": "時刻と曜日を選び、保持数を 1〜100 の範囲で指定してください。",
     "restore_running": "このプロジェクトの復元が実行中です。完了するまでお待ちください。",
@@ -608,7 +688,11 @@
     "invalid_redirect_uri": "# や空白を含まない http:// または https:// の完全なアドレスを、リストごとに 10 個まで入力してください。リダイレクト URI は 1 つ以上必要です。",
     "invalid_backchannel_logout_uri": "バックチャネルログアウト URI には、# や空白を含まない http:// または https:// の完全なアドレスを入力してください。",
     "unknown_project": "このプロジェクトは既に存在しません。",
-    "public_app": "公開アプリには置き換えるシークレットがありません。"
+    "public_app": "公開アプリには置き換えるシークレットがありません。",
+    "invalid_channel_name": "$t(errors.invalid_server_name)",
+    "invalid_channel_url": "http:// または https:// で始まる完全な URL を入力してください。ntfy の場合は、末尾をトピックにします。",
+    "invalid_channel_token": "トークンを空白なしでそのまま入力してください。",
+    "invalid_chat_id": "チャットの数値 ID、または公開チャンネルの @名前 を入力してください。"
   },
   "addServer": {
     "title": "サーバーを追加",
@@ -1018,6 +1102,7 @@
     "noPublicUrl": "ドメインを保護するには、<b>HINOKO_PUBLIC_URL</b> にハブの公開アドレスを設定してください。訪問者はそこでサインインします。",
     "tunnelOnly": "ハブは VPN トンネル内でのみ応答し、保護されたドメインも同様です。トンネル内のデバイスは<a>トンネルのルート証明書</a>を信頼すると、それらを開けるようになります。",
     "tunnelClosed": "ハブは VPN トンネル経由でこのサーバーに到達できません。保護されたドメインは、トンネル内を含めすべての人に対して閉じたままです。トンネル内で開くには、サーバーをトンネルに接続してください。",
+    "outsideZones_other": "{{domains}} はどのトンネルゾーンにも含まれません。トンネル内でも閉じたままです。<a>トンネルゾーン</a>を追加してください。",
     "agentOutdated": "このサーバーのエージェントは古く、保護に対応していません。更新されるまで、保護されたドメインは配信されません。",
     "notRouted": "リバースプロキシはまだこれらのドメインを配信していません。配信が始まりしだい保護が適用されます。",
     "openPaths": "公開パス",
@@ -1050,7 +1135,22 @@
     "port": "ポート",
     "protocol": "プロトコル",
     "address": "アドレス",
-    "process": "プロセス"
+    "process": "プロセス",
+    "zones": {
+      "title": "トンネルゾーン",
+      "hint": "トンネルのルート証明書は、これらのゾーン配下のドメインだけを保証します。",
+      "empty": "ゾーンはまだありません。所有するドメインを追加すると、その保護されたドメインをトンネル内で開けます。",
+      "field": "ゾーン",
+      "placeholder": "example.com",
+      "add": "追加",
+      "remove": "{{zone}} を削除",
+      "root": "各デバイスに<a>ルート証明書</a>をインストールしてください。{{date}} に変わります。",
+      "addTitle": "{{zone}} を追加しますか？",
+      "removeTitle": "{{zone}} を削除しますか？",
+      "removeBody": "<b>{{zone}}</b> 配下の保護されたドメインは、トンネル内でも閉じられます。",
+      "removeConfirm": "削除",
+      "newRoot": "トンネルに新しいルート証明書が発行されます。保護されたドメインを再び開くには、各デバイスにインストールしてください。"
+    }
   },
   "containers": {
     "title": "コンテナ",

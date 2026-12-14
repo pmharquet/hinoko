@@ -10,7 +10,11 @@ export const DOCS = {
   addServer: { page: 'production', heading: 'Add a server' },
   /** What the hub checks behind a CDN, and the firewall rule the origin check needs. */
   behindCdn: { page: 'production', heading: 'Behind a CDN' },
+  /** What each kind of notification channel needs, and what a webhook receives. */
+  notificationChannels: { page: 'production', heading: 'Notification channels' },
   production: { page: 'production' },
+  /** The zones the tunnel's root certificate vouches for, and installing it again. */
+  tunnelZones: { page: 'vpn', heading: 'Tunnel zones' },
   vpn: { page: 'vpn' },
 } as const satisfies Record<string, { page: DocsPage; heading?: string }>
 

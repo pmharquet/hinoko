@@ -142,7 +142,11 @@
     "agentDisconnected": "Agent v{{version}} disconnected",
     "refresh": "Refreshes every 5 seconds",
     "serverCount_one": "{{count}} server",
-    "serverCount_other": "{{count}} servers"
+    "serverCount_other": "{{count}} servers",
+    "backups": {
+      "last": "Backed up {{ago}}",
+      "never": "Never backed up"
+    }
   },
   "activity": {
     "title": "Recent activity",
@@ -217,7 +221,10 @@
       "app_token_reused": "App token reused",
       "gate_enabled": "Sign-in protection on",
       "gate_disabled": "Sign-in protection off",
-      "gate_open_paths_changed": "Open paths changed"
+      "gate_open_paths_changed": "Open paths changed",
+      "alert_opened": "Alert opened",
+      "alert_resolved": "Alert resolved",
+      "tunnel_zones_changed": "Tunnel zones changed"
     },
     "detail": {
       "target": "to {{target}}",
@@ -231,10 +238,36 @@
       "noHeaders": "no headers",
       "openPaths": "open: {{paths}}",
       "noOpenPath": "no open path",
+      "noZone": "no zone",
       "recoveryLeft_one": "{{count}} code left",
       "recoveryLeft_other": "{{count}} codes left",
       "twoFactorRequired": "Required for every account",
       "twoFactorOptional": "No longer required"
+    }
+  },
+  "alerts": {
+    "title": "Open alerts",
+    "openCount_one": "{{count}} open alert",
+    "openCount_other": "{{count}} open alerts",
+    "kinds": {
+      "server_offline": "$t(activity.kinds.server_offline)",
+      "disk_full": "Disk almost full",
+      "domain_down": "$t(activity.kinds.domain_down)",
+      "cert_expiring": "$t(activity.kinds.domain_cert_expiring)",
+      "deployment_failed": "$t(activity.kinds.deployment_failed)",
+      "backup_stale": "Backup overdue"
+    },
+    "severity": {
+      "critical": "Critical",
+      "warning": "Warning",
+      "info": "Info"
+    },
+    "detail": {
+      "lastSeen": "last seen {{ago}}",
+      "diskUsed": "{{percent}} used",
+      "expires": "expires {{date}}",
+      "lastBackup": "last backup {{ago}}",
+      "neverBackedUp": "never backed up"
     }
   },
   "projects": {
@@ -351,6 +384,52 @@
       "removeHint": "{{username}} will be signed out everywhere and lose access. Enter your password to confirm.",
       "yourPassword": "Your password",
       "gone": "This account no longer exists."
+    },
+    "alerts": {
+      "title": "Alerts",
+      "hint": "An alert opens when a server crosses one of these thresholds.",
+      "offline": "Minutes offline before an alert",
+      "disk": "Percent of disk used before an alert",
+      "range": "Enter a whole number from {{min}} to {{max}}."
+    },
+    "channels": {
+      "title": "Notification channels",
+      "hint": "Where alerts are sent when they open and when they resolve.",
+      "empty": "No channel yet. Add one to get alerts outside hinoko.",
+      "add": "Add a channel",
+      "addTitle": "Add a notification channel",
+      "name": "Name",
+      "type": "Type",
+      "minSeverity": "Alerts sent",
+      "min": {
+        "info": "All alerts",
+        "warning": "Warning and critical",
+        "critical": "Critical only"
+      },
+      "kind": {
+        "webhook": "Webhook",
+        "ntfy": "ntfy",
+        "discord": "Discord",
+        "telegram": "Telegram"
+      },
+      "url": {
+        "webhook": "URL",
+        "ntfy": "Topic URL",
+        "discord": "Webhook URL"
+      },
+      "accessToken": "Access token",
+      "accessTokenNote": "Only for a protected topic.",
+      "botToken": "Bot token",
+      "chatId": "Chat ID",
+      "secretNote": "The URL and token can’t be read back once saved.",
+      "create": "Add",
+      "test": "Test",
+      "testing": "Sending…",
+      "testSent": "Test message sent.",
+      "testFailed": "The test message wasn’t delivered. Check the channel’s URL and token.",
+      "remove": "Remove",
+      "removeTitle": "Remove the {{name}} channel?",
+      "removeHint": "Alerts are no longer sent to this channel. This can’t be undone."
     },
     "data": {
       "title": "Data",
@@ -611,6 +690,8 @@
     "confirmation_mismatch": "The name typed doesn’t match the project’s.",
     "no_public_url": "Set the hub’s public address (HINOKO_PUBLIC_URL) first.",
     "invalid_open_path": "“{{detail}}” can’t be an open path: enter a plain path such as /health.",
+    "invalid_tunnel_zone": "“{{detail}}” can’t be a tunnel zone. Enter a domain you own, such as example.com.",
+    "too_many_tunnel_zones": "The tunnel takes 20 zones at most. Remove one first.",
     "too_many_open_paths": "Up to 20 open paths.",
     "invalid_schedule": "Choose a time, a day, and between 1 and 100 backups to keep.",
     "restore_running": "A restore of this project is running: wait for it to end.",
@@ -618,7 +699,11 @@
     "invalid_redirect_uri": "Use full http:// or https:// addresses, without # or spaces, 10 at most per list; the app needs at least one redirect URI.",
     "invalid_backchannel_logout_uri": "Use a full http:// or https:// address for the back-channel logout URI, without # or spaces.",
     "unknown_project": "This project doesn’t exist anymore.",
-    "public_app": "A public app has no secret to replace."
+    "public_app": "A public app has no secret to replace.",
+    "invalid_channel_name": "$t(errors.invalid_server_name)",
+    "invalid_channel_url": "Enter a full http:// or https:// URL. For ntfy, end it with the topic.",
+    "invalid_channel_token": "Enter the token as given, without spaces.",
+    "invalid_chat_id": "Enter the chat’s numeric ID, or @name for a public channel."
   },
   "addServer": {
     "title": "Add a server",
@@ -1037,6 +1122,8 @@
     "noPublicUrl": "To protect domains, set the hub’s public address in <b>HINOKO_PUBLIC_URL</b>: that’s where visitors sign in.",
     "tunnelOnly": "The hub only answers inside the VPN tunnel, and so do protected domains: a device of the tunnel opens them once it trusts the <a>tunnel’s root certificate</a>.",
     "tunnelClosed": "The hub can’t reach this server through the VPN tunnel: its protected domains stay closed to everyone, tunnel included. Connect the server to the tunnel to open them there.",
+    "outsideZones_one": "No tunnel zone covers {{domains}}. It stays closed, even inside the tunnel. Add a <a>tunnel zone</a>.",
+    "outsideZones_other": "No tunnel zone covers {{domains}}. They stay closed, even inside the tunnel. Add a <a>tunnel zone</a>.",
     "agentOutdated": "This server’s agent is too old for the protection: protected domains aren’t served until it’s updated.",
     "notRouted": "The reverse proxy doesn’t serve any of these domains yet: the protection applies as soon as it does.",
     "openPaths": "Open paths",
@@ -1069,7 +1156,22 @@
     "port": "Port",
     "protocol": "Protocol",
     "address": "Address",
-    "process": "Process"
+    "process": "Process",
+    "zones": {
+      "title": "Tunnel zones",
+      "hint": "The tunnel’s root certificate vouches only for domains under these zones.",
+      "empty": "No zone yet. Add a domain you own to open its protected domains inside the tunnel.",
+      "field": "Zone",
+      "placeholder": "example.com",
+      "add": "Add",
+      "remove": "Remove {{zone}}",
+      "root": "Install the <a>root certificate</a> on each device. It changes on {{date}}.",
+      "addTitle": "Add {{zone}}?",
+      "removeTitle": "Remove {{zone}}?",
+      "removeBody": "Protected domains under <b>{{zone}}</b> close inside the tunnel too.",
+      "removeConfirm": "Remove",
+      "newRoot": "The tunnel gets a new root certificate. Install it on each device to open protected domains again."
+    }
   },
   "containers": {
     "title": "Containers",
