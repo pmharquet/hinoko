@@ -18,8 +18,10 @@
 //! (counted from the sign-in journal, so it survives restarts). Only someone
 //! with the right password can reach the second step.
 //!
-//! **Account actions** (`/api/me/2fa/*`) are for the signed-in account; the
-//! reset of someone else's two-factor authentication is
+//! **Account actions** (`/api/me/2fa/*`) are for the signed-in account.
+//! Setting it up, turning it off and new recovery codes ask for its password:
+//! a stolen session cannot add its own authenticator, nor remove the owner's.
+//! The reset of someone else's two-factor authentication is
 //! `POST /api/users/{id}/2fa/reset`, and `hinoko-hub user reset-2fa` serves
 //! when nobody can sign in.
 
@@ -38,7 +40,8 @@ use axum::{
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     ActivityKind, CodeInput, PasswordAndCode, Preferences, RecoveryCodes, SecondFactorStep,
-    SignInChallenge, TwoFactorReset, TwoFactorSetup, TwoFactorStatus, UserInfo,
+    SignInChallenge, TwoFactorEnrollment, TwoFactorReset, TwoFactorSetup, TwoFactorStatus,
+    UserInfo,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -736,12 +739,20 @@ async fn status(
     }))
 }
 
-/// `POST /api/me/2fa/setup`: the secret and QR code to scan. Nothing is
-/// protected until a first code confirms it (`enable`).
+/// `POST /api/me/2fa/setup`: the secret and QR code to scan, for the account's
+/// password. Nothing is protected until a first code confirms it (`enable`).
 async fn setup(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
+    Json(input): Json<TwoFactorEnrollment>,
 ) -> Result<Json<TwoFactorSetup>, ApiError> {
+    if is_enabled(&state.db, user.id).await? {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "two-factor authentication is already on",
+        ));
+    }
+    auth::confirm_password(&state, &user, input.password).await?;
     let secret = start_setup(&state.db, user.id).await?.ok_or_else(|| {
         ApiError::new(
             StatusCode::CONFLICT,
@@ -1530,8 +1541,21 @@ mod tests {
         let (status, body) = as_user(&hub, &token, "GET", "/api/me/2fa", None).await;
         assert_eq!((status, &body["enabled"]), (StatusCode::OK, &json!(false)));
 
-        let (status, setup) =
-            as_user(&hub, &token, "POST", "/api/me/2fa/setup", Some(json!({}))).await;
+        // A stolen session alone cannot add its own authenticator.
+        let (status, _) = as_user(&hub, &token, "POST", "/api/me/2fa/setup", Some(json!({}))).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        let wrong = Some(json!({ "password": "wrong horse" }));
+        let (status, body) = as_user(&hub, &token, "POST", "/api/me/2fa/setup", wrong).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(body["error"], "wrong password");
+        let none: Option<Vec<u8>> = sqlx::query_scalar("SELECT secret FROM user_totp")
+            .fetch_optional(&pool)
+            .await
+            .unwrap();
+        assert!(none.is_none(), "no secret made without the password");
+
+        let password = || Some(json!({ "password": PASSWORD }));
+        let (status, setup) = as_user(&hub, &token, "POST", "/api/me/2fa/setup", password()).await;
         assert_eq!(status, StatusCode::OK);
         let secret: Vec<u8> = sqlx::query_scalar("SELECT secret FROM user_totp")
             .fetch_one(&pool)
@@ -1565,7 +1589,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["codes"].as_array().unwrap().len(), 10);
         assert!(is_enabled(&pool, alice).await.unwrap());
-        let (status, _) = as_user(&hub, &token, "POST", "/api/me/2fa/setup", Some(json!({}))).await;
+        let (status, _) = as_user(&hub, &token, "POST", "/api/me/2fa/setup", password()).await;
         assert_eq!(status, StatusCode::CONFLICT);
 
         // Turning it off, or new recovery codes, need the password and a code

@@ -1,19 +1,30 @@
 import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { type TwoFactorBase, useEnableTwoFactor, useTwoFactorSetup } from '../api/twofactor'
+import { type TwoFactorBase, useEnableTwoFactor } from '../api/twofactor'
+import type { TwoFactorSetup } from '../api/types'
 import { CodeBlock } from '../components/CodeBlock'
 import { Field, Outcome } from '../components/FormParts'
 import { BUTTON, FIELD, SECONDARY } from '../lib/styles'
 import { useCodeError } from './useCodeError'
 
 /**
- * Sets up the authenticator app: the QR code and secret, then a first code to
- * turn two-factor authentication on. `onEnabled` gets the recovery codes.
+ * Sets up the authenticator app: the QR code and secret of `setup`, then a
+ * first code to turn two-factor authentication on. `onEnabled` gets the
+ * recovery codes.
  */
-export function SetupPanel({ base, onEnabled, onCancel }: { base: TwoFactorBase; onEnabled: (codes: string[]) => void; onCancel?: () => void }) {
+export function SetupPanel({
+  base,
+  setup,
+  onEnabled,
+  onCancel,
+}: {
+  base: TwoFactorBase
+  setup: TwoFactorSetup
+  onEnabled: (codes: string[]) => void
+  onCancel?: () => void
+}) {
   const { t } = useTranslation()
   const codeError = useCodeError()
-  const { data: setup, error: setupError } = useTwoFactorSetup(base)
   const enable = useEnableTwoFactor(base)
   const [code, setCode] = useState('')
 
@@ -21,8 +32,6 @@ export function SetupPanel({ base, onEnabled, onCancel }: { base: TwoFactorBase;
     e.preventDefault()
     if (code.trim()) enable.mutate({ code: code.trim() }, { onSuccess: (result) => onEnabled(result.codes) })
   }
-
-  if (!setup) return <p className="text-muted">{setupError ? codeError(setupError) : t('common.loading')}</p>
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-3">
