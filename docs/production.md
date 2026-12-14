@@ -430,10 +430,10 @@ To move to a new machine: install as above with the same `POSTGRES_PASSWORD`, st
   ```sh
   owner=$(stat -c %u:%g .git)
   sudo chown -R --from=root "$owner" .git
-  git ls-tree -r -d --name-only -z HEAD | sudo xargs -0 -r chown --from=root "$owner"
+  git ls-tree -r -d --name-only -z HEAD | sudo xargs -0 -r chown -h --from=root "$owner"
   ```
 
-  The first `chown` gives git's own files back to the owner. The second does the same for the folders git tracks, without their content. Only what belongs to root changes, so the data of a container stays as it is. When git's message then names another path, give it back the same way.
+  The first `chown` gives git's own files back to the owner. The second does the same for the folders git tracks, without their content. With `-h`, a symbolic link put in place of a folder changes itself, never the file it points to. Only what belongs to root changes, so the data of a container stays as it is. When git's message then names another path, give it back the same way.
 - **"Wrong setup token" when creating the first account**: copy the token from the hub's latest start with `docker compose logs hub | grep setup_token`. Each restart makes a new one.
 - **The hub machine's agent cannot fetch or clone in VPN mode** (a timeout, or a name that does not resolve): its `docker-compose.vpn.yml` is older than 0.3.0 and keeps it on the internal network alone. Update the file (`git pull`, or fetch it from the release you run), then `docker compose up -d`; `docker compose exec agent git ls-remote https://github.com/pmharquet/hinoko.git HEAD` should print a commit, and `docker network inspect hinoko_agent-egress` should list the agent only.
 - **A protected domain does not open inside the tunnel**: from the device, `nslookup <domain>` must answer `10.73.0.1`; if not, its WireGuard config lacks `DNS = 10.73.0.1` ([VPN mode](vpn.md#how-it-works)). A certificate warning means the device does not trust the [tunnel's root certificate](vpn.md#certificates) yet. `docker compose logs hub` saying the hub needs `NET_BIND_SERVICE` means it runs with an older `docker-compose.vpn.yml`. The project's **Sign-in protection** panel says when the hub cannot reach the server through the tunnel.
