@@ -42,6 +42,7 @@ The agent maintains this list itself; it does not wait to be asked.
 
 - Refuse unauthorized or out-of-tunnel access silently: no message, product name, version or hint that a VPN or a hinoko hub is there (e.g. close the connection instead of answering `403` with an explanation). Why: a security layer must not advertise what it protects. (#31)
 - Expose a project domain protected by the hinoko sign-in exactly like the hub: in tunnel-only mode (`HINOKO_VPN_ONLY=true`) close it to visitors outside the tunnel without any answer; otherwise it may show the hinoko sign-in. Why: user decision on the project sign-in gate. (#86)
+- Store every secret the hub keeps in Postgres (private keys, TOTP secrets, credentials of other services) encrypted with `secrets::seal` or `seal_text` of the hub crate, never in clear; hash it instead when the hub only has to check it. Why: a database dump or backup must not give the hub's secrets away. (#148)
 - Escape every `{` and `}` of user text placed in a field of the Caddy config that expands placeholders (header values, paths, matchers), or refuse the text. Why: Caddy's replacer expands `{env.*}` and `{file.*}`, so an unescaped value could expose the proxy's environment or files in a response. (#112)
 - Publish the hub's port on loopback by default (`127.0.0.1:8080` in the compose files, `.env.example` and the docs); publishing it on every interface is the operator's explicit choice. Why: Docker's published ports bypass ufw, and a new hub could be claimed by whoever reached it first. (#144)
 
