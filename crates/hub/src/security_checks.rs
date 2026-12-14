@@ -406,7 +406,7 @@ mod tests {
     #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn counts_the_accounts_without_two_factor(db: PgPool) {
         for name in ["ana", "bob"] {
-            sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, $2, 'x')")
+            sqlx::query("INSERT INTO users (id, username, password_hash, role) VALUES ($1, $2, 'x', 'admin')")
                 .bind(Uuid::new_v4())
                 .bind(name)
                 .execute(&db)
