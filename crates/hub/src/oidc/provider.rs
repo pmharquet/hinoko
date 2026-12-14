@@ -447,12 +447,23 @@ fn sign_in_first(headers: &HeaderMap, path: &str) -> Response {
     let script = serde_json::to_string(path)
         .unwrap_or_default()
         .replace('<', "\\u003c");
+    let inline = format!("location.replace({script})");
     let page = format!(
         "<!doctype html><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"no-referrer\">\
-         <title></title><script>location.replace({script})</script>\
+         <title></title><script>{inline}</script>\
          <noscript><meta http-equiv=\"refresh\" content=\"0;url={target}\"></noscript>"
     );
-    no_store(([(header::CONTENT_TYPE, "text/html; charset=utf-8")], page).into_response())
+    let csp = crate::headers::csp_for_inline_script(&inline);
+    no_store(
+        (
+            [
+                (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+                (header::CONTENT_SECURITY_POLICY, csp.as_str()),
+            ],
+            page,
+        )
+            .into_response(),
+    )
 }
 
 // -------------------------------------------------------------------- token

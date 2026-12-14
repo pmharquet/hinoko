@@ -70,6 +70,8 @@ docker compose logs hub | grep setup_token
 
 The token works once, and only while no account exists. Each restart of the hub makes a new one.
 
+The hub adds security headers to every response. The `Content-Security-Policy` only allows its own scripts and keeps the hub out of frames with `frame-ancestors 'none'`. `X-Frame-Options: DENY` does the same for old browsers. `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer` are sent too. A page of an app on a sibling subdomain cannot embed the hub. `Strict-Transport-Security` is sent for one year, without subdomains, when `HINOKO_PUBLIC_URL` starts with `https://`. A hub reached over plain HTTP never pins a browser to HTTPS.
+
 Once hinoko runs, its own [reverse proxy](#reverse-proxy) can take over from this Caddy: see [The hub behind its own proxy](#the-hub-behind-its-own-proxy).
 
 ## Firewall
