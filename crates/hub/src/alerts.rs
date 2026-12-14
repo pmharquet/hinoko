@@ -258,10 +258,17 @@ fn domains_erroring(
             above.then(|| Condition {
                 opens: requests >= ERROR_MIN_REQUESTS,
                 ..Condition::of_domain(AlertKind::DomainErrors, d, projects.get(&d.project_id))
-                    .detail("percent", errors.saturating_mul(100) / requests)
+                    .detail("percent", percent_up(errors, requests))
             })
         })
         .collect()
+}
+
+/// `part` of `total` in percent, to a tenth rounded up: a share above a
+/// threshold never reads as the threshold itself.
+fn percent_up(part: u64, total: u64) -> String {
+    let tenths = part.saturating_mul(1000).div_ceil(total.max(1));
+    format!("{}.{}", tenths / 10, tenths % 10)
 }
 
 /// Projects whose last deployment failed.
@@ -930,11 +937,20 @@ mod tests {
         assert_eq!(found[0].kind, AlertKind::DomainErrors);
         assert_eq!(found[0].subject_id, domains[0].id);
         assert!(found[0].opens);
-        assert_eq!(found[0].details["percent"], "10");
+        assert_eq!(found[0].details["percent"], "10.0");
         assert_eq!(found[0].project.as_ref().unwrap().1, "shop");
         assert_eq!(found[1].subject_id, domains[2].id);
         assert!(!found[1].opens);
-        assert_eq!(found[1].details["percent"], "50");
+        assert_eq!(found[1].details["percent"], "50.0");
+    }
+
+    #[test]
+    fn rounds_a_share_of_errors_up_to_a_tenth() {
+        // 5.4 % reads above a 5 % threshold, and so does 5.01 %.
+        assert_eq!(percent_up(54, 1000), "5.4");
+        assert_eq!(percent_up(501, 10_000), "5.1");
+        assert_eq!(percent_up(1, 3), "33.4");
+        assert_eq!(percent_up(20, 20), "100.0");
     }
 
     fn condition(kind: AlertKind, subject_id: Uuid) -> Condition {

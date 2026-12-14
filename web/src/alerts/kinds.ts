@@ -58,7 +58,7 @@ export const ALERT_KINDS: Record<AlertKind, KindView> = {
   },
   domain_errors: {
     icon: ServerCrash,
-    detail: (a, t, format) => (a.details.percent ? t('alerts.detail.serverErrors', { percent: format.percent(Number(a.details.percent)) }) : undefined),
+    detail: (a, t, format) => (a.details.percent ? t('alerts.detail.serverErrors', { percent: format.percent(Number(a.details.percent), 1) }) : undefined),
   },
 }
 
