@@ -435,21 +435,7 @@ impl<'a> Repo<'a> {
         let mut refs = HeadRefs::default();
         let mut tags = Vec::new();
         if let Some(oid) = &status.oid {
-            let mut cmd = self.git.command(Some(self.dir));
-            cmd.args([
-                "log",
-                "--no-walk=unsorted",
-                "--no-color",
-                "--decorate-refs=refs/tags",
-                LOG_DECORATED,
-                "HEAD",
-            ]);
-            if release.is_some() {
-                // One more line for each other commit a tag points at.
-                cmd.arg("--tags");
-            }
-            cmd.arg("--");
-            if let Ok(out) = run(cmd, COMMAND_TIMEOUT).await {
+            if let Some(out) = self.decorated_log(release.is_some()).await {
                 for (commit, names) in out.lines().filter_map(parse_decorated) {
                     if commit.sha == *oid {
                         refs.tag = names
@@ -493,6 +479,43 @@ impl<'a> Repo<'a> {
                 .and_then(|out| out.parse().ok());
         }
         refs
+    }
+
+    /// The commit checked out and the tags on it, in [`LOG_DECORATED`]; with
+    /// `all_tags`, one more line for each other commit a tag points at.
+    async fn decorated_log(&self, all_tags: bool) -> Option<String> {
+        let done = output(self.log(all_tags, true), COMMAND_TIMEOUT)
+            .await
+            .ok()?;
+        if lacks_decorate_refs(&done.stderr) {
+            // git 2.15: every ref decorates the commits, and only tags are kept.
+            return run(self.log(all_tags, false), COMMAND_TIMEOUT).await.ok();
+        }
+        checked(done).ok()
+    }
+
+    /// The `git log` of [`Repo::decorated_log`]. `only_tags` leaves branches
+    /// out of the decorations, whatever `log.excludeDecoration` says; it needs
+    /// git 2.16 or later.
+    fn log(&self, all_tags: bool, only_tags: bool) -> Command {
+        let mut cmd = self.git.command(Some(self.dir));
+        // `--decorate=short`: `v1.0` rather than `refs/tags/v1.0`, even
+        // with `log.decorate = full` in the repository or the owner's config.
+        cmd.args([
+            "log",
+            "--no-walk=unsorted",
+            "--no-color",
+            "--decorate=short",
+        ]);
+        if only_tags {
+            cmd.arg("--decorate-refs=refs/tags");
+        }
+        cmd.args([LOG_DECORATED, "HEAD"]);
+        if all_tags {
+            cmd.arg("--tags");
+        }
+        cmd.arg("--");
+        cmd
     }
 
     /// The address of `origin`, without credentials.
@@ -830,6 +853,13 @@ pub async fn clone(fs: &HostFs, url: &str, target: &Path) -> Result<RepoInfo, Fa
         })
 }
 
+/// Whether `git log` failed for want of `--decorate-refs`, from its stderr:
+/// git 2.15 does not know it ("unrecognized argument: --decorate-refs=…").
+/// Older git knows no `--no-optional-locks`, which every command passes.
+fn lacks_decorate_refs(stderr: &[u8]) -> bool {
+    String::from_utf8_lossy(stderr).contains("unrecognized argument: --decorate-refs")
+}
+
 /// A line of [`LOG_DECORATED`]: the commit, and the tags pointing at it.
 fn parse_decorated(line: &str) -> Option<(CommitInfo, Vec<&str>)> {
     let (commit, refs) = line.rsplit_once(SEP)?;
@@ -1007,6 +1037,73 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&fetch_head).unwrap(), "kept\n");
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn reads_tags_whatever_the_owner_s_log_config() {
+        let work = std::env::temp_dir().join(format!("hinoko-tags-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&work).unwrap();
+        let fs = HostFs::new("/".into());
+        sh(&work, &["init", "--quiet"]);
+        sh(&work, &["commit", "--quiet", "--allow-empty", "-m", "one"]);
+        sh(&work, &["tag", "v1.0.0"]);
+        sh(&work, &["commit", "--quiet", "--allow-empty", "-m", "two"]);
+        sh(&work, &["tag", "v1.1.0"]);
+        sh(&work, &["branch", "other"]);
+        sh(&work, &["checkout", "--quiet", "--detach", "v1.0.0"]);
+        // Full ref names in the decorations, as with this line in the
+        // repository's or the owner's git config.
+        sh(&work, &["config", "log.decorate", "full"]);
+        let release = ProjectTrack::Release {
+            pattern: "v*".into(),
+            stable_only: true,
+        };
+        let read = |work: PathBuf| {
+            let (fs, release) = (fs.clone(), release.clone());
+            async move { inspect(&fs, &work, &release).await.unwrap() }
+        };
+        let repo = read(work.clone()).await;
+        assert_eq!(repo.tag.as_deref(), Some("v1.0.0"));
+        assert_eq!(repo.latest.as_deref(), Some("v1.1.0"));
+
+        // git 2.15 has no `--decorate-refs`: branches decorate the commits
+        // too, and the same tags come out.
+        let tags = |only_tags: bool| {
+            let repo = Repo::open(&fs, &work).unwrap();
+            async move {
+                let out = run(repo.log(true, only_tags), COMMAND_TIMEOUT)
+                    .await
+                    .unwrap();
+                let mut tags: Vec<(String, Vec<String>)> = out
+                    .lines()
+                    .filter_map(parse_decorated)
+                    .map(|(commit, names)| {
+                        (commit.sha, names.into_iter().map(str::to_owned).collect())
+                    })
+                    .collect();
+                tags.sort();
+                tags
+            }
+        };
+        let (only, all) = (tags(true).await, tags(false).await);
+        assert_eq!(only, all);
+        assert_eq!(only.len(), 2, "{only:?}");
+        // What git says when it does not know an option of `log`.
+        let mut old = Repo::open(&fs, &work).unwrap().git.command(Some(&work));
+        old.args(["log", "--decorate-refs-of-a-later-git"]);
+        let done = output(old, COMMAND_TIMEOUT).await.unwrap();
+        assert!(lacks_decorate_refs(&done.stderr));
+        assert!(lacks_decorate_refs(
+            b"fatal: unrecognized argument: --decorate-refs=refs/tags\n"
+        ));
+        assert!(!lacks_decorate_refs(b"fatal: bad object HEAD\n"));
+
+        // Tags left out of `git log` by the owner still count.
+        sh(&work, &["config", "log.excludeDecoration", "refs/tags/"]);
+        let repo = read(work.clone()).await;
+        assert_eq!(repo.tag.as_deref(), Some("v1.0.0"));
+
+        let _ = std::fs::remove_dir_all(&work);
     }
 
     #[test]
