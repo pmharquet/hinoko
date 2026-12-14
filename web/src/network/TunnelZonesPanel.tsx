@@ -130,7 +130,8 @@ function ChangeDialog({ change, zones, onClose, onDone }: { change: Change; zone
             <Trans i18nKey="network.zones.removeBody" values={{ zone: change.zone }} components={strong} />
           </p>
         )}
-        <p>{t('network.zones.newRoot')}</p>
+        {/* Without a zone left, there is no root at all. */}
+        {next.length > 0 && <p>{t('network.zones.newRoot')}</p>}
       </div>
       {set.isError && (
         <p role="alert" className="mt-3 text-panne">
