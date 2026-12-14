@@ -808,7 +808,7 @@ pub fn caddy_config(
                 {
                     "handler": "headers",
                     // Only the gate says who the user is.
-                    "request": { "delete": [GATE_USER_HEADER] },
+                    "request": { "delete": user_header_names() },
                     "response": { "delete": ["Server", "Via"], "deferred": true },
                 },
                 handle,
@@ -965,6 +965,23 @@ pub fn caddy_config(
         "admin": { "listen": admin_listen() },
         "apps": apps,
     })
+}
+
+/// The user header and its underscore spellings: many app servers (WSGI,
+/// Rack) fold `X_Hinoko_User` into the same variable as `X-Hinoko-User`, and
+/// Caddy passes underscore names through. Go's canonical form covers case.
+fn user_header_names() -> Vec<String> {
+    let parts: Vec<&str> = GATE_USER_HEADER.split('-').collect();
+    let mut names = vec![GATE_USER_HEADER.to_string()];
+    for mask in (0..1u32 << (parts.len() - 1)).rev().filter(|m| *m != 0) {
+        let mut name = String::from(parts[0]);
+        for (i, part) in parts[1..].iter().enumerate() {
+            name.push(if mask >> i & 1 == 1 { '_' } else { '-' });
+            name.push_str(part);
+        }
+        names.push(name);
+    }
+    names
 }
 
 /// Closed to everyone: see `RouteGate::closed`.
@@ -1128,7 +1145,7 @@ fn gated(gate: &RouteGate, app: Value) -> Value {
                     "match": { "status_code": [2] },
                     "routes": [
                         { "handle": [{ "handler": "vars" }] },
-                        { "handle": [{ "handler": "headers", "request": { "delete": [GATE_USER_HEADER] } }] },
+                        { "handle": [{ "handler": "headers", "request": { "delete": user_header_names() } }] },
                         {
                             "match": [{ "not": [{ "vars": { user.clone(): [""] } }] }],
                             "handle": [{
@@ -1498,6 +1515,21 @@ mod tests {
     }
 
     #[test]
+    fn deletes_the_underscore_spellings_of_the_user_header() {
+        let mut names = user_header_names();
+        names.sort();
+        assert_eq!(
+            names,
+            [
+                "X-Hinoko-User",
+                "X-Hinoko_User",
+                "X_Hinoko-User",
+                "X_Hinoko_User"
+            ]
+        );
+    }
+
+    #[test]
     fn says_nothing_of_itself() {
         let config = sample();
         let https = &config["apps"]["http"]["servers"]["https"];
@@ -1511,7 +1543,7 @@ mod tests {
                 route["handle"][0],
                 json!({
                     "handler": "headers",
-                    "request": { "delete": ["X-Hinoko-User"] },
+                    "request": { "delete": ["X-Hinoko-User", "X_Hinoko_User", "X-Hinoko_User", "X_Hinoko-User"] },
                     "response": { "delete": ["Server", "Via"], "deferred": true },
                 })
             );
@@ -1671,6 +1703,11 @@ mod tests {
             check["handle_response"][0]["match"],
             json!({ "status_code": [2] })
         );
+        // The gate's answer starts from no user, whatever the visitor sent.
+        assert_eq!(
+            check["handle_response"][0]["routes"][1]["handle"][0]["request"]["delete"],
+            json!(user_header_names())
+        );
         assert_eq!(
             check["handle_response"][0]["routes"][2]["handle"][0]["request"]["set"],
             json!({ "X-Hinoko-User": ["{http.reverse_proxy.header.X-Hinoko-User}"] })
@@ -1686,7 +1723,12 @@ mod tests {
         for route in &routes.as_array().unwrap()[..2] {
             assert_eq!(
                 route["handle"][0]["request"]["delete"],
-                json!(["X-Hinoko-User"])
+                json!([
+                    "X-Hinoko-User",
+                    "X_Hinoko_User",
+                    "X-Hinoko_User",
+                    "X_Hinoko-User"
+                ])
             );
         }
         assert_eq!(routes[1]["handle"][1]["handler"], "reverse_proxy");
