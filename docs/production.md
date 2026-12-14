@@ -217,6 +217,7 @@ With VPN mode, the hub runs a WireGuard interface. Servers and your own devices 
    ```
 
 5. Open the UDP port. See [Firewall](#firewall).
+6. Connect your laptop through the tunnel, then create the administrator account. See [A laptop](#a-laptop).
 
 This machine's agent reaches the hub over an internal Docker network, not the tunnel. It reaches the internet over a second one, `agent-egress`, for projects, the terminal and deployment commands.
 
@@ -226,7 +227,7 @@ In VPN-only mode, put no reverse proxy in front of the hub. Its connections do n
 
 Each config is printed once and holds the peer's private key, which the hub does not keep. Move it to its device, import it, then delete the copy.
 
-**A server**
+#### A server
 
 1. Get its config. **Add a server** in the UI shows it with the token. From a shell, `token create` prints the token and, below it, the server's config:
 
@@ -246,7 +247,7 @@ Each config is printed once and holds the peer's private key, which the hub does
 
 4. Run the agent as in [Add a server](#add-a-server), with `HINOKO_HUB_URL=ws://10.73.0.1:8080/api/agent`. That is the hub's tunnel address. WireGuard already encrypts the traffic.
 
-**A laptop**
+#### A laptop
 
 1. Write its config to a file. The command writes only the config to its output. `-T` keeps the explanations out of it.
 
@@ -262,10 +263,17 @@ Each config is printed once and holds the peer's private key, which the hub does
 
 3. Import it. In the WireGuard app for Windows or macOS, choose **Import tunnel(s) from file**, then **Activate**. On Linux, run `wg-quick up ./laptop.conf`.
 4. Open `http://10.73.0.1:8080`.
+5. On a new hub, create the administrator account with the setup token. Read it on the hub's machine:
+
+   ```sh
+   docker compose logs hub | grep setup_token
+   ```
+
+   The setup token works once, and only while no account exists. Each restart of the hub makes a new one.
 
 To open [protected domains](vpn.md#protected-domains-in-the-tunnel) in VPN-only mode, the device also trusts the hub's root certificate. The hub makes it once the [tunnel zones](vpn.md#tunnel-zones) are set.
 
-**A phone**
+#### A phone
 
 1. Show the config as a QR code in the terminal. `qrencode` comes from the package of the same name.
 
