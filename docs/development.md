@@ -29,8 +29,8 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace          # also regenerates web/src/api/types
 npm --prefix web run lint
-npm --prefix web run check:locales   # same keys, plural forms and placeholders in every locale
-npm --prefix web test                # the links to the docs
+npm --prefix web run check:locales   # same keys, plural forms and placeholders in every locale, no repeated sentence; warns about long messages
+npm --prefix web test                # the locale checks and the links to the docs
 npm --prefix web run build
 ```
 
