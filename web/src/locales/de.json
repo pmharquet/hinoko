@@ -765,6 +765,27 @@
     "noOomKills": "In den letzten 7 Tagen wurde kein Prozess wegen Speichermangel beendet.",
     "unknownProcess": "Unbekannter Prozess"
   },
+  "usage": {
+    "title": "Nutzung nach Projekt",
+    "hint": "Was die Container jedes Projekts nutzen. System ist, was der Server außerhalb seiner Container nutzt.",
+    "projectHint": "Was jeder Container dieses Projekts nutzt.",
+    "other": "Andere Container",
+    "system": "System",
+    "free": "Frei",
+    "group": "Projekt",
+    "diskIo": "Festplatten-E/A",
+    "memoryNow": "Arbeitsspeicher nach Projekt",
+    "diskNow": "Festplatte nach Projekt",
+    "empty": "Noch keine Nutzung gemessen. Ein aktueller Agent sendet sie jede Minute.",
+    "noCurrent": "Keine aktuelle Messung. Prüfe, ob der Server online und sein Agent aktuell ist.",
+    "noDisk": "Noch nicht gemessen. Der Agent misst es jede Stunde.",
+    "noContainers": "In diesem Zeitraum lief kein Container dieses Projekts.",
+    "ioDetail": "{{read}} gelesen · {{write}} geschrieben",
+    "diskDetail": "Ordner {{folder}} · Images {{images}} · Volumes {{volumes}}",
+    "notMeasured": "nicht gemessen",
+    "sharedNetwork_one": "{{containers}} hat kein eigenes Netzwerk. Sein Datenverkehr wird nicht gesondert gezählt.",
+    "sharedNetwork_other": "{{containers}} haben kein eigenes Netzwerk. Ihr Datenverkehr wird nicht gesondert gezählt."
+  },
   "addProject": {
     "title": "Projekt hinzufügen",
     "mode": "Art des Hinzufügens",

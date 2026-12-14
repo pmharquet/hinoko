@@ -765,6 +765,27 @@
     "noOomKills": "No out-of-memory kill in the last 7 days.",
     "unknownProcess": "Unknown process"
   },
+  "usage": {
+    "title": "Usage by project",
+    "hint": "What each project’s containers use. System is what the server uses beyond its containers.",
+    "projectHint": "What each container of this project uses.",
+    "other": "Other containers",
+    "system": "System",
+    "free": "Free",
+    "group": "Project",
+    "diskIo": "Disk I/O",
+    "memoryNow": "Memory by project",
+    "diskNow": "Disk by project",
+    "empty": "No usage measured yet. An up-to-date agent sends it every minute.",
+    "noCurrent": "No recent measure. Check that the server is online and its agent up to date.",
+    "noDisk": "Not measured yet. The agent measures it every hour.",
+    "noContainers": "None of this project’s containers ran in this period.",
+    "ioDetail": "{{read}} read · {{write}} written",
+    "diskDetail": "Folder {{folder}} · images {{images}} · volumes {{volumes}}",
+    "notMeasured": "not measured",
+    "sharedNetwork_one": "{{containers}} has no network of its own. Its traffic isn’t counted separately.",
+    "sharedNetwork_other": "{{containers}} have no network of their own. Their traffic isn’t counted separately."
+  },
   "addProject": {
     "title": "Add a project",
     "mode": "How to add it",

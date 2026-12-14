@@ -131,6 +131,26 @@ The agent sends the inodes and Docker's figures when it connects, then every hou
 
 **Out-of-memory kills** lists the processes the kernel killed for lack of memory in the last 7 days. The agent follows the kernel's kill counter. It names the process and its container from the kernel log, which it reads with `journalctl -k` on the host: this needs `-v /:/host` and systemd's journal. Otherwise a kill in a container is named after the container, from Docker's events, and any other kill shows as an unknown process.
 
+### Usage by project
+
+A server's page shows what each project uses:
+
+- stacked charts of CPU and memory by project over 1 hour, 24 hours or 7 days, to read each project's share and its peaks;
+- the memory and the disk split between the projects, with the free space;
+- a table of each project's CPU, memory, network, disk I/O and disk, sorted by any column.
+
+A project's page charts the CPU, memory and network of each of its containers.
+
+A container belongs to the project whose folder Compose started it from (its `com.docker.compose.project.working_dir` label). The built-in hinoko project also owns the containers of hinoko's own Compose project. **Other containers** are those of no project. **System** is what the server uses beyond its containers, such as its kernel and services. CPU counts in shares of the whole server, so the groups add up to the server's chart.
+
+Every minute, the agent lists the running containers and reads each one's figures from Docker, one quick `one-shot` call per container: 31 calls a minute for 30 containers. A container without a network of its own has no traffic of its own, and the table marks it. On the host's network (`network_mode: host`), its traffic counts in the system's. On another container's (`network_mode: service:…` or `container:…`, such as behind a VPN sidecar), it counts in that container's. With `network_mode: none`, it has none. Traffic between two containers on the same Docker network counts for both of them. That traffic never reaches the server's network interfaces. The projects' traffic can then exceed the server's. The system's network then reads 0.
+
+A container's memory includes the file cache it uses often, like `docker stats`. The server's used memory leaves out the cache it can free. Containers with a large cache, such as databases, can then add up to more than the server's memory. The system's memory then reads 0.
+
+Every hour, with the disk report, the agent measures each project's folder, like `du -sx`, for 30 seconds at most per folder. It splits Docker's images and volumes between the projects whose containers use them, stopped ones included. An image or a volume several projects use is split evenly between them. Unused images and the build cache count in the system. After `docker compose down`, a project's volumes count in **Other containers** until it starts again. It measures the folders one after another.
+
+The hub keeps this history as long as the metrics.
+
 ## Projects
 
 A project is a folder on one of the servers, usually a git repository. From the **Servers** or **Projects** page, **Add a project** either picks a folder already on the server, in a file browser, or clones a repository URL into a folder of the server. The server's agent then reports the project's branch, last commit, uncommitted changes and stack. A commit, checkout or fetch shows within 15 seconds. A file edited on the server without git shows as an uncommitted change within 5 minutes.
