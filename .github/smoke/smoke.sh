@@ -56,6 +56,9 @@ compose() { docker compose --env-file "$work/env" "$@"; }
 
 step() { printf '\n== %s\n' "$*"; }
 ok() { printf 'ok: %s\n' "$*"; }
+warn() {
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::warning title=Smoke test::$*"; else echo "WARN: $*" >&2; fi
+}
 fail() {
   if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::error title=Smoke test::$*"; else echo "FAIL: $*" >&2; fi
   if [ -s "$work/body" ]; then
@@ -116,6 +119,43 @@ server_online() {
 proxy_running() {
   [ "$(api GET "/api/servers/$server/proxy")" = 200 ] &&
     jq -e '.status.state == "running" and .status.error == null and (.applying | not)' "$work/body"
+}
+
+# Whether the proxy stopped trying: it failed and waits to be asked again.
+proxy_failed() {
+  [ "$(api GET "/api/servers/$server/proxy")" = 200 ] &&
+    jq -e '.status.state == "failed" and (.applying | not)' "$work/body"
+}
+
+# What listens on ports 80 and 443 of the host, with the process when allowed.
+ports() {
+  command -v ss >/dev/null || return 0
+  { sudo -n ss -ltnp 2>/dev/null || ss -ltn; } | grep -E 'State|:(80|443)\b' || true
+}
+
+# Enables the proxy and waits until it runs. When it found ports 80 or 443
+# taken, it asks once more, as a user would: something on the runner held
+# 443 for a moment in one run, and the agent does not retry on its own.
+enable_proxy() {
+  local tries
+  for tries in 1 2; do
+    expect "$(api PUT "/api/servers/$server/proxy" '{"enabled": true}')" 200 "enable the reverse proxy"
+    for _ in $(seq 180); do
+      if proxy_running >/dev/null 2>&1; then
+        ok "the reverse proxy runs"
+        return 0
+      fi
+      if proxy_failed >/dev/null 2>&1; then break; fi
+      sleep 1
+    done
+    if [ "$tries" = 1 ] && jq -e '.status.error.kind == "ports_taken"' "$work/body" >/dev/null 2>&1; then
+      warn "the reverse proxy found ports 80 or 443 taken: $(jq -c .status.error "$work/body")"
+      ports
+      continue
+    fi
+    break
+  done
+  fail "the reverse proxy does not run"
 }
 
 # Whether the gate sends a visitor without a gate session to the hub.
@@ -184,9 +224,7 @@ run() {
   docker rm -f "$app" >/dev/null 2>&1 || true
   docker run -d --name "$app" --network host "$app_image" \
     caddy respond --listen "127.0.0.1:$app_port" --body 'user={http.request.header.X-Hinoko-User}' >/dev/null
-  expect "$(api PUT "/api/servers/$server/proxy" '{"enabled": true}')" 200 "enable the reverse proxy"
-  wait_for 180 "the reverse proxy" proxy_running
-  ok "the reverse proxy runs"
+  enable_proxy
   expect "$(api POST "/api/projects/$project/domains" "$(jq -nc --arg d "$domain" --argjson p "$app_port" '{hostnames: $d, port: $p}')")" 201 "add $domain, to port $app_port"
   expect "$(api PUT "/api/projects/$project/gate" '{"enabled": true, "open_paths": ["/open"]}')" 200 "protect the project with the sign-in"
   wait_for 60 "the sign-in protection of $domain" gated
@@ -238,11 +276,8 @@ logs() {
     echo "== $container"
     docker logs --timestamps --tail 300 "$container" 2>&1 || true
   done
-  # What holds the proxy's ports, when it says they are taken.
-  if command -v ss >/dev/null; then
-    echo "== listening on ports 80 and 443"
-    { sudo -n ss -ltnp 2>/dev/null || ss -ltn; } | grep -E 'State|:(80|443)\b' || true
-  fi
+  echo "== listening on ports 80 and 443"
+  ports
 }
 
 down() {
