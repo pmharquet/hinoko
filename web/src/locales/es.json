@@ -501,6 +501,8 @@
     "refreshHint": "La aplicación renueva su acceso sin devolver el navegador a hinoko, mientras dure la sesión de hinoko.",
     "project": "Proyecto",
     "noProject": "Ninguno",
+    "noProjectHint": "Solo los administradores inician sesión en una aplicación sin proyecto.",
+    "adminsOnly": "Solo administradores",
     "publicBadge": "Pública",
     "enabled": "Activada",
     "disabled": "Desactivada",

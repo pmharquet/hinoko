@@ -491,6 +491,8 @@
     "refreshHint": "在 hinoko 会话有效期间，应用无需将浏览器送回 hinoko 即可续期访问。",
     "project": "项目",
     "noProject": "无",
+    "noProjectHint": "没有项目的应用只有管理员可以登录。",
+    "adminsOnly": "仅限管理员",
     "publicBadge": "公开",
     "enabled": "已启用",
     "disabled": "已停用",

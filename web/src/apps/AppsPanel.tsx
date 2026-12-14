@@ -228,6 +228,7 @@ function AppRow({ app, showProject, onAction }: { app: OidcApp; showProject?: bo
                 {' · '}
               </>
             )}
+            {showProject && !app.project_id && `${t('apps.adminsOnly')} · `}
             {used}
           </p>
         </div>
@@ -361,7 +362,7 @@ function AppDialog({
         <Field label={t('apps.name')}>
           <input className={FIELD} value={name} onChange={(e) => setName(e.target.value)} maxLength={64} autoComplete="off" required />
         </Field>
-        <Field label={t('apps.project')}>
+        <Field label={t('apps.project')} note={!project && <span className="text-[11px] text-muted">{t('apps.noProjectHint')}</span>}>
           <Dropdown
             label={t('apps.project')}
             value={project}

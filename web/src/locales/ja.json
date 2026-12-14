@@ -491,6 +491,8 @@
     "refreshHint": "hinoko のセッションが続く間、ブラウザーを hinoko に戻さずにアプリがアクセスを更新できます。",
     "project": "プロジェクト",
     "noProject": "なし",
+    "noProjectHint": "プロジェクトのないアプリには、管理者だけがサインインできます。",
+    "adminsOnly": "管理者のみ",
     "publicBadge": "公開",
     "enabled": "有効",
     "disabled": "無効",
