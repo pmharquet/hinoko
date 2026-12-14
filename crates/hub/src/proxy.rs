@@ -552,6 +552,9 @@ pub struct Capabilities {
     pub container_tools: bool,
     /// Redirects on routes (`AgentHello::redirects`).
     pub redirects: bool,
+    /// Backup downloads and dumps of the hub's database
+    /// (`AgentHello::backup_files`).
+    pub backup_files: bool,
     /// Traffic counted per route and the access log's top paths
     /// (`AgentHello::traffic`).
     pub traffic: bool,

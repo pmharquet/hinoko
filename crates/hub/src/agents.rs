@@ -289,6 +289,7 @@ async fn wait_hello(
                 security: hello.security,
                 container_tools: hello.container_tools,
                 redirects: hello.redirects,
+                backup_files: hello.backup_files,
                 traffic: hello.traffic,
             };
             Ok((server_id, install_dir, compose_project, can))

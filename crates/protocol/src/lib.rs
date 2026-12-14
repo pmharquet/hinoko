@@ -113,6 +113,11 @@ pub struct AgentHello {
     /// (`ProxyPublication::RedirectUnsupported`).
     #[serde(default)]
     pub redirects: bool,
+    /// The agent sends a backup's file in chunks (`AgentRequest::ReadBackup`)
+    /// and dumps the hub's database (`AgentRequest::DumpHub`): a hub asks
+    /// only an agent that says so.
+    #[serde(default)]
+    pub backup_files: bool,
     /// The agent counts the requests its proxy serves for each route
     /// (`ProxyConfig::traffic`, `AgentMessage::ProxyTraffic`) and reads the
     /// most asked paths of the access log (`AgentRequest::ProxyTop`): a hub
@@ -505,6 +510,25 @@ pub enum AgentRequest {
     },
     /// Deletes `archive`, a backup of this agent.
     DeleteBackup { archive: String },
+    /// Up to `length` bytes of `archive`, a backup of this agent, from
+    /// `offset`; answered with `BackupChunk`. Only for an agent that announces
+    /// `AgentHello::backup_files`, like the next one.
+    ReadBackup {
+        archive: String,
+        offset: u64,
+        length: u32,
+    },
+    /// Dumps the hub's database with `pg_dump` in a custom-format file of the
+    /// agent's backup folder, checked with `pg_restore --list`: run in the
+    /// container of Compose service `service` of the agent's own Compose
+    /// project, as Postgres role `user`, of database `database`. Answered with
+    /// `Dumped`; a failed dump leaves no file.
+    DumpHub {
+        backup: Uuid,
+        service: String,
+        user: String,
+        database: String,
+    },
     /// The server's Docker containers, stopped ones included.
     Containers,
     /// Starts, stops or restarts a container, given by name or id.
@@ -584,6 +608,18 @@ pub enum AgentReply {
     },
     Restored,
     Deleted,
+    /// Bytes of a backup's file read with `ReadBackup`: none past its end.
+    BackupChunk {
+        #[serde(with = "base64_bytes")]
+        data: Vec<u8>,
+        /// The file's whole size, in bytes.
+        size: u64,
+    },
+    /// The hub's database is dumped: `archive` on the server, `size` bytes.
+    Dumped {
+        archive: String,
+        size: u64,
+    },
     Containers {
         containers: Vec<ContainerInfo>,
         /// The agent follows Docker's events and tells every change
@@ -1280,6 +1316,64 @@ pub struct RestoreBackup {
     pub confirm: String,
 }
 
+/// A dump of the hub's database (`pg_dump`, custom format), written by the
+/// hub's own agent on the hub's machine.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct HubBackupSummary {
+    pub id: Uuid,
+    pub status: BackupStatus,
+    pub trigger: BackupTrigger,
+    /// Who started it; none when scheduled or once their account is gone.
+    pub started_by: Option<String>,
+    pub started_at: DateTime<Utc>,
+    pub finished_at: Option<DateTime<Utc>>,
+    /// The server it is kept on, the hub's own; none once removed from hinoko.
+    pub server_id: Option<Uuid>,
+    /// The `.dump` file on the server, once written.
+    pub location: Option<String>,
+    /// Its size, in bytes.
+    #[ts(type = "number | null")]
+    pub size: Option<u64>,
+    pub error: Option<BackupError>,
+    /// The agent's message when it failed: what `pg_dump` or Docker said.
+    pub detail: Option<String>,
+}
+
+/// When the hub's database is backed up on its own, and how many of those
+/// backups are kept. Times are in UTC.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct HubBackupSchedule {
+    pub frequency: BackupFrequency,
+    /// Minutes after midnight, UTC.
+    pub minute: u16,
+    /// With `Weekly`: the day, 0 for Monday to 6 for Sunday, UTC.
+    pub weekday: u8,
+    /// Scheduled backups kept, the newest. Backups started by hand stay until
+    /// deleted.
+    pub keep: u32,
+    /// The next run, while on. A run missed while the hub's agent was offline
+    /// happens once, as soon as it is back.
+    pub next_run: Option<DateTime<Utc>>,
+}
+
+/// Body of `POST /api/backups/{id}/download` and
+/// `POST /api/hub-backups/{id}/download`: the account's password, typed again.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct BackupDownload {
+    pub password: String,
+}
+
+/// Where the browser downloads a backup from: a path of the hub, for the
+/// account that asked, valid once and for a minute.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DownloadLink {
+    pub url: String,
+}
+
 /// Body of `POST /api/projects`: a folder already on the server, a git
 /// repository or not.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -1490,6 +1584,16 @@ pub enum LiveEvent {
     BackupScheduleUpdated {
         schedule: BackupSchedule,
     },
+    /// A backup of the hub's database started or ended.
+    HubBackupUpdated {
+        backup: HubBackupSummary,
+    },
+    HubBackupRemoved {
+        backup_id: Uuid,
+    },
+    HubBackupScheduleUpdated {
+        schedule: HubBackupSchedule,
+    },
     /// A server's reverse proxy was enabled or disabled, its agent said how it
     /// is, or its routes changed.
     ProxyUpdated {
@@ -1541,7 +1645,10 @@ pub enum LiveCommand {
 ///   (comma-separated, absent for anyone), and `max_request_mb` (absent for
 ///   no limit).
 /// - backups: `size` in bytes on success, `trigger` (`manual` or `scheduled`),
-///   `error` on failure.
+///   `error` on failure; the hub's own (`HubBackupSucceeded`,
+///   `HubBackupFailed`) have the hub's server. `BackupDownloaded`:
+///   `backup_at`, when the backup was taken, and `hub` (`true`) for one of
+///   the hub's database, else the project.
 /// - `ProxyFailed`: `error`, the kind of `ProxyError`, and `message`, what
 ///   Docker or Caddy said or who holds the ports, when there is one.
 /// - apps (OpenID Connect clients): `app`, the app's name; `AppAccessRevoked`
@@ -1608,6 +1715,11 @@ pub enum ActivityKind {
     BackupFailed,
     BackupRestored,
     BackupRestoreFailed,
+    /// A backup of the hub's database, ended.
+    HubBackupSucceeded,
+    HubBackupFailed,
+    /// A backup's file, a project's or the hub's, downloaded by a user.
+    BackupDownloaded,
     ProxyEnabled,
     ProxyDisabled,
     ProxyAccessLogEnabled,
@@ -1688,6 +1800,9 @@ impl ActivityKind {
             Self::BackupFailed => "backup_failed",
             Self::BackupRestored => "backup_restored",
             Self::BackupRestoreFailed => "backup_restore_failed",
+            Self::HubBackupSucceeded => "hub_backup_succeeded",
+            Self::HubBackupFailed => "hub_backup_failed",
+            Self::BackupDownloaded => "backup_downloaded",
             Self::ProxyEnabled => "proxy_enabled",
             Self::ProxyDisabled => "proxy_disabled",
             Self::ProxyAccessLogEnabled => "proxy_access_log_enabled",

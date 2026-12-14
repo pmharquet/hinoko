@@ -90,6 +90,12 @@ security: boolean,
  */
 redirects: boolean, 
 /**
+ * The agent sends a backup's file in chunks (`AgentRequest::ReadBackup`)
+ * and dumps the hub's database (`AgentRequest::DumpHub`): a hub asks
+ * only an agent that says so.
+ */
+backup_files: boolean, 
+/**
  * The agent counts the requests its proxy serves for each route
  * (`ProxyConfig::traffic`, `AgentMessage::ProxyTraffic`) and reads the
  * most asked paths of the access log (`AgentRequest::ProxyTop`): a hub

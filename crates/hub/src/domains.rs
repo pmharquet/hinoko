@@ -2490,6 +2490,7 @@ mod tests {
             limits: false,
             security: false,
             redirects: false,
+            backup_files: false,
             traffic: false,
         };
         crate::db::upsert_server(db, "db", &hello).await.unwrap()
