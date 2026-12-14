@@ -693,6 +693,7 @@
     "logUnavailable": "无法读取输出。",
     "waiting": "正在等待输出…",
     "emptyLog": "没有输出。",
+    "truncated": "输出在 {{size}} 处截断，其余部分未保留。",
     "confirmTitle": "部署 {{name}}？",
     "confirmBody": "以下命令将以 root 身份在 <b>{{server}}</b> 的 <code>{{path}}</code> 中执行：",
     "status": {

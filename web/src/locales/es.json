@@ -708,6 +708,7 @@
     "logUnavailable": "No se puede leer la salida.",
     "waiting": "Esperando la salida…",
     "emptyLog": "Sin salida.",
+    "truncated": "Salida cortada en {{size}}: el resto no se conservó.",
     "confirmTitle": "¿Desplegar {{name}}?",
     "confirmBody": "Estos comandos se ejecutarán como root en <b>{{server}}</b>, en <code>{{path}}</code>:",
     "status": {

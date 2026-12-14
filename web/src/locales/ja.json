@@ -693,6 +693,7 @@
     "logUnavailable": "出力を読み込めません。",
     "waiting": "出力を待っています…",
     "emptyLog": "出力はありません。",
+    "truncated": "出力は {{size}} で打ち切られました。それ以降は保持されていません。",
     "confirmTitle": "{{name}} をデプロイしますか？",
     "confirmBody": "次のコマンドが <b>{{server}}</b> 上の <code>{{path}}</code> で root として実行されます：",
     "status": {

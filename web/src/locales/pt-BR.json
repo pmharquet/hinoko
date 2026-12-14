@@ -708,6 +708,7 @@
     "logUnavailable": "Não foi possível ler a saída.",
     "waiting": "Aguardando a saída…",
     "emptyLog": "Sem saída.",
+    "truncated": "Saída cortada em {{size}}: o resto não foi mantido.",
     "confirmTitle": "Implantar {{name}}?",
     "confirmBody": "Estes comandos serão executados como root em <b>{{server}}</b>, em <code>{{path}}</code>:",
     "status": {
