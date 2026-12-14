@@ -148,7 +148,7 @@ async fn change_password(
 ) -> Result<StatusCode, ApiError> {
     auth::validate_password(&change.new_password)?;
     auth::confirm_password(&state, &user, change.current_password).await?;
-    let hash = auth::hash_blocking(change.new_password).await?;
+    let hash = auth::hash_blocking(&state, change.new_password).await?;
 
     let mut tx = state.db.begin().await?;
     sqlx::query("UPDATE users SET password_hash = $1 WHERE id = $2")

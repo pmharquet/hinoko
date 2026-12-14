@@ -8,7 +8,7 @@
 use std::{
     collections::HashMap,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
-    sync::Mutex,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -32,6 +32,7 @@ use hinoko_protocol::{
 use rand::RngCore;
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::{
@@ -56,6 +57,10 @@ pub(crate) const MAX_SIGN_IN_FAILURES: u32 = 10;
 const SIGN_IN_FAILURE_WINDOW: Duration = Duration::from_secs(15 * 60);
 /// Past this many tracked addresses, the expired ones are dropped.
 const MAX_TRACKED_CLIENTS: usize = 10_000;
+/// Argon2 computations running at once, at most (see [`PasswordHashing`]).
+const MAX_HASHING_SLOTS: usize = 4;
+/// How long a password waits for a free slot before a `429`.
+const HASHING_WAIT: Duration = Duration::from_secs(2);
 /// Longest username and user agent kept in the sign-in journal.
 pub(crate) const JOURNAL_USERNAME_LEN: usize = 64;
 pub(crate) const JOURNAL_USER_AGENT_LEN: usize = 200;
@@ -118,18 +123,73 @@ pub fn verify_password(password: &str, hash: &str) -> bool {
     })
 }
 
-/// Argon2 is deliberately slow: keep it off the async workers.
-pub async fn hash_blocking(password: String) -> Result<String, ApiError> {
-    tokio::task::spawn_blocking(move || hash_password(&password))
+/// Caps the Argon2 computations running at once, for every password the hub
+/// hashes or checks. Each one takes about 19 MiB and a core until it ends, so
+/// a burst of sign-ins could otherwise use up the memory of a small server.
+/// A password that finds no free slot in time is refused with a `429`
+/// (`busy`), before any work.
+pub struct PasswordHashing {
+    slots: Arc<Semaphore>,
+    wait: Duration,
+}
+
+impl Default for PasswordHashing {
+    /// One slot per CPU, up to [`MAX_HASHING_SLOTS`].
+    fn default() -> Self {
+        let cpus = std::thread::available_parallelism().map_or(1, usize::from);
+        Self::new(cpus.min(MAX_HASHING_SLOTS), HASHING_WAIT)
+    }
+}
+
+impl PasswordHashing {
+    fn new(slots: usize, wait: Duration) -> Self {
+        Self {
+            slots: Arc::new(Semaphore::new(slots.max(1))),
+            wait,
+        }
+    }
+
+    /// Runs `work` on the blocking pool, off the async workers, once a slot
+    /// is free.
+    async fn run<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<T, ApiError> {
+        let slot = tokio::time::timeout(self.wait, Arc::clone(&self.slots).acquire_owned())
+            .await
+            .map_err(|_| {
+                tracing::warn!("password refused: too many being checked at once");
+                ApiError::code(StatusCode::TOO_MANY_REQUESTS, "busy")
+            })?
+            .map_err(ApiError::internal)?;
+        // The work holds the slot: a request dropped meanwhile frees it only
+        // once Argon2 is done.
+        tokio::task::spawn_blocking(move || {
+            let _slot = slot;
+            work()
+        })
         .await
-        .map_err(ApiError::internal)?
+        .map_err(ApiError::internal)
+    }
+}
+
+pub async fn hash_blocking(state: &AppState, password: String) -> Result<String, ApiError> {
+    state
+        .password_hashing
+        .run(move || hash_password(&password))
+        .await?
         .map_err(ApiError::internal)
 }
 
-pub async fn verify_blocking(password: String, hash: String) -> Result<bool, ApiError> {
-    tokio::task::spawn_blocking(move || verify_password(&password, &hash))
+pub async fn verify_blocking(
+    state: &AppState,
+    password: String,
+    hash: String,
+) -> Result<bool, ApiError> {
+    state
+        .password_hashing
+        .run(move || verify_password(&password, &hash))
         .await
-        .map_err(ApiError::internal)
 }
 
 // ------------------------------------------------------------------- tokens
@@ -553,7 +613,7 @@ pub async fn confirm_password(
         .bind(user.id)
         .fetch_one(&state.db)
         .await?;
-    if verify_blocking(password, hash).await? {
+    if verify_blocking(state, password, hash).await? {
         state.password_throttle.succeeded(user.id);
         Ok(())
     } else {
@@ -716,7 +776,7 @@ async fn setup(
     validate_username(&input.username)?;
     validate_password(&input.password)?;
     let username = input.username.trim().to_owned();
-    let hash = hash_blocking(input.password).await?;
+    let hash = hash_blocking(&state, input.password).await?;
     let id = Uuid::new_v4();
 
     // The advisory lock serialises concurrent setups: only the first one sees an empty table.
@@ -783,7 +843,7 @@ async fn login(
         Some(row) => row.password_hash.clone(),
         None => state.dummy_hash.to_string(),
     };
-    let ok = verify_blocking(creds.password, hash).await?;
+    let ok = verify_blocking(&state, creds.password, hash).await?;
     let success = ok && row.is_some();
     // A second factor still to give: the sign-in is not over, no session yet.
     let second_step = match &row {
@@ -1060,8 +1120,91 @@ mod tests {
         assert!(throttle.clients.lock().unwrap().is_empty());
     }
 
-    /// `POST /api/auth/login` from `client`.
-    async fn login_from(hub: &Router, client: &str, username: &str, password: &str) -> StatusCode {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn caps_the_argon2_computations_at_once() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let hashing = Arc::new(PasswordHashing::new(3, Duration::from_secs(60)));
+        let (running, peak) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let tasks: Vec<_> = (0..12)
+            .map(|_| {
+                let (hashing, running, peak) = (
+                    Arc::clone(&hashing),
+                    Arc::clone(&running),
+                    Arc::clone(&peak),
+                );
+                tokio::spawn(async move {
+                    hashing
+                        .run(move || {
+                            let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+                            peak.fetch_max(now, Ordering::SeqCst);
+                            std::thread::sleep(Duration::from_millis(50));
+                            running.fetch_sub(1, Ordering::SeqCst);
+                        })
+                        .await
+                })
+            })
+            .collect();
+        for task in tasks {
+            assert!(task.await.unwrap().is_ok());
+        }
+        let peak = peak.load(Ordering::SeqCst);
+        assert!((2..=3).contains(&peak), "{peak} at once");
+    }
+
+    #[tokio::test]
+    async fn refuses_a_password_when_no_slot_frees_in_time() {
+        let hashing = Arc::new(PasswordHashing::new(1, Duration::from_millis(50)));
+        let (started_tx, started) = tokio::sync::oneshot::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let first = tokio::spawn({
+            let hashing = Arc::clone(&hashing);
+            async move {
+                hashing
+                    .run(move || {
+                        started_tx.send(()).unwrap();
+                        released.recv().unwrap();
+                    })
+                    .await
+            }
+        });
+        started.await.unwrap();
+        // The request goes away, but its Argon2 still runs and holds the slot.
+        first.abort();
+        assert!(first.await.unwrap_err().is_cancelled());
+        let refused = hashing.run(|| ()).await.unwrap_err().into_response();
+        assert_eq!(
+            answer(refused).await,
+            (StatusCode::TOO_MANY_REQUESTS, "busy".to_owned())
+        );
+        // Once it is done, the slot is free again.
+        release.send(()).unwrap();
+        let hashing = PasswordHashing {
+            wait: Duration::from_secs(60),
+            slots: Arc::clone(&hashing.slots),
+        };
+        assert!(hashing.run(|| ()).await.is_ok());
+    }
+
+    /// The status of an answer and its error code or message.
+    async fn answer(res: Response) -> (StatusCode, String) {
+        let status = res.status();
+        let body = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let error = serde_json::from_slice::<serde_json::Value>(&body)
+            .ok()
+            .and_then(|v| v["error"].as_str().map(str::to_owned))
+            .unwrap_or_default();
+        (status, error)
+    }
+
+    /// `POST /api/auth/login` from `client`: its status and error.
+    async fn sign_in(
+        hub: &Router,
+        client: &str,
+        username: &str,
+        password: &str,
+    ) -> (StatusCode, String) {
         use tower::ServiceExt;
         let body = serde_json::json!({ "username": username, "password": password });
         let mut req = Request::builder()
@@ -1072,7 +1215,12 @@ mod tests {
             .unwrap();
         let addr = SocketAddr::new(client.parse().unwrap(), 50_000);
         req.extensions_mut().insert(ConnectInfo(ClientAddr(addr)));
-        hub.clone().oneshot(req).await.unwrap().status()
+        answer(hub.clone().oneshot(req).await.unwrap()).await
+    }
+
+    /// `POST /api/auth/login` from `client`.
+    async fn login_from(hub: &Router, client: &str, username: &str, password: &str) -> StatusCode {
+        sign_in(hub, client, username, password).await.0
     }
 
     #[sqlx::test]
@@ -1119,6 +1267,42 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
     }
 
+    /// A hub whose Argon2 computations are capped at `slots`, with `alice`.
+    async fn hub_with_slots(pool: &PgPool, slots: usize, wait: Duration) -> (Router, AppState) {
+        let mut state = AppState::new(pool.clone(), false);
+        state.password_hashing = Arc::new(PasswordHashing::new(slots, wait));
+        let hub: Router = Router::new()
+            .nest("/api", crate::api::router(state.clone()))
+            .with_state(state.clone());
+        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, 'alice', $2)")
+            .bind(Uuid::new_v4())
+            .bind(hash_password("correct horse").unwrap())
+            .execute(pool)
+            .await
+            .unwrap();
+        (hub, state)
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn a_busy_hub_refuses_sign_ins_without_counting_them(pool: PgPool) {
+        let (hub, state) = hub_with_slots(&pool, 1, Duration::from_millis(100)).await;
+        let user = "198.51.100.2";
+        let slot = Arc::clone(&state.password_hashing.slots)
+            .acquire_owned()
+            .await
+            .unwrap();
+        for _ in 0..MAX_SIGN_IN_FAILURES + 1 {
+            let refused = sign_in(&hub, user, "alice", "correct horse").await;
+            assert_eq!(refused, (StatusCode::TOO_MANY_REQUESTS, "busy".to_owned()));
+        }
+        assert!(state.sign_in_throttle.clients.lock().unwrap().is_empty());
+        // Once a slot is free, the same address signs in.
+        drop(slot);
+        let status = login_from(&hub, user, "alice", "correct horse").await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
     /// `POST /api/auth/setup` with `body`: its status and error code.
     async fn setup_with(hub: &Router, body: serde_json::Value) -> (StatusCode, String) {
         use tower::ServiceExt;
@@ -1128,16 +1312,7 @@ mod tests {
             .header(header::CONTENT_TYPE, "application/json")
             .body(axum::body::Body::from(body.to_string()))
             .unwrap();
-        let res = hub.clone().oneshot(req).await.unwrap();
-        let status = res.status();
-        let body = axum::body::to_bytes(res.into_body(), usize::MAX)
-            .await
-            .unwrap();
-        let error = serde_json::from_slice::<serde_json::Value>(&body)
-            .ok()
-            .and_then(|v| v["error"].as_str().map(str::to_owned))
-            .unwrap_or_default();
-        (status, error)
+        answer(hub.clone().oneshot(req).await.unwrap()).await
     }
 
     #[test]
