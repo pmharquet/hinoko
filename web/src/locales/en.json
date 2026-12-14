@@ -512,7 +512,11 @@
       "title": "Account",
       "memberSince": "Member since {{date}}.",
       "taken": "This username is already taken.",
-      "invalid": "Enter a username of 1 to 256 characters."
+      "invalid": "Enter a username of 1 to 256 characters.",
+      "email": "Email address",
+      "emailHint": "Optional. Sent to the apps that sign in with hinoko.",
+      "emailTaken": "This email address is already used by another account.",
+      "emailInvalid": "Enter a valid email address."
     },
     "preferences": {
       "title": "Display preferences",

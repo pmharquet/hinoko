@@ -123,9 +123,15 @@ pub struct MetricSample {
 pub enum AgentMessage {
     Hello(AgentHello),
     Metrics(MetricSample),
-    /// State of every watched project, sent after each scan.
+    /// The watched projects whose state changed since the agent last
+    /// reported them, sent after a scan: every one after the agent connects
+    /// or the list changes. An older agent reports every project each time.
     Projects {
         projects: Vec<ProjectReport>,
+        /// Other watched projects the agent checked and found unchanged, told
+        /// now and then rather than after every scan.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        checked: Vec<Uuid>,
     },
     /// The server's addresses and listening ports, sent on connect and when they change.
     Network(NetworkFacts),
@@ -578,7 +584,7 @@ pub enum AgentError {
 }
 
 /// What an agent found at a project's path during its last scan.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectReport {
     pub id: Uuid,
     /// `None` when there is no git repository at the path anymore.
@@ -1809,6 +1815,8 @@ pub struct SetupInput {
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct Profile {
     pub username: String,
+    /// Sent to apps that sign in with hinoko, with the `email` scope.
+    pub email: Option<String>,
     pub preferences: Preferences,
     pub created_at: DateTime<Utc>,
     /// This is the hub's only account: deleting it is refused, since the hub
@@ -1828,6 +1836,14 @@ pub struct ProfileUpdate {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub password: Option<String>,
+    /// `null` removes the address.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[ts(optional)]
+    pub email: Option<Option<String>>,
     /// `null` goes back to the browser's language.
     #[serde(
         default,
@@ -3190,6 +3206,33 @@ mod tests {
         assert_eq!(
             serde_json_like(&request),
             r#"{"kind":"inspect_folder","path":"/srv/site"}"#
+        );
+    }
+
+    #[test]
+    fn checked_projects_are_unknown_to_older_peers() {
+        // An older agent reports every project after each scan, and says
+        // nothing of the others.
+        let old: AgentMessage =
+            serde_json::from_str(r#"{"type":"projects","projects":[]}"#).unwrap();
+        assert!(matches!(old, AgentMessage::Projects { checked, .. } if checked.is_empty()));
+        // Nothing checked: nothing an older hub would not expect.
+        let quiet = AgentMessage::Projects {
+            projects: Vec::new(),
+            checked: Vec::new(),
+        };
+        assert_eq!(
+            serde_json::to_string(&quiet).unwrap(),
+            r#"{"type":"projects","projects":[]}"#
+        );
+        let id = Uuid::from_u128(1);
+        let told = AgentMessage::Projects {
+            projects: Vec::new(),
+            checked: vec![id],
+        };
+        let json = serde_json::to_string(&told).unwrap();
+        assert!(
+            matches!(serde_json::from_str(&json).unwrap(), AgentMessage::Projects { checked, .. } if checked == [id])
         );
     }
 
