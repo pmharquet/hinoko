@@ -5,7 +5,8 @@ import { useAddServer } from '../api/servers'
 import { Dialog } from '../components/Dialog'
 import { useApiError } from '../lib/apiError'
 import { BUTTON, FIELD, SECONDARY } from '../lib/styles'
-import { AgentSetup } from './AgentSetup'
+import { AgentSetup, HttpsFirst } from './AgentSetup'
+import { useCanSetupAgent } from './useCanSetupAgent'
 
 /** Names a new server, then shows how to install its agent with the token issued for it. */
 export function AddServerDialog({ onClose }: { onClose: () => void }) {
@@ -14,6 +15,7 @@ export function AddServerDialog({ onClose }: { onClose: () => void }) {
   const fieldId = useId()
   const [name, setName] = useState('')
   const add = useAddServer()
+  const canSetup = useCanSetupAgent()
 
   if (add.data)
     return (
@@ -37,6 +39,13 @@ export function AddServerDialog({ onClose }: { onClose: () => void }) {
     e.preventDefault()
     if (name.trim()) add.mutate({ name: name.trim() })
   }
+
+  if (!canSetup)
+    return (
+      <Dialog title={t('addServer.title')} onClose={onClose} className="max-w-[460px]">
+        <HttpsFirst />
+      </Dialog>
+    )
 
   return (
     <Dialog title={t('addServer.title')} onClose={onClose} className="max-w-[460px]">

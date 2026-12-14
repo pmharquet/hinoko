@@ -1,0 +1,41 @@
+# cargo-deny's checks of the Rust dependencies
+# (https://embarkstudios.github.io/cargo-deny/), run by
+# .github/workflows/dependencies.yml on every pull request and every week:
+#   cargo deny --all-features check advisories licenses sources
+
+[advisories]
+# A RustSec advisory about a crate of Cargo.lock fails the check: vulnerable or
+# unsound crates anywhere in the tree, unmaintained ones among the workspace's
+# own dependencies. Update the crate; when that is impossible and the advisory
+# does not put hinoko at risk, list it below with the reason.
+unmaintained = "workspace"
+ignore = [
+    { id = "RUSTSEC-2023-0071", reason = "rsa 0.9 (Marvin attack) only comes with openidconnect, a dev-dependency of hinoko-hub's tests: no binary links it, and no fixed 0.9 release exists (hinoko itself uses rsa 0.10)" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained with no release to move to: replacing it is #186" },
+]
+
+[licenses]
+# Permissive licenses, compatible with shipping the crates in hinoko's
+# Apache-2.0 images. A crate under any other license (copyleft such as GPL or
+# LGPL, or none) fails the check: allow its license only once reviewed.
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-1-Clause",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.93
+
+[sources]
+# Crates come from crates.io only: no other registry, no git repository.
+unknown-registry = "deny"
+unknown-git = "deny"

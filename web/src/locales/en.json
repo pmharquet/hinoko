@@ -214,6 +214,7 @@
       "app_secret_rotated": "App secret replaced",
       "app_signed_in": "Signed in to an app",
       "app_access_revoked": "App access revoked",
+      "app_token_reused": "App token reused",
       "gate_enabled": "Sign-in protection on",
       "gate_disabled": "Sign-in protection off",
       "gate_open_paths_changed": "Open paths changed"
@@ -576,6 +577,7 @@
     "git_failed": "git failed: {{detail}}",
     "agent_failed": "The agent couldn’t do it.",
     "timeout": "The server took too long to answer.",
+    "busy": "The hub is busy. Try again in a moment.",
     "generic": "Something went wrong ({{message}}).",
     "name_taken": "Another server already uses this name.",
     "invalid_server_name": "Enter a name of 1 to 64 characters.",
@@ -635,6 +637,7 @@
     "run": "On the server, start the agent with its token:",
     "replace": "On the server, replace the agent’s container with the new token, at the hub’s version:",
     "files": "-v /:/host gives the agent the server’s files, for projects. Leave it out (with HINOKO_HOST_ROOT) if this server should only be monitored.",
+    "httpsFirst": "Agents need this hub over HTTPS. Set up HTTPS, then open hinoko at its https:// address.",
     "waiting": "Waiting for the agent to connect…",
     "connected": "{{name}} is connected",
     "open": "View the server"
@@ -807,6 +810,8 @@
     "newCodes": "New recovery codes",
     "requiredNote": "Your workspace requires two-factor authentication: it can’t be turned off.",
     "setup": {
+      "passwordHint": "Confirm your password to set up two-factor authentication.",
+      "continue": "Continue",
       "scan": "Scan this QR code with an authenticator app (Aegis, 2FAS, Google Authenticator…).",
       "qrAlt": "QR code to scan with your authenticator app",
       "secretHint": "Can’t scan it? Enter this secret in the app instead.",

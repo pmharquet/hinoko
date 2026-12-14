@@ -1,0 +1,13 @@
+# The smoke test's stack (.github/smoke/smoke.sh), added to docker-compose.yml:
+# the images of this checkout, built beforehand, and the reverse proxy's
+# certificates from its own authority, since a CI runner has no public DNS.
+services:
+  hub:
+    image: hinoko-hub:smoke
+    pull_policy: never
+
+  agent:
+    image: hinoko-agent:smoke
+    pull_policy: never
+    environment:
+      HINOKO_PROXY_LOCAL_CA: "true"

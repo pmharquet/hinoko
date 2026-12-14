@@ -260,7 +260,7 @@ async fn authorize(
     let Some(target) = Target::parse(&url) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let user = match auth::token_from_headers(&headers) {
+    let user = match auth::token_from_headers(&headers, state.secure_cookie) {
         Some(token) => auth::user_for_token(&state.db, token).await,
         None => Ok(None),
     };
@@ -884,7 +884,7 @@ mod tests {
     async fn authorize_as(state: &AppState, token: Option<&str>, url: &str) -> Response {
         let mut headers = HeaderMap::new();
         if let Some(token) = token {
-            let cookie = format!("{}={token}", auth::COOKIE_NAME);
+            let cookie = format!("{}={token}", auth::cookie_name(state.secure_cookie));
             headers.insert(header::COOKIE, cookie.parse().unwrap());
         }
         let query = AuthorizeQuery {

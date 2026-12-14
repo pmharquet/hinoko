@@ -214,6 +214,7 @@
       "app_secret_rotated": "Secret d’application remplacé",
       "app_signed_in": "Connexion à une application",
       "app_access_revoked": "Accès d’une application révoqué",
+      "app_token_reused": "Jeton d’application réutilisé",
       "gate_enabled": "Protection par connexion activée",
       "gate_disabled": "Protection par connexion retirée",
       "gate_open_paths_changed": "Chemins ouverts modifiés"
@@ -576,6 +577,7 @@
     "git_failed": "git a échoué\u00a0: {{detail}}",
     "agent_failed": "L’agent n’a pas pu le faire.",
     "timeout": "Le serveur a mis trop de temps à répondre.",
+    "busy": "Le hub est occupé. Réessaie dans un instant.",
     "generic": "Une erreur est survenue ({{message}}).",
     "name_taken": "Ce nom est déjà utilisé par un autre serveur.",
     "invalid_server_name": "Saisis un nom de 1 à 64 caractères.",
@@ -635,6 +637,7 @@
     "run": "Sur le serveur, démarre l’agent avec son jeton :",
     "replace": "Sur le serveur, remplace le conteneur de l’agent avec le nouveau jeton, à la version du hub :",
     "files": "-v /:/host donne à l’agent les fichiers du serveur, pour les projets. Retire-le (avec HINOKO_HOST_ROOT) si ce serveur doit seulement être surveillé.",
+    "httpsFirst": "Les agents ont besoin du hub en HTTPS. Configure HTTPS, puis ouvre hinoko à son adresse https://.",
     "waiting": "En attente de la connexion de l’agent…",
     "connected": "{{name}} est connecté",
     "open": "Voir le serveur"
@@ -807,6 +810,8 @@
     "newCodes": "Nouveaux codes de secours",
     "requiredNote": "Ton espace de travail impose l’authentification à deux facteurs\u00a0: elle ne peut pas être désactivée.",
     "setup": {
+      "passwordHint": "Confirme ton mot de passe pour configurer l’authentification à deux facteurs.",
+      "continue": "Continuer",
       "scan": "Scanne ce QR code avec une application d’authentification (Aegis, 2FAS, Google Authenticator…).",
       "qrAlt": "QR code à scanner avec ton application d’authentification",
       "secretHint": "Impossible de scanner\u00a0? Saisis plutôt ce secret dans l’application.",

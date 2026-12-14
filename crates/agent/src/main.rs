@@ -2,6 +2,7 @@
 //!
 //! Configuration (environment):
 //! - `HINOKO_HUB_URL`: hub agent endpoint, e.g. `wss://hinoko.example.com/api/agent`
+//!   (`ws://` only to a private network or the VPN, unless `HINOKO_ALLOW_INSECURE_HUB=true`)
 //! - `HINOKO_AGENT_TOKEN`: this server's own token, issued by `hinoko-hub token create`
 //! - `HINOKO_SERVER_NAME`: informational only, the hub names the server after its token
 //! - `HINOKO_HOST_ROOT`: where the server's root file system is mounted, `/` by
@@ -14,6 +15,8 @@
 //!   `<HINOKO_HOST_ROOT>/var/run/docker.sock` by default
 //! - `HINOKO_PROXY_IMAGE`: the Caddy image of the reverse proxy hinoko runs on
 //!   the server when enabled, `caddy:2.11.9` by default (see `proxy`)
+//! - `HINOKO_PROXY_LOCAL_CA`: `true` to get that proxy's certificates from its
+//!   own certificate authority instead of Let's Encrypt, for test stacks
 
 mod backups;
 mod collector;
@@ -24,6 +27,7 @@ mod docker;
 mod files;
 mod gate;
 mod git;
+mod hub_addr;
 mod install;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod network;
@@ -121,7 +125,7 @@ async fn main() -> anyhow::Result<()> {
             result = run(&config, &mut collector, &mut backoff) => {
                 match result {
                     Ok(()) => tracing::warn!("hub closed the connection"),
-                    Err(err) => tracing::warn!("connection lost: {err:#}"),
+                    Err(err) => tracing::warn!("hub connection ended: {err:#}"),
                 }
             }
             _ = tokio::signal::ctrl_c() => return Ok(()),
@@ -139,14 +143,26 @@ async fn run(
     collector: &mut Collector,
     backoff: &mut Duration,
 ) -> anyhow::Result<()> {
+    let approved = hub_addr::check(&config.hub_url).await?;
     let mut request = config.hub_url.as_str().into_client_request()?;
     request.headers_mut().insert(
         "Authorization",
         HeaderValue::from_str(&format!("Bearer {}", config.token))?,
     );
-    let (ws, _) = tokio_tungstenite::connect_async(request)
-        .await
-        .context("cannot reach hub")?;
+    let (ws, _) = match approved {
+        // A name that was resolved to approve it: connect to its private addresses only.
+        Some(addrs) => {
+            let stream = tokio::net::TcpStream::connect(&addrs[..])
+                .await
+                .context("cannot reach hub")?;
+            tokio_tungstenite::client_async_tls(request, stream)
+                .await
+                .context("cannot reach hub")?
+        }
+        None => tokio_tungstenite::connect_async(request)
+            .await
+            .context("cannot reach hub")?,
+    };
     *backoff = Duration::from_secs(1);
     let (mut tx, mut rx) = ws.split();
 

@@ -13,7 +13,7 @@ This guide installs hinoko on a Linux server (a VPS for instance), puts it behin
 
 ## Requirements
 
-- A Linux server with Docker Engine and the Compose plugin (`docker compose version`). Nothing is compiled on the server: it pulls the release's images (amd64 and arm64) from GitHub's container registry. To build them from source instead, see [Build from source](#build-from-source).
+- A Linux server with Docker Engine and the Compose plugin (`docker compose version`). Nothing is compiled on the server: it pulls the release's images (amd64 and arm64) from GitHub's container registry. [Verify the images](#verify-the-images) shows how to check their signature. To build them from source instead, see [Build from source](#build-from-source).
 - For public HTTPS: a domain name pointing to the server (e.g. `hinoko.example.com`).
 - For VPN mode: a kernel with WireGuard (5.6 or later, the case of current distributions).
 
@@ -33,11 +33,12 @@ Edit `.env`:
 | Setting | Value in production |
 | --- | --- |
 | `POSTGRES_PASSWORD` | a long random password, e.g. the output of `openssl rand -hex 24`; set it before the first start, the database is created with it |
-| `HINOKO_SECURE_COOKIE` | leave it empty. The session cookie is then only sent over TLS once `HINOKO_PUBLIC_URL` is `https` |
+| `HINOKO_SECURE_COOKIE` | leave it empty. The session cookie is then only sent over TLS once `HINOKO_PUBLIC_URL` is `https`, and named `__Host-hinoko_session`, which no other subdomain can set. Turning it on signs everyone out once |
 | `HINOKO_PORT` | `127.0.0.1:8080`, the default. Only the reverse proxy on this machine reaches the hub |
 | `HINOKO_TRUST_PROXY` | `true` behind the reverse proxy, so failed sign-ins are limited per visitor rather than all counted as the proxy's; leave `false` for VPN only |
 | `HINOKO_PUBLIC_URL` | `https://hinoko.example.com`, the hub's public address. The hub closes requests for any other host without an answer, except loopback, Compose service names such as `hub` and, in VPN mode, its tunnel address. The session cookie becomes `Secure`. Visitors of [protected domains](#protected-domains) sign in there, and the apps that [sign in with hinoko](oidc.md) use it as issuer |
 | `HINOKO_SERVER_NAME` | informational name of this machine's agent |
+| `HINOKO_SECRET_KEY` | leave it empty. The hub makes its secret key in its `hub` volume on first start. [Keep a copy of it](#back-up-and-restore) |
 
 Start the database and the hub, issue the token of this machine's agent, then start everything:
 
@@ -69,6 +70,8 @@ docker compose logs hub | grep setup_token
 
 The token works once, and only while no account exists. Each restart of the hub makes a new one.
 
+The hub adds security headers to every response. The `Content-Security-Policy` only allows its own scripts and keeps the hub out of frames with `frame-ancestors 'none'`. `X-Frame-Options: DENY` does the same for old browsers. `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer` are sent too. A page of an app on a sibling subdomain cannot embed the hub. `Strict-Transport-Security` is sent for one year, without subdomains, when `HINOKO_PUBLIC_URL` starts with `https://`. A hub reached over plain HTTP never pins a browser to HTTPS.
+
 Once hinoko runs, its own [reverse proxy](#reverse-proxy) can take over from this Caddy: see [The hub behind its own proxy](#the-hub-behind-its-own-proxy).
 
 ## Firewall
@@ -93,7 +96,7 @@ The CLI does the same on the hub's machine:
 docker compose run --rm hub token create web-02
 ```
 
-On the server to monitor, Docker is enough, with no clone: run the agent image of the release the hub runs (`vX.Y.Z`, the tag checked out on the hub; the UI fills it in) with the token. Use `wss://` and your domain with public HTTPS:
+On the server to monitor, Docker is enough, with no clone: run the agent image of the release the hub runs (`vX.Y.Z`, the tag checked out on the hub; the UI fills it in) with the token. Use `wss://` and your domain with public HTTPS. An agent refuses a clear-text `ws://` URL to a public address, so the UI gives no command until the hub is served over HTTPS:
 
 ```sh
 docker run -d --name hinoko-agent --restart unless-stopped --pid host \
@@ -283,14 +286,14 @@ The **Terminal** button of a server (on its card and on its page) or the palette
 
 An account can ask for a one-time code (TOTP, the 6 digits of any authenticator app: Aegis, 2FAS, Google Authenticator, a password manager…) after its password. Every hinoko account can open a root shell on every server, so turn it on.
 
-- **Set it up** on the **Profile** page: scan the QR code (or type the secret), enter a first code, and keep the 10 **recovery codes** shown once. Each works once if you lose the app; only their hashes are stored. Turning it off, or getting new recovery codes, asks for your password and a current code.
+- **Set it up** on the **Profile** page: enter your password, scan the QR code (or type the secret), enter a first code, and keep the 10 **recovery codes** shown once. Each works once if you lose the app; only their hashes are stored. Turning it off, or getting new recovery codes, asks for your password and a current code.
 - **Signing in** takes two steps. After a right password the hub creates no session, only a pending sign-in that lasts 5 minutes and is deleted after 5 wrong codes. A code is accepted within one 30-second step either side of the current one, and only once: a code already used (even a few seconds ago) is refused, so wait for the next one. Every way of signing in to the hub goes through this check.
 - **Wrong codes** count in the sign-in limit (per address, like wrong passwords) and in the **sign-in journal** of the Security page, which tells a wrong code from a wrong password. An account whose code was guessed wrong 10 times in 15 minutes refuses codes for a while. Turning it on or off, its reset, new recovery codes and the use of a recovery code are in the activity journal.
 - **Require it** on the **Sign-in** page to make every account use it: an account without it must set it up at its next sign-in before doing anything else (sessions already open stay open). You need it on your own account first, and it can then no longer be turned off.
 - **Lost the app and the recovery codes?** Another account resets it in **Settings → Members** with its own password, or from the machine: `docker compose run --rm hub user reset-2fa <username>` (see [Command line](configuration.md#accounts)).
 - The **Sign-in** page lists which accounts have it on.
 
-The secrets are stored in Postgres like the hub's other secrets: [treat backups as secrets](#back-up-and-restore). Behind a reverse proxy, keep `HINOKO_TRUST_PROXY=true`, or every wrong code counts against the proxy's address.
+The secrets are stored in Postgres, encrypted with the hub's [secret key](#back-up-and-restore). Behind a reverse proxy, keep `HINOKO_TRUST_PROXY=true`, or every wrong code counts against the proxy's address.
 
 ## VPN mode
 
@@ -351,7 +354,7 @@ docker compose up -d
 docker compose logs --tail 20 hub   # "hub listening"
 ```
 
-Migrations run at start. Then update the agents on the other servers by recreating the container with the image of the same release and the same settings:
+Migrations run at start. A hub of 0.3.0 or earlier stored its secrets in clear. Its first start after the update encrypts them with a new key, kept in the new `hub` volume. [Keep a copy of that key](#back-up-and-restore). Then update the agents on the other servers by recreating the container with the image of the same release and the same settings:
 
 ```sh
 docker rm -f hinoko-agent
@@ -359,6 +362,31 @@ docker run -d --name hinoko-agent ... ghcr.io/pmharquet/hinoko-agent:vX.Y.Z   # 
 ```
 
 The hub's own update (the **hinoko** project's deployment, or the commands above) does the same for the hub, the database and the agent of its machine.
+
+**Before updating agents that use `ws://` to a public address.** The UI generated that for a hub opened over `http://<public ip>:8080`. From this release on, such an agent refuses the connection and no longer connects, so the hub loses its terminal and file access to that server. Put the hub behind HTTPS and recreate the agent with a `wss://` `HINOKO_HUB_URL`. Until then, add `-e HINOKO_ALLOW_INSECURE_HUB=true` to its `docker run` before updating it. The token then crosses the network in clear. Agents on a private network, on the VPN or on the hub's own machine are not affected. A tunnel on a public IPv4 range (`HINOKO_VPN_ADDRESS`) needs the opt-in too.
+
+## Verify the images
+
+Check an image before installing or updating it, with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) 3 or later and the [GitHub CLI](https://cli.github.com/):
+
+```sh
+image=ghcr.io/pmharquet/hinoko-hub:vX.Y.Z
+# the release workflow, run on a release tag or by hand on dev
+identity='^https://github\.com/pmharquet/hinoko/\.github/workflows/release\.yml@refs/(tags/v[^/]+|heads/dev)$'
+# signature
+cosign verify "$image" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp "$identity"
+# provenance
+gh attestation verify "oci://$image" --repo pmharquet/hinoko --cert-identity-regex "$identity"
+# SBOMs
+gh attestation verify "oci://$image" --repo pmharquet/hinoko --cert-identity-regex "$identity" \
+  --predicate-type https://spdx.dev/Document/v2.3
+```
+
+Add `--format json` to the last command to print the SBOMs. The same commands check `hinoko-hub-vpn` and `hinoko-agent`. If one fails, the image was not published by hinoko's release workflow. Don't run it.
+
+The release workflow signs every image without a stored key. Sigstore certifies the workflow's GitHub identity and records the signature in its public transparency log. Each image also has a build provenance attestation and one SPDX SBOM per architecture. The registry stores them next to the image. The provenance names the repository, commit and workflow run the image comes from. An SBOM lists the system packages of the image and the crates built into its binaries. It doesn't list the npm packages bundled into the web UI. These artifacts point to the image but are not part of its list of architectures. `docker buildx imagetools inspect ghcr.io/pmharquet/hinoko-hub:vX.Y.Z` shows only `linux/amd64` and `linux/arm64`. Images of 0.3.0 and earlier releases are not signed.
 
 ## Build from source
 
@@ -374,9 +402,13 @@ The first `docker compose up -d` compiles the hub and the agent, which takes sev
 
 ## Back up and restore
 
-This section is about hinoko's own data; projects have their [backups](#backups). Everything the hub knows lives in Postgres: accounts (with their two-factor secrets), tokens, metrics, the apps that sign in with hinoko and the keys that sign their ID tokens and, in VPN mode, the hub's WireGuard private key and the tunnel's certificate authority. Treat backups as secrets.
+This section is about hinoko's own data; projects have their [backups](#backups). Everything the hub knows lives in Postgres: accounts (with their two-factor secrets), tokens, metrics, the apps that sign in with hinoko and the keys that sign their ID tokens and, in VPN mode, the hub's WireGuard private key and the tunnel's certificate authority.
 
 ```sh
+# the hub's secret key, once: it does not change
+# with HINOKO_SECRET_KEY set in .env, keep that value instead
+docker compose cp hub:/var/lib/hinoko/secret.key hinoko-secret.key
+
 # back up (from the hinoko directory; add it to cron for a daily copy)
 docker compose exec -T db pg_dump -U hinoko -Fc hinoko > hinoko-$(date +%F).dump
 
@@ -386,11 +418,22 @@ docker compose exec -T db pg_restore -U hinoko -d hinoko --clean --if-exists < h
 docker compose start hub agent
 ```
 
-To move to a new machine: install as above with the same `POSTGRES_PASSWORD`, start only `db`, restore the dump, then start everything. Keep the same `HINOKO_VPN_ENDPOINT` (or update it, then rotate the configs) so the VPN peers keep working, and the same `HINOKO_PUBLIC_URL`, the issuer the apps that sign in with hinoko are configured with.
+The hub encrypts its secrets in the database with its **secret key**. They are the two-factor secrets, the signing keys, the WireGuard key and the certificate authority's keys. The key is the file `/var/lib/hinoko/secret.key` in the `hub` volume, made on first start. When `HINOKO_SECRET_KEY` is set, its value is the key instead, and the one to keep. A key file left in the volume then decrypts nothing. The hub logs a warning when the two differ. A dump cannot be restored without it. With it, a dump gives every secret away. Keep the key apart from the dumps, in a password manager or on another machine. Keep the dumps safe too. They hold the accounts and the hashes of their passwords and tokens.
+
+Restoring into the same install keeps the key in its volume. To move to a new machine, install as above with the same `POSTGRES_PASSWORD`. Set `HINOKO_SECRET_KEY` in `.env` to the content of the saved key file. Start only `db`, restore the dump, then start everything. Keep the same `HINOKO_VPN_ENDPOINT` (or update it, then rotate the configs) so the VPN peers keep working, and the same `HINOKO_PUBLIC_URL`, the issuer the apps that sign in with hinoko are configured with.
 
 ## Troubleshooting
 
 - **The hub restarts in a loop**: `docker compose logs hub`. "migration … was previously applied but is missing" means the running image is older than the database: pull the release that matches the database (`docker compose pull`, then `docker compose up -d`), or rebuild it if you build from source.
+- **An agent logs "refusing the clear-text connection"**: its `HINOKO_HUB_URL` is a `ws://` address that is not on a private network or the VPN. Use a `wss://` URL (HTTPS on the hub). `HINOKO_ALLOW_INSECURE_HUB=true` accepts the risk.
+- **The hub stops at start about its secret key**: the database comes from a hub with another key, after a restored dump or a deleted `hub` volume. Set `HINOKO_SECRET_KEY` in `.env` to that hub's key, then run `docker compose up -d`. A lost key cannot be recovered, nor the secrets it encrypted. To start over with new secrets, delete the old ones, then start the hub:
+
+  ```sh
+  docker compose exec -T db psql -U hinoko hinoko -c "DELETE FROM secret_key_check; DELETE FROM user_totp; DELETE FROM recovery_codes; DELETE FROM oidc_keys; DELETE FROM tunnel_certificates; DELETE FROM tunnel_ca; DELETE FROM vpn_hub"
+  docker compose up -d
+  ```
+
+  Every account then sets up two-factor authentication again. In VPN mode, every peer needs a new config (`token rotate`, or `vpn peer remove` then `add`), and devices trust the new root certificate (`vpn ca`).
 - **An agent does not show up**: `docker logs hinoko-agent` on that server. A rejected token means it was revoked or rotated; "cannot reach hub" means a wrong `HINOKO_HUB_URL` or, in VPN mode, a tunnel that is down (`wg show hinoko`).
 - **"The agent isn't allowed to read this folder" or no folders in the file browser**: the agent runs without the host's files. Recreate its container with `-v /:/host -e HINOKO_HOST_ROOT=/host` (see [Add a server](#add-a-server)).
 - **"Docker isn't available" on a server's containers**: the agent cannot reach the Docker socket. Check that Docker runs there and that the agent has the server's root (`-v /:/host -e HINOKO_HOST_ROOT=/host`), or set `HINOKO_DOCKER_SOCKET` to the socket's path inside the agent's container.
