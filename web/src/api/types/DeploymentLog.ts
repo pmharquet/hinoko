@@ -4,8 +4,4 @@
  * The output of a deployment: git's then each command's, each command
  * introduced by a `$ command` line.
  */
-export type DeploymentLog = { log: string, 
-/**
- * The output went past `MAX_DEPLOYMENT_LOG`: the rest was not kept.
- */
-truncated: boolean, };
+export type DeploymentLog = { log: string, };
