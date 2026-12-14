@@ -14,6 +14,7 @@ mod domain_check;
 mod domain_headers;
 mod domains;
 mod gate;
+mod headers;
 mod live;
 mod me;
 mod oidc;
@@ -137,7 +138,15 @@ async fn main() -> anyhow::Result<()> {
         .nest("/api", api::router(state.clone()))
         .merge(oidc::router(&state))
         .fallback_service(spa);
+    let https = state
+        .public_url
+        .as_ref()
+        .is_some_and(|u| u.scheme() == "https");
     let app = app
+        .layer(axum::middleware::from_fn_with_state(
+            headers::Headers::new(https),
+            headers::apply,
+        ))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
         .into_make_service_with_connect_info::<auth::ClientAddr>();

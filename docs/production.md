@@ -63,6 +63,8 @@ Caddy sends the visitor's address in `X-Forwarded-For`, which the hub reads with
 
 Then `systemctl reload caddy` and open `https://hinoko.example.com`. On the first visit the UI asks you to create the admin account; this is only possible while no account exists, so do it right away.
 
+The hub adds security headers to every response: a `Content-Security-Policy` that only allows its own scripts and keeps it out of frames (`frame-ancestors 'none'`, with `X-Frame-Options: DENY`), `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. A page of an app on a sibling subdomain cannot embed the hub. `Strict-Transport-Security` (one year, no subdomains) is sent when `HINOKO_PUBLIC_URL` starts with `https://`, so a hub reached over plain HTTP never pins a browser to HTTPS.
+
 Once hinoko runs, its own [reverse proxy](#reverse-proxy) can take over from this Caddy: see [The hub behind its own proxy](#the-hub-behind-its-own-proxy).
 
 ## Firewall

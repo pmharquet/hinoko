@@ -514,6 +514,21 @@ async fn sends_anonymous_browsers_to_the_sign_in_page(pool: PgPool) {
         res.text
     );
     assert!(!res.text.contains("hinoko"));
+    // The inline script is allowed by its hash alone.
+    let csp = res.headers[header::CONTENT_SECURITY_POLICY]
+        .to_str()
+        .unwrap();
+    let script = res
+        .text
+        .split("<script>")
+        .nth(1)
+        .and_then(|rest| rest.split("</script>").next())
+        .unwrap();
+    assert!(
+        csp.contains(&crate::headers::csp_for_inline_script(script)),
+        "{csp}"
+    );
+    assert!(csp.contains("frame-ancestors 'none'"));
 
     let res = send(
         &hub,
