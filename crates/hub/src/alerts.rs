@@ -30,7 +30,7 @@ use crate::{
     api::ApiError,
     db, domains,
     notify::{self, Change},
-    settings,
+    security_checks, settings,
     state::AppState,
 };
 
@@ -356,6 +356,13 @@ async fn evaluate(state: &AppState, inputs: &Inputs) -> Vec<(AlertKind, Option<V
         (
             AlertKind::BackupStale,
             logged(backups_late(&state.db, inputs.now).await, "the backups"),
+        ),
+        (
+            AlertKind::SecurityCheckFailed,
+            logged(
+                security_checks::failed_checks(&state.db).await,
+                "the security checklists",
+            ),
         ),
     ]
 }
@@ -766,6 +773,7 @@ mod tests {
             proxy: None,
             protected: false,
             headers: vec![],
+            limits: Default::default(),
         }
     }
 

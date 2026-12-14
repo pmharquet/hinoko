@@ -12,11 +12,20 @@ export const DOCS = {
   addServer: { page: 'production', heading: 'Add a server' },
   /** What the hub checks behind a CDN, and the firewall rule the origin check needs. */
   behindCdn: { page: 'production', heading: 'Behind a CDN' },
+  /** Who may reach a domain and how large a request may be: behind a CDN, and the hub's checks. */
+  domainLimits: { page: 'production', heading: 'Access limits' },
   /** How scripts get through a project's sign-in protection with an access token. */
   gateTokens: { page: 'production', heading: 'Access tokens' },
   /** What each kind of notification channel needs, and what a webhook receives. */
   notificationChannels: { page: 'production', heading: 'Notification channels' },
   production: { page: 'production' },
+  /** How to fix each check of a server's security checklist. */
+  firewallCheck: { page: 'production', heading: 'Firewall check' },
+  sshSignIn: { page: 'production', heading: 'SSH sign-in' },
+  openPorts: { page: 'production', heading: 'Open ports' },
+  systemUpdates: { page: 'production', heading: 'System updates' },
+  hubPort: { page: 'production', heading: 'Hub port' },
+  twoFactor: { page: 'production', heading: 'Two-factor authentication' },
   /** The zones the tunnel's root certificate vouches for, and installing it again. */
   tunnelZones: { page: 'vpn', heading: 'Tunnel zones' },
   vpn: { page: 'vpn' },

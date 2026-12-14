@@ -10,8 +10,10 @@ use uuid::Uuid;
 
 pub mod paths;
 pub mod refs;
+pub mod security;
 pub mod two_factor;
 
+pub use security::*;
 pub use two_factor::*;
 
 /// Interval between two metric samples sent by an agent, in seconds.
@@ -94,6 +96,16 @@ pub struct AgentHello {
     /// through (`GATE_TOKEN_HEADER`): an older one refuses them.
     #[serde(default)]
     pub gate_tokens: bool,
+    /// The agent applies a route's allowed addresses and request size limit
+    /// (`ProxyRoute::allowed`, `ProxyRoute::max_request_mb`): an older one
+    /// would serve the route to anyone, so it gets the name closed instead
+    /// (`ProxyPublication::LimitsUnsupported`).
+    #[serde(default)]
+    pub limits: bool,
+    /// The agent sends its server's security checklist and answers
+    /// `AgentRequest::Security`: a hub asks only an agent that says so.
+    #[serde(default)]
+    pub security: bool,
 }
 
 /// One measurement of a server's resources.
@@ -135,6 +147,8 @@ pub enum AgentMessage {
     },
     /// The server's addresses and listening ports, sent on connect and when they change.
     Network(NetworkFacts),
+    /// The server's security checklist, sent on connect and every hour.
+    Security(SecurityReport),
     /// Output of a running deployment's commands, in arrival order.
     DeployLog {
         deployment: Uuid,
@@ -474,6 +488,9 @@ pub enum AgentRequest {
     /// reloaded with its routes, or removed. The whole desired state each
     /// time, so sending it again changes nothing. Applied in the order sent.
     Proxy { config: ProxyConfig },
+    /// Checks the server's security now; answered with `AgentReply::Security`.
+    /// Only for an agent that announces `AgentHello::security`.
+    Security,
 }
 
 /// Answer of an agent to an `AgentRequest`.
@@ -539,6 +556,9 @@ pub enum AgentReply {
     Proxy {
         seq: u64,
         status: ProxyStatus,
+    },
+    Security {
+        report: SecurityReport,
     },
     Error {
         code: AgentError,
@@ -1418,6 +1438,10 @@ pub enum LiveEvent {
     AlertUpdated {
         alert: Alert,
     },
+    /// A server's agent reported its security checklist.
+    SecurityUpdated {
+        security: ServerSecurity,
+    },
 }
 
 /// What a web client asks over `/api/live`.
@@ -1447,7 +1471,9 @@ pub enum LiveCommand {
 ///   `from` and `to` (ports), or `from_container` and `to_container` (each
 ///   absent for none), `DomainHeadersChanged` `headers`, the names of the
 ///   response headers set (comma-separated, absent for none; never their
-///   values).
+///   values), `DomainLimitsChanged` `addresses`, the allowed addresses
+///   (comma-separated, absent for anyone), and `max_request_mb` (absent for
+///   no limit).
 /// - backups: `size` in bytes on success, `trigger` (`manual` or `scheduled`),
 ///   `error` on failure.
 /// - `ProxyFailed`: `error`, the kind of `ProxyError`, and `message`, what
@@ -1482,6 +1508,7 @@ pub enum ActivityKind {
     DomainRemoved,
     DomainPortChanged,
     DomainHeadersChanged,
+    DomainLimitsChanged,
     SessionRevoked,
     SignInsThrottled,
     /// `username` is whose account it is; by the account itself, or by another
@@ -1571,6 +1598,7 @@ impl ActivityKind {
             Self::DomainRemoved => "domain_removed",
             Self::DomainPortChanged => "domain_port_changed",
             Self::DomainHeadersChanged => "domain_headers_changed",
+            Self::DomainLimitsChanged => "domain_limits_changed",
             Self::SessionRevoked => "session_revoked",
             Self::SignInsThrottled => "sign_ins_throttled",
             Self::TwoFactorEnabled => "two_factor_enabled",
@@ -2093,6 +2121,31 @@ pub struct DomainHeaders {
 /// Most response headers per domain.
 pub const MAX_RESPONSE_HEADERS: usize = 20;
 
+/// Body of `PUT /api/domains/{id}/limits`, and what a domain has: who may
+/// reach it and how large a request may be. Both replace the current ones.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DomainLimits {
+    /// The client addresses served, IPs and CIDR ranges (IPv4 or IPv6); any
+    /// other client gets no answer, its connection closed. Empty: anyone.
+    pub allowed: Vec<String>,
+    /// Largest request body, in MiB (1 to `MAX_REQUEST_MB`): a larger one
+    /// gets `413`. None: no limit.
+    pub max_request_mb: Option<u32>,
+}
+
+impl DomainLimits {
+    /// Neither limit is set.
+    pub fn is_empty(&self) -> bool {
+        self.allowed.is_empty() && self.max_request_mb.is_none()
+    }
+}
+
+/// Most allowed addresses per domain.
+pub const MAX_ALLOWED_ADDRESSES: usize = 50;
+/// Largest request size limit, in MiB.
+pub const MAX_REQUEST_MB: u32 = 10_240;
+
 /// Answer (422) to a `POST /api/projects/{id}/domains` of which a name was
 /// refused: nothing was added.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -2162,6 +2215,9 @@ pub struct DomainSummary {
     /// The response headers it sets, in order (`ResponseHeader`).
     #[serde(default)]
     pub headers: Vec<ResponseHeader>,
+    /// Who may reach it and how large a request may be.
+    #[serde(default)]
+    pub limits: DomainLimits,
 }
 
 /// Another domain covering names of this one.
@@ -2247,6 +2303,11 @@ pub enum DomainProblem {
     /// server itself (connection refused or timed out) while the name is
     /// served through the CDN: often a firewall that only lets the CDN in.
     OriginBlocked,
+    /// Never a problem, only why an HTTPS check has no status: the domain
+    /// has allowed addresses, and its proxy closed the hub's request without
+    /// an answer, as it does for any client not among them. The certificate
+    /// is still checked; the app's answer is not.
+    HubNotAllowed,
 }
 
 /// What one check of a domain found.
@@ -2358,6 +2419,10 @@ pub enum ProxyPublication {
     /// It leads to a container, which the connected agent is too old to
     /// route to: left out until the agent is updated.
     AgentOutdated,
+    /// It has limits (`DomainLimits`), which the connected agent is too old
+    /// to apply: closed to everyone until the agent is updated, rather than
+    /// served to anyone.
+    LimitsUnsupported,
 }
 
 /// A route of a server's reverse proxy: requests for `hostname` go to the
@@ -2383,6 +2448,14 @@ pub struct ProxyRoute {
     /// `AgentHello::headers` is sent none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub headers: Vec<ResponseHeader>,
+    /// The client addresses served (`DomainLimits::allowed`); empty: anyone.
+    /// Only an agent with `AgentHello::limits` gets a route that has some.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allowed: Vec<String>,
+    /// Largest request body, in MiB (`DomainLimits::max_request_mb`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub max_request_mb: Option<u32>,
 }
 
 /// The container of a route: the one Compose started for `service` from the
@@ -2433,6 +2506,11 @@ pub struct ProxyConfig {
     /// JSON line each (`ProxyOverview::access_log`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub access_log: bool,
+    /// Cloudflare's address ranges, sent when a route has allowed addresses:
+    /// a request from them comes from the visitor its `CF-Connecting-IP`
+    /// header names, which those addresses are matched against.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trusted_proxies: Vec<String>,
 }
 
 /// How a server's proxy serves protected routes inside the hub's tunnel. The
@@ -2578,6 +2656,9 @@ pub struct ProxyDomain {
     /// The response headers it sets, in order (`ResponseHeader`).
     #[serde(default)]
     pub headers: Vec<ResponseHeader>,
+    /// Who may reach it and how large a request may be.
+    #[serde(default)]
+    pub limits: DomainLimits,
 }
 
 /// A server's reverse proxy: `GET` and `PUT /api/servers/{id}/proxy`.
@@ -2604,6 +2685,10 @@ pub struct ProxyOverview {
     /// with headers are served without them.
     #[serde(default)]
     pub headers_unsupported: bool,
+    /// The agent is connected but too old to apply access limits: domains
+    /// with limits are closed to everyone (`ProxyPublication::LimitsUnsupported`).
+    #[serde(default)]
+    pub limits_unsupported: bool,
 }
 
 /// Body of `PUT /api/servers/{id}/proxy/access-log`: sending the current
@@ -3054,7 +3139,8 @@ impl AlertSeverity {
 /// - `CertExpiring`: `expires_at`;
 /// - `DeploymentFailed`: `deployment_id`, and `error` when there is one;
 /// - `BackupStale`: `frequency` (`daily` or `weekly`), and `last_success`
-///   when the project was ever backed up.
+///   when the project was ever backed up;
+/// - `SecurityCheckFailed`: `check`, the `SecurityCheckId` that failed.
 ///
 /// Times are RFC 3339, in UTC.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -3075,16 +3161,20 @@ pub enum AlertKind {
     /// About a project with a backup schedule: no backup succeeded for
     /// twice its interval.
     BackupStale,
+    /// About a check of a server's security checklist: it failed. One alert
+    /// per server and check.
+    SecurityCheckFailed,
 }
 
 impl AlertKind {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::ServerOffline,
         Self::DiskFull,
         Self::DomainDown,
         Self::CertExpiring,
         Self::DeploymentFailed,
         Self::BackupStale,
+        Self::SecurityCheckFailed,
     ];
 
     /// The name stored in the database and sent over the wire.
@@ -3096,6 +3186,7 @@ impl AlertKind {
             Self::CertExpiring => "cert_expiring",
             Self::DeploymentFailed => "deployment_failed",
             Self::BackupStale => "backup_stale",
+            Self::SecurityCheckFailed => "security_check_failed",
         }
     }
 
@@ -3106,9 +3197,11 @@ impl AlertKind {
     pub fn severity(self) -> AlertSeverity {
         match self {
             Self::ServerOffline | Self::DomainDown => AlertSeverity::Critical,
-            Self::DiskFull | Self::CertExpiring | Self::DeploymentFailed | Self::BackupStale => {
-                AlertSeverity::Warning
-            }
+            Self::DiskFull
+            | Self::CertExpiring
+            | Self::DeploymentFailed
+            | Self::BackupStale
+            | Self::SecurityCheckFailed => AlertSeverity::Warning,
         }
     }
 }
@@ -3305,10 +3398,49 @@ mod tests {
             gate: None,
             container: None,
             headers: Vec::new(),
+            allowed: Vec::new(),
+            max_request_mb: None,
         };
         assert!(!serde_json::to_string(&route).unwrap().contains("headers"));
         let old = r#"{"hostname":"a.example.com","port":8080}"#;
         assert_eq!(serde_json::from_str::<ProxyRoute>(old).unwrap(), route);
+    }
+
+    #[test]
+    fn limits_travel_only_when_set_and_old_agents_say_nothing_of_them() {
+        let hello = r#"{"name":"n","hostname":"h","os":"Linux","ip":null,"cpu_cores":1,"memory_total":1,"disk_total":1,"agent_version":"0.3.0"}"#;
+        assert!(!serde_json::from_str::<AgentHello>(hello).unwrap().limits);
+        let mut route = ProxyRoute {
+            hostname: "a.example.com".into(),
+            port: 8080,
+            gate: None,
+            container: None,
+            headers: Vec::new(),
+            allowed: Vec::new(),
+            max_request_mb: None,
+        };
+        assert_eq!(
+            serde_json_like(&route),
+            r#"{"hostname":"a.example.com","port":8080}"#
+        );
+        route.allowed = vec!["203.0.113.0/24".into(), "2001:db8::1".into()];
+        route.max_request_mb = Some(10);
+        assert_eq!(
+            serde_json_like(&route),
+            r#"{"hostname":"a.example.com","port":8080,"allowed":["203.0.113.0/24","2001:db8::1"],"max_request_mb":10}"#
+        );
+        // An older hub sends neither: anyone, no limit.
+        let config: ProxyConfig = serde_json::from_str(
+            r#"{"enabled":true,"routes":[{"hostname":"a.example.com","port":1}]}"#,
+        )
+        .unwrap();
+        assert!(config.trusted_proxies.is_empty());
+        assert!(config.routes[0].allowed.is_empty());
+        assert_eq!(config.routes[0].max_request_mb, None);
+        // A domain stored before them has none.
+        let limits: DomainLimits =
+            serde_json::from_str(r#"{"allowed":[],"max_request_mb":null}"#).unwrap();
+        assert!(limits.is_empty());
     }
 
     #[test]
@@ -3467,10 +3599,13 @@ mod tests {
                         gate: None,
                         container: None,
                         headers: Vec::new(),
+                        allowed: Vec::new(),
+                        max_request_mb: None,
                     }],
                     gate_url: None,
                     tunnel: None,
                     access_log: false,
+                    trusted_proxies: Vec::new(),
                 },
             },
         };
@@ -3528,6 +3663,8 @@ mod tests {
             }),
             container: None,
             headers: Vec::new(),
+            allowed: Vec::new(),
+            max_request_mb: None,
         };
         assert_eq!(
             serde_json_like(&route),
@@ -3601,6 +3738,8 @@ mod tests {
                 service: "web".into(),
             }),
             headers: Vec::new(),
+            allowed: Vec::new(),
+            max_request_mb: None,
         };
         assert_eq!(
             serde_json_like(&route),

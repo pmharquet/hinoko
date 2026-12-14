@@ -198,6 +198,7 @@
       "domain_removed": "Domaine retiré",
       "domain_port_changed": "Port du domaine modifié",
       "domain_headers_changed": "En-têtes du domaine modifiés",
+      "domain_limits_changed": "Limites d’accès du domaine modifiées",
       "terminal_opened": "Terminal ouvert",
       "container_started": "Conteneur démarré",
       "container_stopped": "Conteneur arrêté",
@@ -242,6 +243,8 @@
       "noPort": "aucun port",
       "portChange": "{{domain}} · {{from}} → {{to}}",
       "noHeaders": "aucun en-tête",
+      "anyAddress": "toute adresse",
+      "noSizeLimit": "sans limite de taille",
       "openPaths": "ouverts\u00a0: {{paths}}",
       "noOpenPath": "aucun chemin ouvert",
       "noZone": "aucune zone",
@@ -261,7 +264,8 @@
       "domain_down": "$t(activity.kinds.domain_down)",
       "cert_expiring": "$t(activity.kinds.domain_cert_expiring)",
       "deployment_failed": "$t(activity.kinds.deployment_failed)",
-      "backup_stale": "Sauvegarde en retard"
+      "backup_stale": "Sauvegarde en retard",
+      "security_check_failed": "Contrôle de sécurité échoué"
     },
     "severity": {
       "critical": "Critique",
@@ -638,6 +642,75 @@
     "removeHint": "Rien n’est effacé sur le serveur. Pour y arrêter l’agent\u00a0:",
     "removeConfirm": "Supprimer le serveur"
   },
+  "serverSecurity": {
+    "title": "Contrôles de sécurité",
+    "checkedAgo": "vérifié {{ago}}",
+    "checkNow": "Vérifier maintenant",
+    "checking": "Vérification…",
+    "first": "L’agent vérifie ce serveur. Les résultats arrivent dans un instant.",
+    "noneOffline": "Pas encore vérifié. Le serveur est hors ligne.",
+    "agentTooOld": "$t(errors.security_unsupported)",
+    "howToFix": "Comment corriger",
+    "summary": {
+      "label": "Sécurité",
+      "toFix_one": "{{count}} point à corriger",
+      "toFix_other": "{{count}} points à corriger",
+      "nothing": "Rien à corriger"
+    },
+    "status": {
+      "passed": "Réussi",
+      "warning": "À surveiller",
+      "failed": "À corriger",
+      "not_checked": "Non vérifié"
+    },
+    "checks": {
+      "firewall": "Pare-feu",
+      "ssh_password": "Connexion SSH par mot de passe",
+      "ssh_root": "Connexion SSH de root",
+      "exposed_ports": "Ports ouverts",
+      "security_updates": "Mises à jour de sécurité",
+      "reboot_required": "Redémarrage",
+      "automatic_updates": "Mises à jour automatiques",
+      "hub_port": "Port du hub",
+      "two_factor": "$t(twoFactor.title)"
+    },
+    "finding": {
+      "firewall_on": "{{tool}} bloque les connexions entrantes qu’aucune règle n’autorise.",
+      "firewall_accepts": "{{tool}} est activé mais laisse passer les connexions entrantes qu’aucune règle n’autorise.",
+      "firewall_ipv4_only": "{{tool}} ne filtre que l’IPv4. Les ports ouverts sont joignables en IPv6.",
+      "no_firewall": "Aucun pare-feu n’est activé. Chaque port ouvert est joignable depuis internet.",
+      "keys_only": "SSH n’accepte que des clés.",
+      "passwords": "SSH accepte les mots de passe. Des robots en essaient à longueur de journée.",
+      "keyboard_interactive": "SSH accepte les mots de passe par la connexion keyboard-interactive.",
+      "root_refused": "root ne peut pas se connecter en SSH.",
+      "root_keys_only": "root peut se connecter en SSH avec une clé.",
+      "root_password": "root peut se connecter en SSH avec un mot de passe.",
+      "no_ssh_server": "Aucun serveur SSH trouvé.",
+      "only_expected_ports": "Seuls SSH, le web et le hub sont ouverts sur le réseau.",
+      "unexpected_ports_one": "{{count}} autre port est ouvert sur le réseau.",
+      "unexpected_ports_other": "{{count}} autres ports sont ouverts sur le réseau.",
+      "up_to_date": "Aucune mise à jour de sécurité en attente.",
+      "updates_pending_one": "{{count}} mise à jour de sécurité en attente.",
+      "updates_pending_other": "{{count}} mises à jour de sécurité en attente.",
+      "package_lists_old_one": "Les listes de paquets datent de {{count}} jour. Les mises à jour de sécurité plus récentes ne sont pas comptées.",
+      "package_lists_old_other": "Les listes de paquets datent de {{count}} jours. Les mises à jour de sécurité plus récentes ne sont pas comptées.",
+      "no_reboot_needed": "Aucune mise à jour n’attend de redémarrage.",
+      "reboot_needed": "Des mises à jour prendront effet après un redémarrage.",
+      "automatic_updates_on": "unattended-upgrades installe les mises à jour de sécurité tout seul.",
+      "automatic_updates_off": "Les mises à jour de sécurité attendent que quelqu’un les installe.",
+      "hub_port_private": "Le port du hub n’est publié que sur l’interface locale.",
+      "hub_port_public": "Le port du hub est publié sur une adresse publique, sans passer par le pare-feu.",
+      "all_accounts": "Tous les comptes utilisent l’authentification à deux facteurs.",
+      "required": "Ton espace de travail impose l’authentification à deux facteurs à tous les comptes.",
+      "not_set_up_one": "{{count}} compte n’a pas encore configuré l’authentification à deux facteurs. Son mot de passe suffit pour la configurer.",
+      "not_set_up_other": "{{count}} comptes n’ont pas encore configuré l’authentification à deux facteurs. Leur mot de passe suffit pour la configurer.",
+      "accounts_without_one": "{{count}} compte se connecte sans authentification à deux facteurs.",
+      "accounts_without_other": "{{count}} comptes se connectent sans authentification à deux facteurs.",
+      "unsupported_system": "Pas encore vérifié sur ce système. hinoko vérifie Debian et Ubuntu.",
+      "cannot_run": "L’agent n’a pas pu le lire sur le serveur.",
+      "no_host_access": "L’agent ne peut pas lire les fichiers du serveur. Son conteneur a besoin de -v /:/host."
+    }
+  },
   "addProject": {
     "title": "Ajouter un projet",
     "mode": "Mode d’ajout",
@@ -673,6 +746,7 @@
   },
   "errors": {
     "server_offline": "Le serveur est hors ligne.",
+    "security_unsupported": "L’agent de ce serveur est trop ancien pour vérifier sa sécurité. Mets-le d’abord à jour.",
     "not_found": "Ce dossier n’existe pas.",
     "not_a_directory": "Ce n’est pas un dossier.",
     "permission_denied": "L’agent n’a pas le droit de lire ce dossier.",
@@ -711,6 +785,9 @@
     "duplicate_header": "« {{detail}} » est défini deux fois.",
     "invalid_header_value": "La valeur de « {{detail}} » doit compter de 1 à 4096 caractères simples : ni accents, ni tabulations, ni retours à la ligne.",
     "too_many_headers": "Un domaine peut avoir jusqu’à 20 en-têtes.",
+    "invalid_addresses": "Ni une IP ni une plage CIDR\u00a0: {{detail}}.",
+    "too_many_addresses": "Un domaine peut autoriser jusqu’à 50 adresses.",
+    "invalid_request_size": "La taille maximale d’une requête doit être un nombre entier de 1 à 10240 Mo.",
     "no_docker": "Docker n’est pas disponible sur ce serveur.",
     "docker_failed": "Docker a refusé\u00a0: {{detail}}",
     "container_not_found": "Ce conteneur n’existe pas (ou plus).",
@@ -1024,7 +1101,8 @@
     "origin_cert_invalid": "Le certificat du serveur d’origine n’est pas valide\u00a0: expiré, émis pour un autre nom ou non approuvé.",
     "origin_server_error": "Le serveur d’origine a répondu par une erreur serveur (5xx).",
     "origin_cert_expiring": "Le certificat du serveur d’origine expire dans moins de 14 jours.",
-    "origin_blocked": "Le hub ne parvient pas à se connecter au serveur d’origine (refus ou délai dépassé), alors que le site répond via le CDN. Si le pare-feu du serveur ne laisse entrer que le CDN, autorise aussi l’adresse du hub."
+    "origin_blocked": "Le hub ne parvient pas à se connecter au serveur d’origine (refus ou délai dépassé), alors que le site répond via le CDN. Si le pare-feu du serveur ne laisse entrer que le CDN, autorise aussi l’adresse du hub.",
+    "hub_not_allowed": "$t(domains.hubNotAllowedHint)"
   },
   "domains": {
     "title": "Domaines",
@@ -1054,6 +1132,8 @@
     "pointsUnknown": "Adresse du serveur inconnue",
     "http": "HTTP {{code}} · {{ms}} ms",
     "noAnswer": "Aucune réponse",
+    "hubNotAllowed": "Fermé au hub",
+    "hubNotAllowedHint": "Le hub ne fait pas partie des adresses autorisées et ne vérifie que le certificat.",
     "certDetail": "{{issuer}}, jusqu’au {{date}}",
     "factProbe": "Vérifié via",
     "probeHint": "Un nom au hasard sous le joker, nouveau à chaque vérification.",
@@ -1137,6 +1217,25 @@
     "save": "Enregistrer",
     "notServed": "Le proxy inverse ne sert pas encore ce domaine : les en-têtes s’appliqueront dès qu’il le fera.",
     "unsupported": "L’agent de ce serveur est antérieur à la 0.3.0 et ne sait pas définir d’en-têtes de réponse : le domaine est servi sans eux. Mets l’agent à jour."
+  },
+  "domainLimits": {
+    "chipNone": "Aucune limite",
+    "chipAddresses_one": "{{count}} adresse",
+    "chipAddresses_other": "{{count}} adresses",
+    "chipSize": "max {{mb}} Mo",
+    "edit": "Modifier les limites d’accès",
+    "editNamed": "Modifier les limites d’accès de {{name}}",
+    "title": "Limites d’accès",
+    "body": "Qui peut joindre <b>{{name}}</b>, et quelle taille une requête peut avoir.",
+    "addressesLabel": "Adresses autorisées",
+    "addressesHint": "Une IP ou plage CIDR par ligne, ou aucune pour autoriser tout le monde.",
+    "sizeLabel": "Taille maximale d’une requête",
+    "sizeUnit": "Mo",
+    "sizeHint": "Laisse vide pour ne rien limiter.",
+    "cdn": "Derrière {{cdn}}, le proxy inverse vérifie l’adresse réelle du visiteur.",
+    "checks": "Les vérifications du hub ne voient que le certificat, sauf si tu autorises son adresse.",
+    "notServed": "Le proxy inverse ne sert pas encore ce domaine. Les limites s’appliqueront dès qu’il le fera.",
+    "unsupported": "L’agent de ce serveur ne sait pas appliquer de limites. Le domaine reste fermé à tous tant que tu n’as pas mis l’agent à jour."
   },
   "domainOverlap": {
     "onName": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) couvre aussi ce nom\u00a0: le nom exact l’emporte.",
@@ -1483,7 +1582,8 @@
       "proxy_port": "Le port {{port}} est celui du proxy\u00a0: donne-lui le port du service qu’il dessert.",
       "port_shared": "Un domaine d’un autre projet mène aussi au port {{port}}.",
       "port_other_project": "Le port {{port}} est publié par un conteneur d’un autre projet.",
-      "agent_outdated": "Il mène à un conteneur, et l’agent de ce serveur est trop ancien pour y router\u00a0: mets l’agent à jour."
+      "agent_outdated": "Il mène à un conteneur, et l’agent de ce serveur est trop ancien pour y router\u00a0: mets l’agent à jour.",
+      "limits_unsupported": "Il a des limites d’accès que l’agent de ce serveur ne sait pas appliquer. Il reste fermé à tous tant que tu n’as pas mis l’agent à jour."
     },
     "error": {
       "ports_taken_one": "Pas démarré\u00a0: un port dont il a besoin est déjà utilisé.",

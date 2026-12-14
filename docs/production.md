@@ -284,6 +284,18 @@ A domain can set headers on its app's responses (`X-Frame-Options`, `Content-Sec
 - Changes apply at once, without restarting anything, and appear in the activity journal with the header names (never their values).
 - An agent before 0.3.0 does not set them: the domain is served without its headers, and the domain says so until the agent is updated.
 
+### Access limits
+
+A domain can admit only some addresses, and cap the size of a request: on the project's page, the domain's limits chip (**No limits** until some are set) opens them.
+
+- **Allowed addresses** are IPv4 or IPv6 addresses and CIDR ranges (`203.0.113.7`, `198.51.100.0/24`, `2001:db8::/32`), 50 at most, one per line. A range is stored as its network (`10.1.2.3/8` becomes `10.0.0.0/8`), and duplicates are dropped. Any other client gets no answer: the connection is closed, on port 443 as on port 80, which no longer redirects it. An empty list admits anyone.
+- The limits of a wildcard cover the names under it that have no domain of their own. An exact name follows its own limits. Through the hub's tunnel ([VPN mode](#vpn-mode)), the address checked is the device's in the tunnel.
+- Behind Cloudflare, the address checked is the visitor's: from Cloudflare's [ranges](#behind-a-cdn) only, the proxy reads it in `CF-Connecting-IP`. The proxies get new ranges as soon as the hub downloads them. Anyone else is checked at the address of its connection. Apps still get the address of the connection ([Headers apps receive](#headers-apps-receive)). Behind another CDN, the address checked is the CDN's edge: allow its ranges, and filter visitors at the CDN.
+- The hub's [checks](#network-and-domains) come from the hub's own address. Unless it is allowed, they only see the certificate: the domain's row says the hub is not allowed, and its status follows the DNS and the certificate. Behind Cloudflare, the edge's `520` counts as that refusal, unless the hub reaches the server directly and gets an answer or a TLS error from it.
+- **Maximum request size** is in MB (1 to 10240, of 1,048,576 bytes). A larger request body gets `413` before it reaches the sign-in gate or the app. Empty means no limit.
+- Changes apply at once and appear in the activity journal with the addresses and the size.
+- An agent older than the hub cannot apply them, and the domain says so until the agent is updated. Its proxy closes the domain to everyone, even under a wildcard. An agent older than 0.2.0 cannot close the domain either. Its proxy leaves the name out, so a wildcard above it serves the name without limits.
+
 ### The hub behind its own proxy
 
 On the hub's machine, the built-in proxy can serve hinoko itself, in place of the Caddy installed by hand in [HTTPS with a reverse proxy](#https-with-a-reverse-proxy). That Caddy holds ports 80 and 443, so the switch is done through an SSH tunnel:
@@ -308,6 +320,7 @@ Open alerts show at the top of the overview and in the bell, the most severe fir
 | Certificate expiring | warning | the domain's certificate, or the origin certificate behind a CDN, expires within 14 days | the certificate is renewed |
 | Deployment failed | warning | the project's last deployment failed | a deployment succeeds |
 | Backup overdue | warning | automatic backups are on and none succeeded for twice their interval, 2 days for daily ones | a backup succeeds, or automatic backups are turned off |
+| Security check failed | warning | a check of the server's [security checklist](#security-checklist) fails | the check passes |
 
 Set the thresholds under **Settings › Alerts**. By default, a server alerts after 5 minutes offline and above 90 % disk use.
 
@@ -347,6 +360,73 @@ Messages are in English. A failed delivery is tried again after 30 seconds, then
 A channel gets an alert's resolution only after its opening. When an alert resolves before its opening is delivered, the channel gets neither.
 
 A channel's URL and token can't be read back once saved. To change them, remove the channel and add it again. The hub stores them encrypted with its [secret key](#back-up-and-restore).
+
+## Security checklist
+
+A server's page lists how exposed the server is, under **Security checklist**. Its card counts the points to fix, on the overview too. The agent checks when it connects, then every hour. **Check now** checks again. hinoko only reports: it changes nothing on the server.
+
+Each check is passed, to watch, to fix or not checked. A check hinoko cannot make on a server shows "Not checked", never "Passed". Updates are checked on Debian and Ubuntu only for now. An agent without `-v /:/host` checks nothing.
+
+A check to fix opens a **Security check failed** [alert](#alerts), resolved once the check passes. Checks to watch open none.
+
+### Firewall check
+
+The agent reads the firewall the server starts at boot: `ufw`, else `nftables` (`/etc/nftables.conf`, enabled at boot), else `iptables-persistent` (`/etc/iptables/rules.v4` and `rules.v6`). The check passes when incoming connections that no rule allows are dropped over both IPv4 and IPv6. It fails when no firewall is on, or when the firewall accepts them.
+
+The firewall must drop them over IPv4 and IPv6. SSH and most programs also listen on IPv6. A server with IPv6 turned off only needs IPv4. Each tool filters IPv6 when:
+
+- `ufw` has `IPV6=yes` in `/etc/default/ufw`, its default. Run `ufw reload` after changing it.
+- `nftables` drops input in an `inet` table, or in both an `ip` and an `ip6` table. A table without a family is an `ip` table.
+- `iptables-persistent` has `:INPUT DROP` in `rules.v6` too, or a last `-A INPUT -j DROP` rule.
+
+With `ufw`, open SSH before turning it on:
+
+```sh
+ufw default deny incoming
+ufw allow 22/tcp
+ufw allow 80/tcp
+ufw allow 443/tcp
+ufw enable
+```
+
+Open only the ports listed under [Firewall](#firewall). Docker publishes ports past these rules: see [Open ports](#open-ports).
+
+### SSH sign-in
+
+The agent reads the settings of the SSH server with `sshd -T`, else from `/etc/ssh/sshd_config` and its includes.
+
+- **Password sign-in** fails when SSH accepts a password, also through keyboard-interactive sign-in. Bots try passwords on every public SSH port all day long.
+- **root sign-in** fails when root can sign in with a password. It is to watch when root can sign in with a key: a personal account with `sudo` leaves a trace of who did what.
+
+First add your public key to `~/.ssh/authorized_keys` and check that it signs you in. Then create `/etc/ssh/sshd_config.d/00-hardening.conf`:
+
+```
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+```
+
+Reload SSH with `systemctl reload ssh` (`sshd` on some systems). `sshd` keeps the first value it reads, so the file's name sorts before the others of the folder (some cloud images add one that turns passwords on).
+
+The check reads the global settings only. A `Match` block that lets some users or addresses sign in with a password is not checked. Review those blocks yourself.
+
+### Open ports
+
+The check lists the TCP ports listening on a public address, and the ports Docker publishes on one, with their program or container. SSH, HTTP, HTTPS, the hub's port and its VPN tunnel's port are expected. Another service of hinoko's Compose project, such as its database, is listed like any container. Any other port is to watch. Loopback and private networks (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `fc00::/7`) are not public.
+
+Docker publishes ports through its own iptables rules, which `ufw` does not filter. Publish a container's port on loopback only (`"127.0.0.1:5432:5432"` in its compose file), or remove its `ports:` when only other containers use it. A program listening on `0.0.0.0` usually has a setting to listen on `127.0.0.1` instead.
+
+### System updates
+
+- **Security updates** are to watch when `apt-get` would install updates from a security archive. Install them with `apt update && apt upgrade`. The count is as fresh as the package lists, which `apt update` refreshes. Package lists older than 7 days are to watch too, even with no update waiting. Automatic updates refresh them every day.
+- **Reboot** is to watch when updates wait for a reboot (`/run/reboot-required`), such as a new kernel.
+- **Automatic updates** are to watch when `unattended-upgrades` is missing or off. Turn them on with `apt install unattended-upgrades`, then `dpkg-reconfigure -plow unattended-upgrades`.
+
+### Hub port
+
+On the hub's server, the check fails when Docker publishes the hub's port on a public address, past the reverse proxy and the firewall. Set `HINOKO_PORT=127.0.0.1:8080` in `.env`, then run `docker compose up -d`. The check shows "Not checked" while Docker cannot be read or the hub restarts.
+
+The same server also shows whether every account signs in with a second factor: see [Two-factor authentication](#two-factor-authentication). It is to watch while an account has not set it up, even when the workspace requires it. Until then, whoever has the account's password can set it up.
 
 ## Terminal
 

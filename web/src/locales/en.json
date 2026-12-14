@@ -198,6 +198,7 @@
       "domain_removed": "Domain removed",
       "domain_port_changed": "Domain port changed",
       "domain_headers_changed": "Domain headers changed",
+      "domain_limits_changed": "Domain access limits changed",
       "terminal_opened": "Terminal opened",
       "container_started": "Container started",
       "container_stopped": "Container stopped",
@@ -242,6 +243,8 @@
       "noPort": "no port",
       "portChange": "{{domain}} · {{from}} → {{to}}",
       "noHeaders": "no headers",
+      "anyAddress": "any address",
+      "noSizeLimit": "no size limit",
       "openPaths": "open: {{paths}}",
       "noOpenPath": "no open path",
       "noZone": "no zone",
@@ -261,7 +264,8 @@
       "domain_down": "$t(activity.kinds.domain_down)",
       "cert_expiring": "$t(activity.kinds.domain_cert_expiring)",
       "deployment_failed": "$t(activity.kinds.deployment_failed)",
-      "backup_stale": "Backup overdue"
+      "backup_stale": "Backup overdue",
+      "security_check_failed": "Security check failed"
     },
     "severity": {
       "critical": "Critical",
@@ -638,6 +642,75 @@
     "removeHint": "Nothing is deleted on the server. To stop the agent there:",
     "removeConfirm": "Remove the server"
   },
+  "serverSecurity": {
+    "title": "Security checklist",
+    "checkedAgo": "checked {{ago}}",
+    "checkNow": "Check now",
+    "checking": "Checking…",
+    "first": "The agent is checking this server. The results show up in a moment.",
+    "noneOffline": "Not checked yet. The server is offline.",
+    "agentTooOld": "$t(errors.security_unsupported)",
+    "howToFix": "How to fix",
+    "summary": {
+      "label": "Security",
+      "toFix_one": "{{count}} point to fix",
+      "toFix_other": "{{count}} points to fix",
+      "nothing": "Nothing to fix"
+    },
+    "status": {
+      "passed": "Passed",
+      "warning": "To watch",
+      "failed": "To fix",
+      "not_checked": "Not checked"
+    },
+    "checks": {
+      "firewall": "Firewall",
+      "ssh_password": "SSH password sign-in",
+      "ssh_root": "SSH root sign-in",
+      "exposed_ports": "Open ports",
+      "security_updates": "Security updates",
+      "reboot_required": "Reboot",
+      "automatic_updates": "Automatic updates",
+      "hub_port": "Hub port",
+      "two_factor": "$t(twoFactor.title)"
+    },
+    "finding": {
+      "firewall_on": "{{tool}} drops the incoming connections that no rule allows.",
+      "firewall_accepts": "{{tool}} is on but lets in the incoming connections that no rule allows.",
+      "firewall_ipv4_only": "{{tool}} filters IPv4 only. Open ports can be reached over IPv6.",
+      "no_firewall": "No firewall is on. Every open port can be reached from the internet.",
+      "keys_only": "SSH only accepts keys.",
+      "passwords": "SSH accepts passwords. Bots try them all day long.",
+      "keyboard_interactive": "SSH accepts passwords through keyboard-interactive sign-in.",
+      "root_refused": "root cannot sign in over SSH.",
+      "root_keys_only": "root can sign in over SSH with a key.",
+      "root_password": "root can sign in over SSH with a password.",
+      "no_ssh_server": "No SSH server found.",
+      "only_expected_ports": "Only SSH, the web and the hub are open to the network.",
+      "unexpected_ports_one": "{{count}} more port is open to the network.",
+      "unexpected_ports_other": "{{count}} more ports are open to the network.",
+      "up_to_date": "No security update is waiting.",
+      "updates_pending_one": "{{count}} security update is waiting.",
+      "updates_pending_other": "{{count}} security updates are waiting.",
+      "package_lists_old_one": "The package lists are {{count}} day old. Newer security updates are not counted.",
+      "package_lists_old_other": "The package lists are {{count}} days old. Newer security updates are not counted.",
+      "no_reboot_needed": "No update is waiting for a reboot.",
+      "reboot_needed": "Updates take effect after a reboot.",
+      "automatic_updates_on": "unattended-upgrades installs the security updates by itself.",
+      "automatic_updates_off": "Security updates wait for someone to install them.",
+      "hub_port_private": "The hub’s port is published on loopback only.",
+      "hub_port_public": "The hub’s port is published on a public address, past the firewall.",
+      "all_accounts": "Every account uses two-factor authentication.",
+      "required": "Your workspace requires two-factor authentication for every account.",
+      "not_set_up_one": "{{count}} account has not set up two-factor authentication yet. Its password is enough to set it up.",
+      "not_set_up_other": "{{count}} accounts have not set up two-factor authentication yet. Their password is enough to set it up.",
+      "accounts_without_one": "{{count}} account signs in without two-factor authentication.",
+      "accounts_without_other": "{{count}} accounts sign in without two-factor authentication.",
+      "unsupported_system": "Not checked on this system yet. hinoko checks Debian and Ubuntu.",
+      "cannot_run": "The agent could not read this on the server.",
+      "no_host_access": "The agent cannot read the server’s files. Its container needs -v /:/host."
+    }
+  },
   "addProject": {
     "title": "Add a project",
     "mode": "How to add it",
@@ -673,6 +746,7 @@
   },
   "errors": {
     "server_offline": "The server is offline.",
+    "security_unsupported": "This server’s agent is too old to check its security. Update it first.",
     "not_found": "This folder doesn’t exist.",
     "not_a_directory": "This isn’t a folder.",
     "permission_denied": "The agent isn’t allowed to read this folder.",
@@ -711,6 +785,9 @@
     "duplicate_header": "“{{detail}}” is set twice.",
     "invalid_header_value": "The value of “{{detail}}” must be 1 to 4096 plain characters: no accents, tabs or line breaks.",
     "too_many_headers": "A domain can have up to 20 headers.",
+    "invalid_addresses": "Not an IP or a CIDR range: {{detail}}.",
+    "too_many_addresses": "A domain can allow up to 50 addresses.",
+    "invalid_request_size": "The maximum request size must be a whole number from 1 to 10240 MB.",
     "no_docker": "Docker isn’t available on this server.",
     "docker_failed": "Docker refused: {{detail}}",
     "container_not_found": "This container doesn’t exist (anymore).",
@@ -1024,7 +1101,8 @@
     "origin_cert_invalid": "The origin server’s certificate isn’t valid: expired, issued for another name or not trusted.",
     "origin_server_error": "The origin server answered with a server error (5xx).",
     "origin_cert_expiring": "The origin server’s certificate expires within 14 days.",
-    "origin_blocked": "The hub can’t connect to the origin server (refused or timed out), while the site answers through the CDN. If the server’s firewall only lets the CDN in, let the hub’s address in too."
+    "origin_blocked": "The hub can’t connect to the origin server (refused or timed out), while the site answers through the CDN. If the server’s firewall only lets the CDN in, let the hub’s address in too.",
+    "hub_not_allowed": "$t(domains.hubNotAllowedHint)"
   },
   "domains": {
     "title": "Domains",
@@ -1054,6 +1132,8 @@
     "pointsUnknown": "Server address unknown",
     "http": "HTTP {{code}} · {{ms}} ms",
     "noAnswer": "No answer",
+    "hubNotAllowed": "Closed to the hub",
+    "hubNotAllowedHint": "The hub isn’t among the allowed addresses and checks only the certificate.",
     "certDetail": "{{issuer}}, until {{date}}",
     "factProbe": "Checked as",
     "probeHint": "A random name under the wildcard, new at each check.",
@@ -1137,6 +1217,25 @@
     "save": "Save",
     "notServed": "The reverse proxy doesn’t serve this domain yet: the headers apply once it does.",
     "unsupported": "This server’s agent is older than 0.3.0 and can’t set response headers: the domain is served without them. Update the agent."
+  },
+  "domainLimits": {
+    "chipNone": "No limits",
+    "chipAddresses_one": "{{count}} address",
+    "chipAddresses_other": "{{count}} addresses",
+    "chipSize": "max {{mb}} MB",
+    "edit": "Change the access limits",
+    "editNamed": "Change the access limits of {{name}}",
+    "title": "Access limits",
+    "body": "Who can reach <b>{{name}}</b>, and how large a request can be.",
+    "addressesLabel": "Allowed addresses",
+    "addressesHint": "One IP or CIDR range per line, or none to allow anyone.",
+    "sizeLabel": "Maximum request size",
+    "sizeUnit": "MB",
+    "sizeHint": "Leave empty for no limit.",
+    "cdn": "Behind {{cdn}}, the reverse proxy checks the visitor’s own address.",
+    "checks": "The hub’s checks see only the certificate unless you allow its address.",
+    "notServed": "The reverse proxy doesn’t serve this domain yet. The limits apply once it does.",
+    "unsupported": "This server’s agent can’t apply limits. The domain stays closed to everyone until you update the agent."
   },
   "domainOverlap": {
     "onName": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) also covers this name: the exact name takes precedence.",
@@ -1483,7 +1582,8 @@
       "proxy_port": "Port {{port}} is the proxy’s own: give it the port of the service behind it.",
       "port_shared": "Another project’s domain also leads to port {{port}}.",
       "port_other_project": "Port {{port}} is published by another project’s container.",
-      "agent_outdated": "It leads to a container, and this server’s agent is too old to route to one: update the agent."
+      "agent_outdated": "It leads to a container, and this server’s agent is too old to route to one: update the agent.",
+      "limits_unsupported": "It has access limits this server’s agent can’t apply. It stays closed to everyone until you update the agent."
     },
     "error": {
       "ports_taken_one": "Not started: a port it needs is already in use.",

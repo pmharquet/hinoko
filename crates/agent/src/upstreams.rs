@@ -384,6 +384,8 @@ mod tests {
             gate: None,
             container: Some(wanted(service)),
             headers: Vec::new(),
+            allowed: Vec::new(),
+            max_request_mb: None,
         }
     }
 

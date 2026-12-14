@@ -198,6 +198,7 @@
       "domain_removed": "Dominio quitado",
       "domain_port_changed": "Puerto del dominio cambiado",
       "domain_headers_changed": "Cabeceras del dominio modificadas",
+      "domain_limits_changed": "Límites de acceso del dominio modificados",
       "terminal_opened": "Terminal abierto",
       "container_started": "Contenedor iniciado",
       "container_stopped": "Contenedor detenido",
@@ -242,6 +243,8 @@
       "noPort": "sin puerto",
       "portChange": "{{domain}} · {{from}} → {{to}}",
       "noHeaders": "sin cabeceras",
+      "anyAddress": "cualquier dirección",
+      "noSizeLimit": "sin límite de tamaño",
       "openPaths": "abiertas: {{paths}}",
       "noOpenPath": "ninguna ruta abierta",
       "noZone": "ninguna zona",
@@ -261,7 +264,8 @@
       "domain_down": "$t(activity.kinds.domain_down)",
       "cert_expiring": "$t(activity.kinds.domain_cert_expiring)",
       "deployment_failed": "$t(activity.kinds.deployment_failed)",
-      "backup_stale": "Copia de seguridad atrasada"
+      "backup_stale": "Copia de seguridad atrasada",
+      "security_check_failed": "Comprobación de seguridad fallida"
     },
     "severity": {
       "critical": "Crítica",
@@ -638,6 +642,75 @@
     "removeHint": "No se borra nada en el servidor. Para detener allí el agente:",
     "removeConfirm": "Eliminar el servidor"
   },
+  "serverSecurity": {
+    "title": "Comprobaciones de seguridad",
+    "checkedAgo": "comprobado {{ago}}",
+    "checkNow": "Comprobar ahora",
+    "checking": "Comprobando…",
+    "first": "El agente está comprobando este servidor. Los resultados aparecerán en un momento.",
+    "noneOffline": "Aún sin comprobar. El servidor está sin conexión.",
+    "agentTooOld": "$t(errors.security_unsupported)",
+    "howToFix": "Cómo corregirlo",
+    "summary": {
+      "label": "Seguridad",
+      "toFix_one": "{{count}} punto por corregir",
+      "toFix_other": "{{count}} puntos por corregir",
+      "nothing": "Nada que corregir"
+    },
+    "status": {
+      "passed": "Superado",
+      "warning": "A vigilar",
+      "failed": "Por corregir",
+      "not_checked": "Sin comprobar"
+    },
+    "checks": {
+      "firewall": "Cortafuegos",
+      "ssh_password": "Inicio de sesión SSH con contraseña",
+      "ssh_root": "Inicio de sesión SSH como root",
+      "exposed_ports": "Puertos abiertos",
+      "security_updates": "Actualizaciones de seguridad",
+      "reboot_required": "Reinicio",
+      "automatic_updates": "Actualizaciones automáticas",
+      "hub_port": "Puerto del hub",
+      "two_factor": "$t(twoFactor.title)"
+    },
+    "finding": {
+      "firewall_on": "{{tool}} descarta las conexiones entrantes que ninguna regla permite.",
+      "firewall_accepts": "{{tool}} está activado, pero deja pasar las conexiones entrantes que ninguna regla permite.",
+      "firewall_ipv4_only": "{{tool}} solo filtra IPv4. Los puertos abiertos son accesibles por IPv6.",
+      "no_firewall": "No hay ningún cortafuegos activado. Cualquier puerto abierto es accesible desde internet.",
+      "keys_only": "SSH solo acepta claves.",
+      "passwords": "SSH acepta contraseñas. Los bots las prueban sin parar.",
+      "keyboard_interactive": "SSH acepta contraseñas mediante el inicio de sesión keyboard-interactive.",
+      "root_refused": "root no puede iniciar sesión por SSH.",
+      "root_keys_only": "root puede iniciar sesión por SSH con una clave.",
+      "root_password": "root puede iniciar sesión por SSH con una contraseña.",
+      "no_ssh_server": "No se encontró ningún servidor SSH.",
+      "only_expected_ports": "Solo SSH, la web y el hub están abiertos a la red.",
+      "unexpected_ports_one": "{{count}} puerto más está abierto a la red.",
+      "unexpected_ports_other": "{{count}} puertos más están abiertos a la red.",
+      "up_to_date": "No hay actualizaciones de seguridad pendientes.",
+      "updates_pending_one": "{{count}} actualización de seguridad pendiente.",
+      "updates_pending_other": "{{count}} actualizaciones de seguridad pendientes.",
+      "package_lists_old_one": "Las listas de paquetes tienen {{count}} día. Las actualizaciones de seguridad más recientes no se cuentan.",
+      "package_lists_old_other": "Las listas de paquetes tienen {{count}} días. Las actualizaciones de seguridad más recientes no se cuentan.",
+      "no_reboot_needed": "Ninguna actualización espera un reinicio.",
+      "reboot_needed": "Hay actualizaciones que se aplicarán tras un reinicio.",
+      "automatic_updates_on": "unattended-upgrades instala las actualizaciones de seguridad por sí solo.",
+      "automatic_updates_off": "Las actualizaciones de seguridad esperan a que alguien las instale.",
+      "hub_port_private": "El puerto del hub solo se publica en loopback.",
+      "hub_port_public": "El puerto del hub se publica en una dirección pública, saltándose el cortafuegos.",
+      "all_accounts": "Todas las cuentas usan la autenticación en dos pasos.",
+      "required": "Tu espacio de trabajo exige la autenticación en dos pasos a todas las cuentas.",
+      "not_set_up_one": "{{count}} cuenta aún no ha configurado la autenticación en dos pasos. Su contraseña basta para configurarla.",
+      "not_set_up_other": "{{count}} cuentas aún no han configurado la autenticación en dos pasos. Su contraseña basta para configurarla.",
+      "accounts_without_one": "{{count}} cuenta inicia sesión sin autenticación en dos pasos.",
+      "accounts_without_other": "{{count}} cuentas inician sesión sin autenticación en dos pasos.",
+      "unsupported_system": "Aún no se comprueba en este sistema. hinoko comprueba Debian y Ubuntu.",
+      "cannot_run": "El agente no pudo leerlo en el servidor.",
+      "no_host_access": "El agente no puede leer los archivos del servidor. Su contenedor necesita -v /:/host."
+    }
+  },
   "addProject": {
     "title": "Añadir un proyecto",
     "mode": "Forma de añadirlo",
@@ -673,6 +746,7 @@
   },
   "errors": {
     "server_offline": "El servidor está sin conexión.",
+    "security_unsupported": "El agente de este servidor es demasiado antiguo para comprobar su seguridad. Actualízalo primero.",
     "not_found": "Esta carpeta no existe.",
     "not_a_directory": "Esto no es una carpeta.",
     "permission_denied": "El agente no tiene permiso para leer esta carpeta.",
@@ -711,6 +785,9 @@
     "duplicate_header": "«{{detail}}» está definida dos veces.",
     "invalid_header_value": "El valor de «{{detail}}» debe tener de 1 a 4096 caracteres simples: sin acentos, tabuladores ni saltos de línea.",
     "too_many_headers": "Un dominio puede tener hasta 20 cabeceras.",
+    "invalid_addresses": "Ni IP ni rango CIDR: {{detail}}.",
+    "too_many_addresses": "Un dominio puede permitir hasta 50 direcciones.",
+    "invalid_request_size": "El tamaño máximo de una petición debe ser un número entero de 1 a 10240 MB.",
     "no_docker": "Docker no está disponible en este servidor.",
     "docker_failed": "Docker lo rechazó: {{detail}}",
     "container_not_found": "Este contenedor no existe (o ya no existe).",
@@ -1024,7 +1101,8 @@
     "origin_cert_invalid": "El certificado del servidor de origen no es válido: caducado, emitido para otro nombre o no confiable.",
     "origin_server_error": "El servidor de origen ha respondido con un error del servidor (5xx).",
     "origin_cert_expiring": "El certificado del servidor de origen caduca en menos de 14 días.",
-    "origin_blocked": "El hub no puede conectarse al servidor de origen (rechazo o tiempo agotado), aunque el sitio responde a través de la CDN. Si el cortafuegos del servidor solo deja pasar a la CDN, permite también la dirección del hub."
+    "origin_blocked": "El hub no puede conectarse al servidor de origen (rechazo o tiempo agotado), aunque el sitio responde a través de la CDN. Si el cortafuegos del servidor solo deja pasar a la CDN, permite también la dirección del hub.",
+    "hub_not_allowed": "$t(domains.hubNotAllowedHint)"
   },
   "domains": {
     "title": "Dominios",
@@ -1054,6 +1132,8 @@
     "pointsUnknown": "Dirección del servidor desconocida",
     "http": "HTTP {{code}} · {{ms}} ms",
     "noAnswer": "Sin respuesta",
+    "hubNotAllowed": "Cerrado al hub",
+    "hubNotAllowedHint": "El hub no está entre las direcciones permitidas y solo comprueba el certificado.",
     "certDetail": "{{issuer}}, hasta el {{date}}",
     "factProbe": "Comprobado como",
     "probeHint": "Un nombre aleatorio bajo el comodín, nuevo en cada comprobación.",
@@ -1137,6 +1217,25 @@
     "save": "Guardar",
     "notServed": "El proxy inverso aún no sirve este dominio: las cabeceras se aplicarán en cuanto lo haga.",
     "unsupported": "El agente de este servidor es anterior a la 0.3.0 y no puede definir cabeceras de respuesta: el dominio se sirve sin ellas. Actualiza el agente."
+  },
+  "domainLimits": {
+    "chipNone": "Sin límites",
+    "chipAddresses_one": "{{count}} dirección",
+    "chipAddresses_other": "{{count}} direcciones",
+    "chipSize": "máx. {{mb}} MB",
+    "edit": "Cambiar los límites de acceso",
+    "editNamed": "Cambiar los límites de acceso de {{name}}",
+    "title": "Límites de acceso",
+    "body": "Quién puede llegar a <b>{{name}}</b> y qué tamaño puede tener una petición.",
+    "addressesLabel": "Direcciones permitidas",
+    "addressesHint": "Una IP o rango CIDR por línea, o ninguno para permitir a todos.",
+    "sizeLabel": "Tamaño máximo de una petición",
+    "sizeUnit": "MB",
+    "sizeHint": "Déjalo vacío para no limitar.",
+    "cdn": "Detrás de {{cdn}}, el proxy inverso comprueba la dirección del propio visitante.",
+    "checks": "Las comprobaciones del hub solo ven el certificado, salvo que permitas su dirección.",
+    "notServed": "El proxy inverso aún no sirve este dominio. Los límites se aplicarán en cuanto lo haga.",
+    "unsupported": "El agente de este servidor no puede aplicar límites. El dominio queda cerrado para todos hasta que actualices el agente."
   },
   "domainOverlap": {
     "onName": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) también cubre este nombre: el nombre exacto tiene prioridad.",
@@ -1483,7 +1582,8 @@
       "proxy_port": "El puerto {{port}} es el del propio proxy: asígnale el puerto del servicio que hay detrás.",
       "port_shared": "Un dominio de otro proyecto también lleva al puerto {{port}}.",
       "port_other_project": "El puerto {{port}} lo publica un contenedor de otro proyecto.",
-      "agent_outdated": "Lleva a un contenedor, y el agente de este servidor es demasiado antiguo para enrutar hasta él: actualiza el agente."
+      "agent_outdated": "Lleva a un contenedor, y el agente de este servidor es demasiado antiguo para enrutar hasta él: actualiza el agente.",
+      "limits_unsupported": "Tiene límites de acceso que el agente de este servidor no puede aplicar. Queda cerrado para todos hasta que actualices el agente."
     },
     "error": {
       "ports_taken_one": "No se inició: un puerto que necesita ya está en uso.",

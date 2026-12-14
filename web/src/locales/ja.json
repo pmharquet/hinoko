@@ -193,6 +193,7 @@
       "domain_removed": "ドメインを削除",
       "domain_port_changed": "ドメインのポートを変更",
       "domain_headers_changed": "ドメインのヘッダーを変更しました",
+      "domain_limits_changed": "ドメインのアクセス制限を変更しました",
       "terminal_opened": "ターミナルを起動",
       "container_started": "コンテナを起動",
       "container_stopped": "コンテナを停止",
@@ -236,6 +237,8 @@
       "noPort": "ポートなし",
       "portChange": "{{domain}} · {{from}} → {{to}}",
       "noHeaders": "ヘッダーなし",
+      "anyAddress": "すべてのアドレス",
+      "noSizeLimit": "サイズ制限なし",
       "openPaths": "公開：{{paths}}",
       "noOpenPath": "公開パスなし",
       "noZone": "ゾーンなし",
@@ -253,7 +256,8 @@
       "domain_down": "$t(activity.kinds.domain_down)",
       "cert_expiring": "$t(activity.kinds.domain_cert_expiring)",
       "deployment_failed": "$t(activity.kinds.deployment_failed)",
-      "backup_stale": "バックアップの遅延"
+      "backup_stale": "バックアップの遅延",
+      "security_check_failed": "セキュリティチェック不合格"
     },
     "severity": {
       "critical": "重大",
@@ -628,6 +632,69 @@
     "removeHint": "サーバー上のものは何も削除されません。エージェントを停止するには、サーバーで次を実行します：",
     "removeConfirm": "サーバーを削除"
   },
+  "serverSecurity": {
+    "title": "セキュリティチェック",
+    "checkedAgo": "{{ago}}に確認",
+    "checkNow": "今すぐ確認",
+    "checking": "確認中…",
+    "first": "エージェントがこのサーバーを確認しています。結果はまもなく表示されます。",
+    "noneOffline": "まだ確認していません。サーバーはオフラインです。",
+    "agentTooOld": "$t(errors.security_unsupported)",
+    "howToFix": "修正方法",
+    "summary": {
+      "label": "セキュリティ",
+      "toFix_other": "要修正 {{count}} 件",
+      "nothing": "問題なし"
+    },
+    "status": {
+      "passed": "合格",
+      "warning": "要注意",
+      "failed": "要修正",
+      "not_checked": "未確認"
+    },
+    "checks": {
+      "firewall": "ファイアウォール",
+      "ssh_password": "SSH のパスワードログイン",
+      "ssh_root": "SSH の root ログイン",
+      "exposed_ports": "開いているポート",
+      "security_updates": "セキュリティアップデート",
+      "reboot_required": "再起動",
+      "automatic_updates": "自動アップデート",
+      "hub_port": "ハブのポート",
+      "two_factor": "$t(twoFactor.title)"
+    },
+    "finding": {
+      "firewall_on": "{{tool}} はルールで許可されていない着信接続を破棄します。",
+      "firewall_accepts": "{{tool}} はオンですが、ルールで許可されていない着信接続も通します。",
+      "firewall_ipv4_only": "{{tool}} は IPv4 だけをフィルタリングしています。開いているポートには IPv6 で到達できます。",
+      "no_firewall": "ファイアウォールがオフです。開いているポートはすべてインターネットから到達できます。",
+      "keys_only": "SSH は鍵のみを受け付けます。",
+      "passwords": "SSH がパスワードを受け付けています。ボットが一日中試しています。",
+      "keyboard_interactive": "SSH が keyboard-interactive ログインでパスワードを受け付けています。",
+      "root_refused": "root は SSH でログインできません。",
+      "root_keys_only": "root は鍵を使って SSH でログインできます。",
+      "root_password": "root はパスワードを使って SSH でログインできます。",
+      "no_ssh_server": "SSH サーバーが見つかりません。",
+      "only_expected_ports": "ネットワークに開いているのは SSH、Web、ハブだけです。",
+      "unexpected_ports_other": "ほかに {{count}} 個のポートがネットワークに開いています。",
+      "up_to_date": "保留中のセキュリティアップデートはありません。",
+      "updates_pending_other": "{{count}} 件のセキュリティアップデートが保留中です。",
+      "package_lists_old_other": "パッケージリストは {{count}} 日前のものです。それ以降のセキュリティアップデートは数えられていません。",
+      "no_reboot_needed": "再起動待ちのアップデートはありません。",
+      "reboot_needed": "再起動後に有効になるアップデートがあります。",
+      "automatic_updates_on": "unattended-upgrades がセキュリティアップデートを自動でインストールします。",
+      "automatic_updates_off": "セキュリティアップデートは手動でインストールするまで適用されません。",
+      "hub_port_private": "ハブのポートはループバックにのみ公開されています。",
+      "hub_port_public": "ハブのポートがパブリックアドレスに公開され、ファイアウォールを素通りしています。",
+      "all_accounts": "すべてのアカウントで 2 段階認証が有効です。",
+      "required": "ワークスペースですべてのアカウントに 2 段階認証が必須になっています。",
+      "not_set_up_other": "{{count}} 個のアカウントがまだ 2 段階認証を設定していません。パスワードだけで設定できてしまいます。",
+      "accounts_without_other": "{{count}} 個のアカウントで 2 段階認証が無効です。",
+      "unsupported_system": "このシステムはまだ確認できません。hinoko は Debian と Ubuntu を確認します。",
+      "cannot_run": "エージェントがサーバー上でこれを読み取れませんでした。",
+      "no_host_access": "エージェントはサーバーのファイルを読み取れません。コンテナに -v /:/host が必要です。"
+    }
+  },
   "addProject": {
     "title": "プロジェクトを追加",
     "mode": "追加方法",
@@ -662,6 +729,7 @@
   },
   "errors": {
     "server_offline": "サーバーがオフラインです。",
+    "security_unsupported": "このサーバーのエージェントは古く、セキュリティを確認できません。先に更新してください。",
     "not_found": "このフォルダーは存在しません。",
     "not_a_directory": "フォルダーではありません。",
     "permission_denied": "エージェントにはこのフォルダーを読む権限がありません。",
@@ -700,6 +768,9 @@
     "duplicate_header": "「{{detail}}」が重複しています。",
     "invalid_header_value": "「{{detail}}」の値は、アクセント付き文字・タブ・改行を含まない1〜4096文字の通常の文字にしてください。",
     "too_many_headers": "1つのドメインに設定できるヘッダーは最大20個です。",
+    "invalid_addresses": "IP でも CIDR 範囲でもありません：{{detail}}。",
+    "too_many_addresses": "1つのドメインで許可できるアドレスは最大50個です。",
+    "invalid_request_size": "リクエストの最大サイズは 1〜10240 MB の整数で指定してください。",
     "no_docker": "このサーバーでは Docker を利用できません。",
     "docker_failed": "Docker に拒否されました：{{detail}}",
     "container_not_found": "このコンテナは存在しません（または削除されました）。",
@@ -1005,7 +1076,8 @@
     "origin_cert_invalid": "オリジンサーバーの証明書が無効です。期限切れ、別のドメイン向け、または信頼されていません。",
     "origin_server_error": "オリジンサーバーがサーバーエラー（5xx）を返しました。",
     "origin_cert_expiring": "オリジンサーバーの証明書の有効期限まで 14 日を切っています。",
-    "origin_blocked": "ハブがオリジンサーバーに接続できません（拒否またはタイムアウト）が、サイトは CDN 経由で応答しています。サーバーのファイアウォールが CDN だけを通す設定なら、ハブのアドレスも許可してください。"
+    "origin_blocked": "ハブがオリジンサーバーに接続できません（拒否またはタイムアウト）が、サイトは CDN 経由で応答しています。サーバーのファイアウォールが CDN だけを通す設定なら、ハブのアドレスも許可してください。",
+    "hub_not_allowed": "$t(domains.hubNotAllowedHint)"
   },
   "domains": {
     "title": "ドメイン",
@@ -1035,6 +1107,8 @@
     "pointsUnknown": "サーバーのアドレス不明",
     "http": "HTTP {{code}} · {{ms}} ms",
     "noAnswer": "応答なし",
+    "hubNotAllowed": "ハブには応答なし",
+    "hubNotAllowedHint": "ハブは許可されたアドレスに含まれないため、証明書だけを確認します。",
     "certDetail": "{{issuer}}、{{date}} まで",
     "factProbe": "確認に使った名前",
     "probeHint": "ワイルドカード配下のランダムな名前（確認のたびに変わります）。",
@@ -1117,6 +1191,24 @@
     "save": "保存",
     "notServed": "リバースプロキシはまだこのドメインを配信していません。配信が始まるとヘッダーが適用されます。",
     "unsupported": "このサーバーのエージェントは 0.3.0 より古く、レスポンスヘッダーを設定できません。ドメインはヘッダーなしで配信されます。エージェントを更新してください。"
+  },
+  "domainLimits": {
+    "chipNone": "制限なし",
+    "chipAddresses_other": "アドレス {{count}} 件",
+    "chipSize": "最大 {{mb}} MB",
+    "edit": "アクセス制限を変更",
+    "editNamed": "{{name}} のアクセス制限を変更",
+    "title": "アクセス制限",
+    "body": "<b>{{name}}</b> にアクセスできるクライアントと、リクエストの最大サイズです。",
+    "addressesLabel": "許可するアドレス",
+    "addressesHint": "IP または CIDR 範囲を1行に1つ入力し、空欄ならすべて許可します。",
+    "sizeLabel": "リクエストの最大サイズ",
+    "sizeUnit": "MB",
+    "sizeHint": "空欄にすると制限しません。",
+    "cdn": "{{cdn}} 経由の場合、リバースプロキシは訪問者自身のアドレスで判定します。",
+    "checks": "ハブのアドレスを許可しない限り、ハブのチェックで確認できるのは証明書だけです。",
+    "notServed": "リバースプロキシはまだこのドメインを配信していません。配信が始まると制限が適用されます。",
+    "unsupported": "このサーバーのエージェントは制限を適用できません。エージェントを更新するまで、ドメインは全員に対して閉じたままです。"
   },
   "domainOverlap": {
     "onName": "<b>{{name}}</b>（<a>{{project}}</a>、{{port}}）もこの名前に一致します。完全一致の名前が優先されます。",
@@ -1448,7 +1540,8 @@
       "proxy_port": "ポート {{port}} はプロキシ自身のポートです。背後にあるサービスのポートを設定してください。",
       "port_shared": "別のプロジェクトのドメインもポート {{port}} を使っています。",
       "port_other_project": "ポート {{port}} は別のプロジェクトのコンテナが公開しています。",
-      "agent_outdated": "コンテナを指していますが、このサーバーのエージェントは古く、コンテナへのルーティングに対応していません。エージェントを更新してください。"
+      "agent_outdated": "コンテナを指していますが、このサーバーのエージェントは古く、コンテナへのルーティングに対応していません。エージェントを更新してください。",
+      "limits_unsupported": "アクセス制限がありますが、このサーバーのエージェントは適用できません。エージェントを更新するまで、全員に対して閉じたままです。"
     },
     "error": {
       "ports_taken_other": "起動していません。必要なポートがすでに使用されています。",

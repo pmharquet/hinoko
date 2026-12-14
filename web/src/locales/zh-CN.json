@@ -193,6 +193,7 @@
       "domain_removed": "已移除域名",
       "domain_port_changed": "已更改域名端口",
       "domain_headers_changed": "域名响应头已更改",
+      "domain_limits_changed": "域名访问限制已更改",
       "terminal_opened": "已打开终端",
       "container_started": "容器已启动",
       "container_stopped": "容器已停止",
@@ -236,6 +237,8 @@
       "noPort": "无端口",
       "portChange": "{{domain}} · {{from}} → {{to}}",
       "noHeaders": "无响应头",
+      "anyAddress": "任意地址",
+      "noSizeLimit": "无大小限制",
       "openPaths": "开放：{{paths}}",
       "noOpenPath": "无开放路径",
       "noZone": "无区域",
@@ -253,7 +256,8 @@
       "domain_down": "$t(activity.kinds.domain_down)",
       "cert_expiring": "$t(activity.kinds.domain_cert_expiring)",
       "deployment_failed": "$t(activity.kinds.deployment_failed)",
-      "backup_stale": "备份逾期"
+      "backup_stale": "备份逾期",
+      "security_check_failed": "安全检查未通过"
     },
     "severity": {
       "critical": "严重",
@@ -628,6 +632,69 @@
     "removeHint": "服务器上的内容不会被删除。如需在服务器上停止代理：",
     "removeConfirm": "删除服务器"
   },
+  "serverSecurity": {
+    "title": "安全检查",
+    "checkedAgo": "{{ago}}检查",
+    "checkNow": "立即检查",
+    "checking": "正在检查…",
+    "first": "Agent 正在检查此服务器，结果稍后显示。",
+    "noneOffline": "尚未检查。服务器离线。",
+    "agentTooOld": "$t(errors.security_unsupported)",
+    "howToFix": "修复方法",
+    "summary": {
+      "label": "安全",
+      "toFix_other": "{{count}} 项待修复",
+      "nothing": "无需修复"
+    },
+    "status": {
+      "passed": "通过",
+      "warning": "需关注",
+      "failed": "待修复",
+      "not_checked": "未检查"
+    },
+    "checks": {
+      "firewall": "防火墙",
+      "ssh_password": "SSH 密码登录",
+      "ssh_root": "SSH root 登录",
+      "exposed_ports": "开放端口",
+      "security_updates": "安全更新",
+      "reboot_required": "重启",
+      "automatic_updates": "自动更新",
+      "hub_port": "Hub 端口",
+      "two_factor": "$t(twoFactor.title)"
+    },
+    "finding": {
+      "firewall_on": "{{tool}} 会丢弃未被任何规则允许的入站连接。",
+      "firewall_accepts": "{{tool}} 已开启，但会放行未被任何规则允许的入站连接。",
+      "firewall_ipv4_only": "{{tool}} 只过滤 IPv4。开放的端口可以通过 IPv6 访问。",
+      "no_firewall": "未开启防火墙。所有开放端口都可以从互联网访问。",
+      "keys_only": "SSH 只接受密钥。",
+      "passwords": "SSH 接受密码。机器人会全天不停地尝试。",
+      "keyboard_interactive": "SSH 通过 keyboard-interactive 登录接受密码。",
+      "root_refused": "root 无法通过 SSH 登录。",
+      "root_keys_only": "root 可以使用密钥通过 SSH 登录。",
+      "root_password": "root 可以使用密码通过 SSH 登录。",
+      "no_ssh_server": "未找到 SSH 服务器。",
+      "only_expected_ports": "只有 SSH、Web 和 Hub 对网络开放。",
+      "unexpected_ports_other": "另有 {{count}} 个端口对网络开放。",
+      "up_to_date": "没有待安装的安全更新。",
+      "updates_pending_other": "有 {{count}} 个安全更新待安装。",
+      "package_lists_old_other": "软件包列表已有 {{count}} 天未更新。之后发布的安全更新未被计入。",
+      "no_reboot_needed": "没有等待重启的更新。",
+      "reboot_needed": "部分更新需要重启后才能生效。",
+      "automatic_updates_on": "unattended-upgrades 会自动安装安全更新。",
+      "automatic_updates_off": "安全更新需要有人手动安装。",
+      "hub_port_private": "Hub 端口仅发布在本地回环地址上。",
+      "hub_port_public": "Hub 端口发布在公网地址上，绕过了防火墙。",
+      "all_accounts": "所有账户都已开启两步验证。",
+      "required": "你的工作区要求所有账户使用两步验证。",
+      "not_set_up_other": "有 {{count}} 个账户尚未设置两步验证。仅凭密码即可完成设置。",
+      "accounts_without_other": "有 {{count}} 个账户未开启两步验证。",
+      "unsupported_system": "暂不支持检查此系统。hinoko 目前检查 Debian 和 Ubuntu。",
+      "cannot_run": "Agent 无法在服务器上读取此项。",
+      "no_host_access": "Agent 无法读取服务器的文件。其容器需要 -v /:/host。"
+    }
+  },
   "addProject": {
     "title": "添加项目",
     "mode": "添加方式",
@@ -662,6 +729,7 @@
   },
   "errors": {
     "server_offline": "服务器离线。",
+    "security_unsupported": "此服务器的 Agent 版本太旧，无法检查安全性。请先更新它。",
     "not_found": "该文件夹不存在。",
     "not_a_directory": "这不是文件夹。",
     "permission_denied": "代理没有权限读取该文件夹。",
@@ -700,6 +768,9 @@
     "duplicate_header": "“{{detail}}”重复设置了。",
     "invalid_header_value": "“{{detail}}”的值必须是 1 到 4096 个普通字符：不能包含重音字符、制表符或换行。",
     "too_many_headers": "一个域名最多可设置 20 个响应头。",
+    "invalid_addresses": "既不是 IP 也不是 CIDR 网段：{{detail}}。",
+    "too_many_addresses": "一个域名最多可允许 50 个地址。",
+    "invalid_request_size": "最大请求大小必须是 1 到 10240 MB 之间的整数。",
     "no_docker": "此服务器上的 Docker 不可用。",
     "docker_failed": "Docker 拒绝了请求：{{detail}}",
     "container_not_found": "此容器不存在（或已被删除）。",
@@ -1005,7 +1076,8 @@
     "origin_cert_invalid": "源服务器的证书无效：已过期、签发给其他域名或不受信任。",
     "origin_server_error": "源服务器返回了服务器错误（5xx）。",
     "origin_cert_expiring": "源服务器的证书将在 14 天内到期。",
-    "origin_blocked": "Hub 无法连接到源服务器（被拒绝或超时），但网站可通过 CDN 正常响应。如果服务器的防火墙只允许 CDN 访问，请同时放行 Hub 的地址。"
+    "origin_blocked": "Hub 无法连接到源服务器（被拒绝或超时），但网站可通过 CDN 正常响应。如果服务器的防火墙只允许 CDN 访问，请同时放行 Hub 的地址。",
+    "hub_not_allowed": "$t(domains.hubNotAllowedHint)"
   },
   "domains": {
     "title": "域名",
@@ -1035,6 +1107,8 @@
     "pointsUnknown": "服务器地址未知",
     "http": "HTTP {{code}} · {{ms}} 毫秒",
     "noAnswer": "无响应",
+    "hubNotAllowed": "不响应 Hub",
+    "hubNotAllowedHint": "Hub 不在允许的地址中，只检查证书。",
     "certDetail": "{{issuer}}，有效期至 {{date}}",
     "factProbe": "检查所用名称",
     "probeHint": "通配符下的随机名称，每次检查都会更换。",
@@ -1117,6 +1191,24 @@
     "save": "保存",
     "notServed": "反向代理尚未提供此域名：提供后响应头才会生效。",
     "unsupported": "此服务器的 agent 低于 0.3.0，无法设置响应头：该域名将不带响应头提供服务。请更新 agent。"
+  },
+  "domainLimits": {
+    "chipNone": "无限制",
+    "chipAddresses_other": "{{count}} 个地址",
+    "chipSize": "最大 {{mb}} MB",
+    "edit": "更改访问限制",
+    "editNamed": "更改 {{name}} 的访问限制",
+    "title": "访问限制",
+    "body": "哪些客户端可以访问 <b>{{name}}</b>，以及请求的最大大小。",
+    "addressesLabel": "允许的地址",
+    "addressesHint": "每行一个 IP 或 CIDR 网段，留空则允许所有人访问。",
+    "sizeLabel": "最大请求大小",
+    "sizeUnit": "MB",
+    "sizeHint": "留空则不限制。",
+    "cdn": "经 {{cdn}} 代理时，反向代理检查的是访客自己的地址。",
+    "checks": "除非你允许 Hub 的地址，否则 Hub 的检查只能看到证书。",
+    "notServed": "反向代理尚未提供此域名。提供后限制才会生效。",
+    "unsupported": "此服务器的 Agent 无法应用访问限制。在你更新 Agent 之前，该域名对所有人关闭。"
   },
   "domainOverlap": {
     "onName": "<b>{{name}}</b>（<a>{{project}}</a>，{{port}}）也涵盖此名称：以精确名称为准。",
@@ -1448,7 +1540,8 @@
       "proxy_port": "端口 {{port}} 是代理自身的端口：请改为其后方服务的端口。",
       "port_shared": "另一个项目的域名也指向端口 {{port}}。",
       "port_other_project": "端口 {{port}} 由另一个项目的容器发布。",
-      "agent_outdated": "它指向一个容器，但此服务器的 Agent 版本太旧，无法路由到容器：请更新 Agent。"
+      "agent_outdated": "它指向一个容器，但此服务器的 Agent 版本太旧，无法路由到容器：请更新 Agent。",
+      "limits_unsupported": "它设置了访问限制，但此服务器的 Agent 无法应用。在你更新 Agent 之前，它对所有人关闭。"
     },
     "error": {
       "ports_taken_other": "未启动：所需端口已被占用。",
