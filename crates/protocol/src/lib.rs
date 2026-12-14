@@ -13,10 +13,12 @@ pub mod refs;
 pub mod resources;
 pub mod security;
 pub mod two_factor;
+pub mod usage;
 
 pub use resources::*;
 pub use security::*;
 pub use two_factor::*;
+pub use usage::*;
 
 /// Interval between two metric samples sent by an agent, in seconds.
 pub const SAMPLE_INTERVAL_SECS: u64 = 5;
@@ -185,6 +187,10 @@ pub enum AgentMessage {
     OomKills {
         kills: Vec<OomKill>,
     },
+    /// What the running containers used, every `USAGE_INTERVAL_SECS`.
+    Usage(UsageReport),
+    /// The disk each project takes, sent on connect and every hour.
+    ProjectDisk(ProjectDiskReport),
     /// Output of a running deployment's commands, in arrival order.
     DeployLog {
         deployment: Uuid,

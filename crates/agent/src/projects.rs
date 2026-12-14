@@ -238,6 +238,8 @@ pub struct Watchlist {
     /// git, and reported again.
     touched: SyncMutex<HashSet<Uuid>>,
     fetch: Fetch,
+    /// The hub sent the list.
+    listed: tokio::sync::watch::Sender<bool>,
 }
 
 impl Default for Watchlist {
@@ -256,6 +258,7 @@ impl Watchlist {
             fetches: SyncMutex::default(),
             touched: SyncMutex::default(),
             fetch,
+            listed: tokio::sync::watch::Sender::new(false),
         }
     }
 
@@ -327,6 +330,15 @@ impl Watchlist {
     pub async fn replace(&self, projects: Vec<WatchedProject>) {
         *self.projects.lock().await = projects;
         self.changed.notify_one();
+        self.listed.send_replace(true);
+    }
+
+    /// The watched projects, once the hub sent them.
+    pub async fn listed(&self) -> Vec<WatchedProject> {
+        let mut listed = self.listed.subscribe();
+        // The sender lives as long as `self`.
+        let _ = listed.wait_for(|listed| *listed).await;
+        self.projects.lock().await.clone()
     }
 
     /// Scans the watched projects every `SCAN_EVERY`, as soon as the list

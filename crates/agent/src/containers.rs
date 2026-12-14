@@ -889,6 +889,7 @@ mod tests {
             cpu_stats: cpu(total, system),
             precpu_stats: before.map_or_else(CpuStats::default, |(t, s)| cpu(t, s)),
             memory_stats: docker::MemoryStats::default(),
+            ..Stats::default()
         }
     }
 

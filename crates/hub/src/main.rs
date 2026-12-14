@@ -38,6 +38,7 @@ mod terminal;
 mod tokens;
 mod totp;
 mod twofactor;
+mod usage;
 mod users;
 mod vpn;
 mod web;
@@ -284,6 +285,11 @@ async fn prune_expired(state: AppState) {
                     Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old out-of-memory kills"),
                     Ok(_) => {}
                     Err(err) => tracing::warn!(%err, "out-of-memory kills pruning failed"),
+                }
+                match usage::prune(&state.db, chrono::Utc::now() - keep).await {
+                    Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old container usage"),
+                    Ok(_) => {}
+                    Err(err) => tracing::warn!(%err, "container usage pruning failed"),
                 }
             }
             Err(err) => tracing::warn!(%err, "reading the settings failed"),
