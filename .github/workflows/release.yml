@@ -8,7 +8,8 @@ name: Release
 # the registry next to the image: docs/production.md says how to verify them.
 #
 # Runs on a pushed `v*` tag. Run it by hand with a tag to publish (again) an
-# existing one, e.g. a release made before this workflow existed.
+# existing one, e.g. a release made before this workflow existed. Run it from
+# `dev`: the verify commands accept only a `v*` tag or `dev` as its ref.
 on:
   push:
     tags: ["v*"]
@@ -38,8 +39,12 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: refs/tags/${{ env.TAG }}
-      - name: Check the tag against the workspace version
+      - name: Check the ref, and the tag against the workspace version
         run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" != refs/heads/dev ]; then
+            echo "::error::Run this workflow from dev. The signatures of images published from $GITHUB_REF fail the verify commands of docs/production.md."
+            exit 1
+          fi
           if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "::error::'$TAG' is not a release tag (vX.Y.Z)."
             exit 1

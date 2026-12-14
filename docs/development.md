@@ -51,7 +51,7 @@ docker stop hinoko-test-db
 
 ## Releases
 
-Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`, which builds the `hub`, `hub-vpn` and `agent` targets of the Dockerfile for amd64 and arm64 and publishes `ghcr.io/pmharquet/hinoko-hub`, `hinoko-hub-vpn` and `hinoko-agent`, tagged `vX.Y.Z` only. It refuses a tag that differs from the workspace version in `Cargo.toml`. To publish an existing tag again (or one made before the workflow existed), run it by hand: Actions > Release > Run workflow, with the tag.
+Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`, which builds the `hub`, `hub-vpn` and `agent` targets of the Dockerfile for amd64 and arm64 and publishes `ghcr.io/pmharquet/hinoko-hub`, `hinoko-hub-vpn` and `hinoko-agent`, tagged `vX.Y.Z` only. It refuses a tag that differs from the workspace version in `Cargo.toml`. To publish an existing tag again (or one made before the workflow existed), run it by hand from `dev`: Actions > Release > Run workflow, with the tag.
 
 - The compose files reference the images at the workspace version: bump `docker-compose.yml` and `docker-compose.vpn.yml` with `Cargo.toml` (a unit test fails otherwise).
 - The first publish creates the three packages private. Make each one public once (package settings > Danger zone > Change visibility), or installs and updates fail with `denied`. If a package already exists, give the repository write access in its settings.
