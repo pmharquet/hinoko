@@ -118,9 +118,9 @@
     "soon": "Dieser Bereich ist bald verfügbar."
   },
   "auth": {
-    "setupTitle": "Admin-Konto erstellen",
-    "signInTitle": "Anmelden",
-    "setupHint": "Erster Start: Wähle deine Zugangsdaten.",
+    "setupTitle": "Administratorkonto erstellen",
+    "signInTitle": "Bei hinoko anmelden",
+    "setupHint": "Es gibt noch kein Konto. Wähle Benutzername und Passwort des Administrators.",
     "setupToken": "Setup-Token",
     "setupTokenHint": "Steht beim Start in den Logs des Hubs: <code>docker compose logs hub</code>",
     "username": "Benutzername",
@@ -129,9 +129,11 @@
     "minLength_one": "Mindestens {{count}} Zeichen.",
     "minLength_other": "Mindestens {{count}} Zeichen.",
     "mismatch": "Die Passwörter stimmen nicht überein.",
-    "setupFailed": "Konto konnte nicht erstellt werden ({{message}}).",
+    "setupFailed": "Das Konto konnte nicht erstellt werden. Versuche es erneut.",
+    "setupDone": "Es gibt bereits ein Konto. Lade die Seite neu, um dich anzumelden.",
     "wrongSetupToken": "Falsches Setup-Token. Kopiere das aus den neuesten Logs des Hubs. Jeder Neustart erzeugt ein neues.",
-    "signInFailed": "Benutzername oder Passwort falsch ({{message}}).",
+    "signInFailed": "Benutzername oder Passwort falsch.",
+    "signInError": "Anmeldung fehlgeschlagen. Versuche es erneut.",
     "tooManyAttempts": "Zu viele fehlgeschlagene Versuche. Versuche es in ein paar Minuten erneut.",
     "create": "Konto erstellen",
     "signIn": "Anmelden"
@@ -514,28 +516,27 @@
   },
   "apps": {
     "title": "Apps",
-    "hint": "Andere Apps, die sich über OpenID Connect mit hinoko anmelden, etwa Grafana oder Gitea.",
-    "off": "Die Anmeldung mit hinoko ist aus: Setze HINOKO_PUBLIC_URL auf die öffentliche Adresse des Hubs und starte den Hub neu.",
+    "hint": "Apps, die sich über OpenID Connect mit hinoko-Konten anmelden.",
+    "off": "Die Anmeldung mit hinoko ist aus. Setze HINOKO_PUBLIC_URL auf die öffentliche Adresse des Hubs und starte den Hub neu.",
     "issuer": "Aussteller",
     "discovery": "Discovery-URL",
-    "empty": "Noch keine App.",
+    "empty": "Noch keine App. Füge eine hinzu, damit sich ihre Benutzer mit hinoko anmelden.",
     "add": "App hinzufügen",
-    "addTitle": "App hinzufügen",
     "editTitle": "{{name}} bearbeiten",
     "create": "App hinzufügen",
     "name": "Name",
     "redirectUris": "Weiterleitungs-URIs",
-    "redirectHint": "Eine pro Zeile, genau so, wie die App sie sendet, z. B. https://grafana.example.com/login/generic_oauth.",
+    "redirectHint": "Eine pro Zeile, genau so, wie die App sie sendet.",
     "logoutUris": "Weiterleitungs-URIs nach der Abmeldung (optional)",
     "logoutHint": "Wohin die App den Browser nach der Abmeldung bei hinoko schicken darf. Eine pro Zeile.",
     "backchannelUri": "Back-Channel-Logout-URI (optional)",
-    "backchannelHint": "Adresse, die hinoko von Server zu Server aufruft, wenn eine hinoko-Sitzung endet, damit die App ihre eigene beendet. Eine vollständige http://- oder https://-Adresse.",
+    "backchannelHint": "Die App erhält hier einen Aufruf, wenn eine hinoko-Sitzung endet. Sie kann dann ihre eigene beenden.",
     "backchannelSession": "Die App verlangt die Sitzungs-ID (sid)",
     "backchannelSessionHint": "Aktiviere das, wenn die App den Claim sid im Logout-Token erwartet.",
     "public": "Öffentliche App, ohne Geheimnis",
-    "publicHint": "Für eine App, die vollständig im Browser läuft und kein Geheimnis bewahren kann: Sie muss PKCE verwenden. Lässt sich später nicht ändern.",
+    "publicHint": "Für eine App, die nur im Browser läuft. Sie muss PKCE verwenden. Das lässt sich später nicht ändern.",
     "refreshTokens": "Refresh-Token",
-    "refreshHint": "Die App erneuert ihren Zugriff, ohne den Browser zu hinoko zurückzuschicken, solange die hinoko-Sitzung besteht.",
+    "refreshHint": "Die App erneuert ihren Zugriff ohne neue Anmeldung, solange die hinoko-Sitzung besteht.",
     "project": "Projekt",
     "noProject": "Keins",
     "noProjectHint": "Bei einer App ohne Projekt melden sich nur Administratoren an.",
@@ -552,36 +553,34 @@
     "enable": "Aktivieren",
     "disable": "Deaktivieren",
     "remove": "Entfernen",
-    "createdTitle": "{{name}} ist hinzugefügt",
+    "createdTitle": "{{name}} hinzugefügt",
     "rotatedTitle": "Neues Geheimnis für {{name}}",
-    "secretOnce": "Kopiere das Geheimnis jetzt: Es wird nicht noch einmal angezeigt, gespeichert wird nur sein Hash.",
-    "publicCreated": "Eine öffentliche App hat kein Geheimnis: Sie weist sich mit PKCE aus.",
+    "secretOnce": "Kopiere dieses Geheimnis jetzt. Es wird nicht noch einmal angezeigt.",
+    "publicCreated": "Eine öffentliche App hat kein Geheimnis. Sie verwendet stattdessen PKCE.",
     "done": "Fertig",
     "rotateTitle": "Geheimnis von {{name}} ersetzen?",
-    "rotateBody": "Das aktuelle Geheimnis funktioniert sofort nicht mehr: Die App kann niemanden anmelden, bis du ihr das neue gibst.",
-    "rotateConfirm": "Ersetzen",
+    "rotateBody": "Das aktuelle Geheimnis funktioniert sofort nicht mehr. Die App kann niemanden anmelden, bis sie das neue erhält.",
     "removeTitle": "{{name}} entfernen?",
-    "removeBody": "{{name}} kann niemanden mehr anmelden, und alles, was die App hält, wird widerrufen. Das lässt sich nicht rückgängig machen.",
+    "removeBody": "{{name}} kann niemanden mehr anmelden. Ihre Token werden widerrufen. Das lässt sich nicht rückgängig machen.",
     "projectTitle": "Mit hinoko anmelden",
     "projectHint": "Apps dieses Projekts, die sich über OpenID Connect mit hinoko anmelden.",
     "suggestions": "Aus den Domains des Projekts:"
   },
   "profile": {
-    "save": "Speichern",
     "saved": "Gespeichert.",
     "account": {
       "title": "Konto",
       "created": "Erstellt am {{date}}.",
-      "taken": "Dieser Benutzername ist bereits vergeben.",
+      "taken": "Dieser Benutzername ist bereits vergeben. Wähle einen anderen.",
       "invalid": "Gib einen Benutzernamen mit 1 bis 256 Zeichen ein.",
       "email": "E-Mail-Adresse",
       "emailHint": "Optional. Wird an Apps gesendet, die sich mit hinoko anmelden.",
-      "emailTaken": "Diese E-Mail-Adresse wird bereits von einem anderen Konto verwendet.",
+      "emailTaken": "Ein anderes Konto verwendet diese E-Mail-Adresse.",
       "emailInvalid": "Gib eine gültige E-Mail-Adresse ein."
     },
     "preferences": {
       "title": "Anzeigeeinstellungen",
-      "hint": "Sie gelten auf all deinen Geräten.",
+      "hint": "Sie gelten auf jedem Gerät, auf dem du dich anmeldest.",
       "preview": "Vorschau: {{value}}",
       "timeZone": "Zeitzone",
       "dateFormat": "Datumsformat",
@@ -592,13 +591,12 @@
       "h12": "12-Stunden ({{example}})"
     },
     "password": {
-      "title": "Passwort",
       "hint": "Eine Änderung meldet alle anderen Sitzungen ab.",
       "current": "Aktuelles Passwort",
       "new": "Neues Passwort",
       "confirm": "Neues Passwort bestätigen",
       "submit": "Passwort ändern",
-      "changed": "Passwort geändert. Deine anderen Sitzungen wurden abgemeldet."
+      "changed": "Passwort geändert. Deine anderen Sitzungen sind abgemeldet."
     },
     "sessions": {
       "title": "Sitzungen",
@@ -985,19 +983,19 @@
     "no_hub_agent": "Der eigene Agent des Hubs ist nicht verbunden. Starte ihn und versuche es dann erneut.",
     "hub_backup_running": "Ein Backup der Hub-Datenbank läuft bereits.",
     "confirmation_mismatch": "Der eingegebene Name stimmt nicht mit dem des Projekts überein.",
-    "no_public_url": "Trage zuerst die öffentliche Adresse des Hubs ein (HINOKO_PUBLIC_URL).",
-    "invalid_open_path": "„{{detail}}“ kann kein offener Pfad sein: Gib einen einfachen Pfad wie /health ein.",
+    "no_public_url": "Der Hub hat keine öffentliche Adresse. Setze HINOKO_PUBLIC_URL und versuche es erneut.",
+    "invalid_open_path": "„{{detail}}“ kann kein offener Pfad sein. Gib einen Pfad wie /health ein.",
     "invalid_tunnel_zone": "„{{detail}}“ kann keine Tunnel-Zone sein. Gib eine Domain ein, die dir gehört, z. B. example.com.",
     "too_many_tunnel_zones": "Der Tunnel nimmt höchstens 20 Zonen. Entferne zuerst eine.",
-    "too_many_open_paths": "Höchstens 20 offene Pfade.",
+    "too_many_open_paths": "Ein Projekt hat höchstens 20 offene Pfade. Entferne zuerst einen.",
     "invalid_token_name": "$t(errors.invalid_server_name)",
-    "token_name_taken": "Ein anderes Token dieses Projekts trägt bereits diesen Namen.",
+    "token_name_taken": "Ein anderes Token dieses Projekts trägt bereits diesen Namen. Wähle einen anderen.",
     "invalid_token_expiry": "Wähle ein Ablaufdatum in der Zukunft.",
-    "too_many_tokens": "Ein Projekt kann höchstens 100 Zugriffstoken haben.",
+    "too_many_tokens": "Ein Projekt hat höchstens 100 Zugriffstoken. Widerrufe zuerst eines.",
     "invalid_schedule": "Wähle eine Uhrzeit, einen Tag und zwischen 1 und 100 zu behaltende Backups.",
     "restore_running": "Für dieses Projekt läuft eine Wiederherstellung: Warte, bis sie abgeschlossen ist.",
     "invalid_app_name": "$t(errors.invalid_server_name)",
-    "invalid_redirect_uri": "Verwende vollständige http://- oder https://-Adressen ohne # und Leerzeichen, höchstens 10 pro Liste; die App braucht mindestens eine Weiterleitungs-URI.",
+    "invalid_redirect_uri": "Gib vollständige http://- oder https://-Adressen ohne # und Leerzeichen ein. Eine Liste fasst höchstens 10.",
     "invalid_backchannel_logout_uri": "Verwende für die Back-Channel-Logout-URI eine vollständige http://- oder https://-Adresse ohne # und Leerzeichen.",
     "unknown_project": "Dieses Projekt existiert nicht mehr.",
     "public_app": "Eine öffentliche App hat kein Geheimnis, das sich ersetzen ließe.",
@@ -1135,15 +1133,15 @@
       "failures_one": "{{count}} fehlgeschlagene Anmeldung",
       "failures_other": "{{count}} fehlgeschlagene Anmeldungen",
       "retryIn": "erneut möglich in {{minutes}} Min.",
-      "noUsername": "(leerer Benutzername)",
+      "noUsername": "Ohne Benutzername",
       "unknownAgent": "Unbekannter Browser",
       "through": "auf {{host}}",
       "failureSecondFactor": "Falscher Code"
     },
     "tokens": {
       "title": "Agent-Token",
-      "hint": "Ein Token pro Server. Nur sein Hash wird gespeichert. Wird ein Token ersetzt, trennt sich der Agent.",
-      "empty": "Noch keine Server-Token.",
+      "hint": "Ein Token pro Server. Wird eines ersetzt, trennt sich sein Agent.",
+      "empty": "Kein Agent-Token. Füge einen Server hinzu, um eines zu erhalten.",
       "issued": "Ausgestellt {{date}}",
       "rotated": "ersetzt {{date}}",
       "lastUsed": "zuletzt verwendet {{when}}",
@@ -1154,20 +1152,20 @@
     },
     "hardening": {
       "title": "Absicherung",
-      "hint": "So ist dieser Hub konfiguriert. Die Einstellungen stammen aus Umgebungsvariablen und werden hier nicht geändert.",
+      "hint": "Diese Einstellungen stammen aus den Umgebungsvariablen des Hubs. Ändere sie in seiner .env-Datei.",
       "on": "An",
       "off": "Aus",
       "vpn": {
         "title": "VPN",
-        "body": "Agents und Browser erreichen den Hub über einen verschlüsselten WireGuard-Tunnel. Im reinen Tunnelmodus wird jede andere Anfrage verworfen."
+        "body": "Agents und Browser erreichen den Hub über einen WireGuard-Tunnel. Der reine Tunnelmodus verwirft jede andere Verbindung."
       },
       "cookie": {
         "title": "Sicheres Sitzungs-Cookie",
-        "body": "Das Sitzungs-Cookie wird nur über HTTPS gesendet. Eine HINOKO_PUBLIC_URL mit https schaltet es ein."
+        "body": "Browser senden das Sitzungs-Cookie nur über HTTPS. Eine HINOKO_PUBLIC_URL mit https schaltet es ein."
       },
       "proxy": {
         "title": "Vertrauenswürdiger Reverse-Proxy",
-        "body": "Die Adresse eines Clients wird aus X-Forwarded-For gelesen, um fehlgeschlagene Anmeldungen zu begrenzen (HINOKO_TRUST_PROXY). Nur für einen Hub, der ausschließlich über einen Reverse-Proxy erreichbar ist."
+        "body": "Die Anmeldegrenze liest die Adresse jedes Clients aus X-Forwarded-For. Verwende es nur hinter einem Reverse-Proxy."
       }
     },
     "bans": {
@@ -1185,7 +1183,7 @@
       "days_one": "{{count}} Tag",
       "days_other": "{{count}} Tage",
       "firewalls": "Firewalls der Server",
-      "firewallsBody": "Die Firewall jedes Servers verwirft gesperrte Adressen, auch an von Docker veröffentlichten Ports.",
+      "firewallsBody": "Die Firewall jedes Servers verwirft gesperrte Adressen. Das gilt auch für von Docker veröffentlichte Ports.",
       "applied": "Angewendet",
       "applying": "Wird angewendet",
       "firewallOff": "Firewall aus",
@@ -1195,7 +1193,7 @@
       "allowlist": {
         "title": "Nie gesperrt",
         "body": "Auch der Tunnel, deine Server und angemeldete Konten werden nie gesperrt.",
-        "empty": "Keine Adresse hinzugefügt.",
+        "empty": "Keine Adresse. Bearbeite die Liste, um eine hinzuzufügen.",
         "edit": "Bearbeiten",
         "dialogTitle": "Nie gesperrte Adressen",
         "dialogBody": "Beim Speichern werden die Sperren der aufgeführten Adressen aufgehoben.",
@@ -1203,7 +1201,6 @@
         "hint": "Eine pro Zeile oder durch Kommas oder Leerzeichen getrennt."
       },
       "dialog": {
-        "title": "Adresse sperren",
         "body": "Jeder Server verwirft den Datenverkehr dieser Adresse auf allen Ports, bis die Sperre endet.",
         "address": "IP-Adresse",
         "yours": "Deine Adresse: {{address}}",
@@ -1214,13 +1211,13 @@
   },
   "signIn": {
     "sessions": {
-      "title": "Sitzungen",
-      "hint": "Alle angemeldeten Geräte aller Konten. Wird eine Sitzung beendet, schließt auch ihre Live-Verbindung innerhalb weniger Sekunden."
+      "title": "Alle Sitzungen",
+      "hint": "Jedes angemeldete Gerät, über alle Konten hinweg. Eine Abmeldung wirkt innerhalb weniger Sekunden."
     },
     "appTokens": {
       "title": "App-Token",
-      "hint": "Was mit hinoko angemeldete Apps halten, pro Konto und Sitzung. Wird die Sitzung abgemeldet, werden sie ebenfalls widerrufen.",
-      "empty": "Keine App ist angemeldet.",
+      "hint": "Token der Apps, die sich mit hinoko anmelden. Wird eine Sitzung abgemeldet, werden ihre Token widerrufen.",
+      "empty": "Keine App-Token. Eine App erhält eines, sobald sich ein Konto bei ihr anmeldet.",
       "details": "{{device}} · angemeldet {{created}} · verwendet {{used}}",
       "refresh": "Refresh-Token",
       "revoke": "Widerrufen"
@@ -1228,50 +1225,47 @@
   },
   "twoFactor": {
     "title": "Zwei-Faktor-Authentifizierung",
-    "hint": "Nach dem Passwort verlangt hinoko einen Einmalcode aus einer Authenticator-App.",
+    "hint": "Die Anmeldung verlangt nach dem Passwort einen Code aus einer Authenticator-App.",
     "off": "Die Zwei-Faktor-Authentifizierung ist ausgeschaltet.",
-    "on": "Die Zwei-Faktor-Authentifizierung ist seit dem {{date}} eingeschaltet.",
+    "on": "Eingeschaltet seit dem {{date}}.",
     "recoveryLeft_one": "{{count}} Wiederherstellungscode übrig.",
     "recoveryLeft_other": "{{count}} Wiederherstellungscodes übrig.",
     "start": "Einrichten",
     "turnOff": "Ausschalten",
-    "newCodes": "Neue Wiederherstellungscodes",
-    "requiredNote": "Dein Arbeitsbereich verlangt die Zwei-Faktor-Authentifizierung: Sie lässt sich nicht ausschalten.",
+    "newCodes": "Wiederherstellungscodes ersetzen",
+    "requiredNote": "Dein Arbeitsbereich verlangt die Zwei-Faktor-Authentifizierung. Sie lässt sich nicht ausschalten.",
     "setup": {
       "passwordHint": "Bestätige dein Passwort, um die Zwei-Faktor-Authentifizierung einzurichten.",
       "continue": "Weiter",
-      "scan": "Scanne diesen QR-Code mit einer Authenticator-App (Aegis, 2FAS, Google Authenticator …).",
+      "scan": "Scanne diesen QR-Code mit einer Authenticator-App wie Aegis oder 2FAS.",
       "qrAlt": "QR-Code zum Scannen mit deiner Authenticator-App",
       "secretHint": "Scannen klappt nicht? Gib stattdessen diesen geheimen Schlüssel in der App ein.",
       "secretLabel": "Schlüssel",
-      "confirm": "Code aus der App, zum Einschalten",
+      "confirm": "Code aus der App",
       "submit": "Einschalten"
     },
     "code": {
       "label": "Code",
       "recoveryLabel": "Wiederherstellungscode",
-      "appOrRecovery": "Code aus deiner App oder ein Wiederherstellungscode"
+      "appOrRecovery": "App-Code oder Wiederherstellungscode"
     },
-    "wrongCode": "Falscher Code. Prüfe den Code, den die App gerade anzeigt.",
+    "wrongCode": "Falscher Code. Gib den Code ein, den deine App gerade anzeigt.",
     "codeUsed": "Dieser Code wurde schon verwendet. Warte auf den nächsten.",
     "recoveryCodes": {
       "title": "Deine Wiederherstellungscodes",
-      "hint": "Bewahre sie sicher auf, getrennt von deinem Handy. Jeder Code funktioniert nur einmal, falls du deine Authenticator-App verlierst. Sie werden nicht noch einmal angezeigt.",
+      "hint": "Jeder Code gilt einmal, falls du deine App verlierst. Bewahre sie getrennt von deinem Handy auf. Sie werden nicht noch einmal angezeigt.",
       "label": "Wiederherstellungscodes",
       "done": "Ich habe sie gespeichert"
     },
     "disable": {
       "title": "Zwei-Faktor-Authentifizierung ausschalten",
-      "hint": "Dein Konto ist dann nur noch durch das Passwort geschützt. Gib dein Passwort und einen aktuellen Code ein.",
-      "submit": "Ausschalten"
+      "hint": "Die Anmeldung verlangt dann nur noch dein Passwort. Bestätige mit deinem Passwort und einem Code."
     },
     "regenerate": {
-      "title": "Neue Wiederherstellungscodes",
-      "hint": "Die alten Codes funktionieren nicht mehr. Gib dein Passwort und einen aktuellen Code ein.",
-      "submit": "Erzeugen"
+      "hint": "Deine bisherigen Wiederherstellungscodes funktionieren dann nicht mehr. Bestätige mit deinem Passwort und einem Code.",
+      "submit": "Ersetzen"
     },
     "signIn": {
-      "title": "Zwei-Faktor-Authentifizierung",
       "hint": "Gib den Code aus deiner Authenticator-App ein.",
       "recoveryHint": "Gib einen deiner Wiederherstellungscodes ein. Er funktioniert nur einmal.",
       "useRecovery": "Wiederherstellungscode verwenden",
@@ -1285,14 +1279,14 @@
     "members": {
       "on": "2FA an",
       "reset": "2FA zurücksetzen",
-      "resetTitle": "Zwei-Faktor-Authentifizierung von {{username}} zurücksetzen",
-      "resetHint": "{{username}} meldet sich danach nur mit dem Passwort an und kann sie neu einrichten. Nutze das, wenn Authenticator-App und Wiederherstellungscodes verloren sind. Gib zur Bestätigung dein eigenes Passwort ein.",
+      "resetTitle": "Zwei-Faktor-Authentifizierung von {{username}} zurücksetzen?",
+      "resetHint": "{{username}} meldet sich dann nur mit dem Passwort an und kann sie neu einrichten. Bestätige mit deinem eigenen Passwort.",
       "resetSubmit": "Zurücksetzen"
     },
     "require": {
       "label": "Zwei-Faktor-Authentifizierung für alle Konten verlangen",
-      "effect": "Konten ohne sie müssen sie bei der nächsten Anmeldung einrichten, bevor sie etwas anderes tun können. Bereits offene Sitzungen bleiben offen.",
-      "needFirst": "Richte zuerst deine eigene Zwei-Faktor-Authentifizierung in deinem Profil ein."
+      "effect": "Konten ohne sie richten sie bei der nächsten Anmeldung ein. Offene Sitzungen bleiben angemeldet.",
+      "needFirst": "Dein eigenes Konto nutzt noch keine Zwei-Faktor-Authentifizierung. Richte sie zuerst in deinem Profil ein."
     },
     "accounts": {
       "hint": "Welche Konten nach dem Passwort einen Code verlangen.",
@@ -1493,28 +1487,28 @@
     "disabling": "Wird entfernt…",
     "intro": "Verlange von Besuchern der Domains dieses Projekts eine hinoko-Anmeldung. Administratoren und die Mitglieder dieses Projekts haben Zugang.",
     "onIntro": "Besucher der Domains dieses Projekts melden sich bei hinoko an. Administratoren und die Mitglieder dieses Projekts haben Zugang.",
-    "noPublicUrl": "Um Domains zu schützen, trage die öffentliche Adresse des Hubs in <b>HINOKO_PUBLIC_URL</b> ein: Dort melden sich die Besucher an.",
-    "tunnelOnly": "Der Hub antwortet nur im VPN-Tunnel, geschützte Domains ebenso: Ein Gerät im Tunnel öffnet sie, sobald es dem <a>Stammzertifikat des Tunnels</a> vertraut.",
-    "tunnelClosed": "Der Hub erreicht diesen Server nicht über den VPN-Tunnel: Seine geschützten Domains bleiben für alle geschlossen, auch im Tunnel. Verbinde den Server mit dem Tunnel, um sie dort zu öffnen.",
+    "noPublicUrl": "Besucher melden sich an der öffentlichen Adresse des Hubs an. Trage sie in <b>HINOKO_PUBLIC_URL</b> ein, um Domains zu schützen.",
+    "tunnelOnly": "Geschützte Domains antworten nur im Tunnel. Installiere das <a>Stammzertifikat des Tunnels</a> auf jedem Gerät.",
+    "tunnelClosed": "Der Hub erreicht diesen Server nicht über den Tunnel. Seine geschützten Domains bleiben geschlossen, bis du ihn verbindest.",
     "outsideZones_one": "Keine Tunnel-Zone umfasst {{domains}}. Sie bleibt geschlossen, auch im Tunnel. Füge eine <a>Tunnel-Zone</a> hinzu.",
     "outsideZones_other": "Keine Tunnel-Zone umfasst {{domains}}. Sie bleiben geschlossen, auch im Tunnel. Füge eine <a>Tunnel-Zone</a> hinzu.",
-    "agentOutdated": "Der Agent dieses Servers ist zu alt für den Schutz: Geschützte Domains werden erst bereitgestellt, wenn er aktualisiert ist.",
-    "notRouted": "Der Reverse-Proxy stellt noch keine dieser Domains bereit: Der Schutz greift, sobald er es tut.",
+    "agentOutdated": "Der Agent dieses Servers ist zu alt für den Anmeldeschutz. Aktualisiere ihn, um die geschützten Domains zu öffnen.",
+    "notRouted": "Der Reverse-Proxy stellt diese Domains noch nicht bereit. Der Schutz greift, sobald er es tut.",
     "openPaths": "Offene Pfade",
-    "openPathsHint": "Ohne Anmeldung erreichbar, samt allem darunter, etwa /health oder /webhooks.",
-    "openPathsNone": "Keine: Jede Seite verlangt eine Anmeldung.",
+    "openPathsHint": "Ohne Anmeldung erreichbar, samt allen Pfaden darunter.",
+    "openPathsNone": "Kein offener Pfad. Jede Seite verlangt eine Anmeldung.",
     "pathPlaceholder": "/health",
     "addPath": "Hinzufügen",
     "removePath": "{{path}} entfernen",
     "enableTitle": "Domains von {{name}} schützen?",
-    "enableBody": "Besucher müssen sich bei hinoko anmelden, um die Domains von <b>{{name}}</b> zu öffnen, außer unter den offenen Pfaden.",
-    "enableUser": "Die App erhält weiterhin jede Anfrage, mit dem Namen des Benutzers im Header <b>X-Hinoko-User</b>.",
+    "enableBody": "Besucher melden sich bei hinoko an, um die Domains von <b>{{name}}</b> zu öffnen, außer unter den offenen Pfaden.",
+    "enableUser": "Die App erhält den Namen des Benutzers im Header <b>X-Hinoko-User</b>.",
     "disableTitle": "Schutz von {{name}} entfernen?",
-    "disableBody": "Die Domains von <b>{{name}}</b> sind wieder für alle offen, und über den Schutz angemeldete Besucher werden abgemeldet.",
+    "disableBody": "Die Domains von <b>{{name}}</b> sind wieder für alle offen. Über den Schutz angemeldete Besucher werden abgemeldet.",
     "protected": "Geschützt",
     "protectedHint": "Besucher melden sich zuerst bei hinoko an",
     "closed": "Geschlossen",
-    "closedHint": "Geschützt: außerhalb des VPN-Tunnels geschlossen",
+    "closedHint": "Geschützt und außerhalb des Tunnels geschlossen",
     "tokens": {
       "title": "Zugriffstoken",
       "hint": "Skripte und andere Server senden eines im Header <c>{{header}}</c>, statt sich anzumelden.",

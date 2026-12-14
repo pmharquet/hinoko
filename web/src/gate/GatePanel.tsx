@@ -82,7 +82,9 @@ function Body({ project, gate }: { project: ProjectSummary; gate: ProjectGate })
   }
   return (
     <>
-      <p className="px-5 py-4 text-muted">{gate.enabled ? t('gate.onIntro') : t('gate.intro')}</p>
+      <p className="px-5 py-4 text-muted">
+        {gate.enabled ? t('gate.onIntro') : t('gate.intro')} <DocsLink section="protectedDomains" />
+      </p>
       {!gate.sign_in_url && (
         <div className="flex flex-col gap-2 border-t border-line px-5 py-4 text-attention">
           <p>
