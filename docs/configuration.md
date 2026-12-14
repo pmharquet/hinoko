@@ -25,6 +25,11 @@ Set them in `.env` (see `.env.example`); Docker Compose passes them to the conta
 | `HINOKO_DOCKER_SOCKET` | agent | the Docker socket of the mounted root (`/var/run/docker.sock`, else `/run/docker.sock`); the path of another one, for containers and logs |
 | `HINOKO_PROXY_IMAGE` | agent | `caddy:2.11.9`, pinned by digest; the Caddy image of the server's [reverse proxy](production.md#reverse-proxy) (a mirror, another version) |
 | `HINOKO_PROXY_LOCAL_CA` | agent | `false`; `true` makes the reverse proxy's own certificate authority issue its certificates instead of Let's Encrypt. No browser trusts them. It is for test stacks without public DNS, such as the [smoke test](development.md#smoke-test) |
+| `HINOKO_KEV_URL` | hub | CISA's catalog of [exploited vulnerabilities](production.md#what-is-downloaded) (JSON); a mirror of it |
+| `HINOKO_EPSS_URL` | hub | FIRST's current EPSS scores (`epss_scores-current.csv.gz`); a mirror of the file, gzipped or not |
+| `HINOKO_EOL_URL` | hub | `https://endoflife.date/api`; a mirror that serves `<url>/<product>.json` |
+| `HINOKO_SCANNER_CPUS` | compose | `1`; the CPUs the [vulnerability scanner](production.md#turn-on-the-scanner) may use |
+| `HINOKO_SCANNER_MEMORY` | compose | `1g`; the memory the vulnerability scanner may use |
 | `RUST_LOG` | hub, agent | `info` |
 
 VPN mode ([details](vpn.md)):
