@@ -41,12 +41,30 @@ function AccountSection({ profile }: { profile: Profile }) {
   const errorText = useErrorText()
   const update = useUpdateProfile()
   const [username, setUsername] = useState(profile.username)
+  const [email, setEmail] = useState(profile.email ?? '')
   const [password, setPassword] = useState('')
-  const changed = username.trim() !== profile.username
+  const renamed = username.trim() !== profile.username
+  const emailChanged = email.trim().toLowerCase() !== (profile.email ?? '')
+  const changed = renamed || emailChanged
+  const valid = !!username.trim() && (!renamed || !!password)
 
+  // The hub names the field at fault: "email already used", "invalid email".
+  const aboutEmail = !!update.error?.message.includes('email')
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (changed && username.trim() && password) update.mutate({ username: username.trim(), password }, { onSuccess: () => setPassword('') })
+    if (!changed || !valid) return
+    update.mutate(
+      {
+        ...(renamed && { username: username.trim(), password }),
+        ...(emailChanged && { email: email.trim() || null }),
+      },
+      {
+        onSuccess: () => {
+          setPassword('')
+          setEmail(email.trim().toLowerCase())
+        },
+      },
+    )
   }
 
   return (
@@ -64,7 +82,20 @@ function AccountSection({ profile }: { profile: Profile }) {
             required
           />
         </Field>
-        {changed && (
+        <Field label={t('profile.account.email')} note={<span className="text-[11px] text-muted">{t('profile.account.emailHint')}</span>}>
+          <input
+            className={FIELD}
+            type="email"
+            value={email}
+            onChange={(e) => {
+              setEmail(e.target.value)
+              update.reset()
+            }}
+            autoComplete="email"
+            maxLength={254}
+          />
+        </Field>
+        {renamed && (
           <Field label={t('profile.password.current')}>
             <input
               className={FIELD}
@@ -81,13 +112,13 @@ function AccountSection({ profile }: { profile: Profile }) {
         )}
         <Outcome
           error={errorText(update.error, {
-            409: t('profile.account.taken'),
-            400: t('profile.account.invalid'),
+            409: aboutEmail ? t('profile.account.emailTaken') : t('profile.account.taken'),
+            400: aboutEmail ? t('profile.account.emailInvalid') : t('profile.account.invalid'),
             403: t('profile.errors.wrongPassword'),
           })}
           success={update.isSuccess && !changed ? t('profile.saved') : null}
         />
-        <button type="submit" disabled={!changed || !username.trim() || !password || update.isPending} className={BUTTON}>
+        <button type="submit" disabled={!changed || !valid || update.isPending} className={BUTTON}>
           {t('profile.save')}
         </button>
       </form>

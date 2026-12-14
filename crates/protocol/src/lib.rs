@@ -85,6 +85,10 @@ pub struct AgentHello {
     /// older one serves the route without them.
     #[serde(default)]
     pub headers: bool,
+    /// The gate of the agent lets requests with a project's access token
+    /// through (`GATE_TOKEN_HEADER`): an older one refuses them.
+    #[serde(default)]
+    pub gate_tokens: bool,
     /// The agent sends its server's security checklist and answers
     /// `AgentRequest::Security`: a hub asks only an agent that says so.
     #[serde(default)]
@@ -201,6 +205,10 @@ pub enum AgentMessage {
 pub enum GateQuery {
     /// Whether the token of the visitor's gate cookie lets them in on `host`.
     Check { host: String, token: String },
+    /// Whether an access token of the project, sent in `GATE_TOKEN_HEADER`,
+    /// lets a request in on `host`. Allowed, the username is `token:` and the
+    /// token's name.
+    Token { host: String, token: String },
     /// The visitor came back from signing in with a code on `host`'s callback
     /// path (`GATE_CALLBACK`): a gate session for that domain, if it holds.
     Redeem {
@@ -237,6 +245,11 @@ pub const GATE_CALLBACK: &str = "/.hinoko/callback";
 pub const GATE_COOKIE: &str = "__Host-hinoko-gate";
 /// The header the proxy gives the app with the signed-in username.
 pub const GATE_USER_HEADER: &str = "X-Hinoko-User";
+/// The header a script sends a project's access token in, to get through
+/// the gate without signing in; the proxy removes it before the app.
+pub const GATE_TOKEN_HEADER: &str = "X-Hinoko-Token";
+/// How a project's access token starts: `hk_` and 64 lowercase hex digits.
+pub const GATE_TOKEN_PREFIX: &str = "hk_";
 
 /// Output messages of a terminal the agent sends ahead of the hub's
 /// `TerminalAck`s: once that many wait, it stops reading the shell's output,
@@ -1385,7 +1398,8 @@ pub enum LiveCommand {
 /// - apps (OpenID Connect clients): `app`, the app's name; `AppAccessRevoked`
 ///   and `AppTokenReused` add `username`, the account whose access was
 ///   revoked.
-/// - gate kinds: `paths`, the open paths (comma-separated), when there are.
+/// - gate kinds: `paths`, the open paths (comma-separated), when there are;
+///   `token`, the name of the access token, for the token kinds.
 /// - alert kinds: `alert`, the `AlertKind`, `severity`, `domain` for an alert
 ///   about a domain, and the alert's own `details`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -1460,6 +1474,9 @@ pub enum ActivityKind {
     GateDisabled,
     /// The paths a protected project leaves open changed.
     GateOpenPathsChanged,
+    /// An access token of a project was created, or revoked (`token`: its name).
+    GateTokenCreated,
+    GateTokenRevoked,
     /// An alert opened, or resolved (`Alert`).
     AlertOpened,
     AlertResolved,
@@ -1527,6 +1544,8 @@ impl ActivityKind {
             Self::GateEnabled => "gate_enabled",
             Self::GateDisabled => "gate_disabled",
             Self::GateOpenPathsChanged => "gate_open_paths_changed",
+            Self::GateTokenCreated => "gate_token_created",
+            Self::GateTokenRevoked => "gate_token_revoked",
             Self::AlertOpened => "alert_opened",
             Self::AlertResolved => "alert_resolved",
             Self::TunnelZonesChanged => "tunnel_zones_changed",
@@ -1731,6 +1750,8 @@ pub struct SetupInput {
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct Profile {
     pub username: String,
+    /// Sent to apps that sign in with hinoko, with the `email` scope.
+    pub email: Option<String>,
     pub preferences: Preferences,
     pub created_at: DateTime<Utc>,
     /// This is the hub's only account: deleting it is refused, since the hub
@@ -1750,6 +1771,14 @@ pub struct ProfileUpdate {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub password: Option<String>,
+    /// `null` removes the address.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[ts(optional)]
+    pub email: Option<Option<String>>,
     /// `null` goes back to the browser's language.
     #[serde(
         default,
@@ -2528,6 +2557,11 @@ pub struct ProjectGate {
     /// gate (tunnel-only: for serving it inside the tunnel): until it is
     /// updated, its proxy leaves protected domains out (keeps them closed).
     pub agent_outdated: bool,
+    /// The agent of the project's server is connected and too old for access
+    /// tokens (`GateToken`): until it is updated, requests with one are
+    /// treated like requests without a session.
+    #[serde(default)]
+    pub tokens_outdated: bool,
 }
 
 /// Body of `PUT /api/projects/{id}/gate`.
@@ -2538,6 +2572,49 @@ pub struct GateSetting {
     /// Kept as given when valid: absolute paths, without `*`, query or `..`.
     #[serde(default)]
     pub open_paths: Vec<String>,
+}
+
+/// Most access tokens a project has.
+pub const MAX_GATE_TOKENS: usize = 100;
+/// Longest name of an access token, in characters.
+pub const MAX_GATE_TOKEN_NAME: usize = 64;
+
+/// An access token of a protected project, in
+/// `GET /api/projects/{id}/gate/tokens`: a request carrying it in
+/// `GATE_TOKEN_HEADER` gets through the gate like a signed-in browser. Only
+/// its hash is kept; revoking deletes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct GateToken {
+    pub id: Uuid,
+    /// What it is for; unique in the project. The app gets it as the user,
+    /// `token:<name>`.
+    pub name: String,
+    pub created_at: DateTime<Utc>,
+    /// Who created it; none once their account is gone.
+    pub created_by: Option<String>,
+    /// None: it never expires.
+    pub expires_at: Option<DateTime<Utc>>,
+    pub last_used_at: Option<DateTime<Utc>>,
+}
+
+/// Body of `POST /api/projects/{id}/gate/tokens`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct NewGateToken {
+    pub name: String,
+    /// In the future; none: it never expires.
+    #[serde(default)]
+    pub expires_at: Option<DateTime<Utc>>,
+}
+
+/// Answer of creating an access token: the token is shown this once.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct GateTokenSecret {
+    pub token: GateToken,
+    /// `hk_` and 64 hex digits (`GATE_TOKEN_PREFIX`).
+    pub secret: String,
 }
 
 /// One sign-in attempt of the journal, in `GET /api/security/sign-ins`.
@@ -3266,6 +3343,19 @@ mod tests {
         .unwrap();
         assert!(!hello.gate);
         assert!(!hello.tunnel);
+        assert!(!hello.gate_tokens);
+
+        let token = AgentMessage::Gate {
+            id: 6,
+            query: GateQuery::Token {
+                host: "api.example.com".into(),
+                token: "hk_t".into(),
+            },
+        };
+        assert_eq!(
+            serde_json_like(&token),
+            r#"{"type":"gate","id":6,"query":{"kind":"token","host":"api.example.com","token":"hk_t"}}"#
+        );
 
         let ask = AgentMessage::Gate {
             id: 5,

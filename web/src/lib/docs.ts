@@ -10,6 +10,8 @@ export const DOCS = {
   addServer: { page: 'production', heading: 'Add a server' },
   /** What the hub checks behind a CDN, and the firewall rule the origin check needs. */
   behindCdn: { page: 'production', heading: 'Behind a CDN' },
+  /** How scripts get through a project's sign-in protection with an access token. */
+  gateTokens: { page: 'production', heading: 'Access tokens' },
   /** What each kind of notification channel needs, and what a webhook receives. */
   notificationChannels: { page: 'production', heading: 'Notification channels' },
   production: { page: 'production' },
