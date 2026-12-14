@@ -874,6 +874,7 @@
       "endOfLife": "{{software}} est en fin de vie.",
       "endOfLifeSince": "{{software}} est en fin de vie depuis le {{date}}.",
       "failed": "Cette analyse a échoué. Consulte les logs du scanner, puis relance l’analyse.",
+      "failedKept": "Cette analyse a échoué. Ces résultats viennent de la précédente. Consulte les logs du scanner, puis relance l’analyse.",
       "details": "Détails"
     },
     "fix": {

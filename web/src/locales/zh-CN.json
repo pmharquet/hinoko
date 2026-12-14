@@ -850,6 +850,7 @@
       "endOfLife": "{{software}} 已停止支持。",
       "endOfLifeSince": "{{software}} 已于 {{date}} 停止支持。",
       "failed": "此次扫描失败。请检查扫描器的日志，然后重新扫描。",
+      "failedKept": "此次扫描失败。以下结果来自上一次扫描。请检查扫描器的日志，然后重新扫描。",
       "details": "详情"
     },
     "fix": {

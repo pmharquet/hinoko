@@ -874,6 +874,7 @@
       "endOfLife": "{{software}} is past its end of life.",
       "endOfLifeSince": "{{software}} reached its end of life on {{date}}.",
       "failed": "This scan failed. Check the scanner’s logs, then scan again.",
+      "failedKept": "This scan failed. These results are from the previous one. Check the scanner’s logs, then scan again.",
       "details": "Details"
     },
     "fix": {

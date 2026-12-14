@@ -388,8 +388,8 @@ Open alerts show at the top of the overview and in the bell, the most severe fir
 | Deployment failed | warning | the project's last deployment failed | a deployment succeeds |
 | Backup overdue | warning | automatic backups are on and none succeeded for twice their interval, 2 days for daily ones | a backup succeeds, or automatic backups are turned off |
 | Security check failed | warning | a check of the server's [security checklist](#security-checklist) fails | the check passes |
-| Exploited vulnerability | critical | the last [scan](#vulnerabilities) of a location (system, image or project) found a vulnerability of CISA's catalog of exploited ones | a scan finds none there |
-| Critical vulnerability | warning | the last scan of a location found a critical vulnerability with a fixed version, and no exploited one | a scan finds none there |
+| Exploited vulnerability | critical | the last [scan](#vulnerabilities) of a location (system, image or project) found a vulnerability of CISA's catalog of exploited ones | a scan that succeeds finds none there |
+| Critical vulnerability | warning | the last scan of a location found a critical vulnerability with a fixed version, and no exploited one | a scan that succeeds finds none there |
 | Disk filling up | warning | the server's [disk forecast](#server-resources) says it is full within 7 days | the forecast says 8 days or more, or the disk stops filling up |
 | Out-of-memory kill | warning | the kernel killed a process of the server for lack of memory in the last hour | an hour passes without a kill |
 | CPU taken by the host | warning | the server's CPU steal averaged more than 10 % over the last 15 minutes | the steal averages 5 % or less |
@@ -530,7 +530,7 @@ docker run -d --name hinoko-scanner --restart unless-stopped --init \
   aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 infinity
 ```
 
-The agent finds the scanner within a minute: the `scanner` service of hinoko's Compose project, or the container named `hinoko-scanner`. It scans once the scanner runs, then every night from 03:00 UTC, or as soon as the server is back when it missed a night. **Scan now** on the page scans at once. The agent runs `trivy` in the scanner's container, one location after the other, so every scan stays within its CPU and memory limits. Nothing listens there. To turn it off, remove the container (`docker compose --profile scanner rm -sf scanner`, or `docker rm -f hinoko-scanner`). The last scan stays on the page.
+The agent finds the scanner within a minute: the `scanner` service of hinoko's Compose project, or the container named `hinoko-scanner`. It scans once the scanner runs, then every night from 03:00 UTC, or as soon as the server is back when it missed a night. **Scan now** on the page scans at once. A location whose scan fails shows the error and keeps the results of the scan before. Its alerts stay open. The agent runs `trivy` in the scanner's container, one location after the other, so every scan stays within its CPU and memory limits. Nothing listens there. To turn it off, remove the container (`docker compose --profile scanner rm -sf scanner`, or `docker rm -f hinoko-scanner`). The last scan stays on the page.
 
 ### What is downloaded
 

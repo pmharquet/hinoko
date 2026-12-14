@@ -192,6 +192,7 @@ impl Scanner {
         let scanned_at = Utc::now();
         let mut version = None;
         let mut locations = Vec::new();
+        let mut images_error = None;
 
         let mut host = vec![
             "rootfs".to_owned(),
@@ -232,6 +233,7 @@ impl Scanner {
             }
             Err(failure) => {
                 tracing::warn!(message = %failure.message, "cannot list the images in use");
+                images_error = Some(failure.message.chars().take(MAX_ERROR).collect());
             }
         }
 
@@ -260,6 +262,7 @@ impl Scanner {
             scanned_at,
             scanner_version: version,
             locations,
+            images_error,
         }
     }
 

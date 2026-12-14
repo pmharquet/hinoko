@@ -93,6 +93,7 @@ pub struct InstalledSoftware {
 pub struct ScannedLocation {
     pub location: VulnLocation,
     /// The scan of this location failed: the end of what the scanner said.
+    /// The hub then keeps what the last scan found there.
     pub error: Option<String>,
     /// Its system, as the scanner names it (`debian 12.5`).
     pub os: Option<String>,
@@ -122,6 +123,10 @@ pub struct VulnerabilityScan {
     /// The scanner's version.
     pub scanner_version: Option<String>,
     pub locations: Vec<ScannedLocation>,
+    /// The images in use could not be listed: why. The hub keeps the images
+    /// of the last scan, as failed, rather than dropping them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub images_error: Option<String>,
 }
 
 /// Whether a server's scanner runs, and scans now, as its agent tells
@@ -173,6 +178,8 @@ pub struct ServerVulnerabilities {
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct LocationVulnerabilities {
     pub location: VulnLocation,
+    /// The last scan of this location failed: the end of what the scanner
+    /// said. The rest is what the scan before found there, if any.
     pub error: Option<String>,
     pub os: Option<String>,
     pub packages: u32,

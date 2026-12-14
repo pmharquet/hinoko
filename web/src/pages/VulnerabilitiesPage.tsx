@@ -293,6 +293,8 @@ function LocationPanel({
   const [limit, setLimit] = useState(FIRST_ROWS)
   const { kind } = location.location
   const Icon = LOCATION_ICON[kind]
+  // A location that failed keeps what the scan before found there, if any.
+  const kept = location.packages > 0 || location.vulnerabilities.length > 0
   const name =
     location.location.kind === 'project' ? (
       projects.some((p) => p.id === (location.location as { project_id: string }).project_id) ? (
@@ -333,7 +335,7 @@ function LocationPanel({
       </div>
       {location.error && (
         <div role="alert" className="border-t border-line px-5 py-3 text-[12px] text-panne">
-          <p>{t('vulnerabilities.location.failed')}</p>
+          <p>{t(kept ? 'vulnerabilities.location.failedKept' : 'vulnerabilities.location.failed')}</p>
           <details className="mt-1 text-muted">
             <summary className="cursor-pointer">{t('vulnerabilities.location.details')}</summary>
             <p className="mt-1 font-mono text-[11px] break-words whitespace-pre-wrap">{location.error}</p>

@@ -874,6 +874,7 @@
       "endOfLife": "{{software}} ya no tiene soporte.",
       "endOfLifeSince": "{{software}} no tiene soporte desde el {{date}}.",
       "failed": "Este análisis falló. Revisa los logs del escáner y vuelve a analizar.",
+      "failedKept": "Este análisis falló. Estos resultados son del análisis anterior. Revisa los logs del escáner y vuelve a analizar.",
       "details": "Detalles"
     },
     "fix": {

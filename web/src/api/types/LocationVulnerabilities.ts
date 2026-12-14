@@ -6,7 +6,12 @@ import type { Vulnerability } from "./Vulnerability";
 /**
  * What the last scan found in one location of a server.
  */
-export type LocationVulnerabilities = { location: VulnLocation, error: string | null, os: string | null, packages: number, files: Array<string>, containers: Array<string>, 
+export type LocationVulnerabilities = { location: VulnLocation, 
+/**
+ * The last scan of this location failed: the end of what the scanner
+ * said. The rest is what the scan before found there, if any.
+ */
+error: string | null, os: string | null, packages: number, files: Array<string>, containers: Array<string>, 
 /**
  * The software found there that is past its end of life.
  */

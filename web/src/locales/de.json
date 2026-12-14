@@ -874,6 +874,7 @@
       "endOfLife": "{{software}} wird nicht mehr unterstützt.",
       "endOfLifeSince": "{{software}} wird seit dem {{date}} nicht mehr unterstützt.",
       "failed": "Dieser Scan ist fehlgeschlagen. Prüfe die Logs des Scanners und scanne dann erneut.",
+      "failedKept": "Dieser Scan ist fehlgeschlagen. Diese Ergebnisse stammen vom vorherigen Scan. Prüfe die Logs des Scanners und scanne dann erneut.",
       "details": "Details"
     },
     "fix": {
