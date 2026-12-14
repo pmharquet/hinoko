@@ -44,7 +44,7 @@ use tracing_subscriber::EnvFilter;
 
 use crate::{
     collector::Collector,
-    containers::{LogStreams, RestartWatch},
+    containers::{ContainerWatch, LogStreams},
     docker::Docker,
     files::HostFs,
     gate::Gate,
@@ -69,8 +69,8 @@ struct Config {
     compose_project: Option<String>,
     /// Proves to the hub that this agent runs next to it (see `install`).
     local_key: Option<String>,
-    /// Restart counts of the containers, across connections.
-    restarts: Arc<std::sync::Mutex<RestartWatch>>,
+    /// The containers as Docker's events left them, across connections.
+    containers: Arc<ContainerWatch>,
     /// The reverse proxy, across connections.
     proxy: Arc<Proxy>,
     /// The sign-in gate of the proxy's protected routes, across connections.
@@ -103,7 +103,7 @@ async fn main() -> anyhow::Result<()> {
         install_dir: None,
         compose_project: None,
         local_key: install::write_local_key(),
-        restarts: Arc::default(),
+        containers: Arc::default(),
     };
     config.install_dir = install::detect(&config.fs, &config.docker).await;
     if let Some(dir) = &config.install_dir {
@@ -185,11 +185,15 @@ async fn run(
         }))
     };
 
-    let restart_watch = {
-        let (docker, watch, out) = (config.docker.clone(), config.restarts.clone(), out.clone());
+    let container_watch = {
+        let (docker, watch, out) = (
+            config.docker.clone(),
+            config.containers.clone(),
+            out.clone(),
+        );
         AbortOnDrop(tokio::spawn(async move {
-            containers::watch_restarts(&docker, &watch, |restarts| {
-                let _ = out.send(AgentMessage::ContainerRestarts { restarts });
+            containers::follow(&docker, &watch, |message| {
+                let _ = out.send(message);
             })
             .await;
         }))
@@ -241,9 +245,10 @@ async fn run(
                     Ok(HubMessage::Request { id, request }) => {
                         let (fs, out, watchlist) = (config.fs.clone(), out.clone(), watchlist.clone());
                         let (docker, logs) = (config.docker.clone(), logs.clone());
+                        let watch = config.containers.clone();
                         tokio::spawn(async move {
                             let reply = match request {
-                                AgentRequest::Containers => containers::list(&docker).await,
+                                AgentRequest::Containers => containers::list(&docker, &watch).await,
                                 AgentRequest::Container { container, action } => {
                                     containers::act(&docker, &container, action).await
                                 }
@@ -272,7 +277,7 @@ async fn run(
     config.gate.disconnected();
     // The hub is gone: so are its terminals' shells.
     drop(terminals);
-    drop(restart_watch);
+    drop(container_watch);
     // The logs still followed stop (once no request still holds them).
     drop(logs);
     result

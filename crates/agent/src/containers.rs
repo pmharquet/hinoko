@@ -5,10 +5,19 @@
 //! and Docker keeps the rest in its log file, so a chatty container never
 //! fills the agent's memory.
 //!
-//! The agent also checks the containers' restart counts now and then, and
-//! tells the hub which ones their restart policy restarted.
+//! While connected to the hub, the agent follows Docker's container events
+//! (`ContainerWatch`): it looks at every container once when it starts
+//! following them, then only at the containers an event is about. The hub's
+//! requests for the list are answered from what it keeps, and the hub is told
+//! when the list changed and which containers their restart policy restarted
+//! (their restart count grew). A server where nothing happens costs no call
+//! to Docker.
 
-use std::{collections::HashMap, sync::Mutex, time::Duration};
+use std::{
+    collections::{BTreeSet, HashMap},
+    sync::Mutex,
+    time::Duration,
+};
 
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
@@ -18,7 +27,7 @@ use hinoko_protocol::{
 use tokio::{sync::mpsc, task::JoinHandle};
 
 use crate::{
-    docker::{Docker, LogReader},
+    docker::{self, Docker, LogReader},
     files::Failure,
 };
 
@@ -29,15 +38,32 @@ const MAX_BATCH_LINES: usize = 500;
 const MAX_BATCH_BYTES: usize = 64 << 10;
 /// Batches of every followed log waiting to be sent to the hub.
 pub const LOG_QUEUE: usize = 32;
-/// How often restart counts are checked.
-const RESTARTS_EVERY: Duration = Duration::from_secs(30);
+/// The Docker events after which a container is looked at again: what the
+/// list shows changed (state, health, name), or it came or went.
+const EVENTS: &str = r#"{"type":["container"],"event":["create","start","restart","die","stop","pause","unpause","destroy","rename","health_status"]}"#;
+/// How long the events of one change (a container stopped, removed, created,
+/// started) are let settle before looking.
+const SETTLE: Duration = Duration::from_millis(250);
+/// Wait before following Docker's events again after they stopped.
+const FOLLOW_AGAIN: Duration = Duration::from_secs(10);
 
-pub async fn list(docker: &Docker) -> AgentReply {
+/// The containers, from what the watch keeps while it follows Docker's
+/// events; asked of Docker otherwise.
+pub async fn list(docker: &Docker, watch: &ContainerWatch) -> AgentReply {
+    if let Some(containers) = watch.list() {
+        return AgentReply::Containers {
+            containers,
+            live: true,
+        };
+    }
     reply(
         docker
             .list()
             .await
-            .map(|containers| AgentReply::Containers { containers }),
+            .map(|containers| AgentReply::Containers {
+                containers,
+                live: false,
+            }),
     )
 }
 
@@ -54,62 +80,222 @@ fn reply(result: Result<AgentReply, Failure>) -> AgentReply {
     result.unwrap_or_else(|Failure { code, message }| AgentReply::Error { code, message })
 }
 
-/// The containers' restart counts at the previous check, by id; kept across
+/// The server's containers as Docker last told, by id; kept across
 /// connections to the hub, so restarts during a disconnection are told after.
 #[derive(Default)]
-pub struct RestartWatch {
-    counts: Option<HashMap<String, u32>>,
+pub struct ContainerWatch {
+    known: Mutex<Known>,
 }
 
-impl RestartWatch {
-    /// The containers whose restart count grew since the previous check (the
-    /// first check only takes note). A container that showed up meanwhile
-    /// counts from zero; a count going down (reset by a manual start) is no
-    /// restart.
-    fn check(&mut self, containers: &[ContainerInfo]) -> Vec<AutoRestart> {
-        let counts = containers
+#[derive(Default)]
+struct Known {
+    /// None before the first look.
+    containers: Option<HashMap<String, ContainerInfo>>,
+    /// Docker's events are followed since the last look at every container:
+    /// `containers` is how Docker has them.
+    current: bool,
+}
+
+impl ContainerWatch {
+    /// The containers by name, while they are current.
+    pub fn list(&self) -> Option<Vec<ContainerInfo>> {
+        let known = self.known.lock().expect("watch lock poisoned");
+        if !known.current {
+            return None;
+        }
+        let mut containers: Vec<_> = known
+            .containers
             .iter()
-            .map(|c| (c.id.clone(), c.restart_count))
+            .flat_map(HashMap::values)
+            .cloned()
             .collect();
-        let Some(previous) = self.counts.replace(counts) else {
+        containers.sort_by(|a, b| a.name.cmp(&b.name));
+        Some(containers)
+    }
+
+    /// Takes every container, as a look at all of them found them; the
+    /// containers whose restart count grew since (the first look only takes
+    /// note). A container that showed up meanwhile counts from zero; a count
+    /// going down (reset by a manual start) is no restart.
+    fn reset(&self, containers: Vec<ContainerInfo>) -> Vec<AutoRestart> {
+        let mut known = self.known.lock().expect("watch lock poisoned");
+        let previous = known
+            .containers
+            .replace(containers.into_iter().map(|c| (c.id.clone(), c)).collect());
+        known.current = true;
+        let Some(previous) = previous else {
             return Vec::new();
         };
-        containers
+        known
+            .containers
             .iter()
-            .filter_map(|c| {
-                let before = previous.get(&c.id).copied().unwrap_or(0);
-                (c.restart_count > before).then(|| AutoRestart {
-                    container: c.name.clone(),
-                    working_dir: c.working_dir.clone(),
-                    compose_project: c.compose_project.clone(),
-                    count: c.restart_count - before,
-                })
-            })
+            .flatten()
+            .filter_map(|(id, c)| restarted(previous.get(id), c))
             .collect()
+    }
+
+    /// Takes a container looked at again (none once it is gone): whether it
+    /// changed, and its restarts since.
+    fn update(&self, id: &str, container: Option<ContainerInfo>) -> (bool, Option<AutoRestart>) {
+        let mut known = self.known.lock().expect("watch lock poisoned");
+        let containers = known.containers.get_or_insert_default();
+        match container {
+            None => (containers.remove(id).is_some(), None),
+            Some(container) => {
+                let previous = containers.get(id);
+                let found = (
+                    previous != Some(&container),
+                    restarted(previous, &container),
+                );
+                containers.insert(id.to_owned(), container);
+                found
+            }
+        }
+    }
+
+    /// Docker's events are no longer followed: changes may go unseen. Whether
+    /// the containers were current until then.
+    fn stale(&self) -> bool {
+        std::mem::take(&mut self.known.lock().expect("watch lock poisoned").current)
     }
 }
 
-/// Checks the restart counts every `RESTARTS_EVERY`, handing the restarts
-/// found to `send`. Without Docker there is nothing to check.
-pub async fn watch_restarts(
-    docker: &Docker,
-    watch: &Mutex<RestartWatch>,
-    send: impl Fn(Vec<AutoRestart>),
-) {
-    let mut tick = tokio::time::interval(RESTARTS_EVERY);
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    loop {
-        tick.tick().await;
-        let Ok(containers) = docker.list().await else {
-            continue;
-        };
-        let restarts = watch
-            .lock()
-            .expect("watch lock poisoned")
-            .check(&containers);
-        if !restarts.is_empty() {
-            send(restarts);
+/// The restarts of `container` since it was `before` (unknown: from zero).
+fn restarted(before: Option<&ContainerInfo>, container: &ContainerInfo) -> Option<AutoRestart> {
+    let before = before.map_or(0, |c| c.restart_count);
+    (container.restart_count > before).then(|| AutoRestart {
+        container: container.name.clone(),
+        working_dir: container.working_dir.clone(),
+        compose_project: container.compose_project.clone(),
+        count: container.restart_count - before,
+    })
+}
+
+/// Docker, as far as the watch asks it; a fake one in the tests.
+trait Engine {
+    type Events: EventSource;
+    /// Starts following the container events of `EVENTS`.
+    async fn subscribe(&self) -> Result<Self::Events, Failure>;
+    /// Every container.
+    async fn all(&self) -> Result<Vec<ContainerInfo>, Failure>;
+    /// One container, by id; none once it is gone.
+    async fn one(&self, id: &str) -> Result<Option<ContainerInfo>, Failure>;
+}
+
+/// Docker's container events, as the ids of the containers they are about.
+trait EventSource {
+    /// None once they stopped. Cancel-safe.
+    async fn next(&mut self) -> Option<String>;
+}
+
+impl Engine for Docker {
+    type Events = docker::Events;
+
+    async fn subscribe(&self) -> Result<docker::Events, Failure> {
+        self.events(EVENTS).await
+    }
+
+    async fn all(&self) -> Result<Vec<ContainerInfo>, Failure> {
+        self.list().await
+    }
+
+    async fn one(&self, id: &str) -> Result<Option<ContainerInfo>, Failure> {
+        match self.get(id).await {
+            Ok(container) => Ok(Some(container)),
+            Err(Failure {
+                code: AgentError::NotFound,
+                ..
+            }) => Ok(None),
+            Err(failure) => Err(failure),
         }
+    }
+}
+
+impl EventSource for docker::Events {
+    async fn next(&mut self) -> Option<String> {
+        docker::Events::next(self).await.map(|event| event.actor.id)
+    }
+}
+
+/// Follows Docker's container events, keeping `watch` up to date and handing
+/// to `tell` what the hub is to know; again `FOLLOW_AGAIN` after they stop or
+/// cannot be followed (no Docker). Runs until dropped.
+pub async fn follow(docker: &Docker, watch: &ContainerWatch, tell: impl Fn(AgentMessage)) {
+    follow_engine(docker, watch, tell).await;
+}
+
+async fn follow_engine(engine: &impl Engine, watch: &ContainerWatch, tell: impl Fn(AgentMessage)) {
+    /// Not followed once dropped, however it ends (also with the hub's
+    /// connection, when nobody is left to tell).
+    struct Following<'a>(&'a ContainerWatch);
+    impl Drop for Following<'_> {
+        fn drop(&mut self) {
+            self.0.stale();
+        }
+    }
+    loop {
+        let following = Following(watch);
+        if let Err(failure) = follow_once(engine, watch, &tell).await {
+            tracing::debug!(message = %failure.message, "cannot follow Docker's container events");
+        }
+        // The lists answered as live are no longer: told, the hub's clients
+        // ask again and get them from Docker (or no Docker), asking every few
+        // seconds until the events are followed again.
+        if following.0.stale() {
+            tell(AgentMessage::ContainersChanged);
+        }
+        drop(following);
+        tokio::time::sleep(FOLLOW_AGAIN).await;
+    }
+}
+
+/// Follows the events until they stop: a look at every container, then at
+/// those the events of each change are about, once they settled.
+async fn follow_once(
+    engine: &impl Engine,
+    watch: &ContainerWatch,
+    tell: &impl Fn(AgentMessage),
+) -> Result<(), Failure> {
+    // Following first: a change during the look comes as an event after it.
+    let mut events = engine.subscribe().await?;
+    let restarts = watch.reset(engine.all().await?);
+    tell_hub(tell, restarts, true);
+    while let Some(first) = events.next().await {
+        let mut ids = BTreeSet::from([first]);
+        let settled = tokio::time::sleep(SETTLE);
+        tokio::pin!(settled);
+        let mut open = true;
+        while open {
+            tokio::select! {
+                () = &mut settled => break,
+                more = events.next() => match more {
+                    Some(id) => {
+                        ids.insert(id);
+                    }
+                    None => open = false,
+                },
+            }
+        }
+        let (mut changed, mut restarts) = (false, Vec::new());
+        for id in ids.into_iter().filter(|id| !id.is_empty()) {
+            let (differs, restart) = watch.update(&id, engine.one(&id).await?);
+            changed |= differs;
+            restarts.extend(restart);
+        }
+        tell_hub(tell, restarts, changed);
+        if !open {
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn tell_hub(tell: &impl Fn(AgentMessage), restarts: Vec<AutoRestart>, changed: bool) {
+    if !restarts.is_empty() {
+        tell(AgentMessage::ContainerRestarts { restarts });
+    }
+    if changed {
+        tell(AgentMessage::ContainersChanged);
     }
 }
 
@@ -262,6 +448,14 @@ impl Batch {
 
 #[cfg(test)]
 mod tests {
+    use std::{
+        collections::VecDeque,
+        sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        },
+    };
+
     use hinoko_protocol::LogSource;
 
     use super::*;
@@ -294,36 +488,249 @@ mod tests {
         }
     }
 
+    fn restart(id: &str, count: u32) -> AutoRestart {
+        AutoRestart {
+            container: format!("{id}-name"),
+            working_dir: Some("/srv/app".into()),
+            compose_project: None,
+            count,
+        }
+    }
+
     #[test]
     fn tells_restarts_done_by_docker() {
-        let mut watch = RestartWatch::default();
-        assert!(watch.check(&[container("a", 3)]).is_empty(), "first check");
-        assert!(watch.check(&[container("a", 3)]).is_empty());
-        let restarts = watch.check(&[container("a", 5), container("b", 1), container("c", 0)]);
-        assert_eq!(
-            restarts,
-            [
-                AutoRestart {
-                    container: "a-name".into(),
-                    working_dir: Some("/srv/app".into()),
-                    compose_project: None,
-                    count: 2
-                },
-                AutoRestart {
-                    container: "b-name".into(),
-                    working_dir: Some("/srv/app".into()),
-                    compose_project: None,
-                    count: 1
-                },
-            ]
+        let watch = ContainerWatch::default();
+        assert!(
+            watch.reset(vec![container("a", 3)]).is_empty(),
+            "first look"
         );
+        assert!(watch.reset(vec![container("a", 3)]).is_empty());
+        let mut restarts = watch.reset(vec![
+            container("a", 5),
+            container("b", 1),
+            container("c", 0),
+        ]);
+        restarts.sort_by(|x, y| x.container.cmp(&y.container));
+        assert_eq!(restarts, [restart("a", 2), restart("b", 1)]);
         // Started by hand: Docker counts from zero again.
         assert!(
             watch
-                .check(&[container("a", 0), container("b", 1)])
+                .reset(vec![container("a", 0), container("b", 1)])
                 .is_empty()
         );
-        assert_eq!(watch.check(&[container("a", 1)])[0].count, 1);
+        assert_eq!(
+            watch.update("a", Some(container("a", 1))),
+            (true, Some(restart("a", 1)))
+        );
+        assert_eq!(watch.update("a", Some(container("a", 1))), (false, None));
+        assert_eq!(watch.update("b", None), (true, None));
+        assert_eq!(watch.update("b", None), (false, None));
+        // Created since: counts from zero.
+        assert_eq!(
+            watch.update("d", Some(container("d", 2))),
+            (true, Some(restart("d", 2)))
+        );
+    }
+
+    /// Docker as a test makes it up: its containers, the event streams it
+    /// hands out (none left: no Docker), and how often it was asked.
+    #[derive(Default)]
+    struct Fake {
+        containers: Mutex<HashMap<String, ContainerInfo>>,
+        streams: Mutex<VecDeque<mpsc::UnboundedReceiver<String>>>,
+        lists: AtomicUsize,
+        looks: AtomicUsize,
+    }
+
+    impl Fake {
+        fn set(&self, container: ContainerInfo) {
+            let mut containers = self.containers.lock().unwrap();
+            containers.insert(container.id.clone(), container);
+        }
+
+        /// A new stream of events, handed out at the next subscription.
+        fn stream(&self) -> mpsc::UnboundedSender<String> {
+            let (tx, rx) = mpsc::unbounded_channel();
+            self.streams.lock().unwrap().push_back(rx);
+            tx
+        }
+
+        fn asked(&self) -> (usize, usize) {
+            (
+                self.lists.load(Ordering::SeqCst),
+                self.looks.load(Ordering::SeqCst),
+            )
+        }
+    }
+
+    impl Engine for Fake {
+        type Events = mpsc::UnboundedReceiver<String>;
+
+        async fn subscribe(&self) -> Result<Self::Events, Failure> {
+            let stream = self.streams.lock().unwrap().pop_front();
+            stream.ok_or_else(|| Failure::new(AgentError::NoDocker, "no Docker"))
+        }
+
+        async fn all(&self) -> Result<Vec<ContainerInfo>, Failure> {
+            self.lists.fetch_add(1, Ordering::SeqCst);
+            Ok(self.containers.lock().unwrap().values().cloned().collect())
+        }
+
+        async fn one(&self, id: &str) -> Result<Option<ContainerInfo>, Failure> {
+            self.looks.fetch_add(1, Ordering::SeqCst);
+            Ok(self.containers.lock().unwrap().get(id).cloned())
+        }
+    }
+
+    impl EventSource for mpsc::UnboundedReceiver<String> {
+        async fn next(&mut self) -> Option<String> {
+            self.recv().await
+        }
+    }
+
+    fn names(watch: &ContainerWatch) -> Option<Vec<String>> {
+        watch
+            .list()
+            .map(|list| list.into_iter().map(|c| c.name).collect())
+    }
+
+    #[derive(Debug, PartialEq)]
+    enum Told {
+        Restarts(Vec<AutoRestart>),
+        Changed,
+    }
+
+    /// What the watch told the hub next.
+    async fn told(rx: &mut mpsc::UnboundedReceiver<AgentMessage>) -> Told {
+        match rx.recv().await.expect("still following") {
+            AgentMessage::ContainerRestarts { restarts } => Told::Restarts(restarts),
+            AgentMessage::ContainersChanged => Told::Changed,
+            other => panic!("unexpected message: {other:?}"),
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn follows_docker_events_and_tells_restarts() {
+        let fake = Arc::new(Fake::default());
+        fake.set(container("a", 0));
+        fake.set(container("b", 2));
+        let events = fake.stream();
+        let watch = Arc::new(ContainerWatch::default());
+        let (tell, mut rx) = mpsc::unbounded_channel();
+        let follower = {
+            let (fake, watch) = (fake.clone(), watch.clone());
+            tokio::spawn(async move {
+                follow_engine(&*fake, &watch, |message| {
+                    let _ = tell.send(message);
+                })
+                .await;
+            })
+        };
+
+        // One look at every container, then the list is told to have changed.
+        assert_eq!(told(&mut rx).await, Told::Changed);
+        assert_eq!(names(&watch), Some(vec!["a-name".into(), "b-name".into()]));
+        assert_eq!(fake.asked(), (1, 0));
+
+        // Nothing happens: Docker is asked nothing.
+        tokio::time::sleep(Duration::from_secs(600)).await;
+        assert_eq!(fake.asked(), (1, 0));
+        assert!(rx.try_recv().is_err());
+
+        // `a` crashes and its restart policy restarts it: Docker counted it by
+        // the time it said `die`.
+        let mut a = container("a", 1);
+        a.state = hinoko_protocol::ContainerState::Restarting;
+        fake.set(a.clone());
+        events.send(a.id.clone()).unwrap();
+        assert_eq!(told(&mut rx).await, Told::Restarts(vec![restart("a", 1)]));
+        assert_eq!(told(&mut rx).await, Told::Changed);
+        assert_eq!(fake.asked(), (1, 1), "only the container of the event");
+        // Then `start`: a change, the same restart.
+        a.state = hinoko_protocol::ContainerState::Running;
+        fake.set(a.clone());
+        events.send(a.id.clone()).unwrap();
+        assert_eq!(told(&mut rx).await, Told::Changed);
+        assert_eq!(watch.list().unwrap()[0], a);
+
+        // A change's burst of events: each container looked at once.
+        fake.set(container("c", 0));
+        for id in ["b", "c", "b", "c", "c"] {
+            events.send(id.into()).unwrap();
+        }
+        assert_eq!(told(&mut rx).await, Told::Changed, "`c` came, no restart");
+        assert_eq!(fake.asked(), (1, 4));
+        assert_eq!(names(&watch).unwrap().len(), 3);
+
+        // An event that changed nothing shown: nothing told.
+        events.send("b".into()).unwrap();
+        tokio::time::sleep(SETTLE * 4).await;
+        assert!(rx.try_recv().is_err());
+
+        // Restarted by hand (the count goes back to zero), then removed.
+        fake.set(container("a", 0));
+        events.send("a".into()).unwrap();
+        assert_eq!(told(&mut rx).await, Told::Changed);
+        fake.containers.lock().unwrap().remove("c");
+        events.send("c".into()).unwrap();
+        assert_eq!(told(&mut rx).await, Told::Changed);
+        assert_eq!(names(&watch), Some(vec!["a-name".into(), "b-name".into()]));
+
+        // Docker stops sending events (restarted): the list is no longer
+        // current, which is told, and `b` restarts meanwhile. Once Docker is
+        // back, one look at every container tells it.
+        let next = fake.stream();
+        drop(events);
+        assert_eq!(told(&mut rx).await, Told::Changed, "no longer live");
+        assert_eq!(watch.list(), None);
+        fake.set(container("b", 5));
+        assert_eq!(told(&mut rx).await, Told::Restarts(vec![restart("b", 3)]));
+        assert_eq!(told(&mut rx).await, Told::Changed);
+        assert_eq!(fake.asked().0, 2);
+        assert!(watch.list().is_some());
+
+        // Docker goes away and stays away: told once, not at each try to
+        // follow its events again.
+        drop(next);
+        assert_eq!(told(&mut rx).await, Told::Changed, "no longer live");
+        assert_eq!(watch.list(), None);
+        tokio::time::sleep(FOLLOW_AGAIN * 6).await;
+        assert!(rx.try_recv().is_err());
+        assert_eq!(fake.asked().0, 2, "no stream, no look");
+
+        // Back, then gone with the hub's connection: no longer current
+        // either, and nothing told (nobody is left to hear it).
+        let last = fake.stream();
+        assert_eq!(told(&mut rx).await, Told::Changed);
+        assert!(watch.list().is_some());
+        follower.abort();
+        let _ = follower.await;
+        assert_eq!(watch.list(), None);
+        assert!(rx.try_recv().is_err());
+        drop(last);
+    }
+
+    #[tokio::test]
+    async fn answers_from_the_watch_while_it_is_current() {
+        let docker = Docker::new(HostFs::new(
+            std::env::temp_dir().join("hinoko-no-docker-here"),
+        ));
+        let watch = ContainerWatch::default();
+        watch.reset(vec![container("b", 0), container("a", 0)]);
+        let AgentReply::Containers { containers, live } = list(&docker, &watch).await else {
+            panic!("containers expected");
+        };
+        assert!(live);
+        assert_eq!(containers, [container("a", 0), container("b", 0)]);
+        // Not current: Docker is asked (and is not there).
+        watch.stale();
+        assert!(matches!(
+            list(&docker, &watch).await,
+            AgentReply::Error {
+                code: AgentError::NoDocker,
+                ..
+            }
+        ));
     }
 
     #[test]
