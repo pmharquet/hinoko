@@ -1,9 +1,10 @@
 //! `/api/me`: the signed-in user's own account. Every route acts on the
-//! session's user only; there is no way to name another user.
+//! session's user only; there is no way to name another user. Members reach
+//! these routes too: they are outside `auth::require_admin`.
 //!
-//! There are no roles yet, so every account is effectively an admin: the last
-//! account cannot be deleted, or the hub would go back to first-run setup and
-//! be claimable by anyone who can reach it.
+//! The last administrator cannot delete its account: nobody could manage the
+//! hub any more, and as the last account the hub would go back to first-run
+//! setup, claimable by anyone who can reach it.
 
 use axum::{
     Extension, Json, Router,
@@ -21,6 +22,7 @@ use crate::{
     auth::{self, CurrentUser, PreferenceRow},
     oidc::logout::{self, Ended},
     state::AppState,
+    users,
 };
 
 /// Locales the web UI ships in (`web/src/i18n`).
@@ -48,11 +50,13 @@ async fn load_profile(state: &AppState, user_id: Uuid) -> Result<Profile, ApiErr
         username: String,
         email: Option<String>,
         created_at: DateTime<Utc>,
+        last_admin: bool,
         #[sqlx(flatten)]
         preferences: PreferenceRow,
     }
     let row: Row = sqlx::query_as(
-        "SELECT username, email, created_at, locale, time_zone, date_format, time_format \
+        "SELECT username, email, created_at, locale, time_zone, date_format, time_format, \
+         role = 'admin' AND (SELECT count(*) FROM users WHERE role = 'admin') <= 1 AS last_admin \
          FROM users WHERE id = $1",
     )
     .bind(user_id)
@@ -63,7 +67,7 @@ async fn load_profile(state: &AppState, user_id: Uuid) -> Result<Profile, ApiErr
         email: row.email,
         preferences: row.preferences.into(),
         created_at: row.created_at,
-        last_account: auth::user_count(&state.db).await? <= 1,
+        last_admin: row.last_admin,
     })
 }
 
@@ -288,7 +292,8 @@ async fn revoke_other_sessions(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Deletes the account and its sessions, then signs out; refused for the last account.
+/// Deletes the account and its sessions, then signs out; refused for the last
+/// administrator.
 async fn delete_account(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
@@ -299,26 +304,19 @@ async fn delete_account(
     }
     auth::confirm_password(&state, &user, deletion.password).await?;
 
-    // Same lock as the first-run setup: two deletions cannot both see another account left.
+    // Same lock as the first-run setup: two deletions cannot both see an
+    // administrator left.
     let mut tx = state.db.begin().await?;
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('hinoko-setup'))")
-        .execute(&mut *tx)
-        .await?;
-    let accounts: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
-        .fetch_one(&mut *tx)
-        .await?;
-    if accounts <= 1 {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            "the last account cannot be deleted: the hub would go back to first-run setup",
-        ));
-    }
+    users::lock_accounts(&mut tx).await?;
     // Sessions go with the user (ON DELETE CASCADE).
     let apps = logout::collect(&mut *tx, &Ended::User(user.id)).await?;
     sqlx::query("DELETE FROM users WHERE id = $1")
         .bind(user.id)
         .execute(&mut *tx)
         .await?;
+    if users::admin_count(&mut tx).await? == 0 {
+        return Err(users::last_admin());
+    }
     tx.commit().await?;
     logout::notify(&state, apps);
     tracing::info!(username = %user.username, "account deleted");
@@ -351,13 +349,15 @@ mod tests {
 
     async fn create_user(pool: &PgPool, username: &str) -> Uuid {
         let id = Uuid::new_v4();
-        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, $2, $3)")
-            .bind(id)
-            .bind(username)
-            .bind(auth::hash_password(PASSWORD).unwrap())
-            .execute(pool)
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, username, password_hash, role) VALUES ($1, $2, $3, 'admin')",
+        )
+        .bind(id)
+        .bind(username)
+        .bind(auth::hash_password(PASSWORD).unwrap())
+        .execute(pool)
+        .await
+        .unwrap();
         id
     }
 
@@ -413,7 +413,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(profile["username"], "alice");
         assert_eq!(profile["preferences"]["locale"], Value::Null);
-        assert_eq!(profile["last_account"], false);
+        assert_eq!(profile["last_admin"], false);
 
         // A new name needs the password; the same name, or none, does not.
         let (status, body) = call(
@@ -699,7 +699,7 @@ mod tests {
         let token = sign_in(&pool, alice).await;
 
         let (_, profile) = call(&hub, "GET", "/api/me", &token, None).await;
-        assert_eq!(profile["last_account"], true);
+        assert_eq!(profile["last_admin"], true);
         let deletion = json!({ "password": PASSWORD, "username": "alice" });
         let (status, _) = call(&hub, "DELETE", "/api/me", &token, Some(deletion)).await;
         assert_eq!(status, StatusCode::CONFLICT);

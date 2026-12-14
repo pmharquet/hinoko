@@ -1067,6 +1067,7 @@ pub(crate) mod tests {
         CurrentUser {
             id: Uuid::new_v4(),
             username: "ada".into(),
+            role: hinoko_protocol::AccountRole::Admin,
             preferences: Default::default(),
             session_id: Uuid::new_v4(),
         }

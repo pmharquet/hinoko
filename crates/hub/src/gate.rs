@@ -3,7 +3,9 @@
 //! When a project's gate is on, the reverse proxy of its server asks the hub
 //! about every request for one of its domains, through the server's agent
 //! (Caddy → agent on a local socket → hub over the agent's connection: the
-//! proxy needs no route to the hub). Every hinoko account may go through.
+//! proxy needs no route to the hub). Administrators may go through, and the
+//! members given the project (see `users::may_sign_in_to`); another member
+//! gets a bare `403` from the hub.
 //!
 //! A visitor without a gate session is sent to `GET /api/gate/authorize`
 //! with the page asked for. Signed in to the hub (else through the sign-in
@@ -60,6 +62,7 @@ use crate::{
     domains,
     proxy::{self, Capabilities},
     state::AppState,
+    users,
     vpn::zones::{self, Zones},
 };
 
@@ -478,26 +481,40 @@ async fn authorize(
     };
     let issued = issue_code(&state, &user, &target).await;
     match issued {
-        Ok(Some(code)) => found(&format!(
+        Ok(Issued::Code(code)) => found(&format!(
             "https://{}{GATE_CALLBACK}?code={code}",
             target.host
         )),
         // Not a domain the gate protects: nowhere to send the browser.
-        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Ok(Issued::NotProtected) => StatusCode::NOT_FOUND.into_response(),
+        // A member without this project: refused, without a word.
+        Ok(Issued::Refused) => {
+            (StatusCode::FORBIDDEN, [(header::CACHE_CONTROL, "no-store")]).into_response()
+        }
         Err(err) => ApiError::from(err).into_response(),
     }
 }
 
+/// What the gate's sign-in gives a signed-in account.
+enum Issued {
+    /// A code to carry back to the domain.
+    Code(String),
+    /// Not a domain the gate protects.
+    NotProtected,
+    /// A member not given the project.
+    Refused,
+}
+
 /// A code to carry back to `target`, when its domain is one the gate
-/// protects.
-async fn issue_code(
-    state: &AppState,
-    user: &CurrentUser,
-    target: &Target,
-) -> sqlx::Result<Option<String>> {
+/// protects and `user` may sign in to its project.
+async fn issue_code(state: &AppState, user: &CurrentUser, target: &Target) -> sqlx::Result<Issued> {
     let Some((project_id, _)) = protected_project(&state.db, &target.host).await? else {
-        return Ok(None);
+        return Ok(Issued::NotProtected);
     };
+    if !users::may_sign_in_to(&state.db, user.id, Some(project_id)).await? {
+        tracing::info!(username = %user.username, %project_id, "gate sign-in refused: project not granted");
+        return Ok(Issued::Refused);
+    }
     let code = random_token();
     sqlx::query(
         "INSERT INTO gate_codes (code_hash, session_id, project_id, hostname, target, expires_at)
@@ -511,7 +528,7 @@ async fn issue_code(
     .bind(Utc::now() + CODE_TTL)
     .execute(&state.db)
     .await?;
-    Ok(Some(code))
+    Ok(Issued::Code(code))
 }
 
 fn found(location: &str) -> Response {
@@ -643,7 +660,9 @@ async fn check(
          JOIN users u ON u.id = s.user_id
          JOIN projects p ON p.id = g.project_id
          WHERE g.token_hash = $1 AND g.hostname = $2 AND p.server_id = $3 AND p.gate_enabled
-           AND g.expires_at > now() AND s.expires_at > now()",
+           AND g.expires_at > now() AND s.expires_at > now()
+           AND (u.role = 'admin' OR EXISTS (SELECT 1 FROM user_projects a
+                                            WHERE a.user_id = u.id AND a.project_id = p.id))",
     )
     .bind(hash(token))
     .bind(host.to_ascii_lowercase())
@@ -715,6 +734,7 @@ async fn redeem(
         session_id: Uuid,
         server_id: Uuid,
         session_expires: DateTime<Utc>,
+        user_id: Uuid,
         username: String,
     }
     if !is_token(code) {
@@ -724,7 +744,7 @@ async fn redeem(
         "DELETE FROM gate_codes c USING sessions s, projects p, users u
          WHERE c.code_hash = $1 AND s.id = c.session_id AND p.id = c.project_id AND u.id = s.user_id
          RETURNING c.hostname, c.target, c.expires_at, c.project_id, c.session_id, p.server_id,
-                   s.expires_at AS session_expires, u.username",
+                   s.expires_at AS session_expires, u.id AS user_id, u.username",
     )
     .bind(hash(code))
     .fetch_optional(&state.db)
@@ -741,6 +761,10 @@ async fn redeem(
     // Still a domain of the project the proxy protects.
     let protected = protected_project(&state.db, &row.hostname).await?;
     if protected.map(|(p, _)| p) != Some(row.project_id) {
+        return Ok(GateAnswer::Denied);
+    }
+    // Still allowed in: the account's access may have changed since.
+    if !users::may_sign_in_to(&state.db, row.user_id, Some(row.project_id)).await? {
         return Ok(GateAnswer::Denied);
     }
     let token = random_token();
@@ -1094,12 +1118,14 @@ mod tests {
 
     async fn user_with_session(db: &PgPool, username: &str) -> (Uuid, String) {
         let id = Uuid::new_v4();
-        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, $2, '!')")
-            .bind(id)
-            .bind(username)
-            .execute(db)
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, username, password_hash, role) VALUES ($1, $2, '!', 'admin')",
+        )
+        .bind(id)
+        .bind(username)
+        .execute(db)
+        .await
+        .unwrap();
         (id, auth::create_session(db, id, None).await.unwrap())
     }
 
@@ -1259,6 +1285,104 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(left, 0);
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn lets_a_member_in_only_on_its_projects(db: PgPool) {
+        let (server_id, app) = protected_site(&db, "app.example.com").await;
+        protected_site(&db, "wiki.example.com").await;
+        // Not the port of the other project's domain, which would keep both off.
+        sqlx::query("UPDATE domains SET port = 8081 WHERE hostname = 'wiki.example.com'")
+            .execute(&db)
+            .await
+            .unwrap();
+        let (bob, hub_token) = user_with_session(&db, "bob").await;
+        sqlx::query("UPDATE users SET role = 'member' WHERE id = $1")
+            .bind(bob)
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO user_projects (user_id, project_id) VALUES ($1, $2)")
+            .bind(bob)
+            .bind(app)
+            .execute(&db)
+            .await
+            .unwrap();
+        let state = AppState::new(db.clone(), true);
+
+        // Another project: refused, without a word or a code.
+        let response = authorize_as(&state, Some(&hub_token), "https://wiki.example.com/").await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert!(response.headers().get(header::LOCATION).is_none());
+        let codes: i64 = sqlx::query_scalar("SELECT count(*) FROM gate_codes")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(codes, 0);
+
+        // Its project: in.
+        let response = authorize_as(&state, Some(&hub_token), "https://app.example.com/").await;
+        assert_eq!(response.status(), StatusCode::FOUND);
+        let code = location(&response).rsplit('=').next().unwrap().to_owned();
+        let redeem = |code: String| {
+            answer(
+                &state,
+                server_id,
+                GateQuery::Redeem {
+                    host: "app.example.com".into(),
+                    code,
+                    client: None,
+                    user_agent: None,
+                },
+            )
+        };
+        let GateAnswer::Redeemed { token, .. } = redeem(code).await else {
+            panic!("not redeemed");
+        };
+        let check = || {
+            answer(
+                &state,
+                server_id,
+                GateQuery::Check {
+                    host: "app.example.com".into(),
+                    token: token.clone(),
+                },
+            )
+        };
+        assert_eq!(
+            check().await,
+            GateAnswer::Allowed {
+                username: "bob".into()
+            }
+        );
+
+        // The project taken away: a code issued before is refused, and so is
+        // the gate session.
+        let response = authorize_as(&state, Some(&hub_token), "https://app.example.com/").await;
+        let code = location(&response).rsplit('=').next().unwrap().to_owned();
+        sqlx::query("DELETE FROM user_projects WHERE user_id = $1")
+            .bind(bob)
+            .execute(&db)
+            .await
+            .unwrap();
+        assert_eq!(redeem(code).await, GateAnswer::Denied);
+        assert_eq!(check().await, GateAnswer::Denied);
+
+        // Made an administrator: every project.
+        sqlx::query("UPDATE users SET role = 'admin' WHERE id = $1")
+            .bind(bob)
+            .execute(&db)
+            .await
+            .unwrap();
+        assert_eq!(
+            check().await,
+            GateAnswer::Allowed {
+                username: "bob".into()
+            }
+        );
+        let response = authorize_as(&state, Some(&hub_token), "https://wiki.example.com/").await;
+        assert_eq!(response.status(), StatusCode::FOUND);
     }
 
     #[test]

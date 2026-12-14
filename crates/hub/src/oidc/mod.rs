@@ -10,8 +10,10 @@
 //!
 //! The authorize endpoint reuses the hub's own sign-in: no session sends the
 //! browser to the sign-in page, which comes back once signed in. There is no
-//! consent screen: apps are registered by the workspace and trusted, and every
-//! account may sign in to every app. What an app gets in a hub session (a
+//! consent screen: apps are registered by the workspace and trusted. Every
+//! administrator may sign in to every app, a member only to the apps of the
+//! projects it was given (`users::may_sign_in_to`); another app gets
+//! `access_denied`. What an app gets in a hub session (a
 //! grant) holds its tokens; ending the session, by signing out or revoking it,
 //! revokes them, and tells the apps that asked for it ([`logout`]).
 

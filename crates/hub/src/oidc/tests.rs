@@ -42,12 +42,14 @@ fn hub(pool: &PgPool) -> Router {
 
 async fn create_user(pool: &PgPool, username: &str) -> Uuid {
     let id = Uuid::new_v4();
-    sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, $2, 'x')")
-        .bind(id)
-        .bind(username)
-        .execute(pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO users (id, username, password_hash, role) VALUES ($1, $2, 'x', 'admin')",
+    )
+    .bind(id)
+    .bind(username)
+    .execute(pool)
+    .await
+    .unwrap();
     id
 }
 
@@ -1678,5 +1680,96 @@ async fn a_failed_delivery_is_retried_without_following_redirects() {
         seen.load(Ordering::SeqCst),
         0,
         "the redirect is not followed"
+    );
+}
+
+/// A project of the test server, with no domain.
+async fn project(pool: &PgPool, name: &str) -> Uuid {
+    let server = crate::projects::tests::server(pool).await;
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO projects (id, server_id, name, path, state)
+         VALUES ($1, $2, $3, '/srv/' || $3, 'ready')",
+    )
+    .bind(id)
+    .bind(server)
+    .bind(name)
+    .execute(pool)
+    .await
+    .unwrap();
+    id
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_member_signs_in_only_to_the_apps_of_its_projects(pool: PgPool) {
+    let hub = hub(&pool);
+    let (_, cookie) = signed_in(&pool, "alice").await;
+    let (chat, wiki) = (project(&pool, "chat").await, project(&pool, "wiki").await);
+    let (chat_app, chat_secret) = create_app(
+        &hub,
+        &cookie,
+        json!({ "project_id": chat, "refresh_tokens": true }),
+    )
+    .await;
+    let chat_secret = chat_secret.unwrap();
+    let (wiki_app, _) = create_app(&hub, &cookie, json!({ "project_id": wiki })).await;
+    let (workspace_app, _) = create_app(&hub, &cookie, json!({})).await;
+    let (bob, bob_cookie) = signed_in(&pool, "bob").await;
+    sqlx::query("UPDATE users SET role = 'member' WHERE id = $1")
+        .bind(bob)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO user_projects (user_id, project_id) VALUES ($1, $2)")
+        .bind(bob)
+        .bind(chat)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // Another project's app, or an app of no project: back to the app, refused.
+    for client_id in [&wiki_app, &workspace_app] {
+        let res = send(&hub, get(&authorize_uri(client_id, &[]), Some(&bob_cookie))).await;
+        assert_eq!(res.status, StatusCode::SEE_OTHER);
+        let back = res.location();
+        assert!(back.as_str().starts_with(REDIRECT), "{back}");
+        assert_eq!(param(&back, "error").as_deref(), Some("access_denied"));
+        assert_eq!(param(&back, "state").as_deref(), Some("the state"));
+        assert_eq!(param(&back, "code"), None);
+    }
+    // An administrator gets in everywhere.
+    code_for(&hub, &cookie, &workspace_app, &[]).await;
+
+    // Its project's app: in.
+    let code = code_for(&hub, &bob_cookie, &chat_app, &[]).await;
+    let res = exchange(&hub, &chat_app, Some(&chat_secret), &code, None).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text);
+    let refresh_token = res.json()["refresh_token"].as_str().unwrap().to_owned();
+
+    // The project taken away: neither a code issued before nor a refresh
+    // gives tokens any more.
+    let code = code_for(&hub, &bob_cookie, &chat_app, &[]).await;
+    sqlx::query("DELETE FROM user_projects WHERE user_id = $1")
+        .bind(bob)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let res = exchange(&hub, &chat_app, Some(&chat_secret), &code, None).await;
+    assert_eq!(res.json()["error"], "invalid_grant");
+    let pairs = [
+        ("grant_type", "refresh_token"),
+        ("refresh_token", refresh_token.as_str()),
+    ];
+    let res = send(
+        &hub,
+        post_form("/oidc/token", &pairs, Some((&chat_app, &chat_secret))),
+    )
+    .await;
+    assert_eq!(res.json()["error"], "invalid_grant");
+    let res = send(&hub, get(&authorize_uri(&chat_app, &[]), Some(&bob_cookie))).await;
+    assert_eq!(
+        param(&res.location(), "error").as_deref(),
+        Some("access_denied")
     );
 }

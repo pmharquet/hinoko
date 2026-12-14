@@ -1,6 +1,6 @@
-//! `/api/security`: what the security page shows and does. There are no roles
-//! yet, so every account sees the sign-in journal and every session, and may
-//! sign any of them out (the same trust as `/api/me`).
+//! `/api/security`: what the security page shows and does. Administrators
+//! see the sign-in journal and every session of every account, and may sign
+//! any of them out.
 
 use axum::{
     Extension, Json, Router,
@@ -211,13 +211,15 @@ mod tests {
 
     async fn create_user(pool: &PgPool, username: &str) -> Uuid {
         let id = Uuid::new_v4();
-        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, $2, $3)")
-            .bind(id)
-            .bind(username)
-            .bind(auth::hash_password("correct horse").unwrap())
-            .execute(pool)
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, username, password_hash, role) VALUES ($1, $2, $3, 'admin')",
+        )
+        .bind(id)
+        .bind(username)
+        .bind(auth::hash_password("correct horse").unwrap())
+        .execute(pool)
+        .await
+        .unwrap();
         id
     }
 

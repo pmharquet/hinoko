@@ -10,7 +10,8 @@ export type Profile = { username: string,
  */
 email: string | null, preferences: Preferences, created_at: string, 
 /**
- * This is the hub's only account: deleting it is refused, since the hub
- * would go back to first-run setup and be claimable by anyone.
+ * This is the hub's only administrator: deleting it is refused, since
+ * nobody could manage the hub any more (or, as the only account, the hub
+ * would go back to first-run setup and be claimable by anyone).
  */
-last_account: boolean, };
+last_admin: boolean, };

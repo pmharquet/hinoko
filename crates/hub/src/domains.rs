@@ -1134,6 +1134,7 @@ mod tests {
         CurrentUser {
             id: Uuid::new_v4(),
             username: "ada".into(),
+            role: hinoko_protocol::AccountRole::Admin,
             preferences: Default::default(),
             session_id: Uuid::new_v4(),
         }
@@ -1398,7 +1399,7 @@ mod tests {
             .await
             .unwrap();
         let ada = user();
-        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, 'ada', '!')")
+        sqlx::query("INSERT INTO users (id, username, password_hash, role) VALUES ($1, 'ada', '!', 'admin')")
             .bind(ada.id)
             .execute(&db)
             .await

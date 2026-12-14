@@ -18,12 +18,13 @@
 //! (counted from the sign-in journal, so it survives restarts). Only someone
 //! with the right password can reach the second step.
 //!
-//! **Account actions** (`/api/me/2fa/*`) are for the signed-in account.
-//! Setting it up, turning it off and new recovery codes ask for its password:
-//! a stolen session cannot add its own authenticator, nor remove the owner's.
-//! The reset of someone else's two-factor authentication is
-//! `POST /api/users/{id}/2fa/reset`, and `hinoko-hub user reset-2fa` serves
-//! when nobody can sign in.
+//! **Account actions** (`/api/me/2fa/*`) are for the signed-in account,
+//! members included. Setting it up, turning it off and new recovery codes ask
+//! for its password: a stolen session cannot add its own authenticator, nor
+//! remove the owner's. The reset of someone else's two-factor authentication
+//! is `POST /api/users/{id}/2fa/reset`, for administrators, and
+//! `hinoko-hub user reset-2fa` serves when nobody can sign in. The workspace's
+//! requirement applies to every account, members included.
 
 use std::{
     net::IpAddr,
@@ -71,6 +72,7 @@ const ACCOUNT_FAILURE_WINDOW: chrono::Duration = chrono::Duration::minutes(15);
 /// A secret set up but never confirmed is replaced after this long.
 const UNCONFIRMED_TTL: chrono::Duration = chrono::Duration::hours(1);
 
+/// The signed-in account's own second factor: members too.
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/me/2fa", get(status))
@@ -78,7 +80,11 @@ pub fn router() -> Router<AppState> {
         .route("/me/2fa/enable", post(enable))
         .route("/me/2fa/disable", post(disable))
         .route("/me/2fa/recovery-codes", post(regenerate))
-        .route("/users/{id}/2fa/reset", post(reset_account))
+}
+
+/// Another account's second factor: administrators only.
+pub fn admin_router() -> Router<AppState> {
+    Router::new().route("/users/{id}/2fa/reset", post(reset_account))
 }
 
 /// The second step of a sign-in: no session yet, so outside `require_session`.
@@ -587,11 +593,12 @@ async fn finish(
     }
     #[derive(sqlx::FromRow)]
     struct Row {
+        role: String,
         #[sqlx(flatten)]
         preferences: PreferenceRow,
     }
     let row: Row = sqlx::query_as(
-        "SELECT locale, time_zone, date_format, time_format FROM users WHERE id = $1",
+        "SELECT role, locale, time_zone, date_format, time_format FROM users WHERE id = $1",
     )
     .bind(pending.user_id)
     .fetch_one(&state.db)
@@ -603,6 +610,7 @@ async fn finish(
         &token,
         UserInfo {
             username: pending.username.clone(),
+            role: auth::role_of(&row.role),
             preferences: Preferences::from(row.preferences),
         },
     );
@@ -942,13 +950,15 @@ mod tests {
 
     async fn create_user(pool: &PgPool, username: &str) -> Uuid {
         let id = Uuid::new_v4();
-        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, $2, $3)")
-            .bind(id)
-            .bind(username)
-            .bind(auth::hash_password(PASSWORD).unwrap())
-            .execute(pool)
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, username, password_hash, role) VALUES ($1, $2, $3, 'admin')",
+        )
+        .bind(id)
+        .bind(username)
+        .bind(auth::hash_password(PASSWORD).unwrap())
+        .execute(pool)
+        .await
+        .unwrap();
         id
     }
 

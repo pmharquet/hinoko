@@ -1,6 +1,6 @@
 //! `/api/oidc/apps`: the apps registered in the settings, and
 //! `/api/security/app-tokens`: what they hold, per account and session. Like
-//! the rest of the settings, every account may manage them (no roles yet).
+//! the rest of the settings, administrators manage them.
 
 use axum::{
     Extension, Json, Router,
