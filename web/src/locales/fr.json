@@ -274,7 +274,8 @@
       "security_check_failed": "Contrôle de sécurité échoué",
       "disk_filling": "Disque qui se remplit",
       "oom_kill": "Processus tué faute de mémoire",
-      "cpu_steal": "CPU pris par l’hôte"
+      "cpu_steal": "CPU pris par l’hôte",
+      "domain_errors": "$t(domainTraffic.serverErrors)"
     },
     "severity": {
       "critical": "Critique",
@@ -292,7 +293,8 @@
       "processIn": "{{process}} dans {{container}}",
       "kills_one": "{{count}} processus tué dans la dernière heure",
       "kills_other": "{{count}} processus tués dans la dernière heure",
-      "stolen": "{{percent}} du temps CPU"
+      "stolen": "{{percent}} du temps CPU",
+      "serverErrors": "{{percent}} des requêtes"
     }
   },
   "projects": {
@@ -440,9 +442,10 @@
     },
     "alerts": {
       "title": "Alertes",
-      "hint": "Une alerte s’ouvre quand un serveur dépasse l’un de ces seuils.",
+      "hint": "Une alerte s’ouvre quand un serveur ou un domaine dépasse l’un de ces seuils.",
       "offline": "Minutes hors ligne avant une alerte",
       "disk": "Pourcentage d’occupation du disque avant une alerte",
+      "errors": "Pourcentage de requêtes d’un domaine en erreur serveur avant une alerte",
       "range": "Saisis un nombre entier de {{min}} à {{max}}."
     },
     "channels": {
@@ -1716,6 +1719,37 @@
     "enableNone": "Aucun domaine n’est encore routé\u00a0: ceux que tu ajoutes avec un port le sont dès leur ajout.",
     "disableTitle": "Désactiver le proxy inverse sur {{name}}\u00a0?",
     "disableBody": "Le conteneur <b>hinoko-proxy</b> est arrêté et supprimé\u00a0: les domaines qu’il sert ne répondent plus. Ses certificats restent sur le serveur, dans <b>/var/lib/hinoko/proxy</b>, pour la prochaine fois."
+  },
+  "domainTraffic": {
+    "title": "Trafic et disponibilité",
+    "showNamed": "Trafic et disponibilité de {{name}}",
+    "notProxied": "Le proxy inverse de hinoko ne sert pas ce domaine. Ses requêtes ne sont pas comptées.",
+    "agentOutdated": "L’agent de ce serveur est trop ancien pour compter les requêtes. Mets-le à jour pour voir le trafic.",
+    "stopped": "Les requêtes ne sont plus comptées depuis le {{date}}. Les compteurs du proxy inverse ne peuvent pas être lus.",
+    "requests": "Requêtes",
+    "serverErrors": "Erreurs serveur",
+    "p95": "Temps de réponse p95",
+    "bandwidth": "Bande passante",
+    "uptimeDay": "Disponibilité sur 24 h",
+    "uptimeWeek": "Disponibilité sur 7 jours",
+    "uptimeMonth": "Disponibilité sur 30 jours",
+    "responseTime": "Temps de réponse",
+    "median": "Médiane",
+    "p95th": "95e centile",
+    "received": "Reçu",
+    "sent": "Envoyé",
+    "checks": "Vérifications",
+    "up": "Joignable",
+    "downChecks_one": "Hors service lors de {{count}} vérification",
+    "downChecks_other": "Hors service lors de {{count}} vérifications",
+    "noTraffic": "Aucune requête sur cette période.",
+    "noChecks": "Aucune vérification sur cette période.",
+    "accessLogOff": "Le log d’accès est désactivé. Active-le dans le <a>proxy inverse</a> du serveur pour voir les chemins et les clients les plus fréquents.",
+    "topEmpty": "Aucune requête pour ce domaine dans le log d’accès pour l’instant.",
+    "topPaths": "Chemins les plus demandés",
+    "topClients": "Clients les plus actifs",
+    "topFrom_one": "D’après {{count}} requête du log d’accès depuis le {{date}}.",
+    "topFrom_other": "D’après {{count}} requêtes du log d’accès depuis le {{date}}."
   },
   "domainProxy": {
     "published": "Routé vers le port {{port}} par le <a>proxy inverse</a> du serveur.",

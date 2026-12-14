@@ -130,6 +130,8 @@ export function useFormat() {
       minimumFractionDigits: 1,
       maximumFractionDigits: 1,
     })
+    const milliseconds = new Intl.NumberFormat(locale, { style: 'unit', unit: 'millisecond', maximumFractionDigits: 0 })
+    const secondsUnit = new Intl.NumberFormat(locale, { style: 'unit', unit: 'second', maximumFractionDigits: 1 })
     const relative = new Intl.RelativeTimeFormat(locale, { style: 'short', numeric: 'always' })
     const list = new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' })
     const dates = dateTimeFormats(locale, prefs)
@@ -139,6 +141,8 @@ export function useFormat() {
       oneDecimal: (n: number) => oneDecimal.format(n),
       /** A large count, short: "6.5M", "650万"… */
       compact: (n: number) => compact.format(n),
+      /** A duration in milliseconds: "85 ms", "1.2 s"… */
+      ms: (ms: number) => (ms < 1000 ? milliseconds.format(ms) : secondsUnit.format(ms / 1000)),
       /** `value` is out of 100: "12 %", "+1.5%"… */
       percent: (value: number, digits: 0 | 1 = 0, signed = false) =>
         percentFormats[digits][signed ? 'signed' : 'plain'].format(value / 100),

@@ -11,4 +11,9 @@ offline_minutes: number,
 /**
  * A server's disk is fuller than this percentage.
  */
-disk_percent: number, };
+disk_percent: number, 
+/**
+ * More than this percentage of a domain's requests are answered with a
+ * server error (5xx).
+ */
+error_percent: number, };

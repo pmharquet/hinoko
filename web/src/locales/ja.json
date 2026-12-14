@@ -266,7 +266,8 @@
       "security_check_failed": "セキュリティチェック不合格",
       "disk_filling": "ディスク使用量の増加",
       "oom_kill": "メモリ不足による強制終了",
-      "cpu_steal": "ホストによる CPU 時間の占有"
+      "cpu_steal": "ホストによる CPU 時間の占有",
+      "domain_errors": "$t(domainTraffic.serverErrors)"
     },
     "severity": {
       "critical": "重大",
@@ -282,7 +283,8 @@
       "fullIn_other": "約 {{count}} 日で満杯",
       "processIn": "{{container}} の {{process}}",
       "kills_other": "直近 1 時間で {{count}} 件",
-      "stolen": "CPU 時間の {{percent}}"
+      "stolen": "CPU 時間の {{percent}}",
+      "serverErrors": "リクエストの {{percent}}"
     }
   },
   "projects": {
@@ -429,9 +431,10 @@
     },
     "alerts": {
       "title": "アラート",
-      "hint": "サーバーがいずれかのしきい値を超えると、アラートが発生します。",
+      "hint": "サーバーまたはドメインがいずれかのしきい値を超えると、アラートが発生します。",
       "offline": "アラートまでのオフライン時間（分）",
       "disk": "アラートを出すディスク使用率（%）",
+      "errors": "アラートを出すドメインのサーバーエラー率（%）",
       "range": "{{min}}～{{max}} の整数を入力してください。"
     },
     "channels": {
@@ -1668,6 +1671,35 @@
     "enableNone": "まだルーティングされるドメインはありません。ポート付きで追加したドメインは、追加した時点でルーティングされます。",
     "disableTitle": "{{name}} でリバースプロキシを無効にしますか？",
     "disableBody": "<b>hinoko-proxy</b> コンテナは停止して削除され、配信していたドメインは応答しなくなります。証明書は次回のためにサーバーの <b>/var/lib/hinoko/proxy</b> に残ります。"
+  },
+  "domainTraffic": {
+    "title": "トラフィックと稼働率",
+    "showNamed": "{{name}} のトラフィックと稼働率",
+    "notProxied": "hinoko のリバースプロキシはこのドメインを配信していません。リクエストはカウントされません。",
+    "agentOutdated": "このサーバーのエージェントは古いため、リクエストをカウントできません。トラフィックを表示するには更新してください。",
+    "stopped": "{{date}} 以降、リクエストはカウントされていません。リバースプロキシのカウンターを読み取れません。",
+    "requests": "リクエスト",
+    "serverErrors": "サーバーエラー",
+    "p95": "応答時間 p95",
+    "bandwidth": "帯域幅",
+    "uptimeDay": "24 時間の稼働率",
+    "uptimeWeek": "7 日間の稼働率",
+    "uptimeMonth": "30 日間の稼働率",
+    "responseTime": "応答時間",
+    "median": "中央値",
+    "p95th": "95 パーセンタイル",
+    "received": "受信",
+    "sent": "送信",
+    "checks": "チェック",
+    "up": "到達可能",
+    "downChecks_other": "{{count}} 回のチェックで停止中",
+    "noTraffic": "この期間のリクエストはありません。",
+    "noChecks": "この期間のチェックはありません。",
+    "accessLogOff": "アクセスログはオフです。よく使われるパスとクライアントを表示するには、サーバーの<a>リバースプロキシ</a>でオンにしてください。",
+    "topEmpty": "アクセスログにこのドメインへのリクエストはまだありません。",
+    "topPaths": "よく使われるパス",
+    "topClients": "よくアクセスするクライアント",
+    "topFrom_other": "{{date}} 以降のアクセスログにある {{count}} 件のリクエストに基づきます。"
   },
   "domainProxy": {
     "published": "サーバーの<a>リバースプロキシ</a>がポート {{port}} にルーティングしています。",

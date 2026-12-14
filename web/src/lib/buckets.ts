@@ -7,21 +7,21 @@ export const RANGE_MS: Record<MetricRange, number> = {
   '7d': 604_800_000,
 }
 
-export interface Slot<P = MetricPoint> {
+export interface Slot<T = MetricPoint> {
   /** Start of the slot. */
   ts: number
-  point: P | null
+  point: T | null
 }
 
 /**
  * Spreads points over `count` equal slots ending now, so charts always show
  * the whole period; slots without a measurement have `point: null`.
  */
-export function toSlots<P extends { ts: string }>(points: P[], range: MetricRange, count: number, now = Date.now()): Slot<P>[] {
+export function toSlots<T extends { ts: string } = MetricPoint>(points: T[], range: MetricRange, count: number, now = Date.now()): Slot<T>[] {
   const span = RANGE_MS[range]
   const step = span / count
   const start = now - span
-  const slots: Slot<P>[] = Array.from({ length: count }, (_, i) => ({ ts: start + i * step, point: null }))
+  const slots: Slot<T>[] = Array.from({ length: count }, (_, i) => ({ ts: start + i * step, point: null }))
   for (const p of points) {
     // Points are stamped with their bucket start; use the bucket middle so a
     // slightly different clock or `now` does not shift them by one slot.

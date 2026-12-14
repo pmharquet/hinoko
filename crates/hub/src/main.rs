@@ -13,6 +13,7 @@ mod db;
 mod deployments;
 mod domain_check;
 mod domain_headers;
+mod domain_history;
 mod domain_limits;
 mod domain_redirect;
 mod domains;
@@ -296,6 +297,11 @@ async fn prune_expired(state: AppState) {
                     Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old container usage"),
                     Ok(_) => {}
                     Err(err) => tracing::warn!(%err, "container usage pruning failed"),
+                }
+                match domain_history::prune(&state.db, chrono::Utc::now() - keep).await {
+                    Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old domain history"),
+                    Ok(_) => {}
+                    Err(err) => tracing::warn!(%err, "domain history pruning failed"),
                 }
             }
             Err(err) => tracing::warn!(%err, "reading the settings failed"),

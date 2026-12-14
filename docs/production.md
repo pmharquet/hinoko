@@ -160,7 +160,7 @@ A folder without git (files copied by hand, a Compose stack…) is a project too
 The agent does the work on its server, through the host's root mounted at `/host` (`-v /:/host` and `HINOKO_HOST_ROOT=/host`, already set for the hub machine's agent in `docker-compose.yml`):
 
 - it runs as root in its container, so it can read every folder and repository;
-- it runs git as the owner of the repository, or for a clone as the owner of the folder it goes into. git gets that user's home, so their SSH keys, config and known hosts apply. Every file git writes belongs to that user, a clone included. An agent of 0.3.0 or older ran git as root. [Troubleshooting](#troubleshooting) shows how to repair the files it left. git runs as root only on a repository root owns, in a folder no other user can rename. That folder and every folder above it must be root's, with write access for root alone or the sticky bit, like `/tmp`. Root's git config can't widen this with `safe.directory`. When the agent can't read the owner, it doesn't run git. git is the server's own, run in a `chroot` into the mounted root like deployment commands. The server's git must be 2.15 or later. On a server without git, the agent's own git runs as that user, without their SSH keys;
+- it runs git as the owner of the repository, or for a clone as the owner of the folder it goes into. git gets that user's home, so their SSH keys, config and known hosts apply. Every file git writes belongs to that user, a clone included. An agent of 0.3.0 or older ran git as root. [Troubleshooting](#troubleshooting) shows how to repair the files it left. git runs as root only on a repository root owns, in a folder no other user can rename. That folder and every folder above it must be root's, with write access for root alone or the sticky bit, like `/tmp`. Root's git config can't widen this with `safe.directory`. When the agent can't read the owner, it doesn't run git. git is the server's own, run in a `chroot` into the mounted root like deployment commands. A git older than 2.15 is not used. The agent's own git runs instead, as on a server without git, and the owner's SSH keys no longer apply. The agent reads the version once, so after a git upgrade restart the agent. On a server without git, the agent's own git runs as that user, without their SSH keys;
 - it clones and fetches over HTTPS or SSH without prompting: public repositories work as is; for a private one, use a URL the owner can already fetch (an SSH key of that user on the server, or a token in an HTTPS URL; hinoko never shows the credentials of a remote URL);
 - over SSH, it accepts the key of a host it hasn't met yet and gives up after 10 seconds without an answer. A `core.sshCommand` set in the repository or in the owner's git config replaces these settings. It is where a deploy key that serves one repository goes;
 - in VPN mode, the hub machine's own agent reaches the hub over an internal network and the internet over a second one (`agent-egress`), so it fetches and clones like any other; an install still on a `docker-compose.vpn.yml` from before 0.3.0 has to update it ([Troubleshooting](#troubleshooting)).
@@ -223,6 +223,17 @@ Starts, stops, restarts, deletions and image cleanups done from hinoko appear in
 ## Network and domains
 
 A project's domains are listed on its page, and every project's on **Network & domains**. The hub checks each one every 10 minutes, and at once with **Check now**: its DNS records (A and AAAA), `GET /` over HTTPS, and the certificate, verified like a browser would. A name that does not resolve, cannot be reached, answers a server error (`5xx`) or presents an invalid certificate is down. A certificate expiring within 14 days, a name pointing elsewhere than the project's server, or a domain's port that nothing listens on or that another project's container publishes needs attention. Going down, coming back and a certificate starting to expire appear in the activity journal.
+
+### Traffic and uptime
+
+The chart button of a domain's row shows its traffic and availability over the last hour, 6 hours, day or week.
+
+- **Traffic**: requests by status class, response time at the median and 95th percentile, and bytes received and sent, minute by minute. Only the domains the server's [reverse proxy](#reverse-proxy) serves are counted. Caddy counts the requests of each name, and the agent reads those counters on Caddy's admin socket every minute: nothing is reloaded and no log is read. A name under a wildcard domain counts for the wildcard. Requests on port 80, which only redirect to HTTPS, are left out. Response times are estimates within the buckets of Caddy's histogram. The p95 response time of the period is the average of the minutes' 95th percentiles, weighted by their requests, not a percentile of the whole period.
+- Caddy also keeps counters for names it doesn't route, and for routed names requested with a port. Past 1,000 such names, or once its counters outgrow 16 MiB, the agent has Caddy load its configuration again to start them over, at most once every 10 minutes. Like any configuration change, this closes open WebSocket connections. While the counters can't be read, the panel says since when requests aren't counted.
+- **Uptime**: the share of the domain's checks that did not find it down, over the last 24 hours, 7 days and 30 days. Time without checks, while the hub is stopped, does not count. The checks chart gives each check's response time, in red when one found the domain down.
+- **Top paths and clients**: with the [access log](#access-log) on, the paths, without their query, and the client addresses seen most often in the last lines of the log. The agent reads them when the panel opens, and the hub keeps none of them.
+- Traffic and checks are kept as long as the server metrics, and deleted with them.
+- An agent older than the hub counts nothing: the panel says to update it.
 
 ### Behind a CDN
 
@@ -373,6 +384,7 @@ Open alerts show at the top of the overview and in the bell, the most severe fir
 | Disk almost full | warning | the server's last known disk use is above the threshold | the disk use is at least 2 points below the threshold |
 | Domain down | critical | the domain's checks find it down | the domain answers again |
 | Certificate expiring | warning | the domain's certificate, or the origin certificate behind a CDN, expires within 14 days | the certificate is renewed |
+| Server errors | warning | more than the threshold's share of the domain's requests got a server error (`5xx`) over the last 5 minutes, out of 20 requests or more | the share is at the threshold or below, or the domain served nothing for 5 minutes |
 | Deployment failed | warning | the project's last deployment failed | a deployment succeeds |
 | Backup overdue | warning | automatic backups are on and none succeeded for twice their interval, 2 days for daily ones | a backup succeeds, or automatic backups are turned off |
 | Security check failed | warning | a check of the server's [security checklist](#security-checklist) fails | the check passes |
@@ -380,7 +392,7 @@ Open alerts show at the top of the overview and in the bell, the most severe fir
 | Out-of-memory kill | warning | the kernel killed a process of the server for lack of memory in the last hour | an hour passes without a kill |
 | CPU taken by the host | warning | the server's CPU steal averaged more than 10 % over the last 15 minutes | the steal averages 5 % or less |
 
-Set the thresholds under **Settings › Alerts**. By default, a server alerts after 5 minutes offline and above 90 % disk use. The last three alerts have fixed thresholds.
+Set the thresholds under **Settings › Alerts**. By default, a server alerts after 5 minutes offline and above 90 % disk use, and a domain above 5 % of server errors. The last three alerts have fixed thresholds.
 
 After a hub restart, offline alerts wait for the threshold again before opening. Alerts open before the restart stay open. Removing a server, project or domain resolves its alerts at the next check. Resolved alerts are kept as long as the activity journal.
 
