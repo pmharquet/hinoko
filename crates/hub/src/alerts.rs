@@ -628,7 +628,10 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::notify::tests::{Mock, alert as some_alert};
+    use crate::{
+        notify::tests::{Mock, alert as some_alert},
+        secrets::{self, Column},
+    };
 
     fn at(text: &str) -> DateTime<Utc> {
         text.parse().unwrap()
@@ -859,7 +862,10 @@ mod tests {
              VALUES ($1, 'ops', 'webhook', 'warning', $2)",
         )
         .bind(Uuid::new_v4())
-        .bind(format!("{}/hook", mock.base))
+        .bind(secrets::seal_text(
+            Column::ChannelUrl,
+            &format!("{}/hook", mock.base),
+        ))
         .execute(&db)
         .await
         .unwrap();
@@ -994,9 +1000,13 @@ mod tests {
         let state = AppState::new(db.clone(), false);
         sqlx::query(
             "INSERT INTO notification_channels (id, name, kind, min_severity, url) \
-             VALUES ($1, 'pager', 'webhook', 'critical', 'http://127.0.0.1:9/')",
+             VALUES ($1, 'pager', 'webhook', 'critical', $2)",
         )
         .bind(Uuid::new_v4())
+        .bind(secrets::seal_text(
+            Column::ChannelUrl,
+            "http://127.0.0.1:9/",
+        ))
         .execute(&db)
         .await
         .unwrap();

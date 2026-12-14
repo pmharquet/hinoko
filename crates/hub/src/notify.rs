@@ -30,7 +30,12 @@ use sqlx::{FromRow, PgExecutor, PgPool};
 use url::Url;
 use uuid::Uuid;
 
-use crate::{alerts, api::ApiError, state::AppState};
+use crate::{
+    alerts,
+    api::ApiError,
+    secrets::{self, Column, Unreadable},
+    state::AppState,
+};
 
 /// Time between two looks for due deliveries.
 const SEND_EVERY: Duration = Duration::from_secs(5);
@@ -67,6 +72,7 @@ pub fn router() -> Router<AppState> {
 
 // ---------------------------------------------------------------- channels
 
+/// A channel as stored: its URL and token are encrypted.
 #[derive(FromRow)]
 struct ChannelRow {
     id: Uuid,
@@ -86,16 +92,32 @@ macro_rules! channel_columns {
 }
 
 impl ChannelRow {
+    fn url(&self) -> Result<Option<String>, Unreadable> {
+        self.url
+            .as_deref()
+            .map(|url| secrets::open_text(Column::ChannelUrl, url))
+            .transpose()
+    }
+
+    fn token(&self) -> Result<Option<String>, Unreadable> {
+        self.token
+            .as_deref()
+            .map(|token| secrets::open_text(Column::ChannelToken, token))
+            .transpose()
+    }
+
     /// What the API shows: no secret. A channel of a kind this version does
-    /// not know is skipped.
+    /// not know is skipped. One whose URL the key does not open shows no
+    /// target, and can still be removed.
     fn summary(&self) -> Option<NotificationChannel> {
         let kind = ChannelKind::parse(&self.kind)?;
+        let url = self.url().ok().flatten();
         Some(NotificationChannel {
             id: self.id,
             name: self.name.clone(),
             kind,
             min_severity: AlertSeverity::parse(&self.min_severity)?,
-            target: target(kind, self.url.as_deref(), self.chat_id.as_deref()),
+            target: target(kind, url.as_deref(), self.chat_id.as_deref()),
             created_at: self.created_at,
         })
     }
@@ -103,20 +125,21 @@ impl ChannelRow {
     fn destination(&self) -> Result<Destination, String> {
         let kind = ChannelKind::parse(&self.kind).ok_or("unknown channel kind")?;
         let url = || {
-            self.url
-                .as_deref()
-                .and_then(|u| Url::parse(u).ok())
+            self.url()
+                .map_err(|err| err.to_string())?
+                .and_then(|u| Url::parse(&u).ok())
                 .ok_or_else(|| "the channel has no valid URL".to_owned())
         };
+        let token = || self.token().map_err(|err| err.to_string());
         Ok(match kind {
             ChannelKind::Webhook => Destination::Webhook(url()?),
             ChannelKind::Discord => Destination::Discord(url()?),
             ChannelKind::Ntfy => Destination::Ntfy {
                 url: url()?,
-                token: self.token.clone(),
+                token: token()?,
             },
             ChannelKind::Telegram => Destination::Telegram {
-                token: self.token.clone().ok_or("the channel has no bot token")?,
+                token: token()?.ok_or("the channel has no bot token")?,
                 chat_id: self.chat_id.clone().ok_or("the channel has no chat")?,
             },
         })
@@ -248,7 +271,7 @@ fn valid_chat_id(chat_id: Option<&str>) -> Result<String, ApiError> {
     Ok(chat.to_owned())
 }
 
-/// What a new channel stores: its URL, its token and its chat.
+/// What a new channel stores: its URL, its token and its chat, in clear.
 type Secrets = (Option<String>, Option<String>, Option<String>);
 
 fn validate(new: &NewNotificationChannel) -> Result<(String, Secrets), ApiError> {
@@ -287,8 +310,8 @@ async fn create(
     .bind(name)
     .bind(new.kind.as_str())
     .bind(new.min_severity.as_str())
-    .bind(url)
-    .bind(token)
+    .bind(url.map(|url| secrets::seal_text(Column::ChannelUrl, &url)))
+    .bind(token.map(|token| secrets::seal_text(Column::ChannelToken, &token)))
     .bind(chat_id)
     .fetch_one(&state.db)
     .await?;
@@ -1246,7 +1269,7 @@ pub(crate) mod tests {
         )
         .bind(id)
         .bind(min.as_str())
-        .bind(url)
+        .bind(secrets::seal_text(Column::ChannelUrl, url))
         .execute(db)
         .await
         .unwrap();
@@ -1493,6 +1516,16 @@ pub(crate) mod tests {
         assert_eq!(listed, std::slice::from_ref(&channel));
         let shown = serde_json::to_string(&listed).unwrap();
         assert!(!shown.contains("s3cr3t"), "{shown}");
+        // Nor stored in clear.
+        let stored: String = sqlx::query_scalar("SELECT url FROM notification_channels")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert!(!stored.contains("s3cr3t"), "{stored}");
+        assert_eq!(
+            secrets::open_text(Column::ChannelUrl, &stored).unwrap(),
+            secret_url
+        );
 
         let Json(updated) = update(
             State(state.clone()),
@@ -1531,6 +1564,39 @@ pub(crate) mod tests {
         );
         assert!(list(State(state.clone())).await.unwrap().0.is_empty());
         assert!(remove(State(state), Path(channel.id)).await.is_err());
+    }
+
+    #[test]
+    fn opens_a_channel_s_secrets_only_with_the_key() {
+        let mut row = ChannelRow {
+            id: Uuid::new_v4(),
+            name: "ops".into(),
+            kind: "ntfy".into(),
+            min_severity: "info".into(),
+            url: Some(secrets::seal_text(
+                Column::ChannelUrl,
+                "https://ntfy.example.com/alerts",
+            )),
+            token: Some(secrets::seal_text(Column::ChannelToken, "tk_1")),
+            chat_id: None,
+            created_at: Utc::now(),
+        };
+        assert_eq!(row.summary().unwrap().target, "ntfy.example.com");
+        assert_eq!(
+            row.destination().unwrap(),
+            Destination::Ntfy {
+                url: Url::parse("https://ntfy.example.com/alerts").unwrap(),
+                token: Some("tk_1".into()),
+            }
+        );
+        // A token moved from the URL's column does not open.
+        row.url = row.token.clone();
+        let err = row.destination().unwrap_err();
+        assert!(err.contains("cannot be decrypted"), "{err}");
+        // Nor a value in clear. The channel still shows, to be removed.
+        row.url = Some("https://ntfy.example.com/alerts".into());
+        assert_eq!(row.summary().unwrap().target, "");
+        assert!(row.destination().is_err());
     }
 
     #[test]
