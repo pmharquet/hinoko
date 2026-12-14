@@ -170,7 +170,7 @@ The built-in **hinoko** project deploys with `docker compose pull`, then `docker
 
 ### Backups
 
-The **Backups** section of a project's page, and the **Backups** page for every project, take a backup now, set automatic backups, and restore or delete a backup:
+The **Backups** section of a project's page, and the **Backups** page for every project, take a backup now, set automatic backups, and restore, download or delete a backup:
 
 - A backup is a `.tar.gz` archive written by the server's agent to `/var/backups/hinoko/<project id>/` **on that server** (`HINOKO_BACKUP_DIR` on the agent for another folder, outside every project). It is written to a temporary file, then renamed once complete, and is readable by root only: it holds the project's files, `.env` included, so treat it as a secret. Inside: a `hinoko-backup.json` manifest, the folder under `folder/` and each volume under `volumes/<name>/`.
 - When the folder has a Compose file and Docker is reachable on the server (the server's own `docker`, run as root in the mounted root like deployment commands), the named volumes of its Compose project, external ones excepted, are archived too. They are copied while the containers run: for a database, have a deployment command or a cron job write a dump into the folder, or stop the stack first. Otherwise the backup holds the folder only and says why (Docker not reachable, Compose file unreadable, or the built-in **hinoko** project, whose volumes hold the hub's own database).
@@ -178,7 +178,7 @@ The **Backups** section of a project's page, and the **Backups** page for every 
 - **Automatic backups** run every day or every week, at a time chosen in your time zone (stored in UTC). A backup due while the server is offline, or the folder missing, runs once when it can, then on schedule again. After each one, the oldest scheduled backups beyond the number kept are deleted; manual ones stay until deleted. The last 10 failed attempts stay in the history.
 - One backup or restore runs at a time per project, and deploying waits for a restore to end. A backup or restore cut short by the server going offline or the hub restarting is marked failed.
 
-The archives can't be downloaded from the browser yet. Copy them off the server with the usual tools, for example from another machine (in a cron job for a regular copy):
+To download a backup, use the download button beside it and type your password again. The hub streams the archive from the server's agent through a link that works once, for a minute, and records the download in the activity journal. For a regular copy off the server, use the usual tools, for example from another machine in a cron job:
 
 ```sh
 rsync -a root@server:/var/backups/hinoko/ ./hinoko-backups/
@@ -623,6 +623,15 @@ The first `docker compose up -d` compiles the hub and the agent, which takes sev
 
 This section is about hinoko's own data; projects have their [backups](#backups). Everything the hub knows lives in Postgres: accounts (with their two-factor secrets), tokens, metrics, the apps that sign in with hinoko and the keys that sign their ID tokens and, in VPN mode, the hub's WireGuard private key and the tunnel's certificate authority.
 
+The **Hub database** section at the top of the **Backups** page backs it up now, or every day or every week, keeping the number of backups you choose:
+
+- The hub's own agent (the `agent` service of the same Compose project) runs `pg_dump` inside the `db` container, so its version always matches the server's. It writes the dump to `/var/backups/hinoko/hub/` on the hub's machine (`HINOKO_BACKUP_DIR` on the agent for another folder), readable by root only. It checks the dump with `pg_restore --list` before keeping it: a dump that fails, or that `pg_restore` can't read, is deleted and never replaces a good one.
+- It needs the hub's own agent connected and up to date, and the database served by the `db` service of hinoko's Compose project, as in the install above. A backup due while the agent is offline runs once it is back.
+- After each automatic backup, the oldest automatic ones beyond the number kept are deleted; manual ones stay until deleted. The last 10 failed attempts stay in the history.
+- The download button beside a backup asks for your password again, then saves the dump, a `pg_dump` custom-format file. The download is recorded in the activity journal.
+
+The secret key is never part of a backup: keep it apart, as below. Without hinoko's backups, the same can be done by hand:
+
 ```sh
 # the hub's secret key, once: it does not change
 # with HINOKO_SECRET_KEY set in .env, keep that value instead
@@ -630,16 +639,19 @@ docker compose cp hub:/var/lib/hinoko/secret.key hinoko-secret.key
 
 # back up (from the hinoko directory; add it to cron for a daily copy)
 docker compose exec -T db pg_dump -U hinoko -Fc hinoko > hinoko-$(date +%F).dump
+```
 
-# restore into a running stack (replaces the current data)
+To restore a dump, from hinoko's backups or made by hand, run as root from the hinoko directory. It replaces the current data:
+
+```sh
 docker compose stop hub agent
-docker compose exec -T db pg_restore -U hinoko -d hinoko --clean --if-exists < hinoko-2026-01-31.dump
+docker compose exec -T db pg_restore -U hinoko -d hinoko --clean --if-exists < /var/backups/hinoko/hub/20260131-030000-<id>.dump
 docker compose start hub agent
 ```
 
 The hub encrypts its secrets in the database with its **secret key**. They are the two-factor secrets, the signing keys, the WireGuard key, the certificate authority's keys, and the URLs and tokens of the notification channels. The key is the file `/var/lib/hinoko/secret.key` in the `hub` volume, made on first start. When `HINOKO_SECRET_KEY` is set, its value is the key instead, and the one to keep. A key file left in the volume then decrypts nothing. The hub logs a warning when the two differ. A dump cannot be restored without it. With it, a dump gives every secret away. Keep the key apart from the dumps, in a password manager or on another machine. Keep the dumps safe too. They hold the accounts and the hashes of their passwords and tokens.
 
-Restoring into the same install keeps the key in its volume. To move to a new machine, install as above with the same `POSTGRES_PASSWORD`. Set `HINOKO_SECRET_KEY` in `.env` to the content of the saved key file. Start only `db`, restore the dump, then start everything. Keep the same `HINOKO_VPN_ENDPOINT` (or update it, then rotate the configs) so the VPN peers keep working, and the same `HINOKO_PUBLIC_URL`, the issuer the apps that sign in with hinoko are configured with.
+Restoring into the same install keeps the key in its volume. To restore on another hub, set its `HINOKO_SECRET_KEY` to the source hub's key. To move to a new machine, install as above with the same `POSTGRES_PASSWORD`. Set `HINOKO_SECRET_KEY` in `.env` to the content of the saved key file. Start only `db`, restore the dump, then start everything. Keep the same `HINOKO_VPN_ENDPOINT` (or update it, then rotate the configs) so the VPN peers keep working, and the same `HINOKO_PUBLIC_URL`, the issuer the apps that sign in with hinoko are configured with.
 
 ## Troubleshooting
 
