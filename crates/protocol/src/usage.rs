@@ -36,8 +36,9 @@ pub struct ContainerUsage {
     pub cpu: f32,
     /// Memory used, in bytes, without the page cache it could give back.
     pub memory: u64,
-    /// What it received and sent; none when it has no network of its own
-    /// (the host's, or another container's), whose traffic it cannot be told.
+    /// What it received and sent; none when it has no network of its own.
+    /// On the host's network, its traffic counts in the system's. On another
+    /// container's, it counts in that container's.
     pub net: Option<Traffic>,
     /// Bytes per second read from and written to block devices.
     pub block_read: u64,
@@ -133,8 +134,8 @@ pub struct GroupUse {
     /// Bytes.
     #[ts(type = "number")]
     pub memory: u64,
-    /// Bytes per second received and sent, without its containers on the
-    /// host's network, whose traffic counts in the system's.
+    /// Bytes per second received and sent, without its containers that have
+    /// no network of their own (`shared_network`).
     #[ts(type = "number")]
     pub net_rx: u64,
     #[ts(type = "number")]
@@ -145,7 +146,8 @@ pub struct GroupUse {
     pub block_read: Option<u64>,
     #[ts(type = "number | null")]
     pub block_write: Option<u64>,
-    /// Its containers without a network of their own, by name.
+    /// Its containers without a network of their own, by name: on the
+    /// host's network, another container's, or none.
     pub shared_network: Vec<String>,
 }
 

@@ -284,18 +284,7 @@ impl Docker {
     /// The running containers, with the Compose project they belong to.
     pub async fn running_compose(&self) -> Result<Vec<Running>, Failure> {
         let summaries: Vec<Summary> = self.json("/containers/json").await?;
-        Ok(summaries
-            .into_iter()
-            .map(|s| {
-                let label = |key: &str| s.labels.as_ref().and_then(|l| l.get(key)).cloned();
-                Running {
-                    name: s.name(),
-                    compose_project: label(PROJECT_LABEL),
-                    working_dir: label(WORKING_DIR_LABEL),
-                    id: s.id,
-                }
-            })
-            .collect())
+        Ok(summaries.into_iter().map(Running::from).collect())
     }
 
     /// What a running container uses now (`GET /containers/{id}/stats`).
@@ -1281,6 +1270,17 @@ struct Summary {
     names: Vec<String>,
     #[serde(default)]
     labels: Option<HashMap<String, String>>,
+    #[serde(default)]
+    host_config: Option<SummaryHostConfig>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct SummaryHostConfig {
+    /// `bridge`, a network's name, `host`, `none` or `container:<id>`, which
+    /// Compose's `network_mode: service:<name>` becomes.
+    #[serde(default)]
+    network_mode: String,
 }
 
 impl Summary {
@@ -1289,6 +1289,16 @@ impl Summary {
             .first()
             .map_or("", |n| n.trim_start_matches('/'))
             .to_owned()
+    }
+
+    /// It has a network of its own: not the host's, another container's or
+    /// none.
+    fn own_network(&self) -> bool {
+        let mode = self
+            .host_config
+            .as_ref()
+            .map_or("", |h| h.network_mode.as_str());
+        !(mode == "host" || mode == "none" || mode.starts_with("container:"))
     }
 }
 
@@ -1299,6 +1309,22 @@ pub struct Running {
     pub name: String,
     pub compose_project: Option<String>,
     pub working_dir: Option<String>,
+    /// It has a network of its own. Docker gives a container on another
+    /// container's network that container's counters, so they are not its.
+    pub own_network: bool,
+}
+
+impl From<Summary> for Running {
+    fn from(s: Summary) -> Self {
+        let label = |key: &str| s.labels.as_ref().and_then(|l| l.get(key)).cloned();
+        Running {
+            name: s.name(),
+            compose_project: label(PROJECT_LABEL),
+            working_dir: label(WORKING_DIR_LABEL),
+            own_network: s.own_network(),
+            id: s.id,
+        }
+    }
 }
 
 /// `GET /containers/{id}/stats` of a Linux container, as far as hinoko reads it.
@@ -1309,8 +1335,8 @@ pub struct Stats {
     /// Docker's measure a second before `cpu_stats`; zero with `one-shot`.
     pub precpu_stats: CpuStats,
     pub memory_stats: MemoryStats,
-    /// Its network interfaces' counters, by name; none without a network of
-    /// its own (the host's, or another container's).
+    /// Its network interfaces' counters, by name; none on the host's network
+    /// or none. On another container's network, that container's counters.
     pub networks: Option<HashMap<String, NetworkStats>>,
     pub blkio_stats: BlkioStats,
 }
@@ -1395,7 +1421,7 @@ impl Stats {
     }
 
     /// The bytes received and sent on every interface since the container
-    /// started; none without a network of its own.
+    /// started; none on the host's network or none.
     pub fn network_total(&self) -> Option<(u64, u64)> {
         let networks = self.networks.as_ref().filter(|n| !n.is_empty())?;
         Some(networks.values().fold((0, 0), |(rx, tx), n| {
@@ -2166,6 +2192,48 @@ mod tests {
             "VolumeUsage":{"Items":null}}"#;
         assert_eq!(compose_disk(body).unwrap(), vec![disk(None, None, 10, 0)]);
         assert!(compose_disk(b"[]").is_err());
+    }
+
+    #[test]
+    fn tells_the_containers_without_a_network_of_their_own() {
+        // As Docker 29 lists them; `b` is Compose's `network_mode: service:a`.
+        let body = r#"[
+            {"Id":"a1","Names":["/shop-a-1"],"HostConfig":{"NetworkMode":"shop_default"},
+             "Labels":{"com.docker.compose.project":"shop","com.docker.compose.project.working_dir":"/srv/shop"}},
+            {"Id":"b1","Names":["/shop-b-1"],"HostConfig":{"NetworkMode":"container:a1"},
+             "Labels":{"com.docker.compose.project":"shop"}},
+            {"Id":"c1","Names":["/c"],"HostConfig":{"NetworkMode":"host"}},
+            {"Id":"d1","Names":["/d"],"HostConfig":{"NetworkMode":"none"}},
+            {"Id":"e1","Names":["/e"],"HostConfig":{"NetworkMode":"bridge"},"Labels":null},
+            {"Id":"f1","Names":["/f"]}
+        ]"#;
+        let summaries: Vec<Summary> = serde_json::from_str(body).unwrap();
+        let running: Vec<Running> = summaries.into_iter().map(Running::from).collect();
+        let own: Vec<_> = running
+            .iter()
+            .map(|r| (r.name.as_str(), r.own_network))
+            .collect();
+        assert_eq!(
+            own,
+            [
+                ("shop-a-1", true),
+                ("shop-b-1", false),
+                ("c", false),
+                ("d", false),
+                ("e", true),
+                ("f", true),
+            ]
+        );
+        assert_eq!(
+            running[0],
+            Running {
+                id: "a1".into(),
+                name: "shop-a-1".into(),
+                compose_project: Some("shop".into()),
+                working_dir: Some("/srv/shop".into()),
+                own_network: true,
+            }
+        );
     }
 
     #[test]

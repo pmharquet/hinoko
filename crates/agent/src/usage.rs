@@ -109,7 +109,9 @@ fn usage_of(
         .cpu_since(&stats.precpu_stats)
         .or_else(|| previous.and_then(|p| stats.cpu_since(&p.cpu)))
         .unwrap_or(0.0);
-    let net = stats.network_total();
+    // On another container's network, Docker gives that container's
+    // counters: they count for it only.
+    let net = stats.network_total().filter(|_| container.own_network);
     let block = stats.block_total();
     let secs = previous.map_or(0.0, |p| now.saturating_duration_since(p.at).as_secs_f64());
     let rate = |now: u64, before: Option<u64>| match before {
@@ -161,6 +163,7 @@ mod tests {
             name: "shop-web-1".into(),
             compose_project: Some("shop".into()),
             working_dir: Some("/srv/shop".into()),
+            own_network: true,
         }
     }
 
@@ -243,6 +246,29 @@ mod tests {
         assert_eq!(usage.net, None);
         // 6 000 more bytes read in a minute; the write counter went down.
         assert_eq!((usage.block_read, usage.block_write), (100, 0));
+    }
+
+    #[test]
+    fn a_container_on_another_containers_network_has_no_traffic_of_its_own() {
+        let start = Instant::now();
+        let sidecar = Running {
+            own_network: false,
+            ..container()
+        };
+        // Docker gives it the counters of the container whose network it uses.
+        let first = stats((2_000, 10_000), Some((1_000, 8_000)), Some((500, 300)));
+        let (usage, last) = usage_of(&sidecar, &first, None, start);
+        assert_eq!(usage.net, None);
+        assert_eq!(last.net, None);
+        let next = stats((2_500, 20_000), None, Some((60_500, 6_300)));
+        let (usage, _) = usage_of(
+            &sidecar,
+            &next,
+            Some(&last),
+            start + Duration::from_secs(60),
+        );
+        assert_eq!(usage.net, None);
+        assert_eq!(usage.cpu, 10.0);
     }
 
     #[test]

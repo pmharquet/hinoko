@@ -13,8 +13,8 @@ cpu: number,
  */
 memory: number, 
 /**
- * Bytes per second received and sent, without its containers on the
- * host's network, whose traffic counts in the system's.
+ * Bytes per second received and sent, without its containers that have
+ * no network of their own (`shared_network`).
  */
 net_rx: number, net_tx: number, 
 /**
@@ -23,6 +23,7 @@ net_rx: number, net_tx: number,
  */
 block_read: number | null, block_write: number | null, 
 /**
- * Its containers without a network of their own, by name.
+ * Its containers without a network of their own, by name: on the
+ * host's network, another container's, or none.
  */
 shared_network: Array<string>, };
