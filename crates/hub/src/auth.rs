@@ -926,6 +926,22 @@ pub fn validate_username(username: &str) -> Result<&str, ApiError> {
     Ok(username)
 }
 
+/// The address in lowercase, if it looks like one: a local part and a domain
+/// around a single `@`, no whitespace, 254 characters at most. hinoko cannot
+/// check more, since it sends no email.
+pub fn validate_email(email: &str) -> Result<String, ApiError> {
+    let email = email.trim().to_lowercase();
+    let valid = email.len() <= 254
+        && !email.contains(char::is_whitespace)
+        && email.split_once('@').is_some_and(|(local, domain)| {
+            !local.is_empty() && !domain.is_empty() && !domain.contains('@')
+        });
+    if !valid {
+        return Err(ApiError::bad_request("invalid email"));
+    }
+    Ok(email)
+}
+
 pub fn validate_password(password: &str) -> Result<(), ApiError> {
     if password.len() < MIN_PASSWORD_LEN || password.len() > MAX_FIELD_LEN {
         return Err(ApiError::bad_request(format!(

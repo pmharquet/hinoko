@@ -1677,6 +1677,8 @@ pub struct SetupInput {
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct Profile {
     pub username: String,
+    /// Sent to apps that sign in with hinoko, with the `email` scope.
+    pub email: Option<String>,
     pub preferences: Preferences,
     pub created_at: DateTime<Utc>,
     /// This is the hub's only account: deleting it is refused, since the hub
@@ -1696,6 +1698,14 @@ pub struct ProfileUpdate {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub password: Option<String>,
+    /// `null` removes the address.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[ts(optional)]
+    pub email: Option<Option<String>>,
     /// `null` goes back to the browser's language.
     #[serde(
         default,
