@@ -32,6 +32,8 @@ COPY crates crates
 # release (.github/workflows/release.yml) read it from there. It wraps only
 # the workspace's crates. The dependencies cooked above stay cached.
 RUN cargo auditable build --release --bin hinoko-hub --bin hinoko-agent
+# The hub's own folder, empty. The `hub` target copies it for its secret key.
+RUN mkdir /hub-data
 
 # Development images, used by docker-compose.dev.yml: `docker compose watch`
 # syncs source changes in, and cargo's target dir lives in a volume.
@@ -54,6 +56,9 @@ COPY web/ ./
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS hub
 COPY --from=builder /src/target/release/hinoko-hub /usr/local/bin/hinoko-hub
 COPY --from=web /web/dist /app/web
+# Owned by the image's user. The volume the compose file mounts there starts
+# with this owner, so the hub can write its secret key into it.
+COPY --from=builder --chown=65532:65532 /hub-data /var/lib/hinoko
 ENV HINOKO_WEB_DIR=/app/web \
     HINOKO_BIND=0.0.0.0:8080
 EXPOSE 8080

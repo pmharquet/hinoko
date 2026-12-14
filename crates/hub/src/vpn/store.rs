@@ -6,6 +6,7 @@ use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
 use super::{keys, net::Ipv4Net};
+use crate::secrets::{self, Column};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PeerKind {
@@ -39,18 +40,17 @@ impl Peer {
     }
 }
 
-/// The hub's private key, generated on first use.
+/// The hub's private key, generated on first use (stored encrypted).
 pub async fn hub_private_key(db: &PgPool) -> anyhow::Result<String> {
     let fresh = keys::generate()?;
     sqlx::query("INSERT INTO vpn_hub (id, private_key) VALUES (true, $1) ON CONFLICT DO NOTHING")
-        .bind(&fresh.private)
+        .bind(secrets::seal_text(Column::VpnHubKey, &fresh.private))
         .execute(db)
         .await?;
-    Ok(
-        sqlx::query_scalar("SELECT private_key FROM vpn_hub WHERE id")
-            .fetch_one(db)
-            .await?,
-    )
+    let stored: String = sqlx::query_scalar("SELECT private_key FROM vpn_hub WHERE id")
+        .fetch_one(db)
+        .await?;
+    Ok(secrets::open_text(Column::VpnHubKey, &stored)?)
 }
 
 pub async fn peers(db: &PgPool) -> sqlx::Result<Vec<Peer>> {

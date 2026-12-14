@@ -19,6 +19,7 @@ mod me;
 mod oidc;
 mod projects;
 mod proxy;
+mod secrets;
 mod security;
 mod serve;
 mod servers;
@@ -80,6 +81,8 @@ async fn main() -> anyhow::Result<()> {
         .run(&pool)
         .await
         .context("migrations failed")?;
+    // Before anything reads or writes a secret, the CLI's commands included.
+    secrets::init(&pool).await?;
     deployments::interrupt_running(&pool)
         .await
         .context("cannot close interrupted deployments")?;
