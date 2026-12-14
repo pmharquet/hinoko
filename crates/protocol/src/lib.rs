@@ -1687,6 +1687,11 @@ pub struct ProfileUpdate {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub username: Option<String>,
+    /// The account's password: needed to change the username, so that a
+    /// stolen session cannot take the account's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub password: Option<String>,
     /// `null` goes back to the browser's language.
     #[serde(
         default,

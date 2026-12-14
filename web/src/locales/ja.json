@@ -790,6 +790,8 @@
     "newCodes": "新しいリカバリーコード",
     "requiredNote": "ワークスペースで 2 段階認証が必須になっているため、オフにできません。",
     "setup": {
+      "passwordHint": "2 段階認証を設定するには、パスワードを入力してください。",
+      "continue": "続行",
       "scan": "認証アプリ（Aegis、2FAS、Google Authenticator など）でこの QR コードを読み取ってください。",
       "qrAlt": "認証アプリで読み取る QR コード",
       "secretHint": "読み取れませんか？ 代わりにこのシークレットキーをアプリに入力してください。",

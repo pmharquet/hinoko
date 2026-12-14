@@ -808,6 +808,8 @@
     "newCodes": "Neue Wiederherstellungscodes",
     "requiredNote": "Dein Arbeitsbereich verlangt die Zwei-Faktor-Authentifizierung: Sie lässt sich nicht ausschalten.",
     "setup": {
+      "passwordHint": "Bestätige dein Passwort, um die Zwei-Faktor-Authentifizierung einzurichten.",
+      "continue": "Weiter",
       "scan": "Scanne diesen QR-Code mit einer Authenticator-App (Aegis, 2FAS, Google Authenticator …).",
       "qrAlt": "QR-Code zum Scannen mit deiner Authenticator-App",
       "secretHint": "Scannen klappt nicht? Gib stattdessen diesen geheimen Schlüssel in der App ein.",

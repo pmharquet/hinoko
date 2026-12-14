@@ -790,6 +790,8 @@
     "newCodes": "新的恢复码",
     "requiredNote": "你的工作区要求使用两步验证，因此无法关闭。",
     "setup": {
+      "passwordHint": "请输入密码以设置两步验证。",
+      "continue": "继续",
       "scan": "用验证器应用（如 Aegis、2FAS、Google Authenticator）扫描此二维码。",
       "qrAlt": "用验证器应用扫描的二维码",
       "secretHint": "无法扫描？请改为在应用中输入此密钥。",

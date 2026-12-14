@@ -808,6 +808,8 @@
     "newCodes": "Novos códigos de recuperação",
     "requiredNote": "Seu espaço de trabalho exige a autenticação em duas etapas: ela não pode ser desativada.",
     "setup": {
+      "passwordHint": "Confirme sua senha para configurar a autenticação em duas etapas.",
+      "continue": "Continuar",
       "scan": "Escaneie este QR code com um app autenticador (Aegis, 2FAS, Google Authenticator…).",
       "qrAlt": "QR code para escanear com seu app autenticador",
       "secretHint": "Não consegue escanear? Digite esta chave secreta no app.",

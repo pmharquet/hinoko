@@ -808,6 +808,8 @@
     "newCodes": "New recovery codes",
     "requiredNote": "Your workspace requires two-factor authentication: it can’t be turned off.",
     "setup": {
+      "passwordHint": "Confirm your password to set up two-factor authentication.",
+      "continue": "Continue",
       "scan": "Scan this QR code with an authenticator app (Aegis, 2FAS, Google Authenticator…).",
       "qrAlt": "QR code to scan with your authenticator app",
       "secretHint": "Can’t scan it? Enter this secret in the app instead.",
