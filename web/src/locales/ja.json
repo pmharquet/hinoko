@@ -761,7 +761,7 @@
     "ioDetail": "読み取り {{read}} · 書き込み {{write}}",
     "diskDetail": "フォルダ {{folder}} · イメージ {{images}} · ボリューム {{volumes}}",
     "notMeasured": "未計測",
-    "sharedNetwork_other": "{{containers}} はホストのネットワークを使用しています。その通信量はここには含まれません。"
+    "sharedNetwork_other": "{{containers}} には専用のネットワークがありません。その通信量は個別には集計されません。"
   },
   "addProject": {
     "title": "プロジェクトを追加",

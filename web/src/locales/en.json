@@ -780,8 +780,8 @@
     "ioDetail": "{{read}} read · {{write}} written",
     "diskDetail": "Folder {{folder}} · images {{images}} · volumes {{volumes}}",
     "notMeasured": "not measured",
-    "sharedNetwork_one": "{{containers}} uses the host’s network. Its traffic isn’t counted here.",
-    "sharedNetwork_other": "{{containers}} use the host’s network. Their traffic isn’t counted here."
+    "sharedNetwork_one": "{{containers}} has no network of its own. Its traffic isn’t counted separately.",
+    "sharedNetwork_other": "{{containers}} have no network of their own. Their traffic isn’t counted separately."
   },
   "addProject": {
     "title": "Add a project",

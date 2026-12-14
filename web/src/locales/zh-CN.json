@@ -761,7 +761,7 @@
     "ioDetail": "读取 {{read}} · 写入 {{write}}",
     "diskDetail": "文件夹 {{folder}} · 镜像 {{images}} · 卷 {{volumes}}",
     "notMeasured": "未测量",
-    "sharedNetwork_other": "{{containers}} 使用主机网络。其流量不计入此处。"
+    "sharedNetwork_other": "{{containers}} 没有独立的网络。其流量不单独统计。"
   },
   "addProject": {
     "title": "添加项目",

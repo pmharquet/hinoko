@@ -343,7 +343,7 @@ function UsageTable({ server, named, current }: { server: ServerSummary; named: 
   )
 }
 
-/** Marks a traffic that leaves out the containers on the host's network. */
+/** Marks a traffic that leaves out the containers without a network of their own. */
 export function SharedNetwork({ containers }: { containers: string[] }) {
   const { t } = useTranslation()
   const format = useFormat()
