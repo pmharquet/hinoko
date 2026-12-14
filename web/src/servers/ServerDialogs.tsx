@@ -93,7 +93,7 @@ export function RotateTokenDialog({ server, pending, onClose }: { server?: Serve
             {t('common.cancel')}
           </button>
           <button type="button" className={DANGER} disabled={rotate.isPending || !canSetup} onClick={() => rotate.mutate()}>
-            {t('servers.rotateConfirm')}
+            {t('servers.rotate')}
           </button>
         </>
       }
@@ -120,7 +120,7 @@ export function RemoveServerDialog({ server, onClose, onRemoved }: { server: Ser
   const remove = useRemoveServer()
   return (
     <Dialog
-      title={t('servers.removeTitle')}
+      title={t('servers.removeTitle', { name: server.name })}
       onClose={onClose}
       className="max-w-[480px]"
       footer={
@@ -143,7 +143,7 @@ export function RemoveServerDialog({ server, onClose, onRemoved }: { server: Ser
               )
             }
           >
-            {t('servers.removeConfirm')}
+            {t('servers.remove')}
           </button>
         </>
       }
@@ -168,7 +168,7 @@ export function CancelPendingDialog({ name, onClose }: { name: string; onClose: 
   const cancel = useCancelPending()
   return (
     <Dialog
-      title={t('servers.cancelTitle')}
+      title={t('servers.cancelTitle', { name })}
       onClose={onClose}
       className="max-w-[460px]"
       footer={

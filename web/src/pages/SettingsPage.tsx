@@ -160,7 +160,7 @@ function AddMemberDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <Dialog
-      title={t('settings.members.addTitle')}
+      title={t('settings.members.add')}
       onClose={onClose}
       footer={
         <>
@@ -168,7 +168,7 @@ function AddMemberDialog({ onClose }: { onClose: () => void }) {
             {t('common.cancel')}
           </button>
           <button type="submit" form="add-member" disabled={invalid || create.isPending} className={BUTTON}>
-            {t('settings.members.create')}
+            {t('common.add')}
           </button>
         </>
       }

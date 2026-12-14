@@ -7,14 +7,15 @@
     "retry": "再試行",
     "retrying": "再試行中…",
     "soon": "近日公開",
-    "comingSoon": "近日公開",
     "close": "閉じる",
     "cancel": "キャンセル",
+    "add": "追加",
     "download": "ダウンロード",
     "copy": "コピー",
     "copied": "コピーしました",
     "copyNamed": "{{name}} をコピー",
     "save": "保存",
+    "tokenOnce": "今すぐこのトークンをコピーしてください。再表示されません。",
     "learnMore": "詳細"
   },
   "language": {
@@ -41,18 +42,19 @@
   },
   "shell": {
     "notFound": "ページが見つかりません",
+    "notFoundHint": "このページは存在しません。メニューから選んでください。",
     "workspace": "ワークスペース",
     "mainNav": "メインナビゲーション",
     "openMenu": "メニューを開く",
     "closeMenu": "メニューを閉じる",
     "notifications": "通知",
     "search": "検索…",
-    "signOut": "ログアウト"
+    "signOut": "サインアウト"
   },
   "status": {
     "hubUnreachable": "ハブに接続できません",
     "noServers": "サーバーなし",
-    "allGood": "すべて順調",
+    "allGood": "全サーバーがオンライン",
     "offline_other": "{{count}} 台オフライン",
     "lastSync": "最終同期：{{ago}}",
     "online": "オンライン",
@@ -64,16 +66,13 @@
     "hubAddress": "ハブのアドレス：{{address}}"
   },
   "hubError": {
-    "body": "hinoko のハブに接続できません。ハブが起動していてアクセスできることを確認してから、もう一度お試しください。"
+    "body": "ハブに接続できません。ハブが起動していることを確認してから、もう一度お試しください。"
   },
   "boot": {
-    "titleLit": "炉に火が灯りました",
-    "titleWaiting": "炉に火を灯そう",
-    "searching": "hinoko がエージェントを探しています…",
-    "online_other": "{{count}} 台のサーバーがオンラインです。hinoko が見守っています。",
-    "unreachable": "現在ハブに接続できません。",
-    "noAgent": "接続中のエージェントはまだありません。",
-    "open": "炉をのぞく"
+    "searching": "ハブに接続しています…",
+    "online_other": "{{count}} 台のサーバーがオンラインです。",
+    "noAgent": "接続中のエージェントはありません。",
+    "open": "続ける"
   },
   "palette": {
     "label": "コマンドパレット",
@@ -112,9 +111,6 @@
       "server": "サーバーを検索…"
     }
   },
-  "placeholder": {
-    "soon": "このセクションは近日公開予定です。"
-  },
   "auth": {
     "setupTitle": "管理者アカウントを作成",
     "signInTitle": "hinoko にサインイン",
@@ -136,8 +132,6 @@
     "signIn": "サインイン"
   },
   "overview": {
-    "greetingDay": "こんにちは、{{name}} さん",
-    "greetingEvening": "こんばんは、{{name}} さん",
     "agentConnected": "エージェント v{{version}} 接続中",
     "agentDisconnected": "エージェント v{{version}} 切断",
     "refresh": "5 秒ごとに更新",
@@ -169,11 +163,11 @@
       "deployment_succeeded": "デプロイに成功",
       "deployment_failed": "デプロイに失敗",
       "server_added": "サーバーを追加",
-      "server_removed": "サーバーを削除",
+      "server_removed": "サーバーを hinoko から削除",
       "server_online": "サーバーがオンライン",
       "server_offline": "サーバーがオフライン",
       "project_added": "プロジェクトを追加",
-      "project_removed": "プロジェクトを削除",
+      "project_removed": "プロジェクトを hinoko から削除",
       "project_renamed": "プロジェクト名を変更",
       "project_version_changed": "バージョンを切り替え",
       "project_track_changed": "追跡設定を変更",
@@ -186,14 +180,14 @@
       "two_factor_enabled": "2 段階認証をオンにしました",
       "two_factor_disabled": "2 段階認証をオフにしました",
       "two_factor_reset": "2 段階認証をリセットしました",
-      "recovery_codes_regenerated": "新しいリカバリーコードを生成しました",
-      "recovery_code_used": "リカバリーコードでログインしました",
+      "recovery_codes_regenerated": "リカバリーコードを置き換え",
+      "recovery_code_used": "リカバリーコードでサインインしました",
       "two_factor_requirement_changed": "2 段階認証の必須設定を変更しました",
       "domain_down": "ドメインが停止",
       "domain_up": "ドメインが復旧",
       "domain_cert_expiring": "証明書の期限が間近",
       "domain_added": "ドメインを追加",
-      "domain_removed": "ドメインを削除",
+      "domain_removed": "ドメインを hinoko から削除",
       "domain_port_changed": "ドメインのポートを変更",
       "domain_headers_changed": "ドメインのヘッダーを変更しました",
       "domain_limits_changed": "ドメインのアクセス制限を変更しました",
@@ -217,11 +211,11 @@
       "proxy_access_log_disabled": "リバースプロキシのアクセスログを無効化",
       "proxy_failed": "リバースプロキシが失敗",
       "app_added": "アプリを追加しました",
-      "app_removed": "アプリを削除しました",
+      "app_removed": "アプリを hinoko から削除しました",
       "app_enabled": "アプリを有効化",
       "app_disabled": "アプリを無効化",
       "app_secret_rotated": "アプリのシークレットを置き換えました",
-      "app_signed_in": "アプリにログイン",
+      "app_signed_in": "アプリにサインイン",
       "app_access_revoked": "アプリのアクセスを失効",
       "app_token_reused": "アプリのトークンが再利用されました",
       "gate_enabled": "サインインによる保護を有効化",
@@ -328,9 +322,9 @@
   },
   "noServers": {
     "title": "サーバーはまだありません",
-    "hint": "最初のエージェントを追加して、炉に火を灯しましょう。",
+    "hint": "サーバーを追加すると、ここにメトリクスが表示されます。",
     "exampleName": "my-server",
-    "cli": "または、ハブのマシンでコマンドラインからトークンを発行します："
+    "cli": "または、ハブのマシンでトークンを発行します："
   },
   "metrics": {
     "cpu": "CPU",
@@ -375,11 +369,11 @@
   },
   "terminal": {
     "open": "{{name}} でターミナルを開く",
-    "offline": "{{name}} はオフラインです。復帰するまでターミナルは使えません。",
+    "offline": "{{name}} はオフラインです。",
     "title": "ターミナル · {{name}}",
     "containerTitle": "シェル · {{name}} の {{container}}",
-    "root": "サーバー上の root シェルです。すべてのコマンドが root で実行されます。",
-    "inContainer": "コンテナ内のシェルです。既定のユーザーで実行されます。閉じると、そこで起動したものも終了します。",
+    "root": "コマンドはサーバー上で root として実行されます。",
+    "inContainer": "コマンドはコンテナ内で既定のユーザーとして実行されます。ターミナルを閉じると終了します。",
     "connecting": "接続中…",
     "close": "ターミナルを閉じてシェルを終了",
     "reconnect": "再接続",
@@ -388,11 +382,11 @@
       "exited": "シェルが終了しました。",
       "exitedWithCode": "シェルがコード {{code}} で終了しました。",
       "serverOffline": "$t(deploy.error.server_offline)",
-      "tooMany": "このサーバーで開けるターミナルの上限に達しています。いずれかを閉じてから再接続してください。",
-      "failed": "シェルを起動できませんでした。",
+      "tooMany": "このサーバーで開いているターミナルが多すぎます。いずれかを閉じてから再接続してください。",
+      "failed": "シェルを起動できませんでした。再接続してもう一度お試しください。",
       "signedOut": "セッションが終了しました。ターミナルを開くには再度サインインしてください。",
       "agentOutdated": "$t(errors.agent_outdated)",
-      "disconnected": "ハブとの接続が切れました。"
+      "disconnected": "ハブとの接続が切れました。再接続すると新しいシェルが開きます。"
     }
   },
   "format": {
@@ -416,7 +410,6 @@
       "noProjects": "サインインできるプロジェクトがありません。",
       "rights": "管理者はすべてのサーバーで root としてコマンドを実行できます。メンバーは、あなたが割り当てたプロジェクトにのみサインインできます。",
       "add": "アカウントを追加",
-      "addTitle": "アカウントを追加",
       "addHint": "このパスワードでサインインし、プロフィールから変更できます。",
       "initialPassword": "初期パスワード",
       "role": "ロール",
@@ -429,13 +422,12 @@
         "member": "下で選んだプロジェクトにのみサインインします。"
       },
       "projectsLabel": "サインインできるプロジェクト",
-      "create": "アカウントを作成",
       "access": "アクセスを変更",
       "accessTitle": "{{username}} のアクセスを変更",
       "signsOut": "保存すると、{{username}} はすべての場所からサインアウトされます。",
       "unknownProject": "選択したプロジェクトは既に存在しません。ページを再読み込みしてから、もう一度お試しください。",
       "remove": "削除",
-      "removeTitle": "{{username}} を削除",
+      "removeTitle": "{{username}} を削除しますか？",
       "removeHint": "{{username}} はすべての場所からサインアウトされ、アクセスできなくなります。確認のため、あなたのパスワードを入力してください。",
       "yourPassword": "あなたのパスワード",
       "gone": "このアカウントは既に存在しません。",
@@ -479,7 +471,6 @@
       "botToken": "ボットのトークン",
       "chatId": "チャット ID",
       "secretNote": "URL とトークンは、保存後に表示できません。",
-      "create": "追加",
       "test": "テスト",
       "testing": "送信中…",
       "testSent": "テストメッセージを送信しました。",
@@ -491,7 +482,7 @@
     "data": {
       "title": "データ",
       "hint_other": "メトリクスは {{count}} 日間保存され、その後削除されます。",
-      "retention": "メトリクスの保存期間（日数、{{min}}～{{max}}）",
+      "retention": "メトリクスの保存日数（{{min}}～{{max}}）",
       "range": "{{min}}～{{max}} の整数で日数を入力してください。"
     },
     "about": {
@@ -641,10 +632,10 @@
     "noProjectsOffline": "このサーバーにはプロジェクトがありません。オンラインに戻ると追加できます。",
     "add": "サーバーを追加",
     "pending": "接続待ち",
-    "pendingHint": "{{ago}}にトークンを発行済み。エージェントはまだ接続していません",
+    "pendingHint": "{{ago}}にトークンを発行しました。エージェントはまだ接続していません。",
     "cancelPending": "{{name}} の追加を取り消す",
-    "cancelTitle": "サーバーの追加を取り消しますか？",
-    "cancelBody": "<b>{{name}}</b> のトークンを削除します。このトークンでインストール済みのエージェントは接続できなくなります。",
+    "cancelTitle": "{{name}} の追加を取り消しますか？",
+    "cancelBody": "<b>{{name}}</b> のトークンを削除します。このトークンでインストールしたエージェントは接続できません。",
     "cancelConfirm": "追加を取り消す",
     "keep": "残す",
     "menu": "{{name}} の操作",
@@ -652,19 +643,17 @@
     "namePlaceholder": "web-02",
     "rename": "名前を変更",
     "renameTitle": "サーバー名を変更",
-    "renameHint": "エージェントの接続とトークンはそのままです。サーバー側の変更は不要です。",
-    "rotate": "新しいトークン",
+    "renameHint": "エージェントは同じトークンのまま接続を続けます。",
+    "rotate": "トークンを置き換える",
     "rotateTitle": "{{name}} のトークンを置き換えますか？",
     "rotatedTitle": "{{name}} の新しいトークン",
-    "rotateBody": "古いトークンは無効になり、エージェントは数秒以内に切断されます。新しいトークンでエージェントを再起動してください。",
-    "rotatePendingBody": "サーバー追加時に表示したトークンは無効になります。新しいインストール手順が表示されます。",
-    "rotateVpn": "VPN の鍵も置き換えられます。",
-    "rotateConfirm": "トークンを置き換える",
-    "remove": "削除",
-    "removeTitle": "サーバーを削除しますか？",
-    "removeBody": "hinoko から <b>{{name}}</b> とそのメトリクス履歴、プロジェクトを削除します。トークンは削除され、エージェントは切断されます。",
-    "removeHint": "サーバー上のものは何も削除されません。エージェントを停止するには、サーバーで次を実行します：",
-    "removeConfirm": "サーバーを削除"
+    "rotateBody": "現在のトークンを無効にし、エージェントを切断します。新しいトークンでエージェントを再起動してください。",
+    "rotatePendingBody": "サーバーとともに発行したトークンを無効にします。次の画面に新しいインストールコマンドが表示されます。",
+    "rotateVpn": "VPN の鍵も置き換えます。",
+    "remove": "hinoko から削除",
+    "removeTitle": "サーバー {{name}} を hinoko から削除しますか？",
+    "removeBody": "<b>{{name}}</b> をメトリクスとプロジェクトごと hinoko から削除します。サーバー上では何も変わりません。",
+    "removeHint": "エージェントはサーバー上で動き続けます。停止するには："
   },
   "serverSecurity": {
     "title": "セキュリティチェック",
@@ -886,7 +875,7 @@
     }
   },
   "errors": {
-    "server_offline": "サーバーがオフラインです。",
+    "server_offline": "サーバーがオフラインです。エージェントを起動してから、もう一度お試しください。",
     "security_unsupported": "このサーバーのエージェントは古く、セキュリティを確認できません。先に更新してください。",
     "scanner_unsupported": "このサーバーのエージェントは古く、脆弱性をスキャンできません。先に更新してください。",
     "scanner_missing": "このサーバーではスキャナーが動いていません。有効にしてから、もう一度スキャンしてください。",
@@ -902,11 +891,11 @@
     "root_folder": "サーバーのルートは git リポジトリとしてのみ追加できます。その中のフォルダーを選んでください。",
     "already_added": "このフォルダーはすでにプロジェクトです。",
     "git_failed": "git が失敗しました：{{detail}}",
-    "agent_failed": "エージェントが処理できませんでした。",
-    "timeout": "サーバーの応答に時間がかかりすぎました。",
+    "agent_failed": "エージェントが処理できませんでした。サーバーでエージェントのログを確認してください。",
+    "timeout": "サーバーの応答に時間がかかりすぎました。もう一度お試しください。",
     "busy": "ハブが混み合っています。少し待ってからもう一度お試しください。",
     "generic": "リクエストに失敗しました。もう一度お試しください。",
-    "name_taken": "この名前は別のサーバーで使われています。",
+    "name_taken": "この名前は別のサーバーで使われています。別の名前を選んでください。",
     "invalid_server_name": "1〜64 文字の名前を入力してください。",
     "dirty": "フォルダーに未コミットの変更があります。先にサーバー上でコミットするか取り消してください。",
     "unknown_ref": "このブランチまたはタグはリモートリポジトリにありません。",
@@ -948,7 +937,7 @@
     "invalid_request_size": "リクエストの最大サイズは 1〜10240 MB の整数で指定してください。",
     "no_docker": "このサーバーでは Docker を利用できません。",
     "docker_failed": "Docker に拒否されました。サーバーの Docker を確認してから、もう一度お試しください。",
-    "container_not_found": "このコンテナは存在しません（または削除されました）。",
+    "container_not_found": "このコンテナはもう存在しません。",
     "container_running": "このコンテナは実行中です。停止してから削除してください。",
     "own_container": "hinoko 自身のコンテナはここからは削除できません。",
     "agent_outdated": "このサーバーのエージェントが古いため、この操作はできません。更新してから再試行してください。",
@@ -981,22 +970,19 @@
     "invalid_chat_id": "チャットの数値 ID、または公開チャンネルの @名前 を入力してください。"
   },
   "addServer": {
-    "title": "サーバーを追加",
-    "nameHint": "hinoko に表示される名前です（例：web-02）。あとから変更できます。",
-    "create": "サーバーを作成",
+    "nameHint": "hinoko に表示される名前です。サーバー名はあとから変更できます。",
     "setupTitle": "{{name}} にエージェントをインストール",
     "done": "完了"
   },
   "setup": {
-    "once": "今すぐコピーしてください。この情報は二度と表示されません。hinoko はトークンを保存しません。",
-    "onceVpn": "今すぐコピーしてください。この情報は二度と表示されません。hinoko はトークンも VPN の秘密鍵も保存しません。",
-    "vpn": "サーバーをハブの VPN に接続します。この設定を {{path}} に保存してください。",
-    "vpnStart": "次にトンネルを有効にします（wireguard-tools のインストールが必要です）：",
+    "onceVpn": "トークンと VPN 設定を今すぐコピーしてください。再表示されません。",
+    "vpn": "この WireGuard 設定をサーバーの {{path}} に保存します。",
+    "vpnStart": "wireguard-tools をインストールしてから、トンネルを有効にします：",
     "vpnRestart": "次にトンネルを再起動します：",
-    "endpointMissing": "ハブで HINOKO_VPN_ENDPOINT が設定されていません。Endpoint の値をハブの公開アドレスと UDP ポートに置き換えてください。",
+    "endpointMissing": "ハブで HINOKO_VPN_ENDPOINT が設定されていません。Endpoint をハブの公開アドレスと UDP ポートに置き換えてください。",
     "run": "サーバーで、トークンを指定してエージェントを起動します：",
-    "replace": "サーバーで、新しいトークンを使い、ハブと同じバージョンでエージェントのコンテナを置き換えます：",
-    "files": "-v /:/host はプロジェクト用にサーバーのファイルをエージェントに渡します。監視だけでよいサーバーでは、HINOKO_HOST_ROOT とともに省いてください。",
+    "replace": "サーバーで、新しいトークンを使ってエージェントのコンテナを作り直します：",
+    "files": "-v /:/host は、プロジェクト用にサーバーのファイルをエージェントに渡します。",
     "httpsFirst": "エージェントにはハブへの HTTPS 接続が必要です。HTTPS を設定し、https:// のアドレスで hinoko を開いてください。",
     "waiting": "エージェントの接続を待っています…",
     "connected": "{{name}} が接続しました",
@@ -1495,7 +1481,6 @@
       "expiryDays_other": "{{count}} 日",
       "createdTitle": "トークン {{name}} を作成しました",
       "token": "アクセストークン",
-      "once": "今すぐこのトークンをコピーしてください。再表示されません。",
       "example": "例",
       "revokeTitle": "{{name}} を失効させますか？",
       "revokeBody": "このトークンを使ったリクエストは数秒以内に拒否されます。元に戻せません。"
@@ -1541,7 +1526,7 @@
     "emptyServer": "このサーバーで Docker により作成されたコンテナがここに表示されます。",
     "emptyProject": "Docker Compose が {{path}} から起動したコンテナがここに表示されます。",
     "noDocker": "Docker を利用できません",
-    "noDockerHint": "エージェントがこのサーバーの Docker に接続できません。Docker をインストールするか、ソケット（/var/run/docker.sock）にエージェントがアクセスできるようにしてください。",
+    "noDockerHint": "エージェントがこのサーバーの Docker に接続できません。Docker をインストールするか、エージェントにソケットへのアクセスを与えてください。",
     "serverOffline": "サーバーがオンラインに戻ると、コンテナが再び表示されます。",
     "busy": "処理中…",
     "menu": "{{name}} の操作",
@@ -1578,7 +1563,7 @@
     },
     "confirm": {
       "stopTitle": "{{name}} を停止しますか？",
-      "stopBody": "<b>{{name}}</b> は再び起動するまで停止したままになり、その間は提供しているサービスを利用できません。",
+      "stopBody": "<b>{{name}}</b> は再び起動するまで停止したままです。その間、提供しているサービスは利用できません。",
       "restartTitle": "{{name}} を再起動しますか？",
       "restartBody": "<b>{{name}}</b> を停止してから再び起動します。その間、提供しているサービスは一時的に利用できません。",
       "restartAllBody_other": "<b>{{name}}</b> の {{count}} 個のコンテナを同時に停止してから再び起動します。その間、プロジェクトは一時的に利用できません。",

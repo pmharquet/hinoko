@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { MAX_LOG_LINES, serverContainersKey, useContainerLogs, useServerContainers } from '../api/containers'
 import { useServers } from '../api/hub'
 import type { ContainerInfo, ServerSummary } from '../api/types'
-import { Empty } from '../containers/ContainerSections'
+import { Empty, NoDocker } from '../containers/ContainerSections'
 import { Dropdown } from '../components/Dropdown'
 import { HubError } from '../components/HubError'
 import { Panel } from '../components/Panel'
@@ -70,7 +70,7 @@ export function LogsPage({ server: serverParam, container }: { server?: string; 
             <p className="text-muted">{t('common.loading')}</p>
           )
         ) : !list.docker ? (
-          <Empty title={t('containers.noDocker')} hint={t('containers.noDockerHint')} />
+          <NoDocker />
         ) : !container ? (
           containers.length ? (
             <Empty title={t('logs.pickContainer')} hint={t('logs.pickContainerHint', { count: containers.length })} />

@@ -20,6 +20,8 @@ export const DOCS = {
   behindCdn: { page: 'production', heading: 'Behind a CDN' },
   /** What a back-channel logout URI receives, and when. */
   backchannelLogout: { page: 'oidc', heading: 'Back-channel logout' },
+  /** How the agent reaches Docker, and what the container lists and the logs page show. */
+  containers: { page: 'production', heading: 'Containers and logs' },
   /** Who may reach a domain and how large a request may be: behind a CDN, and the hub's checks. */
   domainLimits: { page: 'production', heading: 'Access limits' },
   /** What a domain that redirects answers: its destination, the path kept, the sign-in and the checks. */

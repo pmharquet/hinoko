@@ -216,7 +216,7 @@ function AddChannelDialog({ onClose }: { onClose: () => void }) {
             {t('common.cancel')}
           </button>
           <button type="submit" form="add-channel" disabled={invalid || create.isPending} className={CONFIRM}>
-            {t('settings.channels.create')}
+            {t('common.add')}
           </button>
         </>
       }

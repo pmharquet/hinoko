@@ -54,7 +54,6 @@ export function dateTimeFormats(locale: string, prefs: Omit<Preferences, 'locale
   const long = new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone })
   const withTime = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', hourCycle, timeZone })
   const numeric = new Intl.DateTimeFormat('en', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone })
-  const hour = new Intl.DateTimeFormat('en', { hour: 'numeric', hourCycle: 'h23', timeZone })
   const clockTime = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit', hourCycle, timeZone: 'UTC' })
   const weekdayName = new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' })
   const zoneParts = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23', timeZone })
@@ -80,8 +79,6 @@ export function dateTimeFormats(locale: string, prefs: Omit<Preferences, 'locale
     seconds: (d: Date) => seconds.format(d),
     /** "Fri 11", for chart ticks over long periods. */
     day: (d: Date) => day.format(d),
-    /** Hour of the day (0–23) in the chosen time zone. */
-    hour: (d: Date) => Number(hour.format(d)) % 24,
     /** A time of day given in minutes after midnight, as is: "03:30", "3:30 AM". */
     timeOfDay: (minute: number) => clockTime.format(MONDAY + minute * 60_000),
     /** A day of the week, 0 being Monday: "Monday", "lundi"… */
@@ -191,10 +188,6 @@ export function useFormat() {
       logTime: (iso: string) => dates.seconds(new Date(iso)),
       /** A chart tick: the time, or the day for long periods. */
       clock: (iso: string, withDay: boolean) => (withDay ? dates.day : dates.time)(new Date(iso)),
-      greeting: (name: string, date = new Date()) => {
-        const h = dates.hour(date)
-        return h >= 18 || h < 5 ? t('overview.greetingEvening', { name }) : t('overview.greetingDay', { name })
-      },
     }
   }, [locale, prefs, t])
 }

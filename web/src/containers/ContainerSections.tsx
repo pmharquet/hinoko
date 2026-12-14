@@ -5,6 +5,7 @@ import { Trans, useTranslation } from 'react-i18next'
 import { usePruneImages, useProjectContainers, useRestartProject, useServerContainers } from '../api/containers'
 import type { ContainerList as List, ProjectSummary, ServerSummary } from '../api/types'
 import { Dialog } from '../components/Dialog'
+import { DocsLink } from '../components/DocsLink'
 import { Panel } from '../components/Panel'
 import { useApiError } from '../lib/apiError'
 import { logsLink } from '../lib/containers'
@@ -152,12 +153,12 @@ function Body({ online, data, error, empty, children }: { online: boolean; data:
     ) : (
       <p className="text-muted">{t('common.loading')}</p>
     )
-  if (!data.docker) return <Empty title={t('containers.noDocker')} hint={t('containers.noDockerHint')} />
+  if (!data.docker) return <NoDocker />
   if (data.containers.length === 0) return <Empty title={t('containers.empty')} hint={empty} />
   return children
 }
 
-export function Empty({ title, hint }: { title: string; hint: string }) {
+export function Empty({ title, hint }: { title: string; hint: ReactNode }) {
   return (
     <Panel className="flex items-start gap-3 px-[18px] py-[18px] sm:items-center">
       <Boxes className="size-5 shrink-0 text-muted" strokeWidth={1.5} />
@@ -166,6 +167,21 @@ export function Empty({ title, hint }: { title: string; hint: string }) {
         <p className="mt-[2px] text-muted">{hint}</p>
       </div>
     </Panel>
+  )
+}
+
+/** The agent can't reach the server's Docker. */
+export function NoDocker() {
+  const { t } = useTranslation()
+  return (
+    <Empty
+      title={t('containers.noDocker')}
+      hint={
+        <>
+          {t('containers.noDockerHint')} <DocsLink section="containers" />
+        </>
+      }
+    />
   )
 }
 

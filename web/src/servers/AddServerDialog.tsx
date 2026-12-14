@@ -42,13 +42,13 @@ export function AddServerDialog({ onClose }: { onClose: () => void }) {
 
   if (!canSetup)
     return (
-      <Dialog title={t('addServer.title')} onClose={onClose} className="max-w-[460px]">
+      <Dialog title={t('servers.add')} onClose={onClose} className="max-w-[460px]">
         <HttpsFirst />
       </Dialog>
     )
 
   return (
-    <Dialog title={t('addServer.title')} onClose={onClose} className="max-w-[460px]">
+    <Dialog title={t('servers.add')} onClose={onClose} className="max-w-[460px]">
       <form onSubmit={submit} className="flex flex-col gap-3">
         <label htmlFor={fieldId} className="text-[12px] text-muted">
           {t('servers.name')}
@@ -73,7 +73,7 @@ export function AddServerDialog({ onClose }: { onClose: () => void }) {
           </p>
         )}
         <button type="submit" className={`${BUTTON} mt-1`} disabled={!name.trim() || add.isPending}>
-          {t('addServer.create')}
+          {t('common.add')}
         </button>
       </form>
     </Dialog>
