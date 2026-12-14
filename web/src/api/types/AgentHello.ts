@@ -96,6 +96,13 @@ redirects: boolean,
  */
 backup_files: boolean, 
 /**
+ * The agent counts the requests its proxy serves for each route
+ * (`ProxyConfig::traffic`, `AgentMessage::ProxyTraffic`) and reads the
+ * most asked paths of the access log (`AgentRequest::ProxyTop`): a hub
+ * asks that only of an agent that says so.
+ */
+traffic: boolean, 
+/**
  * The agent runs vulnerability scans in the server's scanner
  * (`AgentRequest::ScanVulnerabilities`) and tells how the scanner is
  * (`AgentMessage::Scanner`): a hub asks only an agent that says so.

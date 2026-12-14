@@ -15,6 +15,7 @@ import { useErrorText } from '../lib/useErrorText'
 /** The bounds of the thresholds, as the hub checks them. */
 const OFFLINE_MINUTES = { min: 1, max: 1440 }
 const DISK_PERCENT = { min: 50, max: 99 }
+const ERROR_PERCENT = { min: 1, max: 99 }
 
 const KINDS: ChannelKind[] = ['webhook', 'ntfy', 'discord', 'telegram']
 const SEVERITIES: AlertSeverity[] = ['info', 'warning', 'critical']
@@ -32,13 +33,19 @@ export function AlertThresholdsSection({ settings }: { settings: Settings }) {
   const saved = settings.alerts
   const [minutes, setMinutes] = useState(String(saved.offline_minutes))
   const [percent, setPercent] = useState(String(saved.disk_percent))
+  const [errors, setErrors] = useState(String(saved.error_percent))
   const minutesValid = inRange(minutes, OFFLINE_MINUTES)
   const percentValid = inRange(percent, DISK_PERCENT)
-  const changed = minutesValid && percentValid && (Number(minutes) !== saved.offline_minutes || Number(percent) !== saved.disk_percent)
+  const errorsValid = inRange(errors, ERROR_PERCENT)
+  const changed =
+    minutesValid &&
+    percentValid &&
+    errorsValid &&
+    (Number(minutes) !== saved.offline_minutes || Number(percent) !== saved.disk_percent || Number(errors) !== saved.error_percent)
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (changed) update.mutate({ alerts: { offline_minutes: Number(minutes), disk_percent: Number(percent) } })
+    if (changed) update.mutate({ alerts: { offline_minutes: Number(minutes), disk_percent: Number(percent), error_percent: Number(errors) } })
   }
   const edit = (set: (value: string) => void) => (e: React.ChangeEvent<HTMLInputElement>) => {
     set(e.target.value)
@@ -54,6 +61,9 @@ export function AlertThresholdsSection({ settings }: { settings: Settings }) {
           </Field>
           <Field label={t('settings.alerts.disk')} note={percent !== '' && !percentValid && <Note>{t('settings.alerts.range', DISK_PERCENT)}</Note>}>
             <input className={`${FIELD} w-32`} type="number" inputMode="numeric" step={1} {...DISK_PERCENT} value={percent} onChange={edit(setPercent)} required />
+          </Field>
+          <Field label={t('settings.alerts.errors')} note={errors !== '' && !errorsValid && <Note>{t('settings.alerts.range', ERROR_PERCENT)}</Note>}>
+            <input className={`${FIELD} w-32`} type="number" inputMode="numeric" step={1} {...ERROR_PERCENT} value={errors} onChange={edit(setErrors)} required />
           </Field>
         </div>
         <Outcome error={errorText(update.error)} success={update.isSuccess && !changed ? t('profile.saved') : null} />

@@ -277,6 +277,10 @@ async fn run(
         let (proxy, out) = (config.proxy.clone(), out.clone());
         AbortOnDrop(tokio::spawn(proxy.run(requests, out)))
     };
+    let _traffic = {
+        let (proxy, out) = (config.proxy.clone(), out.clone());
+        AbortOnDrop(tokio::spawn(proxy.report_traffic(out)))
+    };
 
     let mut tick = tokio::time::interval(Duration::from_secs(SAMPLE_INTERVAL_SECS));
     tick.tick().await; // CPU usage needs two refreshes; skip the instant first tick.
@@ -317,6 +321,7 @@ async fn run(
                         let next_to_hub = config.local_key.is_some();
                         let measures = config.measures.clone();
                         let scanner = config.scanner.clone();
+                        let proxy = config.proxy.clone();
                         tokio::spawn(async move {
                             let reply = match request {
                                 AgentRequest::Security => AgentReply::Security {
@@ -337,6 +342,7 @@ async fn run(
                                 AgentRequest::FollowLogs { stream, container, tail, since } => {
                                     logs.start(&docker, stream, &container, tail, since).await
                                 }
+                                AgentRequest::ProxyTop { hostname } => proxy.top(&hostname).await,
                                 request => projects::answer(&fs, &watchlist, &out, request).await,
                             };
                             let _ = out.send(AgentMessage::Reply { id, reply });

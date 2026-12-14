@@ -276,6 +276,7 @@
       "disk_filling": "Disco enchendo",
       "oom_kill": "Processo encerrado por falta de memória",
       "cpu_steal": "CPU tomada pelo host",
+      "domain_errors": "$t(domainTraffic.serverErrors)",
       "vulnerability_exploited": "Vulnerabilidade explorada",
       "vulnerability_critical": "Vulnerabilidade crítica"
     },
@@ -296,6 +297,7 @@
       "kills_one": "{{count}} processo encerrado na última hora",
       "kills_other": "{{count}} processos encerrados na última hora",
       "stolen": "{{percent}} do tempo de CPU",
+      "serverErrors": "{{percent}} das requisições",
       "systemPackages": "pacotes do sistema",
       "vulnerabilities_one": "{{count}} vulnerabilidade",
       "vulnerabilities_other": "{{count}} vulnerabilidades"
@@ -446,9 +448,10 @@
     },
     "alerts": {
       "title": "Alertas",
-      "hint": "Um alerta abre quando um servidor ultrapassa um destes limites.",
+      "hint": "Um alerta abre quando um servidor ou um domínio ultrapassa um destes limites.",
       "offline": "Minutos offline antes de um alerta",
       "disk": "Porcentagem de uso do disco antes de um alerta",
+      "errors": "Porcentagem de requisições de um domínio com erro do servidor antes de um alerta",
       "range": "Informe um número inteiro de {{min}} a {{max}}."
     },
     "channels": {
@@ -1783,6 +1786,37 @@
     "enableNone": "Nenhum domínio é roteado ainda: os que você adicionar com uma porta passam a ser assim que forem adicionados.",
     "disableTitle": "Desativar o proxy reverso em {{name}}?",
     "disableBody": "O contêiner <b>hinoko-proxy</b> é parado e removido: os domínios que ele serve param de responder. Os certificados ficam no servidor, em <b>/var/lib/hinoko/proxy</b>, para a próxima vez."
+  },
+  "domainTraffic": {
+    "title": "Tráfego e disponibilidade",
+    "showNamed": "Tráfego e disponibilidade de {{name}}",
+    "notProxied": "O proxy reverso do hinoko não serve este domínio. As requisições dele não são contadas.",
+    "agentOutdated": "O agente deste servidor é antigo demais para contar requisições. Atualize-o para ver o tráfego.",
+    "stopped": "As requisições não são contadas desde {{date}}. Não é possível ler os contadores do proxy reverso.",
+    "requests": "Requisições",
+    "serverErrors": "Erros do servidor",
+    "p95": "Tempo de resposta p95",
+    "bandwidth": "Largura de banda",
+    "uptimeDay": "Disponibilidade em 24 h",
+    "uptimeWeek": "Disponibilidade em 7 dias",
+    "uptimeMonth": "Disponibilidade em 30 dias",
+    "responseTime": "Tempo de resposta",
+    "median": "Mediana",
+    "p95th": "Percentil 95",
+    "received": "Recebido",
+    "sent": "Enviado",
+    "checks": "Verificações",
+    "up": "Acessível",
+    "downChecks_one": "Fora do ar em {{count}} verificação",
+    "downChecks_other": "Fora do ar em {{count}} verificações",
+    "noTraffic": "Nenhuma requisição neste período.",
+    "noChecks": "Nenhuma verificação neste período.",
+    "accessLogOff": "O log de acesso está desligado. Ative-o no <a>proxy reverso</a> do servidor para ver os caminhos e clientes mais frequentes.",
+    "topEmpty": "Ainda não há requisições deste domínio no log de acesso.",
+    "topPaths": "Caminhos mais acessados",
+    "topClients": "Clientes mais ativos",
+    "topFrom_one": "Com base em {{count}} requisição do log de acesso desde {{date}}.",
+    "topFrom_other": "Com base em {{count}} requisições do log de acesso desde {{date}}."
   },
   "domainProxy": {
     "published": "Roteado para a porta {{port}} pelo <a>proxy reverso</a> do servidor.",

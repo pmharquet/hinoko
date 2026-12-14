@@ -56,6 +56,7 @@ use std::{
 };
 
 mod access_log;
+mod traffic;
 
 use hinoko_protocol::{
     AgentError, AgentMessage, AgentReply, ContainerState, DomainRedirect, GATE_CALLBACK,
@@ -78,7 +79,9 @@ pub const NAME: &str = "hinoko-proxy";
 /// The label telling hinoko's own proxy container from another of that name.
 const ROLE_LABEL: &str = "hinoko.role";
 const ROLE: &str = "proxy";
-/// The image run unless `HINOKO_PROXY_IMAGE` says otherwise.
+/// The image run unless `HINOKO_PROXY_IMAGE` says otherwise. Read `traffic`'s
+/// comment before moving past Caddy 2.11: a later Caddy labels the requests
+/// it counts differently.
 pub const DEFAULT_IMAGE: &str =
     "caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7";
 /// Set to `true`, Caddy's own certificate authority issues the certificates.
@@ -147,6 +150,9 @@ pub struct Proxy {
     /// Where Caddy was last loaded to send the routes to containers; none
     /// when unknown.
     loaded: Mutex<Option<Upstreams>>,
+    /// The configuration Caddy last accepted from the agent; none when
+    /// unknown.
+    running: Mutex<Option<Value>>,
 }
 
 impl Proxy {
@@ -175,6 +181,7 @@ impl Proxy {
             busy: tokio::sync::Mutex::new(()),
             gate,
             loaded: Mutex::new(None),
+            running: Mutex::new(None),
         }
     }
 
@@ -261,6 +268,7 @@ impl Proxy {
                     // look at the containers loads them again.
                     _ => {
                         *self.loaded.lock().expect("proxy lock poisoned") = None;
+                        *self.running.lock().expect("proxy lock poisoned") = None;
                         running(&container, None)
                     }
                 }
@@ -489,7 +497,9 @@ impl Proxy {
     /// Loads the whole configuration through the admin socket.
     async fn load(&self, caddy: &Value) -> Result<(), Load> {
         let socket = self.fs.root().join(DATA_DIR).join(ADMIN_SOCKET);
-        admin::post(&socket, "/load", caddy, LOAD_TIMEOUT).await
+        admin::post(&socket, "/load", caddy, LOAD_TIMEOUT, false).await?;
+        *self.running.lock().expect("proxy lock poisoned") = Some(caddy.clone());
+        Ok(())
     }
 
     /// Where the proxy's folder is on the Docker host, to mount it.
@@ -782,7 +792,8 @@ enum Load {
 /// `upstreams` says.
 /// Caddy's configuration for what the hub asked: `caddy_config` with the
 /// routes to containers sent to `upstreams`, the access log when it is on,
-/// and Caddy's own certificate authority with `local_ca`. Every load goes
+/// the requests counted by name when the hub asks for the traffic, and
+/// Caddy's own certificate authority with `local_ca`. Every load goes
 /// through it, those after a container moved included.
 fn caddy_for(config: &ProxyConfig, upstreams: &Upstreams, local_ca: bool) -> Value {
     let tunnel = config.tunnel.as_ref();
@@ -790,6 +801,10 @@ fn caddy_for(config: &ProxyConfig, upstreams: &Upstreams, local_ca: bool) -> Val
     trust_cdn(&mut caddy, &config.trusted_proxies);
     if config.access_log {
         access_log::apply(&mut caddy, &config.routes, tunnel);
+    }
+    if config.traffic {
+        // Counted by name: see `traffic`.
+        caddy["apps"]["http"]["metrics"] = json!({ "per_host": true });
     }
     if local_ca {
         use_local_ca(&mut caddy);
@@ -1346,17 +1361,43 @@ mod admin {
 
     use super::Load;
 
+    /// Why an answer of Caddy's was not read.
+    #[derive(Debug)]
+    #[cfg_attr(not(unix), allow(dead_code))]
+    pub enum Unread {
+        /// It is longer than the limit.
+        TooLarge,
+        /// Caddy did not answer, or refused: why.
+        Failed(String),
+    }
+
+    impl From<Unread> for Load {
+        fn from(unread: Unread) -> Self {
+            match unread {
+                Unread::TooLarge => Load::Unreachable("Caddy's answer is too long".into()),
+                Unread::Failed(message) => Load::Unreachable(message),
+            }
+        }
+    }
+
+    /// Sends `body` to `path`. With `force`, Caddy loads a configuration
+    /// even when it runs the same one already (`Cache-Control:
+    /// must-revalidate`).
     #[cfg(unix)]
     pub async fn post(
         socket: &Path,
         path: &str,
         body: &serde_json::Value,
         timeout: Duration,
+        force: bool,
     ) -> Result<(), Load> {
         let body = bytes::Bytes::from(body.to_string());
-        let answer = tokio::time::timeout(timeout, send(socket, hyper::Method::POST, path, body))
-            .await
-            .map_err(|_| Load::Unreachable("Caddy did not answer in time".into()))??;
+        let answer = tokio::time::timeout(
+            timeout,
+            send_limited(socket, hyper::Method::POST, path, body, 1 << 20, force),
+        )
+        .await
+        .map_err(|_| Load::Unreachable("Caddy did not answer in time".into()))??;
         let (status, body) = answer;
         if status.is_success() {
             return Ok(());
@@ -1379,6 +1420,33 @@ mod admin {
         }
     }
 
+    /// The text Caddy answers to `GET path`, up to `limit` bytes.
+    #[cfg(unix)]
+    pub async fn read(
+        socket: &Path,
+        path: &str,
+        timeout: Duration,
+        limit: usize,
+    ) -> Result<String, Unread> {
+        let (status, body) = tokio::time::timeout(
+            timeout,
+            send_limited(
+                socket,
+                hyper::Method::GET,
+                path,
+                bytes::Bytes::new(),
+                limit,
+                false,
+            ),
+        )
+        .await
+        .map_err(|_| Unread::Failed("Caddy did not answer in time".into()))??;
+        if !status.is_success() {
+            return Err(Unread::Failed(refusal(&body)));
+        }
+        String::from_utf8(body.to_vec()).map_err(|e| Unread::Failed(e.to_string()))
+    }
+
     #[cfg(unix)]
     async fn send(
         socket: &Path,
@@ -1386,10 +1454,24 @@ mod admin {
         path: &str,
         body: bytes::Bytes,
     ) -> Result<(hyper::StatusCode, bytes::Bytes), Load> {
-        use http_body_util::{BodyExt, Full, Limited};
+        send_limited(socket, method, path, body, 1 << 20, false)
+            .await
+            .map_err(Load::from)
+    }
+
+    #[cfg(unix)]
+    async fn send_limited(
+        socket: &Path,
+        method: hyper::Method,
+        path: &str,
+        body: bytes::Bytes,
+        limit: usize,
+        force: bool,
+    ) -> Result<(hyper::StatusCode, bytes::Bytes), Unread> {
+        use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
         use hyper_util::rt::TokioIo;
 
-        let unreachable = |err: &dyn std::fmt::Display| Load::Unreachable(err.to_string());
+        let unreachable = |err: &dyn std::fmt::Display| Unread::Failed(err.to_string());
         let stream = tokio::net::UnixStream::connect(socket)
             .await
             .map_err(|e| unreachable(&e))?;
@@ -1400,23 +1482,31 @@ mod admin {
             let _ = connection.await;
         });
         // The socket checks no origin; an empty Host is still refused.
-        let request = hyper::Request::builder()
+        let mut request = hyper::Request::builder()
             .method(method)
             .uri(path)
             .header(hyper::header::HOST, "localhost")
-            .header(hyper::header::CONTENT_TYPE, "application/json")
-            .body(Full::new(body))
-            .map_err(|e| unreachable(&e))?;
+            .header(hyper::header::CONTENT_TYPE, "application/json");
+        if force {
+            request = request.header(hyper::header::CACHE_CONTROL, "must-revalidate");
+        }
+        let request = request.body(Full::new(body)).map_err(|e| unreachable(&e))?;
         let result = async {
             let response = sender
                 .send_request(request)
                 .await
                 .map_err(|e| unreachable(&e))?;
             let status = response.status();
-            let body = Limited::new(response.into_body(), 1 << 20)
+            let body = Limited::new(response.into_body(), limit)
                 .collect()
                 .await
-                .map_err(|e| unreachable(&e))?
+                .map_err(|e| {
+                    if e.is::<LengthLimitError>() {
+                        Unread::TooLarge
+                    } else {
+                        unreachable(&e)
+                    }
+                })?
                 .to_bytes();
             Ok((status, body))
         }
@@ -1431,6 +1521,7 @@ mod admin {
         _path: &str,
         _body: &serde_json::Value,
         _timeout: Duration,
+        _force: bool,
     ) -> Result<(), Load> {
         Err(Load::Unreachable(
             "Caddy is reached through a unix socket".into(),
@@ -1440,6 +1531,18 @@ mod admin {
     #[cfg(not(unix))]
     pub async fn get(_socket: &Path, _path: &str) -> Result<(), Load> {
         Err(Load::Unreachable(
+            "Caddy is reached through a unix socket".into(),
+        ))
+    }
+
+    #[cfg(not(unix))]
+    pub async fn read(
+        _socket: &Path,
+        _path: &str,
+        _timeout: Duration,
+        _limit: usize,
+    ) -> Result<String, Unread> {
+        Err(Unread::Failed(
             "Caddy is reached through a unix socket".into(),
         ))
     }
@@ -1486,6 +1589,77 @@ mod tests {
                 .get("logging")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn counts_requests_by_name_when_the_hub_asks() {
+        let config = ProxyConfig {
+            enabled: true,
+            routes: vec![route("app.example.com", 8080)],
+            traffic: true,
+            ..ProxyConfig::default()
+        };
+        let on = caddy_for(&config, &Upstreams::default(), false);
+        assert_eq!(on["apps"]["http"]["metrics"], json!({ "per_host": true }));
+        let off = ProxyConfig {
+            traffic: false,
+            ..config
+        };
+        assert!(
+            caddy_for(&off, &Upstreams::default(), false)["apps"]["http"]
+                .get("metrics")
+                .is_none()
+        );
+    }
+
+    /// Caddy counts a request under the first handler of each route it goes
+    /// through: every route that serves a name starts with the one the agent
+    /// reads (`traffic::COUNTED_HANDLER`); the others answer nothing, or only
+    /// mark the request without serving it.
+    #[test]
+    fn every_route_serving_a_name_starts_with_the_counted_handler() {
+        let mut capped = route("upload.example.com", 8083);
+        capped.max_request_mb = Some(5);
+        let mut redirected = route("old.example.com", 0);
+        redirected.redirect = Some(DomainRedirect {
+            to: "https://new.example.com/".into(),
+            permanent: true,
+            keep_path: true,
+        });
+        let config = ProxyConfig {
+            enabled: true,
+            routes: vec![
+                route("app.example.com", 8080),
+                protected("admin.example.com", 8081, &["/health"], false),
+                protected("closed.example.com", 8082, &[], true),
+                relayed("inside.example.com", 8084),
+                limited("office.example.com", 8085, &["10.0.0.0/8"]),
+                capped,
+                redirected,
+                route("*.example.org", 8086),
+            ],
+            gate_url: Some("https://hub.example.com/gate".into()),
+            tunnel: Some(tunnel()),
+            access_log: true,
+            traffic: true,
+            ..ProxyConfig::default()
+        };
+        let caddy = caddy_for(&config, &Upstreams::default(), false);
+        let routes = caddy["apps"]["http"]["servers"]["https"]["routes"]
+            .as_array()
+            .unwrap();
+        let mut counted = 0;
+        for r in routes {
+            let first = &r["handle"][0];
+            let aborts = first["handler"] == "static_response" && first["abort"] == true;
+            let marks = first["handler"] == "vars" && r.get("terminal").is_none();
+            if !aborts && !marks {
+                assert_eq!(first["handler"], traffic::COUNTED_HANDLER, "{r}");
+                counted += 1;
+            }
+        }
+        // Every route but the closed one.
+        assert_eq!(counted, 7);
     }
 
     #[test]

@@ -459,6 +459,12 @@ pub fn summary(alert: &Alert) -> String {
             Some(date) => format!("No backup of {project} succeeded since {date}"),
             None => format!("No backup of {project} succeeded yet"),
         },
+        AlertKind::DomainErrors => match alert.details.get("percent") {
+            Some(percent) => {
+                format!("Domain {domain} answers {percent}% of requests with a server error")
+            }
+            None => format!("Domain {domain} answers many requests with a server error"),
+        },
         AlertKind::SecurityCheckFailed => crate::security_checks::failure_summary(
             alert
                 .details
