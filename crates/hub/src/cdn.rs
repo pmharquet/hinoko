@@ -9,6 +9,9 @@
 //! Behind a CDN, a domain's own check only meets the CDN's edge: its origin,
 //! the project's server, is checked at the server's public addresses
 //! (`origin_addresses`), never at an address a DNS answer gave.
+//!
+//! The proxies trust the same ranges to name the visitor of a domain with
+//! allowed addresses (`trusted_proxies`).
 
 use std::{
     net::IpAddr,
@@ -117,6 +120,12 @@ impl Net {
     }
 }
 
+impl std::fmt::Display for Net {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}/{}", self.addr, self.prefix)
+    }
+}
+
 impl FromStr for Net {
     type Err = ();
 
@@ -164,6 +173,11 @@ impl Ranges {
         nets.iter().any(|n| n.contains(ip))
     }
 
+    fn list(&self) -> Vec<String> {
+        let nets = self.0.read().expect("ranges lock poisoned");
+        nets.iter().map(ToString::to_string).collect()
+    }
+
     /// Puts the ranges of a download in use, or keeps those in use when it
     /// failed; how long until the next one.
     fn update(&self, downloaded: anyhow::Result<Vec<Net>>) -> Duration {
@@ -198,6 +212,13 @@ fn cloudflare() -> &'static Ranges {
 /// neither is a record left pointing elsewhere: no CDN then.
 pub fn serving(addresses: &[IpAddr], server: &[IpAddr]) -> Option<Cdn> {
     serving_with(cloudflare(), addresses, server)
+}
+
+/// The ranges a proxy trusts to name the visitor of a request (Cloudflare's,
+/// in its `CF-Connecting-IP` header), those in use: a proxy gets a new list
+/// with the next change of its routes.
+pub fn trusted_proxies() -> Vec<String> {
+    cloudflare().list()
 }
 
 fn serving_with(cloudflare: &Ranges, addresses: &[IpAddr], server: &[IpAddr]) -> Option<Cdn> {
@@ -414,6 +435,17 @@ mod tests {
     fn the_built_in_ranges_read() {
         assert_eq!(parse_list(CLOUDFLARE_V4, false).map(|l| l.len()), Some(15));
         assert_eq!(parse_list(CLOUDFLARE_V6, true).map(|l| l.len()), Some(7));
+    }
+
+    #[test]
+    fn the_proxies_trust_the_ranges_in_use_as_written() {
+        let ranges = Ranges::cloudflare_built_in();
+        let list = ranges.list();
+        assert_eq!(list.len(), 22);
+        assert_eq!(list[0], "173.245.48.0/20");
+        assert_eq!(list[15], "2400:cb00::/32");
+        ranges.update(Ok(vec![net("198.51.100.0/24")]));
+        assert_eq!(ranges.list(), ["198.51.100.0/24"]);
     }
 
     #[test]

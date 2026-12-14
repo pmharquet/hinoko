@@ -234,6 +234,7 @@ async fn wait_hello(
                 local,
                 containers: hello.containers,
                 access_log: hello.access_log,
+                limits: hello.limits,
             };
             Ok((server_id, install_dir, compose_project, can))
         }

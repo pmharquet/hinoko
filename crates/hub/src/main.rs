@@ -13,6 +13,7 @@ mod db;
 mod deployments;
 mod domain_check;
 mod domain_headers;
+mod domain_limits;
 mod domains;
 mod gate;
 mod headers;

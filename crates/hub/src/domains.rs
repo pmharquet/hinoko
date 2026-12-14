@@ -29,10 +29,10 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
-    ActivityKind, DomainCheck, DomainContainer, DomainHeaders, DomainOverlap, DomainPort,
-    DomainProblem, DomainRefusal, DomainRefusalReason, DomainStatus, DomainSummary, DomainsRefused,
-    LiveEvent, NewDomains, OverlapKind, PortCheck, ProxyDomain, ResponseHeader, ServerNetwork,
-    is_container_name,
+    ActivityKind, DomainCheck, DomainContainer, DomainHeaders, DomainLimits, DomainOverlap,
+    DomainPort, DomainProblem, DomainRefusal, DomainRefusalReason, DomainStatus, DomainSummary,
+    DomainsRefused, LiveEvent, NewDomains, OverlapKind, PortCheck, ProxyDomain, ResponseHeader,
+    ServerNetwork, is_container_name,
 };
 use sqlx::{FromRow, PgPool};
 use tokio::sync::Semaphore;
@@ -44,7 +44,7 @@ use crate::{
     auth::CurrentUser,
     containers,
     domain_check::{self, covering_wildcard, evaluate, parse_list, validate, wildcard_base},
-    domain_headers, gate, proxy,
+    domain_headers, domain_limits, gate, proxy,
     state::AppState,
 };
 
@@ -53,7 +53,8 @@ macro_rules! select {
         concat!(
             "SELECT d.id, d.project_id, p.server_id, d.hostname, d.is_primary, d.port, d.container_service, d.container_port,
                     d.created_at, d.last_check::text AS last_check,
-                    s.proxy_enabled, p.gate_enabled, d.response_headers::text AS response_headers
+                    s.proxy_enabled, p.gate_enabled, d.response_headers::text AS response_headers,
+                    d.allowed_addresses, d.max_request_mb
              FROM domains d JOIN projects p ON p.id = d.project_id JOIN servers s ON s.id = p.server_id ",
             $rest
         )
@@ -79,6 +80,7 @@ pub fn router() -> Router<AppState> {
         .route("/domains/{id}/primary", put(set_primary))
         .route("/domains/{id}/port", put(set_port))
         .route("/domains/{id}/headers", put(set_headers))
+        .route("/domains/{id}/limits", put(set_limits))
         .route("/domains/{id}/check", post(recheck))
         .route("/network", get(network))
 }
@@ -253,6 +255,45 @@ pub(crate) async fn set_headers(
     Ok(Json(domain))
 }
 
+/// Replaces who may reach the domain and how large a request may be, then
+/// sends them to its server's proxy.
+pub(crate) async fn set_limits(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<DomainLimits>,
+) -> Result<Json<DomainSummary>, ApiError> {
+    let limits = domain_limits::validate(&body)?;
+    let (old, server_id) = change_limits(&state.db, id, &limits)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let domain = get_domain(&state.db, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    if old == limits {
+        return Ok(Json(domain));
+    }
+    state.publish(LiveEvent::DomainUpdated {
+        domain: domain.clone(),
+    });
+    let entry = Entry::new(ActivityKind::DomainLimitsChanged)
+        .server(server_id)
+        .project(domain.project_id)
+        .user(user.id)
+        .detail("domain", &domain.hostname)
+        .detail_opt(
+            "addresses",
+            (!limits.allowed.is_empty()).then(|| limits.allowed.join(", ")),
+        )
+        .detail_opt(
+            "max_request_mb",
+            limits.max_request_mb.map(|mb| mb.to_string()),
+        );
+    activity::record(&state, entry).await;
+    proxy::sync(&state, server_id, false).await;
+    Ok(Json(domain))
+}
+
 async fn remove(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
@@ -355,7 +396,11 @@ async fn run_check(state: &AppState, id: Uuid, target: &Target) -> Result<Domain
     // A domain closed to everyone has no HTTPS to check; inside the tunnel,
     // it is checked through the hub's relay.
     let reach = gate::reach(state, id).await;
-    let mut result = domain_check::check(&target.hostname, &addresses, reach).await;
+    // Its proxy may close the hub's request, like any client not allowed.
+    let limited = before
+        .as_ref()
+        .is_some_and(|d| !d.limits.allowed.is_empty());
+    let mut result = domain_check::check(&target.hostname, &addresses, reach, limited).await;
     if let Some(port) = target.port() {
         result.port = Some(port_check(state, target.server_id, port).await);
     }
@@ -668,6 +713,10 @@ struct DomainRow {
     gate_enabled: bool,
     /// The response headers it sets, as JSON.
     response_headers: String,
+    /// The client addresses its proxy serves; empty: anyone.
+    allowed_addresses: Vec<String>,
+    /// Largest request body, in MiB.
+    max_request_mb: Option<i32>,
 }
 
 impl DomainRow {
@@ -709,6 +758,10 @@ impl DomainRow {
             proxy,
             protected: self.gate_enabled,
             headers: serde_json::from_str(&self.response_headers).unwrap_or_default(),
+            limits: DomainLimits {
+                allowed: self.allowed_addresses,
+                max_request_mb: self.max_request_mb.and_then(|mb| u32::try_from(mb).ok()),
+            },
         }
     }
 }
@@ -761,6 +814,7 @@ pub(crate) async fn of_server(db: &PgPool, server_id: Uuid) -> sqlx::Result<Vec<
                 container: d.container,
                 protected: d.protected,
                 headers: d.headers,
+                limits: d.limits,
             }
         })
         .collect())
@@ -1008,6 +1062,40 @@ async fn change_headers(
         serde_json::from_str(&old).unwrap_or_default(),
         server_id,
     )))
+}
+
+/// Stores the domain's limits; the ones it had and its server.
+async fn change_limits(
+    db: &PgPool,
+    id: Uuid,
+    limits: &DomainLimits,
+) -> sqlx::Result<Option<(DomainLimits, Uuid)>> {
+    let mut tx = db.begin().await?;
+    let old: Option<(Vec<String>, Option<i32>)> = sqlx::query_as(
+        "SELECT allowed_addresses, max_request_mb FROM domains WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((allowed, max_request_mb)) = old else {
+        return Ok(None);
+    };
+    let server_id: Uuid = sqlx::query_scalar(
+        "UPDATE domains d SET allowed_addresses = $2, max_request_mb = $3 FROM projects p
+         WHERE d.id = $1 AND p.id = d.project_id
+         RETURNING p.server_id",
+    )
+    .bind(id)
+    .bind(&limits.allowed)
+    .bind(limits.max_request_mb.and_then(|mb| i32::try_from(mb).ok()))
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let old = DomainLimits {
+        allowed,
+        max_request_mb: max_request_mb.and_then(|mb| u32::try_from(mb).ok()),
+    };
+    Ok(Some((old, server_id)))
 }
 
 async fn save_check(
@@ -1430,6 +1518,8 @@ mod tests {
             port,
             gate: None,
             headers: Vec::new(),
+            allowed: Vec::new(),
+            max_request_mb: None,
             container: Some(hinoko_protocol::RouteContainer {
                 working_dir: "/srv/app".into(),
                 compose_project: None,
@@ -2074,6 +2164,7 @@ mod tests {
             access_log: false,
             headers: false,
             gate_tokens: false,
+            limits: false,
         };
         crate::db::upsert_server(db, "db", &hello).await.unwrap()
     }
@@ -2349,6 +2440,7 @@ mod tests {
             proxy: None,
             protected: false,
             headers: Vec::new(),
+            limits: Default::default(),
         }
     }
 

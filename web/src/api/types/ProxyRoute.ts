@@ -27,4 +27,13 @@ container?: RouteContainer,
  * Headers set on the app's responses, replacing its own; an agent without
  * `AgentHello::headers` is sent none.
  */
-headers?: Array<ResponseHeader>, };
+headers?: Array<ResponseHeader>, 
+/**
+ * The client addresses served (`DomainLimits::allowed`); empty: anyone.
+ * Only an agent with `AgentHello::limits` gets a route that has some.
+ */
+allowed?: Array<string>, 
+/**
+ * Largest request body, in MiB (`DomainLimits::max_request_mb`).
+ */
+max_request_mb?: number, };
