@@ -13,7 +13,7 @@ This guide installs hinoko on a Linux server (a VPS for instance), puts it behin
 
 ## Requirements
 
-- A Linux server with Docker Engine and the Compose plugin (`docker compose version`). Nothing is compiled on the server: it pulls the release's images (amd64 and arm64) from GitHub's container registry. To build them from source instead, see [Build from source](#build-from-source).
+- A Linux server with Docker Engine and the Compose plugin (`docker compose version`). Nothing is compiled on the server: it pulls the release's images (amd64 and arm64) from GitHub's container registry. [Verify the images](#verify-the-images) shows how to check their signature. To build them from source instead, see [Build from source](#build-from-source).
 - For public HTTPS: a domain name pointing to the server (e.g. `hinoko.example.com`).
 - For VPN mode: a kernel with WireGuard (5.6 or later, the case of current distributions).
 
@@ -353,6 +353,32 @@ docker run -d --name hinoko-agent ... ghcr.io/pmharquet/hinoko-agent:vX.Y.Z   # 
 ```
 
 The hub's own update (the **hinoko** project's deployment, or the commands above) does the same for the hub, the database and the agent of its machine.
+
+## Verify the images
+
+Check an image's signature before installing or updating, with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) 3 or later:
+
+```sh
+cosign verify ghcr.io/pmharquet/hinoko-hub:vX.Y.Z \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp '^https://github\.com/pmharquet/hinoko/\.github/workflows/release\.yml@'
+```
+
+Check its build provenance and its SBOMs with the [GitHub CLI](https://cli.github.com/):
+
+```sh
+# provenance
+gh attestation verify oci://ghcr.io/pmharquet/hinoko-hub:vX.Y.Z --repo pmharquet/hinoko \
+  --signer-workflow pmharquet/hinoko/.github/workflows/release.yml
+# SBOMs, printed with --format json
+gh attestation verify oci://ghcr.io/pmharquet/hinoko-hub:vX.Y.Z --repo pmharquet/hinoko \
+  --signer-workflow pmharquet/hinoko/.github/workflows/release.yml \
+  --predicate-type https://spdx.dev/Document/v2.3
+```
+
+The same commands check `hinoko-hub-vpn` and `hinoko-agent`. If one fails, the image was not published by hinoko's release workflow. Don't run it.
+
+The release workflow signs every image without a stored key. Sigstore certifies the workflow's GitHub identity and records the signature in its public transparency log. Each image also has a build provenance attestation and one SPDX SBOM per architecture, stored in the registry next to it. The provenance names the repository, commit and workflow run the image comes from. An SBOM lists the system packages and crates of the image. These artifacts point to the image but are not part of its list of architectures, so `docker buildx imagetools inspect ghcr.io/pmharquet/hinoko-hub:vX.Y.Z` shows only `linux/amd64` and `linux/arm64`. Images of 0.3.0 and earlier releases are not signed.
 
 ## Build from source
 
