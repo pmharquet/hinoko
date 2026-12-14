@@ -68,9 +68,9 @@ ENV HINOKO_WEB_DIR=/app/web \
 EXPOSE 8080 51820/udp
 ENTRYPOINT ["/usr/local/bin/hinoko-hub"]
 
-# The agent reads the server's projects and clones repositories with git, as
-# root: the files it browses and the repositories it inspects belong to the
-# server's users.
+# The agent runs as root to read the folders of the server's users. It runs
+# git as the owner of each repository, with the server's git, or with this one
+# when the server has none.
 FROM debian:trixie-slim AS agent
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates git openssh-client \
