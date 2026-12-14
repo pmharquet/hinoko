@@ -29,6 +29,7 @@ mod totp;
 mod twofactor;
 mod users;
 mod vpn;
+mod web;
 
 use std::{env, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 
@@ -36,10 +37,7 @@ use anyhow::{Context, bail};
 use axum::{Router, routing::get};
 use clap::Parser;
 use sqlx::postgres::PgPoolOptions;
-use tower_http::{
-    services::{ServeDir, ServeFile},
-    trace::TraceLayer,
-};
+use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
 
 use crate::{
@@ -131,7 +129,7 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(domains::run_checks(state.clone()));
     tokio::spawn(oidc::maintain(state.clone()));
 
-    let spa = ServeDir::new(&web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
+    let spa = web::router(&web_dir);
     let app = Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .nest("/api", api::router(state.clone()))
