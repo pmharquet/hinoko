@@ -46,6 +46,7 @@ The agent maintains this list itself; it does not wait to be asked.
 - Escape every `{` and `}` of user text placed in a field of the Caddy config that expands placeholders (header values, paths, matchers), or refuse the text. Why: Caddy's replacer expands `{env.*}` and `{file.*}`, so an unescaped value could expose the proxy's environment or files in a response. (#112)
 - Publish the hub's port on loopback by default (`127.0.0.1:8080` in the compose files, `.env.example` and the docs); publishing it on every interface is the operator's explicit choice. Why: Docker's published ports bypass ufw, and a new hub could be claimed by whoever reached it first. (#144)
 - In a folder another user controls, read an owner without following links (`symlink_metadata`, `stat` without `-L`), and let `find`, which never follows a link, pick what a root command changes there (code or documented commands): run the command with `-execdir`, or stop the owner's processes first when it gets `find`'s paths. Why: a `.git` linked to `/tmp` made git run as root, and `chown -h` on a listed path followed a tracked folder swapped for a link to a root file outside the repository. (#190)
+- Make a check of what the network reaches (firewall, open ports) pass only when it covers IPv4 and IPv6 alike, unless the server has IPv6 turned off. Why: the security checklist's firewall check passed with only IPv4 filtered, while sshd and every `::` listener stayed reachable over IPv6. (#207)
 
 ### Development environment
 
@@ -67,6 +68,7 @@ The agent maintains this list itself; it does not wait to be asked.
 - Never end a message key with a plural suffix (`_zero`, `_one`, `_two`, `_few`, `_many`, `_other`) unless it is a plural: map such enum values (e.g. `too_many`) to camelCase keys. Why: i18next and `check:locales` read the suffix as a plural form. (#79)
 - Never name a `<Trans>` component tag after an HTML void element (`link`, `br`, `img`, `input`, `meta`, `area`, `col`, `hr`, `source`…): use `a`, `b` or a custom name. Why: react-i18next parses the message as HTML, so the text meant inside `<link>…</link>` landed after an empty link. (#79)
 - Never copy a sentence under a second key: use the existing key in the code, or, when the key is built from a code (`backups.error.${code}`), set the second key to `"$t(<first key>)"`, the same in every locale. Keys that some language must translate apart (gender agreement) go to `SAME_SENTENCE` in `web/scripts/locales.mjs`, with the reason. Why: copies drift apart, and `check:locales` fails on a sentence found under two keys. (#170)
+- Edit the locale files line by line (insert or replace the lines of the keys), never by loading and re-dumping their JSON. Why: a re-dump writes the `\u00a0` escapes as raw characters and rewrote 300 lines of `fr.json` for a few new keys. (#207)
 
 ### Data
 
