@@ -57,4 +57,9 @@ access_log: boolean,
  * The agent sets a route's response headers (`ProxyRoute::headers`): an
  * older one serves the route without them.
  */
-headers: boolean, };
+headers: boolean, 
+/**
+ * The agent sends its server's security checklist and answers
+ * `AgentRequest::Security`: a hub asks only an agent that says so.
+ */
+security: boolean, };

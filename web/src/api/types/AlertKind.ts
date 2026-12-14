@@ -10,8 +10,9 @@
  * - `CertExpiring`: `expires_at`;
  * - `DeploymentFailed`: `deployment_id`, and `error` when there is one;
  * - `BackupStale`: `frequency` (`daily` or `weekly`), and `last_success`
- *   when the project was ever backed up.
+ *   when the project was ever backed up;
+ * - `SecurityCheckFailed`: `check`, the `SecurityCheckId` that failed.
  *
  * Times are RFC 3339, in UTC.
  */
-export type AlertKind = "server_offline" | "disk_full" | "domain_down" | "cert_expiring" | "deployment_failed" | "backup_stale";
+export type AlertKind = "server_offline" | "disk_full" | "domain_down" | "cert_expiring" | "deployment_failed" | "backup_stale" | "security_check_failed";
