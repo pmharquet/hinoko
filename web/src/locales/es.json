@@ -223,7 +223,8 @@
       "gate_disabled": "Protección con inicio de sesión quitada",
       "gate_open_paths_changed": "Rutas abiertas modificadas",
       "alert_opened": "Alerta abierta",
-      "alert_resolved": "Alerta resuelta"
+      "alert_resolved": "Alerta resuelta",
+      "tunnel_zones_changed": "Zonas del túnel modificadas"
     },
     "detail": {
       "target": "a {{target}}",
@@ -237,6 +238,7 @@
       "noHeaders": "sin cabeceras",
       "openPaths": "abiertas: {{paths}}",
       "noOpenPath": "ninguna ruta abierta",
+      "noZone": "ninguna zona",
       "recoveryLeft_one": "queda {{count}} código",
       "recoveryLeft_other": "quedan {{count}} códigos",
       "twoFactorRequired": "Obligatoria para todas las cuentas",
@@ -688,6 +690,8 @@
     "confirmation_mismatch": "El nombre escrito no coincide con el del proyecto.",
     "no_public_url": "Indica primero la dirección pública del hub (HINOKO_PUBLIC_URL).",
     "invalid_open_path": "«{{detail}}» no puede ser una ruta abierta: escribe una ruta simple como /health.",
+    "invalid_tunnel_zone": "«{{detail}}» no puede ser una zona del túnel. Escribe un dominio tuyo, como example.com.",
+    "too_many_tunnel_zones": "El túnel admite 20 zonas como máximo. Quita una primero.",
     "too_many_open_paths": "Como máximo 20 rutas abiertas.",
     "invalid_schedule": "Elige una hora, un día y entre 1 y 100 copias para conservar.",
     "restore_running": "Hay una restauración de este proyecto en curso: espera a que termine.",
@@ -1117,6 +1121,8 @@
     "noPublicUrl": "Para proteger dominios, indica la dirección pública del hub en <b>HINOKO_PUBLIC_URL</b>: ahí es donde los visitantes inician sesión.",
     "tunnelOnly": "El hub solo responde dentro del túnel VPN, y los dominios protegidos también: un dispositivo del túnel los abre en cuanto confía en el <a>certificado raíz del túnel</a>.",
     "tunnelClosed": "El hub no llega a este servidor por el túnel VPN: sus dominios protegidos siguen cerrados para todos, incluso dentro del túnel. Conecta el servidor al túnel para abrirlos ahí.",
+    "outsideZones_one": "Ninguna zona del túnel cubre {{domains}}. Sigue cerrado, incluso dentro del túnel. Añade una <a>zona del túnel</a>.",
+    "outsideZones_other": "Ninguna zona del túnel cubre {{domains}}. Siguen cerrados, incluso dentro del túnel. Añade una <a>zona del túnel</a>.",
     "agentOutdated": "El agente de este servidor es demasiado antiguo para la protección: los dominios protegidos no se sirven hasta que lo actualices.",
     "notRouted": "El proxy inverso aún no sirve ninguno de estos dominios: la protección se aplicará en cuanto lo haga.",
     "openPaths": "Rutas abiertas",
@@ -1149,7 +1155,22 @@
     "port": "Puerto",
     "protocol": "Protocolo",
     "address": "Dirección",
-    "process": "Proceso"
+    "process": "Proceso",
+    "zones": {
+      "title": "Zonas del túnel",
+      "hint": "El certificado raíz del túnel solo respalda los dominios de estas zonas.",
+      "empty": "Aún no hay zonas. Añade un dominio tuyo para abrir sus dominios protegidos dentro del túnel.",
+      "field": "Zona",
+      "placeholder": "example.com",
+      "add": "Añadir",
+      "remove": "Quitar {{zone}}",
+      "root": "Instala el <a>certificado raíz</a> en cada dispositivo. Cambia el {{date}}.",
+      "addTitle": "¿Añadir {{zone}}?",
+      "removeTitle": "¿Quitar {{zone}}?",
+      "removeBody": "Los dominios protegidos bajo <b>{{zone}}</b> también se cierran dentro del túnel.",
+      "removeConfirm": "Quitar",
+      "newRoot": "El túnel recibe un nuevo certificado raíz. Instálalo en cada dispositivo para volver a abrir los dominios protegidos."
+    }
   },
   "containers": {
     "title": "Contenedores",

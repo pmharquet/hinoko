@@ -13,6 +13,8 @@ export const DOCS = {
   /** What each kind of notification channel needs, and what a webhook receives. */
   notificationChannels: { page: 'production', heading: 'Notification channels' },
   production: { page: 'production' },
+  /** The zones the tunnel's root certificate vouches for, and installing it again. */
+  tunnelZones: { page: 'vpn', heading: 'Tunnel zones' },
   vpn: { page: 'vpn' },
 } as const satisfies Record<string, { page: DocsPage; heading?: string }>
 

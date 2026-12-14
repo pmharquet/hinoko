@@ -677,8 +677,15 @@ pub(crate) mod tests {
             .await
             .unwrap();
         let ca_key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
-        sqlx::query("INSERT INTO tunnel_ca (id, key_der, certificate) VALUES (true, $1, 'root')")
-            .bind(ca_key.serialize_der())
+        sqlx::query(
+            "INSERT INTO tunnel_ca (id, key_der, certificate, zones, not_after)
+             VALUES (true, $1, 'root', '{example.com}', now() + interval '1 year')",
+        )
+        .bind(ca_key.serialize_der())
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE settings SET tunnel_zones = '{example.com}'")
             .execute(&db)
             .await
             .unwrap();

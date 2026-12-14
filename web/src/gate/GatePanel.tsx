@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 import { Lock, LockOpen, X } from 'lucide-react'
 import { type FormEvent, useId, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
@@ -13,6 +14,8 @@ import { CODE, CONFIRM, DANGER, FIELD, SECONDARY } from '../lib/styles'
 const strong = { b: <span className="font-medium text-fg" /> }
 /** The root certificate devices of the tunnel trust, to install. */
 const rootLink = { a: <a href="/api/vpn/ca.crt" download className="underline decoration-dotted underline-offset-2 hover:text-braise" /> }
+/** The tunnel's zones, on the network page. */
+const zonesLink = { a: <Link to="/reseau" className="underline decoration-dotted underline-offset-2 hover:text-braise" /> }
 
 /** The hinoko sign-in in front of the project's domains: on or off, and the paths left open. */
 export function GatePanel({ project }: { project: ProjectSummary }) {
@@ -81,6 +84,16 @@ function Body({ project, gate }: { project: ProjectSummary; gate: ProjectGate })
           <Trans i18nKey={n.key} components={rootLink} />
         </p>
       ))}
+      {gate.enabled && gate.outside_zones.length > 0 && (
+        <p className="border-t border-line px-5 py-3 text-attention">
+          <Trans
+            i18nKey="gate.outsideZones"
+            count={gate.outside_zones.length}
+            values={{ domains: gate.outside_zones.join(', ') }}
+            components={zonesLink}
+          />
+        </p>
+      )}
       <OpenPaths project={project} gate={gate} />
     </>
   )

@@ -163,6 +163,9 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(cdn::maintain());
     tokio::spawn(domains::run_checks(state.clone()));
     tokio::spawn(oidc::maintain(state.clone()));
+    if vpn_only.is_some() {
+        tokio::spawn(proxy::refresh_tunnel(state.clone()));
+    }
     tokio::spawn(alerts::run(state.clone()));
     tokio::spawn(notify::run_sender(state.clone()));
 
