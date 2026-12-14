@@ -398,7 +398,8 @@ async fn report_security(
 }
 
 /// Sends the server's disk report now, then every `disk::REPORT_EVERY`, each
-/// followed by the disk its projects take once the hub listed them.
+/// followed by the disk its projects take once the hub listed them (within
+/// `disk::LIST_WAIT`).
 async fn report_disk(
     fs: &HostFs,
     docker: &Docker,
@@ -420,7 +421,12 @@ async fn report_disk(
         if out.send(AgentMessage::Disk(report)).is_err() {
             return;
         }
-        let projects = watchlist.listed().await;
+        // Not listed in time (the hub could not read them): none this time,
+        // and the server's own report keeps its pace.
+        let Some(projects) = watchlist.listed(disk::LIST_WAIT).await else {
+            tracing::debug!("the hub listed no projects: no disk report by project");
+            continue;
+        };
         let report = disk::projects(fs, &projects, df.as_deref()).await;
         if out.send(AgentMessage::ProjectDisk(report)).is_err() {
             return;

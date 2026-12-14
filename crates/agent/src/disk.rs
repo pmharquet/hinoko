@@ -17,6 +17,9 @@ use crate::{docker, files::HostFs};
 pub const REPORT_EVERY: Duration = Duration::from_secs(60 * 60);
 /// Longest a project's folder is measured for: past it, its size is unknown.
 const FOLDER_BUDGET: Duration = Duration::from_secs(30);
+/// Longest the projects' report waits for the hub to list them: the hub
+/// sends the list on connect.
+pub const LIST_WAIT: Duration = Duration::from_secs(60);
 
 /// What the disk of the server mounted at `root` holds now; `df` is Docker's
 /// answer to `/system/df`, none when Docker could not be reached.

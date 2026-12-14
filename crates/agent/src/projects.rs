@@ -339,12 +339,19 @@ impl Watchlist {
         self.listed.send_replace(true);
     }
 
-    /// The watched projects, once the hub sent them.
-    pub async fn listed(&self) -> Vec<WatchedProject> {
+    /// The watched projects, once the hub sent them; none if it has not
+    /// within `wait`.
+    pub async fn listed(&self, wait: Duration) -> Option<Vec<WatchedProject>> {
         let mut listed = self.listed.subscribe();
-        // The sender lives as long as `self`.
-        let _ = listed.wait_for(|listed| *listed).await;
-        self.projects.lock().await.clone()
+        // The sender lives as long as `self`: only the wait can end it. Its
+        // answer, which holds the value's lock, goes before the next await.
+        let in_time = tokio::time::timeout(wait, listed.wait_for(|listed| *listed))
+            .await
+            .is_ok();
+        if !in_time {
+            return None;
+        }
+        Some(self.projects.lock().await.clone())
     }
 
     /// Scans the watched projects every `SCAN_EVERY`, as soon as the list
@@ -769,6 +776,29 @@ mod tests {
         watchlist.fetched(project, Some(&refused));
         watchlist.fetched(project, None);
         assert!(due_after(10));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn waits_a_while_for_the_hub_to_list_the_projects() {
+        let watchlist = Arc::new(Watchlist::default());
+        // Never listed (the hub could not read them): none after the wait.
+        assert_eq!(watchlist.listed(Duration::from_secs(60)).await, None);
+
+        let project = WatchedProject {
+            id: Uuid::new_v4(),
+            path: "/srv/shop".into(),
+            track: ProjectTrack::Branch,
+        };
+        let waiting = {
+            let watchlist = watchlist.clone();
+            tokio::spawn(async move { watchlist.listed(Duration::from_secs(60)).await })
+        };
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        watchlist.replace(vec![project.clone()]).await;
+        assert_eq!(waiting.await.unwrap(), Some(vec![project]));
+        // Listed, even empty: no wait.
+        watchlist.replace(Vec::new()).await;
+        assert_eq!(watchlist.listed(Duration::ZERO).await, Some(Vec::new()));
     }
 
     /// git processes started on this thread since the last call.
