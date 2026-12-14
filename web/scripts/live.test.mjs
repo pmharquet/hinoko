@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { WatchedServers, lastSync } from '../src/lib/live.ts'
+import { WatchedServers, isLiveKey, lastSync } from '../src/lib/live.ts'
 
 const watching = (watched) => watched.command().server_ids
 
@@ -57,4 +57,32 @@ test('dates the sync by the latest sample or sighting otherwise', () => {
   const offline = [server(false, '2026-12-14T09:00:00.5Z'), server(false, '2026-12-14T09:00:00Z')]
   assert.equal(lastSync(offline, { open: true }, NOW), '2026-12-14T09:00:00.5Z')
   assert.equal(lastSync([], { open: true }, NOW), undefined)
+})
+
+test('asks again after a cut for what live events keep up to date', () => {
+  const live = [
+    ['servers'],
+    ['servers', 'pending'],
+    ['projects'],
+    ['projects', 'p1', 'deployments'],
+    ['domains'],
+    ['containers', 'server', 's1'],
+    ['deployments', 'd1', 'log'],
+    ['deployments', 'latest'],
+    ['activity', 'recent', 5],
+    ['backups'],
+    ['backups', 'schedules'],
+    ['proxy', 's1'],
+  ]
+  for (const key of live) assert.equal(isLiveKey(key), true, JSON.stringify(key))
+  const notLive = [
+    // Only in the cache: asking again would blank it.
+    ['backups', 'b1', 'progress'],
+    ['projects', 'p1', 'commits', 'abc'],
+    ['projects', 'p1', 'refs'],
+    ['metrics', 's1', '1h', 60],
+    ['auth'],
+    ['me', 'sessions'],
+  ]
+  for (const key of notLive) assert.equal(isLiveKey(key), false, JSON.stringify(key))
 })

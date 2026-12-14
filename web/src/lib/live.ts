@@ -3,6 +3,20 @@ import type { LiveCommand, ServerSummary } from '../api/types'
 /** Whether the live stream is open; when it is not, the moment it dropped, if it was ever open. */
 export type LiveStatus = { open: true } | { open: false; droppedAt?: string }
 
+/** The caches live events keep up to date, by the first part of their key. */
+const LIVE_ROOTS = new Set<unknown>(['servers', 'domains', 'containers', 'deployments', 'activity', 'backups', 'proxy'])
+
+/**
+ * Whether live events keep the cache under this key up to date, so that it is asked again after the stream was cut.
+ * Of a project, only its list entry and its deployments are, not its commits or refs. A backup's progress only lives
+ * in the cache: asking again would blank it until the next report.
+ */
+export function isLiveKey([root, , part]: readonly unknown[]): boolean {
+  if (root === 'projects') return part === undefined || part === 'deployments'
+  if (root === 'backups') return part !== 'progress'
+  return LIVE_ROOTS.has(root)
+}
+
 /**
  * The servers whose metrics are on screen, counted per view showing them: the live stream carries the metrics of
  * these servers only.

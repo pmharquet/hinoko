@@ -1,6 +1,6 @@
-import { type Query, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useSyncExternalStore } from 'react'
-import { type LiveStatus, WatchedServers } from '../lib/live'
+import { isLiveKey, type LiveStatus, WatchedServers } from '../lib/live'
 import { activityRecorded } from './activity'
 import { authKey, HttpError } from './auth'
 import { backupProgressed, removeBackup, upsertBackup, upsertSchedule } from './backups'
@@ -74,13 +74,6 @@ export function useLiveStatus() {
   )
 }
 
-/** The caches live events keep up to date, by the first part of their key. */
-const LIVE_ROOTS = new Set<unknown>(['servers', 'domains', 'containers', 'deployments', 'activity', 'backups', 'proxy'])
-
-/** Whether live events keep the query's data up to date: of a project, only its deployments, not its commits or refs. */
-const isLive = ({ queryKey: [root, , part] }: Query) =>
-  root === 'projects' ? part === undefined || part === 'deployments' : LIVE_ROOTS.has(root)
-
 /** Keeps the caches in sync with the hub's live event stream, which replaces polling them. */
 export function useLiveUpdates(enabled: boolean) {
   const queryClient = useQueryClient()
@@ -120,7 +113,7 @@ export function useLiveUpdates(enabled: boolean) {
         setLiveStatus({ open: true })
         sendWatched()
         // Back after a gap: what changed meanwhile was missed.
-        if (opened) void queryClient.invalidateQueries({ predicate: isLive })
+        if (opened) void queryClient.invalidateQueries({ predicate: ({ queryKey }) => isLiveKey(queryKey) })
         opened = true
       }
       socket.onmessage = (message) => {
