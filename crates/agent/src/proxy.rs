@@ -848,25 +848,19 @@ fn use_local_ca(caddy: &mut Value) {
 }
 
 /// Spreads the requests of a `reverse_proxy` handler over its upstreams, round
-/// robin. An upstream that fails (no connection, or a request that breaks) is
-/// left out for a while, and the request tries another one, for a short time.
-/// The application's own `5xx` answers are not failures: they pass through.
+/// robin. A request that cannot connect to one tries another, for a short time.
+/// There is no passive health check on purpose: Caddy counts every round-trip
+/// error as a failure, including the ones a visitor causes (a body over the
+/// size limit), so one visitor could take a container out of its route.
+/// The application's own `5xx` answers pass through.
 fn spread_over_upstreams(handler: &mut Value) {
     handler["load_balancing"] = json!({
         "selection_policy": { "policy": "round_robin" },
         "try_duration": UPSTREAM_RETRY,
         "try_interval": "250ms",
     });
-    handler["health_checks"] = json!({
-        "passive": {
-            "fail_duration": UPSTREAM_SKIPPED,
-            "max_fails": 1,
-        },
-    });
 }
 
-/// How long a container that failed is left out of its route.
-const UPSTREAM_SKIPPED: &str = "30s";
 /// How long a request may look for an upstream that answers: longer than
 /// Caddy's dial timeout (3s), so a silent address still leaves time to move on.
 const UPSTREAM_RETRY: &str = "7s";
@@ -2680,12 +2674,7 @@ mod tests {
             handler["load_balancing"]["selection_policy"],
             json!({ "policy": "round_robin" })
         );
-        assert!(
-            handler["health_checks"]["passive"]
-                .get("unhealthy_status")
-                .is_none()
-        );
-        assert_eq!(handler["health_checks"]["passive"]["max_fails"], 1);
+        assert!(handler.get("health_checks").is_none());
     }
 
     #[test]
