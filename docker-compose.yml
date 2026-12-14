@@ -38,8 +38,10 @@ services:
       RUST_LOG: ${RUST_LOG:-info}
     volumes:
       - local:/run/hinoko-local:ro
+    # This machine only by default: Docker's published ports bypass ufw. A
+    # reverse proxy (docs/production.md) or a tunnel (ssh -L) reaches it.
     ports:
-      - "${HINOKO_PORT:-8080}:8080"
+      - "${HINOKO_PORT:-127.0.0.1:8080}:8080"
     depends_on:
       db:
         condition: service_healthy
