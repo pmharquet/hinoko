@@ -32,7 +32,9 @@
 //! when they change (`cdn::maintain`). An agent that cannot apply limits
 //! (`AgentHello::limits`) would serve such a domain to anyone:
 //! `ProxyPublication::LimitsUnsupported`, it gets its name closed to everyone
-//! (`RouteGate::closed`), so that no wildcard above serves it either.
+//! (`RouteGate::closed`), so that no wildcard above serves it either. One
+//! without the gate (before 0.2.0) cannot close a name: it is left out, and a
+//! wildcard above serves it without its limits.
 
 use std::{
     collections::HashMap,
