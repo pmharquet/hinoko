@@ -14,7 +14,8 @@
     "copy": "コピー",
     "copied": "コピーしました",
     "copyNamed": "{{name}} をコピー",
-    "save": "保存"
+    "save": "保存",
+    "learnMore": "詳細"
   },
   "language": {
     "label": "言語",
@@ -306,7 +307,7 @@
     "ended": {
       "exited": "シェルが終了しました。",
       "exitedWithCode": "シェルがコード {{code}} で終了しました。",
-      "serverOffline": "サーバーがオフラインになりました。",
+      "serverOffline": "$t(deploy.error.server_offline)",
       "tooMany": "このサーバーで開けるターミナルの上限に達しています。いずれかを閉じてから再接続してください。",
       "failed": "シェルを起動できませんでした。",
       "signedOut": "セッションが終了しました。ターミナルを開くには再度サインインしてください。",
@@ -352,7 +353,6 @@
       "title": "バージョン情報",
       "hint": "ハブより古いエージェントは更新してください。",
       "hub": "ハブのバージョン",
-      "noServers": "サーバーはまだありません。",
       "outdated": "ハブより古いバージョンです（{{version}}）"
     }
   },
@@ -457,7 +457,6 @@
     },
     "errors": {
       "tooMany": "パスワードの誤りが多すぎます。数分後にもう一度お試しください。",
-      "generic": "エラーが発生しました（{{message}}）。",
       "wrongPassword": "パスワードが違います。"
     }
   },
@@ -603,7 +602,7 @@
     "too_many_open_paths": "公開パスは 20 件までです。",
     "invalid_schedule": "時刻と曜日を選び、保持数を 1〜100 の範囲で指定してください。",
     "restore_running": "このプロジェクトの復元が実行中です。完了するまでお待ちください。",
-    "invalid_app_name": "1〜64 文字の名前を入力してください。",
+    "invalid_app_name": "$t(errors.invalid_server_name)",
     "invalid_redirect_uri": "# や空白を含まない http:// または https:// の完全なアドレスを、リストごとに 10 個まで入力してください。リダイレクト URI は 1 つ以上必要です。",
     "invalid_backchannel_logout_uri": "バックチャネルログアウト URI には、# や空白を含まない http:// または https:// の完全なアドレスを入力してください。",
     "unknown_project": "このプロジェクトは既に存在しません。",
@@ -750,7 +749,6 @@
       "hint": "このハブの設定状況です。これらは環境変数で設定するもので、ここでは変更できません。",
       "on": "オン",
       "off": "オフ",
-      "docs": "ドキュメント：{{file}}",
       "vpn": {
         "title": "VPN",
         "body": "エージェントとブラウザーは、暗号化された WireGuard トンネル経由でハブに接続します。トンネル専用モードでは、それ以外のリクエストは破棄されます。"
@@ -878,7 +876,7 @@
     "origin_cert_invalid": "オリジンサーバーの証明書が無効です。期限切れ、別のドメイン向け、または信頼されていません。",
     "origin_server_error": "オリジンサーバーがサーバーエラー（5xx）を返しました。",
     "origin_cert_expiring": "オリジンサーバーの証明書の有効期限まで 14 日を切っています。",
-    "origin_blocked": "ハブがオリジンサーバーに接続できません（拒否またはタイムアウト）が、サイトは CDN 経由で応答しています。サーバーのファイアウォールが CDN だけを通す設定なら、ハブのアドレスも許可してください（docs/production.md、Network and domains）。"
+    "origin_blocked": "ハブがオリジンサーバーに接続できません（拒否またはタイムアウト）が、サイトは CDN 経由で応答しています。サーバーのファイアウォールが CDN だけを通す設定なら、ハブのアドレスも許可してください。"
   },
   "domains": {
     "title": "ドメイン",
@@ -939,7 +937,6 @@
   "domainPort": {
     "label": "ポート",
     "placeholder": "例：8080",
-    "invalid": "1〜65535 のポートを入力してください。",
     "suggested": "プロジェクトの公開ポート：",
     "suggestion": "{{port}} · {{containers}}",
     "value": "ポート {{port}}"
@@ -952,7 +949,6 @@
     "forAll": "これらの名前の転送先です。リスト全体に適用されます。",
     "service": "サービス",
     "servicePlaceholder": "例：web",
-    "invalidService": "Compose のサービス名を入力してください。英数字、ドット、ハイフン、アンダースコアを使え、先頭は英数字にします。",
     "services": "プロジェクトのサービス：",
     "containerPort": "コンテナのポート",
     "exposed": "EXPOSE 済み：",
@@ -1092,7 +1088,6 @@
       "stopBody": "<b>{{name}}</b> は再び起動するまで停止したままになり、その間は提供しているサービスを利用できません。",
       "restartTitle": "{{name}} を再起動しますか？",
       "restartBody": "<b>{{name}}</b> を停止してから再び起動します。その間、提供しているサービスは一時的に利用できません。",
-      "restartAllTitle": "{{name}} を再起動しますか？",
       "restartAllBody_other": "<b>{{name}}</b> の {{count}} 個のコンテナを同時に停止してから再び起動します。その間、プロジェクトは一時的に利用できません。"
     }
   },
@@ -1180,14 +1175,14 @@
       "compose_failed": "フォルダーのみ：Compose ファイルを読み込めませんでした"
     },
     "error": {
-      "server_offline": "サーバーがオフラインになりました。",
-      "timed_out": "時間がかかりすぎました。",
+      "server_offline": "$t(deploy.error.server_offline)",
+      "timed_out": "$t(deploy.error.timed_out)",
       "interrupted": "hinoko の再起動で中断されました。",
       "agent_failed": "エージェントが完了できませんでした。"
     },
     "blocked": {
       "notReady": "プロジェクトがサーバー上にありません。",
-      "serverOffline": "サーバーがオフラインです。",
+      "serverOffline": "$t(errors.server_offline)",
       "backupRunning": "このプロジェクトのバックアップまたは復元が実行中です。"
     },
     "step": {
@@ -1267,7 +1262,7 @@
     },
     "error": {
       "ports_taken_other": "起動していません。必要なポートがすでに使用されています。",
-      "no_docker": "エージェントがこのサーバーの Docker に接続できません。Docker をインストールするか、ソケット（/var/run/docker.sock）にエージェントがアクセスできるようにしてください。",
+      "no_docker": "$t(containers.noDockerHint)",
       "no_host_root": "エージェントからサーバーのファイルが見えません（HINOKO_HOST_ROOT）。プロキシは証明書をそこ（/var/lib/hinoko/proxy）に保存します。",
       "name_taken": "hinoko 以外で作成された hinoko-proxy という名前のコンテナがすでに存在します。削除するか名前を変更してから、再試行してください。",
       "docker": "Docker が拒否しました：{{message}}",

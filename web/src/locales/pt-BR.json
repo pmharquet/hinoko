@@ -14,7 +14,8 @@
     "copy": "Copiar",
     "copied": "Copiado",
     "copyNamed": "Copiar {{name}}",
-    "save": "Salvar"
+    "save": "Salvar",
+    "learnMore": "Saiba mais"
   },
   "language": {
     "label": "Idioma",
@@ -314,7 +315,7 @@
     "ended": {
       "exited": "O shell foi encerrado.",
       "exitedWithCode": "O shell foi encerrado com o código {{code}}.",
-      "serverOffline": "O servidor ficou offline.",
+      "serverOffline": "$t(deploy.error.server_offline)",
       "tooMany": "Este servidor já tem o máximo de terminais abertos permitido. Feche um e reconecte.",
       "failed": "Não foi possível iniciar o shell.",
       "signedOut": "Sua sessão terminou: entre novamente para abrir um terminal.",
@@ -361,7 +362,6 @@
       "title": "Sobre",
       "hint": "Agentes mais antigos que o hub devem ser atualizados.",
       "hub": "Versão do hub",
-      "noServers": "Nenhum servidor ainda.",
       "outdated": "Mais antigo que o hub ({{version}})"
     }
   },
@@ -466,7 +466,6 @@
     },
     "errors": {
       "tooMany": "Muitas senhas incorretas. Tente novamente em alguns minutos.",
-      "generic": "Algo deu errado ({{message}}).",
       "wrongPassword": "Senha incorreta."
     }
   },
@@ -613,7 +612,7 @@
     "too_many_open_paths": "No máximo 20 caminhos abertos.",
     "invalid_schedule": "Escolha um horário, um dia e entre 1 e 100 backups para manter.",
     "restore_running": "Há uma restauração deste projeto em andamento: espere ela terminar.",
-    "invalid_app_name": "Digite um nome de 1 a 64 caracteres.",
+    "invalid_app_name": "$t(errors.invalid_server_name)",
     "invalid_redirect_uri": "Use endereços completos http:// ou https://, sem # nem espaços, no máximo 10 por lista; o aplicativo precisa de pelo menos uma URI de redirecionamento.",
     "invalid_backchannel_logout_uri": "Use um endereço completo http:// ou https:// para a URI de logout back-channel, sem # nem espaços.",
     "unknown_project": "Este projeto não existe mais.",
@@ -767,7 +766,6 @@
       "hint": "Como este hub está configurado. Estes ajustes vêm de variáveis de ambiente e não são alterados aqui.",
       "on": "Ativado",
       "off": "Desativado",
-      "docs": "Documentação: {{file}}",
       "vpn": {
         "title": "VPN",
         "body": "Agentes e navegadores acessam o hub por um túnel WireGuard criptografado. No modo somente túnel, qualquer outra requisição é descartada."
@@ -896,7 +894,7 @@
     "origin_cert_invalid": "O certificado do servidor de origem não é válido: expirado, emitido para outro nome ou não confiável.",
     "origin_server_error": "O servidor de origem respondeu com um erro de servidor (5xx).",
     "origin_cert_expiring": "O certificado do servidor de origem expira em menos de 14 dias.",
-    "origin_blocked": "O hub não consegue se conectar ao servidor de origem (recusado ou tempo esgotado), mas o site responde pela CDN. Se o firewall do servidor só deixa a CDN entrar, libere também o endereço do hub (docs/production.md, Network and domains)."
+    "origin_blocked": "O hub não consegue se conectar ao servidor de origem (recusado ou tempo esgotado), mas o site responde pela CDN. Se o firewall do servidor só deixa a CDN entrar, libere também o endereço do hub."
   },
   "domains": {
     "title": "Domínios",
@@ -958,7 +956,6 @@
   "domainPort": {
     "label": "Porta",
     "placeholder": "ex.: 8080",
-    "invalid": "Digite uma porta de 1 a 65535.",
     "suggested": "Publicadas pelo projeto:",
     "suggestion": "{{port}} · {{containers}}",
     "value": "porta {{port}}"
@@ -971,7 +968,6 @@
     "forAll": "Para onde esses nomes levam; vale para a lista toda.",
     "service": "Serviço",
     "servicePlaceholder": "ex.: web",
-    "invalidService": "Digite um nome de serviço do Compose: letras, dígitos, pontos, hifens ou sublinhados, começando por uma letra ou um dígito.",
     "services": "Serviços do projeto:",
     "containerPort": "Porta do contêiner",
     "exposed": "Expostas:",
@@ -1112,7 +1108,6 @@
       "stopBody": "<b>{{name}}</b> fica parado até você iniciá-lo de novo: o que ele serve fica indisponível enquanto isso.",
       "restartTitle": "Reiniciar {{name}}?",
       "restartBody": "<b>{{name}}</b> para e inicia de novo: o que ele serve fica indisponível por um instante.",
-      "restartAllTitle": "Reiniciar {{name}}?",
       "restartAllBody_one": "O contêiner de <b>{{name}}</b> para e inicia de novo: o projeto fica indisponível por um instante.",
       "restartAllBody_other": "Os {{count}} contêineres de <b>{{name}}</b> param e iniciam de novo, todos ao mesmo tempo: o projeto fica indisponível por um instante."
     }
@@ -1207,14 +1202,14 @@
       "compose_failed": "Só a pasta: não foi possível ler o arquivo Compose"
     },
     "error": {
-      "server_offline": "O servidor ficou offline.",
-      "timed_out": "Demorou demais.",
+      "server_offline": "$t(deploy.error.server_offline)",
+      "timed_out": "$t(deploy.error.timed_out)",
       "interrupted": "Interrompido por um reinício do hinoko.",
       "agent_failed": "O agente não conseguiu concluir."
     },
     "blocked": {
       "notReady": "O projeto não está no servidor.",
-      "serverOffline": "O servidor está offline.",
+      "serverOffline": "$t(errors.server_offline)",
       "backupRunning": "Há um backup ou uma restauração deste projeto em andamento."
     },
     "step": {
@@ -1300,7 +1295,7 @@
     "error": {
       "ports_taken_one": "Não iniciado: uma porta de que ele precisa já está em uso.",
       "ports_taken_other": "Não iniciado: as portas de que ele precisa já estão em uso.",
-      "no_docker": "O agente não consegue acessar o Docker neste servidor. Instale o Docker ou deixe o socket dele (/var/run/docker.sock) acessível ao agente.",
+      "no_docker": "$t(containers.noDockerHint)",
       "no_host_root": "O agente não vê os arquivos do servidor (HINOKO_HOST_ROOT): o proxy guarda os certificados lá, em /var/lib/hinoko/proxy.",
       "name_taken": "Já existe um contêiner chamado hinoko-proxy, criado fora do hinoko. Remova ou renomeie esse contêiner e tente novamente.",
       "docker": "O Docker recusou: {{message}}",
