@@ -9,7 +9,7 @@ import { Choice, Legend, StackedArea, type Series } from '../components/StackedA
 import { useApiError } from '../lib/apiError'
 import { toSlots } from '../lib/buckets'
 import { useFormat } from '../lib/format'
-import { colorOf } from '../lib/projectColors'
+import { colorsOf } from '../lib/projectColors'
 import { USAGE_BUCKETS, USAGE_RANGES, axisMax } from '../lib/usage'
 
 type Measure = 'cpu' | 'memory' | 'net'
@@ -27,7 +27,9 @@ export function ProjectUsagePanel({ project, server }: { project: ProjectSummary
   const { data, error } = useProjectUsage(project.id, range, buckets)
 
   const points = data?.points ?? []
-  const series: Series[] = (data?.containers ?? []).map((name) => ({ key: name, name, color: colorOf(name) }))
+  const containers = data?.containers ?? []
+  const colors = colorsOf(containers)
+  const series: Series[] = containers.map((name, i) => ({ key: name, name, color: colors[i] }))
   const slots = toSlots(points, range, buckets)
   const stacks = slots.map((s) => ({ ts: s.ts, values: s.point ? s.point[measure] : null }))
   const highest = Math.max(0, ...points.map((p) => p[measure].reduce((sum, v) => sum + v, 0)))

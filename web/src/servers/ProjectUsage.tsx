@@ -10,7 +10,7 @@ import { Choice, Legend, StackedArea, type Series } from '../components/StackedA
 import { useApiError } from '../lib/apiError'
 import { toSlots } from '../lib/buckets'
 import { percent, useFormat } from '../lib/format'
-import { groupColor } from '../lib/projectColors'
+import { groupColors } from '../lib/projectColors'
 import { USAGE_BUCKETS, USAGE_RANGES, axisMax } from '../lib/usage'
 import { useNow } from '../lib/useNow'
 
@@ -33,10 +33,13 @@ export function ProjectUsage({ server }: { server: ServerSummary }) {
   const [range, setRange] = useState<MetricRange>('24h')
   const { data, error } = useServerUsage(server.id, range, USAGE_BUCKETS[range])
 
-  const named: Named[] = (data?.groups ?? []).map((group) => ({
+  const groups = data?.groups ?? []
+  // Given once for every chart, so a project has the same colour in each.
+  const colors = groupColors(groups.map((group) => group.group))
+  const named: Named[] = groups.map((group, i) => ({
     key: keyOf(group.group),
     name: group.group.kind === 'project' ? group.group.name : t(`usage.${group.group.kind}`),
-    color: groupColor(group.group),
+    color: colors[i],
     group,
   }))
   const nothing = data && data.points.length === 0 && !data.current_at && !data.disk_checked_at
