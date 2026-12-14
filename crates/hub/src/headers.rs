@@ -22,10 +22,9 @@ use sha2::{Digest, Sha256};
 
 /// The policy of the UI and the API. Styles allow inline: xterm.js and the
 /// charts inject `<style>` elements. WebSockets (terminal, live updates) are
-/// same-origin, which `'self'` covers in current browsers; `ws:` and `wss:`
-/// are listed for those that do not.
+/// same-origin, which `'self'` covers in current browsers.
 const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
-    img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws: wss:; object-src 'none'; \
+    img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; \
     base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 /// One year, without subdomains: they may serve plain HTTP.
