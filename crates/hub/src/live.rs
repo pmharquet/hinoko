@@ -1,7 +1,8 @@
 //! WebSocket endpoint streaming live events to web clients.
 //!
-//! `metrics` go only to the clients showing that server, which they tell with
-//! `LiveCommand::WatchMetrics`; every other event goes to all.
+//! Each event is serialized once, when published, and the same bytes go to
+//! every client. `metrics` go only to the clients showing that server, which
+//! they tell with `LiveCommand::WatchMetrics`; every other event goes to all.
 
 use std::{collections::HashSet, time::Duration};
 
@@ -9,7 +10,7 @@ use axum::{
     Extension,
     extract::{
         State, WebSocketUpgrade,
-        ws::{Message, WebSocket},
+        ws::{Message, Utf8Bytes, WebSocket},
     },
     response::Response,
 };
@@ -25,6 +26,25 @@ const SESSION_CHECK: Duration = Duration::from_secs(10);
 /// Largest message a client may send: a `LiveCommand` naming over a thousand
 /// servers fits.
 const MAX_COMMAND: usize = 64 * 1024;
+
+/// A live event as it goes out, serialized once for every client.
+#[derive(Debug)]
+pub struct LiveMessage {
+    pub event: LiveEvent,
+    json: Utf8Bytes,
+}
+
+impl LiveMessage {
+    pub fn new(event: LiveEvent) -> serde_json::Result<Self> {
+        let json = serde_json::to_string(&event)?.into();
+        Ok(Self { event, json })
+    }
+
+    /// The event's JSON: a clone shares its bytes.
+    pub fn json(&self) -> Utf8Bytes {
+        self.json.clone()
+    }
+}
 
 /// What a client asked to receive beyond the events every client gets.
 #[derive(Debug, Default)]
@@ -82,12 +102,11 @@ async fn handle(mut socket: WebSocket, state: AppState, user: CurrentUser) {
                 }
             }
             event = events.recv() => match event {
-                Ok(event) => {
-                    if !watched.wants(&event) {
+                Ok(message) => {
+                    if !watched.wants(&message.event) {
                         continue;
                     }
-                    let Ok(json) = serde_json::to_string(&event) else { continue };
-                    if socket.send(Message::Text(json.into())).await.is_err() {
+                    if socket.send(Message::Text(message.json())).await.is_err() {
                         break;
                     }
                 }
@@ -108,7 +127,7 @@ async fn handle(mut socket: WebSocket, state: AppState, user: CurrentUser) {
 
 #[cfg(test)]
 mod tests {
-    use std::net::SocketAddr;
+    use std::{net::SocketAddr, sync::Arc};
 
     use axum::{
         Router,
@@ -244,6 +263,31 @@ mod tests {
         assert!(watched.wants(&metrics(b)));
         watched.apply(LiveCommand::WatchMetrics { server_ids: vec![] });
         assert!(!watched.wants(&metrics(b)));
+    }
+
+    #[tokio::test]
+    async fn serializes_each_event_once_for_every_client() {
+        let state = state();
+        // Nobody listens: nothing to serialize, nothing sent.
+        state.publish(LiveEvent::ServerOffline {
+            server_id: Uuid::new_v4(),
+        });
+        let mut clients: Vec<_> = (0..3).map(|_| state.live.subscribe()).collect();
+        let server_id = Uuid::new_v4();
+        state.publish(LiveEvent::ServerOffline { server_id });
+        let messages: Vec<_> = clients.iter_mut().map(|c| c.try_recv().unwrap()).collect();
+        let frames: Vec<_> = messages.iter().map(|m| m.json()).collect();
+        // Every client sends the very same bytes.
+        assert!(
+            frames
+                .iter()
+                .all(|f| f.as_str().as_ptr() == frames[0].as_str().as_ptr())
+        );
+        assert!(messages.iter().all(|m| Arc::ptr_eq(m, &messages[0])));
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&frames[0]).unwrap(),
+            serde_json::json!({ "type": "server_offline", "server_id": server_id })
+        );
     }
 
     #[tokio::test]

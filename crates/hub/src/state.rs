@@ -20,7 +20,7 @@ use tokio::sync::{
 };
 use uuid::Uuid;
 
-use crate::{terminal::Terminals, vpn::Vpn};
+use crate::{live::LiveMessage, terminal::Terminals, vpn::Vpn};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -29,8 +29,8 @@ pub struct AppState {
     pub secure_cookie: bool,
     /// Password hash checked for unknown usernames, so login timing does not leak them.
     pub dummy_hash: Arc<str>,
-    /// Fan-out of live events to connected web clients.
-    pub live: broadcast::Sender<LiveEvent>,
+    /// Fan-out of live events to connected web clients, each serialized once.
+    pub live: broadcast::Sender<Arc<LiveMessage>>,
     /// Servers with an agent connected right now.
     pub online: Arc<RwLock<HashSet<Uuid>>>,
     /// The connection to each connected agent, to send it messages.
@@ -215,7 +215,16 @@ impl AppState {
 
     /// Sends a live event; having no subscriber is not an error.
     pub fn publish(&self, event: LiveEvent) {
-        let _ = self.live.send(event);
+        // Nobody listens: not even worth serializing.
+        if self.live.receiver_count() == 0 {
+            return;
+        }
+        match LiveMessage::new(event) {
+            Ok(message) => {
+                let _ = self.live.send(Arc::new(message));
+            }
+            Err(err) => tracing::warn!(%err, "cannot serialize live event"),
+        }
     }
 }
 
