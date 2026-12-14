@@ -102,7 +102,8 @@ function FetchStatus({ project, usable }: { project: ProjectSummary; usable: boo
     <div className="flex min-w-0 items-center gap-3 text-[11.5px]">
       {message ? (
         // git's own words on hover, for whoever has to fix it on the server.
-        <span role="alert" className="min-w-0 truncate text-panne" title={fetch.isError ? undefined : failure?.detail}>
+        // It wraps: cut short, the line would lose what to do.
+        <span role="alert" className="min-w-0 text-panne" title={fetch.isError ? undefined : failure?.detail}>
           {message}
         </span>
       ) : (
