@@ -67,10 +67,12 @@ pub fn router() -> Router<AppState> {
     Router::new().route("/attacks", get(report))
 }
 
-/// The kinds whose target is a username, and those whose target is a path.
-const USERNAME_KINDS: [AttackKind; 3] = [
+/// The kinds whose target is a username (when the log names one), and those
+/// whose target is a path.
+const USERNAME_KINDS: [AttackKind; 4] = [
     AttackKind::SshPassword,
     AttackKind::SshInvalidUser,
+    AttackKind::SshPreauth,
     AttackKind::HubSignIn,
 ];
 const PATH_KINDS: [AttackKind; 3] = [
@@ -847,7 +849,10 @@ mod tests {
                 e.host = Some("shop.example.com".into());
                 e.count = 2;
             }),
-            event(ago(2), AttackKind::SshPreauth, "192.0.2.1"),
+            // Closed before any password: the username, when the log names one.
+            with(event(ago(2), AttackKind::SshPreauth, "192.0.2.1"), |e| {
+                e.username = Some("root".into());
+            }),
             // Older than the day: in the week only.
             event(
                 now - TimeDelta::days(2),
@@ -902,7 +907,7 @@ mod tests {
                 .iter()
                 .map(|t| (t.value.as_str(), t.count))
                 .collect::<Vec<_>>(),
-            [("admin", 8), ("root", 2)]
+            [("admin", 8), ("root", 3)]
         );
         assert_eq!(report.top_paths[0].value, "/.env");
         let countries: Vec<(&str, u64)> = report
