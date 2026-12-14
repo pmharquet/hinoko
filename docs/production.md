@@ -271,24 +271,28 @@ In VPN-only mode, keep the hub out of its own proxy: the proxy's connections do 
 
 ## Alerts
 
-Every 30 seconds, the hub checks the rules below. An alert opens when a condition starts and resolves when it ends, with one open alert per condition and subject. Open alerts show at the top of the overview and in the bell, the most severe first. Each opening and resolution is recorded in the activity journal.
+Open alerts show at the top of the overview and in the bell, the most severe first. The hub checks the rules below every 30 seconds. An alert opens when its condition starts and resolves when it ends. A condition has at most one open alert per subject. Each opening and resolution goes to the activity journal.
 
 | Alert | Severity | Opens when | Resolves when |
 | --- | --- | --- | --- |
-| Server offline | critical | the server has been offline for more than the threshold (5 minutes by default) | the server is back |
-| Disk almost full | warning | the server's disk is fuller than the threshold (90 % by default), by its last known metrics | the disk is no fuller than the threshold |
+| Server offline | critical | the server has been offline for longer than the threshold | the server is back |
+| Disk almost full | warning | the server's last known disk use is above the threshold | the disk use is at or below the threshold |
 | Domain down | critical | the domain's checks find it down | the domain answers again |
 | Certificate expiring | warning | the domain's certificate, or the origin certificate behind a CDN, expires within 14 days | the certificate is renewed |
 | Deployment failed | warning | the project's last deployment failed | a deployment succeeds |
-| Backup overdue | warning | automatic backups are on and none succeeded for twice their interval (2 days for daily ones) | a backup succeeds, or automatic backups are turned off |
+| Backup overdue | warning | automatic backups are on and none succeeded for twice their interval, 2 days for daily ones | a backup succeeds, or automatic backups are turned off |
 
-The thresholds are set under **Settings › Alerts**. The time offline counts from the hub's start at the earliest, so restarting the hub does not open alerts for servers that have not reconnected yet. An alert whose server, project or domain is removed resolves on the next check. Resolved alerts are kept as long as the activity journal.
+Set the thresholds under **Settings › Alerts**. By default, a server alerts after 5 minutes offline and above 90 % disk use.
+
+The time offline counts from the hub's start at the earliest. Restarting the hub opens no alert for servers that have not reconnected yet. Removing a server, project or domain resolves its alerts at the next check. Resolved alerts are kept as long as the activity journal.
 
 ### Notification channels
 
-**Settings › Notification channels** sends alerts out of hinoko, when they open and when they resolve. Each channel gets the alerts of the severities it asked for: all, warning and critical, or critical only. **Test** sends a test message at once and shows the answer when it fails. What each type needs:
+Add a channel under **Settings › Notification channels**. It gets a message when an alert opens and when it resolves. Each channel picks the alerts it gets: all, warning and critical, or critical only. **Test** sends a test message at once and shows the answer when it fails.
 
-- **Webhook**: any `http://` or `https://` URL. It receives a `POST` with a JSON body:
+What each type needs:
+
+- **Webhook**: an `http://` or `https://` URL. It receives a `POST` with this JSON body:
 
   ```json
   {
@@ -306,12 +310,14 @@ The thresholds are set under **Settings › Alerts**. The time offline counts fr
   }
   ```
 
-  `event` is `alert_opened`, `alert_resolved`, or `test` (then `alert` is `null`). `url` is the hub's `HINOKO_PUBLIC_URL`, when set.
-- **ntfy**: the topic's URL, e.g. `https://ntfy.sh/my-servers` or the address of your own server. The access token is only needed for a protected topic. Opened alerts are sent with the highest priority when critical, a high one for warnings.
-- **Discord**: a channel's webhook URL (**Edit channel › Integrations › Webhooks**). Messages never mention anyone.
-- **Telegram**: the token of a bot created with `@BotFather`, and the ID of the chat it writes to: a number (negative for a group) or `@name` for a public channel. Add the bot to the group or channel first.
+  `event` is `alert_opened`, `alert_resolved` or `test`. A test has `alert` set to `null`. `url` is the hub's `HINOKO_PUBLIC_URL`, when set.
+- **ntfy**: the topic's URL, e.g. `https://ntfy.sh/my-servers`, or a topic on your own server. A protected topic also needs an access token. A critical alert opens with the highest priority, a warning with a high one.
+- **Discord**: a channel's webhook URL, from **Edit channel › Integrations › Webhooks**. Messages never mention anyone.
+- **Telegram**: the token of a bot created with `@BotFather`, and the ID of the chat it writes to. The ID is a number, negative for a group, or `@name` for a public channel. Add the bot to the group or channel first.
 
-Messages are in English. A delivery that fails is tried again 30 seconds later, then after 2, 10 and 30 minutes, 5 attempts in all; an answer refusing it (a `4xx` status other than `408` and `429`) stops at once. A channel's URL and token can't be read back once saved: to change them, remove the channel and add it again. They are stored unencrypted in the hub's database: protect its backups.
+Messages are in English. A failed delivery is tried again after 30 seconds, then after 2, 10 and 30 minutes, 5 attempts in all. A `4xx` answer other than `408` and `429` refuses the message and ends the attempts.
+
+A channel's URL and token can't be read back once saved. To change them, remove the channel and add it again. They are stored unencrypted in the hub's database. Protect its backups.
 
 ## Terminal
 
