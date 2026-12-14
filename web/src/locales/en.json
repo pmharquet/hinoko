@@ -709,6 +709,7 @@
     "logUnavailable": "The output can’t be read.",
     "waiting": "Waiting for output…",
     "emptyLog": "No output.",
+    "truncated": "Output cut at {{size}}: the rest wasn’t kept.",
     "confirmTitle": "Deploy {{name}}?",
     "confirmBody": "These commands will run as root on <b>{{server}}</b>, in <code>{{path}}</code>:",
     "status": {

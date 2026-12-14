@@ -709,6 +709,7 @@
     "logUnavailable": "Die Ausgabe kann nicht gelesen werden.",
     "waiting": "Warte auf Ausgabe…",
     "emptyLog": "Keine Ausgabe.",
+    "truncated": "Ausgabe nach {{size}} abgeschnitten: Der Rest wurde nicht behalten.",
     "confirmTitle": "{{name}} bereitstellen?",
     "confirmBody": "Diese Befehle laufen als root auf <b>{{server}}</b> in <code>{{path}}</code>:",
     "status": {

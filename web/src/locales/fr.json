@@ -709,6 +709,7 @@
     "logUnavailable": "Impossible de lire la sortie.",
     "waiting": "En attente de la sortie…",
     "emptyLog": "Aucune sortie.",
+    "truncated": "Sortie coupée à {{size}}\u00a0: la suite n’a pas été gardée.",
     "confirmTitle": "Déployer {{name}}\u00a0?",
     "confirmBody": "Ces commandes vont s’exécuter en root sur <b>{{server}}</b>, dans <code>{{path}}</code>\u00a0:",
     "status": {
