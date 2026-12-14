@@ -20,6 +20,11 @@ const REFRESH = 10_000
  */
 const refreshUnlessLive = (query: Query<ContainerList>) => (query.state.status === 'success' && query.state.data?.live ? false : REFRESH)
 
+/** Least time between two refetches of a server's lists on `containers_changed`, where containers come and go all the time. */
+const CHANGED_EVERY = 1_000
+/** The servers whose lists were asked again less than `CHANGED_EVERY` ago: whether they changed since. */
+const recent = new Map<string, boolean>()
+
 const serverContainers = (serverId: string) => request<ContainerList>(`/api/servers/${serverId}/containers`)
 
 /** The server's containers, stopped ones included; `docker` is false when the server has none. */
@@ -65,8 +70,21 @@ export function useProjectContainerCounts(projects: ProjectSummary[] | undefined
   })
 }
 
-/** The server's containers changed: every list showing them, its projects' too, is asked again. */
+/**
+ * The server's containers changed: every list showing them, its projects' too, is asked again, at most once per
+ * `CHANGED_EVERY`. A change told meanwhile is asked for at its end.
+ */
 export function containersChanged(queryClient: QueryClient, serverId: string) {
+  if (recent.has(serverId)) {
+    recent.set(serverId, true)
+    return
+  }
+  recent.set(serverId, false)
+  window.setTimeout(() => {
+    const changed = recent.get(serverId)
+    recent.delete(serverId)
+    if (changed) containersChanged(queryClient, serverId)
+  }, CHANGED_EVERY)
   const projects = queryClient.getQueryData<ProjectSummary[]>(projectsKey)
   void queryClient.invalidateQueries({
     predicate: ({ queryKey: [kind, scope, id] }) =>
