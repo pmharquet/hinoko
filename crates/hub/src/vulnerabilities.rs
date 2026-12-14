@@ -219,7 +219,6 @@ async fn start_scan(state: &AppState, server_id: Uuid) -> Result<(), ApiError> {
         .into_iter()
         .map(|(id, path)| ScanProject { id, path })
         .collect();
-    state.scanners.requested(server_id, Utc::now());
     let request = AgentRequest::ScanVulnerabilities { projects };
     match link.request(request, START_TIMEOUT).await {
         Ok(AgentReply::Error {
@@ -231,6 +230,9 @@ async fn start_scan(state: &AppState, server_id: Uuid) -> Result<(), ApiError> {
         }
         result => match projects::answer(result)? {
             AgentReply::ScanStarted => {
+                // Only a scan that started counts: a refused one leaves the
+                // next one due, as soon as the scanner runs.
+                state.scanners.requested(server_id, Utc::now());
                 let status = ScannerStatus {
                     available: true,
                     scanning: true,
@@ -1241,6 +1243,34 @@ mod tests {
             },
         );
         let shop = project(&db, id).await;
+
+        // Its agent finds no scanner: a scan stays due.
+        let refusing = {
+            let link = link.clone();
+            tokio::spawn(async move {
+                let Some(hinoko_protocol::HubMessage::Request { id, .. }) = sent.recv().await
+                else {
+                    panic!("no request");
+                };
+                link.resolve(
+                    id,
+                    AgentReply::Error {
+                        code: AgentError::NotFound,
+                        message: "no scanner".into(),
+                    },
+                );
+                sent
+            })
+        };
+        let res = app.clone().oneshot(post(id)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::CONFLICT);
+        let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert!(String::from_utf8_lossy(&bytes).contains("scanner_missing"));
+        sent = refusing.await.unwrap();
+        assert_eq!(state.scanners.requested_at(id), None);
+
         let answering = {
             let link = link.clone();
             tokio::spawn(async move {
@@ -1272,5 +1302,6 @@ mod tests {
                 scanning: true
             })
         );
+        assert!(state.scanners.requested_at(id).is_some());
     }
 }
