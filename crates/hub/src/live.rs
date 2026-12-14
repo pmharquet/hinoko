@@ -92,7 +92,9 @@ pub async fn connect(
 
 /// Streams events until the client leaves or its session ends (sign-out,
 /// revocation, password change, expiry), so a revoked session loses its
-/// live connection within seconds.
+/// live connection within seconds. A client that falls behind is cut off
+/// too: it lost events, and reconnecting makes it ask again for what they
+/// told.
 async fn handle(mut socket: WebSocket, state: AppState, user: CurrentUser, ping_every: Duration) {
     let mut events = state.live.subscribe();
     let mut check = tokio::time::interval(SESSION_CHECK);
@@ -127,7 +129,11 @@ async fn handle(mut socket: WebSocket, state: AppState, user: CurrentUser, ping_
                         break;
                     }
                 }
-                Err(RecvError::Lagged(_)) => continue,
+                // The channel dropped events this client had not sent yet.
+                Err(RecvError::Lagged(missed)) => {
+                    tracing::debug!(missed, "live client fell behind, closing its stream");
+                    break;
+                }
                 Err(RecvError::Closed) => break,
             },
             incoming = socket.recv() => match incoming {
@@ -395,6 +401,33 @@ mod tests {
             let frame = next_frame(&mut client).await;
             assert!(matches!(frame, Some(Ws::Ping(_))), "{frame:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn closes_the_stream_of_a_client_that_fell_behind() {
+        let state = state();
+        let addr = serve(state.clone(), PING).await;
+        let mut client = client(addr, None).await;
+        while state.live.receiver_count() == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        // More events than the channel holds, published before the
+        // connection's task can run (the test runtime has one thread): it
+        // misses some.
+        for _ in 0..300 {
+            state.publish(LiveEvent::ServerOffline {
+                server_id: Uuid::new_v4(),
+            });
+        }
+        // Rather than go on as if nothing was lost, the hub closes the
+        // stream: the web reconnects and asks again for what it shows.
+        let mut sent = 0;
+        while let Some(frame) = next_frame(&mut client).await {
+            if let Ws::Text(_) = frame {
+                sent += 1;
+            }
+        }
+        assert!(sent < 300, "{sent} events sent");
     }
 
     /// Needs Postgres: see `me.rs`.
