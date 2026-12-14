@@ -68,14 +68,14 @@ function HardeningSection() {
       title: t('security.hardening.cookie.title'),
       state: hardening && (hardening.secure_cookie ? { label: t('security.hardening.on'), tone: 'ok' } : { label: t('security.hardening.off'), tone: 'surveiller' }),
       body: t('security.hardening.cookie.body'),
-      docs: 'production',
+      docs: 'publicUrl',
     },
     {
       key: 'proxy',
       title: t('security.hardening.proxy.title'),
       state: hardening && { label: hardening.trust_proxy ? t('security.hardening.on') : t('security.hardening.off'), tone: 'veille' },
       body: t('security.hardening.proxy.body'),
-      docs: 'production',
+      docs: 'httpsProxy',
     },
   ]
 

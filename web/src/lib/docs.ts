@@ -4,7 +4,10 @@ const REPOSITORY = 'https://github.com/pmharquet/hinoko'
 /** A page of the docs, `docs/<page>.md`. */
 export type DocsPage = 'configuration' | 'development' | 'oidc' | 'production' | 'vpn'
 
-/** The parts of the docs the UI links to: a page, and the heading of a section of it. */
+/**
+ * The parts of the docs the UI links to: a page, and the heading of a section of it.
+ * Each heading is a stable anchor. Rename a heading and its entry together: `npm test` fails when one is missing.
+ */
 export const DOCS = {
   /** Administrators and members, and what a member can reach. */
   accounts: { page: 'production', heading: 'Accounts' },
@@ -16,6 +19,8 @@ export const DOCS = {
   bans: { page: 'production', heading: 'Banned addresses' },
   /** What the hub checks behind a CDN, and the firewall rule the origin check needs. */
   behindCdn: { page: 'production', heading: 'Behind a CDN' },
+  /** The reverse proxy in front of the hub, and the client address it passes on (`HINOKO_TRUST_PROXY`). */
+  httpsProxy: { page: 'production', heading: 'HTTPS with a reverse proxy' },
   /** Who may reach a domain and how large a request may be: behind a CDN, and the hub's checks. */
   domainLimits: { page: 'production', heading: 'Access limits' },
   /** What a domain that redirects answers: its destination, the path kept, the sign-in and the checks. */
@@ -24,7 +29,8 @@ export const DOCS = {
   gateTokens: { page: 'production', heading: 'Access tokens' },
   /** What each kind of notification channel needs, and what a webhook receives. */
   notificationChannels: { page: 'production', heading: 'Notification channels' },
-  production: { page: 'production' },
+  /** `HINOKO_PUBLIC_URL`: the hosts the hub answers, and the session cookie an `https` URL makes `Secure`. */
+  publicUrl: { page: 'configuration', heading: 'Public URL' },
   /** How to fix each check of a server's security checklist. */
   firewallCheck: { page: 'production', heading: 'Firewall check' },
   sshSignIn: { page: 'production', heading: 'SSH sign-in' },

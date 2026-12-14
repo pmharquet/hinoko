@@ -8,6 +8,7 @@ const BLOB = 'https://github.com/pmharquet/hinoko/blob'
 test('links to the docs at the release tag of the hub', () => {
   assert.equal(docsUrl('behindCdn', '0.3.0'), `${BLOB}/v0.3.0/docs/production.md#behind-a-cdn`)
   assert.equal(docsUrl('vpn', '1.12.4'), `${BLOB}/v1.12.4/docs/vpn.md`)
+  assert.equal(docsUrl('publicUrl', '0.4.0'), `${BLOB}/v0.4.0/docs/configuration.md#public-url`)
 })
 
 test('links to main, the latest release, for a version that is not a release', () => {
