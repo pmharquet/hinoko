@@ -218,6 +218,7 @@
       "app_secret_rotated": "App secret replaced",
       "app_signed_in": "Signed in to an app",
       "app_access_revoked": "App access revoked",
+      "app_token_reused": "App token reused",
       "gate_enabled": "Sign-in protection on",
       "gate_disabled": "Sign-in protection off",
       "gate_open_paths_changed": "Open paths changed",
@@ -889,6 +890,8 @@
     "newCodes": "New recovery codes",
     "requiredNote": "Your workspace requires two-factor authentication: it can’t be turned off.",
     "setup": {
+      "passwordHint": "Confirm your password to set up two-factor authentication.",
+      "continue": "Continue",
       "scan": "Scan this QR code with an authenticator app (Aegis, 2FAS, Google Authenticator…).",
       "qrAlt": "QR code to scan with your authenticator app",
       "secretHint": "Can’t scan it? Enter this secret in the app instead.",

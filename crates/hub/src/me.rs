@@ -98,6 +98,15 @@ async fn update_profile(
         }
     }
 
+    // A new name needs the password: a stolen session must not take it.
+    let username = username.filter(|name| *name != user.username);
+    if username.is_some() {
+        let Some(password) = update.password else {
+            return Err(ApiError::new(StatusCode::FORBIDDEN, "password required"));
+        };
+        auth::confirm_password(&state, &user, password).await?;
+    }
+
     let mut tx = state.db.begin().await?;
     if let Some(username) = username {
         sqlx::query("UPDATE users SET username = $1 WHERE id = $2")
@@ -384,12 +393,45 @@ mod tests {
         assert_eq!(profile["preferences"]["locale"], Value::Null);
         assert_eq!(profile["last_account"], false);
 
+        // A new name needs the password; the same name, or none, does not.
+        let (status, body) = call(
+            &hub,
+            "PATCH",
+            "/api/me",
+            &token,
+            Some(json!({ "username": "alicia" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(body["error"], "password required");
+        let (status, body) = call(
+            &hub,
+            "PATCH",
+            "/api/me",
+            &token,
+            Some(json!({ "username": "alicia", "password": "wrong horse" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(body["error"], "wrong password");
+        let (status, profile) = call(
+            &hub,
+            "PATCH",
+            "/api/me",
+            &token,
+            Some(json!({ "username": " alice ", "locale": "fr" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(profile["username"], "alice");
+        assert_eq!(profile["preferences"]["locale"], "fr");
+
         let (status, _) = call(
             &hub,
             "PATCH",
             "/api/me",
             &token,
-            Some(json!({ "username": "bob" })),
+            Some(json!({ "username": "bob", "password": PASSWORD })),
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT);
@@ -417,7 +459,7 @@ mod tests {
             "PATCH",
             "/api/me",
             &token,
-            Some(json!({ "username": " alicia ", "locale": "ja" })),
+            Some(json!({ "username": " alicia ", "locale": "ja", "password": PASSWORD })),
         )
         .await;
         assert_eq!(status, StatusCode::OK);

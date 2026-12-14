@@ -218,6 +218,7 @@
       "app_secret_rotated": "Secreto de aplicación sustituido",
       "app_signed_in": "Inicio de sesión en una aplicación",
       "app_access_revoked": "Acceso de aplicación revocado",
+      "app_token_reused": "Token de aplicación reutilizado",
       "gate_enabled": "Protección con inicio de sesión activada",
       "gate_disabled": "Protección con inicio de sesión quitada",
       "gate_open_paths_changed": "Rutas abiertas modificadas",
@@ -889,6 +890,8 @@
     "newCodes": "Nuevos códigos de recuperación",
     "requiredNote": "Tu espacio de trabajo exige la autenticación en dos pasos: no se puede desactivar.",
     "setup": {
+      "passwordHint": "Confirma tu contraseña para configurar la autenticación en dos pasos.",
+      "continue": "Continuar",
       "scan": "Escanea este código QR con una app de autenticación (Aegis, 2FAS, Google Authenticator…).",
       "qrAlt": "Código QR para escanear con tu app de autenticación",
       "secretHint": "¿No puedes escanearlo? Introduce esta clave secreta en la app.",

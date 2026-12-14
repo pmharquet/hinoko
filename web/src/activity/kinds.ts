@@ -47,6 +47,9 @@ const change = (entry: ActivityEntry) => {
   return from && to ? `${from} → ${to}` : to
 }
 
+/** The app, and the account whose access to it ended. */
+const appAccount = (entry: ActivityEntry) => (entry.details.username ? `${entry.details.app} · ${entry.details.username}` : entry.details.app)
+
 /**
  * Everything the web needs to show an activity kind, in one place. The kind's
  * title is `activity.kinds.<kind>` in the message files. A new `ActivityKind`
@@ -143,7 +146,8 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
   app_disabled: { icon: AppWindow, tone: 'veille', detail: (e) => e.details.app },
   app_secret_rotated: { icon: KeyRound, tone: 'attention', detail: (e) => e.details.app },
   app_signed_in: { icon: LogIn, tone: 'ok', detail: (e) => e.details.app },
-  app_access_revoked: { icon: LogOut, tone: 'attention', detail: (e) => (e.details.username ? `${e.details.app} · ${e.details.username}` : e.details.app) },
+  app_access_revoked: { icon: LogOut, tone: 'attention', detail: appAccount },
+  app_token_reused: { icon: ShieldAlert, tone: 'panne', detail: appAccount },
   gate_enabled: { icon: Lock, tone: 'ok', detail: openPaths },
   gate_disabled: { icon: LockOpen, tone: 'veille' },
   gate_open_paths_changed: { icon: Lock, tone: 'veille', detail: (e, t) => openPaths(e, t) ?? t('activity.detail.noOpenPath') },

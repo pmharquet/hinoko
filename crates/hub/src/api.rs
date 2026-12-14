@@ -19,7 +19,11 @@ use crate::{
 };
 
 /// Everything but `/auth/*`, `/gate/authorize` and `/agent` requires a session.
+/// Every request but `GET` and `HEAD` must come from a page of the hub, or
+/// from no web page at all (see [`auth::cross_origin_write`]).
 pub fn router(state: AppState) -> Router<AppState> {
+    let same_origin_writes =
+        middleware::from_fn_with_state(state.clone(), auth::refuse_cross_origin_writes);
     let protected = Router::new()
         .route("/servers/{id}/metrics", get(get_metrics))
         .route(
@@ -56,6 +60,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(gate::public_router())
         .merge(twofactor::auth_router())
         .route("/agent", get(agents::connect))
+        .route_layer(same_origin_writes)
 }
 
 /// An error answer: `{ "error": <message or code>, "detail"?: <text> }`.
@@ -178,12 +183,53 @@ mod tests {
     }
 
     async fn status_of(method: &str, uri: &str) -> StatusCode {
-        let req = Request::builder()
-            .method(method)
-            .uri(uri)
-            .body(Body::empty())
-            .unwrap();
+        status_with(method, uri, &[]).await
+    }
+
+    async fn status_with(method: &str, uri: &str, headers: &[(&str, &str)]) -> StatusCode {
+        let mut req = Request::builder().method(method).uri(uri);
+        for (name, value) in headers {
+            req = req.header(*name, *value);
+        }
+        let req = req.body(Body::empty()).unwrap();
         app().oneshot(req).await.unwrap().status()
+    }
+
+    #[tokio::test]
+    async fn cross_origin_writes_are_refused() {
+        let host = ("host", "hinoko.example.com");
+        for (method, uri) in [
+            ("POST", "/api/auth/setup"),
+            ("POST", "/api/auth/login"),
+            ("POST", "/api/auth/logout"),
+            ("POST", "/api/auth/2fa/verify"),
+            ("PATCH", "/api/me"),
+            ("POST", "/api/me/password"),
+            ("POST", "/api/me/2fa/setup"),
+            ("DELETE", "/api/me/sessions"),
+            ("POST", "/api/projects"),
+        ] {
+            for origin in ["https://evil.test", "https://app.example.com", "null"] {
+                let status = status_with(method, uri, &[("origin", origin), host]).await;
+                assert_eq!(
+                    status,
+                    StatusCode::FORBIDDEN,
+                    "{method} {uri} from {origin}"
+                );
+            }
+            let status = status_with(method, uri, &[("sec-fetch-site", "same-site"), host]).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri} same-site");
+            // From a page of the hub, or no page: on to the route.
+            let ours = [("origin", "https://hinoko.example.com"), host];
+            assert_ne!(status_with(method, uri, &ours).await, StatusCode::FORBIDDEN);
+            assert_ne!(
+                status_with(method, uri, &[host]).await,
+                StatusCode::FORBIDDEN
+            );
+        }
+        // Reading stays possible: the session middleware answers.
+        let status = status_with("GET", "/api/me", &[("origin", "https://evil.test"), host]).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
     }
 
     #[tokio::test]
