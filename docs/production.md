@@ -362,7 +362,7 @@ docker run -d --name hinoko-agent ... ghcr.io/pmharquet/hinoko-agent:vX.Y.Z   # 
 
 The hub's own update (the **hinoko** project's deployment, or the commands above) does the same for the hub, the database and the agent of its machine.
 
-Agents of 0.3.0 and older ran git as root. Newer ones run it as the repository's owner, who can't change the files root wrote. After updating from such a version, repair each git project once, as shown under "Permission denied" in [Troubleshooting](#troubleshooting).
+Agents of 0.3.0 and older ran git as root. Newer ones run it as the repository's owner, who can't change the files root wrote. After updating from such a version, repair each git project once, as shown under "Permission denied" in [Troubleshooting](#troubleshooting). SSH keys mounted into the agent's container now serve only repositories of root's on a server without git. With git on the server, a fetch uses the keys of the repository's owner there, in their `~/.ssh`.
 
 ## Verify the images
 
