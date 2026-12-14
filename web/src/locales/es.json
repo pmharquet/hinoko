@@ -120,6 +120,8 @@
     "setupTitle": "Crear la cuenta de administrador",
     "signInTitle": "Iniciar sesión",
     "setupHint": "Primer uso: elige tus credenciales.",
+    "setupToken": "Token de instalación",
+    "setupTokenHint": "Aparece en los logs del hub al arrancar: <code>docker compose logs hub</code>",
     "username": "Nombre de usuario",
     "password": "Contraseña",
     "confirm": "Confirmar la contraseña",
@@ -127,6 +129,7 @@
     "minLength_other": "Mínimo {{count}} caracteres.",
     "mismatch": "Las contraseñas no coinciden.",
     "setupFailed": "No se pudo crear la cuenta ({{message}}).",
+    "wrongSetupToken": "Token de instalación incorrecto. Copia el de los logs más recientes del hub. Cada reinicio genera uno nuevo.",
     "signInFailed": "Usuario o contraseña incorrectos ({{message}}).",
     "tooManyAttempts": "Demasiados intentos fallidos. Vuelve a intentarlo en unos minutos.",
     "create": "Crear la cuenta",
@@ -708,6 +711,7 @@
     "logUnavailable": "No se puede leer la salida.",
     "waiting": "Esperando la salida…",
     "emptyLog": "Sin salida.",
+    "truncated": "Salida cortada en {{size}}: el resto no se conservó.",
     "confirmTitle": "¿Desplegar {{name}}?",
     "confirmBody": "Estos comandos se ejecutarán como root en <b>{{server}}</b>, en <code>{{path}}</code>:",
     "status": {
@@ -769,7 +773,7 @@
       },
       "cookie": {
         "title": "Cookie de sesión segura",
-        "body": "La cookie de sesión solo se envía por HTTPS (HINOKO_SECURE_COOKIE). Actívala en cuanto el hub se sirva por HTTPS."
+        "body": "La cookie de sesión solo se envía por HTTPS. Una HINOKO_PUBLIC_URL en https la activa."
       },
       "proxy": {
         "title": "Proxy inverso de confianza",

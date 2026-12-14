@@ -120,6 +120,8 @@
     "setupTitle": "Admin-Konto erstellen",
     "signInTitle": "Anmelden",
     "setupHint": "Erster Start: Wähle deine Zugangsdaten.",
+    "setupToken": "Setup-Token",
+    "setupTokenHint": "Steht beim Start in den Logs des Hubs: <code>docker compose logs hub</code>",
     "username": "Benutzername",
     "password": "Passwort",
     "confirm": "Passwort bestätigen",
@@ -127,6 +129,7 @@
     "minLength_other": "Mindestens {{count}} Zeichen.",
     "mismatch": "Die Passwörter stimmen nicht überein.",
     "setupFailed": "Konto konnte nicht erstellt werden ({{message}}).",
+    "wrongSetupToken": "Falsches Setup-Token. Kopiere das aus den neuesten Logs des Hubs. Jeder Neustart erzeugt ein neues.",
     "signInFailed": "Benutzername oder Passwort falsch ({{message}}).",
     "tooManyAttempts": "Zu viele fehlgeschlagene Versuche. Versuche es in ein paar Minuten erneut.",
     "create": "Konto erstellen",
@@ -708,6 +711,7 @@
     "logUnavailable": "Die Ausgabe kann nicht gelesen werden.",
     "waiting": "Warte auf Ausgabe…",
     "emptyLog": "Keine Ausgabe.",
+    "truncated": "Ausgabe nach {{size}} abgeschnitten: Der Rest wurde nicht behalten.",
     "confirmTitle": "{{name}} bereitstellen?",
     "confirmBody": "Diese Befehle laufen als root auf <b>{{server}}</b> in <code>{{path}}</code>:",
     "status": {
@@ -769,7 +773,7 @@
       },
       "cookie": {
         "title": "Sicheres Sitzungs-Cookie",
-        "body": "Das Sitzungs-Cookie wird nur über HTTPS gesendet (HINOKO_SECURE_COOKIE). Aktivieren, sobald der Hub per HTTPS ausgeliefert wird."
+        "body": "Das Sitzungs-Cookie wird nur über HTTPS gesendet. Eine HINOKO_PUBLIC_URL mit https schaltet es ein."
       },
       "proxy": {
         "title": "Vertrauenswürdiger Reverse-Proxy",

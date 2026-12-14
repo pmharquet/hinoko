@@ -33,10 +33,10 @@ Edit `.env`:
 | Setting | Value in production |
 | --- | --- |
 | `POSTGRES_PASSWORD` | a long random password, e.g. the output of `openssl rand -hex 24`; set it before the first start, the database is created with it |
-| `HINOKO_SECURE_COOKIE` | `true` behind HTTPS, so the session cookie is only sent over TLS |
-| `HINOKO_PORT` | `127.0.0.1:8080`: only the reverse proxy on this machine reaches the hub |
+| `HINOKO_SECURE_COOKIE` | leave it empty. The session cookie is then only sent over TLS once `HINOKO_PUBLIC_URL` is `https` |
+| `HINOKO_PORT` | `127.0.0.1:8080`, the default. Only the reverse proxy on this machine reaches the hub |
 | `HINOKO_TRUST_PROXY` | `true` behind the reverse proxy, so failed sign-ins are limited per visitor rather than all counted as the proxy's; leave `false` for VPN only |
-| `HINOKO_PUBLIC_URL` | `https://hinoko.example.com`, the hub's public address: where visitors of [protected domains](#protected-domains) sign in, and the issuer for the apps that [sign in with hinoko](oidc.md); leave it empty if you use neither |
+| `HINOKO_PUBLIC_URL` | `https://hinoko.example.com`, the hub's public address. The hub closes requests for any other host without an answer, except loopback, Compose service names such as `hub` and, in VPN mode, its tunnel address. The session cookie becomes `Secure`. Visitors of [protected domains](#protected-domains) sign in there, and the apps that [sign in with hinoko](oidc.md) use it as issuer |
 | `HINOKO_SERVER_NAME` | informational name of this machine's agent |
 
 Start the database and the hub, issue the token of this machine's agent, then start everything:
@@ -59,9 +59,15 @@ hinoko.example.com {
 }
 ```
 
-Caddy sends the visitor's address in `X-Forwarded-For`, which the hub reads with `HINOKO_TRUST_PROXY=true`: after 10 failed sign-ins in 15 minutes, an address gets `429 Too Many Requests` until the window ends.
+Caddy sends the visitor's address in `X-Forwarded-For`, which the hub reads with `HINOKO_TRUST_PROXY=true`: after 10 failed sign-ins in 15 minutes, an address gets `429 Too Many Requests` until the window ends. Caddy also keeps the `Host` the visitor asked for. Another proxy must do the same, for example `proxy_set_header Host $host` with nginx, or send it as `X-Forwarded-Host`. Otherwise the hub closes the requests.
 
-Then `systemctl reload caddy` and open `https://hinoko.example.com`. On the first visit the UI asks you to create the admin account; this is only possible while no account exists, so do it right away.
+Then `systemctl reload caddy`. Read the setup token in the hub's logs, open `https://hinoko.example.com` and create the admin account with it:
+
+```sh
+docker compose logs hub | grep setup_token
+```
+
+The token works once, and only while no account exists. Each restart of the hub makes a new one.
 
 The hub adds security headers to every response: a `Content-Security-Policy` that only allows its own scripts and keeps it out of frames (`frame-ancestors 'none'`, with `X-Frame-Options: DENY`), `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. A page of an app on a sibling subdomain cannot embed the hub. `Strict-Transport-Security` (one year, no subdomains) is sent when `HINOKO_PUBLIC_URL` starts with `https://`, so a hub reached over plain HTTP never pins a browser to HTTPS.
 
@@ -77,7 +83,7 @@ Only open what the chosen setup needs (with `ufw` for instance):
 | `80/tcp`, `443/tcp` | public HTTPS, on the hub's machine and on every server running the [reverse proxy](#reverse-proxy) (`80` is used by Caddy to get the certificates) |
 | `51820/udp` | VPN mode (or `HINOKO_VPN_LISTEN_PORT`) |
 
-Never open `8080`: with `HINOKO_PORT=127.0.0.1:8080` it only listens on the machine itself. Note that Docker publishes ports through its own iptables rules, which `ufw` does not filter: binding the port to `127.0.0.1` is what keeps it private.
+Never open `8080`: with `HINOKO_PORT=127.0.0.1:8080`, the default, it only listens on the machine itself. Note that Docker publishes ports through its own iptables rules, which `ufw` does not filter: binding the port to `127.0.0.1` is what keeps it private. An `.env` copied from hinoko 0.3.0 or older holds `HINOKO_PORT=8080`, which publishes the port on every interface. Change it to `127.0.0.1:8080`.
 
 ## Add a server
 
@@ -134,7 +140,7 @@ Each project has an ordered list of **commands**, edited in the **Deployment** s
 
 - they run one after the other, in the project folder, **as root on the server**: the agent `chroot`s into the server's root it has mounted, so `docker compose` and the rest are the server's own, with its paths. They run in a login shell, with root's usual environment (its profile, e.g. `~/.cargo/bin` added by rustup). Every hinoko account can edit and run them.
 - the first command that fails (non-zero exit code, or 30 minutes without finishing) stops the deployment;
-- the output appears live and is kept, with who started it, for the last 20 deployments of the project. One deployment runs at a time per project.
+- the output appears live and is kept, with who started it, for the last 20 deployments of the project. Only its first 512 KB are kept: past that the log says it was cut, the commands go on and their output is dropped. One deployment runs at a time per project.
 
 The built-in **hinoko** project deploys with `docker compose pull`, then `docker compose up -d` run from a temporary container, `hinoko-self-update`, which outlives the hub and agent it recreates. The pull and its errors (a missing tag, a package that is not public) show in the deployment's log, and a failed pull stops the deployment before anything restarts; the deployment is marked successful once the temporary container has started, and `docker logs -f hinoko-self-update` on the server follows the restart. The pull also refreshes `postgres:18-alpine` to the latest 18.x, which recreates the database container when a minor version came out. With an install [built from source](#build-from-source), the same commands rebuild the images.
 
@@ -236,7 +242,7 @@ A project's domains can ask for a hinoko sign-in before anything reaches the app
 
 - A visitor without a session for that domain is sent to the hub, which sends them on to its sign-in page when they are not signed in there either, then back to the page they asked for. Only pages (`GET`, `HEAD`) are sent there; anything else gets `401`.
 - Coming back, the browser goes through `https://<domain>/.hinoko/callback` with a single-use code valid one minute; the proxy answers that path itself (the app never sees it) and sets a cookie for that domain alone (`__Host-hinoko-gate`: `Secure`, `HttpOnly`, `SameSite=Lax`, no `Domain`). The hub's own session cookie is left as it is, and only declared domains of protected projects are ever redirected to.
-- The app gets the request with the user's name in `X-Hinoko-User` (percent-encoded UTF-8 when it holds anything but printable ASCII); the proxy drops any `X-Hinoko-User` a visitor sends, on every domain, and the gate's cookie before the app.
+- The app gets the request with the user's name in `X-Hinoko-User` (percent-encoded UTF-8 when it holds anything but printable ASCII); the proxy drops any `X-Hinoko-User` a visitor sends, and its underscore spellings (`X_Hinoko_User`, which many app servers read as the same header), on every domain, and the gate's cookie before the app.
 - **Open paths** are reached without signing in, with everything below them (`/health` opens `/health` and `/health/…`, not `/healthz`): health checks, webhooks.
 - A domain session ends with the hub session that opened it: signing out, revoking that session from the **Sign-in** page, or its expiry ends it within seconds. Removing the protection ends them all.
 - Each sign-in to a domain is recorded in the sign-in journal with its domain; turning the protection on or off and changing its open paths appear in the activity journal.
@@ -258,7 +264,7 @@ A domain can set headers on its app's responses (`X-Frame-Options`, `Content-Sec
 On the hub's machine, the built-in proxy can serve hinoko itself, in place of the Caddy installed by hand in [HTTPS with a reverse proxy](#https-with-a-reverse-proxy). That Caddy holds ports 80 and 443, so the switch is done through an SSH tunnel:
 
 1. On the **hinoko** project's page, add the domain `hinoko.example.com` with port `8080`.
-2. In `.env`, keep `HINOKO_PORT=127.0.0.1:8080` and set `HINOKO_SECURE_COOKIE=true` and `HINOKO_TRUST_PROXY=true` (the proxy is then the only way in, and it sends the visitor's address in `X-Forwarded-For`), then `docker compose up -d`.
+2. In `.env`, keep `HINOKO_PORT=127.0.0.1:8080` and set `HINOKO_PUBLIC_URL=https://hinoko.example.com` and `HINOKO_TRUST_PROXY=true`, then `docker compose up -d`. The proxy is then the only way in, and it sends the visitor's address in `X-Forwarded-For`. The session cookie becomes `Secure`.
 3. Open a tunnel from your machine, `ssh -L 8080:127.0.0.1:8080 root@hinoko.example.com`, and sign in at `http://localhost:8080`.
 4. On the machine, stop the old Caddy: `systemctl disable --now caddy`.
 5. In the tunnelled UI, on the hub machine's server page, enable the reverse proxy. `https://hinoko.example.com` answers again within seconds; close the tunnel.
@@ -393,5 +399,7 @@ To move to a new machine: install as above with the same `POSTGRES_PASSWORD`, st
 - **The reverse proxy does not start**: the panel on the server's page says why. "Ports already in use" names what listens on 80 or 443 (`ss -ltnp 'sport = :80 or sport = :443'` on the server): stop it, then **Try again**. "Unavailable" means the agent has no Docker or no server root (see above). `docker logs hinoko-proxy` shows Caddy's own log.
 - **A domain is not served over HTTPS**: its row says whether the proxy routes it and why not. A routed domain without a certificate usually has its DNS pointing elsewhere or port 80 closed: `docker logs hinoko-proxy` shows the failed challenges.
 - **The UI is unreachable in VPN-only mode**: that is expected outside the tunnel (the connection is closed without an answer). Activate the device's tunnel and use `http://10.73.0.1:8080`.
+- **The hub closes the connection without an answer while `HINOKO_PUBLIC_URL` is set**: the request named another host. Curl reports "Empty reply from server". Use the public URL, `localhost` through a tunnel, or the tunnel address in VPN mode. A reverse proxy in front must pass the visitor's `Host`, see [HTTPS with a reverse proxy](#https-with-a-reverse-proxy). An agent's `HINOKO_HUB_URL` must use one of those hosts too.
+- **"Wrong setup token" when creating the first account**: copy the token from the hub's latest start with `docker compose logs hub | grep setup_token`. Each restart makes a new one.
 - **The hub machine's agent cannot fetch or clone in VPN mode** (a timeout, or a name that does not resolve): its `docker-compose.vpn.yml` is older than 0.3.0 and keeps it on the internal network alone. Update the file (`git pull`, or fetch it from the release you run), then `docker compose up -d`; `docker compose exec agent git ls-remote https://github.com/pmharquet/hinoko.git HEAD` should print a commit, and `docker network inspect hinoko_agent-egress` should list the agent only.
 - **A protected domain does not open inside the tunnel**: from the device, `nslookup <domain>` must answer `10.73.0.1`; if not, its WireGuard config lacks `DNS = 10.73.0.1` ([VPN mode](vpn.md#how-it-works)). A certificate warning means the device does not trust the [tunnel's root certificate](vpn.md#certificates) yet. `docker compose logs hub` saying the hub needs `NET_BIND_SERVICE` means it runs with an older `docker-compose.vpn.yml`. The project's **Sign-in protection** panel says when the hub cannot reach the server through the tunnel.

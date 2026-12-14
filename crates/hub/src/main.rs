@@ -21,6 +21,7 @@ mod oidc;
 mod projects;
 mod proxy;
 mod security;
+mod serve;
 mod servers;
 mod settings;
 mod state;
@@ -30,6 +31,7 @@ mod totp;
 mod twofactor;
 mod users;
 mod vpn;
+mod web;
 
 use std::{env, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 
@@ -37,10 +39,7 @@ use anyhow::{Context, bail};
 use axum::{Router, routing::get};
 use clap::Parser;
 use sqlx::postgres::PgPoolOptions;
-use tower_http::{
-    services::{ServeDir, ServeFile},
-    trace::TraceLayer,
-};
+use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
 
 use crate::{
@@ -63,10 +62,13 @@ async fn main() -> anyhow::Result<()> {
         .unwrap_or_else(|_| "0.0.0.0:8080".into())
         .parse()
         .context("HINOKO_BIND is not a valid socket address")?;
-    let secure_cookie = env_flag("HINOKO_SECURE_COOKIE")?;
     let trust_proxy = env_flag("HINOKO_TRUST_PROXY")?;
     let web_dir = PathBuf::from(env::var("HINOKO_WEB_DIR").unwrap_or_else(|_| "web/dist".into()));
     let public_url = parse_public_url(&env::var("HINOKO_PUBLIC_URL").unwrap_or_default())?;
+    let secure_cookie = secure_cookie(
+        &env::var("HINOKO_SECURE_COOKIE").unwrap_or_default(),
+        public_url.as_ref(),
+    )?;
     let vpn_config = vpn::Config::from_env(bind.port())?;
 
     let pool = PgPoolOptions::new()
@@ -117,6 +119,14 @@ async fn main() -> anyhow::Result<()> {
         .as_ref()
         .filter(|v| v.config.only)
         .map(|v| Arc::new(v.config.clone()));
+    let hosts = public_url.as_ref().and_then(|url| {
+        tracing::info!(
+            host = url.host_str().unwrap_or_default(),
+            "requests for other hosts are closed unanswered"
+        );
+        let tunnel = vpn.as_ref().map(|v| v.config.address.addr);
+        serve::Hosts::new(url, tunnel, trust_proxy)
+    });
     let state = AppState::new(pool, secure_cookie)
         .with_vpn(vpn)
         .with_trust_proxy(trust_proxy)
@@ -126,13 +136,20 @@ async fn main() -> anyhow::Result<()> {
                 .filter(|f| !f.is_empty())
                 .map(std::path::PathBuf::from),
         );
+    if auth::user_count(&state.db).await? == 0 {
+        let token = state.setup_token.issue();
+        tracing::warn!(
+            setup_token = %token,
+            "no account yet: create the admin account in the web UI with this setup token"
+        );
+    }
     tokio::spawn(prune_expired(state.clone()));
     tokio::spawn(backups::run_scheduler(state.clone()));
     tokio::spawn(cdn::maintain());
     tokio::spawn(domains::run_checks(state.clone()));
     tokio::spawn(oidc::maintain(state.clone()));
 
-    let spa = ServeDir::new(&web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
+    let spa = web::router(&web_dir);
     let app = Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .nest("/api", api::router(state.clone()))
@@ -148,23 +165,17 @@ async fn main() -> anyhow::Result<()> {
             headers::apply,
         ))
         .layer(TraceLayer::new_for_http())
-        .with_state(state)
-        .into_make_service_with_connect_info::<auth::ClientAddr>();
+        .with_state(state);
 
     let listener = tokio::net::TcpListener::bind(bind).await?;
     tracing::info!(%bind, "hub listening");
     match vpn_only {
         // Connections from outside the tunnel are closed unanswered.
         Some(config) => {
-            axum::serve(vpn::TunnelOnly::new(listener, config), app)
-                .with_graceful_shutdown(shutdown_signal())
-                .await?
+            let listener = vpn::TunnelOnly::new(listener, config);
+            serve::serve(listener, app, hosts, shutdown_signal()).await;
         }
-        None => {
-            axum::serve(listener, app)
-                .with_graceful_shutdown(shutdown_signal())
-                .await?
-        }
+        None => serve::serve(listener, app, hosts, shutdown_signal()).await,
     }
     Ok(())
 }
@@ -181,6 +192,23 @@ pub(crate) fn parse_flag(name: &str, value: &str) -> anyhow::Result<bool> {
         "1" | "true" => Ok(true),
         other => bail!("{name} must be true or false, got {other:?}"),
     }
+}
+
+/// Whether the session cookie gets the `Secure` flag: `HINOKO_SECURE_COOKIE`
+/// when set, else whether the public URL is `https`.
+pub(crate) fn secure_cookie(value: &str, public_url: Option<&url::Url>) -> anyhow::Result<bool> {
+    let https = public_url.is_some_and(|url| url.scheme() == "https");
+    if value.trim().is_empty() {
+        return Ok(https);
+    }
+    let secure = parse_flag("HINOKO_SECURE_COOKIE", value)?;
+    if https && !secure {
+        tracing::warn!(
+            "HINOKO_SECURE_COOKIE=false with an https HINOKO_PUBLIC_URL: the session cookie is \
+             also sent over plain HTTP; leave HINOKO_SECURE_COOKIE empty to have it follow the URL"
+        );
+    }
+    Ok(secure)
 }
 
 /// `HINOKO_PUBLIC_URL`, the hub's public base URL: `http` or `https`, a host
@@ -272,7 +300,23 @@ async fn shutdown_signal() {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_public_url;
+    use super::{parse_public_url, secure_cookie};
+
+    #[test]
+    fn the_session_cookie_follows_an_https_public_url() {
+        let https = parse_public_url("https://hinoko.example.com").unwrap();
+        let http = parse_public_url("http://10.73.0.1:8080").unwrap();
+        // Nothing set: on with an https public URL only.
+        assert!(secure_cookie("", https.as_ref()).unwrap());
+        assert!(secure_cookie(" ", https.as_ref()).unwrap());
+        assert!(!secure_cookie("", http.as_ref()).unwrap());
+        assert!(!secure_cookie("", None).unwrap());
+        // HINOKO_SECURE_COOKIE wins when set.
+        assert!(secure_cookie("true", None).unwrap());
+        assert!(secure_cookie("true", http.as_ref()).unwrap());
+        assert!(!secure_cookie("false", https.as_ref()).unwrap());
+        assert!(secure_cookie("maybe", https.as_ref()).is_err());
+    }
 
     #[test]
     fn reads_the_public_url() {
