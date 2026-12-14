@@ -53,6 +53,10 @@ The agent maintains this list itself; it does not wait to be asked.
 - Never edit a migration once it is on `dev`: add a new one. Keep migration files LF. Why: sqlx checksums the file bytes, so an edited or CRLF copy makes the hub refuse to start on an existing database.
 - When a protocol type the web imports is added, renamed or removed, update `web/src/api/types/index.ts` by hand (sorted, case-insensitive) and delete the generated file of a removed type. Why: ts-rs writes the type files but neither the index nor the removal of stale files. (#79)
 
+### CI
+
+- Pin every GitHub Action by its full commit SHA with the release in a comment (`uses: owner/action@<sha> # vX.Y.Z`), and every Dockerfile base image by digest after its tag (`image:tag@sha256:…`); never by a tag or a branch alone. Why: tags can be moved, and the release jobs publish the images every server runs as root; Dependabot keeps the pins up to date. (#160)
+
 ### Messages
 
 - Never end a message key with a plural suffix (`_zero`, `_one`, `_two`, `_few`, `_many`, `_other`) unless it is a plural: map such enum values (e.g. `too_many`) to camelCase keys. Why: i18next and `check:locales` read the suffix as a plural form. (#79)
