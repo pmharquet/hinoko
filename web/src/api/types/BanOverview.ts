@@ -15,7 +15,9 @@ bans: Array<Ban>,
  */
 allowlist: Array<string>, servers: Array<BanServer>, 
 /**
- * The address this request came from, which can't be banned; none when
- * the hub cannot tell it.
+ * The public address this request came from, which can't be banned:
+ * through the tunnel, the one the caller's tunnel comes from. None when
+ * the hub cannot tell it, behind a reverse proxy it doesn't trust or an
+ * SSH tunnel.
  */
 your_address: string | null, };

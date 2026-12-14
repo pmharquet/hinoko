@@ -3,8 +3,9 @@
 //! (`ProxyConfig::banned`), and what the security page shows and sends.
 //!
 //! Every ban ends (`MAX_BAN_MINUTES`). Some addresses can never be banned:
-//! private and loopback ones, the tunnel's, the allowlist's, those accounts
-//! are signed in from and those of hinoko's servers (see the hub's `bans`).
+//! private and loopback ones, the tunnel's and where its peers come from,
+//! the allowlist's, those accounts are signed in from, and those of hinoko's
+//! servers and hub (see the hub's `bans`).
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -78,8 +79,10 @@ pub struct BanOverview {
     /// Addresses and CIDR ranges never banned, as the hub wrote them.
     pub allowlist: Vec<String>,
     pub servers: Vec<BanServer>,
-    /// The address this request came from, which can't be banned; none when
-    /// the hub cannot tell it.
+    /// The public address this request came from, which can't be banned:
+    /// through the tunnel, the one the caller's tunnel comes from. None when
+    /// the hub cannot tell it, behind a reverse proxy it doesn't trust or an
+    /// SSH tunnel.
     pub your_address: Option<String>,
 }
 

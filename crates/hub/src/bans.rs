@@ -11,14 +11,21 @@
 //! the hub or not.
 //!
 //! Some addresses are never banned ([`Protection`]): those that are not on
-//! the internet (private, loopback, link-local…); the tunnel's, and the
-//! networks tunnel-only mode lets in; the allowlist's; the address of the
-//! request; those the valid sessions signed in from; those of hinoko's
-//! servers (their interfaces, and where their agents connect from); and
-//! Cloudflare's, which carry visitors. An IPv6 address of a session or of the
-//! request protects its /64, like the sign-in throttle counts it. Changing the
-//! allowlist lifts the bans it now covers. A ban is refused when the hub
-//! cannot tell the request's own address.
+//! the internet (private, loopback, link-local…); the tunnel's, the networks
+//! tunnel-only mode lets in, and where each peer's tunnel comes from (its
+//! endpoint); the allowlist's; the address of the request; those the valid
+//! sessions signed in from; those of hinoko's servers (their interfaces,
+//! where their agents connect from, and what the hub's public URL and tunnel
+//! endpoint resolve to); and Cloudflare's, which carry visitors. An IPv6
+//! address of a session, an endpoint or the request protects its /64, like
+//! the sign-in throttle counts it. Changing the allowlist lifts the bans it
+//! now covers. Each agent also leaves out the address it reaches the hub at
+//! (see the agent's `firewall`), which no setting of the hub may tell.
+//!
+//! A ban is refused when the hub cannot tell the request's own public
+//! address: through the tunnel, it is the endpoint of the caller's tunnel;
+//! any other address off the internet hides it (an SSH tunnel, a reverse
+//! proxy the hub does not trust).
 
 use std::{
     collections::HashMap,
@@ -39,6 +46,7 @@ use hinoko_protocol::{
     BannedAddress, FirewallStatus, MAX_BAN_ALLOWLIST, MAX_BAN_MINUTES, MAX_BANS, NewBan,
 };
 use sqlx::PgPool;
+use url::Url;
 use uuid::Uuid;
 
 use crate::{
@@ -47,12 +55,15 @@ use crate::{
     auth::{self, ClientAddr, CurrentUser},
     cdn, domain_limits, proxy,
     state::{AgentLink, AppState, RequestError},
+    vpn::Vpn,
 };
 
 /// How often bans that ended are deleted.
 const EXPIRE_EVERY: Duration = Duration::from_secs(30);
 /// Longest wait for an agent to apply the list.
 const APPLY_TIMEOUT: Duration = Duration::from_secs(2 * 60);
+/// Longest wait for the hub's own names to resolve.
+const RESOLVE_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -73,10 +84,11 @@ pub enum Protection {
     Yours,
     /// A valid session signed in from it.
     SignedIn,
-    /// The tunnel's, or a network tunnel-only mode lets in.
+    /// The tunnel's, a network tunnel-only mode lets in, or where a peer's
+    /// tunnel comes from.
     Tunnel,
     Allowlisted,
-    /// One of hinoko's servers.
+    /// One of hinoko's servers, the hub's included.
     Server,
     /// Cloudflare's: it carries visitors.
     Cdn,
@@ -174,9 +186,11 @@ pub struct Protected {
     /// Where the valid sessions signed in from (IPv6 ones by /64).
     pub signed_in: Vec<IpAddr>,
     pub tunnel: Vec<Net>,
+    /// Where the peers' tunnels come from (IPv6 ones by /64).
+    pub endpoints: Vec<IpAddr>,
     pub allowlist: Vec<Net>,
-    /// The servers' addresses: those of their interfaces, and where their
-    /// agents connect from (IPv6 ones by /64).
+    /// The servers' addresses: those of their interfaces, where their agents
+    /// connect from, and the hub's public ones (IPv6 ones by /64).
     pub servers: Vec<IpAddr>,
     pub cdn: Vec<Net>,
 }
@@ -194,7 +208,7 @@ impl Protected {
             Some(Protection::Yours)
         } else if self.signed_in.iter().any(same) {
             Some(Protection::SignedIn)
-        } else if self.tunnel.iter().any(|n| n.contains(ip)) {
+        } else if self.tunnel.iter().any(|n| n.contains(ip)) || self.endpoints.iter().any(same) {
             Some(Protection::Tunnel)
         } else if self.allowlist.iter().any(|n| n.contains(ip)) {
             Some(Protection::Allowlisted)
@@ -230,6 +244,11 @@ async fn protected(state: &AppState, yours: Option<IpAddr>) -> sqlx::Result<Prot
         .map(|n| n.addr)
         .collect();
     servers.extend(state.bans.agent_addresses());
+    let endpoint = state.vpn.as_ref().and_then(|vpn| {
+        let endpoint = vpn.config.endpoint.as_deref()?;
+        Some((endpoint, vpn.config.listen_port))
+    });
+    servers.extend(resolve(&hub_hosts(state.public_url.as_ref(), endpoint)).await);
     let tunnel = state
         .vpn
         .as_ref()
@@ -247,6 +266,11 @@ async fn protected(state: &AppState, yours: Option<IpAddr>) -> sqlx::Result<Prot
         yours,
         signed_in: signed_in.iter().filter_map(|c| c.parse().ok()).collect(),
         tunnel,
+        endpoints: state
+            .vpn
+            .as_ref()
+            .map(|v| v.endpoints())
+            .unwrap_or_default(),
         allowlist: allowlist(&state.db)
             .await?
             .iter()
@@ -258,6 +282,52 @@ async fn protected(state: &AppState, yours: Option<IpAddr>) -> sqlx::Result<Prot
             .filter_map(|r| Net::parse(r))
             .collect(),
     })
+}
+
+/// The hosts the hub is reached at from the internet, with a port to
+/// resolve them: its public URL's, and its tunnel endpoint's (`host:port`,
+/// or a bare host on `listen_port`).
+fn hub_hosts(public_url: Option<&Url>, endpoint: Option<(&str, u16)>) -> Vec<(String, u16)> {
+    let mut hosts = Vec::new();
+    if let Some(url) = public_url
+        && let Some(host) = url.host_str()
+    {
+        let host = host.trim_start_matches('[').trim_end_matches(']');
+        hosts.push((host.to_owned(), url.port_or_known_default().unwrap_or(443)));
+    }
+    if let Some((endpoint, listen_port)) = endpoint {
+        let endpoint = endpoint.trim();
+        let host = match endpoint.parse::<std::net::SocketAddr>() {
+            Ok(addr) => (addr.ip().to_string(), addr.port()),
+            Err(_) if endpoint.parse::<IpAddr>().is_ok() => (endpoint.to_owned(), listen_port),
+            Err(_) => match endpoint
+                .rsplit_once(':')
+                .and_then(|(host, port)| Some((host, port.parse::<u16>().ok()?)))
+            {
+                Some((host, port)) => (host.to_owned(), port),
+                None => (endpoint.to_owned(), listen_port),
+            },
+        };
+        if !host.0.is_empty() {
+            hosts.push(host);
+        }
+    }
+    hosts
+}
+
+/// The addresses `hosts` resolve to now; a host that doesn't resolve in
+/// `RESOLVE_TIMEOUT` gives none.
+async fn resolve(hosts: &[(String, u16)]) -> Vec<IpAddr> {
+    let mut addresses = Vec::new();
+    for (host, port) in hosts {
+        let lookup = tokio::net::lookup_host((host.as_str(), *port));
+        match tokio::time::timeout(RESOLVE_TIMEOUT, lookup).await {
+            Ok(Ok(found)) => addresses.extend(found.map(|a| a.ip().to_canonical())),
+            Ok(Err(err)) => tracing::warn!(%err, %host, "cannot resolve the hub's own address"),
+            Err(_) => tracing::warn!(%host, "the hub's own address did not resolve in time"),
+        }
+    }
+    addresses
 }
 
 // ------------------------------------------------------------------ storage
@@ -274,7 +344,6 @@ pub async fn active(db: &PgPool) -> sqlx::Result<Vec<BannedAddress>> {
         .map(|(address, until)| BannedAddress { address, until })
         .collect())
 }
-
 
 async fn allowlist(db: &PgPool) -> sqlx::Result<Vec<String>> {
     sqlx::query_scalar("SELECT entry FROM ban_allowlist ORDER BY position")
@@ -460,14 +529,29 @@ async fn delete_ended(db: &PgPool) -> sqlx::Result<Vec<String>> {
 
 // --------------------------------------------------------------------- api
 
-/// The request's own address: none when the hub cannot tell it.
+/// The request's own public address: none when the hub cannot tell it (see
+/// [`public_address`]).
 fn caller(
     state: &AppState,
     peer: Option<Extension<ConnectInfo<ClientAddr>>>,
     headers: &HeaderMap,
 ) -> Option<IpAddr> {
     let peer = peer.map(|Extension(ConnectInfo(ClientAddr(addr)))| addr.ip());
-    auth::client_ip(state.trust_proxy, headers, peer).filter(|ip| !ip.is_unspecified())
+    let ip = auth::client_ip(state.trust_proxy, headers, peer)?;
+    public_address(state.vpn.as_deref(), ip)
+}
+
+/// The public address behind a request from `ip`: through the tunnel, where
+/// the caller's tunnel comes from. None for any other address off the
+/// internet, which hides the public one, and for a peer whose endpoint is
+/// not known yet.
+fn public_address(vpn: Option<&Vpn>, ip: IpAddr) -> Option<IpAddr> {
+    if let Some(vpn) = vpn
+        && vpn.config.address.contains_ip(ip)
+    {
+        return vpn.endpoint_of(ip);
+    }
+    (!is_reserved(ip)).then_some(ip)
 }
 
 fn refused(code: &'static str) -> ApiError {
@@ -793,6 +877,7 @@ mod tests {
                 },
                 net("203.0.113.128/25"),
             ],
+            endpoints: vec![ip("198.51.100.50"), ip("2001:db8:ee:ff::1")],
             allowlist: vec![net("192.0.2.0/24"), net("2001:db8:ffff::/48")],
             servers: vec![ip("198.51.100.40"), ip("2001:db8:cc:dd::")],
             cdn: vec![net("173.245.48.0/20")],
@@ -806,6 +891,10 @@ mod tests {
             ("2001:db8:aa:bc::1", None),
             ("203.0.113.200", Some(Protection::Tunnel)),
             ("203.0.113.7", None),
+            // Where a peer's tunnel comes from, by /64 for IPv6.
+            ("198.51.100.50", Some(Protection::Tunnel)),
+            ("2001:db8:ee:ff::99", Some(Protection::Tunnel)),
+            ("198.51.100.51", None),
             ("192.0.2.77", Some(Protection::Allowlisted)),
             ("2001:db8:ffff:1::9", Some(Protection::Allowlisted)),
             ("198.51.100.40", Some(Protection::Server)),
@@ -826,6 +915,78 @@ mod tests {
         assert_eq!(
             yours.protection(ip("2001:db8:1:2::99")),
             Some(Protection::Yours)
+        );
+    }
+
+    #[test]
+    fn tells_the_public_address_behind_a_request() {
+        // Off the tunnel: a public address is the caller's, any other hides it.
+        assert_eq!(
+            public_address(None, ip("198.51.100.20")),
+            Some(ip("198.51.100.20"))
+        );
+        for hidden in ["172.18.0.1", "127.0.0.1", "10.73.0.2", "::1", "fd00::1"] {
+            assert_eq!(public_address(None, ip(hidden)), None, "{hidden}");
+        }
+        // Through the tunnel: where the caller's tunnel comes from.
+        let vpn = Vpn::for_tests(true);
+        vpn.set_endpoints_for_tests(&[(Ipv4Addr::new(10, 73, 0, 2), "198.51.100.60")]);
+        assert_eq!(
+            public_address(Some(&vpn), ip("10.73.0.2")),
+            Some(ip("198.51.100.60"))
+        );
+        // A peer whose endpoint isn't known yet, and a network let in.
+        assert_eq!(public_address(Some(&vpn), ip("10.73.0.3")), None);
+        assert_eq!(public_address(Some(&vpn), ip("172.30.73.2")), None);
+        assert_eq!(
+            public_address(Some(&vpn), ip("203.0.113.9")),
+            Some(ip("203.0.113.9"))
+        );
+    }
+
+    #[test]
+    fn names_the_hosts_the_hub_is_reached_at() {
+        let url = |text: &str| Url::parse(text).unwrap();
+        let hosts = |url: Option<&Url>, endpoint| hub_hosts(url, endpoint);
+        let owned = |list: &[(&str, u16)]| -> Vec<(String, u16)> {
+            list.iter().map(|(h, p)| ((*h).to_owned(), *p)).collect()
+        };
+        assert!(hosts(None, None).is_empty());
+        assert_eq!(
+            hosts(
+                Some(&url("https://hinoko.example.com")),
+                Some(("hub.example.com:51000", 51820))
+            ),
+            owned(&[("hinoko.example.com", 443), ("hub.example.com", 51000)])
+        );
+        assert_eq!(
+            hosts(Some(&url("http://[2001:db8::5]:8080")), None),
+            owned(&[("2001:db8::5", 8080)])
+        );
+        for (endpoint, wanted) in [
+            ("198.51.100.5:51000", ("198.51.100.5", 51000)),
+            ("[2001:db8::5]:51000", ("2001:db8::5", 51000)),
+            ("2001:db8::5", ("2001:db8::5", 51820)),
+            ("198.51.100.5", ("198.51.100.5", 51820)),
+            ("hub.example.com", ("hub.example.com", 51820)),
+        ] {
+            assert_eq!(
+                hosts(None, Some((endpoint, 51820))),
+                owned(&[wanted]),
+                "{endpoint}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn resolves_the_hub_s_own_addresses() {
+        let hosts = hub_hosts(
+            Some(&Url::parse("https://198.51.100.5").unwrap()),
+            Some(("[2001:db8::5]:51820", 51820)),
+        );
+        assert_eq!(
+            resolve(&hosts).await,
+            [ip("198.51.100.5"), ip("2001:db8::5")]
         );
     }
 
@@ -1010,7 +1171,11 @@ mod tests {
     #[sqlx::test]
     #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn refuses_to_ban_protected_addresses(pool: PgPool) {
-        let (_, hub) = hub(&pool);
+        let state = AppState::new(pool.clone(), false)
+            .with_public_url(Some(Url::parse("https://198.51.100.50").unwrap()));
+        let hub = axum::Router::new()
+            .nest("/api", api::router(state.clone()))
+            .with_state(state);
         let me = "198.51.100.20";
         let token = admin(&pool, Some(me)).await;
         // Another account, signed in from elsewhere.
@@ -1043,6 +1208,8 @@ mod tests {
             ("198.51.100.30", "ban_signed_in"),
             ("192.0.2.9", "ban_allowlisted"),
             ("198.51.100.40", "ban_server"),
+            // The hub's own public address.
+            ("198.51.100.50", "ban_server"),
             ("203.0.113.0/24", "invalid_ban_address"),
             ("example.com", "invalid_ban_address"),
         ] {
@@ -1057,12 +1224,64 @@ mod tests {
             let (_, error) = call(&hub, "POST", "/api/bans", &token, Some(me), Some(body)).await;
             assert_eq!(error["error"], "invalid_ban_duration", "{minutes}");
         }
-        // Without the request's own address, nothing is banned.
-        let body = json!({ "address": "203.0.113.7", "minutes": 60 });
-        let (status, error) = call(&hub, "POST", "/api/bans", &token, None, Some(body)).await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-        assert_eq!(error["error"], "ban_unknown_client");
+        // Without the request's own public address, nothing is banned: none
+        // known, or one off the internet that hides it (an SSH tunnel, a
+        // reverse proxy the hub doesn't trust).
+        for from in [None, Some("172.18.0.1"), Some("127.0.0.1")] {
+            let body = json!({ "address": "203.0.113.7", "minutes": 60 });
+            let (status, error) = call(&hub, "POST", "/api/bans", &token, from, Some(body)).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{from:?}");
+            assert_eq!(error["error"], "ban_unknown_client", "{from:?}");
+            let (_, overview) = call(&hub, "GET", "/api/bans", &token, from, None).await;
+            assert_eq!(overview["your_address"], Value::Null, "{from:?}");
+        }
         assert!(addresses(&pool).await.unwrap().is_empty());
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn never_bans_where_the_tunnels_come_from(pool: PgPool) {
+        let vpn = Arc::new(Vpn::for_tests(true));
+        vpn.set_endpoints_for_tests(&[
+            (Ipv4Addr::new(10, 73, 0, 2), "198.51.100.60"),
+            (Ipv4Addr::new(10, 73, 0, 3), "198.51.100.61"),
+        ]);
+        let state = AppState::new(pool.clone(), false).with_vpn(Some(vpn));
+        let hub = axum::Router::new()
+            .nest("/api", api::router(state.clone()))
+            .with_state(state);
+        // Signed in through the tunnel, from 10.73.0.2.
+        let me = "10.73.0.2";
+        let token = admin(&pool, Some(me)).await;
+        let (_, overview) = call(&hub, "GET", "/api/bans", &token, Some(me), None).await;
+        assert_eq!(overview["your_address"], "198.51.100.60");
+        for (address, code) in [
+            // Your own tunnel's endpoint, and another peer's.
+            ("198.51.100.60", "ban_yours"),
+            ("198.51.100.61", "ban_tunnel"),
+        ] {
+            let body = json!({ "address": address, "minutes": 60 });
+            let (status, error) =
+                call(&hub, "POST", "/api/bans", &token, Some(me), Some(body)).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{address}");
+            assert_eq!(error["error"], code, "{address}");
+        }
+        // A peer whose endpoint isn't known yet can't tell its own.
+        let body = json!({ "address": "203.0.113.7", "minutes": 60 });
+        let (_, error) = call(
+            &hub,
+            "POST",
+            "/api/bans",
+            &token,
+            Some("10.73.0.9"),
+            Some(body),
+        )
+        .await;
+        assert_eq!(error["error"], "ban_unknown_client");
+        let body = json!({ "address": "203.0.113.7", "minutes": 60 });
+        let (status, _) = call(&hub, "POST", "/api/bans", &token, Some(me), Some(body)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(addresses(&pool).await.unwrap(), ["203.0.113.7"]);
     }
 
     #[sqlx::test]
