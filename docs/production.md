@@ -354,6 +354,8 @@ docker run -d --name hinoko-agent ... ghcr.io/pmharquet/hinoko-agent:vX.Y.Z   # 
 
 The hub's own update (the **hinoko** project's deployment, or the commands above) does the same for the hub, the database and the agent of its machine.
 
+**Before updating agents that use `ws://` to a public address** (what the UI generated for a hub opened over `http://<public ip>:8080`): from this release on, an agent refuses a clear-text connection to a public address and no longer connects, and the hub's terminal and file access to that server go with it. Put the hub behind HTTPS and recreate the agent with a `wss://` `HINOKO_HUB_URL`, or, until then, add `-e HINOKO_ALLOW_INSECURE_HUB=true` to its `docker run` before updating it (the token then crosses the network in clear). Agents on a private network, on the VPN or on the hub's own machine are not affected. A tunnel on a public IPv4 range (`HINOKO_VPN_ADDRESS`) needs the opt-in too.
+
 ## Build from source
 
 For a fork or a branch, build the images instead of pulling the release's: add `docker-compose.build.yml` last to the compose files, and list them in `.env` so that every `docker compose` command, hinoko's own update included, uses them:
@@ -385,6 +387,7 @@ To move to a new machine: install as above with the same `POSTGRES_PASSWORD`, st
 ## Troubleshooting
 
 - **The hub restarts in a loop**: `docker compose logs hub`. "migration … was previously applied but is missing" means the running image is older than the database: pull the release that matches the database (`docker compose pull`, then `docker compose up -d`), or rebuild it if you build from source.
+- **An agent logs "refusing the clear-text connection"**: its `HINOKO_HUB_URL` is a `ws://` address that is not on a private network or the VPN, or a name that cannot be resolved. Use a `wss://` URL (HTTPS on the hub); `HINOKO_ALLOW_INSECURE_HUB=true` accepts the risk.
 - **An agent does not show up**: `docker logs hinoko-agent` on that server. A rejected token means it was revoked or rotated; "cannot reach hub" means a wrong `HINOKO_HUB_URL` or, in VPN mode, a tunnel that is down (`wg show hinoko`).
 - **"The agent isn't allowed to read this folder" or no folders in the file browser**: the agent runs without the host's files. Recreate its container with `-v /:/host -e HINOKO_HOST_ROOT=/host` (see [Add a server](#add-a-server)).
 - **"Docker isn't available" on a server's containers**: the agent cannot reach the Docker socket. Check that Docker runs there and that the agent has the server's root (`-v /:/host -e HINOKO_HOST_ROOT=/host`), or set `HINOKO_DOCKER_SOCKET` to the socket's path inside the agent's container.
