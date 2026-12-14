@@ -14,8 +14,11 @@ export const projectContainersKey = (projectId: string) => ['containers', 'proje
  */
 const REFRESH = 10_000
 
-/** A live list waits for `containers_changed`; any other is asked again every `REFRESH`. */
-const refreshUnlessLive = (query: Query<ContainerList>) => (query.state.data?.live ? false : REFRESH)
+/**
+ * A live list waits for `containers_changed`; any other is asked again every `REFRESH`, a live one whose last refetch
+ * failed too (the data kept is the last one that came).
+ */
+const refreshUnlessLive = (query: Query<ContainerList>) => (query.state.status === 'success' && query.state.data?.live ? false : REFRESH)
 
 const serverContainers = (serverId: string) => request<ContainerList>(`/api/servers/${serverId}/containers`)
 
