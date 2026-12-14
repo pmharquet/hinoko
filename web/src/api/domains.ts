@@ -1,6 +1,6 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { HttpError, request } from './auth'
-import type { DomainHeaders, DomainPort, DomainRefusal, DomainsRefused, DomainSummary, NewDomains, ResponseHeader, ServerNetwork } from './types'
+import type { DomainHeaders, DomainLimits, DomainPort, DomainRefusal, DomainsRefused, DomainSummary, NewDomains, ResponseHeader, ServerNetwork } from './types'
 
 export const domainsKey = ['domains'] as const
 
@@ -76,6 +76,15 @@ export function useSetDomainHeaders(id: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (headers: ResponseHeader[]) => request<DomainSummary>(`/api/domains/${id}/headers`, { method: 'PUT', body: JSON.stringify({ headers } satisfies DomainHeaders) }),
+    onSuccess: (domain) => upsertDomain(queryClient, domain),
+  })
+}
+
+/** Replaces who may reach the domain and how large a request may be; the hub checks them and sends them to the proxy. */
+export function useSetDomainLimits(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (limits: DomainLimits) => request<DomainSummary>(`/api/domains/${id}/limits`, { method: 'PUT', body: JSON.stringify(limits) }),
     onSuccess: (domain) => upsertDomain(queryClient, domain),
   })
 }

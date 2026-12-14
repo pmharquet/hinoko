@@ -98,10 +98,21 @@ pub struct AgentHello {
     /// through (`GATE_TOKEN_HEADER`): an older one refuses them.
     #[serde(default)]
     pub gate_tokens: bool,
+    /// The agent applies a route's allowed addresses and request size limit
+    /// (`ProxyRoute::allowed`, `ProxyRoute::max_request_mb`): an older one
+    /// would serve the route to anyone, so it gets the name closed instead
+    /// (`ProxyPublication::LimitsUnsupported`).
+    #[serde(default)]
+    pub limits: bool,
     /// The agent sends its server's security checklist and answers
     /// `AgentRequest::Security`: a hub asks only an agent that says so.
     #[serde(default)]
     pub security: bool,
+    /// The agent answers a route's redirect (`ProxyRoute::redirect`): an
+    /// older one would send its requests to port 0, so it gets no such route
+    /// (`ProxyPublication::RedirectUnsupported`).
+    #[serde(default)]
+    pub redirects: bool,
 }
 
 /// One measurement of a server's resources.
@@ -1504,7 +1515,9 @@ pub enum LiveCommand {
 ///   `from` and `to` (ports), or `from_container` and `to_container` (each
 ///   absent for none), `DomainHeadersChanged` `headers`, the names of the
 ///   response headers set (comma-separated, absent for none; never their
-///   values).
+///   values), `DomainLimitsChanged` `addresses`, the allowed addresses
+///   (comma-separated, absent for anyone), and `max_request_mb` (absent for
+///   no limit).
 /// - backups: `size` in bytes on success, `trigger` (`manual` or `scheduled`),
 ///   `error` on failure.
 /// - `ProxyFailed`: `error`, the kind of `ProxyError`, and `message`, what
@@ -1539,6 +1552,7 @@ pub enum ActivityKind {
     DomainRemoved,
     DomainPortChanged,
     DomainHeadersChanged,
+    DomainLimitsChanged,
     SessionRevoked,
     SignInsThrottled,
     /// `username` is whose account it is; by the account itself, or by another
@@ -1626,6 +1640,7 @@ impl ActivityKind {
             Self::DomainRemoved => "domain_removed",
             Self::DomainPortChanged => "domain_port_changed",
             Self::DomainHeadersChanged => "domain_headers_changed",
+            Self::DomainLimitsChanged => "domain_limits_changed",
             Self::SessionRevoked => "session_revoked",
             Self::SignInsThrottled => "sign_ins_throttled",
             Self::TwoFactorEnabled => "two_factor_enabled",
@@ -2069,17 +2084,41 @@ pub struct NewDomains {
     /// Or the container of the project they all lead to.
     #[serde(default)]
     pub container: Option<DomainContainer>,
+    /// Or where they all redirect.
+    #[serde(default)]
+    pub redirect: Option<DomainRedirect>,
 }
 
 /// Body of `PUT /api/domains/{id}/port`: the port of the server or the
-/// container the domain leads to; neither to clear it.
+/// container the domain leads to, or where it redirects; none to clear it.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct DomainPort {
     pub port: Option<u16>,
     #[serde(default)]
     pub container: Option<DomainContainer>,
+    #[serde(default)]
+    pub redirect: Option<DomainRedirect>,
 }
+
+/// Where a domain sends its visitors instead of an app: another domain or an
+/// HTTPS URL.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DomainRedirect {
+    /// An HTTPS URL as the hub writes it (`https://example.com/`). In a body,
+    /// a domain name alone stands for its root (`example.com`).
+    pub to: String,
+    /// `308 Permanent Redirect`, else `307 Temporary Redirect`.
+    pub permanent: bool,
+    /// The path and query asked for follow the path of `to`
+    /// (`/a?b=1` goes to `https://example.com/a?b=1`); else every request
+    /// goes to `to` itself.
+    pub keep_path: bool,
+}
+
+/// Longest redirect destination, as the hub writes it.
+pub const MAX_REDIRECT_LEN: usize = 2048;
 
 /// A container of a domain's project and the port it listens on inside it:
 /// where the domain leads instead of a port of the server, with no port
@@ -2113,6 +2152,31 @@ pub struct DomainHeaders {
 
 /// Most response headers per domain.
 pub const MAX_RESPONSE_HEADERS: usize = 20;
+
+/// Body of `PUT /api/domains/{id}/limits`, and what a domain has: who may
+/// reach it and how large a request may be. Both replace the current ones.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DomainLimits {
+    /// The client addresses served, IPs and CIDR ranges (IPv4 or IPv6); any
+    /// other client gets no answer, its connection closed. Empty: anyone.
+    pub allowed: Vec<String>,
+    /// Largest request body, in MiB (1 to `MAX_REQUEST_MB`): a larger one
+    /// gets `413`. None: no limit.
+    pub max_request_mb: Option<u32>,
+}
+
+impl DomainLimits {
+    /// Neither limit is set.
+    pub fn is_empty(&self) -> bool {
+        self.allowed.is_empty() && self.max_request_mb.is_none()
+    }
+}
+
+/// Most allowed addresses per domain.
+pub const MAX_ALLOWED_ADDRESSES: usize = 50;
+/// Largest request size limit, in MiB.
+pub const MAX_REQUEST_MB: u32 = 10_240;
 
 /// Answer (422) to a `POST /api/projects/{id}/domains` of which a name was
 /// refused: nothing was added.
@@ -2167,6 +2231,9 @@ pub struct DomainSummary {
     /// Or the container of the project it leads to.
     #[serde(default)]
     pub container: Option<DomainContainer>,
+    /// Or where it redirects.
+    #[serde(default)]
+    pub redirect: Option<DomainRedirect>,
     pub created_at: DateTime<Utc>,
     pub status: DomainStatus,
     /// What is wrong, when `status` is not ok.
@@ -2183,6 +2250,9 @@ pub struct DomainSummary {
     /// The response headers it sets, in order (`ResponseHeader`).
     #[serde(default)]
     pub headers: Vec<ResponseHeader>,
+    /// Who may reach it and how large a request may be.
+    #[serde(default)]
+    pub limits: DomainLimits,
 }
 
 /// Another domain covering names of this one.
@@ -2197,6 +2267,8 @@ pub struct DomainOverlap {
     pub port: Option<u16>,
     #[serde(default)]
     pub container: Option<DomainContainer>,
+    #[serde(default)]
+    pub redirect: Option<DomainRedirect>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -2268,6 +2340,11 @@ pub enum DomainProblem {
     /// server itself (connection refused or timed out) while the name is
     /// served through the CDN: often a firewall that only lets the CDN in.
     OriginBlocked,
+    /// Never a problem, only why an HTTPS check has no status: the domain
+    /// has allowed addresses, and its proxy closed the hub's request without
+    /// an answer, as it does for any client not among them. The certificate
+    /// is still checked; the app's answer is not.
+    HubNotAllowed,
 }
 
 /// What one check of a domain found.
@@ -2364,9 +2441,10 @@ pub struct CertificateInfo {
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub enum ProxyPublication {
-    /// A route leads it to its port on the server, or to its container.
+    /// A route leads it to its port on the server, or to its container, or
+    /// answers its redirect.
     Published,
-    /// It leads to no port and no container.
+    /// It leads to no port and no container, and redirects nowhere.
     NoPort,
     /// Its port is 80 or 443, the proxy's own.
     ProxyPort,
@@ -2379,11 +2457,19 @@ pub enum ProxyPublication {
     /// It leads to a container, which the connected agent is too old to
     /// route to: left out until the agent is updated.
     AgentOutdated,
+    /// It has limits (`DomainLimits`), which the connected agent is too old
+    /// to apply: closed to everyone until the agent is updated, rather than
+    /// served to anyone.
+    LimitsUnsupported,
+    /// It redirects, which the connected agent is too old to do: left out
+    /// until the agent is updated.
+    RedirectUnsupported,
 }
 
 /// A route of a server's reverse proxy: requests for `hostname` go to the
 /// server's own `port`, on `127.0.0.1`; or, with `container`, to that port
-/// of the container, at its address.
+/// of the container, at its address; or, with `redirect`, the proxy answers
+/// them with a redirect.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct ProxyRoute {
@@ -2404,6 +2490,21 @@ pub struct ProxyRoute {
     /// `AgentHello::headers` is sent none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub headers: Vec<ResponseHeader>,
+    /// The client addresses served (`DomainLimits::allowed`); empty: anyone.
+    /// Only an agent with `AgentHello::limits` gets a route that has some.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allowed: Vec<String>,
+    /// Largest request body, in MiB (`DomainLimits::max_request_mb`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub max_request_mb: Option<u32>,
+    /// Where the proxy redirects the requests, instead of sending them to a
+    /// port (then 0) or a container; only an agent with
+    /// `AgentHello::redirects` gets such a route. Response headers do not
+    /// apply to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub redirect: Option<DomainRedirect>,
 }
 
 /// The container of a route: the one Compose started for `service` from the
@@ -2454,6 +2555,11 @@ pub struct ProxyConfig {
     /// JSON line each (`ProxyOverview::access_log`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub access_log: bool,
+    /// Cloudflare's address ranges, sent when a route has allowed addresses:
+    /// a request from them comes from the visitor its `CF-Connecting-IP`
+    /// header names, which those addresses are matched against.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trusted_proxies: Vec<String>,
 }
 
 /// How a server's proxy serves protected routes inside the hub's tunnel. The
@@ -2593,12 +2699,17 @@ pub struct ProxyDomain {
     pub port: Option<u16>,
     #[serde(default)]
     pub container: Option<DomainContainer>,
+    #[serde(default)]
+    pub redirect: Option<DomainRedirect>,
     pub publication: ProxyPublication,
     /// Its project asks for a hinoko sign-in (`ProjectGate`).
     pub protected: bool,
     /// The response headers it sets, in order (`ResponseHeader`).
     #[serde(default)]
     pub headers: Vec<ResponseHeader>,
+    /// Who may reach it and how large a request may be.
+    #[serde(default)]
+    pub limits: DomainLimits,
 }
 
 /// A server's reverse proxy: `GET` and `PUT /api/servers/{id}/proxy`.
@@ -2625,6 +2736,10 @@ pub struct ProxyOverview {
     /// with headers are served without them.
     #[serde(default)]
     pub headers_unsupported: bool,
+    /// The agent is connected but too old to apply access limits: domains
+    /// with limits are closed to everyone (`ProxyPublication::LimitsUnsupported`).
+    #[serde(default)]
+    pub limits_unsupported: bool,
 }
 
 /// Body of `PUT /api/servers/{id}/proxy/access-log`: sending the current
@@ -3334,10 +3449,85 @@ mod tests {
             gate: None,
             container: None,
             headers: Vec::new(),
+            allowed: Vec::new(),
+            max_request_mb: None,
+            redirect: None,
         };
         assert!(!serde_json::to_string(&route).unwrap().contains("headers"));
         let old = r#"{"hostname":"a.example.com","port":8080}"#;
         assert_eq!(serde_json::from_str::<ProxyRoute>(old).unwrap(), route);
+    }
+
+    #[test]
+    fn limits_travel_only_when_set_and_old_agents_say_nothing_of_them() {
+        let hello = r#"{"name":"n","hostname":"h","os":"Linux","ip":null,"cpu_cores":1,"memory_total":1,"disk_total":1,"agent_version":"0.3.0"}"#;
+        assert!(!serde_json::from_str::<AgentHello>(hello).unwrap().limits);
+        let mut route = ProxyRoute {
+            hostname: "a.example.com".into(),
+            port: 8080,
+            gate: None,
+            container: None,
+            headers: Vec::new(),
+            allowed: Vec::new(),
+            max_request_mb: None,
+            redirect: None,
+        };
+        assert_eq!(
+            serde_json_like(&route),
+            r#"{"hostname":"a.example.com","port":8080}"#
+        );
+        route.allowed = vec!["203.0.113.0/24".into(), "2001:db8::1".into()];
+        route.max_request_mb = Some(10);
+        assert_eq!(
+            serde_json_like(&route),
+            r#"{"hostname":"a.example.com","port":8080,"allowed":["203.0.113.0/24","2001:db8::1"],"max_request_mb":10}"#
+        );
+        // An older hub sends neither: anyone, no limit.
+        let config: ProxyConfig = serde_json::from_str(
+            r#"{"enabled":true,"routes":[{"hostname":"a.example.com","port":1}]}"#,
+        )
+        .unwrap();
+        assert!(config.trusted_proxies.is_empty());
+        assert!(config.routes[0].allowed.is_empty());
+        assert_eq!(config.routes[0].max_request_mb, None);
+        // A domain stored before them has none.
+        let limits: DomainLimits =
+            serde_json::from_str(r#"{"allowed":[],"max_request_mb":null}"#).unwrap();
+        assert!(limits.is_empty());
+    }
+
+    #[test]
+    fn a_redirect_travels_only_when_set_and_old_agents_say_nothing_of_it() {
+        let hello = r#"{"name":"n","hostname":"h","os":"Linux","ip":null,"cpu_cores":1,"memory_total":1,"disk_total":1,"agent_version":"0.3.0"}"#;
+        assert!(!serde_json::from_str::<AgentHello>(hello).unwrap().redirects);
+        let mut route = ProxyRoute {
+            hostname: "www.example.com".into(),
+            port: 0,
+            gate: None,
+            container: None,
+            headers: Vec::new(),
+            allowed: Vec::new(),
+            max_request_mb: None,
+            redirect: None,
+        };
+        assert_eq!(
+            serde_json_like(&route),
+            r#"{"hostname":"www.example.com","port":0}"#
+        );
+        route.redirect = Some(DomainRedirect {
+            to: "https://example.com/".into(),
+            permanent: true,
+            keep_path: true,
+        });
+        assert_eq!(
+            serde_json_like(&route),
+            r#"{"hostname":"www.example.com","port":0,"redirect":{"to":"https://example.com/","permanent":true,"keep_path":true}}"#
+        );
+        // A body or a domain from before redirects has none.
+        let body: DomainPort = serde_json::from_str(r#"{"port":8080}"#).unwrap();
+        assert!(body.redirect.is_none());
+        let body: NewDomains = serde_json::from_str(r#"{"hostnames":"a.example.com"}"#).unwrap();
+        assert!(body.redirect.is_none());
     }
 
     #[test]
@@ -3509,10 +3699,14 @@ mod tests {
                         gate: None,
                         container: None,
                         headers: Vec::new(),
+                        allowed: Vec::new(),
+                        max_request_mb: None,
+                        redirect: None,
                     }],
                     gate_url: None,
                     tunnel: None,
                     access_log: false,
+                    trusted_proxies: Vec::new(),
                 },
             },
         };
@@ -3570,6 +3764,9 @@ mod tests {
             }),
             container: None,
             headers: Vec::new(),
+            allowed: Vec::new(),
+            max_request_mb: None,
+            redirect: None,
         };
         assert_eq!(
             serde_json_like(&route),
@@ -3643,6 +3840,9 @@ mod tests {
                 service: "web".into(),
             }),
             headers: Vec::new(),
+            allowed: Vec::new(),
+            max_request_mb: None,
+            redirect: None,
         };
         assert_eq!(
             serde_json_like(&route),
