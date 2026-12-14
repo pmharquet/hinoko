@@ -4,7 +4,7 @@
 //! A route's container (`RouteContainer`) is the one Compose started for its
 //! service from the project's folder, or, for the built-in project, in
 //! hinoko's own Compose project; a container of `docker compose run` is no
-//! service's. Among several, a running one, then the first by name.
+//! service's. Among several, every running one is an upstream, by name.
 //!
 //! The proxy shares the server's network (`--network host`): it reaches a
 //! container on a `bridge` network that is not internal, at its address
@@ -50,25 +50,30 @@ const FOLLOW_AGAIN: Duration = Duration::from_secs(10);
 /// route's container.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Upstreams {
-    /// `172.18.0.5`, `[fd00::5]`.
-    hosts: HashMap<RouteContainer, String>,
+    /// One per running container reached, by name: `172.18.0.5`,
+    /// `[fd00::5]`.
+    hosts: HashMap<RouteContainer, Vec<String>>,
 }
 
 impl Upstreams {
-    /// Where the proxy sends the requests of `route`.
-    pub fn dial(&self, route: &ProxyRoute) -> String {
+    /// Where the proxy sends the requests of `route`: each container of its
+    /// service it reaches, else nowhere.
+    pub fn dials(&self, route: &ProxyRoute) -> Vec<String> {
         match &route.container {
-            None => format!("127.0.0.1:{}", route.port),
+            None => vec![format!("127.0.0.1:{}", route.port)],
             Some(container) => match self.hosts.get(container) {
-                Some(host) => format!("{host}:{}", route.port),
-                None => NOWHERE.to_owned(),
+                Some(hosts) if !hosts.is_empty() => hosts
+                    .iter()
+                    .map(|host| format!("{host}:{}", route.port))
+                    .collect(),
+                _ => vec![NOWHERE.to_owned()],
             },
         }
     }
 }
 
-impl FromIterator<(RouteContainer, String)> for Upstreams {
-    fn from_iter<I: IntoIterator<Item = (RouteContainer, String)>>(iter: I) -> Self {
+impl FromIterator<(RouteContainer, Vec<String>)> for Upstreams {
+    fn from_iter<I: IntoIterator<Item = (RouteContainer, Vec<String>)>>(iter: I) -> Self {
         Self {
             hosts: iter.into_iter().collect(),
         }
@@ -102,9 +107,9 @@ fn resolve(routes: &[ProxyRoute], containers: &[Summary], networks: &[Network]) 
         let Some(wanted) = &route.container else {
             continue;
         };
-        let (reach, host) = reach(wanted, containers, networks);
-        if let Some(host) = host {
-            lookup.upstreams.hosts.insert(wanted.clone(), host);
+        let (reach, hosts) = reach(wanted, containers, networks);
+        if !hosts.is_empty() {
+            lookup.upstreams.hosts.insert(wanted.clone(), hosts);
         }
         lookup.reports.push(ContainerRoute {
             hostname: route.hostname.clone(),
@@ -114,31 +119,55 @@ fn resolve(routes: &[ProxyRoute], containers: &[Summary], networks: &[Network]) 
     lookup
 }
 
-/// Whether the proxy reaches the container of `wanted`, and the host it
-/// dials when it does.
+/// Whether the proxy reaches the containers of `wanted`, and the hosts it
+/// dials when it does: one per running container it reaches, by name.
 fn reach(
     wanted: &RouteContainer,
     containers: &[Summary],
     networks: &[Network],
-) -> (ContainerReach, Option<String>) {
-    let Some(found) = containers
-        .iter()
-        .filter(|c| c.is_of(wanted))
-        .min_by_key(|c| (!c.is_running(), c.name()))
-    else {
-        return (ContainerReach::Missing, None);
+) -> (ContainerReach, Vec<String>) {
+    let mut found: Vec<&Summary> = containers.iter().filter(|c| c.is_of(wanted)).collect();
+    found.sort_by_key(|c| (!c.is_running(), c.name()));
+    let Some(first) = found.first() else {
+        return (ContainerReach::Missing, Vec::new());
     };
-    let container = found.name().to_owned();
-    if !found.is_running() {
-        return (ContainerReach::Stopped { container }, None);
+    if !first.is_running() {
+        let container = first.name().to_owned();
+        return (ContainerReach::Stopped { container }, Vec::new());
     }
-    let attached = found
-        .network_settings
-        .as_ref()
-        .and_then(|s| s.networks.as_ref());
-    let reachable: Vec<(&String, &Attachment)> = attached
-        .into_iter()
-        .flatten()
+    let mut reached = Vec::new();
+    for c in found.iter().take_while(|c| c.is_running()) {
+        if let Some(r) = address(c, networks) {
+            reached.push((c.name().to_owned(), r));
+        }
+    }
+    let Some((container, (network, _, address))) = reached.first().cloned() else {
+        return (
+            ContainerReach::Unreachable {
+                container: first.name().to_owned(),
+                networks: first.attached().map(|(n, _)| n.clone()).collect(),
+            },
+            Vec::new(),
+        );
+    };
+    let replicas = u32::try_from(reached.len()).unwrap_or(u32::MAX);
+    let hosts = reached.into_iter().map(|(_, (_, host, _))| host).collect();
+    (
+        ContainerReach::Reached {
+            container,
+            network,
+            address,
+            replicas,
+        },
+        hosts,
+    )
+}
+
+/// The network, host and address at which the proxy reaches a running
+/// container: its networks by name, IPv4 first.
+fn address(found: &Summary, networks: &[Network]) -> Option<(String, String, String)> {
+    let reachable: Vec<(&String, &Attachment)> = found
+        .attached()
         .filter(|(name, a)| {
             networks
                 .iter()
@@ -150,37 +179,16 @@ fn reach(
     let v4 = reachable
         .iter()
         .find(|(_, a)| !a.ip_address.is_empty())
-        .map(|(name, a)| (*name, a.ip_address.clone(), a.ip_address.clone()));
-    let v6 = || {
+        .map(|(name, a)| ((*name).clone(), a.ip_address.clone(), a.ip_address.clone()));
+    v4.or_else(|| {
         reachable
             .iter()
             .find(|(_, a)| !a.global_ipv6_address.is_empty())
             .map(|(name, a)| {
                 let address = a.global_ipv6_address.clone();
-                (*name, format!("[{address}]"), address)
+                ((*name).clone(), format!("[{address}]"), address)
             })
-    };
-    match v4.or_else(v6) {
-        Some((network, host, address)) => (
-            ContainerReach::Reached {
-                container,
-                network: network.clone(),
-                address,
-            },
-            Some(host),
-        ),
-        None => (
-            ContainerReach::Unreachable {
-                container,
-                networks: attached
-                    .into_iter()
-                    .flatten()
-                    .map(|(n, _)| n.clone())
-                    .collect(),
-            },
-            None,
-        ),
-    }
+    })
 }
 
 /// Docker's events that may move a container of the routes: one message on
@@ -259,6 +267,15 @@ impl Summary {
 
     fn label(&self, key: &str) -> Option<&str> {
         self.labels.as_ref()?.get(key).map(String::as_str)
+    }
+
+    /// Its networks, by name.
+    fn attached(&self) -> impl Iterator<Item = (&String, &Attachment)> {
+        self.network_settings
+            .as_ref()
+            .and_then(|s| s.networks.as_ref())
+            .into_iter()
+            .flatten()
     }
 
     fn is_running(&self) -> bool {
@@ -395,6 +412,7 @@ mod tests {
             container: container.into(),
             network: network.into(),
             address: address.into(),
+            replicas: 1,
         }
     }
 
@@ -419,8 +437,8 @@ mod tests {
             "not on the internal network, though first by name"
         );
         assert_eq!(
-            lookup.upstreams.dial(&route("app.example.com", "web", 80)),
-            "172.23.0.2:80"
+            lookup.upstreams.dials(&route("app.example.com", "web", 80)),
+            ["172.23.0.2:80"]
         );
     }
 
@@ -437,8 +455,8 @@ mod tests {
             &[("edge", "77aa", "10.0.1.4", "")],
             &[],
         ] {
-            let (reach, host) = only(networks);
-            assert_eq!(host, None, "{networks:?}");
+            let (reach, hosts) = only(networks);
+            assert!(hosts.is_empty(), "{networks:?}");
             assert_eq!(
                 reach,
                 ContainerReach::Unreachable {
@@ -464,8 +482,8 @@ mod tests {
             ],
         );
         assert_eq!(
-            reach(&wanted("web"), &[both], &networks()).1.as_deref(),
-            Some("172.23.0.2"),
+            reach(&wanted("web"), &[both], &networks()).1,
+            ["172.23.0.2"],
             "IPv4 on a later network before IPv6 on an earlier one"
         );
         let v6 = summary(
@@ -480,8 +498,8 @@ mod tests {
             reached("smoke-web-1", "v6", "fd00:6::5")
         );
         assert_eq!(
-            lookup.upstreams.dial(&route("a.example.com", "web", 8080)),
-            "[fd00:6::5]:8080"
+            lookup.upstreams.dials(&route("a.example.com", "web", 8080)),
+            ["[fd00:6::5]:8080"]
         );
     }
 
@@ -489,14 +507,14 @@ mod tests {
     fn says_a_service_is_missing_or_stopped_and_prefers_a_running_container() {
         let net = [("smoke_default", "92ca", "", "")];
         let stopped = summary("smoke-web-1", "web", "exited", &net);
-        let (reach_of, host) = reach(&wanted("web"), &[stopped], &networks());
+        let (reach_of, hosts) = reach(&wanted("web"), &[stopped], &networks());
         assert_eq!(
             reach_of,
             ContainerReach::Stopped {
                 container: "smoke-web-1".into()
             }
         );
-        assert_eq!(host, None);
+        assert!(hosts.is_empty());
         for state in ["created", "paused", "restarting"] {
             let c = summary("smoke-web-1", "web", state, &net);
             assert!(matches!(
@@ -514,7 +532,7 @@ mod tests {
             ContainerReach::Missing
         );
 
-        // Scaled, or an old one left over: a running one, the first by name.
+        // Scaled, or an old one left over: every running one, by name.
         let up = [("smoke_default", "92ca", "172.23.0.4", "")];
         let all = [
             summary("smoke-web-1", "web", "exited", &net),
@@ -526,10 +544,40 @@ mod tests {
             ),
             summary("smoke-web-2", "web", "running", &up),
         ];
+        let (reach_of, hosts) = reach(&wanted("web"), &all, &networks());
         assert_eq!(
-            reach(&wanted("web"), &all, &networks()).0,
+            reach_of,
+            ContainerReach::Reached {
+                container: "smoke-web-2".into(),
+                network: "smoke_default".into(),
+                address: "172.23.0.4".into(),
+                replicas: 2,
+            }
+        );
+        assert_eq!(hosts, ["172.23.0.4", "172.23.0.5"]);
+    }
+
+    #[test]
+    fn skips_the_containers_it_does_not_reach_and_serves_the_others() {
+        let mut isolated = summary(
+            "smoke-web-1",
+            "web",
+            "running",
+            &[("smoke_backend", "c260", "172.25.0.2", "")],
+        );
+        isolated.state = "running".into();
+        let up = summary(
+            "smoke-web-2",
+            "web",
+            "running",
+            &[("smoke_default", "92ca", "172.23.0.4", "")],
+        );
+        let (reach_of, hosts) = reach(&wanted("web"), &[isolated, up], &networks());
+        assert_eq!(
+            reach_of,
             reached("smoke-web-2", "smoke_default", "172.23.0.4")
         );
+        assert_eq!(hosts, ["172.23.0.4"]);
     }
 
     #[test]
@@ -589,10 +637,10 @@ mod tests {
             container: None,
             ..route("a.example.com", "web", 8080)
         };
-        assert_eq!(upstreams.dial(&port), "127.0.0.1:8080");
+        assert_eq!(upstreams.dials(&port), ["127.0.0.1:8080"]);
         assert_eq!(
-            upstreams.dial(&route("a.example.com", "web", 8080)),
-            NOWHERE
+            upstreams.dials(&route("a.example.com", "web", 8080)),
+            [NOWHERE]
         );
     }
 
@@ -627,8 +675,8 @@ mod tests {
                 ("db.example.com", &ContainerReach::Missing),
             ]
         );
-        assert_eq!(lookup.upstreams.dial(&routes[2]), "172.23.0.2:80");
-        assert_eq!(lookup.upstreams.dial(&routes[3]), NOWHERE);
+        assert_eq!(lookup.upstreams.dials(&routes[2]), ["172.23.0.2:80"]);
+        assert_eq!(lookup.upstreams.dials(&routes[3]), [NOWHERE]);
         assert_eq!(
             resolve(&routes[1..2], &[], &[]),
             Lookup::default(),
