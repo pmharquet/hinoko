@@ -297,8 +297,16 @@ impl KeySource {
     }
 }
 
-/// Writes the key readable by its owner only, through a temporary file, so
-/// that no half-written key is ever left at `path`.
+/// The key file's mode: readable by every user of the container, writable by
+/// its owner. The plain hub image runs as uid 65532 and the VPN one as root
+/// without `CAP_DAC_OVERRIDE`: each must read the key the other made, when an
+/// install turns VPN mode on or off. Only the hub's containers mount its
+/// volume, and Docker keeps volumes in a directory only root can enter.
+#[cfg(unix)]
+const KEY_FILE_MODE: u32 = 0o644;
+
+/// Writes the key through a temporary file, so that no half-written key is
+/// ever left at `path`.
 fn write_key_file(path: &Path, text: &str) -> std::io::Result<()> {
     let dir = path.parent().filter(|d| !d.as_os_str().is_empty());
     if let Some(dir) = dir {
@@ -310,8 +318,14 @@ fn write_key_file(path: &Path, text: &str) -> std::io::Result<()> {
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, KEY_FILE_MODE);
     let mut file = options.open(&tmp)?;
+    // Whatever the umask, and whatever an older `.tmp` left there.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(std::fs::Permissions::from_mode(KEY_FILE_MODE))?;
+    }
     file.write_all(format!("{text}\n").as_bytes())?;
     file.sync_all()?;
     drop(file);
@@ -720,11 +734,12 @@ pub(crate) mod tests {
         let first = prepare(&db, &source).await.unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
         assert_eq!(text.trim().len(), 44);
+        // Readable by the other hub image's user too, whatever the umask.
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             let mode = std::fs::metadata(&file).unwrap().permissions().mode();
-            assert_eq!(mode & 0o777, 0o600);
+            assert_eq!(mode & 0o777, 0o644);
         }
         let again = prepare(&db, &source).await.unwrap();
         let sealed = first.seal(Column::TotpSecret, b"secret");
