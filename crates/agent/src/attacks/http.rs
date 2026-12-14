@@ -204,6 +204,9 @@ impl AccessLog {
     }
 
     /// The attempts logged since the last read. Nothing without the proxy.
+    ///
+    /// Cut at any of its awaits, when the hub's connection ends, it leaves
+    /// the log as it was: the next read goes over the same lines.
     pub async fn read(&mut self, docker: &Docker, now: DateTime<Utc>) -> Vec<Read> {
         let page = match docker
             .lines_since(proxy::NAME, self.since, MOST_LINES)
@@ -215,69 +218,74 @@ impl AccessLog {
                 return self.events(Vec::new(), now);
             }
         };
-        if !page.full {
-            let logged = self.take(page.lines, now);
-            return self.events(logged, now);
-        }
-        // As many entries as asked: older lines may lie between the last one read and
-        // the page. Read on from the last one read instead, in order.
-        let before = self.since;
-        match self.forward(docker, now).await {
-            Ok((logged, more)) if self.since > before || !more => {
+        // As many entries as asked: older lines may lie between the last one
+        // read and the page. Read on from the last one read instead, in order.
+        let forward = if page.full {
+            Some(self.forward(docker, now).await)
+        } else {
+            None
+        };
+        let (logged, horizon) = self.settle(page.lines, forward, now);
+        self.events(logged, horizon)
+    }
+
+    /// The requests a read keeps, from the page of the last lines or from
+    /// the read in order that followed a full one, and the time the log was
+    /// read up to. Moves `since` past them.
+    fn settle(
+        &mut self,
+        page: Vec<LogLine>,
+        forward: Option<Result<Forward, Failure>>,
+        now: DateTime<Utc>,
+    ) -> (Vec<Logged>, DateTime<Utc>) {
+        match forward {
+            None => (take(page, &mut self.since, now), now),
+            Some(Ok(read)) if read.since > self.since || !read.more => {
+                self.since = read.since;
                 // The log goes on past the lines read: their bursts may too.
-                let horizon = if more { self.since } else { now };
-                self.events(logged, horizon)
+                let horizon = if read.more { read.since } else { now };
+                (read.logged, horizon)
             }
-            outcome => {
+            Some(outcome) => {
                 let message = outcome.err().map(|f| f.message).unwrap_or_default();
                 tracing::warn!(
                     %message,
                     "the access log could not be read in order: requests before its last {MOST_LINES} lines are skipped"
                 );
-                let logged = self.take(page.lines, now);
-                self.events(logged, now)
+                (take(page, &mut self.since, now), now)
             }
         }
     }
 
     /// The lines from the last one read on, the oldest first: up to
-    /// `MOST_FORWARD` of them, within `FORWARD_TIME`. True with them when the
-    /// log holds more.
-    async fn forward(
-        &mut self,
-        docker: &Docker,
-        now: DateTime<Utc>,
-    ) -> Result<(Vec<Logged>, bool), Failure> {
+    /// `MOST_FORWARD` of them, within `FORWARD_TIME`. Leaves `since` to
+    /// `settle`, after the last await.
+    async fn forward(&self, docker: &Docker, now: DateTime<Utc>) -> Result<Forward, Failure> {
         let mut reader = docker.lines_between(proxy::NAME, self.since, now).await?;
         let deadline = tokio::time::Instant::now() + FORWARD_TIME;
-        let mut logged = Vec::new();
-        let mut read = 0;
+        let mut read = Forward {
+            logged: Vec::new(),
+            since: self.since,
+            more: true,
+        };
+        let mut lines_read = 0;
         loop {
             match tokio::time::timeout_at(deadline, reader.next()).await {
-                Ok(None) => return Ok((logged, false)),
+                Ok(None) => {
+                    read.more = false;
+                    return Ok(read);
+                }
                 Ok(Some(Ok(lines))) => {
-                    read += lines.len();
-                    logged.extend(self.take(lines, now));
-                    if read >= MOST_FORWARD {
-                        return Ok((logged, true));
+                    lines_read += lines.len();
+                    read.logged.extend(take(lines, &mut read.since, now));
+                    if lines_read >= MOST_FORWARD {
+                        return Ok(read);
                     }
                 }
                 // Out of time, or cut: the next read goes on from the last line.
-                Err(_) | Ok(Some(Err(_))) => return Ok((logged, true)),
+                Err(_) | Ok(Some(Err(_))) => return Ok(read),
             }
         }
-    }
-
-    /// The requests among `lines`, past which the next read starts.
-    fn take(&mut self, lines: Vec<LogLine>, now: DateTime<Utc>) -> Vec<Logged> {
-        let mut logged = Vec::new();
-        for line in lines {
-            if let Some(ts) = line.ts {
-                self.since = self.since.max(ts);
-            }
-            logged.extend(Logged::parse(line.ts.unwrap_or(now), &line.text));
-        }
-        logged
     }
 
     /// The attempts among `logged`, and the bursts over by `horizon`: the
@@ -336,6 +344,29 @@ impl AccessLog {
             },
         );
     }
+}
+
+/// A read of the access log in order, from the last line read on.
+#[derive(Debug)]
+struct Forward {
+    logged: Vec<Logged>,
+    /// The time of its last line, or of the last line read before it.
+    since: DateTime<Utc>,
+    /// The log holds more lines.
+    more: bool,
+}
+
+/// The requests among `lines`. Moves `since` to the time of the last one:
+/// the next read starts past it.
+fn take(lines: Vec<LogLine>, since: &mut DateTime<Utc>, now: DateTime<Utc>) -> Vec<Logged> {
+    let mut logged = Vec::new();
+    for line in lines {
+        if let Some(ts) = line.ts {
+            *since = (*since).max(ts);
+        }
+        logged.extend(Logged::parse(line.ts.unwrap_or(now), &line.text));
+    }
+    logged
 }
 
 /// A request for a path that scanners probe.
@@ -506,25 +537,81 @@ mod tests {
         assert_eq!(log.events(Vec::new(), at(200))[0].count, 35);
     }
 
-    #[test]
-    fn goes_on_from_the_last_line_read() {
-        let mut log = AccessLog::new(at(0));
-        let stamped = |seconds: Option<i64>, uri: &str| LogLine {
+    fn stamped(seconds: Option<i64>, uri: &str) -> LogLine {
+        LogLine {
             ts: seconds.map(at),
             source: hinoko_protocol::LogSource::Stdout,
             text: line("203.0.113.7", uri, 404),
-        };
-        let logged = log.take(
+        }
+    }
+
+    #[test]
+    fn goes_on_from_the_last_line_read() {
+        let mut since = at(0);
+        let logged = take(
             vec![
                 stamped(Some(3), "/.env"),
                 stamped(Some(5), "/a"),
                 // Without its time, it is dated now and moves nothing.
                 stamped(None, "/b"),
             ],
+            &mut since,
             at(60),
         );
-        assert_eq!(log.since, at(5));
+        assert_eq!(since, at(5));
         let dated: Vec<_> = logged.iter().map(|l| l.at).collect();
         assert_eq!(dated, [at(3), at(5), at(60)]);
+    }
+
+    fn paths(logged: &[Logged]) -> Vec<&str> {
+        logged.iter().map(|l| l.path.as_str()).collect()
+    }
+
+    #[test]
+    fn keeps_the_page_when_it_holds_every_line() {
+        let mut log = AccessLog::new(at(0));
+        let page = vec![stamped(Some(3), "/a"), stamped(Some(5), "/b")];
+        let (logged, horizon) = log.settle(page, None, at(60));
+        assert_eq!(paths(&logged), ["/a", "/b"]);
+        assert_eq!((log.since, horizon), (at(5), at(60)));
+    }
+
+    #[test]
+    fn keeps_the_read_in_order_after_a_full_page() {
+        let page = || vec![stamped(Some(50), "/last")];
+        let forward = |since: i64, more: bool| Forward {
+            logged: vec![logged(2, "203.0.113.7", "/first", 404)],
+            since: at(since),
+            more,
+        };
+
+        // The log goes on: bursts are over only up to the last line read.
+        let mut log = AccessLog::new(at(0));
+        let (logged, horizon) = log.settle(page(), Some(Ok(forward(20, true))), at(60));
+        assert_eq!(paths(&logged), ["/first"]);
+        assert_eq!((log.since, horizon), (at(20), at(20)));
+
+        // The whole log read: up to now.
+        let mut log = AccessLog::new(at(0));
+        let (logged, horizon) = log.settle(page(), Some(Ok(forward(20, false))), at(60));
+        assert_eq!(paths(&logged), ["/first"]);
+        assert_eq!((log.since, horizon), (at(20), at(60)));
+    }
+
+    #[test]
+    fn falls_back_on_the_page_when_the_read_in_order_fails() {
+        let page = || vec![stamped(Some(50), "/last")];
+        let stuck = Forward {
+            logged: Vec::new(),
+            since: at(0),
+            more: true,
+        };
+        let failed = Failure::new(hinoko_protocol::AgentError::Docker, "cut");
+        for forward in [Ok(stuck), Err(failed)] {
+            let mut log = AccessLog::new(at(0));
+            let (logged, horizon) = log.settle(page(), Some(forward), at(60));
+            assert_eq!(paths(&logged), ["/last"]);
+            assert_eq!((log.since, horizon), (at(50), at(60)));
+        }
     }
 }
