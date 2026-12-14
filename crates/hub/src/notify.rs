@@ -1,12 +1,16 @@
 //! Notification channels: where alerts go outside the UI (a webhook, an ntfy
 //! topic, Discord, Telegram), and the deliveries to them.
 //!
-//! When an alert opens or resolves, [`queue`] adds one delivery per channel
-//! that wants its severity, in the alert's transaction. A delivery is unique
-//! per channel, alert and change, so a change is never sent twice.
-//! [`run_sender`] sends the due ones and retries a failed one later with a
-//! growing delay, `MAX_ATTEMPTS` times at most. Messages are in English: the
-//! hub has no language of its own.
+//! When an alert opens, [`queue`] adds one delivery per channel that wants its
+//! severity, in the alert's transaction; when it resolves, one per channel its
+//! opening went to. A delivery is unique per channel, alert and change, so a
+//! change is never sent twice. [`run_sender`] sends the due ones and retries a
+//! failed one later with a growing delay, `MAX_ATTEMPTS` times at most.
+//!
+//! A channel gets an alert's changes in order: a resolution waits until the
+//! opening is sent or given up, and goes only after a sent opening. An opening
+//! still unsent when its alert resolves is dropped. Messages are in English:
+//! the hub has no language of its own.
 
 use std::time::Duration;
 
@@ -631,29 +635,45 @@ async fn deliver(
 
 // ---------------------------------------------------------------- deliveries
 
-/// Queues the alert's change for every channel that wants its severity.
+/// Queues the alert's opening for every channel that wants its severity, or
+/// its resolution for every channel the opening went to or is still going to.
 /// Queuing the same change again adds nothing.
 pub async fn queue<'e>(
     db: impl PgExecutor<'e>,
     alert: &Alert,
     change: Change,
 ) -> sqlx::Result<u64> {
-    let wanted: Vec<&str> = AlertSeverity::ALL
-        .into_iter()
-        .filter(|s| *s <= alert.severity)
-        .map(AlertSeverity::as_str)
-        .collect();
-    let done = sqlx::query(
-        r"
-        INSERT INTO notification_deliveries (channel_id, alert_id, event)
-        SELECT id, $1, $2 FROM notification_channels WHERE min_severity = ANY($3)
-        ON CONFLICT (channel_id, alert_id, event) DO NOTHING",
-    )
-    .bind(alert.id)
-    .bind(change.as_str())
-    .bind(&wanted)
-    .execute(db)
-    .await?;
+    let done = match change {
+        Change::Opened => {
+            let wanted: Vec<&str> = AlertSeverity::ALL
+                .into_iter()
+                .filter(|s| *s <= alert.severity)
+                .map(AlertSeverity::as_str)
+                .collect();
+            sqlx::query(
+                r"
+                INSERT INTO notification_deliveries (channel_id, alert_id, event)
+                SELECT id, $1, 'opened' FROM notification_channels WHERE min_severity = ANY($2)
+                ON CONFLICT (channel_id, alert_id, event) DO NOTHING",
+            )
+            .bind(alert.id)
+            .bind(&wanted)
+            .execute(db)
+            .await?
+        }
+        Change::Resolved => {
+            sqlx::query(
+                r"
+                INSERT INTO notification_deliveries (channel_id, alert_id, event)
+                SELECT channel_id, alert_id, 'resolved' FROM notification_deliveries
+                WHERE alert_id = $1 AND event = 'opened' AND failed_at IS NULL
+                ON CONFLICT (channel_id, alert_id, event) DO NOTHING",
+            )
+            .bind(alert.id)
+            .execute(db)
+            .await?
+        }
+    };
     Ok(done.rows_affected())
 }
 
@@ -668,15 +688,21 @@ struct Due {
 }
 
 /// Takes the due deliveries, counting this attempt, and puts them out of
-/// reach for `LEASE`.
+/// reach for `LEASE`. A resolution is not due while its opening to the same
+/// channel waits, so the two never go out of order or at once.
 async fn claim(db: &PgPool) -> sqlx::Result<Vec<Due>> {
     sqlx::query_as(
         r"
         WITH due AS (
-            SELECT id FROM notification_deliveries
-            WHERE sent_at IS NULL AND failed_at IS NULL AND next_attempt_at <= now()
-            ORDER BY id LIMIT $1
-            FOR UPDATE SKIP LOCKED
+            SELECT d.id FROM notification_deliveries d
+            WHERE d.sent_at IS NULL AND d.failed_at IS NULL AND d.next_attempt_at <= now()
+              AND NOT (d.event = 'resolved' AND EXISTS (
+                  SELECT 1 FROM notification_deliveries o
+                  WHERE o.channel_id = d.channel_id AND o.alert_id = d.alert_id
+                    AND o.event = 'opened' AND o.sent_at IS NULL AND o.failed_at IS NULL
+              ))
+            ORDER BY d.id LIMIT $1
+            FOR UPDATE OF d SKIP LOCKED
         )
         UPDATE notification_deliveries d
         SET attempts = d.attempts + 1, next_attempt_at = now() + make_interval(secs => $2)
@@ -695,18 +721,64 @@ fn retry_delay(attempts: i32) -> Duration {
     RETRY_DELAYS[index.min(RETRY_DELAYS.len() - 1)]
 }
 
+/// Why a claimed change is no longer worth sending, if it is not: an opening
+/// sent after its alert resolved would leave the channel saying it is open,
+/// and a resolution is news only to a channel that got the opening.
+async fn outdated(
+    db: &PgPool,
+    due: &Due,
+    alert: &Alert,
+    change: Change,
+) -> sqlx::Result<Option<&'static str>> {
+    Ok(match change {
+        Change::Opened => alert
+            .resolved_at
+            .is_some()
+            .then_some("the alert resolved before its opening was sent"),
+        Change::Resolved => {
+            let opening_sent: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM notification_deliveries \
+                 WHERE channel_id = $1 AND alert_id = $2 AND event = 'opened' \
+                 AND sent_at IS NOT NULL)",
+            )
+            .bind(due.channel_id)
+            .bind(due.alert_id)
+            .fetch_one(db)
+            .await?;
+            (!opening_sent).then_some("the channel never got the opening")
+        }
+    })
+}
+
 /// Sends one claimed delivery and records how it went.
 async fn send(state: &AppState, due: Due, telegram_api: &str) -> sqlx::Result<()> {
     let channel = get_channel(&state.db, due.channel_id).await?;
     let alert = alerts::get_alert(&state.db, due.alert_id).await?;
     let outcome = match (channel, alert, Change::parse(&due.event)) {
-        (Some(channel), Some(alert), Some(change)) => match channel.destination() {
-            Ok(destination) => {
-                let message = Message::of(&alert, change, state.public_url.as_ref());
-                deliver(&destination, &message, telegram_api).await
+        (Some(channel), Some(alert), Some(change)) => {
+            if let Some(reason) = outdated(&state.db, &due, &alert, change).await? {
+                tracing::debug!(channel = %due.channel_id, alert = %due.alert_id, reason,
+                    "notification dropped");
+                // Not an attempt: the claim's count is taken back.
+                sqlx::query(
+                    "UPDATE notification_deliveries \
+                     SET failed_at = now(), last_error = $2, attempts = attempts - 1 \
+                     WHERE id = $1",
+                )
+                .bind(due.id)
+                .bind(reason)
+                .execute(&state.db)
+                .await?;
+                return Ok(());
             }
-            Err(err) => Err(Failure::GiveUp(err)),
-        },
+            match channel.destination() {
+                Ok(destination) => {
+                    let message = Message::of(&alert, change, state.public_url.as_ref());
+                    deliver(&destination, &message, telegram_api).await
+                }
+                Err(err) => Err(Failure::GiveUp(err)),
+            }
+        }
         // Deleted meanwhile, or written by a newer hub.
         _ => Err(Failure::GiveUp("nothing to send".into())),
     };
@@ -1196,6 +1268,8 @@ pub(crate) mod tests {
             0,
             "never twice"
         );
+        // A channel added since never got the opening: no resolution.
+        insert_channel(&db, "http://127.0.0.1:9/c", AlertSeverity::Info).await;
         assert_eq!(queue(&db, &warning, Change::Resolved).await.unwrap(), 1);
         let channels: Vec<Uuid> =
             sqlx::query_scalar("SELECT DISTINCT channel_id FROM notification_deliveries")
@@ -1205,7 +1279,7 @@ pub(crate) mod tests {
         assert_eq!(channels, [all]);
         let critical = alert(AlertKind::ServerOffline);
         insert_alert(&db, &critical).await;
-        assert_eq!(queue(&db, &critical, Change::Opened).await.unwrap(), 2);
+        assert_eq!(queue(&db, &critical, Change::Opened).await.unwrap(), 3);
     }
 
     #[sqlx::test]
@@ -1263,13 +1337,113 @@ pub(crate) mod tests {
         assert_eq!((attempts, sent, failed), (MAX_ATTEMPTS, false, true));
         make_due(&db).await;
         assert_eq!(send_due(&state, TELEGRAM_API).await.unwrap(), 0);
+        assert_eq!(
+            queue(&db, &opened, Change::Resolved).await.unwrap(),
+            0,
+            "no resolution of an opening never sent"
+        );
 
         // A refusal is final at once.
-        queue(&db, &opened, Change::Resolved).await.unwrap();
+        let refused = alert(AlertKind::DiskFull);
+        insert_alert(&db, &refused).await;
+        queue(&db, &refused, Change::Opened).await.unwrap();
         mock.status.store(403, Ordering::SeqCst);
         assert_eq!(send_due(&state, TELEGRAM_API).await.unwrap(), 1);
         let (attempts, sent, failed, _) = deliveries(&db).await[1].clone();
         assert_eq!((attempts, sent, failed), (1, false, true));
+    }
+
+    /// The events a mock channel received, in order.
+    fn events(mock: &Mock) -> Vec<String> {
+        mock.received()
+            .iter()
+            .map(|r| {
+                let body: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+                body["event"].as_str().unwrap().to_owned()
+            })
+            .collect()
+    }
+
+    /// Resolves the alert, and queues its resolution.
+    async fn resolve(db: &PgPool, alert: &mut Alert) {
+        sqlx::query("UPDATE alerts SET resolved_at = now() WHERE id = $1")
+            .bind(alert.id)
+            .execute(db)
+            .await
+            .unwrap();
+        alert.resolved_at = Some(Utc::now());
+        queue(db, alert, Change::Resolved).await.unwrap();
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn sends_the_opening_before_the_resolution(db: PgPool) {
+        let mock = Mock::start().await;
+        let state = AppState::new(db.clone(), false);
+        insert_channel(&db, &format!("{}/hook", mock.base), AlertSeverity::Info).await;
+        let offline = alert(AlertKind::ServerOffline);
+        insert_alert(&db, &offline).await;
+        queue(&db, &offline, Change::Opened).await.unwrap();
+        // Both changes are due in the same pass, as when the alert resolves
+        // while its opening is on its way: the opening goes alone.
+        let mut resolved = offline.clone();
+        resolved.resolved_at = Some(Utc::now());
+        queue(&db, &resolved, Change::Resolved).await.unwrap();
+        assert_eq!(send_due(&state, TELEGRAM_API).await.unwrap(), 1);
+        assert_eq!(events(&mock), ["alert_opened"]);
+        // The resolution follows at the next pass.
+        assert_eq!(send_due(&state, TELEGRAM_API).await.unwrap(), 1);
+        assert_eq!(events(&mock), ["alert_opened", "alert_resolved"]);
+        assert_eq!(
+            deliveries(&db).await,
+            [(1, true, false, None), (1, true, false, None)]
+        );
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn drops_an_opening_still_unsent_when_its_alert_resolves(db: PgPool) {
+        let mock = Mock::start().await;
+        let state = AppState::new(db.clone(), false);
+        insert_channel(&db, &format!("{}/hook", mock.base), AlertSeverity::Info).await;
+        let mut offline = alert(AlertKind::ServerOffline);
+        insert_alert(&db, &offline).await;
+        queue(&db, &offline, Change::Opened).await.unwrap();
+
+        // The channel is down when the alert opens: the opening waits.
+        mock.status.store(503, Ordering::SeqCst);
+        assert_eq!(send_due(&state, TELEGRAM_API).await.unwrap(), 1);
+
+        // The alert resolves and the channel is back. The resolution waits
+        // for the opening, even when both are due.
+        resolve(&db, &mut offline).await;
+        mock.status.store(204, Ordering::SeqCst);
+        assert_eq!(send_due(&state, TELEGRAM_API).await.unwrap(), 0);
+        make_due(&db).await;
+
+        // The opening is dropped, then its resolution.
+        assert_eq!(send_due(&state, TELEGRAM_API).await.unwrap(), 1);
+        assert_eq!(send_due(&state, TELEGRAM_API).await.unwrap(), 1);
+        make_due(&db).await;
+        assert_eq!(send_due(&state, TELEGRAM_API).await.unwrap(), 0);
+        assert_eq!(events(&mock), ["alert_opened"], "the refused attempt only");
+        assert_eq!(
+            deliveries(&db).await,
+            [
+                (
+                    1,
+                    false,
+                    true,
+                    Some("the alert resolved before its opening was sent".into())
+                ),
+                (
+                    0,
+                    false,
+                    true,
+                    Some("the channel never got the opening".into())
+                ),
+            ]
+        );
     }
 
     #[sqlx::test]

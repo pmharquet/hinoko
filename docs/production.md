@@ -317,6 +317,8 @@ What each type needs:
 
 Messages are in English. A failed delivery is tried again after 30 seconds, then after 2, 10 and 30 minutes, 5 attempts in all. A `4xx` answer other than `408` and `429` refuses the message and ends the attempts.
 
+A channel gets an alert's resolution only after its opening. When an alert resolves before its opening is delivered, the channel gets neither.
+
 A channel's URL and token can't be read back once saved. To change them, remove the channel and add it again. They are stored unencrypted in the hub's database. Protect its backups.
 
 ## Terminal
