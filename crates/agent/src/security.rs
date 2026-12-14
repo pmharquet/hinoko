@@ -763,11 +763,22 @@ async fn updates(root: &Path, files: &HostFiles, debian: bool) -> [SecurityCheck
         ]
         .map(|id| not_checked(id, Finding::UnsupportedSystem));
     }
-    // A simulation, with no lock, from the package lists the server already has.
+    // A simulation, with no lock, from the package lists the server already
+    // has. It writes nothing: no cache of the lists either.
     let simulated = host::output(
         root,
         "apt-get",
-        &["-s", "-q", "-o", "Debug::NoLocking=true", "dist-upgrade"],
+        &[
+            "-s",
+            "-q",
+            "-o",
+            "Debug::NoLocking=true",
+            "-o",
+            "Dir::Cache::pkgcache=",
+            "-o",
+            "Dir::Cache::srcpkgcache=",
+            "dist-upgrade",
+        ],
         APT_TIMEOUT,
     )
     .await;
