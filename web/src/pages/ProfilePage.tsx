@@ -48,6 +48,8 @@ function AccountSection({ profile }: { profile: Profile }) {
   const changed = renamed || emailChanged
   const valid = !!username.trim() && (!renamed || !!password)
 
+  // The hub names the field at fault: "email already used", "invalid email".
+  const aboutEmail = !!update.error?.message.includes('email')
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (!changed || !valid) return
@@ -56,7 +58,12 @@ function AccountSection({ profile }: { profile: Profile }) {
         ...(renamed && { username: username.trim(), password }),
         ...(emailChanged && { email: email.trim() || null }),
       },
-      { onSuccess: () => setPassword('') },
+      {
+        onSuccess: () => {
+          setPassword('')
+          setEmail(email.trim().toLowerCase())
+        },
+      },
     )
   }
 
@@ -75,7 +82,7 @@ function AccountSection({ profile }: { profile: Profile }) {
             required
           />
         </Field>
-        <Field label={t('profile.account.email')} note={t('profile.account.emailHint')}>
+        <Field label={t('profile.account.email')} note={<span className="text-[11px] text-muted">{t('profile.account.emailHint')}</span>}>
           <input
             className={FIELD}
             type="email"
@@ -105,8 +112,8 @@ function AccountSection({ profile }: { profile: Profile }) {
         )}
         <Outcome
           error={errorText(update.error, {
-            409: emailChanged && !renamed ? t('profile.account.emailTaken') : t('profile.account.taken'),
-            400: emailChanged && !renamed ? t('profile.account.emailInvalid') : t('profile.account.invalid'),
+            409: aboutEmail ? t('profile.account.emailTaken') : t('profile.account.taken'),
+            400: aboutEmail ? t('profile.account.emailInvalid') : t('profile.account.invalid'),
             403: t('profile.errors.wrongPassword'),
           })}
           success={update.isSuccess && !changed ? t('profile.saved') : null}
