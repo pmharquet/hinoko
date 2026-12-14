@@ -62,7 +62,14 @@ An account can have an email address. Set it on the **Profile** page. Two accoun
 
 With the `email` scope, the ID token and userinfo carry `email` and `email_verified`. An account without an address sends neither claim. An app that requires one refuses that account until it sets one.
 
-hinoko sends no email, so it cannot check that an address belongs to its owner. It sends `email_verified` as `true` for every address. An app that refuses an unverified address would refuse every account.
+hinoko sends no email, so it cannot check that an address belongs to its owner. The account's role sets `email_verified`:
+
+| Role | `email_verified` |
+| --- | --- |
+| Administrator | `true`. Administrators are trusted with root on the servers. |
+| Member | `false`. A member could enter the address of someone the app already knows. |
+
+A role change applies from the next ID token or userinfo answer. An app that refuses an unverified address refuses every member with an address.
 
 Any account can enter any address. Do not let an app trust it to link or merge accounts with the app's own users.
 

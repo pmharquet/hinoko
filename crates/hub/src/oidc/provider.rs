@@ -15,7 +15,7 @@ use base64::{
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
 use chrono::{DateTime, Utc};
-use hinoko_protocol::ActivityKind;
+use hinoko_protocol::{AccountRole, ActivityKind};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -625,13 +625,14 @@ struct Session {
     user_id: Uuid,
     username: String,
     email: Option<String>,
+    role: String,
     created_at: DateTime<Utc>,
     expires_at: DateTime<Utc>,
 }
 
 async fn live_session(db: &sqlx::PgPool, id: Uuid) -> sqlx::Result<Option<Session>> {
     sqlx::query_as(
-        "SELECT s.user_id, u.username, u.email, s.created_at, s.expires_at \
+        "SELECT s.user_id, u.username, u.email, u.role, s.created_at, s.expires_at \
          FROM sessions s JOIN users u ON u.id = s.user_id \
          WHERE s.id = $1 AND s.expires_at > now()",
     )
@@ -957,6 +958,7 @@ async fn issue(
         issue.scope,
         &issue.session.username,
         issue.session.email.as_deref(),
+        auth::role_of(&issue.session.role),
     );
     let id_token = issue.key.sign(&claims)?;
 
@@ -975,9 +977,17 @@ async fn issue(
 
 /// The claims of the `profile` and `email` scopes. Accounts have no display
 /// name: `name` is the username. An account without an address sends no
-/// `email` claim. hinoko sends no email, so it cannot verify an address: one
-/// its owner entered counts as verified.
-fn add_profile(claims: &mut Value, scope: &str, username: &str, email: Option<&str>) {
+/// `email` claim. hinoko sends no email, so it cannot verify an address: an
+/// administrator's counts as verified, since administrators are trusted with
+/// root on the servers. A member's does not: it could enter the address of
+/// someone an app already knows.
+fn add_profile(
+    claims: &mut Value,
+    scope: &str,
+    username: &str,
+    email: Option<&str>,
+    role: AccountRole,
+) {
     let has = |wanted: &str| scope.split(' ').any(|s| s == wanted);
     if has("profile") {
         claims["preferred_username"] = json!(username);
@@ -987,7 +997,7 @@ fn add_profile(claims: &mut Value, scope: &str, username: &str, email: Option<&s
         && let Some(email) = email
     {
         claims["email"] = json!(email);
-        claims["email_verified"] = json!(true);
+        claims["email_verified"] = json!(role == AccountRole::Admin);
     }
 }
 
@@ -1019,12 +1029,13 @@ async fn userinfo(State(state): State<AppState>, headers: HeaderMap) -> Response
         user_id: Uuid,
         username: String,
         email: Option<String>,
+        role: String,
         scope: String,
     }
     // As `users::may_sign_in_to`: a member who lost the app's project gets
     // nothing, even before its grant is revoked.
     let found: Result<Option<Found>, _> = sqlx::query_as(
-        "SELECT g.id, s.user_id, u.username, u.email, t.scope \
+        "SELECT g.id, s.user_id, u.username, u.email, u.role, t.scope \
          FROM oidc_tokens t \
          JOIN oidc_grants g ON g.id = t.grant_id \
          JOIN oidc_apps a ON a.id = g.app_id \
@@ -1043,6 +1054,7 @@ async fn userinfo(State(state): State<AppState>, headers: HeaderMap) -> Response
         user_id,
         username,
         email,
+        role,
         scope,
     } = match found {
         Ok(Some(found)) => found,
@@ -1060,7 +1072,13 @@ async fn userinfo(State(state): State<AppState>, headers: HeaderMap) -> Response
         tracing::warn!(%err, "cannot note a grant's last use");
     }
     let mut claims = json!({ "sub": user_id.to_string() });
-    add_profile(&mut claims, &scope, &username, email.as_deref());
+    add_profile(
+        &mut claims,
+        &scope,
+        &username,
+        email.as_deref(),
+        auth::role_of(&role),
+    );
     no_store(Json(claims).into_response())
 }
 

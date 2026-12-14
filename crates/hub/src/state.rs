@@ -167,11 +167,16 @@ impl AppState {
     }
 
     /// Forgets `link`, unless a newer connection of the same server replaced it.
-    pub fn detach_agent(&self, server_id: Uuid, link: &Arc<AgentLink>) {
+    /// Returns whether `link` was still the attached one: false when a newer
+    /// connection of the same server has replaced it.
+    pub fn detach_agent(&self, server_id: Uuid, link: &Arc<AgentLink>) -> bool {
         let mut agents = self.agents.write().expect("agents lock poisoned");
         if agents.get(&server_id).is_some_and(|l| Arc::ptr_eq(l, link)) {
             agents.remove(&server_id);
             self.set_own_compose(server_id, None);
+            true
+        } else {
+            false
         }
     }
 
