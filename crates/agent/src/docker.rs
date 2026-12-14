@@ -537,6 +537,7 @@ impl Docker {
             Ok(inspect) => Ok(Some(Details {
                 state: container_state(&inspect.state.status),
                 image: inspect.config.image,
+                image_id: inspect.image,
                 labels: inspect.config.labels.unwrap_or_default(),
                 mounts: inspect.mounts,
                 log: inspect.host_config.log_config,
@@ -593,6 +594,20 @@ impl Docker {
         self.call(Method::POST, &path, ACTION_TIMEOUT)
             .await
             .map(drop)
+    }
+
+    /// Waits up to `timeout` for a container to stop: its exit code.
+    pub async fn wait(&self, id: &str, timeout: Duration) -> Result<i64, Failure> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Waited {
+            status_code: i64,
+        }
+        let path = format!("/containers/{}/wait", escape(id));
+        let (_, body) = self.call(Method::POST, &path, timeout).await?;
+        serde_json::from_slice::<Waited>(&body)
+            .map(|w| w.status_code)
+            .map_err(|err| Failure::new(AgentError::Docker, format!("unexpected answer: {err}")))
     }
 
     /// Removes a container, stopping it first when it runs.
@@ -1462,6 +1477,9 @@ impl Stats {
 #[serde(rename_all = "PascalCase")]
 struct Inspect {
     id: String,
+    /// The id of its image (`sha256:…`).
+    #[serde(default)]
+    image: String,
     #[serde(default)]
     name: String,
     #[serde(default)]
@@ -1485,7 +1503,10 @@ struct Inspect {
 pub struct Details {
     pub id: String,
     pub state: ContainerState,
+    /// Its image as it was named to create it.
     pub image: String,
+    /// The id of that image: the one it runs, wherever the name points now.
+    pub image_id: String,
     pub labels: HashMap<String, String>,
     pub mounts: Vec<Mount>,
     /// How its output is kept.

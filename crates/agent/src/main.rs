@@ -19,6 +19,8 @@
 //!   `proxy`); a plain `name:tag` works too
 //! - `HINOKO_PROXY_LOCAL_CA`: `true` to get that proxy's certificates from its
 //!   own certificate authority instead of Let's Encrypt, for test stacks
+//! - `HINOKO_FIREWALL`: `false` to leave the server's firewall alone; banned
+//!   addresses are then refused by the reverse proxy only (see `firewall`)
 
 mod backups;
 mod collector;
@@ -28,6 +30,7 @@ mod deploy;
 mod disk;
 mod docker;
 mod files;
+mod firewall;
 mod gate;
 mod git;
 mod host;
@@ -61,6 +64,7 @@ use crate::{
     containers::{ContainerWatch, LogStreams, Measures},
     docker::Docker,
     files::HostFs,
+    firewall::Firewall,
     gate::Gate,
     projects::Watchlist,
     proxy::Proxy,
@@ -89,6 +93,8 @@ struct Config {
     measures: Arc<Measures>,
     /// The reverse proxy, across connections.
     proxy: Arc<Proxy>,
+    /// The firewall's banned addresses, across connections.
+    firewall: Arc<Firewall>,
     /// The sign-in gate of the proxy's protected routes, across connections.
     gate: Arc<Gate>,
     /// The out-of-memory kills not told yet, across connections.
@@ -118,6 +124,7 @@ async fn main() -> anyhow::Result<()> {
             fs.clone(),
             gate.clone(),
         )),
+        firewall: Arc::new(Firewall::new(Docker::new(fs.clone()), fs.clone())),
         gate,
         fs,
         install_dir: None,
@@ -279,6 +286,12 @@ async fn run(
         let (proxy, out) = (config.proxy.clone(), out.clone());
         AbortOnDrop(tokio::spawn(proxy.report_traffic(out)))
     };
+    // Like the proxy's: in order, one at a time.
+    let (firewall_requests, requests) = mpsc::unbounded_channel();
+    let _firewall = {
+        let (firewall, out) = (config.firewall.clone(), out.clone());
+        AbortOnDrop(tokio::spawn(firewall.run(requests, out)))
+    };
 
     let mut tick = tokio::time::interval(Duration::from_secs(SAMPLE_INTERVAL_SECS));
     tick.tick().await; // CPU usage needs two refreshes; skip the instant first tick.
@@ -303,6 +316,9 @@ async fn run(
                     Ok(HubMessage::Watch { projects }) => watchlist.replace(projects).await,
                     Ok(HubMessage::Request { id, request: AgentRequest::Proxy { config } }) => {
                         let _ = proxy_requests.send((id, config));
+                    }
+                    Ok(HubMessage::Request { id, request: AgentRequest::Bans { bans } }) => {
+                        let _ = firewall_requests.send((id, bans));
                     }
                     Ok(HubMessage::Request { id, request: AgentRequest::Deploy { deployment, path, commands } }) => {
                         let (fs, out) = (config.fs.clone(), deploy_out.clone());

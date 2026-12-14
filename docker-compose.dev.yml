@@ -57,6 +57,9 @@ services:
       # The "server" is a bare volume, without a system to chroot into: deployment
       # commands run in this container (git, sh, cargo; no docker).
       HINOKO_DEPLOY_CHROOT: "false"
+      # Bans never reach the firewall of the machine running Docker; the
+      # reverse proxy still refuses banned addresses.
+      HINOKO_FIREWALL: "false"
       # The hub's command above reads the hub's secret key from its volume.
       HINOKO_SECRET_KEY_FILE: /var/lib/hinoko/secret.key
       HINOKO_SECRET_KEY: ${HINOKO_SECRET_KEY:-}

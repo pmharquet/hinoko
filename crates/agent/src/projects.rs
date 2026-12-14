@@ -133,7 +133,8 @@ pub async fn answer(
             },
             Err(failure) => Err(failure),
         },
-        // Answered by `containers`, `deploy`, `proxy`, `security` and `backups`.
+        // Answered by `containers`, `deploy`, `proxy`, `firewall`, `security`
+        // and `backups`.
         AgentRequest::Containers
         | AgentRequest::Container { .. }
         | AgentRequest::ContainerStats
@@ -142,6 +143,7 @@ pub async fn answer(
         | AgentRequest::FollowLogs { .. }
         | AgentRequest::Deploy { .. }
         | AgentRequest::Proxy { .. }
+        | AgentRequest::Bans { .. }
         | AgentRequest::DumpHub { .. }
         | AgentRequest::ProxyTop { .. }
         | AgentRequest::Security => Err(Failure::new(
