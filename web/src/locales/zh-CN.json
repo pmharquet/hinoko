@@ -415,9 +415,9 @@
       "testing": "正在发送…",
       "testSent": "测试消息已发送。",
       "testFailed": "测试消息未送达。请检查渠道的 URL 和令牌。",
-      "remove": "删除",
-      "removeTitle": "$t(apps.removeTitle)",
-      "removeHint": "告警将不再发送到此渠道。"
+      "remove": "移除",
+      "removeTitle": "移除渠道 {{name}}？",
+      "removeHint": "告警将不再发送到此渠道。此操作无法撤销。"
     },
     "data": {
       "title": "数据",

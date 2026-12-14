@@ -424,9 +424,9 @@
       "testing": "Enviando…",
       "testSent": "Mensaje de prueba enviado.",
       "testFailed": "El mensaje de prueba no se entregó. Revisa la URL y el token del canal.",
-      "remove": "Eliminar",
-      "removeTitle": "$t(apps.removeTitle)",
-      "removeHint": "Las alertas dejan de enviarse a este canal."
+      "remove": "Quitar",
+      "removeTitle": "¿Quitar el canal {{name}}?",
+      "removeHint": "Las alertas dejan de enviarse a este canal. No se puede deshacer."
     },
     "data": {
       "title": "Datos",

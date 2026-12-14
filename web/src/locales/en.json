@@ -425,8 +425,8 @@
       "testSent": "Test message sent.",
       "testFailed": "The test message wasn’t delivered. Check the channel’s URL and token.",
       "remove": "Remove",
-      "removeTitle": "$t(apps.removeTitle)",
-      "removeHint": "Alerts are no longer sent to this channel."
+      "removeTitle": "Remove the {{name}} channel?",
+      "removeHint": "Alerts are no longer sent to this channel. This can’t be undone."
     },
     "data": {
       "title": "Data",

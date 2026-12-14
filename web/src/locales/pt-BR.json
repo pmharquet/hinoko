@@ -425,8 +425,8 @@
       "testSent": "Mensagem de teste enviada.",
       "testFailed": "A mensagem de teste não foi entregue. Confira a URL e o token do canal.",
       "remove": "Remover",
-      "removeTitle": "$t(apps.removeTitle)",
-      "removeHint": "Os alertas deixam de ser enviados a este canal."
+      "removeTitle": "Remover o canal {{name}}?",
+      "removeHint": "Os alertas deixam de ser enviados a este canal. Não dá para desfazer."
     },
     "data": {
       "title": "Dados",

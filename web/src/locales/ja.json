@@ -415,9 +415,9 @@
       "testing": "送信中…",
       "testSent": "テストメッセージを送信しました。",
       "testFailed": "テストメッセージを届けられませんでした。チャネルの URL とトークンを確認してください。",
-      "remove": "削除",
-      "removeTitle": "$t(apps.removeTitle)",
-      "removeHint": "このチャネルにはアラートが送られなくなります。"
+      "remove": "hinoko から削除",
+      "removeTitle": "チャネル {{name}} を hinoko から削除しますか？",
+      "removeHint": "このチャネルにはアラートが送られなくなります。元に戻せません。"
     },
     "data": {
       "title": "データ",

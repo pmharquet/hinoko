@@ -424,9 +424,9 @@
       "testing": "Envoi…",
       "testSent": "Message de test envoyé.",
       "testFailed": "Le message de test n’a pas été remis. Vérifie l’URL et le jeton du canal.",
-      "remove": "Supprimer",
-      "removeTitle": "$t(apps.removeTitle)",
-      "removeHint": "Les alertes ne sont plus envoyées à ce canal."
+      "remove": "Retirer",
+      "removeTitle": "Retirer le canal {{name}}\u00a0?",
+      "removeHint": "Les alertes ne sont plus envoyées à ce canal. C’est définitif."
     },
     "data": {
       "title": "Données",

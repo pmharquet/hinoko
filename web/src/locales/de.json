@@ -425,8 +425,8 @@
       "testSent": "Testnachricht gesendet.",
       "testFailed": "Die Testnachricht wurde nicht zugestellt. Prüfe URL und Token des Kanals.",
       "remove": "Entfernen",
-      "removeTitle": "$t(apps.removeTitle)",
-      "removeHint": "Alarme werden nicht mehr an diesen Kanal gesendet."
+      "removeTitle": "Kanal {{name}} entfernen?",
+      "removeHint": "Alarme werden nicht mehr an diesen Kanal gesendet. Das lässt sich nicht rückgängig machen."
     },
     "data": {
       "title": "Daten",
