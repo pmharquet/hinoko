@@ -31,6 +31,7 @@
     "network": "Network & domains",
     "backups": "Backups",
     "security": "Security",
+    "attacks": "Attacks",
     "signIn": "Sign-in",
     "settings": "Settings",
     "profile": "Profile"
@@ -260,6 +261,76 @@
       "projectsTaken": "No longer signs in to {{projects}}"
     }
   },
+  "attacks": {
+    "hint": "Attempts to get into the servers and the hub, read from their logs.",
+    "server": "Server",
+    "allServers": "All servers",
+    "ranges": {
+      "24h": "24 hours",
+      "7d": "7 days",
+      "30d": "30 days"
+    },
+    "attempts_one": "{{count, number}} attempt",
+    "attempts_other": "{{count, number}} attempts",
+    "addressCount_one": "{{count, number}} address",
+    "addressCount_other": "{{count, number}} addresses",
+    "lastAttempt": "last attempt {{ago}}",
+    "empty": "No attempt to get in during this period.",
+    "noneInPeriod": "None in this period.",
+    "unknownPlace": "Unknown place",
+    "hosting": "hosting",
+    "stats": {
+      "attempts": "Attempts",
+      "addresses": "Addresses",
+      "countries": "Countries",
+      "hosting": "From hosting networks"
+    },
+    "map": "Where they come from",
+    "mapLabel": "World map of the attempts by country",
+    "timeline": "Over time",
+    "kindsTitle": "What they try",
+    "kinds": {
+      "ssh_password": "Wrong SSH password",
+      "ssh_invalid_user": "Unknown SSH user",
+      "ssh_preauth": "SSH connection closed before sign-in",
+      "http_scanner": "Scanner request",
+      "http_errors": "Burst of client errors",
+      "gate_refused": "Refused by sign-in protection",
+      "hub_sign_in": "Failed hub sign-in",
+      "tunnel_closed": "Connection from outside the tunnel"
+    },
+    "top": {
+      "addresses": "Top addresses",
+      "networks": "Top networks",
+      "usernames": "Usernames tried",
+      "paths": "Paths probed"
+    },
+    "sources": {
+      "title": "Sources",
+      "hint": "Where each server’s attempts are read from.",
+      "ssh": "SSH",
+      "http": "Web",
+      "hub": "hub",
+      "journal": "systemd journal",
+      "unreadable": "Can’t be read",
+      "unknown": "Known once the agent connects",
+      "accessLogOn": "Access log on",
+      "accessLogOff": "Access log off",
+      "accessLogHint": "Scanner requests are collected once the reverse proxy’s access log is on.",
+      "none": "No server yet. Add one to collect its attempts."
+    },
+    "geoip": {
+      "pending": "The location databases are not downloaded yet. Addresses show without their place.",
+      "off": "The location databases are turned off. Addresses show without their place.",
+      "attribution": "IP geolocation by <a>DB-IP</a>"
+    },
+    "overview": {
+      "attempts_one": "attempt in the last 24 hours",
+      "attempts_other": "attempts in the last 24 hours",
+      "mostFrom": "top country: {{country}}",
+      "none": "No attempt to get in during the last 24 hours."
+    }
+  },
   "alerts": {
     "title": "Open alerts",
     "openCount_one": "{{count}} open alert",
@@ -294,8 +365,8 @@
       "kills_one": "{{count}} kill in the last hour",
       "kills_other": "{{count}} kills in the last hour",
       "stolen": "{{percent}} of CPU time",
-      "attempts_one": "{{count}} attempt in the last hour",
-      "attempts_other": "{{count}} attempts in the last hour"
+      "attempts_one": "{{count, number}} attempt in the last hour",
+      "attempts_other": "{{count, number}} attempts in the last hour"
     }
   },
   "projects": {

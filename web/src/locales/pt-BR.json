@@ -31,6 +31,7 @@
     "network": "Rede e domínios",
     "backups": "Backups",
     "security": "Segurança",
+    "attacks": "Ataques",
     "signIn": "Login",
     "settings": "Configurações",
     "profile": "Perfil"
@@ -260,6 +261,76 @@
       "projectsTaken": "Não entra mais em {{projects}}"
     }
   },
+  "attacks": {
+    "hint": "Tentativas de invadir os servidores e o hub, lidas dos logs deles.",
+    "server": "Servidor",
+    "allServers": "Todos os servidores",
+    "ranges": {
+      "24h": "24 horas",
+      "7d": "7 dias",
+      "30d": "30 dias"
+    },
+    "attempts_one": "{{count, number}} tentativa",
+    "attempts_other": "{{count, number}} tentativas",
+    "addressCount_one": "{{count, number}} endereço",
+    "addressCount_other": "{{count, number}} endereços",
+    "lastAttempt": "última tentativa {{ago}}",
+    "empty": "Nenhuma tentativa de invasão neste período.",
+    "noneInPeriod": "Nada neste período.",
+    "unknownPlace": "Local desconhecido",
+    "hosting": "hospedagem",
+    "stats": {
+      "attempts": "Tentativas",
+      "addresses": "Endereços",
+      "countries": "Países",
+      "hosting": "De redes de hospedagem"
+    },
+    "map": "De onde vêm",
+    "mapLabel": "Mapa-múndi das tentativas por país",
+    "timeline": "Ao longo do tempo",
+    "kindsTitle": "O que tentam",
+    "kinds": {
+      "ssh_password": "Senha SSH errada",
+      "ssh_invalid_user": "Usuário SSH desconhecido",
+      "ssh_preauth": "Conexão SSH fechada antes do login",
+      "http_scanner": "Requisição de scanner",
+      "http_errors": "Rajada de erros de cliente",
+      "gate_refused": "Recusado pela proteção por login",
+      "hub_sign_in": "Falha de login no hub",
+      "tunnel_closed": "Conexão de fora do túnel"
+    },
+    "top": {
+      "addresses": "Endereços mais ativos",
+      "networks": "Redes mais ativas",
+      "usernames": "Usuários tentados",
+      "paths": "Caminhos sondados"
+    },
+    "sources": {
+      "title": "Fontes",
+      "hint": "De onde as tentativas de cada servidor são lidas.",
+      "ssh": "SSH",
+      "http": "Web",
+      "hub": "hub",
+      "journal": "journal do systemd",
+      "unreadable": "Ilegível",
+      "unknown": "Conhecido quando o agente se conectar",
+      "accessLogOn": "Log de acesso ativado",
+      "accessLogOff": "Log de acesso desativado",
+      "accessLogHint": "As requisições de scanners são coletadas quando o log de acesso do proxy reverso está ativado.",
+      "none": "Nenhum servidor ainda. Adicione um para coletar as tentativas dele."
+    },
+    "geoip": {
+      "pending": "As bases de geolocalização ainda não foram baixadas. Os endereços aparecem sem o local.",
+      "off": "As bases de geolocalização estão desativadas. Os endereços aparecem sem o local.",
+      "attribution": "Geolocalização de IP por <a>DB-IP</a>"
+    },
+    "overview": {
+      "attempts_one": "tentativa nas últimas 24 horas",
+      "attempts_other": "tentativas nas últimas 24 horas",
+      "mostFrom": "país principal: {{country}}",
+      "none": "Nenhuma tentativa de invasão nas últimas 24 horas."
+    }
+  },
   "alerts": {
     "title": "Alertas abertos",
     "openCount_one": "{{count}} alerta aberto",
@@ -294,8 +365,8 @@
       "kills_one": "{{count}} processo encerrado na última hora",
       "kills_other": "{{count}} processos encerrados na última hora",
       "stolen": "{{percent}} do tempo de CPU",
-      "attempts_one": "{{count}} tentativa na última hora",
-      "attempts_other": "{{count}} tentativas na última hora"
+      "attempts_one": "{{count, number}} tentativa na última hora",
+      "attempts_other": "{{count, number}} tentativas na última hora"
     }
   },
   "projects": {

@@ -7,6 +7,7 @@ import { PlaceholderPage } from './pages/PlaceholderPage'
 
 // Each page is its own chunk, fetched when the route is first opened (or previewed on hover).
 const ActivityPage = lazyRouteComponent(() => import('./pages/ActivityPage'), 'ActivityPage')
+const AttacksPage = lazyRouteComponent(() => import('./pages/AttacksPage'), 'AttacksPage')
 const BackupsPage = lazyRouteComponent(() => import('./pages/BackupsPage'), 'BackupsPage')
 const DeploymentsPage = lazyRouteComponent(() => import('./pages/DeploymentsPage'), 'DeploymentsPage')
 const LogsPage = lazyRouteComponent(() => import('./pages/LogsPage'), 'LogsPage')
@@ -118,6 +119,19 @@ const networkRoute = createRoute({
   component: NetworkPage,
 })
 
+const attacksRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'attaques',
+  // One server: `/attaques?server=…`; every server and the hub without.
+  validateSearch: (search: Record<string, unknown>): { server?: string } => ({
+    ...(typeof search.server === 'string' && search.server ? { server: search.server } : {}),
+  }),
+  component: function AttacksRoute() {
+    const { server } = attacksRoute.useSearch()
+    return <AttacksPage server={server} />
+  },
+})
+
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'parametres',
@@ -160,6 +174,7 @@ export const router = createRouter({
     deploymentsRoute,
     logsRoute,
     networkRoute,
+    attacksRoute,
     activityRoute,
     backupsRoute,
     settingsRoute,

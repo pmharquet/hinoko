@@ -7,6 +7,7 @@ import { useFormat } from '../lib/format'
 import { TONE_HEX } from '../lib/tones'
 import { ActivityPanel } from '../overview/ActivityPanel'
 import { AlertsBand } from '../overview/AlertsBand'
+import { AttacksSection } from '../overview/AttacksSection'
 import { BackupsSection } from '../overview/BackupsSection'
 import { NoServers } from '../overview/NoServers'
 import { MetricCards } from '../overview/MetricCards'
@@ -76,8 +77,11 @@ export function OverviewPage() {
       <Rise index={5}>
         <BackupsSection servers={servers} />
       </Rise>
-
       <Rise index={6}>
+        <AttacksSection />
+      </Rise>
+
+      <Rise index={7}>
       <footer className="flex flex-wrap items-center justify-between gap-2 pt-2 text-[11px] text-muted">
         <p className="flex flex-wrap items-center gap-x-2">
           <PixelFlame color={TONE_HEX[server.online ? 'ok' : 'panne']} />

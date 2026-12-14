@@ -124,6 +124,8 @@ export function useFormat() {
     }))
     const gigabytes = new Intl.NumberFormat(locale, { style: 'unit', unit: 'gigabyte', maximumFractionDigits: 0 })
     const compact = new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 })
+    const integer = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 })
+    const regions = new Intl.DisplayNames(locale, { type: 'region', fallback: 'code' })
     const mbPerSec = new Intl.NumberFormat(locale, {
       style: 'unit',
       unit: 'megabyte-per-second',
@@ -139,6 +141,16 @@ export function useFormat() {
       oneDecimal: (n: number) => oneDecimal.format(n),
       /** A large count, short: "6.5M", "650万"… */
       compact: (n: number) => compact.format(n),
+      /** A whole number with its separators: "12,345", "12 345"… */
+      integer: (n: number) => integer.format(n),
+      /** A country from its ISO 3166-1 code: "France", "フランス"…; the code when unknown. */
+      region: (code: string) => {
+        try {
+          return regions.of(code) ?? code
+        } catch {
+          return code
+        }
+      },
       /** `value` is out of 100: "12 %", "+1.5%"… */
       percent: (value: number, digits: 0 | 1 = 0, signed = false) =>
         percentFormats[digits][signed ? 'signed' : 'plain'].format(value / 100),

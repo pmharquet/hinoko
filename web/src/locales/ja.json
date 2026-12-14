@@ -31,6 +31,7 @@
     "network": "ネットワークとドメイン",
     "backups": "バックアップ",
     "security": "セキュリティ",
+    "attacks": "攻撃",
     "signIn": "サインイン",
     "settings": "設定",
     "profile": "プロフィール"
@@ -253,6 +254,73 @@
       "projectsTaken": "サインイン先を解除：{{projects}}"
     }
   },
+  "attacks": {
+    "hint": "サーバーとハブへの侵入の試み。各ログから読み取ります。",
+    "server": "サーバー",
+    "allServers": "すべてのサーバー",
+    "ranges": {
+      "24h": "24 時間",
+      "7d": "7 日",
+      "30d": "30 日"
+    },
+    "attempts_other": "{{count, number}} 回の試行",
+    "addressCount_other": "{{count, number}} 件のアドレス",
+    "lastAttempt": "最終試行 {{ago}}",
+    "empty": "この期間に侵入の試みはありません。",
+    "noneInPeriod": "この期間はありません。",
+    "unknownPlace": "場所不明",
+    "hosting": "ホスティング",
+    "stats": {
+      "attempts": "試行",
+      "addresses": "アドレス",
+      "countries": "国",
+      "hosting": "ホスティング事業者から"
+    },
+    "map": "発信元",
+    "mapLabel": "国別の試行を示す世界地図",
+    "timeline": "推移",
+    "kindsTitle": "試行の種類",
+    "kinds": {
+      "ssh_password": "SSH パスワードの誤り",
+      "ssh_invalid_user": "存在しない SSH ユーザー",
+      "ssh_preauth": "サインイン前に切断された SSH 接続",
+      "http_scanner": "スキャナーのリクエスト",
+      "http_errors": "クライアントエラーの集中",
+      "gate_refused": "サインインによる保護で拒否",
+      "hub_sign_in": "ハブへのサインイン失敗",
+      "tunnel_closed": "トンネル外からの接続"
+    },
+    "top": {
+      "addresses": "上位のアドレス",
+      "networks": "上位のネットワーク",
+      "usernames": "試されたユーザー名",
+      "paths": "探られたパス"
+    },
+    "sources": {
+      "title": "収集元",
+      "hint": "各サーバーの試行を読み取る場所です。",
+      "ssh": "SSH",
+      "http": "Web",
+      "hub": "ハブ",
+      "journal": "systemd ジャーナル",
+      "unreadable": "読み取れません",
+      "unknown": "エージェント接続後に判明",
+      "accessLogOn": "アクセスログ オン",
+      "accessLogOff": "アクセスログ オフ",
+      "accessLogHint": "リバースプロキシのアクセスログをオンにすると、スキャナーのリクエストも収集されます。",
+      "none": "サーバーはまだありません。追加すると試行を収集します。"
+    },
+    "geoip": {
+      "pending": "位置情報データベースはまだダウンロードされていません。アドレスは場所なしで表示されます。",
+      "off": "位置情報データベースはオフです。アドレスは場所なしで表示されます。",
+      "attribution": "IP 位置情報の提供：<a>DB-IP</a>"
+    },
+    "overview": {
+      "attempts_other": "直近 24 時間の試行",
+      "mostFrom": "最多：{{country}}",
+      "none": "直近 24 時間に侵入の試みはありません。"
+    }
+  },
   "alerts": {
     "title": "未解決のアラート",
     "openCount_other": "未解決のアラート {{count}} 件",
@@ -284,7 +352,7 @@
       "processIn": "{{container}} の {{process}}",
       "kills_other": "直近 1 時間で {{count}} 件",
       "stolen": "CPU 時間の {{percent}}",
-      "attempts_other": "直近 1 時間で {{count}} 回の試行"
+      "attempts_other": "直近 1 時間で {{count, number}} 回の試行"
     }
   },
   "projects": {

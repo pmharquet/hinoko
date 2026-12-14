@@ -8,6 +8,8 @@ export type DocsPage = 'configuration' | 'development' | 'oidc' | 'production' |
 export const DOCS = {
   /** Administrators and members, and what a member can reach. */
   accounts: { page: 'production', heading: 'Accounts' },
+  /** What the attacks page collects, where from, and the location databases. */
+  attacks: { page: 'production', heading: 'Attacks' },
   /** Installing an agent: the hub address it connects to. */
   addServer: { page: 'production', heading: 'Add a server' },
   /** The hub's own data: its database's backups, its secret key, and a restore. */
