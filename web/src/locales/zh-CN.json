@@ -192,6 +192,7 @@
       "domain_removed": "已移除域名",
       "domain_port_changed": "已更改域名端口",
       "domain_headers_changed": "域名响应头已更改",
+      "domain_limits_changed": "域名访问限制已更改",
       "terminal_opened": "已打开终端",
       "container_started": "容器已启动",
       "container_stopped": "容器已停止",
@@ -232,6 +233,8 @@
       "noPort": "无端口",
       "portChange": "{{domain}} · {{from}} → {{to}}",
       "noHeaders": "无响应头",
+      "anyAddress": "任意地址",
+      "noSizeLimit": "无大小限制",
       "openPaths": "开放：{{paths}}",
       "noOpenPath": "无开放路径",
       "noZone": "无区域",
@@ -675,6 +678,9 @@
     "duplicate_header": "“{{detail}}”重复设置了。",
     "invalid_header_value": "“{{detail}}”的值必须是 1 到 4096 个普通字符：不能包含重音字符、制表符或换行。",
     "too_many_headers": "一个域名最多可设置 20 个响应头。",
+    "invalid_addresses": "既不是 IP 也不是 CIDR 网段：{{detail}}。",
+    "too_many_addresses": "一个域名最多可允许 50 个地址。",
+    "invalid_request_size": "最大请求大小必须是 1 到 10240 MB 之间的整数。",
     "no_docker": "此服务器上的 Docker 不可用。",
     "docker_failed": "Docker 拒绝了请求：{{detail}}",
     "container_not_found": "此容器不存在（或已被删除）。",
@@ -977,7 +983,8 @@
     "origin_cert_invalid": "源服务器的证书无效：已过期、签发给其他域名或不受信任。",
     "origin_server_error": "源服务器返回了服务器错误（5xx）。",
     "origin_cert_expiring": "源服务器的证书将在 14 天内到期。",
-    "origin_blocked": "Hub 无法连接到源服务器（被拒绝或超时），但网站可通过 CDN 正常响应。如果服务器的防火墙只允许 CDN 访问，请同时放行 Hub 的地址。"
+    "origin_blocked": "Hub 无法连接到源服务器（被拒绝或超时），但网站可通过 CDN 正常响应。如果服务器的防火墙只允许 CDN 访问，请同时放行 Hub 的地址。",
+    "hub_not_allowed": "$t(domains.hubNotAllowedHint)"
   },
   "domains": {
     "title": "域名",
@@ -1007,6 +1014,8 @@
     "pointsUnknown": "服务器地址未知",
     "http": "HTTP {{code}} · {{ms}} 毫秒",
     "noAnswer": "无响应",
+    "hubNotAllowed": "不响应 Hub",
+    "hubNotAllowedHint": "Hub 不是允许的地址。只检查证书。",
     "certDetail": "{{issuer}}，有效期至 {{date}}",
     "factProbe": "检查所用名称",
     "probeHint": "通配符下的随机名称，每次检查都会更换。",
@@ -1089,6 +1098,23 @@
     "save": "保存",
     "notServed": "反向代理尚未提供此域名：提供后响应头才会生效。",
     "unsupported": "此服务器的 agent 低于 0.3.0，无法设置响应头：该域名将不带响应头提供服务。请更新 agent。"
+  },
+  "domainLimits": {
+    "chipNone": "无限制",
+    "chipAddresses_other": "{{count}} 个地址",
+    "chipSize": "最大 {{mb}} MB",
+    "edit": "更改访问限制",
+    "editNamed": "更改 {{name}} 的访问限制",
+    "title": "访问限制",
+    "body": "哪些客户端可以访问 <b>{{name}}</b>，以及请求的最大大小。",
+    "addressesLabel": "允许的地址",
+    "addressesHint": "IP 或 CIDR 网段，每行一个。其他客户端不会收到任何响应。留空则允许所有人访问。",
+    "sizeLabel": "最大请求大小",
+    "sizeUnit": "MB",
+    "sizeHint": "更大的请求会收到 413。留空则不限制。",
+    "cdn": "经 {{cdn}} 代理时，检查的是访客自己的地址。",
+    "checks": "除非允许 Hub 的地址，否则 Hub 的检查只能看到证书。",
+    "notServed": "反向代理尚未提供此域名。提供后限制才会生效。"
   },
   "domainOverlap": {
     "onName": "<b>{{name}}</b>（<a>{{project}}</a>，{{port}}）也涵盖此名称：以精确名称为准。",
@@ -1403,7 +1429,8 @@
       "proxy_port": "端口 {{port}} 是代理自身的端口：请改为其后方服务的端口。",
       "port_shared": "另一个项目的域名也指向端口 {{port}}。",
       "port_other_project": "端口 {{port}} 由另一个项目的容器发布。",
-      "agent_outdated": "它指向一个容器，但此服务器的 Agent 版本太旧，无法路由到容器：请更新 Agent。"
+      "agent_outdated": "它指向一个容器，但此服务器的 Agent 版本太旧，无法路由到容器：请更新 Agent。",
+      "limits_unsupported": "它设置了访问限制，但此服务器的 Agent 版本太旧，无法应用。请更新 Agent。"
     },
     "error": {
       "ports_taken_other": "未启动：所需端口已被占用。",

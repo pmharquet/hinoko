@@ -197,6 +197,7 @@
       "domain_removed": "Domaine retiré",
       "domain_port_changed": "Port du domaine modifié",
       "domain_headers_changed": "En-têtes du domaine modifiés",
+      "domain_limits_changed": "Limites d’accès du domaine modifiées",
       "terminal_opened": "Terminal ouvert",
       "container_started": "Conteneur démarré",
       "container_stopped": "Conteneur arrêté",
@@ -238,6 +239,8 @@
       "noPort": "aucun port",
       "portChange": "{{domain}} · {{from}} → {{to}}",
       "noHeaders": "aucun en-tête",
+      "anyAddress": "toute adresse",
+      "noSizeLimit": "sans limite de taille",
       "openPaths": "ouverts\u00a0: {{paths}}",
       "noOpenPath": "aucun chemin ouvert",
       "noZone": "aucune zone",
@@ -686,6 +689,9 @@
     "duplicate_header": "« {{detail}} » est défini deux fois.",
     "invalid_header_value": "La valeur de « {{detail}} » doit compter de 1 à 4096 caractères simples : ni accents, ni tabulations, ni retours à la ligne.",
     "too_many_headers": "Un domaine peut avoir jusqu’à 20 en-têtes.",
+    "invalid_addresses": "Ni une IP ni une plage CIDR\u00a0: {{detail}}.",
+    "too_many_addresses": "Un domaine peut autoriser jusqu’à 50 adresses.",
+    "invalid_request_size": "La taille maximale d’une requête doit être un nombre entier de 1 à 10240 Mo.",
     "no_docker": "Docker n’est pas disponible sur ce serveur.",
     "docker_failed": "Docker a refusé\u00a0: {{detail}}",
     "container_not_found": "Ce conteneur n’existe pas (ou plus).",
@@ -996,7 +1002,8 @@
     "origin_cert_invalid": "Le certificat du serveur d’origine n’est pas valide\u00a0: expiré, émis pour un autre nom ou non approuvé.",
     "origin_server_error": "Le serveur d’origine a répondu par une erreur serveur (5xx).",
     "origin_cert_expiring": "Le certificat du serveur d’origine expire dans moins de 14 jours.",
-    "origin_blocked": "Le hub ne parvient pas à se connecter au serveur d’origine (refus ou délai dépassé), alors que le site répond via le CDN. Si le pare-feu du serveur ne laisse entrer que le CDN, autorise aussi l’adresse du hub."
+    "origin_blocked": "Le hub ne parvient pas à se connecter au serveur d’origine (refus ou délai dépassé), alors que le site répond via le CDN. Si le pare-feu du serveur ne laisse entrer que le CDN, autorise aussi l’adresse du hub.",
+    "hub_not_allowed": "$t(domains.hubNotAllowedHint)"
   },
   "domains": {
     "title": "Domaines",
@@ -1026,6 +1033,8 @@
     "pointsUnknown": "Adresse du serveur inconnue",
     "http": "HTTP {{code}} · {{ms}} ms",
     "noAnswer": "Aucune réponse",
+    "hubNotAllowed": "Fermé au hub",
+    "hubNotAllowedHint": "Le hub n’est pas une adresse autorisée. Seul le certificat est vérifié.",
     "certDetail": "{{issuer}}, jusqu’au {{date}}",
     "factProbe": "Vérifié via",
     "probeHint": "Un nom au hasard sous le joker, nouveau à chaque vérification.",
@@ -1109,6 +1118,24 @@
     "save": "Enregistrer",
     "notServed": "Le proxy inverse ne sert pas encore ce domaine : les en-têtes s’appliqueront dès qu’il le fera.",
     "unsupported": "L’agent de ce serveur est antérieur à la 0.3.0 et ne sait pas définir d’en-têtes de réponse : le domaine est servi sans eux. Mets l’agent à jour."
+  },
+  "domainLimits": {
+    "chipNone": "Aucune limite",
+    "chipAddresses_one": "{{count}} adresse",
+    "chipAddresses_other": "{{count}} adresses",
+    "chipSize": "max {{mb}} Mo",
+    "edit": "Modifier les limites d’accès",
+    "editNamed": "Modifier les limites d’accès de {{name}}",
+    "title": "Limites d’accès",
+    "body": "Qui peut joindre <b>{{name}}</b>, et quelle taille une requête peut avoir.",
+    "addressesLabel": "Adresses autorisées",
+    "addressesHint": "IP ou plages CIDR, une par ligne. Tout autre client n’obtient aucune réponse. Laisse vide pour autoriser tout le monde.",
+    "sizeLabel": "Taille maximale d’une requête",
+    "sizeUnit": "Mo",
+    "sizeHint": "Une requête plus grande reçoit 413. Laisse vide pour ne rien limiter.",
+    "cdn": "Derrière {{cdn}}, c’est l’adresse du visiteur qui est vérifiée.",
+    "checks": "Les vérifications du hub ne voient que le certificat, sauf si son adresse est autorisée.",
+    "notServed": "Le proxy inverse ne sert pas encore ce domaine. Les limites s’appliqueront dès qu’il le fera."
   },
   "domainOverlap": {
     "onName": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) couvre aussi ce nom\u00a0: le nom exact l’emporte.",
@@ -1438,7 +1465,8 @@
       "proxy_port": "Le port {{port}} est celui du proxy\u00a0: donne-lui le port du service qu’il dessert.",
       "port_shared": "Un domaine d’un autre projet mène aussi au port {{port}}.",
       "port_other_project": "Le port {{port}} est publié par un conteneur d’un autre projet.",
-      "agent_outdated": "Il mène à un conteneur, et l’agent de ce serveur est trop ancien pour y router\u00a0: mets l’agent à jour."
+      "agent_outdated": "Il mène à un conteneur, et l’agent de ce serveur est trop ancien pour y router\u00a0: mets l’agent à jour.",
+      "limits_unsupported": "Il a des limites d’accès, que l’agent de ce serveur est trop ancien pour appliquer. Mets l’agent à jour."
     },
     "error": {
       "ports_taken_one": "Pas démarré\u00a0: un port dont il a besoin est déjà utilisé.",

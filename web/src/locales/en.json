@@ -197,6 +197,7 @@
       "domain_removed": "Domain removed",
       "domain_port_changed": "Domain port changed",
       "domain_headers_changed": "Domain headers changed",
+      "domain_limits_changed": "Domain access limits changed",
       "terminal_opened": "Terminal opened",
       "container_started": "Container started",
       "container_stopped": "Container stopped",
@@ -238,6 +239,8 @@
       "noPort": "no port",
       "portChange": "{{domain}} · {{from}} → {{to}}",
       "noHeaders": "no headers",
+      "anyAddress": "any address",
+      "noSizeLimit": "no size limit",
       "openPaths": "open: {{paths}}",
       "noOpenPath": "no open path",
       "noZone": "no zone",
@@ -686,6 +689,9 @@
     "duplicate_header": "“{{detail}}” is set twice.",
     "invalid_header_value": "The value of “{{detail}}” must be 1 to 4096 plain characters: no accents, tabs or line breaks.",
     "too_many_headers": "A domain can have up to 20 headers.",
+    "invalid_addresses": "Not an IP or a CIDR range: {{detail}}.",
+    "too_many_addresses": "A domain can allow up to 50 addresses.",
+    "invalid_request_size": "The maximum request size must be a whole number from 1 to 10240 MB.",
     "no_docker": "Docker isn’t available on this server.",
     "docker_failed": "Docker refused: {{detail}}",
     "container_not_found": "This container doesn’t exist (anymore).",
@@ -996,7 +1002,8 @@
     "origin_cert_invalid": "The origin server’s certificate isn’t valid: expired, issued for another name or not trusted.",
     "origin_server_error": "The origin server answered with a server error (5xx).",
     "origin_cert_expiring": "The origin server’s certificate expires within 14 days.",
-    "origin_blocked": "The hub can’t connect to the origin server (refused or timed out), while the site answers through the CDN. If the server’s firewall only lets the CDN in, let the hub’s address in too."
+    "origin_blocked": "The hub can’t connect to the origin server (refused or timed out), while the site answers through the CDN. If the server’s firewall only lets the CDN in, let the hub’s address in too.",
+    "hub_not_allowed": "$t(domains.hubNotAllowedHint)"
   },
   "domains": {
     "title": "Domains",
@@ -1026,6 +1033,8 @@
     "pointsUnknown": "Server address unknown",
     "http": "HTTP {{code}} · {{ms}} ms",
     "noAnswer": "No answer",
+    "hubNotAllowed": "Closed to the hub",
+    "hubNotAllowedHint": "The hub isn’t an allowed address. Only the certificate is checked.",
     "certDetail": "{{issuer}}, until {{date}}",
     "factProbe": "Checked as",
     "probeHint": "A random name under the wildcard, new at each check.",
@@ -1109,6 +1118,24 @@
     "save": "Save",
     "notServed": "The reverse proxy doesn’t serve this domain yet: the headers apply once it does.",
     "unsupported": "This server’s agent is older than 0.3.0 and can’t set response headers: the domain is served without them. Update the agent."
+  },
+  "domainLimits": {
+    "chipNone": "No limits",
+    "chipAddresses_one": "{{count}} address",
+    "chipAddresses_other": "{{count}} addresses",
+    "chipSize": "max {{mb}} MB",
+    "edit": "Change the access limits",
+    "editNamed": "Change the access limits of {{name}}",
+    "title": "Access limits",
+    "body": "Who can reach <b>{{name}}</b>, and how large a request can be.",
+    "addressesLabel": "Allowed addresses",
+    "addressesHint": "IPs or CIDR ranges, one per line. Any other client gets no answer. Leave empty to allow anyone.",
+    "sizeLabel": "Maximum request size",
+    "sizeUnit": "MB",
+    "sizeHint": "A larger request gets 413. Leave empty for no limit.",
+    "cdn": "Behind {{cdn}}, the visitor’s own address is checked.",
+    "checks": "The hub’s checks see only the certificate unless its address is allowed.",
+    "notServed": "The reverse proxy doesn’t serve this domain yet. The limits apply once it does."
   },
   "domainOverlap": {
     "onName": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) also covers this name: the exact name takes precedence.",
@@ -1438,7 +1465,8 @@
       "proxy_port": "Port {{port}} is the proxy’s own: give it the port of the service behind it.",
       "port_shared": "Another project’s domain also leads to port {{port}}.",
       "port_other_project": "Port {{port}} is published by another project’s container.",
-      "agent_outdated": "It leads to a container, and this server’s agent is too old to route to one: update the agent."
+      "agent_outdated": "It leads to a container, and this server’s agent is too old to route to one: update the agent.",
+      "limits_unsupported": "It has access limits, which this server’s agent is too old to apply. Update the agent."
     },
     "error": {
       "ports_taken_one": "Not started: a port it needs is already in use.",

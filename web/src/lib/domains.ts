@@ -1,4 +1,4 @@
-import type { ContainerInfo, DomainContainer, DomainPort, DomainStatus, DomainSummary } from '../api/types'
+import type { ContainerInfo, DomainContainer, DomainPort, DomainStatus, DomainSummary, ProxyOverview, ProxyPublication } from '../api/types'
 import type { Tone } from './tones'
 
 const TONE: Record<DomainStatus, Tone> = {
@@ -108,3 +108,9 @@ export function parseTarget(draft: TargetDraft): DomainPort | null {
 /** Whether two targets lead to the same place. */
 export const sameTarget = (a: DomainPort, b: DomainPort) =>
   a.port === b.port && a.container?.service === b.container?.service && a.container?.port === b.container?.port
+
+/** Why the server's proxy leaves out a domain its domains list says is served: its connected agent is too old for it. Only the proxy's overview knows. */
+export function outdatedPublication(proxy: ProxyOverview | undefined, domain: DomainSummary): ProxyPublication | null {
+  const publication = proxy?.domains.find((d) => d.domain_id === domain.id)?.publication
+  return publication === 'agent_outdated' || publication === 'limits_unsupported' ? publication : null
+}

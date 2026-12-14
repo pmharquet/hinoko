@@ -197,6 +197,7 @@
       "domain_removed": "Domínio removido",
       "domain_port_changed": "Porta do domínio alterada",
       "domain_headers_changed": "Cabeçalhos do domínio alterados",
+      "domain_limits_changed": "Limites de acesso do domínio alterados",
       "terminal_opened": "Terminal aberto",
       "container_started": "Contêiner iniciado",
       "container_stopped": "Contêiner parado",
@@ -238,6 +239,8 @@
       "noPort": "sem porta",
       "portChange": "{{domain}} · {{from}} → {{to}}",
       "noHeaders": "sem cabeçalhos",
+      "anyAddress": "qualquer endereço",
+      "noSizeLimit": "sem limite de tamanho",
       "openPaths": "abertos: {{paths}}",
       "noOpenPath": "nenhum caminho aberto",
       "noZone": "nenhuma zona",
@@ -686,6 +689,9 @@
     "duplicate_header": "“{{detail}}” foi definido duas vezes.",
     "invalid_header_value": "O valor de “{{detail}}” deve ter de 1 a 4096 caracteres simples: sem acentos, tabulações ou quebras de linha.",
     "too_many_headers": "Um domínio pode ter até 20 cabeçalhos.",
+    "invalid_addresses": "Nem IP nem faixa CIDR: {{detail}}.",
+    "too_many_addresses": "Um domínio pode permitir até 50 endereços.",
+    "invalid_request_size": "O tamanho máximo da requisição deve ser um número inteiro de 1 a 10240 MB.",
     "no_docker": "O Docker não está disponível neste servidor.",
     "docker_failed": "O Docker recusou: {{detail}}",
     "container_not_found": "Este contêiner não existe (mais).",
@@ -996,7 +1002,8 @@
     "origin_cert_invalid": "O certificado do servidor de origem não é válido: expirado, emitido para outro nome ou não confiável.",
     "origin_server_error": "O servidor de origem respondeu com um erro de servidor (5xx).",
     "origin_cert_expiring": "O certificado do servidor de origem expira em menos de 14 dias.",
-    "origin_blocked": "O hub não consegue se conectar ao servidor de origem (recusado ou tempo esgotado), mas o site responde pela CDN. Se o firewall do servidor só deixa a CDN entrar, libere também o endereço do hub."
+    "origin_blocked": "O hub não consegue se conectar ao servidor de origem (recusado ou tempo esgotado), mas o site responde pela CDN. Se o firewall do servidor só deixa a CDN entrar, libere também o endereço do hub.",
+    "hub_not_allowed": "$t(domains.hubNotAllowedHint)"
   },
   "domains": {
     "title": "Domínios",
@@ -1026,6 +1033,8 @@
     "pointsUnknown": "Endereço do servidor desconhecido",
     "http": "HTTP {{code}} · {{ms}} ms",
     "noAnswer": "Sem resposta",
+    "hubNotAllowed": "Fechado para o hub",
+    "hubNotAllowedHint": "O hub não é um endereço permitido. Só o certificado é verificado.",
     "certDetail": "{{issuer}}, até {{date}}",
     "factProbe": "Verificado como",
     "probeHint": "Um nome aleatório sob o curinga, novo a cada verificação.",
@@ -1109,6 +1118,24 @@
     "save": "Salvar",
     "notServed": "O proxy reverso ainda não atende este domínio: os cabeçalhos valerão assim que atender.",
     "unsupported": "O agente deste servidor é anterior à 0.3.0 e não consegue definir cabeçalhos de resposta: o domínio é atendido sem eles. Atualize o agente."
+  },
+  "domainLimits": {
+    "chipNone": "Sem limites",
+    "chipAddresses_one": "{{count}} endereço",
+    "chipAddresses_other": "{{count}} endereços",
+    "chipSize": "máx. {{mb}} MB",
+    "edit": "Alterar os limites de acesso",
+    "editNamed": "Alterar os limites de acesso de {{name}}",
+    "title": "Limites de acesso",
+    "body": "Quem pode acessar <b>{{name}}</b> e o tamanho máximo de uma requisição.",
+    "addressesLabel": "Endereços permitidos",
+    "addressesHint": "IPs ou faixas CIDR, um por linha. Qualquer outro cliente fica sem resposta. Deixe vazio para permitir todos.",
+    "sizeLabel": "Tamanho máximo da requisição",
+    "sizeUnit": "MB",
+    "sizeHint": "Uma requisição maior recebe 413. Deixe vazio para não limitar.",
+    "cdn": "Atrás do {{cdn}}, o endereço verificado é o do próprio visitante.",
+    "checks": "As verificações do hub só veem o certificado, a menos que o endereço dele seja permitido.",
+    "notServed": "O proxy reverso ainda não atende este domínio. Os limites valerão assim que atender."
   },
   "domainOverlap": {
     "onName": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) também cobre este nome: o nome exato tem prioridade.",
@@ -1438,7 +1465,8 @@
       "proxy_port": "A porta {{port}} é do próprio proxy: defina a porta do serviço por trás dele.",
       "port_shared": "Um domínio de outro projeto também leva à porta {{port}}.",
       "port_other_project": "A porta {{port}} é publicada por um contêiner de outro projeto.",
-      "agent_outdated": "Ele leva a um contêiner, e o agente deste servidor é antigo demais para rotear até ele: atualize o agente."
+      "agent_outdated": "Ele leva a um contêiner, e o agente deste servidor é antigo demais para rotear até ele: atualize o agente.",
+      "limits_unsupported": "Ele tem limites de acesso, e o agente deste servidor é antigo demais para aplicá-los. Atualize o agente."
     },
     "error": {
       "ports_taken_one": "Não iniciado: uma porta de que ele precisa já está em uso.",

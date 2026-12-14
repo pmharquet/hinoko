@@ -4,6 +4,7 @@ import type { ReactElement } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { useProxy } from '../api/proxy'
 import type { ContainerReach, DomainContainer, DomainSummary } from '../api/types'
+import { outdatedPublication } from '../lib/domains'
 
 /** Where the proxy reaches a route's container, or why it answers 502 instead. */
 function reachText(reach: ContainerReach, service: string, t: TFunction): string {
@@ -24,9 +25,8 @@ export function ContainerProxy({ domain, container, serverId, link }: { domain: 
   const { t } = useTranslation()
   const { data: proxy } = useProxy(serverId ?? '', !!serverId && !!domain.proxy)
   if (!domain.proxy) return null
-  // The hub leaves it out for an agent too old to route to a container.
-  const outdated = proxy?.domains.find((d) => d.domain_id === domain.id)?.publication === 'agent_outdated'
-  const publication = outdated ? 'agent_outdated' : domain.proxy
+  // The hub leaves it out for an agent too old to route to a container, or to apply its limits.
+  const publication = outdatedPublication(proxy, domain) ?? domain.proxy
   const reach = publication === 'published' ? proxy?.status?.containers?.find((c) => c.hostname === domain.hostname)?.reach : undefined
 
   return (
