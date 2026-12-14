@@ -24,10 +24,9 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     AgentError, CheckoutTarget, CommitInfo, FetchError, FetchFailure, ProjectTrack, RemoteRefs,
-    RepoInfo,
+    RepoInfo, Timestamp,
     paths::{is_clone_url, strip_credentials},
     refs,
 };
@@ -1395,9 +1394,7 @@ fn parse_commit(line: &str) -> Option<CommitInfo> {
     let sha = fields.next()?.to_owned();
     let summary = fields.next()?.to_owned();
     let author = fields.next()?.to_owned();
-    let at = DateTime::parse_from_rfc3339(fields.next()?)
-        .ok()?
-        .with_timezone(&Utc);
+    let at = fields.next()?.parse::<Timestamp>().ok()?;
     Some(CommitInfo {
         sha,
         summary,
@@ -2421,7 +2418,7 @@ mod tests {
         let line = format!("abc{SEP}feat: x{SEP}Ada{SEP}2026-12-01T10:00:00+01:00");
         let commit = parse_commit(&line).unwrap();
         assert_eq!(commit.summary, "feat: x");
-        assert_eq!(commit.at.to_rfc3339(), "2026-12-01T09:00:00+00:00");
+        assert_eq!(commit.at.to_string(), "2026-12-01T09:00:00Z");
         assert!(parse_commit("garbage").is_none());
     }
 }

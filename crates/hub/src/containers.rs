@@ -45,12 +45,11 @@ use axum::{
     response::Response,
     routing::{delete, get, post},
 };
-use chrono::{DateTime, Utc};
 use futures_util::future::join_all;
 use hinoko_protocol::{
     ActivityKind, AgentError, AgentReply, AgentRequest, AutoRestart, ContainerAction,
     ContainerInfo, ContainerList, ContainerLogEvent, ContainerState, ContainerStats, LogsEnd,
-    MAX_LOG_TAIL, PrunedImages, is_container_name, paths,
+    MAX_LOG_TAIL, PrunedImages, Timestamp, is_container_name, paths,
 };
 use serde::Deserialize;
 use sqlx::PgPool;
@@ -292,7 +291,7 @@ async fn restart_project(
 struct LogsQuery {
     tail: Option<u32>,
     /// Only lines written after this time (to resume after a gap).
-    since: Option<DateTime<Utc>>,
+    since: Option<Timestamp>,
 }
 
 /// Follows a container's log over a WebSocket (`ContainerLogEvent`s), until
@@ -695,7 +694,7 @@ mod tests {
             compose_service: None,
             working_dir: working_dir.map(Into::into),
             restart_count: 0,
-            created_at: DateTime::UNIX_EPOCH,
+            created_at: Timestamp::UNIX_EPOCH,
             started_at: None,
             finished_at: None,
         }

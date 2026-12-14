@@ -25,11 +25,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use chrono::{DateTime, Utc};
 use futures_util::{StreamExt, stream};
 use hinoko_protocol::{
     AgentError, AgentMessage, AgentReply, AutoRestart, ContainerAction, ContainerInfo,
-    ContainerState, ContainerStats, LogLine, LogsEnd, MAX_LOG_STREAMS,
+    ContainerState, ContainerStats, LogLine, LogsEnd, MAX_LOG_STREAMS, Timestamp,
 };
 use tokio::{sync::mpsc, task::JoinHandle};
 
@@ -467,7 +466,7 @@ impl LogStreams {
         stream: u64,
         container: &str,
         tail: u32,
-        since: Option<DateTime<Utc>>,
+        since: Option<Timestamp>,
     ) -> AgentReply {
         {
             let mut streams = self.streams.lock().expect("streams lock poisoned");
@@ -623,7 +622,7 @@ mod tests {
             compose_service: None,
             working_dir: Some("/srv/app".into()),
             restart_count,
-            created_at: DateTime::UNIX_EPOCH,
+            created_at: Timestamp::UNIX_EPOCH,
             started_at: None,
             finished_at: None,
         }

@@ -17,7 +17,7 @@
 
 use std::{future::Future, sync::Arc, time::Duration};
 
-use chrono::{DateTime, Utc};
+use hinoko_protocol::Timestamp;
 use sqlx::postgres::PgListener;
 use tokio::{
     sync::{broadcast, watch},
@@ -51,7 +51,7 @@ pub enum Standing {
     Ended,
     /// Holds, until its expiry when it has one.
     Holds {
-        until: Option<DateTime<Utc>>,
+        until: Option<Timestamp>,
     },
 }
 
@@ -129,7 +129,7 @@ impl Revocations {
             };
             let checked = Instant::now();
             let expiry = until.and_then(|until| {
-                let left = (until - Utc::now()).to_std().unwrap_or_default();
+                let left = Duration::try_from(until - Timestamp::now()).unwrap_or_default();
                 checked.checked_add(left)
             });
             loop {
@@ -393,7 +393,7 @@ mod tests {
     async fn ends_a_session_at_its_expiry() {
         let revocations = Arc::new(Revocations::default());
         revocations.listening.send_replace(true);
-        let until = Utc::now() + chrono::Duration::seconds(20);
+        let until = Timestamp::now() + time::Duration::seconds(20);
         let check = Check::new(Standing::Holds { until: Some(until) });
         let task = watch(&revocations, Credential::Session(Uuid::new_v4()), &check);
         settle().await;

@@ -42,11 +42,10 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{delete, get},
 };
-use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     ActivityKind, GATE_CALLBACK, GATE_PREFIX, GATE_TOKEN_PREFIX, GateAnswer, GateQuery,
     GateSetting, GateToken, GateTokenSecret, MAX_GATE_TOKEN_NAME, MAX_GATE_TOKENS,
-    MAX_OPEN_PATH_LEN, MAX_OPEN_PATHS, NewGateToken, ProjectGate, ProxyPublication,
+    MAX_OPEN_PATH_LEN, MAX_OPEN_PATHS, NewGateToken, ProjectGate, ProxyPublication, Timestamp,
 };
 use rand::RngCore;
 use serde::Deserialize;
@@ -67,7 +66,7 @@ use crate::{
 };
 
 /// How long a code stays valid: the browser is redirected with it at once.
-const CODE_TTL: chrono::Duration = chrono::Duration::seconds(60);
+const CODE_TTL: time::Duration = time::Duration::seconds(60);
 /// Longest page address kept to go back to.
 const MAX_TARGET: usize = 2048;
 /// As in the sign-in journal of `auth`.
@@ -290,10 +289,10 @@ macro_rules! token_columns {
 struct TokenRow {
     id: Uuid,
     name: String,
-    created_at: DateTime<Utc>,
+    created_at: Timestamp,
     created_by: Option<String>,
-    expires_at: Option<DateTime<Utc>>,
-    last_used_at: Option<DateTime<Utc>>,
+    expires_at: Option<Timestamp>,
+    last_used_at: Option<Timestamp>,
 }
 
 impl From<TokenRow> for GateToken {
@@ -341,7 +340,7 @@ async fn create_token(
     Json(body): Json<NewGateToken>,
 ) -> Result<(StatusCode, Json<GateTokenSecret>), ApiError> {
     let name = token_name(&body.name)?;
-    if body.expires_at.is_some_and(|at| at <= Utc::now()) {
+    if body.expires_at.is_some_and(|at| at <= Timestamp::now()) {
         return Err(ApiError::code(
             StatusCode::BAD_REQUEST,
             "invalid_token_expiry",
@@ -525,7 +524,7 @@ async fn issue_code(state: &AppState, user: &CurrentUser, target: &Target) -> sq
     .bind(project_id)
     .bind(&target.host)
     .bind(&target.path)
-    .bind(Utc::now() + CODE_TTL)
+    .bind(Timestamp::now() + CODE_TTL)
     .execute(&state.db)
     .await?;
     Ok(Issued::Code(code))
@@ -733,11 +732,11 @@ async fn redeem(
     struct Row {
         hostname: String,
         target: String,
-        expires_at: DateTime<Utc>,
+        expires_at: Timestamp,
         project_id: Uuid,
         session_id: Uuid,
         server_id: Uuid,
-        session_expires: DateTime<Utc>,
+        session_expires: Timestamp,
         user_id: Uuid,
         username: String,
     }
@@ -753,7 +752,7 @@ async fn redeem(
     .bind(hash(code))
     .fetch_optional(&state.db)
     .await?;
-    let now = Utc::now();
+    let now = Timestamp::now();
     let Some(row) = row.filter(|r| {
         r.expires_at > now
             && r.session_expires > now
@@ -793,7 +792,7 @@ async fn redeem(
     .await;
     Ok(GateAnswer::Redeemed {
         token,
-        max_age_secs: u64::try_from((row.session_expires - now).num_seconds()).unwrap_or(0),
+        max_age_secs: u64::try_from((row.session_expires - now).whole_seconds()).unwrap_or(0),
         path: row.target,
     })
 }
@@ -1511,7 +1510,7 @@ mod tests {
             .unwrap()
             .unwrap();
         let state = AppState::new(db.clone(), true);
-        let create = |project: Uuid, name: &str, expires_at: Option<DateTime<Utc>>| {
+        let create = |project: Uuid, name: &str, expires_at: Option<Timestamp>| {
             create_token(
                 State(state.clone()),
                 Extension(user.clone()),
@@ -1542,7 +1541,7 @@ mod tests {
         assert_eq!(code(refused).await, "token_name_taken");
         let refused = create(project_id, " ", None).await.unwrap_err();
         assert_eq!(code(refused).await, "invalid_token_name");
-        let past = Utc::now() - chrono::Duration::minutes(1);
+        let past = Timestamp::now() - time::Duration::minutes(1);
         let refused = create(project_id, "late", Some(past)).await.unwrap_err();
         assert_eq!(code(refused).await, "invalid_token_expiry");
         let refused = create(Uuid::new_v4(), "ci", None).await.unwrap_err();
@@ -1604,7 +1603,7 @@ mod tests {
         );
 
         // Expired: refused, still listed.
-        let soon = Utc::now() + chrono::Duration::days(30);
+        let soon = Timestamp::now() + time::Duration::days(30);
         let (_, Json(expiring)) = create(project_id, "deploy", Some(soon)).await.unwrap();
         assert!(expiring.token.expires_at.is_some());
         assert_eq!(

@@ -9,8 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use chrono::Utc;
-use hinoko_protocol::{DiskReport, FolderSize, ProjectDiskReport, WatchedProject};
+use hinoko_protocol::{DiskReport, FolderSize, ProjectDiskReport, Timestamp, WatchedProject};
 
 use crate::{docker, files::HostFs};
 
@@ -34,7 +33,7 @@ pub fn report(root: &Path, df: Option<&[u8]>) -> DiskReport {
             .ok()
     });
     DiskReport {
-        checked_at: Utc::now(),
+        checked_at: Timestamp::now(),
         inodes_used,
         inodes_total,
         docker,
@@ -70,7 +69,7 @@ pub async fn projects(
             .ok()
     });
     ProjectDiskReport {
-        checked_at: Utc::now(),
+        checked_at: Timestamp::now(),
         folders,
         docker,
     }

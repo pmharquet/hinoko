@@ -31,8 +31,7 @@ use std::{
 
 use anyhow::{Context, bail};
 use axum::serve::Listener;
-use chrono::{DateTime, Utc};
-use hinoko_protocol::{LiveEvent, VpnStatus};
+use hinoko_protocol::{LiveEvent, Timestamp, VpnStatus};
 use sqlx::PgPool;
 use tokio::{
     net::{TcpListener, TcpStream, UdpSocket},
@@ -50,7 +49,7 @@ const SYNC_EVERY: Duration = Duration::from_secs(5);
 /// A tunnel whose latest handshake is older than this is reported down.
 /// WireGuard re-handshakes every 2 minutes on an active tunnel, and the
 /// generated peer configs keep it active.
-const HANDSHAKE_FRESH: chrono::Duration = chrono::Duration::seconds(180);
+const HANDSHAKE_FRESH: time::Duration = time::Duration::seconds(180);
 const DEFAULT_ADDRESS: &str = "10.73.0.1/24";
 const DEFAULT_PORT: u16 = 51820;
 
@@ -388,7 +387,7 @@ async fn sync_once(
     let handshakes = wg::parse_dump(&dump);
     vpn.set_endpoints(wg::parse_endpoints(&dump));
     let peers = store::peers(db).await?;
-    vpn.set_tunnels(tunnels(peers, &handshakes, Utc::now()));
+    vpn.set_tunnels(tunnels(peers, &handshakes, Timestamp::now()));
     Ok(())
 }
 
@@ -396,8 +395,8 @@ async fn sync_once(
 /// latest handshake of each peer, by public key.
 fn tunnels(
     peers: Vec<Peer>,
-    handshakes: &HashMap<String, Option<DateTime<Utc>>>,
-    now: DateTime<Utc>,
+    handshakes: &HashMap<String, Option<Timestamp>>,
+    now: Timestamp,
 ) -> HashMap<String, bool> {
     peers
         .into_iter()
@@ -612,7 +611,7 @@ mod tests {
             kind: kind.to_owned(),
             address: "10.73.0.2".to_owned(),
             public_key: public_key.to_owned(),
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
         }
     }
 
@@ -628,7 +627,7 @@ mod tests {
 
     #[test]
     fn tunnel_state_from_handshakes() {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let peers = vec![
             peer("fresh", "server", "k1"),
             peer("stale", "server", "k2"),
@@ -637,8 +636,8 @@ mod tests {
             peer("laptop", "device", "k5"),
         ];
         let handshakes = HashMap::from([
-            ("k1".to_owned(), Some(now - chrono::Duration::seconds(30))),
-            ("k2".to_owned(), Some(now - chrono::Duration::minutes(10))),
+            ("k1".to_owned(), Some(now - time::Duration::seconds(30))),
+            ("k2".to_owned(), Some(now - time::Duration::minutes(10))),
             ("k3".to_owned(), None),
             ("k5".to_owned(), Some(now)),
         ]);
@@ -657,7 +656,7 @@ mod tests {
         let later = tunnels(
             vec![peer("fresh", "server", "k1")],
             &handshakes,
-            now + chrono::Duration::minutes(3),
+            now + time::Duration::minutes(3),
         );
         assert_eq!(later, HashMap::from([("fresh".to_owned(), false)]));
 

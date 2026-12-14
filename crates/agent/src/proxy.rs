@@ -63,12 +63,11 @@ use std::{
 mod access_log;
 mod traffic;
 
-use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     AgentError, AgentMessage, AgentReply, BannedAddress, ContainerState, DomainRedirect,
     GATE_CALLBACK, GATE_COOKIE, GATE_TOKEN_HEADER, GATE_USER_HEADER, PortHolder, ProxyConfig,
     ProxyError, ProxyRoute, ProxyState, ProxyStatus, ProxyTunnel, ResponseHeader, RouteGate,
-    TransportProtocol,
+    Timestamp, TransportProtocol,
 };
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -254,7 +253,7 @@ impl Proxy {
             tick.tick().await;
             let _busy = self.busy.lock().await;
             let wanted = self.wanted.lock().expect("proxy lock poisoned").clone();
-            let ended_by = Utc::now() - ENDED_BANS_EVERY;
+            let ended_by = Timestamp::now() - ENDED_BANS_EVERY;
             let Some(config) = without_ended_bans(wanted, ended_by) else {
                 continue;
             };
@@ -853,13 +852,13 @@ fn caddy_for(config: &ProxyConfig, upstreams: &Upstreams, local_ca: bool) -> Val
     if local_ca {
         use_local_ca(&mut caddy);
     }
-    refuse_banned(&mut caddy, &config.banned, Utc::now());
+    refuse_banned(&mut caddy, &config.banned, Timestamp::now());
     caddy
 }
 
 /// `wanted`, when the proxy runs, without the bans that ended by `ended_by`;
 /// none when no ban ended.
-fn without_ended_bans(wanted: Option<ProxyConfig>, ended_by: DateTime<Utc>) -> Option<ProxyConfig> {
+fn without_ended_bans(wanted: Option<ProxyConfig>, ended_by: Timestamp) -> Option<ProxyConfig> {
     let mut config = wanted.filter(|w| w.enabled)?;
     let before = config.banned.len();
     config.banned.retain(|b| b.until > ended_by);
@@ -870,7 +869,7 @@ fn without_ended_bans(wanted: Option<ProxyConfig>, ended_by: DateTime<Utc>) -> O
 /// both servers and every name, ahead of any route. Behind Cloudflare
 /// (`trust_cdn`), the client is the visitor its edge names. Only addresses
 /// get into the matcher.
-fn refuse_banned(caddy: &mut Value, banned: &[BannedAddress], now: DateTime<Utc>) {
+fn refuse_banned(caddy: &mut Value, banned: &[BannedAddress], now: Timestamp) {
     let ranges: Vec<String> = banned
         .iter()
         .filter(|b| b.until > now)
@@ -2588,7 +2587,7 @@ mod tests {
         );
     }
 
-    fn banned(address: &str, until: DateTime<Utc>) -> BannedAddress {
+    fn banned(address: &str, until: Timestamp) -> BannedAddress {
         BannedAddress {
             address: address.into(),
             until,
@@ -2597,7 +2596,7 @@ mod tests {
 
     #[test]
     fn gives_banned_addresses_no_answer_ahead_of_every_route() {
-        let later = Utc::now() + chrono::Duration::hours(1);
+        let later = Timestamp::now() + time::Duration::hours(1);
         let config = ProxyConfig {
             enabled: true,
             routes: vec![route("app.example.com", 8080), route("*.example.org", 8081)],
@@ -2606,7 +2605,7 @@ mod tests {
                 banned("203.0.113.7", later),
                 banned("::ffff:198.51.100.9", later),
                 // Ended: no answer is refused any more.
-                banned("203.0.113.8", Utc::now() - chrono::Duration::seconds(1)),
+                banned("203.0.113.8", Timestamp::now() - time::Duration::seconds(1)),
                 // Never from the hub: only addresses reach the matcher.
                 banned("{env.HOME}", later),
                 banned("203.0.113.0/24", later),
@@ -2650,20 +2649,20 @@ mod tests {
 
     #[test]
     fn loads_the_routes_again_without_the_bans_that_ended() {
-        let now: DateTime<Utc> = "2026-12-14T10:00:00Z".parse().unwrap();
+        let now: Timestamp = "2026-12-14T10:00:00Z".parse().unwrap();
         let config = ProxyConfig {
             enabled: true,
             routes: vec![route("app.example.com", 8080)],
             banned: vec![
-                banned("203.0.113.7", now - chrono::Duration::minutes(5)),
-                banned("203.0.113.8", now + chrono::Duration::minutes(5)),
+                banned("203.0.113.7", now - time::Duration::minutes(5)),
+                banned("203.0.113.8", now + time::Duration::minutes(5)),
             ],
             ..ProxyConfig::default()
         };
         let left = without_ended_bans(Some(config.clone()), now).unwrap();
         assert_eq!(
             left.banned,
-            [banned("203.0.113.8", now + chrono::Duration::minutes(5))]
+            [banned("203.0.113.8", now + time::Duration::minutes(5))]
         );
         assert_eq!(left.routes, config.routes);
         // Nothing ended, nothing asked yet, or a stopped proxy: nothing to load.

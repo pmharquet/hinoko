@@ -18,8 +18,7 @@ use std::{
     time::Duration,
 };
 
-use chrono::{DateTime, TimeDelta, Utc};
-use hinoko_protocol::{AgentMessage, OomKill};
+use hinoko_protocol::{AgentMessage, OomKill, Timestamp};
 use tokio::sync::{Mutex, mpsc};
 
 use crate::{docker::Docker, host, procfs};
@@ -27,10 +26,10 @@ use crate::{docker::Docker, host, procfs};
 /// Time between two looks at the kernel's count.
 pub const CHECK_EVERY: Duration = Duration::from_secs(5);
 /// How long a counted kill waits for a name before it is told without one.
-const NAMELESS_AFTER: TimeDelta = TimeDelta::seconds(15);
+const NAMELESS_AFTER: time::Duration = time::Duration::seconds(15);
 /// How much earlier than the previous check the log is read from: the
 /// journal's clock and the agent's may differ a little.
-const LOG_SLACK: TimeDelta = TimeDelta::seconds(2);
+const LOG_SLACK: time::Duration = time::Duration::seconds(2);
 /// Longest wait for the journal.
 const LOG_TIMEOUT: Duration = Duration::from_secs(10);
 /// Most kills told at once without a name: past it the count is garbage.
@@ -69,7 +68,7 @@ pub async fn watch(
                     names.clear();
                 }
                 names.insert(id, name.clone());
-                named.push((Utc::now(), name));
+                named.push((Timestamp::now(), name));
             }
             let kills = check(&root, &docker, &names, &tracker, named).await;
             if !kills.is_empty() && out.send(AgentMessage::OomKills { kills }).is_err() {
@@ -89,10 +88,10 @@ async fn check(
     docker: &Docker,
     names: &HashMap<String, String>,
     tracker: &Mutex<Tracker>,
-    docker_named: Vec<(DateTime<Utc>, String)>,
+    docker_named: Vec<(Timestamp, String)>,
 ) -> Vec<OomKill> {
     let mut tracker = tracker.lock().await;
-    let now = Utc::now();
+    let now = Timestamp::now();
     tracker.count(now, procfs::oom_kills(Path::new(procfs::PROC)));
     let logged = match tracker.log_since() {
         Some(since) => match read_log(root, since).await {
@@ -116,13 +115,13 @@ async fn check(
         },
         None => None,
     };
-    tracker.settle(Utc::now(), logged, docker_named)
+    tracker.settle(Timestamp::now(), logged, docker_named)
 }
 
 /// The kills in the server's kernel log since `since`; none when the journal
 /// cannot be read.
-async fn read_log(root: &Path, since: DateTime<Utc>) -> Option<Vec<Logged>> {
-    let since = format!("--since=@{}", since.timestamp());
+async fn read_log(root: &Path, since: Timestamp) -> Option<Vec<Logged>> {
+    let since = format!("--since=@{}", since.unix_seconds());
     let args = ["-k", "-q", "--no-pager", "-o", "short-unix", since.as_str()];
     match host::output(root, "journalctl", &args, LOG_TIMEOUT).await {
         Ok(output) => Some(logged_kills(&output)),
@@ -186,7 +185,7 @@ async fn follow_docker(docker: &Docker, seen: &mpsc::UnboundedSender<Seen>) {
 /// A kill as the kernel logged it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Logged {
-    at: DateTime<Utc>,
+    at: Timestamp,
     process: Option<String>,
     pid: Option<u32>,
     /// The Docker container whose control group the process was in.
@@ -220,7 +219,7 @@ fn logged_kills(output: &str) -> Vec<Logged> {
 }
 
 /// `1765530000.123456`: seconds since the epoch, with microseconds.
-fn unix_time(text: &str) -> Option<DateTime<Utc>> {
+fn unix_time(text: &str) -> Option<Timestamp> {
     let (seconds, fraction) = text.split_once('.').unwrap_or((text, ""));
     let digits = fraction.get(..fraction.len().min(9))?;
     let nanos = if digits.is_empty() {
@@ -228,7 +227,7 @@ fn unix_time(text: &str) -> Option<DateTime<Utc>> {
     } else {
         format!("{digits:0<9}").parse().ok()?
     };
-    DateTime::from_timestamp(seconds.parse().ok()?, nanos)
+    Timestamp::from_unix(seconds.parse().ok()?, nanos)
 }
 
 /// The Docker container a control group belongs to: `docker-<id>.scope`
@@ -250,8 +249,8 @@ fn container_of(cgroup: &str) -> Option<String> {
 #[derive(Debug, Clone, Copy)]
 struct Nameless {
     /// The check before the one that counted it: it happened since.
-    after: DateTime<Utc>,
-    noticed: DateTime<Utc>,
+    after: Timestamp,
+    noticed: Timestamp,
 }
 
 /// The kills counted and named, and those told, across connections.
@@ -259,20 +258,20 @@ struct Nameless {
 pub struct Tracker {
     /// The kernel's count at the last check, when it gives one.
     count: Option<u64>,
-    checked_at: DateTime<Utc>,
+    checked_at: Timestamp,
     nameless: VecDeque<Nameless>,
     /// Kills the log named before the count showed them.
     ahead: u64,
     /// Containers Docker said ran out of memory, no counted kill matched yet.
-    docker: VecDeque<(DateTime<Utc>, String)>,
+    docker: VecDeque<(Timestamp, String)>,
     /// The time of the last kill told from the log: none at or before it
     /// is told again.
-    last_logged: DateTime<Utc>,
+    last_logged: Timestamp,
 }
 
 impl Tracker {
     /// Kills before `now` are not told.
-    pub fn new(now: DateTime<Utc>, count: Option<u64>) -> Self {
+    pub fn new(now: Timestamp, count: Option<u64>) -> Self {
         Self {
             count,
             checked_at: now,
@@ -285,11 +284,11 @@ impl Tracker {
 
     /// Starts from the kernel's count now.
     pub fn now() -> Self {
-        Self::new(Utc::now(), procfs::oom_kills(Path::new(procfs::PROC)))
+        Self::new(Timestamp::now(), procfs::oom_kills(Path::new(procfs::PROC)))
     }
 
     /// Takes the kernel's count at `now`: the kills it grew by wait for a name.
-    fn count(&mut self, now: DateTime<Utc>, count: Option<u64>) {
+    fn count(&mut self, now: Timestamp, count: Option<u64>) {
         let grown = match (self.count, count) {
             (Some(before), Some(now)) => now.saturating_sub(before),
             _ => 0,
@@ -309,7 +308,7 @@ impl Tracker {
     }
 
     /// Since when to read the kernel's log, when kills wait for a name.
-    fn log_since(&self) -> Option<DateTime<Utc>> {
+    fn log_since(&self) -> Option<Timestamp> {
         self.nameless.front().map(|n| n.after - LOG_SLACK)
     }
 
@@ -317,9 +316,9 @@ impl Tracker {
     /// read) and the containers Docker said ran out of memory.
     fn settle(
         &mut self,
-        now: DateTime<Utc>,
+        now: Timestamp,
         logged: Option<Vec<OomKill>>,
-        docker: Vec<(DateTime<Utc>, String)>,
+        docker: Vec<(Timestamp, String)>,
     ) -> Vec<OomKill> {
         let mut told: Vec<OomKill> = Vec::new();
         for kill in logged.unwrap_or_default() {
@@ -386,11 +385,11 @@ mod tests {
 
     const ID: &str = "4f1c2a9b8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a3928170615e4d3";
 
-    fn at(seconds: i64) -> DateTime<Utc> {
-        DateTime::from_timestamp(1_765_530_000 + seconds, 0).unwrap()
+    fn at(seconds: i64) -> Timestamp {
+        Timestamp::from_unix_seconds(1_765_530_000 + seconds).unwrap()
     }
 
-    fn named(at: DateTime<Utc>, process: &str, container: Option<&str>) -> OomKill {
+    fn named(at: Timestamp, process: &str, container: Option<&str>) -> OomKill {
         OomKill {
             at,
             process: Some(process.into()),
@@ -415,13 +414,13 @@ mod tests {
             kills,
             [
                 Logged {
-                    at: DateTime::from_timestamp(1_765_530_001, 250_100_000).unwrap(),
+                    at: Timestamp::from_unix(1_765_530_001, 250_100_000).unwrap(),
                     process: Some("python3".into()),
                     pid: Some(4242),
                     container_id: Some(ID.into()),
                 },
                 Logged {
-                    at: DateTime::from_timestamp(1_765_530_009, 500_000_000).unwrap(),
+                    at: Timestamp::from_unix(1_765_530_009, 500_000_000).unwrap(),
                     process: Some("java".into()),
                     pid: Some(999),
                     container_id: None,
@@ -454,7 +453,7 @@ mod tests {
         assert_eq!(unix_time("1765530000"), Some(at(0)));
         assert_eq!(
             unix_time("1765530000.000001"),
-            Some(DateTime::from_timestamp(1_765_530_000, 1_000).unwrap())
+            Some(Timestamp::from_unix(1_765_530_000, 1_000).unwrap())
         );
         assert_eq!(unix_time("soon"), None);
     }

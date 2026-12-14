@@ -16,9 +16,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use chrono::Utc;
 use futures_util::{StreamExt, stream};
-use hinoko_protocol::{AgentError, ContainerUsage, Traffic, USAGE_INTERVAL_SECS, UsageReport};
+use hinoko_protocol::{
+    AgentError, ContainerUsage, Timestamp, Traffic, USAGE_INTERVAL_SECS, UsageReport,
+};
 
 use crate::{
     docker::{CpuStats, Docker, Running, Stats},
@@ -53,7 +54,7 @@ impl Meter {
     pub async fn measure(&mut self, docker: &Docker) -> Result<Option<UsageReport>, Failure> {
         let running = docker.running_compose().await?;
         let now = Instant::now();
-        let at = Utc::now();
+        let at = Timestamp::now();
         let last = &self.last;
         let measured: Vec<_> = stream::iter(running)
             .map(|container| async move {

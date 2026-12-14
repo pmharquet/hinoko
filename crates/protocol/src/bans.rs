@@ -7,10 +7,11 @@
 //! the allowlist's, those accounts are signed in from, and those of hinoko's
 //! servers and hub (see the hub's `bans`).
 
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
+
+use crate::Timestamp;
 
 /// Longest a ban lasts, in minutes: 30 days.
 pub const MAX_BAN_MINUTES: u32 = 30 * 24 * 60;
@@ -24,7 +25,7 @@ pub const MAX_BAN_ALLOWLIST: usize = 100;
 pub struct BannedAddress {
     /// One IPv4 or IPv6 address, as the hub writes it.
     pub address: String,
-    pub until: DateTime<Utc>,
+    pub until: Timestamp,
 }
 
 /// How a server's firewall holds the bans, as its agent said.
@@ -47,8 +48,8 @@ pub enum FirewallStatus {
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct Ban {
     pub address: String,
-    pub since: DateTime<Utc>,
-    pub until: DateTime<Utc>,
+    pub since: Timestamp,
+    pub until: Timestamp,
     /// The account that banned it; none once that account is gone.
     pub by: Option<String>,
 }

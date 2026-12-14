@@ -8,10 +8,11 @@
 //! also owns hinoko's own Compose project. The other containers make one
 //! group, and the system another: the server's total minus every container.
 
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
+
+use crate::Timestamp;
 
 /// Interval between two `UsageReport`s of an agent, in seconds.
 pub const USAGE_INTERVAL_SECS: u64 = 60;
@@ -20,7 +21,7 @@ pub const USAGE_INTERVAL_SECS: u64 = 60;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct UsageReport {
     /// When the containers were measured.
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
     pub containers: Vec<ContainerUsage>,
 }
 
@@ -55,7 +56,7 @@ pub struct Traffic {
 /// The disk the projects of a server take, as its agent measured it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProjectDiskReport {
-    pub checked_at: DateTime<Utc>,
+    pub checked_at: Timestamp,
     /// The size of each watched project's folder.
     pub folders: Vec<FolderSize>,
     /// Docker's images and volumes, by the Compose project of the containers
@@ -94,9 +95,9 @@ pub struct ServerUsage {
     pub points: Vec<UsagePoint>,
     /// When the containers were last measured; none when not within the
     /// last few minutes, and then no group has a `current` use.
-    pub current_at: Option<DateTime<Utc>>,
+    pub current_at: Option<Timestamp>,
     /// When the disk use by project was last measured.
-    pub disk_checked_at: Option<DateTime<Utc>>,
+    pub disk_checked_at: Option<Timestamp>,
 }
 
 /// A group of a server's usage.
@@ -174,7 +175,7 @@ pub struct GroupDisk {
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct UsagePoint {
     /// Start of the slot.
-    pub ts: DateTime<Utc>,
+    pub ts: Timestamp,
     /// Shares of the server's CPU, in percent.
     pub cpu: Vec<f64>,
     /// Bytes.
@@ -201,7 +202,7 @@ pub struct ProjectUsage {
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct ContainerPoint {
     /// Start of the slot.
-    pub ts: DateTime<Utc>,
+    pub ts: Timestamp,
     /// Shares of the server's CPU, in percent.
     pub cpu: Vec<f64>,
     /// Bytes.
@@ -217,7 +218,7 @@ mod tests {
 
     #[test]
     fn reports_travel_tagged() {
-        let at = DateTime::from_timestamp(1_765_530_000, 0).unwrap();
+        let at = Timestamp::from_unix_seconds(1_765_530_000).unwrap();
         let usage = AgentMessage::Usage(UsageReport {
             at,
             containers: vec![ContainerUsage {

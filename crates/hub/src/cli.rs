@@ -2,11 +2,17 @@
 
 use clap::{Parser, Subcommand};
 use sqlx::PgPool;
+use time::{format_description::BorrowedFormatItem, macros::format_description};
 
 use crate::{
     tokens,
     vpn::{self, store::PeerKind},
 };
+
+/// A day, then a time of day, as the commands print them.
+const DATE: &[BorrowedFormatItem<'_>] = format_description!("[year]-[month]-[day]");
+const DATE_TIME: &[BorrowedFormatItem<'_>] =
+    format_description!("[year]-[month]-[day] [hour]:[minute]:[second] UTC");
 
 #[derive(Parser)]
 #[command(name = "hinoko-hub", version, about)]
@@ -112,12 +118,12 @@ pub async fn run_token(
                 };
                 let used = t
                     .last_used
-                    .map_or_else(|| "never".into(), |d| d.format("%F %T UTC").to_string());
+                    .map_or_else(|| "never".into(), |d| d.format(DATE_TIME));
                 println!(
                     "{:<24} {:<8} created {}  last used {}",
                     t.server_name,
                     status,
-                    t.created_at.format("%F %T UTC"),
+                    t.created_at.format(DATE_TIME),
                     used
                 );
             }
@@ -202,7 +208,7 @@ pub async fn run_vpn(
             eprintln!(
                 "It vouches for names under {}. The hub replaces it on {}.",
                 root.zones.as_slice().join(", "),
-                root.replaced_at().format("%F")
+                root.replaced_at().format(DATE)
             );
             eprintln!(
                 "Install it on each device as a trusted root (see docs/vpn.md), to open protected domains inside the tunnel."
@@ -262,7 +268,7 @@ pub async fn run_vpn(
                     p.name,
                     p.kind,
                     p.address,
-                    p.created_at.format("%F %T UTC")
+                    p.created_at.format(DATE_TIME)
                 );
             }
         }

@@ -22,15 +22,15 @@ use axum::{
     http::StatusCode,
     routing::{get, post},
 };
-use chrono::{DateTime, NaiveDate, Utc};
 use hinoko_protocol::{
     AgentError, AgentReply, AgentRequest, AlertKind, EndOfLife, InstalledSoftware, LiveEvent,
     LocationVulnerabilities, ScanProject, ScanRequest, ScannedLocation, ScannerStatus,
-    ServerVulnerabilities, VulnLocation, VulnSeverity, Vulnerability, VulnerabilityOverview,
-    VulnerabilityScan,
+    ServerVulnerabilities, Timestamp, VulnLocation, VulnSeverity, Vulnerability,
+    VulnerabilityOverview, VulnerabilityScan,
 };
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, types::Json as Jsonb};
+use time::{Date, Time, UtcDateTime};
 use tokio::sync::Notify;
 use uuid::Uuid;
 
@@ -43,7 +43,7 @@ use crate::{
 };
 
 /// The hour of the nightly scans, in UTC.
-const NIGHTLY_HOUR: u32 = 3;
+const NIGHTLY_HOUR: Time = time::macros::time!(3:00);
 /// How often the hub looks for a scan to ask.
 const SCHEDULE_EVERY: Duration = Duration::from_secs(10 * 60);
 /// Longest an agent takes to say a scan started.
@@ -88,7 +88,7 @@ pub struct Scanners {
 #[derive(Debug, Clone, Copy, Default)]
 struct Runtime {
     status: Option<ScannerStatus>,
-    requested_at: Option<DateTime<Utc>>,
+    requested_at: Option<Timestamp>,
 }
 
 impl Scanners {
@@ -109,11 +109,11 @@ impl Scanners {
         })
     }
 
-    fn requested(&self, server_id: Uuid, at: DateTime<Utc>) {
+    fn requested(&self, server_id: Uuid, at: Timestamp) {
         self.with(server_id, |r| r.requested_at = Some(at));
     }
 
-    fn requested_at(&self, server_id: Uuid) -> Option<DateTime<Utc>> {
+    fn requested_at(&self, server_id: Uuid) -> Option<Timestamp> {
         self.with(server_id, |r| r.requested_at)
     }
 
@@ -167,7 +167,7 @@ pub async fn run_scheduler(state: AppState) {
 }
 
 async fn scan_if_due(state: &AppState, server_id: Uuid) {
-    let received: Option<DateTime<Utc>> = match sqlx::query_scalar(
+    let received: Option<Timestamp> = match sqlx::query_scalar(
         "SELECT received_at FROM vulnerability_scans WHERE server_id = $1",
     )
     .bind(server_id)
@@ -181,7 +181,7 @@ async fn scan_if_due(state: &AppState, server_id: Uuid) {
         }
     };
     let last = received.max(state.scanners.requested_at(server_id));
-    if !due(last, Utc::now()) {
+    if !due(last, Timestamp::now()) {
         return;
     }
     match start_scan(state, server_id).await {
@@ -191,16 +191,12 @@ async fn scan_if_due(state: &AppState, server_id: Uuid) {
 }
 
 /// Whether a scan is due: none asked or received since the last nightly hour.
-fn due(last: Option<DateTime<Utc>>, now: DateTime<Utc>) -> bool {
-    let today = now
-        .date_naive()
-        .and_hms_opt(NIGHTLY_HOUR, 0, 0)
-        .expect("a valid hour")
-        .and_utc();
+fn due(last: Option<Timestamp>, now: Timestamp) -> bool {
+    let today = Timestamp::from(UtcDateTime::new(now.date(), NIGHTLY_HOUR));
     let night = if now >= today {
         today
     } else {
-        today - chrono::TimeDelta::days(1)
+        today - time::Duration::days(1)
     };
     last.is_none_or(|last| last < night)
 }
@@ -233,7 +229,7 @@ async fn start_scan(state: &AppState, server_id: Uuid) -> Result<(), ApiError> {
             AgentReply::ScanStarted => {
                 // Only a scan that started counts: a refused one leaves the
                 // next one due, as soon as the scanner runs.
-                state.scanners.requested(server_id, Utc::now());
+                state.scanners.requested(server_id, Timestamp::now());
                 let status = ScannerStatus {
                     available: true,
                     scanning: true,
@@ -259,7 +255,7 @@ fn disconnected_scanner(state: &AppState, server_id: Uuid) {
 // ---------------------------------------------------------------- the API
 
 async fn overview(State(state): State<AppState>) -> Result<Json<VulnerabilityOverview>, ApiError> {
-    Ok(Json(read_overview(&state, Utc::now().date_naive()).await?))
+    Ok(Json(read_overview(&state, Timestamp::now().date()).await?))
 }
 
 /// Has the server's agent scan now; answers the server's state.
@@ -275,7 +271,7 @@ async fn scan_now(
         return Err(ApiError::not_found());
     }
     start_scan(&state, body.server_id).await?;
-    let overview = read_overview(&state, Utc::now().date_naive()).await?;
+    let overview = read_overview(&state, Timestamp::now().date()).await?;
     overview
         .servers
         .into_iter()
@@ -285,19 +281,16 @@ async fn scan_now(
 }
 
 /// Every server, with its scanner and what its last scan found.
-pub async fn read_overview(
-    state: &AppState,
-    today: NaiveDate,
-) -> sqlx::Result<VulnerabilityOverview> {
+pub async fn read_overview(state: &AppState, today: Date) -> sqlx::Result<VulnerabilityOverview> {
     let db = &state.db;
     let servers: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM servers ORDER BY name")
         .fetch_all(db)
         .await?;
-    let scans: Vec<(Uuid, DateTime<Utc>, Option<String>)> =
+    let scans: Vec<(Uuid, Timestamp, Option<String>)> =
         sqlx::query_as("SELECT server_id, scanned_at, scanner_version FROM vulnerability_scans")
             .fetch_all(db)
             .await?;
-    let scans: HashMap<Uuid, (DateTime<Utc>, Option<String>)> = scans
+    let scans: HashMap<Uuid, (Timestamp, Option<String>)> = scans
         .into_iter()
         .map(|(id, at, version)| (id, (at, version)))
         .collect();
@@ -359,7 +352,7 @@ fn past_end_of_life(
     software: &[InstalledSoftware],
     os_end_of_life: bool,
     cycles: &HashMap<String, Vec<Cycle>>,
-    today: NaiveDate,
+    today: Date,
 ) -> Vec<EndOfLife> {
     let mut ended = Vec::new();
     for item in software {
@@ -676,7 +669,7 @@ async fn findings(db: &PgPool) -> sqlx::Result<HashMap<i64, Vec<Vulnerability>>>
         String,
         Option<String>,
         Option<String>,
-        Option<NaiveDate>,
+        Option<Date>,
         Option<f32>,
     );
     let rows: Vec<Row> = sqlx::query_as(
@@ -880,7 +873,7 @@ mod tests {
         proxy,
     };
 
-    fn at(text: &str) -> DateTime<Utc> {
+    fn at(text: &str) -> Timestamp {
         text.parse().unwrap()
     }
 
@@ -912,7 +905,9 @@ mod tests {
     fn cycle(cycle: &str, ends_on: Option<&str>, ended: bool) -> Cycle {
         Cycle {
             cycle: cycle.into(),
-            ends_on: ends_on.map(|d| d.parse().unwrap()),
+            ends_on: ends_on.map(|d| {
+                Date::parse(d, time::macros::format_description!("[year]-[month]-[day]")).unwrap()
+            }),
             ended,
         }
     }
@@ -941,7 +936,7 @@ mod tests {
                 vec![cycle("12", Some("2028-06-10"), false)],
             ),
         ]);
-        let today: NaiveDate = "2026-12-14".parse().unwrap();
+        let today = time::macros::date!(2026 - 12 - 14);
         let found = past_end_of_life(
             &[
                 software("php", "7.4.33"),
@@ -963,13 +958,13 @@ mod tests {
                     product: "php".into(),
                     version: "7.4.33".into(),
                     cycle: Some("7.4".into()),
-                    ended_on: Some("2022-11-28".parse().unwrap()),
+                    ended_on: Some(time::macros::date!(2022 - 11 - 28)),
                 },
                 EndOfLife {
                     product: "php".into(),
                     version: "8.1".into(),
                     cycle: Some("8.1".into()),
-                    ended_on: Some("2025-12-31".parse().unwrap()),
+                    ended_on: Some(time::macros::date!(2025 - 12 - 31)),
                 },
             ]
         );
@@ -1014,7 +1009,7 @@ mod tests {
                 .iter()
                 .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
                 .collect(),
-            opened_at: Utc::now(),
+            opened_at: Timestamp::now(),
             resolved_at: None,
         }
     }
@@ -1183,7 +1178,7 @@ mod tests {
             LiveEvent::VulnerabilitiesChanged
         ));
 
-        let today = "2026-12-14".parse().unwrap();
+        let today = time::macros::date!(2026 - 12 - 14);
         let overview = read_overview(&state, today).await.unwrap();
         let server = &overview.servers[0];
         assert_eq!(server.scanned_at, Some(scan.scanned_at));
@@ -1198,7 +1193,7 @@ mod tests {
         assert_eq!(ids, ["CVE-2024-3094", "CVE-2021-23337", "CVE-2023-0001"]);
         assert_eq!(
             host.vulnerabilities[0].exploited_since,
-            Some("2024-04-01".parse().unwrap())
+            Some(time::macros::date!(2024 - 04 - 01))
         );
         assert_eq!(host.vulnerabilities[0].epss, Some(0.84));
         assert_eq!(host.vulnerabilities[1].exploited_since, None);
@@ -1209,7 +1204,7 @@ mod tests {
                 product: "php".into(),
                 version: "7.4.33".into(),
                 cycle: Some("7.4".into()),
-                ended_on: Some("2022-11-28".parse().unwrap()),
+                ended_on: Some(time::macros::date!(2022 - 11 - 28)),
             }]
         );
         assert_eq!(
@@ -1367,7 +1362,7 @@ mod tests {
             locations: vec![failed(VulnLocation::Host, "cannot download the database")],
         };
         assert!(store(&db, id, failing.clone()).await.unwrap());
-        let today = "2026-12-15".parse().unwrap();
+        let today = time::macros::date!(2026 - 12 - 15);
         let check = |overview: VulnerabilityOverview| {
             let locations = &overview.servers[0].locations;
             assert_eq!(locations.len(), 2);

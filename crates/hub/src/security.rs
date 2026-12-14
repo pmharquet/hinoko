@@ -8,10 +8,9 @@ use axum::{
     http::StatusCode,
     routing::{delete, get},
 };
-use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     AccountSession, ActivityKind, AgentTokenInfo, Hardening, SignInAttempt, SignInJournal,
-    SignInStep,
+    SignInStep, Timestamp,
 };
 use uuid::Uuid;
 
@@ -37,7 +36,7 @@ pub fn router() -> Router<AppState> {
 
 async fn sign_ins(State(state): State<AppState>) -> Result<Json<SignInJournal>, ApiError> {
     type Row = (
-        DateTime<Utc>,
+        Timestamp,
         String,
         String,
         Option<String>,
@@ -84,9 +83,9 @@ async fn sessions(
     type Row = (
         Uuid,
         String,
-        DateTime<Utc>,
-        DateTime<Utc>,
-        DateTime<Utc>,
+        Timestamp,
+        Timestamp,
+        Timestamp,
         Option<String>,
     );
     let rows: Vec<Row> = sqlx::query_as(
@@ -155,10 +154,10 @@ async fn revoke_session(
 async fn tokens(State(state): State<AppState>) -> Result<Json<Vec<AgentTokenInfo>>, ApiError> {
     type Row = (
         String,
-        DateTime<Utc>,
-        Option<DateTime<Utc>>,
-        Option<DateTime<Utc>>,
-        Option<DateTime<Utc>>,
+        Timestamp,
+        Option<Timestamp>,
+        Option<Timestamp>,
+        Option<Timestamp>,
     );
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT server_name, created_at, rotated_at, revoked_at, last_used \
