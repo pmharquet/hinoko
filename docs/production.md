@@ -87,7 +87,7 @@ The CLI does the same on the hub's machine:
 docker compose run --rm hub token create web-02
 ```
 
-On the server to monitor, Docker is enough, with no clone: run the agent image of the release the hub runs (`vX.Y.Z`, the tag checked out on the hub; the UI fills it in) with the token. Use `wss://` and your domain with public HTTPS:
+On the server to monitor, Docker is enough, with no clone: run the agent image of the release the hub runs (`vX.Y.Z`, the tag checked out on the hub; the UI fills it in) with the token. Use `wss://` and your domain with public HTTPS: an agent refuses a clear-text `ws://` URL to a public address (the UI gives no command until the hub is served over HTTPS):
 
 ```sh
 docker run -d --name hinoko-agent --restart unless-stopped --pid host \

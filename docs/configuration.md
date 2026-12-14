@@ -14,7 +14,8 @@ Set them in `.env` (see `.env.example`); Docker Compose passes them to the conta
 | `HINOKO_SECURE_COOKIE` | hub | `false`; `true` behind HTTPS so the session cookie is `Secure` |
 | `HINOKO_TRUST_PROXY` | hub | `false`; `true` when a reverse proxy is the only way to reach the hub: the client address (used to limit failed sign-ins) is then the last `X-Forwarded-For` entry. Never with a hub reachable directly, where anyone could send that header |
 | `HINOKO_PUBLIC_URL` | hub | none; the hub's public base URL, as browsers and apps reach it: `https://hinoko.example.com` (scheme, host and optional port, no path or trailing slash). Visitors of [protected domains](production.md#protected-domains) sign in there (in VPN-only mode, on the hub's tunnel address instead), and other apps [sign in with hinoko](oidc.md) through it: without it, neither can be turned on |
-| `HINOKO_HUB_URL` | agent | required, e.g. `wss://hinoko.example.com/api/agent` |
+| `HINOKO_HUB_URL` | agent | required, e.g. `wss://hinoko.example.com/api/agent`. A clear-text `ws://` URL is accepted only towards a private network or the [VPN](vpn.md); the agent refuses it for a public address |
+| `HINOKO_ALLOW_INSECURE_HUB` | agent | `false`; `true` accepts `ws://` to a public hub, the token and every request then cross the network in clear. Prefer HTTPS |
 | `HINOKO_AGENT_TOKEN` | agent | required, the server's own token |
 | `HINOKO_SERVER_NAME` | agent | informational (the token names the server) |
 | `HINOKO_HOST_ROOT` | agent | `/`; where the server's root is mounted in the agent's container (`/host` in the compose files), for projects and the file browser |

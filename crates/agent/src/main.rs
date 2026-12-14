@@ -2,6 +2,7 @@
 //!
 //! Configuration (environment):
 //! - `HINOKO_HUB_URL`: hub agent endpoint, e.g. `wss://hinoko.example.com/api/agent`
+//!   (`ws://` only to a private network or the VPN, unless `HINOKO_ALLOW_INSECURE_HUB=true`)
 //! - `HINOKO_AGENT_TOKEN`: this server's own token, issued by `hinoko-hub token create`
 //! - `HINOKO_SERVER_NAME`: informational only, the hub names the server after its token
 //! - `HINOKO_HOST_ROOT`: where the server's root file system is mounted, `/` by
@@ -24,6 +25,7 @@ mod docker;
 mod files;
 mod gate;
 mod git;
+mod hub_addr;
 mod install;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod network;
@@ -139,6 +141,7 @@ async fn run(
     collector: &mut Collector,
     backoff: &mut Duration,
 ) -> anyhow::Result<()> {
+    hub_addr::check(&config.hub_url).await?;
     let mut request = config.hub_url.as_str().into_client_request()?;
     request.headers_mut().insert(
         "Authorization",
