@@ -62,6 +62,10 @@ use crate::{
 const APPLY_TIMEOUT: Duration = Duration::from_secs(7 * 60);
 /// The ports the proxy listens on: a domain leading there would loop.
 const PROXY_PORTS: [u16; 2] = [80, 443];
+/// How often the proxies get the tunnel's certificates again in tunnel-only
+/// mode: those close to their end, or those of a root that ends soon, are
+/// replaced within this time.
+const TUNNEL_REFRESH_EVERY: Duration = Duration::from_secs(3_600);
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -372,8 +376,9 @@ async fn with_tunnel(
     }
 }
 
-/// Sends every server's proxy again, after the tunnel's zones changed: the
-/// certificates of the new root, and the names now in or out.
+/// Sends every server's proxy again when it changed, after the tunnel's zones
+/// changed or as time goes by: the certificates of a new root, those renewed,
+/// and the names now in or out.
 pub async fn sync_all(state: &AppState) -> sqlx::Result<()> {
     let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM servers")
         .fetch_all(&state.db)
@@ -382,6 +387,20 @@ pub async fn sync_all(state: &AppState) -> sqlx::Result<()> {
         sync(state, id, false).await;
     }
     Ok(())
+}
+
+/// In tunnel-only mode, keeps the tunnel's certificates of every proxy
+/// current: nothing else asks for them while domains and agents stay as
+/// they are.
+pub async fn refresh_tunnel(state: AppState) {
+    let first = tokio::time::Instant::now() + TUNNEL_REFRESH_EVERY;
+    let mut tick = tokio::time::interval_at(first, TUNNEL_REFRESH_EVERY);
+    loop {
+        tick.tick().await;
+        if let Err(err) = sync_all(&state).await {
+            tracing::warn!(%err, "cannot refresh the tunnel's certificates");
+        }
+    }
 }
 
 // ---------------------------------------------------------------- runtime
