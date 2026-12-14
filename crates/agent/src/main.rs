@@ -43,12 +43,15 @@ mod security;
 mod stack;
 mod terminal;
 mod upstreams;
+mod usage;
 
 use std::{env, path::PathBuf, sync::Arc, time::Duration};
 
 use anyhow::Context;
 use futures_util::{SinkExt, StreamExt};
-use hinoko_protocol::{AgentMessage, AgentReply, AgentRequest, HubMessage, SAMPLE_INTERVAL_SECS};
+use hinoko_protocol::{
+    AgentMessage, AgentReply, AgentRequest, HubMessage, SAMPLE_INTERVAL_SECS, USAGE_INTERVAL_SECS,
+};
 use tokio::sync::{Notify, mpsc};
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest, http::HeaderValue};
 use tracing_subscriber::EnvFilter;
@@ -92,6 +95,8 @@ struct Config {
     gate: Arc<Gate>,
     /// The out-of-memory kills not told yet, across connections.
     oom: Arc<tokio::sync::Mutex<oom::Tracker>>,
+    /// The last measure of each running container's usage, across connections.
+    usage: Arc<tokio::sync::Mutex<usage::Meter>>,
 }
 
 #[tokio::main]
@@ -123,6 +128,7 @@ async fn main() -> anyhow::Result<()> {
         containers: Arc::default(),
         measures: Arc::default(),
         oom: Arc::new(tokio::sync::Mutex::new(oom::Tracker::now())),
+        usage: Arc::default(),
     };
     config.install_dir = install::detect(&config.fs, &config.docker).await;
     if let Some(dir) = &config.install_dir {
@@ -250,13 +256,17 @@ async fn run(
     };
 
     let _disk = {
-        let (root, docker, out) = (
-            config.fs.root().to_path_buf(),
-            config.docker.clone(),
-            out.clone(),
-        );
+        let (fs, docker, out) = (config.fs.clone(), config.docker.clone(), out.clone());
+        let watchlist = watchlist.clone();
         AbortOnDrop(tokio::spawn(async move {
-            report_disk(&root, &docker, &out).await
+            report_disk(&fs, &docker, &watchlist, &out).await
+        }))
+    };
+
+    let _usage = {
+        let (docker, meter, out) = (config.docker.clone(), config.usage.clone(), out.clone());
+        AbortOnDrop(tokio::spawn(async move {
+            report_usage(&docker, &meter, &out).await
         }))
     };
 
@@ -424,19 +434,63 @@ async fn report_security(
     }
 }
 
-/// Sends the server's disk report now, then every `disk::REPORT_EVERY`.
+/// Sends the server's disk report now, then every `disk::REPORT_EVERY`, each
+/// followed by the disk its projects take once the hub listed them (within
+/// `disk::LIST_WAIT`).
 async fn report_disk(
-    root: &std::path::Path,
+    fs: &HostFs,
     docker: &Docker,
+    watchlist: &Watchlist,
     out: &mpsc::UnboundedSender<AgentMessage>,
 ) {
     let mut tick = tokio::time::interval(disk::REPORT_EVERY);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tick.tick().await;
-        let report = disk::report(root, docker).await;
+        let df = docker
+            .system_df()
+            .await
+            .inspect_err(
+                |failure| tracing::debug!(message = %failure.message, "no Docker disk use"),
+            )
+            .ok();
+        let report = disk::report(fs.root(), df.as_deref());
         if out.send(AgentMessage::Disk(report)).is_err() {
             return;
+        }
+        // Not listed in time (the hub could not read them): none this time,
+        // and the server's own report keeps its pace.
+        let Some(projects) = watchlist.listed(disk::LIST_WAIT).await else {
+            tracing::debug!("the hub listed no projects: no disk report by project");
+            continue;
+        };
+        let report = disk::projects(fs, &projects, df.as_deref()).await;
+        if out.send(AgentMessage::ProjectDisk(report)).is_err() {
+            return;
+        }
+    }
+}
+
+/// Sends what the running containers used every `USAGE_INTERVAL_SECS`.
+async fn report_usage(
+    docker: &Docker,
+    meter: &tokio::sync::Mutex<usage::Meter>,
+    out: &mpsc::UnboundedSender<AgentMessage>,
+) {
+    let mut tick = tokio::time::interval(Duration::from_secs(USAGE_INTERVAL_SECS));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tick.tick().await;
+        match meter.lock().await.measure(docker).await {
+            Ok(Some(report)) => {
+                if out.send(AgentMessage::Usage(report)).is_err() {
+                    return;
+                }
+            }
+            Ok(None) => {}
+            Err(failure) => {
+                tracing::debug!(message = %failure.message, "cannot measure the containers' usage");
+            }
         }
     }
 }

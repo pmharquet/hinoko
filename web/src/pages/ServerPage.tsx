@@ -14,6 +14,7 @@ import { ServerCard } from '../overview/ServerCard'
 import { AddProjectDialog } from '../projects/AddProjectDialog'
 import { AddProjectButton, NoProjects, ProjectGrid } from '../projects/ProjectGrid'
 import { ProxyPanel } from '../proxy/ProxyPanel'
+import { ProjectUsage } from '../servers/ProjectUsage'
 import { SecurityChecklist } from '../servers/SecurityChecklist'
 import { ServerResources } from '../servers/ServerResources'
 import { ServerMenu } from '../servers/ServerMenu'
@@ -70,7 +71,10 @@ function ServerView({ id }: { id: string }) {
       <Rise index={4}>
         <ServerResources server={server} />
       </Rise>
-      <Rise index={5} className="flex flex-col gap-4">
+      <Rise index={5}>
+        <ProjectUsage server={server} />
+      </Rise>
+      <Rise index={6} className="flex flex-col gap-4">
         <div className="flex items-center gap-2">
           <h2 className="text-[14px] font-medium">{t('nav.projects')}</h2>
           {own.length > 0 && <span className="text-[11px] text-muted">{own.length}</span>}
@@ -87,13 +91,13 @@ function ServerView({ id }: { id: string }) {
           <ProjectGrid projects={own} servers={servers} showServer={false} />
         )}
       </Rise>
-      <Rise index={6}>
+      <Rise index={7}>
         <ProxyPanel server={server} />
       </Rise>
-      <Rise index={7}>
+      <Rise index={8}>
         <SecurityChecklist server={server} />
       </Rise>
-      <Rise index={8}>
+      <Rise index={9}>
         <ServerContainers server={server} />
       </Rise>
       {adding && <AddProjectDialog serverId={server.id} onClose={() => setAdding(false)} />}

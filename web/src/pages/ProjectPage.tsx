@@ -21,6 +21,7 @@ import { DomainsPanel } from '../domains/DomainsPanel'
 import { GatePanel } from '../gate/GatePanel'
 import { ProjectMenu } from '../projects/ProjectMenu'
 import { DeployPanel } from '../projects/DeployPanel'
+import { ProjectUsagePanel } from '../projects/ProjectUsagePanel'
 import { VersionLabel } from '../projects/VersionLabel'
 import { VersionPanel } from '../projects/VersionPanel'
 
@@ -155,26 +156,32 @@ export function ProjectPage({
         </Rise>
       )}
 
-      <Rise index={6}>
+      {project.state !== 'cloning' && (
+        <Rise index={6}>
+          <ProjectUsagePanel project={project} server={server} />
+        </Rise>
+      )}
+
+      <Rise index={7}>
         <DomainsPanel project={project} server={server} />
       </Rise>
 
-      <Rise index={7}>
+      <Rise index={8}>
         <GatePanel project={project} />
       </Rise>
 
-      <Rise index={8}>
+      <Rise index={9}>
         <ProjectAppsPanel project={project} />
       </Rise>
 
       {project.state !== 'cloning' && (
-        <Rise index={9}>
+        <Rise index={10}>
           <BackupPanel project={project} server={server} confirmOnMount={confirmBackup} onConfirmed={onConfirmed} />
         </Rise>
       )}
 
       {git && (
-        <Rise index={10}>
+        <Rise index={11}>
           <Commits project={project} server={server} />
         </Rise>
       )}

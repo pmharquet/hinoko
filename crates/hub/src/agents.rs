@@ -33,6 +33,7 @@ use crate::{
     state::{AgentLink, AppState},
     terminal::FromAgent,
     tokens::{self, Grant},
+    usage,
 };
 
 /// How long a connection may stay silent before the agent is taken offline.
@@ -155,6 +156,16 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant, idle_limit
             Ok(AgentMessage::Disk(report)) => {
                 if let Err(err) = resources::disk_reported(&state.db, server_id, &report).await {
                     tracing::warn!(%err, "cannot store the disk report");
+                }
+            }
+            Ok(AgentMessage::Usage(report)) => {
+                if let Err(err) = usage::reported(&state, server_id, report).await {
+                    tracing::warn!(%err, "cannot store the containers' usage");
+                }
+            }
+            Ok(AgentMessage::ProjectDisk(report)) => {
+                if let Err(err) = usage::disk_reported(&state, server_id, report).await {
+                    tracing::warn!(%err, "cannot store the projects' disk use");
                 }
             }
             Ok(AgentMessage::OomKills { kills }) => {

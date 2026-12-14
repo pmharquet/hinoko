@@ -22,7 +22,7 @@ use crate::{
     live, me, notify, oidc, projects, proxy, resources, security, security_checks, servers,
     settings,
     state::AppState,
-    terminal, twofactor, users,
+    terminal, twofactor, usage, users,
     vpn::{
         Vpn,
         ca::{self, NoZones},
@@ -64,6 +64,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(servers::router())
         .merge(security_checks::router())
         .merge(resources::router())
+        .merge(usage::router())
         .merge(containers::router(state.clone()))
         .merge(domains::router())
         .merge(domain_history::router())
