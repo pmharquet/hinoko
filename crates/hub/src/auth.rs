@@ -19,7 +19,7 @@ use argon2::{
 use axum::{
     Extension, Json, Router,
     extract::{ConnectInfo, Request, State},
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, Method, StatusCode, header},
     middleware::Next,
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -796,11 +796,16 @@ pub fn request_host(headers: &HeaderMap, trust_proxy: bool) -> Option<&str> {
 /// browser sends must name the host the request was sent to (see
 /// [`request_host`]).
 pub fn same_origin(headers: &HeaderMap, trust_proxy: bool) -> bool {
-    let Some((scheme, origin)) = headers
+    headers
         .get(header::ORIGIN)
         .and_then(|v| v.to_str().ok())
-        .and_then(|o| o.split_once("://"))
-    else {
+        .is_some_and(|origin| names_request_host(origin, headers, trust_proxy))
+}
+
+/// Whether `origin` (`scheme://host[:port]`) names the host the request was
+/// sent to (see [`request_host`]).
+fn names_request_host(origin: &str, headers: &HeaderMap, trust_proxy: bool) -> bool {
+    let Some((scheme, origin)) = origin.split_once("://") else {
         return false;
     };
     let Some(host) = request_host(headers, trust_proxy) else {
@@ -829,6 +834,64 @@ pub async fn require_same_origin(
     next: Next,
 ) -> Response {
     if !same_origin(req.headers(), state.trust_proxy) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    next.run(req).await
+}
+
+/// Whether a request that may change something comes from a page of another
+/// origin: a sibling subdomain (same site, so `SameSite=Strict` lets the
+/// session cookie through) or any other site.
+///
+/// Browsers send `Origin` with every request but `GET` and `HEAD`; it must be
+/// the hub's, the host the request was sent to (see [`same_origin`]) or the
+/// public URL's origin. Without it, `Sec-Fetch-Site` must be `same-origin`,
+/// else the `Referer` must be a page of the hub. A request with none of them
+/// comes from no web page (`curl`, a script) and is let through.
+pub fn cross_origin_write(
+    method: &Method,
+    headers: &HeaderMap,
+    trust_proxy: bool,
+    public_url: Option<&url::Url>,
+) -> bool {
+    if matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS) {
+        return false;
+    }
+    let is_hub = |origin: &str| {
+        names_request_host(origin, headers, trust_proxy)
+            || public_url
+                .is_some_and(|url| origin.eq_ignore_ascii_case(&url.origin().ascii_serialization()))
+    };
+    let text = |name: &str| headers.get(name).map(|v| v.to_str().unwrap_or_default());
+    if let Some(origin) = text(header::ORIGIN.as_str()) {
+        return !is_hub(origin.trim());
+    }
+    if let Some(site) = text("sec-fetch-site") {
+        return !site.trim().eq_ignore_ascii_case("same-origin");
+    }
+    if let Some(referer) = text(header::REFERER.as_str()) {
+        let origin = url::Url::parse(referer.trim())
+            .map(|url| url.origin().ascii_serialization())
+            .unwrap_or_default();
+        return !is_hub(&origin);
+    }
+    false
+}
+
+/// Refuses, with a bare `403`, a request of the API that may change something
+/// and comes from a page of another origin (see [`cross_origin_write`]).
+pub async fn refuse_cross_origin_writes(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    if cross_origin_write(
+        req.method(),
+        req.headers(),
+        state.trust_proxy,
+        state.public_url.as_ref(),
+    ) {
+        tracing::debug!(method = %req.method(), path = req.uri().path(), "cross-origin request refused");
         return StatusCode::FORBIDDEN.into_response();
     }
     next.run(req).await
@@ -1096,6 +1159,79 @@ mod tests {
             ("x-forwarded-host", "evil.example"),
         ];
         assert!(!same_origin(&origin_headers(&spoofed), false));
+    }
+
+    #[test]
+    fn refuses_writes_from_pages_of_other_origins() {
+        let public = url::Url::parse("https://hinoko.example.com").unwrap();
+        let refused = |method: Method, pairs: &[(&'static str, &str)]| {
+            cross_origin_write(&method, &origin_headers(pairs), false, Some(&public))
+        };
+        let host = ("host", "hinoko.example.com");
+        // Reading is never refused: `SameSite` and CORS keep its answer away.
+        assert!(!refused(
+            Method::GET,
+            &[("origin", "https://evil.test"), host]
+        ));
+        assert!(!refused(
+            Method::HEAD,
+            &[("origin", "https://evil.test"), host]
+        ));
+        for method in [Method::POST, Method::PUT, Method::PATCH, Method::DELETE] {
+            assert!(refused(
+                method.clone(),
+                &[("origin", "https://evil.test"), host]
+            ));
+            // A sibling subdomain is same-site, not same-origin.
+            assert!(refused(
+                method.clone(),
+                &[("origin", "https://app.example.com"), host]
+            ));
+            assert!(refused(method.clone(), &[("origin", "null"), host]));
+            assert!(!refused(
+                method.clone(),
+                &[("origin", "https://hinoko.example.com"), host]
+            ));
+        }
+        // The public URL is the hub's, whatever host a proxy sent.
+        assert!(!refused(
+            Method::POST,
+            &[
+                ("origin", "https://hinoko.example.com"),
+                ("host", "127.0.0.1:8080")
+            ]
+        ));
+        assert!(refused(
+            Method::POST,
+            &[
+                ("origin", "http://hinoko.example.com"),
+                ("host", "127.0.0.1:8080")
+            ]
+        ));
+        // Without `Origin`: `Sec-Fetch-Site`, then `Referer`.
+        assert!(!refused(
+            Method::POST,
+            &[("sec-fetch-site", "same-origin"), host]
+        ));
+        assert!(refused(
+            Method::POST,
+            &[("sec-fetch-site", "same-site"), host]
+        ));
+        assert!(refused(
+            Method::POST,
+            &[("sec-fetch-site", "cross-site"), host]
+        ));
+        assert!(!refused(
+            Method::POST,
+            &[("referer", "https://hinoko.example.com/profile"), host]
+        ));
+        assert!(refused(
+            Method::POST,
+            &[("referer", "https://app.example.com/"), host]
+        ));
+        // No browser page behind it (`curl`, a script): let through.
+        assert!(!refused(Method::POST, &[host]));
+        assert!(!refused(Method::DELETE, &[]));
     }
 
     #[test]
