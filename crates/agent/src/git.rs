@@ -990,47 +990,133 @@ impl Marks {
         self
     }
 
-    /// The marks of the repository at `dir`. None when its `.git` is not a
-    /// folder (a worktree or a submodule keeps its state elsewhere).
-    pub fn read(dir: &Path) -> Option<Self> {
-        let git = dir.join(".git");
-        if !std::fs::metadata(&git).ok()?.is_dir() {
-            return None;
-        }
-        let mut refs = vec![
-            stamp(&git.join("packed-refs")),
-            stamp(&git.join("reftable")),
-        ];
-        // Links are not followed: a ref is never one.
-        let mut folders = vec![git.join("refs")];
-        while let Some(folder) = folders.pop() {
-            refs.push(stamp(&folder));
-            if refs.len() > MAX_REF_FOLDERS {
-                return None;
-            }
-            let Ok(entries) = std::fs::read_dir(&folder) else {
-                continue;
-            };
-            // In a set order, as `read_dir` has none.
-            let mut inside: Vec<PathBuf> = entries
-                .flatten()
-                .filter(|entry| entry.file_type().is_ok_and(|t| t.is_dir()))
-                .map(|entry| entry.path())
-                .collect();
-            inside.sort();
-            folders.extend(inside);
+    /// The marks of the repository at `dir`, on the server `fs` sees. None
+    /// when its state cannot be found, see [`StateDirs::find`].
+    pub fn read(fs: &HostFs, dir: &Path) -> Option<Self> {
+        let state = StateDirs::find(fs, dir)?;
+        let mut refs = Vec::new();
+        ref_stamps(&state.common, &mut refs)?;
+        // A linked worktree keeps its own refs (`HEAD` too with reftable).
+        if state.git != state.common {
+            ref_stamps(&state.git, &mut refs)?;
         }
         Some(Self {
-            head: Some([stamp(&git.join("HEAD")), stamp(&git.join("index"))]),
+            head: Some([
+                stamp(&state.git.join("HEAD")),
+                stamp(&state.git.join("index")),
+            ]),
             refs: Some(refs),
-            config: Some(stamp(&git.join("config"))),
+            config: Some(stamp(&state.common.join("config"))),
         })
     }
+}
+
+/// Adds to `refs` the stamps of the refs kept in the git folder `git`. None
+/// past [`MAX_REF_FOLDERS`].
+fn ref_stamps(git: &Path, refs: &mut Vec<Stamp>) -> Option<()> {
+    refs.push(stamp(&git.join("packed-refs")));
+    refs.push(stamp(&git.join("reftable")));
+    // Links are not followed: a ref is never one.
+    let mut folders = vec![git.join("refs")];
+    while let Some(folder) = folders.pop() {
+        refs.push(stamp(&folder));
+        if refs.len() > MAX_REF_FOLDERS {
+            return None;
+        }
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            continue;
+        };
+        // In a set order, as `read_dir` has none.
+        let mut inside: Vec<PathBuf> = entries
+            .flatten()
+            .filter(|entry| entry.file_type().is_ok_and(|t| t.is_dir()))
+            .map(|entry| entry.path())
+            .collect();
+        inside.sort();
+        folders.extend(inside);
+    }
+    Some(())
 }
 
 fn stamp(path: &Path) -> Stamp {
     let meta = std::fs::metadata(path).ok()?;
     Some((meta.modified().ok()?, meta.len()))
+}
+
+/// The folders holding a repository's state, seen from the agent: `HEAD` and
+/// the index in `git`, the refs and the config in `common`. Both are its
+/// `.git`, but for a linked worktree.
+#[derive(Debug, PartialEq, Eq)]
+struct StateDirs {
+    git: PathBuf,
+    common: PathBuf,
+}
+
+/// Longest `.git` or `commondir` file read, as git's own limit.
+const MAX_POINTER: u64 = 4 * 4096;
+
+impl StateDirs {
+    /// Where the repository at `dir` keeps its state: its `.git` folder, or
+    /// the folder its `.git` file names (`gitdir: <path>`, for a linked
+    /// worktree, a submodule or a `--separate-git-dir` clone), with the one
+    /// its `commondir` file names. None when a file cannot be read, or names
+    /// no folder inside the server's root once links are followed.
+    fn find(fs: &HostFs, dir: &Path) -> Option<Self> {
+        let dot_git = dir.join(".git");
+        let meta = std::fs::metadata(&dot_git).ok()?;
+        if meta.is_dir() {
+            return Some(Self {
+                git: dot_git.clone(),
+                common: dot_git,
+            });
+        }
+        let root = std::fs::canonicalize(fs.root()).ok()?;
+        let named = read_pointer(&dot_git).ok()?;
+        let git = state_dir(fs, &root, dir, named.strip_prefix("gitdir: ")?)?;
+        let common = match read_pointer(&git.join("commondir")) {
+            Ok(named) => state_dir(fs, &root, &git, &named)?,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => git.clone(),
+            Err(_) => return None,
+        };
+        Some(Self { git, common })
+    }
+}
+
+/// The folder `named` in a file of `base`: relative to `base`, or absolute
+/// on the server. None unless it is a folder inside `root`, the server's
+/// root, once every link is followed.
+fn state_dir(fs: &HostFs, root: &Path, base: &Path, named: &str) -> Option<PathBuf> {
+    let path = match named.strip_prefix('/') {
+        Some(on_server) => fs.root().join(on_server),
+        None => base.join(named),
+    };
+    let real = std::fs::canonicalize(path).ok()?;
+    (real.starts_with(root) && real.is_dir()).then_some(real)
+}
+
+/// The text of a small regular file, without its line end. Never waits on a
+/// pipe or a device put in its place.
+fn read_pointer(path: &Path) -> std::io::Result<String> {
+    use std::io::{Error, ErrorKind, Read};
+
+    let refused = || Error::new(ErrorKind::InvalidData, "not a small regular file");
+    if !std::fs::metadata(path)?.is_file() {
+        return Err(refused());
+    }
+    let mut open = std::fs::OpenOptions::new();
+    open.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut open, libc::O_NONBLOCK);
+    let file = open.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(refused());
+    }
+    let mut text = String::new();
+    file.take(MAX_POINTER + 1).read_to_string(&mut text)?;
+    if text.len() as u64 > MAX_POINTER {
+        return Err(refused());
+    }
+    Ok(text.trim_end_matches(['\n', '\r']).to_owned())
 }
 
 /// Updates the remote branches and tags from `origin`.
@@ -2200,23 +2286,22 @@ mod tests {
     }
 
     #[test]
-    fn marks_only_a_repository_folder() {
+    fn marks_what_git_writes() {
         let repo = std::env::temp_dir().join(format!("hinoko-marks-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&repo).unwrap();
-        assert_eq!(Marks::read(&repo), None, "no .git");
-        // A worktree's `.git` is a file naming the folder its state is in.
+        let fs = HostFs::new(repo.clone());
+        let read = || Marks::read(&fs, &repo);
+        assert_eq!(read(), None, "no .git");
+        // A `.git` file naming a folder that is not there.
         std::fs::write(repo.join(".git"), "gitdir: /srv/app/.git/worktrees/x\n").unwrap();
-        assert_eq!(Marks::read(&repo), None);
+        assert_eq!(read(), None);
         std::fs::remove_file(repo.join(".git")).unwrap();
         sh(&repo, &["init", "--quiet"]);
         let later = SystemTime::now() + Duration::from_secs(60);
-        let marks = Marks::read(&repo).unwrap().settled(later);
-        assert!(
-            marks.same(&Marks::read(&repo).unwrap()),
-            "the same until git writes"
-        );
+        let marks = read().unwrap().settled(later);
+        assert!(marks.same(&read().unwrap()), "the same until git writes");
         sh(&repo, &["commit", "--quiet", "--allow-empty", "-m", "one"]);
-        let committed = Marks::read(&repo).unwrap();
+        let committed = read().unwrap();
         assert!(!marks.same(&committed));
         assert!(!marks.same_refs(&committed));
         assert!(marks.same_config(&committed));
@@ -2227,17 +2312,108 @@ mod tests {
             .unwrap()
             .modified()
             .unwrap();
-        let racy = Marks::read(&repo).unwrap().settled(written + RACY / 2);
+        let racy = read().unwrap().settled(written + RACY / 2);
         assert_eq!(
             (racy.head, racy.refs, racy.config),
             (None, None, None),
             "everything was written within `RACY`"
         );
-        let racy = Marks::read(&repo).unwrap();
+        let racy = read().unwrap();
         let settled = racy.clone().settled(later);
         assert!(settled.same(&racy));
         assert!(!racy.clone().settled(written).same(&racy));
         let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[test]
+    fn follows_a_git_file_inside_the_server_s_root() {
+        let base = std::env::temp_dir().join(format!("hinoko-gitfile-{}", uuid::Uuid::new_v4()));
+        // The server's root is `srv`; `outside` is past it.
+        let (srv, outside) = (base.join("srv"), base.join("outside"));
+        let (main, app) = (srv.join("main"), srv.join("app"));
+        std::fs::create_dir_all(&main).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        sh(&outside, &["init", "--quiet"]);
+        sh(&main, &["init", "--quiet"]);
+        sh(&main, &["commit", "--quiet", "--allow-empty", "-m", "one"]);
+        let app_path = app.to_str().unwrap();
+        sh(
+            &main,
+            &["worktree", "add", "--quiet", "-b", "app", app_path],
+        );
+        let fs = HostFs::new(srv.clone());
+        let real = |path: &Path| std::fs::canonicalize(path).unwrap();
+        let (git, common) = (
+            real(&main.join(".git/worktrees/app")),
+            real(&main.join(".git")),
+        );
+        let point = |named: &str| std::fs::write(app.join(".git"), named).unwrap();
+        let find = || StateDirs::find(&fs, &app);
+        let worktree = || {
+            Some(StateDirs {
+                git: git.clone(),
+                common: common.clone(),
+            })
+        };
+
+        // A linked worktree: absolute on the server, so under the root the
+        // agent sees it in, or relative to the project's folder.
+        point("gitdir: /main/.git/worktrees/app\n");
+        assert_eq!(find(), worktree());
+        point("gitdir: ../main/.git/worktrees/app\r\n");
+        assert_eq!(find(), worktree());
+        assert!(Marks::read(&fs, &app).is_some());
+        // A submodule or a `--separate-git-dir` clone: a whole git folder.
+        point("gitdir: ../main/.git");
+        let whole = Some(StateDirs {
+            git: common.clone(),
+            common: common.clone(),
+        });
+        assert_eq!(find(), whole);
+
+        // Nothing past the root, through `..`, absolute or not.
+        point("gitdir: ../../outside/.git");
+        assert_eq!(find(), None);
+        point("gitdir: /../outside/.git");
+        assert_eq!(find(), None);
+        // Nor through the worktree's `commondir`.
+        let commondir = git.join("commondir");
+        std::fs::write(&commondir, "../../../../../outside/.git\n").unwrap();
+        point("gitdir: /main/.git/worktrees/app");
+        assert_eq!(find(), None);
+        // An unreadable `commondir`, a folder missing, a file not naming one.
+        std::fs::remove_file(&commondir).unwrap();
+        std::fs::create_dir(&commondir).unwrap();
+        assert_eq!(find(), None);
+        std::fs::remove_dir(&commondir).unwrap();
+        std::fs::write(&commondir, "../..\n").unwrap();
+        assert_eq!(find(), worktree());
+        point("gitdir: /main/.git/worktrees/gone");
+        assert_eq!(find(), None);
+        point("/main/.git");
+        assert_eq!(find(), None);
+        point(&format!(
+            "gitdir: /main/.git{}",
+            "\n".repeat(MAX_POINTER as usize)
+        ));
+        assert_eq!(find(), None, "too long");
+
+        #[cfg(unix)]
+        {
+            // Nor through a link to an absolute path, which is the agent's.
+            std::os::unix::fs::symlink(&outside, srv.join("link")).unwrap();
+            point("gitdir: /link/.git");
+            assert_eq!(find(), None);
+            // A pipe in place of `.git` is not waited on.
+            std::fs::remove_file(app.join(".git")).unwrap();
+            let fifo = std::process::Command::new("mkfifo")
+                .arg(app.join(".git"))
+                .status()
+                .unwrap();
+            assert!(fifo.success());
+            assert_eq!(find(), None);
+        }
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
