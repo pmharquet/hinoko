@@ -637,6 +637,7 @@
     "run": "On the server, start the agent with its token:",
     "replace": "On the server, replace the agent’s container with the new token, at the hub’s version:",
     "files": "-v /:/host gives the agent the server’s files, for projects. Leave it out (with HINOKO_HOST_ROOT) if this server should only be monitored.",
+    "httpsFirst": "Agents need this hub over HTTPS. Set up HTTPS, then open hinoko at its https:// address.",
     "waiting": "Waiting for the agent to connect…",
     "connected": "{{name}} is connected",
     "open": "View the server"

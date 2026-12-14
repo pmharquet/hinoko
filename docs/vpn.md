@@ -12,7 +12,7 @@ Step-by-step setup and getting each config onto a server, a laptop or a phone: [
 
 ## How it works
 
-- `HINOKO_VPN_ENDPOINT` is the public `host:port` of the UDP port, written into every peer config. `HINOKO_VPN_ADDRESS` (`10.73.0.1/24`) is the hub's tunnel address; peers get the other addresses of that subnet, so keep it once peers are enrolled.
+- `HINOKO_VPN_ENDPOINT` is the public `host:port` of the UDP port, written into every peer config. `HINOKO_VPN_ADDRESS` (`10.73.0.1/24`) is the hub's tunnel address; peers get the other addresses of that subnet, so keep it once peers are enrolled. A tunnel on a public IPv4 range needs `HINOKO_ALLOW_INSECURE_HUB=true` on its agents, which otherwise refuse the tunnel's `ws://` address. Private ranges are 10/8, 172.16/12, 192.168/16 and 100.64/10.
 - Every peer gets a `/32` address and routes only the hub's address through the tunnel. Its config is printed once; the hub keeps only its public key.
 - **Servers** get their config from `token create` / `token rotate`, and their agent connects to `ws://10.73.0.1:8080/api/agent` (plain `ws://` is fine: WireGuard encrypts the traffic).
 - **Devices** (laptop, phone) get theirs from `vpn peer add`, then open `http://10.73.0.1:8080`. Their config also says `DNS = 10.73.0.1`: while the tunnel is up, the hub resolves names for them, passing every question on to its container's resolver but those of the [protected domains](#protected-domains-in-the-tunnel) it relays. A config issued by an older hub lacks that line: add it by hand under `Address`. Servers keep their own resolver.
