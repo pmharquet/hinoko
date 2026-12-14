@@ -143,9 +143,11 @@ A project's page charts the CPU, memory and network of each of its containers.
 
 A container belongs to the project whose folder Compose started it from (its `com.docker.compose.project.working_dir` label). The built-in hinoko project also owns the containers of hinoko's own Compose project. **Other containers** are those of no project. **System** is what the server uses beyond its containers, such as its kernel and services. CPU counts in shares of the whole server, so the groups add up to the server's chart.
 
-Every minute, the agent lists the running containers and reads each one's figures from Docker, one quick `one-shot` call per container: 31 calls a minute for 30 containers. A container on the host's network has no traffic of its own. Its traffic counts in the system's, and the table marks it.
+Every minute, the agent lists the running containers and reads each one's figures from Docker, one quick `one-shot` call per container: 31 calls a minute for 30 containers. A container on the host's network has no traffic of its own. Its traffic counts in the system's, and the table marks it. Traffic between two containers on the same Docker network counts for both of them. That traffic never reaches the server's network interfaces. The projects' traffic can then exceed the server's. The system's network then reads 0.
 
-Every hour, with the disk report, the agent measures each project's folder, like `du -sx`, for 30 seconds at most per folder. It splits Docker's images and volumes between the projects whose containers use them, stopped ones included. An image or a volume several projects use is split evenly between them. Unused images and the build cache count in the system.
+A container's memory includes the file cache it uses often, like `docker stats`. The server's used memory leaves out the cache it can free. Containers with a large cache, such as databases, can then add up to more than the server's memory. The system's memory then reads 0.
+
+Every hour, with the disk report, the agent measures each project's folder, like `du -sx`, for 30 seconds at most per folder. It splits Docker's images and volumes between the projects whose containers use them, stopped ones included. An image or a volume several projects use is split evenly between them. Unused images and the build cache count in the system. After `docker compose down`, a project's volumes count in **Other containers** until it starts again. It measures the folders one after another.
 
 The hub keeps this history as long as the metrics.
 
