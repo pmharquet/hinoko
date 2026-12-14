@@ -427,9 +427,9 @@
       "taken": "Ce nom d’utilisateur est déjà pris.",
       "invalid": "Saisis un nom d’utilisateur de 1 à 256 caractères.",
       "email": "Adresse e-mail",
-      "emailHint": "Facultative. Transmise aux applications qui se connectent avec hinoko, qui peuvent en avoir besoin pour créer ton compte chez elles.",
+      "emailHint": "Facultative. Transmise aux applications qui se connectent avec hinoko.",
       "emailTaken": "Cette adresse e-mail est déjà utilisée par un autre compte.",
-      "emailInvalid": "Saisis une adresse e-mail valide (par exemple nom@exemple.fr)."
+      "emailInvalid": "Saisis une adresse e-mail valide."
     },
     "preferences": {
       "title": "Préférences d’affichage",

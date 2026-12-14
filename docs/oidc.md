@@ -58,9 +58,13 @@ Most apps only need the issuer (or the discovery URL), the client id and the sec
 
 ### Email address
 
-An account can have an email address, set on its profile (**Profile**). Two accounts cannot have the same address, whatever the case. With the `email` scope, the ID token and userinfo carry `email` and `email_verified`; an account without an address sends neither claim, and an app that requires one refuses that account until it sets one.
+An account can have an email address. Set it on the **Profile** page. Two accounts cannot have the same address, whatever the case.
 
-hinoko sends no email, so it cannot check that the address is the owner's: it sends `email_verified` as `true` for every address, because apps that require a verified address (Open WebUI, for instance) would refuse `false`. Anyone who can edit their own profile can enter any address, so do not let an app trust the address to link or merge accounts with its own users.
+With the `email` scope, the ID token and userinfo carry `email` and `email_verified`. An account without an address sends neither claim. An app that requires one refuses that account until it sets one.
+
+hinoko sends no email, so it cannot check that an address belongs to its owner. It sends `email_verified` as `true` for every address. Every hinoko account is already trusted with root on the servers. An app that refuses an unverified address would refuse every account.
+
+Any account can enter any address. Do not let an app trust it to link or merge accounts with the app's own users.
 
 ### Example: Open WebUI
 
@@ -75,7 +79,9 @@ OAUTH_SCOPES=openid email profile
 OAUTH_PROVIDER_NAME=hinoko
 ```
 
-Open WebUI creates the user from the `email` claim, so each account that signs in needs an email address on its hinoko profile.
+Open WebUI creates the user from the `email` claim. Each account that signs in needs an email address on its hinoko profile.
+
+Leave `OAUTH_MERGE_ACCOUNTS_BY_EMAIL` off. Any account can enter any address, so merging by email would let it take over another user's account in Open WebUI.
 
 ## Tokens and sessions
 
