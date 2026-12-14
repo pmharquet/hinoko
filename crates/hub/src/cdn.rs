@@ -11,7 +11,8 @@
 //! (`origin_addresses`), never at an address a DNS answer gave.
 //!
 //! The proxies trust the same ranges to name the visitor of a domain with
-//! allowed addresses (`trusted_proxies`).
+//! allowed addresses (`trusted_proxies`): when they change, the proxies get
+//! them at once.
 
 use std::{
     net::IpAddr,
@@ -29,6 +30,8 @@ use tokio::{
     time::timeout,
 };
 use tokio_rustls::TlsConnector;
+
+use crate::{proxy, state::AppState};
 
 /// Cloudflare's IPv4 ranges, as published at `https://www.cloudflare.com/ips-v4` on 2026-12-13.
 const CLOUDFLARE_V4: &str = "173.245.48.0/20
@@ -179,23 +182,24 @@ impl Ranges {
     }
 
     /// Puts the ranges of a download in use, or keeps those in use when it
-    /// failed; how long until the next one.
-    fn update(&self, downloaded: anyhow::Result<Vec<Net>>) -> Duration {
+    /// failed; how long until the next one, and whether they changed.
+    fn update(&self, downloaded: anyhow::Result<Vec<Net>>) -> (Duration, bool) {
         match downloaded {
             Ok(nets) => {
                 let mut current = self.0.write().expect("ranges lock poisoned");
-                if *current != nets {
+                let changed = *current != nets;
+                if changed {
                     tracing::info!(ranges = nets.len(), "Cloudflare's address ranges updated");
                     *current = nets;
                 }
-                REFRESH_EVERY
+                (REFRESH_EVERY, changed)
             }
             Err(err) => {
                 tracing::warn!(
                     err = format!("{err:#}"),
                     "cannot update Cloudflare's address ranges; keeping those in use"
                 );
-                RETRY_AFTER
+                (RETRY_AFTER, false)
             }
         }
     }
@@ -263,8 +267,8 @@ fn is_public(ip: IpAddr) -> bool {
 // ------------------------------------------------------------- download
 
 /// Keeps Cloudflare's ranges up to date: at start, then every day; an hour
-/// after a failure.
-pub async fn maintain() {
+/// after a failure. New ranges reach the proxies that trust them.
+pub async fn maintain(state: AppState) {
     loop {
         let downloaded = match timeout(DOWNLOAD_TIMEOUT, download_cloudflare()).await {
             Ok(result) => result,
@@ -273,7 +277,11 @@ pub async fn maintain() {
                 DOWNLOAD_TIMEOUT.as_secs()
             )),
         };
-        let wait = cloudflare().update(downloaded);
+        let (wait, changed) = cloudflare().update(downloaded);
+        // Sent only where they are in use: domains with allowed addresses.
+        if changed && let Err(err) = proxy::sync_all(&state).await {
+            tracing::warn!(%err, "cannot send Cloudflare's new ranges to the proxies");
+        }
         tokio::time::sleep(wait).await;
     }
 }
@@ -444,7 +452,10 @@ mod tests {
         assert_eq!(list.len(), 22);
         assert_eq!(list[0], "173.245.48.0/20");
         assert_eq!(list[15], "2400:cb00::/32");
-        ranges.update(Ok(vec![net("198.51.100.0/24")]));
+        assert_eq!(
+            ranges.update(Ok(vec![net("198.51.100.0/24")])),
+            (REFRESH_EVERY, true)
+        );
         assert_eq!(ranges.list(), ["198.51.100.0/24"]);
     }
 
@@ -507,13 +518,18 @@ mod tests {
         let ranges = Ranges::cloudflare_built_in();
         assert!(ranges.contains(ip("104.21.3.4")));
 
-        assert_eq!(ranges.update(Err(anyhow!("refused"))), RETRY_AFTER);
+        assert_eq!(ranges.update(Err(anyhow!("refused"))), (RETRY_AFTER, false));
         assert!(ranges.contains(ip("104.21.3.4")), "kept");
 
         let newer = vec![net("104.16.0.0/12"), net("2606:4700::/32")];
-        assert_eq!(ranges.update(Ok(newer)), REFRESH_EVERY);
+        assert_eq!(ranges.update(Ok(newer.clone())), (REFRESH_EVERY, true));
         assert!(ranges.contains(ip("104.31.0.1")), "a new range");
         assert!(!ranges.contains(ip("173.245.48.1")), "a range gone");
+        assert_eq!(
+            ranges.update(Ok(newer)),
+            (REFRESH_EVERY, false),
+            "the same again: the proxies have them"
+        );
     }
 
     #[test]
