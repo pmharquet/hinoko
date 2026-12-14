@@ -167,6 +167,41 @@ jobs:
           cache-from: type=gha,scope=agent-amd64
           cache-to: type=gha,mode=max,scope=agent-amd64
 
+  # The images of the pull request, run together like docker-compose.yml runs
+  # them. The smoke test signs in and asks for a protected domain through the
+  # agent's reverse proxy (.github/smoke/smoke.sh). The images come from the
+  # Docker job's cache, so nothing is compiled twice.
+  e2e:
+    name: End-to-end
+    needs: docker
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - name: Load the hub image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          target: hub
+          load: true
+          tags: hinoko-hub:smoke
+          cache-from: type=gha,scope=hub-amd64
+      - name: Load the agent image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          target: agent
+          load: true
+          tags: hinoko-agent:smoke
+          cache-from: type=gha,scope=agent-amd64
+      - name: Smoke test
+        run: .github/smoke/smoke.sh run
+      - name: Logs of the stack
+        if: failure()
+        run: .github/smoke/smoke.sh logs
+
   # The release builds arm64 images too: a pull request that changes what
   # they are built from builds them, so that the release does not fail first.
   docker-arm64:
