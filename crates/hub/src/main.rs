@@ -25,6 +25,7 @@ mod projects;
 mod proxy;
 mod secrets;
 mod security;
+mod security_checks;
 mod serve;
 mod servers;
 mod settings;

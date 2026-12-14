@@ -260,7 +260,8 @@
       "domain_down": "$t(activity.kinds.domain_down)",
       "cert_expiring": "$t(activity.kinds.domain_cert_expiring)",
       "deployment_failed": "$t(activity.kinds.deployment_failed)",
-      "backup_stale": "Backup überfällig"
+      "backup_stale": "Backup überfällig",
+      "security_check_failed": "Sicherheitsprüfung fehlgeschlagen"
     },
     "severity": {
       "critical": "Kritisch",
@@ -619,6 +620,75 @@
     "removeHint": "Auf dem Server wird nichts gelöscht. Um den Agent dort zu stoppen:",
     "removeConfirm": "Server entfernen"
   },
+  "serverSecurity": {
+    "title": "Sicherheitsprüfungen",
+    "checkedAgo": "geprüft {{ago}}",
+    "checkNow": "Jetzt prüfen",
+    "checking": "Wird geprüft…",
+    "first": "Der Agent prüft diesen Server. Die Ergebnisse erscheinen gleich.",
+    "noneOffline": "Noch nicht geprüft. Der Server ist offline.",
+    "agentTooOld": "$t(errors.security_unsupported)",
+    "howToFix": "So behebst du es",
+    "summary": {
+      "label": "Sicherheit",
+      "toFix_one": "{{count}} Punkt zu beheben",
+      "toFix_other": "{{count}} Punkte zu beheben",
+      "nothing": "Nichts zu beheben"
+    },
+    "status": {
+      "passed": "Bestanden",
+      "warning": "Beobachten",
+      "failed": "Zu beheben",
+      "not_checked": "Nicht geprüft"
+    },
+    "checks": {
+      "firewall": "Firewall",
+      "ssh_password": "SSH-Anmeldung per Passwort",
+      "ssh_root": "SSH-Anmeldung als root",
+      "exposed_ports": "Offene Ports",
+      "security_updates": "Sicherheitsupdates",
+      "reboot_required": "Neustart",
+      "automatic_updates": "Automatische Updates",
+      "hub_port": "Port des Hubs",
+      "two_factor": "$t(twoFactor.title)"
+    },
+    "finding": {
+      "firewall_on": "{{tool}} verwirft eingehende Verbindungen, die keine Regel erlaubt.",
+      "firewall_accepts": "{{tool}} ist an, lässt aber eingehende Verbindungen durch, die keine Regel erlaubt.",
+      "firewall_ipv4_only": "{{tool}} filtert nur IPv4. Offene Ports sind über IPv6 erreichbar.",
+      "no_firewall": "Keine Firewall ist aktiv. Jeder offene Port ist aus dem Internet erreichbar.",
+      "keys_only": "SSH akzeptiert nur Schlüssel.",
+      "passwords": "SSH akzeptiert Passwörter. Bots probieren sie rund um die Uhr durch.",
+      "keyboard_interactive": "SSH akzeptiert Passwörter über die Keyboard-Interactive-Anmeldung.",
+      "root_refused": "root kann sich nicht per SSH anmelden.",
+      "root_keys_only": "root kann sich per SSH mit einem Schlüssel anmelden.",
+      "root_password": "root kann sich per SSH mit einem Passwort anmelden.",
+      "no_ssh_server": "Kein SSH-Server gefunden.",
+      "only_expected_ports": "Nur SSH, Web und der Hub sind zum Netz hin offen.",
+      "unexpected_ports_one": "{{count}} weiterer Port ist zum Netz hin offen.",
+      "unexpected_ports_other": "{{count}} weitere Ports sind zum Netz hin offen.",
+      "up_to_date": "Keine Sicherheitsupdates ausstehend.",
+      "updates_pending_one": "{{count}} Sicherheitsupdate steht aus.",
+      "updates_pending_other": "{{count}} Sicherheitsupdates stehen aus.",
+      "package_lists_old_one": "Die Paketlisten sind {{count}} Tag alt. Neuere Sicherheitsupdates werden nicht mitgezählt.",
+      "package_lists_old_other": "Die Paketlisten sind {{count}} Tage alt. Neuere Sicherheitsupdates werden nicht mitgezählt.",
+      "no_reboot_needed": "Kein Update wartet auf einen Neustart.",
+      "reboot_needed": "Updates werden erst nach einem Neustart wirksam.",
+      "automatic_updates_on": "unattended-upgrades installiert Sicherheitsupdates selbst.",
+      "automatic_updates_off": "Sicherheitsupdates warten, bis jemand sie installiert.",
+      "hub_port_private": "Der Port des Hubs ist nur auf Loopback veröffentlicht.",
+      "hub_port_public": "Der Port des Hubs ist auf einer öffentlichen Adresse veröffentlicht, an der Firewall vorbei.",
+      "all_accounts": "Alle Konten nutzen die Zwei-Faktor-Authentifizierung.",
+      "required": "Dein Arbeitsbereich verlangt die Zwei-Faktor-Authentifizierung für alle Konten.",
+      "not_set_up_one": "{{count}} Konto hat die Zwei-Faktor-Authentifizierung noch nicht eingerichtet. Sein Passwort genügt, um sie einzurichten.",
+      "not_set_up_other": "{{count}} Konten haben die Zwei-Faktor-Authentifizierung noch nicht eingerichtet. Ihr Passwort genügt, um sie einzurichten.",
+      "accounts_without_one": "{{count}} Konto meldet sich ohne Zwei-Faktor-Authentifizierung an.",
+      "accounts_without_other": "{{count}} Konten melden sich ohne Zwei-Faktor-Authentifizierung an.",
+      "unsupported_system": "Auf diesem System noch nicht geprüft. hinoko prüft Debian und Ubuntu.",
+      "cannot_run": "Der Agent konnte das auf dem Server nicht auslesen.",
+      "no_host_access": "Der Agent kann die Dateien des Servers nicht lesen. Sein Container braucht -v /:/host."
+    }
+  },
   "addProject": {
     "title": "Projekt hinzufügen",
     "mode": "Art des Hinzufügens",
@@ -654,6 +724,7 @@
   },
   "errors": {
     "server_offline": "Der Server ist offline.",
+    "security_unsupported": "Der Agent dieses Servers ist zu alt, um die Sicherheit zu prüfen. Aktualisiere ihn zuerst.",
     "not_found": "Dieser Ordner existiert nicht.",
     "not_a_directory": "Das ist kein Ordner.",
     "permission_denied": "Der Agent darf diesen Ordner nicht lesen.",

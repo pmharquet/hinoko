@@ -70,4 +70,9 @@ container_tools: boolean,
  * The gate of the agent lets requests with a project's access token
  * through (`GATE_TOKEN_HEADER`): an older one refuses them.
  */
-gate_tokens: boolean, };
+gate_tokens: boolean, 
+/**
+ * The agent sends its server's security checklist and answers
+ * `AgentRequest::Security`: a hub asks only an agent that says so.
+ */
+security: boolean, };

@@ -14,6 +14,7 @@ import { ServerCard } from '../overview/ServerCard'
 import { AddProjectDialog } from '../projects/AddProjectDialog'
 import { AddProjectButton, NoProjects, ProjectGrid } from '../projects/ProjectGrid'
 import { ProxyPanel } from '../proxy/ProxyPanel'
+import { SecurityChecklist } from '../servers/SecurityChecklist'
 import { ServerMenu } from '../servers/ServerMenu'
 
 export function ServerPage({ id }: { id: string }) {
@@ -80,6 +81,9 @@ export function ServerPage({ id }: { id: string }) {
         <ProxyPanel server={server} />
       </Rise>
       <Rise index={6}>
+        <SecurityChecklist server={server} />
+      </Rise>
+      <Rise index={7}>
         <ServerContainers server={server} />
       </Rise>
       {adding && <AddProjectDialog serverId={server.id} onClose={() => setAdding(false)} />}

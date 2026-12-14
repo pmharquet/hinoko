@@ -2075,6 +2075,7 @@ mod tests {
             headers: false,
             container_tools: false,
             gate_tokens: false,
+            security: false,
         };
         crate::db::upsert_server(db, "db", &hello).await.unwrap()
     }

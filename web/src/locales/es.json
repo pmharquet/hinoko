@@ -260,7 +260,8 @@
       "domain_down": "$t(activity.kinds.domain_down)",
       "cert_expiring": "$t(activity.kinds.domain_cert_expiring)",
       "deployment_failed": "$t(activity.kinds.deployment_failed)",
-      "backup_stale": "Copia de seguridad atrasada"
+      "backup_stale": "Copia de seguridad atrasada",
+      "security_check_failed": "Comprobación de seguridad fallida"
     },
     "severity": {
       "critical": "Crítica",
@@ -619,6 +620,75 @@
     "removeHint": "No se borra nada en el servidor. Para detener allí el agente:",
     "removeConfirm": "Eliminar el servidor"
   },
+  "serverSecurity": {
+    "title": "Comprobaciones de seguridad",
+    "checkedAgo": "comprobado {{ago}}",
+    "checkNow": "Comprobar ahora",
+    "checking": "Comprobando…",
+    "first": "El agente está comprobando este servidor. Los resultados aparecerán en un momento.",
+    "noneOffline": "Aún sin comprobar. El servidor está sin conexión.",
+    "agentTooOld": "$t(errors.security_unsupported)",
+    "howToFix": "Cómo corregirlo",
+    "summary": {
+      "label": "Seguridad",
+      "toFix_one": "{{count}} punto por corregir",
+      "toFix_other": "{{count}} puntos por corregir",
+      "nothing": "Nada que corregir"
+    },
+    "status": {
+      "passed": "Superado",
+      "warning": "A vigilar",
+      "failed": "Por corregir",
+      "not_checked": "Sin comprobar"
+    },
+    "checks": {
+      "firewall": "Cortafuegos",
+      "ssh_password": "Inicio de sesión SSH con contraseña",
+      "ssh_root": "Inicio de sesión SSH como root",
+      "exposed_ports": "Puertos abiertos",
+      "security_updates": "Actualizaciones de seguridad",
+      "reboot_required": "Reinicio",
+      "automatic_updates": "Actualizaciones automáticas",
+      "hub_port": "Puerto del hub",
+      "two_factor": "$t(twoFactor.title)"
+    },
+    "finding": {
+      "firewall_on": "{{tool}} descarta las conexiones entrantes que ninguna regla permite.",
+      "firewall_accepts": "{{tool}} está activado, pero deja pasar las conexiones entrantes que ninguna regla permite.",
+      "firewall_ipv4_only": "{{tool}} solo filtra IPv4. Los puertos abiertos son accesibles por IPv6.",
+      "no_firewall": "No hay ningún cortafuegos activado. Cualquier puerto abierto es accesible desde internet.",
+      "keys_only": "SSH solo acepta claves.",
+      "passwords": "SSH acepta contraseñas. Los bots las prueban sin parar.",
+      "keyboard_interactive": "SSH acepta contraseñas mediante el inicio de sesión keyboard-interactive.",
+      "root_refused": "root no puede iniciar sesión por SSH.",
+      "root_keys_only": "root puede iniciar sesión por SSH con una clave.",
+      "root_password": "root puede iniciar sesión por SSH con una contraseña.",
+      "no_ssh_server": "No se encontró ningún servidor SSH.",
+      "only_expected_ports": "Solo SSH, la web y el hub están abiertos a la red.",
+      "unexpected_ports_one": "{{count}} puerto más está abierto a la red.",
+      "unexpected_ports_other": "{{count}} puertos más están abiertos a la red.",
+      "up_to_date": "No hay actualizaciones de seguridad pendientes.",
+      "updates_pending_one": "{{count}} actualización de seguridad pendiente.",
+      "updates_pending_other": "{{count}} actualizaciones de seguridad pendientes.",
+      "package_lists_old_one": "Las listas de paquetes tienen {{count}} día. Las actualizaciones de seguridad más recientes no se cuentan.",
+      "package_lists_old_other": "Las listas de paquetes tienen {{count}} días. Las actualizaciones de seguridad más recientes no se cuentan.",
+      "no_reboot_needed": "Ninguna actualización espera un reinicio.",
+      "reboot_needed": "Hay actualizaciones que se aplicarán tras un reinicio.",
+      "automatic_updates_on": "unattended-upgrades instala las actualizaciones de seguridad por sí solo.",
+      "automatic_updates_off": "Las actualizaciones de seguridad esperan a que alguien las instale.",
+      "hub_port_private": "El puerto del hub solo se publica en loopback.",
+      "hub_port_public": "El puerto del hub se publica en una dirección pública, saltándose el cortafuegos.",
+      "all_accounts": "Todas las cuentas usan la autenticación en dos pasos.",
+      "required": "Tu espacio de trabajo exige la autenticación en dos pasos a todas las cuentas.",
+      "not_set_up_one": "{{count}} cuenta aún no ha configurado la autenticación en dos pasos. Su contraseña basta para configurarla.",
+      "not_set_up_other": "{{count}} cuentas aún no han configurado la autenticación en dos pasos. Su contraseña basta para configurarla.",
+      "accounts_without_one": "{{count}} cuenta inicia sesión sin autenticación en dos pasos.",
+      "accounts_without_other": "{{count}} cuentas inician sesión sin autenticación en dos pasos.",
+      "unsupported_system": "Aún no se comprueba en este sistema. hinoko comprueba Debian y Ubuntu.",
+      "cannot_run": "El agente no pudo leerlo en el servidor.",
+      "no_host_access": "El agente no puede leer los archivos del servidor. Su contenedor necesita -v /:/host."
+    }
+  },
   "addProject": {
     "title": "Añadir un proyecto",
     "mode": "Forma de añadirlo",
@@ -654,6 +724,7 @@
   },
   "errors": {
     "server_offline": "El servidor está sin conexión.",
+    "security_unsupported": "El agente de este servidor es demasiado antiguo para comprobar su seguridad. Actualízalo primero.",
     "not_found": "Esta carpeta no existe.",
     "not_a_directory": "Esto no es una carpeta.",
     "permission_denied": "El agente no tiene permiso para leer esta carpeta.",

@@ -435,6 +435,8 @@ pub struct Capabilities {
     pub containers: bool,
     /// The access log (`AgentHello::access_log`).
     pub access_log: bool,
+    /// The security checklist (`AgentHello::security`).
+    pub security: bool,
     /// Container stats, shells, deletion and image pruning
     /// (`AgentHello::container_tools`).
     pub container_tools: bool,

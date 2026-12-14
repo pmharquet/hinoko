@@ -1,6 +1,6 @@
 import { AppWindow, ArchiveRestore, BellRing, CheckCircle2, CircleAlert, Database, FolderMinus, FolderPlus, GitBranch, Globe, KeyRound, Layers, ListPlus, Lock, LockOpen, LogIn, LogOut, Network, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCw, Route, ScrollText, ServerCog, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, Trash2, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
 import type { TFunction } from 'i18next'
-import type { ActivityEntry, ActivityKind, AlertKind, BackupError, ProxyError } from '../api/types'
+import type { ActivityEntry, ActivityKind, AlertKind, BackupError, ProxyError, SecurityCheckId } from '../api/types'
 import i18n from '../i18n'
 import { formatBytes } from '../lib/format'
 import type { Tone } from '../lib/tones'
@@ -36,10 +36,11 @@ const proxyError = (entry: ActivityEntry, t: TFunction) => {
 /** The paths a project's sign-in gate leaves open. */
 const openPaths = (entry: ActivityEntry, t: TFunction) => (entry.details.paths ? t('activity.detail.openPaths', { paths: entry.details.paths }) : undefined)
 
-/** What an alert was about: its title, and its domain. */
+/** What an alert was about: its title, and its domain or the security check that failed. */
 const alertDetail = (entry: ActivityEntry, t: TFunction) => {
-  const { alert, domain } = entry.details
-  return alert ? [t(`alerts.kinds.${alert as AlertKind}`), domain].filter(Boolean).join(' · ') : undefined
+  const { alert, domain, check } = entry.details
+  const about = check ? t(`serverSecurity.checks.${check as SecurityCheckId}`) : domain
+  return alert ? [t(`alerts.kinds.${alert as AlertKind}`), about].filter(Boolean).join(' · ') : undefined
 }
 
 const change = (entry: ActivityEntry) => {
