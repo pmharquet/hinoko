@@ -2,6 +2,7 @@
 
 mod activity;
 mod agents;
+mod alerts;
 mod api;
 mod auth;
 mod backups;
@@ -16,6 +17,7 @@ mod domains;
 mod gate;
 mod live;
 mod me;
+mod notify;
 mod oidc;
 mod outbound;
 mod projects;
@@ -131,6 +133,8 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(cdn::maintain());
     tokio::spawn(domains::run_checks(state.clone()));
     tokio::spawn(oidc::maintain(state.clone()));
+    tokio::spawn(alerts::run(state.clone()));
+    tokio::spawn(notify::run_sender(state.clone()));
 
     let spa = ServeDir::new(&web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
     let app = Router::new()
@@ -221,6 +225,11 @@ async fn prune_expired(state: AppState) {
             Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old activity"),
             Ok(_) => {}
             Err(err) => tracing::warn!(%err, "activity pruning failed"),
+        }
+        match alerts::prune(&state.db, chrono::Utc::now() - activity::RETENTION).await {
+            Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old alerts"),
+            Ok(_) => {}
+            Err(err) => tracing::warn!(%err, "alert pruning failed"),
         }
         match auth::prune_sessions(&state, chrono::Utc::now()).await {
             Ok(n) if n > 0 => tracing::info!(rows = n, "pruned expired sessions"),
