@@ -622,7 +622,9 @@ impl Docker {
     }
 
     /// The lines of the container's standard output written after `since`,
-    /// the last `most` of them, with their timestamps.
+    /// with their timestamps: the last `most` of them. Docker counts them from
+    /// the end of the log, so when there are `most`, older ones may lie
+    /// between `since` and the first (see `lines_between`).
     pub async fn lines_since(
         &self,
         container: &str,
@@ -630,19 +632,36 @@ impl Docker {
         most: u32,
     ) -> Result<Vec<LogLine>, Failure> {
         let inspect = self.inspect(container).await?;
-        // Docker counts a line written at `since` in; after it, a nanosecond later.
-        let since = since + chrono::Duration::nanoseconds(1);
         let path = format!(
-            "/containers/{}/logs?stdout=1&timestamps=1&tail={most}&since={}.{:09}",
+            "/containers/{}/logs?stdout=1&timestamps=1&tail={most}&since={}",
             inspect.id,
-            since.timestamp(),
-            since.timestamp_subsec_nanos()
+            after(since)
         );
         let (_, body) = self.call(Method::GET, &path, ANSWER_TIMEOUT).await?;
         let mut decoder = LogDecoder::new(inspect.config.tty);
         let mut found = decoder.push(&body)?;
         found.extend(decoder.finish());
         Ok(found)
+    }
+
+    /// The lines of the container's standard output written after `since`
+    /// and up to `until`, with their timestamps, the oldest first, as they
+    /// come. Docker reads the whole log up to `since` to find them: slower
+    /// than `lines_since`.
+    pub async fn lines_between(
+        &self,
+        container: &str,
+        since: DateTime<Utc>,
+        until: DateTime<Utc>,
+    ) -> Result<LogReader, Failure> {
+        let inspect = self.inspect(container).await?;
+        let path = format!(
+            "/containers/{}/logs?stdout=1&timestamps=1&since={}&until={}",
+            inspect.id,
+            after(since),
+            stamp(until)
+        );
+        self.log_reader(&path, inspect.config.tty).await
     }
 
     /// The container's last `tail` lines (written after `since`), then the
@@ -659,17 +678,16 @@ impl Docker {
             inspect.id,
             tail.min(MAX_LOG_TAIL)
         );
-        // Docker counts a line written at `since` in; after it, a nanosecond later.
-        if let Some(since) = since.map(|s| s + chrono::Duration::nanoseconds(1)) {
-            let _ = write!(
-                path,
-                "&since={}.{:09}",
-                since.timestamp(),
-                since.timestamp_subsec_nanos()
-            );
+        if let Some(since) = since {
+            let _ = write!(path, "&since={}", after(since));
         }
+        self.log_reader(&path, inspect.config.tty).await
+    }
+
+    /// The log at `path`, read as it comes.
+    async fn log_reader(&self, path: &str, tty: bool) -> Result<LogReader, Failure> {
         let (response, connection) =
-            tokio::time::timeout(ANSWER_TIMEOUT, self.send(Method::GET, &path))
+            tokio::time::timeout(ANSWER_TIMEOUT, self.send(Method::GET, path))
                 .await
                 .map_err(|_| Failure::new(AgentError::Docker, "Docker did not answer in time"))??;
         let status = response.status();
@@ -683,7 +701,7 @@ impl Docker {
         }
         Ok(LogReader {
             body: response.into_body(),
-            decoder: LogDecoder::new(inspect.config.tty),
+            decoder: LogDecoder::new(tty),
             _connection: connection,
         })
     }
@@ -1118,7 +1136,18 @@ fn pull_error(body: &[u8]) -> Option<String> {
         .last()
 }
 
-/// A followed log, read as lines.
+/// A time as Docker's logs take it: seconds and nanoseconds.
+fn stamp(at: DateTime<Utc>) -> String {
+    format!("{}.{:09}", at.timestamp(), at.timestamp_subsec_nanos())
+}
+
+/// The `since` of the lines written after `at`: Docker counts a line written
+/// at `since` in, so a nanosecond later.
+fn after(at: DateTime<Utc>) -> String {
+    stamp(at + chrono::Duration::nanoseconds(1))
+}
+
+/// A log read as lines, as they come.
 pub struct LogReader {
     body: Incoming,
     decoder: LogDecoder,
@@ -2166,6 +2195,22 @@ mod tests {
             lines.iter().all(|l| l.ts > since),
             "only the new run: {lines:?}"
         );
+
+        // From a time on, the oldest first, and only up to the end given.
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        let start = since.expect("started");
+        let page = docker.lines_since(&name, start, 2).await.unwrap();
+        let first = page[0].ts.unwrap();
+        let until = page[1].ts.unwrap();
+        let mut between = docker.lines_between(&name, start, until).await.unwrap();
+        let mut read = Vec::new();
+        while let Some(lines) = between.next().await {
+            read.extend(lines.unwrap());
+        }
+        assert!(read.len() > 2, "older ones than the last 2: {read:?}");
+        assert!(read[0].ts.unwrap() < first);
+        assert_eq!(read.last().unwrap().ts, Some(until));
+        assert!(read.windows(2).all(|w| w[0].ts <= w[1].ts));
         assert_eq!(
             docker
                 .follow("hinoko-surely-missing", 1, None)
