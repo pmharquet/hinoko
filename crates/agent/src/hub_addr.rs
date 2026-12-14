@@ -1,19 +1,16 @@
 //! Where the hub is, and whether a clear-text `ws://` connection to it is
 //! acceptable: the agent's bearer token and every request cross the link.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
-use anyhow::bail;
 use tokio_tungstenite::tungstenite::http::Uri;
 
 /// Opt-in to `ws://` towards a public hub.
 const ALLOW_ENV: &str = "HINOKO_ALLOW_INSECURE_HUB";
 
-/// Name suffixes that only exist on a private network.
-const PRIVATE_SUFFIXES: [&str; 5] = [".internal", ".local", ".localhost", ".lan", ".home.arpa"];
-
 /// True for loopback, private (RFC 1918, unique local), link-local, shared
-/// address space (100.64.0.0/10, which holds the hinoko tunnel's range too).
+/// address space (100.64.0.0/10). The tunnel's default range (10.73.0.0/24) is
+/// private; a tunnel on another, public range needs the opt-in.
 pub fn is_private_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => is_private_v4(ip),
@@ -40,11 +37,13 @@ fn is_private_v6(ip: Ipv6Addr) -> bool {
 /// How a hub host is judged without resolving it.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Host {
-    /// Trusted: a private IP, or a name that is private by nature.
+    /// Trusted: a private IP or `localhost`.
     Private,
     /// A public IP.
     Public,
-    /// A name that must be resolved to tell.
+    /// Any other name: it must be resolved to tell, whatever its shape (a
+    /// short name or a `.lan` suffix can be mapped to a public address by a
+    /// search domain, `/etc/hosts` or `--add-host`).
     Name,
 }
 
@@ -59,51 +58,67 @@ pub fn classify(host: &str) -> Host {
         };
     }
     let name = host.trim_end_matches('.').to_ascii_lowercase();
-    // A single label ("hub", a Compose service) never resolves outside a private network.
-    if !name.contains('.')
-        || name == "localhost"
-        || PRIVATE_SUFFIXES.iter().any(|s| name.ends_with(s))
-    {
+    if name == "localhost" || name.ends_with(".localhost") {
         Host::Private
     } else {
         Host::Name
     }
 }
 
+/// The first address to connect to, when every address of a name is private.
+fn approve(ips: &[IpAddr]) -> Option<IpAddr> {
+    if ips.is_empty() || !ips.iter().all(|ip| is_private_ip(*ip)) {
+        return None;
+    }
+    ips.first().copied()
+}
+
+fn insecure_allowed() -> bool {
+    std::env::var(ALLOW_ENV).is_ok_and(|v| v.eq_ignore_ascii_case("true"))
+}
+
 /// Refuses a `ws://` hub that is not on a trusted network, unless
 /// `HINOKO_ALLOW_INSECURE_HUB=true`. `wss://` always passes.
-pub async fn check(url: &str) -> anyhow::Result<()> {
+///
+/// For a name that was resolved to approve it, returns the address approved:
+/// connect to it, not to the name again, which could resolve elsewhere.
+pub async fn check(url: &str) -> anyhow::Result<Option<SocketAddr>> {
+    check_with(url, insecure_allowed()).await
+}
+
+async fn check_with(url: &str, allowed: bool) -> anyhow::Result<Option<SocketAddr>> {
     let uri: Uri = url.parse()?;
     if uri.scheme_str() != Some("ws") {
-        return Ok(());
+        return Ok(None);
     }
-    if std::env::var(ALLOW_ENV).is_ok_and(|v| v.eq_ignore_ascii_case("true")) {
+    if allowed {
         tracing::warn!(
             "{ALLOW_ENV} is set: the token and every request cross the network in clear"
         );
-        return Ok(());
+        return Ok(None);
     }
     let host = uri.host().unwrap_or_default();
-    let trusted = match classify(host) {
-        Host::Private => true,
-        Host::Public => false,
+    let refuse = |why: &str| {
+        anyhow::anyhow!(
+            "refusing the clear-text connection to {host}: {why}. Use a wss:// hub URL (HTTPS on the hub), or set {ALLOW_ENV}=true to accept the risk"
+        )
+    };
+    match classify(host) {
+        Host::Private => Ok(None),
+        Host::Public => Err(refuse("it is not on a private network or the VPN")),
         Host::Name => {
             let port = uri.port_u16().unwrap_or(80);
-            match tokio::net::lookup_host((host, port)).await {
-                Ok(addrs) => {
-                    let ips: Vec<_> = addrs.map(|a| a.ip()).collect();
-                    !ips.is_empty() && ips.into_iter().all(is_private_ip)
-                }
-                Err(_) => false,
+            let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host, port))
+                .await
+                .map_err(|err| refuse(&format!("cannot resolve it ({err})")))?
+                .collect();
+            let ips: Vec<IpAddr> = addrs.iter().map(SocketAddr::ip).collect();
+            match approve(&ips) {
+                Some(ip) => Ok(addrs.into_iter().find(|a| a.ip() == ip)),
+                None => Err(refuse("it is not on a private network or the VPN")),
             }
         }
-    };
-    if !trusted {
-        bail!(
-            "refusing the clear-text connection to {host}: it is not on a private network or the VPN. Use a wss:// hub URL (HTTPS on the hub), or set {ALLOW_ENV}=true to accept the risk"
-        );
     }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -126,11 +141,9 @@ mod tests {
             "[fd00::1]",
             "[fe80::1]",
             "[::ffff:192.168.0.1]",
-            "hub",
             "localhost",
-            "db.internal",
-            "nas.local",
-            "Hub.",
+            "Localhost.",
+            "app.localhost",
         ] {
             assert_eq!(classify(host), Host::Private, "{host}");
         }
@@ -152,17 +165,62 @@ mod tests {
     }
 
     #[test]
-    fn public_names_are_resolved() {
-        assert_eq!(classify("hinoko.example.com"), Host::Name);
+    fn names_are_resolved() {
+        for host in [
+            "hinoko.example.com",
+            "hub",
+            "db.internal",
+            "nas.local",
+            "Hub.",
+        ] {
+            assert_eq!(classify(host), Host::Name, "{host}");
+        }
+    }
+
+    #[test]
+    fn a_name_is_approved_only_if_every_address_is_private() {
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        assert_eq!(approve(&[ip("172.18.0.2")]), Some(ip("172.18.0.2")));
+        assert_eq!(
+            approve(&[ip("10.0.0.1"), ip("fd00::1")]),
+            Some(ip("10.0.0.1"))
+        );
+        assert_eq!(approve(&[ip("10.0.0.1"), ip("203.0.113.5")]), None);
+        assert_eq!(approve(&[ip("203.0.113.5")]), None);
+        assert_eq!(approve(&[]), None);
     }
 
     #[tokio::test]
     async fn check_by_scheme() {
-        assert!(check("wss://203.0.113.5/api/agent").await.is_ok());
-        assert!(check("ws://hub:8080/api/agent").await.is_ok());
-        assert!(check("ws://10.73.0.1:8080/api/agent").await.is_ok());
-        assert!(check("ws://[::1]:8080/api/agent").await.is_ok());
-        assert!(check("ws://203.0.113.5:8080/api/agent").await.is_err());
-        assert!(check("ws://[2001:db8::1]:8080/api/agent").await.is_err());
+        for url in [
+            "wss://203.0.113.5/api/agent",
+            "ws://10.73.0.1:8080/api/agent",
+            "ws://[::1]:8080/api/agent",
+            "ws://localhost:8080/api/agent",
+        ] {
+            assert_eq!(check_with(url, false).await.unwrap(), None, "{url}");
+        }
+        for url in [
+            "ws://203.0.113.5:8080/api/agent",
+            "ws://[2001:db8::1]:8080/api/agent",
+        ] {
+            assert!(check_with(url, false).await.is_err(), "{url}");
+        }
+    }
+
+    #[tokio::test]
+    async fn opt_in_accepts_a_public_hub() {
+        let url = "ws://203.0.113.5:8080/api/agent";
+        assert!(check_with(url, false).await.is_err());
+        assert_eq!(check_with(url, true).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn an_unresolvable_name_says_so() {
+        let err = check_with("ws://does-not-exist.invalid/api/agent", false)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("cannot resolve"), "{err}");
     }
 }

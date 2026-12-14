@@ -123,7 +123,7 @@ async fn main() -> anyhow::Result<()> {
             result = run(&config, &mut collector, &mut backoff) => {
                 match result {
                     Ok(()) => tracing::warn!("hub closed the connection"),
-                    Err(err) => tracing::warn!("connection lost: {err:#}"),
+                    Err(err) => tracing::warn!("hub connection ended: {err:#}"),
                 }
             }
             _ = tokio::signal::ctrl_c() => return Ok(()),
@@ -141,15 +141,26 @@ async fn run(
     collector: &mut Collector,
     backoff: &mut Duration,
 ) -> anyhow::Result<()> {
-    hub_addr::check(&config.hub_url).await?;
+    let approved = hub_addr::check(&config.hub_url).await?;
     let mut request = config.hub_url.as_str().into_client_request()?;
     request.headers_mut().insert(
         "Authorization",
         HeaderValue::from_str(&format!("Bearer {}", config.token))?,
     );
-    let (ws, _) = tokio_tungstenite::connect_async(request)
-        .await
-        .context("cannot reach hub")?;
+    let (ws, _) = match approved {
+        // A name that was resolved to approve it: connect to that very address.
+        Some(addr) => {
+            let stream = tokio::net::TcpStream::connect(addr)
+                .await
+                .context("cannot reach hub")?;
+            tokio_tungstenite::client_async_tls(request, stream)
+                .await
+                .context("cannot reach hub")?
+        }
+        None => tokio_tungstenite::connect_async(request)
+            .await
+            .context("cannot reach hub")?,
+    };
     *backoff = Duration::from_secs(1);
     let (mut tx, mut rx) = ws.split();
 
