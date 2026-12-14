@@ -1,9 +1,9 @@
 //! The RS256 keys ID tokens are signed with.
 //!
 //! The hub generates them (the `rsa` crate) and keeps them in Postgres,
-//! encrypted (see `secrets`); `ring` signs and verifies. One key signs at a time; it is replaced after
-//! [`ROTATE_AFTER`], and a replaced key stays in the JWKS for [`KEEP_RETIRED`]
-//! so that what it signed still verifies.
+//! encrypted (see `secrets`); `ring` signs and verifies. One key signs at a
+//! time; it is replaced after [`ROTATE_AFTER`], and a replaced key stays in
+//! the JWKS for [`KEEP_RETIRED`] so that what it signed still verifies.
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::Utc;
