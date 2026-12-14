@@ -652,6 +652,17 @@ pub async fn apply_reports(state: &AppState, server_id: Uuid, reports: Vec<Proje
     }
 }
 
+/// Dates the agent's last look at the projects it checked and found
+/// unchanged, which it does not report.
+pub async fn mark_checked(state: &AppState, server_id: Uuid, checked: &[Uuid]) {
+    if checked.is_empty() {
+        return;
+    }
+    if let Err(err) = touch_checked(&state.db, server_id, checked).await {
+        tracing::warn!(%err, "cannot date the projects checked");
+    }
+}
+
 // ---------------------------------------------------------------- database
 
 #[derive(FromRow)]
@@ -1019,6 +1030,19 @@ async fn apply_report(
     Ok(Some(row.into_summary()))
 }
 
+/// Sets `checked_at` of the reporting server's `projects`, but those being
+/// cloned, in one query.
+async fn touch_checked(db: &PgPool, server_id: Uuid, projects: &[Uuid]) -> sqlx::Result<u64> {
+    let res = sqlx::query(
+        "UPDATE projects SET checked_at = now() WHERE server_id = $1 AND id = ANY($2) AND state <> 'cloning'",
+    )
+    .bind(server_id)
+    .bind(projects)
+    .execute(db)
+    .await?;
+    Ok(res.rows_affected())
+}
+
 /// At start, clones cut short by a hub restart are marked as failed.
 pub async fn fail_interrupted_clones(db: &PgPool) -> sqlx::Result<u64> {
     let res = sqlx::query(
@@ -1150,6 +1174,58 @@ pub(crate) mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn dates_projects_reported_or_checked_unchanged(db: PgPool) {
+        let server_id = server(&db).await;
+        let r = repo("feat: a", false);
+        let mut ids = Vec::new();
+        for (name, state) in [
+            ("a", ProjectState::Ready),
+            ("b", ProjectState::Ready),
+            ("c", ProjectState::Cloning),
+        ] {
+            let path = format!("/srv/{name}");
+            let project = insert_project(&db, server_id, name, &path, state, Some(&r))
+                .await
+                .unwrap();
+            ids.push(project.id);
+        }
+        let long_ago = DateTime::from_timestamp(1_700_000_000, 0).unwrap();
+        sqlx::query("UPDATE projects SET checked_at = $1")
+            .bind(long_ago)
+            .execute(&db)
+            .await
+            .unwrap();
+        let checked = |id| {
+            let db = db.clone();
+            async move { get_project(&db, id).await.unwrap().unwrap().checked_at }
+        };
+
+        // A report on one project leaves the others as they were.
+        let report = ProjectReport {
+            id: ids[0],
+            repo: Some(repo("feat: a", true)),
+            folder: None,
+        };
+        assert!(
+            apply_report(&db, server_id, report, true)
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(checked(ids[0]).await > Some(long_ago));
+        assert_eq!(checked(ids[1]).await, Some(long_ago));
+
+        // Checked unchanged: dated in one query, never one being cloned, and
+        // only by its own server.
+        assert_eq!(touch_checked(&db, Uuid::new_v4(), &ids).await.unwrap(), 0);
+        assert_eq!(checked(ids[1]).await, Some(long_ago));
+        assert_eq!(touch_checked(&db, server_id, &ids[1..]).await.unwrap(), 1);
+        assert!(checked(ids[1]).await > Some(long_ago));
+        assert_eq!(checked(ids[2]).await, Some(long_ago));
     }
 
     #[sqlx::test]

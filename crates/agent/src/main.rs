@@ -195,7 +195,10 @@ async fn run(
         AbortOnDrop(tokio::spawn(async move {
             watchlist
                 .run(&fs, |projects| {
-                    let _ = out.send(AgentMessage::Projects { projects });
+                    let _ = out.send(AgentMessage::Projects {
+                        projects,
+                        checked: Vec::new(),
+                    });
                 })
                 .await;
         }))
