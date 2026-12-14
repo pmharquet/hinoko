@@ -718,6 +718,7 @@
     "run": "Sur le serveur, démarre l’agent avec son jeton :",
     "replace": "Sur le serveur, remplace le conteneur de l’agent avec le nouveau jeton, à la version du hub :",
     "files": "-v /:/host donne à l’agent les fichiers du serveur, pour les projets. Retire-le (avec HINOKO_HOST_ROOT) si ce serveur doit seulement être surveillé.",
+    "httpsFirst": "Les agents ont besoin du hub en HTTPS. Configure HTTPS, puis ouvre hinoko à son adresse https://.",
     "waiting": "En attente de la connexion de l’agent…",
     "connected": "{{name}} est connecté",
     "open": "Voir le serveur"

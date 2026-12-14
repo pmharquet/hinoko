@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { useNetwork } from '../api/domains'
+import { useLiveMetrics } from '../api/hub'
 import type { ListeningPort, ServerSummary } from '../api/types'
 import { Panel } from '../components/Panel'
 import { useFormat } from '../lib/format'
@@ -11,6 +12,7 @@ export function ServerNetworkPanel({ server, now }: { server: ServerSummary; now
   const format = useFormat()
   const { data: networks } = useNetwork()
   const reported = networks?.find((n) => n.server_id === server.id)
+  useLiveMetrics(server.id)
   const sample = server.latest
 
   return (

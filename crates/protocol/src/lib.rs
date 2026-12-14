@@ -1258,6 +1258,10 @@ pub enum LiveEvent {
     ServerRemoved {
         server_id: Uuid,
     },
+    /// The server list changed in a way no other event tells: a server
+    /// renamed, a pending one added or cancelled, a tunnel up or down. The
+    /// list is to be asked again.
+    ServersChanged,
     ProjectUpdated {
         project: ProjectSummary,
     },
@@ -1322,6 +1326,17 @@ pub enum LiveEvent {
     AlertUpdated {
         alert: Alert,
     },
+}
+
+/// What a web client asks over `/api/live`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum LiveCommand {
+    /// The servers whose metrics the client shows, replacing the previous
+    /// list: `LiveEvent::Metrics` comes only for them. A new connection
+    /// watches none. Every other event comes for every server.
+    WatchMetrics { server_ids: Vec<Uuid> },
 }
 
 /// What happened, in the activity journal. Features add their own kinds here

@@ -889,8 +889,8 @@ mod tests {
         assert_eq!(journal(&db).await, ["alert_opened"]);
         assert_eq!(deliveries(&db).await, ["opened"]);
         let alert = std::iter::from_fn(|| live.try_recv().ok())
-            .find_map(|event| match event {
-                LiveEvent::AlertUpdated { alert } => Some(alert),
+            .find_map(|message| match &message.event {
+                LiveEvent::AlertUpdated { alert } => Some(alert.clone()),
                 _ => None,
             })
             .expect("a live event");

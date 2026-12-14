@@ -707,6 +707,7 @@
     "run": "在服务器上，用令牌启动代理：",
     "replace": "在服务器上，用新令牌替换代理的容器，版本与 hub 一致：",
     "files": "-v /:/host 让代理访问服务器的文件，用于项目。如果此服务器只需监控，请将它与 HINOKO_HOST_ROOT 一起去掉。",
+    "httpsFirst": "代理需要通过 HTTPS 连接 hub。请先配置 HTTPS，再用 https:// 地址打开 hinoko。",
     "waiting": "正在等待代理连接…",
     "connected": "{{name}} 已连接",
     "open": "查看服务器"

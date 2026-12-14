@@ -6,6 +6,8 @@ export type DocsPage = 'configuration' | 'development' | 'oidc' | 'production' |
 
 /** The parts of the docs the UI links to: a page, and the heading of a section of it. */
 export const DOCS = {
+  /** Installing an agent: the hub address it connects to. */
+  addServer: { page: 'production', heading: 'Add a server' },
   /** What the hub checks behind a CDN, and the firewall rule the origin check needs. */
   behindCdn: { page: 'production', heading: 'Behind a CDN' },
   /** What each kind of notification channel needs, and what a webhook receives. */

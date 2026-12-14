@@ -1304,8 +1304,8 @@ mod tests {
             .unwrap();
         progress(&state, Uuid::new_v4(), backup.id, BackupStep::Folder, 1, 2).await;
         progress(&state, server_id, backup.id, BackupStep::Folder, 2, 4).await;
-        match live.try_recv().unwrap() {
-            LiveEvent::BackupProgress { done, total, .. } => assert_eq!((done, total), (2, 4)),
+        match &live.try_recv().unwrap().event {
+            LiveEvent::BackupProgress { done, total, .. } => assert_eq!((*done, *total), (2, 4)),
             other => panic!("unexpected event: {other:?}"),
         }
         assert!(live.try_recv().is_err());
