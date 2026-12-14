@@ -2,10 +2,11 @@
 //! Caddy writes to the output of `hinoko-proxy` while the log is on, read
 //! through Docker from the time of the last line read.
 //!
-//! A request for a path that scanners probe (`is_probe`) counts as one
-//! attempt, whatever the answer. Other client errors (`4xx`) count once an
-//! address gets `BURST` of them within `BURST_WINDOW`: one event, with their
-//! number.
+//! A request for a path only scanners ask for (`Probe::Always`) counts as one
+//! attempt, whatever the answer. A request for a page of an app the server
+//! may run (`Probe::App`) counts when it gets a client error (`4xx`): the app
+//! is not there. Other client errors count once an address gets `BURST` of
+//! them within `BURST_WINDOW`: one event, with their number.
 
 use std::{collections::HashMap, net::IpAddr};
 
@@ -24,10 +25,10 @@ const BURST_WINDOW: TimeDelta = TimeDelta::seconds(60);
 /// Addresses followed at once for bursts.
 const MOST_WINDOWS: usize = 10_000;
 
-/// Parts of the paths that scanners probe, lowercase: a path holding one
-/// counts. Secrets and version control left on a web root, admin pages of
-/// common apps, and known exploits.
-const PROBES: &[&str] = &[
+/// Parts of the paths only scanners ask for, lowercase: secrets and version
+/// control left on a web root, and known exploits. No page of an app links
+/// there.
+const ALWAYS: &[&str] = &[
     "/.env",
     "/.git/",
     "/.git",
@@ -42,9 +43,17 @@ const PROBES: &[&str] = &[
     "/.htaccess",
     "/.htpasswd",
     "/id_rsa",
+    "/wp-config",
+    "/eval-stdin.php",
+    "/vendor/phpunit/",
+];
+
+/// Parts of the paths of apps a server may run, lowercase: their admin
+/// pages, assets and health checks. Scanners probe them on every server, but
+/// visitors of the app load them too.
+const APP: &[&str] = &[
     "/wp-login.php",
     "/wp-admin",
-    "/wp-config",
     "/wp-includes/",
     "/wp-content/plugins/",
     "/xmlrpc.php",
@@ -54,8 +63,6 @@ const PROBES: &[&str] = &[
     "/adminer",
     "/phpinfo",
     "/info.php",
-    "/eval-stdin.php",
-    "/vendor/phpunit/",
     "/cgi-bin/",
     "/boaform/",
     "/hnap1",
@@ -73,18 +80,33 @@ const PROBES: &[&str] = &[
     "/setup.cgi",
 ];
 
-/// Whether `path` is one that scanners probe: it holds a part of `PROBES`,
-/// or climbs out of the web root (`../`, encoded or not).
-pub fn is_probe(path: &str) -> bool {
+/// A path that scanners probe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Probe {
+    /// Only scanners ask for it: it counts whatever the answer.
+    Always,
+    /// An app's: it counts when the answer is a client error.
+    App,
+}
+
+/// Whether scanners probe `path`, and how: it holds a part of `ALWAYS` or
+/// `APP`, or climbs out of the web root (`../`, encoded or not), which no
+/// browser sends.
+fn probe(path: &str) -> Option<Probe> {
     let lower = path.to_ascii_lowercase();
     let decoded = lower.replace("%2e", ".").replace("%2f", "/");
-    decoded.contains("../")
-        || decoded.contains("/..;")
-        || PROBES.iter().any(|p| {
-            lower.contains(p)
-                && (!p.ends_with(".env") || ends_part(&lower, p))
-                && (*p != "/.git" || ends_part(&lower, p))
-        })
+    let holds = |p: &&str| {
+        lower.contains(*p)
+            && (!p.ends_with(".env") || ends_part(&lower, p))
+            && (*p != "/.git" || ends_part(&lower, p))
+    };
+    if decoded.contains("../") || decoded.contains("/..;") || ALWAYS.iter().any(holds) {
+        Some(Probe::Always)
+    } else if APP.iter().any(holds) {
+        Some(Probe::App)
+    } else {
+        None
+    }
 }
 
 /// Whether `part` ends a part of `path` where it appears: `/.env` in
@@ -198,18 +220,12 @@ impl AccessLog {
     fn events(&mut self, logged: Vec<Logged>, now: DateTime<Utc>) -> Vec<Read> {
         let mut found = Vec::new();
         for request in logged {
-            if is_probe(&request.path) {
-                found.push(Read {
-                    at: request.at,
-                    kind: AttackKind::HttpScanner,
-                    address: request.address,
-                    username: None,
-                    path: Some(request.path),
-                    host: request.host,
-                    count: 1,
-                });
-            } else if (400..500).contains(&request.status) {
-                self.client_error(&request, &mut found);
+            let client_error = (400..500).contains(&request.status);
+            match probe(&request.path) {
+                Some(Probe::Always) => found.push(scanner(request)),
+                Some(Probe::App) if client_error => found.push(scanner(request)),
+                _ if client_error => self.client_error(&request, &mut found),
+                _ => {}
             }
         }
         let over: Vec<IpAddr> = self
@@ -254,6 +270,19 @@ impl AccessLog {
                 host: request.host.clone(),
             },
         );
+    }
+}
+
+/// A request for a path that scanners probe.
+fn scanner(request: Logged) -> Read {
+    Read {
+        at: request.at,
+        kind: AttackKind::HttpScanner,
+        address: request.address,
+        username: None,
+        path: Some(request.path),
+        host: request.host,
+        count: 1,
     }
 }
 
@@ -317,18 +346,24 @@ mod tests {
             "/api/.env",
             "/.git/config",
             "/.git",
-            "/wp-login.php",
-            "/blog/wp-admin/setup-config.php",
-            "/xmlrpc.php",
-            "/phpMyAdmin/index.php",
+            "/.aws/credentials",
+            "/wp-config.php.bak",
             "/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php",
-            "/cgi-bin/luci/;stok=/locale",
             "/static/../../etc/passwd",
             "/static/%2e%2e/%2e%2e/etc/passwd",
-            "/actuator/health",
-            "/.aws/credentials",
         ] {
-            assert!(is_probe(path), "{path}");
+            assert_eq!(probe(path), Some(Probe::Always), "{path}");
+        }
+        for path in [
+            "/wp-login.php",
+            "/blog/wp-admin/setup-config.php",
+            "/wp-includes/js/jquery/jquery.min.js",
+            "/xmlrpc.php",
+            "/phpMyAdmin/index.php",
+            "/cgi-bin/luci/;stok=/locale",
+            "/actuator/health",
+        ] {
+            assert_eq!(probe(path), Some(Probe::App), "{path}");
         }
         for path in [
             "/",
@@ -340,7 +375,7 @@ mod tests {
             "/environment",
             "/.well-known/acme-challenge/abc",
         ] {
-            assert!(!is_probe(path), "{path}");
+            assert_eq!(probe(path), None, "{path}");
         }
     }
 
@@ -355,19 +390,27 @@ mod tests {
     }
 
     #[test]
-    fn counts_each_probe_whatever_the_answer() {
+    fn counts_secrets_whatever_the_answer_and_apps_where_they_are_not() {
         let mut log = AccessLog::new(at(0));
         let found = log.events(
             vec![
-                logged(1, "203.0.113.7", "/.env", 404),
-                logged(2, "203.0.113.7", "/wp-login.php", 200),
+                logged(1, "203.0.113.7", "/.env", 200),
+                logged(2, "203.0.113.7", "/wp-login.php", 404),
                 logged(3, "203.0.113.7", "/", 200),
+                // A WordPress site's own pages and assets, and a health check.
+                logged(4, "192.0.2.1", "/wp-includes/js/jquery/jquery.min.js", 200),
+                logged(5, "192.0.2.1", "/wp-admin/admin-ajax.php", 302),
+                logged(6, "192.0.2.2", "/actuator/health", 200),
             ],
-            at(3),
+            at(6),
         );
         let paths: Vec<_> = found.iter().map(|r| r.path.as_deref().unwrap()).collect();
         assert_eq!(paths, ["/.env", "/wp-login.php"]);
         assert!(found.iter().all(|r| r.kind == AttackKind::HttpScanner));
+        assert!(
+            log.windows.is_empty(),
+            "a probe is no client error of a burst"
+        );
     }
 
     #[test]
