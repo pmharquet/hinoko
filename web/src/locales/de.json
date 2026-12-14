@@ -314,6 +314,7 @@
       "journal": "systemd-Journal",
       "unreadable": "Nicht lesbar",
       "unknown": "Bekannt, sobald der Agent verbunden ist",
+      "outdated": "Erfordert einen neueren Agent",
       "accessLogOn": "Zugriffslog an",
       "accessLogOff": "Zugriffslog aus",
       "accessLogHint": "Scanner-Anfragen werden erfasst, sobald das Zugriffslog des Reverse-Proxys an ist.",

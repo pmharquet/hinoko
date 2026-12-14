@@ -305,6 +305,7 @@
       "journal": "systemd ジャーナル",
       "unreadable": "読み取れません",
       "unknown": "エージェント接続後に判明",
+      "outdated": "新しいエージェントが必要",
       "accessLogOn": "アクセスログ オン",
       "accessLogOff": "アクセスログ オフ",
       "accessLogHint": "リバースプロキシのアクセスログをオンにすると、スキャナーのリクエストも収集されます。",

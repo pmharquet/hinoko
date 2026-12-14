@@ -133,8 +133,10 @@ export function TopList({ title, rows, mono = true }: { title: string; rows: Top
 /** Where each server's attempts are read from: its SSH log and its access log. */
 export function Sources({ sources, servers }: { sources: AttackServer[]; servers: ServerSummary[] }) {
   const { t } = useTranslation()
+  // Connected without telling: an agent older than the attacks page.
+  const unknown = (s: AttackServer) => (servers.find((v) => v.id === s.server_id)?.online ? t('attacks.sources.outdated') : t('attacks.sources.unknown'))
   const sshText = (s: AttackServer) =>
-    !s.ssh ? t('attacks.sources.unknown') : s.ssh.kind === 'journal' ? t('attacks.sources.journal') : s.ssh.kind === 'file' ? s.ssh.path : t('attacks.sources.unreadable')
+    !s.ssh ? unknown(s) : s.ssh.kind === 'journal' ? t('attacks.sources.journal') : s.ssh.kind === 'file' ? s.ssh.path : t('attacks.sources.unreadable')
   const off = sources.some((s) => !s.access_log)
   return (
     <ListSection title={t('attacks.sources.title')} hint={t('attacks.sources.hint')}>

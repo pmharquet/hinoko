@@ -314,6 +314,7 @@
       "journal": "journal de systemd",
       "unreadable": "No se puede leer",
       "unknown": "Se sabrá cuando el agente se conecte",
+      "outdated": "Requiere un agente más reciente",
       "accessLogOn": "Log de acceso activado",
       "accessLogOff": "Log de acceso desactivado",
       "accessLogHint": "Las peticiones de escáneres se recogen cuando el log de acceso del proxy inverso está activado.",

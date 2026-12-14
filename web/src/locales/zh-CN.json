@@ -305,6 +305,7 @@
       "journal": "systemd 日志",
       "unreadable": "无法读取",
       "unknown": "Agent 连接后可知",
+      "outdated": "需要更新版本的 Agent",
       "accessLogOn": "访问日志已开启",
       "accessLogOff": "访问日志已关闭",
       "accessLogHint": "开启反向代理的访问日志后，才会收集扫描器请求。",
