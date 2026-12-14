@@ -7,4 +7,17 @@ export type MetricPoint = { ts: string, cpu: number, mem_used: number, disk_used
 /**
  * Received + sent bytes per second.
  */
-net: number, };
+net: number, 
+/**
+ * Load average over 1 minute. None without samples of a recent agent,
+ * like the fields below.
+ */
+load: number | null, 
+/**
+ * Shares of CPU time, 0–100 (see `MetricSample`).
+ */
+steal: number | null, iowait: number | null, 
+/**
+ * Swap in use, as a percentage of the swap; none without swap.
+ */
+swap: number | null, };

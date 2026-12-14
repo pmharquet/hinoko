@@ -253,7 +253,10 @@
       "cert_expiring": "$t(activity.kinds.domain_cert_expiring)",
       "deployment_failed": "$t(activity.kinds.deployment_failed)",
       "backup_stale": "备份逾期",
-      "security_check_failed": "安全检查未通过"
+      "security_check_failed": "安全检查未通过",
+      "disk_filling": "磁盘正在填满",
+      "oom_kill": "因内存不足被终止",
+      "cpu_steal": "CPU 时间被宿主机占用"
     },
     "severity": {
       "critical": "严重",
@@ -265,7 +268,11 @@
       "diskUsed": "已用 {{percent}}",
       "expires": "{{date}} 到期",
       "lastBackup": "上次备份 {{ago}}",
-      "neverBackedUp": "从未备份"
+      "neverBackedUp": "从未备份",
+      "fullIn_other": "约 {{count}} 天后写满",
+      "processIn": "{{container}} 中的 {{process}}",
+      "kills_other": "过去 1 小时内 {{count}} 次",
+      "stolen": "占 CPU 时间的 {{percent}}"
     }
   },
   "projects": {
@@ -310,7 +317,11 @@
     "ofTotal": "/ {{total}}",
     "memoryUsed": "内存使用率 {{percent}}",
     "diskUsed": "磁盘使用率 {{percent}}",
-    "netDetail": "入站 {{rx}} · 出站 {{tx}}"
+    "netDetail": "入站 {{rx}} · 出站 {{tx}}",
+    "load": "负载",
+    "steal": "窃取时间",
+    "iowait": "I/O 等待",
+    "swap": "交换空间"
   },
   "chart": {
     "title": "资源使用情况",
@@ -323,7 +334,11 @@
       "6h": "6小时",
       "24h": "24小时",
       "7d": "7天"
-    }
+    },
+    "load": "负载 {{load}}",
+    "loadScale": "最大高度表示负载等于核心数。",
+    "noSwap": "此服务器没有交换空间。",
+    "notCollected": "它的 Agent 尚未采集此数据。请更新 Agent 以查看。"
   },
   "server": {
     "selected": "当前服务器",
@@ -672,6 +687,31 @@
       "cannot_run": "Agent 无法在服务器上读取此项。",
       "no_host_access": "Agent 无法读取服务器的文件。其容器需要 -v /:/host。"
     }
+  },
+  "resources": {
+    "disk": "磁盘",
+    "diskHint": "磁盘何时写满，以及空间被谁占用。",
+    "forecast": "预测",
+    "fullIn_other": "预计约 {{count}} 天后写满",
+    "fullLater": "一年以上后才会写满",
+    "growth": "每天 +{{size}}",
+    "steady": "没有增长",
+    "tooEarly": "采集满一天后显示",
+    "inodes": "inode",
+    "inodesUsed": "已用 {{percent}} · {{used}} / {{total}}",
+    "noInodes": "此文件系统不统计 inode",
+    "docker": {
+      "images": "镜像",
+      "containers": "容器",
+      "volumes": "卷",
+      "build_cache": "构建缓存"
+    },
+    "reclaimable": "可回收 {{size}}",
+    "noReport": "尚未收到此服务器 Agent 的报告。",
+    "oomKills": "因内存不足被终止的进程",
+    "oomHint": "过去 7 天内内核因内存不足而终止的进程。",
+    "noOomKills": "过去 7 天内没有进程因内存不足被终止。",
+    "unknownProcess": "未知进程"
   },
   "addProject": {
     "title": "添加项目",
