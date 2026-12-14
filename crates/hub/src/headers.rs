@@ -25,7 +25,7 @@ use sha2::{Digest, Sha256};
 /// same-origin, which `'self'` covers in current browsers; `ws:` and `wss:`
 /// are listed for those that do not.
 const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
-    img-src 'self' data:; font-src 'self'; connect-src 'self' ws: wss:; object-src 'none'; \
+    img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws: wss:; object-src 'none'; \
     base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 /// One year, without subdomains: they may serve plain HTTP.
