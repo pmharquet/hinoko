@@ -62,7 +62,7 @@ export function AuthPage({ setup }: { setup: boolean }) {
               required
             />
             <span className="text-[11px] text-muted">
-              <Trans i18nKey="auth.setupTokenHint" components={{ code: <code className="font-mono text-fg" /> }} />
+              <Trans i18nKey="auth.setupTokenHint" components={{ code: <code className="font-mono whitespace-nowrap text-fg" /> }} />
             </span>
           </label>
         )}
