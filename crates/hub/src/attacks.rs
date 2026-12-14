@@ -60,8 +60,6 @@ const SPIKE_FACTOR: f64 = 5.0;
 /// …averaged over this long before the last hour. An open alert holds above
 /// half of what opens it.
 const SPIKE_USUAL: TimeDelta = TimeDelta::days(7);
-/// Attempts told later than this are dated now.
-const MOST_AHEAD: TimeDelta = TimeDelta::minutes(5);
 
 pub fn router() -> Router<AppState> {
     Router::new().route("/attacks", get(report))
@@ -212,7 +210,8 @@ fn checked(server_id: Option<Uuid>, events: &[AttackEvent], now: DateTime<Utc>) 
         .filter_map(|e| {
             let address = canonical(e.address.trim().parse().ok()?).to_string();
             Some(Stored {
-                at: e.at.min(now + MOST_AHEAD),
+                // Ahead of the hub's clock: dated now, in the last bar.
+                at: e.at.min(now),
                 kind: e.kind,
                 address,
                 username: text(&e.username, MAX_ATTACK_USERNAME),
@@ -734,7 +733,7 @@ mod tests {
         assert_eq!(stored.len(), 2);
         assert_eq!(stored[0].address, "203.0.113.7");
         assert_eq!(stored[1].address, "2001:db8::2");
-        assert_eq!(stored[1].at, now + MOST_AHEAD);
+        assert_eq!(stored[1].at, now);
         assert_eq!(
             stored[1].path.as_ref().unwrap().chars().count(),
             MAX_ATTACK_PATH
