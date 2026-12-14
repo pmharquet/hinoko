@@ -77,6 +77,9 @@ The **Set in** column says where to set it on the hub's machine:
 | `COMPOSE_FILE` | Docker Compose | `.env` | `docker-compose.yml`, and `docker-compose.override.yml` when it exists | The compose files every `docker compose` command uses, separated by `:`. VPN mode needs `docker-compose.yml:docker-compose.vpn.yml`. To build from source, add `docker-compose.build.yml` after them. An [override file](#in-an-override-file) goes at the end. |
 | `COMPOSE_PROFILES` | Docker Compose | `.env` | empty | `scanner` starts the [vulnerability scanner](production.md#turn-on-the-scanner) with every `docker compose up`. |
 | `DATABASE_URL` | hub | fixed | set by `docker-compose.yml` | The hub's Postgres database. Required. The compose file builds it from `POSTGRES_PASSWORD`. |
+| `E2E_PASSWORD` | dev | shell | random in the smoke test | The password of `E2E_USERNAME`. Playwright needs it. |
+| `E2E_URL` | dev | shell | `http://localhost:5173` | The UI Playwright opens, such as the [smoke test](development.md#smoke-test)'s hub. |
+| `E2E_USERNAME` | dev | shell | `smoke` in the smoke test | The account the smoke test creates. Playwright signs in with it and needs it. |
 | `HINOKO_AGENT_TOKEN` | agent | `.env` | none | The server's own token. Required. In `.env`, it is the token of the hub machine's agent. See [Tokens](#tokens). |
 | `HINOKO_ALLOW_INSECURE_HUB` | agent | override | `false` | `true` lets the agent connect to a public hub over clear-text `ws://`. The token and every request then cross the network unencrypted. Prefer HTTPS. |
 | `HINOKO_BACKUP_DIR` | agent | override | `/var/backups/hinoko` | The folder of the server where [project backups](production.md#backups) and the [hub's database dumps](production.md#back-up-and-restore) go. It must be outside every project. |
@@ -115,6 +118,7 @@ The **Set in** column says where to set it on the hub's machine:
 | `HINOKO_WEB_DIR` | hub | override | `/app/web` in the images, else `web/dist` | The folder of the built web UI. |
 | `POSTGRES_PASSWORD` | compose file | `.env` | `hinoko` | The database password. Set a long random one before the first start. The database is created with it. |
 | `RUST_LOG` | hub, agent | `.env` | `info` | The log level, such as `debug`, or a filter per module. |
+| `SMOKE_PORT` | dev | shell | `8080` | The smoke test's hub port, on `127.0.0.1`. |
 
 The compose files also set variables of the Postgres and Trivy images. Leave them as they are.
 
