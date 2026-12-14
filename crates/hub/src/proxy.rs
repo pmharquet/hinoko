@@ -56,10 +56,10 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
-    ActivityKind, AgentReply, AgentRequest, DomainContainer, DomainOverlap, DomainProblem,
-    DomainRedirect, LiveEvent, OverlapKind, PortHolder, ProxyAccessLogSetting, ProxyConfig,
-    ProxyDomain, ProxyError, ProxyOverview, ProxyPublication, ProxyRoute, ProxySetting, ProxyState,
-    ProxyStatus, ProxyTunnel, RouteContainer, RouteGate,
+    ActivityKind, AgentReply, AgentRequest, BannedAddress, DomainContainer, DomainOverlap,
+    DomainProblem, DomainRedirect, LiveEvent, OverlapKind, PortHolder, ProxyAccessLogSetting,
+    ProxyConfig, ProxyDomain, ProxyError, ProxyOverview, ProxyPublication, ProxyRoute,
+    ProxySetting, ProxyState, ProxyStatus, ProxyTunnel, RouteContainer, RouteGate,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -437,9 +437,9 @@ fn desired(
     }
 }
 
-/// Gives `banned` no answer at a running proxy; behind Cloudflare, the
-/// visitor its edge names, so its ranges come too.
-fn with_bans(config: &mut ProxyConfig, banned: Vec<String>) {
+/// Gives `banned` no answer at a running proxy, each until its end; behind
+/// Cloudflare, the visitor its edge names, so its ranges come too.
+fn with_bans(config: &mut ProxyConfig, banned: Vec<BannedAddress>) {
     if !config.enabled || banned.is_empty() {
         return;
     }
@@ -744,7 +744,7 @@ async fn send(
     };
     let mut config = desired(&overview, &gates, &folders);
     if state.proxies.capabilities(server_id).bans {
-        match bans::addresses(&state.db).await {
+        match bans::active(&state.db).await {
             Ok(banned) => with_bans(&mut config, banned),
             Err(err) => {
                 tracing::warn!(%err, %server_id, "cannot read the banned addresses");
@@ -1296,15 +1296,19 @@ mod tests {
             limits_unsupported: false,
         };
         let gates = RouteGates::default();
+        let ban = BannedAddress {
+            address: "203.0.113.7".into(),
+            until: "2026-12-14T10:00:00Z".parse().unwrap(),
+        };
         let mut config = desired(&overview(true), &gates);
         assert!(config.banned.is_empty() && config.trusted_proxies.is_empty());
-        with_bans(&mut config, vec!["203.0.113.7".into()]);
-        assert_eq!(config.banned, ["203.0.113.7"]);
+        with_bans(&mut config, vec![ban.clone()]);
+        assert_eq!(config.banned, std::slice::from_ref(&ban));
         assert_eq!(config.trusted_proxies, cdn::trusted_proxies());
 
         // A stopped proxy answers nobody anyway; no ban, nothing changes.
         let mut stopped = desired(&overview(false), &gates);
-        with_bans(&mut stopped, vec!["203.0.113.7".into()]);
+        with_bans(&mut stopped, vec![ban]);
         assert_eq!(stopped, ProxyConfig::default());
         let mut none = desired(&overview(true), &gates);
         with_bans(&mut none, Vec::new());

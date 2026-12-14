@@ -2815,12 +2815,12 @@ pub struct ProxyConfig {
     /// (`AgentMessage::ProxyTraffic`). An older agent ignores it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub traffic: bool,
-    /// Banned addresses (`BannedAddress::address`): the proxy gives them no
-    /// answer, on every name. Behind Cloudflare (`trusted_proxies`), the
-    /// visitor its edge names. Sent only to an agent that announces
-    /// `AgentHello::bans`.
+    /// Banned addresses: the proxy gives them no answer, on every name,
+    /// until each ban's end, even while its agent is away from the hub.
+    /// Behind Cloudflare (`trusted_proxies`), the visitor its edge names.
+    /// Sent only to an agent that announces `AgentHello::bans`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub banned: Vec<String>,
+    pub banned: Vec<BannedAddress>,
 }
 
 /// What the reverse proxy served for one route during a count: the requests
@@ -4401,12 +4401,15 @@ mod tests {
     #[test]
     fn bans_are_sent_to_agents_that_apply_them_and_older_peers_still_read() {
         let config = ProxyConfig {
-            banned: vec!["203.0.113.7".into()],
+            banned: vec![BannedAddress {
+                address: "203.0.113.7".into(),
+                until: "2026-12-14T10:00:00Z".parse().unwrap(),
+            }],
             ..ProxyConfig::default()
         };
         assert_eq!(
             serde_json_like(&config),
-            r#"{"enabled":false,"routes":[],"banned":["203.0.113.7"]}"#
+            r#"{"enabled":false,"routes":[],"banned":[{"address":"203.0.113.7","until":"2026-12-14T10:00:00Z"}]}"#
         );
         let older: ProxyConfig = serde_json::from_str(r#"{"enabled":true,"routes":[]}"#).unwrap();
         assert!(older.banned.is_empty());

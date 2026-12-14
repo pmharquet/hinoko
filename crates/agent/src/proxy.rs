@@ -43,6 +43,8 @@
 //!
 //! A banned address (`ProxyConfig::banned`) gets no answer at all, on any
 //! name, ahead of every route; behind Cloudflare, the visitor its edge names.
+//! Until the ban's end: while the agent is away from the hub, it loads Caddy
+//! again without the bans that ended (`lift_ended_bans`).
 //!
 //! A route that redirects (`ProxyRoute::redirect`) answers every request with
 //! `308` or `307` to its destination, the path and query asked for after it
@@ -61,10 +63,12 @@ use std::{
 mod access_log;
 mod traffic;
 
+use chrono::{DateTime, Utc};
 use hinoko_protocol::{
-    AgentError, AgentMessage, AgentReply, ContainerState, DomainRedirect, GATE_CALLBACK,
-    GATE_COOKIE, GATE_TOKEN_HEADER, GATE_USER_HEADER, PortHolder, ProxyConfig, ProxyError,
-    ProxyRoute, ProxyState, ProxyStatus, ProxyTunnel, ResponseHeader, RouteGate, TransportProtocol,
+    AgentError, AgentMessage, AgentReply, BannedAddress, ContainerState, DomainRedirect,
+    GATE_CALLBACK, GATE_COOKIE, GATE_TOKEN_HEADER, GATE_USER_HEADER, PortHolder, ProxyConfig,
+    ProxyError, ProxyRoute, ProxyState, ProxyStatus, ProxyTunnel, ResponseHeader, RouteGate,
+    TransportProtocol,
 };
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -123,6 +127,9 @@ const OUTPUT_LINES: u32 = 20;
 /// The header Cloudflare names the visitor in, which no visitor can set
 /// through it.
 const CDN_CLIENT_HEADER: &str = "CF-Connecting-IP";
+/// How often the proxy looks for bans that ended, and how long after its end
+/// a ban is left to the hub, which sends the list without it when connected.
+const ENDED_BANS_EVERY: Duration = Duration::from_secs(60);
 
 /// The ports of the proxy: `PORTS`, others in tests.
 #[derive(Debug, Clone, Copy)]
@@ -234,6 +241,27 @@ impl Proxy {
                 }
                 else => return,
             }
+        }
+    }
+
+    /// Loads Caddy again without the bans that ended, every
+    /// `ENDED_BANS_EVERY`. Connected, the hub sends the list without them
+    /// first; this is for while the agent is away from it. Across connections.
+    pub async fn lift_ended_bans(self: Arc<Self>) {
+        let mut tick = tokio::time::interval(ENDED_BANS_EVERY);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            let _busy = self.busy.lock().await;
+            let wanted = self.wanted.lock().expect("proxy lock poisoned").clone();
+            let ended_by = Utc::now() - ENDED_BANS_EVERY;
+            let Some(config) = without_ended_bans(wanted, ended_by) else {
+                continue;
+            };
+            *self.wanted.lock().expect("proxy lock poisoned") = Some(config.clone());
+            tracing::info!("bans ended: the reverse proxy loads its routes again");
+            let status = self.make(&config).await;
+            self.said(status);
         }
     }
 
@@ -825,17 +853,28 @@ fn caddy_for(config: &ProxyConfig, upstreams: &Upstreams, local_ca: bool) -> Val
     if local_ca {
         use_local_ca(&mut caddy);
     }
-    refuse_banned(&mut caddy, &config.banned);
+    refuse_banned(&mut caddy, &config.banned, Utc::now());
     caddy
 }
 
-/// Gives the banned addresses no answer, on both servers and every name,
-/// ahead of any route. Behind Cloudflare (`trust_cdn`), the client is the
-/// visitor its edge names. Only addresses get into the matcher.
-fn refuse_banned(caddy: &mut Value, banned: &[String]) {
+/// `wanted`, when the proxy runs, without the bans that ended by `ended_by`;
+/// none when no ban ended.
+fn without_ended_bans(wanted: Option<ProxyConfig>, ended_by: DateTime<Utc>) -> Option<ProxyConfig> {
+    let mut config = wanted.filter(|w| w.enabled)?;
+    let before = config.banned.len();
+    config.banned.retain(|b| b.until > ended_by);
+    (config.banned.len() < before).then_some(config)
+}
+
+/// Gives the banned addresses no answer until their end, as of `now`, on
+/// both servers and every name, ahead of any route. Behind Cloudflare
+/// (`trust_cdn`), the client is the visitor its edge names. Only addresses
+/// get into the matcher.
+fn refuse_banned(caddy: &mut Value, banned: &[BannedAddress], now: DateTime<Utc>) {
     let ranges: Vec<String> = banned
         .iter()
-        .filter_map(|a| a.parse::<std::net::IpAddr>().ok())
+        .filter(|b| b.until > now)
+        .filter_map(|b| b.address.parse::<std::net::IpAddr>().ok())
         .map(|a| a.to_canonical().to_string())
         .collect();
     if ranges.is_empty() {
@@ -2549,18 +2588,28 @@ mod tests {
         );
     }
 
+    fn banned(address: &str, until: DateTime<Utc>) -> BannedAddress {
+        BannedAddress {
+            address: address.into(),
+            until,
+        }
+    }
+
     #[test]
     fn gives_banned_addresses_no_answer_ahead_of_every_route() {
+        let later = Utc::now() + chrono::Duration::hours(1);
         let config = ProxyConfig {
             enabled: true,
             routes: vec![route("app.example.com", 8080), route("*.example.org", 8081)],
             trusted_proxies: vec!["173.245.48.0/20".into()],
             banned: vec![
-                "203.0.113.7".into(),
-                "::ffff:198.51.100.9".into(),
+                banned("203.0.113.7", later),
+                banned("::ffff:198.51.100.9", later),
+                // Ended: no answer is refused any more.
+                banned("203.0.113.8", Utc::now() - chrono::Duration::seconds(1)),
                 // Never from the hub: only addresses reach the matcher.
-                "{env.HOME}".into(),
-                "203.0.113.0/24".into(),
+                banned("{env.HOME}", later),
+                banned("203.0.113.0/24", later),
             ],
             traffic: true,
             ..ProxyConfig::default()
@@ -2597,6 +2646,42 @@ mod tests {
         );
         let routes = none["apps"]["http"]["servers"]["https"]["routes"].to_string();
         assert!(!routes.contains("client_ip"), "{routes}");
+    }
+
+    #[test]
+    fn loads_the_routes_again_without_the_bans_that_ended() {
+        let now: DateTime<Utc> = "2026-12-14T10:00:00Z".parse().unwrap();
+        let config = ProxyConfig {
+            enabled: true,
+            routes: vec![route("app.example.com", 8080)],
+            banned: vec![
+                banned("203.0.113.7", now - chrono::Duration::minutes(5)),
+                banned("203.0.113.8", now + chrono::Duration::minutes(5)),
+            ],
+            ..ProxyConfig::default()
+        };
+        let left = without_ended_bans(Some(config.clone()), now).unwrap();
+        assert_eq!(
+            left.banned,
+            [banned("203.0.113.8", now + chrono::Duration::minutes(5))]
+        );
+        assert_eq!(left.routes, config.routes);
+        // Nothing ended, nothing asked yet, or a stopped proxy: nothing to load.
+        assert_eq!(without_ended_bans(Some(left), now), None);
+        assert_eq!(without_ended_bans(None, now), None);
+        let stopped = ProxyConfig {
+            enabled: false,
+            ..config.clone()
+        };
+        assert_eq!(without_ended_bans(Some(stopped), now), None);
+        // What Caddy gets leaves them out as soon as they end.
+        let mut caddy = caddy_config(&config.routes, None, &PORTS);
+        refuse_banned(&mut caddy, &config.banned, now);
+        let routes = caddy["apps"]["http"]["servers"]["https"]["routes"].to_string();
+        assert!(
+            routes.contains("203.0.113.8") && !routes.contains("203.0.113.7"),
+            "{routes}"
+        );
     }
 
     #[test]

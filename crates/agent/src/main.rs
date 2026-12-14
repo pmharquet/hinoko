@@ -156,6 +156,8 @@ async fn main() -> anyhow::Result<()> {
         config.compose_project.clone(),
     ));
 
+    tokio::spawn(config.proxy.clone().lift_ended_bans());
+
     let mut collector = Collector::new().context("cannot read system information")?;
     let mut backoff = Duration::from_secs(1);
     loop {

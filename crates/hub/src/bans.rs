@@ -262,7 +262,8 @@ async fn protected(state: &AppState, yours: Option<IpAddr>) -> sqlx::Result<Prot
 
 // ------------------------------------------------------------------ storage
 
-/// The bans in force, those ending soonest first.
+/// The bans in force, those ending soonest first: what the firewalls and
+/// the reverse proxies get.
 pub async fn active(db: &PgPool) -> sqlx::Result<Vec<BannedAddress>> {
     let rows: Vec<(String, DateTime<Utc>)> =
         sqlx::query_as("SELECT address, until FROM bans WHERE until > now() ORDER BY until")
@@ -274,10 +275,6 @@ pub async fn active(db: &PgPool) -> sqlx::Result<Vec<BannedAddress>> {
         .collect())
 }
 
-/// The addresses banned now, for the reverse proxies.
-pub async fn addresses(db: &PgPool) -> sqlx::Result<Vec<String>> {
-    Ok(active(db).await?.into_iter().map(|b| b.address).collect())
-}
 
 async fn allowlist(db: &PgPool) -> sqlx::Result<Vec<String>> {
     sqlx::query_scalar("SELECT entry FROM ban_allowlist ORDER BY position")
@@ -728,6 +725,11 @@ mod tests {
 
     fn ip(text: &str) -> IpAddr {
         text.parse().unwrap()
+    }
+
+    /// The addresses banned now.
+    async fn addresses(db: &PgPool) -> sqlx::Result<Vec<String>> {
+        Ok(active(db).await?.into_iter().map(|b| b.address).collect())
     }
 
     fn net(text: &str) -> Net {
