@@ -4,7 +4,10 @@ const REPOSITORY = 'https://github.com/pmharquet/hinoko'
 /** A page of the docs, `docs/<page>.md`. */
 export type DocsPage = 'configuration' | 'development' | 'oidc' | 'production' | 'vpn'
 
-/** The parts of the docs the UI links to: a page, and the heading of a section of it. */
+/**
+ * The parts of the docs the UI links to: a page, and the heading of a section of it.
+ * Each heading is a stable anchor. Rename a heading and its entry together: `npm test` fails when one is missing.
+ */
 export const DOCS = {
   /** Administrators and members, and what a member can reach. */
   accounts: { page: 'production', heading: 'Accounts' },
