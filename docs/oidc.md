@@ -47,15 +47,35 @@ Most apps only need the issuer (or the discovery URL), the client id and the sec
 
 | Setting | Value |
 | --- | --- |
-| Scopes | `openid profile` (`email` is accepted) |
+| Scopes | `openid profile email` (`email` only when the app needs an address) |
 | Client authentication | `client_secret_basic` or `client_secret_post`; `none` for a public app |
 | PKCE | `S256`; required for a public app, recommended for the others |
 | User id claim | `sub`: the account's id, which never changes |
 | Username claim | `preferred_username` |
 | Display name claim | `name` (the username for now) |
+| Email claim | `email`, with the `email` scope |
 | ID token signature | `RS256` |
 
-Accounts have no email address yet, so there is no `email` claim: an app that requires one cannot use hinoko until accounts have one.
+### Email address
+
+An account can have an email address, set on its profile (**Profile**). Two accounts cannot have the same address, whatever the case. With the `email` scope, the ID token and userinfo carry `email` and `email_verified`; an account without an address sends neither claim, and an app that requires one refuses that account until it sets one.
+
+hinoko sends no email, so it cannot check that the address is the owner's: it sends `email_verified` as `true` for every address, because apps that require a verified address (Open WebUI, for instance) would refuse `false`. Anyone who can edit their own profile can enter any address, so do not let an app trust the address to link or merge accounts with its own users.
+
+### Example: Open WebUI
+
+Register the app with the redirect URI `https://chat.example.com/oauth/oidc/callback` (your Open WebUI's address), then set these environment variables on Open WebUI:
+
+```
+ENABLE_OAUTH_SIGNUP=true
+OAUTH_CLIENT_ID=<the client id>
+OAUTH_CLIENT_SECRET=<the client secret>
+OPENID_PROVIDER_URL=https://hinoko.example.com/.well-known/openid-configuration
+OAUTH_SCOPES=openid email profile
+OAUTH_PROVIDER_NAME=hinoko
+```
+
+Open WebUI creates the user from the `email` claim, so each account that signs in needs an email address on its hinoko profile.
 
 ## Tokens and sessions
 
