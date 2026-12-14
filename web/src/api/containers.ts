@@ -1,6 +1,6 @@
 import { type Query, type QueryClient, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { request } from './auth'
+import { HttpError, request } from './auth'
 import { projectsKey } from './projects'
 import type { ContainerAction, ContainerInfo, ContainerList, ContainerLogEvent, ContainerStats, LogLine, LogsEnd, ProjectSummary, PrunedImages, ServerSummary } from './types'
 import { countByProject } from '../lib/containers'
@@ -119,7 +119,7 @@ export function useContainerAction(serverId: string) {
 
 /**
  * What the server's running containers use, by container id, measured again every `STATS_EVERY` while `enabled`
- * (and the page is visible). Fails with `agent_outdated` on an agent too old to measure them.
+ * (and the page is visible). Fails with `agent_outdated` on an agent too old to measure them, and is not asked again.
  */
 export function useContainerStats(serverId: string, enabled: boolean) {
   return useQuery({
@@ -127,10 +127,13 @@ export function useContainerStats(serverId: string, enabled: boolean) {
     enabled,
     queryFn: () => request<ContainerStats[]>(`/api/servers/${serverId}/container-stats`),
     select: (stats) => new Map(stats.map((s) => [s.id, s])),
-    refetchInterval: STATS_EVERY,
+    refetchInterval: (query) => (outdated(query.state.error) ? false : STATS_EVERY),
     retry: false,
   })
 }
+
+/** The agent is too old for what was asked: asking again changes nothing until it is updated. */
+const outdated = (error: Error | null) => error instanceof HttpError && error.message === 'agent_outdated'
 
 /** Deletes a stopped container of the server, and takes it out of every list. */
 export function useDeleteContainer(serverId: string) {
