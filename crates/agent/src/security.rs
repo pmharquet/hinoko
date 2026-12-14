@@ -712,15 +712,19 @@ fn is_own_hub(container: &ContainerInfo, own_compose: Option<&str>) -> bool {
         && container.compose_service.as_deref() == Some("hub")
 }
 
-/// SSH, HTTP and HTTPS (with HTTP/3), and the ports hinoko's own containers
-/// publish: its VPN tunnel's, and the hub's, which `hub_port` checks.
+/// SSH, HTTP and HTTPS (with HTTP/3), and the ports of hinoko's hub: its
+/// VPN tunnel's UDP port, and its TCP port, which `hub_port` checks. Other
+/// services of hinoko's project, such as its database, are listed.
 fn expected(port: &ExposedPort, own_compose: Option<&str>) -> bool {
     use TransportProtocol::{Tcp, Udp};
     matches!(
         (port.protocol, port.port),
         (Tcp, 22 | 80 | 443) | (Udp, 443)
     ) || port.process.as_deref() == Some("sshd")
-        || own_compose.is_some_and(|own| port.compose_project.as_deref() == Some(own))
+        || own_compose.is_some_and(|own| {
+            port.compose_project.as_deref() == Some(own)
+                && port.compose_service.as_deref() == Some("hub")
+        })
 }
 
 /// Whether an address reaches beyond the server and its private networks:
@@ -1258,6 +1262,11 @@ mod tests {
                 &[("0.0.0.0", 5432, "tcp"), ("::", 5432, "tcp")],
             ),
             container("dns", "other", &[("", 53, "udp")]),
+            // hinoko's own database: only its hub's ports are expected.
+            ContainerInfo {
+                compose_service: Some("db".into()),
+                ..container("hinoko-db-1", "hinoko", &[("0.0.0.0", 5433, "tcp")])
+            },
         ];
         let check = exposed_ports(Some(&facts), Some(&containers), Some("hinoko"));
         assert_eq!(
@@ -1286,9 +1295,10 @@ mod tests {
                 (53, TransportProtocol::Udp, Some("dns"), None),
                 (3000, TransportProtocol::Tcp, None, Some("node")),
                 (5432, TransportProtocol::Tcp, Some("db"), None),
+                (5433, TransportProtocol::Tcp, Some("hinoko-db-1"), None),
             ]
         );
-        assert_eq!(check.facts["count"], "3");
+        assert_eq!(check.facts["count"], "4");
         assert_eq!(check.ports[2].compose_project.as_deref(), Some("shop"));
 
         // Without Docker, its proxy is listed as the program it is.

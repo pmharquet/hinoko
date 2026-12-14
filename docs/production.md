@@ -376,7 +376,7 @@ Reload SSH with `systemctl reload ssh` (`sshd` on some systems). `sshd` keeps th
 
 ### Open ports
 
-The check lists the TCP ports listening on a public address, and the ports Docker publishes on one, with their program or container. SSH, HTTP, HTTPS and hinoko's own ports are expected. Any other port is to watch. Loopback and private networks (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `fc00::/7`) are not public.
+The check lists the TCP ports listening on a public address, and the ports Docker publishes on one, with their program or container. SSH, HTTP, HTTPS, the hub's port and its VPN tunnel's port are expected. Another service of hinoko's Compose project, such as its database, is listed like any container. Any other port is to watch. Loopback and private networks (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `fc00::/7`) are not public.
 
 Docker publishes ports through its own iptables rules, which `ufw` does not filter. Publish a container's port on loopback only (`"127.0.0.1:5432:5432"` in its compose file), or remove its `ports:` when only other containers use it. A program listening on `0.0.0.0` usually has a setting to listen on `127.0.0.1` instead.
 

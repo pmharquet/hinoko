@@ -652,7 +652,7 @@
       "root_keys_only": "root can sign in over SSH with a key.",
       "root_password": "root can sign in over SSH with a password.",
       "no_ssh_server": "No SSH server found.",
-      "only_expected_ports": "Only SSH, the web and hinoko are open to the network.",
+      "only_expected_ports": "Only SSH, the web and the hub are open to the network.",
       "unexpected_ports_one": "{{count}} more port is open to the network.",
       "unexpected_ports_other": "{{count}} more ports are open to the network.",
       "up_to_date": "No security update is waiting.",

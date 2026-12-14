@@ -641,7 +641,7 @@
       "root_keys_only": "root は鍵を使って SSH でログインできます。",
       "root_password": "root はパスワードを使って SSH でログインできます。",
       "no_ssh_server": "SSH サーバーが見つかりません。",
-      "only_expected_ports": "ネットワークに開いているのは SSH、Web、hinoko だけです。",
+      "only_expected_ports": "ネットワークに開いているのは SSH、Web、ハブだけです。",
       "unexpected_ports_other": "ほかに {{count}} 個のポートがネットワークに開いています。",
       "up_to_date": "保留中のセキュリティアップデートはありません。",
       "updates_pending_other": "{{count}} 件のセキュリティアップデートが保留中です。",

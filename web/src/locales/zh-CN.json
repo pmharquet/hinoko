@@ -641,7 +641,7 @@
       "root_keys_only": "root 可以使用密钥通过 SSH 登录。",
       "root_password": "root 可以使用密码通过 SSH 登录。",
       "no_ssh_server": "未找到 SSH 服务器。",
-      "only_expected_ports": "只有 SSH、Web 和 hinoko 对网络开放。",
+      "only_expected_ports": "只有 SSH、Web 和 Hub 对网络开放。",
       "unexpected_ports_other": "另有 {{count}} 个端口对网络开放。",
       "up_to_date": "没有待安装的安全更新。",
       "updates_pending_other": "有 {{count}} 个安全更新待安装。",

@@ -652,7 +652,7 @@
       "root_keys_only": "root peut se connecter en SSH avec une clé.",
       "root_password": "root peut se connecter en SSH avec un mot de passe.",
       "no_ssh_server": "Aucun serveur SSH trouvé.",
-      "only_expected_ports": "Seuls SSH, le web et hinoko sont ouverts sur le réseau.",
+      "only_expected_ports": "Seuls SSH, le web et le hub sont ouverts sur le réseau.",
       "unexpected_ports_one": "{{count}} autre port est ouvert sur le réseau.",
       "unexpected_ports_other": "{{count}} autres ports sont ouverts sur le réseau.",
       "up_to_date": "Aucune mise à jour de sécurité en attente.",

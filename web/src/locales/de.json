@@ -652,7 +652,7 @@
       "root_keys_only": "root kann sich per SSH mit einem Schlüssel anmelden.",
       "root_password": "root kann sich per SSH mit einem Passwort anmelden.",
       "no_ssh_server": "Kein SSH-Server gefunden.",
-      "only_expected_ports": "Nur SSH, Web und hinoko sind zum Netz hin offen.",
+      "only_expected_ports": "Nur SSH, Web und der Hub sind zum Netz hin offen.",
       "unexpected_ports_one": "{{count}} weiterer Port ist zum Netz hin offen.",
       "unexpected_ports_other": "{{count}} weitere Ports sind zum Netz hin offen.",
       "up_to_date": "Keine Sicherheitsupdates ausstehend.",
