@@ -222,7 +222,8 @@ impl Protected {
     }
 }
 
-/// What protects addresses now, for a request from `yours`.
+/// What protects addresses now, for a request from `yours`; the allowlist
+/// aside, read where it is locked (see [`ban`]).
 async fn protected(state: &AppState, yours: Option<IpAddr>) -> sqlx::Result<Protected> {
     let signed_in: Vec<String> = sqlx::query_scalar(
         "SELECT DISTINCT client FROM sessions WHERE client IS NOT NULL AND expires_at > now()",
@@ -271,11 +272,7 @@ async fn protected(state: &AppState, yours: Option<IpAddr>) -> sqlx::Result<Prot
             .as_ref()
             .map(|v| v.endpoints())
             .unwrap_or_default(),
-        allowlist: allowlist(&state.db)
-            .await?
-            .iter()
-            .filter_map(|e| Net::parse(e))
-            .collect(),
+        allowlist: Vec::new(),
         servers,
         cdn: cdn::trusted_proxies()
             .iter()
@@ -345,7 +342,7 @@ pub async fn active(db: &PgPool) -> sqlx::Result<Vec<BannedAddress>> {
         .collect())
 }
 
-async fn allowlist(db: &PgPool) -> sqlx::Result<Vec<String>> {
+async fn allowlist<'e>(db: impl sqlx::PgExecutor<'e>) -> sqlx::Result<Vec<String>> {
     sqlx::query_scalar("SELECT entry FROM ban_allowlist ORDER BY position")
         .fetch_all(db)
         .await
@@ -640,15 +637,22 @@ async fn ban(
     }
     // Who asks must stay out of it, whatever the address.
     let yours = caller(&state, peer, &headers).ok_or_else(|| refused("ban_unknown_client"))?;
-    if let Some(protection) = protected(&state, Some(yours)).await?.protection(ip) {
-        return Err(refused(protection.code()));
-    }
+    let mut protected = protected(&state, Some(yours)).await?;
     let address = ip.to_string();
     let mut tx = state.db.begin().await?;
-    // Counted and written at once: concurrent bans cannot pass the cap.
+    // Counted and written at once: concurrent bans cannot pass the cap. The
+    // allowlist is read under the same lock as its changes take.
     sqlx::query("LOCK TABLE bans IN SHARE ROW EXCLUSIVE MODE")
         .execute(&mut *tx)
         .await?;
+    protected.allowlist = allowlist(&mut *tx)
+        .await?
+        .iter()
+        .filter_map(|e| Net::parse(e))
+        .collect();
+    if let Some(protection) = protected.protection(ip) {
+        return Err(refused(protection.code()));
+    }
     let others: i64 =
         sqlx::query_scalar("SELECT count(*) FROM bans WHERE until > now() AND address <> $1")
             .bind(&address)
