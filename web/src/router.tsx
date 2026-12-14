@@ -1,23 +1,25 @@
-import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent } from '@tanstack/react-router'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AuthGate } from './components/AuthGate'
 import { ALL_NAV_ITEMS } from './components/nav'
-import { ActivityPage } from './pages/ActivityPage'
-import { BackupsPage } from './pages/BackupsPage'
-import { DeploymentsPage } from './pages/DeploymentsPage'
-import { LogsPage } from './pages/LogsPage'
-import { NetworkPage } from './pages/NetworkPage'
-import { OverviewPage } from './pages/OverviewPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
-import { ProfilePage } from './pages/ProfilePage'
-import { SecurityPage } from './pages/SecurityPage'
-import { ProjectPage } from './pages/ProjectPage'
-import { ProjectsPage } from './pages/ProjectsPage'
-import { ServerPage } from './pages/ServerPage'
-import { ServersPage } from './pages/ServersPage'
-import { SettingsPage } from './pages/SettingsPage'
-import { SignInPage } from './pages/SignInPage'
+
+// Each page is its own chunk, fetched when the route is first opened (or previewed on hover).
+const ActivityPage = lazyRouteComponent(() => import('./pages/ActivityPage'), 'ActivityPage')
+const BackupsPage = lazyRouteComponent(() => import('./pages/BackupsPage'), 'BackupsPage')
+const DeploymentsPage = lazyRouteComponent(() => import('./pages/DeploymentsPage'), 'DeploymentsPage')
+const LogsPage = lazyRouteComponent(() => import('./pages/LogsPage'), 'LogsPage')
+const NetworkPage = lazyRouteComponent(() => import('./pages/NetworkPage'), 'NetworkPage')
+const OverviewPage = lazyRouteComponent(() => import('./pages/OverviewPage'), 'OverviewPage')
+const ProfilePage = lazyRouteComponent(() => import('./pages/ProfilePage'), 'ProfilePage')
+const SecurityPage = lazyRouteComponent(() => import('./pages/SecurityPage'), 'SecurityPage')
+const ProjectPage = lazyRouteComponent(() => import('./pages/ProjectPage'), 'ProjectPage')
+const ProjectsPage = lazyRouteComponent(() => import('./pages/ProjectsPage'), 'ProjectsPage')
+const ServerPage = lazyRouteComponent(() => import('./pages/ServerPage'), 'ServerPage')
+const ServersPage = lazyRouteComponent(() => import('./pages/ServersPage'), 'ServersPage')
+const SettingsPage = lazyRouteComponent(() => import('./pages/SettingsPage'), 'SettingsPage')
+const SignInPage = lazyRouteComponent(() => import('./pages/SignInPage'), 'SignInPage')
 
 const rootRoute = createRootRoute({ component: AuthGate })
 
