@@ -252,6 +252,7 @@
       "recoveryLeft_other": "{{count}} Codes übrig",
       "twoFactorRequired": "Für alle Konten verlangt",
       "twoFactorOptional": "Nicht mehr verlangt",
+      "projectsAllowed": "Meldet sich an bei {{projects}}",
       "projectsGiven": "Meldet sich jetzt an bei {{projects}}",
       "projectsTaken": "Meldet sich nicht mehr an bei {{projects}}"
     }

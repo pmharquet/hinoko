@@ -245,6 +245,7 @@
       "recoveryLeft_other": "剩余 {{count}} 个",
       "twoFactorRequired": "所有账户必须使用",
       "twoFactorOptional": "不再强制",
+      "projectsAllowed": "可登录：{{projects}}",
       "projectsGiven": "新增可登录：{{projects}}",
       "projectsTaken": "不再可登录：{{projects}}"
     }

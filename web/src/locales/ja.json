@@ -245,6 +245,7 @@
       "recoveryLeft_other": "残り {{count}} 個",
       "twoFactorRequired": "すべてのアカウントで必須",
       "twoFactorOptional": "必須ではなくなりました",
+      "projectsAllowed": "サインイン先：{{projects}}",
       "projectsGiven": "サインイン先を追加：{{projects}}",
       "projectsTaken": "サインイン先を解除：{{projects}}"
     }

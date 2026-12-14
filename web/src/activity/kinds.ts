@@ -39,13 +39,21 @@ const proxyError = (entry: ActivityEntry, t: TFunction) => {
 /** The paths a project's sign-in gate leaves open. */
 const openPaths = (entry: ActivityEntry, t: TFunction) => (entry.details.paths ? t('activity.detail.openPaths', { paths: entry.details.paths }) : undefined)
 
-/** The projects an account got and lost, from its `given` and `taken`: names one per line. */
+/** Project names given one per line, as a list in the UI's language. */
+const projectNames = (value: string | undefined) =>
+  value ? new Intl.ListFormat(i18n.resolvedLanguage ?? 'en', { style: 'long', type: 'conjunction' }).format(value.split('\n')) : undefined
+
+/** The projects an account got and lost, from its `given` and `taken`. */
 const accountProjects = (entry: ActivityEntry, t: TFunction) => {
-  const list = new Intl.ListFormat(i18n.resolvedLanguage ?? 'en', { style: 'long', type: 'conjunction' })
-  const names = (value: string | undefined) => (value ? list.format(value.split('\n')) : undefined)
-  const given = names(entry.details.given)
-  const taken = names(entry.details.taken)
+  const given = projectNames(entry.details.given)
+  const taken = projectNames(entry.details.taken)
   return [given && t('activity.detail.projectsGiven', { projects: given }), taken && t('activity.detail.projectsTaken', { projects: taken })]
+}
+
+/** The projects a new account signs in to, from its `given`. */
+const newAccountProjects = (entry: ActivityEntry, t: TFunction) => {
+  const given = projectNames(entry.details.given)
+  return given && t('activity.detail.projectsAllowed', { projects: given })
 }
 
 /** What an alert was about: its title, and its domain, the security check that failed or what ran out of memory. */
@@ -130,7 +138,7 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
     detail: (e, t) => (e.details.required === 'true' ? t('activity.detail.twoFactorRequired') : t('activity.detail.twoFactorOptional')),
   },
   // `given`: the projects a member signs in to.
-  member_added: { icon: UserPlus, tone: 'veille', detail: (e, t) => [e.details.username, ...accountProjects(e, t)].filter(Boolean).join(' · ') },
+  member_added: { icon: UserPlus, tone: 'veille', detail: (e, t) => [e.details.username, newAccountProjects(e, t)].filter(Boolean).join(' · ') },
   member_removed: { icon: UserMinus, tone: 'attention', detail: (e) => e.details.username },
   // `role`: what the account is now; `given`, `taken`: the projects it got and lost.
   member_access_changed: {
