@@ -246,9 +246,16 @@ impl KeySource {
     /// The key, or `None` when nothing is set or its file does not exist yet.
     fn load(&self) -> anyhow::Result<Option<SecretKey>> {
         if let Some(value) = &self.value {
-            return SecretKey::parse(value)
-                .with_context(|| format!("{KEY_VAR} is not a valid key"))
-                .map(Some);
+            let key =
+                SecretKey::parse(value).with_context(|| format!("{KEY_VAR} is not a valid key"))?;
+            if let Some(file) = self.stray_file() {
+                tracing::warn!(
+                    file = %file.display(),
+                    "the key file holds another key than {KEY_VAR}, which the hub uses: keep a \
+                     copy of {KEY_VAR}, as the file does not decrypt the database"
+                );
+            }
+            return Ok(Some(key));
         }
         let Some(file) = &self.file else {
             return Ok(None);
@@ -270,6 +277,18 @@ impl KeySource {
                 )
             }),
         }
+    }
+
+    /// The key file, when `HINOKO_SECRET_KEY` is set and the file holds
+    /// another key: one a hub made before the variable was set, which a backup
+    /// of the file would wrongly save.
+    fn stray_file(&self) -> Option<&Path> {
+        let (Some(value), Some(file)) = (&self.value, &self.file) else {
+            return None;
+        };
+        let text = std::fs::read_to_string(file).ok()?;
+        let bytes = |text: &str| STANDARD.decode(text.trim()).ok();
+        (bytes(&text) != bytes(value)).then_some(file.as_path())
     }
 
     /// A new key, written to the key file.
@@ -751,6 +770,19 @@ pub(crate) mod tests {
         };
         prepare(&db, &both).await.unwrap();
         assert!(!dir.join("elsewhere.key").exists());
+        assert!(both.stray_file().is_none());
+        // The file holds the same key, written otherwise: not a stray one.
+        let same = KeySource {
+            value: Some(format!(" {} ", text.trim())),
+            file: Some(file.clone()),
+        };
+        assert!(same.stray_file().is_none());
+        // The file holds a key the hub made before HINOKO_SECRET_KEY was set.
+        let stray = KeySource {
+            value: Some(other_key_text()),
+            file: Some(file.clone()),
+        };
+        assert_eq!(stray.stray_file(), Some(file.as_path()));
 
         // Neither set, nothing encrypted yet: nothing to make the key in.
         let fresh = KeySource {
