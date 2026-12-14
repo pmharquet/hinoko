@@ -1510,9 +1510,9 @@ mod tests {
         // Enabling tells every domain of the server; they carry it.
         switch(&state, server_id, true).await;
         let mut told = Vec::new();
-        while let Ok(event) = live.try_recv() {
-            if let LiveEvent::DomainUpdated { domain } = event {
-                told.push((domain.hostname, domain.proxy));
+        while let Ok(message) = live.try_recv() {
+            if let LiveEvent::DomainUpdated { domain } = &message.event {
+                told.push((domain.hostname.clone(), domain.proxy));
             }
         }
         told.sort_by(|x, y| x.0.cmp(&y.0));
@@ -1613,9 +1613,8 @@ mod tests {
         let (_, config) = next_config(&mut agent).unwrap();
         assert_eq!(config.routes[0].headers, summary.headers);
         let mut told = false;
-        while let Ok(event) = live.try_recv() {
-            told |=
-                matches!(event, LiveEvent::DomainUpdated { domain } if domain.headers.len() == 2);
+        while let Ok(message) = live.try_recv() {
+            told |= matches!(&message.event, LiveEvent::DomainUpdated { domain } if domain.headers.len() == 2);
         }
         assert!(told, "the web clients are told");
         let details: serde_json::Value = sqlx::query_scalar(

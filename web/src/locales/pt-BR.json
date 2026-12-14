@@ -142,7 +142,11 @@
     "agentDisconnected": "Agente v{{version}} desconectado",
     "refresh": "Atualização a cada 5 segundos",
     "serverCount_one": "{{count}} servidor",
-    "serverCount_other": "{{count}} servidores"
+    "serverCount_other": "{{count}} servidores",
+    "backups": {
+      "last": "Backup {{ago}}",
+      "never": "Sem backup"
+    }
   },
   "activity": {
     "title": "Atividade recente",
@@ -218,6 +222,8 @@
       "gate_enabled": "Proteção por login ativada",
       "gate_disabled": "Proteção por login removida",
       "gate_open_paths_changed": "Caminhos abertos alterados",
+      "alert_opened": "Alerta aberto",
+      "alert_resolved": "Alerta resolvido",
       "tunnel_zones_changed": "Zonas do túnel alteradas"
     },
     "detail": {
@@ -237,6 +243,31 @@
       "recoveryLeft_other": "{{count}} códigos restantes",
       "twoFactorRequired": "Obrigatória para todas as contas",
       "twoFactorOptional": "Não é mais obrigatória"
+    }
+  },
+  "alerts": {
+    "title": "Alertas abertos",
+    "openCount_one": "{{count}} alerta aberto",
+    "openCount_other": "{{count}} alertas abertos",
+    "kinds": {
+      "server_offline": "$t(activity.kinds.server_offline)",
+      "disk_full": "Disco quase cheio",
+      "domain_down": "$t(activity.kinds.domain_down)",
+      "cert_expiring": "$t(activity.kinds.domain_cert_expiring)",
+      "deployment_failed": "$t(activity.kinds.deployment_failed)",
+      "backup_stale": "Backup atrasado"
+    },
+    "severity": {
+      "critical": "Crítico",
+      "warning": "Aviso",
+      "info": "Info"
+    },
+    "detail": {
+      "lastSeen": "visto pela última vez {{ago}}",
+      "diskUsed": "{{percent}} usado",
+      "expires": "expira em {{date}}",
+      "lastBackup": "último backup {{ago}}",
+      "neverBackedUp": "sem backup"
     }
   },
   "projects": {
@@ -353,6 +384,52 @@
       "removeHint": "{{username}} será desconectado de todos os dispositivos e perderá o acesso. Informe sua senha para confirmar.",
       "yourPassword": "Sua senha",
       "gone": "Esta conta não existe mais."
+    },
+    "alerts": {
+      "title": "Alertas",
+      "hint": "Um alerta abre quando um servidor ultrapassa um destes limites.",
+      "offline": "Minutos offline antes de um alerta",
+      "disk": "Porcentagem de uso do disco antes de um alerta",
+      "range": "Informe um número inteiro de {{min}} a {{max}}."
+    },
+    "channels": {
+      "title": "Canais de notificação",
+      "hint": "Para onde os alertas são enviados quando abrem e quando são resolvidos.",
+      "empty": "Nenhum canal ainda. Adicione um para receber alertas fora do hinoko.",
+      "add": "Adicionar canal",
+      "addTitle": "Adicionar canal de notificação",
+      "name": "Nome",
+      "type": "Tipo",
+      "minSeverity": "Alertas enviados",
+      "min": {
+        "info": "Todos os alertas",
+        "warning": "Avisos e críticos",
+        "critical": "Somente críticos"
+      },
+      "kind": {
+        "webhook": "Webhook",
+        "ntfy": "ntfy",
+        "discord": "Discord",
+        "telegram": "Telegram"
+      },
+      "url": {
+        "webhook": "URL",
+        "ntfy": "URL do tópico",
+        "discord": "URL do webhook"
+      },
+      "accessToken": "Token de acesso",
+      "accessTokenNote": "Só para um tópico protegido.",
+      "botToken": "Token do bot",
+      "chatId": "ID do chat",
+      "secretNote": "A URL e o token não podem ser lidos de novo depois de salvos.",
+      "create": "Adicionar",
+      "test": "Testar",
+      "testing": "Enviando…",
+      "testSent": "Mensagem de teste enviada.",
+      "testFailed": "A mensagem de teste não foi entregue. Confira a URL e o token do canal.",
+      "remove": "Remover",
+      "removeTitle": "Remover o canal {{name}}?",
+      "removeHint": "Os alertas deixam de ser enviados a este canal. Não dá para desfazer."
     },
     "data": {
       "title": "Dados",
@@ -622,7 +699,11 @@
     "invalid_redirect_uri": "Use endereços completos http:// ou https://, sem # nem espaços, no máximo 10 por lista; o aplicativo precisa de pelo menos uma URI de redirecionamento.",
     "invalid_backchannel_logout_uri": "Use um endereço completo http:// ou https:// para a URI de logout back-channel, sem # nem espaços.",
     "unknown_project": "Este projeto não existe mais.",
-    "public_app": "Um aplicativo público não tem segredo para substituir."
+    "public_app": "Um aplicativo público não tem segredo para substituir.",
+    "invalid_channel_name": "$t(errors.invalid_server_name)",
+    "invalid_channel_url": "Informe uma URL completa com http:// ou https://. No ntfy, termine com o tópico.",
+    "invalid_channel_token": "Informe o token como recebido, sem espaços.",
+    "invalid_chat_id": "Informe o ID numérico do chat, ou @nome para um canal público."
   },
   "addServer": {
     "title": "Adicionar servidor",
@@ -641,6 +722,7 @@
     "run": "No servidor, inicie o agente com o token dele:",
     "replace": "No servidor, substitua o contêiner do agente usando o novo token, na versão do hub:",
     "files": "-v /:/host dá ao agente acesso aos arquivos do servidor, para os projetos. Remova-o (junto com HINOKO_HOST_ROOT) se este servidor deve ser apenas monitorado.",
+    "httpsFirst": "Os agentes precisam do hub por HTTPS. Configure o HTTPS e abra o hinoko no endereço https://.",
     "waiting": "Aguardando a conexão do agente…",
     "connected": "{{name}} está conectado",
     "open": "Ver o servidor"

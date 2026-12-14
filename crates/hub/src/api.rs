@@ -16,10 +16,10 @@ use uuid::Uuid;
 
 use crate::{
     activity::{self, Entry},
-    agents,
+    agents, alerts,
     auth::{self, CurrentUser},
-    backups, containers, db, deployments, domains, gate, live, me, oidc, projects, proxy, security,
-    servers, settings,
+    backups, containers, db, deployments, domains, gate, live, me, notify, oidc, projects, proxy,
+    security, servers, settings,
     state::AppState,
     terminal, twofactor, users,
     vpn::{
@@ -48,6 +48,8 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/vpn/ca.crt", get(vpn_root))
         .route("/vpn/zones", get(get_zones).put(set_zones))
         .merge(activity::router())
+        .merge(alerts::router())
+        .merge(notify::router())
         .merge(me::router())
         .merge(security::router())
         .merge(projects::router())

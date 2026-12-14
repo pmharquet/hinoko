@@ -865,10 +865,13 @@ async fn save_schedule(
 ) -> sqlx::Result<BackupSchedule> {
     let row: ScheduleRow = sqlx::query_as(concat!(
         r"
-        INSERT INTO backup_schedules (project_id, frequency, at_minute, weekday, keep, due_at)
-        VALUES ($1, $2, $3, $4, $5, $6)
+        INSERT INTO backup_schedules (project_id, frequency, at_minute, weekday, keep, due_at, on_since)
+        VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $2 = 'off' THEN NULL ELSE now() END)
         ON CONFLICT (project_id) DO UPDATE
-        SET frequency = $2, at_minute = $3, weekday = $4, keep = $5, due_at = $6
+        SET frequency = $2, at_minute = $3, weekday = $4, keep = $5, due_at = $6,
+            -- Turned on now, or still on since then.
+            on_since = CASE WHEN $2 = 'off' THEN NULL
+                            ELSE COALESCE(backup_schedules.on_since, now()) END
         RETURNING ",
         schedule_columns!()
     ))
@@ -1301,11 +1304,43 @@ mod tests {
             .unwrap();
         progress(&state, Uuid::new_v4(), backup.id, BackupStep::Folder, 1, 2).await;
         progress(&state, server_id, backup.id, BackupStep::Folder, 2, 4).await;
-        match live.try_recv().unwrap() {
-            LiveEvent::BackupProgress { done, total, .. } => assert_eq!((done, total), (2, 4)),
+        match &live.try_recv().unwrap().event {
+            LiveEvent::BackupProgress { done, total, .. } => assert_eq!((*done, *total), (2, 4)),
             other => panic!("unexpected event: {other:?}"),
         }
         assert!(live.try_recv().is_err());
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn keeps_when_a_schedule_was_turned_on(db: PgPool) {
+        let (project_id, _, _) = project(&db).await;
+        let on_since = || async {
+            sqlx::query_scalar::<_, Option<DateTime<Utc>>>(
+                "SELECT on_since FROM backup_schedules WHERE project_id = $1",
+            )
+            .bind(project_id)
+            .fetch_one(&db)
+            .await
+            .unwrap()
+        };
+        let daily = plan(BackupFrequency::Daily, 180, 0);
+        save_schedule(&db, project_id, &daily, 7, None)
+            .await
+            .unwrap();
+        let first = on_since().await.expect("on since now");
+        let weekly = plan(BackupFrequency::Weekly, 180, 2);
+        save_schedule(&db, project_id, &weekly, 7, None)
+            .await
+            .unwrap();
+        assert_eq!(on_since().await, Some(first), "still on");
+        let off = plan(BackupFrequency::Off, 180, 0);
+        save_schedule(&db, project_id, &off, 7, None).await.unwrap();
+        assert_eq!(on_since().await, None);
+        save_schedule(&db, project_id, &daily, 7, None)
+            .await
+            .unwrap();
+        assert!(on_since().await.is_some_and(|t| t >= first));
     }
 
     #[test]

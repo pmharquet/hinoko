@@ -138,7 +138,11 @@
     "agentConnected": "代理 v{{version}} 已连接",
     "agentDisconnected": "代理 v{{version}} 已断开",
     "refresh": "每 5 秒刷新一次",
-    "serverCount_other": "{{count}} 台服务器"
+    "serverCount_other": "{{count}} 台服务器",
+    "backups": {
+      "last": "备份于 {{ago}}",
+      "never": "尚未备份"
+    }
   },
   "activity": {
     "title": "最近动态",
@@ -213,6 +217,8 @@
       "gate_enabled": "已启用登录保护",
       "gate_disabled": "已取消登录保护",
       "gate_open_paths_changed": "开放路径已更改",
+      "alert_opened": "告警已触发",
+      "alert_resolved": "告警已解除",
       "tunnel_zones_changed": "隧道区域已更改"
     },
     "detail": {
@@ -230,6 +236,30 @@
       "recoveryLeft_other": "剩余 {{count}} 个",
       "twoFactorRequired": "所有账户必须使用",
       "twoFactorOptional": "不再强制"
+    }
+  },
+  "alerts": {
+    "title": "未解决的告警",
+    "openCount_other": "{{count}} 条未解决的告警",
+    "kinds": {
+      "server_offline": "$t(activity.kinds.server_offline)",
+      "disk_full": "磁盘即将用满",
+      "domain_down": "$t(activity.kinds.domain_down)",
+      "cert_expiring": "$t(activity.kinds.domain_cert_expiring)",
+      "deployment_failed": "$t(activity.kinds.deployment_failed)",
+      "backup_stale": "备份逾期"
+    },
+    "severity": {
+      "critical": "严重",
+      "warning": "警告",
+      "info": "信息"
+    },
+    "detail": {
+      "lastSeen": "最后在线 {{ago}}",
+      "diskUsed": "已用 {{percent}}",
+      "expires": "{{date}} 到期",
+      "lastBackup": "上次备份 {{ago}}",
+      "neverBackedUp": "从未备份"
     }
   },
   "projects": {
@@ -345,6 +375,52 @@
       "removeHint": "{{username}} 将在所有设备上退出登录并失去访问权限。请输入你的密码以确认。",
       "yourPassword": "你的密码",
       "gone": "此账户已不存在。"
+    },
+    "alerts": {
+      "title": "告警",
+      "hint": "服务器超过以下任一阈值时，会触发告警。",
+      "offline": "触发告警的离线时长（分钟）",
+      "disk": "触发告警的磁盘使用率（%）",
+      "range": "请输入 {{min}} 到 {{max}} 之间的整数。"
+    },
+    "channels": {
+      "title": "通知渠道",
+      "hint": "告警触发和解除时，通知会发送到这些渠道。",
+      "empty": "还没有通知渠道。添加一个，即可在 hinoko 之外接收告警。",
+      "add": "添加渠道",
+      "addTitle": "添加通知渠道",
+      "name": "名称",
+      "type": "类型",
+      "minSeverity": "发送的告警",
+      "min": {
+        "info": "全部告警",
+        "warning": "警告和严重",
+        "critical": "仅严重"
+      },
+      "kind": {
+        "webhook": "Webhook",
+        "ntfy": "ntfy",
+        "discord": "Discord",
+        "telegram": "Telegram"
+      },
+      "url": {
+        "webhook": "URL",
+        "ntfy": "主题 URL",
+        "discord": "Webhook URL"
+      },
+      "accessToken": "访问令牌",
+      "accessTokenNote": "仅用于受保护的主题。",
+      "botToken": "机器人令牌",
+      "chatId": "聊天 ID",
+      "secretNote": "URL 和令牌保存后无法再次查看。",
+      "create": "添加",
+      "test": "测试",
+      "testing": "正在发送…",
+      "testSent": "测试消息已发送。",
+      "testFailed": "测试消息未送达。请检查渠道的 URL 和令牌。",
+      "remove": "移除",
+      "removeTitle": "移除渠道 {{name}}？",
+      "removeHint": "告警将不再发送到此渠道。此操作无法撤销。"
     },
     "data": {
       "title": "数据",
@@ -612,7 +688,11 @@
     "invalid_redirect_uri": "请使用完整的 http:// 或 https:// 地址，不含 # 或空格，每个列表最多 10 个；应用至少需要一个重定向 URI。",
     "invalid_backchannel_logout_uri": "后端通道退出 URI 请使用完整的 http:// 或 https:// 地址，不含 # 或空格。",
     "unknown_project": "该项目已不存在。",
-    "public_app": "公开应用没有可更换的密钥。"
+    "public_app": "公开应用没有可更换的密钥。",
+    "invalid_channel_name": "$t(errors.invalid_server_name)",
+    "invalid_channel_url": "请输入以 http:// 或 https:// 开头的完整 URL。ntfy 需以主题结尾。",
+    "invalid_channel_token": "请按原样输入令牌，不含空格。",
+    "invalid_chat_id": "请输入聊天的数字 ID，公开频道则输入 @名称。"
   },
   "addServer": {
     "title": "添加服务器",
@@ -631,6 +711,7 @@
     "run": "在服务器上，用令牌启动代理：",
     "replace": "在服务器上，用新令牌替换代理的容器，版本与 hub 一致：",
     "files": "-v /:/host 让代理访问服务器的文件，用于项目。如果此服务器只需监控，请将它与 HINOKO_HOST_ROOT 一起去掉。",
+    "httpsFirst": "代理需要通过 HTTPS 连接 hub。请先配置 HTTPS，再用 https:// 地址打开 hinoko。",
     "waiting": "正在等待代理连接…",
     "connected": "{{name}} 已连接",
     "open": "查看服务器"

@@ -2,6 +2,7 @@
 
 mod activity;
 mod agents;
+mod alerts;
 mod api;
 mod auth;
 mod backups;
@@ -17,7 +18,9 @@ mod gate;
 mod headers;
 mod live;
 mod me;
+mod notify;
 mod oidc;
+mod outbound;
 mod projects;
 mod proxy;
 mod secrets;
@@ -153,6 +156,9 @@ async fn main() -> anyhow::Result<()> {
         );
     }
     tokio::spawn(prune_expired(state.clone()));
+    if let Some(vpn) = &state.vpn {
+        tokio::spawn(vpn::publish_tunnel_changes(vpn.clone(), state.clone()));
+    }
     tokio::spawn(backups::run_scheduler(state.clone()));
     tokio::spawn(cdn::maintain());
     tokio::spawn(domains::run_checks(state.clone()));
@@ -160,6 +166,8 @@ async fn main() -> anyhow::Result<()> {
     if vpn_only.is_some() {
         tokio::spawn(proxy::refresh_tunnel(state.clone()));
     }
+    tokio::spawn(alerts::run(state.clone()));
+    tokio::spawn(notify::run_sender(state.clone()));
 
     let app = app(state, &web_dir);
 
@@ -274,6 +282,11 @@ async fn prune_expired(state: AppState) {
             Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old activity"),
             Ok(_) => {}
             Err(err) => tracing::warn!(%err, "activity pruning failed"),
+        }
+        match alerts::prune(&state.db, chrono::Utc::now() - activity::RETENTION).await {
+            Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old alerts"),
+            Ok(_) => {}
+            Err(err) => tracing::warn!(%err, "alert pruning failed"),
         }
         match auth::prune_sessions(&state, chrono::Utc::now()).await {
             Ok(n) if n > 0 => tracing::info!(rows = n, "pruned expired sessions"),

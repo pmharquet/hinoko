@@ -1,7 +1,7 @@
 import { Cpu, HardDrive, Layers, Network } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { useMetrics } from '../api/hub'
+import { useLiveMetrics, useMetrics } from '../api/hub'
 import type { MetricPoint, ServerSummary } from '../api/types'
 import { BarHistory } from '../components/BarHistory'
 import { Panel } from '../components/Panel'
@@ -27,6 +27,7 @@ export function MetricCards({ server }: { server: ServerSummary }) {
   const { t } = useTranslation()
   const format = useFormat()
   const { data: points = [] } = useMetrics(server, '1h', HISTORY_BUCKETS)
+  useLiveMetrics(server.id)
   const s = server.latest
   const slots = toSlots(points, '1h', HISTORY_BUCKETS)
   const series = (f: (p: MetricPoint) => number) => slots.map((s) => (s.point ? f(s.point) : null))

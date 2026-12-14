@@ -48,6 +48,10 @@ pub enum Column {
     OidcSigningKey,
     /// `user_totp.secret`: an account's TOTP secret.
     TotpSecret,
+    /// `notification_channels.url`: where a channel sends, with its secret.
+    ChannelUrl,
+    /// `notification_channels.token`: a Telegram bot's or ntfy access token.
+    ChannelToken,
     /// `secret_key_check.sealed`.
     Check,
 }
@@ -60,6 +64,8 @@ impl Column {
             Self::TunnelCertificateKey => "tunnel_certificates.key",
             Self::OidcSigningKey => "oidc_keys.private_der",
             Self::TotpSecret => "user_totp.secret",
+            Self::ChannelUrl => "notification_channels.url",
+            Self::ChannelToken => "notification_channels.token",
             Self::Check => "secret_key_check.sealed",
         }
     }
@@ -441,7 +447,7 @@ const BINARY_COLUMNS: [(Column, &str, &str); 3] = [
 ];
 
 /// The same for the text columns.
-const TEXT_COLUMNS: [(Column, &str, &str); 2] = [
+const TEXT_COLUMNS: [(Column, &str, &str); 4] = [
     (
         Column::VpnHubKey,
         "SELECT private_key FROM vpn_hub FOR UPDATE",
@@ -451,6 +457,16 @@ const TEXT_COLUMNS: [(Column, &str, &str); 2] = [
         Column::TunnelCertificateKey,
         "SELECT key FROM tunnel_certificates FOR UPDATE",
         "UPDATE tunnel_certificates SET key = $1 WHERE key = $2",
+    ),
+    (
+        Column::ChannelUrl,
+        "SELECT url FROM notification_channels WHERE url IS NOT NULL FOR UPDATE",
+        "UPDATE notification_channels SET url = $1 WHERE url = $2",
+    ),
+    (
+        Column::ChannelToken,
+        "SELECT token FROM notification_channels WHERE token IS NOT NULL FOR UPDATE",
+        "UPDATE notification_channels SET token = $1 WHERE token = $2",
     ),
 ];
 
@@ -704,11 +720,22 @@ pub(crate) mod tests {
             .await
             .unwrap();
 
+        let channel_url = "https://ntfy.example.com/s3cr3t-topic";
+        sqlx::query(
+            "INSERT INTO notification_channels (id, name, kind, min_severity, url, token)
+             VALUES ($1, 'ops', 'ntfy', 'info', $2, 'tk_s3cr3t')",
+        )
+        .bind(uuid::Uuid::new_v4())
+        .bind(channel_url)
+        .execute(&db)
+        .await
+        .unwrap();
+
         prepare(&db, &source(&test_key_text())).await.unwrap();
 
         // Nothing left in clear.
         let after = stored(&db).await;
-        assert_eq!(after.len(), 5);
+        assert_eq!(after.len(), 7);
         for value in &after {
             assert!(value.starts_with(PREFIX.as_bytes()));
             for clear in [
@@ -718,6 +745,7 @@ pub(crate) mod tests {
                 "BEGIN PRIVATE KEY".as_bytes(),
                 &signing_key,
                 &totp_secret,
+                b"s3cr3t",
             ] {
                 assert!(!contains(value, clear));
             }
@@ -746,6 +774,16 @@ pub(crate) mod tests {
         assert_eq!(
             twofactor::check_code(&db, user, &code).await.unwrap(),
             twofactor::Checked::Totp
+        );
+        let (url, token): (String, String) =
+            sqlx::query_as("SELECT url, token FROM notification_channels")
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        assert_eq!(open_text(Column::ChannelUrl, &url).unwrap(), channel_url);
+        assert_eq!(
+            open_text(Column::ChannelToken, &token).unwrap(),
+            "tk_s3cr3t"
         );
     }
 

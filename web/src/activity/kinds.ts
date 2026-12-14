@@ -1,6 +1,6 @@
-import { AppWindow, ArchiveRestore, CheckCircle2, CircleAlert, Database, FolderMinus, FolderPlus, GitBranch, Globe, KeyRound, ListPlus, Lock, LockOpen, LogIn, LogOut, Network, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCw, Route, ScrollText, ServerCog, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
+import { AppWindow, ArchiveRestore, BellRing, CheckCircle2, CircleAlert, Database, FolderMinus, FolderPlus, GitBranch, Globe, KeyRound, ListPlus, Lock, LockOpen, LogIn, LogOut, Network, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCw, Route, ScrollText, ServerCog, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
 import type { TFunction } from 'i18next'
-import type { ActivityEntry, ActivityKind, BackupError, ProxyError } from '../api/types'
+import type { ActivityEntry, ActivityKind, AlertKind, BackupError, ProxyError } from '../api/types'
 import i18n from '../i18n'
 import { formatBytes } from '../lib/format'
 import type { Tone } from '../lib/tones'
@@ -35,6 +35,12 @@ const proxyError = (entry: ActivityEntry, t: TFunction) => {
 
 /** The paths a project's sign-in gate leaves open. */
 const openPaths = (entry: ActivityEntry, t: TFunction) => (entry.details.paths ? t('activity.detail.openPaths', { paths: entry.details.paths }) : undefined)
+
+/** What an alert was about: its title, and its domain. */
+const alertDetail = (entry: ActivityEntry, t: TFunction) => {
+  const { alert, domain } = entry.details
+  return alert ? [t(`alerts.kinds.${alert as AlertKind}`), domain].filter(Boolean).join(' · ') : undefined
+}
 
 const change = (entry: ActivityEntry) => {
   const { from, to } = entry.details
@@ -145,6 +151,8 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
   gate_enabled: { icon: Lock, tone: 'ok', detail: openPaths },
   gate_disabled: { icon: LockOpen, tone: 'veille' },
   gate_open_paths_changed: { icon: Lock, tone: 'veille', detail: (e, t) => openPaths(e, t) ?? t('activity.detail.noOpenPath') },
+  alert_opened: { icon: BellRing, tone: 'attention', detail: alertDetail },
+  alert_resolved: { icon: CheckCircle2, tone: 'ok', detail: alertDetail },
   tunnel_zones_changed: { icon: ShieldCheck, tone: 'attention', detail: (e, t) => e.details.zones ?? t('activity.detail.noZone') },
 }
 

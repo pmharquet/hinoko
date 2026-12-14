@@ -142,7 +142,11 @@
     "agentDisconnected": "Agent v{{version}} déconnecté",
     "refresh": "Actualisation toutes les 5\u00a0secondes",
     "serverCount_one": "{{count}} serveur",
-    "serverCount_other": "{{count}} serveurs"
+    "serverCount_other": "{{count}} serveurs",
+    "backups": {
+      "last": "Sauvegardé {{ago}}",
+      "never": "Jamais sauvegardé"
+    }
   },
   "activity": {
     "title": "Activité récente",
@@ -218,6 +222,8 @@
       "gate_enabled": "Protection par connexion activée",
       "gate_disabled": "Protection par connexion retirée",
       "gate_open_paths_changed": "Chemins ouverts modifiés",
+      "alert_opened": "Alerte ouverte",
+      "alert_resolved": "Alerte résolue",
       "tunnel_zones_changed": "Zones du tunnel modifiées"
     },
     "detail": {
@@ -237,6 +243,31 @@
       "recoveryLeft_other": "{{count}} codes restants",
       "twoFactorRequired": "Obligatoire pour tous les comptes",
       "twoFactorOptional": "Plus obligatoire"
+    }
+  },
+  "alerts": {
+    "title": "Alertes ouvertes",
+    "openCount_one": "{{count}} alerte ouverte",
+    "openCount_other": "{{count}} alertes ouvertes",
+    "kinds": {
+      "server_offline": "$t(activity.kinds.server_offline)",
+      "disk_full": "Disque presque plein",
+      "domain_down": "$t(activity.kinds.domain_down)",
+      "cert_expiring": "$t(activity.kinds.domain_cert_expiring)",
+      "deployment_failed": "$t(activity.kinds.deployment_failed)",
+      "backup_stale": "Sauvegarde en retard"
+    },
+    "severity": {
+      "critical": "Critique",
+      "warning": "Avertissement",
+      "info": "Info"
+    },
+    "detail": {
+      "lastSeen": "dernier contact {{ago}}",
+      "diskUsed": "{{percent}} utilisés",
+      "expires": "expire le {{date}}",
+      "lastBackup": "dernière sauvegarde {{ago}}",
+      "neverBackedUp": "jamais sauvegardé"
     }
   },
   "projects": {
@@ -353,6 +384,52 @@
       "removeHint": "{{username}} sera déconnecté partout et perdra l’accès. Saisis ton mot de passe pour confirmer.",
       "yourPassword": "Ton mot de passe",
       "gone": "Ce compte n’existe plus."
+    },
+    "alerts": {
+      "title": "Alertes",
+      "hint": "Une alerte s’ouvre quand un serveur dépasse l’un de ces seuils.",
+      "offline": "Minutes hors ligne avant une alerte",
+      "disk": "Pourcentage d’occupation du disque avant une alerte",
+      "range": "Saisis un nombre entier de {{min}} à {{max}}."
+    },
+    "channels": {
+      "title": "Canaux de notification",
+      "hint": "Où les alertes sont envoyées quand elles s’ouvrent et quand elles se résolvent.",
+      "empty": "Aucun canal pour l’instant. Ajoutes-en un pour recevoir les alertes hors de hinoko.",
+      "add": "Ajouter un canal",
+      "addTitle": "Ajouter un canal de notification",
+      "name": "Nom",
+      "type": "Type",
+      "minSeverity": "Alertes envoyées",
+      "min": {
+        "info": "Toutes les alertes",
+        "warning": "Avertissements et critiques",
+        "critical": "Critiques uniquement"
+      },
+      "kind": {
+        "webhook": "Webhook",
+        "ntfy": "ntfy",
+        "discord": "Discord",
+        "telegram": "Telegram"
+      },
+      "url": {
+        "webhook": "URL",
+        "ntfy": "URL du sujet",
+        "discord": "URL du webhook"
+      },
+      "accessToken": "Jeton d’accès",
+      "accessTokenNote": "Seulement pour un sujet protégé.",
+      "botToken": "Jeton du bot",
+      "chatId": "ID de la discussion",
+      "secretNote": "L’URL et le jeton ne peuvent plus être relus une fois enregistrés.",
+      "create": "Ajouter",
+      "test": "Tester",
+      "testing": "Envoi…",
+      "testSent": "Message de test envoyé.",
+      "testFailed": "Le message de test n’a pas été remis. Vérifie l’URL et le jeton du canal.",
+      "remove": "Retirer",
+      "removeTitle": "Retirer le canal {{name}}\u00a0?",
+      "removeHint": "Les alertes ne sont plus envoyées à ce canal. C’est définitif."
     },
     "data": {
       "title": "Données",
@@ -622,7 +699,11 @@
     "invalid_redirect_uri": "Utilise des adresses complètes en http:// ou https://, sans # ni espace, 10 au plus par liste ; l’application a besoin d’au moins une URI de redirection.",
     "invalid_backchannel_logout_uri": "Utilise une adresse complète en http:// ou https:// pour l’URI de déconnexion back-channel, sans # ni espace.",
     "unknown_project": "Ce projet n’existe plus.",
-    "public_app": "Une application publique n’a pas de secret à remplacer."
+    "public_app": "Une application publique n’a pas de secret à remplacer.",
+    "invalid_channel_name": "$t(errors.invalid_server_name)",
+    "invalid_channel_url": "Saisis une URL complète en http:// ou https://. Pour ntfy, termine-la par le sujet.",
+    "invalid_channel_token": "Saisis le jeton tel quel, sans espaces.",
+    "invalid_chat_id": "Saisis l’ID numérique de la discussion, ou @nom pour une chaîne publique."
   },
   "addServer": {
     "title": "Ajouter un serveur",
@@ -641,6 +722,7 @@
     "run": "Sur le serveur, démarre l’agent avec son jeton :",
     "replace": "Sur le serveur, remplace le conteneur de l’agent avec le nouveau jeton, à la version du hub :",
     "files": "-v /:/host donne à l’agent les fichiers du serveur, pour les projets. Retire-le (avec HINOKO_HOST_ROOT) si ce serveur doit seulement être surveillé.",
+    "httpsFirst": "Les agents ont besoin du hub en HTTPS. Configure HTTPS, puis ouvre hinoko à son adresse https://.",
     "waiting": "En attente de la connexion de l’agent…",
     "connected": "{{name}} est connecté",
     "open": "Voir le serveur"

@@ -3,7 +3,7 @@ import { Panel } from './Panel'
 
 /** Form building blocks shared by the profile and settings pages. */
 
-export function Section({ title, hint, danger, children }: { title: string; hint?: string; danger?: boolean; children: ReactNode }) {
+export function Section({ title, hint, danger, children }: { title: string; hint?: ReactNode; danger?: boolean; children: ReactNode }) {
   return (
     <Panel className={`flex max-w-[720px] flex-col gap-4 px-5 py-5 ${danger ? 'border-panne/40' : ''}`}>
       <div>

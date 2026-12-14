@@ -2,8 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { request } from './auth'
 import type { TunnelZones, TunnelZonesUpdate, VpnStatus } from './types'
 
-/** VPN mode of the hub; undefined while loading or when the hub is unreachable. */
-export function useVpnStatus() {
+/** The query of the hub's VPN mode. */
+export function useVpnQuery() {
   return useQuery({
     queryKey: ['vpn'],
     queryFn: async (): Promise<VpnStatus> => {
@@ -13,7 +13,12 @@ export function useVpnStatus() {
     },
     retry: false,
     staleTime: 60_000,
-  }).data
+  })
+}
+
+/** VPN mode of the hub; undefined while loading or when the hub is unreachable. */
+export function useVpnStatus() {
+  return useVpnQuery().data
 }
 
 export const tunnelZonesKey = ['vpn', 'zones'] as const
