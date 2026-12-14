@@ -34,23 +34,35 @@ function landPath(topology: Topology): string {
     return arc.map(([dx, dy]) => {
       qx += dx
       qy += dy
-      return [projectX(qx * sx + tx), projectY(qy * sy + ty)]
+      return [qx * sx + tx, qy * sy + ty]
     })
   })
+  const draw = (points: number[][]) => {
+    let path = ''
+    let last = ''
+    for (const [longitude, latitude] of points) {
+      const point = `${projectX(longitude).toFixed(1)},${projectY(latitude).toFixed(1)}`
+      if (point !== last) path += `${path ? 'L' : 'M'}${point}`
+      last = point
+    }
+    return `${path}Z`
+  }
   // A ring lists its arcs; `~i` is arc `i` backwards. Arcs share their ends.
   const ring = (indexes: number[]) => {
     const points = indexes.flatMap((index, n) => {
       const arc = index >= 0 ? arcs[index] : [...arcs[~index]].reverse()
       return n === 0 ? arc : arc.slice(1)
     })
-    let path = ''
-    let last = ''
-    for (const [x, y] of points) {
-      const point = `${x.toFixed(1)},${y.toFixed(1)}`
-      if (point !== last) path += `${path ? 'L' : 'M'}${point}`
-      last = point
-    }
-    return `${path}Z`
+    // A ring cut at the antimeridian jumps from one edge of the map to the
+    // other: drawn as is, the jump crosses the whole map. Each part between
+    // two jumps is drawn apart instead, the last one joined to the first.
+    const parts: number[][][] = [[]]
+    points.forEach((point, i) => {
+      if (i > 0 && Math.abs(point[0] - points[i - 1][0]) > 180) parts.push([])
+      parts[parts.length - 1].push(point)
+    })
+    if (parts.length > 1) parts[0] = [...parts.pop()!, ...parts[0]]
+    return parts.map(draw).join('')
   }
   return topology.objects.land.geometries
     .flatMap((g) => (g.type === 'Polygon' ? [g.arcs as number[][]] : g.type === 'MultiPolygon' ? (g.arcs as number[][][]) : []))
