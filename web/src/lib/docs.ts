@@ -1,0 +1,38 @@
+/** Where the docs live: `docs/` of the repository. */
+const REPOSITORY = 'https://github.com/pmharquet/hinoko'
+
+/** A page of the docs, `docs/<page>.md`. */
+export type DocsPage = 'configuration' | 'development' | 'oidc' | 'production' | 'vpn'
+
+/** The parts of the docs the UI links to: a page, and the heading of a section of it. */
+export const DOCS = {
+  /** What the hub checks behind a CDN, and the firewall rule the origin check needs. */
+  behindCdn: { page: 'production', heading: 'Behind a CDN' },
+  production: { page: 'production' },
+  vpn: { page: 'vpn' },
+} as const satisfies Record<string, { page: DocsPage; heading?: string }>
+
+export type DocsSection = keyof typeof DOCS
+
+/** The anchor GitHub gives a heading: lowercase, punctuation dropped, spaces to dashes. */
+export function anchor(heading: string): string {
+  return heading
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s_-]/gu, '')
+    .replace(/\s/g, '-')
+}
+
+/**
+ * The git ref of the docs of a hub version: its release tag (`v0.3.0`), or
+ * `main`, the latest release, for a version that isn't one or isn't known yet.
+ */
+export function docsRef(version: string | undefined): string {
+  return version && /^\d+\.\d+\.\d+$/.test(version) ? `v${version}` : 'main'
+}
+
+/** A link to a part of the docs, as they are at the hub's version. */
+export function docsUrl(section: DocsSection, version: string | undefined): string {
+  const docs: { page: DocsPage; heading?: string } = DOCS[section]
+  return `${REPOSITORY}/blob/${docsRef(version)}/docs/${docs.page}.md${docs.heading ? `#${anchor(docs.heading)}` : ''}`
+}
