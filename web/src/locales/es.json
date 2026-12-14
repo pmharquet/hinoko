@@ -651,6 +651,7 @@
     "check": "Comprobar",
     "branchLabel": "Rama seguida",
     "loadingRefs": "Leyendo el repositorio remoto…",
+    "localRefs": "No se puede leer el repositorio remoto. Estas son las ramas y los tags que ya están en el servidor.",
     "detachedHint": "La carpeta no está en ninguna rama (hay una release instalada): elige una rama para seguirla.",
     "behind_one": "{{count}} commit de retraso",
     "behind_other": "{{count}} commits de retraso",

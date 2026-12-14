@@ -641,6 +641,7 @@
     "check": "检查",
     "branchLabel": "跟踪的分支",
     "loadingRefs": "正在读取远程仓库…",
+    "localRefs": "无法读取远程仓库。这里列出的是服务器上已有的分支和标签。",
     "detachedHint": "该文件夹不在任何分支上（已安装某个发布版本）：选择一个分支来跟踪它。",
     "behind_other": "落后 {{count}} 个提交",
     "newRelease": "新发布版本：{{tag}}",

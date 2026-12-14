@@ -69,6 +69,12 @@ export function VersionPanel({ project, server }: { project: ProjectSummary; ser
             {errorText(refs.error)}
           </p>
         )}
+        {usable && refs.data?.remote_error && (
+          // git's own words on hover, as for a failed check.
+          <p role="status" className="text-[11.5px] text-surveiller" title={refs.data.remote_error.detail}>
+            {t('version.localRefs')}
+          </p>
+        )}
         {usable && mode === 'branch' && <BranchMode project={project} branches={refs.data?.branches} onPick={setTarget} />}
         {usable && mode === 'release' && <ReleaseMode project={project} tags={refs.data?.tags} onPick={setTarget} />}
         {setTrack.isError && (

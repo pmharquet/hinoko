@@ -651,6 +651,7 @@
     "check": "Prüfen",
     "branchLabel": "Verfolgter Branch",
     "loadingRefs": "Remote-Repository wird gelesen…",
+    "localRefs": "Das Remote-Repository lässt sich nicht lesen. Hier stehen die Branches und Tags, die schon auf dem Server liegen.",
     "detachedHint": "Der Ordner ist auf keinem Branch (ein Release ist installiert): Wähle einen Branch, um ihn zu verfolgen.",
     "behind_one": "{{count}} Commit zurück",
     "behind_other": "{{count}} Commits zurück",

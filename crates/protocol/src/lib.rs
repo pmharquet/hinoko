@@ -342,6 +342,10 @@ pub struct RemoteRefs {
     pub branches: Vec<String>,
     /// Newest version first.
     pub tags: Vec<String>,
+    /// Why the remote could not be read: the branches and tags are then the
+    /// ones the repository knows (its local and remote-tracking branches).
+    #[serde(default)]
+    pub remote_error: Option<FetchError>,
 }
 
 /// What the hub can ask an agent. Paths are absolute paths on the server.

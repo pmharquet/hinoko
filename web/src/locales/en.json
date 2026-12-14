@@ -651,6 +651,7 @@
     "check": "Check",
     "branchLabel": "Tracked branch",
     "loadingRefs": "Reading the remote repository…",
+    "localRefs": "The remote repository can’t be read. These are the branches and tags already on the server.",
     "detachedHint": "The folder is on no branch (a release is installed): pick a branch to track it.",
     "behind_one": "{{count}} commit behind",
     "behind_other": "{{count}} commits behind",

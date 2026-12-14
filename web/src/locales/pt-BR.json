@@ -651,6 +651,7 @@
     "check": "Verificar",
     "branchLabel": "Branch acompanhada",
     "loadingRefs": "Lendo o repositório remoto…",
+    "localRefs": "Não foi possível ler o repositório remoto. Estas são as branches e tags que já estão no servidor.",
     "detachedHint": "A pasta não está em nenhuma branch (há uma release instalada): escolha uma branch para acompanhá-la.",
     "behind_one": "{{count}} commit atrasado",
     "behind_other": "{{count}} commits atrasados",

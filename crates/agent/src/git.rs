@@ -9,6 +9,7 @@
 //! does not run as root runs git as itself.
 
 use std::{
+    collections::BTreeSet,
     path::{Path, PathBuf},
     process::Stdio,
     time::Duration,
@@ -365,29 +366,64 @@ pub fn fetch_error(failure: &Failure) -> FetchError {
     }
 }
 
-/// The branches and tags of `origin`, read from the remote itself.
+/// The branches and tags of `origin`, read from the remote itself. When it
+/// cannot be read, those the repository knows, with the remote's error.
 pub async fn remote_refs(fs: &HostFs, dir: &Path) -> Result<RemoteRefs, Failure> {
     require_repo(dir)?;
-    let mut cmd = in_repo(fs, dir).command(Some(dir));
+    let git = in_repo(fs, dir);
+    let mut cmd = git.command(Some(dir));
     cmd.args(["ls-remote", "--heads", "--tags", "--refs", "origin"]);
-    Ok(parse_remote_refs(&run(cmd, NETWORK_TIMEOUT).await?))
+    let failure = match run(cmd, NETWORK_TIMEOUT).await {
+        Ok(out) => {
+            return Ok(collect_refs(
+                out.lines()
+                    .filter_map(|l| l.split_once('\t').map(|(_, name)| name)),
+            ));
+        }
+        Err(failure) => failure,
+    };
+    let mut local = git.command(Some(dir));
+    local.args([
+        "for-each-ref",
+        "--format=%(refname)",
+        "refs/heads/",
+        "refs/remotes/origin/",
+        "refs/tags/",
+    ]);
+    // A repository git cannot read either: the remote's error tells more.
+    let Ok(out) = run(local, COMMAND_TIMEOUT).await else {
+        return Err(failure);
+    };
+    Ok(RemoteRefs {
+        remote_error: Some(fetch_error(&failure)),
+        ..collect_refs(out.lines())
+    })
 }
 
-fn parse_remote_refs(out: &str) -> RemoteRefs {
-    let mut found = RemoteRefs::default();
-    for line in out.lines() {
-        let Some((_, name)) = line.split_once('\t') else {
-            continue;
-        };
-        if let Some(branch) = name.strip_prefix("refs/heads/") {
-            found.branches.push(branch.to_owned());
+/// The branches and tags among full ref names: the remote's own
+/// (`refs/heads/`), or the repository's local and remote-tracking branches.
+fn collect_refs<'a>(names: impl Iterator<Item = &'a str>) -> RemoteRefs {
+    let mut branches = BTreeSet::new();
+    let mut tags = Vec::new();
+    for name in names.map(str::trim) {
+        if let Some(branch) = name
+            .strip_prefix("refs/heads/")
+            .or_else(|| name.strip_prefix("refs/remotes/origin/"))
+        {
+            // `origin/HEAD` points at the remote's default branch.
+            if branch != "HEAD" {
+                branches.insert(branch.to_owned());
+            }
         } else if let Some(tag) = name.strip_prefix("refs/tags/") {
-            found.tags.push(tag.to_owned());
+            tags.push(tag.to_owned());
         }
     }
-    found.branches.sort();
-    found.tags.sort_by(|a, b| refs::compare_versions(b, a));
-    found
+    tags.sort_by(|a, b| refs::compare_versions(b, a));
+    RemoteRefs {
+        branches: branches.into_iter().collect(),
+        tags,
+        remote_error: None,
+    }
 }
 
 /// Switches to a branch of `origin` or to a tag, after fetching it. Refused
@@ -613,6 +649,7 @@ mod tests {
         let refs = remote_refs(&fs, &work).await.unwrap();
         assert_eq!(refs.branches, ["dev", "main"]);
         assert_eq!(refs.tags, ["v0.11.0-rc.1", "v0.10.0", "v0.9.0"]);
+        assert_eq!(refs.remote_error, None);
 
         // A release, then back to a branch, moved forward to its remote.
         checkout(
@@ -666,6 +703,18 @@ mod tests {
         .await;
         assert_eq!(dirty.unwrap_err().code, AgentError::Dirty);
 
+        // A remote that cannot be read: what the repository knows, with why.
+        sh(&work, &["branch", "local-only"]);
+        let gone = root.join("gone");
+        sh(
+            &work,
+            &["remote", "set-url", "origin", gone.to_str().unwrap()],
+        );
+        let refs = remote_refs(&fs, &work).await.unwrap();
+        assert_eq!(refs.branches, ["dev", "local-only", "main"]);
+        assert_eq!(refs.tags, ["v0.11.0-rc.1", "v0.10.0", "v0.9.0"]);
+        assert!(refs.remote_error.is_some());
+
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -703,12 +752,20 @@ mod tests {
     }
 
     #[test]
-    fn parses_remote_refs() {
-        let out =
-            "a\trefs/heads/main\nb\trefs/tags/v0.9.0\nc\trefs/heads/dev\nd\trefs/tags/v0.10.0\n";
-        let refs = parse_remote_refs(out);
+    fn collects_branches_and_tags() {
+        let names = [
+            "refs/heads/main",
+            "refs/tags/v0.9.0",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+            "refs/remotes/origin/dev",
+            "refs/remotes/upstream/other",
+            "refs/tags/v0.10.0",
+        ];
+        let refs = collect_refs(names.into_iter());
         assert_eq!(refs.branches, ["dev", "main"]);
         assert_eq!(refs.tags, ["v0.10.0", "v0.9.0"]);
+        assert_eq!(refs.remote_error, None);
     }
 
     fn ubuntu() -> User {
