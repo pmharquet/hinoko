@@ -56,12 +56,6 @@ export function useUsername(): string {
   return data?.kind === 'user' ? data.username : ''
 }
 
-/** Whether the signed-in account is an administrator; a member reaches only its profile. */
-export function useIsAdmin(): boolean {
-  const { data } = useAuth()
-  return data?.kind === 'user' && data.role === 'admin'
-}
-
 /** What a sign-in answers: the user, or a challenge when the password was right but a second factor is still to give. */
 export type SignInResult = UserInfo | SignInChallenge
 
