@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { type Query, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useSyncExternalStore } from 'react'
 import { type LiveStatus, WatchedServers } from '../lib/live'
 import { activityRecorded } from './activity'
@@ -19,6 +19,7 @@ async function getJson<T>(path: string): Promise<T> {
 
 export const serversKey = ['servers'] as const
 
+/** Every server; kept up to date by the live event stream (`useLiveUpdates`). */
 export function useServers() {
   const queryClient = useQueryClient()
   return useQuery({
@@ -32,7 +33,6 @@ export function useServers() {
         throw err
       }
     },
-    refetchInterval: 30_000,
   })
 }
 
@@ -74,7 +74,14 @@ export function useLiveStatus() {
   )
 }
 
-/** Keeps the servers cache in sync with the hub's live event stream. */
+/** The caches live events keep up to date, by the first part of their key. */
+const LIVE_ROOTS = new Set<unknown>(['servers', 'domains', 'containers', 'deployments', 'activity', 'backups', 'proxy'])
+
+/** Whether live events keep the query's data up to date: of a project, only its deployments, not its commits or refs. */
+const isLive = ({ queryKey: [root, , part] }: Query) =>
+  root === 'projects' ? part === undefined || part === 'deployments' : LIVE_ROOTS.has(root)
+
+/** Keeps the caches in sync with the hub's live event stream, which replaces polling them. */
 export function useLiveUpdates(enabled: boolean) {
   const queryClient = useQueryClient()
 
@@ -112,8 +119,8 @@ export function useLiveUpdates(enabled: boolean) {
         delay = 1_000
         setLiveStatus({ open: true })
         sendWatched()
-        // Back after a gap: the container changes told meanwhile were missed.
-        if (opened) void queryClient.invalidateQueries({ queryKey: ['containers'] })
+        // Back after a gap: what changed meanwhile was missed.
+        if (opened) void queryClient.invalidateQueries({ predicate: isLive })
         opened = true
       }
       socket.onmessage = (message) => {
@@ -171,6 +178,9 @@ export function useLiveUpdates(enabled: boolean) {
       socket.onclose = () => {
         if (stopped) return
         if (liveStatus.open) setLiveStatus({ open: false, droppedAt: new Date().toISOString() })
+        // The hub ends the stream of a session that is gone: asking the servers again tells (401), and leads to the
+        // login form.
+        void queryClient.refetchQueries({ queryKey: serversKey, exact: true })
         retry = window.setTimeout(connect, delay)
         delay = Math.min(delay * 2, 30_000)
       }
