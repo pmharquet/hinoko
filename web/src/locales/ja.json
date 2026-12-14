@@ -118,12 +118,15 @@
     "setupTitle": "管理者アカウントを作成",
     "signInTitle": "ログイン",
     "setupHint": "初回起動です。ログイン情報を設定してください。",
+    "setupToken": "セットアップトークン",
+    "setupTokenHint": "ハブの起動時にログに出力されます：<code>docker compose logs hub</code>",
     "username": "ユーザー名",
     "password": "パスワード",
     "confirm": "パスワード（確認）",
     "minLength_other": "{{count}} 文字以上で入力してください。",
     "mismatch": "パスワードが一致しません。",
     "setupFailed": "アカウントを作成できませんでした（{{message}}）。",
+    "wrongSetupToken": "セットアップトークンが違います。ハブの最新のログからコピーしてください。再起動のたびに新しいトークンになります。",
     "signInFailed": "ユーザー名またはパスワードが違います（{{message}}）。",
     "tooManyAttempts": "ログインの失敗が多すぎます。数分後にもう一度お試しください。",
     "create": "アカウントを作成",
@@ -833,7 +836,7 @@
       },
       "cookie": {
         "title": "セキュアなセッション Cookie",
-        "body": "セッション Cookie は HTTPS でのみ送信されます（HINOKO_SECURE_COOKIE）。ハブを HTTPS で公開したらすぐにオンにしてください。"
+        "body": "セッション Cookie は HTTPS でのみ送信されます。HINOKO_PUBLIC_URL が https ならオンになります。"
       },
       "proxy": {
         "title": "信頼するリバースプロキシ",
