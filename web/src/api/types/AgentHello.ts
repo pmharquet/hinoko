@@ -107,4 +107,11 @@ traffic: boolean,
  * (`AgentRequest::ScanVulnerabilities`) and tells how the scanner is
  * (`AgentMessage::Scanner`): a hub asks only an agent that says so.
  */
-vulnerabilities: boolean, };
+vulnerabilities: boolean, 
+/**
+ * The agent finds which program holds each socket only every few
+ * minutes, and at once when told the network is shown
+ * (`HubMessage::NetworkShown`): a hub sends that only to an agent that
+ * says so. An older one finds them every 30 seconds.
+ */
+network_on_demand: boolean, };

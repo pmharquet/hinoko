@@ -72,6 +72,9 @@ pub struct AppState {
     pub downloads: Arc<crate::downloads::Downloads>,
     /// What each connected agent says of its vulnerability scanner.
     pub scanners: Arc<crate::vulnerabilities::Scanners>,
+    /// The sessions and agent tokens that ended, told to the connections
+    /// standing on them.
+    pub revocations: Arc<crate::revocations::Revocations>,
 }
 
 impl AppState {
@@ -102,6 +105,7 @@ impl AppState {
             public_url: None,
             downloads: Arc::default(),
             scanners: Arc::default(),
+            revocations: Arc::default(),
         }
     }
 

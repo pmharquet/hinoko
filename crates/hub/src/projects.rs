@@ -1110,6 +1110,7 @@ pub(crate) mod tests {
             backup_files: false,
             vulnerabilities: false,
             traffic: false,
+            network_on_demand: false,
         };
         crate::db::upsert_server(db, "web", &hello).await.unwrap()
     }

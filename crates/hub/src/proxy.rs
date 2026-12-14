@@ -561,6 +561,9 @@ pub struct Capabilities {
     /// Traffic counted per route and the access log's top paths
     /// (`AgentHello::traffic`).
     pub traffic: bool,
+    /// Finding the programs of its sockets when the network is shown
+    /// (`AgentHello::network_on_demand`).
+    pub network_on_demand: bool,
 }
 
 #[derive(Debug, Default)]

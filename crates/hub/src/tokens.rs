@@ -9,6 +9,8 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::revocations::Standing;
+
 const PREFIX: &str = "hk_";
 const RANDOM_BYTES: usize = 32;
 
@@ -66,15 +68,20 @@ pub async fn authenticate(db: &PgPool, token: &str) -> sqlx::Result<Option<Grant
 }
 
 /// Whether the grant is still valid: not revoked, not rotated.
-pub async fn is_valid(db: &PgPool, grant: &Grant) -> sqlx::Result<bool> {
-    sqlx::query_scalar(
+pub async fn standing(db: &PgPool, grant: &Grant) -> sqlx::Result<Standing> {
+    let valid: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM server_tokens
                         WHERE id = $1 AND token_hash = $2 AND revoked_at IS NULL)",
     )
     .bind(grant.id)
     .bind(&grant.hash)
     .fetch_one(db)
-    .await
+    .await?;
+    Ok(if valid {
+        Standing::Holds { until: None }
+    } else {
+        Standing::Ended
+    })
 }
 
 /// Stores a new token for `server_name`; `None` if the server already has one.

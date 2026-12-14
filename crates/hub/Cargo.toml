@@ -47,4 +47,6 @@ x509-parser = "0.18.1"
 
 [dev-dependencies]
 openidconnect = { version = "4.1.0", default-features = false }
+# Paused time, to test when revocations are checked without waiting.
+tokio = { version = "1.54.1", features = ["full", "test-util"] }
 tokio-tungstenite = "0.30.0"

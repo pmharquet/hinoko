@@ -30,6 +30,7 @@ mod outbound;
 mod projects;
 mod proxy;
 mod resources;
+mod revocations;
 mod secrets;
 mod security;
 mod security_checks;
@@ -170,6 +171,10 @@ async fn main() -> anyhow::Result<()> {
         );
     }
     tokio::spawn(prune_expired(state.clone()));
+    tokio::spawn(revocations::listen(state.revocations.clone(), move || {
+        let url = database_url.clone();
+        async move { sqlx::postgres::PgListener::connect(&url).await }
+    }));
     if let Some(vpn) = &state.vpn {
         tokio::spawn(vpn::publish_tunnel_changes(vpn.clone(), state.clone()));
     }

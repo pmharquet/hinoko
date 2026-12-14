@@ -27,15 +27,14 @@ use uuid::Uuid;
 
 use crate::{
     activity, backups, containers, db, deployments, domain_history, gate, projects, proxy,
-    resources, security_checks,
+    resources,
+    revocations::Credential,
+    security_checks,
     state::{AgentLink, AppState},
     terminal::FromAgent,
     tokens::{self, Grant},
     usage, vulnerabilities,
 };
-
-/// How often a live connection checks that its token is still valid.
-const REVALIDATE_EVERY: Duration = Duration::from_secs(3);
 
 /// How long a connection may stay silent before the agent is taken offline.
 /// An agent sends a sample every `SAMPLE_INTERVAL_SECS`, so a few missed ones
@@ -91,10 +90,14 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant, idle_limit
     }
     proxy::connected(&state, server_id, can).await;
 
-    // The token is re-checked periodically so that a revocation or rotation
-    // done from another process (the CLI) cuts this connection within seconds.
-    let mut revalidate = tokio::time::interval(REVALIDATE_EVERY);
-    revalidate.tick().await;
+    // A revocation or rotation, done from the CLI too, cuts this connection
+    // within a second or so.
+    let revoked = state
+        .revocations
+        .ended(Credential::AgentToken(grant.id), || {
+            tokens::standing(&state.db, &grant)
+        });
+    tokio::pin!(revoked);
     // Pushed back by every message of the agent, and by nothing else.
     let idle = tokio::time::sleep(idle_limit);
     tokio::pin!(idle);
@@ -121,16 +124,9 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant, idle_limit
                 }
                 continue;
             }
-            _ = revalidate.tick() => {
-                match tokens::is_valid(&state.db, &grant).await {
-                    Ok(true) => {}
-                    Ok(false) => {
-                        tracing::info!(name = %grant.server_name, "agent token revoked, disconnecting");
-                        break;
-                    }
-                    Err(err) => tracing::warn!(%err, "cannot revalidate agent token"),
-                }
-                continue;
+            () = &mut revoked => {
+                tracing::info!(name = %grant.server_name, "agent token revoked, disconnecting");
+                break;
             }
         };
         let Some(msg) = msg else { break };
@@ -313,6 +309,7 @@ async fn wait_hello(
                 backup_files: hello.backup_files,
                 vulnerabilities: hello.vulnerabilities,
                 traffic: hello.traffic,
+                network_on_demand: hello.network_on_demand,
             };
             Ok((server_id, install_dir, compose_project, can))
         }
@@ -418,6 +415,34 @@ mod tests {
             assert!(state.is_online(server_id), "B keeps the server online");
         }
         assert!(state.agent(server_id).is_some(), "B stays attached");
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn a_revoked_token_cuts_its_agent_at_once(db: PgPool) {
+        let server_id = server(&db).await;
+        let state = AppState::new(db.clone(), false);
+        let _listener = crate::revocations::listen_through(&state.revocations, &db).await;
+        let addr = serve(state.clone(), IDLE_LIMIT).await;
+        let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/agent"))
+            .await
+            .unwrap();
+        socket.send(hello()).await.unwrap();
+        wait_for("the agent to be online", || state.is_online(server_id)).await;
+        // The CLI revokes it, from another process.
+        assert!(tokens::revoke(&db, "web").await.unwrap());
+        let closed = tokio::time::timeout(Duration::from_secs(1), async {
+            while let Some(Ok(message)) = socket.next().await {
+                if let Ws::Close(_) = message {
+                    break;
+                }
+            }
+        });
+        assert!(
+            closed.await.is_ok(),
+            "the connection is cut within a second"
+        );
+        wait_for("the agent to go offline", || !state.is_online(server_id)).await;
     }
 
     #[sqlx::test]

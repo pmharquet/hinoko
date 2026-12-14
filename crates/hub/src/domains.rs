@@ -31,8 +31,8 @@ use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     ActivityKind, DomainCheck, DomainContainer, DomainHeaders, DomainLimits, DomainOverlap,
     DomainPort, DomainProblem, DomainRedirect, DomainRefusal, DomainRefusalReason, DomainStatus,
-    DomainSummary, DomainsRefused, LiveEvent, NewDomains, OverlapKind, PortCheck, ProxyDomain,
-    ProxyPublication, ResponseHeader, ServerNetwork, is_container_name,
+    DomainSummary, DomainsRefused, HubMessage, LiveEvent, NewDomains, OverlapKind, PortCheck,
+    ProxyDomain, ProxyPublication, ResponseHeader, ServerNetwork, is_container_name,
 };
 use sqlx::{FromRow, PgPool};
 use tokio::sync::Semaphore;
@@ -91,8 +91,29 @@ async fn list(State(state): State<AppState>) -> Result<Json<Vec<DomainSummary>>,
     Ok(Json(list_domains(&state.db).await?))
 }
 
+/// What the agents last said of their server's network. The page asks every
+/// 15 seconds while it is open: each request tells the agents that can find
+/// the programs of their sockets on demand to do so.
 async fn network(State(state): State<AppState>) -> Json<Vec<ServerNetwork>> {
+    network_shown(&state);
     Json(state.networks())
+}
+
+/// Tells the agents that find the programs of their sockets on demand that
+/// someone shows their network.
+fn network_shown(state: &AppState) {
+    let agents: Vec<_> = state
+        .agents
+        .read()
+        .expect("agents lock poisoned")
+        .iter()
+        .map(|(server_id, link)| (*server_id, link.clone()))
+        .collect();
+    for (server_id, link) in agents {
+        if state.proxies.capabilities(server_id).network_on_demand {
+            link.send(HubMessage::NetworkShown);
+        }
+    }
 }
 
 /// Adds every name of the list to a project, or none: when one is refused,
@@ -1963,6 +1984,30 @@ mod tests {
         assert_eq!(all[0].facts.interfaces[0].addresses, ["192.0.2.7"]);
     }
 
+    #[tokio::test]
+    async fn showing_the_network_tells_the_agents_that_scan_on_demand() {
+        let pool = PgPool::connect_lazy("postgres://invalid@127.0.0.1:1/none").unwrap();
+        let state = AppState::new(pool, false);
+        let agent = |on_demand: bool| {
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            let id = Uuid::new_v4();
+            state.attach_agent(id, std::sync::Arc::new(crate::state::AgentLink::new(tx)));
+            let can = proxy::Capabilities {
+                network_on_demand: on_demand,
+                ..proxy::Capabilities::default()
+            };
+            proxy::announced(&state, id, can);
+            rx
+        };
+        let (mut recent, mut older) = (agent(true), agent(false));
+        let _ = network(State(state.clone())).await;
+        assert!(matches!(recent.try_recv(), Ok(HubMessage::NetworkShown)));
+        assert!(recent.try_recv().is_err(), "once per request");
+        // An older agent finds them every 30 seconds anyway, and would not
+        // know the message.
+        assert!(older.try_recv().is_err());
+    }
+
     /// The server of the domains built by `endpoint`.
     const SERVER: Uuid = Uuid::from_u128(1);
 
@@ -2493,6 +2538,7 @@ mod tests {
             backup_files: false,
             vulnerabilities: false,
             traffic: false,
+            network_on_demand: false,
         };
         crate::db::upsert_server(db, "db", &hello).await.unwrap()
     }
