@@ -384,7 +384,7 @@ gh attestation verify oci://ghcr.io/pmharquet/hinoko-hub:vX.Y.Z --repo pmharquet
 
 The same commands check `hinoko-hub-vpn` and `hinoko-agent`. If one fails, the image was not published by hinoko's release workflow. Don't run it.
 
-The release workflow signs every image without a stored key. Sigstore certifies the workflow's GitHub identity and records the signature in its public transparency log. Each image also has a build provenance attestation and one SPDX SBOM per architecture, stored in the registry next to it. The provenance names the repository, commit and workflow run the image comes from. An SBOM lists the system packages and crates of the image. These artifacts point to the image but are not part of its list of architectures, so `docker buildx imagetools inspect ghcr.io/pmharquet/hinoko-hub:vX.Y.Z` shows only `linux/amd64` and `linux/arm64`. Images of 0.3.0 and earlier releases are not signed.
+The release workflow signs every image without a stored key. Sigstore certifies the workflow's GitHub identity and records the signature in its public transparency log. Each image also has a build provenance attestation and one SPDX SBOM per architecture, stored in the registry next to it. The provenance names the repository, commit and workflow run the image comes from. An SBOM lists the system packages of the image and the crates built into its binaries. It doesn't list the npm packages bundled into the web UI. These artifacts point to the image but are not part of its list of architectures, so `docker buildx imagetools inspect ghcr.io/pmharquet/hinoko-hub:vX.Y.Z` shows only `linux/amd64` and `linux/arm64`. Images of 0.3.0 and earlier releases are not signed.
 
 ## Build from source
 

@@ -57,6 +57,7 @@ The agent maintains this list itself; it does not wait to be asked.
 ### CI
 
 - Pin every GitHub Action by its full commit SHA with the release in a comment (`uses: owner/action@<sha> # vX.Y.Z`), and every Dockerfile base image by digest after its tag (`image:tag@sha256:…`); never by a tag or a branch alone. Why: tags can be moved, and the release jobs publish the images every server runs as root; Dependabot keeps the pins up to date. (#160)
+- Build the binaries of the release images with `cargo auditable build` (Dockerfile, `builder` stage), never a plain `cargo build`. Why: syft finds a binary's crates only in the list `cargo auditable` embeds, so the attested SBOMs listed the Debian packages alone. (#160)
 
 ### Messages
 

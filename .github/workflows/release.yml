@@ -206,6 +206,9 @@ jobs:
         run: cosign sign --yes "$IMAGE@$DIGEST"
       # One SBOM per architecture (packages and binaries differ), both attested
       # on the image's digest, which `docker pull` and the verify commands use.
+      # syft lists the Debian packages and the crates that `cargo auditable`
+      # embeds in the binaries (Dockerfile). The npm packages bundled in
+      # /app/web are not in it.
       - name: SBOM (amd64)
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:

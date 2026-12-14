@@ -13,7 +13,8 @@ COPY web/ ./
 RUN npm run build
 
 FROM rust:1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS chef
-RUN cargo install cargo-chef --version 0.1.78 --locked
+RUN cargo install cargo-chef --version 0.1.78 --locked \
+    && cargo install cargo-auditable --version 0.7.8 --locked
 WORKDIR /src
 
 FROM chef AS planner
@@ -27,7 +28,10 @@ COPY --from=planner /src/recipe.json recipe.json
 RUN cargo chef cook --release --recipe-path recipe.json
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
-RUN cargo build --release --bin hinoko-hub --bin hinoko-agent
+# `cargo auditable` embeds the list of crates in each binary. The SBOMs of the
+# release (.github/workflows/release.yml) read it from there. It wraps only
+# the workspace's crates. The dependencies cooked above stay cached.
+RUN cargo auditable build --release --bin hinoko-hub --bin hinoko-agent
 
 # Development images, used by docker-compose.dev.yml: `docker compose watch`
 # syncs source changes in, and cargo's target dir lives in a volume.
