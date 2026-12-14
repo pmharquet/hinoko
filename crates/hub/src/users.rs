@@ -73,6 +73,20 @@ pub async fn lock_accounts(db: &mut PgConnection) -> sqlx::Result<()> {
         .map(|_| ())
 }
 
+/// Takes the accounts lock, then checks that `caller` is still an
+/// administrator: it may have lost the role while its request waited.
+async fn lock_as_admin(db: &mut PgConnection, caller: Uuid) -> Result<(), ApiError> {
+    lock_accounts(&mut *db).await?;
+    let role: Option<String> = sqlx::query_scalar("SELECT role FROM users WHERE id = $1")
+        .bind(caller)
+        .fetch_optional(&mut *db)
+        .await?;
+    if role.as_deref().map(auth::role_of) != Some(AccountRole::Admin) {
+        return Err(ApiError::code(StatusCode::FORBIDDEN, "admin_required"));
+    }
+    Ok(())
+}
+
 #[derive(sqlx::FromRow)]
 struct Row {
     id: Uuid,
@@ -171,6 +185,7 @@ async fn create(
     let hash = auth::hash_blocking(&state, new.password).await?;
     let id = Uuid::new_v4();
     let mut tx = state.db.begin().await?;
+    lock_as_admin(&mut tx, user.id).await?;
     sqlx::query("INSERT INTO users (id, username, password_hash, role) VALUES ($1, $2, $3, $4)")
         .bind(id)
         .bind(&username)
@@ -216,15 +231,7 @@ async fn set_access(
     }
     let projects = granted(access.role, &access.projects);
     let mut tx = state.db.begin().await?;
-    lock_accounts(&mut tx).await?;
-    // The caller may have lost the role while this request waited for the lock.
-    let caller: Option<String> = sqlx::query_scalar("SELECT role FROM users WHERE id = $1")
-        .bind(user.id)
-        .fetch_optional(&mut *tx)
-        .await?;
-    if caller.as_deref().map(auth::role_of) != Some(AccountRole::Admin) {
-        return Err(ApiError::code(StatusCode::FORBIDDEN, "admin_required"));
-    }
+    lock_as_admin(&mut tx, user.id).await?;
     let before: Option<(String, String, Vec<Uuid>)> = sqlx::query_as(
         "SELECT u.username, u.role,
                 ARRAY(SELECT a.project_id FROM user_projects a WHERE a.user_id = u.id)
@@ -298,7 +305,7 @@ async fn remove(
     // Same lock as the first-run setup and `DELETE /api/me`: two deletions
     // cannot both see an administrator left.
     let mut tx = state.db.begin().await?;
-    lock_accounts(&mut tx).await?;
+    lock_as_admin(&mut tx, user.id).await?;
     // Sessions go with the user (ON DELETE CASCADE).
     let apps = logout::collect(&mut *tx, &Ended::User(id)).await?;
     let username: Option<String> =
