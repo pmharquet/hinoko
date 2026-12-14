@@ -506,7 +506,11 @@
       "title": "Conta",
       "memberSince": "Membro desde {{date}}.",
       "taken": "Este nome de usuário já está em uso.",
-      "invalid": "Digite um nome de usuário de 1 a 256 caracteres."
+      "invalid": "Digite um nome de usuário de 1 a 256 caracteres.",
+      "email": "E-mail",
+      "emailHint": "Opcional. Enviado aos apps que entram com o hinoko.",
+      "emailTaken": "Outra conta já usa este e-mail.",
+      "emailInvalid": "Informe um e-mail válido."
     },
     "preferences": {
       "title": "Preferências de exibição",

@@ -506,7 +506,11 @@
       "title": "Konto",
       "memberSince": "Mitglied seit {{date}}.",
       "taken": "Dieser Benutzername ist bereits vergeben.",
-      "invalid": "Gib einen Benutzernamen mit 1 bis 256 Zeichen ein."
+      "invalid": "Gib einen Benutzernamen mit 1 bis 256 Zeichen ein.",
+      "email": "E-Mail-Adresse",
+      "emailHint": "Optional. Wird an Apps gesendet, die sich mit hinoko anmelden.",
+      "emailTaken": "Diese E-Mail-Adresse wird bereits von einem anderen Konto verwendet.",
+      "emailInvalid": "Gib eine gültige E-Mail-Adresse ein."
     },
     "preferences": {
       "title": "Anzeigeeinstellungen",

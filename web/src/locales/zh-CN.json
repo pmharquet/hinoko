@@ -496,7 +496,11 @@
       "title": "账号",
       "memberSince": "注册于 {{date}}",
       "taken": "该用户名已被占用。",
-      "invalid": "请输入 1–256 个字符的用户名。"
+      "invalid": "请输入 1–256 个字符的用户名。",
+      "email": "电子邮件地址",
+      "emailHint": "可选。会提供给使用 hinoko 登录的应用。",
+      "emailTaken": "该电子邮件地址已被其他账号使用。",
+      "emailInvalid": "请输入有效的电子邮件地址。"
     },
     "preferences": {
       "title": "显示偏好",
