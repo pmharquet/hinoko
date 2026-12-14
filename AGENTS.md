@@ -45,6 +45,7 @@ The agent maintains this list itself; it does not wait to be asked.
 - Store every secret the hub keeps in Postgres (private keys, TOTP secrets, credentials of other services) encrypted with `secrets::seal` or `seal_text` of the hub crate, never in clear; hash it instead when the hub only has to check it. Why: a database dump or backup must not give the hub's secrets away. (#148)
 - Escape every `{` and `}` of user text placed in a field of the Caddy config that expands placeholders (header values, paths, matchers), or refuse the text. Why: Caddy's replacer expands `{env.*}` and `{file.*}`, so an unescaped value could expose the proxy's environment or files in a response. (#112)
 - Publish the hub's port on loopback by default (`127.0.0.1:8080` in the compose files, `.env.example` and the docs); publishing it on every interface is the operator's explicit choice. Why: Docker's published ports bypass ufw, and a new hub could be claimed by whoever reached it first. (#144)
+- In a folder another user controls, read an owner without following links (`symlink_metadata`, `stat` without `-L`), and let `find`, which never follows a link, pick what a root command changes there (code or documented commands): run the command with `-execdir`, or stop the owner's processes first when it gets `find`'s paths. Why: a `.git` linked to `/tmp` made git run as root, and `chown -h` on a listed path followed a tracked folder swapped for a link to a root file outside the repository. (#190)
 
 ### Development environment
 
