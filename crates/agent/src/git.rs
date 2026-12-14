@@ -9,12 +9,13 @@
 //! does not run as root runs git as itself.
 //!
 //! An agent that runs as root never runs git as root on a repository another
-//! user can swap in: it runs no git when it cannot read the owner, nor as root
-//! on a `.git` of root's in a folder of another user's; on Linux, git works in
-//! the very folder whose owner it read, held open, whatever takes its path
-//! meanwhile; and git run as root keeps its own ownership check, whatever
-//! root's git config says, which refuses a repository, or a folder around it,
-//! that belongs to another user.
+//! user can swap in: it runs no git when it cannot read the owner. It runs git
+//! as root only on Linux, on a `.git` of root's whose folder, and every folder
+//! above it, only root can rename or write in. Holding the folder open alone
+//! doesn't keep git in it: `git status`, `switch` or `checkout` go back into
+//! the work tree and its `.git` by their paths. git run as root also keeps its
+//! own ownership check, whatever root's git config says, which refuses a
+//! repository, or a folder around it, that belongs to another user.
 
 use std::{
     collections::BTreeSet,
@@ -67,7 +68,9 @@ struct Runner {
     /// is not root.
     user: Option<User>,
     /// The repository's folder, held open since its owner was read: git
-    /// works in it rather than in whatever has its path by then.
+    /// starts in it rather than in whatever has its path by then. Commands
+    /// that need the work tree go back to it by its path, which only root
+    /// can change when git runs as root, see [`Pinned::only_root_moves`].
     pinned: Option<Pinned>,
 }
 
@@ -108,8 +111,9 @@ impl Runner {
     /// [`Hold::git_user`].
     fn in_repo(fs: &HostFs, dir: &Path) -> Option<Self> {
         let server = server_git(fs);
-        let hold = Pinned::open(dir, server.unwrap_or(Path::new("/")));
-        let mut git = Self::plan(is_root(), server, hold.git_user(dir), read_passwd)?;
+        let system = server.unwrap_or(Path::new("/"));
+        let hold = Pinned::open(dir, system);
+        let mut git = Self::plan(is_root(), server, hold.git_user(dir, system), read_passwd)?;
         if let Hold::Held(pinned) = hold {
             git.pinned = Some(pinned);
         }
@@ -286,10 +290,12 @@ fn read_passwd(system: &Path) -> String {
 #[derive(Debug)]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 enum Hold {
-    /// Held open: its owners are read in it, and git works in it.
+    /// Held open: its owners are read in it, and git starts in it.
     Held(Pinned),
-    /// The system git runs in has no `/proc` to reach a held folder through:
-    /// its owners are read at its path, where git works.
+    /// Not Linux, or the system git runs in has no `/proc` to reach a held
+    /// folder through: its owners are read at its path, where git works.
+    /// Nothing tells that only root can change that path, so git doesn't run
+    /// as root there.
     Path,
     /// It could have been held, but could not be opened: gone, or swapped
     /// for something else at that moment. Its owners are unknown.
@@ -297,24 +303,35 @@ enum Hold {
 }
 
 impl Hold {
-    /// The user and group git runs as in the repository at `dir`, see
-    /// [`git_user`].
-    fn git_user(&self, dir: &Path) -> Option<(u32, u32)> {
+    /// The user and group git runs as in the repository at `dir`, in the
+    /// system whose root is at `system`, see [`git_user`].
+    fn git_user(&self, dir: &Path, system: &Path) -> Option<(u32, u32)> {
         match self {
-            Self::Held(pinned) => git_user(pinned.owner(), pinned.git_owner()),
-            Self::Path => git_user(folder_owner(dir), owner(&dir.join(".git"))),
+            Self::Held(pinned) => git_user(pinned.git_owner(), || pinned.only_root_moves(system)),
+            Self::Path => git_user(owner(&dir.join(".git")), || false),
             Self::Failed => None,
         }
     }
 }
 
-/// The user and group git runs as in a repository whose folder and `.git`
-/// have these owners: the `.git`'s. None when it is unknown, and when it is
-/// root while the folder is another user's: that user could swap the `.git`
-/// for their own before git starts, and git as root would then run their
-/// commands (`core.fsmonitor`), whatever its version or config.
-fn git_user(folder: Option<(u32, u32)>, git: Option<(u32, u32)>) -> Option<(u32, u32)> {
-    git.filter(|&(uid, _)| uid != 0 || folder.is_some_and(|(uid, _)| uid == 0))
+/// The user and group git runs as in a repository whose `.git` has this
+/// owner: that owner. None when it is unknown, and when it is root unless
+/// `only_root_moves` says no other user can rename the repository's folder,
+/// a folder above it, or the `.git`. Such a user could swap in their own
+/// repository, and git as root would then run their commands
+/// (`core.fsmonitor`), whatever its version or config.
+fn git_user(git: Option<(u32, u32)>, only_root_moves: impl FnOnce() -> bool) -> Option<(u32, u32)> {
+    git.filter(|&(uid, _)| uid != 0 || only_root_moves())
+}
+
+/// Whether only root can rename or remove root's entries in a folder with
+/// this owner and mode: the folder is root's, and its group and others can't
+/// write in it, unless it is sticky like `/tmp`.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn only_root_renames(uid: u32, mode: u32) -> bool {
+    const WRITABLE_BY_OTHERS: u32 = 0o022;
+    const STICKY: u32 = 0o1000;
+    uid == 0 && (mode & WRITABLE_BY_OTHERS == 0 || mode & STICKY != 0)
 }
 
 #[cfg(target_os = "linux")]
@@ -346,17 +363,59 @@ impl Pinned {
         &self.path
     }
 
-    /// The user and group owning the folder.
-    fn owner(&self) -> Option<(u32, u32)> {
-        use std::os::fd::AsRawFd;
-        let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
-        // SAFETY: the folder is an open descriptor, and `fstat` writes no
-        // more than a `stat` into the buffer.
-        let done = unsafe { libc::fstat(self.fd.as_raw_fd(), stat.as_mut_ptr()) };
-        // SAFETY: `fstat` succeeded, so it filled `stat`.
-        (done == 0)
-            .then(|| unsafe { stat.assume_init() })
-            .map(|stat| (stat.st_uid, stat.st_gid))
+    /// Whether only root can rename the folder or swap its `.git`: the
+    /// folder, and every folder above it up to the root of `system`, pass
+    /// [`only_root_renames`]. Read up from the folder held open, never at a
+    /// path. git as root needs it: `git status`, `switch` or `checkout` go
+    /// back into the folder and its `.git` by their paths.
+    fn only_root_moves(&self, system: &Path) -> bool {
+        use std::os::{
+            fd::{AsRawFd, FromRawFd, OwnedFd},
+            unix::fs::MetadataExt,
+        };
+        /// More folders than any path holds.
+        const DEEPEST: usize = 4096;
+        let id = |stat: &libc::stat| (stat.st_dev, stat.st_ino);
+        let top = std::fs::metadata(system)
+            .ok()
+            .map(|meta| (meta.dev(), meta.ino()));
+        let mut above: Option<OwnedFd> = None;
+        let Some(mut folder) = fstat(self.fd.as_raw_fd()) else {
+            return false;
+        };
+        for _ in 0..DEEPEST {
+            if !only_root_renames(folder.st_uid, folder.st_mode) {
+                return false;
+            }
+            if top == Some(id(&folder)) {
+                return true;
+            }
+            let fd = above.as_ref().unwrap_or(&*self.fd).as_raw_fd();
+            // SAFETY: the name is a C string, and the folder an open
+            // descriptor.
+            let parent = unsafe {
+                libc::openat(
+                    fd,
+                    c"..".as_ptr(),
+                    libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC,
+                )
+            };
+            if parent < 0 {
+                return false;
+            }
+            // SAFETY: `openat` just opened it, and nothing else owns it.
+            let parent = unsafe { OwnedFd::from_raw_fd(parent) };
+            let Some(up) = fstat(parent.as_raw_fd()) else {
+                return false;
+            };
+            // `/` is its own parent: the agent's root, `system` not met.
+            if id(&up) == id(&folder) {
+                return true;
+            }
+            folder = up;
+            above = Some(parent);
+        }
+        false
     }
 
     /// The user and group owning the folder's `.git`, a symbolic link's own
@@ -412,6 +471,16 @@ impl PartialEq for Pinned {
 #[cfg(target_os = "linux")]
 impl Eq for Pinned {}
 
+/// What `fstat` says of the open file `fd`.
+#[cfg(target_os = "linux")]
+fn fstat(fd: std::os::fd::RawFd) -> Option<libc::stat> {
+    let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
+    // SAFETY: `fstat` writes no more than a `stat` into the buffer.
+    let done = unsafe { libc::fstat(fd, stat.as_mut_ptr()) };
+    // SAFETY: `fstat` succeeded, so it filled `stat`.
+    (done == 0).then(|| unsafe { stat.assume_init() })
+}
+
 #[cfg(not(target_os = "linux"))]
 impl Pinned {
     fn open(_dir: &Path, _system: &Path) -> Hold {
@@ -422,7 +491,7 @@ impl Pinned {
         match *self {}
     }
 
-    fn owner(&self) -> Option<(u32, u32)> {
+    fn only_root_moves(&self, _system: &Path) -> bool {
         match *self {}
     }
 
@@ -459,20 +528,6 @@ fn owner(path: &Path) -> Option<(u32, u32)> {
 
 #[cfg(not(unix))]
 fn owner(_path: &Path) -> Option<(u32, u32)> {
-    None
-}
-
-/// The user and group owning the folder at `path`, a symbolic link's target
-/// like a folder held open.
-#[cfg(unix)]
-fn folder_owner(path: &Path) -> Option<(u32, u32)> {
-    use std::os::unix::fs::MetadataExt;
-    let meta = std::fs::metadata(path).ok()?;
-    Some((meta.uid(), meta.gid()))
-}
-
-#[cfg(not(unix))]
-fn folder_owner(_path: &Path) -> Option<(u32, u32)> {
     None
 }
 
@@ -1600,31 +1655,48 @@ mod tests {
 
     #[test]
     fn runs_git_only_as_an_owner_no_one_else_can_swap() {
-        let (root, ubuntu, other) = (Some((0, 0)), Some((1000, 1001)), Some((1002, 1002)));
-        // The `.git`'s owner, in a folder of theirs or root's.
-        assert_eq!(git_user(ubuntu, ubuntu), ubuntu);
-        assert_eq!(git_user(root, ubuntu), ubuntu);
-        assert_eq!(git_user(root, root), root);
-        // Root's `.git` in another user's folder, who could swap it: no one.
-        assert_eq!(git_user(ubuntu, root), None);
-        assert_eq!(git_user(None, root), None);
+        let (root, ubuntu) = (Some((0, 0)), Some((1000, 1001)));
+        let unread = || -> bool { unreachable!("only for a `.git` of root's") };
+        // The `.git`'s owner, wherever it is.
+        assert_eq!(git_user(ubuntu, unread), ubuntu);
+        // Root's, when no other user can rename the folders it is in.
+        assert_eq!(git_user(root, || true), root);
+        assert_eq!(git_user(root, || false), None);
         // No `.git` owner, no one.
-        assert_eq!(git_user(root, None), None);
-        assert_eq!(git_user(other, None), None);
+        assert_eq!(git_user(None, || true), None);
+
+        // A folder only root can rename root's entries in.
+        assert!(only_root_renames(0, 0o40755));
+        assert!(only_root_renames(0, 0o40700));
+        // Others write in it, but the sticky bit keeps root's entries: `/tmp`.
+        assert!(only_root_renames(0, 0o41777));
+        assert!(only_root_renames(0, 0o43775));
+        // Another user's folder, or one its group or others can write in.
+        assert!(!only_root_renames(1000, 0o40755));
+        assert!(!only_root_renames(1000, 0o41777));
+        assert!(!only_root_renames(0, 0o40775));
+        assert!(!only_root_renames(0, 0o42775));
+        assert!(!only_root_renames(0, 0o40757));
+        assert!(!only_root_renames(0, 0o40777));
 
         // A folder that could have been held but couldn't be opened is never
         // read at its path, where another may be by then: as root, no git.
         let dir = std::env::temp_dir().join(format!("hinoko-hold-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(dir.join(".git")).unwrap();
-        assert_eq!(Hold::Failed.git_user(&dir), None);
+        let system = Path::new("/");
+        assert_eq!(Hold::Failed.git_user(&dir, system), None);
         let never = |_: &Path| -> String { unreachable!("no user to look up") };
         assert_eq!(
-            Runner::plan(true, None, Hold::Failed.git_user(&dir), never),
+            Runner::plan(true, None, Hold::Failed.git_user(&dir, system), never),
             None
         );
-        // Without `/proc`, it is read at its path.
+        // Without a folder held open, it is read at its path, and git never
+        // runs as root: nothing tells who can rename the folders above.
         #[cfg(unix)]
-        assert_eq!(Hold::Path.git_user(&dir), owner(&dir.join(".git")));
+        assert_eq!(
+            Hold::Path.git_user(&dir, system),
+            owner(&dir.join(".git")).filter(|&(uid, _)| uid != 0)
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1639,8 +1711,10 @@ mod tests {
         let Hold::Held(pinned) = Pinned::open(&dir, system) else {
             panic!("the folder is held open");
         };
-        assert_eq!(pinned.owner(), folder_owner(&dir));
         assert_eq!(pinned.git_owner(), owner(&dir.join(".git")));
+        // A folder of the test's user: only root may rename it when that
+        // user is root (`/tmp` is sticky).
+        assert_eq!(pinned.only_root_moves(system), is_root());
         assert!(matches!(
             Pinned::open(&dir.join("gone"), system),
             Hold::Failed
@@ -1725,6 +1799,10 @@ mod tests {
         let (app, moved, other) = (root.join("app"), root.join("app.real"), root.join("other"));
         repo_with_origin(&app, "https://example.com/app.git");
         repo_with_origin(&other, "https://example.com/other.git");
+        // Each on its own branch, to tell which one `git status` read.
+        sh(&app, &["symbolic-ref", "HEAD", "refs/heads/app"]);
+        sh(&other, &["symbolic-ref", "HEAD", "refs/heads/other"]);
+        let branch = |status: Option<Status>| status.and_then(|status| status.branch);
         let fs = HostFs::new("/".into());
         let repo = Repo::open(&fs, &app).unwrap();
         // SAFETY: `geteuid` only reads the process's credentials.
@@ -1735,20 +1813,23 @@ mod tests {
         assert!(args(&cmd).iter().any(|a| a.starts_with("/proc/self/fd/")));
 
         // Another repository takes the folder's path once its owner was
-        // read: git still reads the one it was meant for.
+        // read: git still reads the one it was meant for. `git status` goes
+        // back to the work tree by its path, the folder's new one here: as
+        // root, that path must be one only root can change.
         std::fs::rename(&app, &moved).unwrap();
         std::fs::rename(&other, &app).unwrap();
         assert_eq!(
             repo.remote_url().await.as_deref(),
             Some("https://example.com/app.git")
         );
-        assert!(repo.status().await.is_some());
+        assert_eq!(branch(repo.status().await).as_deref(), Some("app"));
         // Once read again, the path is the other repository.
         let swapped = Repo::open(&fs, &app).unwrap();
         assert_eq!(
             swapped.remote_url().await.as_deref(),
             Some("https://example.com/other.git")
         );
+        assert_eq!(branch(swapped.status().await).as_deref(), Some("other"));
 
         // A folder that went away: as root, no git runs at all.
         let gone = root.join("gone");
@@ -1757,22 +1838,29 @@ mod tests {
     }
 
     /// As root: git runs as root only on a repository whose `.git` and
-    /// folder root owns. As another user it checks nothing: CI runs it again
-    /// as root, through `sudo`, and so does the agent's dev container.
+    /// folder root owns, in folders only root can rename. As another user
+    /// it checks nothing: CI runs it again as root, through `sudo`, and so
+    /// does the agent's dev container.
     #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn runs_git_as_root_only_on_root_s_repositories() {
-        use std::os::unix::fs::{chown, lchown};
+        use std::os::unix::fs::{PermissionsExt, chown, lchown};
         if !is_root() {
             return;
         }
         let root = std::env::temp_dir().join(format!("hinoko-root-{}", uuid::Uuid::new_v4()));
         let fs = HostFs::new("/".into());
         let user = |dir: &Path| Runner::in_repo(&fs, dir).unwrap().user.map(|user| user.uid);
+        // Whatever the umask: only root writes in the folders it makes.
+        let mode = |dir: &Path, mode: u32| {
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
 
         // Root's repository: git runs as root, and reads it.
         let ours = root.join("ours");
         repo_with_origin(&ours, "https://example.com/ours.git");
+        mode(&root, 0o755);
+        mode(&ours, 0o755);
         assert_eq!(user(&ours), Some(0));
         let repo = Repo::open(&fs, &ours).unwrap();
         assert!(repo.status().await.is_some());
@@ -1832,6 +1920,7 @@ mod tests {
         // without the folder held open: git refuses it too.
         let swapped = root.join("swapped");
         repo_with_origin(&swapped, "https://example.com/swapped.git");
+        mode(&swapped, 0o755);
         let mut repo = Repo::open(&fs, &swapped).unwrap();
         assert_eq!(repo.git.user.as_ref().map(|user| user.uid), Some(0));
         repo.git.pinned = None;
@@ -1844,6 +1933,43 @@ mod tests {
         std::os::unix::fs::symlink(ours.join(".git"), linked.join(".git")).unwrap();
         lchown(linked.join(".git"), Some(4242), Some(4242)).unwrap();
         assert_eq!(user(&linked), Some(4242));
+
+        // Root's repository and folder in another user's folder, such as a
+        // clone of root's in their home: they can rename the folder, and
+        // `git status` would go back to whatever has its path. No git runs.
+        let home = root.join("home");
+        let cloned = home.join("app");
+        repo_with_origin(&cloned, "https://example.com/home.git");
+        mode(&cloned, 0o755);
+        // The same repository, seen from a chroot at `home/server`.
+        let server = home.join("server");
+        let inside = server.join("app");
+        repo_with_origin(&inside, "https://example.com/server.git");
+        mode(&server, 0o755);
+        mode(&inside, 0o755);
+        chown(&home, Some(4242), Some(4242)).unwrap();
+        assert!(Runner::in_repo(&fs, &cloned).is_none());
+        assert!(Repo::open(&fs, &cloned).is_none());
+        assert!(Runner::in_repo(&fs, &inside).is_none());
+        // Folders above the system's root don't count: git can't see them.
+        let Hold::Held(pinned) = Pinned::open(&inside, Path::new("/")) else {
+            panic!("the folder is held open");
+        };
+        assert!(pinned.only_root_moves(&server));
+        assert!(!pinned.only_root_moves(Path::new("/")));
+        // Nor in a folder of root's that its group can write in.
+        let shared = root.join("shared");
+        let app = shared.join("app");
+        repo_with_origin(&app, "https://example.com/shared.git");
+        mode(&app, 0o755);
+        mode(&shared, 0o775);
+        assert!(Runner::in_repo(&fs, &app).is_none());
+        // A sticky one, like `/tmp`, keeps others from renaming root's.
+        mode(&shared, 0o1777);
+        assert_eq!(user(&app), Some(0));
+        // The repository's folder counts too: others could rename its `.git`.
+        mode(&app, 0o757);
+        assert!(Runner::in_repo(&fs, &app).is_none());
         let _ = std::fs::remove_dir_all(&root);
     }
 
