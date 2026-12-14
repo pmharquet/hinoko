@@ -1,0 +1,400 @@
+//! The reverse proxy's access log (see `proxy::access_log`): the JSON lines
+//! Caddy writes to the output of `hinoko-proxy` while the log is on, read
+//! through Docker from the time of the last line read.
+//!
+//! A request for a path that scanners probe (`is_probe`) counts as one
+//! attempt, whatever the answer. Other client errors (`4xx`) count once an
+//! address gets `BURST` of them within `BURST_WINDOW`: one event, with their
+//! number.
+
+use std::{collections::HashMap, net::IpAddr};
+
+use chrono::{DateTime, TimeDelta, Utc};
+use hinoko_protocol::AttackKind;
+use serde::Deserialize;
+
+use super::{Read, address};
+use crate::{docker::Docker, proxy};
+
+/// Most lines read at once: the next read goes on from there.
+const MOST_LINES: u32 = 5_000;
+/// Client errors to one address within `BURST_WINDOW` that make a burst.
+const BURST: u32 = 30;
+const BURST_WINDOW: TimeDelta = TimeDelta::seconds(60);
+/// Addresses followed at once for bursts.
+const MOST_WINDOWS: usize = 10_000;
+
+/// Parts of the paths that scanners probe, lowercase: a path holding one
+/// counts. Secrets and version control left on a web root, admin pages of
+/// common apps, and known exploits.
+const PROBES: &[&str] = &[
+    "/.env",
+    "/.git/",
+    "/.git",
+    "/.svn/",
+    "/.hg/",
+    "/.aws/",
+    "/.ssh/",
+    "/.docker/",
+    "/.vscode/",
+    "/.idea/",
+    "/.ds_store",
+    "/.htaccess",
+    "/.htpasswd",
+    "/id_rsa",
+    "/wp-login.php",
+    "/wp-admin",
+    "/wp-config",
+    "/wp-includes/",
+    "/wp-content/plugins/",
+    "/xmlrpc.php",
+    "/phpmyadmin",
+    "/pma/",
+    "/myadmin/",
+    "/adminer",
+    "/phpinfo",
+    "/info.php",
+    "/eval-stdin.php",
+    "/vendor/phpunit/",
+    "/cgi-bin/",
+    "/boaform/",
+    "/hnap1",
+    "/actuator/",
+    "/server-status",
+    "/solr/admin",
+    "/manager/html",
+    "/jenkins/script",
+    "/owa/auth/",
+    "/ecp/",
+    "/autodiscover/autodiscover.xml",
+    "/remote/login",
+    "/global-protect/",
+    "/console/login",
+    "/setup.cgi",
+];
+
+/// Whether `path` is one that scanners probe: it holds a part of `PROBES`,
+/// or climbs out of the web root (`../`, encoded or not).
+pub fn is_probe(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    let decoded = lower.replace("%2e", ".").replace("%2f", "/");
+    decoded.contains("../")
+        || decoded.contains("/..;")
+        || PROBES.iter().any(|p| {
+            lower.contains(p)
+                && (!p.ends_with(".env") || ends_part(&lower, p))
+                && (*p != "/.git" || ends_part(&lower, p))
+        })
+}
+
+/// Whether `part` ends a part of `path` where it appears: `/.env` in
+/// `/.env` or `/.env.local`, not in `/.envoy`.
+fn ends_part(path: &str, part: &str) -> bool {
+    path.match_indices(part).any(|(at, _)| {
+        matches!(
+            path[at + part.len()..].chars().next(),
+            None | Some('/' | '.' | '?' | '~' | '_' | '-')
+        )
+    })
+}
+
+/// A line of the access log, as far as it is read.
+#[derive(Debug, Deserialize)]
+struct Entry {
+    #[serde(default)]
+    logger: String,
+    request: Request,
+    status: u16,
+}
+
+#[derive(Debug, Deserialize)]
+struct Request {
+    /// The visitor, behind trusted proxies; Caddy 2.7+.
+    client_ip: Option<String>,
+    remote_ip: Option<String>,
+    host: Option<String>,
+    uri: Option<String>,
+}
+
+/// A request the log holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Logged {
+    at: DateTime<Utc>,
+    address: IpAddr,
+    host: Option<String>,
+    path: String,
+    status: u16,
+}
+
+impl Logged {
+    /// A line of the access log; none for another of Caddy's.
+    fn parse(at: DateTime<Utc>, text: &str) -> Option<Self> {
+        let entry: Entry = serde_json::from_str(text).ok()?;
+        if !entry.logger.starts_with("http.log.access") {
+            return None;
+        }
+        let client = entry.request.client_ip.or(entry.request.remote_ip)?;
+        let uri = entry.request.uri.unwrap_or_default();
+        let path = uri.split(['?', '#']).next().unwrap_or_default();
+        Some(Self {
+            at,
+            address: address(&client)?,
+            host: entry.request.host.map(|h| {
+                h.rsplit_once(':')
+                    .map_or(h.clone(), |(name, _)| name.to_owned())
+            }),
+            path: path.to_owned(),
+            status: entry.status,
+        })
+    }
+}
+
+/// An address's client errors within a window.
+#[derive(Debug, Clone)]
+struct Window {
+    start: DateTime<Utc>,
+    count: u32,
+    host: Option<String>,
+}
+
+/// The access log, read bit by bit.
+pub struct AccessLog {
+    /// The time of the last line read.
+    since: DateTime<Utc>,
+    windows: HashMap<IpAddr, Window>,
+}
+
+impl AccessLog {
+    /// Reads from `now` on.
+    pub fn new(now: DateTime<Utc>) -> Self {
+        Self {
+            since: now,
+            windows: HashMap::new(),
+        }
+    }
+
+    /// The attempts logged since the last read. Nothing without the proxy.
+    pub async fn read(&mut self, docker: &Docker, now: DateTime<Utc>) -> Vec<Read> {
+        let lines = match docker
+            .lines_since(proxy::NAME, self.since, MOST_LINES)
+            .await
+        {
+            Ok(lines) => lines,
+            Err(failure) => {
+                tracing::debug!(message = %failure.message, "cannot read the access log");
+                Vec::new()
+            }
+        };
+        let mut logged = Vec::new();
+        for line in lines {
+            let at = line.ts.unwrap_or(now);
+            self.since = self.since.max(at);
+            logged.extend(Logged::parse(at, &line.text));
+        }
+        self.events(logged, now)
+    }
+
+    /// The attempts among `logged`, and the bursts over by `now`.
+    fn events(&mut self, logged: Vec<Logged>, now: DateTime<Utc>) -> Vec<Read> {
+        let mut found = Vec::new();
+        for request in logged {
+            if is_probe(&request.path) {
+                found.push(Read {
+                    at: request.at,
+                    kind: AttackKind::HttpScanner,
+                    address: request.address,
+                    username: None,
+                    path: Some(request.path),
+                    host: request.host,
+                    count: 1,
+                });
+            } else if (400..500).contains(&request.status) {
+                self.client_error(&request, &mut found);
+            }
+        }
+        let over: Vec<IpAddr> = self
+            .windows
+            .iter()
+            .filter(|(_, w)| now - w.start >= BURST_WINDOW)
+            .map(|(a, _)| *a)
+            .collect();
+        for address in over {
+            if let Some(window) = self.windows.remove(&address) {
+                found.extend(burst(address, window));
+            }
+        }
+        found
+    }
+
+    fn client_error(&mut self, request: &Logged, found: &mut Vec<Read>) {
+        if let Some(window) = self.windows.get_mut(&request.address) {
+            if request.at - window.start < BURST_WINDOW {
+                window.count += 1;
+                return;
+            }
+            let ended = std::mem::replace(
+                window,
+                Window {
+                    start: request.at,
+                    count: 1,
+                    host: request.host.clone(),
+                },
+            );
+            found.extend(burst(request.address, ended));
+            return;
+        }
+        if self.windows.len() >= MOST_WINDOWS {
+            return;
+        }
+        self.windows.insert(
+            request.address,
+            Window {
+                start: request.at,
+                count: 1,
+                host: request.host.clone(),
+            },
+        );
+    }
+}
+
+/// The event of a window, if it holds a burst.
+fn burst(address: IpAddr, window: Window) -> Option<Read> {
+    (window.count >= BURST).then_some(Read {
+        at: window.start,
+        kind: AttackKind::HttpErrors,
+        address,
+        username: None,
+        path: None,
+        host: window.host,
+        count: window.count,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(seconds: i64) -> DateTime<Utc> {
+        DateTime::from_timestamp(1_765_530_000 + seconds, 0).unwrap()
+    }
+
+    fn line(client: &str, uri: &str, status: u16) -> String {
+        format!(
+            r#"{{"level":"info","ts":1765530000.5,"logger":"http.log.access.hinoko","msg":"handled request","request":{{"remote_ip":"10.0.0.1","remote_port":"51234","client_ip":"{client}","proto":"HTTP/1.1","method":"GET","host":"app.example.com:443","uri":"{uri}","headers":{{"User-Agent":["curl/8.5.0"]}}}},"bytes_read":0,"user_id":"","duration":0.0012,"size":0,"status":{status},"resp_headers":{{}}}}"#
+        )
+    }
+
+    #[test]
+    fn reads_the_lines_of_the_access_log() {
+        let logged = Logged::parse(at(0), &line("203.0.113.7", "/.env?x=1", 404)).unwrap();
+        assert_eq!(
+            logged,
+            Logged {
+                at: at(0),
+                address: "203.0.113.7".parse().unwrap(),
+                host: Some("app.example.com".into()),
+                path: "/.env".into(),
+                status: 404,
+            }
+        );
+        // Caddy's own messages, and anything else, are not requests.
+        let own = r#"{"level":"info","ts":1765530000.5,"logger":"tls.obtain","msg":"certificate obtained"}"#;
+        assert_eq!(Logged::parse(at(0), own), None);
+        assert_eq!(Logged::parse(at(0), "not json"), None);
+        // Before client_ip, the peer.
+        let old = r#"{"logger":"http.log.access.hinoko","request":{"remote_ip":"198.51.100.4","host":"a.example.com","uri":"/"},"status":200}"#;
+        assert_eq!(
+            Logged::parse(at(0), old).map(|l| l.address),
+            "198.51.100.4".parse().ok()
+        );
+    }
+
+    #[test]
+    fn knows_the_paths_scanners_probe() {
+        for path in [
+            "/.env",
+            "/.env.production",
+            "/api/.env",
+            "/.git/config",
+            "/.git",
+            "/wp-login.php",
+            "/blog/wp-admin/setup-config.php",
+            "/xmlrpc.php",
+            "/phpMyAdmin/index.php",
+            "/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php",
+            "/cgi-bin/luci/;stok=/locale",
+            "/static/../../etc/passwd",
+            "/static/%2e%2e/%2e%2e/etc/passwd",
+            "/actuator/health",
+            "/.aws/credentials",
+        ] {
+            assert!(is_probe(path), "{path}");
+        }
+        for path in [
+            "/",
+            "/index.html",
+            "/api/users/42",
+            "/.envoy/config",
+            "/.github-pages",
+            "/assets/app.js",
+            "/environment",
+            "/.well-known/acme-challenge/abc",
+        ] {
+            assert!(!is_probe(path), "{path}");
+        }
+    }
+
+    fn logged(seconds: i64, client: &str, path: &str, status: u16) -> Logged {
+        Logged {
+            at: at(seconds),
+            address: client.parse().unwrap(),
+            host: Some("app.example.com".into()),
+            path: path.into(),
+            status,
+        }
+    }
+
+    #[test]
+    fn counts_each_probe_whatever_the_answer() {
+        let mut log = AccessLog::new(at(0));
+        let found = log.events(
+            vec![
+                logged(1, "203.0.113.7", "/.env", 404),
+                logged(2, "203.0.113.7", "/wp-login.php", 200),
+                logged(3, "203.0.113.7", "/", 200),
+            ],
+            at(3),
+        );
+        let paths: Vec<_> = found.iter().map(|r| r.path.as_deref().unwrap()).collect();
+        assert_eq!(paths, ["/.env", "/wp-login.php"]);
+        assert!(found.iter().all(|r| r.kind == AttackKind::HttpScanner));
+    }
+
+    #[test]
+    fn counts_a_burst_of_client_errors_once_it_is_over() {
+        let mut log = AccessLog::new(at(0));
+        let errors: Vec<Logged> = (0..40)
+            .map(|i| logged(i, "198.51.100.4", &format!("/page/{i}"), 404))
+            .chain((0..10).map(|i| logged(i, "192.0.2.1", "/missing", 404)))
+            .collect();
+        assert!(
+            log.events(errors, at(40)).is_empty(),
+            "still within its window"
+        );
+        let found = log.events(Vec::new(), at(61));
+        assert_eq!(found.len(), 1, "a few errors are no burst");
+        assert_eq!(found[0].kind, AttackKind::HttpErrors);
+        assert_eq!(found[0].address, "198.51.100.4".parse::<IpAddr>().unwrap());
+        assert_eq!(found[0].count, 40);
+        assert_eq!(found[0].at, at(0));
+        assert!(log.windows.is_empty());
+
+        // A new window starts after the last one: its errors count apart.
+        let later: Vec<Logged> = (100..135)
+            .map(|i| logged(i, "198.51.100.4", "/x", 403))
+            .collect();
+        let found = log.events(later, at(140));
+        assert!(found.is_empty());
+        assert_eq!(log.events(Vec::new(), at(200))[0].count, 35);
+    }
+}

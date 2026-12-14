@@ -20,6 +20,7 @@
 //! - `HINOKO_PROXY_LOCAL_CA`: `true` to get that proxy's certificates from its
 //!   own certificate authority instead of Let's Encrypt, for test stacks
 
+mod attacks;
 mod backups;
 mod collector;
 mod compose;
@@ -90,6 +91,9 @@ struct Config {
     gate: Arc<Gate>,
     /// The out-of-memory kills not told yet, across connections.
     oom: Arc<tokio::sync::Mutex<oom::Tracker>>,
+    /// The attempts to get in not told yet, and where the reading of the
+    /// logs stands, across connections.
+    attacks: Arc<attacks::Attacks>,
 }
 
 #[tokio::main]
@@ -100,7 +104,8 @@ async fn main() -> anyhow::Result<()> {
     let fs = HostFs::new(PathBuf::from(
         env::var("HINOKO_HOST_ROOT").unwrap_or_else(|_| "/".into()),
     ));
-    let gate = Arc::new(Gate::default());
+    let attacks = Arc::new(attacks::Attacks::default());
+    let gate = Arc::new(Gate::new(attacks.clone()));
     let mut config = Config {
         hub_url: env::var("HINOKO_HUB_URL").context("HINOKO_HUB_URL is not set")?,
         token: env::var("HINOKO_AGENT_TOKEN").context("HINOKO_AGENT_TOKEN is not set")?,
@@ -121,6 +126,7 @@ async fn main() -> anyhow::Result<()> {
         containers: Arc::default(),
         measures: Arc::default(),
         oom: Arc::new(tokio::sync::Mutex::new(oom::Tracker::now())),
+        attacks,
     };
     config.install_dir = install::detect(&config.fs, &config.docker).await;
     if let Some(dir) = &config.install_dir {
@@ -257,6 +263,12 @@ async fn run(
         let (root, docker) = (config.fs.root().to_path_buf(), config.docker.clone());
         let (tracker, out) = (config.oom.clone(), out.clone());
         AbortOnDrop(tokio::spawn(oom::watch(root, docker, tracker, out)))
+    };
+
+    let _attacks = {
+        let (root, docker) = (config.fs.root().to_path_buf(), config.docker.clone());
+        let (attacks, out) = (config.attacks.clone(), out.clone());
+        AbortOnDrop(tokio::spawn(attacks::watch(root, docker, attacks, out)))
     };
 
     // Applied in the order they come, one at a time: not in a task each.

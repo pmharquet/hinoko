@@ -621,6 +621,30 @@ impl Docker {
         Ok(found)
     }
 
+    /// The lines of the container's standard output written after `since`,
+    /// the last `most` of them, with their timestamps.
+    pub async fn lines_since(
+        &self,
+        container: &str,
+        since: DateTime<Utc>,
+        most: u32,
+    ) -> Result<Vec<LogLine>, Failure> {
+        let inspect = self.inspect(container).await?;
+        // Docker counts a line written at `since` in; after it, a nanosecond later.
+        let since = since + chrono::Duration::nanoseconds(1);
+        let path = format!(
+            "/containers/{}/logs?stdout=1&timestamps=1&tail={most}&since={}.{:09}",
+            inspect.id,
+            since.timestamp(),
+            since.timestamp_subsec_nanos()
+        );
+        let (_, body) = self.call(Method::GET, &path, ANSWER_TIMEOUT).await?;
+        let mut decoder = LogDecoder::new(inspect.config.tty);
+        let mut found = decoder.push(&body)?;
+        found.extend(decoder.finish());
+        Ok(found)
+    }
+
     /// The container's last `tail` lines (written after `since`), then the
     /// new ones until it stops.
     pub async fn follow(
