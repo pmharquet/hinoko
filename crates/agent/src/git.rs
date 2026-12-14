@@ -1015,7 +1015,20 @@ mod tests {
             chroot: None,
             user: None,
         };
-        assert_eq!(git.ssh(Some(&repo)).await, Some(SSH_COMMAND));
+        // A core.sshCommand in this machine's own git config, such as the
+        // one pointing Git for Windows at OpenSSH, counts like the owner's.
+        let machine = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(["config", "--get", "core.sshCommand"])
+            .output()
+            .expect("git runs");
+        let default = machine
+            .stdout
+            .trim_ascii()
+            .is_empty()
+            .then_some(SSH_COMMAND);
+        assert_eq!(git.ssh(Some(&repo)).await, default);
         let cmd = git.remote(Some(&repo), Some(SSH_COMMAND));
         assert_eq!(env(&cmd, "GIT_SSH_COMMAND"), Some(SSH_COMMAND));
 
