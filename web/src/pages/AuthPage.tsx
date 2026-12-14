@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useTranslation } from 'react-i18next'
+import { Trans, useTranslation } from 'react-i18next'
 import { HttpError, isChallenge, useLogin, useSetup } from '../api/auth'
 import { LanguageSelect } from '../components/LanguageSelect'
 import { PixelFlame } from '../components/PixelFlame'
@@ -8,23 +8,27 @@ import { SecondFactorPage } from '../twofactor/SecondFactorPage'
 
 const MIN_PASSWORD = 8
 
-/** Sign-in form, or the first-run form creating the admin account. */
+/** Sign-in form, or the first-run form creating the admin account with the setup token of the hub's log. */
 export function AuthPage({ setup }: { setup: boolean }) {
   const { t } = useTranslation()
   const login = useLogin()
   const create = useSetup()
   const mutation = setup ? create : login
+  const [token, setToken] = useState('')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
 
   const mismatch = setup && confirm !== '' && confirm !== password
   const tooShort = setup && password !== '' && password.length < MIN_PASSWORD
-  const invalid = mismatch || tooShort || username.trim() === '' || password === '' || (setup && confirm === '')
+  const invalid =
+    mismatch || tooShort || username.trim() === '' || password === '' || (setup && (confirm === '' || token.trim() === ''))
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!invalid) mutation.mutate({ username: username.trim(), password })
+    if (invalid) return
+    if (setup) create.mutate({ username: username.trim(), password, token: token.trim() })
+    else login.mutate({ username: username.trim(), password })
   }
 
   // Password right, second factor still to give: no session yet.
@@ -45,6 +49,23 @@ export function AuthPage({ setup }: { setup: boolean }) {
           {setup && <p className="mt-1 text-[11px] text-muted">{t('auth.setupHint')}</p>}
         </div>
 
+        {setup && (
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] text-muted">{t('auth.setupToken')}</span>
+            <input
+              className={`${field} font-mono`}
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+              autoFocus
+              required
+            />
+            <span className="text-[11px] text-muted">
+              <Trans i18nKey="auth.setupTokenHint" components={{ code: <code className="font-mono whitespace-nowrap text-fg" /> }} />
+            </span>
+          </label>
+        )}
         <label className="flex flex-col gap-1">
           <span className="text-[11px] text-muted">{t('auth.username')}</span>
           <input
@@ -52,7 +73,7 @@ export function AuthPage({ setup }: { setup: boolean }) {
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             autoComplete="username"
-            autoFocus
+            autoFocus={!setup}
             required
           />
         </label>
@@ -86,8 +107,10 @@ export function AuthPage({ setup }: { setup: boolean }) {
         {mutation.isError && (
           <p role="alert" className="text-[11px] text-panne">
             {mutation.error instanceof HttpError && mutation.error.status === 429
-              ? t('auth.tooManyAttempts')
-              : t(setup ? 'auth.setupFailed' : 'auth.signInFailed', { message: mutation.error.message })}
+              ? t(mutation.error.message === 'busy' ? 'errors.busy' : 'auth.tooManyAttempts')
+              : mutation.error.message === 'invalid_setup_token'
+                ? t('auth.wrongSetupToken')
+                : t(setup ? 'auth.setupFailed' : 'auth.signInFailed', { message: mutation.error.message })}
           </p>
         )}
 

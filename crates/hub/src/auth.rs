@@ -8,7 +8,7 @@
 use std::{
     collections::HashMap,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
-    sync::Mutex,
+    sync::{Arc, Mutex, MutexGuard},
     time::{Duration, Instant},
 };
 
@@ -18,7 +18,7 @@ use argon2::{
 };
 use axum::{
     Extension, Json, Router,
-    extract::{ConnectInfo, Request, State, connect_info::Connected},
+    extract::{ConnectInfo, Request, State},
     http::{HeaderMap, StatusCode, header},
     middleware::Next,
     response::{IntoResponse, Response},
@@ -26,12 +26,13 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
-    ActivityKind, AuthStatus, Credentials, DateFormat, Preferences, ThrottledClient, TimeFormat,
-    UserInfo,
+    ActivityKind, AuthStatus, Credentials, DateFormat, Preferences, SetupInput, ThrottledClient,
+    TimeFormat, UserInfo,
 };
 use rand::RngCore;
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::{
@@ -56,6 +57,10 @@ pub(crate) const MAX_SIGN_IN_FAILURES: u32 = 10;
 const SIGN_IN_FAILURE_WINDOW: Duration = Duration::from_secs(15 * 60);
 /// Past this many tracked addresses, the expired ones are dropped.
 const MAX_TRACKED_CLIENTS: usize = 10_000;
+/// Argon2 computations running at once, at most (see [`PasswordHashing`]).
+const MAX_HASHING_SLOTS: usize = 4;
+/// How long a password waits for a free slot before a `429`.
+const HASHING_WAIT: Duration = Duration::from_secs(2);
 /// Longest username and user agent kept in the sign-in journal.
 pub(crate) const JOURNAL_USERNAME_LEN: usize = 64;
 pub(crate) const JOURNAL_USER_AGENT_LEN: usize = 200;
@@ -118,18 +123,73 @@ pub fn verify_password(password: &str, hash: &str) -> bool {
     })
 }
 
-/// Argon2 is deliberately slow: keep it off the async workers.
-pub async fn hash_blocking(password: String) -> Result<String, ApiError> {
-    tokio::task::spawn_blocking(move || hash_password(&password))
+/// Caps the Argon2 computations running at once, for every password the hub
+/// hashes or checks. Each one takes about 19 MiB and a core until it ends, so
+/// a burst of sign-ins could otherwise use up the memory of a small server.
+/// A password that finds no free slot in time is refused with a `429`
+/// (`busy`), before any work.
+pub struct PasswordHashing {
+    slots: Arc<Semaphore>,
+    wait: Duration,
+}
+
+impl Default for PasswordHashing {
+    /// One slot per CPU, up to [`MAX_HASHING_SLOTS`].
+    fn default() -> Self {
+        let cpus = std::thread::available_parallelism().map_or(1, usize::from);
+        Self::new(cpus.min(MAX_HASHING_SLOTS), HASHING_WAIT)
+    }
+}
+
+impl PasswordHashing {
+    fn new(slots: usize, wait: Duration) -> Self {
+        Self {
+            slots: Arc::new(Semaphore::new(slots.max(1))),
+            wait,
+        }
+    }
+
+    /// Runs `work` on the blocking pool, off the async workers, once a slot
+    /// is free.
+    async fn run<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<T, ApiError> {
+        let slot = tokio::time::timeout(self.wait, Arc::clone(&self.slots).acquire_owned())
+            .await
+            .map_err(|_| {
+                tracing::warn!("password refused: too many being checked at once");
+                ApiError::code(StatusCode::TOO_MANY_REQUESTS, "busy")
+            })?
+            .map_err(ApiError::internal)?;
+        // The work holds the slot: a request dropped meanwhile frees it only
+        // once Argon2 is done.
+        tokio::task::spawn_blocking(move || {
+            let _slot = slot;
+            work()
+        })
         .await
-        .map_err(ApiError::internal)?
+        .map_err(ApiError::internal)
+    }
+}
+
+pub async fn hash_blocking(state: &AppState, password: String) -> Result<String, ApiError> {
+    state
+        .password_hashing
+        .run(move || hash_password(&password))
+        .await?
         .map_err(ApiError::internal)
 }
 
-pub async fn verify_blocking(password: String, hash: String) -> Result<bool, ApiError> {
-    tokio::task::spawn_blocking(move || verify_password(&password, &hash))
+pub async fn verify_blocking(
+    state: &AppState,
+    password: String,
+    hash: String,
+) -> Result<bool, ApiError> {
+    state
+        .password_hashing
+        .run(move || verify_password(&password, &hash))
         .await
-        .map_err(ApiError::internal)
 }
 
 // ------------------------------------------------------------------- tokens
@@ -161,6 +221,38 @@ pub fn token_from_headers(headers: &HeaderMap) -> Option<&str> {
         .filter_map(|pair| pair.trim().split_once('='))
         .find_map(|(name, value)| (name == COOKIE_NAME).then_some(value))
         .filter(|v| !v.is_empty())
+}
+
+/// The one-time token that creating the first account asks for, so that
+/// whoever reaches a new hub before its operator cannot claim it. The hub
+/// makes one when it starts without any account and writes it to its log;
+/// the setup spends it. Kept in memory only: a restart makes a new one.
+#[derive(Debug, Default)]
+pub struct SetupToken(Mutex<Option<String>>);
+
+impl SetupToken {
+    /// A new token, which replaces any previous one.
+    pub fn issue(&self) -> String {
+        let mut bytes = [0u8; 16];
+        rand::rng().fill_bytes(&mut bytes);
+        let token = hex(&bytes);
+        *self.0.lock().expect("setup token lock poisoned") = Some(token.clone());
+        token
+    }
+
+    /// Whether `given` is the current token, compared in constant time.
+    fn matches(&self, given: &str) -> bool {
+        use subtle::ConstantTimeEq;
+        self.0
+            .lock()
+            .expect("setup token lock poisoned")
+            .as_deref()
+            .is_some_and(|token| token.as_bytes().ct_eq(given.trim().as_bytes()).into())
+    }
+
+    fn spend(&self) {
+        *self.0.lock().expect("setup token lock poisoned") = None;
+    }
 }
 
 pub fn session_cookie(token: &str, secure: bool, max_age_secs: i64) -> String {
@@ -383,6 +475,10 @@ impl PasswordThrottle {
 /// successful sign-in clears only that username's failures: signing in to
 /// one's own account does not buy more guesses on another one. There is no
 /// per-account limit, which would let anyone lock a real user out.
+///
+/// A password being checked counts against the limit until its outcome is
+/// known (see [`SignInThrottle::begin`]), so attempts sent all at once cannot
+/// get past it.
 #[derive(Default)]
 pub struct SignInThrottle {
     clients: Mutex<HashMap<IpAddr, SignInFailures>>,
@@ -391,30 +487,89 @@ pub struct SignInThrottle {
 struct SignInFailures {
     since: Instant,
     by_username: HashMap<String, u32>,
+    /// Passwords from this address being checked right now.
+    pending: u32,
 }
 
+impl SignInFailures {
+    fn failures(&self) -> u32 {
+        self.by_username.values().sum()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.by_username.is_empty() && self.pending == 0
+    }
+}
+
+type Clients = HashMap<IpAddr, SignInFailures>;
+
 impl SignInThrottle {
+    fn lock(&self) -> MutexGuard<'_, Clients> {
+        self.clients.lock().expect("throttle lock poisoned")
+    }
+
     /// 429 while the address has used up its attempts.
     pub fn check(&self, client: IpAddr) -> Result<(), ApiError> {
         self.check_at(client, Instant::now())
     }
 
     fn check_at(&self, client: IpAddr, now: Instant) -> Result<(), ApiError> {
-        let mut clients = self.clients.lock().expect("throttle lock poisoned");
-        match clients.get(&client) {
-            Some(f) if now.duration_since(f.since) >= SIGN_IN_FAILURE_WINDOW => {
+        let mut clients = self.lock();
+        Self::refusal(&mut clients, client, now)
+    }
+
+    /// Starts a password check from `client`: 429 while the address has used
+    /// up its attempts, those still being checked included. The attempt
+    /// counts against the limit until it ends, and no longer counts if it is
+    /// dropped without an outcome.
+    pub fn begin(&self, client: IpAddr) -> Result<SignInAttempt<'_>, ApiError> {
+        self.begin_at(client, Instant::now())
+    }
+
+    fn begin_at(&self, client: IpAddr, now: Instant) -> Result<SignInAttempt<'_>, ApiError> {
+        let mut clients = self.lock();
+        Self::refusal(&mut clients, client, now)?;
+        Self::entry(&mut clients, client, now).pending += 1;
+        Ok(SignInAttempt {
+            throttle: self,
+            client,
+            ended: false,
+        })
+    }
+
+    fn refusal(clients: &mut Clients, client: IpAddr, now: Instant) -> Result<(), ApiError> {
+        let Some(f) = clients.get_mut(&client) else {
+            return Ok(());
+        };
+        if now.duration_since(f.since) >= SIGN_IN_FAILURE_WINDOW {
+            f.by_username.clear();
+            f.since = now;
+            if f.is_empty() {
                 clients.remove(&client);
-                Ok(())
             }
-            Some(f) if f.by_username.values().sum::<u32>() >= MAX_SIGN_IN_FAILURES => {
-                tracing::warn!(%client, "sign-in refused: too many failures");
-                Err(ApiError::new(
-                    StatusCode::TOO_MANY_REQUESTS,
-                    "too many failed sign-ins, try again later",
-                ))
-            }
-            _ => Ok(()),
+            return Ok(());
         }
+        if f.failures() + f.pending >= MAX_SIGN_IN_FAILURES {
+            tracing::warn!(%client, "sign-in refused: too many failures");
+            return Err(ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "too many failed sign-ins, try again later",
+            ));
+        }
+        Ok(())
+    }
+
+    fn entry(clients: &mut Clients, client: IpAddr, now: Instant) -> &mut SignInFailures {
+        if clients.len() >= MAX_TRACKED_CLIENTS {
+            clients.retain(|_, f| {
+                f.pending > 0 || now.duration_since(f.since) < SIGN_IN_FAILURE_WINDOW
+            });
+        }
+        clients.entry(client).or_insert_with(|| SignInFailures {
+            since: now,
+            by_username: HashMap::new(),
+            pending: 0,
+        })
     }
 
     /// Counts a failure; `true` when it is the one that gets the address refused.
@@ -423,18 +578,30 @@ impl SignInThrottle {
     }
 
     fn failed_at(&self, client: IpAddr, username: &str, now: Instant) -> bool {
-        let mut clients = self.clients.lock().expect("throttle lock poisoned");
-        if clients.len() >= MAX_TRACKED_CLIENTS {
-            clients.retain(|_, f| now.duration_since(f.since) < SIGN_IN_FAILURE_WINDOW);
+        let mut clients = self.lock();
+        Self::add_failure(&mut clients, client, username, now)
+    }
+
+    fn add_failure(clients: &mut Clients, client: IpAddr, username: &str, now: Instant) -> bool {
+        let failures = Self::entry(clients, client, now);
+        if failures.by_username.is_empty() {
+            // The window starts at the first failure.
+            failures.since = now;
         }
-        let failures = clients.entry(client).or_insert_with(|| SignInFailures {
-            since: now,
-            by_username: HashMap::new(),
-        });
         // Bounded: an address stops being counted once it is refused.
         let username: String = username.chars().take(MAX_FIELD_LEN).collect();
         *failures.by_username.entry(username).or_default() += 1;
-        failures.by_username.values().sum::<u32>() == MAX_SIGN_IN_FAILURES
+        failures.failures() == MAX_SIGN_IN_FAILURES
+    }
+
+    /// Ends a password check started by [`SignInThrottle::begin`].
+    fn end(clients: &mut Clients, client: IpAddr) {
+        if let Some(f) = clients.get_mut(&client) {
+            f.pending = f.pending.saturating_sub(1);
+            if f.is_empty() {
+                clients.remove(&client);
+            }
+        }
     }
 
     /// The addresses refused right now, for the security page.
@@ -443,12 +610,12 @@ impl SignInThrottle {
     }
 
     fn refused_at(&self, now: Instant) -> Vec<ThrottledClient> {
-        let clients = self.clients.lock().expect("throttle lock poisoned");
+        let clients = self.lock();
         let mut refused: Vec<_> = clients
             .iter()
             .filter_map(|(client, f)| {
                 let elapsed = now.duration_since(f.since);
-                let failures = f.by_username.values().sum::<u32>();
+                let failures = f.failures();
                 (elapsed < SIGN_IN_FAILURE_WINDOW && failures >= MAX_SIGN_IN_FAILURES).then(|| {
                     ThrottledClient {
                         client: client.to_string(),
@@ -466,31 +633,64 @@ impl SignInThrottle {
     }
 
     pub fn succeeded(&self, client: IpAddr, username: &str) {
-        let mut clients = self.clients.lock().expect("throttle lock poisoned");
+        let mut clients = self.lock();
+        Self::clear(&mut clients, client, username);
+    }
+
+    fn clear(clients: &mut Clients, client: IpAddr, username: &str) {
         if let Some(failures) = clients.get_mut(&client) {
             failures.by_username.remove(username);
-            if failures.by_username.is_empty() {
+            if failures.is_empty() {
                 clients.remove(&client);
             }
         }
     }
 }
 
-/// The TCP peer of a connection, for both of the hub's listeners.
+/// A password check from one address, counted by its [`SignInThrottle`]
+/// until it ends.
+pub struct SignInAttempt<'a> {
+    throttle: &'a SignInThrottle,
+    client: IpAddr,
+    ended: bool,
+}
+
+impl SignInAttempt<'_> {
+    /// A wrong password; `true` when it is the failure that gets the address
+    /// refused (see [`SignInThrottle::failed`]).
+    pub fn failed(self, username: &str) -> bool {
+        self.failed_at(username, Instant::now())
+    }
+
+    fn failed_at(mut self, username: &str, now: Instant) -> bool {
+        let mut clients = self.throttle.lock();
+        SignInThrottle::end(&mut clients, self.client);
+        self.ended = true;
+        SignInThrottle::add_failure(&mut clients, self.client, username, now)
+    }
+
+    /// The right password: clears the failures of `username` (see
+    /// [`SignInThrottle::succeeded`]).
+    pub fn succeeded(mut self, username: &str) {
+        let mut clients = self.throttle.lock();
+        SignInThrottle::end(&mut clients, self.client);
+        self.ended = true;
+        SignInThrottle::clear(&mut clients, self.client, username);
+    }
+}
+
+impl Drop for SignInAttempt<'_> {
+    fn drop(&mut self) {
+        if !self.ended {
+            let mut clients = self.throttle.lock();
+            SignInThrottle::end(&mut clients, self.client);
+        }
+    }
+}
+
+/// The TCP peer of a connection, set on each request by [`crate::serve`].
 #[derive(Debug, Clone, Copy)]
 pub struct ClientAddr(pub SocketAddr);
-
-impl Connected<axum::serve::IncomingStream<'_, tokio::net::TcpListener>> for ClientAddr {
-    fn connect_info(stream: axum::serve::IncomingStream<'_, tokio::net::TcpListener>) -> Self {
-        Self(*stream.remote_addr())
-    }
-}
-
-impl Connected<axum::serve::IncomingStream<'_, crate::vpn::TunnelOnly>> for ClientAddr {
-    fn connect_info(stream: axum::serve::IncomingStream<'_, crate::vpn::TunnelOnly>) -> Self {
-        Self(*stream.remote_addr())
-    }
-}
 
 /// The address a request comes from: the TCP peer or, behind a trusted
 /// reverse proxy (`HINOKO_TRUST_PROXY`), the last `X-Forwarded-For` entry,
@@ -533,7 +733,7 @@ pub async fn confirm_password(
         .bind(user.id)
         .fetch_one(&state.db)
         .await?;
-    if verify_blocking(password, hash).await? {
+    if verify_blocking(state, password, hash).await? {
         state.password_throttle.succeeded(user.id);
         Ok(())
     } else {
@@ -563,21 +763,30 @@ pub async fn require_session(
     }
 }
 
-/// Whether a WebSocket upgrade comes from a page of this hub: the `Origin` a
-/// browser sends must name the host the request was sent to (as the reverse
-/// proxy received it, with `HINOKO_TRUST_PROXY`).
-pub fn same_origin(headers: &HeaderMap, trust_proxy: bool) -> bool {
+/// The host (and port) a request was sent to: as the reverse proxy received
+/// it (`X-Forwarded-Host`, with `HINOKO_TRUST_PROXY`), else its `Host`.
+pub fn request_host(headers: &HeaderMap, trust_proxy: bool) -> Option<&str> {
     let value = |name| headers.get(name).and_then(|v| v.to_str().ok());
-    let Some((scheme, origin)) = value(header::ORIGIN).and_then(|o| o.split_once("://")) else {
-        return false;
-    };
-    let host = trust_proxy
+    trust_proxy
         .then(|| value(header::HeaderName::from_static("x-forwarded-host")))
         .flatten()
         // The first host when proxies added theirs.
         .map(|h| h.split(',').next().unwrap_or_default())
-        .or_else(|| value(header::HOST));
-    let Some(host) = host else {
+        .or_else(|| value(header::HOST))
+}
+
+/// Whether a WebSocket upgrade comes from a page of this hub: the `Origin` a
+/// browser sends must name the host the request was sent to (see
+/// [`request_host`]).
+pub fn same_origin(headers: &HeaderMap, trust_proxy: bool) -> bool {
+    let Some((scheme, origin)) = headers
+        .get(header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|o| o.split_once("://"))
+    else {
+        return false;
+    };
+    let Some(host) = request_host(headers, trust_proxy) else {
         return false;
     };
     let normalize = |authority: &str| {
@@ -646,11 +855,6 @@ pub fn validate_password(password: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-fn validate(creds: &Credentials) -> Result<(), ApiError> {
-    validate_username(&creds.username)?;
-    validate_password(&creds.password)
-}
-
 pub(crate) fn signed_in(state: &AppState, token: &str, user: UserInfo) -> Response {
     (
         [(
@@ -674,15 +878,25 @@ pub fn signed_out(state: &AppState) -> Response {
         .into_response()
 }
 
-/// First-run setup: creates the admin account, only while no user exists.
+/// First-run setup: creates the admin account, only while no user exists and
+/// with the setup token of the hub's log (see [`SetupToken`]).
 async fn setup(
     State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<ClientAddr>>>,
     headers: HeaderMap,
-    Json(creds): Json<Credentials>,
+    Json(input): Json<SetupInput>,
 ) -> Result<Response, ApiError> {
-    validate(&creds)?;
-    let username = creds.username.trim().to_owned();
-    let hash = hash_blocking(creds.password).await?;
+    // First: a request without the token costs no Argon2 work.
+    if !state.setup_token.matches(&input.token) {
+        let peer = peer.map(|Extension(ConnectInfo(ClientAddr(addr)))| addr.ip());
+        let client = client_address(state.trust_proxy, &headers, peer);
+        tracing::warn!(%client, "setup refused: wrong setup token");
+        return Err(ApiError::code(StatusCode::FORBIDDEN, "invalid_setup_token"));
+    }
+    validate_username(&input.username)?;
+    validate_password(&input.password)?;
+    let username = input.username.trim().to_owned();
+    let hash = hash_blocking(&state, input.password).await?;
     let id = Uuid::new_v4();
 
     // The advisory lock serialises concurrent setups: only the first one sees an empty table.
@@ -703,6 +917,7 @@ async fn setup(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    state.setup_token.spend();
 
     tracing::info!(%username, "admin account created");
     let token = create_session(&state.db, id, device_from(&headers)).await?;
@@ -724,8 +939,9 @@ async fn login(
 ) -> Result<Response, ApiError> {
     let peer = peer.map(|Extension(ConnectInfo(ClientAddr(addr)))| addr.ip());
     let client = client_address(state.trust_proxy, &headers, peer);
-    // Before the password check: a refused address costs no Argon2 work.
-    state.sign_in_throttle.check(client)?;
+    // Before the password check: a refused address costs no Argon2 work, and
+    // the attempt counts until its outcome is known.
+    let attempt = state.sign_in_throttle.begin(client)?;
     let username = creds.username.trim();
 
     #[derive(sqlx::FromRow)]
@@ -748,7 +964,7 @@ async fn login(
         Some(row) => row.password_hash.clone(),
         None => state.dummy_hash.to_string(),
     };
-    let ok = verify_blocking(creds.password, hash).await?;
+    let ok = verify_blocking(&state, creds.password, hash).await?;
     let success = ok && row.is_some();
     // A second factor still to give: the sign-in is not over, no session yet.
     let second_step = match &row {
@@ -761,7 +977,7 @@ async fn login(
     match row {
         Some(_) if second_step.is_some() => Ok(second_step.expect("checked just above")),
         Some(row) if ok => {
-            state.sign_in_throttle.succeeded(client, username);
+            attempt.succeeded(username);
             let token = create_session(&state.db, row.id, device_from(&headers)).await?;
             let user = UserInfo {
                 username: row.username,
@@ -770,7 +986,7 @@ async fn login(
             Ok(signed_in(&state, &token, user))
         }
         _ => {
-            let refused = state.sign_in_throttle.failed(client, username);
+            let refused = attempt.failed(username);
             tracing::info!(%client, "failed sign-in");
             if refused {
                 // Once per throttling, not per attempt.
@@ -1025,8 +1241,149 @@ mod tests {
         assert!(throttle.clients.lock().unwrap().is_empty());
     }
 
-    /// `POST /api/auth/login` from `client`.
-    async fn login_from(hub: &Router, client: &str, username: &str, password: &str) -> StatusCode {
+    #[test]
+    fn counts_the_passwords_being_checked() {
+        let throttle = SignInThrottle::default();
+        let (client, other): (IpAddr, IpAddr) = (
+            "203.0.113.7".parse().unwrap(),
+            "198.51.100.2".parse().unwrap(),
+        );
+        let now = Instant::now();
+        let pending = |throttle: &SignInThrottle| {
+            throttle
+                .clients
+                .lock()
+                .unwrap()
+                .get(&client)
+                .map(|f| (f.failures(), f.pending))
+        };
+
+        // Sent all at once: the attempts beyond the limit are refused before
+        // any outcome is known.
+        let attempts: Vec<_> = (0..MAX_SIGN_IN_FAILURES)
+            .map(|_| throttle.begin_at(client, now).unwrap())
+            .collect();
+        assert!(throttle.begin_at(client, now).is_err());
+        assert!(throttle.check_at(client, now).is_err());
+        assert!(throttle.begin_at(other, now).is_ok());
+        // Dropped without an outcome, as when the hub is busy: no longer counted.
+        drop(attempts);
+        assert_eq!(pending(&throttle), None);
+
+        // A wrong password counts as a failure, a right one clears its username.
+        let (a, b) = (
+            throttle.begin_at(client, now).unwrap(),
+            throttle.begin_at(client, now).unwrap(),
+        );
+        assert_eq!(pending(&throttle), Some((0, 2)));
+        assert!(!a.failed_at("alice", now));
+        b.succeeded("bob");
+        assert_eq!(pending(&throttle), Some((1, 0)));
+
+        // The failure that gets the address refused is reported once.
+        let attempts: Vec<_> = (1..MAX_SIGN_IN_FAILURES)
+            .map(|_| throttle.begin_at(client, now).unwrap())
+            .collect();
+        let refused: Vec<bool> = attempts
+            .into_iter()
+            .map(|a| a.failed_at("alice", now))
+            .collect();
+        assert_eq!(refused.iter().filter(|r| **r).count(), 1);
+        assert_eq!(refused.last(), Some(&true));
+        assert!(throttle.begin_at(client, now).is_err());
+        // The window ends, and so does the block.
+        assert!(
+            throttle
+                .begin_at(client, now + SIGN_IN_FAILURE_WINDOW)
+                .is_ok()
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn caps_the_argon2_computations_at_once() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let hashing = Arc::new(PasswordHashing::new(3, Duration::from_secs(60)));
+        let (running, peak) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let tasks: Vec<_> = (0..12)
+            .map(|_| {
+                let (hashing, running, peak) = (
+                    Arc::clone(&hashing),
+                    Arc::clone(&running),
+                    Arc::clone(&peak),
+                );
+                tokio::spawn(async move {
+                    hashing
+                        .run(move || {
+                            let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+                            peak.fetch_max(now, Ordering::SeqCst);
+                            std::thread::sleep(Duration::from_millis(50));
+                            running.fetch_sub(1, Ordering::SeqCst);
+                        })
+                        .await
+                })
+            })
+            .collect();
+        for task in tasks {
+            assert!(task.await.unwrap().is_ok());
+        }
+        let peak = peak.load(Ordering::SeqCst);
+        assert!((2..=3).contains(&peak), "{peak} at once");
+    }
+
+    #[tokio::test]
+    async fn refuses_a_password_when_no_slot_frees_in_time() {
+        let hashing = Arc::new(PasswordHashing::new(1, Duration::from_millis(50)));
+        let (started_tx, started) = tokio::sync::oneshot::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let first = tokio::spawn({
+            let hashing = Arc::clone(&hashing);
+            async move {
+                hashing
+                    .run(move || {
+                        started_tx.send(()).unwrap();
+                        released.recv().unwrap();
+                    })
+                    .await
+            }
+        });
+        started.await.unwrap();
+        // The request goes away, but its Argon2 still runs and holds the slot.
+        first.abort();
+        assert!(first.await.unwrap_err().is_cancelled());
+        let refused = hashing.run(|| ()).await.unwrap_err().into_response();
+        assert_eq!(
+            answer(refused).await,
+            (StatusCode::TOO_MANY_REQUESTS, "busy".to_owned())
+        );
+        // Once it is done, the slot is free again.
+        release.send(()).unwrap();
+        let hashing = PasswordHashing {
+            wait: Duration::from_secs(60),
+            slots: Arc::clone(&hashing.slots),
+        };
+        assert!(hashing.run(|| ()).await.is_ok());
+    }
+
+    /// The status of an answer and its error code or message.
+    async fn answer(res: Response) -> (StatusCode, String) {
+        let status = res.status();
+        let body = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let error = serde_json::from_slice::<serde_json::Value>(&body)
+            .ok()
+            .and_then(|v| v["error"].as_str().map(str::to_owned))
+            .unwrap_or_default();
+        (status, error)
+    }
+
+    /// `POST /api/auth/login` from `client`: its status and error.
+    async fn sign_in(
+        hub: &Router,
+        client: &str,
+        username: &str,
+        password: &str,
+    ) -> (StatusCode, String) {
         use tower::ServiceExt;
         let body = serde_json::json!({ "username": username, "password": password });
         let mut req = Request::builder()
@@ -1037,7 +1394,12 @@ mod tests {
             .unwrap();
         let addr = SocketAddr::new(client.parse().unwrap(), 50_000);
         req.extensions_mut().insert(ConnectInfo(ClientAddr(addr)));
-        hub.clone().oneshot(req).await.unwrap().status()
+        answer(hub.clone().oneshot(req).await.unwrap()).await
+    }
+
+    /// `POST /api/auth/login` from `client`.
+    async fn login_from(hub: &Router, client: &str, username: &str, password: &str) -> StatusCode {
+        sign_in(hub, client, username, password).await.0
     }
 
     #[sqlx::test]
@@ -1082,6 +1444,173 @@ mod tests {
         assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
         let status = login_from(&hub, user, "alice", "correct horse").await;
         assert_eq!(status, StatusCode::OK);
+    }
+
+    /// A hub whose Argon2 computations are capped at `slots`, with `alice`.
+    async fn hub_with_slots(pool: &PgPool, slots: usize, wait: Duration) -> (Router, AppState) {
+        let mut state = AppState::new(pool.clone(), false);
+        state.password_hashing = Arc::new(PasswordHashing::new(slots, wait));
+        let hub: Router = Router::new()
+            .nest("/api", crate::api::router(state.clone()))
+            .with_state(state.clone());
+        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, 'alice', $2)")
+            .bind(Uuid::new_v4())
+            .bind(hash_password("correct horse").unwrap())
+            .execute(pool)
+            .await
+            .unwrap();
+        (hub, state)
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn concurrent_sign_ins_are_capped(pool: PgPool) {
+        let (hub, state) = hub_with_slots(&pool, 2, Duration::from_secs(60)).await;
+        let attacker = "203.0.113.7";
+        let client: IpAddr = attacker.parse().unwrap();
+        let pending = || {
+            state
+                .sign_in_throttle
+                .clients
+                .lock()
+                .unwrap()
+                .get(&client)
+                .map_or((0, 0), |f| (f.failures(), f.pending))
+        };
+
+        // Every slot taken: the sign-ins sent at once wait for one.
+        let slots = Arc::clone(&state.password_hashing.slots)
+            .acquire_many_owned(2)
+            .await
+            .unwrap();
+        let extra = 5;
+        let tries: Vec<_> = (0..MAX_SIGN_IN_FAILURES + extra)
+            .map(|_| {
+                let hub = hub.clone();
+                tokio::spawn(async move { sign_in(&hub, attacker, "alice", "guess").await })
+            })
+            .collect();
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while pending() != (0, MAX_SIGN_IN_FAILURES)
+                || tries.iter().filter(|t| t.is_finished()).count() < extra as usize
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the sign-ins beyond the limit are refused at once");
+
+        // The ones beyond the address's limit were refused before Argon2;
+        // the others ran none yet.
+        let journaled: i64 = sqlx::query_scalar("SELECT count(*) FROM sign_in_attempts")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(journaled, 0);
+        drop(slots);
+        let mut answers = Vec::new();
+        for task in tries {
+            answers.push(task.await.unwrap().0);
+        }
+        let count = |status| answers.iter().filter(|s| **s == status).count() as u32;
+        assert_eq!(count(StatusCode::UNAUTHORIZED), MAX_SIGN_IN_FAILURES);
+        assert_eq!(count(StatusCode::TOO_MANY_REQUESTS), extra);
+        assert_eq!(pending(), (MAX_SIGN_IN_FAILURES, 0));
+        // The slots are all free again.
+        assert_eq!(state.password_hashing.slots.available_permits(), 2);
+        let status = login_from(&hub, attacker, "alice", "correct horse").await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn a_busy_hub_refuses_sign_ins_without_counting_them(pool: PgPool) {
+        let (hub, state) = hub_with_slots(&pool, 1, Duration::from_millis(100)).await;
+        let user = "198.51.100.2";
+        let slot = Arc::clone(&state.password_hashing.slots)
+            .acquire_owned()
+            .await
+            .unwrap();
+        for _ in 0..MAX_SIGN_IN_FAILURES + 1 {
+            let refused = sign_in(&hub, user, "alice", "correct horse").await;
+            assert_eq!(refused, (StatusCode::TOO_MANY_REQUESTS, "busy".to_owned()));
+        }
+        assert!(state.sign_in_throttle.clients.lock().unwrap().is_empty());
+        // Once a slot is free, the same address signs in.
+        drop(slot);
+        let status = login_from(&hub, user, "alice", "correct horse").await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    /// `POST /api/auth/setup` with `body`: its status and error code.
+    async fn setup_with(hub: &Router, body: serde_json::Value) -> (StatusCode, String) {
+        use tower::ServiceExt;
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/auth/setup")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(axum::body::Body::from(body.to_string()))
+            .unwrap();
+        answer(hub.clone().oneshot(req).await.unwrap()).await
+    }
+
+    #[test]
+    fn checks_the_setup_token() {
+        let setup = SetupToken::default();
+        // None issued: nothing matches, the empty string included.
+        assert!(!setup.matches(""));
+        let token = setup.issue();
+        assert_eq!(token.len(), 32);
+        assert!(setup.matches(&token));
+        // Pasted with the line break of the log.
+        assert!(setup.matches(&format!(" {token}\n")));
+        assert!(!setup.matches(&token[..31]));
+        assert!(!setup.matches(&token.to_uppercase()));
+        assert!(!setup.matches(""));
+        // A new token replaces the previous one.
+        let new = setup.issue();
+        assert!(!setup.matches(&token) && setup.matches(&new));
+        setup.spend();
+        assert!(!setup.matches(&new));
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn setup_needs_the_token_once(pool: PgPool) {
+        let state = AppState::new(pool.clone(), false);
+        let token = state.setup_token.issue();
+        let hub: Router = Router::new()
+            .nest("/api", crate::api::router(state.clone()))
+            .with_state(state);
+        let admin = |token: Option<&str>| {
+            let mut body = serde_json::json!({ "username": "admin", "password": "correct horse" });
+            if let Some(token) = token {
+                body["token"] = token.into();
+            }
+            body
+        };
+        let refused = (StatusCode::FORBIDDEN, "invalid_setup_token".to_owned());
+
+        // Without the token, with an empty or a wrong one: refused.
+        assert_eq!(setup_with(&hub, admin(None)).await, refused);
+        assert_eq!(setup_with(&hub, admin(Some(""))).await, refused);
+        let wrong = "0".repeat(token.len());
+        assert_eq!(setup_with(&hub, admin(Some(&wrong))).await, refused);
+        assert_eq!(user_count(&pool).await.unwrap(), 0);
+
+        // The right token is checked before the fields, and kept when they
+        // are wrong.
+        let short = serde_json::json!({ "username": "admin", "password": "short", "token": token });
+        assert_eq!(setup_with(&hub, short).await.0, StatusCode::BAD_REQUEST);
+        let (status, _) = setup_with(&hub, admin(Some(&token))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(user_count(&pool).await.unwrap(), 1);
+
+        // Once used, it is spent.
+        let again =
+            serde_json::json!({ "username": "other", "password": "correct horse", "token": token });
+        assert_eq!(setup_with(&hub, again).await, refused);
+        assert_eq!(user_count(&pool).await.unwrap(), 1);
     }
 
     #[test]

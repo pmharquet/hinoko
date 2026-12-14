@@ -8,12 +8,14 @@ Set them in `.env` (see `.env.example`); Docker Compose passes them to the conta
 | --- | --- | --- |
 | `DATABASE_URL` | hub | required (set by the compose file) |
 | `POSTGRES_PASSWORD` | compose | `hinoko`; set a strong one before the first start |
-| `HINOKO_PORT` | compose | `8080`, the hub's published port; `127.0.0.1:8080` behind a local reverse proxy |
+| `HINOKO_PORT` | compose | `127.0.0.1:8080`, the hub's published port. Only this machine reaches it, through a reverse proxy or an SSH tunnel. `8080` publishes it on every interface, which `ufw` does not filter |
 | `HINOKO_BIND` | hub | `0.0.0.0:8080` |
 | `HINOKO_WEB_DIR` | hub | `web/dist` |
-| `HINOKO_SECURE_COOKIE` | hub | `false`; `true` behind HTTPS so the session cookie is `Secure` |
+| `HINOKO_SECURE_COOKIE` | hub | empty, which makes the session cookie `Secure` when `HINOKO_PUBLIC_URL` is `https`. `true` or `false` overrides it |
 | `HINOKO_TRUST_PROXY` | hub | `false`; `true` when a reverse proxy is the only way to reach the hub: the client address (used to limit failed sign-ins) is then the last `X-Forwarded-For` entry. Never with a hub reachable directly, where anyone could send that header |
-| `HINOKO_PUBLIC_URL` | hub | none; the hub's public base URL, as browsers and apps reach it: `https://hinoko.example.com` (scheme, host and optional port, no path or trailing slash). Visitors of [protected domains](production.md#protected-domains) sign in there (in VPN-only mode, on the hub's tunnel address instead), and other apps [sign in with hinoko](oidc.md) through it: without it, neither can be turned on |
+| `HINOKO_SECRET_KEY` | hub | empty. The key the hub encrypts its secrets with in the database, as 32 random bytes in base64. `openssl rand -base64 32` makes one. When set, it replaces the key file. To restore a dump on another machine, set it to the key of the hub the dump comes from. See [Back up and restore](production.md#back-up-and-restore) |
+| `HINOKO_SECRET_KEY_FILE` | hub | `/var/lib/hinoko/secret.key` in the compose file, in the `hub` volume. The file that keeps that key. The hub makes it on first start, while the database has nothing encrypted. The hub does not start without a key, or with a key that does not decrypt its secrets |
+| `HINOKO_PUBLIC_URL` | hub | none; the hub's public base URL, as browsers and apps reach it: `https://hinoko.example.com` (scheme, host and optional port, no path or trailing slash). Visitors of [protected domains](production.md#protected-domains) sign in there (in VPN-only mode, on the hub's tunnel address instead), and other apps [sign in with hinoko](oidc.md) through it: without it, neither can be turned on. Once set, the hub answers only requests for this URL's host, whatever the port. Loopback addresses, `localhost`, names without a dot such as the Compose service `hub` and, in VPN mode, the tunnel address work too. The hub reads the host from `Host`, or from `X-Forwarded-Host` with `HINOKO_TRUST_PROXY`. It closes other requests without an answer, against DNS rebinding. An `https` URL also makes the session cookie `Secure` |
 | `HINOKO_HUB_URL` | agent | required, e.g. `wss://hinoko.example.com/api/agent`. A clear-text `ws://` URL is accepted only towards a private network or the [VPN](vpn.md); the agent refuses it for a public address |
 | `HINOKO_ALLOW_INSECURE_HUB` | agent | `false`; `true` accepts `ws://` to a public hub, the token and every request then cross the network in clear. Prefer HTTPS |
 | `HINOKO_AGENT_TOKEN` | agent | required, the server's own token |
@@ -22,6 +24,7 @@ Set them in `.env` (see `.env.example`); Docker Compose passes them to the conta
 | `HINOKO_BACKUP_DIR` | agent | `/var/backups/hinoko`; the folder of the server, outside every project, where [project backups](production.md#backups) are written |
 | `HINOKO_DOCKER_SOCKET` | agent | the Docker socket of the mounted root (`/var/run/docker.sock`, else `/run/docker.sock`); the path of another one, for containers and logs |
 | `HINOKO_PROXY_IMAGE` | agent | `caddy:2.11.9`; the Caddy image of the server's [reverse proxy](production.md#reverse-proxy) (a mirror, another version) |
+| `HINOKO_PROXY_LOCAL_CA` | agent | `false`; `true` makes the reverse proxy's own certificate authority issue its certificates instead of Let's Encrypt. No browser trusts them. It is for test stacks without public DNS, such as the [smoke test](development.md#smoke-test) |
 | `RUST_LOG` | hub, agent | `info` |
 
 VPN mode ([details](vpn.md)):
@@ -59,6 +62,14 @@ In VPN mode, `create` and `rotate` also print the server's WireGuard config, and
 A server that existed before tokens keeps its history: create a token with the same name and give it to its agent.
 
 ### Accounts
+
+The first account is created in the UI with a one-time setup token. The hub writes it to its logs when it starts without any account:
+
+```sh
+docker compose logs hub | grep setup_token
+```
+
+The token works once. Each restart of the hub makes a new one.
 
 | Command | Effect |
 | --- | --- |

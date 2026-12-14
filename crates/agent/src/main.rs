@@ -15,6 +15,8 @@
 //!   `<HINOKO_HOST_ROOT>/var/run/docker.sock` by default
 //! - `HINOKO_PROXY_IMAGE`: the Caddy image of the reverse proxy hinoko runs on
 //!   the server when enabled, `caddy:2.11.9` by default (see `proxy`)
+//! - `HINOKO_PROXY_LOCAL_CA`: `true` to get that proxy's certificates from its
+//!   own certificate authority instead of Let's Encrypt, for test stacks
 
 mod backups;
 mod collector;
@@ -46,7 +48,7 @@ use tracing_subscriber::EnvFilter;
 
 use crate::{
     collector::Collector,
-    containers::{LogStreams, RestartWatch},
+    containers::{ContainerWatch, LogStreams},
     docker::Docker,
     files::HostFs,
     gate::Gate,
@@ -71,8 +73,8 @@ struct Config {
     compose_project: Option<String>,
     /// Proves to the hub that this agent runs next to it (see `install`).
     local_key: Option<String>,
-    /// Restart counts of the containers, across connections.
-    restarts: Arc<std::sync::Mutex<RestartWatch>>,
+    /// The containers as Docker's events left them, across connections.
+    containers: Arc<ContainerWatch>,
     /// The reverse proxy, across connections.
     proxy: Arc<Proxy>,
     /// The sign-in gate of the proxy's protected routes, across connections.
@@ -105,7 +107,7 @@ async fn main() -> anyhow::Result<()> {
         install_dir: None,
         compose_project: None,
         local_key: install::write_local_key(),
-        restarts: Arc::default(),
+        containers: Arc::default(),
     };
     config.install_dir = install::detect(&config.fs, &config.docker).await;
     if let Some(dir) = &config.install_dir {
@@ -177,8 +179,11 @@ async fn run(
     // Everything sent to the hub goes through one channel: metrics, scan
     // reports, replies to requests, which are answered in their own tasks, and
     // terminal output, which each terminal's window bounds; container logs
-    // through their own, bounded.
+    // through their own, bounded; deployment output through its own, bounded,
+    // with the replies to deployments after it, so the hub has the whole
+    // output when it ends a deployment.
     let (out, mut outgoing) = mpsc::unbounded_channel::<AgentMessage>();
+    let (deploy_out, mut deploy_in) = mpsc::channel::<AgentMessage>(deploy::OUTPUT_QUEUE);
     config.gate.connected(out.clone());
     // Handled here, in the order they come: a terminal exists before its input.
     let mut terminals = Terminals::new(config.fs.clone(), out.clone());
@@ -196,11 +201,15 @@ async fn run(
         }))
     };
 
-    let restart_watch = {
-        let (docker, watch, out) = (config.docker.clone(), config.restarts.clone(), out.clone());
+    let container_watch = {
+        let (docker, watch, out) = (
+            config.docker.clone(),
+            config.containers.clone(),
+            out.clone(),
+        );
         AbortOnDrop(tokio::spawn(async move {
-            containers::watch_restarts(&docker, &watch, |restarts| {
-                let _ = out.send(AgentMessage::ContainerRestarts { restarts });
+            containers::follow(&docker, &watch, |message| {
+                let _ = out.send(message);
             })
             .await;
         }))
@@ -231,6 +240,9 @@ async fn run(
             Some(message) = logs_in.recv() => {
                 tx.send(Message::text(serde_json::to_string(&message)?)).await?;
             }
+            Some(message) = deploy_in.recv() => {
+                tx.send(Message::text(serde_json::to_string(&message)?)).await?;
+            }
             incoming = rx.next() => match incoming {
                 Some(Ok(Message::Close(_))) | None => break Ok(()),
                 Some(Err(err)) => break Err(err.into()),
@@ -239,12 +251,20 @@ async fn run(
                     Ok(HubMessage::Request { id, request: AgentRequest::Proxy { config } }) => {
                         let _ = proxy_requests.send((id, config));
                     }
+                    Ok(HubMessage::Request { id, request: AgentRequest::Deploy { deployment, path, commands } }) => {
+                        let (fs, out) = (config.fs.clone(), deploy_out.clone());
+                        tokio::spawn(async move {
+                            let reply = deploy::answer(&fs, deployment, &path, &commands, &out).await;
+                            let _ = out.send(AgentMessage::Reply { id, reply }).await;
+                        });
+                    }
                     Ok(HubMessage::Request { id, request }) => {
                         let (fs, out, watchlist) = (config.fs.clone(), out.clone(), watchlist.clone());
                         let (docker, logs) = (config.docker.clone(), logs.clone());
+                        let watch = config.containers.clone();
                         tokio::spawn(async move {
                             let reply = match request {
-                                AgentRequest::Containers => containers::list(&docker).await,
+                                AgentRequest::Containers => containers::list(&docker, &watch).await,
                                 AgentRequest::Container { container, action } => {
                                     containers::act(&docker, &container, action).await
                                 }
@@ -273,7 +293,7 @@ async fn run(
     config.gate.disconnected();
     // The hub is gone: so are its terminals' shells.
     drop(terminals);
-    drop(restart_watch);
+    drop(container_watch);
     // The logs still followed stop (once no request still holds them).
     drop(logs);
     result

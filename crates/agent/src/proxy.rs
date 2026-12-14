@@ -13,6 +13,9 @@
 //! Each name routed gets its certificate from Caddy's default ACME issuers
 //! (Let's Encrypt), no account email; a name under a wildcard gets its own when first asked for
 //! (on-demand), once Caddy's own loopback endpoint says it is declared.
+//! With `HINOKO_PROXY_LOCAL_CA`, Caddy's own certificate authority issues
+//! them instead. No browser trusts it: it is for test stacks without public
+//! DNS, such as the smoke test of CI.
 //! Requests for any other name get no answer, and no response says what
 //! answered (no `Server` header).
 //!
@@ -64,6 +67,8 @@ const ROLE_LABEL: &str = "hinoko.role";
 const ROLE: &str = "proxy";
 /// The image run unless `HINOKO_PROXY_IMAGE` says otherwise.
 pub const DEFAULT_IMAGE: &str = "caddy:2.11.9";
+/// Set to `true`, Caddy's own certificate authority issues the certificates.
+const LOCAL_CA_VAR: &str = "HINOKO_PROXY_LOCAL_CA";
 /// The proxy's folder, relative to the server's root.
 const DATA_DIR: &str = "var/lib/hinoko/proxy";
 /// Where that folder is in the container.
@@ -110,6 +115,8 @@ pub struct Proxy {
     docker: Docker,
     fs: HostFs,
     image: String,
+    /// Certificates from Caddy's own authority rather than Let's Encrypt.
+    local_ca: bool,
     /// Orders what is said of the proxy: the higher, the newer.
     seq: AtomicU64,
     /// What the hub last asked for.
@@ -132,10 +139,19 @@ impl Proxy {
             .map(|i| i.trim().to_owned())
             .filter(|i| !i.is_empty())
             .unwrap_or_else(|| DEFAULT_IMAGE.to_owned());
+        let local_ca = std::env::var(LOCAL_CA_VAR)
+            .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"));
+        if local_ca {
+            tracing::warn!(
+                var = LOCAL_CA_VAR,
+                "the reverse proxy's certificates come from its own authority, which browsers do not trust"
+            );
+        }
         Self {
             docker,
             fs,
             image,
+            local_ca,
             seq: AtomicU64::new(0),
             wanted: Mutex::new(None),
             last: Mutex::new(None),
@@ -254,7 +270,7 @@ impl Proxy {
             .ok()?;
         let loaded = self.loaded.lock().expect("proxy lock poisoned").clone();
         if loaded.as_ref() != Some(&lookup.upstreams) {
-            let caddy = caddy_for(&wanted, &lookup.upstreams);
+            let caddy = caddy_for(&wanted, &lookup.upstreams, self.local_ca);
             match self.load(&caddy).await {
                 Ok(()) => tracing::info!("a container of the routes moved: routes loaded again"),
                 Err(Load::Refused(message)) => {
@@ -336,7 +352,7 @@ impl Proxy {
                 Lookup::default()
             }
         };
-        let caddy = caddy_for(config, &lookup.upstreams);
+        let caddy = caddy_for(config, &lookup.upstreams, self.local_ca);
         let status = match existing {
             Some(container) if !is_ours(&container) => failed(ProxyError::NameTaken),
             Some(container) if can_keep(&container, &self.image) => {
@@ -748,15 +764,39 @@ enum Load {
 /// order they are matched, exact names first; those to a container go where
 /// `upstreams` says.
 /// Caddy's configuration for what the hub asked: `caddy_config` with the
-/// routes to containers sent to `upstreams`, and the access log when it is
-/// on. Every load goes through it, those after a container moved included.
-fn caddy_for(config: &ProxyConfig, upstreams: &Upstreams) -> Value {
+/// routes to containers sent to `upstreams`, the access log when it is on,
+/// and Caddy's own certificate authority with `local_ca`. Every load goes
+/// through it, those after a container moved included.
+fn caddy_for(config: &ProxyConfig, upstreams: &Upstreams, local_ca: bool) -> Value {
     let tunnel = config.tunnel.as_ref();
     let mut caddy = caddy_config(&config.routes, tunnel, &PORTS, upstreams);
     if config.access_log {
         access_log::apply(&mut caddy, &config.routes, tunnel);
     }
+    if local_ca {
+        use_local_ca(&mut caddy);
+    }
     caddy
+}
+
+/// Makes Caddy's own certificate authority (`pki`, `local`) issue every
+/// certificate it gets, on demand ones included, instead of Let's Encrypt.
+/// The names it automates outright fall to the last policy, which lists no
+/// name. The tunnel's certificates are loaded, not issued: they stay.
+fn use_local_ca(caddy: &mut Value) {
+    let Some(tls) = caddy["apps"].get_mut("tls") else {
+        return;
+    };
+    let internal = json!([{ "module": "internal" }]);
+    let policies = &mut tls["automation"]["policies"];
+    if !policies.is_array() {
+        *policies = json!([]);
+    }
+    let policies = policies.as_array_mut().expect("set to an array above");
+    for policy in policies.iter_mut() {
+        policy["issuers"] = internal.clone();
+    }
+    policies.push(json!({ "issuers": internal }));
 }
 
 pub fn caddy_config(
@@ -808,7 +848,7 @@ pub fn caddy_config(
                 {
                     "handler": "headers",
                     // Only the gate says who the user is.
-                    "request": { "delete": [GATE_USER_HEADER] },
+                    "request": { "delete": USER_HEADER_NAMES },
                     "response": { "delete": ["Server", "Via"], "deferred": true },
                 },
                 handle,
@@ -966,6 +1006,18 @@ pub fn caddy_config(
         "apps": apps,
     })
 }
+
+/// The user header and its underscore spellings: many app servers (WSGI,
+/// Rack) fold `X_Hinoko_User` into the same variable as `X-Hinoko-User`. The
+/// default Caddy image already drops underscore names before any handler
+/// runs; the delete covers another image or version. Go's canonical form
+/// covers case.
+const USER_HEADER_NAMES: [&str; 4] = [
+    "X-Hinoko-User",
+    "X_Hinoko_User",
+    "X-Hinoko_User",
+    "X_Hinoko-User",
+];
 
 /// Closed to everyone: see `RouteGate::closed`.
 fn is_closed(route: &ProxyRoute) -> bool {
@@ -1128,7 +1180,7 @@ fn gated(gate: &RouteGate, app: Value) -> Value {
                     "match": { "status_code": [2] },
                     "routes": [
                         { "handle": [{ "handler": "vars" }] },
-                        { "handle": [{ "handler": "headers", "request": { "delete": [GATE_USER_HEADER] } }] },
+                        { "handle": [{ "handler": "headers", "request": { "delete": USER_HEADER_NAMES } }] },
                         {
                             "match": [{ "not": [{ "vars": { user.clone(): [""] } }] }],
                             "handle": [{
@@ -1292,17 +1344,68 @@ mod tests {
             access_log: true,
             ..ProxyConfig::default()
         };
-        let on = caddy_for(&config, &Upstreams::default());
+        let on = caddy_for(&config, &Upstreams::default(), false);
         assert!(on["logging"]["logs"].get("access").is_some());
         let config = ProxyConfig {
             access_log: false,
             ..config
         };
         assert!(
-            caddy_for(&config, &Upstreams::default())
+            caddy_for(&config, &Upstreams::default(), false)
                 .get("logging")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn issues_every_certificate_from_the_local_ca_when_asked() {
+        let config = ProxyConfig {
+            enabled: true,
+            routes: vec![route("app.example.com", 8080), route("*.example.org", 8081)],
+            ..ProxyConfig::default()
+        };
+        let acme = caddy_for(&config, &Upstreams::default(), false);
+        assert_eq!(
+            acme["apps"]["tls"]["automation"]["policies"],
+            json!([{ "subjects": ["*.example.org"], "on_demand": true }])
+        );
+        let local = caddy_for(&config, &Upstreams::default(), true);
+        let internal = json!([{ "module": "internal" }]);
+        assert_eq!(
+            local["apps"]["tls"]["automation"]["policies"],
+            json!([
+                { "subjects": ["*.example.org"], "on_demand": true, "issuers": internal },
+                { "issuers": internal },
+            ])
+        );
+        // The same names, on demand under the wildcard as before.
+        assert_eq!(
+            local["apps"]["tls"]["certificates"],
+            acme["apps"]["tls"]["certificates"]
+        );
+        assert_eq!(
+            local["apps"]["tls"]["automation"]["on_demand"],
+            acme["apps"]["tls"]["automation"]["on_demand"]
+        );
+
+        // Names alone: the policy that lists none takes them.
+        let names = ProxyConfig {
+            routes: vec![route("app.example.com", 8080)],
+            ..config.clone()
+        };
+        let local = caddy_for(&names, &Upstreams::default(), true);
+        assert_eq!(
+            local["apps"]["tls"]["automation"],
+            json!({ "policies": [{ "issuers": internal }] })
+        );
+
+        // No name, no certificate to issue.
+        let empty = ProxyConfig {
+            routes: Vec::new(),
+            ..config
+        };
+        let local = caddy_for(&empty, &Upstreams::default(), true);
+        assert!(local["apps"].get("tls").is_none());
     }
 
     fn route(hostname: &str, port: u16) -> ProxyRoute {
@@ -1498,6 +1601,18 @@ mod tests {
     }
 
     #[test]
+    fn deletes_every_spelling_that_folds_to_the_user_header() {
+        let fold = |n: &str| n.replace('_', "-").to_ascii_lowercase();
+        let mut names = USER_HEADER_NAMES;
+        for name in names {
+            assert_eq!(fold(name), fold(GATE_USER_HEADER));
+        }
+        assert!(names.contains(&GATE_USER_HEADER));
+        names.sort();
+        assert!(names.windows(2).all(|w| w[0] != w[1]));
+    }
+
+    #[test]
     fn says_nothing_of_itself() {
         let config = sample();
         let https = &config["apps"]["http"]["servers"]["https"];
@@ -1511,7 +1626,7 @@ mod tests {
                 route["handle"][0],
                 json!({
                     "handler": "headers",
-                    "request": { "delete": ["X-Hinoko-User"] },
+                    "request": { "delete": ["X-Hinoko-User", "X_Hinoko_User", "X-Hinoko_User", "X_Hinoko-User"] },
                     "response": { "delete": ["Server", "Via"], "deferred": true },
                 })
             );
@@ -1671,6 +1786,16 @@ mod tests {
             check["handle_response"][0]["match"],
             json!({ "status_code": [2] })
         );
+        // The gate's answer starts from no user, whatever the visitor sent.
+        assert_eq!(
+            check["handle_response"][0]["routes"][1]["handle"][0]["request"]["delete"],
+            json!([
+                "X-Hinoko-User",
+                "X_Hinoko_User",
+                "X-Hinoko_User",
+                "X_Hinoko-User"
+            ])
+        );
         assert_eq!(
             check["handle_response"][0]["routes"][2]["handle"][0]["request"]["set"],
             json!({ "X-Hinoko-User": ["{http.reverse_proxy.header.X-Hinoko-User}"] })
@@ -1686,7 +1811,12 @@ mod tests {
         for route in &routes.as_array().unwrap()[..2] {
             assert_eq!(
                 route["handle"][0]["request"]["delete"],
-                json!(["X-Hinoko-User"])
+                json!([
+                    "X-Hinoko-User",
+                    "X_Hinoko_User",
+                    "X-Hinoko_User",
+                    "X_Hinoko-User"
+                ])
             );
         }
         assert_eq!(routes[1]["handle"][1]["handler"], "reverse_proxy");

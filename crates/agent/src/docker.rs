@@ -6,7 +6,7 @@
 //! mounted root).
 
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap, VecDeque},
     fmt::Write as _,
     path::PathBuf,
     time::Duration,
@@ -40,6 +40,8 @@ const INSPECT_AT_ONCE: usize = 8;
 const MAX_LINE: usize = 16 << 10;
 /// Largest frame of a multiplexed log accepted (Docker splits long lines at 16 KiB).
 const MAX_FRAME: usize = 1 << 20;
+/// Largest event of Docker's accepted (its labels make most of it).
+const MAX_EVENT: usize = 1 << 20;
 /// Compose's labels on the containers it creates.
 const PROJECT_LABEL: &str = "com.docker.compose.project";
 const SERVICE_LABEL: &str = "com.docker.compose.service";
@@ -120,6 +122,7 @@ impl Docker {
         path: &str,
         body: Option<&serde_json::Value>,
     ) -> Result<(Response<Incoming>, Connection), Failure> {
+        tracing::trace!(%method, path, "Docker request");
         let io = self.connect().await.map_err(|err| {
             Failure::new(
                 AgentError::NoDocker,
@@ -420,6 +423,7 @@ impl Docker {
         }
         Ok(Events {
             body: response.into_body(),
+            decoder: EventDecoder::default(),
             _connection: connection,
         })
     }
@@ -428,20 +432,81 @@ impl Docker {
 /// Followed events of Docker (see `Docker::events`).
 pub struct Events {
     body: Incoming,
+    decoder: EventDecoder,
     _connection: Connection,
 }
 
 impl Events {
-    /// Waits for more events: false once Docker stopped sending them.
-    /// Cancel-safe.
-    pub async fn next(&mut self) -> bool {
+    /// The next event; none once Docker stopped sending them. Cancel-safe.
+    pub async fn next(&mut self) -> Option<Event> {
         loop {
-            match self.body.frame().await {
-                Some(Ok(frame)) if frame.is_data() => return true,
-                Some(Ok(_)) => {}
-                Some(Err(_)) | None => return false,
+            if let Some(event) = self.decoder.next() {
+                return Some(event);
+            }
+            match self.body.frame().await? {
+                Ok(frame) => {
+                    if let Ok(data) = frame.into_data()
+                        && !self.decoder.push(&data)
+                    {
+                        return None;
+                    }
+                }
+                Err(_) => return None,
             }
         }
+    }
+}
+
+/// One of Docker's events, as far as hinoko reads it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Event {
+    /// What it is about: `container`, `network`, `image`…
+    #[serde(rename = "Type")]
+    pub kind: String,
+    /// `start`, `die`, `health_status: healthy`…
+    #[serde(rename = "Action")]
+    pub action: String,
+    #[serde(rename = "Actor")]
+    pub actor: Actor,
+}
+
+/// What an event is about.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Actor {
+    /// The container's id, for a container's event.
+    #[serde(rename = "ID")]
+    pub id: String,
+}
+
+/// Turns the bytes Docker sends while following its events into events: one
+/// JSON object a line.
+#[derive(Default)]
+struct EventDecoder {
+    pending: Vec<u8>,
+    ready: VecDeque<Event>,
+}
+
+impl EventDecoder {
+    /// Reads `data`; false when a line grows beyond any event's size.
+    fn push(&mut self, data: &[u8]) -> bool {
+        self.pending.extend_from_slice(data);
+        let mut at = 0;
+        while let Some(end) = self.pending[at..].iter().position(|b| *b == b'\n') {
+            let line = &self.pending[at..at + end];
+            // A line that is no event is skipped, not taken for the end.
+            if let Ok(event) = serde_json::from_slice(line) {
+                self.ready.push_back(event);
+            }
+            at += end + 1;
+        }
+        self.pending.drain(..at);
+        self.pending.len() <= MAX_EVENT
+    }
+
+    fn next(&mut self) -> Option<Event> {
+        self.ready.pop_front()
     }
 }
 
@@ -1162,6 +1227,42 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn reads_events_as_docker_sends_them() {
+        // As Docker 29 sends them, cut anywhere.
+        let bytes = concat!(
+            r#"{"status":"die","id":"4f1c","from":"busybox","Type":"container","Action":"die","#,
+            r#""Actor":{"ID":"4f1c","Attributes":{"exitCode":"1","name":"web"}},"scope":"local","#,
+            r#""time":1765530000,"timeNano":1765530000000000000}"#,
+            "\n",
+            "not an event\n",
+            r#"{"Type":"container","Action":"health_status: healthy","Actor":{"ID":"9a2b"}}"#,
+            "\n",
+            r#"{"Type":"network","Action":"connect","Actor":{"ID":"c260"}}"#,
+        )
+        .as_bytes();
+        let mut decoder = EventDecoder::default();
+        let (a, b) = bytes.split_at(40);
+        assert!(decoder.push(a));
+        assert_eq!(decoder.next(), None, "not a whole line yet");
+        assert!(decoder.push(b));
+        let event = |kind: &str, action: &str, id: &str| Event {
+            kind: kind.into(),
+            action: action.into(),
+            actor: Actor { id: id.into() },
+        };
+        assert_eq!(decoder.next(), Some(event("container", "die", "4f1c")));
+        assert_eq!(
+            decoder.next(),
+            Some(event("container", "health_status: healthy", "9a2b"))
+        );
+        assert_eq!(decoder.next(), None, "the last line is not ended");
+        assert!(decoder.push(b"\n"));
+        assert_eq!(decoder.next(), Some(event("network", "connect", "c260")));
+        // Endless: the stream is given up.
+        assert!(!decoder.push(&vec![b'x'; MAX_EVENT + 1]));
     }
 
     #[test]

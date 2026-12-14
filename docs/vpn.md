@@ -24,7 +24,7 @@ Step-by-step setup and getting each config onto a server, a laptop or a phone: [
 
 With `HINOKO_VPN_ONLY=true`, the hub closes every connection (UI, API, agents) whose source address is not in the tunnel subnet, except loopback and the networks in `HINOKO_VPN_ALLOW`. The VPN compose file sets that to `HINOKO_VPN_LOCAL_SUBNET` (`10.199.73.0/29`), the bundled agent's network; keep it in the list if you change it. `agent-egress` stays out of the list: the agent connects to the hub over `local-agent`, so the hub never sees a connection from it.
 
-The connection is dropped right after it is accepted, before anything is read or written: the port gives away no status, banner or product name. The check is on the TCP peer address, so a reverse proxy in front of the hub would have to reach it through an allowed network. To stop listening on the public interface altogether, also set `HINOKO_PORT=127.0.0.1:8080`.
+The connection is dropped right after it is accepted, before anything is read or written: the port gives away no status, banner or product name. The check is on the TCP peer address, so a reverse proxy in front of the hub would have to reach it through an allowed network. By default, `HINOKO_PORT` publishes the hub's port on `127.0.0.1` only, so the hub does not listen on the public interface.
 
 ## Protected domains in the tunnel
 
@@ -39,7 +39,7 @@ With `HINOKO_VPN_ONLY=true`, the domains of a project under [sign-in protection]
 
 ### Certificates
 
-Let's Encrypt would have to reach those names, and publishes every certificate it issues in public logs: the hub has its own certificate authority instead. It makes an ECDSA root, valid ten years, the first time it is needed, and a certificate of 90 days for each name, renewed 30 days before its end; the root may only sign server certificates. Its key is kept in the database, like the hub's WireGuard key: a database backup can make certificates that devices trusting the root accept, so keep backups as safe as the keys they hold.
+Let's Encrypt would have to reach those names, and publishes every certificate it issues in public logs: the hub has its own certificate authority instead. It makes an ECDSA root, valid ten years, the first time it is needed, and a certificate of 90 days for each name, renewed 30 days before its end; the root may only sign server certificates. Its key is kept in the database, encrypted with the hub's [secret key](production.md#back-up-and-restore) like the WireGuard key. A database backup and that key together can make certificates that devices trusting the root accept. Keep them apart, and both safe.
 
 Each device that opens protected domains trusts that root once. Download it from the link in the project's **Sign-in protection** panel, or from a shell:
 

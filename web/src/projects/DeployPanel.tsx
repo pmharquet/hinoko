@@ -3,7 +3,7 @@ import { ChevronRight, GripVertical, Plus, Rocket, Tag, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Trans, useTranslation } from 'react-i18next'
-import { useDeploymentLog, useDeployments, useStartDeployment } from '../api/deployments'
+import { MAX_DEPLOYMENT_LOG, useDeploymentLog, useDeployments, useStartDeployment } from '../api/deployments'
 import { useSetCommands } from '../api/projects'
 import type { DeploymentSummary, ProjectSummary, ServerSummary } from '../api/types'
 import { Dialog } from '../components/Dialog'
@@ -368,7 +368,9 @@ export function DeploymentRow({
 
 function LogView({ id, running }: { id: string; running: boolean }) {
   const { t } = useTranslation()
-  const { data: log, isError } = useDeploymentLog(id, true)
+  const format = useFormat()
+  const { data, isError } = useDeploymentLog(id, true)
+  const log = data?.log
   const ref = useRef<HTMLPreElement>(null)
   // Stays at the bottom while output arrives, unless scrolled up to read.
   const pinned = useRef(true)
@@ -378,16 +380,19 @@ function LogView({ id, running }: { id: string; running: boolean }) {
   }, [log])
 
   return (
-    <pre
-      ref={ref}
-      onScroll={(e) => {
-        const pre = e.currentTarget
-        pinned.current = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 24
-      }}
-      className="mx-5 mb-4 max-h-[380px] overflow-auto rounded-md border border-line bg-bg px-3 py-2 font-mono text-[11.5px] leading-[1.5] whitespace-pre-wrap text-fg"
-    >
-      {isError ? t('deploy.logUnavailable') : log === undefined ? t('common.loading') : log || (running ? t('deploy.waiting') : t('deploy.emptyLog'))}
-    </pre>
+    <div className="mx-5 mb-4">
+      <pre
+        ref={ref}
+        onScroll={(e) => {
+          const pre = e.currentTarget
+          pinned.current = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 24
+        }}
+        className="max-h-[380px] overflow-auto rounded-md border border-line bg-bg px-3 py-2 font-mono text-[11.5px] leading-[1.5] whitespace-pre-wrap text-fg"
+      >
+        {isError ? t('deploy.logUnavailable') : log === undefined ? t('common.loading') : log || (running ? t('deploy.waiting') : t('deploy.emptyLog'))}
+      </pre>
+      {data?.truncated && <p className="mt-1.5 text-[11px] text-muted">{t('deploy.truncated', { size: format.bytes(MAX_DEPLOYMENT_LOG) })}</p>}
+    </div>
   )
 }
 

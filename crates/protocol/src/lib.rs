@@ -23,6 +23,10 @@ pub const MAX_LOG_STREAMS: usize = 16;
 /// Most lines of a container's log read back before following it.
 pub const MAX_LOG_TAIL: u32 = 5_000;
 
+/// Longest output of a deployment kept, in bytes: the hub stores none past
+/// it, and an agent stops sending it once past it.
+pub const MAX_DEPLOYMENT_LOG: usize = 512 * 1024;
+
 /// Static facts an agent reports once, right after connecting.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
@@ -136,10 +140,14 @@ pub enum AgentMessage {
         stream: u64,
         reason: LogsEnd,
     },
-    /// Containers restarted by their restart policy since the previous check.
+    /// Containers restarted by their restart policy since the agent last told.
     ContainerRestarts {
         restarts: Vec<AutoRestart>,
     },
+    /// `AgentRequest::Containers` answers differently now: the server's
+    /// containers changed (Docker said so), or the agent started or stopped
+    /// following Docker's events, so the list it gives is live or no longer.
+    ContainersChanged,
     /// Answer to the hub's request `id`.
     Reply {
         id: u64,
@@ -460,6 +468,11 @@ pub enum AgentReply {
     Deleted,
     Containers {
         containers: Vec<ContainerInfo>,
+        /// The agent follows Docker's events and tells every change
+        /// (`AgentMessage::ContainersChanged`); false while it cannot, and
+        /// from an older agent, which never does.
+        #[serde(default)]
+        live: bool,
     },
     /// A container, after an action.
     Container {
@@ -730,6 +743,9 @@ pub struct ContainerList {
     pub docker: bool,
     /// By name.
     pub containers: Vec<ContainerInfo>,
+    /// Every change comes as `LiveEvent::ContainersChanged`: no need to ask
+    /// again until then (see `AgentReply::Containers`).
+    pub live: bool,
 }
 
 /// One line of a container's log.
@@ -938,6 +954,8 @@ pub struct DeploymentSummary {
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct DeploymentLog {
     pub log: String,
+    /// The output went past `MAX_DEPLOYMENT_LOG`: the rest was not kept.
+    pub truncated: bool,
 }
 
 /// Where a backup, or a restore, stands.
@@ -1249,11 +1267,13 @@ pub enum LiveEvent {
     DeploymentUpdated {
         deployment: DeploymentSummary,
     },
-    /// More output of a running deployment.
+    /// More output of a running deployment; `truncated` once it went past
+    /// `MAX_DEPLOYMENT_LOG`, after which none comes.
     DeploymentLog {
         deployment_id: Uuid,
         project_id: Uuid,
         text: String,
+        truncated: bool,
     },
     /// A project's domain was added, changed or checked.
     DomainUpdated {
@@ -1292,6 +1312,11 @@ pub enum LiveEvent {
     /// is, or its routes changed.
     ProxyUpdated {
         proxy: ProxyOverview,
+    },
+    /// A server's containers changed: its lists, and its projects', are
+    /// out of date.
+    ContainersChanged {
+        server_id: Uuid,
     },
 }
 
@@ -1623,12 +1648,24 @@ pub struct AuthStatus {
     pub user: Option<UserInfo>,
 }
 
-/// Body of `POST /api/auth/setup` and `POST /api/auth/login`.
+/// Body of `POST /api/auth/login`.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct Credentials {
     pub username: String,
     pub password: String,
+}
+
+/// Body of `POST /api/auth/setup`, which creates the first account.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct SetupInput {
+    pub username: String,
+    pub password: String,
+    /// The one-time setup token the hub writes to its log when it starts
+    /// without any account. Missing is refused like a wrong one.
+    #[serde(default)]
+    pub token: String,
 }
 
 /// Answer of `GET /api/me` and `PATCH /api/me`: the signed-in user's account.
@@ -2485,7 +2522,8 @@ pub struct AgentTokenInfo {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct Hardening {
-    /// `HINOKO_SECURE_COOKIE`: the session cookie is only sent over HTTPS.
+    /// The session cookie is only sent over HTTPS: `HINOKO_SECURE_COOKIE`,
+    /// on by default with an `https` `HINOKO_PUBLIC_URL`.
     pub secure_cookie: bool,
     /// `HINOKO_TRUST_PROXY`: the client address is read from `X-Forwarded-For`.
     pub trust_proxy: bool,

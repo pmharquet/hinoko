@@ -14,7 +14,8 @@
     "copy": "Copy",
     "copied": "Copied",
     "copyNamed": "Copy {{name}}",
-    "save": "Save"
+    "save": "Save",
+    "learnMore": "Learn more"
   },
   "language": {
     "label": "Language",
@@ -119,6 +120,8 @@
     "setupTitle": "Create the admin account",
     "signInTitle": "Sign in",
     "setupHint": "First run: choose your credentials.",
+    "setupToken": "Setup token",
+    "setupTokenHint": "Printed in the hub’s logs at start: <code>docker compose logs hub</code>",
     "username": "Username",
     "password": "Password",
     "confirm": "Confirm password",
@@ -126,6 +129,7 @@
     "minLength_other": "At least {{count}} characters.",
     "mismatch": "The passwords don’t match.",
     "setupFailed": "Couldn’t create the account ({{message}}).",
+    "wrongSetupToken": "Wrong setup token. Copy the one in the hub’s latest logs. Each restart makes a new one.",
     "signInFailed": "Wrong username or password ({{message}}).",
     "tooManyAttempts": "Too many failed attempts. Try again in a few minutes.",
     "create": "Create account",
@@ -311,7 +315,7 @@
     "ended": {
       "exited": "The shell exited.",
       "exitedWithCode": "The shell exited with code {{code}}.",
-      "serverOffline": "The server went offline.",
+      "serverOffline": "$t(deploy.error.server_offline)",
       "tooMany": "This server already has as many terminals open as allowed. Close one, then reconnect.",
       "failed": "The shell could not start.",
       "signedOut": "Your session ended: sign in again to open a terminal.",
@@ -358,7 +362,6 @@
       "title": "About",
       "hint": "Agents older than the hub should be updated.",
       "hub": "Hub version",
-      "noServers": "No servers yet.",
       "outdated": "Older than the hub ({{version}})"
     }
   },
@@ -463,7 +466,6 @@
     },
     "errors": {
       "tooMany": "Too many wrong passwords. Try again in a few minutes.",
-      "generic": "Something went wrong ({{message}}).",
       "wrongPassword": "Wrong password."
     }
   },
@@ -574,6 +576,7 @@
     "git_failed": "git failed: {{detail}}",
     "agent_failed": "The agent couldn’t do it.",
     "timeout": "The server took too long to answer.",
+    "busy": "The hub is busy. Try again in a moment.",
     "generic": "Something went wrong ({{message}}).",
     "name_taken": "Another server already uses this name.",
     "invalid_server_name": "Enter a name of 1 to 64 characters.",
@@ -610,7 +613,7 @@
     "too_many_open_paths": "Up to 20 open paths.",
     "invalid_schedule": "Choose a time, a day, and between 1 and 100 backups to keep.",
     "restore_running": "A restore of this project is running: wait for it to end.",
-    "invalid_app_name": "Enter a name of 1 to 64 characters.",
+    "invalid_app_name": "$t(errors.invalid_server_name)",
     "invalid_redirect_uri": "Use full http:// or https:// addresses, without # or spaces, 10 at most per list; the app needs at least one redirect URI.",
     "invalid_backchannel_logout_uri": "Use a full http:// or https:// address for the back-channel logout URI, without # or spaces.",
     "unknown_project": "This project doesn’t exist anymore.",
@@ -710,6 +713,7 @@
     "logUnavailable": "The output can’t be read.",
     "waiting": "Waiting for output…",
     "emptyLog": "No output.",
+    "truncated": "Output cut at {{size}}: the rest wasn’t kept.",
     "confirmTitle": "Deploy {{name}}?",
     "confirmBody": "These commands will run as root on <b>{{server}}</b>, in <code>{{path}}</code>:",
     "status": {
@@ -765,14 +769,13 @@
       "hint": "How this hub is configured. These settings come from environment variables, they are not changed here.",
       "on": "On",
       "off": "Off",
-      "docs": "Documentation: {{file}}",
       "vpn": {
         "title": "VPN",
         "body": "Agents and browsers reach the hub through an encrypted WireGuard tunnel. In tunnel-only mode, any other request is dropped."
       },
       "cookie": {
         "title": "Secure session cookie",
-        "body": "The session cookie is only sent over HTTPS (HINOKO_SECURE_COOKIE). Turn it on as soon as the hub is served over HTTPS."
+        "body": "The session cookie is only sent over HTTPS. An https HINOKO_PUBLIC_URL turns it on."
       },
       "proxy": {
         "title": "Trusted reverse proxy",
@@ -894,7 +897,7 @@
     "origin_cert_invalid": "The origin server’s certificate isn’t valid: expired, issued for another name or not trusted.",
     "origin_server_error": "The origin server answered with a server error (5xx).",
     "origin_cert_expiring": "The origin server’s certificate expires within 14 days.",
-    "origin_blocked": "The hub can’t connect to the origin server (refused or timed out), while the site answers through the CDN. If the server’s firewall only lets the CDN in, let the hub’s address in too (docs/production.md, Network and domains)."
+    "origin_blocked": "The hub can’t connect to the origin server (refused or timed out), while the site answers through the CDN. If the server’s firewall only lets the CDN in, let the hub’s address in too."
   },
   "domains": {
     "title": "Domains",
@@ -956,7 +959,6 @@
   "domainPort": {
     "label": "Port",
     "placeholder": "e.g. 8080",
-    "invalid": "Enter a port from 1 to 65535.",
     "suggested": "Published by the project:",
     "suggestion": "{{port}} · {{containers}}",
     "value": "port {{port}}"
@@ -969,7 +971,6 @@
     "forAll": "Where these names lead; applies to the whole list.",
     "service": "Service",
     "servicePlaceholder": "e.g. web",
-    "invalidService": "Enter a Compose service name: letters, digits, dots, dashes or underscores, starting with a letter or a digit.",
     "services": "Services of the project:",
     "containerPort": "Container port",
     "exposed": "Exposed:",
@@ -1110,7 +1111,6 @@
       "stopBody": "<b>{{name}}</b> stays stopped until you start it again: what it serves is unavailable meanwhile.",
       "restartTitle": "Restart {{name}}?",
       "restartBody": "<b>{{name}}</b> stops, then starts again: what it serves is unavailable for a moment.",
-      "restartAllTitle": "Restart {{name}}?",
       "restartAllBody_one": "The container of <b>{{name}}</b> stops, then starts again: the project is unavailable for a moment.",
       "restartAllBody_other": "The {{count}} containers of <b>{{name}}</b> stop, then start again, all at once: the project is unavailable for a moment."
     }
@@ -1205,14 +1205,14 @@
       "compose_failed": "Folder only: the Compose file couldn’t be read"
     },
     "error": {
-      "server_offline": "The server went offline.",
-      "timed_out": "Took too long.",
+      "server_offline": "$t(deploy.error.server_offline)",
+      "timed_out": "$t(deploy.error.timed_out)",
       "interrupted": "Interrupted by a restart of hinoko.",
       "agent_failed": "The agent couldn’t finish it."
     },
     "blocked": {
       "notReady": "The project isn’t on its server.",
-      "serverOffline": "The server is offline.",
+      "serverOffline": "$t(errors.server_offline)",
       "backupRunning": "A backup or restore of this project is running."
     },
     "step": {
@@ -1298,7 +1298,7 @@
     "error": {
       "ports_taken_one": "Not started: a port it needs is already in use.",
       "ports_taken_other": "Not started: the ports it needs are already in use.",
-      "no_docker": "The agent can’t reach Docker on this server. Install Docker, or make its socket (/var/run/docker.sock) reachable by the agent.",
+      "no_docker": "$t(containers.noDockerHint)",
       "no_host_root": "The agent doesn’t see the server’s files (HINOKO_HOST_ROOT): the proxy keeps its certificates there, in /var/lib/hinoko/proxy.",
       "name_taken": "A container named hinoko-proxy already exists, created outside hinoko. Remove or rename it, then try again.",
       "docker": "Docker refused: {{message}}",
