@@ -4,7 +4,7 @@ import { isLiveKey, WatchedServers } from '../lib/live'
 import { activityRecorded } from './activity'
 import { alertUpdated } from './alerts'
 import { authKey, HttpError } from './auth'
-import { backupProgressed, removeBackup, upsertBackup, upsertSchedule } from './backups'
+import { backupProgressed, hubBackupScheduleKey, removeBackup, removeHubBackup, upsertBackup, upsertHubBackup, upsertSchedule } from './backups'
 import { containersChanged } from './containers'
 import { appendDeploymentLog, deploymentLogKey, upsertDeployment } from './deployments'
 import { domainsKey, upsertDomain } from './domains'
@@ -139,6 +139,12 @@ export function useLiveUpdates(enabled: boolean) {
           backupProgressed(queryClient, event.backup_id, { step: event.step, done: event.done, total: event.total })
         } else if (event.type === 'backup_schedule_updated') {
           upsertSchedule(queryClient, event.schedule)
+        } else if (event.type === 'hub_backup_updated') {
+          upsertHubBackup(queryClient, event.backup)
+        } else if (event.type === 'hub_backup_removed') {
+          removeHubBackup(queryClient, event.backup_id)
+        } else if (event.type === 'hub_backup_schedule_updated') {
+          queryClient.setQueryData(hubBackupScheduleKey, event.schedule)
         } else if (event.type === 'proxy_updated') {
           queryClient.setQueryData<ProxyOverview>(proxyKey(event.proxy.server_id), event.proxy)
         } else if (event.type === 'containers_changed') {
