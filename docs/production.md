@@ -158,7 +158,7 @@ A folder without git (files copied by hand, a Compose stack…) is a project too
 The agent does the work on its server, through the host's root mounted at `/host` (`-v /:/host` and `HINOKO_HOST_ROOT=/host`, already set for the hub machine's agent in `docker-compose.yml`):
 
 - it runs as root in its container, so it can read every folder and repository;
-- it runs git as the owner of the repository, or for a clone as the owner of the folder it goes into. git gets that user's home, so their SSH keys, config and known hosts apply. Every file git writes belongs to that user, a clone included. An agent of 0.3.0 or older ran git as root. [Troubleshooting](#troubleshooting) shows how to repair the files it left. git is the server's own, run in a `chroot` into the mounted root like deployment commands. The server's git must be 2.15 or later. On a server without git, the agent's own git runs as that user, without their SSH keys;
+- it runs git as the owner of the repository, or for a clone as the owner of the folder it goes into. git gets that user's home, so their SSH keys, config and known hosts apply. Every file git writes belongs to that user, a clone included. An agent of 0.3.0 or older ran git as root. [Troubleshooting](#troubleshooting) shows how to repair the files it left. git runs as root only on a repository root owns, in a folder no other user can rename. That folder and every folder above it must be root's, with write access for root alone or the sticky bit, like `/tmp`. Root's git config can't widen this with `safe.directory`. When the agent can't read the owner, it doesn't run git. git is the server's own, run in a `chroot` into the mounted root like deployment commands. The server's git must be 2.15 or later. On a server without git, the agent's own git runs as that user, without their SSH keys;
 - it clones and fetches over HTTPS or SSH without prompting: public repositories work as is; for a private one, use a URL the owner can already fetch (an SSH key of that user on the server, or a token in an HTTPS URL; hinoko never shows the credentials of a remote URL);
 - over SSH, it accepts the key of a host it hasn't met yet and gives up after 10 seconds without an answer. A `core.sshCommand` set in the repository or in the owner's git config replaces these settings. It is where a deploy key that serves one repository goes;
 - in VPN mode, the hub machine's own agent reaches the hub over an internal network and the internet over a second one (`agent-egress`), so it fetches and clones like any other; an install still on a `docker-compose.vpn.yml` from before 0.3.0 has to update it ([Troubleshooting](#troubleshooting)).
@@ -188,7 +188,7 @@ The built-in **hinoko** project deploys with `docker compose pull`, then `docker
 
 ### Backups
 
-The **Backups** section of a project's page, and the **Backups** page for every project, take a backup now, set automatic backups, and restore or delete a backup:
+The **Backups** section of a project's page, and the **Backups** page for every project, take a backup now, set automatic backups, and restore, download or delete a backup:
 
 - A backup is a `.tar.gz` archive written by the server's agent to `/var/backups/hinoko/<project id>/` **on that server** (`HINOKO_BACKUP_DIR` on the agent for another folder, outside every project). It is written to a temporary file, then renamed once complete, and is readable by root only: it holds the project's files, `.env` included, so treat it as a secret. Inside: a `hinoko-backup.json` manifest, the folder under `folder/` and each volume under `volumes/<name>/`.
 - When the folder has a Compose file and Docker is reachable on the server (the server's own `docker`, run as root in the mounted root like deployment commands), the named volumes of its Compose project, external ones excepted, are archived too. They are copied while the containers run: for a database, have a deployment command or a cron job write a dump into the folder, or stop the stack first. Otherwise the backup holds the folder only and says why (Docker not reachable, Compose file unreadable, or the built-in **hinoko** project, whose volumes hold the hub's own database).
@@ -196,7 +196,7 @@ The **Backups** section of a project's page, and the **Backups** page for every 
 - **Automatic backups** run every day or every week, at a time chosen in your time zone (stored in UTC). A backup due while the server is offline, or the folder missing, runs once when it can, then on schedule again. After each one, the oldest scheduled backups beyond the number kept are deleted; manual ones stay until deleted. The last 10 failed attempts stay in the history.
 - One backup or restore runs at a time per project, and deploying waits for a restore to end. A backup or restore cut short by the server going offline or the hub restarting is marked failed.
 
-The archives can't be downloaded from the browser yet. Copy them off the server with the usual tools, for example from another machine (in a cron job for a regular copy):
+To download a backup, use the download button beside it and type your password again. The hub streams the archive from the server's agent through a link that works once, for a minute, and records the download in the activity journal. For a regular copy off the server, use the usual tools, for example from another machine in a cron job:
 
 ```sh
 rsync -a root@server:/var/backups/hinoko/ ./hinoko-backups/
@@ -641,6 +641,15 @@ The first `docker compose up -d` compiles the hub and the agent, which takes sev
 
 This section is about hinoko's own data; projects have their [backups](#backups). Everything the hub knows lives in Postgres: accounts (with their two-factor secrets), tokens, metrics, the apps that sign in with hinoko and the keys that sign their ID tokens and, in VPN mode, the hub's WireGuard private key and the tunnel's certificate authority.
 
+The **Hub database** section at the top of the **Backups** page backs it up now, or every day or every week, keeping the number of backups you choose:
+
+- The hub's own agent (the `agent` service of the same Compose project) runs `pg_dump` inside the `db` container, so its version always matches the server's. It writes the dump to `/var/backups/hinoko/hub/` on the hub's machine (`HINOKO_BACKUP_DIR` on the agent for another folder), readable by root only. It checks the dump with `pg_restore --list` before keeping it: a dump that fails, or that `pg_restore` can't read, is deleted and never replaces a good one.
+- It needs the hub's own agent connected and up to date, and the database served by the `db` service of hinoko's Compose project, as in the install above. A backup due while the agent is offline runs once it is back.
+- After each automatic backup, the oldest automatic ones beyond the number kept are deleted; manual ones stay until deleted. The last 10 failed attempts stay in the history.
+- The download button beside a backup asks for your password again, then saves the dump, a `pg_dump` custom-format file. The download is recorded in the activity journal.
+
+The secret key is never part of a backup: keep it apart, as below. Without hinoko's backups, the same can be done by hand:
+
 ```sh
 # the hub's secret key, once: it does not change
 # with HINOKO_SECRET_KEY set in .env, keep that value instead
@@ -648,16 +657,19 @@ docker compose cp hub:/var/lib/hinoko/secret.key hinoko-secret.key
 
 # back up (from the hinoko directory; add it to cron for a daily copy)
 docker compose exec -T db pg_dump -U hinoko -Fc hinoko > hinoko-$(date +%F).dump
+```
 
-# restore into a running stack (replaces the current data)
+To restore a dump, from hinoko's backups or made by hand, run as root from the hinoko directory. It replaces the current data:
+
+```sh
 docker compose stop hub agent
-docker compose exec -T db pg_restore -U hinoko -d hinoko --clean --if-exists < hinoko-2026-01-31.dump
+docker compose exec -T db pg_restore -U hinoko -d hinoko --clean --if-exists < /var/backups/hinoko/hub/20260131-030000-<id>.dump
 docker compose start hub agent
 ```
 
 The hub encrypts its secrets in the database with its **secret key**. They are the two-factor secrets, the signing keys, the WireGuard key, the certificate authority's keys, and the URLs and tokens of the notification channels. The key is the file `/var/lib/hinoko/secret.key` in the `hub` volume, made on first start. When `HINOKO_SECRET_KEY` is set, its value is the key instead, and the one to keep. A key file left in the volume then decrypts nothing. The hub logs a warning when the two differ. A dump cannot be restored without it. With it, a dump gives every secret away. Keep the key apart from the dumps, in a password manager or on another machine. Keep the dumps safe too. They hold the accounts and the hashes of their passwords and tokens.
 
-Restoring into the same install keeps the key in its volume. To move to a new machine, install as above with the same `POSTGRES_PASSWORD`. Set `HINOKO_SECRET_KEY` in `.env` to the content of the saved key file. Start only `db`, restore the dump, then start everything. Keep the same `HINOKO_VPN_ENDPOINT` (or update it, then rotate the configs) so the VPN peers keep working, and the same `HINOKO_PUBLIC_URL`, the issuer the apps that sign in with hinoko are configured with.
+Restoring into the same install keeps the key in its volume. To restore on another hub, set its `HINOKO_SECRET_KEY` to the source hub's key. To move to a new machine, install as above with the same `POSTGRES_PASSWORD`. Set `HINOKO_SECRET_KEY` in `.env` to the content of the saved key file. Start only `db`, restore the dump, then start everything. Keep the same `HINOKO_VPN_ENDPOINT` (or update it, then rotate the configs) so the VPN peers keep working, and the same `HINOKO_PUBLIC_URL`, the issuer the apps that sign in with hinoko are configured with.
 
 ## Troubleshooting
 
@@ -692,6 +704,7 @@ Restoring into the same install keeps the key in its volume. To move to a new ma
   ```
 
   The first `find` gives git's own files back to the owner. The second `find` lists root's entries in the working tree, and `comm` keeps the files and folders git tracks. Untracked files keep their owner, a container's data among them. `find` never follows a symbolic link, so nothing behind a link in the folder changes. It also skips a file with a second hard link. The last `chown` would still follow a folder replaced by a link after `find` listed it. That is why the owner's processes stop first. When git's message then names another path, give it back the same way.
+- **A git project shows "Not found" while its folder is there**: its `.git` belongs to root, but another user can rename or replace the folder. The folder or one above it is theirs, or others can write in one of them without the sticky bit. That user could swap in their own repository, so the agent doesn't run git there as root. Give the repository to that user. As them, from the project's folder, run `sudo chown "$(id -u):$(id -g)" .`, then the commands above with `owner=$(id -u):$(id -g)` as their first line. Otherwise let only root write in those folders: `sudo chmod go-w <folder>` on each one others can write in.
 - **"Wrong setup token" when creating the first account**: copy the token from the hub's latest start with `docker compose logs hub | grep setup_token`. Each restart makes a new one.
 - **The hub machine's agent cannot fetch or clone in VPN mode** (a timeout, or a name that does not resolve): its `docker-compose.vpn.yml` is older than 0.3.0 and keeps it on the internal network alone. Update the file (`git pull`, or fetch it from the release you run), then `docker compose up -d`; `docker compose exec agent git ls-remote https://github.com/pmharquet/hinoko.git HEAD` should print a commit, and `docker network inspect hinoko_agent-egress` should list the agent only.
 - **A protected domain does not open inside the tunnel**: from the device, `nslookup <domain>` must answer `10.73.0.1`; if not, its WireGuard config lacks `DNS = 10.73.0.1` ([VPN mode](vpn.md#how-it-works)), or the domain is outside the [tunnel zones](vpn.md#tunnel-zones). A certificate warning means the device does not trust the [tunnel's root certificate](vpn.md#certificates) yet. `docker compose logs hub` saying the hub needs `NET_BIND_SERVICE` means it runs with an older `docker-compose.vpn.yml`. The project's **Sign-in protection** panel says when the hub cannot reach the server through the tunnel.

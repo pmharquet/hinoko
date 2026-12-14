@@ -1,4 +1,4 @@
-import { AppWindow, ArchiveRestore, BellRing, CheckCircle2, CircleAlert, Database, FolderMinus, FolderPlus, GitBranch, Globe, KeyRound, Layers, ListPlus, Lock, LockOpen, LogIn, LogOut, Network, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCw, Route, ScrollText, ServerCog, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, Trash2, UserCog, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
+import { AppWindow, ArchiveRestore, BellRing, CheckCircle2, CircleAlert, Database, Download, FolderMinus, FolderPlus, GitBranch, Globe, KeyRound, Layers, ListPlus, Lock, LockOpen, LogIn, LogOut, Network, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCw, Route, ScrollText, ServerCog, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, Trash2, UserCog, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import { oomVictim } from '../alerts/kinds'
 import type { ActivityEntry, ActivityKind, AlertKind, BackupError, ProxyError, SecurityCheckId } from '../api/types'
@@ -187,6 +187,14 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
   backup_failed: { icon: CircleAlert, tone: 'panne', detail: backupError },
   backup_restored: { icon: ArchiveRestore, tone: 'ok' },
   backup_restore_failed: { icon: CircleAlert, tone: 'panne', detail: backupError },
+  hub_backup_succeeded: {
+    icon: Database,
+    tone: 'ok',
+    detail: (e) => (e.details.size ? formatBytes(Number(e.details.size), i18n.resolvedLanguage ?? 'en') : undefined),
+  },
+  hub_backup_failed: { icon: CircleAlert, tone: 'panne', detail: backupError },
+  // A dump of the hub database, or else the project's archive (the project is in the entry).
+  backup_downloaded: { icon: Download, tone: 'attention', detail: (e, t) => (e.details.hub ? t('hubBackups.title') : undefined) },
   proxy_enabled: { icon: Network, tone: 'ok' },
   proxy_disabled: { icon: Network, tone: 'veille' },
   proxy_access_log_enabled: { icon: ScrollText, tone: 'ok' },
