@@ -153,9 +153,10 @@ impl ContainerWatch {
         }
     }
 
-    /// Docker's events are no longer followed: changes may go unseen.
-    fn stale(&self) {
-        self.known.lock().expect("watch lock poisoned").current = false;
+    /// Docker's events are no longer followed: changes may go unseen. Whether
+    /// the containers were current until then.
+    fn stale(&self) -> bool {
+        std::mem::take(&mut self.known.lock().expect("watch lock poisoned").current)
     }
 }
 
@@ -224,7 +225,8 @@ pub async fn follow(docker: &Docker, watch: &ContainerWatch, tell: impl Fn(Agent
 }
 
 async fn follow_engine(engine: &impl Engine, watch: &ContainerWatch, tell: impl Fn(AgentMessage)) {
-    /// Not followed once dropped, however it ends.
+    /// Not followed once dropped, however it ends (also with the hub's
+    /// connection, when nobody is left to tell).
     struct Following<'a>(&'a ContainerWatch);
     impl Drop for Following<'_> {
         fn drop(&mut self) {
@@ -235,6 +237,12 @@ async fn follow_engine(engine: &impl Engine, watch: &ContainerWatch, tell: impl 
         let following = Following(watch);
         if let Err(failure) = follow_once(engine, watch, &tell).await {
             tracing::debug!(message = %failure.message, "cannot follow Docker's container events");
+        }
+        // The lists answered as live are no longer: told, the hub's clients
+        // ask again and get them from Docker (or no Docker), asking every few
+        // seconds until the events are followed again.
+        if following.0.stale() {
+            tell(AgentMessage::ContainersChanged);
         }
         drop(following);
         tokio::time::sleep(FOLLOW_AGAIN).await;
@@ -669,11 +677,11 @@ mod tests {
         assert_eq!(names(&watch), Some(vec!["a-name".into(), "b-name".into()]));
 
         // Docker stops sending events (restarted): the list is no longer
-        // current, and `b` restarts meanwhile. Once Docker is back, one look
-        // at every container tells it.
+        // current, which is told, and `b` restarts meanwhile. Once Docker is
+        // back, one look at every container tells it.
         let next = fake.stream();
         drop(events);
-        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(told(&mut rx).await, Told::Changed, "no longer live");
         assert_eq!(watch.list(), None);
         fake.set(container("b", 5));
         assert_eq!(told(&mut rx).await, Told::Restarts(vec![restart("b", 3)]));
@@ -681,11 +689,25 @@ mod tests {
         assert_eq!(fake.asked().0, 2);
         assert!(watch.list().is_some());
 
-        // Gone with the hub's connection: no longer current either.
+        // Docker goes away and stays away: told once, not at each try to
+        // follow its events again.
+        drop(next);
+        assert_eq!(told(&mut rx).await, Told::Changed, "no longer live");
+        assert_eq!(watch.list(), None);
+        tokio::time::sleep(FOLLOW_AGAIN * 6).await;
+        assert!(rx.try_recv().is_err());
+        assert_eq!(fake.asked().0, 2, "no stream, no look");
+
+        // Back, then gone with the hub's connection: no longer current
+        // either, and nothing told (nobody is left to hear it).
+        let last = fake.stream();
+        assert_eq!(told(&mut rx).await, Told::Changed);
+        assert!(watch.list().is_some());
         follower.abort();
         let _ = follower.await;
         assert_eq!(watch.list(), None);
-        drop(next);
+        assert!(rx.try_recv().is_err());
+        drop(last);
     }
 
     #[tokio::test]

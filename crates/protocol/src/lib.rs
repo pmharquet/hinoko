@@ -140,9 +140,9 @@ pub enum AgentMessage {
     ContainerRestarts {
         restarts: Vec<AutoRestart>,
     },
-    /// The server's containers changed (Docker said so): `AgentRequest::Containers`
-    /// answers differently now. Sent once the agent follows Docker's events
-    /// again, too.
+    /// `AgentRequest::Containers` answers differently now: the server's
+    /// containers changed (Docker said so), or the agent started or stopped
+    /// following Docker's events, so the list it gives is live or no longer.
     ContainersChanged,
     /// Answer to the hub's request `id`.
     Reply {
