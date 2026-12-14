@@ -174,7 +174,7 @@ The **…** menu of a server's page:
 | Action | Effect |
 | --- | --- |
 | **Rename** | Changes the name in hinoko. Nothing changes on the server. |
-| **New token** | Cuts the agent off until it restarts with the new token. |
+| **Replace token** | Cuts the agent off until it restarts with the new token. |
 | **Remove** | Removes the server from hinoko with its metrics and projects, and disconnects its agent. Nothing changes on the server. Run `docker rm -f hinoko-agent` there to stop the agent. |
 
 From a shell, `token list`, `token revoke <server>` and `token rotate <server>` do the same. See [Tokens](configuration.md#tokens).
