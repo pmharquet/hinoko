@@ -1,6 +1,6 @@
-import { CircleAlert, DatabaseBackup, Globe, HardDrive, PowerOff, ShieldAlert, type LucideIcon } from 'lucide-react'
+import { CircleAlert, DatabaseBackup, Globe, HardDrive, PowerOff, ShieldAlert, ShieldX, type LucideIcon } from 'lucide-react'
 import type { TFunction } from 'i18next'
-import type { Alert, AlertKind } from '../api/types'
+import type { Alert, AlertKind, SecurityCheckId } from '../api/types'
 import type { useFormat } from '../lib/format'
 
 type Format = ReturnType<typeof useFormat>
@@ -36,6 +36,10 @@ export const ALERT_KINDS: Record<AlertKind, KindView> = {
     icon: DatabaseBackup,
     detail: (a, t, format, now) =>
       a.details.last_success ? t('alerts.detail.lastBackup', { ago: format.ago(a.details.last_success, now) }) : t('alerts.detail.neverBackedUp'),
+  },
+  security_check_failed: {
+    icon: ShieldX,
+    detail: (a, t) => (a.details.check ? t(`serverSecurity.checks.${a.details.check as SecurityCheckId}`) : undefined),
   },
 }
 

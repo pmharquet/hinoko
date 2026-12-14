@@ -255,7 +255,8 @@
       "domain_down": "$t(activity.kinds.domain_down)",
       "cert_expiring": "$t(activity.kinds.domain_cert_expiring)",
       "deployment_failed": "$t(activity.kinds.deployment_failed)",
-      "backup_stale": "Backup atrasado"
+      "backup_stale": "Backup atrasado",
+      "security_check_failed": "Verificação de segurança falhou"
     },
     "severity": {
       "critical": "Crítico",
@@ -607,6 +608,70 @@
     "removeHint": "Nada é apagado no servidor. Para parar o agente lá:",
     "removeConfirm": "Remover o servidor"
   },
+  "serverSecurity": {
+    "title": "Verificações de segurança",
+    "checkedAgo": "verificado {{ago}}",
+    "checkNow": "Verificar agora",
+    "checking": "Verificando…",
+    "first": "O agente está verificando este servidor. Os resultados aparecem em instantes.",
+    "noneOffline": "Ainda não verificado. O servidor está offline.",
+    "agentTooOld": "$t(errors.security_unsupported)",
+    "howToFix": "Como corrigir",
+    "summary": {
+      "label": "Segurança",
+      "toFix_one": "{{count}} ponto a corrigir",
+      "toFix_other": "{{count}} pontos a corrigir",
+      "nothing": "Nada a corrigir"
+    },
+    "status": {
+      "passed": "Aprovado",
+      "warning": "A observar",
+      "failed": "A corrigir",
+      "not_checked": "Não verificado"
+    },
+    "checks": {
+      "firewall": "Firewall",
+      "ssh_password": "Login SSH com senha",
+      "ssh_root": "Login SSH como root",
+      "exposed_ports": "Portas abertas",
+      "security_updates": "Atualizações de segurança",
+      "reboot_required": "Reinicialização",
+      "automatic_updates": "Atualizações automáticas",
+      "hub_port": "Porta do hinoko",
+      "two_factor": "$t(twoFactor.title)"
+    },
+    "finding": {
+      "firewall_on": "{{tool}} descarta as conexões de entrada que nenhuma regra permite.",
+      "firewall_accepts": "{{tool}} está ativado, mas deixa passar as conexões de entrada que nenhuma regra permite.",
+      "no_firewall": "Nenhum firewall está ativado. Qualquer porta aberta pode ser acessada pela internet.",
+      "keys_only": "O SSH só aceita chaves.",
+      "passwords": "O SSH aceita senhas, que bots testam o dia todo.",
+      "keyboard_interactive": "O SSH aceita senhas pelo login keyboard-interactive.",
+      "root_refused": "root não pode fazer login por SSH.",
+      "root_keys_only": "root pode fazer login por SSH com uma chave.",
+      "root_password": "root pode fazer login por SSH com uma senha.",
+      "no_ssh_server": "Nenhum servidor SSH encontrado.",
+      "only_expected_ports": "Só SSH, a web e o hinoko estão abertos para a rede.",
+      "unexpected_ports_one": "Mais {{count}} porta está aberta para a rede.",
+      "unexpected_ports_other": "Mais {{count}} portas estão abertas para a rede.",
+      "up_to_date": "Nenhuma atualização de segurança pendente.",
+      "updates_pending_one": "{{count}} atualização de segurança pendente.",
+      "updates_pending_other": "{{count}} atualizações de segurança pendentes.",
+      "no_reboot_needed": "Nenhuma atualização aguarda reinicialização.",
+      "reboot_needed": "Há atualizações que só valem após reinicializar.",
+      "automatic_updates_on": "O unattended-upgrades instala as atualizações de segurança sozinho.",
+      "automatic_updates_off": "As atualizações de segurança esperam alguém instalá-las.",
+      "hub_port_private": "A porta do hub só é publicada no loopback.",
+      "hub_port_public": "A porta do hub está publicada em um endereço público, passando por fora do firewall.",
+      "all_accounts": "Todas as contas usam a autenticação em duas etapas.",
+      "required": "Seu espaço de trabalho exige a autenticação em duas etapas de todas as contas.",
+      "accounts_without_one": "{{count}} conta faz login sem autenticação em duas etapas.",
+      "accounts_without_other": "{{count}} contas fazem login sem autenticação em duas etapas.",
+      "unsupported_system": "Ainda não verificado neste sistema. O hinoko verifica Debian e Ubuntu.",
+      "cannot_run": "O agente não conseguiu ler isso no servidor.",
+      "no_host_access": "O agente não tem acesso aos arquivos do servidor (-v /:/host)."
+    }
+  },
   "addProject": {
     "title": "Adicionar projeto",
     "mode": "Forma de adicionar",
@@ -642,6 +707,7 @@
   },
   "errors": {
     "server_offline": "O servidor está offline.",
+    "security_unsupported": "O agente deste servidor é antigo demais para verificar a segurança. Atualize-o primeiro.",
     "not_found": "Esta pasta não existe.",
     "not_a_directory": "Isto não é uma pasta.",
     "permission_denied": "O agente não tem permissão para ler esta pasta.",

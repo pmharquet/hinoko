@@ -13,6 +13,13 @@ export const DOCS = {
   /** What each kind of notification channel needs, and what a webhook receives. */
   notificationChannels: { page: 'production', heading: 'Notification channels' },
   production: { page: 'production' },
+  /** How to fix each check of a server's security checklist. */
+  firewallCheck: { page: 'production', heading: 'Firewall check' },
+  sshSignIn: { page: 'production', heading: 'SSH sign-in' },
+  openPorts: { page: 'production', heading: 'Open ports' },
+  systemUpdates: { page: 'production', heading: 'System updates' },
+  hubPort: { page: 'production', heading: "hinoko's port" },
+  twoFactor: { page: 'production', heading: 'Two-factor authentication' },
   /** The zones the tunnel's root certificate vouches for, and installing it again. */
   tunnelZones: { page: 'vpn', heading: 'Tunnel zones' },
   vpn: { page: 'vpn' },

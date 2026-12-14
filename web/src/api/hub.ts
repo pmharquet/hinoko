@@ -10,7 +10,8 @@ import { appendDeploymentLog, deploymentLogKey, upsertDeployment } from './deplo
 import { domainsKey, upsertDomain } from './domains'
 import { projectsKey } from './projects'
 import { proxyKey } from './proxy'
-import type { DeploymentLog, DomainSummary, LiveCommand, LiveEvent, MetricPoint, MetricRange, ProjectSummary, ProxyOverview, ServerSummary } from './types'
+import { serverSecurityKey } from './serverSecurity'
+import type { DeploymentLog, DomainSummary, LiveCommand, LiveEvent, MetricPoint, MetricRange, ProjectSummary, ProxyOverview, ServerSecurity, ServerSummary } from './types'
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(path, { headers: { Accept: 'application/json' } })
@@ -144,6 +145,8 @@ export function useLiveUpdates(enabled: boolean) {
           containersChanged(queryClient, event.server_id)
         } else if (event.type === 'alert_updated') {
           alertUpdated(queryClient, event.alert)
+        } else if (event.type === 'security_updated') {
+          queryClient.setQueryData<ServerSecurity>(serverSecurityKey(event.security.server_id), event.security)
         } else if (event.type === 'servers_changed') {
           // Renamed, pending added or cancelled, tunnel up or down: the servers and the pending ones are asked again.
           void queryClient.invalidateQueries({ queryKey: serversKey })

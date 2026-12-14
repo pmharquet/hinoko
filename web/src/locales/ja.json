@@ -247,7 +247,8 @@
       "domain_down": "$t(activity.kinds.domain_down)",
       "cert_expiring": "$t(activity.kinds.domain_cert_expiring)",
       "deployment_failed": "$t(activity.kinds.deployment_failed)",
-      "backup_stale": "バックアップの遅延"
+      "backup_stale": "バックアップの遅延",
+      "security_check_failed": "セキュリティチェック不合格"
     },
     "severity": {
       "critical": "重大",
@@ -597,6 +598,66 @@
     "removeHint": "サーバー上のものは何も削除されません。エージェントを停止するには、サーバーで次を実行します：",
     "removeConfirm": "サーバーを削除"
   },
+  "serverSecurity": {
+    "title": "セキュリティチェック",
+    "checkedAgo": "{{ago}}に確認",
+    "checkNow": "今すぐ確認",
+    "checking": "確認中…",
+    "first": "エージェントがこのサーバーを確認しています。結果はまもなく表示されます。",
+    "noneOffline": "まだ確認していません。サーバーはオフラインです。",
+    "agentTooOld": "$t(errors.security_unsupported)",
+    "howToFix": "修正方法",
+    "summary": {
+      "label": "セキュリティ",
+      "toFix_other": "要修正 {{count}} 件",
+      "nothing": "問題なし"
+    },
+    "status": {
+      "passed": "合格",
+      "warning": "要注意",
+      "failed": "要修正",
+      "not_checked": "未確認"
+    },
+    "checks": {
+      "firewall": "ファイアウォール",
+      "ssh_password": "SSH のパスワードログイン",
+      "ssh_root": "SSH の root ログイン",
+      "exposed_ports": "開いているポート",
+      "security_updates": "セキュリティアップデート",
+      "reboot_required": "再起動",
+      "automatic_updates": "自動アップデート",
+      "hub_port": "hinoko のポート",
+      "two_factor": "$t(twoFactor.title)"
+    },
+    "finding": {
+      "firewall_on": "{{tool}} はルールで許可されていない着信接続を破棄します。",
+      "firewall_accepts": "{{tool}} はオンですが、ルールで許可されていない着信接続も通します。",
+      "no_firewall": "ファイアウォールがオフです。開いているポートはすべてインターネットから到達できます。",
+      "keys_only": "SSH は鍵のみを受け付けます。",
+      "passwords": "SSH がパスワードを受け付けています。ボットが一日中試しています。",
+      "keyboard_interactive": "SSH が keyboard-interactive ログインでパスワードを受け付けています。",
+      "root_refused": "root は SSH でログインできません。",
+      "root_keys_only": "root は鍵を使って SSH でログインできます。",
+      "root_password": "root はパスワードを使って SSH でログインできます。",
+      "no_ssh_server": "SSH サーバーが見つかりません。",
+      "only_expected_ports": "ネットワークに開いているのは SSH、Web、hinoko だけです。",
+      "unexpected_ports_other": "ほかに {{count}} 個のポートがネットワークに開いています。",
+      "up_to_date": "保留中のセキュリティアップデートはありません。",
+      "updates_pending_other": "{{count}} 件のセキュリティアップデートが保留中です。",
+      "no_reboot_needed": "再起動待ちのアップデートはありません。",
+      "reboot_needed": "再起動後に有効になるアップデートがあります。",
+      "automatic_updates_on": "unattended-upgrades がセキュリティアップデートを自動でインストールします。",
+      "automatic_updates_off": "セキュリティアップデートは手動でインストールするまで適用されません。",
+      "hub_port_private": "hub のポートはループバックにのみ公開されています。",
+      "hub_port_public": "hub のポートがパブリックアドレスに公開され、ファイアウォールを素通りしています。",
+      "all_accounts": "すべてのアカウントで 2 段階認証が有効です。",
+      "required": "ワークスペースですべてのアカウントに 2 段階認証が必須になっています。",
+      "accounts_without_other": "{{count}} 個のアカウントで 2 段階認証が無効です。",
+      "unsupported_system": "このシステムはまだ確認できません。hinoko は Debian と Ubuntu を確認します。",
+      "cannot_run": "エージェントがサーバー上でこれを読み取れませんでした。",
+      "no_host_access": "エージェントはサーバーのファイルにアクセスできません（-v /:/host）。"
+    }
+  },
   "addProject": {
     "title": "プロジェクトを追加",
     "mode": "追加方法",
@@ -631,6 +692,7 @@
   },
   "errors": {
     "server_offline": "サーバーがオフラインです。",
+    "security_unsupported": "このサーバーのエージェントは古く、セキュリティを確認できません。先に更新してください。",
     "not_found": "このフォルダーは存在しません。",
     "not_a_directory": "フォルダーではありません。",
     "permission_denied": "エージェントにはこのフォルダーを読む権限がありません。",

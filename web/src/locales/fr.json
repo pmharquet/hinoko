@@ -255,7 +255,8 @@
       "domain_down": "$t(activity.kinds.domain_down)",
       "cert_expiring": "$t(activity.kinds.domain_cert_expiring)",
       "deployment_failed": "$t(activity.kinds.deployment_failed)",
-      "backup_stale": "Sauvegarde en retard"
+      "backup_stale": "Sauvegarde en retard",
+      "security_check_failed": "Contrôle de sécurité échoué"
     },
     "severity": {
       "critical": "Critique",
@@ -607,6 +608,70 @@
     "removeHint": "Rien n’est effacé sur le serveur. Pour y arrêter l’agent\u00a0:",
     "removeConfirm": "Supprimer le serveur"
   },
+  "serverSecurity": {
+    "title": "Contrôles de sécurité",
+    "checkedAgo": "vérifié {{ago}}",
+    "checkNow": "Vérifier maintenant",
+    "checking": "Vérification…",
+    "first": "L’agent vérifie ce serveur. Les résultats arrivent dans un instant.",
+    "noneOffline": "Pas encore vérifié. Le serveur est hors ligne.",
+    "agentTooOld": "$t(errors.security_unsupported)",
+    "howToFix": "Comment corriger",
+    "summary": {
+      "label": "Sécurité",
+      "toFix_one": "{{count}} point à corriger",
+      "toFix_other": "{{count}} points à corriger",
+      "nothing": "Rien à corriger"
+    },
+    "status": {
+      "passed": "Réussi",
+      "warning": "À surveiller",
+      "failed": "À corriger",
+      "not_checked": "Non vérifié"
+    },
+    "checks": {
+      "firewall": "Pare-feu",
+      "ssh_password": "Connexion SSH par mot de passe",
+      "ssh_root": "Connexion SSH de root",
+      "exposed_ports": "Ports ouverts",
+      "security_updates": "Mises à jour de sécurité",
+      "reboot_required": "Redémarrage",
+      "automatic_updates": "Mises à jour automatiques",
+      "hub_port": "Port de hinoko",
+      "two_factor": "$t(twoFactor.title)"
+    },
+    "finding": {
+      "firewall_on": "{{tool}} bloque les connexions entrantes qu’aucune règle n’autorise.",
+      "firewall_accepts": "{{tool}} est activé mais laisse passer les connexions entrantes qu’aucune règle n’autorise.",
+      "no_firewall": "Aucun pare-feu n’est activé. Chaque port ouvert est joignable depuis internet.",
+      "keys_only": "SSH n’accepte que des clés.",
+      "passwords": "SSH accepte les mots de passe, que des robots essaient à longueur de journée.",
+      "keyboard_interactive": "SSH accepte les mots de passe par la connexion keyboard-interactive.",
+      "root_refused": "root ne peut pas se connecter en SSH.",
+      "root_keys_only": "root peut se connecter en SSH avec une clé.",
+      "root_password": "root peut se connecter en SSH avec un mot de passe.",
+      "no_ssh_server": "Aucun serveur SSH trouvé.",
+      "only_expected_ports": "Seuls SSH, le web et hinoko sont ouverts sur le réseau.",
+      "unexpected_ports_one": "{{count}} autre port est ouvert sur le réseau.",
+      "unexpected_ports_other": "{{count}} autres ports sont ouverts sur le réseau.",
+      "up_to_date": "Aucune mise à jour de sécurité en attente.",
+      "updates_pending_one": "{{count}} mise à jour de sécurité en attente.",
+      "updates_pending_other": "{{count}} mises à jour de sécurité en attente.",
+      "no_reboot_needed": "Aucune mise à jour n’attend de redémarrage.",
+      "reboot_needed": "Des mises à jour prendront effet après un redémarrage.",
+      "automatic_updates_on": "unattended-upgrades installe les mises à jour de sécurité tout seul.",
+      "automatic_updates_off": "Les mises à jour de sécurité attendent que quelqu’un les installe.",
+      "hub_port_private": "Le port du hub n’est publié que sur l’interface locale.",
+      "hub_port_public": "Le port du hub est publié sur une adresse publique, sans passer par le pare-feu.",
+      "all_accounts": "Tous les comptes utilisent l’authentification à deux facteurs.",
+      "required": "Ton espace de travail impose l’authentification à deux facteurs à tous les comptes.",
+      "accounts_without_one": "{{count}} compte se connecte sans authentification à deux facteurs.",
+      "accounts_without_other": "{{count}} comptes se connectent sans authentification à deux facteurs.",
+      "unsupported_system": "Pas encore vérifié sur ce système. hinoko vérifie Debian et Ubuntu.",
+      "cannot_run": "L’agent n’a pas pu le lire sur le serveur.",
+      "no_host_access": "L’agent n’a pas accès aux fichiers du serveur (-v /:/host)."
+    }
+  },
   "addProject": {
     "title": "Ajouter un projet",
     "mode": "Mode d’ajout",
@@ -642,6 +707,7 @@
   },
   "errors": {
     "server_offline": "Le serveur est hors ligne.",
+    "security_unsupported": "L’agent de ce serveur est trop ancien pour vérifier sa sécurité. Mets-le d’abord à jour.",
     "not_found": "Ce dossier n’existe pas.",
     "not_a_directory": "Ce n’est pas un dossier.",
     "permission_denied": "L’agent n’a pas le droit de lire ce dossier.",

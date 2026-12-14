@@ -247,7 +247,8 @@
       "domain_down": "$t(activity.kinds.domain_down)",
       "cert_expiring": "$t(activity.kinds.domain_cert_expiring)",
       "deployment_failed": "$t(activity.kinds.deployment_failed)",
-      "backup_stale": "备份逾期"
+      "backup_stale": "备份逾期",
+      "security_check_failed": "安全检查未通过"
     },
     "severity": {
       "critical": "严重",
@@ -597,6 +598,66 @@
     "removeHint": "服务器上的内容不会被删除。如需在服务器上停止代理：",
     "removeConfirm": "删除服务器"
   },
+  "serverSecurity": {
+    "title": "安全检查",
+    "checkedAgo": "{{ago}}检查",
+    "checkNow": "立即检查",
+    "checking": "正在检查…",
+    "first": "Agent 正在检查此服务器，结果稍后显示。",
+    "noneOffline": "尚未检查。服务器离线。",
+    "agentTooOld": "$t(errors.security_unsupported)",
+    "howToFix": "修复方法",
+    "summary": {
+      "label": "安全",
+      "toFix_other": "{{count}} 项待修复",
+      "nothing": "无需修复"
+    },
+    "status": {
+      "passed": "通过",
+      "warning": "需关注",
+      "failed": "待修复",
+      "not_checked": "未检查"
+    },
+    "checks": {
+      "firewall": "防火墙",
+      "ssh_password": "SSH 密码登录",
+      "ssh_root": "SSH root 登录",
+      "exposed_ports": "开放端口",
+      "security_updates": "安全更新",
+      "reboot_required": "重启",
+      "automatic_updates": "自动更新",
+      "hub_port": "hinoko 端口",
+      "two_factor": "$t(twoFactor.title)"
+    },
+    "finding": {
+      "firewall_on": "{{tool}} 会丢弃未被任何规则允许的入站连接。",
+      "firewall_accepts": "{{tool}} 已开启，但会放行未被任何规则允许的入站连接。",
+      "no_firewall": "未开启防火墙。所有开放端口都可以从互联网访问。",
+      "keys_only": "SSH 只接受密钥。",
+      "passwords": "SSH 接受密码，而机器人会全天不停地尝试。",
+      "keyboard_interactive": "SSH 通过 keyboard-interactive 登录接受密码。",
+      "root_refused": "root 无法通过 SSH 登录。",
+      "root_keys_only": "root 可以使用密钥通过 SSH 登录。",
+      "root_password": "root 可以使用密码通过 SSH 登录。",
+      "no_ssh_server": "未找到 SSH 服务器。",
+      "only_expected_ports": "只有 SSH、Web 和 hinoko 对网络开放。",
+      "unexpected_ports_other": "另有 {{count}} 个端口对网络开放。",
+      "up_to_date": "没有待安装的安全更新。",
+      "updates_pending_other": "有 {{count}} 个安全更新待安装。",
+      "no_reboot_needed": "没有等待重启的更新。",
+      "reboot_needed": "部分更新需要重启后才能生效。",
+      "automatic_updates_on": "unattended-upgrades 会自动安装安全更新。",
+      "automatic_updates_off": "安全更新需要有人手动安装。",
+      "hub_port_private": "hub 端口仅发布在本地回环地址上。",
+      "hub_port_public": "hub 端口发布在公网地址上，绕过了防火墙。",
+      "all_accounts": "所有账户都已开启两步验证。",
+      "required": "你的工作区要求所有账户使用两步验证。",
+      "accounts_without_other": "有 {{count}} 个账户未开启两步验证。",
+      "unsupported_system": "暂不支持检查此系统。hinoko 目前检查 Debian 和 Ubuntu。",
+      "cannot_run": "Agent 无法在服务器上读取此项。",
+      "no_host_access": "Agent 无法访问服务器的文件（-v /:/host）。"
+    }
+  },
   "addProject": {
     "title": "添加项目",
     "mode": "添加方式",
@@ -631,6 +692,7 @@
   },
   "errors": {
     "server_offline": "服务器离线。",
+    "security_unsupported": "此服务器的 Agent 版本太旧，无法检查安全性。请先更新它。",
     "not_found": "该文件夹不存在。",
     "not_a_directory": "这不是文件夹。",
     "permission_denied": "代理没有权限读取该文件夹。",

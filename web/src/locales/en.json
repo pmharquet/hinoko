@@ -255,7 +255,8 @@
       "domain_down": "$t(activity.kinds.domain_down)",
       "cert_expiring": "$t(activity.kinds.domain_cert_expiring)",
       "deployment_failed": "$t(activity.kinds.deployment_failed)",
-      "backup_stale": "Backup overdue"
+      "backup_stale": "Backup overdue",
+      "security_check_failed": "Security check failed"
     },
     "severity": {
       "critical": "Critical",
@@ -607,6 +608,70 @@
     "removeHint": "Nothing is deleted on the server. To stop the agent there:",
     "removeConfirm": "Remove the server"
   },
+  "serverSecurity": {
+    "title": "Security checklist",
+    "checkedAgo": "checked {{ago}}",
+    "checkNow": "Check now",
+    "checking": "Checking…",
+    "first": "The agent is checking this server. The results show up in a moment.",
+    "noneOffline": "Not checked yet. The server is offline.",
+    "agentTooOld": "$t(errors.security_unsupported)",
+    "howToFix": "How to fix",
+    "summary": {
+      "label": "Security",
+      "toFix_one": "{{count}} point to fix",
+      "toFix_other": "{{count}} points to fix",
+      "nothing": "Nothing to fix"
+    },
+    "status": {
+      "passed": "Passed",
+      "warning": "To watch",
+      "failed": "To fix",
+      "not_checked": "Not checked"
+    },
+    "checks": {
+      "firewall": "Firewall",
+      "ssh_password": "SSH password sign-in",
+      "ssh_root": "SSH root sign-in",
+      "exposed_ports": "Open ports",
+      "security_updates": "Security updates",
+      "reboot_required": "Reboot",
+      "automatic_updates": "Automatic updates",
+      "hub_port": "hinoko’s port",
+      "two_factor": "$t(twoFactor.title)"
+    },
+    "finding": {
+      "firewall_on": "{{tool}} drops the incoming connections that no rule allows.",
+      "firewall_accepts": "{{tool}} is on but lets in the incoming connections that no rule allows.",
+      "no_firewall": "No firewall is on. Every open port can be reached from the internet.",
+      "keys_only": "SSH only accepts keys.",
+      "passwords": "SSH accepts passwords, which bots try all day long.",
+      "keyboard_interactive": "SSH accepts passwords through keyboard-interactive sign-in.",
+      "root_refused": "root cannot sign in over SSH.",
+      "root_keys_only": "root can sign in over SSH with a key.",
+      "root_password": "root can sign in over SSH with a password.",
+      "no_ssh_server": "No SSH server found.",
+      "only_expected_ports": "Only SSH, the web and hinoko are open to the network.",
+      "unexpected_ports_one": "{{count}} more port is open to the network.",
+      "unexpected_ports_other": "{{count}} more ports are open to the network.",
+      "up_to_date": "No security update is waiting.",
+      "updates_pending_one": "{{count}} security update is waiting.",
+      "updates_pending_other": "{{count}} security updates are waiting.",
+      "no_reboot_needed": "No update is waiting for a reboot.",
+      "reboot_needed": "Updates take effect after a reboot.",
+      "automatic_updates_on": "unattended-upgrades installs the security updates by itself.",
+      "automatic_updates_off": "Security updates wait for someone to install them.",
+      "hub_port_private": "The hub’s port is published on loopback only.",
+      "hub_port_public": "The hub’s port is published on a public address, past the firewall.",
+      "all_accounts": "Every account uses two-factor authentication.",
+      "required": "Your workspace requires two-factor authentication for every account.",
+      "accounts_without_one": "{{count}} account signs in without two-factor authentication.",
+      "accounts_without_other": "{{count}} accounts sign in without two-factor authentication.",
+      "unsupported_system": "Not checked on this system yet. hinoko checks Debian and Ubuntu.",
+      "cannot_run": "The agent could not read this on the server.",
+      "no_host_access": "The agent has no access to the server’s files (-v /:/host)."
+    }
+  },
   "addProject": {
     "title": "Add a project",
     "mode": "How to add it",
@@ -642,6 +707,7 @@
   },
   "errors": {
     "server_offline": "The server is offline.",
+    "security_unsupported": "This server’s agent is too old to check its security. Update it first.",
     "not_found": "This folder doesn’t exist.",
     "not_a_directory": "This isn’t a folder.",
     "permission_denied": "The agent isn’t allowed to read this folder.",

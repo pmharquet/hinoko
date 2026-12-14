@@ -62,6 +62,7 @@ test('asks again after a cut for what live events keep up to date', () => {
     ['backups'],
     ['backups', 'schedules'],
     ['proxy', 's1'],
+    ['server-security', 's1'],
   ]
   for (const key of live) assert.equal(isLiveKey(key), true, JSON.stringify(key))
   const notLive = [
