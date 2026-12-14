@@ -286,6 +286,7 @@ async fn restart_project(
         docker: true,
         containers,
         live: list.live,
+        own_compose: list.own_compose,
     }))
 }
 
@@ -539,6 +540,7 @@ async fn server_containers(state: &AppState, server_id: Uuid) -> Result<Containe
                 docker: false,
                 containers: Vec::new(),
                 live: false,
+                own_compose: None,
             })
         }
         result => match projects::answer(result)? {
@@ -546,6 +548,7 @@ async fn server_containers(state: &AppState, server_id: Uuid) -> Result<Containe
                 docker: true,
                 containers,
                 live,
+                own_compose: state.own_compose(server_id),
             }),
             other => Err(projects::unexpected(other)),
         },
@@ -790,6 +793,7 @@ mod tests {
                 container("plain", None),
             ],
             live: true,
+            own_compose: None,
         };
         let own = of_project("/srv/app", None, list);
         let names: Vec<_> = own.containers.iter().map(|c| c.name.as_str()).collect();
@@ -813,6 +817,7 @@ mod tests {
                 container("plain", None),
             ],
             live: false,
+            own_compose: Some("hinoko".into()),
         };
         let names = |own: Option<&str>| -> Vec<String> {
             of_project("/srv/hinoko-dev", own, list())

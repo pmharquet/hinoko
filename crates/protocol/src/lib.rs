@@ -798,6 +798,9 @@ pub struct ContainerList {
     /// Every change comes as `LiveEvent::ContainersChanged`: no need to ask
     /// again until then (see `AgentReply::Containers`).
     pub live: bool,
+    /// The Compose project of hinoko's own containers on the server, which
+    /// hinoko does not delete.
+    pub own_compose: Option<String>,
 }
 
 /// What a running container uses, as Docker measures it; an item of

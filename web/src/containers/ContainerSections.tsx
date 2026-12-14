@@ -30,7 +30,7 @@ export function ServerContainers({ server }: { server: ServerSummary }) {
         </Link>
       </Header>
       <Body online={server.online} data={data} error={error} empty={t('containers.emptyServer')}>
-        {data && <ContainerList serverId={server.id} containers={data.containers} />}
+        {data && <ContainerList serverId={server.id} containers={data.containers} ownCompose={data.own_compose} />}
       </Body>
       {pruning && <PruneDialog server={server} onClose={() => setPruning(false)} />}
     </section>
@@ -120,7 +120,7 @@ export function ProjectContainers({
         </button>
       </Header>
       <Body online={online} data={data} error={error} empty={t('containers.emptyProject', { path: project.path })}>
-        {data && server && <ContainerList serverId={server.id} containers={data.containers} />}
+        {data && server && <ContainerList serverId={server.id} containers={data.containers} ownCompose={data.own_compose} />}
       </Body>
       {(confirming || asked) && <RestartDialog project={project} count={count} onClose={close} />}
     </section>

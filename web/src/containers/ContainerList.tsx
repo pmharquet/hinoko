@@ -24,9 +24,9 @@ type Confirmed = Exclude<RowAction, 'start'>
 
 /**
  * A server's containers (or some of them), each with its state, what it runs, what it uses while it runs, and its
- * actions.
+ * actions. Those of hinoko's own Compose project (`ownCompose`) are not offered for deletion.
  */
-export function ContainerList({ serverId, containers }: { serverId: string; containers: ContainerInfo[] }) {
+export function ContainerList({ serverId, containers, ownCompose }: { serverId: string; containers: ContainerInfo[]; ownCompose: string | null }) {
   const { t } = useTranslation()
   const errorText = useApiError()
   const now = useNow(30_000)
@@ -57,6 +57,7 @@ export function ContainerList({ serverId, containers }: { serverId: string; cont
             serverId={serverId}
             now={now}
             stats={stats?.get(c.id)}
+            deletable={!isUp(c) && !(ownCompose && c.compose_project === ownCompose)}
             busy={(act.isPending && act.variables?.container === c.name) || (remove.isPending && remove.variables?.id === c.id)}
             onAction={(action) => {
               act.reset()
@@ -107,6 +108,7 @@ function Row({
   serverId,
   now,
   stats,
+  deletable,
   busy,
   onAction,
 }: {
@@ -114,6 +116,8 @@ function Row({
   serverId: string
   now: number
   stats: ContainerStats | undefined
+  /** Stopped, and not one of hinoko's own. */
+  deletable: boolean
   busy: boolean
   onAction: (action: RowAction) => void
 }) {
@@ -132,7 +136,7 @@ function Row({
     ...(c.state === 'running'
       ? [{ id: 'shell', label: t('containers.actions.shell'), icon: <SquareTerminal className={icon} strokeWidth={1.75} />, onSelect: () => openTerminal(serverId, c.name) }]
       : []),
-    ...(up ? [] : [{ id: 'delete', label: t('containers.actions.delete'), icon: <Trash2 className={icon} strokeWidth={1.75} />, disabled: busy, onSelect: () => onAction('delete') }]),
+    ...(deletable ? [{ id: 'delete', label: t('containers.actions.delete'), icon: <Trash2 className={icon} strokeWidth={1.75} />, disabled: busy, onSelect: () => onAction('delete') }] : []),
   ]
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
