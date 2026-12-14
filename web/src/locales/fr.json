@@ -214,6 +214,7 @@
       "app_secret_rotated": "Secret d’application remplacé",
       "app_signed_in": "Connexion à une application",
       "app_access_revoked": "Accès d’une application révoqué",
+      "app_token_reused": "Jeton d’application réutilisé",
       "gate_enabled": "Protection par connexion activée",
       "gate_disabled": "Protection par connexion retirée",
       "gate_open_paths_changed": "Chemins ouverts modifiés"
@@ -809,6 +810,8 @@
     "newCodes": "Nouveaux codes de secours",
     "requiredNote": "Ton espace de travail impose l’authentification à deux facteurs\u00a0: elle ne peut pas être désactivée.",
     "setup": {
+      "passwordHint": "Confirme ton mot de passe pour configurer l’authentification à deux facteurs.",
+      "continue": "Continuer",
       "scan": "Scanne ce QR code avec une application d’authentification (Aegis, 2FAS, Google Authenticator…).",
       "qrAlt": "QR code à scanner avec ton application d’authentification",
       "secretHint": "Impossible de scanner\u00a0? Saisis plutôt ce secret dans l’application.",

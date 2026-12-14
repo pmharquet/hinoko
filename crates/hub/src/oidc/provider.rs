@@ -389,7 +389,7 @@ async fn authorize(state: AppState, headers: HeaderMap, params: AuthorizeParams)
         return back.error(error);
     }
 
-    let session = match auth::token_from_headers(&headers) {
+    let session = match auth::token_from_headers(&headers, state.secure_cookie) {
         Some(token) => match auth::user_for_token(&state.db, token).await {
             Ok(user) => user,
             Err(err) => return internal(err),
@@ -447,12 +447,23 @@ fn sign_in_first(headers: &HeaderMap, path: &str) -> Response {
     let script = serde_json::to_string(path)
         .unwrap_or_default()
         .replace('<', "\\u003c");
+    let inline = format!("location.replace({script})");
     let page = format!(
         "<!doctype html><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"no-referrer\">\
-         <title></title><script>location.replace({script})</script>\
+         <title></title><script>{inline}</script>\
          <noscript><meta http-equiv=\"refresh\" content=\"0;url={target}\"></noscript>"
     );
-    no_store(([(header::CONTENT_TYPE, "text/html; charset=utf-8")], page).into_response())
+    let csp = crate::headers::csp_for_inline_script(&inline);
+    no_store(
+        (
+            [
+                (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+                (header::CONTENT_SECURITY_POLICY, csp.as_str()),
+            ],
+            page,
+        )
+            .into_response(),
+    )
 }
 
 // -------------------------------------------------------------------- token
@@ -748,18 +759,46 @@ async fn refresh(
         .ok_or(OAuthError::new("invalid_request"))?;
     let key = keys::signing_key(&state.db).await?;
     let mut tx = state.db.begin().await?;
-    let found: Option<(Uuid, Uuid, Uuid, String, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT g.id, g.app_id, g.session_id, t.scope, t.expires_at \
+    #[derive(sqlx::FromRow)]
+    struct Found {
+        grant_id: Uuid,
+        app_id: Uuid,
+        session_id: Uuid,
+        scope: String,
+        expires_at: DateTime<Utc>,
+        used_at: Option<DateTime<Utc>>,
+    }
+    // Locked: a token sent twice at once is used once, then reused.
+    let found: Option<Found> = sqlx::query_as(
+        "SELECT g.id AS grant_id, g.app_id, g.session_id, t.scope, t.expires_at, t.used_at \
          FROM oidc_tokens t JOIN oidc_grants g ON g.id = t.grant_id \
          WHERE t.token_hash = $1 AND t.kind = 'refresh' FOR UPDATE OF t",
     )
     .bind(hash(token))
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((grant_id, app_id, session_id, granted, expires_at)) = found else {
+    let Some(Found {
+        grant_id,
+        app_id,
+        session_id,
+        scope: granted,
+        expires_at,
+        used_at,
+    }) = found
+    else {
         return Err(OAuthError::new("invalid_grant"));
     };
-    if app_id != app.id || !app.refresh_tokens || expires_at <= Utc::now() {
+    if app_id != app.id {
+        return Err(OAuthError::new("invalid_grant"));
+    }
+    if used_at.is_some() {
+        // Rotated already: whoever used it first, the app or a thief, the
+        // other one holds a copy. Every token of the grant is revoked.
+        tx.rollback().await?;
+        reused(state, app, grant_id, session_id).await?;
+        return Err(OAuthError::new("invalid_grant"));
+    }
+    if !app.refresh_tokens || expires_at <= Utc::now() {
         return Err(OAuthError::new("invalid_grant"));
     }
     // A narrower scope may be asked for, never a wider one.
@@ -779,8 +818,9 @@ async fn refresh(
     let Some(session) = live_session(&state.db, session_id).await? else {
         return Err(OAuthError::new("invalid_grant"));
     };
-    // Rotated: a refresh token works once.
-    sqlx::query("DELETE FROM oidc_tokens WHERE token_hash = $1")
+    // Rotated: a refresh token works once. It is kept, marked used, to catch
+    // a copy that comes back.
+    sqlx::query("UPDATE oidc_tokens SET used_at = now() WHERE token_hash = $1")
         .bind(hash(token))
         .execute(&mut *tx)
         .await?;
@@ -804,6 +844,34 @@ async fn refresh(
     tx.commit().await?;
     app_used(&state.db, app.id).await;
     Ok(tokens)
+}
+
+/// A refresh token that was already used came back: revokes its grant, with
+/// every token in it, and notes it in the activity. The app signs in again.
+async fn reused(state: &AppState, app: &App, grant: Uuid, session: Uuid) -> sqlx::Result<()> {
+    let username: Option<String> = sqlx::query_scalar(
+        "SELECT u.username FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = $1",
+    )
+    .bind(session)
+    .fetch_optional(&state.db)
+    .await?;
+    let revoked = sqlx::query("DELETE FROM oidc_grants WHERE id = $1")
+        .bind(grant)
+        .execute(&state.db)
+        .await?
+        .rows_affected();
+    if revoked == 0 {
+        return Ok(());
+    }
+    tracing::warn!(app = %app.id, "refresh token reused: its grant is revoked");
+    let mut entry = Entry::new(ActivityKind::AppTokenReused)
+        .detail("app", &app.name)
+        .detail_opt("username", username);
+    if let Some(project) = app.project_id {
+        entry = entry.project(project);
+    }
+    activity::record(state, entry).await;
+    Ok(())
 }
 
 /// What a token answer is made of.

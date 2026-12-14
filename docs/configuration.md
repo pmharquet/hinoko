@@ -11,7 +11,7 @@ Set them in `.env` (see `.env.example`); Docker Compose passes them to the conta
 | `HINOKO_PORT` | compose | `127.0.0.1:8080`, the hub's published port. Only this machine reaches it, through a reverse proxy or an SSH tunnel. `8080` publishes it on every interface, which `ufw` does not filter |
 | `HINOKO_BIND` | hub | `0.0.0.0:8080` |
 | `HINOKO_WEB_DIR` | hub | `web/dist` |
-| `HINOKO_SECURE_COOKIE` | hub | empty, which makes the session cookie `Secure` when `HINOKO_PUBLIC_URL` is `https`. `true` or `false` overrides it |
+| `HINOKO_SECURE_COOKIE` | hub | empty, which makes the session cookie `Secure` when `HINOKO_PUBLIC_URL` is `https`. `true` or `false` overrides it. A `Secure` session cookie is named `__Host-hinoko_session`, else `hinoko_session` |
 | `HINOKO_TRUST_PROXY` | hub | `false`; `true` when a reverse proxy is the only way to reach the hub: the client address (used to limit failed sign-ins) is then the last `X-Forwarded-For` entry. Never with a hub reachable directly, where anyone could send that header |
 | `HINOKO_SECRET_KEY` | hub | empty. The key the hub encrypts its secrets with in the database, as 32 random bytes in base64. `openssl rand -base64 32` makes one. When set, it replaces the key file. To restore a dump on another machine, set it to the key of the hub the dump comes from. See [Back up and restore](production.md#back-up-and-restore) |
 | `HINOKO_SECRET_KEY_FILE` | hub | `/var/lib/hinoko/secret.key` in the compose file, in the `hub` volume. The file that keeps that key. The hub makes it on first start, while the database has nothing encrypted. The hub does not start without a key, or with a key that does not decrypt its secrets |

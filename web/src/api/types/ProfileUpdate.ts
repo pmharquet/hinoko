@@ -7,6 +7,11 @@ import type { TimeFormat } from "./TimeFormat";
  */
 export type ProfileUpdate = { username?: string, 
 /**
+ * The account's password: needed to change the username, so that a
+ * stolen session cannot take the account's name.
+ */
+password?: string, 
+/**
  * `null` goes back to the browser's language.
  */
 locale?: string | null, 

@@ -33,7 +33,7 @@ Edit `.env`:
 | Setting | Value in production |
 | --- | --- |
 | `POSTGRES_PASSWORD` | a long random password, e.g. the output of `openssl rand -hex 24`; set it before the first start, the database is created with it |
-| `HINOKO_SECURE_COOKIE` | leave it empty. The session cookie is then only sent over TLS once `HINOKO_PUBLIC_URL` is `https` |
+| `HINOKO_SECURE_COOKIE` | leave it empty. The session cookie is then only sent over TLS once `HINOKO_PUBLIC_URL` is `https`, and named `__Host-hinoko_session`, which no other subdomain can set. Turning it on signs everyone out once |
 | `HINOKO_PORT` | `127.0.0.1:8080`, the default. Only the reverse proxy on this machine reaches the hub |
 | `HINOKO_TRUST_PROXY` | `true` behind the reverse proxy, so failed sign-ins are limited per visitor rather than all counted as the proxy's; leave `false` for VPN only |
 | `HINOKO_PUBLIC_URL` | `https://hinoko.example.com`, the hub's public address. The hub closes requests for any other host without an answer, except loopback, Compose service names such as `hub` and, in VPN mode, its tunnel address. The session cookie becomes `Secure`. Visitors of [protected domains](#protected-domains) sign in there, and the apps that [sign in with hinoko](oidc.md) use it as issuer |
@@ -69,6 +69,8 @@ docker compose logs hub | grep setup_token
 ```
 
 The token works once, and only while no account exists. Each restart of the hub makes a new one.
+
+The hub adds security headers to every response. The `Content-Security-Policy` only allows its own scripts and keeps the hub out of frames with `frame-ancestors 'none'`. `X-Frame-Options: DENY` does the same for old browsers. `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer` are sent too. A page of an app on a sibling subdomain cannot embed the hub. `Strict-Transport-Security` is sent for one year, without subdomains, when `HINOKO_PUBLIC_URL` starts with `https://`. A hub reached over plain HTTP never pins a browser to HTTPS.
 
 Once hinoko runs, its own [reverse proxy](#reverse-proxy) can take over from this Caddy: see [The hub behind its own proxy](#the-hub-behind-its-own-proxy).
 
@@ -284,7 +286,7 @@ The **Terminal** button of a server (on its card and on its page) or the palette
 
 An account can ask for a one-time code (TOTP, the 6 digits of any authenticator app: Aegis, 2FAS, Google Authenticator, a password manager…) after its password. Every hinoko account can open a root shell on every server, so turn it on.
 
-- **Set it up** on the **Profile** page: scan the QR code (or type the secret), enter a first code, and keep the 10 **recovery codes** shown once. Each works once if you lose the app; only their hashes are stored. Turning it off, or getting new recovery codes, asks for your password and a current code.
+- **Set it up** on the **Profile** page: enter your password, scan the QR code (or type the secret), enter a first code, and keep the 10 **recovery codes** shown once. Each works once if you lose the app; only their hashes are stored. Turning it off, or getting new recovery codes, asks for your password and a current code.
 - **Signing in** takes two steps. After a right password the hub creates no session, only a pending sign-in that lasts 5 minutes and is deleted after 5 wrong codes. A code is accepted within one 30-second step either side of the current one, and only once: a code already used (even a few seconds ago) is refused, so wait for the next one. Every way of signing in to the hub goes through this check.
 - **Wrong codes** count in the sign-in limit (per address, like wrong passwords) and in the **sign-in journal** of the Security page, which tells a wrong code from a wrong password. An account whose code was guessed wrong 10 times in 15 minutes refuses codes for a while. Turning it on or off, its reset, new recovery codes and the use of a recovery code are in the activity journal.
 - **Require it** on the **Sign-in** page to make every account use it: an account without it must set it up at its next sign-in before doing anything else (sessions already open stay open). You need it on your own account first, and it can then no longer be turned off.

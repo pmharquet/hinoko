@@ -214,6 +214,7 @@
       "app_secret_rotated": "Segredo do aplicativo trocado",
       "app_signed_in": "Login em um aplicativo",
       "app_access_revoked": "Acesso do aplicativo revogado",
+      "app_token_reused": "Token do aplicativo reutilizado",
       "gate_enabled": "Proteção por login ativada",
       "gate_disabled": "Proteção por login removida",
       "gate_open_paths_changed": "Caminhos abertos alterados"
@@ -809,6 +810,8 @@
     "newCodes": "Novos códigos de recuperação",
     "requiredNote": "Seu espaço de trabalho exige a autenticação em duas etapas: ela não pode ser desativada.",
     "setup": {
+      "passwordHint": "Confirme sua senha para configurar a autenticação em duas etapas.",
+      "continue": "Continuar",
       "scan": "Escaneie este QR code com um app autenticador (Aegis, 2FAS, Google Authenticator…).",
       "qrAlt": "QR code para escanear com seu app autenticador",
       "secretHint": "Não consegue escanear? Digite esta chave secreta no app.",

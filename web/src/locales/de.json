@@ -214,6 +214,7 @@
       "app_secret_rotated": "App-Geheimnis ersetzt",
       "app_signed_in": "Bei einer App angemeldet",
       "app_access_revoked": "App-Zugriff widerrufen",
+      "app_token_reused": "App-Token wiederverwendet",
       "gate_enabled": "Anmeldeschutz aktiviert",
       "gate_disabled": "Anmeldeschutz entfernt",
       "gate_open_paths_changed": "Offene Pfade geändert"
@@ -809,6 +810,8 @@
     "newCodes": "Neue Wiederherstellungscodes",
     "requiredNote": "Dein Arbeitsbereich verlangt die Zwei-Faktor-Authentifizierung: Sie lässt sich nicht ausschalten.",
     "setup": {
+      "passwordHint": "Bestätige dein Passwort, um die Zwei-Faktor-Authentifizierung einzurichten.",
+      "continue": "Weiter",
       "scan": "Scanne diesen QR-Code mit einer Authenticator-App (Aegis, 2FAS, Google Authenticator …).",
       "qrAlt": "QR-Code zum Scannen mit deiner Authenticator-App",
       "secretHint": "Scannen klappt nicht? Gib stattdessen diesen geheimen Schlüssel in der App ein.",

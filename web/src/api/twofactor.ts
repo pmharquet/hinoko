@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { request } from './auth'
-import type { CodeInput, PasswordAndCode, RecoveryCodes, TwoFactorReset, TwoFactorSetup, TwoFactorStatus } from './types'
+import type { CodeInput, PasswordAndCode, RecoveryCodes, TwoFactorEnrollment, TwoFactorReset, TwoFactorSetup, TwoFactorStatus } from './types'
 
 /** Two-factor authentication: the signed-in account's (`/api/me/2fa`) and the second step of a sign-in (`/api/auth/2fa`). */
 export type TwoFactorBase = '/api/me/2fa' | '/api/auth/2fa'
 
 const statusKey = ['me', '2fa'] as const
-const setupKey = (base: TwoFactorBase) => ['2fa', 'setup', base] as const
+const setupKey = ['2fa', 'setup'] as const
 const membersKey = ['users'] as const
 
 const post = (body?: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body ?? {}) })
@@ -16,16 +16,24 @@ export function useTwoFactorStatus() {
 }
 
 /**
- * The secret and QR code to scan. The hub gives the same secret until a first
- * code confirms it, so asking again is harmless.
+ * The secret and QR code to scan, while signing in to an account that must set
+ * it up. The hub gives the same secret until a first code confirms it, so
+ * asking again is harmless.
  */
-export function useTwoFactorSetup(base: TwoFactorBase) {
+export function useSignInTwoFactorSetup() {
   return useQuery({
-    queryKey: setupKey(base),
-    queryFn: () => request<TwoFactorSetup>(`${base}/setup`, post()),
+    queryKey: setupKey,
+    queryFn: () => request<TwoFactorSetup>('/api/auth/2fa/setup', post()),
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
+  })
+}
+
+/** The secret and QR code to scan, for the signed-in account: it asks for the password first. */
+export function useStartTwoFactorSetup() {
+  return useMutation({
+    mutationFn: (input: TwoFactorEnrollment) => request<TwoFactorSetup>('/api/me/2fa/setup', post(input)),
   })
 }
 
@@ -35,7 +43,7 @@ export function useEnableTwoFactor(base: TwoFactorBase) {
   return useMutation({
     mutationFn: (input: CodeInput) => request<RecoveryCodes>(`${base}/enable`, post(input)),
     onSuccess: () => {
-      queryClient.removeQueries({ queryKey: setupKey(base) })
+      queryClient.removeQueries({ queryKey: setupKey })
       void queryClient.invalidateQueries({ queryKey: statusKey })
       void queryClient.invalidateQueries({ queryKey: membersKey })
     },
