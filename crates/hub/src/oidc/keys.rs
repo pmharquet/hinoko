@@ -1,7 +1,7 @@
 //! The RS256 keys ID tokens are signed with.
 //!
-//! The hub generates them (the `rsa` crate) and keeps them in Postgres; `ring`
-//! signs and verifies. One key signs at a time; it is replaced after
+//! The hub generates them (the `rsa` crate) and keeps them in Postgres,
+//! encrypted (see `secrets`); `ring` signs and verifies. One key signs at a time; it is replaced after
 //! [`ROTATE_AFTER`], and a replaced key stays in the JWKS for [`KEEP_RETIRED`]
 //! so that what it signed still verifies.
 
@@ -15,6 +15,8 @@ use ring::{
 use rsa::pkcs1::EncodeRsaPrivateKey;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+
+use crate::secrets::{self, Column};
 
 /// How long a key signs before it is replaced.
 pub const ROTATE_AFTER: chrono::Duration = chrono::Duration::days(30);
@@ -90,6 +92,7 @@ pub async fn signing_key(db: &PgPool) -> anyhow::Result<SigningKey> {
                 .ok_or_else(|| anyhow::anyhow!("no signing key after creating one"))?
         }
     };
+    let der = secrets::open(Column::OidcSigningKey, &der)?;
     let pair = RsaKeyPair::from_der(&der).map_err(|err| anyhow::anyhow!("{err}"))?;
     Ok(SigningKey { kid, pair })
 }
@@ -118,7 +121,7 @@ pub async fn rotate(db: &PgPool, force: bool) -> anyhow::Result<bool> {
             .await?;
         sqlx::query("INSERT INTO oidc_keys (kid, private_der, n, e) VALUES ($1, $2, $3, $4)")
             .bind(&kid)
-            .bind(der)
+            .bind(secrets::seal(Column::OidcSigningKey, &der))
             .bind(n)
             .bind(e)
             .execute(&mut *tx)
