@@ -34,7 +34,7 @@ npm --prefix web run check:locales   # same keys, plural forms and placeholders 
 npm --prefix web test                # the locale and audit checks, the links to the docs
 npm --prefix web run build
 npm --prefix web run check:audit     # known vulnerabilities in the packages the UI ships
-cargo deny check advisories licenses sources   # with cargo-deny installed (`cargo install cargo-deny --locked`)
+cargo deny --all-features check advisories licenses sources   # install it first: cargo install cargo-deny --locked
 ```
 
 `cargo deny` checks the Rust dependencies against `deny.toml`. It fails on a RustSec advisory, on a license outside the allowed list, and on a crate from another source than crates.io. An advisory that can't be fixed yet goes in the `ignore` list of `deny.toml`, with its reason.
@@ -43,7 +43,7 @@ cargo deny check advisories licenses sources   # with cargo-deny installed (`car
 
 CI runs both checks in `.github/workflows/dependencies.yml` on every pull request and every Monday. A new advisory can concern a package nobody changed.
 
-Dependabot opens one pull request per ecosystem against `dev` every Monday, for crates, npm packages, actions and base images. It leaves out major versions, which are upgraded by hand. Its settings are in `.github/dependabot.yml`. Actions stay pinned by commit SHA and base images by digest, which the Pins job of the same workflow checks.
+Dependabot opens one pull request per ecosystem against `dev` every Monday, for crates, npm packages, actions and base images. It leaves out major versions. Those are upgraded by hand. Its settings are in `.github/dependabot.yml`. Actions stay pinned by commit SHA and base images by digest. The Pins job of `.github/workflows/dependencies.yml` checks them.
 
 Tests that need Postgres are marked `#[ignore]`. To run them, point `DATABASE_URL` at a server where the user may create databases (each test gets its own), for example a throwaway container:
 
