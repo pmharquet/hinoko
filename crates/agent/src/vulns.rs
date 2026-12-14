@@ -48,6 +48,9 @@ const MAX_FINDINGS: usize = 5_000;
 const MAX_TITLE: usize = 200;
 /// Longest error kept, in characters.
 const MAX_ERROR: usize = 500;
+/// Largest scan sent, in bytes of JSON: the hub reads a WebSocket frame of
+/// up to 16 MiB, and each message goes in one frame.
+const MAX_MESSAGE: usize = 12 << 20;
 /// How often the agent looks whether the scanner runs.
 const STATUS_EVERY: Duration = Duration::from_secs(60);
 /// Folders of the server the system scan skips: no system package lives
@@ -139,7 +142,11 @@ impl Scanner {
         self.changed.notify_one();
         let scanner = self.clone();
         tokio::spawn(async move {
-            let scan = scanner.scan(&container, &projects).await;
+            let mut scan = scanner.scan(&container, &projects).await;
+            let dropped = fit(&mut scan, MAX_MESSAGE);
+            if dropped > 0 {
+                tracing::warn!(dropped, "too many findings: the least severe are left out");
+            }
             tracing::info!(
                 locations = scan.locations.len(),
                 findings = scan
@@ -329,6 +336,44 @@ impl Scanner {
             ),
         }
     }
+}
+
+/// Drops the least severe findings, across the locations, until the scan
+/// fits in `budget` bytes of JSON; how many it dropped. Each location's
+/// findings are sorted, the most severe first.
+fn fit(scan: &mut VulnerabilityScan, budget: usize) -> usize {
+    let mut size = json_len(scan);
+    let mut dropped = 0;
+    for severity in VulnSeverity::ALL {
+        loop {
+            let mut any = false;
+            for location in &mut scan.locations {
+                if size <= budget {
+                    return dropped;
+                }
+                if location
+                    .findings
+                    .last()
+                    .is_some_and(|f| f.severity == severity)
+                    && let Some(finding) = location.findings.pop()
+                {
+                    // With the comma before it, unless it was alone.
+                    let comma = usize::from(!location.findings.is_empty());
+                    size = size.saturating_sub(json_len(&finding) + comma);
+                    dropped += 1;
+                    any = true;
+                }
+            }
+            if !any {
+                break;
+            }
+        }
+    }
+    dropped
+}
+
+fn json_len(value: &impl serde::Serialize) -> usize {
+    serde_json::to_vec(value).map_or(0, |json| json.len())
 }
 
 fn failed(location: VulnLocation, error: &str) -> ScannedLocation {
@@ -887,6 +932,55 @@ mod tests {
         assert_eq!(upstream_version("12.").as_deref(), Some("12"));
         assert_eq!(upstream_version("bookworm"), None);
         assert_eq!(upstream_version(""), None);
+    }
+
+    #[test]
+    fn leaves_the_least_severe_findings_out_of_a_scan_too_large() {
+        let finding = |id: &str, severity| VulnFinding {
+            id: id.into(),
+            package: "pkg".into(),
+            installed: "1.0".into(),
+            fixed: None,
+            severity,
+            title: None,
+            file: None,
+        };
+        let scan = |locations: Vec<Vec<VulnFinding>>| VulnerabilityScan {
+            scanned_at: "2026-12-14T03:00:00Z".parse().unwrap(),
+            scanner_version: None,
+            images_error: None,
+            locations: locations
+                .into_iter()
+                .map(|findings| ScannedLocation {
+                    error: None,
+                    findings,
+                    ..failed(VulnLocation::Host, "")
+                })
+                .collect(),
+        };
+        let mut whole = scan(vec![
+            vec![
+                finding("CVE-1", VulnSeverity::Critical),
+                finding("CVE-2", VulnSeverity::Low),
+                finding("CVE-3", VulnSeverity::Low),
+            ],
+            vec![
+                finding("CVE-4", VulnSeverity::High),
+                finding("CVE-5", VulnSeverity::Medium),
+                finding("CVE-6", VulnSeverity::Unknown),
+            ],
+            vec![finding("CVE-7", VulnSeverity::Low)],
+        ]);
+        let size = json_len(&whole);
+        assert_eq!(fit(&mut whole, size), 0);
+        // The unknown and low ones go first, then the medium one.
+        let fitted = scan(vec![
+            vec![finding("CVE-1", VulnSeverity::Critical)],
+            vec![finding("CVE-4", VulnSeverity::High)],
+            vec![],
+        ]);
+        assert_eq!(fit(&mut whole, json_len(&fitted)), 5);
+        assert_eq!(whole, fitted);
     }
 
     #[test]

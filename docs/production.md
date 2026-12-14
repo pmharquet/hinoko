@@ -546,7 +546,7 @@ Once a server has sent a scan, the hub downloads these every day, whole, so noth
 
 ### Reading the results
 
-Filter by severity, by location (system, image, project), by server or project, and keep only the exploited ones or those with a fix. Each location lists its vulnerabilities, the exploited ones first, then the most severe.
+Filter by severity, by location (system, image, project), by server or project, and keep only the exploited ones or those with a fix. Each location lists its vulnerabilities, the exploited ones first, then the most severe. A scan too large to send at once leaves out its least severe findings.
 
 - **Exploited**: in CISA's catalog. A location with one opens a critical [alert](#alerts).
 - **EPSS**: the probability of an exploitation within 30 days.
