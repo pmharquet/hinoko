@@ -477,7 +477,7 @@
   },
   "apps": {
     "title": "Aplicaciones",
-    "hint": "Otras aplicaciones en las que los miembros inician sesión con su cuenta de hinoko (OpenID Connect), como Grafana o Gitea.",
+    "hint": "Otras aplicaciones que inician sesión con hinoko mediante OpenID Connect, como Grafana o Gitea.",
     "off": "El inicio de sesión con hinoko está desactivado: define HINOKO_PUBLIC_URL con la dirección pública del hub y reinicia el hub.",
     "issuer": "Emisor",
     "discovery": "URL de descubrimiento",
@@ -524,7 +524,7 @@
     "removeTitle": "¿Eliminar {{name}}?",
     "removeBody": "{{name}} ya no podrá iniciar la sesión de nadie y se revoca todo lo que tiene. No se puede deshacer.",
     "projectTitle": "Iniciar sesión con hinoko",
-    "projectHint": "Las aplicaciones de este proyecto en las que los miembros inician sesión con su cuenta de hinoko (OpenID Connect).",
+    "projectHint": "Las aplicaciones de este proyecto que inician sesión con hinoko mediante OpenID Connect.",
     "suggestions": "Desde los dominios del proyecto:"
   },
   "profile": {
@@ -532,7 +532,7 @@
     "saved": "Guardado.",
     "account": {
       "title": "Cuenta",
-      "memberSince": "Miembro desde el {{date}}.",
+      "created": "Creada el {{date}}.",
       "taken": "Este nombre de usuario ya está en uso.",
       "invalid": "Escribe un nombre de usuario de 1 a 256 caracteres.",
       "email": "Correo electrónico",

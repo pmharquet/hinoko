@@ -477,7 +477,7 @@
   },
   "apps": {
     "title": "Apps",
-    "hint": "Andere Apps, bei denen sich Mitglieder mit ihrem hinoko-Konto anmelden (OpenID Connect), etwa Grafana oder Gitea.",
+    "hint": "Andere Apps, die sich über OpenID Connect mit hinoko anmelden, etwa Grafana oder Gitea.",
     "off": "Die Anmeldung mit hinoko ist aus: Setze HINOKO_PUBLIC_URL auf die öffentliche Adresse des Hubs und starte den Hub neu.",
     "issuer": "Aussteller",
     "discovery": "Discovery-URL",
@@ -524,7 +524,7 @@
     "removeTitle": "{{name}} entfernen?",
     "removeBody": "{{name}} kann niemanden mehr anmelden, und alles, was die App hält, wird widerrufen. Das lässt sich nicht rückgängig machen.",
     "projectTitle": "Mit hinoko anmelden",
-    "projectHint": "Apps dieses Projekts, bei denen sich Mitglieder mit ihrem hinoko-Konto anmelden (OpenID Connect).",
+    "projectHint": "Apps dieses Projekts, die sich über OpenID Connect mit hinoko anmelden.",
     "suggestions": "Aus den Domains des Projekts:"
   },
   "profile": {
@@ -532,7 +532,7 @@
     "saved": "Gespeichert.",
     "account": {
       "title": "Konto",
-      "memberSince": "Mitglied seit {{date}}.",
+      "created": "Erstellt am {{date}}.",
       "taken": "Dieser Benutzername ist bereits vergeben.",
       "invalid": "Gib einen Benutzernamen mit 1 bis 256 Zeichen ein.",
       "email": "E-Mail-Adresse",

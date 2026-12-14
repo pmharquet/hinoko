@@ -467,7 +467,7 @@
   },
   "apps": {
     "title": "应用",
-    "hint": "成员使用 hinoko 账户登录的其他应用（OpenID Connect），例如 Grafana 或 Gitea。",
+    "hint": "通过 OpenID Connect 使用 hinoko 登录的其他应用，例如 Grafana 或 Gitea。",
     "off": "使用 hinoko 登录尚未开启：请将 HINOKO_PUBLIC_URL 设为中心的公开地址，然后重启中心。",
     "issuer": "签发者（Issuer）",
     "discovery": "发现地址",
@@ -514,7 +514,7 @@
     "removeTitle": "删除 {{name}}？",
     "removeBody": "{{name}} 将无法再让任何人登录，其持有的一切都会被吊销。此操作无法撤销。",
     "projectTitle": "使用 hinoko 登录",
-    "projectHint": "此项目中成员使用 hinoko 账户登录的应用（OpenID Connect）。",
+    "projectHint": "此项目中通过 OpenID Connect 使用 hinoko 登录的应用。",
     "suggestions": "来自项目的域名："
   },
   "profile": {
@@ -522,7 +522,7 @@
     "saved": "已保存。",
     "account": {
       "title": "账户",
-      "memberSince": "注册于 {{date}}",
+      "created": "创建于 {{date}}",
       "taken": "该用户名已被占用。",
       "invalid": "请输入 1–256 个字符的用户名。",
       "email": "电子邮件地址",

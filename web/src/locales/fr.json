@@ -477,7 +477,7 @@
   },
   "apps": {
     "title": "Applications",
-    "hint": "D’autres applications où les membres se connectent avec leur compte hinoko (OpenID Connect), comme Grafana ou Gitea.",
+    "hint": "D’autres applications qui se connectent avec hinoko via OpenID Connect, comme Grafana ou Gitea.",
     "off": "La connexion avec hinoko est désactivée : renseigne HINOKO_PUBLIC_URL avec l’adresse publique du hub, puis redémarre le hub.",
     "issuer": "Émetteur",
     "discovery": "URL de découverte",
@@ -524,7 +524,7 @@
     "removeTitle": "Supprimer {{name}} ?",
     "removeBody": "{{name}} ne pourra plus connecter personne, et tout ce qu’elle détient est révoqué. C’est définitif.",
     "projectTitle": "Connexion avec hinoko",
-    "projectHint": "Les applications de ce projet où les membres se connectent avec leur compte hinoko (OpenID Connect).",
+    "projectHint": "Les applications de ce projet qui se connectent avec hinoko via OpenID Connect.",
     "suggestions": "Depuis les domaines du projet\u00a0:"
   },
   "profile": {
@@ -532,7 +532,7 @@
     "saved": "Enregistré.",
     "account": {
       "title": "Compte",
-      "memberSince": "Membre depuis le {{date}}.",
+      "created": "Créé le {{date}}.",
       "taken": "Ce nom d’utilisateur est déjà pris.",
       "invalid": "Saisis un nom d’utilisateur de 1 à 256 caractères.",
       "email": "Adresse e-mail",

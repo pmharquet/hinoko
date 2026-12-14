@@ -477,7 +477,7 @@
   },
   "apps": {
     "title": "Apps",
-    "hint": "Other apps where members sign in with their hinoko account (OpenID Connect), such as Grafana or Gitea.",
+    "hint": "Other apps that sign in with hinoko over OpenID Connect, such as Grafana or Gitea.",
     "off": "Signing in with hinoko is off: set HINOKO_PUBLIC_URL to the hub’s public address, then restart the hub.",
     "issuer": "Issuer",
     "discovery": "Discovery URL",
@@ -524,7 +524,7 @@
     "removeTitle": "Remove {{name}}?",
     "removeBody": "{{name}} will no longer be able to sign anyone in, and everything it holds is revoked. This can’t be undone.",
     "projectTitle": "Sign in with hinoko",
-    "projectHint": "Apps of this project where members sign in with their hinoko account (OpenID Connect).",
+    "projectHint": "Apps of this project that sign in with hinoko over OpenID Connect.",
     "suggestions": "From the project’s domains:"
   },
   "profile": {
@@ -532,7 +532,7 @@
     "saved": "Saved.",
     "account": {
       "title": "Account",
-      "memberSince": "Member since {{date}}.",
+      "created": "Created {{date}}.",
       "taken": "This username is already taken.",
       "invalid": "Enter a username of 1 to 256 characters.",
       "email": "Email address",

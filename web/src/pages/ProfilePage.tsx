@@ -72,7 +72,7 @@ function AccountSection({ profile }: { profile: Profile }) {
   }
 
   return (
-    <Section title={t('profile.account.title')} hint={t('profile.account.memberSince', { date: format.date(profile.created_at) })}>
+    <Section title={t('profile.account.title')} hint={t('profile.account.created', { date: format.date(profile.created_at) })}>
       <form onSubmit={submit} className="flex flex-col gap-3">
         <Field label={t('auth.username')}>
           <input

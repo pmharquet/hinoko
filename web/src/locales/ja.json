@@ -467,7 +467,7 @@
   },
   "apps": {
     "title": "アプリ",
-    "hint": "メンバーが hinoko アカウントでサインインする他のアプリ（OpenID Connect）。Grafana や Gitea など。",
+    "hint": "OpenID Connect で hinoko を使ってサインインする他のアプリ。Grafana や Gitea など。",
     "off": "hinoko でのサインインはオフです。HINOKO_PUBLIC_URL にハブの公開アドレスを設定し、ハブを再起動してください。",
     "issuer": "発行者（Issuer）",
     "discovery": "ディスカバリー URL",
@@ -514,7 +514,7 @@
     "removeTitle": "{{name}} を削除しますか？",
     "removeBody": "{{name}} は誰もサインインさせられなくなり、保持しているものはすべて失効します。元に戻せません。",
     "projectTitle": "hinoko でサインイン",
-    "projectHint": "メンバーが hinoko アカウントでサインインする、このプロジェクトのアプリ（OpenID Connect）。",
+    "projectHint": "OpenID Connect で hinoko を使ってサインインする、このプロジェクトのアプリ。",
     "suggestions": "プロジェクトのドメインから："
   },
   "profile": {
@@ -522,7 +522,7 @@
     "saved": "保存しました。",
     "account": {
       "title": "アカウント",
-      "memberSince": "{{date}} から利用中",
+      "created": "作成日 {{date}}",
       "taken": "このユーザー名はすでに使われています。",
       "invalid": "ユーザー名は 1〜256 文字で入力してください。",
       "email": "メールアドレス",
