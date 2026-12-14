@@ -130,6 +130,8 @@ How UI text and docs read. Write the English source by these rules; every transl
 | backup, back up, restore | backup, back up, restore | sauvegarde, sauvegarder, restaurer | Backup, sichern, wiederherstellen | copia de seguridad, hacer una copia, restaurar | backup, fazer backup, restaurar | バックアップ, 復元 | 备份, 恢复 |
 | logs | logs | logs | Logs | logs | logs | ログ | 日志 |
 | token | token | jeton | Token | token | token | トークン | 令牌 |
+| account | account | compte | Konto | cuenta | conta | アカウント | 账户 |
+| administrator, member: the two account roles, never "member" for any account | administrator, member | administrateur, membre | Administrator, Mitglied | administrador, miembro | administrador, membro | 管理者, メンバー | 管理员, 成员 |
 | sign in (verb), sign-in (noun) | sign in, sign-in | se connecter, connexion | anmelden, Anmeldung | iniciar sesión, inicio de sesión | entrar, login | サインイン | 登录 |
 | sign-in protection | sign-in protection | protection par connexion | Anmeldeschutz | protección con inicio de sesión | proteção por login | サインインによる保護 | 登录保护 |
 | two-factor authentication | two-factor authentication | authentification à deux facteurs | Zwei-Faktor-Authentifizierung | autenticación en dos pasos | autenticação em duas etapas | 2 段階認証 | 两步验证 |
