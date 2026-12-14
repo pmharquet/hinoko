@@ -1340,7 +1340,8 @@ pub enum LiveEvent {
 /// - `ProxyFailed`: `error`, the kind of `ProxyError`, and `message`, what
 ///   Docker or Caddy said or who holds the ports, when there is one.
 /// - apps (OpenID Connect clients): `app`, the app's name; `AppAccessRevoked`
-///   adds `username`, the account whose access was revoked.
+///   and `AppTokenReused` add `username`, the account whose access was
+///   revoked.
 /// - gate kinds: `paths`, the open paths (comma-separated), when there are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -1407,6 +1408,8 @@ pub enum ActivityKind {
     AppSignedIn,
     /// From the security page.
     AppAccessRevoked,
+    /// A refresh token came back after it was used: its grant is revoked.
+    AppTokenReused,
     /// A project's domains ask for a hinoko sign-in, or no longer do.
     GateEnabled,
     GateDisabled,
@@ -1469,6 +1472,7 @@ impl ActivityKind {
             Self::AppSecretRotated => "app_secret_rotated",
             Self::AppSignedIn => "app_signed_in",
             Self::AppAccessRevoked => "app_access_revoked",
+            Self::AppTokenReused => "app_token_reused",
             Self::GateEnabled => "gate_enabled",
             Self::GateDisabled => "gate_disabled",
             Self::GateOpenPathsChanged => "gate_open_paths_changed",

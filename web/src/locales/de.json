@@ -214,6 +214,7 @@
       "app_secret_rotated": "App-Geheimnis ersetzt",
       "app_signed_in": "Bei einer App angemeldet",
       "app_access_revoked": "App-Zugriff widerrufen",
+      "app_token_reused": "App-Token wiederverwendet",
       "gate_enabled": "Anmeldeschutz aktiviert",
       "gate_disabled": "Anmeldeschutz entfernt",
       "gate_open_paths_changed": "Offene Pfade geändert"

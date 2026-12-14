@@ -658,11 +658,14 @@ async fn refresh_tokens_rotate_and_end_with_the_hub_session(pool: PgPool) {
         claims.get("preferred_username").is_none(),
         "profile was left out"
     );
-    // Each refresh token works once.
-    assert_eq!(
-        refresh(refresh_token, None).await.json()["error"],
-        "invalid_grant"
-    );
+    // Each refresh gives a new refresh token (a used one coming back is
+    // `a_reused_refresh_token_revokes_its_grant`).
+    let refresh_token = renewed["refresh_token"].as_str().unwrap().to_owned();
+    let access = renewed["access_token"].as_str().unwrap();
+    assert_eq!(userinfo(&hub, access).await.status, StatusCode::OK);
+    let res = refresh(refresh_token, None).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text);
+    let renewed = res.json();
     let refresh_token = renewed["refresh_token"].as_str().unwrap().to_owned();
     let access = renewed["access_token"].as_str().unwrap();
     assert_eq!(userinfo(&hub, access).await.status, StatusCode::OK);
@@ -683,6 +686,84 @@ async fn refresh_tokens_rotate_and_end_with_the_hub_session(pool: PgPool) {
         refresh(refresh_token, None).await.json()["error"],
         "invalid_grant"
     );
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_reused_refresh_token_revokes_its_grant(pool: PgPool) {
+    let hub = hub(&pool);
+    let (_, cookie) = signed_in(&pool, "alice").await;
+    let (client_id, secret) = create_app(
+        &hub,
+        &cookie,
+        json!({ "name": "wiki", "refresh_tokens": true }),
+    )
+    .await;
+    let secret = secret.unwrap();
+    let refresh = |token: String| {
+        let hub = hub.clone();
+        let (client_id, secret) = (client_id.clone(), secret.clone());
+        async move {
+            let pairs = [
+                ("grant_type", "refresh_token"),
+                ("refresh_token", token.as_str()),
+            ];
+            send(
+                &hub,
+                post_form("/oidc/token", &pairs, Some((&client_id, &secret))),
+            )
+            .await
+        }
+    };
+    let code = code_for(&hub, &cookie, &client_id, &[]).await;
+    let first = exchange(&hub, &client_id, Some(&secret), &code, None)
+        .await
+        .json();
+    let stolen = first["refresh_token"].as_str().unwrap().to_owned();
+
+    // The app (or the thief) refreshes first and goes on with new tokens.
+    let res = refresh(stolen.clone()).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text);
+    let renewed = res.json();
+    let access = renewed["access_token"].as_str().unwrap();
+    assert_eq!(userinfo(&hub, access).await.status, StatusCode::OK);
+
+    // The other copy comes back: refused, and every token of the grant dies.
+    let res = refresh(stolen.clone()).await;
+    assert_eq!(res.json()["error"], "invalid_grant");
+    assert_eq!(
+        userinfo(&hub, access).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    let next = renewed["refresh_token"].as_str().unwrap().to_owned();
+    assert_eq!(refresh(next).await.json()["error"], "invalid_grant");
+    let grants: i64 = sqlx::query_scalar("SELECT count(*) FROM oidc_grants")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(grants, 0);
+    let reused: Vec<Value> = activity(&pool)
+        .await
+        .into_iter()
+        .filter(|(kind, _)| kind == "app_token_reused")
+        .map(|(_, details)| details)
+        .collect();
+    assert_eq!(reused, [json!({ "app": "wiki", "username": "alice" })]);
+    // Once more: nothing left to revoke, nothing more in the activity.
+    assert_eq!(refresh(stolen).await.json()["error"], "invalid_grant");
+    let count = activity(&pool)
+        .await
+        .iter()
+        .filter(|(kind, _)| kind == "app_token_reused")
+        .count();
+    assert_eq!(count, 1);
+
+    // The hub session stays: the app signs in again.
+    let code = code_for(&hub, &cookie, &client_id, &[]).await;
+    let again = exchange(&hub, &client_id, Some(&secret), &code, None).await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.text);
+    let access = again.json()["access_token"].as_str().unwrap().to_owned();
+    assert_eq!(userinfo(&hub, &access).await.status, StatusCode::OK);
 }
 
 #[sqlx::test]

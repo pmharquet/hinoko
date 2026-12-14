@@ -214,6 +214,7 @@
       "app_secret_rotated": "Secreto de aplicación sustituido",
       "app_signed_in": "Inicio de sesión en una aplicación",
       "app_access_revoked": "Acceso de aplicación revocado",
+      "app_token_reused": "Token de aplicación reutilizado",
       "gate_enabled": "Protección con inicio de sesión activada",
       "gate_disabled": "Protección con inicio de sesión quitada",
       "gate_open_paths_changed": "Rutas abiertas modificadas"

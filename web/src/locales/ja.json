@@ -209,6 +209,7 @@
       "app_secret_rotated": "アプリのシークレットを置き換えました",
       "app_signed_in": "アプリにログイン",
       "app_access_revoked": "アプリのアクセスを失効",
+      "app_token_reused": "アプリのトークンが再利用されました",
       "gate_enabled": "サインインによる保護を有効化",
       "gate_disabled": "サインインによる保護を解除",
       "gate_open_paths_changed": "公開パスを変更"

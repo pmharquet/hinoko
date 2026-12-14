@@ -214,6 +214,7 @@
       "app_secret_rotated": "Secret d’application remplacé",
       "app_signed_in": "Connexion à une application",
       "app_access_revoked": "Accès d’une application révoqué",
+      "app_token_reused": "Jeton d’application réutilisé",
       "gate_enabled": "Protection par connexion activée",
       "gate_disabled": "Protection par connexion retirée",
       "gate_open_paths_changed": "Chemins ouverts modifiés"

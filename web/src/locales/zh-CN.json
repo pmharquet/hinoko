@@ -209,6 +209,7 @@
       "app_secret_rotated": "应用密钥已更换",
       "app_signed_in": "已登录应用",
       "app_access_revoked": "应用访问已吊销",
+      "app_token_reused": "应用令牌已被重复使用",
       "gate_enabled": "已启用登录保护",
       "gate_disabled": "已取消登录保护",
       "gate_open_paths_changed": "开放路径已更改"

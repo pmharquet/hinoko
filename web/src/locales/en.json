@@ -214,6 +214,7 @@
       "app_secret_rotated": "App secret replaced",
       "app_signed_in": "Signed in to an app",
       "app_access_revoked": "App access revoked",
+      "app_token_reused": "App token reused",
       "gate_enabled": "Sign-in protection on",
       "gate_disabled": "Sign-in protection off",
       "gate_open_paths_changed": "Open paths changed"
