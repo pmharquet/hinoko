@@ -457,6 +457,7 @@ Rules:
 - An administrator does not change its own access: another administrator does.
 - The hub always keeps an administrator. The last one can neither lose the role nor delete its account.
 - A member reaching a protected domain of another project gets an empty `403` page. An app of another project, or of no project, gets `access_denied`.
+- Moving an app to another project, or removing its project, signs the members who lose it out of that app.
 - The workspace's [two-factor requirement](#two-factor-authentication) applies to members too.
 - Accounts made before roles existed are administrators. Changes of access are in the activity journal.
 

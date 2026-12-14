@@ -28,6 +28,131 @@ fn state(pool: &PgPool, public_url: Option<&str>) -> AppState {
     AppState::new(pool.clone(), false).with_public_url(public_url.map(|u| Url::parse(u).unwrap()))
 }
 
+/// A member given `projects`, and a session cookie of theirs.
+async fn member(pool: &PgPool, username: &str, projects: &[Uuid]) -> (Uuid, String) {
+    let (id, cookie) = signed_in(pool, username).await;
+    sqlx::query("UPDATE users SET role = 'member' WHERE id = $1")
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
+    for project in projects {
+        sqlx::query("INSERT INTO user_projects (user_id, project_id) VALUES ($1, $2)")
+            .bind(id)
+            .bind(project)
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+    (id, cookie)
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_member_who_loses_an_app_is_signed_out_of_it(pool: PgPool) {
+    let hub = hub(&pool);
+    let (_, cookie) = signed_in(&pool, "alice").await;
+    let (chat, wiki) = (project(&pool, "chat").await, project(&pool, "wiki").await);
+    let (uri, mut rx) = logout_receiver().await;
+    let app = create_app(
+        &hub,
+        &cookie,
+        json!({ "project_id": chat, "backchannel_logout_uri": uri }),
+    )
+    .await;
+    let (_, bob_cookie) = member(&pool, "bob", &[chat]).await;
+    let (_, carol_cookie) = member(&pool, "carol", &[chat, wiki]).await;
+    // Each signs in to the app: its access token and the sid of its ID token.
+    let mut held = Vec::new();
+    for account in [&cookie, &bob_cookie, &carol_cookie] {
+        let code = code_for(&hub, account, &app.0, &[]).await;
+        let tokens = exchange(&hub, &app.0, app.1.as_deref(), &code, None)
+            .await
+            .json();
+        let id = keys::verify(&pool, tokens["id_token"].as_str().unwrap())
+            .await
+            .unwrap()
+            .unwrap();
+        held.push((
+            tokens["access_token"].as_str().unwrap().to_owned(),
+            id["sid"].clone(),
+        ));
+    }
+    let [admin, bob, carol] = &held[..] else {
+        unreachable!()
+    };
+    let moved = |project: Value| {
+        json!({
+            "name": "Grafana", "redirect_uris": [REDIRECT], "post_logout_redirect_uris": [SIGNED_OUT],
+            "refresh_tokens": false, "backchannel_logout_uri": uri, "project_id": project,
+            "enabled": true,
+        })
+    };
+
+    // Saved without moving: nobody is signed out.
+    let path = format!("/api/oidc/apps/{}", app.0);
+    let res = send(&hub, api("PUT", &path, &cookie, Some(moved(json!(chat))))).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text);
+    nothing_more(&mut rx).await;
+
+    // Moved to a project bob does not have: bob is signed out of the app.
+    let res = send(&hub, api("PUT", &path, &cookie, Some(moved(json!(wiki))))).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text);
+    let (_, claims) = next_logout_token(&pool, &mut rx).await;
+    assert_eq!(claims["sid"], bob.1);
+    nothing_more(&mut rx).await;
+    assert_eq!(
+        userinfo(&hub, &bob.0).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    for (token, _) in [admin, carol] {
+        assert_eq!(userinfo(&hub, token).await.status, StatusCode::OK);
+    }
+
+    // Its project removed, the app is for administrators only.
+    let res = send(
+        &hub,
+        api("DELETE", &format!("/api/projects/{wiki}"), &cookie, None),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::NO_CONTENT, "{}", res.text);
+    let (_, claims) = next_logout_token(&pool, &mut rx).await;
+    assert_eq!(claims["sid"], carol.1);
+    nothing_more(&mut rx).await;
+    assert_eq!(
+        userinfo(&hub, &carol.0).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(userinfo(&hub, &admin.0).await.status, StatusCode::OK);
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn userinfo_refuses_a_member_without_the_project(pool: PgPool) {
+    let hub = hub(&pool);
+    let (_, cookie) = signed_in(&pool, "alice").await;
+    let chat = project(&pool, "chat").await;
+    let app = create_app(&hub, &cookie, json!({ "project_id": chat })).await;
+    let (bob, bob_cookie) = member(&pool, "bob", &[chat]).await;
+    let code = code_for(&hub, &bob_cookie, &app.0, &[]).await;
+    let tokens = exchange(&hub, &app.0, app.1.as_deref(), &code, None)
+        .await
+        .json();
+    let access = tokens["access_token"].as_str().unwrap();
+    assert_eq!(userinfo(&hub, access).await.status, StatusCode::OK);
+
+    // The project taken away behind the hub's back: its grant still exists.
+    sqlx::query("DELETE FROM user_projects WHERE user_id = $1")
+        .bind(bob)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        userinfo(&hub, access).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
 /// The hub as `main` assembles it, without the web UI.
 fn hub_with(state: AppState) -> Router {
     Router::new()

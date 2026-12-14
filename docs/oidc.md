@@ -32,7 +32,7 @@ It is the issuer of the ID tokens. Both the users' browsers and the apps' server
 On the project's page, **Sign in with hinoko** → **Add an app** adds an app to that project, with its domains suggested as redirect URIs. The **Sign-in** page lists every app, with the issuer and discovery URLs, and adds the apps that belong to no project. Fill in:
 
 - **Name**: shown in the activity journal and with the app tokens of the sign-in page.
-- **Project** (optional): the project the app belongs to; the app is then listed on that project's page and its sign-ins appear in that project's activity.
+- **Project** (optional): the project the app belongs to; the app is then listed on that project's page and its sign-ins appear in that project's activity. Members sign in only to the apps of their projects, so only administrators sign in to an app of no project. Moving the app to another project signs the members who lose it out of the app.
 - **Redirect URIs**: where the app receives the sign-in, one per line, compared character for character with what the app sends (scheme, host, port, path and query). The app's documentation names it, e.g. `https://grafana.example.com/login/generic_oauth` for Grafana.
 - **Sign-out redirect URIs** (optional): where the app may send the browser after signing out of hinoko.
 - **Back-channel logout URI** (optional): where hinoko tells the app that a hub session it was signed in from has ended (see below). Tick **The app requires the session ID (sid)** if the app asks for it; hinoko sends `sid` either way.
@@ -94,7 +94,7 @@ Leave `OAUTH_MERGE_ACCOUNTS_BY_EMAIL` off. Any account can enter any address, so
 
 ## Back-channel logout
 
-An app that keeps its own session cookie stays signed in after the hub session ends, unless hinoko tells it. With a **Back-channel logout URI** set (OpenID Connect Back-Channel Logout 1.0), hinoko sends a `POST` to it, in the background, whenever a hub session the app was signed in from ends: signing out, signing the session out from the **Sign-in** page or the profile, the app's own sign-out, an account's removal, or the session's expiry. Apps without a URI are not called. The discovery document advertises `backchannel_logout_supported` and `backchannel_logout_session_supported`.
+An app that keeps its own session cookie stays signed in after the hub session ends, unless hinoko tells it. With a **Back-channel logout URI** set (OpenID Connect Back-Channel Logout 1.0), hinoko sends a `POST` to it, in the background, whenever a hub session the app was signed in from ends: signing out, signing the session out from the **Sign-in** page or the profile, the app's own sign-out, an account's removal, or the session's expiry. It does the same when a member loses the app: the app moved to another project, or its project removed. Apps without a URI are not called. The discovery document advertises `backchannel_logout_supported` and `backchannel_logout_session_supported`.
 
 The body is `application/x-www-form-urlencoded` with a single `logout_token`: a JWT signed like ID tokens (RS256, a key of the JWKS, `typ` header `logout+jwt`) with these claims:
 

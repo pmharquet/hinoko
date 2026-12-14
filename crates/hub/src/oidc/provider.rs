@@ -1021,6 +1021,8 @@ async fn userinfo(State(state): State<AppState>, headers: HeaderMap) -> Response
         email: Option<String>,
         scope: String,
     }
+    // As `users::may_sign_in_to`: a member who lost the app's project gets
+    // nothing, even before its grant is revoked.
     let found: Result<Option<Found>, _> = sqlx::query_as(
         "SELECT g.id, s.user_id, u.username, u.email, t.scope \
          FROM oidc_tokens t \
@@ -1029,7 +1031,9 @@ async fn userinfo(State(state): State<AppState>, headers: HeaderMap) -> Response
          JOIN sessions s ON s.id = g.session_id \
          JOIN users u ON u.id = s.user_id \
          WHERE t.token_hash = $1 AND t.kind = 'access' AND t.expires_at > now() \
-         AND s.expires_at > now() AND a.enabled",
+         AND s.expires_at > now() AND a.enabled \
+         AND (u.role = 'admin' OR EXISTS (SELECT 1 FROM user_projects p \
+              WHERE p.user_id = u.id AND p.project_id = a.project_id))",
     )
     .bind(hash(token.trim()))
     .fetch_optional(&state.db)

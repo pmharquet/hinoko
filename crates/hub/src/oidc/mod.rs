@@ -15,7 +15,9 @@
 //! projects it was given (`users::may_sign_in_to`); another app gets
 //! `access_denied`. What an app gets in a hub session (a
 //! grant) holds its tokens; ending the session, by signing out or revoking it,
-//! revokes them, and tells the apps that asked for it ([`logout`]).
+//! revokes them, and tells the apps that asked for it ([`logout`]). So does
+//! a member losing an app: the app moved to another project, or its project
+//! removed ([`revoke_lost`]).
 
 mod apps;
 mod keys;
@@ -23,6 +25,8 @@ pub mod logout;
 mod provider;
 #[cfg(test)]
 mod tests;
+
+pub use apps::revoke_lost;
 
 use std::time::Duration;
 
