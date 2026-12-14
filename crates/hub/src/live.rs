@@ -22,10 +22,10 @@ use tokio::{
 };
 use uuid::Uuid;
 
-use crate::{auth::CurrentUser, state::AppState};
-
-/// How often a connection checks that its session still exists.
-const SESSION_CHECK: Duration = Duration::from_secs(10);
+use crate::{
+    auth::{self, CurrentUser},
+    state::AppState,
+};
 
 /// How often the hub pings each client. A page that shows no server can get
 /// no event for minutes, and proxies close a connection idle for a minute or
@@ -92,29 +92,20 @@ pub async fn connect(
 
 /// Streams events until the client leaves or its session ends (sign-out,
 /// revocation, password change, expiry), so a revoked session loses its
-/// live connection within seconds. A client that falls behind is cut off
+/// live connection within a second or so. A client that falls behind is cut off
 /// too: it lost events, and reconnecting makes it ask again for what they
 /// told.
 async fn handle(mut socket: WebSocket, state: AppState, user: CurrentUser, ping_every: Duration) {
     let mut events = state.live.subscribe();
-    let mut check = tokio::time::interval(SESSION_CHECK);
+    let signed_out = auth::session_ended(&state, user.session_id);
+    tokio::pin!(signed_out);
     let mut ping = tokio::time::interval_at(Instant::now() + ping_every, ping_every);
     ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut watched = Watched::default();
     loop {
         tokio::select! {
-            _ = check.tick() => {
-                let alive: sqlx::Result<bool> = sqlx::query_scalar(
-                    "SELECT EXISTS (SELECT 1 FROM sessions WHERE id = $1 AND expires_at > now())",
-                )
-                .bind(user.session_id)
-                .fetch_one(&state.db)
-                .await;
-                // A database hiccup keeps the connection; only a gone session ends it.
-                if matches!(alive, Ok(false)) {
-                    break;
-                }
-            }
+            // A database hiccup keeps the connection; only a gone session ends it.
+            () = &mut signed_out => break,
             _ = ping.tick() => {
                 if socket.send(Message::Ping(Bytes::new())).await.is_err() {
                     break;
