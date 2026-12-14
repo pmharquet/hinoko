@@ -129,9 +129,11 @@
     "minLength_one": "Mínimo {{count}} carácter.",
     "minLength_other": "Mínimo {{count}} caracteres.",
     "mismatch": "Las contraseñas no coinciden.",
-    "setupFailed": "No se pudo crear la cuenta ({{message}}).",
+    "setupFailed": "No se pudo crear la cuenta. Inténtalo de nuevo.",
+    "setupDone": "Ya existe una cuenta. Recarga la página para iniciar sesión.",
     "wrongSetupToken": "Token de instalación incorrecto. Copia el de los logs más recientes del hub. Cada reinicio genera uno nuevo.",
-    "signInFailed": "Usuario o contraseña incorrectos ({{message}}).",
+    "signInFailed": "Usuario o contraseña incorrectos.",
+    "signInError": "No se pudo iniciar sesión. Inténtalo de nuevo.",
     "tooManyAttempts": "Demasiados intentos fallidos. Vuelve a intentarlo en unos minutos.",
     "create": "Crear la cuenta",
     "signIn": "Iniciar sesión"

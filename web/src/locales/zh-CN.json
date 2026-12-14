@@ -126,9 +126,11 @@
     "confirm": "确认密码",
     "minLength_other": "至少 {{count}} 个字符。",
     "mismatch": "两次输入的密码不一致。",
-    "setupFailed": "无法创建账户（{{message}}）。",
+    "setupFailed": "无法创建账户。请重试。",
+    "setupDone": "已有账户。请刷新页面后登录。",
     "wrongSetupToken": "初始化令牌不正确。请从 Hub 最新的日志中复制。每次重启都会生成新的令牌。",
-    "signInFailed": "用户名或密码错误（{{message}}）。",
+    "signInFailed": "用户名或密码错误。",
+    "signInError": "无法登录。请重试。",
     "tooManyAttempts": "失败次数过多，请几分钟后再试。",
     "create": "创建账户",
     "signIn": "登录"

@@ -129,9 +129,11 @@
     "minLength_one": "{{count}} caractère minimum.",
     "minLength_other": "{{count}} caractères minimum.",
     "mismatch": "Les mots de passe sont différents.",
-    "setupFailed": "Création impossible ({{message}}).",
+    "setupFailed": "Création du compte impossible. Réessaie.",
+    "setupDone": "Un compte existe déjà. Recharge la page pour te connecter.",
     "wrongSetupToken": "Jeton d’installation incorrect. Copie celui des derniers logs du hub. Chaque redémarrage en crée un nouveau.",
-    "signInFailed": "Identifiants incorrects ({{message}}).",
+    "signInFailed": "Nom d’utilisateur ou mot de passe incorrect.",
+    "signInError": "Connexion impossible. Réessaie.",
     "tooManyAttempts": "Trop de tentatives échouées. Réessaie dans quelques minutes.",
     "create": "Créer le compte",
     "signIn": "Se connecter"

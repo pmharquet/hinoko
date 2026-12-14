@@ -129,9 +129,11 @@
     "minLength_one": "Mindestens {{count}} Zeichen.",
     "minLength_other": "Mindestens {{count}} Zeichen.",
     "mismatch": "Die Passwörter stimmen nicht überein.",
-    "setupFailed": "Konto konnte nicht erstellt werden ({{message}}).",
+    "setupFailed": "Das Konto konnte nicht erstellt werden. Versuche es erneut.",
+    "setupDone": "Es gibt bereits ein Konto. Lade die Seite neu, um dich anzumelden.",
     "wrongSetupToken": "Falsches Setup-Token. Kopiere das aus den neuesten Logs des Hubs. Jeder Neustart erzeugt ein neues.",
-    "signInFailed": "Benutzername oder Passwort falsch ({{message}}).",
+    "signInFailed": "Benutzername oder Passwort falsch.",
+    "signInError": "Anmeldung fehlgeschlagen. Versuche es erneut.",
     "tooManyAttempts": "Zu viele fehlgeschlagene Versuche. Versuche es in ein paar Minuten erneut.",
     "create": "Konto erstellen",
     "signIn": "Anmelden"
