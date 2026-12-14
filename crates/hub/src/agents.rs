@@ -4,8 +4,9 @@
 //! own per-server token (see `tokens`), then sends one `hello` message, then a
 //! `metrics` message per sample, a `projects` message per scan of the projects
 //! it watches, the lines of the container logs it follows, what changed among
-//! its containers, and a `reply` to each of the hub's requests (`HubMessage`). The sign-in gate of its proxy
-//! asks questions of its own (`gate`), answered as they come.
+//! its containers, and a `reply` to each of the hub's requests (`HubMessage`).
+//! The sign-in gate of its proxy asks questions of its own (`gate`), answered
+//! as they come.
 
 use axum::{
     extract::{
