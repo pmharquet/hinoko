@@ -1,4 +1,4 @@
-import { CircleAlert, Cpu, DatabaseBackup, Globe, HardDrive, MemoryStick, PowerOff, ShieldAlert, ShieldX, TrendingUp, type LucideIcon } from 'lucide-react'
+import { CircleAlert, Cpu, DatabaseBackup, Globe, HardDrive, MemoryStick, PowerOff, ServerCrash, ShieldAlert, ShieldX, TrendingUp, type LucideIcon } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import type { Alert, AlertKind, SecurityCheckId } from '../api/types'
 import type { useFormat } from '../lib/format'
@@ -55,6 +55,10 @@ export const ALERT_KINDS: Record<AlertKind, KindView> = {
   cpu_steal: {
     icon: Cpu,
     detail: (a, t, format) => (a.details.percent ? t('alerts.detail.stolen', { percent: format.percent(Number(a.details.percent)) }) : undefined),
+  },
+  domain_errors: {
+    icon: ServerCrash,
+    detail: (a, t, format) => (a.details.percent ? t('alerts.detail.serverErrors', { percent: format.percent(Number(a.details.percent)) }) : undefined),
   },
 }
 

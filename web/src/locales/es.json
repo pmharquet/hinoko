@@ -271,7 +271,8 @@
       "security_check_failed": "Comprobación de seguridad fallida",
       "disk_filling": "Disco llenándose",
       "oom_kill": "Proceso terminado por falta de memoria",
-      "cpu_steal": "CPU tomada por el host"
+      "cpu_steal": "CPU tomada por el host",
+      "domain_errors": "$t(domainTraffic.serverErrors)"
     },
     "severity": {
       "critical": "Crítica",
@@ -289,7 +290,8 @@
       "processIn": "{{process}} en {{container}}",
       "kills_one": "{{count}} proceso terminado en la última hora",
       "kills_other": "{{count}} procesos terminados en la última hora",
-      "stolen": "{{percent}} del tiempo de CPU"
+      "stolen": "{{percent}} del tiempo de CPU",
+      "serverErrors": "{{percent}} de las solicitudes"
     }
   },
   "projects": {
@@ -437,9 +439,10 @@
     },
     "alerts": {
       "title": "Alertas",
-      "hint": "Se abre una alerta cuando un servidor supera uno de estos umbrales.",
+      "hint": "Se abre una alerta cuando un servidor o un dominio supera uno de estos umbrales.",
       "offline": "Minutos sin conexión antes de una alerta",
       "disk": "Porcentaje de uso del disco antes de una alerta",
+      "errors": "Porcentaje de solicitudes de un dominio con error del servidor antes de una alerta",
       "range": "Introduce un número entero de {{min}} a {{max}}."
     },
     "channels": {
@@ -1679,6 +1682,36 @@
     "enableNone": "Aún no se enruta ningún dominio: los que añadas con un puerto se enrutarán en cuanto los añadas.",
     "disableTitle": "¿Desactivar el proxy inverso en {{name}}?",
     "disableBody": "El contenedor <b>hinoko-proxy</b> se detiene y se elimina: los dominios que sirve dejan de responder. Sus certificados se quedan en el servidor, en <b>/var/lib/hinoko/proxy</b>, para la próxima vez."
+  },
+  "domainTraffic": {
+    "title": "Tráfico y disponibilidad",
+    "showNamed": "Tráfico y disponibilidad de {{name}}",
+    "notProxied": "El proxy inverso de hinoko no sirve este dominio. Sus solicitudes no se cuentan.",
+    "agentOutdated": "El agente de este servidor es demasiado antiguo para contar solicitudes. Actualízalo para ver el tráfico.",
+    "requests": "Solicitudes",
+    "serverErrors": "Errores del servidor",
+    "p95": "Tiempo de respuesta p95",
+    "bandwidth": "Ancho de banda",
+    "uptimeDay": "Disponibilidad en 24 h",
+    "uptimeWeek": "Disponibilidad en 7 días",
+    "uptimeMonth": "Disponibilidad en 30 días",
+    "responseTime": "Tiempo de respuesta",
+    "median": "Mediana",
+    "p95th": "Percentil 95",
+    "received": "Recibido",
+    "sent": "Enviado",
+    "checks": "Comprobaciones",
+    "up": "Accesible",
+    "downChecks_one": "Caído en {{count}} comprobación",
+    "downChecks_other": "Caído en {{count}} comprobaciones",
+    "noTraffic": "No hay solicitudes en este periodo.",
+    "noChecks": "No hay comprobaciones en este periodo.",
+    "accessLogOff": "El log de acceso está desactivado. Actívalo en el <a>proxy inverso</a> del servidor para ver las rutas y los clientes más frecuentes.",
+    "topEmpty": "Todavía no hay solicitudes de este dominio en el log de acceso.",
+    "topPaths": "Rutas más solicitadas",
+    "topClients": "Clientes más activos",
+    "topFrom_one": "Según {{count}} solicitud del log de acceso desde el {{date}}.",
+    "topFrom_other": "Según {{count}} solicitudes del log de acceso desde el {{date}}."
   },
   "domainProxy": {
     "published": "El <a>proxy inverso</a> del servidor lo enruta al puerto {{port}}.",

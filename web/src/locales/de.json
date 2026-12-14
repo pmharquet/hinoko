@@ -271,7 +271,8 @@
       "security_check_failed": "Sicherheitsprüfung fehlgeschlagen",
       "disk_filling": "Festplatte läuft voll",
       "oom_kill": "Prozess wegen Speichermangel beendet",
-      "cpu_steal": "CPU-Zeit vom Host belegt"
+      "cpu_steal": "CPU-Zeit vom Host belegt",
+      "domain_errors": "$t(domainTraffic.serverErrors)"
     },
     "severity": {
       "critical": "Kritisch",
@@ -289,7 +290,8 @@
       "processIn": "{{process}} in {{container}}",
       "kills_one": "{{count}} beendeter Prozess in der letzten Stunde",
       "kills_other": "{{count}} beendete Prozesse in der letzten Stunde",
-      "stolen": "{{percent}} der CPU-Zeit"
+      "stolen": "{{percent}} der CPU-Zeit",
+      "serverErrors": "{{percent}} der Anfragen"
     }
   },
   "projects": {
@@ -437,9 +439,10 @@
     },
     "alerts": {
       "title": "Alarme",
-      "hint": "Ein Alarm wird ausgelöst, wenn ein Server einen dieser Schwellenwerte überschreitet.",
+      "hint": "Ein Alarm wird ausgelöst, wenn ein Server oder eine Domain einen dieser Schwellenwerte überschreitet.",
       "offline": "Minuten offline bis zum Alarm",
       "disk": "Festplattenbelegung in Prozent bis zum Alarm",
+      "errors": "Anteil der Anfragen einer Domain mit Serverfehler in Prozent bis zum Alarm",
       "range": "Gib eine ganze Zahl zwischen {{min}} und {{max}} ein."
     },
     "channels": {
@@ -1679,6 +1682,36 @@
     "enableNone": "Noch wird keine Domain weitergeleitet: Domains, die du mit einem Port hinzufügst, werden es sofort.",
     "disableTitle": "Reverse-Proxy auf {{name}} deaktivieren?",
     "disableBody": "Der Container <b>hinoko-proxy</b> wird gestoppt und entfernt: Die Domains, die er bereitstellt, antworten nicht mehr. Seine Zertifikate bleiben für das nächste Mal auf dem Server, in <b>/var/lib/hinoko/proxy</b>."
+  },
+  "domainTraffic": {
+    "title": "Traffic und Verfügbarkeit",
+    "showNamed": "Traffic und Verfügbarkeit von {{name}}",
+    "notProxied": "Der Reverse-Proxy von hinoko bedient diese Domain nicht. Ihre Anfragen werden nicht gezählt.",
+    "agentOutdated": "Der Agent dieses Servers ist zu alt, um Anfragen zu zählen. Aktualisiere ihn, um den Traffic zu sehen.",
+    "requests": "Anfragen",
+    "serverErrors": "Serverfehler",
+    "p95": "Antwortzeit p95",
+    "bandwidth": "Bandbreite",
+    "uptimeDay": "Verfügbarkeit über 24 h",
+    "uptimeWeek": "Verfügbarkeit über 7 Tage",
+    "uptimeMonth": "Verfügbarkeit über 30 Tage",
+    "responseTime": "Antwortzeit",
+    "median": "Median",
+    "p95th": "95. Perzentil",
+    "received": "Empfangen",
+    "sent": "Gesendet",
+    "checks": "Prüfungen",
+    "up": "Erreichbar",
+    "downChecks_one": "Bei {{count}} Prüfung nicht erreichbar",
+    "downChecks_other": "Bei {{count}} Prüfungen nicht erreichbar",
+    "noTraffic": "Keine Anfragen in diesem Zeitraum.",
+    "noChecks": "Keine Prüfungen in diesem Zeitraum.",
+    "accessLogOff": "Das Zugriffslog ist aus. Schalte es im <a>Reverse-Proxy</a> des Servers ein, um die häufigsten Pfade und Clients zu sehen.",
+    "topEmpty": "Noch keine Anfrage für diese Domain im Zugriffslog.",
+    "topPaths": "Häufigste Pfade",
+    "topClients": "Häufigste Clients",
+    "topFrom_one": "Aus {{count}} Anfrage im Zugriffslog seit {{date}}.",
+    "topFrom_other": "Aus {{count}} Anfragen im Zugriffslog seit {{date}}."
   },
   "domainProxy": {
     "published": "Vom <a>Reverse-Proxy</a> des Servers an Port {{port}} weitergeleitet.",
