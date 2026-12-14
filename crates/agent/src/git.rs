@@ -11,7 +11,7 @@
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
-    process::Stdio,
+    process::{Output, Stdio},
     time::Duration,
 };
 
@@ -35,6 +35,8 @@ const CLONE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 /// Longest a fetch or a remote listing may take.
 const NETWORK_TIMEOUT: Duration = Duration::from_secs(60);
+/// git's exit code when it does not know an option.
+const USAGE_ERROR: i32 = 129;
 /// Field separator in `git log` output.
 const SEP: char = '\u{1f}';
 const LOG_FORMAT: &str = "--format=%H%x1f%s%x1f%an%x1f%cI";
@@ -210,11 +212,20 @@ fn in_repo(fs: &HostFs, dir: &Path) -> Runner {
 }
 
 /// Runs `cmd` and returns its trimmed stdout, or git's error message.
-async fn run(mut cmd: Command, timeout: Duration) -> Result<String, Failure> {
-    let output = tokio::time::timeout(timeout, cmd.output())
+async fn run(cmd: Command, timeout: Duration) -> Result<String, Failure> {
+    checked(output(cmd, timeout).await?)
+}
+
+/// Runs `cmd`, failing only when it cannot run or takes too long.
+async fn output(mut cmd: Command, timeout: Duration) -> Result<Output, Failure> {
+    tokio::time::timeout(timeout, cmd.output())
         .await
         .map_err(|_| Failure::new(AgentError::Git, "git took too long"))?
-        .map_err(|e| Failure::new(AgentError::Other, format!("cannot run git: {e}")))?;
+        .map_err(|e| Failure::new(AgentError::Other, format!("cannot run git: {e}")))
+}
+
+/// The trimmed stdout of a finished git command, or git's error message.
+fn checked(output: Output) -> Result<String, Failure> {
     if output.status.success() {
         return Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned());
     }
@@ -322,9 +333,22 @@ pub async fn fetch(fs: &HostFs, dir: &Path) -> Result<(), Failure> {
 
 /// Fetches `origin` with `git`, the runner of the repository at `dir`.
 async fn fetch_as(git: &Runner, dir: &Path) -> Result<(), Failure> {
-    let mut cmd = git.command(Some(dir));
-    cmd.args(["fetch", "--quiet", "--prune", "--tags", "origin"]);
-    run(cmd, NETWORK_TIMEOUT).await.map(drop)
+    let fetch = |keep_fetch_head: bool| {
+        let mut cmd = git.command(Some(dir));
+        cmd.args(["fetch", "--quiet", "--prune", "--tags"]);
+        // The owner's `FETCH_HEAD` is left alone: a failing fetch would empty it.
+        if keep_fetch_head {
+            cmd.arg("--no-write-fetch-head");
+        }
+        cmd.arg("origin");
+        cmd
+    };
+    let mut done = output(fetch(true), NETWORK_TIMEOUT).await?;
+    // A usage error: git before 2.29, which always writes `FETCH_HEAD`.
+    if done.status.code() == Some(USAGE_ERROR) {
+        done = output(fetch(false), NETWORK_TIMEOUT).await?;
+    }
+    checked(done).map(drop)
 }
 
 /// What a failed fetch means, from git's message.
@@ -640,7 +664,11 @@ mod tests {
             pattern: "v*".into(),
             stable_only: true,
         };
+        // The owner's `FETCH_HEAD` stays as it was.
+        let fetch_head = work.join(".git").join("FETCH_HEAD");
+        std::fs::write(&fetch_head, "kept\n").unwrap();
         fetch(&fs, &work).await.unwrap();
+        assert_eq!(std::fs::read_to_string(&fetch_head).unwrap(), "kept\n");
         let repo = inspect(&fs, &work, &release).await.unwrap();
         assert_eq!(repo.branch.as_deref(), Some("main"));
         assert_eq!(repo.behind, Some(2));
@@ -714,6 +742,8 @@ mod tests {
         assert_eq!(refs.branches, ["dev", "local-only", "main"]);
         assert_eq!(refs.tags, ["v0.11.0-rc.1", "v0.10.0", "v0.9.0"]);
         assert!(refs.remote_error.is_some());
+        assert!(fetch(&fs, &work).await.is_err());
+        assert_eq!(std::fs::read_to_string(&fetch_head).unwrap(), "kept\n");
 
         let _ = std::fs::remove_dir_all(&root);
     }
