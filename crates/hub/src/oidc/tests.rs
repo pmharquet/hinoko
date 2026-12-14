@@ -153,6 +153,41 @@ async fn userinfo_refuses_a_member_without_the_project(pool: PgPool) {
     );
 }
 
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_member_s_address_is_not_sent_as_verified(pool: PgPool) {
+    let hub = hub(&pool);
+    let (_, cookie) = signed_in(&pool, "alice").await;
+    let chat = project(&pool, "chat").await;
+    let app = create_app(&hub, &cookie, json!({ "project_id": chat })).await;
+    let (bob, bob_cookie) = member(&pool, "bob", &[chat]).await;
+    let res = set_email(&hub, &bob_cookie, json!("carol@example.com")).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text);
+
+    let code = code_for(&hub, &bob_cookie, &app.0, &[]).await;
+    let tokens = exchange(&hub, &app.0, app.1.as_deref(), &code, None)
+        .await
+        .json();
+    let claims = keys::verify(&pool, tokens["id_token"].as_str().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(claims["email"], "carol@example.com");
+    assert_eq!(claims["email_verified"], false);
+    let access = tokens["access_token"].as_str().unwrap();
+    let info = userinfo(&hub, access).await.json();
+    assert_eq!(info["email"], "carol@example.com");
+    assert_eq!(info["email_verified"], false);
+
+    // The role is read on every answer: made an administrator, verified.
+    sqlx::query("UPDATE users SET role = 'admin' WHERE id = $1")
+        .bind(bob)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(userinfo(&hub, access).await.json()["email_verified"], true);
+}
+
 /// The hub as `main` assembles it, without the web UI.
 fn hub_with(state: AppState) -> Router {
     Router::new()
