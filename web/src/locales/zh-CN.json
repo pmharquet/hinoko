@@ -1114,7 +1114,8 @@
     "sizeHint": "更大的请求会收到 413。留空则不限制。",
     "cdn": "经 {{cdn}} 代理时，检查的是访客自己的地址。",
     "checks": "除非允许 Hub 的地址，否则 Hub 的检查只能看到证书。",
-    "notServed": "反向代理尚未提供此域名。提供后限制才会生效。"
+    "notServed": "反向代理尚未提供此域名。提供后限制才会生效。",
+    "unsupported": "此服务器的 Agent 无法应用访问限制。在你更新 Agent 之前，该域名对所有人关闭。"
   },
   "domainOverlap": {
     "onName": "<b>{{name}}</b>（<a>{{project}}</a>，{{port}}）也涵盖此名称：以精确名称为准。",
@@ -1430,7 +1431,7 @@
       "port_shared": "另一个项目的域名也指向端口 {{port}}。",
       "port_other_project": "端口 {{port}} 由另一个项目的容器发布。",
       "agent_outdated": "它指向一个容器，但此服务器的 Agent 版本太旧，无法路由到容器：请更新 Agent。",
-      "limits_unsupported": "它设置了访问限制，但此服务器的 Agent 版本太旧，无法应用。请更新 Agent。"
+      "limits_unsupported": "它设置了访问限制，但此服务器的 Agent 无法应用。在你更新 Agent 之前，它对所有人关闭。"
     },
     "error": {
       "ports_taken_other": "未启动：所需端口已被占用。",

@@ -28,9 +28,11 @@
 //!
 //! A domain may serve only some client addresses, and cap the size of
 //! requests (`DomainLimits`). Behind Cloudflare, the address is the visitor's
-//! its edge names: its ranges go to the proxy along with the routes. An agent
-//! that cannot apply limits (`AgentHello::limits`) would serve such a domain
-//! to anyone: it is left out, `ProxyPublication::LimitsUnsupported`.
+//! its edge names: its ranges go to the proxy along with the routes, again
+//! when they change (`cdn::maintain`). An agent that cannot apply limits
+//! (`AgentHello::limits`) would serve such a domain to anyone:
+//! `ProxyPublication::LimitsUnsupported`, it gets its name closed to everyone
+//! (`RouteGate::closed`), so that no wildcard above serves it either.
 
 use std::{
     collections::HashMap,
@@ -264,7 +266,50 @@ fn ordered(mut domains: Vec<ProxyDomain>) -> Vec<ProxyDomain> {
 /// A protected domain goes through the gate; it is left out when the agent
 /// does not have it, and served inside the tunnel only under its zones. One
 /// leading to a container names it in its project's folder, out of `folders`.
+/// Those with limits the agent cannot apply come after, closed (`closed_route`);
+/// then exact names come before wildcards.
 fn routes(
+    ordered: &[ProxyDomain],
+    gates: &RouteGates,
+    folders: &HashMap<Uuid, Folder>,
+) -> Vec<ProxyRoute> {
+    let mut routes = served_routes(ordered, gates, folders);
+    routes.extend(
+        ordered
+            .iter()
+            .filter(|d| d.publication == ProxyPublication::LimitsUnsupported)
+            .filter_map(|d| closed_route(d, gates)),
+    );
+    // Stable: the served ones keep their order.
+    routes.sort_by_key(|r| wildcard_base(&r.hostname).is_some());
+    routes
+}
+
+/// A domain with limits its agent cannot apply, closed to everyone like a
+/// name not routed. An agent without the gate cannot close it: left out.
+fn closed_route(domain: &ProxyDomain, gates: &RouteGates) -> Option<ProxyRoute> {
+    if !gates.supported {
+        return None;
+    }
+    let port = domain
+        .port
+        .or_else(|| domain.container.as_ref().map(|c| c.port))?;
+    Some(ProxyRoute {
+        hostname: domain.hostname.clone(),
+        port,
+        gate: Some(RouteGate {
+            open_paths: Vec::new(),
+            closed: true,
+            tunnel: false,
+        }),
+        container: None,
+        headers: Vec::new(),
+        allowed: Vec::new(),
+        max_request_mb: None,
+    })
+}
+
+fn served_routes(
     ordered: &[ProxyDomain],
     gates: &RouteGates,
     folders: &HashMap<Uuid, Folder>,
@@ -550,8 +595,7 @@ pub async fn overview(state: &AppState, server_id: Uuid) -> sqlx::Result<Option<
     );
     let domains = ordered(domains);
     let (status, applying) = state.proxies.runtime(server_id);
-    let headers_unsupported =
-        state.agent(server_id).is_some() && !state.proxies.capabilities(server_id).headers;
+    let headers_unsupported = connected && !can.headers;
     Ok(Some(ProxyOverview {
         server_id,
         enabled,
@@ -561,6 +605,7 @@ pub async fn overview(state: &AppState, server_id: Uuid) -> sqlx::Result<Option<
         access_log,
         access_log_outdated: access_log && state.proxies.lacks_access_log(server_id),
         headers_unsupported,
+        limits_unsupported: connected && !can.limits,
     }))
 }
 
@@ -962,6 +1007,68 @@ mod tests {
     }
 
     #[test]
+    fn closes_a_name_whose_limits_the_agent_cannot_apply() {
+        use ProxyPublication::Published;
+        let limited = |hostname: &str, port| ProxyDomain {
+            limits: DomainLimits {
+                allowed: vec!["203.0.113.0/24".into()],
+                max_request_mb: Some(1),
+            },
+            ..domain(hostname, port, Published)
+        };
+        let all = ordered(outdated(
+            vec![
+                domain("*.example.com", Some(3000), Published),
+                limited("a.example.com", Some(8080)),
+                limited("*.limited.example", Some(4000)),
+                domain("b.example.com", Some(8081), Published),
+            ],
+            true,
+            Capabilities {
+                gate: true,
+                ..Capabilities::default()
+            },
+        ));
+        let gates = RouteGates {
+            supported: true,
+            ..RouteGates::default()
+        };
+        let closed = RouteGate {
+            open_paths: Vec::new(),
+            closed: true,
+            tunnel: false,
+        };
+        let routes = routes(&all, &gates);
+        let names: Vec<(&str, Option<&RouteGate>)> = routes
+            .iter()
+            .map(|r| (r.hostname.as_str(), r.gate.as_ref()))
+            .collect();
+        // Exact names first: no wildcard above serves the closed one.
+        assert_eq!(
+            names,
+            [
+                ("b.example.com", None),
+                ("a.example.com", Some(&closed)),
+                ("*.example.com", None),
+                ("*.limited.example", Some(&closed)),
+            ]
+        );
+        assert!(
+            routes
+                .iter()
+                .all(|r| r.allowed.is_empty() && r.max_request_mb.is_none()),
+            "nothing the agent would ignore"
+        );
+        // An agent without the gate cannot close it: left out.
+        let without_gate = routes_of(&all, &RouteGates::default());
+        assert_eq!(without_gate, ["b.example.com", "*.example.com"]);
+    }
+
+    fn routes_of(all: &[ProxyDomain], gates: &RouteGates) -> Vec<String> {
+        routes(all, gates).into_iter().map(|r| r.hostname).collect()
+    }
+
+    #[test]
     fn sends_no_routes_while_disabled() {
         let overview = |enabled| ProxyOverview {
             server_id: Uuid::nil(),
@@ -976,6 +1083,7 @@ mod tests {
                 ProxyPublication::Published,
             )],
             headers_unsupported: false,
+            limits_unsupported: false,
         };
         let gates = RouteGates::default();
         assert_eq!(desired(&overview(true), &gates).routes.len(), 1);
@@ -993,6 +1101,7 @@ mod tests {
             access_log_outdated,
             domains: Vec::new(),
             headers_unsupported: false,
+            limits_unsupported: false,
         };
         let gates = RouteGates::default();
         assert!(desired(&overview(true, false), &gates).access_log);
@@ -1019,6 +1128,7 @@ mod tests {
                 domain("www.example.com", Some(3000), ProxyPublication::Published),
             ],
             headers_unsupported: false,
+            limits_unsupported: false,
         };
         let mut gates = RouteGates {
             supported: true,
@@ -1878,6 +1988,7 @@ mod tests {
         // left out, the other one stays.
         connected(&state, server_id, Capabilities::default()).await;
         let overview = overview_of(&state, server_id).await;
+        assert!(overview.limits_unsupported);
         let publication = |hostname: &str| {
             overview
                 .domains
@@ -1901,6 +2012,35 @@ mod tests {
             ["b.example.com"]
         );
         assert!(config.trusted_proxies.is_empty());
+
+        // One with the gate closes its name instead, so that no wildcard
+        // above serves it.
+        let gate = Capabilities {
+            gate: true,
+            ..Capabilities::default()
+        };
+        connected(&state, server_id, gate).await;
+        let (_, config) = next_config(&mut agent).unwrap();
+        let closed = RouteGate {
+            open_paths: Vec::new(),
+            closed: true,
+            tunnel: false,
+        };
+        let routes: Vec<(&str, Option<&RouteGate>, &[String])> = config
+            .routes
+            .iter()
+            .map(|r| (r.hostname.as_str(), r.gate.as_ref(), r.allowed.as_slice()))
+            .collect();
+        assert_eq!(
+            routes,
+            [
+                ("b.example.com", None, &[][..]),
+                ("a.example.com", Some(&closed), &[][..]),
+            ]
+        );
+        assert!(config.trusted_proxies.is_empty());
+        assert!(config.routes[1].max_request_mb.is_none());
+        assert!(overview_of(&state, server_id).await.limits_unsupported);
 
         // A size limit alone does not need Cloudflare's ranges.
         connected(&state, server_id, can).await;

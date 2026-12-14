@@ -288,7 +288,7 @@ A domain can admit only some addresses, and cap the size of a request: on the pr
 - The hub's [checks](#network-and-domains) come from the hub's own address. Unless it is allowed, they only see the certificate: the domain's row says the hub is not allowed, and its status follows the DNS and the certificate. Behind Cloudflare, the edge's `520` counts as that refusal, unless the hub reaches the server directly and gets an answer or a TLS error from it.
 - **Maximum request size** is in MB (1 to 10240, of 1,048,576 bytes). A larger request body gets `413` before it reaches the sign-in gate or the app. Empty means no limit.
 - Changes apply at once and appear in the activity journal with the addresses and the size.
-- An agent older than the hub cannot apply them: the domain is left out of its proxy until the agent is updated, and the domain says so.
+- An agent older than the hub cannot apply them: its proxy closes the domain to everyone until the agent is updated, even under a wildcard, and the domain says so.
 
 ### The hub behind its own proxy
 

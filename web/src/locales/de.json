@@ -1135,7 +1135,8 @@
     "sizeHint": "Größere Anfragen erhalten 413. Leer lassen für keine Beschränkung.",
     "cdn": "Hinter {{cdn}} wird die Adresse des Besuchers selbst geprüft.",
     "checks": "Die Prüfungen des Hubs sehen nur das Zertifikat, es sei denn, seine Adresse ist erlaubt.",
-    "notServed": "Der Reverse-Proxy liefert diese Domain noch nicht aus. Die Beschränkungen gelten, sobald er es tut."
+    "notServed": "Der Reverse-Proxy liefert diese Domain noch nicht aus. Die Beschränkungen gelten, sobald er es tut.",
+    "unsupported": "Der Agent dieses Servers kann keine Beschränkungen anwenden. Die Domain bleibt für alle geschlossen, bis du den Agent aktualisierst."
   },
   "domainOverlap": {
     "onName": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) deckt diesen Namen ebenfalls ab: Der exakte Name hat Vorrang.",
@@ -1466,7 +1467,7 @@
       "port_shared": "Eine Domain eines anderen Projekts führt ebenfalls zu Port {{port}}.",
       "port_other_project": "Port {{port}} wird von einem Container eines anderen Projekts veröffentlicht.",
       "agent_outdated": "Sie führt zu einem Container, und der Agent dieses Servers ist zu alt, um dorthin weiterzuleiten: Aktualisiere den Agent.",
-      "limits_unsupported": "Sie hat Zugriffsbeschränkungen, für die der Agent dieses Servers zu alt ist. Aktualisiere den Agent."
+      "limits_unsupported": "Sie hat Zugriffsbeschränkungen, die der Agent dieses Servers nicht anwenden kann. Sie bleibt für alle geschlossen, bis du den Agent aktualisierst."
     },
     "error": {
       "ports_taken_one": "Nicht gestartet: Ein benötigter Port ist bereits belegt.",

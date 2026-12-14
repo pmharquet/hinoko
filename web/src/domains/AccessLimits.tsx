@@ -1,9 +1,11 @@
 import type { TFunction } from 'i18next'
-import { ShieldCheck } from 'lucide-react'
+import { ShieldCheck, TriangleAlert } from 'lucide-react'
 import { useId, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { HttpError } from '../api/auth'
 import { useSetDomainLimits } from '../api/domains'
+import { useProjects } from '../api/projects'
+import { useProxy } from '../api/proxy'
 import type { DomainLimits, DomainSummary } from '../api/types'
 import { Dialog } from '../components/Dialog'
 import { DocsLink } from '../components/DocsLink'
@@ -59,6 +61,11 @@ function LimitsDialog({ domain, onClose }: { domain: DomainSummary; onClose: () 
   const [addresses, setAddresses] = useState(domain.limits.allowed.join('\n'))
   const [size, setSize] = useState(domain.limits.max_request_mb === null ? '' : String(domain.limits.max_request_mb))
   const save = useSetDomainLimits(domain.id)
+  const { data: projects = [] } = useProjects()
+  const serverId = projects.find((p) => p.id === domain.project_id)?.server_id
+  const { data: proxy } = useProxy(serverId ?? '')
+  // Its agent cannot apply them: the proxy closes the domain to everyone.
+  const unsupported = !!serverId && domain.proxy === 'published' && !!proxy?.limits_unsupported
 
   const sizeValue = size.trim() === '' ? null : Number(size)
   const sizeValid = sizeValue === null || (Number.isInteger(sizeValue) && sizeValue >= 1 && sizeValue <= MAX_REQUEST_MB)
@@ -145,6 +152,12 @@ function LimitsDialog({ domain, onClose }: { domain: DomainSummary; onClose: () 
             {sizeValid ? t('domainLimits.sizeHint') : t('errors.invalid_request_size')}
           </p>
         </div>
+        {unsupported && (
+          <p className="flex items-start gap-2 text-[11.5px] text-attention">
+            <TriangleAlert className="mt-[2px] size-[12px] shrink-0" aria-hidden="true" />
+            <span>{t('domainLimits.unsupported')}</span>
+          </p>
+        )}
         <ul className="flex flex-col gap-1 text-[11.5px] text-muted">
           {cdn && <li>{t('domainLimits.cdn', { cdn })}</li>}
           <li>

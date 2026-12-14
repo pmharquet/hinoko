@@ -1135,7 +1135,8 @@
     "sizeHint": "Una petición más grande recibe 413. Déjalo vacío para no limitar.",
     "cdn": "Detrás de {{cdn}}, se comprueba la dirección del propio visitante.",
     "checks": "Las comprobaciones del hub solo ven el certificado, salvo que su dirección esté permitida.",
-    "notServed": "El proxy inverso aún no sirve este dominio. Los límites se aplicarán en cuanto lo haga."
+    "notServed": "El proxy inverso aún no sirve este dominio. Los límites se aplicarán en cuanto lo haga.",
+    "unsupported": "El agente de este servidor no puede aplicar límites. El dominio queda cerrado para todos hasta que actualices el agente."
   },
   "domainOverlap": {
     "onName": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) también cubre este nombre: el nombre exacto tiene prioridad.",
@@ -1466,7 +1467,7 @@
       "port_shared": "Un dominio de otro proyecto también lleva al puerto {{port}}.",
       "port_other_project": "El puerto {{port}} lo publica un contenedor de otro proyecto.",
       "agent_outdated": "Lleva a un contenedor, y el agente de este servidor es demasiado antiguo para enrutar hasta él: actualiza el agente.",
-      "limits_unsupported": "Tiene límites de acceso, y el agente de este servidor es demasiado antiguo para aplicarlos. Actualiza el agente."
+      "limits_unsupported": "Tiene límites de acceso que el agente de este servidor no puede aplicar. Queda cerrado para todos hasta que actualices el agente."
     },
     "error": {
       "ports_taken_one": "No se inició: un puerto que necesita ya está en uso.",

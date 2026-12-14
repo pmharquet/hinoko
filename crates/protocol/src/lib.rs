@@ -2282,8 +2282,8 @@ pub enum ProxyPublication {
     /// route to: left out until the agent is updated.
     AgentOutdated,
     /// It has limits (`DomainLimits`), which the connected agent is too old
-    /// to apply: left out until the agent is updated, rather than served to
-    /// anyone.
+    /// to apply: closed to everyone until the agent is updated, rather than
+    /// served to anyone.
     LimitsUnsupported,
 }
 
@@ -2547,6 +2547,10 @@ pub struct ProxyOverview {
     /// with headers are served without them.
     #[serde(default)]
     pub headers_unsupported: bool,
+    /// The agent is connected but too old to apply access limits: domains
+    /// with limits are closed to everyone (`ProxyPublication::LimitsUnsupported`).
+    #[serde(default)]
+    pub limits_unsupported: bool,
 }
 
 /// Body of `PUT /api/servers/{id}/proxy/access-log`: sending the current

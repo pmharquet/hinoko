@@ -1135,7 +1135,8 @@
     "sizeHint": "Une requête plus grande reçoit 413. Laisse vide pour ne rien limiter.",
     "cdn": "Derrière {{cdn}}, c’est l’adresse du visiteur qui est vérifiée.",
     "checks": "Les vérifications du hub ne voient que le certificat, sauf si son adresse est autorisée.",
-    "notServed": "Le proxy inverse ne sert pas encore ce domaine. Les limites s’appliqueront dès qu’il le fera."
+    "notServed": "Le proxy inverse ne sert pas encore ce domaine. Les limites s’appliqueront dès qu’il le fera.",
+    "unsupported": "L’agent de ce serveur ne sait pas appliquer de limites. Le domaine reste fermé à tous tant que tu n’as pas mis l’agent à jour."
   },
   "domainOverlap": {
     "onName": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) couvre aussi ce nom\u00a0: le nom exact l’emporte.",
@@ -1466,7 +1467,7 @@
       "port_shared": "Un domaine d’un autre projet mène aussi au port {{port}}.",
       "port_other_project": "Le port {{port}} est publié par un conteneur d’un autre projet.",
       "agent_outdated": "Il mène à un conteneur, et l’agent de ce serveur est trop ancien pour y router\u00a0: mets l’agent à jour.",
-      "limits_unsupported": "Il a des limites d’accès, que l’agent de ce serveur est trop ancien pour appliquer. Mets l’agent à jour."
+      "limits_unsupported": "Il a des limites d’accès que l’agent de ce serveur ne sait pas appliquer. Il reste fermé à tous tant que tu n’as pas mis l’agent à jour."
     },
     "error": {
       "ports_taken_one": "Pas démarré\u00a0: un port dont il a besoin est déjà utilisé.",
