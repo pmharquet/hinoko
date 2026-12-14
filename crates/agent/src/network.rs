@@ -22,16 +22,18 @@ struct Socket {
     inode: u64,
 }
 
-/// The host's addresses and listening ports; blocking.
-#[cfg(target_os = "linux")]
+/// The host's addresses and listening ports, empty when they cannot be read; blocking.
 pub fn collect(host_root: &Path) -> NetworkFacts {
+    read(host_root).unwrap_or_default()
+}
+
+/// The host's addresses and listening ports; none when they cannot be read; blocking.
+#[cfg(target_os = "linux")]
+pub fn read(host_root: &Path) -> Option<NetworkFacts> {
     let candidates = [host_root.join("proc"), std::path::PathBuf::from("/proc")];
-    let Some(proc) = candidates
+    let proc = candidates
         .iter()
-        .find(|p| std::fs::read_to_string(p.join("1/net/tcp")).is_ok())
-    else {
-        return NetworkFacts::default();
-    };
+        .find(|p| std::fs::read_to_string(p.join("1/net/tcp")).is_ok())?;
     let net = proc.join("1/net");
     let read = |name: &str| std::fs::read_to_string(net.join(name)).unwrap_or_default();
 
@@ -64,19 +66,19 @@ pub fn collect(host_root: &Path) -> NetworkFacts {
         })
         .collect();
 
-    NetworkFacts {
+    Some(NetworkFacts {
         interfaces: interfaces(
             &parse_fib_trie(&read("fib_trie")),
             &parse_routes(&read("route")),
             &parse_if_inet6(&read("if_inet6")),
         ),
         listening: tidy(listening),
-    }
+    })
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn collect(_host_root: &Path) -> NetworkFacts {
-    NetworkFacts::default()
+pub fn read(_host_root: &Path) -> Option<NetworkFacts> {
+    None
 }
 
 /// The listening TCP sockets (state `0A`) or bound UDP sockets (state `07`).
