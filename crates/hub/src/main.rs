@@ -17,6 +17,7 @@ mod gate;
 mod live;
 mod me;
 mod oidc;
+mod outbound;
 mod projects;
 mod proxy;
 mod security;
