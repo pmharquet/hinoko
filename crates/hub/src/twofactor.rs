@@ -776,13 +776,13 @@ async fn confirm_code(
     user: &CurrentUser,
     code: &str,
 ) -> Result<Checked, ApiError> {
-    state.password_throttle.check(user.id)?;
+    let attempt = state.password_throttle.begin(user.id)?;
     let checked = check_code(&state.db, user.id, code).await?;
     if checked.is_ok() {
-        state.password_throttle.succeeded(user.id);
+        attempt.succeeded();
         Ok(checked)
     } else {
-        state.password_throttle.failed(user.id);
+        attempt.failed();
         Err(ApiError::new(
             StatusCode::FORBIDDEN,
             match checked {
@@ -798,12 +798,12 @@ async fn enable(
     Extension(user): Extension<CurrentUser>,
     Json(input): Json<CodeInput>,
 ) -> Result<Json<RecoveryCodes>, ApiError> {
-    state.password_throttle.check(user.id)?;
+    let attempt = state.password_throttle.begin(user.id)?;
     let Some(codes) = confirm_setup(&state.db, user.id, &input.code).await? else {
-        state.password_throttle.failed(user.id);
+        attempt.failed();
         return Err(ApiError::new(StatusCode::FORBIDDEN, "wrong code"));
     };
-    state.password_throttle.succeeded(user.id);
+    attempt.succeeded();
     activity::record(
         &state,
         Entry::new(ActivityKind::TwoFactorEnabled).user(user.id),
