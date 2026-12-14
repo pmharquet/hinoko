@@ -197,6 +197,7 @@
       "domain_removed": "Domain entfernt",
       "domain_port_changed": "Port der Domain geändert",
       "domain_headers_changed": "Domain-Header geändert",
+      "domain_limits_changed": "Zugriffsbeschränkungen der Domain geändert",
       "terminal_opened": "Terminal geöffnet",
       "container_started": "Container gestartet",
       "container_stopped": "Container gestoppt",
@@ -241,6 +242,8 @@
       "noPort": "kein Port",
       "portChange": "{{domain}} · {{from}} → {{to}}",
       "noHeaders": "keine Header",
+      "anyAddress": "jede Adresse",
+      "noSizeLimit": "keine Größenbeschränkung",
       "openPaths": "offen: {{paths}}",
       "noOpenPath": "kein offener Pfad",
       "noZone": "keine Zone",
@@ -763,6 +766,9 @@
     "duplicate_header": "„{{detail}}“ ist doppelt gesetzt.",
     "invalid_header_value": "Der Wert von „{{detail}}“ muss aus 1 bis 4096 einfachen Zeichen bestehen: keine Umlaute, Tabulatoren oder Zeilenumbrüche.",
     "too_many_headers": "Eine Domain kann bis zu 20 Header haben.",
+    "invalid_addresses": "Weder IP noch CIDR-Bereich: {{detail}}.",
+    "too_many_addresses": "Eine Domain kann bis zu 50 Adressen erlauben.",
+    "invalid_request_size": "Die maximale Anfragegröße muss eine ganze Zahl von 1 bis 10240 MB sein.",
     "no_docker": "Docker ist auf diesem Server nicht verfügbar.",
     "docker_failed": "Docker hat abgelehnt: {{detail}}",
     "container_not_found": "Diesen Container gibt es nicht (mehr).",
@@ -1076,7 +1082,8 @@
     "origin_cert_invalid": "Das Zertifikat des Origin-Servers ist ungültig: abgelaufen, für einen anderen Namen ausgestellt oder nicht vertrauenswürdig.",
     "origin_server_error": "Der Origin-Server hat mit einem Serverfehler (5xx) geantwortet.",
     "origin_cert_expiring": "Das Zertifikat des Origin-Servers läuft in weniger als 14 Tagen ab.",
-    "origin_blocked": "Der Hub kann sich nicht mit dem Origin-Server verbinden (abgelehnt oder Zeitüberschreitung), obwohl die Website über das CDN antwortet. Wenn die Firewall des Servers nur das CDN durchlässt, lass auch die Adresse des Hubs durch."
+    "origin_blocked": "Der Hub kann sich nicht mit dem Origin-Server verbinden (abgelehnt oder Zeitüberschreitung), obwohl die Website über das CDN antwortet. Wenn die Firewall des Servers nur das CDN durchlässt, lass auch die Adresse des Hubs durch.",
+    "hub_not_allowed": "$t(domains.hubNotAllowedHint)"
   },
   "domains": {
     "title": "Domains",
@@ -1106,6 +1113,8 @@
     "pointsUnknown": "Serveradresse unbekannt",
     "http": "HTTP {{code}} · {{ms}} ms",
     "noAnswer": "Keine Antwort",
+    "hubNotAllowed": "Für den Hub gesperrt",
+    "hubNotAllowedHint": "Der Hub gehört nicht zu den erlaubten Adressen und prüft nur das Zertifikat.",
     "certDetail": "{{issuer}}, bis {{date}}",
     "factProbe": "Geprüft als",
     "probeHint": "Ein zufälliger Name unter dem Platzhalter, bei jeder Prüfung neu.",
@@ -1189,6 +1198,25 @@
     "save": "Speichern",
     "notServed": "Der Reverse-Proxy liefert diese Domain noch nicht aus: Die Header gelten, sobald er es tut.",
     "unsupported": "Der Agent dieses Servers ist älter als 0.3.0 und kann keine Antwort-Header setzen: Die Domain wird ohne sie ausgeliefert. Aktualisiere den Agent."
+  },
+  "domainLimits": {
+    "chipNone": "Keine Beschränkung",
+    "chipAddresses_one": "{{count}} Adresse",
+    "chipAddresses_other": "{{count}} Adressen",
+    "chipSize": "max. {{mb}} MB",
+    "edit": "Zugriffsbeschränkungen ändern",
+    "editNamed": "Zugriffsbeschränkungen von {{name}} ändern",
+    "title": "Zugriffsbeschränkungen",
+    "body": "Wer <b>{{name}}</b> erreichen kann und wie groß eine Anfrage sein darf.",
+    "addressesLabel": "Erlaubte Adressen",
+    "addressesHint": "Eine IP oder ein CIDR-Bereich pro Zeile, oder keine, um alle zuzulassen.",
+    "sizeLabel": "Maximale Anfragegröße",
+    "sizeUnit": "MB",
+    "sizeHint": "Leer lassen für keine Beschränkung.",
+    "cdn": "Hinter {{cdn}} prüft der Reverse-Proxy die Adresse des Besuchers selbst.",
+    "checks": "Die Prüfungen des Hubs sehen nur das Zertifikat, es sei denn, du erlaubst seine Adresse.",
+    "notServed": "Der Reverse-Proxy liefert diese Domain noch nicht aus. Die Beschränkungen gelten, sobald er es tut.",
+    "unsupported": "Der Agent dieses Servers kann keine Beschränkungen anwenden. Die Domain bleibt für alle geschlossen, bis du den Agent aktualisierst."
   },
   "domainOverlap": {
     "onName": "<b>{{name}}</b> (<a>{{project}}</a>, {{port}}) deckt diesen Namen ebenfalls ab: Der exakte Name hat Vorrang.",
@@ -1535,7 +1563,8 @@
       "proxy_port": "Port {{port}} gehört dem Proxy selbst: Gib ihr den Port des Dienstes dahinter.",
       "port_shared": "Eine Domain eines anderen Projekts führt ebenfalls zu Port {{port}}.",
       "port_other_project": "Port {{port}} wird von einem Container eines anderen Projekts veröffentlicht.",
-      "agent_outdated": "Sie führt zu einem Container, und der Agent dieses Servers ist zu alt, um dorthin weiterzuleiten: Aktualisiere den Agent."
+      "agent_outdated": "Sie führt zu einem Container, und der Agent dieses Servers ist zu alt, um dorthin weiterzuleiten: Aktualisiere den Agent.",
+      "limits_unsupported": "Sie hat Zugriffsbeschränkungen, die der Agent dieses Servers nicht anwenden kann. Sie bleibt für alle geschlossen, bis du den Agent aktualisierst."
     },
     "error": {
       "ports_taken_one": "Nicht gestartet: Ein benötigter Port ist bereits belegt.",

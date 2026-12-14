@@ -773,6 +773,7 @@ mod tests {
             proxy: None,
             protected: false,
             headers: vec![],
+            limits: Default::default(),
         }
     }
 

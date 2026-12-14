@@ -284,6 +284,18 @@ A domain can set headers on its app's responses (`X-Frame-Options`, `Content-Sec
 - Changes apply at once, without restarting anything, and appear in the activity journal with the header names (never their values).
 - An agent before 0.3.0 does not set them: the domain is served without its headers, and the domain says so until the agent is updated.
 
+### Access limits
+
+A domain can admit only some addresses, and cap the size of a request: on the project's page, the domain's limits chip (**No limits** until some are set) opens them.
+
+- **Allowed addresses** are IPv4 or IPv6 addresses and CIDR ranges (`203.0.113.7`, `198.51.100.0/24`, `2001:db8::/32`), 50 at most, one per line. A range is stored as its network (`10.1.2.3/8` becomes `10.0.0.0/8`), and duplicates are dropped. Any other client gets no answer: the connection is closed, on port 443 as on port 80, which no longer redirects it. An empty list admits anyone.
+- The limits of a wildcard cover the names under it that have no domain of their own. An exact name follows its own limits. Through the hub's tunnel ([VPN mode](#vpn-mode)), the address checked is the device's in the tunnel.
+- Behind Cloudflare, the address checked is the visitor's: from Cloudflare's [ranges](#behind-a-cdn) only, the proxy reads it in `CF-Connecting-IP`. The proxies get new ranges as soon as the hub downloads them. Anyone else is checked at the address of its connection. Apps still get the address of the connection ([Headers apps receive](#headers-apps-receive)). Behind another CDN, the address checked is the CDN's edge: allow its ranges, and filter visitors at the CDN.
+- The hub's [checks](#network-and-domains) come from the hub's own address. Unless it is allowed, they only see the certificate: the domain's row says the hub is not allowed, and its status follows the DNS and the certificate. Behind Cloudflare, the edge's `520` counts as that refusal, unless the hub reaches the server directly and gets an answer or a TLS error from it.
+- **Maximum request size** is in MB (1 to 10240, of 1,048,576 bytes). A larger request body gets `413` before it reaches the sign-in gate or the app. Empty means no limit.
+- Changes apply at once and appear in the activity journal with the addresses and the size.
+- An agent older than the hub cannot apply them, and the domain says so until the agent is updated. Its proxy closes the domain to everyone, even under a wildcard. An agent older than 0.2.0 cannot close the domain either. Its proxy leaves the name out, so a wildcard above it serves the name without limits.
+
 ### The hub behind its own proxy
 
 On the hub's machine, the built-in proxy can serve hinoko itself, in place of the Caddy installed by hand in [HTTPS with a reverse proxy](#https-with-a-reverse-proxy). That Caddy holds ports 80 and 443, so the switch is done through an SSH tunnel:

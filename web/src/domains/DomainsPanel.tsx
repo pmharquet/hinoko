@@ -15,6 +15,7 @@ import { BUTTON, CHIP, DANGER, FIELD, ICON_BUTTON, SECONDARY } from '../lib/styl
 import { useNow } from '../lib/useNow'
 import { DomainFacts, DomainName, DomainOverlaps, DomainProblems, DomainProxy, ProtectedChip } from './DomainFacts'
 import { TargetField } from './TargetField'
+import { LimitsChip } from './AccessLimits'
 import { HeadersChip, HeadersIgnored } from './ResponseHeaders'
 
 /** The addresses a project is reached at: add several, remove, choose the primary one and each one's port, check again. */
@@ -211,6 +212,7 @@ function DomainRow({ domain, ports, services }: { domain: DomainSummary; ports: 
           </span>
         </button>
         <HeadersChip domain={domain} />
+        <LimitsChip domain={domain} />
         <span className="flex-1" />
         {checkedAt && (
           <time dateTime={checkedAt} title={format.dateTime(checkedAt)} className="text-[11px] text-muted">

@@ -33,6 +33,13 @@
 //! A route to a container (`ProxyRoute::container`) goes to the container's
 //! address on a network the server reaches, which the agent looks up and
 //! follows (see `upstreams`); while there is none, its name answers `502`.
+//!
+//! A route with allowed addresses (`ProxyRoute::allowed`) gives any other
+//! client no answer, on both ports, like a name not routed; its certificate
+//! is still presented. Behind Cloudflare (`ProxyConfig::trusted_proxies`),
+//! the client is the visitor its edge names in `CF-Connecting-IP`. A route
+//! with a request size limit (`ProxyRoute::max_request_mb`) answers `413` to
+//! a larger body.
 
 use std::{
     path::Path,
@@ -100,6 +107,9 @@ const LOG_MAX_FILES: &str = "5";
 const WATCH_EVERY: Duration = Duration::from_secs(30);
 /// Lines of a stopped container's output told.
 const OUTPUT_LINES: u32 = 20;
+/// The header Cloudflare names the visitor in, which no visitor can set
+/// through it.
+const CDN_CLIENT_HEADER: &str = "CF-Connecting-IP";
 
 /// The ports of the proxy: `PORTS`, others in tests.
 #[derive(Debug, Clone, Copy)]
@@ -771,6 +781,7 @@ enum Load {
 fn caddy_for(config: &ProxyConfig, upstreams: &Upstreams, local_ca: bool) -> Value {
     let tunnel = config.tunnel.as_ref();
     let mut caddy = caddy_config(&config.routes, tunnel, &PORTS, upstreams);
+    trust_cdn(&mut caddy, &config.trusted_proxies);
     if config.access_log {
         access_log::apply(&mut caddy, &config.routes, tunnel);
     }
@@ -778,6 +789,21 @@ fn caddy_for(config: &ProxyConfig, upstreams: &Upstreams, local_ca: bool) -> Val
         use_local_ca(&mut caddy);
     }
     caddy
+}
+
+/// Makes both servers read the client of a request from `ranges` (a CDN's
+/// edge) in `CDN_CLIENT_HEADER`, for the allowed addresses of routes; from
+/// anyone else, it is the connection's address. What apps get stays the
+/// connection's (`to_app_headers`). Nothing without ranges.
+fn trust_cdn(caddy: &mut Value, ranges: &[String]) {
+    if ranges.is_empty() {
+        return;
+    }
+    for server in ["https", "http"] {
+        let server = &mut caddy["apps"]["http"]["servers"][server];
+        server["trusted_proxies"] = json!({ "source": "static", "ranges": ranges });
+        server["client_ip_headers"] = json!([CDN_CLIENT_HEADER]);
+    }
 }
 
 /// Makes Caddy's own certificate authority (`pki`, `local`) issue every
@@ -839,30 +865,49 @@ pub fn caddy_config(
             "headers": to_app_headers(),
         });
         with_response_headers(&mut app, &r.headers);
-        let handle = match &r.gate {
+        let mut handle = vec![json!({
+            "handler": "headers",
+            // Only the gate says who the user is.
+            "request": { "delete": USER_HEADER_NAMES },
+            "response": { "delete": ["Server", "Via"], "deferred": true },
+        })];
+        if let Some(mb) = r.max_request_mb {
+            // A larger body fails to read: `413`, through the error routes.
+            handle.push(json!({ "handler": "request_body", "max_size": u64::from(mb) << 20 }));
+        }
+        handle.push(match &r.gate {
             Some(gate) => gated(gate, app),
             None => app,
-        };
+        });
         json!({
             "match": [matcher],
-            "handle": [
-                {
-                    "handler": "headers",
-                    // Only the gate says who the user is.
-                    "request": { "delete": USER_HEADER_NAMES },
-                    "response": { "delete": ["Server", "Via"], "deferred": true },
-                },
-                handle,
-            ],
+            "handle": handle,
             "terminal": true,
         })
+    };
+    // Any client but the allowed ones gets no answer for the name. Exact
+    // names routed on their own keep their own limits under a wildcard.
+    let exact_names: Vec<&str> = all_exact.iter().map(|r| r.hostname.as_str()).collect();
+    let refused = |r: &ProxyRoute| {
+        if r.allowed.is_empty() {
+            return None;
+        }
+        let mut not = vec![json!({ "client_ip": { "ranges": r.allowed } })];
+        if r.hostname.starts_with("*.") && !exact_names.is_empty() {
+            not.push(json!({ "host": exact_names }));
+        }
+        Some(json!({
+            "match": [{ "host": [r.hostname], "not": not }],
+            "handle": [abort_handler],
+            "terminal": true,
+        }))
     };
     let https_routes: Vec<Value> = all_exact
         .iter()
         .chain(&all_wildcards)
         .flat_map(|r| {
             if !is_closed(r) {
-                return vec![served(r, None)];
+                return refused(r).into_iter().chain([served(r, None)]).collect();
             }
             // Not even a wildcard below it answers for that name.
             let closed = json!({
@@ -871,14 +916,22 @@ pub fn caddy_config(
                 "terminal": true,
             });
             match tunnel.filter(|_| is_relayed(r, tunnel)) {
-                Some(tunnel) => vec![served(r, Some(&tunnel.subnet)), closed],
+                Some(tunnel) => refused(r)
+                    .into_iter()
+                    .chain([served(r, Some(&tunnel.subnet)), closed])
+                    .collect(),
                 None => vec![closed],
             }
         })
         .chain([abort.clone()])
         .collect();
 
-    let mut http_routes = Vec::new();
+    // Not even the redirect for them.
+    let mut http_routes: Vec<Value> = exact
+        .iter()
+        .chain(&wildcards)
+        .filter_map(|r| refused(r))
+        .collect();
     if !hosts.is_empty() {
         http_routes.push(json!({
             "match": [{ "host": hosts }],
@@ -1116,14 +1169,23 @@ fn literal(text: &str) -> String {
     text.replace('{', "\\{").replace('}', "\\}")
 }
 
-/// The headers set on a request before an app gets it, on top of Caddy's own
-/// `X-Forwarded-*`: `X-Real-IP` is the connection's address (the visitor's
-/// when the hub relays it through the tunnel), replacing any a visitor sent.
-/// The gate's access token goes no further: the gate read it already.
+/// The headers set on a request before an app gets it: `X-Real-IP` and
+/// `X-Forwarded-For` are the connection's address (the visitor's when the hub
+/// relays it through the tunnel), replacing any a visitor sent, with the
+/// scheme and host asked for. Caddy sets the same `X-Forwarded-*` itself
+/// while it trusts no proxy; written out, they stay so when it trusts a CDN
+/// to name the visitor for allowed addresses (`trust_cdn`), which would
+/// otherwise pass on what was sent through the CDN. The gate's access token
+/// goes no further: the gate read it already.
 fn to_app_headers() -> Value {
     json!({
         "request": {
-            "set": { "X-Real-IP": ["{http.request.remote.host}"] },
+            "set": {
+                "X-Real-IP": ["{http.request.remote.host}"],
+                "X-Forwarded-For": ["{http.request.remote.host}"],
+                "X-Forwarded-Proto": ["{http.request.scheme}"],
+                "X-Forwarded-Host": ["{http.request.hostport}"],
+            },
             "delete": TOKEN_HEADER_NAMES,
         },
     })
@@ -1432,6 +1494,8 @@ mod tests {
             gate: None,
             container: None,
             headers: Vec::new(),
+            allowed: Vec::new(),
+            max_request_mb: None,
         }
     }
 
@@ -1707,7 +1771,12 @@ mod tests {
                 handler["headers"],
                 json!({
                     "request": {
-                        "set": { "X-Real-IP": ["{http.request.remote.host}"] },
+                        "set": {
+                            "X-Real-IP": ["{http.request.remote.host}"],
+                            "X-Forwarded-For": ["{http.request.remote.host}"],
+                            "X-Forwarded-Proto": ["{http.request.scheme}"],
+                            "X-Forwarded-Host": ["{http.request.hostport}"],
+                        },
                         "delete": ["X-Hinoko-Token", "X_Hinoko_Token", "X-Hinoko_Token", "X_Hinoko-Token"],
                     },
                 }),
@@ -1715,7 +1784,8 @@ mod tests {
             );
         }
         // Caddy then trusts no proxy: the address is the connection's, or the
-        // visitor's through the hub's PROXY header, never one they send.
+        // visitor's through the hub's PROXY header, never one they send. When
+        // it trusts Cloudflare for allowed addresses, the headers above stay.
         let text = config.to_string();
         assert!(!text.contains("trusted_proxies"), "{text}");
         assert!(!text.contains("client_ip_headers"), "{text}");
@@ -2057,6 +2127,170 @@ mod tests {
                 .is_none()
         );
         assert!(!closed.to_string().contains("gate.sock"));
+    }
+
+    fn limited(hostname: &str, port: u16, allowed: &[&str]) -> ProxyRoute {
+        ProxyRoute {
+            allowed: allowed.iter().map(|a| (*a).to_owned()).collect(),
+            ..route(hostname, port)
+        }
+    }
+
+    #[test]
+    fn gives_any_client_not_allowed_no_answer_on_both_ports() {
+        let routes = [
+            limited("app.example.com", 8080, &["203.0.113.0/24", "2001:db8::1"]),
+            route("open.example.com", 3000),
+            limited("*.example.com", 4000, &["198.51.100.7"]),
+        ];
+        let config = caddy_config(&routes, None, &PORTS);
+        let https = config["apps"]["http"]["servers"]["https"]["routes"]
+            .as_array()
+            .unwrap();
+        let abort = json!([{ "handler": "static_response", "abort": true }]);
+        // Before the name's own route: nothing of it answers them.
+        assert_eq!(
+            https[0],
+            json!({
+                "match": [{
+                    "host": ["app.example.com"],
+                    "not": [{ "client_ip": { "ranges": ["203.0.113.0/24", "2001:db8::1"] } }],
+                }],
+                "handle": abort,
+                "terminal": true,
+            })
+        );
+        assert_eq!(https[1]["match"], json!([{ "host": ["app.example.com"] }]));
+        assert_eq!(https[1]["handle"][1]["handler"], "reverse_proxy");
+        assert_eq!(https[2]["match"], json!([{ "host": ["open.example.com"] }]));
+        // A wildcard's leave the names routed on their own to their own limits.
+        assert_eq!(
+            https[3]["match"],
+            json!([{
+                "host": ["*.example.com"],
+                "not": [
+                    { "client_ip": { "ranges": ["198.51.100.7"] } },
+                    { "host": ["app.example.com", "open.example.com"] },
+                ],
+            }])
+        );
+        assert_eq!(https[3]["handle"], abort);
+        assert_eq!(https[4]["match"], json!([{ "host": ["*.example.com"] }]));
+        assert_eq!(https[5]["handle"], abort);
+        assert_eq!(https.len(), 6);
+        // Not even the redirect to HTTPS.
+        let http = config["apps"]["http"]["servers"]["http"]["routes"]
+            .as_array()
+            .unwrap();
+        assert_eq!(http[0], https[0]);
+        assert_eq!(http[1], https[3]);
+        assert_eq!(http[2]["handle"][1]["status_code"], 308);
+        assert_eq!(http[3]["handle"], abort);
+        assert_eq!(http.len(), 4);
+        // The client is the connection's address unless a CDN is trusted.
+        assert!(
+            config["apps"]["http"]["servers"]["https"]
+                .get("trusted_proxies")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn names_the_visitor_behind_cloudflare_from_its_ranges_alone() {
+        let config = ProxyConfig {
+            enabled: true,
+            routes: vec![limited("app.example.com", 8080, &["203.0.113.7"])],
+            trusted_proxies: vec!["173.245.48.0/20".into(), "2400:cb00::/32".into()],
+            ..ProxyConfig::default()
+        };
+        let caddy = caddy_for(&config, &Upstreams::default(), false);
+        for server in ["https", "http"] {
+            let server = &caddy["apps"]["http"]["servers"][server];
+            assert_eq!(
+                server["trusted_proxies"],
+                json!({ "source": "static", "ranges": ["173.245.48.0/20", "2400:cb00::/32"] })
+            );
+            assert_eq!(server["client_ip_headers"], json!(["CF-Connecting-IP"]));
+        }
+        let none = ProxyConfig {
+            trusted_proxies: Vec::new(),
+            ..config
+        };
+        let caddy = caddy_for(&none, &Upstreams::default(), false);
+        assert!(
+            caddy["apps"]["http"]["servers"]["https"]
+                .get("client_ip_headers")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn applies_the_allowed_addresses_inside_the_tunnel_too() {
+        let mut inside = relayed("admin.example.com", 8080);
+        inside.allowed = vec!["10.73.0.5".into()];
+        let mut shut = protected("shut.example.com", 8081, &[], true);
+        shut.allowed = vec!["10.73.0.5".into()];
+        let tunnel = tunnel();
+        let config = caddy_config(&[inside, shut], Some(&tunnel), &PORTS);
+        let https = config["apps"]["http"]["servers"]["https"]["routes"]
+            .as_array()
+            .unwrap();
+        assert_eq!(
+            https[0]["match"],
+            json!([{ "host": ["admin.example.com"], "not": [{ "client_ip": { "ranges": ["10.73.0.5"] } }] }])
+        );
+        assert_eq!(
+            https[1]["match"][0]["remote_ip"],
+            json!({ "ranges": ["10.73.0.0/24"] })
+        );
+        assert_eq!(
+            https[2]["match"],
+            json!([{ "host": ["admin.example.com"] }])
+        );
+        // A name closed to everyone needs nothing more.
+        assert_eq!(https[3]["match"], json!([{ "host": ["shut.example.com"] }]));
+        assert_eq!(https.len(), 5);
+        // Neither name is served on port 80.
+        assert_eq!(
+            config["apps"]["http"]["servers"]["http"]["routes"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn caps_the_request_body_in_front_of_the_gate_and_the_app() {
+        let mut open = route("upload.example.com", 3000);
+        open.max_request_mb = Some(25);
+        let mut gated = protected("admin.example.com", 8080, &["/hook"], false);
+        gated.max_request_mb = Some(1);
+        let plain = route("plain.example.com", 4000);
+        let config = caddy_config(&[open, gated, plain], None, &PORTS);
+        let https = &config["apps"]["http"]["servers"]["https"];
+        let routes = &https["routes"];
+        assert_eq!(
+            routes[0]["handle"][1],
+            json!({ "handler": "request_body", "max_size": 25 * 1024 * 1024 })
+        );
+        assert_eq!(routes[0]["handle"][2]["handler"], "reverse_proxy");
+        // Open paths and requests let through by the gate alike.
+        assert_eq!(routes[1]["handle"][1]["max_size"], 1024 * 1024);
+        assert_eq!(routes[1]["handle"][2]["handler"], "subroute");
+        assert_eq!(routes[2]["handle"].as_array().unwrap().len(), 2);
+        // Too large: the error routes answer its status, `413`, alone.
+        assert_eq!(
+            https["errors"]["routes"][0]["handle"][1],
+            json!({ "handler": "static_response", "status_code": "{http.error.status_code}" })
+        );
+        let mut largest = route("big.example.com", 3000);
+        largest.max_request_mb = Some(10_240);
+        let config = caddy_config(&[largest], None, &PORTS);
+        assert_eq!(
+            config["apps"]["http"]["servers"]["https"]["routes"][0]["handle"][1]["max_size"],
+            10_737_418_240_u64
+        );
     }
 
     fn to_container(hostname: &str, service: &str, port: u16) -> ProxyRoute {

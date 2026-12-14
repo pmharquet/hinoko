@@ -92,6 +92,16 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
     tone: 'veille',
     detail: (e, t) => `${e.details.domain} · ${e.details.headers ? e.details.headers.split(',').join(', ') : t('activity.detail.noHeaders')}`,
   },
+  domain_limits_changed: {
+    icon: ShieldCheck,
+    tone: 'veille',
+    detail: (e, t) =>
+      [
+        e.details.domain,
+        e.details.addresses ?? t('activity.detail.anyAddress'),
+        e.details.max_request_mb ? t('domainLimits.chipSize', { mb: e.details.max_request_mb }) : t('activity.detail.noSizeLimit'),
+      ].join(' · '),
+  },
   session_revoked: { icon: LogOut, tone: 'attention', detail: (e) => (e.details.device ? `${e.details.username} · ${e.details.device}` : e.details.username) },
   sign_ins_throttled: { icon: ShieldAlert, tone: 'panne', detail: (e) => e.details.client },
   two_factor_enabled: { icon: ShieldCheck, tone: 'ok' },

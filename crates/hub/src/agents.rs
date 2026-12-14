@@ -241,6 +241,7 @@ async fn wait_hello(
                 local,
                 containers: hello.containers,
                 access_log: hello.access_log,
+                limits: hello.limits,
                 security: hello.security,
                 container_tools: hello.container_tools,
             };

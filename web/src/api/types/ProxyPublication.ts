@@ -3,4 +3,4 @@
 /**
  * Whether a server's reverse proxy serves a domain, or why not.
  */
-export type ProxyPublication = "published" | "no_port" | "proxy_port" | "port_shared" | "port_other_project" | "agent_outdated";
+export type ProxyPublication = "published" | "no_port" | "proxy_port" | "port_shared" | "port_other_project" | "agent_outdated" | "limits_unsupported";

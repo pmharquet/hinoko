@@ -2,11 +2,12 @@ import { Link } from '@tanstack/react-router'
 import { Lock, Network } from 'lucide-react'
 import { Trans, useTranslation } from 'react-i18next'
 import { useProjects } from '../api/projects'
+import { useProxy } from '../api/proxy'
 import { useVpnStatus } from '../api/vpn'
 import type { CertificateInfo, DomainOverlap, DomainProblem, DomainSummary, HttpsCheck, OriginCheck } from '../api/types'
 import { DocsLink } from '../components/DocsLink'
 import type { DocsSection } from '../lib/docs'
-import { isWildcard } from '../lib/domains'
+import { isWildcard, outdatedPublication } from '../lib/domains'
 import { useFormat } from '../lib/format'
 import { ContainerProxy } from './ContainerProxy'
 
@@ -99,9 +100,16 @@ export function DomainFacts({ domain }: { domain: DomainSummary }) {
   )
 }
 
-/** The status of `GET /` and how long it took, or that nothing answered. */
+/** The status of `GET /` and how long it took, or that nothing answered: the proxy closed the hub's request, on a domain the hub isn't allowed to reach. */
 function HttpsAnswer({ https }: { https: HttpsCheck }) {
   const { t } = useTranslation()
+  if (https.error === 'hub_not_allowed') {
+    return (
+      <span className="text-muted" title={t('domains.hubNotAllowedHint')}>
+        {t('domains.hubNotAllowed')}
+      </span>
+    )
+  }
   if (https.status === null) return <span className="text-muted">{t('domains.noAnswer')}</span>
   return <>{t('domains.http', { code: https.status, ms: https.latency_ms ?? 0 })}</>
 }
@@ -207,24 +215,27 @@ function ProjectLink({ projectId, children }: { projectId: string; children?: Re
 export function DomainProxy({ domain }: { domain: DomainSummary }) {
   const { t } = useTranslation()
   const { data: projects = [] } = useProjects()
-  if (!domain.proxy) return null
   const serverId = projects.find((p) => p.id === domain.project_id)?.server_id
+  const { data: proxy } = useProxy(serverId ?? '', !!serverId && !!domain.proxy)
+  if (!domain.proxy) return null
   const link = serverId ? (
     <Link to="/serveurs/$serverId" params={{ serverId }} className="underline decoration-dotted underline-offset-2 hover:text-braise" />
   ) : (
     <span />
   )
   if (domain.container) return <ContainerProxy domain={domain} container={domain.container} serverId={serverId} link={link} />
+  // The hub leaves it out for an agent too old to apply its limits.
+  const publication = outdatedPublication(proxy, domain) ?? domain.proxy
   return (
     <p className="flex items-start gap-2 text-[11.5px] text-muted">
       <Network className="mt-[2px] size-[12px] shrink-0" aria-hidden="true" />
       <span>
-        {domain.proxy === 'published' ? (
+        {publication === 'published' ? (
           <Trans i18nKey="domainProxy.published" values={{ port: domain.port ?? '' }} components={{ a: link }} />
         ) : (
           <Trans
             i18nKey="domainProxy.notPublished"
-            values={{ reason: t(`proxy.publication.${domain.proxy}`, { port: domain.port ?? '' }) }}
+            values={{ reason: t(`proxy.publication.${publication}`, { port: domain.port ?? '' }) }}
             components={{ a: link }}
           />
         )}

@@ -432,6 +432,7 @@ mod tests {
             headers: false,
             container_tools: false,
             gate_tokens: false,
+            limits: false,
             security: false,
         };
         let id = db::upsert_server(&db, "web", &hello).await.unwrap();

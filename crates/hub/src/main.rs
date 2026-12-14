@@ -13,6 +13,7 @@ mod db;
 mod deployments;
 mod domain_check;
 mod domain_headers;
+mod domain_limits;
 mod domains;
 mod gate;
 mod headers;
@@ -161,7 +162,7 @@ async fn main() -> anyhow::Result<()> {
         tokio::spawn(vpn::publish_tunnel_changes(vpn.clone(), state.clone()));
     }
     tokio::spawn(backups::run_scheduler(state.clone()));
-    tokio::spawn(cdn::maintain());
+    tokio::spawn(cdn::maintain(state.clone()));
     tokio::spawn(domains::run_checks(state.clone()));
     tokio::spawn(oidc::maintain(state.clone()));
     if vpn_only.is_some() {
