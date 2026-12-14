@@ -112,8 +112,9 @@ const LOAD_TIMEOUT: Duration = Duration::from_secs(60);
 /// Docker keeps the container's output in files of this size, and this many.
 const LOG_MAX_SIZE: &str = "20m";
 const LOG_MAX_FILES: &str = "5";
-/// Interval between two looks at a container that should run.
-const WATCH_EVERY: Duration = Duration::from_secs(30);
+/// Interval between two looks at the container and at those of the routes,
+/// in case Docker's events missed a change: they tell each one at once.
+const WATCH_EVERY: Duration = Duration::from_secs(5 * 60);
 /// Lines of a stopped container's output told.
 const OUTPUT_LINES: u32 = 20;
 /// The header Cloudflare names the visitor in, which no visitor can set
@@ -188,7 +189,8 @@ impl Proxy {
     /// Applies the hub's requests in the order they come, each answered once
     /// applied; requests that pile up meanwhile are applied as one, the last.
     /// Also looks at the container while it should run, and tells the hub
-    /// when it stops or comes back, or when a container of the routes moved.
+    /// when it stops or comes back, or when a container of the routes moved:
+    /// when Docker says a container changed, and every `WATCH_EVERY`.
     /// For one connection.
     pub async fn run(
         self: Arc<Self>,
@@ -223,7 +225,10 @@ impl Proxy {
                     tell(self.watch().await);
                     tell(self.refresh().await);
                 }
-                () = moves.next() => tell(self.refresh().await),
+                () = moves.next() => {
+                    tell(self.watch().await);
+                    tell(self.refresh().await);
+                }
                 else => return,
             }
         }
