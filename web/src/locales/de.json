@@ -31,6 +31,7 @@
     "network": "Netzwerk & Domains",
     "backups": "Backups",
     "security": "Sicherheit",
+    "vulnerabilities": "Schwachstellen",
     "signIn": "Anmeldung",
     "settings": "Einstellungen",
     "profile": "Profil"
@@ -275,7 +276,9 @@
       "disk_filling": "Festplatte läuft voll",
       "oom_kill": "Prozess wegen Speichermangel beendet",
       "cpu_steal": "CPU-Zeit vom Host belegt",
-      "domain_errors": "$t(domainTraffic.serverErrors)"
+      "domain_errors": "$t(domainTraffic.serverErrors)",
+      "vulnerability_exploited": "Ausgenutzte Schwachstelle",
+      "vulnerability_critical": "Kritische Schwachstelle"
     },
     "severity": {
       "critical": "Kritisch",
@@ -294,7 +297,10 @@
       "kills_one": "{{count}} beendeter Prozess in der letzten Stunde",
       "kills_other": "{{count}} beendete Prozesse in der letzten Stunde",
       "stolen": "{{percent}} der CPU-Zeit",
-      "serverErrors": "{{percent}} der Anfragen"
+      "serverErrors": "{{percent}} der Anfragen",
+      "systemPackages": "Systempakete",
+      "vulnerabilities_one": "{{count}} Schwachstelle",
+      "vulnerabilities_other": "{{count}} Schwachstellen"
     }
   },
   "projects": {
@@ -819,9 +825,92 @@
     "showHidden_one": "{{count}} versteckten Ordner anzeigen",
     "showHidden_other": "Versteckte Ordner anzeigen ({{count}})"
   },
+  "vulnerabilities": {
+    "exploitedCount_one": "{{count}} ausgenutzte Schwachstelle",
+    "exploitedCount_other": "{{count}} ausgenutzte Schwachstellen",
+    "turnOn": "So schaltest du ihn ein",
+    "off": {
+      "title": "Noch läuft kein Scanner",
+      "what": "Der Scanner listet die bekannten Schwachstellen der Pakete, Images und Projekte jedes Servers.",
+      "how": "Er läuft in einem optionalen Container neben dem Agent."
+    },
+    "filters": {
+      "severity": "Schweregrad",
+      "allSeverities": "Alle Schweregrade",
+      "atLeast": {
+        "critical": "$t(vulnerabilities.severity.critical)",
+        "high": "Hoch und höher",
+        "medium": "Mittel und höher",
+        "low": "Niedrig und höher"
+      },
+      "location": "Ort",
+      "allLocations": "Alle Orte",
+      "locations": {
+        "host": "System",
+        "image": "Images",
+        "project": "$t(nav.projects)"
+      },
+      "server": "$t(activity.filters.server)",
+      "allServers": "$t(activity.filters.allServers)",
+      "project": "$t(activity.filters.project)",
+      "allProjects": "$t(activity.filters.allProjects)",
+      "exploited": "$t(vulnerabilities.exploited)",
+      "fixable": "Korrektur verfügbar"
+    },
+    "server": {
+      "scanning": "Wird gescannt…",
+      "scannedAgo": "gescannt {{ago}}",
+      "never": "Noch nicht gescannt",
+      "scanNow": "Jetzt scannen",
+      "agentTooOld": "Aktualisiere den Agent dieses Servers, um ihn zu scannen.",
+      "noScanner": "Auf diesem Server läuft kein Scanner."
+    },
+    "location": {
+      "host": "Systempakete",
+      "removedProject": "Entferntes Projekt",
+      "packages_one": "{{count}} Paket",
+      "packages_other": "{{count}} Pakete",
+      "usedBy": "genutzt von {{containers}}",
+      "endOfLife": "{{software}} wird nicht mehr unterstützt.",
+      "endOfLifeSince": "{{software}} wird seit dem {{date}} nicht mehr unterstützt.",
+      "failed": "Dieser Scan ist fehlgeschlagen. Prüfe die Logs des Scanners und scanne dann erneut.",
+      "failedKept": "Dieser Scan ist fehlgeschlagen. Diese Ergebnisse stammen vom vorherigen Scan. Prüfe die Logs des Scanners und scanne dann erneut.",
+      "details": "Details"
+    },
+    "fix": {
+      "host": "Aktualisiere diese Pakete mit dem Paketmanager des Servers.",
+      "image": "Ziehe einen neueren Tag oder baue das Image neu und erstelle dann seine Container neu.",
+      "project": "Hebe jede Abhängigkeit auf ihre korrigierte Version an und stelle dann das Projekt bereit."
+    },
+    "none": "Keine bekannte Schwachstelle.",
+    "noneFiltered": "Keine Schwachstelle passt zu diesen Filtern.",
+    "severity": {
+      "critical": "Kritisch",
+      "high": "Hoch",
+      "medium": "Mittel",
+      "low": "Niedrig",
+      "unknown": "Unbekannt"
+    },
+    "exploited": "Ausgenutzt",
+    "exploitedSince": "Seit dem {{date}} im CISA-Katalog ausgenutzter Schwachstellen",
+    "noFix": "noch keine Korrektur",
+    "epss": "EPSS {{percent}}",
+    "epssHint": "Wahrscheinlichkeit einer Ausnutzung innerhalb von 30 Tagen",
+    "showMore": "{{count}} weitere anzeigen",
+    "feeds": {
+      "kev": "Katalog ausgenutzter Schwachstellen",
+      "epss": "EPSS-Werte",
+      "end_of_life": "Supportende-Daten",
+      "downloadedAgo": "heruntergeladen {{ago}}",
+      "never": "noch nicht heruntergeladen",
+      "failed": "letzter Download fehlgeschlagen"
+    }
+  },
   "errors": {
     "server_offline": "Der Server ist offline.",
     "security_unsupported": "Der Agent dieses Servers ist zu alt, um die Sicherheit zu prüfen. Aktualisiere ihn zuerst.",
+    "scanner_unsupported": "Der Agent dieses Servers ist zu alt, um nach Schwachstellen zu suchen. Aktualisiere ihn zuerst.",
+    "scanner_missing": "Auf diesem Server läuft kein Scanner. Schalte ihn ein und scanne dann erneut.",
     "not_found": "Dieser Ordner existiert nicht.",
     "not_a_directory": "Das ist kein Ordner.",
     "permission_denied": "Der Agent darf diesen Ordner nicht lesen.",

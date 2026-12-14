@@ -31,6 +31,7 @@
     "network": "Rede e domínios",
     "backups": "Backups",
     "security": "Segurança",
+    "vulnerabilities": "Vulnerabilidades",
     "signIn": "Login",
     "settings": "Configurações",
     "profile": "Perfil"
@@ -275,7 +276,9 @@
       "disk_filling": "Disco enchendo",
       "oom_kill": "Processo encerrado por falta de memória",
       "cpu_steal": "CPU tomada pelo host",
-      "domain_errors": "$t(domainTraffic.serverErrors)"
+      "domain_errors": "$t(domainTraffic.serverErrors)",
+      "vulnerability_exploited": "Vulnerabilidade explorada",
+      "vulnerability_critical": "Vulnerabilidade crítica"
     },
     "severity": {
       "critical": "Crítico",
@@ -294,7 +297,10 @@
       "kills_one": "{{count}} processo encerrado na última hora",
       "kills_other": "{{count}} processos encerrados na última hora",
       "stolen": "{{percent}} do tempo de CPU",
-      "serverErrors": "{{percent}} das requisições"
+      "serverErrors": "{{percent}} das requisições",
+      "systemPackages": "pacotes do sistema",
+      "vulnerabilities_one": "{{count}} vulnerabilidade",
+      "vulnerabilities_other": "{{count}} vulnerabilidades"
     }
   },
   "projects": {
@@ -819,9 +825,92 @@
     "showHidden_one": "Mostrar {{count}} pasta oculta",
     "showHidden_other": "Mostrar pastas ocultas ({{count}})"
   },
+  "vulnerabilities": {
+    "exploitedCount_one": "{{count}} vulnerabilidade explorada",
+    "exploitedCount_other": "{{count}} vulnerabilidades exploradas",
+    "turnOn": "Como ativar",
+    "off": {
+      "title": "Nenhum scanner em execução ainda",
+      "what": "O scanner lista as vulnerabilidades conhecidas dos pacotes, imagens e projetos de cada servidor.",
+      "how": "Ele roda em um contêiner opcional ao lado do agente."
+    },
+    "filters": {
+      "severity": "Gravidade",
+      "allSeverities": "Todas as gravidades",
+      "atLeast": {
+        "critical": "$t(vulnerabilities.severity.critical)",
+        "high": "Alta ou acima",
+        "medium": "Média ou acima",
+        "low": "Baixa ou acima"
+      },
+      "location": "Local",
+      "allLocations": "Todos os locais",
+      "locations": {
+        "host": "Sistema",
+        "image": "Imagens",
+        "project": "$t(nav.projects)"
+      },
+      "server": "$t(activity.filters.server)",
+      "allServers": "$t(activity.filters.allServers)",
+      "project": "$t(activity.filters.project)",
+      "allProjects": "$t(activity.filters.allProjects)",
+      "exploited": "$t(vulnerabilities.exploited)",
+      "fixable": "Correção disponível"
+    },
+    "server": {
+      "scanning": "Analisando…",
+      "scannedAgo": "analisado {{ago}}",
+      "never": "Ainda não analisado",
+      "scanNow": "Analisar agora",
+      "agentTooOld": "Atualize o agente deste servidor para analisá-lo.",
+      "noScanner": "Nenhum scanner em execução neste servidor."
+    },
+    "location": {
+      "host": "Pacotes do sistema",
+      "removedProject": "Projeto removido",
+      "packages_one": "{{count}} pacote",
+      "packages_other": "{{count}} pacotes",
+      "usedBy": "usada por {{containers}}",
+      "endOfLife": "{{software}} não tem mais suporte.",
+      "endOfLifeSince": "{{software}} está sem suporte desde {{date}}.",
+      "failed": "Esta análise falhou. Confira os logs do scanner e analise de novo.",
+      "failedKept": "Esta análise falhou. Estes resultados são da análise anterior. Confira os logs do scanner e analise de novo.",
+      "details": "Detalhes"
+    },
+    "fix": {
+      "host": "Atualize estes pacotes com o gerenciador de pacotes do servidor.",
+      "image": "Baixe uma tag mais recente ou reconstrua a imagem e depois recrie seus contêineres.",
+      "project": "Atualize cada dependência para a versão corrigida e depois implante o projeto."
+    },
+    "none": "Nenhuma vulnerabilidade conhecida.",
+    "noneFiltered": "Nenhuma vulnerabilidade corresponde a estes filtros.",
+    "severity": {
+      "critical": "Crítica",
+      "high": "Alta",
+      "medium": "Média",
+      "low": "Baixa",
+      "unknown": "Desconhecida"
+    },
+    "exploited": "Explorada",
+    "exploitedSince": "No catálogo de vulnerabilidades exploradas da CISA desde {{date}}",
+    "noFix": "ainda sem correção",
+    "epss": "EPSS {{percent}}",
+    "epssHint": "Probabilidade de exploração nos próximos 30 dias",
+    "showMore": "Mostrar mais {{count}}",
+    "feeds": {
+      "kev": "Catálogo de vulnerabilidades exploradas",
+      "epss": "Pontuações EPSS",
+      "end_of_life": "Datas de fim de suporte",
+      "downloadedAgo": "baixado {{ago}}",
+      "never": "ainda não baixado",
+      "failed": "o último download falhou"
+    }
+  },
   "errors": {
     "server_offline": "O servidor está offline.",
     "security_unsupported": "O agente deste servidor é antigo demais para verificar a segurança. Atualize-o primeiro.",
+    "scanner_unsupported": "O agente deste servidor é antigo demais para buscar vulnerabilidades. Atualize-o primeiro.",
+    "scanner_missing": "Nenhum scanner em execução neste servidor. Ative-o e analise de novo.",
     "not_found": "Esta pasta não existe.",
     "not_a_directory": "Isto não é uma pasta.",
     "permission_denied": "O agente não tem permissão para ler esta pasta.",

@@ -388,6 +388,8 @@ Open alerts show at the top of the overview and in the bell, the most severe fir
 | Deployment failed | warning | the project's last deployment failed | a deployment succeeds |
 | Backup overdue | warning | automatic backups are on and none succeeded for twice their interval, 2 days for daily ones | a backup succeeds, or automatic backups are turned off |
 | Security check failed | warning | a check of the server's [security checklist](#security-checklist) fails | the check passes |
+| Exploited vulnerability | critical | the last [scan](#vulnerabilities) of a location (system, image or project) found a vulnerability of CISA's catalog of exploited ones | a scan that succeeds finds none there |
+| Critical vulnerability | warning | the last scan of a location found a critical vulnerability with a fixed version, and no exploited one | a scan that succeeds finds none there |
 | Disk filling up | warning | the server's [disk forecast](#server-resources) says it is full within 7 days | the forecast says 8 days or more, or the disk stops filling up |
 | Out-of-memory kill | warning | the kernel killed a process of the server for lack of memory in the last hour | an hour passes without a kill |
 | CPU taken by the host | warning | the server's CPU steal averaged more than 10 % over the last 15 minutes | the steal averages 5 % or less |
@@ -497,6 +499,67 @@ Docker publishes ports through its own iptables rules, which `ufw` does not filt
 On the hub's server, the check fails when Docker publishes the hub's port on a public address, past the reverse proxy and the firewall. Set `HINOKO_PORT=127.0.0.1:8080` in `.env`, then run `docker compose up -d`. The check shows "Not checked" while Docker cannot be read or the hub restarts.
 
 The same server also shows whether every account signs in with a second factor: see [Two-factor authentication](#two-factor-authentication). It is to watch while an account has not set it up, even when the workspace requires it. Until then, whoever has the account's password can set it up.
+
+## Vulnerabilities
+
+The **Vulnerabilities** page lists the known vulnerabilities in what each server runs, found by its scanner, [Trivy](https://trivy.dev), in an optional container:
+
+- the system packages of the server;
+- the packages of each image its running containers use;
+- each project's lockfiles: `composer.lock`, `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `Cargo.lock`, `poetry.lock`, `Pipfile.lock`, `requirements.txt`, `go.sum` and the others Trivy reads.
+
+### Turn on the scanner
+
+On the hub's machine, from the hinoko directory:
+
+```sh
+docker compose --profile scanner up -d
+```
+
+Keep the profile for the next `up` commands, or set `COMPOSE_PROFILES=scanner` in `.env`. `HINOKO_SCANNER_CPUS` (`1`) and `HINOKO_SCANNER_MEMORY` (`1g`) in `.env` set its limits.
+
+On another server, next to its agent:
+
+```sh
+docker run -d --name hinoko-scanner --restart unless-stopped --init \
+  --cpus 1 --memory 1g \
+  -e TRIVY_DISABLE_TELEMETRY=true -e TRIVY_SKIP_VERSION_CHECK=true \
+  -v /:/host:ro -v /var/run/docker.sock:/var/run/docker.sock:ro \
+  -v hinoko-scanner:/root/.cache/trivy \
+  --entrypoint sleep \
+  aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 infinity
+```
+
+The scanner reads the server's files without changing them (`/:/host:ro`). It reaches Docker through its socket to read the images in use. `:ro` on the socket does not make Docker's API read-only. The scanner's container can drive Docker fully, like the agent. Keep it on the pinned Trivy image.
+
+The agent finds the scanner within a minute: the `scanner` service of hinoko's Compose project, or the container named `hinoko-scanner`. It scans once the scanner runs, then every night from 03:00 UTC, or as soon as the server is back when it missed a night. **Scan now** on the page scans at once. A location whose scan fails shows the error and keeps the results of the scan before. Its alerts stay open. The agent runs `trivy` in the scanner's container, one location after the other, so every scan stays within its CPU and memory limits. Nothing listens there. To turn it off, remove the container (`docker compose --profile scanner rm -sf scanner`, or `docker rm -f hinoko-scanner`). The last scan stays on the page.
+
+### What is downloaded
+
+Trivy downloads its vulnerability database from `mirror.gcr.io` when it is more than 6 hours old, at the next scan. It keeps it in its volume. Nothing about the server is sent: its telemetry and version checks are off.
+
+Once a server has sent a scan, the hub downloads these every day, whole, so nothing tells them what the servers run:
+
+- CISA's [Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) catalog: the vulnerabilities exploited in the wild;
+- FIRST's [EPSS](https://www.first.org/epss/) scores: the probability that a vulnerability is exploited within 30 days;
+- the release cycles of [endoflife.date](https://endoflife.date) for the distributions, runtimes and servers the scanner recognizes.
+
+`HINOKO_KEV_URL`, `HINOKO_EPSS_URL` and `HINOKO_EOL_URL` point them at a mirror (see [Configuration](configuration.md)). A failed download keeps the previous one and is tried again an hour later.
+
+### Reading the results
+
+Filter by severity, by location (system, image, project), by server or project, and keep only the exploited ones or those with a fix. Each location lists its vulnerabilities, the exploited ones first, then the most severe. A scan too large to send at once leaves out its least severe findings.
+
+- **Exploited**: in CISA's catalog. A location with one opens a critical [alert](#alerts).
+- **EPSS**: the probability of an exploitation within 30 days.
+- **Fixed in**: the first version without it. A critical vulnerability with a fix opens a warning alert for its location, unless an exploited one already did.
+- **End of life**: the distribution, or a runtime or server (PHP, Node.js, Python, nginx, Apache, PostgreSQL, MySQL, MariaDB, Redis…), gets no fixes anymore. Runtimes are recognized in the system packages and in official images by their tag (`php:7.4-fpm`). A runtime from the distribution's packages may still get fixes from the distribution after its upstream end of life.
+
+How to fix:
+
+- **System packages**: upgrade them (`apt update && apt upgrade`, `dnf upgrade`, `apk upgrade`).
+- **Image**: pull a newer tag, or rebuild the image on a newer base, then recreate its containers. For a project's image, deploy the project.
+- **Project**: bump the dependency to the fixed version, update its lockfile, then deploy.
 
 ## Terminal
 

@@ -1108,6 +1108,7 @@ pub(crate) mod tests {
             security: false,
             redirects: false,
             backup_files: false,
+            vulnerabilities: false,
             traffic: false,
             network_on_demand: false,
         };

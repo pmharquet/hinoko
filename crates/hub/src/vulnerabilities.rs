@@ -1,0 +1,1531 @@
+//! `/api/vulnerabilities`: what each server's scanner last found, rated with
+//! the feeds of `vuln_feeds`, and scans on demand.
+//!
+//! Agents say whether their server's scanner runs (`AgentMessage::Scanner`).
+//! The hub asks each one with a scanner to scan once it runs, then every
+//! night from `NIGHTLY_HOUR` (UTC), or as soon as it comes back when it
+//! missed one. An agent sends what a scan found once it ends
+//! (`AgentMessage::Vulnerabilities`), which replaces the server's last scan;
+//! a location it could not scan keeps what the last scan found there.
+//! A location with a vulnerability in CISA's catalog of exploited ones, or a
+//! critical one with a fix, opens an alert (`alerts`).
+
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    sync::Mutex,
+    time::Duration,
+};
+
+use axum::{
+    Json, Router,
+    extract::State,
+    http::StatusCode,
+    routing::{get, post},
+};
+use chrono::{DateTime, NaiveDate, Utc};
+use hinoko_protocol::{
+    AgentError, AgentReply, AgentRequest, AlertKind, EndOfLife, InstalledSoftware, LiveEvent,
+    LocationVulnerabilities, ScanProject, ScanRequest, ScannedLocation, ScannerStatus,
+    ServerVulnerabilities, VulnLocation, VulnSeverity, Vulnerability, VulnerabilityOverview,
+    VulnerabilityScan,
+};
+use sha2::{Digest, Sha256};
+use sqlx::{PgPool, types::Json as Jsonb};
+use tokio::sync::Notify;
+use uuid::Uuid;
+
+use crate::{
+    alerts::Condition,
+    api::ApiError,
+    projects,
+    state::AppState,
+    vuln_feeds::{self, Cycle},
+};
+
+/// The hour of the nightly scans, in UTC.
+const NIGHTLY_HOUR: u32 = 3;
+/// How often the hub looks for a scan to ask.
+const SCHEDULE_EVERY: Duration = Duration::from_secs(10 * 60);
+/// Longest an agent takes to say a scan started.
+const START_TIMEOUT: Duration = Duration::from_secs(30);
+/// Most locations kept of a scan, and findings of a location.
+const MAX_LOCATIONS: usize = 1_000;
+const MAX_FINDINGS: usize = 5_000;
+/// Longest text kept from an agent.
+const MAX_TEXT: usize = 500;
+/// Vulnerabilities an alert names; it counts the others.
+const NAMED_IN_ALERT: usize = 3;
+/// Products whose end of life is a distribution's.
+const SYSTEMS: &[&str] = &[
+    "almalinux",
+    "alpine-linux",
+    "amazon-linux",
+    "centos",
+    "debian",
+    "fedora",
+    "oracle-linux",
+    "rhel",
+    "rocky-linux",
+    "ubuntu",
+];
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/vulnerabilities", get(overview))
+        .route("/vulnerabilities/scan", post(scan_now))
+}
+
+// ---------------------------------------------------------------- scanners
+
+/// What the connected agents say of their scanners, and the scans asked.
+#[derive(Default)]
+pub struct Scanners {
+    servers: Mutex<HashMap<Uuid, Runtime>>,
+    /// A scan was stored: the feeds may be due.
+    stored: Notify,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Runtime {
+    status: Option<ScannerStatus>,
+    requested_at: Option<DateTime<Utc>>,
+}
+
+impl Scanners {
+    fn with<T>(&self, server_id: Uuid, f: impl FnOnce(&mut Runtime) -> T) -> T {
+        let mut servers = self.servers.lock().expect("scanners lock poisoned");
+        f(servers.entry(server_id).or_default())
+    }
+
+    /// What the server's agent last said of its scanner; none while offline.
+    pub fn status(&self, server_id: Uuid) -> Option<ScannerStatus> {
+        self.with(server_id, |r| r.status)
+    }
+
+    /// Keeps what the agent said; whether it changed.
+    fn set(&self, server_id: Uuid, status: Option<ScannerStatus>) -> bool {
+        self.with(server_id, |r| {
+            std::mem::replace(&mut r.status, status) != status
+        })
+    }
+
+    fn requested(&self, server_id: Uuid, at: DateTime<Utc>) {
+        self.with(server_id, |r| r.requested_at = Some(at));
+    }
+
+    fn requested_at(&self, server_id: Uuid) -> Option<DateTime<Utc>> {
+        self.with(server_id, |r| r.requested_at)
+    }
+
+    /// The servers whose scanner runs and does not scan now.
+    fn idle(&self) -> Vec<Uuid> {
+        let servers = self.servers.lock().expect("scanners lock poisoned");
+        servers
+            .iter()
+            .filter(|(_, r)| r.status.is_some_and(|s| s.available && !s.scanning))
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
+    /// Resolves once a scan is stored.
+    pub async fn scan_stored(&self) {
+        self.stored.notified().await;
+    }
+}
+
+/// The agent of `server_id` said how its scanner is: kept, told to the web,
+/// and a scan asked when one is due.
+pub fn scanner_reported(state: &AppState, server_id: Uuid, status: ScannerStatus) {
+    if state.scanners.set(server_id, Some(status)) {
+        state.publish(LiveEvent::VulnerabilitiesChanged);
+    }
+    if status.available && !status.scanning {
+        // Not here: the agent's answer comes through the connection whose
+        // messages are being read.
+        let state = state.clone();
+        tokio::spawn(async move { scan_if_due(&state, server_id).await });
+    }
+}
+
+/// The agent of `server_id` disconnected: nothing is known of its scanner.
+pub fn disconnected(state: &AppState, server_id: Uuid) {
+    if state.scanners.set(server_id, None) {
+        state.publish(LiveEvent::VulnerabilitiesChanged);
+    }
+}
+
+/// Asks for the scans that are due, every `SCHEDULE_EVERY`.
+pub async fn run_scheduler(state: AppState) {
+    let mut tick = tokio::time::interval(SCHEDULE_EVERY);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tick.tick().await;
+        for server_id in state.scanners.idle() {
+            scan_if_due(&state, server_id).await;
+        }
+    }
+}
+
+async fn scan_if_due(state: &AppState, server_id: Uuid) {
+    let received: Option<DateTime<Utc>> = match sqlx::query_scalar(
+        "SELECT received_at FROM vulnerability_scans WHERE server_id = $1",
+    )
+    .bind(server_id)
+    .fetch_optional(&state.db)
+    .await
+    {
+        Ok(received) => received,
+        Err(err) => {
+            tracing::warn!(%err, "vulnerabilities: cannot read the last scan");
+            return;
+        }
+    };
+    let last = received.max(state.scanners.requested_at(server_id));
+    if !due(last, Utc::now()) {
+        return;
+    }
+    match start_scan(state, server_id).await {
+        Ok(()) => tracing::info!(%server_id, "vulnerability scan asked"),
+        Err(err) => tracing::debug!(%server_id, ?err, "vulnerability scan not asked"),
+    }
+}
+
+/// Whether a scan is due: none asked or received since the last nightly hour.
+fn due(last: Option<DateTime<Utc>>, now: DateTime<Utc>) -> bool {
+    let today = now
+        .date_naive()
+        .and_hms_opt(NIGHTLY_HOUR, 0, 0)
+        .expect("a valid hour")
+        .and_utc();
+    let night = if now >= today {
+        today
+    } else {
+        today - chrono::TimeDelta::days(1)
+    };
+    last.is_none_or(|last| last < night)
+}
+
+/// Asks the server's agent to scan its system, images and projects.
+async fn start_scan(state: &AppState, server_id: Uuid) -> Result<(), ApiError> {
+    let link = projects::connected(state, server_id)?;
+    if !state.proxies.capabilities(server_id).vulnerabilities {
+        return Err(ApiError::code(StatusCode::CONFLICT, "scanner_unsupported"));
+    }
+    let rows: Vec<(Uuid, String)> =
+        sqlx::query_as("SELECT id, path FROM projects WHERE server_id = $1 ORDER BY name")
+            .bind(server_id)
+            .fetch_all(&state.db)
+            .await?;
+    let projects = rows
+        .into_iter()
+        .map(|(id, path)| ScanProject { id, path })
+        .collect();
+    let request = AgentRequest::ScanVulnerabilities { projects };
+    match link.request(request, START_TIMEOUT).await {
+        Ok(AgentReply::Error {
+            code: AgentError::NotFound,
+            ..
+        }) => {
+            disconnected_scanner(state, server_id);
+            Err(ApiError::code(StatusCode::CONFLICT, "scanner_missing"))
+        }
+        result => match projects::answer(result)? {
+            AgentReply::ScanStarted => {
+                // Only a scan that started counts: a refused one leaves the
+                // next one due, as soon as the scanner runs.
+                state.scanners.requested(server_id, Utc::now());
+                let status = ScannerStatus {
+                    available: true,
+                    scanning: true,
+                };
+                if state.scanners.set(server_id, Some(status)) {
+                    state.publish(LiveEvent::VulnerabilitiesChanged);
+                }
+                Ok(())
+            }
+            other => Err(projects::unexpected(other)),
+        },
+    }
+}
+
+/// The scanner stopped since its agent last said: it runs no more.
+fn disconnected_scanner(state: &AppState, server_id: Uuid) {
+    let status = ScannerStatus::default();
+    if state.scanners.status(server_id).is_some() && state.scanners.set(server_id, Some(status)) {
+        state.publish(LiveEvent::VulnerabilitiesChanged);
+    }
+}
+
+// ---------------------------------------------------------------- the API
+
+async fn overview(State(state): State<AppState>) -> Result<Json<VulnerabilityOverview>, ApiError> {
+    Ok(Json(read_overview(&state, Utc::now().date_naive()).await?))
+}
+
+/// Has the server's agent scan now; answers the server's state.
+async fn scan_now(
+    State(state): State<AppState>,
+    Json(body): Json<ScanRequest>,
+) -> Result<Json<ServerVulnerabilities>, ApiError> {
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM servers WHERE id = $1)")
+        .bind(body.server_id)
+        .fetch_one(&state.db)
+        .await?;
+    if !exists {
+        return Err(ApiError::not_found());
+    }
+    start_scan(&state, body.server_id).await?;
+    let overview = read_overview(&state, Utc::now().date_naive()).await?;
+    overview
+        .servers
+        .into_iter()
+        .find(|s| s.server_id == body.server_id)
+        .map(Json)
+        .ok_or_else(ApiError::not_found)
+}
+
+/// Every server, with its scanner and what its last scan found.
+pub async fn read_overview(
+    state: &AppState,
+    today: NaiveDate,
+) -> sqlx::Result<VulnerabilityOverview> {
+    let db = &state.db;
+    let servers: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM servers ORDER BY name")
+        .fetch_all(db)
+        .await?;
+    let scans: Vec<(Uuid, DateTime<Utc>, Option<String>)> =
+        sqlx::query_as("SELECT server_id, scanned_at, scanner_version FROM vulnerability_scans")
+            .fetch_all(db)
+            .await?;
+    let scans: HashMap<Uuid, (DateTime<Utc>, Option<String>)> = scans
+        .into_iter()
+        .map(|(id, at, version)| (id, (at, version)))
+        .collect();
+    let cycles = vuln_feeds::cycles(db).await?;
+    let mut findings = findings(db).await?;
+    let mut locations: HashMap<Uuid, Vec<LocationVulnerabilities>> = HashMap::new();
+    for row in location_rows(db).await? {
+        let Some(location) = row.location() else {
+            continue;
+        };
+        let software: Vec<InstalledSoftware> = row.software.0;
+        let mut vulnerabilities = findings.remove(&row.id).unwrap_or_default();
+        vulnerabilities.sort_by(|a, b| {
+            b.exploited_since
+                .is_some()
+                .cmp(&a.exploited_since.is_some())
+                .then_with(|| b.severity.cmp(&a.severity))
+                .then_with(|| b.epss.unwrap_or(0.0).total_cmp(&a.epss.unwrap_or(0.0)))
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        locations
+            .entry(row.server_id)
+            .or_default()
+            .push(LocationVulnerabilities {
+                location,
+                error: row.error,
+                os: row.os,
+                packages: u32::try_from(row.packages).unwrap_or(0),
+                files: row.files,
+                containers: row.containers,
+                end_of_life: past_end_of_life(&software, row.os_end_of_life, &cycles, today),
+                vulnerabilities,
+            });
+    }
+    let servers = servers
+        .into_iter()
+        .map(|server_id| {
+            let scan = scans.get(&server_id);
+            ServerVulnerabilities {
+                server_id,
+                supported: state.agent(server_id).is_some()
+                    && state.proxies.capabilities(server_id).vulnerabilities,
+                scanner: state.scanners.status(server_id),
+                scanned_at: scan.map(|s| s.0),
+                scanner_version: scan.and_then(|s| s.1.clone()),
+                locations: locations.remove(&server_id).unwrap_or_default(),
+            }
+        })
+        .collect();
+    Ok(VulnerabilityOverview {
+        servers,
+        feeds: vuln_feeds::statuses(db).await?,
+    })
+}
+
+/// The software past its end of life: its release cycle ended, or, for the
+/// system, the scanner says it gets no fixes anymore.
+fn past_end_of_life(
+    software: &[InstalledSoftware],
+    os_end_of_life: bool,
+    cycles: &HashMap<String, Vec<Cycle>>,
+    today: NaiveDate,
+) -> Vec<EndOfLife> {
+    let mut ended = Vec::new();
+    for item in software {
+        let cycle = cycles.get(&item.product).and_then(|cycles| {
+            cycles
+                .iter()
+                .filter(|c| {
+                    item.version == c.cycle
+                        || item
+                            .version
+                            .strip_prefix(&c.cycle)
+                            .is_some_and(|rest| rest.starts_with('.'))
+                })
+                .max_by_key(|c| c.cycle.len())
+        });
+        let system = SYSTEMS.contains(&item.product.as_str());
+        let over = match cycle {
+            Some(c) => c.ended || c.ends_on.is_some_and(|on| on <= today),
+            None => system && os_end_of_life,
+        };
+        if over || (system && os_end_of_life) {
+            ended.push(EndOfLife {
+                product: item.product.clone(),
+                version: item.version.clone(),
+                cycle: cycle.map(|c| c.cycle.clone()),
+                ended_on: cycle.and_then(|c| c.ends_on).filter(|on| *on <= today),
+            });
+        }
+    }
+    ended
+}
+
+// ---------------------------------------------------------------- storing
+
+/// Keeps what the agent of `server_id` found, replacing its last scan, and
+/// tells the web clients. A scan older than the one kept changes nothing.
+pub async fn scanned(state: &AppState, server_id: Uuid, scan: VulnerabilityScan) {
+    match store(&state.db, server_id, scan).await {
+        Ok(true) => {
+            state.scanners.stored.notify_one();
+            state.publish(LiveEvent::VulnerabilitiesChanged);
+        }
+        Ok(false) => {}
+        Err(err) => tracing::warn!(%err, "cannot store the vulnerability scan"),
+    }
+}
+
+/// `text` cut to `MAX_TEXT` characters.
+fn clip(text: &str) -> String {
+    text.chars().take(MAX_TEXT).collect()
+}
+
+async fn store(db: &PgPool, server_id: Uuid, scan: VulnerabilityScan) -> sqlx::Result<bool> {
+    let mut tx = db.begin().await?;
+    let kept = sqlx::query(
+        "INSERT INTO vulnerability_scans (server_id, scanned_at, received_at, scanner_version) \
+         VALUES ($1, $2, now(), $3) \
+         ON CONFLICT (server_id) DO UPDATE SET scanned_at = EXCLUDED.scanned_at, \
+             received_at = EXCLUDED.received_at, scanner_version = EXCLUDED.scanner_version \
+         WHERE vulnerability_scans.scanned_at < EXCLUDED.scanned_at",
+    )
+    .bind(server_id)
+    .bind(scan.scanned_at)
+    .bind(scan.scanner_version.as_deref().map(clip))
+    .execute(&mut *tx)
+    .await?
+    .rows_affected()
+        > 0;
+    if !kept {
+        return Ok(false);
+    }
+    // The last scan's locations, deleted once this one is in. A location
+    // whose scan failed keeps what they found, so its alerts stay open.
+    let previous: Vec<(i64, String, Option<String>, Option<Uuid>)> = sqlx::query_as(
+        "SELECT id, kind, image, project_id FROM vulnerability_locations WHERE server_id = $1",
+    )
+    .bind(server_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let earlier: HashMap<VulnLocation, i64> = previous
+        .iter()
+        .filter_map(|(id, kind, image, project_id)| {
+            Some((location_of(kind, image.as_deref(), *project_id)?, *id))
+        })
+        .collect();
+    let mut locations = scan.locations;
+    if let Some(error) = &scan.images_error {
+        // The images in use are unknown: the last scan's stay, failed.
+        let listed: HashSet<VulnLocation> = locations.iter().map(|l| l.location.clone()).collect();
+        let mut images: Vec<&String> = earlier
+            .keys()
+            .filter_map(|l| match l {
+                VulnLocation::Image { image } if !listed.contains(l) => Some(image),
+                _ => None,
+            })
+            .collect();
+        images.sort();
+        for image in images {
+            locations.push(failed(
+                VulnLocation::Image {
+                    image: image.clone(),
+                },
+                error,
+            ));
+        }
+    }
+    // A project removed since the scan was asked, or another server's, is left out.
+    let projects: HashSet<Uuid> =
+        sqlx::query_scalar("SELECT id FROM projects WHERE server_id = $1")
+            .bind(server_id)
+            .fetch_all(&mut *tx)
+            .await?
+            .into_iter()
+            .collect();
+    for mut location in locations.into_iter().take(MAX_LOCATIONS) {
+        let (kind, image, project_id) = match &location.location {
+            VulnLocation::Host => ("host", None, None),
+            VulnLocation::Image { image } => ("image", Some(clip(image)), None),
+            VulnLocation::Project { project_id } if projects.contains(project_id) => {
+                ("project", None, Some(*project_id))
+            }
+            VulnLocation::Project { .. } => continue,
+        };
+        let kept_from = location
+            .error
+            .is_some()
+            .then(|| earlier.get(&location.location).copied())
+            .flatten();
+        if kept_from.is_some() {
+            location.findings.clear();
+        }
+        let id = store_location(&mut tx, server_id, kind, image, project_id, location).await?;
+        if let Some(kept_from) = kept_from {
+            keep_earlier(&mut tx, id, kept_from).await?;
+        }
+    }
+    let previous: Vec<i64> = previous.into_iter().map(|(id, ..)| id).collect();
+    sqlx::query("DELETE FROM vulnerability_locations WHERE id = ANY($1)")
+        .bind(&previous)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// A location the agent could not scan, by `error`.
+fn failed(location: VulnLocation, error: &str) -> ScannedLocation {
+    ScannedLocation {
+        location,
+        error: Some(error.to_owned()),
+        os: None,
+        os_end_of_life: false,
+        packages: 0,
+        files: Vec::new(),
+        containers: Vec::new(),
+        software: Vec::new(),
+        findings: Vec::new(),
+    }
+}
+
+/// Location `id` failed: it keeps what the earlier scan of the same
+/// location read and found, its containers aside when the agent named them.
+async fn keep_earlier(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: i64,
+    earlier: i64,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE vulnerability_locations n \
+         SET os = p.os, os_end_of_life = p.os_end_of_life, packages = p.packages, \
+             files = p.files, software = p.software, \
+             containers = CASE WHEN cardinality(n.containers) = 0 THEN p.containers \
+                               ELSE n.containers END \
+         FROM vulnerability_locations p WHERE n.id = $1 AND p.id = $2",
+    )
+    .bind(id)
+    .bind(earlier)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO vulnerability_findings \
+             (location_id, vulnerability, package, installed, fixed, severity, title, file) \
+         SELECT $1, vulnerability, package, installed, fixed, severity, title, file \
+         FROM vulnerability_findings WHERE location_id = $2",
+    )
+    .bind(id)
+    .bind(earlier)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Stores one location; its id.
+async fn store_location(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    server_id: Uuid,
+    kind: &str,
+    image: Option<String>,
+    project_id: Option<Uuid>,
+    location: ScannedLocation,
+) -> sqlx::Result<i64> {
+    let list = |items: &[String]| items.iter().take(MAX_LOCATIONS).map(|i| clip(i)).collect();
+    let files: Vec<String> = list(&location.files);
+    let containers: Vec<String> = list(&location.containers);
+    let software: Vec<InstalledSoftware> = location
+        .software
+        .iter()
+        .take(100)
+        .map(|s| InstalledSoftware {
+            product: clip(&s.product),
+            version: clip(&s.version),
+        })
+        .collect();
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO vulnerability_locations \
+             (server_id, kind, image, project_id, error, os, os_end_of_life, packages, files, \
+              containers, software) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id",
+    )
+    .bind(server_id)
+    .bind(kind)
+    .bind(image)
+    .bind(project_id)
+    .bind(location.error.as_deref().map(clip))
+    .bind(location.os.as_deref().map(clip))
+    .bind(location.os_end_of_life)
+    .bind(i32::try_from(location.packages).unwrap_or(i32::MAX))
+    .bind(&files)
+    .bind(&containers)
+    .bind(Jsonb(&software))
+    .fetch_one(&mut **tx)
+    .await?;
+    let findings = &location.findings[..location.findings.len().min(MAX_FINDINGS)];
+    if findings.is_empty() {
+        return Ok(id);
+    }
+    let column = |f: fn(&hinoko_protocol::VulnFinding) -> Option<&str>| -> Vec<Option<String>> {
+        findings.iter().map(|x| f(x).map(clip)).collect()
+    };
+    sqlx::query(
+        "INSERT INTO vulnerability_findings \
+             (location_id, vulnerability, package, installed, fixed, severity, title, file) \
+         SELECT $1, * FROM UNNEST($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], \
+                                  $7::text[], $8::text[])",
+    )
+    .bind(id)
+    .bind(column(|f| Some(&f.id)))
+    .bind(column(|f| Some(&f.package)))
+    .bind(column(|f| Some(&f.installed)))
+    .bind(column(|f| f.fixed.as_deref()))
+    .bind(column(|f| Some(f.severity.as_str())))
+    .bind(column(|f| f.title.as_deref()))
+    .bind(column(|f| f.file.as_deref()))
+    .execute(&mut **tx)
+    .await?;
+    Ok(id)
+}
+
+// ---------------------------------------------------------------- reading
+
+#[derive(sqlx::FromRow)]
+struct LocationRow {
+    id: i64,
+    server_id: Uuid,
+    kind: String,
+    image: Option<String>,
+    project_id: Option<Uuid>,
+    error: Option<String>,
+    os: Option<String>,
+    os_end_of_life: bool,
+    packages: i32,
+    files: Vec<String>,
+    containers: Vec<String>,
+    software: Jsonb<Vec<InstalledSoftware>>,
+}
+
+impl LocationRow {
+    fn location(&self) -> Option<VulnLocation> {
+        location_of(&self.kind, self.image.as_deref(), self.project_id)
+    }
+}
+
+fn location_of(kind: &str, image: Option<&str>, project_id: Option<Uuid>) -> Option<VulnLocation> {
+    match kind {
+        "host" => Some(VulnLocation::Host),
+        "image" => Some(VulnLocation::Image {
+            image: image?.to_owned(),
+        }),
+        "project" => Some(VulnLocation::Project {
+            project_id: project_id?,
+        }),
+        _ => None,
+    }
+}
+
+async fn location_rows(db: &PgPool) -> sqlx::Result<Vec<LocationRow>> {
+    sqlx::query_as(
+        "SELECT id, server_id, kind, image, project_id, error, os, os_end_of_life, packages, \
+                files, containers, software \
+         FROM vulnerability_locations ORDER BY server_id, id",
+    )
+    .fetch_all(db)
+    .await
+}
+
+/// Every finding, rated, by location.
+async fn findings(db: &PgPool) -> sqlx::Result<HashMap<i64, Vec<Vulnerability>>> {
+    type Row = (
+        i64,
+        String,
+        String,
+        String,
+        Option<String>,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<NaiveDate>,
+        Option<f32>,
+    );
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT f.location_id, f.vulnerability, f.package, f.installed, f.fixed, f.severity, \
+                f.title, f.file, k.added_on, e.score \
+         FROM vulnerability_findings f \
+         LEFT JOIN kev_vulnerabilities k ON k.cve = f.vulnerability \
+         LEFT JOIN epss_scores e ON e.cve = f.vulnerability",
+    )
+    .fetch_all(db)
+    .await?;
+    let mut by_location: HashMap<i64, Vec<Vulnerability>> = HashMap::new();
+    for (location, id, package, installed, fixed, severity, title, file, kev, epss) in rows {
+        by_location
+            .entry(location)
+            .or_default()
+            .push(Vulnerability {
+                id,
+                package,
+                installed,
+                fixed,
+                severity: VulnSeverity::parse(&severity).unwrap_or_default(),
+                title,
+                file,
+                exploited_since: kev,
+                epss,
+            });
+    }
+    Ok(by_location)
+}
+
+// ---------------------------------------------------------------- alerts
+
+/// The locations with an exploited vulnerability, and those with a critical
+/// one with a fix (but no exploited one): one condition per server and
+/// location for each.
+pub async fn alerts(db: &PgPool) -> sqlx::Result<(Vec<Condition>, Vec<Condition>)> {
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        server_id: Uuid,
+        server: String,
+        kind: String,
+        image: Option<String>,
+        project_id: Option<Uuid>,
+        project: Option<String>,
+        vulnerability: String,
+        exploited: bool,
+    }
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT DISTINCT l.server_id, s.name AS server, l.kind, l.image, l.project_id, \
+                p.name AS project, f.vulnerability, k.cve IS NOT NULL AS exploited \
+         FROM vulnerability_findings f \
+         JOIN vulnerability_locations l ON l.id = f.location_id \
+         JOIN servers s ON s.id = l.server_id \
+         LEFT JOIN projects p ON p.id = l.project_id \
+         LEFT JOIN kev_vulnerabilities k ON k.cve = f.vulnerability \
+         WHERE k.cve IS NOT NULL OR (f.severity = 'critical' AND f.fixed IS NOT NULL) \
+         ORDER BY f.vulnerability",
+    )
+    .fetch_all(db)
+    .await?;
+    type Key = (Uuid, String);
+    struct Found {
+        server: (Uuid, String),
+        project: Option<(Uuid, String)>,
+        location: VulnLocation,
+        exploited: BTreeSet<String>,
+        critical: BTreeSet<String>,
+    }
+    let mut found: BTreeMap<Key, Found> = BTreeMap::new();
+    for row in rows {
+        let Some(location) = location_of(&row.kind, row.image.as_deref(), row.project_id) else {
+            continue;
+        };
+        let entry = found
+            .entry((row.server_id, location_key(&location)))
+            .or_insert_with(|| Found {
+                server: (row.server_id, row.server.clone()),
+                project: row.project_id.zip(row.project.clone()),
+                location,
+                exploited: BTreeSet::new(),
+                critical: BTreeSet::new(),
+            });
+        if row.exploited {
+            entry.exploited.insert(row.vulnerability);
+        } else {
+            entry.critical.insert(row.vulnerability);
+        }
+    }
+    let mut exploited = Vec::new();
+    let mut critical = Vec::new();
+    for ((server_id, key), found) in found {
+        let condition = |kind: AlertKind, ids: &BTreeSet<String>| {
+            let mut details = BTreeMap::from([
+                ("count".to_owned(), ids.len().to_string()),
+                (
+                    "vulnerabilities".to_owned(),
+                    ids.iter()
+                        .take(NAMED_IN_ALERT)
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                ),
+            ]);
+            match &found.location {
+                VulnLocation::Host => {
+                    details.insert("location".to_owned(), "host".to_owned());
+                }
+                VulnLocation::Image { image } => {
+                    details.insert("location".to_owned(), "image".to_owned());
+                    details.insert("image".to_owned(), image.clone());
+                }
+                VulnLocation::Project { .. } => {
+                    details.insert("location".to_owned(), "project".to_owned());
+                }
+            }
+            Condition {
+                kind,
+                subject_id: subject(server_id, &key),
+                server: Some(found.server.clone()),
+                project: found.project.clone(),
+                domain: None,
+                details,
+                opens: true,
+            }
+        };
+        if !found.exploited.is_empty() {
+            exploited.push(condition(
+                AlertKind::VulnerabilityExploited,
+                &found.exploited,
+            ));
+        } else if !found.critical.is_empty() {
+            critical.push(condition(AlertKind::VulnerabilityCritical, &found.critical));
+        }
+    }
+    Ok((exploited, critical))
+}
+
+fn location_key(location: &VulnLocation) -> String {
+    match location {
+        VulnLocation::Host => "host".to_owned(),
+        VulnLocation::Image { image } => format!("image:{image}"),
+        VulnLocation::Project { project_id } => format!("project:{project_id}"),
+    }
+}
+
+/// The subject of a location's alerts: the same at every evaluation.
+fn subject(server_id: Uuid, key: &str) -> Uuid {
+    let digest = Sha256::new()
+        .chain_update(b"vulnerabilities")
+        .chain_update(server_id.as_bytes())
+        .chain_update(key.as_bytes())
+        .finalize();
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    uuid::Builder::from_custom_bytes(bytes).into_uuid()
+}
+
+/// What an alert about vulnerabilities says, in notifications.
+pub fn summary(alert: &hinoko_protocol::Alert) -> String {
+    let server = alert.server.as_deref().unwrap_or("?");
+    let place = match alert.details.get("location").map(String::as_str) {
+        Some("image") => format!(
+            "image {}",
+            alert.details.get("image").map_or("?", String::as_str)
+        ),
+        Some("project") => format!("project {}", alert.project.as_deref().unwrap_or("?")),
+        _ => "the system packages".to_owned(),
+    };
+    let count: usize = alert
+        .details
+        .get("count")
+        .and_then(|c| c.parse().ok())
+        .unwrap_or(0);
+    let first = alert
+        .details
+        .get("vulnerabilities")
+        .and_then(|v| v.split(", ").next())
+        .unwrap_or("?");
+    match (alert.kind, count) {
+        (AlertKind::VulnerabilityExploited, 1) => {
+            format!("Exploited vulnerability {first} in {place} on {server}")
+        }
+        (AlertKind::VulnerabilityExploited, _) => {
+            format!("{count} exploited vulnerabilities in {place} on {server}")
+        }
+        (_, 1) => format!("Critical vulnerability {first} with a fix in {place} on {server}"),
+        _ => format!("{count} critical vulnerabilities with a fix in {place} on {server}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::{body::Body, http::Request};
+    use tower::ServiceExt;
+
+    use super::*;
+    use crate::{
+        alerts::reconcile,
+        projects::tests::{server, user},
+        proxy,
+    };
+
+    fn at(text: &str) -> DateTime<Utc> {
+        text.parse().unwrap()
+    }
+
+    #[test]
+    fn scans_every_night_and_catches_up() {
+        // Never scanned: now.
+        assert!(due(None, at("2026-12-14T15:00:00Z")));
+        // Scanned after last night's hour: not before the next one.
+        let last = Some(at("2026-12-14T03:05:00Z"));
+        assert!(!due(last, at("2026-12-14T15:00:00Z")));
+        assert!(!due(last, at("2026-12-15T02:59:00Z")));
+        assert!(due(last, at("2026-12-15T03:00:00Z")));
+        // Offline at night: as soon as it comes back.
+        assert!(due(
+            Some(at("2026-12-12T20:00:00Z")),
+            at("2026-12-14T15:00:00Z")
+        ));
+        // Before the hour, the night that counts is yesterday's.
+        assert!(!due(
+            Some(at("2026-12-14T03:30:00Z")),
+            at("2026-12-15T01:00:00Z")
+        ));
+        assert!(due(
+            Some(at("2026-12-14T02:30:00Z")),
+            at("2026-12-15T01:00:00Z")
+        ));
+    }
+
+    fn cycle(cycle: &str, ends_on: Option<&str>, ended: bool) -> Cycle {
+        Cycle {
+            cycle: cycle.into(),
+            ends_on: ends_on.map(|d| d.parse().unwrap()),
+            ended,
+        }
+    }
+
+    fn software(product: &str, version: &str) -> InstalledSoftware {
+        InstalledSoftware {
+            product: product.into(),
+            version: version.into(),
+        }
+    }
+
+    #[test]
+    fn flags_software_past_its_end_of_life() {
+        let cycles = HashMap::from([
+            (
+                "php".to_owned(),
+                vec![
+                    cycle("8.1", Some("2025-12-31"), false),
+                    cycle("8.4", Some("2028-12-31"), false),
+                    cycle("7", None, true),
+                    cycle("7.4", Some("2022-11-28"), false),
+                ],
+            ),
+            (
+                "debian".to_owned(),
+                vec![cycle("12", Some("2028-06-10"), false)],
+            ),
+        ]);
+        let today: NaiveDate = "2026-12-14".parse().unwrap();
+        let found = past_end_of_life(
+            &[
+                software("php", "7.4.33"),
+                software("php", "8.4.1"),
+                software("php", "8.1"),
+                software("php", "8.10.1"),
+                software("debian", "12.5"),
+                software("nodejs", "16"),
+            ],
+            false,
+            &cycles,
+            today,
+        );
+        assert_eq!(
+            found,
+            vec![
+                // The longest cycle counts: 7.4, not 7.
+                EndOfLife {
+                    product: "php".into(),
+                    version: "7.4.33".into(),
+                    cycle: Some("7.4".into()),
+                    ended_on: Some("2022-11-28".parse().unwrap()),
+                },
+                EndOfLife {
+                    product: "php".into(),
+                    version: "8.1".into(),
+                    cycle: Some("8.1".into()),
+                    ended_on: Some("2025-12-31".parse().unwrap()),
+                },
+            ]
+        );
+        // The scanner's word counts for a system the feed does not know yet.
+        let found = past_end_of_life(
+            &[software("debian", "9.13"), software("php", "8.4.1")],
+            true,
+            &cycles,
+            today,
+        );
+        assert_eq!(
+            found,
+            vec![EndOfLife {
+                product: "debian".into(),
+                version: "9.13".into(),
+                cycle: None,
+                ended_on: None,
+            }]
+        );
+    }
+
+    #[test]
+    fn a_location_keeps_its_subject() {
+        let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
+        assert_eq!(subject(a, "host"), subject(a, "host"));
+        assert_ne!(subject(a, "host"), subject(b, "host"));
+        assert_ne!(subject(a, "host"), subject(a, "image:nginx:1.25"));
+    }
+
+    fn alert(kind: AlertKind, details: &[(&str, &str)]) -> hinoko_protocol::Alert {
+        hinoko_protocol::Alert {
+            id: Uuid::nil(),
+            kind,
+            severity: kind.severity(),
+            server_id: None,
+            server: Some("web".into()),
+            project_id: None,
+            project: Some("shop".into()),
+            domain_id: None,
+            domain: None,
+            details: details
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect(),
+            opened_at: Utc::now(),
+            resolved_at: None,
+        }
+    }
+
+    #[test]
+    fn notifications_say_what_and_where() {
+        assert_eq!(
+            summary(&alert(
+                AlertKind::VulnerabilityExploited,
+                &[
+                    ("location", "host"),
+                    ("count", "1"),
+                    ("vulnerabilities", "CVE-2024-3094")
+                ]
+            )),
+            "Exploited vulnerability CVE-2024-3094 in the system packages on web"
+        );
+        assert_eq!(
+            summary(&alert(
+                AlertKind::VulnerabilityCritical,
+                &[
+                    ("location", "image"),
+                    ("image", "nginx:1.25"),
+                    ("count", "4"),
+                    ("vulnerabilities", "CVE-1, CVE-2, CVE-3")
+                ]
+            )),
+            "4 critical vulnerabilities with a fix in image nginx:1.25 on web"
+        );
+        assert_eq!(
+            summary(&alert(
+                AlertKind::VulnerabilityCritical,
+                &[
+                    ("location", "project"),
+                    ("count", "1"),
+                    ("vulnerabilities", "CVE-1")
+                ]
+            )),
+            "Critical vulnerability CVE-1 with a fix in project shop on web"
+        );
+    }
+
+    fn finding(
+        id: &str,
+        severity: VulnSeverity,
+        fixed: Option<&str>,
+    ) -> hinoko_protocol::VulnFinding {
+        hinoko_protocol::VulnFinding {
+            id: id.into(),
+            package: "pkg".into(),
+            installed: "1.0".into(),
+            fixed: fixed.map(Into::into),
+            severity,
+            title: None,
+            file: None,
+        }
+    }
+
+    fn located(
+        location: VulnLocation,
+        findings: Vec<hinoko_protocol::VulnFinding>,
+    ) -> ScannedLocation {
+        ScannedLocation {
+            location,
+            error: None,
+            os: Some("debian 12.5".into()),
+            os_end_of_life: false,
+            packages: 120,
+            files: Vec::new(),
+            containers: vec!["web-1".into()],
+            software: vec![software("php", "7.4.33")],
+            findings,
+        }
+    }
+
+    async fn project(db: &PgPool, server_id: Uuid) -> Uuid {
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO projects (id, server_id, name, path, state) \
+             VALUES ($1, $2, 'shop', '/srv/shop', 'ready')",
+        )
+        .bind(id)
+        .bind(server_id)
+        .execute(db)
+        .await
+        .unwrap();
+        id
+    }
+
+    async fn call(state: &AppState) -> (StatusCode, serde_json::Value) {
+        let app = router()
+            .with_state(state.clone())
+            .layer(axum::Extension(user()));
+        let res = app
+            .oneshot(
+                Request::builder()
+                    .uri("/vulnerabilities")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = res.status();
+        let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap_or_default())
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn keeps_the_last_scan_rated_and_alerts_on_it(db: PgPool) {
+        let state = AppState::new(db.clone(), false);
+        let mut live = state.live.subscribe();
+        let id = server(&db).await;
+        let shop = project(&db, id).await;
+        let (status, body) = call(&state).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["servers"][0]["scanned_at"], serde_json::Value::Null);
+        assert_eq!(body["servers"][0]["supported"], false);
+        assert_eq!(body["feeds"].as_array().unwrap().len(), 3);
+
+        let sources = vuln_feeds::tests::fixture_sources().await;
+        for feed in hinoko_protocol::VulnFeed::ALL {
+            let _ = vuln_feeds::refresh(&db, &sources, feed).await;
+        }
+        let scan = VulnerabilityScan {
+            scanned_at: at("2026-12-14T03:00:00Z"),
+            scanner_version: Some("0.77.0".into()),
+            images_error: None,
+            locations: vec![
+                located(
+                    VulnLocation::Host,
+                    vec![
+                        finding("CVE-2023-0001", VulnSeverity::Low, None),
+                        finding("CVE-2021-23337", VulnSeverity::High, Some("4.17.21")),
+                        finding("CVE-2024-3094", VulnSeverity::Critical, Some("5.6.2")),
+                    ],
+                ),
+                located(
+                    VulnLocation::Image {
+                        image: "nginx:1.25".into(),
+                    },
+                    vec![finding(
+                        "CVE-2023-0002",
+                        VulnSeverity::Critical,
+                        Some("1.2"),
+                    )],
+                ),
+                located(
+                    VulnLocation::Project { project_id: shop },
+                    vec![finding("CVE-2023-0003", VulnSeverity::Critical, None)],
+                ),
+                // Removed since: left out.
+                located(
+                    VulnLocation::Project {
+                        project_id: Uuid::new_v4(),
+                    },
+                    vec![],
+                ),
+            ],
+        };
+        scanned(&state, id, scan.clone()).await;
+        assert!(matches!(
+            live.recv().await.unwrap().event,
+            LiveEvent::VulnerabilitiesChanged
+        ));
+
+        let today = "2026-12-14".parse().unwrap();
+        let overview = read_overview(&state, today).await.unwrap();
+        let server = &overview.servers[0];
+        assert_eq!(server.scanned_at, Some(scan.scanned_at));
+        assert_eq!(server.scanner_version.as_deref(), Some("0.77.0"));
+        assert_eq!(server.locations.len(), 3);
+        let host = &server.locations[0];
+        assert_eq!(host.location, VulnLocation::Host);
+        assert_eq!(host.packages, 120);
+        assert_eq!(host.containers, vec!["web-1".to_owned()]);
+        // Exploited first, then by severity.
+        let ids: Vec<&str> = host.vulnerabilities.iter().map(|v| v.id.as_str()).collect();
+        assert_eq!(ids, ["CVE-2024-3094", "CVE-2021-23337", "CVE-2023-0001"]);
+        assert_eq!(
+            host.vulnerabilities[0].exploited_since,
+            Some("2024-04-01".parse().unwrap())
+        );
+        assert_eq!(host.vulnerabilities[0].epss, Some(0.84));
+        assert_eq!(host.vulnerabilities[1].exploited_since, None);
+        assert_eq!(host.vulnerabilities[2].epss, None);
+        assert_eq!(
+            host.end_of_life,
+            vec![EndOfLife {
+                product: "php".into(),
+                version: "7.4.33".into(),
+                cycle: Some("7.4".into()),
+                ended_on: Some("2022-11-28".parse().unwrap()),
+            }]
+        );
+        assert_eq!(
+            server.locations[2].location,
+            VulnLocation::Project { project_id: shop }
+        );
+
+        // An older scan, sent again after a reconnection, changes nothing.
+        let mut older = scan.clone();
+        older.scanned_at = at("2026-12-13T03:00:00Z");
+        older.locations.truncate(1);
+        assert!(!store(&db, id, older).await.unwrap());
+        assert_eq!(
+            read_overview(&state, today).await.unwrap().servers[0]
+                .locations
+                .len(),
+            3
+        );
+
+        // The exploited one alerts on the system; the critical one with a
+        // fix on the image; the project's has no fix.
+        let (exploited, critical) = alerts(&db).await.unwrap();
+        assert_eq!(exploited.len(), 1);
+        assert_eq!(exploited[0].details["location"], "host");
+        assert_eq!(exploited[0].details["vulnerabilities"], "CVE-2024-3094");
+        assert_eq!(critical.len(), 1);
+        assert_eq!(critical[0].details["image"], "nginx:1.25");
+        assert_eq!(critical[0].details["count"], "1");
+        reconcile(
+            &state,
+            vec![
+                (AlertKind::VulnerabilityExploited, Some(exploited)),
+                (AlertKind::VulnerabilityCritical, Some(critical)),
+            ],
+        )
+        .await
+        .unwrap();
+        let open: Vec<(String, String)> = sqlx::query_as(
+            "SELECT kind, severity FROM alerts WHERE resolved_at IS NULL ORDER BY kind",
+        )
+        .fetch_all(&db)
+        .await
+        .unwrap();
+        assert_eq!(
+            open,
+            [
+                ("vulnerability_critical".to_owned(), "warning".to_owned()),
+                ("vulnerability_exploited".to_owned(), "critical".to_owned())
+            ]
+        );
+
+        // Fixed at the next scan: the alerts resolve.
+        let mut fixed = scan;
+        fixed.scanned_at = at("2026-12-15T03:00:00Z");
+        fixed.locations.iter_mut().for_each(|l| l.findings.clear());
+        assert!(store(&db, id, fixed).await.unwrap());
+        let (exploited, critical) = alerts(&db).await.unwrap();
+        assert!(exploited.is_empty() && critical.is_empty());
+        reconcile(
+            &state,
+            vec![
+                (AlertKind::VulnerabilityExploited, Some(exploited)),
+                (AlertKind::VulnerabilityCritical, Some(critical)),
+            ],
+        )
+        .await
+        .unwrap();
+        let open: i64 = sqlx::query_scalar("SELECT count(*) FROM alerts WHERE resolved_at IS NULL")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(open, 0);
+
+        // Removing the server forgets its scan.
+        sqlx::query("DELETE FROM servers WHERE id = $1")
+            .bind(id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let left: i64 = sqlx::query_scalar("SELECT count(*) FROM vulnerability_locations")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(left, 0);
+    }
+
+    /// Opens and resolves the vulnerability alerts, as the alerts loop does.
+    async fn evaluate(state: &AppState) {
+        let (exploited, critical) = alerts(&state.db).await.unwrap();
+        reconcile(
+            state,
+            vec![
+                (AlertKind::VulnerabilityExploited, Some(exploited)),
+                (AlertKind::VulnerabilityCritical, Some(critical)),
+            ],
+        )
+        .await
+        .unwrap();
+    }
+
+    async fn alert_ids(db: &PgPool, resolved: bool) -> Vec<Uuid> {
+        sqlx::query_scalar("SELECT id FROM alerts WHERE (resolved_at IS NOT NULL) = $1 ORDER BY id")
+            .bind(resolved)
+            .fetch_all(db)
+            .await
+            .unwrap()
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn a_failed_scan_keeps_what_the_last_one_found(db: PgPool) {
+        let state = AppState::new(db.clone(), false);
+        let id = server(&db).await;
+        let sources = vuln_feeds::tests::fixture_sources().await;
+        for feed in hinoko_protocol::VulnFeed::ALL {
+            let _ = vuln_feeds::refresh(&db, &sources, feed).await;
+        }
+        let nginx = VulnLocation::Image {
+            image: "nginx:1.25".into(),
+        };
+        let scan = VulnerabilityScan {
+            scanned_at: at("2026-12-14T03:00:00Z"),
+            scanner_version: Some("0.77.0".into()),
+            images_error: None,
+            locations: vec![
+                located(
+                    VulnLocation::Host,
+                    vec![finding(
+                        "CVE-2024-3094",
+                        VulnSeverity::Critical,
+                        Some("5.6.2"),
+                    )],
+                ),
+                located(
+                    nginx.clone(),
+                    vec![finding(
+                        "CVE-2023-0002",
+                        VulnSeverity::Critical,
+                        Some("1.2"),
+                    )],
+                ),
+            ],
+        };
+        assert!(store(&db, id, scan).await.unwrap());
+        evaluate(&state).await;
+        let opened = alert_ids(&db, false).await;
+        assert_eq!(opened.len(), 2);
+
+        // The next night, Trivy cannot download its database and the images
+        // in use cannot be listed.
+        let failing = VulnerabilityScan {
+            scanned_at: at("2026-12-15T03:00:00Z"),
+            scanner_version: None,
+            images_error: Some("Docker is not available".into()),
+            locations: vec![failed(VulnLocation::Host, "cannot download the database")],
+        };
+        assert!(store(&db, id, failing.clone()).await.unwrap());
+        let today = "2026-12-15".parse().unwrap();
+        let check = |overview: VulnerabilityOverview| {
+            let locations = &overview.servers[0].locations;
+            assert_eq!(locations.len(), 2);
+            let host = &locations[0];
+            assert_eq!(host.location, VulnLocation::Host);
+            assert_eq!(host.error.as_deref(), Some("cannot download the database"));
+            assert_eq!(host.os.as_deref(), Some("debian 12.5"));
+            assert_eq!(host.packages, 120);
+            let ids: Vec<&str> = host.vulnerabilities.iter().map(|v| v.id.as_str()).collect();
+            assert_eq!(ids, ["CVE-2024-3094"]);
+            let image = &locations[1];
+            assert_eq!(image.location, nginx);
+            assert_eq!(image.error.as_deref(), Some("Docker is not available"));
+            assert_eq!(image.containers, vec!["web-1".to_owned()]);
+            let ids: Vec<&str> = image
+                .vulnerabilities
+                .iter()
+                .map(|v| v.id.as_str())
+                .collect();
+            assert_eq!(ids, ["CVE-2023-0002"]);
+        };
+        check(read_overview(&state, today).await.unwrap());
+        // Their alerts stay open: none resolves, so none opens again.
+        evaluate(&state).await;
+        assert_eq!(alert_ids(&db, false).await, opened);
+        assert!(alert_ids(&db, true).await.is_empty());
+
+        // Failing again keeps them again.
+        let mut again = failing;
+        again.scanned_at = at("2026-12-16T03:00:00Z");
+        assert!(store(&db, id, again).await.unwrap());
+        check(read_overview(&state, today).await.unwrap());
+
+        // A scan that works replaces them: the image is no longer in use.
+        let working = VulnerabilityScan {
+            scanned_at: at("2026-12-17T03:00:00Z"),
+            scanner_version: Some("0.77.0".into()),
+            images_error: None,
+            locations: vec![located(VulnLocation::Host, Vec::new())],
+        };
+        assert!(store(&db, id, working).await.unwrap());
+        let overview = read_overview(&state, today).await.unwrap();
+        let locations = &overview.servers[0].locations;
+        assert_eq!(locations.len(), 1);
+        assert_eq!(locations[0].error, None);
+        assert!(locations[0].vulnerabilities.is_empty());
+        evaluate(&state).await;
+        assert!(alert_ids(&db, false).await.is_empty());
+        let findings: i64 = sqlx::query_scalar("SELECT count(*) FROM vulnerability_findings")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(findings, 0);
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn scans_on_demand_only_where_a_scanner_can_run(db: PgPool) {
+        let state = AppState::new(db.clone(), false);
+        let id = server(&db).await;
+        let app = router()
+            .with_state(state.clone())
+            .layer(axum::Extension(user()));
+        let post = |server_id: Uuid| {
+            Request::builder()
+                .method("POST")
+                .uri("/vulnerabilities/scan")
+                .header("content-type", "application/json")
+                .body(Body::from(format!(r#"{{"server_id":"{server_id}"}}"#)))
+                .unwrap()
+        };
+        let res = app.clone().oneshot(post(Uuid::new_v4())).await.unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+        // Offline.
+        let res = app.clone().oneshot(post(id)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::CONFLICT);
+
+        // An agent that cannot scan.
+        let (tx, mut sent) = tokio::sync::mpsc::unbounded_channel();
+        let link = std::sync::Arc::new(crate::state::AgentLink::new(tx));
+        state.attach_agent(id, link.clone());
+        proxy::announced(&state, id, proxy::Capabilities::default());
+        let res = app.clone().oneshot(post(id)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::CONFLICT);
+        let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert!(String::from_utf8_lossy(&bytes).contains("scanner_unsupported"));
+
+        // One that can: it is asked, with the server's projects.
+        proxy::announced(
+            &state,
+            id,
+            proxy::Capabilities {
+                vulnerabilities: true,
+                ..proxy::Capabilities::default()
+            },
+        );
+        let shop = project(&db, id).await;
+
+        // Its agent finds no scanner: a scan stays due.
+        let refusing = {
+            let link = link.clone();
+            tokio::spawn(async move {
+                let Some(hinoko_protocol::HubMessage::Request { id, .. }) = sent.recv().await
+                else {
+                    panic!("no request");
+                };
+                link.resolve(
+                    id,
+                    AgentReply::Error {
+                        code: AgentError::NotFound,
+                        message: "no scanner".into(),
+                    },
+                );
+                sent
+            })
+        };
+        let res = app.clone().oneshot(post(id)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::CONFLICT);
+        let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert!(String::from_utf8_lossy(&bytes).contains("scanner_missing"));
+        sent = refusing.await.unwrap();
+        assert_eq!(state.scanners.requested_at(id), None);
+
+        let answering = {
+            let link = link.clone();
+            tokio::spawn(async move {
+                let Some(hinoko_protocol::HubMessage::Request { id, request }) = sent.recv().await
+                else {
+                    panic!("no request");
+                };
+                let AgentRequest::ScanVulnerabilities { projects } = request else {
+                    panic!("not a scan: {request:?}");
+                };
+                link.resolve(id, AgentReply::ScanStarted);
+                projects
+            })
+        };
+        let res = app.clone().oneshot(post(id)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let projects = answering.await.unwrap();
+        assert_eq!(
+            projects,
+            vec![ScanProject {
+                id: shop,
+                path: "/srv/shop".into()
+            }]
+        );
+        assert_eq!(
+            state.scanners.status(id),
+            Some(ScannerStatus {
+                available: true,
+                scanning: true
+            })
+        );
+        assert!(state.scanners.requested_at(id).is_some());
+    }
+}

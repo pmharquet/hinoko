@@ -31,6 +31,7 @@
     "network": "网络与域名",
     "backups": "备份",
     "security": "安全",
+    "vulnerabilities": "漏洞",
     "signIn": "登录",
     "settings": "设置",
     "profile": "个人资料"
@@ -267,7 +268,9 @@
       "disk_filling": "磁盘正在填满",
       "oom_kill": "因内存不足被终止",
       "cpu_steal": "CPU 时间被宿主机占用",
-      "domain_errors": "$t(domainTraffic.serverErrors)"
+      "domain_errors": "$t(domainTraffic.serverErrors)",
+      "vulnerability_exploited": "已被利用的漏洞",
+      "vulnerability_critical": "严重漏洞"
     },
     "severity": {
       "critical": "严重",
@@ -284,7 +287,9 @@
       "processIn": "{{container}} 中的 {{process}}",
       "kills_other": "过去 1 小时内 {{count}} 次",
       "stolen": "占 CPU 时间的 {{percent}}",
-      "serverErrors": "占请求的 {{percent}}"
+      "serverErrors": "占请求的 {{percent}}",
+      "systemPackages": "系统软件包",
+      "vulnerabilities_other": "{{count}} 个漏洞"
     }
   },
   "projects": {
@@ -798,9 +803,90 @@
     "truncated": "文件夹太多，只显示了前面一部分。输入路径可以继续前往。",
     "showHidden_other": "显示隐藏文件夹（{{count}}）"
   },
+  "vulnerabilities": {
+    "exploitedCount_other": "{{count}} 个已被利用的漏洞",
+    "turnOn": "如何启用",
+    "off": {
+      "title": "尚无扫描器在运行",
+      "what": "扫描器会列出每台服务器的软件包、镜像和项目中的已知漏洞。",
+      "how": "它运行在 Agent 旁边的一个可选容器中。"
+    },
+    "filters": {
+      "severity": "严重程度",
+      "allSeverities": "所有严重程度",
+      "atLeast": {
+        "critical": "$t(vulnerabilities.severity.critical)",
+        "high": "高及以上",
+        "medium": "中及以上",
+        "low": "低及以上"
+      },
+      "location": "位置",
+      "allLocations": "所有位置",
+      "locations": {
+        "host": "系统",
+        "image": "镜像",
+        "project": "$t(nav.projects)"
+      },
+      "server": "$t(activity.filters.server)",
+      "allServers": "$t(activity.filters.allServers)",
+      "project": "$t(activity.filters.project)",
+      "allProjects": "$t(activity.filters.allProjects)",
+      "exploited": "$t(vulnerabilities.exploited)",
+      "fixable": "有修复"
+    },
+    "server": {
+      "scanning": "正在扫描…",
+      "scannedAgo": "{{ago}}扫描",
+      "never": "尚未扫描",
+      "scanNow": "立即扫描",
+      "agentTooOld": "请更新此服务器的 Agent 以进行扫描。",
+      "noScanner": "此服务器上没有运行扫描器。"
+    },
+    "location": {
+      "host": "系统软件包",
+      "removedProject": "已移除的项目",
+      "packages_other": "{{count}} 个软件包",
+      "usedBy": "由 {{containers}} 使用",
+      "endOfLife": "{{software}} 已停止支持。",
+      "endOfLifeSince": "{{software}} 已于 {{date}} 停止支持。",
+      "failed": "此次扫描失败。请检查扫描器的日志，然后重新扫描。",
+      "failedKept": "此次扫描失败。以下结果来自上一次扫描。请检查扫描器的日志，然后重新扫描。",
+      "details": "详情"
+    },
+    "fix": {
+      "host": "使用服务器的包管理器升级这些软件包。",
+      "image": "拉取更新的标签或重新构建镜像，然后重新创建其容器。",
+      "project": "将每个依赖升级到已修复的版本，然后部署项目。"
+    },
+    "none": "没有已知漏洞。",
+    "noneFiltered": "没有符合这些筛选条件的漏洞。",
+    "severity": {
+      "critical": "严重",
+      "high": "高",
+      "medium": "中",
+      "low": "低",
+      "unknown": "未知"
+    },
+    "exploited": "已被利用",
+    "exploitedSince": "自 {{date}} 起列入 CISA 已被利用漏洞目录",
+    "noFix": "暂无修复",
+    "epss": "EPSS {{percent}}",
+    "epssHint": "30 天内被利用的概率",
+    "showMore": "再显示 {{count}} 个",
+    "feeds": {
+      "kev": "已被利用漏洞目录",
+      "epss": "EPSS 评分",
+      "end_of_life": "停止支持日期",
+      "downloadedAgo": "{{ago}}下载",
+      "never": "尚未下载",
+      "failed": "上次下载失败"
+    }
+  },
   "errors": {
     "server_offline": "服务器离线。",
     "security_unsupported": "此服务器的 Agent 版本太旧，无法检查安全性。请先更新它。",
+    "scanner_unsupported": "此服务器的 Agent 版本太旧，无法扫描漏洞。请先更新它。",
+    "scanner_missing": "此服务器上没有运行扫描器。请先启用它，然后重新扫描。",
     "not_found": "该文件夹不存在。",
     "not_a_directory": "这不是文件夹。",
     "permission_denied": "代理没有权限读取该文件夹。",

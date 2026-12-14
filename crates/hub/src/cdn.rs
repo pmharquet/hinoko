@@ -417,7 +417,7 @@ fn body(answer: &[u8], complete: bool) -> anyhow::Result<String> {
 
 /// A chunked body put back together; none when it stops before its last,
 /// empty, chunk.
-fn dechunk(mut rest: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn dechunk(mut rest: &[u8]) -> Option<Vec<u8>> {
     let mut body = Vec::new();
     loop {
         let line_end = rest.windows(2).position(|w| w == b"\r\n")?;

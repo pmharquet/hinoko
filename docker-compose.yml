@@ -73,9 +73,37 @@ services:
     depends_on:
       - hub
 
+  # The vulnerability scanner (Trivy), off unless its profile is on:
+  #   docker compose --profile scanner up -d
+  # The agent runs its scans in it, at night and on demand: nothing listens.
+  # See docs/production.md, "Vulnerabilities".
+  scanner:
+    image: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    profiles: [scanner]
+    restart: unless-stopped
+    entrypoint: ["sleep", "infinity"]
+    init: true
+    environment:
+      # Nothing about the server leaves it but the database download.
+      TRIVY_DISABLE_TELEMETRY: "true"
+      TRIVY_SKIP_VERSION_CHECK: "true"
+    # Every scan runs in this container, within these limits.
+    cpus: ${HINOKO_SCANNER_CPUS:-1}
+    mem_limit: ${HINOKO_SCANNER_MEMORY:-1g}
+    volumes:
+      # Read only: the system packages and the projects' lockfiles.
+      - /:/host:ro
+      # The images the running containers use. `:ro` does not make Docker's
+      # API read-only: the scanner can drive Docker fully, like the agent.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Trivy's vulnerability database, downloaded again when 6 hours old.
+      - scanner:/root/.cache/trivy
+
 volumes:
   db:
   # The hub's secret key. Back it up apart from the database (docs/production.md).
   hub:
   # Shared by the hub and its own agent only (see HINOKO_LOCAL_KEY_FILE).
   local:
+  # The scanner's vulnerability database.
+  scanner:

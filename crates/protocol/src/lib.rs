@@ -14,11 +14,13 @@ pub mod resources;
 pub mod security;
 pub mod two_factor;
 pub mod usage;
+pub mod vulnerabilities;
 
 pub use resources::*;
 pub use security::*;
 pub use two_factor::*;
 pub use usage::*;
+pub use vulnerabilities::*;
 
 /// Interval between two metric samples sent by an agent, in seconds.
 pub const SAMPLE_INTERVAL_SECS: u64 = 5;
@@ -126,6 +128,11 @@ pub struct AgentHello {
     /// asks that only of an agent that says so.
     #[serde(default)]
     pub traffic: bool,
+    /// The agent runs vulnerability scans in the server's scanner
+    /// (`AgentRequest::ScanVulnerabilities`) and tells how the scanner is
+    /// (`AgentMessage::Scanner`): a hub asks only an agent that says so.
+    #[serde(default)]
+    pub vulnerabilities: bool,
     /// The agent finds which program holds each socket only every few
     /// minutes, and at once when told the network is shown
     /// (`HubMessage::NetworkShown`): a hub sends that only to an agent that
@@ -200,6 +207,11 @@ pub enum AgentMessage {
     Security(SecurityReport),
     /// The server's inodes and Docker's disk use, sent on connect and every hour.
     Disk(DiskReport),
+    /// Whether the server's vulnerability scanner runs and scans, sent on
+    /// connect and when it changes.
+    Scanner(ScannerStatus),
+    /// What a vulnerability scan found, sent once it ends.
+    Vulnerabilities(VulnerabilityScan),
     /// Processes the kernel killed for lack of memory since the agent last told.
     OomKills {
         kills: Vec<OomKill>,
@@ -594,6 +606,13 @@ pub enum AgentRequest {
     /// `AgentReply::ProxyTop`. Only for an agent that announces
     /// `AgentHello::traffic`.
     ProxyTop { hostname: String },
+    /// Starts a vulnerability scan of the server's system packages, the
+    /// images its running containers use and these projects' folders, in its
+    /// scanner; answered with `ScanStarted` (also when one runs already), its
+    /// findings sent as `AgentMessage::Vulnerabilities` once it ends. Refused
+    /// with `AgentError::NotFound` when no scanner runs. Only for an agent
+    /// that announces `AgentHello::vulnerabilities`.
+    ScanVulnerabilities { projects: Vec<ScanProject> },
 }
 
 /// Answer of an agent to an `AgentRequest`.
@@ -678,6 +697,8 @@ pub enum AgentReply {
     ProxyTop {
         top: TrafficTop,
     },
+    /// A vulnerability scan runs.
+    ScanStarted,
     Error {
         code: AgentError,
         message: String,
@@ -1636,6 +1657,10 @@ pub enum LiveEvent {
     SecurityUpdated {
         security: ServerSecurity,
     },
+    /// A server's scanner started, stopped or ended a scan, or the hub
+    /// downloaded its feeds again: `GET /api/vulnerabilities` is to be asked
+    /// again.
+    VulnerabilitiesChanged,
 }
 
 /// What a web client asks over `/api/live`.
@@ -3594,10 +3619,16 @@ pub enum AlertKind {
     /// About a domain: more of its requests than the threshold were answered
     /// with a server error (5xx) over the last minutes.
     DomainErrors,
+    /// About a location of a server (its system, an image, a project): a
+    /// vulnerability there is in CISA's catalog of exploited ones.
+    VulnerabilityExploited,
+    /// About a location of a server: a critical vulnerability there has a
+    /// fixed version out.
+    VulnerabilityCritical,
 }
 
 impl AlertKind {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 13] = [
         Self::ServerOffline,
         Self::DiskFull,
         Self::DomainDown,
@@ -3609,6 +3640,8 @@ impl AlertKind {
         Self::OomKill,
         Self::CpuSteal,
         Self::DomainErrors,
+        Self::VulnerabilityExploited,
+        Self::VulnerabilityCritical,
     ];
 
     /// The name stored in the database and sent over the wire.
@@ -3625,6 +3658,8 @@ impl AlertKind {
             Self::OomKill => "oom_kill",
             Self::CpuSteal => "cpu_steal",
             Self::DomainErrors => "domain_errors",
+            Self::VulnerabilityExploited => "vulnerability_exploited",
+            Self::VulnerabilityCritical => "vulnerability_critical",
         }
     }
 
@@ -3634,7 +3669,9 @@ impl AlertKind {
 
     pub fn severity(self) -> AlertSeverity {
         match self {
-            Self::ServerOffline | Self::DomainDown => AlertSeverity::Critical,
+            Self::ServerOffline | Self::DomainDown | Self::VulnerabilityExploited => {
+                AlertSeverity::Critical
+            }
             Self::DiskFull
             | Self::CertExpiring
             | Self::DeploymentFailed
@@ -3643,7 +3680,8 @@ impl AlertKind {
             | Self::DiskFilling
             | Self::OomKill
             | Self::CpuSteal
-            | Self::DomainErrors => AlertSeverity::Warning,
+            | Self::DomainErrors
+            | Self::VulnerabilityCritical => AlertSeverity::Warning,
         }
     }
 }

@@ -14,6 +14,7 @@ const NetworkPage = lazyRouteComponent(() => import('./pages/NetworkPage'), 'Net
 const OverviewPage = lazyRouteComponent(() => import('./pages/OverviewPage'), 'OverviewPage')
 const ProfilePage = lazyRouteComponent(() => import('./pages/ProfilePage'), 'ProfilePage')
 const SecurityPage = lazyRouteComponent(() => import('./pages/SecurityPage'), 'SecurityPage')
+const VulnerabilitiesPage = lazyRouteComponent(() => import('./pages/VulnerabilitiesPage'), 'VulnerabilitiesPage')
 const ProjectPage = lazyRouteComponent(() => import('./pages/ProjectPage'), 'ProjectPage')
 const ProjectsPage = lazyRouteComponent(() => import('./pages/ProjectsPage'), 'ProjectsPage')
 const ServerPage = lazyRouteComponent(() => import('./pages/ServerPage'), 'ServerPage')
@@ -39,6 +40,12 @@ const securityRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'securite',
   component: SecurityPage,
+})
+
+const vulnerabilitiesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'vulnerabilites',
+  component: VulnerabilitiesPage,
 })
 
 const signInRoute = createRoute({
@@ -152,6 +159,7 @@ export const router = createRouter({
     overviewRoute,
     profileRoute,
     securityRoute,
+    vulnerabilitiesRoute,
     signInRoute,
     serversRoute,
     serverRoute,
