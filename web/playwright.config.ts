@@ -9,6 +9,8 @@ import { defineConfig, devices } from '@playwright/test'
 //
 //   npx playwright install chromium   # once
 //   npm run test:e2e
+const LOCALES = { de: 'de-DE', ja: 'ja-JP' }
+
 export default defineConfig({
   testDir: 'e2e',
   fullyParallel: true,
@@ -19,9 +21,14 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
-  // A long-text locale and a CJK one (AGENTS.md, Translations).
-  projects: [
-    { name: 'de', use: { ...devices['Desktop Chrome'], locale: 'de-DE' } },
-    { name: 'ja', use: { ...devices['Desktop Chrome'], locale: 'ja-JP' } },
-  ],
+  // A long-text locale and a CJK one (AGENTS.md, Translations). Each signs
+  // in once (sign-in.setup.ts), then opens every page with that session.
+  projects: Object.entries(LOCALES).flatMap(([name, locale]) => {
+    const session = `e2e/.auth/${name}.json`
+    const use = { ...devices['Desktop Chrome'], locale }
+    return [
+      { name: `${name} sign-in`, testMatch: /\.setup\.ts$/, use, metadata: { session } },
+      { name, dependencies: [`${name} sign-in`], use: { ...use, storageState: session } },
+    ]
+  }),
 })
