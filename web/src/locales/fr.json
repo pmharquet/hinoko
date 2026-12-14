@@ -779,8 +779,11 @@
     "domain_taken": "Ce domaine est déjà utilisé par un projet.",
     "too_many_domains": "Un projet peut avoir 20 domaines au maximum.",
     "invalid_port": "Saisis un port entre 1 et 65535.",
-    "invalid_target": "Choisis un port du serveur ou un conteneur, pas les deux.",
+    "invalid_target": "Choisis une seule cible\u00a0: un port du serveur, un conteneur ou une redirection.",
     "invalid_service": "Saisis un nom de service Compose\u00a0: lettres, chiffres, points, tirets ou tirets bas, en commençant par une lettre ou un chiffre.",
+    "invalid_redirect": "Saisis une URL https:// ou un nom de domaine.",
+    "redirect_query": "Le chemin ne peut pas suivre des paramètres ou un fragment. Retire-les ou ne garde pas le chemin.",
+    "redirect_loop": "La destination ramène à {{detail}}. Choisis une autre adresse.",
     "missing_header_name": "Donne un nom à chaque en-tête.",
     "invalid_header_name": "« {{detail}} » n’est pas un nom d’en-tête valide : utilise des lettres, des chiffres et des tirets, 64 caractères au plus.",
     "reserved_header": "« {{detail}} » est géré par hinoko ou par le proxy et ne peut pas être défini.",
@@ -1184,12 +1187,21 @@
     "containerPort": "Port du conteneur",
     "exposed": "Exposés\u00a0:",
     "containerHint": "Le proxy joint le conteneur sur son réseau Docker\u00a0: inutile de publier le port.",
+    "redirect": "Redirection",
+    "redirectTo": "Destination",
+    "redirectPlaceholder": "ex. example.com",
+    "redirectHint": "Une URL https:// ou un nom de domaine.",
+    "status": "Statut",
+    "permanent": "308 permanente",
+    "temporary": "307 temporaire",
+    "keepPath": "Garder le chemin et les paramètres",
+    "redirectValue": "Redirige vers {{to}}",
     "value": "{{service}} · port {{port}}",
     "none": "Aucune cible",
     "edit": "Changer la cible",
     "editNamed": "Changer la cible de {{name}}",
     "title": "Cible du domaine",
-    "body": "Là où mène <b>{{name}}</b>\u00a0: un port du serveur, ou un port d’un des conteneurs du projet. Plusieurs domaines peuvent partager une cible.",
+    "body": "Là où mène <b>{{name}}</b>\u00a0: un port du serveur, un port de conteneur ou une autre adresse. Plusieurs domaines peuvent partager une cible.",
     "save": "Enregistrer",
     "clear": "Retirer la cible"
   },
@@ -1585,7 +1597,8 @@
       "port_shared": "Un domaine d’un autre projet mène aussi au port {{port}}.",
       "port_other_project": "Le port {{port}} est publié par un conteneur d’un autre projet.",
       "agent_outdated": "Il mène à un conteneur, et l’agent de ce serveur est trop ancien pour y router\u00a0: mets l’agent à jour.",
-      "limits_unsupported": "Il a des limites d’accès que l’agent de ce serveur ne sait pas appliquer. Il reste fermé à tous tant que tu n’as pas mis l’agent à jour."
+      "limits_unsupported": "Il a des limites d’accès que l’agent de ce serveur ne sait pas appliquer. Il reste fermé à tous tant que tu n’as pas mis l’agent à jour.",
+      "redirect_unsupported": "L’agent de ce serveur ne sait pas faire sa redirection. Il reste fermé à tous tant que tu n’as pas mis l’agent à jour."
     },
     "error": {
       "ports_taken_one": "Pas démarré\u00a0: un port dont il a besoin est déjà utilisé.",
@@ -1624,6 +1637,7 @@
   "domainProxy": {
     "published": "Routé vers le port {{port}} par le <a>proxy inverse</a> du serveur.",
     "publishedContainer": "Routé vers le port {{port}} de <b>{{service}}</b> par le <a>proxy inverse</a> du serveur.",
+    "publishedRedirect": "Redirigé vers <b>{{to}}</b> par le <a>proxy inverse</a> du serveur.",
     "notPublished": "Non routé par le <a>proxy inverse</a> du serveur. {{reason}}"
   }
 }

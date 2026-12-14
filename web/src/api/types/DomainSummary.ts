@@ -4,6 +4,7 @@ import type { DomainContainer } from "./DomainContainer";
 import type { DomainLimits } from "./DomainLimits";
 import type { DomainOverlap } from "./DomainOverlap";
 import type { DomainProblem } from "./DomainProblem";
+import type { DomainRedirect } from "./DomainRedirect";
 import type { DomainStatus } from "./DomainStatus";
 import type { ProxyPublication } from "./ProxyPublication";
 import type { ResponseHeader } from "./ResponseHeader";
@@ -27,7 +28,11 @@ port: number | null,
 /**
  * Or the container of the project it leads to.
  */
-container: DomainContainer | null, created_at: string, status: DomainStatus, 
+container: DomainContainer | null, 
+/**
+ * Or where it redirects.
+ */
+redirect: DomainRedirect | null, created_at: string, status: DomainStatus, 
 /**
  * What is wrong, when `status` is not ok.
  */

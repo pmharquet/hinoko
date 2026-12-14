@@ -434,6 +434,7 @@ mod tests {
             gate_tokens: false,
             limits: false,
             security: false,
+            redirects: false,
         };
         let id = db::upsert_server(&db, "web", &hello).await.unwrap();
         assert!(list_pending(&db).await.unwrap().is_empty());

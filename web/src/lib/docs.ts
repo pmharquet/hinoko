@@ -14,6 +14,8 @@ export const DOCS = {
   behindCdn: { page: 'production', heading: 'Behind a CDN' },
   /** Who may reach a domain and how large a request may be: behind a CDN, and the hub's checks. */
   domainLimits: { page: 'production', heading: 'Access limits' },
+  /** What a domain that redirects answers: its destination, the path kept, the sign-in and the checks. */
+  domainRedirects: { page: 'production', heading: 'Domains that redirect' },
   /** How scripts get through a project's sign-in protection with an access token. */
   gateTokens: { page: 'production', heading: 'Access tokens' },
   /** What each kind of notification channel needs, and what a webhook receives. */

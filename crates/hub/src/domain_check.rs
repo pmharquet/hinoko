@@ -1325,8 +1325,8 @@ mod tests {
             evaluate(Some(&broken), None, PROJECT, at(0)),
             (DomainStatus::Down, vec![DomainProblem::ServerError])
         );
-        // A 404 or a redirect is an answer.
-        for status in [301, 403, 404] {
+        // A 404 or a redirect is an answer: a domain that redirects is up.
+        for status in [301, 307, 308, 403, 404] {
             let answered = check_with(Some(80), |c| {
                 c.https.as_mut().unwrap().status = Some(status)
             });

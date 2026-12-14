@@ -45,7 +45,7 @@ export function HeadersIgnored({ domain }: { domain: DomainSummary }) {
   const { data: projects = [] } = useProjects()
   const serverId = projects.find((p) => p.id === domain.project_id)?.server_id
   const { data: proxy } = useProxy(serverId ?? '')
-  if (!serverId || domain.headers.length === 0 || domain.proxy !== 'published' || !proxy?.headers_unsupported) return null
+  if (!serverId || domain.headers.length === 0 || domain.redirect || domain.proxy !== 'published' || !proxy?.headers_unsupported) return null
   return (
     <p className="flex items-start gap-2 text-[11.5px] text-attention">
       <TriangleAlert className="mt-[2px] size-[12px] shrink-0" aria-hidden="true" />

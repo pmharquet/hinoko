@@ -779,8 +779,11 @@
     "domain_taken": "Diese Domain wird bereits von einem Projekt verwendet.",
     "too_many_domains": "Ein Projekt kann höchstens 20 Domains haben.",
     "invalid_port": "Gib einen Port von 1 bis 65535 ein.",
-    "invalid_target": "Wähle einen Server-Port oder einen Container, nicht beides.",
+    "invalid_target": "Wähle ein einziges Ziel: einen Server-Port, einen Container oder eine Weiterleitung.",
     "invalid_service": "Gib einen Compose-Dienstnamen ein: Buchstaben, Ziffern, Punkte, Binde- oder Unterstriche, beginnend mit einem Buchstaben oder einer Ziffer.",
+    "invalid_redirect": "Gib einen Domainnamen oder eine https://-URL ein.",
+    "redirect_query": "Der Pfad kann nicht auf einen Query-String oder ein Fragment folgen. Entferne sie oder behalte den Pfad nicht bei.",
+    "redirect_loop": "Das Ziel führt zurück zu {{detail}}. Wähle eine andere Adresse.",
     "missing_header_name": "Gib jedem Header einen Namen.",
     "invalid_header_name": "„{{detail}}“ ist kein gültiger Header-Name: Verwende Buchstaben, Ziffern und Bindestriche, höchstens 64 Zeichen.",
     "reserved_header": "„{{detail}}“ wird von hinoko oder vom Proxy verwaltet und kann nicht gesetzt werden.",
@@ -1184,12 +1187,21 @@
     "containerPort": "Container-Port",
     "exposed": "Exponiert:",
     "containerHint": "Der Proxy erreicht den Container über sein Docker-Netzwerk: Der Port muss nicht veröffentlicht werden.",
+    "redirect": "Weiterleitung",
+    "redirectTo": "Zieladresse",
+    "redirectPlaceholder": "z. B. example.com",
+    "redirectHint": "Ein Domainname oder eine https://-URL.",
+    "status": "Status",
+    "permanent": "308 dauerhaft",
+    "temporary": "307 vorübergehend",
+    "keepPath": "Pfad und Query-String beibehalten",
+    "redirectValue": "Weiterleitung zu {{to}}",
     "value": "{{service}} · Port {{port}}",
     "none": "Kein Ziel",
     "edit": "Ziel ändern",
     "editNamed": "Ziel von {{name}} ändern",
     "title": "Ziel der Domain",
-    "body": "Wohin <b>{{name}}</b> führt: zu einem Port des Servers oder zu einem Port eines Containers des Projekts. Mehrere Domains können sich ein Ziel teilen.",
+    "body": "Wohin <b>{{name}}</b> führt: zu einem Server-Port, einem Container-Port oder einer anderen Adresse. Mehrere Domains können sich ein Ziel teilen.",
     "save": "Speichern",
     "clear": "Ziel entfernen"
   },
@@ -1585,7 +1597,8 @@
       "port_shared": "Eine Domain eines anderen Projekts führt ebenfalls zu Port {{port}}.",
       "port_other_project": "Port {{port}} wird von einem Container eines anderen Projekts veröffentlicht.",
       "agent_outdated": "Sie führt zu einem Container, und der Agent dieses Servers ist zu alt, um dorthin weiterzuleiten: Aktualisiere den Agent.",
-      "limits_unsupported": "Sie hat Zugriffsbeschränkungen, die der Agent dieses Servers nicht anwenden kann. Sie bleibt für alle geschlossen, bis du den Agent aktualisierst."
+      "limits_unsupported": "Sie hat Zugriffsbeschränkungen, die der Agent dieses Servers nicht anwenden kann. Sie bleibt für alle geschlossen, bis du den Agent aktualisierst.",
+      "redirect_unsupported": "Der Agent dieses Servers kann ihre Weiterleitung nicht ausführen. Sie bleibt für alle geschlossen, bis du den Agent aktualisierst."
     },
     "error": {
       "ports_taken_one": "Nicht gestartet: Ein benötigter Port ist bereits belegt.",
@@ -1624,6 +1637,7 @@
   "domainProxy": {
     "published": "Vom <a>Reverse-Proxy</a> des Servers an Port {{port}} weitergeleitet.",
     "publishedContainer": "Vom <a>Reverse-Proxy</a> des Servers an Port {{port}} von <b>{{service}}</b> weitergeleitet.",
+    "publishedRedirect": "Vom <a>Reverse-Proxy</a> des Servers zu <b>{{to}}</b> weitergeleitet.",
     "notPublished": "Nicht vom <a>Reverse-Proxy</a> des Servers weitergeleitet. {{reason}}"
   }
 }

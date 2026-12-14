@@ -244,6 +244,7 @@ async fn wait_hello(
                 limits: hello.limits,
                 security: hello.security,
                 container_tools: hello.container_tools,
+                redirects: hello.redirects,
             };
             Ok((server_id, install_dir, compose_project, can))
         }

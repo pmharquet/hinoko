@@ -1,4 +1,4 @@
-import { Box, Plug, RefreshCw, Star, Trash2 } from 'lucide-react'
+import { Box, CornerUpRight, Plug, RefreshCw, Star, Trash2 } from 'lucide-react'
 import { type FormEvent, type KeyboardEvent, useId, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { useProjectContainers } from '../api/containers'
@@ -9,7 +9,7 @@ import { Dialog } from '../components/Dialog'
 import { Panel } from '../components/Panel'
 import { StatusPill } from '../components/StatusPill'
 import { useApiError } from '../lib/apiError'
-import { domainTone, draftOf, parseTarget, type ProjectService, projectServices, publishedPorts, type PublishedPort, sameTarget } from '../lib/domains'
+import { domainTone, draftOf, parseTarget, type ProjectService, projectServices, publishedPorts, type PublishedPort, redirectTarget, sameTarget } from '../lib/domains'
 import { useFormat } from '../lib/format'
 import { BUTTON, CHIP, DANGER, FIELD, ICON_BUTTON, SECONDARY } from '../lib/styles'
 import { useNow } from '../lib/useNow'
@@ -183,8 +183,8 @@ function DomainRow({ domain, ports, services }: { domain: DomainSummary; ports: 
   const [removing, setRemoving] = useState(false)
   const [editingTarget, setEditingTarget] = useState(false)
   const checkedAt = domain.check?.checked_at
-  const { container } = domain
-  const TargetIcon = container ? Box : Plug
+  const { container, redirect } = domain
+  const TargetIcon = redirect ? CornerUpRight : container ? Box : Plug
 
   return (
     <li className="flex flex-col gap-2 border-t border-line px-5 py-[13px] first:border-t-0">
@@ -197,21 +197,24 @@ function DomainRow({ domain, ports, services }: { domain: DomainSummary; ports: 
         </StatusPill>
         <button
           type="button"
-          className={`${CHIP} flex max-w-[260px] items-center gap-[6px] ${domain.port === null && !container ? 'text-muted' : 'font-mono'}`}
+          className={`${CHIP} flex max-w-[260px] items-center gap-[6px] ${domain.port === null && !container && !redirect ? 'text-muted' : 'font-mono'}`}
           title={t('domainTarget.edit')}
           aria-label={t('domainTarget.editNamed', { name: domain.hostname })}
           onClick={() => setEditingTarget(true)}
         >
           <TargetIcon className="size-[12px] shrink-0" aria-hidden="true" />
           <span className="truncate">
-            {container
+            {redirect
+              ? t('domainTarget.redirectValue', { to: redirectTarget(redirect.to) })
+              : container
               ? t('domainTarget.value', { service: container.service, port: container.port })
               : domain.port === null
                 ? t('domainTarget.none')
                 : t('domainPort.value', { port: domain.port })}
           </span>
         </button>
-        <HeadersChip domain={domain} />
+        {/* Set on an app's answers: a redirect has none. */}
+        {!redirect && <HeadersChip domain={domain} />}
         <LimitsChip domain={domain} />
         <span className="flex-1" />
         {checkedAt && (
@@ -275,7 +278,7 @@ function TargetDialog({ domain, ports, services, onClose }: { domain: DomainSumm
   const [draft, setDraft] = useState(() => draftOf(domain))
   const save = useSetDomainTarget(domain.id)
   const target = parseTarget(draft)
-  const current = { port: domain.port, container: domain.container ?? null }
+  const current = { port: domain.port, container: domain.container ?? null, redirect: domain.redirect ?? null }
   const submit = (value: typeof current) => save.mutate(value, { onSuccess: onClose })
 
   return (
@@ -285,8 +288,8 @@ function TargetDialog({ domain, ports, services, onClose }: { domain: DomainSumm
       className="max-w-[520px]"
       footer={
         <>
-          {(domain.port !== null || domain.container) && (
-            <button type="button" className={`${SECONDARY} mr-auto`} disabled={save.isPending} onClick={() => submit({ port: null, container: null })}>
+          {(domain.port !== null || domain.container || domain.redirect) && (
+            <button type="button" className={`${SECONDARY} mr-auto`} disabled={save.isPending} onClick={() => submit({ port: null, container: null, redirect: null })}>
               {t('domainTarget.clear')}
             </button>
           )}

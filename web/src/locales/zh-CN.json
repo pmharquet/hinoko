@@ -762,8 +762,11 @@
     "domain_taken": "该域名已被某个项目使用。",
     "too_many_domains": "每个项目最多可以有 20 个域名。",
     "invalid_port": "请输入 1 到 65535 之间的端口。",
-    "invalid_target": "请选择服务器端口或容器，不能同时选择两者。",
+    "invalid_target": "请只选择一个目标：服务器端口、容器或重定向。",
     "invalid_service": "请输入 Compose 服务名称：可使用字母、数字、点、连字符或下划线，并以字母或数字开头。",
+    "invalid_redirect": "请输入域名或 https:// 开头的 URL。",
+    "redirect_query": "路径无法接在查询参数或片段之后。请删除它们，或不保留路径。",
+    "redirect_loop": "目标地址会回到 {{detail}}。请选择其他地址。",
     "missing_header_name": "请为每个响应头填写名称。",
     "invalid_header_name": "“{{detail}}”不是有效的响应头名称：只能使用字母、数字和连字符，最长 64 个字符。",
     "reserved_header": "“{{detail}}”由 hinoko 或代理管理，无法设置。",
@@ -1158,12 +1161,21 @@
     "containerPort": "容器端口",
     "exposed": "暴露的端口：",
     "containerHint": "代理通过容器所在的 Docker 网络访问它：无需发布端口。",
+    "redirect": "重定向",
+    "redirectTo": "重定向地址",
+    "redirectPlaceholder": "例如 example.com",
+    "redirectHint": "域名或 https:// 开头的 URL。",
+    "status": "状态码",
+    "permanent": "308 永久",
+    "temporary": "307 临时",
+    "keepPath": "保留路径和查询参数",
+    "redirectValue": "重定向到 {{to}}",
     "value": "{{service}} · 端口 {{port}}",
     "none": "无目标",
     "edit": "更改目标",
     "editNamed": "更改 {{name}} 的目标",
     "title": "域名目标",
-    "body": "<b>{{name}}</b> 的指向：服务器的端口，或项目中某个容器的端口。多个域名可以共用一个目标。",
+    "body": "<b>{{name}}</b> 的指向：服务器端口、容器端口或另一个地址。多个域名可以共用一个目标。",
     "save": "保存",
     "clear": "移除目标"
   },
@@ -1543,7 +1555,8 @@
       "port_shared": "另一个项目的域名也指向端口 {{port}}。",
       "port_other_project": "端口 {{port}} 由另一个项目的容器发布。",
       "agent_outdated": "它指向一个容器，但此服务器的 Agent 版本太旧，无法路由到容器：请更新 Agent。",
-      "limits_unsupported": "它设置了访问限制，但此服务器的 Agent 无法应用。在你更新 Agent 之前，它对所有人关闭。"
+      "limits_unsupported": "它设置了访问限制，但此服务器的 Agent 无法应用。在你更新 Agent 之前，它对所有人关闭。",
+      "redirect_unsupported": "此服务器的 Agent 无法执行它的重定向。在你更新 Agent 之前，它对所有人关闭。"
     },
     "error": {
       "ports_taken_other": "未启动：所需端口已被占用。",
@@ -1580,6 +1593,7 @@
   "domainProxy": {
     "published": "由服务器的<a>反向代理</a>路由到端口 {{port}}。",
     "publishedContainer": "由服务器的<a>反向代理</a>路由到 <b>{{service}}</b> 的端口 {{port}}。",
+    "publishedRedirect": "由服务器的<a>反向代理</a>重定向到 <b>{{to}}</b>。",
     "notPublished": "未由服务器的<a>反向代理</a>路由。{{reason}}"
   }
 }

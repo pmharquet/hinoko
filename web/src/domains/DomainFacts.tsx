@@ -7,7 +7,7 @@ import { useVpnStatus } from '../api/vpn'
 import type { CertificateInfo, DomainOverlap, DomainProblem, DomainSummary, HttpsCheck, OriginCheck } from '../api/types'
 import { DocsLink } from '../components/DocsLink'
 import type { DocsSection } from '../lib/docs'
-import { isWildcard, outdatedPublication } from '../lib/domains'
+import { isWildcard, outdatedPublication, redirectTarget } from '../lib/domains'
 import { useFormat } from '../lib/format'
 import { ContainerProxy } from './ContainerProxy'
 
@@ -231,7 +231,15 @@ export function DomainProxy({ domain }: { domain: DomainSummary }) {
       <Network className="mt-[2px] size-[12px] shrink-0" aria-hidden="true" />
       <span>
         {publication === 'published' ? (
-          <Trans i18nKey="domainProxy.published" values={{ port: domain.port ?? '' }} components={{ a: link }} />
+          domain.redirect ? (
+            <Trans
+              i18nKey="domainProxy.publishedRedirect"
+              values={{ to: redirectTarget(domain.redirect.to) }}
+              components={{ a: link, b: <b className="font-mono font-medium" /> }}
+            />
+          ) : (
+            <Trans i18nKey="domainProxy.published" values={{ port: domain.port ?? '' }} components={{ a: link }} />
+          )
         ) : (
           <Trans
             i18nKey="domainProxy.notPublished"
@@ -268,7 +276,9 @@ function Overlap({ domain, overlap }: { domain: DomainSummary; overlap: DomainOv
   if (overlap.kind === 'port_shared') {
     return <Trans i18nKey="domainOverlap.portShared" values={{ name: overlap.hostname, project, port: overlap.port ?? '' }} components={components} />
   }
-  const port = overlap.container
+  const port = overlap.redirect
+    ? t('domainTarget.redirectValue', { to: redirectTarget(overlap.redirect.to) })
+    : overlap.container
     ? t('domainTarget.value', { service: overlap.container.service, port: overlap.container.port })
     : overlap.port === null
       ? t('domainOverlap.noPort')

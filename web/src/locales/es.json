@@ -779,8 +779,11 @@
     "domain_taken": "Este dominio ya lo usa un proyecto.",
     "too_many_domains": "Un proyecto puede tener 20 dominios como máximo.",
     "invalid_port": "Introduce un puerto del 1 al 65535.",
-    "invalid_target": "Elige un puerto del servidor o un contenedor, no ambos.",
+    "invalid_target": "Elige un solo destino: un puerto del servidor, un contenedor o una redirección.",
     "invalid_service": "Escribe un nombre de servicio de Compose: letras, dígitos, puntos, guiones o guiones bajos, empezando por una letra o un dígito.",
+    "invalid_redirect": "Escribe una URL https:// o un nombre de dominio.",
+    "redirect_query": "La ruta no puede ir tras parámetros o un fragmento. Quítalos o no conserves la ruta.",
+    "redirect_loop": "El destino vuelve a {{detail}}. Elige otra dirección.",
     "missing_header_name": "Ponle un nombre a cada cabecera.",
     "invalid_header_name": "«{{detail}}» no es un nombre de cabecera válido: usa letras, dígitos y guiones, hasta 64 caracteres.",
     "reserved_header": "«{{detail}}» lo gestiona hinoko o el proxy y no se puede definir.",
@@ -1184,12 +1187,21 @@
     "containerPort": "Puerto del contenedor",
     "exposed": "Expuestos:",
     "containerHint": "El proxy llega al contenedor por su red de Docker: no hace falta publicar el puerto.",
+    "redirect": "Redirección",
+    "redirectTo": "Dirección de destino",
+    "redirectPlaceholder": "p. ej., example.com",
+    "redirectHint": "Una URL https:// o un nombre de dominio.",
+    "status": "Estado",
+    "permanent": "308 permanente",
+    "temporary": "307 temporal",
+    "keepPath": "Conservar la ruta y los parámetros",
+    "redirectValue": "Redirige a {{to}}",
     "value": "{{service}} · puerto {{port}}",
     "none": "Sin destino",
     "edit": "Cambiar el destino",
     "editNamed": "Cambiar el destino de {{name}}",
     "title": "Destino del dominio",
-    "body": "Adónde lleva <b>{{name}}</b>: a un puerto del servidor o a un puerto de uno de los contenedores del proyecto. Varios dominios pueden compartir un destino.",
+    "body": "Adónde lleva <b>{{name}}</b>: a un puerto del servidor, a un puerto de contenedor o a otra dirección. Varios dominios pueden compartir un destino.",
     "save": "Guardar",
     "clear": "Quitar el destino"
   },
@@ -1585,7 +1597,8 @@
       "port_shared": "Un dominio de otro proyecto también lleva al puerto {{port}}.",
       "port_other_project": "El puerto {{port}} lo publica un contenedor de otro proyecto.",
       "agent_outdated": "Lleva a un contenedor, y el agente de este servidor es demasiado antiguo para enrutar hasta él: actualiza el agente.",
-      "limits_unsupported": "Tiene límites de acceso que el agente de este servidor no puede aplicar. Queda cerrado para todos hasta que actualices el agente."
+      "limits_unsupported": "Tiene límites de acceso que el agente de este servidor no puede aplicar. Queda cerrado para todos hasta que actualices el agente.",
+      "redirect_unsupported": "El agente de este servidor no puede hacer su redirección. Queda cerrado para todos hasta que actualices el agente."
     },
     "error": {
       "ports_taken_one": "No se inició: un puerto que necesita ya está en uso.",
@@ -1624,6 +1637,7 @@
   "domainProxy": {
     "published": "El <a>proxy inverso</a> del servidor lo enruta al puerto {{port}}.",
     "publishedContainer": "El <a>proxy inverso</a> del servidor lo enruta al puerto {{port}} de <b>{{service}}</b>.",
+    "publishedRedirect": "El <a>proxy inverso</a> del servidor lo redirige a <b>{{to}}</b>.",
     "notPublished": "El <a>proxy inverso</a> del servidor no lo enruta. {{reason}}"
   }
 }
