@@ -642,6 +642,13 @@ mod tests {
         let patch = json!({ "email": "bob@example.com" });
         let (status, _) = call(&hub, "PATCH", "/api/me", &token, Some(patch)).await;
         assert_eq!(status, StatusCode::OK);
+        let enroll = json!({ "password": PASSWORD });
+        let (status, setup) = call(&hub, "POST", "/api/me/2fa/setup", &token, Some(enroll)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(setup["secret"].is_string());
+        let change = json!({ "current_password": PASSWORD, "new_password": "another long one" });
+        let (status, _) = call(&hub, "POST", "/api/me/password", &token, Some(change)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
 
         for (method, uri, body) in [
             ("GET", "/api/servers".to_owned(), None),

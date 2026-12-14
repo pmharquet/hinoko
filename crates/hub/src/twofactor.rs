@@ -1513,6 +1513,67 @@ mod tests {
         assert_eq!(next.body, json!({ "step": "code" }));
     }
 
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn the_requirement_applies_to_members_too(pool: PgPool) {
+        let hub = hub(&pool);
+        let bob = create_user(&pool, "bob").await;
+        sqlx::query("UPDATE users SET role = 'member' WHERE id = $1")
+            .bind(bob)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE settings SET require_two_factor = true")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let first = login(&hub, CLIENT, "bob").await;
+        assert_eq!(first.status, StatusCode::ACCEPTED);
+        assert_eq!(first.body, json!({ "step": "setup" }));
+        let pending = first.cookie(PENDING_COOKIE).unwrap();
+        let setup = call(
+            &hub,
+            CLIENT,
+            "/api/auth/2fa/setup",
+            Some(&pending),
+            json!({}),
+        )
+        .await;
+        assert_eq!(setup.status, StatusCode::OK);
+        let secret: Vec<u8> = sqlx::query_scalar("SELECT secret FROM user_totp WHERE user_id = $1")
+            .bind(bob)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let secret = secrets::open(Column::TotpSecret, &secret).unwrap();
+        let step = step_lasting(5).await;
+        let enabled = call(
+            &hub,
+            CLIENT,
+            "/api/auth/2fa/enable",
+            Some(&pending),
+            json!({ "code": totp::code_at(&secret, step) }),
+        )
+        .await;
+        assert_eq!(enabled.status, StatusCode::OK);
+        let done = call(
+            &hub,
+            CLIENT,
+            "/api/auth/2fa/complete",
+            Some(&pending),
+            json!({}),
+        )
+        .await;
+        assert_eq!(done.status, StatusCode::OK);
+        assert_eq!(done.body["role"], "member");
+        assert!(done.cookie(auth::COOKIE_NAME).is_some());
+
+        // From now on it is the ordinary second step.
+        let next = login(&hub, CLIENT, "bob").await;
+        assert_eq!(next.body, json!({ "step": "code" }));
+    }
+
     /// A signed-in request.
     async fn as_user(
         hub: &Router,
