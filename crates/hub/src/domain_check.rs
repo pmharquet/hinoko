@@ -10,7 +10,7 @@ use std::{
 
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
-    CertificateInfo, ContainerInfo, ContainerState, DomainCheck, DomainProblem,
+    Cdn, CertificateInfo, ContainerInfo, ContainerState, DomainCheck, DomainProblem,
     DomainRefusalReason, DomainStatus, HttpsCheck, ListeningPort, OriginCheck, PortCheck,
     TransportProtocol,
 };
@@ -235,7 +235,7 @@ pub async fn check(
         };
         tokio::join!(public, origin)
     };
-    let (https, origin) = refusals(https, certificate.as_ref(), origin, limited);
+    let (https, origin) = refusals(https, certificate.as_ref(), cdn, origin, limited);
     DomainCheck {
         checked_at,
         probe,
@@ -266,21 +266,34 @@ fn not_allowed(
 }
 
 /// `not_allowed` for the check of a name and, behind a CDN, of its origin.
-/// The CDN answers the origin's refusal with an error of its own.
+/// The CDN answers the origin's refusal with an error of its own: on a
+/// limited domain, that error is the refusal unless the origin, asked
+/// directly, answered or failed its TLS. An origin the hub cannot ask (no
+/// public address) or connect to (a firewall letting only the CDN in) says
+/// nothing against it.
 fn refusals(
     https: Option<HttpsCheck>,
     certificate: Option<&CertificateInfo>,
+    cdn: Option<Cdn>,
     mut origin: Option<OriginCheck>,
     limited: bool,
 ) -> (Option<HttpsCheck>, Option<OriginCheck>) {
     if let Some(origin) = origin.as_mut() {
         origin.https = not_allowed(origin.https.clone(), origin.certificate.as_ref(), limited);
     }
-    let refused_origin = origin
-        .as_ref()
-        .is_some_and(|o| o.https.error == Some(DomainProblem::HubNotAllowed));
+    let origin_silent = origin.as_ref().is_none_or(|o| {
+        matches!(
+            o.https.error,
+            Some(
+                DomainProblem::HubNotAllowed
+                    | DomainProblem::ConnectFailed
+                    | DomainProblem::ConnectTimeout
+            )
+        )
+    });
+    let edge_refused = limited && cdn.is_some() && origin_silent;
     let https = https.map(|https| {
-        if refused_origin && https.status == Some(CDN_EMPTY_ANSWER) {
+        if edge_refused && https.status == Some(CDN_EMPTY_ANSWER) {
             hub_not_allowed()
         } else {
             not_allowed(https, certificate, limited)
@@ -393,11 +406,12 @@ pub fn evaluate(
             // No connection while visitors are served through the CDN: most
             // likely a firewall letting only the CDN in, which is no outage.
             // A TLS handshake timeout also reads as `ConnectTimeout` (see
-            // `talk`): accepted, it is attention too.
-            let served = check
-                .https
-                .as_ref()
-                .is_some_and(|h| h.error.is_none() && h.status.is_none_or(|s| s < 500));
+            // `talk`): accepted, it is attention too. A CDN closed to the
+            // hub serves the allowed visitors.
+            let served = check.https.as_ref().is_some_and(|h| {
+                h.error.is_none_or(|e| e == DomainProblem::HubNotAllowed)
+                    && h.status.is_none_or(|s| s < 500)
+            });
             if served
                 && matches!(
                     error,
@@ -1419,16 +1433,16 @@ mod tests {
         let closed = https(None, Some(DomainProblem::RequestFailed));
         let cert = certificate();
         assert_eq!(
-            refusals(Some(closed.clone()), Some(&cert), None, true),
+            refusals(Some(closed.clone()), Some(&cert), None, None, true),
             (Some(hub_not_allowed()), None)
         );
         assert_eq!(
-            refusals(Some(closed.clone()), Some(&cert), None, false).0,
+            refusals(Some(closed.clone()), Some(&cert), None, None, false).0,
             Some(closed.clone()),
             "no allowed addresses: a failure"
         );
         assert_eq!(
-            refusals(Some(closed.clone()), None, None, true).0,
+            refusals(Some(closed.clone()), None, None, None, true).0,
             Some(closed),
             "no handshake: not its proxy"
         );
@@ -1437,45 +1451,131 @@ mod tests {
             https(None, Some(DomainProblem::RequestTimeout)),
             https(Some(502), None),
             https(Some(200), None),
+            https(Some(CDN_EMPTY_ANSWER), None),
         ] {
             assert_eq!(
-                refusals(Some(other.clone()), Some(&cert), None, true).0,
-                Some(other)
+                refusals(Some(other.clone()), Some(&cert), None, None, true).0,
+                Some(other),
+                "not behind a CDN"
             );
+        }
+    }
+
+    fn origin_failing(error: DomainProblem) -> OriginCheck {
+        OriginCheck {
+            addresses: vec!["198.51.100.7".into()],
+            https: https(None, Some(error)),
+            certificate: (error == DomainProblem::RequestFailed).then(certificate),
         }
     }
 
     #[test]
     fn behind_a_cdn_its_error_for_the_origins_refusal_is_one_too() {
-        let origin = |error| OriginCheck {
-            addresses: vec!["198.51.100.7".into()],
-            https: https(None, Some(error)),
-            certificate: Some(certificate()),
-        };
         let cert = certificate();
-        let (edge, origin_seen) = refusals(
-            Some(https(Some(CDN_EMPTY_ANSWER), None)),
+        let edge = || Some(https(Some(CDN_EMPTY_ANSWER), None));
+        let cloudflare = Some(Cdn::Cloudflare);
+        let (seen, origin_seen) = refusals(
+            edge(),
             Some(&cert),
-            Some(origin(DomainProblem::RequestFailed)),
+            cloudflare,
+            Some(origin_failing(DomainProblem::RequestFailed)),
             true,
         );
-        assert_eq!(edge, Some(hub_not_allowed()));
+        assert_eq!(seen, Some(hub_not_allowed()));
         assert_eq!(origin_seen.unwrap().https, hub_not_allowed());
-        // An origin that fails otherwise: the CDN's error stays one.
-        let (edge, _) = refusals(
-            Some(https(Some(CDN_EMPTY_ANSWER), None)),
-            Some(&cert),
-            Some(origin(DomainProblem::TlsFailed)),
-            true,
-        );
-        assert_eq!(edge, Some(https(Some(CDN_EMPTY_ANSWER), None)));
-        let (edge, _) = refusals(
+        // An origin that answers, or fails its TLS: the CDN's error stays one.
+        for error in [DomainProblem::TlsFailed, DomainProblem::RequestTimeout] {
+            let (seen, _) = refusals(
+                edge(),
+                Some(&cert),
+                cloudflare,
+                Some(origin_failing(error)),
+                true,
+            );
+            assert_eq!(seen, edge(), "{error:?}");
+        }
+        let answered = OriginCheck {
+            https: https(Some(200), None),
+            ..origin_failing(DomainProblem::RequestFailed)
+        };
+        let (seen, _) = refusals(edge(), Some(&cert), cloudflare, Some(answered), true);
+        assert_eq!(seen, edge());
+        let (seen, _) = refusals(
             Some(https(Some(502), None)),
             Some(&cert),
-            Some(origin(DomainProblem::RequestFailed)),
+            cloudflare,
+            Some(origin_failing(DomainProblem::RequestFailed)),
             true,
         );
-        assert_eq!(edge, Some(https(Some(502), None)));
+        assert_eq!(seen, Some(https(Some(502), None)));
+        // No allowed addresses: the CDN's error is one.
+        let (seen, _) = refusals(edge(), Some(&cert), cloudflare, None, false);
+        assert_eq!(seen, edge());
+    }
+
+    #[test]
+    fn behind_a_cdn_an_origin_the_hub_cannot_ask_says_nothing_against_a_refusal() {
+        let cert = certificate();
+        let edge = || Some(https(Some(CDN_EMPTY_ANSWER), None));
+        let cloudflare = Some(Cdn::Cloudflare);
+        // No public address of the server: its origin is not checked.
+        assert_eq!(
+            refusals(edge(), Some(&cert), cloudflare, None, true),
+            (Some(hub_not_allowed()), None)
+        );
+        // A firewall letting only the CDN in.
+        for error in [DomainProblem::ConnectFailed, DomainProblem::ConnectTimeout] {
+            let (seen, origin_seen) = refusals(
+                edge(),
+                Some(&cert),
+                cloudflare,
+                Some(origin_failing(error)),
+                true,
+            );
+            assert_eq!(seen, Some(hub_not_allowed()), "{error:?}");
+            assert_eq!(origin_seen.unwrap().https.error, Some(error));
+        }
+    }
+
+    #[test]
+    fn a_limited_domain_behind_a_cdn_the_hub_cannot_check_directly_is_up() {
+        // The server has no public address: no origin check.
+        let mut unchecked = behind_cloudflare(None, None);
+        unchecked.origin = None;
+        unchecked.https = Some(https(Some(CDN_EMPTY_ANSWER), None));
+        assert_eq!(
+            evaluate(Some(&unchecked), None, PROJECT, at(0)).0,
+            DomainStatus::Down,
+            "not limited: the CDN's error is one"
+        );
+        let (edge, origin) = refusals(
+            unchecked.https.clone(),
+            unchecked.certificate.as_ref(),
+            unchecked.cdn,
+            None,
+            true,
+        );
+        unchecked.https = edge;
+        unchecked.origin = origin;
+        assert_eq!(
+            evaluate(Some(&unchecked), None, PROJECT, at(0)),
+            (DomainStatus::Ok, vec![])
+        );
+        // Its firewall lets only the CDN in: as without limits.
+        let mut blocked = behind_cloudflare(None, None);
+        let (edge, origin) = refusals(
+            Some(https(Some(CDN_EMPTY_ANSWER), None)),
+            blocked.certificate.as_ref(),
+            blocked.cdn,
+            blocked.origin.take(),
+            true,
+        );
+        blocked.https = edge;
+        blocked.origin = origin;
+        assert_eq!(
+            evaluate(Some(&blocked), None, PROJECT, at(0)),
+            (DomainStatus::Attention, vec![DomainProblem::OriginBlocked])
+        );
     }
 
     /// A TLS server for `a.example.com` on loopback, with a certificate of
@@ -1516,7 +1616,7 @@ mod tests {
         let certificate = certificate.expect("the handshake went through");
         let closed = https(None, Some(DomainProblem::RequestFailed));
         assert_eq!(
-            refusals(Some(closed), Some(&certificate), None, true).0,
+            refusals(Some(closed), Some(&certificate), None, None, true).0,
             Some(hub_not_allowed())
         );
 
