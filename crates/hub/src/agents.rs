@@ -35,7 +35,7 @@ use crate::{
     state::{AgentLink, AppState},
     terminal::FromAgent,
     tokens::{self, Grant},
-    usage,
+    usage, vulnerabilities,
 };
 
 /// How long a connection may stay silent before the agent is taken offline.
@@ -183,6 +183,12 @@ async fn handle(
                     tracing::warn!(%err, "cannot store the projects' disk use");
                 }
             }
+            Ok(AgentMessage::Scanner(status)) => {
+                vulnerabilities::scanner_reported(&state, server_id, status);
+            }
+            Ok(AgentMessage::Vulnerabilities(scan)) => {
+                vulnerabilities::scanned(&state, server_id, scan).await;
+            }
             Ok(AgentMessage::OomKills { kills }) => {
                 tracing::info!(%server_id, count = kills.len(), "out-of-memory kills");
                 if let Err(err) = resources::oom_killed(&state.db, server_id, &kills).await {
@@ -268,6 +274,7 @@ async fn handle(
     state.publish(LiveEvent::ServerOffline { server_id });
     proxy::disconnected(&state, server_id).await;
     bans::disconnected(&state, server_id);
+    vulnerabilities::disconnected(&state, server_id);
     activity::server_disconnected(&state, server_id);
     tracing::info!(%server_id, "agent disconnected");
 }
@@ -316,6 +323,7 @@ async fn wait_hello(
                 container_tools: hello.container_tools,
                 redirects: hello.redirects,
                 backup_files: hello.backup_files,
+                vulnerabilities: hello.vulnerabilities,
                 traffic: hello.traffic,
                 network_on_demand: hello.network_on_demand,
                 bans: hello.bans,

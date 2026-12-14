@@ -47,6 +47,7 @@ mod stack;
 mod terminal;
 mod upstreams;
 mod usage;
+mod vulns;
 
 use std::{env, path::PathBuf, sync::Arc, time::Duration};
 
@@ -69,6 +70,7 @@ use crate::{
     projects::Watchlist,
     proxy::Proxy,
     terminal::Terminals,
+    vulns::Scanner,
 };
 
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
@@ -103,6 +105,8 @@ struct Config {
     oom: Arc<tokio::sync::Mutex<oom::Tracker>>,
     /// The last measure of each running container's usage, across connections.
     usage: Arc<tokio::sync::Mutex<usage::Meter>>,
+    /// The vulnerability scanner and its last scan, across connections.
+    scanner: Arc<Scanner>,
 }
 
 #[tokio::main]
@@ -128,7 +132,7 @@ async fn main() -> anyhow::Result<()> {
         )),
         firewall: Arc::new(Firewall::new(Docker::new(fs.clone()), fs.clone())),
         gate,
-        fs,
+        fs: fs.clone(),
         install_dir: None,
         compose_project: None,
         local_key: install::write_local_key(),
@@ -136,6 +140,8 @@ async fn main() -> anyhow::Result<()> {
         measures: Arc::default(),
         oom: Arc::new(tokio::sync::Mutex::new(oom::Tracker::now())),
         usage: Arc::default(),
+        // Once the Compose project is known, below.
+        scanner: Arc::new(Scanner::new(Docker::new(fs.clone()), None)),
     };
     config.install_dir = install::detect(&config.fs, &config.docker).await;
     if let Some(dir) = &config.install_dir {
@@ -145,6 +151,10 @@ async fn main() -> anyhow::Result<()> {
     if let Some(name) = &config.compose_project {
         tracing::info!(%name, "hinoko's Compose project");
     }
+    config.scanner = Arc::new(Scanner::new(
+        config.docker.clone(),
+        config.compose_project.clone(),
+    ));
 
     let mut collector = Collector::new().context("cannot read system information")?;
     let mut backoff = Duration::from_secs(1);
@@ -283,6 +293,8 @@ async fn run(
         AbortOnDrop(tokio::spawn(oom::watch(root, docker, tracker, out)))
     };
 
+    let _scanner = AbortOnDrop(tokio::spawn(config.scanner.clone().report(out.clone())));
+
     // Applied in the order they come, one at a time: not in a task each.
     let (proxy_requests, requests) = mpsc::unbounded_channel();
     let _proxy = {
@@ -341,6 +353,7 @@ async fn run(
                         let own = config.compose_project.clone();
                         let next_to_hub = config.local_key.is_some();
                         let measures = config.measures.clone();
+                        let scanner = config.scanner.clone();
                         let proxy = config.proxy.clone();
                         tokio::spawn(async move {
                             let reply = match request {
@@ -355,6 +368,7 @@ async fn run(
                                 AgentRequest::ContainerStats => containers::stats(&docker, &watch, &measures).await,
                                 AgentRequest::RemoveContainer { container } => containers::delete(&docker, &container).await,
                                 AgentRequest::PruneImages => containers::prune_images(&docker).await,
+                                AgentRequest::ScanVulnerabilities { projects } => scanner.start(projects).await,
                                 AgentRequest::DumpHub { backup, service, user, database } => {
                                     backups::dump_hub(&fs, &docker, own.as_deref(), backup, &service, &user, &database).await
                                 }
