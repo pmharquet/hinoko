@@ -46,6 +46,8 @@ const USAGE_ERROR: i32 = 129;
 /// Field separator in `git log` output.
 const SEP: char = '\u{1f}';
 const LOG_FORMAT: &str = "--format=%H%x1f%s%x1f%an%x1f%cI";
+/// [`LOG_FORMAT`], then the commit's refs (`tag: v1.0, tag: v1.0-rc.1`).
+const LOG_DECORATED: &str = "--format=%H%x1f%s%x1f%an%x1f%cI%x1f%D";
 
 /// How git runs for one repository: in which system, and as whom.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -261,8 +263,16 @@ async fn run(cmd: Command, timeout: Duration) -> Result<String, Failure> {
     checked(output(cmd, timeout).await?)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// git processes started on this thread, for tests to count them.
+    pub static RUNS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Runs `cmd`, failing only when it cannot run or takes too long.
 async fn output(mut cmd: Command, timeout: Duration) -> Result<Output, Failure> {
+    #[cfg(test)]
+    RUNS.with(|runs| runs.set(runs.get() + 1));
     tokio::time::timeout(timeout, cmd.output())
         .await
         .map_err(|_| Failure::new(AgentError::Git, "git took too long"))?
@@ -299,90 +309,202 @@ fn error_message(stderr: &str) -> String {
 /// The repository at `dir`, or `None` when there is none. What it says about
 /// the remote (commits behind, latest release) is as of the last fetch.
 pub async fn inspect(fs: &HostFs, dir: &Path, track: &ProjectTrack) -> Option<RepoInfo> {
-    if !is_repo(dir) {
-        return None;
-    }
-    let git = in_repo(fs, dir);
-    let mut status = git.command(Some(dir));
-    status.args(["status", "--porcelain", "--untracked-files=normal"]);
-    // A repository git cannot read (corrupt, permissions) counts as missing.
-    let status = run(status, COMMAND_TIMEOUT).await.ok()?;
-
-    let mut branch = git.command(Some(dir));
-    branch.args(["symbolic-ref", "--quiet", "--short", "HEAD"]);
-    let mut remote = git.command(Some(dir));
-    remote.args(["config", "--get", "remote.origin.url"]);
-    let mut head = git.command(Some(dir));
-    head.args(["log", "-1", LOG_FORMAT]);
-    let mut at_head = git.command(Some(dir));
-    at_head.args(["tag", "--points-at", "HEAD"]);
-    let (branch, remote, head, at_head) = tokio::join!(
-        run(branch, COMMAND_TIMEOUT),
-        run(remote, COMMAND_TIMEOUT),
-        run(head, COMMAND_TIMEOUT),
-        run(at_head, COMMAND_TIMEOUT),
-    );
-    let branch = branch.ok().filter(|b| !b.is_empty());
-    let tag = at_head.ok().and_then(|out| {
-        out.lines()
-            .max_by(|a, b| refs::compare_versions(a, b))
-            .map(str::to_owned)
-    });
-    let behind = match &branch {
-        Some(branch) => behind(&git, dir, branch).await,
-        None => None,
-    };
-    let latest = match track {
-        ProjectTrack::Branch => None,
-        ProjectTrack::Release {
-            pattern,
-            stable_only,
-        } => {
-            let mut tags = git.command(Some(dir));
-            tags.args(["tag", "--list"]);
-            run(tags, COMMAND_TIMEOUT)
-                .await
-                .ok()
-                .and_then(|out| refs::latest(out.lines(), pattern, *stable_only).map(str::to_owned))
-                // Only an update: never an older release than the one checked out.
-                .filter(|latest| {
-                    tag.as_deref().is_none_or(|current| {
-                        refs::compare_versions(latest, current) == std::cmp::Ordering::Greater
-                    })
-                })
-        }
-    };
-
-    Some(RepoInfo {
-        branch,
-        head: head.ok().and_then(|out| parse_commit(&out)),
-        remote_url: remote
-            .ok()
-            .filter(|r| !r.is_empty())
-            .map(|r| strip_credentials(&r)),
-        dirty: !status.is_empty(),
-        stack: crate::stack::detect(dir),
-        behind,
-        tag,
-        latest,
-        fetched_at: None,
-        fetch_error: None,
-    })
+    let repo = Repo::open(fs, dir)?;
+    let status = repo.status().await?;
+    let (refs, remote_url) = tokio::join!(repo.refs(&status, track), repo.remote_url());
+    Some(repo_info(&status, &refs, remote_url, dir))
 }
 
-/// Commits `branch` is behind its upstream (or `origin/<branch>`), as of the last fetch.
-async fn behind(git: &Runner, dir: &Path, branch: &str) -> Option<u32> {
-    for upstream in [
-        "@{upstream}".to_owned(),
-        format!("refs/remotes/origin/{branch}"),
-    ] {
-        let mut cmd = git.command(Some(dir));
-        cmd.args(["rev-list", "--count", &format!("HEAD..{upstream}"), "--"]);
-        if let Ok(out) = run(cmd, COMMAND_TIMEOUT).await {
-            return out.parse().ok();
-        }
+/// A repository as git reads it: from `git status`, the refs and the remote's
+/// address. With its stack, a [`RepoInfo`].
+pub fn repo_info(
+    status: &Status,
+    refs: &HeadRefs,
+    remote_url: Option<String>,
+    dir: &Path,
+) -> RepoInfo {
+    RepoInfo {
+        branch: status.branch.clone(),
+        head: refs.head.clone(),
+        remote_url,
+        dirty: status.dirty,
+        stack: crate::stack::detect(dir),
+        behind: status.behind.or(refs.behind),
+        tag: refs.tag.clone(),
+        latest: refs.latest.clone(),
+        fetched_at: None,
+        fetch_error: None,
     }
-    None
+}
+
+/// What `git status --porcelain=v2 --branch` says about a repository.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Status {
+    /// The commit checked out; none before the first commit.
+    pub oid: Option<String>,
+    /// The branch checked out; none on a detached HEAD.
+    pub branch: Option<String>,
+    /// Commits the branch is behind its upstream; none without an upstream,
+    /// or when the upstream is gone.
+    pub behind: Option<u32>,
+    /// Files differ from the commit checked out, untracked files included.
+    pub dirty: bool,
+}
+
+impl Status {
+    fn parse(out: &str) -> Self {
+        let mut status = Self::default();
+        for line in out.lines() {
+            let Some(header) = line.strip_prefix("# ") else {
+                status.dirty |= !line.trim().is_empty();
+                continue;
+            };
+            if let Some(oid) = header.strip_prefix("branch.oid ") {
+                status.oid = (oid != "(initial)").then(|| oid.to_owned());
+            } else if let Some(head) = header.strip_prefix("branch.head ") {
+                status.branch = (head != "(detached)").then(|| head.to_owned());
+            } else if let Some(ab) = header.strip_prefix("branch.ab ") {
+                // `+<ahead> -<behind>`, or `+? -?` when git did not count.
+                status.behind = ab
+                    .split_whitespace()
+                    .find_map(|n| n.strip_prefix('-'))
+                    .and_then(|n| n.parse().ok());
+            }
+        }
+        status
+    }
+}
+
+/// What the refs say about the commit checked out.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HeadRefs {
+    /// The commit checked out; none before the first commit.
+    pub head: Option<CommitInfo>,
+    /// The newest tag on it: the release checked out.
+    pub tag: Option<String>,
+    /// When following releases: the newest one, when newer than `tag`.
+    pub latest: Option<String>,
+    /// For a branch without an upstream: commits it is behind `origin/<branch>`.
+    pub behind: Option<u32>,
+}
+
+/// A repository, and how git runs in it.
+pub struct Repo<'a> {
+    git: Runner,
+    dir: &'a Path,
+}
+
+impl<'a> Repo<'a> {
+    /// The repository at `dir`; none when there is none.
+    pub fn open(fs: &HostFs, dir: &'a Path) -> Option<Self> {
+        is_repo(dir).then(|| Self {
+            git: in_repo(fs, dir),
+            dir,
+        })
+    }
+
+    /// The branch, its upstream and the state of the working tree, in one
+    /// `git status`. None when git cannot read the repository (corrupt,
+    /// permissions): it then counts as missing.
+    pub async fn status(&self) -> Option<Status> {
+        let mut cmd = self.git.command(Some(self.dir));
+        cmd.args([
+            "status",
+            "--porcelain=v2",
+            "--branch",
+            "--untracked-files=normal",
+        ]);
+        run(cmd, COMMAND_TIMEOUT)
+            .await
+            .ok()
+            .map(|out| Status::parse(&out))
+    }
+
+    /// The commit checked out and its tags, in one `git log`, with every tag
+    /// for a project following releases. A branch without an upstream
+    /// counts the commits of `origin/<branch>` it lacks with one more process.
+    pub async fn refs(&self, status: &Status, track: &ProjectTrack) -> HeadRefs {
+        let release = match track {
+            ProjectTrack::Branch => None,
+            ProjectTrack::Release {
+                pattern,
+                stable_only,
+            } => Some((pattern.as_str(), *stable_only)),
+        };
+        // Before the first commit, nothing to log; tags may still be there.
+        let mut refs = HeadRefs::default();
+        let mut tags = Vec::new();
+        if let Some(oid) = &status.oid {
+            let mut cmd = self.git.command(Some(self.dir));
+            cmd.args([
+                "log",
+                "--no-walk=unsorted",
+                "--no-color",
+                "--decorate-refs=refs/tags",
+                LOG_DECORATED,
+                "HEAD",
+            ]);
+            if release.is_some() {
+                // One more line for each other commit a tag points at.
+                cmd.arg("--tags");
+            }
+            cmd.arg("--");
+            if let Ok(out) = run(cmd, COMMAND_TIMEOUT).await {
+                for (commit, names) in out.lines().filter_map(parse_decorated) {
+                    if commit.sha == *oid {
+                        refs.tag = names
+                            .iter()
+                            .copied()
+                            .max_by(|a, b| refs::compare_versions(a, b))
+                            .map(str::to_owned);
+                        refs.head = Some(commit);
+                    }
+                    tags.extend(names.into_iter().map(str::to_owned));
+                }
+            }
+        } else if release.is_some() {
+            let mut cmd = self.git.command(Some(self.dir));
+            cmd.args(["tag", "--list"]);
+            if let Ok(out) = run(cmd, COMMAND_TIMEOUT).await {
+                tags.extend(out.lines().map(str::to_owned));
+            }
+        }
+        if let Some((pattern, stable_only)) = release {
+            refs.latest = refs::latest(tags.iter().map(String::as_str), pattern, stable_only)
+                .map(str::to_owned)
+                // Only an update: never an older release than the one checked out.
+                .filter(|latest| {
+                    refs.tag.as_deref().is_none_or(|current| {
+                        refs::compare_versions(latest, current) == std::cmp::Ordering::Greater
+                    })
+                });
+        }
+        if let (Some(branch), Some(_), None) = (&status.branch, &status.oid, status.behind) {
+            let mut cmd = self.git.command(Some(self.dir));
+            cmd.args([
+                "rev-list",
+                "--count",
+                &format!("HEAD..refs/remotes/origin/{branch}"),
+                "--",
+            ]);
+            refs.behind = run(cmd, COMMAND_TIMEOUT)
+                .await
+                .ok()
+                .and_then(|out| out.parse().ok());
+        }
+        refs
+    }
+
+    /// The address of `origin`, without credentials.
+    pub async fn remote_url(&self) -> Option<String> {
+        let mut cmd = self.git.command(Some(self.dir));
+        cmd.args(["config", "--get", "remote.origin.url"]);
+        run(cmd, COMMAND_TIMEOUT)
+            .await
+            .ok()
+            .filter(|r| !r.is_empty())
+            .map(|r| strip_credentials(&r))
+    }
 }
 
 /// Updates the remote branches and tags from `origin`.
@@ -643,6 +765,16 @@ pub async fn clone(fs: &HostFs, url: &str, target: &Path) -> Result<RepoInfo, Fa
         })
 }
 
+/// A line of [`LOG_DECORATED`]: the commit, and the tags pointing at it.
+fn parse_decorated(line: &str) -> Option<(CommitInfo, Vec<&str>)> {
+    let (commit, refs) = line.rsplit_once(SEP)?;
+    let tags = refs
+        .split(", ")
+        .filter_map(|name| name.trim().strip_prefix("tag: "))
+        .collect();
+    Some((parse_commit(commit)?, tags))
+}
+
 fn parse_commit(line: &str) -> Option<CommitInfo> {
     let mut fields = line.trim().splitn(4, SEP);
     let sha = fields.next()?.to_owned();
@@ -730,7 +862,10 @@ mod tests {
         std::fs::write(&fetch_head, "kept\n").unwrap();
         fetch(&fs, &work).await.unwrap();
         assert_eq!(std::fs::read_to_string(&fetch_head).unwrap(), "kept\n");
+        RUNS.with(|runs| runs.set(0));
         let repo = inspect(&fs, &work, &release).await.unwrap();
+        // `status`, `log` with every tag, and the remote's address.
+        assert_eq!(RUNS.with(std::cell::Cell::get), 3);
         assert_eq!(repo.branch.as_deref(), Some("main"));
         assert_eq!(repo.behind, Some(2));
         assert_eq!(repo.latest.as_deref(), Some("v0.10.0"));
@@ -1079,6 +1214,51 @@ mod tests {
         std::os::unix::fs::symlink("/", repo.join(".git")).unwrap();
         assert_eq!(owner(&repo.join(".git")).map(|(uid, _)| uid), Some(me));
         std::fs::remove_dir_all(&repo).unwrap();
+    }
+
+    #[test]
+    fn parses_git_status() {
+        let clean = "# branch.oid 1234abcd\n# branch.head main\n\
+                     # branch.upstream origin/main\n# branch.ab +2 -3";
+        assert_eq!(
+            Status::parse(clean),
+            Status {
+                oid: Some("1234abcd".into()),
+                branch: Some("main".into()),
+                behind: Some(3),
+                dirty: false,
+            }
+        );
+        // Detached, with an untracked file.
+        let detached = "# branch.oid 1234abcd\n# branch.head (detached)\n? notes.txt";
+        let status = Status::parse(detached);
+        assert_eq!(
+            (status.branch, status.behind, status.dirty),
+            (None, None, true)
+        );
+        // Before the first commit, with a staged file; an upstream not counted.
+        let initial = "# branch.oid (initial)\n# branch.head main\n# branch.ab +? -?\n\
+                       1 A. N... 000000 100644 100644 0000 1111 app.txt";
+        let status = Status::parse(initial);
+        assert_eq!(
+            (status.oid, status.behind, status.dirty),
+            (None, None, true)
+        );
+    }
+
+    #[test]
+    fn parses_decorated_log_lines() {
+        let line = format!(
+            "abc{SEP}feat: x{SEP}Ada{SEP}2026-12-01T10:00:00Z{SEP}tag: v1.0, tag: v1.0-rc.1"
+        );
+        let (commit, tags) = parse_decorated(&line).unwrap();
+        assert_eq!(
+            (commit.sha.as_str(), tags),
+            ("abc", vec!["v1.0", "v1.0-rc.1"])
+        );
+        let bare = format!("abc{SEP}feat: x{SEP}Ada{SEP}2026-12-01T10:00:00Z{SEP}");
+        assert_eq!(parse_decorated(&bare).unwrap().1, Vec::<&str>::new());
+        assert!(parse_decorated("gpg: Signature made").is_none());
     }
 
     #[test]
