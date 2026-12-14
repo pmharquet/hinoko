@@ -286,6 +286,7 @@ Open alerts show at the top of the overview and in the bell, the most severe fir
 | Certificate expiring | warning | the domain's certificate, or the origin certificate behind a CDN, expires within 14 days | the certificate is renewed |
 | Deployment failed | warning | the project's last deployment failed | a deployment succeeds |
 | Backup overdue | warning | automatic backups are on and none succeeded for twice their interval, 2 days for daily ones | a backup succeeds, or automatic backups are turned off |
+| Security check failed | warning | a check of the server's [security checklist](#security-checklist) fails | the check passes |
 
 Set the thresholds under **Settings › Alerts**. By default, a server alerts after 5 minutes offline and above 90 % disk use.
 
@@ -325,6 +326,65 @@ Messages are in English. A failed delivery is tried again after 30 seconds, then
 A channel gets an alert's resolution only after its opening. When an alert resolves before its opening is delivered, the channel gets neither.
 
 A channel's URL and token can't be read back once saved. To change them, remove the channel and add it again. The hub stores them encrypted with its [secret key](#back-up-and-restore).
+
+## Security checklist
+
+A server's page lists how exposed the server is, under **Security checklist**. Its card counts the points to fix, on the overview too. The agent checks when it connects, then every hour. **Check now** checks again. hinoko only reports: it changes nothing on the server.
+
+Each check is passed, to watch, to fix or not checked. A check hinoko cannot make on a server shows "Not checked", never "Passed". Updates are checked on Debian and Ubuntu only for now. An agent without `-v /:/host` checks nothing.
+
+A check to fix opens a **Security check failed** [alert](#alerts), resolved once the check passes. Checks to watch open none.
+
+### Firewall check
+
+The agent reads the firewall the server starts at boot: `ufw`, else `nftables` (`/etc/nftables.conf`, enabled at boot), else `iptables-persistent` (`/etc/iptables/rules.v4`). The check passes when incoming connections that no rule allows are dropped. It fails when no firewall is on, or when the firewall accepts them.
+
+With `ufw`, open SSH before turning it on:
+
+```sh
+ufw default deny incoming
+ufw allow 22/tcp
+ufw allow 80/tcp
+ufw allow 443/tcp
+ufw enable
+```
+
+Open only the ports listed under [Firewall](#firewall). Docker publishes ports past these rules: see [Open ports](#open-ports).
+
+### SSH sign-in
+
+The agent reads the settings of the SSH server with `sshd -T`, else from `/etc/ssh/sshd_config` and its includes.
+
+- **Password sign-in** fails when SSH accepts a password, also through keyboard-interactive sign-in. Bots try passwords on every public SSH port all day long.
+- **root sign-in** fails when root can sign in with a password. It is to watch when root can sign in with a key: a personal account with `sudo` leaves a trace of who did what.
+
+First add your public key to `~/.ssh/authorized_keys` and check that it signs you in. Then create `/etc/ssh/sshd_config.d/00-hardening.conf`:
+
+```
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+```
+
+Reload SSH with `systemctl reload ssh` (`sshd` on some systems). `sshd` keeps the first value it reads, so the file's name sorts before the others of the folder (some cloud images add one that turns passwords on).
+
+### Open ports
+
+The check lists the TCP ports listening on a public address, and the ports Docker publishes on one, with their program or container. SSH, HTTP, HTTPS and hinoko's own ports are expected. Any other port is to watch. Loopback and private networks (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `fc00::/7`) are not public.
+
+Docker publishes ports through its own iptables rules, which `ufw` does not filter. Publish a container's port on loopback only (`"127.0.0.1:5432:5432"` in its compose file), or remove its `ports:` when only other containers use it. A program listening on `0.0.0.0` usually has a setting to listen on `127.0.0.1` instead.
+
+### System updates
+
+- **Security updates** are to watch when `apt-get` would install updates from a security archive. Install them with `apt update && apt upgrade`. The count is as fresh as the package lists, which `apt update` refreshes.
+- **Reboot** is to watch when updates wait for a reboot (`/run/reboot-required`), such as a new kernel.
+- **Automatic updates** are to watch when `unattended-upgrades` is missing or off. Turn them on with `apt install unattended-upgrades`, then `dpkg-reconfigure -plow unattended-upgrades`.
+
+### hinoko's port
+
+On the hub's server, the check fails when Docker publishes the hub's port on a public address, past the reverse proxy and the firewall. Set `HINOKO_PORT=127.0.0.1:8080` in `.env`, then run `docker compose up -d`.
+
+The same server also shows whether every account signs in with a second factor: see [Two-factor authentication](#two-factor-authentication).
 
 ## Terminal
 
