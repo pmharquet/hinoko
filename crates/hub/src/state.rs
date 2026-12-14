@@ -41,6 +41,8 @@ pub struct AppState {
     pub terminals: Arc<Terminals>,
     /// The embedded WireGuard interface, when VPN mode is on.
     pub vpn: Option<Arc<Vpn>>,
+    /// The Argon2 computations running at once, capped.
+    pub password_hashing: Arc<crate::auth::PasswordHashing>,
     /// Wrong passwords on sensitive account actions (password change, deletion).
     pub password_throttle: Arc<crate::auth::PasswordThrottle>,
     /// Failed sign-ins per client address.
@@ -81,6 +83,7 @@ impl AppState {
             network: Arc::default(),
             terminals: Arc::default(),
             vpn: None,
+            password_hashing: Arc::default(),
             password_throttle: Arc::default(),
             sign_in_throttle: Arc::default(),
             setup_token: Arc::default(),

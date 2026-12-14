@@ -31,9 +31,19 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace          # also regenerates web/src/api/types
 npm --prefix web run lint
 npm --prefix web run check:locales   # same keys, plural forms and placeholders in every locale, no repeated sentence; warns about long messages
-npm --prefix web test                # the locale checks and the links to the docs
+npm --prefix web test                # the locale and audit checks, the links to the docs
 npm --prefix web run build
+npm --prefix web run check:audit     # known vulnerabilities in the packages the UI ships
+cargo deny --all-features check advisories licenses sources   # install it first: cargo install cargo-deny --locked
 ```
+
+`cargo deny` checks the Rust dependencies against `deny.toml`. It fails on a RustSec advisory, on a license outside the allowed list, and on a crate from another source than crates.io. An advisory that can't be fixed yet goes in the `ignore` list of `deny.toml`, with its reason.
+
+`check:audit` runs `npm audit` on the packages the UI ships, not on its build tools. It fails on an advisory missing from `web/audit-ignore.json`. An advisory that can't be fixed yet goes in that file with its reason, as `{ "id": "GHSA-…", "reason": "…" }`. The check warns about an entry npm audit no longer reports.
+
+CI runs both checks in `.github/workflows/dependencies.yml` on every pull request and every Monday. A new advisory can concern a package nobody changed.
+
+Dependabot opens one pull request per ecosystem against `dev` every Monday, for crates, npm packages, actions and base images. It leaves out major versions. Those are upgraded by hand. Its settings are in `.github/dependabot.yml`. Actions stay pinned by commit SHA and base images by digest. The Pins job of `.github/workflows/dependencies.yml` checks them.
 
 Tests that need Postgres are marked `#[ignore]`. To run them, point `DATABASE_URL` at a server where the user may create databases (each test gets its own), for example a throwaway container:
 
@@ -45,11 +55,12 @@ docker stop hinoko-test-db
 
 ## Releases
 
-Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`, which builds the `hub`, `hub-vpn` and `agent` targets of the Dockerfile for amd64 and arm64 and publishes `ghcr.io/pmharquet/hinoko-hub`, `hinoko-hub-vpn` and `hinoko-agent`, tagged `vX.Y.Z` only. It refuses a tag that differs from the workspace version in `Cargo.toml`. To publish an existing tag again (or one made before the workflow existed), run it by hand: Actions > Release > Run workflow, with the tag.
+Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`, which builds the `hub`, `hub-vpn` and `agent` targets of the Dockerfile for amd64 and arm64 and publishes `ghcr.io/pmharquet/hinoko-hub`, `hinoko-hub-vpn` and `hinoko-agent`, tagged `vX.Y.Z` only. It refuses a tag that differs from the workspace version in `Cargo.toml`. To publish an existing tag again (or one made before the workflow existed), run it by hand from `dev`: Actions > Release > Run workflow, with the tag.
 
 - The compose files reference the images at the workspace version: bump `docker-compose.yml` and `docker-compose.vpn.yml` with `Cargo.toml` (a unit test fails otherwise).
 - The first publish creates the three packages private. Make each one public once (package settings > Danger zone > Change visibility), or installs and updates fail with `denied`. If a package already exists, give the repository write access in its settings.
 - Docker builds are cached under the scopes `<target>-<arch>`: CI writes them on pushes to `dev` (amd64), the release workflow reads them.
+- The publish job signs each image with keyless cosign, through the workflow's GitHub identity. It also attests an SBOM per architecture and the build provenance, stored in GHCR next to the image. [Verify the images](production.md#verify-the-images) shows how to check them.
 - Until a tag's images are published, `docker compose up` from a checkout of that tag fails with `manifest unknown`.
 
 ## Layout
