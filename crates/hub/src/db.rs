@@ -166,6 +166,17 @@ pub async fn insert_sample(db: &PgPool, server_id: Uuid, s: &MetricSample) -> sq
     Ok(())
 }
 
+/// Dates the server's last contact now, when its agent disconnects: samples
+/// refresh `last_seen` only every `LAST_SEEN_GRANULARITY_SECS`, and the time
+/// offline counts from it.
+pub async fn touch_last_seen(db: &PgPool, server_id: Uuid) -> sqlx::Result<()> {
+    sqlx::query("UPDATE servers SET last_seen = now() WHERE id = $1")
+        .bind(server_id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 /// Averages metrics of the last `range` into `buckets` equal slots.
 pub async fn metric_points(
     db: &PgPool,
@@ -276,5 +287,19 @@ mod tests {
         insert_sample(&db, id, &sample(Utc::now())).await.unwrap();
         assert_eq!(count(&db, id).await, 1);
         assert_eq!(last_seen(&db, id).await, before);
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn a_disconnection_dates_the_last_contact(db: PgPool) {
+        let id = crate::projects::tests::server(&db).await;
+        sqlx::query("UPDATE servers SET last_seen = now() - interval '25 seconds' WHERE id = $1")
+            .bind(id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let before = last_seen(&db, id).await;
+        touch_last_seen(&db, id).await.unwrap();
+        assert!(last_seen(&db, id).await > before + chrono::Duration::seconds(20));
     }
 }

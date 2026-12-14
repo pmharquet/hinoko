@@ -7,16 +7,10 @@
 //! transaction (the grants go with the session), then [`notify`] once it has
 //! committed. Deliveries run in the background: they never delay an answer.
 
-use std::{sync::Arc, sync::OnceLock, time::Duration};
+use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use rustls::{ClientConfig, pki_types::ServerName};
 use serde_json::json;
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpStream,
-};
-use tokio_rustls::TlsConnector;
 use url::Url;
 use uuid::Uuid;
 
@@ -212,73 +206,13 @@ async fn deliver(uri: &str, token: &str, delays: &[Duration]) -> anyhow::Result<
 /// One `POST` with a form body; the status of the answer. Redirects are not
 /// followed: the logout URI is registered as it is.
 async fn post(url: &Url, body: &str) -> anyhow::Result<u16> {
-    let host = url
-        .host_str()
-        .ok_or_else(|| anyhow::anyhow!("no host in the URI"))?;
-    let port = url
-        .port_or_known_default()
-        .ok_or_else(|| anyhow::anyhow!("no port for the URI"))?;
-    let bare = host.trim_start_matches('[').trim_end_matches(']');
-    let target = match url.query() {
-        Some(query) => format!("{}?{query}", url.path()),
-        None => url.path().to_owned(),
-    };
-    let authority = match url.port() {
-        Some(port) => format!("{host}:{port}"),
-        None => host.to_owned(),
-    };
-    let request = format!(
-        "POST {target} HTTP/1.1\r\nHost: {authority}\r\n\
-         Content-Type: application/x-www-form-urlencoded\r\n\
-         Content-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    let tcp = TcpStream::connect((bare, port)).await?;
-    match url.scheme() {
-        "https" => {
-            let name = ServerName::try_from(bare.to_owned())?;
-            let tls = TlsConnector::from(tls_config()).connect(name, tcp).await?;
-            exchange(tls, &request).await
-        }
-        _ => exchange(tcp, &request).await,
-    }
-}
-
-/// Sends the request and reads the status line of the answer.
-async fn exchange<S>(mut stream: S, request: &str) -> anyhow::Result<u16>
-where
-    S: AsyncReadExt + AsyncWriteExt + Unpin,
-{
-    stream.write_all(request.as_bytes()).await?;
-    let mut head = Vec::new();
-    let mut chunk = [0u8; 512];
-    while !head.contains(&b'\n') && head.len() < 4096 {
-        let read = stream.read(&mut chunk).await?;
-        if read == 0 {
-            break;
-        }
-        head.extend_from_slice(&chunk[..read]);
-    }
-    let line = String::from_utf8_lossy(&head);
-    line.lines()
-        .next()
-        .and_then(|line| line.split_whitespace().nth(1))
-        .and_then(|code| code.parse().ok())
-        .ok_or_else(|| anyhow::anyhow!("no HTTP answer"))
-}
-
-fn tls_config() -> Arc<ClientConfig> {
-    static CONFIG: OnceLock<Arc<ClientConfig>> = OnceLock::new();
-    CONFIG
-        .get_or_init(|| {
-            let config = ClientConfig::builder_with_provider(crate::domain_check::provider())
-                .with_safe_default_protocol_versions()
-                .expect("ring supports the default protocol versions")
-                .with_root_certificates(crate::domain_check::roots())
-                .with_no_client_auth();
-            Arc::new(config)
-        })
-        .clone()
+    crate::outbound::post(
+        url,
+        "application/x-www-form-urlencoded",
+        &[("Cache-Control", "no-store")],
+        body.as_bytes(),
+    )
+    .await
 }
 
 #[cfg(test)]

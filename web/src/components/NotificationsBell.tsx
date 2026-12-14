@@ -3,19 +3,22 @@ import { Bell } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ActivityRow } from '../activity/ActivityRow'
+import { AlertRow } from '../alerts/AlertRow'
 import { useMarkActivitySeen, useRecentActivity, useUnreadActivity } from '../api/activity'
+import { useAlerts } from '../api/alerts'
 import { useNow } from '../lib/useNow'
 
 /** Entries listed in the popover. */
 const SHOWN = 8
 
-/** The top bar's bell: the latest journal entries, with a dot while some are unread. */
+/** The top bar's bell: the open alerts, then the latest journal entries, with a dot while some are unread. */
 export function NotificationsBell() {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const { data: unread = 0 } = useUnreadActivity()
   const { data } = useRecentActivity(SHOWN)
+  const { data: alerts = [] } = useAlerts()
   const markSeen = useMarkActivitySeen()
   const now = useNow(30_000)
 
@@ -65,6 +68,18 @@ export function NotificationsBell() {
             </button>
           </div>
           <div className="min-h-0 overflow-y-auto px-4 py-4">
+            {alerts.length > 0 && (
+              <section aria-labelledby="bell-alerts" className="mb-4 flex flex-col gap-3 border-b border-line pb-4">
+                <h3 id="bell-alerts" className="text-[11px] font-medium text-muted">
+                  {t('alerts.openCount', { count: alerts.length })}
+                </h3>
+                <ul className="flex flex-col gap-4">
+                  {alerts.map((a) => (
+                    <AlertRow key={a.id} alert={a} now={now} onNavigate={() => setOpen(false)} />
+                  ))}
+                </ul>
+              </section>
+            )}
             {entries.length === 0 ? (
               <p className="text-muted">{t('activity.empty')}</p>
             ) : (

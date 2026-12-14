@@ -13,9 +13,9 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
-    activity, agents, auth, backups, containers, db, deployments, domains, gate, live, me, oidc,
-    projects, proxy, security, servers, settings, state::AppState, terminal, twofactor, users,
-    vpn::Vpn,
+    activity, agents, alerts, auth, backups, containers, db, deployments, domains, gate, live, me,
+    notify, oidc, projects, proxy, security, servers, settings, state::AppState, terminal,
+    twofactor, users, vpn::Vpn,
 };
 
 /// Everything but `/auth/*`, `/gate/authorize` and `/agent` requires a session.
@@ -36,6 +36,8 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/vpn", get(vpn_status))
         .route("/vpn/ca.crt", get(vpn_root))
         .merge(activity::router())
+        .merge(alerts::router())
+        .merge(notify::router())
         .merge(me::router())
         .merge(security::router())
         .merge(projects::router())
