@@ -622,18 +622,19 @@ impl Docker {
     }
 
     /// The lines of the container's standard output written after `since`,
-    /// with their timestamps: the last `most` of them. Docker counts them from
-    /// the end of the log, so when there are `most`, older ones may lie
-    /// between `since` and the first (see `lines_between`).
+    /// with their timestamps, among the last `most` entries of its log.
     pub async fn lines_since(
         &self,
         container: &str,
         since: DateTime<Utc>,
         most: u32,
-    ) -> Result<Vec<LogLine>, Failure> {
+    ) -> Result<LogPage, Failure> {
         let inspect = self.inspect(container).await?;
+        // Both outputs: Docker counts the entries of both in `tail`, then
+        // keeps those of the outputs asked for. A page of standard output
+        // alone would not tell whether it is full.
         let path = format!(
-            "/containers/{}/logs?stdout=1&timestamps=1&tail={most}&since={}",
+            "/containers/{}/logs?stdout=1&stderr=1&timestamps=1&tail={most}&since={}",
             inspect.id,
             after(since)
         );
@@ -641,7 +642,10 @@ impl Docker {
         let mut decoder = LogDecoder::new(inspect.config.tty);
         let mut found = decoder.push(&body)?;
         found.extend(decoder.finish());
-        Ok(found)
+        // An entry gives one line or more, never none.
+        let full = found.len() >= most as usize;
+        found.retain(|line| line.source == LogSource::Stdout);
+        Ok(LogPage { lines: found, full })
     }
 
     /// The lines of the container's standard output written after `since`
@@ -1145,6 +1149,16 @@ fn stamp(at: DateTime<Utc>) -> String {
 /// at `since` in, so a nanosecond later.
 fn after(at: DateTime<Utc>) -> String {
     stamp(at + chrono::Duration::nanoseconds(1))
+}
+
+/// The last lines of a container's standard output (`Docker::lines_since`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LogPage {
+    pub lines: Vec<LogLine>,
+    /// The log held as many entries as asked, of both outputs. Docker counts
+    /// them from its end, so older lines may lie between `since` and the
+    /// first (see `Docker::lines_between`).
+    pub full: bool,
 }
 
 /// A log read as lines, as they come.
@@ -2145,8 +2159,10 @@ mod tests {
     }
 
     /// Against a real Docker: `HINOKO_TEST_CONTAINER` names a running
-    /// container that logs a line a second; it is restarted. Passes without it
-    /// (the CI runs the ignored tests for the database ones).
+    /// container that logs a line a second to each output; it is restarted.
+    /// E.g. `docker run -d --name hinoko-test busybox sh -c 'while true; do
+    /// echo out; echo err >&2; sleep 1; done'`. Passes without it (the CI runs
+    /// the ignored tests for the database ones).
     #[cfg(unix)]
     #[tokio::test]
     #[ignore = "needs Docker and HINOKO_TEST_CONTAINER"]
@@ -2196,21 +2212,39 @@ mod tests {
             "only the new run: {lines:?}"
         );
 
-        // From a time on, the oldest first, and only up to the end given.
+        // The last entries of both outputs, standard output kept: a page is
+        // full even with fewer of its lines than asked.
         tokio::time::sleep(Duration::from_secs(4)).await;
         let start = since.expect("started");
-        let page = docker.lines_since(&name, start, 2).await.unwrap();
-        let first = page[0].ts.unwrap();
-        let until = page[1].ts.unwrap();
+        let page = docker.lines_since(&name, start, 4).await.unwrap();
+        assert!(page.full, "{page:?}");
+        assert!(
+            (1..4).contains(&page.lines.len()),
+            "error output counted, not kept: {page:?}"
+        );
+        assert!(page.lines.iter().all(|l| l.source == LogSource::Stdout));
+        let all = docker
+            .lines_since(&name, start, MAX_LOG_TAIL)
+            .await
+            .unwrap();
+        assert!(!all.full, "{all:?}");
+
+        // From a time on, the oldest first, and only up to the end given.
+        let first = page.lines[0].ts.unwrap();
+        let until = page.lines.last().unwrap().ts.unwrap();
         let mut between = docker.lines_between(&name, start, until).await.unwrap();
         let mut read = Vec::new();
         while let Some(lines) = between.next().await {
             read.extend(lines.unwrap());
         }
-        assert!(read.len() > 2, "older ones than the last 2: {read:?}");
+        assert!(
+            read.len() > page.lines.len(),
+            "older ones than the page: {read:?}"
+        );
         assert!(read[0].ts.unwrap() < first);
         assert_eq!(read.last().unwrap().ts, Some(until));
         assert!(read.windows(2).all(|w| w[0].ts <= w[1].ts));
+        assert!(read.iter().all(|l| l.source == LogSource::Stdout));
         assert_eq!(
             docker
                 .follow("hinoko-surely-missing", 1, None)

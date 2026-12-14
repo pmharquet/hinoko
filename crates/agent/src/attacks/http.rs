@@ -17,9 +17,10 @@ use serde::Deserialize;
 use super::{Read, address};
 use crate::{docker::Docker, files::Failure, proxy};
 
-/// Lines read at once from the end of the log. Docker counts them from its
-/// end, so a read that gets as many may have missed older ones: the log is
-/// then read again from the last line read on (`AccessLog::forward`).
+/// Entries read at once from the end of the log, error output included.
+/// Docker counts them from its end, so a read that gets as many may have
+/// missed older ones: the log is then read again from the last line read on
+/// (`AccessLog::forward`).
 const MOST_LINES: u32 = 5_000;
 /// Most lines of a read from the last line read on: the next read goes on
 /// from the last of them.
@@ -214,11 +215,11 @@ impl AccessLog {
                 return self.events(Vec::new(), now);
             }
         };
-        if page.len() < MOST_LINES as usize {
-            let logged = self.take(page, now);
+        if !page.full {
+            let logged = self.take(page.lines, now);
             return self.events(logged, now);
         }
-        // As many as asked: older lines may lie between the last one read and
+        // As many entries as asked: older lines may lie between the last one read and
         // the page. Read on from the last one read instead, in order.
         let before = self.since;
         match self.forward(docker, now).await {
@@ -233,7 +234,7 @@ impl AccessLog {
                     %message,
                     "the access log could not be read in order: requests before its last {MOST_LINES} lines are skipped"
                 );
-                let logged = self.take(page, now);
+                let logged = self.take(page.lines, now);
                 self.events(logged, now)
             }
         }
