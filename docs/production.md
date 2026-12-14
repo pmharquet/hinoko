@@ -263,6 +263,50 @@ On the hub's machine, the built-in proxy can serve hinoko itself, in place of th
 
 In VPN-only mode, keep the hub out of its own proxy: the proxy's connections do not come through the tunnel, so the hub would close them. The domains of projects are not concerned: see [Protected domains in the tunnel](vpn.md#protected-domains-in-the-tunnel).
 
+## Alerts
+
+Every 30 seconds, the hub checks the rules below. An alert opens when a condition starts and resolves when it ends, with one open alert per condition and subject. Open alerts show at the top of the overview and in the bell, the most severe first. Each opening and resolution is recorded in the activity journal.
+
+| Alert | Severity | Opens when | Resolves when |
+| --- | --- | --- | --- |
+| Server offline | critical | the server has been offline for more than the threshold (5 minutes by default) | the server is back |
+| Disk almost full | warning | the server's disk is fuller than the threshold (90 % by default), by its last known metrics | the disk is no fuller than the threshold |
+| Domain down | critical | the domain's checks find it down | the domain answers again |
+| Certificate expiring | warning | the domain's certificate, or the origin certificate behind a CDN, expires within 14 days | the certificate is renewed |
+| Deployment failed | warning | the project's last deployment failed | a deployment succeeds |
+| Backup overdue | warning | automatic backups are on and none succeeded for twice their interval (2 days for daily ones) | a backup succeeds, or automatic backups are turned off |
+
+The thresholds are set under **Settings › Alerts**. The time offline counts from the hub's start at the earliest, so restarting the hub does not open alerts for servers that have not reconnected yet. An alert whose server, project or domain is removed resolves on the next check. Resolved alerts are kept as long as the activity journal.
+
+### Notification channels
+
+**Settings › Notification channels** sends alerts out of hinoko, when they open and when they resolve. Each channel gets the alerts of the severities it asked for: all, warning and critical, or critical only. **Test** sends a test message at once and shows the answer when it fails. What each type needs:
+
+- **Webhook**: any `http://` or `https://` URL. It receives a `POST` with a JSON body:
+
+  ```json
+  {
+    "event": "alert_opened",
+    "title": "Server web-1 is offline",
+    "text": "Critical alert on web-1, opened 2026-05-01 09:12 UTC.",
+    "severity": "critical",
+    "alert": {
+      "id": "…", "kind": "server_offline", "severity": "critical",
+      "server_id": "…", "server": "web-1", "project_id": null, "project": null, "domain_id": null, "domain": null,
+      "details": { "last_seen": "2026-05-01T09:06:41Z" },
+      "opened_at": "2026-05-01T09:12:00Z", "resolved_at": null
+    },
+    "url": "https://hinoko.example.com"
+  }
+  ```
+
+  `event` is `alert_opened`, `alert_resolved`, or `test` (then `alert` is `null`). `url` is the hub's `HINOKO_PUBLIC_URL`, when set.
+- **ntfy**: the topic's URL, e.g. `https://ntfy.sh/my-servers` or the address of your own server. The access token is only needed for a protected topic. Opened alerts are sent with the highest priority when critical, a high one for warnings.
+- **Discord**: a channel's webhook URL (**Edit channel › Integrations › Webhooks**). Messages never mention anyone.
+- **Telegram**: the token of a bot created with `@BotFather`, and the ID of the chat it writes to: a number (negative for a group) or `@name` for a public channel. Add the bot to the group or channel first.
+
+Messages are in English. A delivery that fails is tried again 30 seconds later, then after 2, 10 and 30 minutes, 5 attempts in all; an answer refusing it (a `4xx` status other than `408` and `429`) stops at once. A channel's URL and token can't be read back once saved: to change them, remove the channel and add it again. They are stored unencrypted in the hub's database: protect its backups.
+
 ## Terminal
 
 The **Terminal** button of a server (on its card and on its page) or the palette's **Open a terminal** opens a shell on that server in the browser, through the agent's own connection to the hub: no SSH port to open, no key to hand out.
