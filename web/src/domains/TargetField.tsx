@@ -96,7 +96,7 @@ function ServiceField({ value, onChange, services }: { value: string; onChange: 
       />
       {invalid && (
         <p id={errorId} className="max-w-[260px] text-[11.5px] text-panne">
-          {t('domainTarget.invalidService')}
+          {t('errors.invalid_service')}
         </p>
       )}
       {services.length > 0 && (
