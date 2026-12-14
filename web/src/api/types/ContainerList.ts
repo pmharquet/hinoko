@@ -13,4 +13,9 @@ docker: boolean,
 /**
  * By name.
  */
-containers: Array<ContainerInfo>, };
+containers: Array<ContainerInfo>, 
+/**
+ * Every change comes as `LiveEvent::ContainersChanged`: no need to ask
+ * again until then (see `AgentReply::Containers`).
+ */
+live: boolean, };

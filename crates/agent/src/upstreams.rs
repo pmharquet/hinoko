@@ -218,14 +218,14 @@ impl Drop for Moves {
 async fn follow(docker: Docker, changes: mpsc::Sender<()>) {
     loop {
         if let Ok(mut events) = docker.events(EVENTS).await {
-            while events.next().await {
+            while events.next().await.is_some() {
                 let settled = tokio::time::sleep(SETTLE);
                 tokio::pin!(settled);
                 let mut open = true;
                 while open {
                     tokio::select! {
                         () = &mut settled => break,
-                        more = events.next() => open = more,
+                        more = events.next() => open = more.is_some(),
                     }
                 }
                 // A look already asked for covers this change too.

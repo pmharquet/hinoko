@@ -3,9 +3,10 @@
 //! Protocol: the agent authenticates with `Authorization: Bearer <token>`, its
 //! own per-server token (see `tokens`), then sends one `hello` message, then a
 //! `metrics` message per sample, a `projects` message per scan of the projects
-//! it watches, the lines of the container logs it follows, and a `reply` to
-//! each of the hub's requests (`HubMessage`). The sign-in gate of its proxy
-//! asks questions of its own (`gate`), answered as they come.
+//! it watches, the lines of the container logs it follows, what changed among
+//! its containers, and a `reply` to each of the hub's requests (`HubMessage`).
+//! The sign-in gate of its proxy asks questions of its own (`gate`), answered
+//! as they come.
 
 use axum::{
     extract::{
@@ -140,6 +141,9 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
             Ok(AgentMessage::LogsEnded { stream, reason }) => link.end_logs(stream, reason),
             Ok(AgentMessage::ContainerRestarts { restarts }) => {
                 containers::auto_restarted(&state, server_id, restarts).await;
+            }
+            Ok(AgentMessage::ContainersChanged) => {
+                state.publish(LiveEvent::ContainersChanged { server_id });
             }
             Ok(AgentMessage::Reply { id, reply }) => link.resolve(id, reply),
             Ok(AgentMessage::ProxyStatus { seq, status }) => {

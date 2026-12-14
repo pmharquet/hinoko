@@ -4,6 +4,7 @@ import { activityRecorded } from './activity'
 import { alertUpdated } from './alerts'
 import { authKey, HttpError } from './auth'
 import { backupProgressed, removeBackup, upsertBackup, upsertSchedule } from './backups'
+import { containersChanged } from './containers'
 import { appendDeploymentLog, deploymentLogKey, upsertDeployment } from './deployments'
 import { domainsKey, upsertDomain } from './domains'
 import { projectsKey } from './projects'
@@ -55,12 +56,16 @@ export function useLiveUpdates(enabled: boolean) {
     let retry: number | undefined
     let delay = 1_000
     let stopped = false
+    let opened = false
 
     const connect = () => {
       const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
       socket = new WebSocket(`${scheme}://${location.host}/api/live`)
       socket.onopen = () => {
         delay = 1_000
+        // Back after a gap: the container changes told meanwhile were missed.
+        if (opened) void queryClient.invalidateQueries({ queryKey: ['containers'] })
+        opened = true
       }
       socket.onmessage = (message) => {
         const event = JSON.parse(message.data as string) as LiveEvent
@@ -105,9 +110,13 @@ export function useLiveUpdates(enabled: boolean) {
           upsertSchedule(queryClient, event.schedule)
         } else if (event.type === 'proxy_updated') {
           queryClient.setQueryData<ProxyOverview>(proxyKey(event.proxy.server_id), event.proxy)
+        } else if (event.type === 'containers_changed') {
+          containersChanged(queryClient, event.server_id)
         } else if (event.type === 'alert_updated') {
           alertUpdated(queryClient, event.alert)
         } else {
+          // Its agent is back: its containers may have changed while it was away.
+          if (event.type === 'server_online') containersChanged(queryClient, event.server.id)
           // A server came online: maybe a pending one, connecting for the first time.
           void queryClient.invalidateQueries({ queryKey: serversKey })
         }

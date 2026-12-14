@@ -140,10 +140,14 @@ pub enum AgentMessage {
         stream: u64,
         reason: LogsEnd,
     },
-    /// Containers restarted by their restart policy since the previous check.
+    /// Containers restarted by their restart policy since the agent last told.
     ContainerRestarts {
         restarts: Vec<AutoRestart>,
     },
+    /// `AgentRequest::Containers` answers differently now: the server's
+    /// containers changed (Docker said so), or the agent started or stopped
+    /// following Docker's events, so the list it gives is live or no longer.
+    ContainersChanged,
     /// Answer to the hub's request `id`.
     Reply {
         id: u64,
@@ -464,6 +468,11 @@ pub enum AgentReply {
     Deleted,
     Containers {
         containers: Vec<ContainerInfo>,
+        /// The agent follows Docker's events and tells every change
+        /// (`AgentMessage::ContainersChanged`); false while it cannot, and
+        /// from an older agent, which never does.
+        #[serde(default)]
+        live: bool,
     },
     /// A container, after an action.
     Container {
@@ -734,6 +743,9 @@ pub struct ContainerList {
     pub docker: bool,
     /// By name.
     pub containers: Vec<ContainerInfo>,
+    /// Every change comes as `LiveEvent::ContainersChanged`: no need to ask
+    /// again until then (see `AgentReply::Containers`).
+    pub live: bool,
 }
 
 /// One line of a container's log.
@@ -1300,6 +1312,11 @@ pub enum LiveEvent {
     /// is, or its routes changed.
     ProxyUpdated {
         proxy: ProxyOverview,
+    },
+    /// A server's containers changed: its lists, and its projects', are
+    /// out of date.
+    ContainersChanged {
+        server_id: Uuid,
     },
     /// An alert opened, changed or resolved (`resolved_at` set).
     AlertUpdated {

@@ -28,3 +28,7 @@ uuid = { version = "1.29.3", features = ["v4"] }
 
 [target.'cfg(unix)'.dependencies]
 pty-process = { version = "0.5.4", features = ["async"] }
+
+[dev-dependencies]
+# Paused time, to follow events that settle without waiting for them.
+tokio = { version = "1.54.1", features = ["full", "test-util"] }

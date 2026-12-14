@@ -162,11 +162,11 @@ Deleting a backup in hinoko deletes its archive; removing a project leaves its a
 
 ### Containers and logs
 
-The agent reaches the server's Docker through the socket of the mounted root (`/var/run/docker.sock`; `HINOKO_DOCKER_SOCKET` names another one), so `-v /:/host` is all it needs. A server's page lists its containers, stopped ones included, with their state, image, ports and restarts; each can be started, stopped or restarted. A project's page lists the containers Docker Compose started from its folder (their `com.docker.compose.project.working_dir` label is the project's path) and restarts them all at once; the command palette's **Restart a container** does the same.
+The agent reaches the server's Docker through the socket of the mounted root (`/var/run/docker.sock`; `HINOKO_DOCKER_SOCKET` names another one), so `-v /:/host` is all it needs. A server's page lists its containers, stopped ones included, with their state, image, ports and restarts; each can be started, stopped or restarted. A project's page lists the containers Docker Compose started from its folder (their `com.docker.compose.project.working_dir` label is the project's path) and restarts them all at once; the command palette's **Restart a container** does the same. A container that starts, stops, crashes or changes health shows on these pages within a second or two, because the agent follows Docker's events. When it can't follow them, or runs an older version, the pages ask for the list every 10 seconds instead.
 
 The **Logs** page follows a container's output live (`/logs?server=…&container=…` links to one): its last lines, then the new ones, with the error output highlighted, a filter and a pause. When the container stops, the log ends, and it follows again once the container is back. Up to 16 logs are followed at once per server.
 
-Starts, stops and restarts done from hinoko appear in the activity journal, and so do the restarts Docker does by itself (restart policy), checked every 30 seconds: one entry per container and per hour at most, counting the restarts in between, so a container crashing in a loop does not flood the journal.
+Starts, stops and restarts done from hinoko appear in the activity journal, and so do the restarts Docker does by itself (restart policy), as Docker reports them: one entry per container and per hour at most, counting the restarts in between, so a container crashing in a loop does not flood the journal.
 
 ## Network and domains
 
