@@ -234,7 +234,10 @@
       "gate_token_revoked": "Zugriffstoken widerrufen",
       "alert_opened": "Alarm ausgelöst",
       "alert_resolved": "Alarm behoben",
-      "tunnel_zones_changed": "Tunnel-Zonen geändert"
+      "tunnel_zones_changed": "Tunnel-Zonen geändert",
+      "address_banned": "Adresse gesperrt",
+      "address_unbanned": "Sperre aufgehoben",
+      "ban_allowlist_changed": "Nie gesperrte Adressen geändert"
     },
     "detail": {
       "target": "auf {{target}}",
@@ -258,7 +261,9 @@
       "twoFactorOptional": "Nicht mehr verlangt",
       "projectsAllowed": "Meldet sich an bei {{projects}}",
       "projectsGiven": "Meldet sich jetzt an bei {{projects}}",
-      "projectsTaken": "Meldet sich nicht mehr an bei {{projects}}"
+      "projectsTaken": "Meldet sich nicht mehr an bei {{projects}}",
+      "noAddress": "keine Adresse",
+      "bansLifted": "Sperren aufgehoben: {{addresses}}"
     }
   },
   "alerts": {
@@ -954,6 +959,18 @@
     "too_many_headers": "Eine Domain kann bis zu 20 Header haben.",
     "invalid_addresses": "Weder IP noch CIDR-Bereich: {{detail}}.",
     "too_many_addresses": "Eine Domain kann bis zu 50 Adressen erlauben.",
+    "invalid_ban_address": "Gib eine einzelne IP-Adresse ein, etwa 203.0.113.7.",
+    "invalid_ban_duration": "Eine Sperre dauert 1 Minute bis 30 Tage.",
+    "ban_unknown_client": "Der Hub kann deine eigene Adresse nicht erkennen. Nichts wurde gesperrt.",
+    "ban_reserved": "Diese Adresse ist nicht im Internet. Nur öffentliche Adressen können gesperrt werden.",
+    "ban_yours": "Das ist deine eigene Adresse.",
+    "ban_signed_in": "Eine angemeldete Sitzung nutzt diese Adresse. Melde sie zuerst ab.",
+    "ban_tunnel": "Diese Adresse gehört zum Tunnel oder zu einem Netz, das er hereinlässt.",
+    "ban_allowlisted": "Diese Adresse steht auf der Liste der nie gesperrten Adressen.",
+    "ban_server": "Diese Adresse gehört zu einem deiner Server.",
+    "ban_cdn": "Diese Adresse gehört zu Cloudflare, das deine Besucher weiterleitet.",
+    "too_many_bans": "Zu viele gesperrte Adressen. Hebe zuerst einige Sperren auf.",
+    "ban_allowlist_too_long": "Die Liste der nie gesperrten Adressen fasst höchstens 100 Einträge.",
     "invalid_request_size": "Die maximale Anfragegröße muss eine ganze Zahl von 1 bis 10240 MB sein.",
     "no_docker": "Docker ist auf diesem Server nicht verfügbar.",
     "docker_failed": "Docker hat abgelehnt: {{detail}}",
@@ -1151,6 +1168,47 @@
       "proxy": {
         "title": "Vertrauenswürdiger Reverse-Proxy",
         "body": "Die Adresse eines Clients wird aus X-Forwarded-For gelesen, um fehlgeschlagene Anmeldungen zu begrenzen (HINOKO_TRUST_PROXY). Nur für einen Hub, der ausschließlich über einen Reverse-Proxy erreichbar ist."
+      }
+    },
+    "bans": {
+      "title": "Gesperrte Adressen",
+      "hint": "Jeder Server verwirft ihren Datenverkehr auf allen Ports, bis die Sperre endet.",
+      "ban": "Adresse sperren",
+      "empty": "Keine gesperrte Adresse. Sperre eine, um ihren Datenverkehr auf allen Servern zu verwerfen.",
+      "bannedBy": "Gesperrt von {{name}} {{when}}",
+      "banned": "Gesperrt {{when}}",
+      "until": "bis {{date}}",
+      "lift": "Aufheben",
+      "liftNamed": "Sperre von {{address}} aufheben",
+      "hours_one": "{{count}} Stunde",
+      "hours_other": "{{count}} Stunden",
+      "days_one": "{{count}} Tag",
+      "days_other": "{{count}} Tage",
+      "firewalls": "Firewalls der Server",
+      "firewallsBody": "Die Firewall jedes Servers verwirft gesperrte Adressen, auch an von Docker veröffentlichten Ports.",
+      "applied": "Angewendet",
+      "applying": "Wird angewendet",
+      "firewallOff": "Firewall aus",
+      "failed": "Fehlgeschlagen",
+      "noAnswer": "Keine Antwort",
+      "outdated": "Agent zu alt",
+      "allowlist": {
+        "title": "Nie gesperrt",
+        "body": "Auch der Tunnel, deine Server und angemeldete Konten werden nie gesperrt.",
+        "empty": "Keine Adresse hinzugefügt.",
+        "edit": "Bearbeiten",
+        "dialogTitle": "Nie gesperrte Adressen",
+        "dialogBody": "Beim Speichern werden die Sperren der aufgeführten Adressen aufgehoben.",
+        "label": "Adressen und CIDR-Bereiche",
+        "hint": "Eine pro Zeile oder durch Kommas oder Leerzeichen getrennt."
+      },
+      "dialog": {
+        "title": "Adresse sperren",
+        "body": "Jeder Server verwirft den Datenverkehr dieser Adresse auf allen Ports, bis die Sperre endet.",
+        "address": "IP-Adresse",
+        "yours": "Deine Adresse: {{address}}",
+        "duration": "Dauer",
+        "confirm": "Sperren"
       }
     }
   },

@@ -229,7 +229,10 @@
       "gate_token_revoked": "アクセストークンを失効",
       "alert_opened": "アラート発生",
       "alert_resolved": "アラート解決",
-      "tunnel_zones_changed": "トンネルゾーンを変更"
+      "tunnel_zones_changed": "トンネルゾーンを変更",
+      "address_banned": "アドレスをブロック",
+      "address_unbanned": "ブロックを解除",
+      "ban_allowlist_changed": "ブロックしないアドレスを変更"
     },
     "detail": {
       "target": "{{target}} へ",
@@ -251,7 +254,9 @@
       "twoFactorOptional": "必須ではなくなりました",
       "projectsAllowed": "サインイン先：{{projects}}",
       "projectsGiven": "サインイン先を追加：{{projects}}",
-      "projectsTaken": "サインイン先を解除：{{projects}}"
+      "projectsTaken": "サインイン先を解除：{{projects}}",
+      "noAddress": "アドレスなし",
+      "bansLifted": "解除：{{addresses}}"
     }
   },
   "alerts": {
@@ -930,6 +935,18 @@
     "too_many_headers": "1つのドメインに設定できるヘッダーは最大20個です。",
     "invalid_addresses": "IP でも CIDR 範囲でもありません：{{detail}}。",
     "too_many_addresses": "1つのドメインで許可できるアドレスは最大50個です。",
+    "invalid_ban_address": "203.0.113.7 のような IP アドレスを 1 つ入力してください。",
+    "invalid_ban_duration": "ブロック期間は 1 分から 30 日までです。",
+    "ban_unknown_client": "ハブがあなたのアドレスを判別できません。何もブロックされていません。",
+    "ban_reserved": "このアドレスはインターネット上のものではありません。ブロックできるのは公開アドレスだけです。",
+    "ban_yours": "これはあなた自身のアドレスです。",
+    "ban_signed_in": "サインイン中のセッションがこのアドレスを使っています。先にサインアウトさせてください。",
+    "ban_tunnel": "このアドレスはトンネル、またはトンネルが通すネットワークのものです。",
+    "ban_allowlisted": "このアドレスはブロックしないアドレスに含まれています。",
+    "ban_server": "このアドレスはあなたのサーバーのものです。",
+    "ban_cdn": "このアドレスは訪問者を中継する Cloudflare のものです。",
+    "too_many_bans": "ブロック中のアドレスが多すぎます。先にいくつか解除してください。",
+    "ban_allowlist_too_long": "ブロックしないアドレスは最大 100 件です。",
     "invalid_request_size": "リクエストの最大サイズは 1〜10240 MB の整数で指定してください。",
     "no_docker": "このサーバーでは Docker を利用できません。",
     "docker_failed": "Docker に拒否されました：{{detail}}",
@@ -1120,6 +1137,45 @@
       "proxy": {
         "title": "信頼するリバースプロキシ",
         "body": "サインイン失敗を制限するため、クライアントのアドレスを X-Forwarded-For から読み取ります（HINOKO_TRUST_PROXY）。リバースプロキシ経由でしか到達できないハブでのみ使用します。"
+      }
+    },
+    "bans": {
+      "title": "ブロック中のアドレス",
+      "hint": "ブロックが終わるまで、すべてのサーバーが全ポートでその通信を破棄します。",
+      "ban": "アドレスをブロック",
+      "empty": "ブロック中のアドレスはありません。ブロックすると、すべてのサーバーでその通信を破棄します。",
+      "bannedBy": "{{name}} が{{when}}にブロック",
+      "banned": "{{when}}にブロック",
+      "until": "{{date}} まで",
+      "lift": "解除",
+      "liftNamed": "{{address}} のブロックを解除",
+      "hours_other": "{{count}} 時間",
+      "days_other": "{{count}} 日",
+      "firewalls": "サーバーのファイアウォール",
+      "firewallsBody": "各サーバーのファイアウォールが、Docker の公開ポートも含めてブロック中のアドレスを破棄します。",
+      "applied": "適用済み",
+      "applying": "適用中",
+      "firewallOff": "ファイアウォール無効",
+      "failed": "失敗",
+      "noAnswer": "応答なし",
+      "outdated": "エージェントが古い",
+      "allowlist": {
+        "title": "ブロックしないアドレス",
+        "body": "トンネル、サーバー、サインイン中のアカウントもブロックされません。",
+        "empty": "追加されたアドレスはありません。",
+        "edit": "編集",
+        "dialogTitle": "ブロックしないアドレス",
+        "dialogBody": "保存すると、一覧のアドレスのブロックは解除されます。",
+        "label": "アドレスと CIDR 範囲",
+        "hint": "1 行に 1 つ、またはカンマかスペースで区切って入力します。"
+      },
+      "dialog": {
+        "title": "アドレスをブロック",
+        "body": "ブロックが終わるまで、すべてのサーバーが全ポートでこのアドレスの通信を破棄します。",
+        "address": "IP アドレス",
+        "yours": "あなたのアドレス：{{address}}",
+        "duration": "期間",
+        "confirm": "ブロック"
       }
     }
   },

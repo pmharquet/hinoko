@@ -500,6 +500,31 @@ On the hub's server, the check fails when Docker publishes the hub's port on a p
 
 The same server also shows whether every account signs in with a second factor: see [Two-factor authentication](#two-factor-authentication). It is to watch while an account has not set it up, even when the workspace requires it. Until then, whoever has the account's password can set it up.
 
+## Banned addresses
+
+**Security** lists the addresses banned from every server. **Ban an address** bans one for 1 hour, 24 hours, 7 days or 30 days. **Lift** ends a ban before its end. Bans, lifts and changes to the addresses never banned appear in the activity journal. Only administrators see and change them.
+
+Each agent gets the whole list when it connects and on every change:
+
+- Its server's firewall drops every packet from a banned address, on every port: SSH, the reverse proxy and the ports Docker publishes. The agent keeps its own nftables table, `inet hinoko`. Its chains run on `input` and `forward` before the other rules, those of `ufw` and Docker included. The rest of the firewall stays as it is.
+- Each address leaves the table at the end of its ban, even while the agent is stopped or the hub is unreachable.
+- Its [reverse proxy](#reverse-proxy) closes their connections without an answer. Behind Cloudflare, it reads the visitor's address in `CF-Connecting-IP`, from Cloudflare's ranges only, as for [Access limits](#access-limits). There the firewall only sees Cloudflare's edge, which is never banned.
+- While the agent can't reach the hub, it takes ended bans out of the proxy itself, within 2 minutes of their end.
+- The agent never applies a ban to the address it reaches the hub at, so a ban can't cut it off from the hub.
+
+The agent changes the firewall through a short-lived container, `hinoko-firewall`. It starts from the agent's own image, on the server's network, with `NET_ADMIN` as its only capability. `HINOKO_FIREWALL=false` leaves the firewall alone. The proxy then refuses banned addresses on its own, and the server's firewall shows as off. Set after bans were applied, it deletes the agent's table once. **Server firewalls** shows the state of each server. An agent older than the hub applies no ban until it is updated.
+
+The hub never bans these addresses:
+
+- addresses off the internet: private, loopback, link-local, shared (`100.64.0.0/10`), multicast and reserved ones;
+- your own address, and the addresses of the sessions still signed in, each with its whole `/64` for IPv6;
+- in [VPN mode](#vpn-mode), the tunnel's network, the networks of `HINOKO_VPN_ALLOW`, and the public address each peer's tunnel comes from, with its whole `/64` for IPv6;
+- the servers' addresses, the address each agent connects from, and what the hub's `HINOKO_PUBLIC_URL` and `HINOKO_VPN_ENDPOINT` resolve to;
+- Cloudflare's ranges;
+- the addresses and CIDR ranges listed under **Never banned**, 100 at most. Adding one lifts the bans it covers.
+
+The hub reads your address like the sign-in throttle does. It is the connection's address, or the last `X-Forwarded-For` entry with `HINOKO_TRUST_PROXY`. Through the tunnel, it is the public address your tunnel comes from. When the hub cannot tell it, it bans nothing. That happens when it only sees an address off the internet: on a local network, through an SSH tunnel, or behind a reverse proxy without `HINOKO_TRUST_PROXY`. Up to 5000 addresses can be banned at once, one address per ban.
+
 ## Vulnerabilities
 
 The **Vulnerabilities** page lists the known vulnerabilities in what each server runs, found by its scanner, [Trivy](https://trivy.dev), in an optional container:

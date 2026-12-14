@@ -1111,6 +1111,7 @@ pub(crate) mod tests {
             vulnerabilities: false,
             traffic: false,
             network_on_demand: false,
+            bans: false,
         };
         crate::db::upsert_server(db, "web", &hello).await.unwrap()
     }

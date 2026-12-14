@@ -1,6 +1,11 @@
 //! WireGuard configuration files, and the `ip` / `wg` commands that apply them.
 
-use std::{collections::HashMap, fmt::Write as _, net::Ipv4Addr, process::Stdio};
+use std::{
+    collections::HashMap,
+    fmt::Write as _,
+    net::{IpAddr, Ipv4Addr, SocketAddr},
+    process::Stdio,
+};
 
 use anyhow::{Context, bail};
 use chrono::{DateTime, Utc};
@@ -72,6 +77,37 @@ pub fn parse_dump(dump: &str) -> HashMap<String, Option<DateTime<Utc>>> {
                 .filter(|secs| *secs > 0)
                 .and_then(|secs| DateTime::from_timestamp(secs, 0));
             Some((fields[0].to_owned(), handshake))
+        })
+        .collect()
+}
+
+/// Where a peer's packets last came from, in `wg show <iface> dump`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PeerEndpoint {
+    /// The peer's address in the tunnel: its first allowed IP.
+    pub tunnel: Option<Ipv4Addr>,
+    /// The public address its tunnel comes from.
+    pub endpoint: IpAddr,
+}
+
+/// The endpoint of every peer that has one, from `wg show <iface> dump`
+/// (`203.0.113.7:40123`, `[2001:db8::7]:51820`; `(none)` before its first
+/// handshake).
+pub fn parse_endpoints(dump: &str) -> Vec<PeerEndpoint> {
+    dump.lines()
+        .skip(1)
+        .filter_map(|line| {
+            let fields: Vec<&str> = line.split('\t').collect();
+            if fields.len() < 8 {
+                return None;
+            }
+            let endpoint = fields[2].parse::<SocketAddr>().ok()?.ip().to_canonical();
+            let tunnel = fields[3]
+                .split(',')
+                .next()
+                .and_then(|net| net.split('/').next())
+                .and_then(|addr| addr.trim().parse().ok());
+            Some(PeerEndpoint { tunnel, endpoint })
         })
         .collect()
 }
@@ -216,5 +252,32 @@ mod tests {
         );
         assert_eq!(hs["peerB="], None);
         assert!(parse_dump("").is_empty());
+    }
+
+    #[test]
+    fn reads_where_each_peer_comes_from() {
+        let dump = "hubpriv=\thubpub=\t51820\toff\n\
+                    peerA=\t(none)\t203.0.113.7:40123\t10.73.0.2/32\t1765000000\t1200\t3400\toff\n\
+                    peerB=\t(none)\t(none)\t10.73.0.3/32\t0\t0\t0\toff\n\
+                    peerC=\t(none)\t[2001:db8::7]:51820\t10.73.0.4/32,10.99.0.0/24\t1765000000\t1\t1\t25\n\
+                    peerD=\t(none)\t[::ffff:198.51.100.9]:9\t(none)\t1765000000\t1\t1\toff\n";
+        assert_eq!(
+            parse_endpoints(dump),
+            [
+                PeerEndpoint {
+                    tunnel: Some(Ipv4Addr::new(10, 73, 0, 2)),
+                    endpoint: "203.0.113.7".parse().unwrap(),
+                },
+                PeerEndpoint {
+                    tunnel: Some(Ipv4Addr::new(10, 73, 0, 4)),
+                    endpoint: "2001:db8::7".parse().unwrap(),
+                },
+                PeerEndpoint {
+                    tunnel: None,
+                    endpoint: "198.51.100.9".parse().unwrap(),
+                },
+            ]
+        );
+        assert!(parse_endpoints("").is_empty());
     }
 }

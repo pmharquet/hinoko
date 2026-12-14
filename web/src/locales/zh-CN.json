@@ -229,7 +229,10 @@
       "gate_token_revoked": "已吊销访问令牌",
       "alert_opened": "告警已触发",
       "alert_resolved": "告警已解除",
-      "tunnel_zones_changed": "隧道区域已更改"
+      "tunnel_zones_changed": "隧道区域已更改",
+      "address_banned": "地址已封禁",
+      "address_unbanned": "封禁已解除",
+      "ban_allowlist_changed": "永不封禁的地址已更改"
     },
     "detail": {
       "target": "切换到 {{target}}",
@@ -251,7 +254,9 @@
       "twoFactorOptional": "不再强制",
       "projectsAllowed": "可登录：{{projects}}",
       "projectsGiven": "新增可登录：{{projects}}",
-      "projectsTaken": "不再可登录：{{projects}}"
+      "projectsTaken": "不再可登录：{{projects}}",
+      "noAddress": "无地址",
+      "bansLifted": "已解除：{{addresses}}"
     }
   },
   "alerts": {
@@ -930,6 +935,18 @@
     "too_many_headers": "一个域名最多可设置 20 个响应头。",
     "invalid_addresses": "既不是 IP 也不是 CIDR 网段：{{detail}}。",
     "too_many_addresses": "一个域名最多可允许 50 个地址。",
+    "invalid_ban_address": "请输入单个 IP 地址，例如 203.0.113.7。",
+    "invalid_ban_duration": "封禁时长为 1 分钟到 30 天。",
+    "ban_unknown_client": "Hub 无法确定你自己的地址。未封禁任何地址。",
+    "ban_reserved": "此地址不在互联网上。只能封禁公网地址。",
+    "ban_yours": "这是你自己的地址。",
+    "ban_signed_in": "一个已登录的会话正在使用此地址。请先将其登出。",
+    "ban_tunnel": "此地址属于隧道或隧道放行的网络。",
+    "ban_allowlisted": "此地址在永不封禁列表中。",
+    "ban_server": "此地址属于你的某台服务器。",
+    "ban_cdn": "此地址属于为你转发访客的 Cloudflare。",
+    "too_many_bans": "已封禁的地址过多。请先解除一些。",
+    "ban_allowlist_too_long": "永不封禁列表最多 100 项。",
     "invalid_request_size": "最大请求大小必须是 1 到 10240 MB 之间的整数。",
     "no_docker": "此服务器上的 Docker 不可用。",
     "docker_failed": "Docker 拒绝了请求：{{detail}}",
@@ -1120,6 +1137,45 @@
       "proxy": {
         "title": "受信任的反向代理",
         "body": "从 X-Forwarded-For 读取客户端地址，以限制失败的登录次数（HINOKO_TRUST_PROXY）。仅适用于只能通过反向代理访问的中心。"
+      }
+    },
+    "bans": {
+      "title": "已封禁的地址",
+      "hint": "在封禁结束前，所有服务器都会在全部端口上丢弃其流量。",
+      "ban": "封禁地址",
+      "empty": "没有已封禁的地址。封禁一个地址后，所有服务器都会丢弃其流量。",
+      "bannedBy": "由 {{name}} 于{{when}}封禁",
+      "banned": "于{{when}}封禁",
+      "until": "至 {{date}}",
+      "lift": "解除",
+      "liftNamed": "解除对 {{address}} 的封禁",
+      "hours_other": "{{count}} 小时",
+      "days_other": "{{count}} 天",
+      "firewalls": "服务器防火墙",
+      "firewallsBody": "每台服务器的防火墙都会丢弃已封禁地址的流量，包括 Docker 发布的端口。",
+      "applied": "已应用",
+      "applying": "应用中",
+      "firewallOff": "防火墙已关闭",
+      "failed": "失败",
+      "noAnswer": "无响应",
+      "outdated": "Agent 版本过旧",
+      "allowlist": {
+        "title": "永不封禁",
+        "body": "隧道、你的服务器和已登录的账户也永远不会被封禁。",
+        "empty": "尚未添加地址。",
+        "edit": "编辑",
+        "dialogTitle": "永不封禁的地址",
+        "dialogBody": "保存后，列表中地址的封禁将被解除。",
+        "label": "地址和 CIDR 范围",
+        "hint": "每行一个，或用逗号、空格分隔。"
+      },
+      "dialog": {
+        "title": "封禁地址",
+        "body": "在封禁结束前，所有服务器都会在全部端口上丢弃此地址的流量。",
+        "address": "IP 地址",
+        "yours": "你的地址：{{address}}",
+        "duration": "时长",
+        "confirm": "封禁"
       }
     }
   },

@@ -311,19 +311,38 @@ pub async fn user_count(db: &PgPool) -> Result<i64, sqlx::Error> {
         .await
 }
 
+/// A session signed in from nowhere known, for tests.
+#[cfg(test)]
 pub async fn create_session(
     db: &PgPool,
     user_id: Uuid,
     device: Option<String>,
 ) -> Result<String, sqlx::Error> {
+    create_session_from(db, user_id, device, None).await
+}
+
+/// A session signed in from `client` (see [`client_address`]): an address
+/// that can't be banned while the session is valid (see `bans`).
+pub async fn create_session_from(
+    db: &PgPool,
+    user_id: Uuid,
+    device: Option<String>,
+    client: Option<IpAddr>,
+) -> Result<String, sqlx::Error> {
     let token = new_token();
     sqlx::query(
-        "INSERT INTO sessions (token_hash, user_id, expires_at, device) VALUES ($1, $2, $3, $4)",
+        "INSERT INTO sessions (token_hash, user_id, expires_at, device, client) \
+         VALUES ($1, $2, $3, $4, $5)",
     )
     .bind(hash_token(&token))
     .bind(user_id)
     .bind(Utc::now() + SESSION_TTL)
     .bind(device)
+    .bind(
+        client
+            .filter(|c| !c.is_unspecified())
+            .map(|c| c.to_string()),
+    )
     .execute(db)
     .await?;
     Ok(token)
@@ -831,8 +850,15 @@ pub struct ClientAddr(pub SocketAddr);
 /// The address a request comes from: the TCP peer or, behind a trusted
 /// reverse proxy (`HINOKO_TRUST_PROXY`), the last `X-Forwarded-For` entry,
 /// the one the proxy appended itself. IPv6 addresses are grouped by /64, the
-/// block a single host usually gets.
+/// block a single host usually gets (see [`grouped`]).
 pub fn client_address(trust_proxy: bool, headers: &HeaderMap, peer: Option<IpAddr>) -> IpAddr {
+    client_ip(trust_proxy, headers, peer).map_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED), grouped)
+}
+
+/// The address a request comes from, as [`client_address`] reads it but not
+/// grouped; an IPv4 address mapped in IPv6 is the IPv4 one. None when
+/// neither the peer nor a trusted proxy tells it.
+pub fn client_ip(trust_proxy: bool, headers: &HeaderMap, peer: Option<IpAddr>) -> Option<IpAddr> {
     let forwarded = trust_proxy
         .then(|| {
             headers
@@ -844,16 +870,18 @@ pub fn client_address(trust_proxy: bool, headers: &HeaderMap, peer: Option<IpAdd
         })
         .flatten()
         .and_then(|v| v.trim().parse::<IpAddr>().ok());
-    match forwarded.or(peer) {
-        Some(IpAddr::V6(v6)) => match v6.to_ipv4_mapped() {
-            Some(v4) => IpAddr::V4(v4),
-            None => {
-                let s = v6.segments();
-                IpAddr::V6(Ipv6Addr::new(s[0], s[1], s[2], s[3], 0, 0, 0, 0))
-            }
-        },
-        Some(v4) => v4,
-        None => IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+    forwarded.or(peer).map(|ip| ip.to_canonical())
+}
+
+/// An address as the throttles and the sign-in journal count it: an IPv6
+/// one as its /64, the block a single host usually gets.
+pub fn grouped(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(v6) => {
+            let s = v6.segments();
+            IpAddr::V6(Ipv6Addr::new(s[0], s[1], s[2], s[3], 0, 0, 0, 0))
+        }
+        v4 => v4,
     }
 }
 
@@ -1147,7 +1175,9 @@ async fn setup(
     state.setup_token.spend();
 
     tracing::info!(%username, "admin account created");
-    let token = create_session(&state.db, id, device_from(&headers)).await?;
+    let peer = peer.map(|Extension(ConnectInfo(ClientAddr(addr)))| addr.ip());
+    let client = client_address(state.trust_proxy, &headers, peer);
+    let token = create_session_from(&state.db, id, device_from(&headers), Some(client)).await?;
     Ok(signed_in(
         &state,
         &token,
@@ -1207,7 +1237,8 @@ async fn login(
         Some(_) if second_step.is_some() => Ok(second_step.expect("checked just above")),
         Some(row) if ok => {
             attempt.succeeded(username);
-            let token = create_session(&state.db, row.id, device_from(&headers)).await?;
+            let token =
+                create_session_from(&state.db, row.id, device_from(&headers), Some(client)).await?;
             let user = UserInfo {
                 username: row.username,
                 role: role_of(&row.role),

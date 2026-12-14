@@ -30,6 +30,7 @@ Set them in `.env` (see `.env.example`); Docker Compose passes them to the conta
 | `HINOKO_EOL_URL` | hub | `https://endoflife.date/api`; a mirror that serves `<url>/<product>.json` |
 | `HINOKO_SCANNER_CPUS` | compose | `1`; the CPUs the [vulnerability scanner](production.md#turn-on-the-scanner) may use |
 | `HINOKO_SCANNER_MEMORY` | compose | `1g`; the memory the vulnerability scanner may use |
+| `HINOKO_FIREWALL` | agent | `true`. `false` leaves the server's firewall alone. [Banned addresses](production.md#banned-addresses) then reach the server, and only its reverse proxy refuses them |
 | `RUST_LOG` | hub, agent | `info` |
 
 VPN mode ([details](vpn.md)):

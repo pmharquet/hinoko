@@ -6,6 +6,7 @@ mod alerts;
 mod api;
 mod auth;
 mod backups;
+mod bans;
 mod cdn;
 mod cli;
 mod containers;
@@ -171,6 +172,7 @@ async fn main() -> anyhow::Result<()> {
         );
     }
     tokio::spawn(prune_expired(state.clone()));
+    tokio::spawn(bans::expire(state.clone()));
     tokio::spawn(revocations::listen(state.revocations.clone(), move || {
         let url = database_url.clone();
         async move { sqlx::postgres::PgListener::connect(&url).await }

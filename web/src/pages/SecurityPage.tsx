@@ -7,6 +7,7 @@ import { usePendingServers } from '../api/servers'
 import { tokensKey, useAgentTokens, useHardening, useSignIns } from '../api/security'
 import type { AgentTokenInfo, ServerSummary, SignInAttempt } from '../api/types'
 import { useVpnStatus } from '../api/vpn'
+import { BansSection } from '../bans/BansSection'
 import { DocsLink } from '../components/DocsLink'
 import { HubError } from '../components/HubError'
 import { Empty, ListSection } from '../components/ListSection'
@@ -19,7 +20,7 @@ import { SECONDARY } from '../lib/styles'
 import { useNow } from '../lib/useNow'
 import { RotateTokenDialog } from '../servers/ServerDialogs'
 
-/** How the hub is hardened, the sign-in journal and the agent tokens. Two-factor, sessions and app tokens are on the sign-in page. */
+/** How the hub is hardened, the sign-in journal, the banned addresses and the agent tokens. Two-factor, sessions and app tokens are on the sign-in page. */
 export function SecurityPage() {
   const { t } = useTranslation()
   const { isError, isFetching, refetch, data } = useSignIns()
@@ -38,6 +39,9 @@ export function SecurityPage() {
         <SignInsSection />
       </Rise>
       <Rise index={3}>
+        <BansSection />
+      </Rise>
+      <Rise index={4}>
         <TokensSection />
       </Rise>
     </div>

@@ -70,6 +70,7 @@ impl Collector {
             vulnerabilities: true,
             traffic: true,
             network_on_demand: true,
+            bans: true,
         }
     }
 
