@@ -233,7 +233,10 @@
       "gate_token_revoked": "Token de acceso revocado",
       "alert_opened": "Alerta abierta",
       "alert_resolved": "Alerta resuelta",
-      "tunnel_zones_changed": "Zonas del túnel modificadas"
+      "tunnel_zones_changed": "Zonas del túnel modificadas",
+      "address_banned": "Dirección bloqueada",
+      "address_unbanned": "Bloqueo levantado",
+      "ban_allowlist_changed": "Direcciones nunca bloqueadas modificadas"
     },
     "detail": {
       "target": "a {{target}}",
@@ -257,7 +260,9 @@
       "twoFactorOptional": "Ya no es obligatoria",
       "projectsAllowed": "Inicia sesión en {{projects}}",
       "projectsGiven": "Ahora inicia sesión en {{projects}}",
-      "projectsTaken": "Ya no inicia sesión en {{projects}}"
+      "projectsTaken": "Ya no inicia sesión en {{projects}}",
+      "noAddress": "ninguna dirección",
+      "bansLifted": "bloqueos levantados: {{addresses}}"
     }
   },
   "alerts": {
@@ -865,6 +870,18 @@
     "too_many_headers": "Un dominio puede tener hasta 20 cabeceras.",
     "invalid_addresses": "Ni IP ni rango CIDR: {{detail}}.",
     "too_many_addresses": "Un dominio puede permitir hasta 50 direcciones.",
+    "invalid_ban_address": "Introduce una sola dirección IP, como 203.0.113.7.",
+    "invalid_ban_duration": "Un bloqueo dura de 1 minuto a 30 días.",
+    "ban_unknown_client": "El hub no puede determinar tu propia dirección. No se ha bloqueado nada.",
+    "ban_reserved": "Esta dirección no está en internet. Solo se pueden bloquear direcciones públicas.",
+    "ban_yours": "Esta es tu propia dirección.",
+    "ban_signed_in": "Una sesión iniciada usa esta dirección. Ciérrala primero.",
+    "ban_tunnel": "Esta dirección pertenece al túnel o a una red que deja entrar.",
+    "ban_allowlisted": "Esta dirección está en la lista de direcciones nunca bloqueadas.",
+    "ban_server": "Esta dirección pertenece a uno de tus servidores.",
+    "ban_cdn": "Esta dirección pertenece a Cloudflare, que transporta a tus visitantes.",
+    "too_many_bans": "Demasiadas direcciones bloqueadas. Levanta algunos bloqueos primero.",
+    "ban_allowlist_too_long": "La lista de direcciones nunca bloqueadas admite hasta 100 entradas.",
     "invalid_request_size": "El tamaño máximo de una petición debe ser un número entero de 1 a 10240 MB.",
     "no_docker": "Docker no está disponible en este servidor.",
     "docker_failed": "Docker lo rechazó: {{detail}}",
@@ -1062,6 +1079,47 @@
       "proxy": {
         "title": "Proxy inverso de confianza",
         "body": "La dirección de un cliente se lee de X-Forwarded-For para limitar los inicios de sesión fallidos (HINOKO_TRUST_PROXY). Solo para un hub accesible únicamente a través de un proxy inverso."
+      }
+    },
+    "bans": {
+      "title": "Direcciones bloqueadas",
+      "hint": "Cada servidor descarta su tráfico en todos los puertos hasta que termine el bloqueo.",
+      "ban": "Bloquear una dirección",
+      "empty": "Ninguna dirección bloqueada. Bloquea una para descartar su tráfico en todos los servidores.",
+      "bannedBy": "Bloqueada por {{name}} {{when}}",
+      "banned": "Bloqueada {{when}}",
+      "until": "hasta el {{date}}",
+      "lift": "Levantar",
+      "liftNamed": "Levantar el bloqueo de {{address}}",
+      "hours_one": "{{count}} hora",
+      "hours_other": "{{count}} horas",
+      "days_one": "{{count}} día",
+      "days_other": "{{count}} días",
+      "firewalls": "Cortafuegos de los servidores",
+      "firewallsBody": "El cortafuegos de cada servidor descarta las direcciones bloqueadas, incluidos los puertos publicados por Docker.",
+      "applied": "Aplicado",
+      "applying": "Aplicando",
+      "firewallOff": "Cortafuegos desactivado",
+      "failed": "Error",
+      "noAnswer": "Sin respuesta",
+      "outdated": "Agente demasiado antiguo",
+      "allowlist": {
+        "title": "Nunca bloqueadas",
+        "body": "El túnel, tus servidores y las cuentas con sesión iniciada tampoco se bloquean nunca.",
+        "empty": "Ninguna dirección añadida.",
+        "edit": "Editar",
+        "dialogTitle": "Direcciones nunca bloqueadas",
+        "dialogBody": "Al guardar se levantan los bloqueos de las direcciones de la lista.",
+        "label": "Direcciones y rangos CIDR",
+        "hint": "Una por línea, o separadas por comas o espacios."
+      },
+      "dialog": {
+        "title": "Bloquear una dirección",
+        "body": "Cada servidor descarta el tráfico de esta dirección en todos los puertos hasta que termine el bloqueo.",
+        "address": "Dirección IP",
+        "yours": "Tu dirección: {{address}}",
+        "duration": "Duración",
+        "confirm": "Bloquear"
       }
     }
   },

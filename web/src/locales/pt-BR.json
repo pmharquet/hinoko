@@ -233,7 +233,10 @@
       "gate_token_revoked": "Token de acesso revogado",
       "alert_opened": "Alerta aberto",
       "alert_resolved": "Alerta resolvido",
-      "tunnel_zones_changed": "Zonas do túnel alteradas"
+      "tunnel_zones_changed": "Zonas do túnel alteradas",
+      "address_banned": "Endereço banido",
+      "address_unbanned": "Banimento removido",
+      "ban_allowlist_changed": "Endereços nunca banidos alterados"
     },
     "detail": {
       "target": "para {{target}}",
@@ -257,7 +260,9 @@
       "twoFactorOptional": "Não é mais obrigatória",
       "projectsAllowed": "Entra em {{projects}}",
       "projectsGiven": "Agora entra em {{projects}}",
-      "projectsTaken": "Não entra mais em {{projects}}"
+      "projectsTaken": "Não entra mais em {{projects}}",
+      "noAddress": "nenhum endereço",
+      "bansLifted": "banimentos removidos: {{addresses}}"
     }
   },
   "alerts": {
@@ -865,6 +870,18 @@
     "too_many_headers": "Um domínio pode ter até 20 cabeçalhos.",
     "invalid_addresses": "Nem IP nem faixa CIDR: {{detail}}.",
     "too_many_addresses": "Um domínio pode permitir até 50 endereços.",
+    "invalid_ban_address": "Digite um único endereço IP, como 203.0.113.7.",
+    "invalid_ban_duration": "Um banimento dura de 1 minuto a 30 dias.",
+    "ban_unknown_client": "O hub não consegue identificar o seu próprio endereço. Nada foi banido.",
+    "ban_reserved": "Este endereço não está na internet. Só endereços públicos podem ser banidos.",
+    "ban_yours": "Este é o seu próprio endereço.",
+    "ban_signed_in": "Uma sessão com login ativo usa este endereço. Encerre-a primeiro.",
+    "ban_tunnel": "Este endereço pertence ao túnel ou a uma rede que ele deixa entrar.",
+    "ban_allowlisted": "Este endereço está na lista de endereços nunca banidos.",
+    "ban_server": "Este endereço pertence a um dos seus servidores.",
+    "ban_cdn": "Este endereço pertence à Cloudflare, que encaminha seus visitantes.",
+    "too_many_bans": "Endereços banidos demais. Desbana alguns primeiro.",
+    "ban_allowlist_too_long": "A lista de endereços nunca banidos aceita até 100 entradas.",
     "invalid_request_size": "O tamanho máximo da requisição deve ser um número inteiro de 1 a 10240 MB.",
     "no_docker": "O Docker não está disponível neste servidor.",
     "docker_failed": "O Docker recusou: {{detail}}",
@@ -1062,6 +1079,47 @@
       "proxy": {
         "title": "Proxy reverso confiável",
         "body": "O endereço de um cliente é lido de X-Forwarded-For para limitar logins com falha (HINOKO_TRUST_PROXY). Somente para um hub acessível apenas por um proxy reverso."
+      }
+    },
+    "bans": {
+      "title": "Endereços banidos",
+      "hint": "Cada servidor descarta o tráfego deles em todas as portas até o banimento terminar.",
+      "ban": "Banir um endereço",
+      "empty": "Nenhum endereço banido. Bana um para descartar o tráfego dele em todos os servidores.",
+      "bannedBy": "Banido por {{name}} {{when}}",
+      "banned": "Banido {{when}}",
+      "until": "até {{date}}",
+      "lift": "Desbanir",
+      "liftNamed": "Desbanir {{address}}",
+      "hours_one": "{{count}} hora",
+      "hours_other": "{{count}} horas",
+      "days_one": "{{count}} dia",
+      "days_other": "{{count}} dias",
+      "firewalls": "Firewalls dos servidores",
+      "firewallsBody": "O firewall de cada servidor descarta os endereços banidos, inclusive nas portas publicadas pelo Docker.",
+      "applied": "Aplicado",
+      "applying": "Aplicando",
+      "firewallOff": "Firewall desativado",
+      "failed": "Falhou",
+      "noAnswer": "Sem resposta",
+      "outdated": "Agente desatualizado",
+      "allowlist": {
+        "title": "Nunca banidos",
+        "body": "O túnel, seus servidores e as contas com login ativo também nunca são banidos.",
+        "empty": "Nenhum endereço adicionado.",
+        "edit": "Editar",
+        "dialogTitle": "Endereços nunca banidos",
+        "dialogBody": "Salvar remove os banimentos dos endereços listados.",
+        "label": "Endereços e faixas CIDR",
+        "hint": "Um por linha, ou separados por vírgulas ou espaços."
+      },
+      "dialog": {
+        "title": "Banir um endereço",
+        "body": "Cada servidor descarta o tráfego deste endereço em todas as portas até o banimento terminar.",
+        "address": "Endereço IP",
+        "yours": "Seu endereço: {{address}}",
+        "duration": "Duração",
+        "confirm": "Banir"
       }
     }
   },

@@ -12,6 +12,8 @@ export const DOCS = {
   addServer: { page: 'production', heading: 'Add a server' },
   /** The hub's own data: its database's backups, its secret key, and a restore. */
   backUpAndRestore: { page: 'production', heading: 'Back up and restore' },
+  /** How servers drop banned addresses, and the addresses never banned. */
+  bans: { page: 'production', heading: 'Banned addresses' },
   /** What the hub checks behind a CDN, and the firewall rule the origin check needs. */
   behindCdn: { page: 'production', heading: 'Behind a CDN' },
   /** Who may reach a domain and how large a request may be: behind a CDN, and the hub's checks. */

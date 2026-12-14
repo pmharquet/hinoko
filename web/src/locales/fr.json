@@ -233,7 +233,10 @@
       "gate_token_revoked": "Jeton d’accès révoqué",
       "alert_opened": "Alerte ouverte",
       "alert_resolved": "Alerte résolue",
-      "tunnel_zones_changed": "Zones du tunnel modifiées"
+      "tunnel_zones_changed": "Zones du tunnel modifiées",
+      "address_banned": "Adresse bannie",
+      "address_unbanned": "Bannissement levé",
+      "ban_allowlist_changed": "Adresses jamais bannies modifiées"
     },
     "detail": {
       "target": "vers {{target}}",
@@ -257,7 +260,9 @@
       "twoFactorOptional": "Plus obligatoire",
       "projectsAllowed": "Se connecte à {{projects}}",
       "projectsGiven": "Se connecte désormais à {{projects}}",
-      "projectsTaken": "Ne se connecte plus à {{projects}}"
+      "projectsTaken": "Ne se connecte plus à {{projects}}",
+      "noAddress": "aucune adresse",
+      "bansLifted": "bannissements levés : {{addresses}}"
     }
   },
   "alerts": {
@@ -865,6 +870,18 @@
     "too_many_headers": "Un domaine peut avoir jusqu’à 20 en-têtes.",
     "invalid_addresses": "Ni une IP ni une plage CIDR\u00a0: {{detail}}.",
     "too_many_addresses": "Un domaine peut autoriser jusqu’à 50 adresses.",
+    "invalid_ban_address": "Saisis une seule adresse IP, comme 203.0.113.7.",
+    "invalid_ban_duration": "Un bannissement dure de 1 minute à 30 jours.",
+    "ban_unknown_client": "Le hub ne peut pas déterminer ta propre adresse. Rien n’a été banni.",
+    "ban_reserved": "Cette adresse n’est pas sur Internet. Seules les adresses publiques peuvent être bannies.",
+    "ban_yours": "C’est ta propre adresse.",
+    "ban_signed_in": "Une session connectée utilise cette adresse. Déconnecte-la d’abord.",
+    "ban_tunnel": "Cette adresse appartient au tunnel ou à un réseau qu’il laisse entrer.",
+    "ban_allowlisted": "Cette adresse fait partie des adresses jamais bannies.",
+    "ban_server": "Cette adresse appartient à l’un de tes serveurs.",
+    "ban_cdn": "Cette adresse appartient à Cloudflare, qui achemine tes visiteurs.",
+    "too_many_bans": "Trop d’adresses bannies. Lèves-en d’abord quelques-unes.",
+    "ban_allowlist_too_long": "La liste des adresses jamais bannies compte au plus 100 entrées.",
     "invalid_request_size": "La taille maximale d’une requête doit être un nombre entier de 1 à 10240 Mo.",
     "no_docker": "Docker n’est pas disponible sur ce serveur.",
     "docker_failed": "Docker a refusé\u00a0: {{detail}}",
@@ -1062,6 +1079,47 @@
       "proxy": {
         "title": "Proxy inverse de confiance",
         "body": "L’adresse d’un client est lue dans X-Forwarded-For pour limiter les connexions échouées (HINOKO_TRUST_PROXY). Uniquement pour un hub joignable seulement par un proxy inverse."
+      }
+    },
+    "bans": {
+      "title": "Adresses bannies",
+      "hint": "Chaque serveur rejette leur trafic sur tous les ports jusqu’à la fin du bannissement.",
+      "ban": "Bannir une adresse",
+      "empty": "Aucune adresse bannie. Bannis-en une pour rejeter son trafic sur tous les serveurs.",
+      "bannedBy": "Bannie par {{name}} {{when}}",
+      "banned": "Bannie {{when}}",
+      "until": "jusqu’au {{date}}",
+      "lift": "Lever",
+      "liftNamed": "Lever le bannissement de {{address}}",
+      "hours_one": "{{count}} heure",
+      "hours_other": "{{count}} heures",
+      "days_one": "{{count}} jour",
+      "days_other": "{{count}} jours",
+      "firewalls": "Pare-feu des serveurs",
+      "firewallsBody": "Le pare-feu de chaque serveur rejette les adresses bannies, ports publiés par Docker compris.",
+      "applied": "Appliqué",
+      "applying": "En cours",
+      "firewallOff": "Pare-feu désactivé",
+      "failed": "Échec",
+      "noAnswer": "Pas de réponse",
+      "outdated": "Agent trop ancien",
+      "allowlist": {
+        "title": "Jamais bannies",
+        "body": "Le tunnel, tes serveurs et les comptes connectés ne sont jamais bannis non plus.",
+        "empty": "Aucune adresse ajoutée.",
+        "edit": "Modifier",
+        "dialogTitle": "Adresses jamais bannies",
+        "dialogBody": "Enregistrer lève les bannissements des adresses listées.",
+        "label": "Adresses et plages CIDR",
+        "hint": "Une par ligne, ou séparées par des virgules ou des espaces."
+      },
+      "dialog": {
+        "title": "Bannir une adresse",
+        "body": "Chaque serveur rejette le trafic de cette adresse sur tous les ports jusqu’à la fin du bannissement.",
+        "address": "Adresse IP",
+        "yours": "Ton adresse : {{address}}",
+        "duration": "Durée",
+        "confirm": "Bannir"
       }
     }
   },
