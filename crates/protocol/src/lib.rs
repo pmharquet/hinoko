@@ -1320,6 +1320,17 @@ pub enum LiveEvent {
     },
 }
 
+/// What a web client asks over `/api/live`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum LiveCommand {
+    /// The servers whose metrics the client shows, replacing the previous
+    /// list: `LiveEvent::Metrics` comes only for them. A new connection
+    /// watches none. Every other event comes for every server.
+    WatchMetrics { server_ids: Vec<Uuid> },
+}
+
 /// What happened, in the activity journal. Features add their own kinds here
 /// (and one entry in `web/src/activity/kinds.ts` for how to show them).
 ///

@@ -3,9 +3,11 @@ import { Layers, Menu, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useUsername } from '../api/auth'
+import { useLiveStatus } from '../api/hub'
 import { useWorkspaceName } from '../api/settings'
 import type { ServerSummary } from '../api/types'
 import { useFormat } from '../lib/format'
+import { lastSync } from '../lib/live'
 import { useNow } from '../lib/useNow'
 import { ALL_NAV_ITEMS } from './nav'
 import { NotificationsBell } from './NotificationsBell'
@@ -65,16 +67,14 @@ function GlobalStatus({ servers, failed }: { servers: ServerSummary[] | undefine
   const { t } = useTranslation()
   const format = useFormat()
   const now = useNow(10_000)
+  const live = useLiveStatus()
   if (!servers) return failed ? <StatusPill tone="panne" flame>{t('status.hubUnreachable')}</StatusPill> : null
   if (servers.length === 0) return <StatusPill tone="veille" flame>{t('status.noServers')}</StatusPill>
 
   const offline = servers.filter((s) => !s.online).length
-  const lastSync = servers
-    .map((s) => s.latest?.ts ?? s.last_seen)
-    .sort()
-    .at(-1)
+  const synced = lastSync(servers, live, now)
   return (
-    <span title={lastSync && t('status.lastSync', { ago: format.ago(lastSync, now) })}>
+    <span title={synced && t('status.lastSync', { ago: format.ago(synced, now) })}>
       {offline === 0 ? (
         <StatusPill tone="ok" flame>{t('status.allGood')}</StatusPill>
       ) : (

@@ -1,6 +1,9 @@
 //! WebSocket endpoint streaming live events to web clients.
+//!
+//! `metrics` go only to the clients showing that server, which they tell with
+//! `LiveCommand::WatchMetrics`; every other event goes to all.
 
-use std::time::Duration;
+use std::{collections::HashSet, time::Duration};
 
 use axum::{
     Extension,
@@ -10,19 +13,51 @@ use axum::{
     },
     response::Response,
 };
+use hinoko_protocol::{LiveCommand, LiveEvent};
 use tokio::sync::broadcast::error::RecvError;
+use uuid::Uuid;
 
 use crate::{auth::CurrentUser, state::AppState};
 
 /// How often a connection checks that its session still exists.
 const SESSION_CHECK: Duration = Duration::from_secs(10);
 
+/// Largest message a client may send: a `LiveCommand` naming over a thousand
+/// servers fits.
+const MAX_COMMAND: usize = 64 * 1024;
+
+/// What a client asked to receive beyond the events every client gets.
+#[derive(Debug, Default)]
+struct Watched {
+    /// The servers whose metrics the client shows.
+    metrics: HashSet<Uuid>,
+}
+
+impl Watched {
+    fn apply(&mut self, command: LiveCommand) {
+        match command {
+            LiveCommand::WatchMetrics { server_ids } => {
+                self.metrics = server_ids.into_iter().collect();
+            }
+        }
+    }
+
+    fn wants(&self, event: &LiveEvent) -> bool {
+        match event {
+            LiveEvent::Metrics { server_id, .. } => self.metrics.contains(server_id),
+            _ => true,
+        }
+    }
+}
+
 pub async fn connect(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
     ws: WebSocketUpgrade,
 ) -> Response {
-    ws.on_upgrade(move |socket| handle(socket, state, user))
+    ws.max_message_size(MAX_COMMAND)
+        .max_frame_size(MAX_COMMAND)
+        .on_upgrade(move |socket| handle(socket, state, user))
 }
 
 /// Streams events until the client leaves or its session ends (sign-out,
@@ -31,6 +66,7 @@ pub async fn connect(
 async fn handle(mut socket: WebSocket, state: AppState, user: CurrentUser) {
     let mut events = state.live.subscribe();
     let mut check = tokio::time::interval(SESSION_CHECK);
+    let mut watched = Watched::default();
     loop {
         tokio::select! {
             _ = check.tick() => {
@@ -47,6 +83,9 @@ async fn handle(mut socket: WebSocket, state: AppState, user: CurrentUser) {
             }
             event = events.recv() => match event {
                 Ok(event) => {
+                    if !watched.wants(&event) {
+                        continue;
+                    }
                     let Ok(json) = serde_json::to_string(&event) else { continue };
                     if socket.send(Message::Text(json.into())).await.is_err() {
                         break;
@@ -57,26 +96,220 @@ async fn handle(mut socket: WebSocket, state: AppState, user: CurrentUser) {
             },
             incoming = socket.recv() => match incoming {
                 Some(Ok(Message::Close(_)) | Err(_)) | None => break,
+                Some(Ok(Message::Text(text))) => match serde_json::from_str(&text) {
+                    Ok(command) => watched.apply(command),
+                    Err(err) => tracing::debug!(%err, "invalid live command"),
+                },
                 Some(Ok(_)) => {}
             },
         }
     }
 }
 
-/// These tests need Postgres: see `me.rs`.
 #[cfg(test)]
 mod tests {
+    use std::net::SocketAddr;
+
     use axum::{
         Router,
         body::Body,
         http::{Request, StatusCode, header},
+        routing::get,
     };
-    use sqlx::PgPool;
+    use chrono::Utc;
+    use futures_util::{SinkExt, StreamExt};
+    use hinoko_protocol::{MetricSample, Preferences};
+    use sqlx::{PgPool, postgres::PgPoolOptions};
+    use tokio::net::TcpStream;
+    use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, tungstenite::Message as Ws};
     use tower::ServiceExt;
-    use uuid::Uuid;
 
-    use crate::{api, auth, state::AppState};
+    use super::*;
+    use crate::{api, auth};
 
+    type Client = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+    /// A hub whose database never answers: the session check keeps every
+    /// connection.
+    fn state() -> AppState {
+        let pool = PgPoolOptions::new()
+            .acquire_timeout(Duration::from_millis(50))
+            .connect_lazy("postgres://invalid@127.0.0.1:1/none")
+            .unwrap();
+        AppState::new(pool, false)
+    }
+
+    fn metrics(server_id: Uuid) -> LiveEvent {
+        LiveEvent::Metrics {
+            server_id,
+            sample: MetricSample {
+                ts: Utc::now(),
+                cpu: 1.0,
+                mem_used: 1,
+                disk_used: 1,
+                net_rx: 0,
+                net_tx: 0,
+                uptime_secs: 1,
+            },
+        }
+    }
+
+    /// Serves the live stream to anyone, as one signed-in user.
+    async fn serve(state: AppState) -> SocketAddr {
+        let user = CurrentUser {
+            id: Uuid::new_v4(),
+            username: "pol".into(),
+            preferences: Preferences::default(),
+            session_id: Uuid::new_v4(),
+        };
+        let app = Router::new()
+            .route(
+                "/live",
+                get(move |State(state): State<AppState>, ws: WebSocketUpgrade| {
+                    let user = user.clone();
+                    async move { ws.on_upgrade(move |socket| handle(socket, state, user)) }
+                }),
+            )
+            .with_state(state);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        addr
+    }
+
+    async fn client(addr: SocketAddr, watch: Option<&[Uuid]>) -> Client {
+        let mut client = tokio_tungstenite::connect_async(format!("ws://{addr}/live"))
+            .await
+            .unwrap()
+            .0;
+        if let Some(server_ids) = watch {
+            let command = LiveCommand::WatchMetrics {
+                server_ids: server_ids.to_vec(),
+            };
+            let text = serde_json::to_string(&command).unwrap();
+            client.send(Ws::text(text)).await.unwrap();
+        }
+        client
+    }
+
+    /// The events a client received, up to and including the first `until`
+    /// accepts.
+    async fn received(client: &mut Client, until: impl Fn(&LiveEvent) -> bool) -> Vec<LiveEvent> {
+        let mut events = Vec::new();
+        loop {
+            let next = tokio::time::timeout(Duration::from_secs(5), client.next())
+                .await
+                .expect("timed out")
+                .expect("ended")
+                .unwrap();
+            let Ws::Text(text) = next else { continue };
+            let event: LiveEvent = serde_json::from_str(&text).unwrap();
+            let done = until(&event);
+            events.push(event);
+            if done {
+                return events;
+            }
+        }
+    }
+
+    fn metrics_of(events: &[LiveEvent]) -> HashSet<Uuid> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                LiveEvent::Metrics { server_id, .. } => Some(*server_id),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn metrics_go_only_to_the_watched_servers() {
+        let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
+        let mut watched = Watched::default();
+        assert!(!watched.wants(&metrics(a)), "a new connection watches none");
+        assert!(watched.wants(&LiveEvent::ServerOffline { server_id: a }));
+
+        watched.apply(LiveCommand::WatchMetrics {
+            server_ids: vec![a],
+        });
+        assert!(watched.wants(&metrics(a)));
+        assert!(!watched.wants(&metrics(b)));
+        assert!(watched.wants(&LiveEvent::ContainersChanged { server_id: b }));
+
+        // Each list replaces the previous one.
+        watched.apply(LiveCommand::WatchMetrics {
+            server_ids: vec![b],
+        });
+        assert!(!watched.wants(&metrics(a)));
+        assert!(watched.wants(&metrics(b)));
+        watched.apply(LiveCommand::WatchMetrics { server_ids: vec![] });
+        assert!(!watched.wants(&metrics(b)));
+    }
+
+    #[tokio::test]
+    async fn sends_each_client_the_metrics_of_the_servers_it_watches() {
+        let state = state();
+        let addr = serve(state.clone()).await;
+        let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
+        let mut watching_a = client(addr, Some(&[a])).await;
+        let mut watching_both = client(addr, Some(&[a, b])).await;
+        let mut watching_none = client(addr, None).await;
+
+        // A command reaches the hub some time after the connection: metrics
+        // keep coming until each client got the ones it watches.
+        let publisher = {
+            let state = state.clone();
+            tokio::spawn(async move {
+                loop {
+                    state.publish(metrics(a));
+                    state.publish(metrics(b));
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+        };
+        let is_metrics = |e: &LiveEvent| matches!(e, LiveEvent::Metrics { .. });
+        let mut got_a = received(&mut watching_a, is_metrics).await;
+        let mut got_both = Vec::new();
+        while metrics_of(&got_both).len() < 2 {
+            got_both.extend(received(&mut watching_both, is_metrics).await);
+        }
+        publisher.abort();
+        let _ = publisher.await;
+
+        // Every client gets the other events.
+        let end = Uuid::new_v4();
+        state.publish(LiveEvent::ServerRemoved { server_id: end });
+        let is_end = |e: &LiveEvent| matches!(e, LiveEvent::ServerRemoved { server_id } if *server_id == end);
+        got_a.extend(received(&mut watching_a, is_end).await);
+        got_both.extend(received(&mut watching_both, is_end).await);
+        let got_none = received(&mut watching_none, is_end).await;
+
+        assert_eq!(metrics_of(&got_a), HashSet::from([a]));
+        assert_eq!(metrics_of(&got_both), HashSet::from([a, b]));
+        assert_eq!(got_none.len(), 1, "no metrics: {got_none:?}");
+
+        // Watching another server stops the metrics of the previous one.
+        let command = LiveCommand::WatchMetrics {
+            server_ids: vec![b],
+        };
+        watching_a
+            .send(Ws::text(serde_json::to_string(&command).unwrap()))
+            .await
+            .unwrap();
+        let mut got = Vec::new();
+        while !metrics_of(&got).contains(&b) {
+            state.publish(metrics(a));
+            state.publish(metrics(b));
+            got.extend(received(&mut watching_a, is_metrics).await);
+        }
+        // Once `b` comes, the command was applied: `a` no longer does.
+        state.publish(metrics(a));
+        state.publish(LiveEvent::ServerRemoved { server_id: end });
+        let after = received(&mut watching_a, is_end).await;
+        assert!(!metrics_of(&after).contains(&a), "{after:?}");
+    }
+
+    /// Needs Postgres: see `me.rs`.
     #[sqlx::test]
     #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn refuses_upgrades_from_other_origins(pool: PgPool) {

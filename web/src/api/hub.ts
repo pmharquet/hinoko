@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
+import { type LiveStatus, WatchedServers } from '../lib/live'
 import { activityRecorded } from './activity'
 import { authKey, HttpError } from './auth'
 import { backupProgressed, removeBackup, upsertBackup, upsertSchedule } from './backups'
@@ -8,7 +9,7 @@ import { appendDeploymentLog, deploymentLogKey, upsertDeployment } from './deplo
 import { domainsKey, upsertDomain } from './domains'
 import { projectsKey } from './projects'
 import { proxyKey } from './proxy'
-import type { DeploymentLog, DomainSummary, LiveEvent, MetricPoint, MetricRange, ProjectSummary, ProxyOverview, ServerSummary } from './types'
+import type { DeploymentLog, DomainSummary, LiveCommand, LiveEvent, MetricPoint, MetricRange, ProjectSummary, ProxyOverview, ServerSummary } from './types'
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(path, { headers: { Accept: 'application/json' } })
@@ -45,6 +46,34 @@ export function useMetrics(server: ServerSummary | undefined, range: MetricRange
   })
 }
 
+const watched = new WatchedServers()
+/** What a new connection watches. */
+const WATCH_NONE = JSON.stringify({ type: 'watch_metrics', server_ids: [] } satisfies LiveCommand)
+
+/** Has the live stream carry the server's metrics while the calling component is on screen. */
+export function useLiveMetrics(serverId: string) {
+  useEffect(() => watched.add(serverId), [serverId])
+}
+
+let liveStatus: LiveStatus = { open: false }
+const liveListeners = new Set<() => void>()
+
+function setLiveStatus(status: LiveStatus) {
+  liveStatus = status
+  liveListeners.forEach((listener) => listener())
+}
+
+/** Whether the live stream is open, and when it dropped. */
+export function useLiveStatus() {
+  return useSyncExternalStore(
+    (listener) => {
+      liveListeners.add(listener)
+      return () => liveListeners.delete(listener)
+    },
+    () => liveStatus,
+  )
+}
+
 /** Keeps the servers cache in sync with the hub's live event stream. */
 export function useLiveUpdates(enabled: boolean) {
   const queryClient = useQueryClient()
@@ -56,12 +85,33 @@ export function useLiveUpdates(enabled: boolean) {
     let delay = 1_000
     let stopped = false
     let opened = false
+    /** The last command sent on the socket. */
+    let sent = WATCH_NONE
+    let sending = false
+
+    const sendWatched = () => {
+      sending = false
+      if (socket?.readyState !== WebSocket.OPEN) return
+      const command = JSON.stringify(watched.command())
+      if (command === sent) return
+      sent = command
+      socket.send(command)
+    }
+    // A page change unmounts some views and mounts others at once: one command for both.
+    const unwatch = watched.subscribe(() => {
+      if (sending) return
+      sending = true
+      queueMicrotask(sendWatched)
+    })
 
     const connect = () => {
       const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
       socket = new WebSocket(`${scheme}://${location.host}/api/live`)
+      sent = WATCH_NONE
       socket.onopen = () => {
         delay = 1_000
+        setLiveStatus({ open: true })
+        sendWatched()
         // Back after a gap: the container changes told meanwhile were missed.
         if (opened) void queryClient.invalidateQueries({ queryKey: ['containers'] })
         opened = true
@@ -120,6 +170,7 @@ export function useLiveUpdates(enabled: boolean) {
       }
       socket.onclose = () => {
         if (stopped) return
+        if (liveStatus.open) setLiveStatus({ open: false, droppedAt: new Date().toISOString() })
         retry = window.setTimeout(connect, delay)
         delay = Math.min(delay * 2, 30_000)
       }
@@ -128,8 +179,10 @@ export function useLiveUpdates(enabled: boolean) {
     connect()
     return () => {
       stopped = true
+      unwatch()
       window.clearTimeout(retry)
       socket?.close()
+      setLiveStatus({ open: false })
     }
   }, [enabled, queryClient])
 }
