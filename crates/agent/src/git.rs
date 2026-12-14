@@ -229,11 +229,26 @@ fn checked(output: Output) -> Result<String, Failure> {
     if output.status.success() {
         return Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned());
     }
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    // The last lines carry the reason ("fatal: …").
-    let message: Vec<&str> = stderr.lines().filter(|l| !l.trim().is_empty()).collect();
+    Err(Failure::new(
+        AgentError::Git,
+        error_message(&String::from_utf8_lossy(&output.stderr)),
+    ))
+}
+
+/// git's error message: the last lines of `stderr`, which carry the reason
+/// ("fatal: …"). The advice git adds when it cannot read a remote is left out,
+/// as it would push out the reason ssh gave ("Permission denied (publickey)").
+fn error_message(stderr: &str) -> String {
+    const ADVICE: [&str; 2] = [
+        "Please make sure you have the correct access rights",
+        "and the repository exists.",
+    ];
+    let message: Vec<&str> = stderr
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !ADVICE.contains(&l.trim()))
+        .collect();
     let start = message.len().saturating_sub(3);
-    Err(Failure::new(AgentError::Git, message[start..].join("\n")))
+    message[start..].join("\n")
 }
 
 /// The repository at `dir`, or `None` when there is none. What it says about
@@ -779,6 +794,30 @@ mod tests {
         );
         assert_eq!(reason("git took too long"), FetchFailure::Timeout);
         assert_eq!(reason("fatal: something else"), FetchFailure::Other);
+    }
+
+    #[test]
+    fn keeps_the_reason_ssh_gave() {
+        // What git prints when GitHub refuses the SSH key.
+        let refused = "git@github.com: Permission denied (publickey).\n\
+                       fatal: Could not read from remote repository.\n\
+                       \n\
+                       Please make sure you have the correct access rights\n\
+                       and the repository exists.\n";
+        let message = error_message(refused);
+        assert_eq!(
+            message,
+            "git@github.com: Permission denied (publickey).\n\
+             fatal: Could not read from remote repository."
+        );
+        let failure = Failure::new(AgentError::Git, message);
+        assert_eq!(fetch_error(&failure).reason, FetchFailure::Auth);
+
+        let noisy = "warning: one\nwarning: two\nerror: three\nfatal: four\n";
+        assert_eq!(
+            error_message(noisy),
+            "warning: two\nerror: three\nfatal: four"
+        );
     }
 
     #[test]
