@@ -4,6 +4,11 @@
 //! in the `sessions` table. `/api/auth/*` is the only unauthenticated part of
 //! the API besides `/api/agent`, which has its own token. The signed-in user's
 //! own account is managed under `/api/me` (see `me.rs`).
+//!
+//! An account is an administrator or a member ([`AccountRole`]). Members reach
+//! only their own account (`/api/me`): every other route of the API is behind
+//! [`require_admin`]. They sign in to the projects an administrator chose
+//! (see [`crate::users::may_sign_in_to`]).
 
 use std::{
     collections::HashMap,
@@ -26,8 +31,8 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
-    ActivityKind, AuthStatus, Credentials, DateFormat, Preferences, SetupInput, ThrottledClient,
-    TimeFormat, UserInfo,
+    AccountRole, ActivityKind, AuthStatus, Credentials, DateFormat, Preferences, SetupInput,
+    ThrottledClient, TimeFormat, UserInfo,
 };
 use rand::RngCore;
 use sha2::{Digest, Sha256};
@@ -85,9 +90,27 @@ pub fn router() -> Router<AppState> {
 pub struct CurrentUser {
     pub id: Uuid,
     pub username: String,
+    pub role: AccountRole,
     pub preferences: Preferences,
     /// Public id of the session the request was made with.
     pub session_id: Uuid,
+}
+
+impl CurrentUser {
+    /// What the web UI shows of the user.
+    pub fn info(&self) -> UserInfo {
+        UserInfo {
+            username: self.username.clone(),
+            role: self.role,
+            preferences: self.preferences.clone(),
+        }
+    }
+}
+
+/// An account's role as stored; the table's CHECK constraint keeps it one of
+/// them, and anything else counts as the narrower one.
+pub fn role_of(stored: &str) -> AccountRole {
+    AccountRole::parse(stored).unwrap_or(AccountRole::Member)
 }
 
 /// The preference columns of `users`, read with `#[sqlx(flatten)]`.
@@ -312,11 +335,12 @@ pub async fn user_for_token(db: &PgPool, token: &str) -> Result<Option<CurrentUs
         last_seen_at: DateTime<Utc>,
         user_id: Uuid,
         username: String,
+        role: String,
         #[sqlx(flatten)]
         preferences: PreferenceRow,
     }
     let row: Option<Row> = sqlx::query_as(
-        "SELECT s.id AS session_id, s.last_seen_at, u.id AS user_id, u.username, \
+        "SELECT s.id AS session_id, s.last_seen_at, u.id AS user_id, u.username, u.role, \
          u.locale, u.time_zone, u.date_format, u.time_format \
          FROM sessions s JOIN users u ON u.id = s.user_id \
          WHERE s.token_hash = $1 AND s.expires_at > now()",
@@ -336,6 +360,7 @@ pub async fn user_for_token(db: &PgPool, token: &str) -> Result<Option<CurrentUs
     Ok(Some(CurrentUser {
         id: row.user_id,
         username: row.username,
+        role: role_of(&row.role),
         preferences: row.preferences.into(),
         session_id: row.session_id,
     }))
@@ -780,6 +805,17 @@ pub async fn require_session(
     }
 }
 
+/// Refuses, with `403` (`admin_required`), a request of a member: behind
+/// [`require_session`], on every route but the user's own account. Default
+/// deny: a route a member may use is left out of this layer on purpose.
+pub async fn require_admin(req: Request, next: Next) -> Response {
+    match req.extensions().get::<CurrentUser>() {
+        Some(user) if user.role == AccountRole::Admin => next.run(req).await,
+        Some(_) => ApiError::code(StatusCode::FORBIDDEN, "admin_required").into_response(),
+        None => ApiError::unauthorized().into_response(),
+    }
+}
+
 /// The host (and port) a request was sent to: as the reverse proxy received
 /// it (`X-Forwarded-Host`, with `HINOKO_TRUST_PROXY`), else its `Host`.
 pub fn request_host(headers: &HeaderMap, trust_proxy: bool) -> Option<&str> {
@@ -910,10 +946,7 @@ async fn status(
     let setup_required = user.is_none() && user_count(&state.db).await? == 0;
     Ok(Json(AuthStatus {
         setup_required,
-        user: user.map(|u| UserInfo {
-            username: u.username,
-            preferences: u.preferences,
-        }),
+        user: user.map(|u| u.info()),
     }))
 }
 
@@ -1006,12 +1039,14 @@ async fn setup(
     if existing > 0 {
         return Err(ApiError::new(StatusCode::CONFLICT, "setup already done"));
     }
-    sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, $2, $3)")
-        .bind(id)
-        .bind(&username)
-        .bind(hash)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "INSERT INTO users (id, username, password_hash, role) VALUES ($1, $2, $3, 'admin')",
+    )
+    .bind(id)
+    .bind(&username)
+    .bind(hash)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     state.setup_token.spend();
 
@@ -1022,6 +1057,7 @@ async fn setup(
         &token,
         UserInfo {
             username,
+            role: AccountRole::Admin,
             preferences: Preferences::default(),
         },
     ))
@@ -1045,11 +1081,12 @@ async fn login(
         id: Uuid,
         username: String,
         password_hash: String,
+        role: String,
         #[sqlx(flatten)]
         preferences: PreferenceRow,
     }
     let row: Option<Row> = sqlx::query_as(
-        "SELECT id, username, password_hash, locale, time_zone, date_format, time_format \
+        "SELECT id, username, password_hash, role, locale, time_zone, date_format, time_format \
          FROM users WHERE username = $1",
     )
     .bind(username)
@@ -1077,6 +1114,7 @@ async fn login(
             let token = create_session(&state.db, row.id, device_from(&headers)).await?;
             let user = UserInfo {
                 username: row.username,
+                role: role_of(&row.role),
                 preferences: row.preferences.into(),
             };
             Ok(signed_in(&state, &token, user))
@@ -1613,7 +1651,7 @@ mod tests {
             .nest("/api", crate::api::router(state.clone()))
             .with_state(state);
         let (attacker, user) = ("203.0.113.7", "198.51.100.2");
-        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, 'alice', $2)")
+        sqlx::query("INSERT INTO users (id, username, password_hash, role) VALUES ($1, 'alice', $2, 'admin')")
             .bind(Uuid::new_v4())
             .bind(hash_password("correct horse").unwrap())
             .execute(&pool)
@@ -1656,7 +1694,7 @@ mod tests {
         let hub: Router = Router::new()
             .nest("/api", crate::api::router(state.clone()))
             .with_state(state.clone());
-        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, 'alice', $2)")
+        sqlx::query("INSERT INTO users (id, username, password_hash, role) VALUES ($1, 'alice', $2, 'admin')")
             .bind(Uuid::new_v4())
             .bind(hash_password("correct horse").unwrap())
             .execute(pool)

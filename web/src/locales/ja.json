@@ -174,8 +174,9 @@
       "project_renamed": "プロジェクト名を変更",
       "project_version_changed": "バージョンを切り替え",
       "project_track_changed": "追跡設定を変更",
-      "member_added": "メンバーを追加しました",
-      "member_removed": "メンバーを削除しました",
+      "member_added": "アカウントを追加しました",
+      "member_removed": "アカウントを削除しました",
+      "member_access_changed": "アカウントのアクセスを変更しました",
       "workspace_renamed": "ワークスペース名を変更しました",
       "session_revoked": "セッションを終了",
       "sign_ins_throttled": "サインインをブロック",
@@ -243,7 +244,10 @@
       "noZone": "ゾーンなし",
       "recoveryLeft_other": "残り {{count}} 個",
       "twoFactorRequired": "すべてのアカウントで必須",
-      "twoFactorOptional": "必須ではなくなりました"
+      "twoFactorOptional": "必須ではなくなりました",
+      "projectsAllowed": "サインイン先：{{projects}}",
+      "projectsGiven": "サインイン先を追加：{{projects}}",
+      "projectsTaken": "サインイン先を解除：{{projects}}"
     }
   },
   "alerts": {
@@ -386,22 +390,39 @@
       "invalid": "64文字以内の名前を入力してください。"
     },
     "members": {
-      "title": "メンバー",
+      "title": "アカウント",
       "hint": "このハブにサインインできるすべての人です。",
       "you": "あなた",
       "details": "作成日 {{created}} · 最終アクティビティ：{{active}}",
       "never": "なし",
-      "rights": "すべてのアカウントに同じ権限があり、サーバーでroot権限のコマンドを実行することもできます。",
-      "add": "メンバーを追加",
-      "addTitle": "メンバーを追加",
+      "projects": "サインイン先：{{projects}}",
+      "noProjects": "サインインできるプロジェクトがありません。",
+      "rights": "管理者はすべてのサーバーで root としてコマンドを実行できます。メンバーは、あなたが割り当てたプロジェクトにのみサインインできます。",
+      "add": "アカウントを追加",
+      "addTitle": "アカウントを追加",
       "addHint": "このパスワードでサインインし、プロフィールから変更できます。",
       "initialPassword": "初期パスワード",
+      "role": "ロール",
+      "roles": {
+        "admin": "管理者",
+        "member": "メンバー"
+      },
+      "roleHints": {
+        "admin": "ハブを管理し、すべてのサーバーで root 権限を持ちます。",
+        "member": "下で選んだプロジェクトにのみサインインします。"
+      },
+      "projectsLabel": "サインインできるプロジェクト",
       "create": "アカウントを作成",
+      "access": "アクセスを変更",
+      "accessTitle": "{{username}} のアクセスを変更",
+      "signsOut": "保存すると、{{username}} はすべての場所からサインアウトされます。",
+      "unknownProject": "選択したプロジェクトは既に存在しません。ページを再読み込みしてから、もう一度お試しください。",
       "remove": "削除",
       "removeTitle": "{{username}} を削除",
       "removeHint": "{{username}} はすべての場所からサインアウトされ、アクセスできなくなります。確認のため、あなたのパスワードを入力してください。",
       "yourPassword": "あなたのパスワード",
-      "gone": "このアカウントは既に存在しません。"
+      "gone": "このアカウントは既に存在しません。",
+      "lastAdmin": "ハブには少なくとも 1 人の管理者が必要です。"
     },
     "alerts": {
       "title": "アラート",
@@ -464,7 +485,7 @@
   },
   "apps": {
     "title": "アプリ",
-    "hint": "メンバーが hinoko アカウントでサインインする他のアプリ（OpenID Connect）。Grafana や Gitea など。",
+    "hint": "OpenID Connect で hinoko を使ってサインインする他のアプリ。Grafana や Gitea など。",
     "off": "hinoko でのサインインはオフです。HINOKO_PUBLIC_URL にハブの公開アドレスを設定し、ハブを再起動してください。",
     "issuer": "発行者（Issuer）",
     "discovery": "ディスカバリー URL",
@@ -488,6 +509,8 @@
     "refreshHint": "hinoko のセッションが続く間、ブラウザーを hinoko に戻さずにアプリがアクセスを更新できます。",
     "project": "プロジェクト",
     "noProject": "なし",
+    "noProjectHint": "プロジェクトのないアプリには、管理者だけがサインインできます。",
+    "adminsOnly": "管理者のみ",
     "publicBadge": "公開",
     "enabled": "有効",
     "disabled": "無効",
@@ -511,7 +534,7 @@
     "removeTitle": "{{name}} を削除しますか？",
     "removeBody": "{{name}} は誰もサインインさせられなくなり、保持しているものはすべて失効します。元に戻せません。",
     "projectTitle": "hinoko でサインイン",
-    "projectHint": "メンバーが hinoko アカウントでサインインする、このプロジェクトのアプリ（OpenID Connect）。",
+    "projectHint": "OpenID Connect で hinoko を使ってサインインする、このプロジェクトのアプリ。",
     "suggestions": "プロジェクトのドメインから："
   },
   "profile": {
@@ -519,7 +542,7 @@
     "saved": "保存しました。",
     "account": {
       "title": "アカウント",
-      "memberSince": "{{date}} から利用中",
+      "created": "作成日 {{date}}",
       "taken": "このユーザー名はすでに使われています。",
       "invalid": "ユーザー名は 1〜256 文字で入力してください。",
       "email": "メールアドレス",
@@ -560,7 +583,7 @@
     "delete": {
       "title": "アカウントの削除",
       "hint": "アカウントを削除し、そのセッションをすべてログアウトします。この操作は元に戻せません。",
-      "lastAccount": "ハブで唯一のアカウントのため削除できません。削除するとハブが初期設定に戻り、アクセスできる人なら誰でも乗っ取れる状態になります。",
+      "lastAdmin": "あなたはハブで唯一の管理者です。アカウントを削除する前に、別のアカウントを管理者にしてください。",
       "confirm": "確認のため {{username}} と入力してください",
       "mismatch": "ユーザー名が一致しません。",
       "submit": "アカウントを削除"
@@ -568,7 +591,8 @@
     "errors": {
       "tooMany": "パスワードの誤りが多すぎます。数分後にもう一度お試しください。",
       "wrongPassword": "パスワードが違います。"
-    }
+    },
+    "memberNote": "あなたのアカウントは、管理者が選んだプロジェクトにのみサインインできます。"
   },
   "projectStatus": {
     "cloning": "クローン中…",
@@ -1260,8 +1284,8 @@
     "disable": "保護を解除",
     "enabling": "保護中…",
     "disabling": "解除中…",
-    "intro": "このプロジェクトのドメインを開く前に、hinoko へのサインインを求めます。hinoko のすべてのアカウントがアクセスできます。",
-    "onIntro": "訪問者は hinoko にサインインしてから、このプロジェクトのドメインにアクセスします。hinoko のすべてのアカウントがアクセスできます。",
+    "intro": "このプロジェクトのドメインの訪問者に、hinoko へのサインインを求めます。管理者と、このプロジェクトのメンバーがアクセスできます。",
+    "onIntro": "このプロジェクトのドメインの訪問者は hinoko にサインインします。管理者と、このプロジェクトのメンバーがアクセスできます。",
     "noPublicUrl": "ドメインを保護するには、<b>HINOKO_PUBLIC_URL</b> にハブの公開アドレスを設定してください。訪問者はそこでサインインします。",
     "tunnelOnly": "ハブは VPN トンネル内でのみ応答し、保護されたドメインも同様です。トンネル内のデバイスは<a>トンネルのルート証明書</a>を信頼すると、それらを開けるようになります。",
     "tunnelClosed": "ハブは VPN トンネル経由でこのサーバーに到達できません。保護されたドメインは、トンネル内を含めすべての人に対して閉じたままです。トンネル内で開くには、サーバーをトンネルに接続してください。",

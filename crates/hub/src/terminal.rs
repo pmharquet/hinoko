@@ -424,6 +424,7 @@ mod tests {
             let user = CurrentUser {
                 id: Uuid::new_v4(),
                 username: "pol".into(),
+                role: hinoko_protocol::AccountRole::Admin,
                 preferences: Preferences::default(),
                 session_id: Uuid::new_v4(),
             };

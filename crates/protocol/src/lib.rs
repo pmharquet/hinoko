@@ -1568,6 +1568,8 @@ pub enum ActivityKind {
     TwoFactorRequirementChanged,
     MemberAdded,
     MemberRemoved,
+    /// An account's role or projects changed (`username`, `role`).
+    MemberAccessChanged,
     WorkspaceRenamed,
     TerminalOpened,
     /// By a user, like the next two.
@@ -1651,6 +1653,7 @@ impl ActivityKind {
             Self::TwoFactorRequirementChanged => "two_factor_requirement_changed",
             Self::MemberAdded => "member_added",
             Self::MemberRemoved => "member_removed",
+            Self::MemberAccessChanged => "member_access_changed",
             Self::WorkspaceRenamed => "workspace_renamed",
             Self::TerminalOpened => "terminal_opened",
             Self::ContainerStarted => "container_started",
@@ -1778,7 +1781,39 @@ pub enum TerminalEnd {
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct UserInfo {
     pub username: String,
+    pub role: AccountRole,
     pub preferences: Preferences,
+}
+
+/// What an account may do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum AccountRole {
+    /// Every right: servers, projects, terminals, settings and accounts.
+    Admin,
+    /// Only signs in to the projects an administrator chose: their protected
+    /// domains and the apps that sign in with hinoko. Of the hub, reaches
+    /// only its own profile.
+    Member,
+}
+
+impl AccountRole {
+    /// The value stored in the database and sent over the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Admin => "admin",
+            Self::Member => "member",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "admin" => Some(Self::Admin),
+            "member" => Some(Self::Member),
+            _ => None,
+        }
+    }
 }
 
 /// Display preferences saved on the account. `None` follows the browser
@@ -1891,9 +1926,10 @@ pub struct Profile {
     pub email: Option<String>,
     pub preferences: Preferences,
     pub created_at: DateTime<Utc>,
-    /// This is the hub's only account: deleting it is refused, since the hub
-    /// would go back to first-run setup and be claimable by anyone.
-    pub last_account: bool,
+    /// This is the hub's only administrator: deleting it is refused, since
+    /// nobody could manage the hub any more (or, as the only account, the hub
+    /// would go back to first-run setup and be claimable by anyone).
+    pub last_admin: bool,
 }
 
 /// Body of `PATCH /api/me`: only the fields present change.
@@ -3094,14 +3130,36 @@ pub struct Member {
     pub current: bool,
     /// The account has two-factor authentication on.
     pub two_factor: bool,
+    pub role: AccountRole,
+    /// The projects whose sign-in a member may pass; empty for an
+    /// administrator, who passes them all.
+    pub projects: Vec<Uuid>,
 }
 
-/// Body of `POST /api/users`: a new account and its initial password.
+/// Body of `POST /api/users`: a new account, its initial password and what
+/// it may do.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct NewMember {
     pub username: String,
     pub password: String,
+    pub role: AccountRole,
+    /// For a member: the projects whose sign-in it may pass. Ignored for an
+    /// administrator.
+    #[serde(default)]
+    pub projects: Vec<Uuid>,
+}
+
+/// Body of `PUT /api/users/{id}/access`: what another account may do. Taking
+/// rights away signs it out everywhere.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct MemberAccess {
+    pub role: AccountRole,
+    /// For a member: the projects whose sign-in it may pass. Ignored for an
+    /// administrator.
+    #[serde(default)]
+    pub projects: Vec<Uuid>,
 }
 
 /// Body of `DELETE /api/users/{id}`: the signed-in user's own password.

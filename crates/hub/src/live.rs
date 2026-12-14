@@ -203,6 +203,7 @@ mod tests {
         let user = CurrentUser {
             id: Uuid::new_v4(),
             username: "pol".into(),
+            role: hinoko_protocol::AccountRole::Admin,
             preferences: Preferences::default(),
             session_id: Uuid::new_v4(),
         };
@@ -440,7 +441,7 @@ mod tests {
             .nest("/api", api::router(state.clone()))
             .with_state(state);
         let user = Uuid::new_v4();
-        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, 'alice', 'x')")
+        sqlx::query("INSERT INTO users (id, username, password_hash, role) VALUES ($1, 'alice', 'x', 'admin')")
             .bind(user)
             .execute(&pool)
             .await

@@ -33,6 +33,7 @@ use crate::{
     activity::{self, Entry},
     auth,
     state::AppState,
+    users,
 };
 
 /// Longest `state` and `nonce` passed through.
@@ -403,6 +404,15 @@ async fn authorize(state: AppState, headers: HeaderMap, params: AuthorizeParams)
         }
         return sign_in_first(&headers, &params.path());
     };
+    // A member signs in only to the apps of its projects.
+    match users::may_sign_in_to(&state.db, session.id, app.project_id).await {
+        Ok(true) => {}
+        Ok(false) => {
+            tracing::info!(username = %session.username, app = %app.id, "app sign-in refused: project not granted");
+            return back.error("access_denied");
+        }
+        Err(err) => return internal(err),
+    }
 
     let code = random_secret();
     let res = sqlx::query(
@@ -700,6 +710,9 @@ async fn exchange_code(
     let Some(session) = live_session(&state.db, issued.session_id).await? else {
         return Err(OAuthError::new("invalid_grant"));
     };
+    if !users::may_sign_in_to(&state.db, session.user_id, app.project_id).await? {
+        return Err(OAuthError::new("invalid_grant"));
+    }
 
     let key = keys::signing_key(&state.db).await?;
     let mut tx = state.db.begin().await?;
@@ -819,6 +832,9 @@ async fn refresh(
     let Some(session) = live_session(&state.db, session_id).await? else {
         return Err(OAuthError::new("invalid_grant"));
     };
+    if !users::may_sign_in_to(&state.db, session.user_id, app.project_id).await? {
+        return Err(OAuthError::new("invalid_grant"));
+    }
     // Rotated: a refresh token works once. It is kept, marked used, to catch
     // a copy that comes back.
     sqlx::query("UPDATE oidc_tokens SET used_at = now() WHERE token_hash = $1")
@@ -1005,6 +1021,8 @@ async fn userinfo(State(state): State<AppState>, headers: HeaderMap) -> Response
         email: Option<String>,
         scope: String,
     }
+    // As `users::may_sign_in_to`: a member who lost the app's project gets
+    // nothing, even before its grant is revoked.
     let found: Result<Option<Found>, _> = sqlx::query_as(
         "SELECT g.id, s.user_id, u.username, u.email, t.scope \
          FROM oidc_tokens t \
@@ -1013,7 +1031,9 @@ async fn userinfo(State(state): State<AppState>, headers: HeaderMap) -> Response
          JOIN sessions s ON s.id = g.session_id \
          JOIN users u ON u.id = s.user_id \
          WHERE t.token_hash = $1 AND t.kind = 'access' AND t.expires_at > now() \
-         AND s.expires_at > now() AND a.enabled",
+         AND s.expires_at > now() AND a.enabled \
+         AND (u.role = 'admin' OR EXISTS (SELECT 1 FROM user_projects p \
+              WHERE p.user_id = u.id AND p.project_id = a.project_id))",
     )
     .bind(hash(token.trim()))
     .fetch_optional(&state.db)

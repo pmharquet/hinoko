@@ -1451,6 +1451,7 @@ mod tests {
         CurrentUser {
             id: Uuid::new_v4(),
             username: "ada".into(),
+            role: hinoko_protocol::AccountRole::Admin,
             preferences: Default::default(),
             session_id: Uuid::new_v4(),
         }
@@ -1459,12 +1460,14 @@ mod tests {
     /// Enables or disables the server's proxy as a signed-in user would.
     async fn switch(state: &AppState, server_id: Uuid, enabled: bool) -> ProxyOverview {
         let user = user();
-        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, $2, '!')")
-            .bind(user.id)
-            .bind(format!("ada-{}", user.id.simple()))
-            .execute(&state.db)
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, username, password_hash, role) VALUES ($1, $2, '!', 'admin')",
+        )
+        .bind(user.id)
+        .bind(format!("ada-{}", user.id.simple()))
+        .execute(&state.db)
+        .await
+        .unwrap();
         set(
             State(state.clone()),
             Extension(user),
@@ -1608,12 +1611,14 @@ mod tests {
     /// Turns the access log on or off as a signed-in user would.
     async fn log_access(state: &AppState, server_id: Uuid, enabled: bool) -> ProxyOverview {
         let user = user();
-        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, $2, '!')")
-            .bind(user.id)
-            .bind(format!("ada-{}", user.id.simple()))
-            .execute(&state.db)
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, username, password_hash, role) VALUES ($1, $2, '!', 'admin')",
+        )
+        .bind(user.id)
+        .bind(format!("ada-{}", user.id.simple()))
+        .execute(&state.db)
+        .await
+        .unwrap();
         set_access_log(
             State(state.clone()),
             Extension(user),
@@ -1861,7 +1866,7 @@ mod tests {
             };
             async move {
                 let user = user();
-                sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, $2, '!') ON CONFLICT DO NOTHING")
+                sqlx::query("INSERT INTO users (id, username, password_hash, role) VALUES ($1, $2, '!', 'admin') ON CONFLICT DO NOTHING")
                     .bind(user.id)
                     .bind(format!("ada-{}", user.id.simple()))
                     .execute(&state.db)
@@ -2024,7 +2029,7 @@ mod tests {
             };
             async move {
                 let user = user();
-                sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, $2, '!') ON CONFLICT DO NOTHING")
+                sqlx::query("INSERT INTO users (id, username, password_hash, role) VALUES ($1, $2, '!', 'admin') ON CONFLICT DO NOTHING")
                     .bind(user.id)
                     .bind(format!("ada-{}", user.id.simple()))
                     .execute(&state.db)
