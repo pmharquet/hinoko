@@ -1282,6 +1282,7 @@
   },
   "domainReach": {
     "reached": "Joint le conteneur {{container}} à l’adresse {{address}}, sur le réseau {{network}}.",
+    "reachedSpread": "Répartit les requêtes sur {{replicas}} conteneurs.",
     "missing": "Aucun conteneur du service {{service}} dans le projet\u00a0: le domaine répond 502 tant qu’aucun ne tourne.",
     "stopped": "Le conteneur {{container}} ne tourne pas\u00a0: le domaine répond 502 jusqu’à son démarrage.",
     "unreachable": "Le conteneur {{container}} n’est que sur des réseaux que le proxy ne peut pas joindre ({{networks}})\u00a0: connecte-le à un réseau bridge qui n’est pas interne. D’ici là, le domaine répond 502.",
