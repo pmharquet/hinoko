@@ -42,6 +42,7 @@ The agent maintains this list itself; it does not wait to be asked.
 
 - Refuse unauthorized or out-of-tunnel access silently: no message, product name, version or hint that a VPN or a hinoko hub is there (e.g. close the connection instead of answering `403` with an explanation). Why: a security layer must not advertise what it protects. (#31)
 - Expose a project domain protected by the hinoko sign-in exactly like the hub: in tunnel-only mode (`HINOKO_VPN_ONLY=true`) close it to visitors outside the tunnel without any answer; otherwise it may show the hinoko sign-in. Why: user decision on the project sign-in gate. (#86)
+- Store every secret the hub keeps in Postgres (private keys, TOTP secrets, credentials of other services) encrypted with `secrets::seal` or `seal_text` of the hub crate, never in clear; hash it instead when the hub only has to check it. Why: a database dump or backup must not give the hub's secrets away. (#148)
 - Escape every `{` and `}` of user text placed in a field of the Caddy config that expands placeholders (header values, paths, matchers), or refuse the text. Why: Caddy's replacer expands `{env.*}` and `{file.*}`, so an unescaped value could expose the proxy's environment or files in a response. (#112)
 - Publish the hub's port on loopback by default (`127.0.0.1:8080` in the compose files, `.env.example` and the docs); publishing it on every interface is the operator's explicit choice. Why: Docker's published ports bypass ufw, and a new hub could be claimed by whoever reached it first. (#144)
 
@@ -50,9 +51,15 @@ The agent maintains this list itself; it does not wait to be asked.
 - Keep the dev loop in Docker (`docker compose -f docker-compose.yml -f docker-compose.dev.yml up --watch`); never make the user rebuild images to see a change, and never move the dev loop out of Docker. Why: explicit user requirement. (#14)
 - Before handing over a change, check that the dev stack serves it (e.g. the new files exist in `hinoko-web-1`); if it runs without `--watch`, restart it with `docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build --watch` in the user's terminal. Why: the user tested the i18n branch on a stack started without watch and saw none of the changes.
 - Never bind-mount a path that compose watch syncs (e.g. the whole checkout into a container that watches `crates/*`); check that `up --watch` prints no "won't be monitored" warning. Why: compose silently stops syncing that path, and agent changes never reached the dev stack.
+- Make every file the hub writes into a volume readable by both hub images, the plain one (uid 65532) and the VPN one (root with every capability dropped but `NET_ADMIN` and `NET_BIND_SERVICE`), and check it with those users rather than on the dev stack. Why: the plain image wrote the secret key 0600, so turning VPN mode on stopped the hub with "Permission denied", which the dev stack, running as root with every capability, could not show. (#148)
 - Declare in each crate's own `Cargo.toml` every dependency feature it uses, and check new dependencies with `cargo build -p <crate>`. Why: workspace builds unify features, so CI passed while the dev agent (`cargo run -p hinoko-agent`) failed to build. (#53)
 - Never edit a migration once it is on `dev`: add a new one. Keep migration files LF. Why: sqlx checksums the file bytes, so an edited or CRLF copy makes the hub refuse to start on an existing database.
 - When a protocol type the web imports is added, renamed or removed, update `web/src/api/types/index.ts` by hand (sorted, case-insensitive) and delete the generated file of a removed type. Why: ts-rs writes the type files but neither the index nor the removal of stale files. (#79)
+
+### CI
+
+- Pin every GitHub Action by its full commit SHA with the release in a comment (`uses: owner/action@<sha> # vX.Y.Z`), and every Dockerfile base image by digest after its tag (`image:tag@sha256:…`); never by a tag or a branch alone. Why: tags can be moved, and the release jobs publish the images every server runs as root; Dependabot keeps the pins up to date. (#160)
+- Build the binaries of the release images with `cargo auditable build` (Dockerfile, `builder` stage), never a plain `cargo build`. Why: syft finds a binary's crates only in the list `cargo auditable` embeds, so the attested SBOMs listed the Debian packages alone. (#160)
 
 ### Messages
 
@@ -71,6 +78,7 @@ The agent maintains this list itself; it does not wait to be asked.
 - Create a working branch with `git switch -c <branch> origin/dev`, never from the HEAD a new worktree starts at, and check that `git log origin/dev..HEAD` lists only its own commits before the first push. Why: agent worktrees start from `main`'s last back-merge of `dev`, so a branch cut there brought three `main` merge commits into `dev`. (#120)
 - Open every PR against `dev` with `Closes #N` for each issue it solves: never base a PR on another working branch, and when work is split into several PRs, split the issue too instead of writing `Part of #N`. Why: such a PR closes no issue and its branch is linked to none. (#96)
 - Keep temporary files (scripts, PR bodies, captures) in a folder of the temp directory named after the task (e.g. `i110/`), never under a generic name at its top. Why: parallel agents share that directory, and one replaced another's `loc.py` locale script with its own, which would have written its keys into the wrong branch. (#110)
+- Never run `git config` in a temporary worktree or test repository cut from this one; pass a test identity per command (`git -c user.name=… -c user.email=… commit`). Why: worktrees share the repository's `.git/config`, so a test email set in one worktree applied to every checkout until it was removed. (#161)
 - Stage files by path rather than a whole folder (`git add web/src`), and read `git diff --cached --stat` before each commit. Why: a dev stack had regenerated two files of `web/src/api/types` in the worktree, a folder-wide add committed them, and CI failed on stale types. (#170)
 
 ## Writing

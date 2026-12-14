@@ -2,6 +2,11 @@
 //! logs followed live over a WebSocket. The agent talks to Docker; the hub
 //! relays.
 //!
+//! The agent keeps the list from Docker's events and says when it changed;
+//! the web clients hear it as `LiveEvent::ContainersChanged` and ask again,
+//! rather than asking every few seconds. A list that is not `live` (an older
+//! agent, or Docker's events not followed) is asked again as before.
+//!
 //! A project's containers are those Compose started from its folder: their
 //! `com.docker.compose.project.working_dir` label is the project's path. The
 //! built-in hinoko project also owns the containers of the Compose project its
@@ -145,7 +150,8 @@ async fn restart_project(
         return Err(ApiError::code(StatusCode::CONFLICT, "no_docker"));
     }
     let compose = own_compose(&state, &project);
-    let own = of_project(&project.path, compose.as_deref(), list).containers;
+    let list = of_project(&project.path, compose.as_deref(), list);
+    let own = list.containers;
     if own.is_empty() {
         return Err(ApiError::code(StatusCode::CONFLICT, "no_containers"));
     }
@@ -174,6 +180,7 @@ async fn restart_project(
     Ok(Json(ContainerList {
         docker: true,
         containers,
+        live: list.live,
     }))
 }
 
@@ -386,7 +393,7 @@ pub async fn of_server_or_none(state: &AppState, server_id: Uuid) -> Vec<Contain
         return Vec::new();
     };
     match link.request(AgentRequest::Containers, LOOKUP_TIMEOUT).await {
-        Ok(AgentReply::Containers { containers }) => containers,
+        Ok(AgentReply::Containers { containers, .. }) => containers,
         _ => Vec::new(),
     }
 }
@@ -406,12 +413,14 @@ async fn server_containers(state: &AppState, server_id: Uuid) -> Result<Containe
             Ok(ContainerList {
                 docker: false,
                 containers: Vec::new(),
+                live: false,
             })
         }
         result => match projects::answer(result)? {
-            AgentReply::Containers { containers } => Ok(ContainerList {
+            AgentReply::Containers { containers, live } => Ok(ContainerList {
                 docker: true,
                 containers,
+                live,
             }),
             other => Err(projects::unexpected(other)),
         },
@@ -452,10 +461,7 @@ fn of_project(path: &str, own_compose: Option<&str>, list: ContainerList) -> Con
                 || is_own_compose(own_compose, c.compose_project.as_deref())
         })
         .collect();
-    ContainerList {
-        docker: list.docker,
-        containers,
-    }
+    ContainerList { containers, ..list }
 }
 
 /// Why a log could not be followed, from the agent's error.
@@ -658,10 +664,12 @@ mod tests {
                 container("desktop-1", Some("D:\\srv\\app")),
                 container("plain", None),
             ],
+            live: true,
         };
         let own = of_project("/srv/app", None, list);
         let names: Vec<_> = own.containers.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["app-web-1", "app-db-1"]);
+        assert!(own.docker && own.live);
     }
 
     #[test]
@@ -679,6 +687,7 @@ mod tests {
                 in_project("blog-1", "/srv/blog", "blog"),
                 container("plain", None),
             ],
+            live: false,
         };
         let names = |own: Option<&str>| -> Vec<String> {
             of_project("/srv/hinoko-dev", own, list())
@@ -705,10 +714,18 @@ mod tests {
         let id = Uuid::new_v4();
         let (state, _) = with_agent(lazy_pool(), id, |_| AgentReply::Containers {
             containers: vec![container("web", None)],
+            live: true,
         });
         let Json(found) = list(State(state), Path(id)).await.unwrap();
-        assert!(found.docker);
+        assert!(found.docker && found.live);
         assert_eq!(found.containers.len(), 1);
+
+        // An older agent, or one that cannot follow Docker's events.
+        let reply: AgentReply =
+            serde_json::from_str(r#"{"kind":"containers","containers":[]}"#).unwrap();
+        let (state, _) = with_agent(lazy_pool(), id, move |_| reply.clone());
+        let Json(polled) = list(State(state), Path(id)).await.unwrap();
+        assert!(polled.docker && !polled.live);
 
         let (state, _) = with_agent(lazy_pool(), id, |_| AgentReply::Error {
             code: AgentError::NoDocker,
@@ -809,6 +826,7 @@ mod tests {
         let (state, mut seen) = with_agent(db.clone(), server_id, move |request| match request {
             AgentRequest::Containers => AgentReply::Containers {
                 containers: containers.clone(),
+                live: true,
             },
             AgentRequest::Container { container, .. } => AgentReply::Container {
                 container: super::tests::container(container.trim_end_matches("-id"), None),
