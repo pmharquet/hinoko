@@ -83,6 +83,10 @@ pub struct AgentHello {
     /// older one serves the route without them.
     #[serde(default)]
     pub headers: bool,
+    /// The gate of the agent lets requests with a project's access token
+    /// through (`GATE_TOKEN_HEADER`): an older one refuses them.
+    #[serde(default)]
+    pub gate_tokens: bool,
 }
 
 /// One measurement of a server's resources.
@@ -193,6 +197,10 @@ pub enum AgentMessage {
 pub enum GateQuery {
     /// Whether the token of the visitor's gate cookie lets them in on `host`.
     Check { host: String, token: String },
+    /// Whether an access token of the project, sent in `GATE_TOKEN_HEADER`,
+    /// lets a request in on `host`. Allowed, the username is `token:` and the
+    /// token's name.
+    Token { host: String, token: String },
     /// The visitor came back from signing in with a code on `host`'s callback
     /// path (`GATE_CALLBACK`): a gate session for that domain, if it holds.
     Redeem {
@@ -229,6 +237,11 @@ pub const GATE_CALLBACK: &str = "/.hinoko/callback";
 pub const GATE_COOKIE: &str = "__Host-hinoko-gate";
 /// The header the proxy gives the app with the signed-in username.
 pub const GATE_USER_HEADER: &str = "X-Hinoko-User";
+/// The header a script sends a project's access token in, to get through
+/// the gate without signing in; the proxy removes it before the app.
+pub const GATE_TOKEN_HEADER: &str = "X-Hinoko-Token";
+/// How a project's access token starts: `hk_` and 64 lowercase hex digits.
+pub const GATE_TOKEN_PREFIX: &str = "hk_";
 
 /// Output messages of a terminal the agent sends ahead of the hub's
 /// `TerminalAck`s: once that many wait, it stops reading the shell's output,
@@ -346,6 +359,10 @@ pub struct RemoteRefs {
     pub branches: Vec<String>,
     /// Newest version first.
     pub tags: Vec<String>,
+    /// Why the remote could not be read: the branches and tags are then the
+    /// ones the repository knows (its local and remote-tracking branches).
+    #[serde(default)]
+    pub remote_error: Option<FetchError>,
 }
 
 /// What the hub can ask an agent. Paths are absolute paths on the server.
@@ -593,7 +610,7 @@ pub struct FetchError {
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub enum FetchFailure {
-    /// The agent cannot write in the repository (read-only mount, rights).
+    /// The repository is on a read-only file system.
     ReadOnly,
     /// The remote refused the server's credentials (SSH key, token).
     Auth,
@@ -601,6 +618,8 @@ pub enum FetchFailure {
     Unreachable,
     /// The remote did not answer in time.
     Timeout,
+    /// Anything else, such as a file of the repository that belongs to
+    /// another user: `detail` names it.
     Other,
 }
 
@@ -1258,6 +1277,10 @@ pub enum LiveEvent {
     ServerRemoved {
         server_id: Uuid,
     },
+    /// The server list changed in a way no other event tells: a server
+    /// renamed, a pending one added or cancelled, a tunnel up or down. The
+    /// list is to be asked again.
+    ServersChanged,
     ProjectUpdated {
         project: ProjectSummary,
     },
@@ -1318,6 +1341,21 @@ pub enum LiveEvent {
     ContainersChanged {
         server_id: Uuid,
     },
+    /// An alert opened, changed or resolved (`resolved_at` set).
+    AlertUpdated {
+        alert: Alert,
+    },
+}
+
+/// What a web client asks over `/api/live`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum LiveCommand {
+    /// The servers whose metrics the client shows, replacing the previous
+    /// list: `LiveEvent::Metrics` comes only for them. A new connection
+    /// watches none. Every other event comes for every server.
+    WatchMetrics { server_ids: Vec<Uuid> },
 }
 
 /// What happened, in the activity journal. Features add their own kinds here
@@ -1342,7 +1380,10 @@ pub enum LiveEvent {
 /// - apps (OpenID Connect clients): `app`, the app's name; `AppAccessRevoked`
 ///   and `AppTokenReused` add `username`, the account whose access was
 ///   revoked.
-/// - gate kinds: `paths`, the open paths (comma-separated), when there are.
+/// - gate kinds: `paths`, the open paths (comma-separated), when there are;
+///   `token`, the name of the access token, for the token kinds.
+/// - alert kinds: `alert`, the `AlertKind`, `severity`, `domain` for an alert
+///   about a domain, and the alert's own `details`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/api/types/")]
@@ -1415,6 +1456,15 @@ pub enum ActivityKind {
     GateDisabled,
     /// The paths a protected project leaves open changed.
     GateOpenPathsChanged,
+    /// An access token of a project was created, or revoked (`token`: its name).
+    GateTokenCreated,
+    GateTokenRevoked,
+    /// An alert opened, or resolved (`Alert`).
+    AlertOpened,
+    AlertResolved,
+    /// The tunnel's zones changed, and with them its root certificate
+    /// (`zones`: the new ones, comma-separated; none when there are none).
+    TunnelZonesChanged,
 }
 
 impl ActivityKind {
@@ -1476,6 +1526,11 @@ impl ActivityKind {
             Self::GateEnabled => "gate_enabled",
             Self::GateDisabled => "gate_disabled",
             Self::GateOpenPathsChanged => "gate_open_paths_changed",
+            Self::GateTokenCreated => "gate_token_created",
+            Self::GateTokenRevoked => "gate_token_revoked",
+            Self::AlertOpened => "alert_opened",
+            Self::AlertResolved => "alert_resolved",
+            Self::TunnelZonesChanged => "tunnel_zones_changed",
         }
     }
 }
@@ -1789,6 +1844,27 @@ pub struct VpnStatus {
     pub vpn_only: bool,
     /// The hub's address inside the tunnel, when enabled.
     pub hub_address: Option<String>,
+}
+
+/// The tunnel's zones: `GET` and `PUT /api/vpn/zones`, in VPN mode. The
+/// tunnel's root certificate vouches only for names under them, and inside the
+/// tunnel the hub serves no protected domain outside them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct TunnelZones {
+    /// Domains such as `example.com`, sorted.
+    pub zones: Vec<String>,
+    /// When the hub replaces the root that vouches for them: devices then
+    /// install the new one. None without zones, when there is no root.
+    pub root_replaced_at: Option<DateTime<Utc>>,
+}
+
+/// Body of `PUT /api/vpn/zones`: every zone, in place of the current ones.
+/// Other zones make a new root certificate.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct TunnelZonesUpdate {
+    pub zones: Vec<String>,
 }
 
 /// A server's network, as its agent sees the host.
@@ -2454,10 +2530,20 @@ pub struct ProjectGate {
     /// domains stay closed to everyone.
     #[serde(default)]
     pub tunnel_closed: bool,
+    /// Tunnel-only and protected: the project's domains that no zone of the
+    /// tunnel covers (`TunnelZones`). They stay closed to everyone, tunnel
+    /// included.
+    #[serde(default)]
+    pub outside_zones: Vec<String>,
     /// The agent of the project's server is connected and too old for the
     /// gate (tunnel-only: for serving it inside the tunnel): until it is
     /// updated, its proxy leaves protected domains out (keeps them closed).
     pub agent_outdated: bool,
+    /// The agent of the project's server is connected and too old for access
+    /// tokens (`GateToken`): until it is updated, requests with one are
+    /// treated like requests without a session.
+    #[serde(default)]
+    pub tokens_outdated: bool,
 }
 
 /// Body of `PUT /api/projects/{id}/gate`.
@@ -2468,6 +2554,49 @@ pub struct GateSetting {
     /// Kept as given when valid: absolute paths, without `*`, query or `..`.
     #[serde(default)]
     pub open_paths: Vec<String>,
+}
+
+/// Most access tokens a project has.
+pub const MAX_GATE_TOKENS: usize = 100;
+/// Longest name of an access token, in characters.
+pub const MAX_GATE_TOKEN_NAME: usize = 64;
+
+/// An access token of a protected project, in
+/// `GET /api/projects/{id}/gate/tokens`: a request carrying it in
+/// `GATE_TOKEN_HEADER` gets through the gate like a signed-in browser. Only
+/// its hash is kept; revoking deletes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct GateToken {
+    pub id: Uuid,
+    /// What it is for; unique in the project. The app gets it as the user,
+    /// `token:<name>`.
+    pub name: String,
+    pub created_at: DateTime<Utc>,
+    /// Who created it; none once their account is gone.
+    pub created_by: Option<String>,
+    /// None: it never expires.
+    pub expires_at: Option<DateTime<Utc>>,
+    pub last_used_at: Option<DateTime<Utc>>,
+}
+
+/// Body of `POST /api/projects/{id}/gate/tokens`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct NewGateToken {
+    pub name: String,
+    /// In the future; none: it never expires.
+    #[serde(default)]
+    pub expires_at: Option<DateTime<Utc>>,
+}
+
+/// Answer of creating an access token: the token is shown this once.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct GateTokenSecret {
+    pub token: GateToken,
+    /// `hk_` and 64 hex digits (`GATE_TOKEN_PREFIX`).
+    pub secret: String,
 }
 
 /// One sign-in attempt of the journal, in `GET /api/security/sign-ins`.
@@ -2660,6 +2789,18 @@ pub struct Settings {
     pub metrics_retention_max_days: u32,
     /// Every account must have two-factor authentication.
     pub require_two_factor: bool,
+    /// Thresholds of the alerts (`AlertThresholds`).
+    pub alerts: AlertThresholds,
+}
+
+/// When the alerts that have a threshold open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct AlertThresholds {
+    /// A server is offline for longer than this many minutes.
+    pub offline_minutes: u32,
+    /// A server's disk is fuller than this percentage.
+    pub disk_percent: u32,
 }
 
 /// Body of `PATCH /api/settings`: only the fields present change.
@@ -2680,6 +2821,9 @@ pub struct SettingsUpdate {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub require_two_factor: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub alerts: Option<AlertThresholds>,
 }
 
 /// An account, in `GET /api/users`.
@@ -2730,6 +2874,209 @@ pub struct AgentVersion {
 pub struct About {
     pub hub_version: String,
     pub agents: Vec<AgentVersion>,
+}
+
+/// How serious an alert is, from the least: a notification channel gets the
+/// alerts from its minimum severity up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum AlertSeverity {
+    Info,
+    Warning,
+    Critical,
+}
+
+impl AlertSeverity {
+    pub const ALL: [Self; 3] = [Self::Info, Self::Warning, Self::Critical];
+
+    /// The name stored in the database and sent over the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Info => "info",
+            Self::Warning => "warning",
+            Self::Critical => "critical",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.as_str() == name)
+    }
+}
+
+/// A condition the hub watches for. An alert opens when it starts and
+/// resolves when it ends; there is one open alert per kind and subject.
+///
+/// The `details` of an alert, per kind:
+/// - `ServerOffline`: `last_seen`, when the hub last heard from its agent;
+/// - `DiskFull`: `percent`, how full the disk is (whole number);
+/// - `CertExpiring`: `expires_at`;
+/// - `DeploymentFailed`: `deployment_id`, and `error` when there is one;
+/// - `BackupStale`: `frequency` (`daily` or `weekly`), and `last_success`
+///   when the project was ever backed up.
+///
+/// Times are RFC 3339, in UTC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum AlertKind {
+    /// About a server: its agent is disconnected for longer than the threshold.
+    ServerOffline,
+    /// About a server: its disk is fuller than the threshold.
+    DiskFull,
+    /// About a domain: its last check found it down.
+    DomainDown,
+    /// About a domain: its certificate, or its origin's behind a CDN,
+    /// expires within 14 days.
+    CertExpiring,
+    /// About a project: its last deployment failed.
+    DeploymentFailed,
+    /// About a project with a backup schedule: no backup succeeded for
+    /// twice its interval.
+    BackupStale,
+}
+
+impl AlertKind {
+    pub const ALL: [Self; 6] = [
+        Self::ServerOffline,
+        Self::DiskFull,
+        Self::DomainDown,
+        Self::CertExpiring,
+        Self::DeploymentFailed,
+        Self::BackupStale,
+    ];
+
+    /// The name stored in the database and sent over the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ServerOffline => "server_offline",
+            Self::DiskFull => "disk_full",
+            Self::DomainDown => "domain_down",
+            Self::CertExpiring => "cert_expiring",
+            Self::DeploymentFailed => "deployment_failed",
+            Self::BackupStale => "backup_stale",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| k.as_str() == name)
+    }
+
+    pub fn severity(self) -> AlertSeverity {
+        match self {
+            Self::ServerOffline | Self::DomainDown => AlertSeverity::Critical,
+            Self::DiskFull | Self::CertExpiring | Self::DeploymentFailed | Self::BackupStale => {
+                AlertSeverity::Warning
+            }
+        }
+    }
+}
+
+/// An alert, in `GET /api/alerts` and the live event stream. Names are kept
+/// as they were when it opened, like in the activity journal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct Alert {
+    pub id: Uuid,
+    pub kind: AlertKind,
+    pub severity: AlertSeverity,
+    /// The server it is about, or the server of its project.
+    pub server_id: Option<Uuid>,
+    pub server: Option<String>,
+    /// The project it is about, or the project of its domain.
+    pub project_id: Option<Uuid>,
+    pub project: Option<String>,
+    /// The domain it is about.
+    pub domain_id: Option<Uuid>,
+    pub domain: Option<String>,
+    /// What the message needs, per kind (see `AlertKind`).
+    pub details: std::collections::BTreeMap<String, String>,
+    pub opened_at: DateTime<Utc>,
+    /// None while it is open.
+    pub resolved_at: Option<DateTime<Utc>>,
+}
+
+/// Where a notification channel sends alerts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum ChannelKind {
+    /// A JSON `POST` to a URL.
+    Webhook,
+    /// A topic of an ntfy server.
+    Ntfy,
+    /// A Discord webhook.
+    Discord,
+    /// A Telegram chat, through a bot.
+    Telegram,
+}
+
+impl ChannelKind {
+    pub const ALL: [Self; 4] = [Self::Webhook, Self::Ntfy, Self::Discord, Self::Telegram];
+
+    /// The name stored in the database and sent over the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Webhook => "webhook",
+            Self::Ntfy => "ntfy",
+            Self::Discord => "discord",
+            Self::Telegram => "telegram",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| k.as_str() == name)
+    }
+}
+
+/// A workspace's notification channel, in `GET /api/notification-channels`.
+/// Its secrets (URL, token) are never sent back once saved.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct NotificationChannel {
+    pub id: Uuid,
+    pub name: String,
+    pub kind: ChannelKind,
+    /// It gets the alerts of this severity and above.
+    pub min_severity: AlertSeverity,
+    /// Where it sends, without its secrets: the host of its URL, or the
+    /// Telegram chat.
+    pub target: String,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Body of `POST /api/notification-channels`. Which fields a kind needs:
+/// `url` for a webhook, ntfy (the topic's URL) and Discord; `token` for
+/// Telegram (the bot's token) and, optional, ntfy (an access token);
+/// `chat_id` for Telegram.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct NewNotificationChannel {
+    pub name: String,
+    pub kind: ChannelKind,
+    pub min_severity: AlertSeverity,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub token: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub chat_id: Option<String>,
+}
+
+/// Body of `PATCH /api/notification-channels/{id}`: only the fields present
+/// change. Its secrets cannot: delete it and add it again.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct NotificationChannelUpdate {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub min_severity: Option<AlertSeverity>,
 }
 
 #[cfg(test)]
@@ -2970,6 +3317,19 @@ mod tests {
         .unwrap();
         assert!(!hello.gate);
         assert!(!hello.tunnel);
+        assert!(!hello.gate_tokens);
+
+        let token = AgentMessage::Gate {
+            id: 6,
+            query: GateQuery::Token {
+                host: "api.example.com".into(),
+                token: "hk_t".into(),
+            },
+        };
+        assert_eq!(
+            serde_json_like(&token),
+            r#"{"type":"gate","id":6,"query":{"kind":"token","host":"api.example.com","token":"hk_t"}}"#
+        );
 
         let ask = AgentMessage::Gate {
             id: 5,

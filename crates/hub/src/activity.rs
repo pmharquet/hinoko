@@ -584,6 +584,8 @@ mod tests {
             ActivityKind::DomainAdded,
             ActivityKind::DomainRemoved,
             ActivityKind::DomainPortChanged,
+            ActivityKind::AlertOpened,
+            ActivityKind::AlertResolved,
         ] {
             assert_eq!(parse_kind(kind.as_str()), Some(kind));
         }

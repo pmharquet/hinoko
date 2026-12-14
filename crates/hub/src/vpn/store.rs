@@ -38,6 +38,10 @@ impl Peer {
     pub fn ip(&self) -> Option<Ipv4Addr> {
         self.address.parse().ok()
     }
+
+    pub fn is_server(&self) -> bool {
+        self.kind == PeerKind::Server.as_str()
+    }
 }
 
 /// The hub's private key, generated on first use (stored encrypted).

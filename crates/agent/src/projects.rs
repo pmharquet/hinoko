@@ -9,8 +9,8 @@ use std::{
 
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
-    AgentError, AgentMessage, AgentReply, AgentRequest, FetchError, FolderInfo, ProjectReport,
-    ProjectTrack, RepoInfo, WatchedProject,
+    AgentError, AgentMessage, AgentReply, AgentRequest, FetchError, FetchFailure, FolderInfo,
+    ProjectReport, ProjectTrack, RepoInfo, WatchedProject,
 };
 use tokio::sync::{Mutex, Notify, mpsc};
 use uuid::Uuid;
@@ -25,6 +25,9 @@ use crate::{
 const SCAN_EVERY: Duration = Duration::from_secs(15);
 /// Interval between two fetches of a project from its remote.
 const FETCH_EVERY: Duration = Duration::from_secs(10 * 60);
+/// Longest interval between two fetches, reached by doubling `FETCH_EVERY`
+/// each time in a row the remote refuses access.
+const MAX_FETCH_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 
 pub async fn answer(
     fs: &HostFs,
@@ -38,28 +41,28 @@ pub async fn answer(
             .map(|listing| AgentReply::Dir { listing }),
         AgentRequest::InspectRepo { path } => match fs.resolve(&path) {
             Ok(dir) => Ok(AgentReply::Repo {
-                repo: git::inspect(&dir, &ProjectTrack::Branch).await,
+                repo: git::inspect(fs, &dir, &ProjectTrack::Branch).await,
             }),
             Err(failure) => Err(failure),
         },
         AgentRequest::InspectFolder { path } => match fs.resolve(&path) {
-            Ok(dir) => inspect_folder(&dir, &path).await,
+            Ok(dir) => inspect_folder(fs, &dir, &path).await,
             Err(failure) => Err(failure),
         },
         AgentRequest::Clone { url, path } => match fs.resolve(&path) {
-            Ok(dir) => git::clone(&url, &dir)
+            Ok(dir) => git::clone(fs, &url, &dir)
                 .await
                 .map(|repo| AgentReply::Repo { repo: Some(repo) }),
             Err(failure) => Err(failure),
         },
         AgentRequest::Log { path, limit } => match fs.resolve(&path) {
-            Ok(dir) => git::log(&dir, limit)
+            Ok(dir) => git::log(fs, &dir, limit)
                 .await
                 .map(|commits| AgentReply::Log { commits }),
             Err(failure) => Err(failure),
         },
         AgentRequest::Refs { path } => match fs.resolve(&path) {
-            Ok(dir) => git::remote_refs(&dir)
+            Ok(dir) => git::remote_refs(fs, &dir)
                 .await
                 .map(|refs| AgentReply::Refs { refs }),
             Err(failure) => Err(failure),
@@ -71,10 +74,10 @@ pub async fn answer(
         } => match fs.resolve(&path) {
             Ok(dir) => {
                 // A failed fetch is told like a periodic one: in the repository.
-                let result = git::fetch(&dir).await;
+                let result = git::fetch(fs, &dir).await;
                 watchlist.fetched(project, result.as_ref().err());
                 Ok(AgentReply::Repo {
-                    repo: watchlist.inspect(project, &dir, &track).await,
+                    repo: watchlist.inspect(fs, project, &dir, &track).await,
                 })
             }
             Err(failure) => Err(failure),
@@ -98,12 +101,12 @@ pub async fn answer(
             target,
             track,
         } => match fs.resolve(&path) {
-            Ok(dir) => match git::checkout(&dir, &target).await {
+            Ok(dir) => match git::checkout(fs, &dir, &target).await {
                 Ok(()) => {
                     // The checkout fetched first.
                     watchlist.fetched(project, None);
                     Ok(AgentReply::Repo {
-                        repo: watchlist.inspect(project, &dir, &track).await,
+                        repo: watchlist.inspect(fs, project, &dir, &track).await,
                     })
                 }
                 Err(failure) => Err(failure),
@@ -124,7 +127,7 @@ pub async fn answer(
 }
 
 /// The repository at `dir` (`path` on the server), or else the plain folder.
-async fn inspect_folder(dir: &Path, path: &str) -> Result<AgentReply, Failure> {
+async fn inspect_folder(fs: &HostFs, dir: &Path, path: &str) -> Result<AgentReply, Failure> {
     let meta = std::fs::metadata(dir).map_err(|e| Failure::io(&e, path))?;
     if !meta.is_dir() {
         return Err(Failure::new(
@@ -134,7 +137,7 @@ async fn inspect_folder(dir: &Path, path: &str) -> Result<AgentReply, Failure> {
     }
     if is_repo(dir) {
         // A repository git cannot read is not taken for a plain folder.
-        let repo = git::inspect(dir, &ProjectTrack::Branch)
+        let repo = git::inspect(fs, dir, &ProjectTrack::Branch)
             .await
             .ok_or_else(|| Failure::new(AgentError::Git, "git cannot read this repository"))?;
         return Ok(AgentReply::Folder {
@@ -158,10 +161,21 @@ fn plain_folder(dir: &Path) -> Option<FolderInfo> {
 /// The outcome of a project's last fetch.
 #[derive(Default)]
 struct FetchState {
-    /// Last attempt, successful or not: the next one waits `FETCH_EVERY`.
+    /// Last attempt, successful or not: the next one waits `fetch_every`.
     tried: Option<Instant>,
     at: Option<DateTime<Utc>>,
     error: Option<FetchError>,
+    /// The last attempts in a row the remote refused access.
+    refused: u32,
+}
+
+/// The wait before the next periodic fetch: longer each time in a row the
+/// remote refuses access, as trying again changes nothing until someone fixes
+/// the credentials.
+fn fetch_every(refused: u32) -> Duration {
+    FETCH_EVERY
+        .saturating_mul(2u32.saturating_pow(refused))
+        .min(MAX_FETCH_EVERY)
 }
 
 /// The projects the hub asked to watch, and a signal to scan them right away.
@@ -182,22 +196,44 @@ impl Watchlist {
             None => {
                 state.at = Some(Utc::now());
                 state.error = None;
+                state.refused = 0;
             }
-            Some(failure) => state.error = Some(git::fetch_error(failure)),
+            Some(failure) => {
+                let error = git::fetch_error(failure);
+                state.refused = if error.reason == FetchFailure::Auth {
+                    state.refused.saturating_add(1)
+                } else {
+                    0
+                };
+                state.error = Some(error);
+            }
         }
     }
 
+    /// Whether the periodic fetch of `project` is due. Asked by someone, a
+    /// fetch runs at once instead.
     fn fetch_due(&self, project: Uuid) -> bool {
+        self.fetch_due_at(project, Instant::now())
+    }
+
+    fn fetch_due_at(&self, project: Uuid, now: Instant) -> bool {
         let fetches = self.fetches.lock().expect("fetches lock poisoned");
-        fetches
-            .get(&project)
-            .and_then(|s| s.tried)
-            .is_none_or(|t| t.elapsed() >= FETCH_EVERY)
+        fetches.get(&project).is_none_or(|state| {
+            state.tried.is_none_or(|tried| {
+                now.saturating_duration_since(tried) >= fetch_every(state.refused)
+            })
+        })
     }
 
     /// The repository, with what the last fetch said.
-    async fn inspect(&self, project: Uuid, dir: &Path, track: &ProjectTrack) -> Option<RepoInfo> {
-        let mut repo = git::inspect(dir, track).await?;
+    async fn inspect(
+        &self,
+        fs: &HostFs,
+        project: Uuid,
+        dir: &Path,
+        track: &ProjectTrack,
+    ) -> Option<RepoInfo> {
+        let mut repo = git::inspect(fs, dir, track).await?;
         let fetches = self.fetches.lock().expect("fetches lock poisoned");
         if let Some(state) = fetches.get(&project) {
             repo.fetched_at = state.at;
@@ -248,10 +284,10 @@ impl Watchlist {
             return report;
         }
         if self.fetch_due(project.id) {
-            let result = git::fetch(&dir).await;
+            let result = git::fetch(fs, &dir).await;
             self.fetched(project.id, result.as_ref().err());
         }
-        report.repo = self.inspect(project.id, &dir, &project.track).await;
+        report.repo = self.inspect(fs, project.id, &dir, &project.track).await;
         report
     }
 }
@@ -292,7 +328,7 @@ mod tests {
 
         let report = watchlist.report(&fs, &project).await;
         assert_eq!((report.repo, &report.folder), (None, &docker));
-        let reply = inspect_folder(&site, "/srv/site").await.unwrap();
+        let reply = inspect_folder(&fs, &site, "/srv/site").await.unwrap();
         assert!(
             matches!(&reply, AgentReply::Folder { repo: None, folder } if *folder == docker),
             "{reply:?}"
@@ -303,7 +339,7 @@ mod tests {
         let report = watchlist.report(&fs, &project).await;
         assert_eq!(report.folder, None);
         assert_eq!(report.repo.unwrap().stack.as_deref(), Some("Docker"));
-        let reply = inspect_folder(&site, "/srv/site").await.unwrap();
+        let reply = inspect_folder(&fs, &site, "/srv/site").await.unwrap();
         assert!(
             matches!(
                 reply,
@@ -322,9 +358,46 @@ mod tests {
         std::fs::remove_dir_all(&site).unwrap();
         let report = watchlist.report(&fs, &project).await;
         assert_eq!((report.repo, report.folder), (None, None));
-        let missing = inspect_folder(&site, "/srv/site").await.unwrap_err();
+        let missing = inspect_folder(&fs, &site, "/srv/site").await.unwrap_err();
         assert_eq!(missing.code, AgentError::NotFound);
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn waits_longer_while_the_remote_refuses_access() {
+        assert_eq!(fetch_every(0), FETCH_EVERY);
+        assert_eq!(fetch_every(1), FETCH_EVERY * 2);
+        assert_eq!(fetch_every(3), FETCH_EVERY * 8);
+        assert_eq!(fetch_every(6), MAX_FETCH_EVERY);
+        assert_eq!(fetch_every(u32::MAX), MAX_FETCH_EVERY);
+
+        let watchlist = Watchlist::default();
+        let project = Uuid::new_v4();
+        // Whether the fetch is due `minutes` after the last attempt.
+        let due_after = |minutes: u64| {
+            let tried = watchlist.fetches.lock().unwrap()[&project].tried.unwrap();
+            watchlist.fetch_due_at(project, tried + Duration::from_secs(minutes * 60))
+        };
+        let refused = Failure::new(
+            AgentError::Git,
+            "git@github.com: Permission denied (publickey).",
+        );
+        assert!(watchlist.fetch_due(project), "never fetched");
+        watchlist.fetched(project, Some(&refused));
+        assert!(!watchlist.fetch_due(project));
+        assert!(!due_after(15), "refused once: 20 minutes");
+        assert!(due_after(20));
+        watchlist.fetched(project, Some(&refused));
+        assert!(!due_after(30), "refused twice: 40 minutes");
+        assert!(due_after(40));
+
+        // Any other outcome: every 10 minutes again.
+        let unreachable = Failure::new(AgentError::Git, "Could not resolve host: x.example");
+        watchlist.fetched(project, Some(&unreachable));
+        assert!(due_after(10));
+        watchlist.fetched(project, Some(&refused));
+        watchlist.fetched(project, None);
+        assert!(due_after(10));
     }
 }

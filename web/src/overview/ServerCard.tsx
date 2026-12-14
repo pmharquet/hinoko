@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Server, SquareTerminal } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { useLiveMetrics } from '../api/hub'
 import type { ServerSummary } from '../api/types'
 import { Dropdown } from '../components/Dropdown'
 import { Panel } from '../components/Panel'
@@ -22,6 +23,7 @@ export function ServerCard({
 }) {
   const { t } = useTranslation()
   const format = useFormat()
+  useLiveMetrics(server.id)
   return (
     <Panel
       id="serveur"

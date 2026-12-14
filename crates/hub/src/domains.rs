@@ -722,7 +722,7 @@ async fn list_domains(db: &PgPool) -> sqlx::Result<Vec<DomainSummary>> {
 }
 
 /// Every domain, with the server of its project.
-async fn list_with_servers(db: &PgPool) -> sqlx::Result<Vec<(Uuid, DomainSummary)>> {
+pub(crate) async fn list_with_servers(db: &PgPool) -> sqlx::Result<Vec<(Uuid, DomainSummary)>> {
     let rows: Vec<DomainRow> = sqlx::query_as(select!("ORDER BY d.is_primary DESC, d.hostname"))
         .fetch_all(db)
         .await?;
@@ -2073,6 +2073,7 @@ mod tests {
             folders: false,
             access_log: false,
             headers: false,
+            gate_tokens: false,
         };
         crate::db::upsert_server(db, "db", &hello).await.unwrap()
     }

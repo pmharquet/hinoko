@@ -22,7 +22,8 @@
 //! A protected route (`ProxyRoute::gate`) asks the agent's sign-in gate
 //! (`gate`, on a socket in that folder) about each request but those of its
 //! open paths, and passes the user on in `X-Hinoko-User`, which no visitor
-//! can send. A closed one is treated as a name not routed: no certificate,
+//! can send. The access token a script sends the gate (`X-Hinoko-Token`)
+//! never reaches an app, nor the access log. A closed one is treated as a name not routed: no certificate,
 //! no answer; unless it is served inside the hub's tunnel (`ProxyConfig::tunnel`):
 //! then it is served, with the hub's certificate, to the connections the hub
 //! relays alone. Those come with a PROXY protocol header saying who the
@@ -46,8 +47,8 @@ mod access_log;
 
 use hinoko_protocol::{
     AgentError, AgentMessage, AgentReply, ContainerState, GATE_CALLBACK, GATE_COOKIE,
-    GATE_USER_HEADER, PortHolder, ProxyConfig, ProxyError, ProxyRoute, ProxyState, ProxyStatus,
-    ProxyTunnel, ResponseHeader, RouteGate, TransportProtocol,
+    GATE_TOKEN_HEADER, GATE_USER_HEADER, PortHolder, ProxyConfig, ProxyError, ProxyRoute,
+    ProxyState, ProxyStatus, ProxyTunnel, ResponseHeader, RouteGate, TransportProtocol,
 };
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -1019,6 +1020,16 @@ const USER_HEADER_NAMES: [&str; 4] = [
     "X_Hinoko-User",
 ];
 
+/// The access token header and its underscore spellings, deleted like
+/// `USER_HEADER_NAMES`: it is the gate's alone, and no app gets it, behind
+/// the gate or not.
+const TOKEN_HEADER_NAMES: [&str; 4] = [
+    GATE_TOKEN_HEADER,
+    "X_Hinoko_Token",
+    "X-Hinoko_Token",
+    "X_Hinoko-Token",
+];
+
 /// Closed to everyone: see `RouteGate::closed`.
 fn is_closed(route: &ProxyRoute) -> bool {
     route.gate.as_ref().is_some_and(|g| g.closed)
@@ -1108,8 +1119,14 @@ fn literal(text: &str) -> String {
 /// The headers set on a request before an app gets it, on top of Caddy's own
 /// `X-Forwarded-*`: `X-Real-IP` is the connection's address (the visitor's
 /// when the hub relays it through the tunnel), replacing any a visitor sent.
+/// The gate's access token goes no further: the gate read it already.
 fn to_app_headers() -> Value {
-    json!({ "request": { "set": { "X-Real-IP": ["{http.request.remote.host}"] } } })
+    json!({
+        "request": {
+            "set": { "X-Real-IP": ["{http.request.remote.host}"] },
+            "delete": TOKEN_HEADER_NAMES,
+        },
+    })
 }
 
 /// What a protected route does, `app` being the route to its port: the
@@ -1613,6 +1630,18 @@ mod tests {
     }
 
     #[test]
+    fn deletes_every_spelling_that_folds_to_the_token_header() {
+        let fold = |n: &str| n.replace('_', "-").to_ascii_lowercase();
+        let mut names = TOKEN_HEADER_NAMES;
+        for name in names {
+            assert_eq!(fold(name), fold(GATE_TOKEN_HEADER));
+        }
+        assert!(names.contains(&GATE_TOKEN_HEADER));
+        names.sort();
+        assert!(names.windows(2).all(|w| w[0] != w[1]));
+    }
+
+    #[test]
     fn says_nothing_of_itself() {
         let config = sample();
         let https = &config["apps"]["http"]["servers"]["https"];
@@ -1676,7 +1705,12 @@ mod tests {
         for handler in found {
             assert_eq!(
                 handler["headers"],
-                json!({ "request": { "set": { "X-Real-IP": ["{http.request.remote.host}"] } } }),
+                json!({
+                    "request": {
+                        "set": { "X-Real-IP": ["{http.request.remote.host}"] },
+                        "delete": ["X-Hinoko-Token", "X_Hinoko_Token", "X-Hinoko_Token", "X_Hinoko-Token"],
+                    },
+                }),
                 "{handler}"
             );
         }
@@ -1806,6 +1840,15 @@ mod tests {
             inner[2]["handle"][2]["upstreams"][0]["dial"],
             "127.0.0.1:8080"
         );
+        // The gate reads the access token; the app, on open paths or past
+        // the gate, never gets it.
+        assert!(check["headers"]["request"].get("delete").is_none());
+        for app in [&inner[1]["handle"][1], &inner[2]["handle"][2]] {
+            assert_eq!(
+                app["headers"]["request"]["delete"][0],
+                json!("X-Hinoko-Token")
+            );
+        }
 
         // Visitors cannot say who they are, protected or not.
         for route in &routes.as_array().unwrap()[..2] {

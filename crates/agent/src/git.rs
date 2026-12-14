@@ -1,6 +1,19 @@
 //! Reads and clones git repositories with the `git` command.
+//!
+//! git runs as the owner of the repository (for a clone, of the folder it goes
+//! into), with that user's home: their SSH keys, config and known hosts apply,
+//! and every file git writes stays theirs. With the server's root mounted
+//! (`HINOKO_HOST_ROOT`) and git installed on the server, it runs there, in a
+//! `chroot` like deployment commands, where the server's users are known;
+//! otherwise it is the agent's own git, switched to that user. An agent that
+//! does not run as root runs git as itself.
 
-use std::{path::Path, process::Stdio, time::Duration};
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+    process::{Output, Stdio},
+    time::Duration,
+};
 
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
@@ -11,7 +24,10 @@ use hinoko_protocol::{
 };
 use tokio::process::Command;
 
-use crate::files::{Failure, is_repo};
+use crate::{
+    deploy,
+    files::{Failure, HostFs, is_repo},
+};
 
 /// Longest a clone may take.
 const CLONE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
@@ -19,63 +35,286 @@ const CLONE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 /// Longest a fetch or a remote listing may take.
 const NETWORK_TIMEOUT: Duration = Duration::from_secs(60);
+/// How git reaches an ssh remote, unless the owner set their own command: it
+/// never prompts, accepts the key of a host it has not met yet, and gives up
+/// soon on a host that does not answer, so the Version panel falls back on the
+/// local branches without waiting for [`NETWORK_TIMEOUT`].
+const SSH_COMMAND: &str =
+    "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10";
+/// git's exit code when it does not know an option.
+const USAGE_ERROR: i32 = 129;
 /// Field separator in `git log` output.
 const SEP: char = '\u{1f}';
 const LOG_FORMAT: &str = "--format=%H%x1f%s%x1f%an%x1f%cI";
 
-/// A `git` command that never prompts and works on repositories owned by
-/// another user (the files belong to the server's users, not to the agent).
-fn git(dir: Option<&Path>) -> Command {
-    let mut cmd = Command::new("git");
-    if let Some(dir) = dir {
-        cmd.arg("-C").arg(dir);
-    }
-    cmd.args(["-c", "safe.directory=*", "--no-optional-locks"])
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env(
-            "GIT_SSH_COMMAND",
-            "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new",
+/// How git runs for one repository: in which system, and as whom.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Runner {
+    /// The server's root, seen from the agent, to `chroot` into: git and the
+    /// paths are then the server's own. None: the agent's git, on its paths.
+    chroot: Option<PathBuf>,
+    /// The user git runs as; none to run it as the agent itself.
+    user: Option<User>,
+}
+
+/// A user of the system git runs in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct User {
+    uid: u32,
+    gid: u32,
+    /// Name and home folder, when that system's `/etc/passwd` lists the user.
+    name: Option<String>,
+    home: Option<String>,
+}
+
+impl Runner {
+    /// git as the owner of `owned`: a repository's `.git`, or the folder a
+    /// clone goes into.
+    fn new(fs: &HostFs, owned: &Path) -> Self {
+        let root = fs.root();
+        let server_git = deploy::use_chroot(root) && has_git(root);
+        Self::plan(
+            is_root(),
+            server_git.then_some(root),
+            owner(owned),
+            |system| std::fs::read_to_string(system.join("etc/passwd")).unwrap_or_default(),
         )
-        .env("LC_ALL", "C")
-        .stdin(Stdio::null())
-        .kill_on_drop(true);
-    cmd
+    }
+
+    /// How git runs, from what the agent found: whether it runs as root, the
+    /// server's root when the server has git, the owner's uid and gid, and
+    /// how to read the `/etc/passwd` of a system's root.
+    fn plan(
+        is_root: bool,
+        server: Option<&Path>,
+        owner: Option<(u32, u32)>,
+        passwd: impl FnOnce(&Path) -> String,
+    ) -> Self {
+        // Not root: the agent cannot run git as anyone but itself.
+        if !is_root {
+            return Self {
+                chroot: None,
+                user: None,
+            };
+        }
+        let chroot = server.map(Path::to_owned);
+        let user = owner.map(|(uid, gid)| {
+            // The users of the system git runs in.
+            let passwd = passwd(chroot.as_deref().unwrap_or(Path::new("/")));
+            let entry = passwd_entry(&passwd, uid);
+            User {
+                uid,
+                gid,
+                name: entry.map(|(name, _)| name.to_owned()),
+                home: entry.map(|(_, home)| home.to_owned()),
+            }
+        });
+        Self { chroot, user }
+    }
+
+    /// A `git` command in `dir` (seen from the agent) that never prompts, and
+    /// works on repositories owned by another user.
+    fn command(&self, dir: Option<&Path>) -> Command {
+        let mut cmd = if let Some(root) = &self.chroot {
+            let mut cmd = Command::new("chroot");
+            if let Some(user) = &self.user {
+                cmd.arg(format!("--userspec={}:{}", user.uid, user.gid));
+            }
+            cmd.arg(root).arg("git");
+            cmd.env_clear()
+                .env("PATH", deploy::PATH)
+                .env("HOME", "/root");
+            cmd
+        } else {
+            let mut cmd = Command::new("git");
+            for (name, _) in std::env::vars_os() {
+                if deploy::is_secret(&name.to_string_lossy()) {
+                    cmd.env_remove(name);
+                }
+            }
+            #[cfg(unix)]
+            if let Some(user) = &self.user {
+                cmd.uid(user.uid).gid(user.gid);
+            }
+            cmd
+        };
+        if let Some(dir) = dir {
+            cmd.arg("-C").arg(self.path(dir));
+        }
+        if let Some(user) = &self.user {
+            // A user without a home still gets one, never the agent's.
+            cmd.env("HOME", user.home.as_deref().unwrap_or("/"));
+            if let Some(name) = &user.name {
+                cmd.env("USER", name).env("LOGNAME", name);
+            }
+        }
+        cmd.args(["-c", "safe.directory=*", "--no-optional-locks"])
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("LC_ALL", "C")
+            .stdin(Stdio::null())
+            .kill_on_drop(true);
+        cmd
+    }
+
+    /// A `git` command in `dir` that reaches the remote: over ssh, with
+    /// `ssh`, as given by [`Runner::ssh`].
+    fn remote(&self, dir: Option<&Path>, ssh: Option<&str>) -> Command {
+        let mut cmd = self.command(dir);
+        if let Some(ssh) = ssh {
+            cmd.env("GIT_SSH_COMMAND", ssh);
+        }
+        cmd
+    }
+
+    /// The ssh command for git to reach the remote of `dir` (none: a clone):
+    /// [`SSH_COMMAND`], unless the owner set their own in the repository or
+    /// their git config (`core.sshCommand`, a deploy key for instance), which
+    /// then applies as is.
+    async fn ssh(&self, dir: Option<&Path>) -> Option<&'static str> {
+        let mut config = self.command(dir);
+        config.args(["config", "--get", "core.sshCommand"]);
+        match run(config, COMMAND_TIMEOUT).await {
+            Ok(own) if !own.is_empty() => None,
+            _ => Some(SSH_COMMAND),
+        }
+    }
+
+    /// `path` (seen from the agent) as git sees it: in the chroot, the
+    /// server's own path.
+    fn path(&self, path: &Path) -> PathBuf {
+        let Some(rest) = self
+            .chroot
+            .as_deref()
+            .and_then(|root| path.strip_prefix(root).ok())
+        else {
+            return path.to_owned();
+        };
+        let mut server = String::new();
+        for part in rest.components() {
+            server.push('/');
+            server.push_str(&part.as_os_str().to_string_lossy());
+        }
+        PathBuf::from(if server.is_empty() {
+            "/".into()
+        } else {
+            server
+        })
+    }
+}
+
+/// Whether the agent runs as root, and so can run git as another user.
+#[cfg(unix)]
+fn is_root() -> bool {
+    // SAFETY: `geteuid` only reads the process's credentials, and cannot fail.
+    unsafe { libc::geteuid() == 0 }
+}
+
+#[cfg(not(unix))]
+fn is_root() -> bool {
+    false
+}
+
+/// The user and group owning `path`. A symbolic link counts as its own
+/// owner's, never its target's: a `.git` that links to a folder of root's,
+/// such as `/tmp`, still gets git as whoever made the link.
+#[cfg(unix)]
+fn owner(path: &Path) -> Option<(u32, u32)> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    Some((meta.uid(), meta.gid()))
+}
+
+#[cfg(not(unix))]
+fn owner(_path: &Path) -> Option<(u32, u32)> {
+    None
+}
+
+/// Whether the server whose root is at `root` has git, in the `PATH` its
+/// commands run with.
+fn has_git(root: &Path) -> bool {
+    deploy::PATH.split(':').any(|dir| {
+        // A link may point outside the agent's view of the server: it counts.
+        root.join(dir.trim_start_matches('/'))
+            .join("git")
+            .symlink_metadata()
+            .is_ok()
+    })
+}
+
+/// The name and home folder of `uid` in the text of a `passwd` file.
+fn passwd_entry(passwd: &str, uid: u32) -> Option<(&str, &str)> {
+    passwd
+        .lines()
+        .map(|line| line.split(':').collect::<Vec<_>>())
+        .find(|fields| fields.len() >= 7 && fields[2].parse() == Ok(uid))
+        .map(|fields| (fields[0], fields[5].trim()))
+        .filter(|(_, home)| home.starts_with('/'))
+}
+
+/// git as the owner of the repository at `dir`.
+fn in_repo(fs: &HostFs, dir: &Path) -> Runner {
+    Runner::new(fs, &dir.join(".git"))
 }
 
 /// Runs `cmd` and returns its trimmed stdout, or git's error message.
-async fn run(mut cmd: Command, timeout: Duration) -> Result<String, Failure> {
-    let output = tokio::time::timeout(timeout, cmd.output())
+async fn run(cmd: Command, timeout: Duration) -> Result<String, Failure> {
+    checked(output(cmd, timeout).await?)
+}
+
+/// Runs `cmd`, failing only when it cannot run or takes too long.
+async fn output(mut cmd: Command, timeout: Duration) -> Result<Output, Failure> {
+    tokio::time::timeout(timeout, cmd.output())
         .await
         .map_err(|_| Failure::new(AgentError::Git, "git took too long"))?
-        .map_err(|e| Failure::new(AgentError::Other, format!("cannot run git: {e}")))?;
+        .map_err(|e| Failure::new(AgentError::Other, format!("cannot run git: {e}")))
+}
+
+/// The trimmed stdout of a finished git command, or git's error message.
+fn checked(output: Output) -> Result<String, Failure> {
     if output.status.success() {
         return Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned());
     }
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    // The last lines carry the reason ("fatal: …").
-    let message: Vec<&str> = stderr.lines().filter(|l| !l.trim().is_empty()).collect();
+    Err(Failure::new(
+        AgentError::Git,
+        error_message(&String::from_utf8_lossy(&output.stderr)),
+    ))
+}
+
+/// git's error message: the last lines of `stderr`, which carry the reason
+/// ("fatal: …"). The advice git adds when it cannot read a remote is left out,
+/// as it would push out the reason ssh gave ("Permission denied (publickey)").
+fn error_message(stderr: &str) -> String {
+    const ADVICE: [&str; 2] = [
+        "Please make sure you have the correct access rights",
+        "and the repository exists.",
+    ];
+    let message: Vec<&str> = stderr
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !ADVICE.contains(&l.trim()))
+        .collect();
     let start = message.len().saturating_sub(3);
-    Err(Failure::new(AgentError::Git, message[start..].join("\n")))
+    message[start..].join("\n")
 }
 
 /// The repository at `dir`, or `None` when there is none. What it says about
 /// the remote (commits behind, latest release) is as of the last fetch.
-pub async fn inspect(dir: &Path, track: &ProjectTrack) -> Option<RepoInfo> {
+pub async fn inspect(fs: &HostFs, dir: &Path, track: &ProjectTrack) -> Option<RepoInfo> {
     if !is_repo(dir) {
         return None;
     }
-    let mut status = git(Some(dir));
+    let git = in_repo(fs, dir);
+    let mut status = git.command(Some(dir));
     status.args(["status", "--porcelain", "--untracked-files=normal"]);
     // A repository git cannot read (corrupt, permissions) counts as missing.
     let status = run(status, COMMAND_TIMEOUT).await.ok()?;
 
-    let mut branch = git(Some(dir));
+    let mut branch = git.command(Some(dir));
     branch.args(["symbolic-ref", "--quiet", "--short", "HEAD"]);
-    let mut remote = git(Some(dir));
+    let mut remote = git.command(Some(dir));
     remote.args(["config", "--get", "remote.origin.url"]);
-    let mut head = git(Some(dir));
+    let mut head = git.command(Some(dir));
     head.args(["log", "-1", LOG_FORMAT]);
-    let mut at_head = git(Some(dir));
+    let mut at_head = git.command(Some(dir));
     at_head.args(["tag", "--points-at", "HEAD"]);
     let (branch, remote, head, at_head) = tokio::join!(
         run(branch, COMMAND_TIMEOUT),
@@ -90,7 +329,7 @@ pub async fn inspect(dir: &Path, track: &ProjectTrack) -> Option<RepoInfo> {
             .map(str::to_owned)
     });
     let behind = match &branch {
-        Some(branch) => behind(dir, branch).await,
+        Some(branch) => behind(&git, dir, branch).await,
         None => None,
     };
     let latest = match track {
@@ -99,7 +338,7 @@ pub async fn inspect(dir: &Path, track: &ProjectTrack) -> Option<RepoInfo> {
             pattern,
             stable_only,
         } => {
-            let mut tags = git(Some(dir));
+            let mut tags = git.command(Some(dir));
             tags.args(["tag", "--list"]);
             run(tags, COMMAND_TIMEOUT)
                 .await
@@ -132,12 +371,12 @@ pub async fn inspect(dir: &Path, track: &ProjectTrack) -> Option<RepoInfo> {
 }
 
 /// Commits `branch` is behind its upstream (or `origin/<branch>`), as of the last fetch.
-async fn behind(dir: &Path, branch: &str) -> Option<u32> {
+async fn behind(git: &Runner, dir: &Path, branch: &str) -> Option<u32> {
     for upstream in [
         "@{upstream}".to_owned(),
         format!("refs/remotes/origin/{branch}"),
     ] {
-        let mut cmd = git(Some(dir));
+        let mut cmd = git.command(Some(dir));
         cmd.args(["rev-list", "--count", &format!("HEAD..{upstream}"), "--"]);
         if let Ok(out) = run(cmd, COMMAND_TIMEOUT).await {
             return out.parse().ok();
@@ -147,20 +386,39 @@ async fn behind(dir: &Path, branch: &str) -> Option<u32> {
 }
 
 /// Updates the remote branches and tags from `origin`.
-pub async fn fetch(dir: &Path) -> Result<(), Failure> {
+pub async fn fetch(fs: &HostFs, dir: &Path) -> Result<(), Failure> {
     require_repo(dir)?;
-    let mut cmd = git(Some(dir));
-    cmd.args(["fetch", "--quiet", "--prune", "--tags", "origin"]);
-    run(cmd, NETWORK_TIMEOUT).await.map(drop)
+    fetch_as(&in_repo(fs, dir), dir).await
 }
 
-/// What a failed fetch means, from git's message.
+/// Fetches `origin` with `git`, the runner of the repository at `dir`.
+async fn fetch_as(git: &Runner, dir: &Path) -> Result<(), Failure> {
+    let ssh = git.ssh(Some(dir)).await;
+    let fetch = |keep_fetch_head: bool| {
+        let mut cmd = git.remote(Some(dir), ssh);
+        cmd.args(["fetch", "--quiet", "--prune", "--tags"]);
+        // The owner's `FETCH_HEAD` is left alone: a failing fetch would empty it.
+        if keep_fetch_head {
+            cmd.arg("--no-write-fetch-head");
+        }
+        cmd.arg("origin");
+        cmd
+    };
+    let mut done = output(fetch(true), NETWORK_TIMEOUT).await?;
+    // A usage error: git before 2.29, which always writes `FETCH_HEAD`.
+    if done.status.code() == Some(USAGE_ERROR) {
+        done = output(fetch(false), NETWORK_TIMEOUT).await?;
+    }
+    checked(done).map(drop)
+}
+
+/// What a failed fetch means, from git's message. A file git cannot write
+/// ("Permission denied") is not a read-only folder: it belongs to another user,
+/// such as root after a `sudo git pull`, and git's message names it.
 pub fn fetch_error(failure: &Failure) -> FetchError {
     let message = failure.message.as_str();
     let has = |needles: &[&str]| needles.iter().any(|n| message.contains(n));
-    let reason = if has(&["Read-only file system"])
-        || (message.contains("Permission denied") && message.contains(".git/"))
-    {
+    let reason = if has(&["Read-only file system"]) {
         FetchFailure::ReadOnly
     } else if has(&[
         "Authentication failed",
@@ -193,36 +451,72 @@ pub fn fetch_error(failure: &Failure) -> FetchError {
     }
 }
 
-/// The branches and tags of `origin`, read from the remote itself.
-pub async fn remote_refs(dir: &Path) -> Result<RemoteRefs, Failure> {
+/// The branches and tags of `origin`, read from the remote itself. When it
+/// cannot be read, those the repository knows, with the remote's error.
+pub async fn remote_refs(fs: &HostFs, dir: &Path) -> Result<RemoteRefs, Failure> {
     require_repo(dir)?;
-    let mut cmd = git(Some(dir));
+    let git = in_repo(fs, dir);
+    let mut cmd = git.remote(Some(dir), git.ssh(Some(dir)).await);
     cmd.args(["ls-remote", "--heads", "--tags", "--refs", "origin"]);
-    Ok(parse_remote_refs(&run(cmd, NETWORK_TIMEOUT).await?))
+    let failure = match run(cmd, NETWORK_TIMEOUT).await {
+        Ok(out) => {
+            return Ok(collect_refs(
+                out.lines()
+                    .filter_map(|l| l.split_once('\t').map(|(_, name)| name)),
+            ));
+        }
+        Err(failure) => failure,
+    };
+    let mut local = git.command(Some(dir));
+    local.args([
+        "for-each-ref",
+        "--format=%(refname)",
+        "refs/heads/",
+        "refs/remotes/origin/",
+        "refs/tags/",
+    ]);
+    // A repository git cannot read either: the remote's error tells more.
+    let Ok(out) = run(local, COMMAND_TIMEOUT).await else {
+        return Err(failure);
+    };
+    Ok(RemoteRefs {
+        remote_error: Some(fetch_error(&failure)),
+        ..collect_refs(out.lines())
+    })
 }
 
-fn parse_remote_refs(out: &str) -> RemoteRefs {
-    let mut found = RemoteRefs::default();
-    for line in out.lines() {
-        let Some((_, name)) = line.split_once('\t') else {
-            continue;
-        };
-        if let Some(branch) = name.strip_prefix("refs/heads/") {
-            found.branches.push(branch.to_owned());
+/// The branches and tags among full ref names: the remote's own
+/// (`refs/heads/`), or the repository's local and remote-tracking branches.
+fn collect_refs<'a>(names: impl Iterator<Item = &'a str>) -> RemoteRefs {
+    let mut branches = BTreeSet::new();
+    let mut tags = Vec::new();
+    for name in names.map(str::trim) {
+        if let Some(branch) = name
+            .strip_prefix("refs/heads/")
+            .or_else(|| name.strip_prefix("refs/remotes/origin/"))
+        {
+            // `origin/HEAD` points at the remote's default branch.
+            if branch != "HEAD" {
+                branches.insert(branch.to_owned());
+            }
         } else if let Some(tag) = name.strip_prefix("refs/tags/") {
-            found.tags.push(tag.to_owned());
+            tags.push(tag.to_owned());
         }
     }
-    found.branches.sort();
-    found.tags.sort_by(|a, b| refs::compare_versions(b, a));
-    found
+    tags.sort_by(|a, b| refs::compare_versions(b, a));
+    RemoteRefs {
+        branches: branches.into_iter().collect(),
+        tags,
+        remote_error: None,
+    }
 }
 
 /// Switches to a branch of `origin` or to a tag, after fetching it. Refused
 /// when the working tree has changes, so nothing local is ever lost.
-pub async fn checkout(dir: &Path, target: &CheckoutTarget) -> Result<(), Failure> {
+pub async fn checkout(fs: &HostFs, dir: &Path, target: &CheckoutTarget) -> Result<(), Failure> {
     require_repo(dir)?;
-    let mut status = git(Some(dir));
+    let git = in_repo(fs, dir);
+    let mut status = git.command(Some(dir));
     status.args(["status", "--porcelain", "--untracked-files=no"]);
     if !run(status, COMMAND_TIMEOUT).await?.is_empty() {
         return Err(Failure::new(
@@ -237,13 +531,13 @@ pub async fn checkout(dir: &Path, target: &CheckoutTarget) -> Result<(), Failure
     if name.is_empty() || name.starts_with('-') || name.contains("..") {
         return Err(Failure::new(AgentError::UnknownRef, "invalid ref name"));
     }
-    fetch(dir).await?;
-    let mut cmd = git(Some(dir));
+    fetch_as(&git, dir).await?;
+    let mut cmd = git.command(Some(dir));
     match target {
         CheckoutTarget::Branch { name } => {
             let remote = format!("refs/remotes/origin/{name}");
-            if !ref_exists(dir, &remote).await
-                && !ref_exists(dir, &format!("refs/heads/{name}")).await
+            if !ref_exists(&git, dir, &remote).await
+                && !ref_exists(&git, dir, &format!("refs/heads/{name}")).await
             {
                 return Err(Failure::new(
                     AgentError::UnknownRef,
@@ -254,15 +548,15 @@ pub async fn checkout(dir: &Path, target: &CheckoutTarget) -> Result<(), Failure
             // it forward if it is only behind.
             cmd.args(["switch", "--quiet", name]);
             run(cmd, COMMAND_TIMEOUT).await?;
-            if ref_exists(dir, &remote).await {
-                let mut forward = git(Some(dir));
+            if ref_exists(&git, dir, &remote).await {
+                let mut forward = git.command(Some(dir));
                 forward.args(["merge", "--ff-only", "--quiet", &remote]);
                 run(forward, COMMAND_TIMEOUT).await?;
             }
         }
         CheckoutTarget::Tag { name } => {
             let tag = format!("refs/tags/{name}");
-            if !ref_exists(dir, &tag).await {
+            if !ref_exists(&git, dir, &tag).await {
                 return Err(Failure::new(
                     AgentError::UnknownRef,
                     format!("no tag {name}"),
@@ -282,8 +576,8 @@ pub async fn checkout(dir: &Path, target: &CheckoutTarget) -> Result<(), Failure
     Ok(())
 }
 
-async fn ref_exists(dir: &Path, name: &str) -> bool {
-    let mut cmd = git(Some(dir));
+async fn ref_exists(git: &Runner, dir: &Path, name: &str) -> bool {
+    let mut cmd = git.command(Some(dir));
     cmd.args(["rev-parse", "--verify", "--quiet", name]);
     run(cmd, COMMAND_TIMEOUT).await.is_ok()
 }
@@ -300,9 +594,9 @@ fn require_repo(dir: &Path) -> Result<(), Failure> {
 }
 
 /// The last `limit` commits of the repository at `dir`.
-pub async fn log(dir: &Path, limit: u32) -> Result<Vec<CommitInfo>, Failure> {
+pub async fn log(fs: &HostFs, dir: &Path, limit: u32) -> Result<Vec<CommitInfo>, Failure> {
     require_repo(dir)?;
-    let mut cmd = git(Some(dir));
+    let mut cmd = in_repo(fs, dir).command(Some(dir));
     cmd.args(["log", &format!("-{}", limit.clamp(1, 200)), LOG_FORMAT]);
     match run(cmd, COMMAND_TIMEOUT).await {
         Ok(out) => Ok(out.lines().filter_map(parse_commit).collect()),
@@ -312,8 +606,9 @@ pub async fn log(dir: &Path, limit: u32) -> Result<Vec<CommitInfo>, Failure> {
     }
 }
 
-/// Clones `url` into `target`, which must not exist; its parent must.
-pub async fn clone(url: &str, target: &Path) -> Result<RepoInfo, Failure> {
+/// Clones `url` into `target`, which must not exist; its parent must. The
+/// clone belongs to the parent's owner.
+pub async fn clone(fs: &HostFs, url: &str, target: &Path) -> Result<RepoInfo, Failure> {
     if !is_clone_url(url) {
         return Err(Failure::new(
             AgentError::InvalidUrl,
@@ -326,24 +621,26 @@ pub async fn clone(url: &str, target: &Path) -> Result<RepoInfo, Failure> {
             "the folder already exists",
         ));
     }
-    match target.parent().map(Path::is_dir) {
-        Some(true) => {}
-        _ => {
-            return Err(Failure::new(
-                AgentError::NotFound,
-                "the parent folder does not exist",
-            ));
-        }
-    }
-    let mut cmd = git(None);
-    cmd.args(["clone", "--quiet", "--"]).arg(url).arg(target);
+    let Some(parent) = target.parent().filter(|p| p.is_dir()) else {
+        return Err(Failure::new(
+            AgentError::NotFound,
+            "the parent folder does not exist",
+        ));
+    };
+    let git = Runner::new(fs, parent);
+    let mut cmd = git.remote(None, git.ssh(None).await);
+    cmd.args(["clone", "--quiet", "--"])
+        .arg(url)
+        .arg(git.path(target));
     run(cmd, CLONE_TIMEOUT).await?;
-    inspect(target, &ProjectTrack::Branch).await.ok_or_else(|| {
-        Failure::new(
-            AgentError::Other,
-            "the clone finished but no repository is there",
-        )
-    })
+    inspect(fs, target, &ProjectTrack::Branch)
+        .await
+        .ok_or_else(|| {
+            Failure::new(
+                AgentError::Other,
+                "the clone finished but no repository is there",
+            )
+        })
 }
 
 fn parse_commit(line: &str) -> Option<CommitInfo> {
@@ -394,6 +691,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("hinoko-git-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let (origin, work) = (root.join("origin"), root.join("work"));
+        let fs = HostFs::new("/".into());
         std::fs::create_dir_all(&origin).unwrap();
         sh(&origin, &["init", "--quiet"]);
         sh(
@@ -427,18 +725,24 @@ mod tests {
             pattern: "v*".into(),
             stable_only: true,
         };
-        fetch(&work).await.unwrap();
-        let repo = inspect(&work, &release).await.unwrap();
+        // The owner's `FETCH_HEAD` stays as it was.
+        let fetch_head = work.join(".git").join("FETCH_HEAD");
+        std::fs::write(&fetch_head, "kept\n").unwrap();
+        fetch(&fs, &work).await.unwrap();
+        assert_eq!(std::fs::read_to_string(&fetch_head).unwrap(), "kept\n");
+        let repo = inspect(&fs, &work, &release).await.unwrap();
         assert_eq!(repo.branch.as_deref(), Some("main"));
         assert_eq!(repo.behind, Some(2));
         assert_eq!(repo.latest.as_deref(), Some("v0.10.0"));
 
-        let refs = remote_refs(&work).await.unwrap();
+        let refs = remote_refs(&fs, &work).await.unwrap();
         assert_eq!(refs.branches, ["dev", "main"]);
         assert_eq!(refs.tags, ["v0.11.0-rc.1", "v0.10.0", "v0.9.0"]);
+        assert_eq!(refs.remote_error, None);
 
         // A release, then back to a branch, moved forward to its remote.
         checkout(
+            &fs,
             &work,
             &CheckoutTarget::Tag {
                 name: "v0.10.0".into(),
@@ -446,16 +750,17 @@ mod tests {
         )
         .await
         .unwrap();
-        let repo = inspect(&work, &release).await.unwrap();
+        let repo = inspect(&fs, &work, &release).await.unwrap();
         assert_eq!((repo.branch, repo.tag.as_deref()), (None, Some("v0.10.0")));
         assert_eq!(repo.latest, None, "already on the latest release");
         let older = ProjectTrack::Release {
             pattern: "v0.9.*".into(),
             stable_only: true,
         };
-        let repo = inspect(&work, &older).await.unwrap();
+        let repo = inspect(&fs, &work, &older).await.unwrap();
         assert_eq!(repo.latest, None, "never an older release");
         checkout(
+            &fs,
             &work,
             &CheckoutTarget::Branch {
                 name: "main".into(),
@@ -463,21 +768,22 @@ mod tests {
         )
         .await
         .unwrap();
-        let repo = inspect(&work, &ProjectTrack::Branch).await.unwrap();
+        let repo = inspect(&fs, &work, &ProjectTrack::Branch).await.unwrap();
         assert_eq!(
             (repo.branch.as_deref(), repo.behind),
             (Some("main"), Some(0))
         );
-        checkout(&work, &CheckoutTarget::Branch { name: "dev".into() })
+        checkout(&fs, &work, &CheckoutTarget::Branch { name: "dev".into() })
             .await
             .unwrap();
 
         // Never over local changes, never an unknown ref.
-        let unknown = checkout(&work, &CheckoutTarget::Tag { name: "v9".into() }).await;
+        let unknown = checkout(&fs, &work, &CheckoutTarget::Tag { name: "v9".into() }).await;
         assert_eq!(unknown.unwrap_err().code, AgentError::UnknownRef);
         std::fs::write(work.join("tracked"), "x").unwrap();
         sh(&work, &["add", "tracked"]);
         let dirty = checkout(
+            &fs,
             &work,
             &CheckoutTarget::Branch {
                 name: "main".into(),
@@ -485,6 +791,20 @@ mod tests {
         )
         .await;
         assert_eq!(dirty.unwrap_err().code, AgentError::Dirty);
+
+        // A remote that cannot be read: what the repository knows, with why.
+        sh(&work, &["branch", "local-only"]);
+        let gone = root.join("gone");
+        sh(
+            &work,
+            &["remote", "set-url", "origin", gone.to_str().unwrap()],
+        );
+        let refs = remote_refs(&fs, &work).await.unwrap();
+        assert_eq!(refs.branches, ["dev", "local-only", "main"]);
+        assert_eq!(refs.tags, ["v0.11.0-rc.1", "v0.10.0", "v0.9.0"]);
+        assert!(refs.remote_error.is_some());
+        assert!(fetch(&fs, &work).await.is_err());
+        assert_eq!(std::fs::read_to_string(&fetch_head).unwrap(), "kept\n");
 
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -496,9 +816,18 @@ mod tests {
             reason("error: cannot open '.git/FETCH_HEAD': Read-only file system"),
             FetchFailure::ReadOnly
         );
+        // A file that belongs to another user, such as root after an agent
+        // of 0.3.0 or older fetched: git's message names it.
         assert_eq!(
             reason("error: cannot open '.git/FETCH_HEAD': Permission denied"),
-            FetchFailure::ReadOnly
+            FetchFailure::Other
+        );
+        assert_eq!(
+            reason(
+                "error: cannot update the ref 'refs/remotes/origin/main': unable to append to \
+                 '.git/logs/refs/remotes/origin/main': Permission denied"
+            ),
+            FetchFailure::Other
         );
         assert_eq!(
             reason(
@@ -523,12 +852,233 @@ mod tests {
     }
 
     #[test]
-    fn parses_remote_refs() {
-        let out =
-            "a\trefs/heads/main\nb\trefs/tags/v0.9.0\nc\trefs/heads/dev\nd\trefs/tags/v0.10.0\n";
-        let refs = parse_remote_refs(out);
+    fn keeps_the_reason_ssh_gave() {
+        // What git prints when GitHub refuses the SSH key.
+        let refused = "git@github.com: Permission denied (publickey).\n\
+                       fatal: Could not read from remote repository.\n\
+                       \n\
+                       Please make sure you have the correct access rights\n\
+                       and the repository exists.\n";
+        let message = error_message(refused);
+        assert_eq!(
+            message,
+            "git@github.com: Permission denied (publickey).\n\
+             fatal: Could not read from remote repository."
+        );
+        let failure = Failure::new(AgentError::Git, message);
+        assert_eq!(fetch_error(&failure).reason, FetchFailure::Auth);
+
+        let noisy = "warning: one\nwarning: two\nerror: three\nfatal: four\n";
+        assert_eq!(
+            error_message(noisy),
+            "warning: two\nerror: three\nfatal: four"
+        );
+    }
+
+    #[test]
+    fn collects_branches_and_tags() {
+        let names = [
+            "refs/heads/main",
+            "refs/tags/v0.9.0",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+            "refs/remotes/origin/dev",
+            "refs/remotes/upstream/other",
+            "refs/tags/v0.10.0",
+        ];
+        let refs = collect_refs(names.into_iter());
         assert_eq!(refs.branches, ["dev", "main"]);
         assert_eq!(refs.tags, ["v0.10.0", "v0.9.0"]);
+        assert_eq!(refs.remote_error, None);
+    }
+
+    fn ubuntu() -> User {
+        User {
+            uid: 1000,
+            gid: 1001,
+            name: Some("ubuntu".into()),
+            home: Some("/home/ubuntu".into()),
+        }
+    }
+
+    fn args(cmd: &Command) -> Vec<String> {
+        cmd.as_std()
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    fn env<'a>(cmd: &'a Command, name: &str) -> Option<&'a str> {
+        cmd.as_std()
+            .get_envs()
+            .find(|(n, _)| *n == name)
+            .and_then(|(_, v)| v?.to_str())
+    }
+
+    #[test]
+    fn runs_git_on_the_server_as_the_owner() {
+        let git = Runner {
+            chroot: Some("/host".into()),
+            user: Some(ubuntu()),
+        };
+        let cmd = git.command(Some(&Path::new("/host").join("srv").join("app")));
+        assert_eq!(cmd.as_std().get_program(), "chroot");
+        assert_eq!(
+            args(&cmd)[..5],
+            ["--userspec=1000:1001", "/host", "git", "-C", "/srv/app"]
+        );
+        assert_eq!(env(&cmd, "HOME"), Some("/home/ubuntu"));
+        assert_eq!(env(&cmd, "USER"), Some("ubuntu"));
+        assert_eq!(env(&cmd, "PATH"), Some(deploy::PATH));
+        assert_eq!(git.path(Path::new("/host")), PathBuf::from("/"));
+
+        // Without the server's git: the agent's own, on its own paths.
+        let git = Runner {
+            chroot: None,
+            user: Some(User {
+                name: None,
+                home: None,
+                ..ubuntu()
+            }),
+        };
+        let cmd = git.command(Some(Path::new("/host/srv/app")));
+        assert_eq!(cmd.as_std().get_program(), "git");
+        assert_eq!(args(&cmd)[..2], ["-C", "/host/srv/app"]);
+        assert_eq!(env(&cmd, "HOME"), Some("/"), "never the agent's home");
+        assert_eq!(env(&cmd, "USER"), None);
+    }
+
+    #[test]
+    fn plans_how_git_runs() {
+        let passwd = "root:x:0:0:root:/root:/bin/bash\n\
+                      ubuntu:x:1000:1000:Ubuntu:/home/ubuntu:/bin/bash\n";
+        let host = Path::new("/host");
+        let never = |_: &Path| -> String { unreachable!("no user to look up") };
+
+        // Not root: git runs as the agent, whoever owns the repository.
+        let git = Runner::plan(false, Some(host), Some((1000, 1001)), never);
+        assert_eq!(
+            git,
+            Runner {
+                chroot: None,
+                user: None
+            }
+        );
+
+        // Root, the server has git: in the chroot, a user of the server.
+        let git = Runner::plan(true, Some(host), Some((1000, 1001)), |system| {
+            assert_eq!(system, host, "the server's users");
+            passwd.to_owned()
+        });
+        assert_eq!(
+            git,
+            Runner {
+                chroot: Some(host.to_owned()),
+                user: Some(ubuntu())
+            }
+        );
+
+        // Root, no git on the server: the agent's own git, its own users.
+        let git = Runner::plan(true, None, Some((1000, 1001)), |system| {
+            assert_eq!(system, Path::new("/"), "the agent's users");
+            String::new()
+        });
+        assert_eq!(
+            git,
+            Runner {
+                chroot: None,
+                user: Some(User {
+                    name: None,
+                    home: None,
+                    ..ubuntu()
+                })
+            }
+        );
+
+        // An owner that cannot be read: git runs as the agent.
+        let git = Runner::plan(true, Some(host), None, never);
+        assert_eq!(
+            git,
+            Runner {
+                chroot: Some(host.to_owned()),
+                user: None
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn uses_the_owner_s_ssh_command() {
+        let repo = std::env::temp_dir().join(format!("hinoko-ssh-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&repo).unwrap();
+        sh(&repo, &["init", "--quiet"]);
+        let git = Runner {
+            chroot: None,
+            user: None,
+        };
+        // A core.sshCommand in this machine's own git config, such as the
+        // one pointing Git for Windows at OpenSSH, counts like the owner's.
+        let machine = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(["config", "--get", "core.sshCommand"])
+            .output()
+            .expect("git runs");
+        let default = machine
+            .stdout
+            .trim_ascii()
+            .is_empty()
+            .then_some(SSH_COMMAND);
+        assert_eq!(git.ssh(Some(&repo)).await, default);
+        let cmd = git.remote(Some(&repo), Some(SSH_COMMAND));
+        assert_eq!(env(&cmd, "GIT_SSH_COMMAND"), Some(SSH_COMMAND));
+
+        // A deploy key of this repository: git applies it, not hinoko's.
+        sh(
+            &repo,
+            &["config", "core.sshCommand", "ssh -i ~/.ssh/deploy_app"],
+        );
+        assert_eq!(git.ssh(Some(&repo)).await, None);
+        let cmd = git.remote(Some(&repo), None);
+        assert_eq!(env(&cmd, "GIT_SSH_COMMAND"), None);
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[test]
+    fn finds_users_and_the_server_s_git() {
+        let passwd = "root:x:0:0:root:/root:/bin/bash\n\
+                      # comment\n\
+                      ubuntu:x:1000:1000:Ubuntu:/home/ubuntu:/bin/bash\n\
+                      odd:x:1001:1001::relative:/bin/sh\n";
+        assert_eq!(passwd_entry(passwd, 0), Some(("root", "/root")));
+        assert_eq!(passwd_entry(passwd, 1000), Some(("ubuntu", "/home/ubuntu")));
+        assert_eq!(passwd_entry(passwd, 1001), None);
+        assert_eq!(passwd_entry(passwd, 1002), None);
+
+        let root = std::env::temp_dir().join(format!("hinoko-host-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(root.join("usr/bin")).unwrap();
+        assert!(!has_git(&root));
+        std::fs::write(root.join("usr/bin/git"), "").unwrap();
+        assert!(has_git(&root));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn tells_who_owns_a_file() {
+        let file = std::env::temp_dir().join(format!("hinoko-owner-{}", uuid::Uuid::new_v4()));
+        std::fs::write(&file, "").unwrap();
+        // SAFETY: `geteuid` only reads the process's credentials.
+        let me = unsafe { libc::geteuid() };
+        assert_eq!(owner(&file).map(|(uid, _)| uid), Some(me));
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(owner(&file), None);
+
+        // A `.git` linking to root's `/`: the link's owner, not root.
+        let repo = std::env::temp_dir().join(format!("hinoko-link-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&repo).unwrap();
+        std::os::unix::fs::symlink("/", repo.join(".git")).unwrap();
+        assert_eq!(owner(&repo.join(".git")).map(|(uid, _)| uid), Some(me));
+        std::fs::remove_dir_all(&repo).unwrap();
     }
 
     #[test]

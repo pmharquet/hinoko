@@ -17,7 +17,8 @@
 //! The domains of a project whose sign-in gate is on are routed through it
 //! (`ProxyRoute::gate`, see `gate`), only by an agent that has it. In
 //! tunnel-only mode they are closed, but for the visitors the hub relays
-//! from its tunnel (`vpn::relay`), with certificates of its own authority.
+//! from its tunnel (`vpn::relay`), with certificates of its own authority;
+//! those outside the tunnel's zones (`vpn::zones`) stay closed to them too.
 //!
 //! A domain may lead to a container of its project instead (a Compose
 //! service, `ProxyRoute::container`): the agent finds the container from the
@@ -61,6 +62,10 @@ use crate::{
 const APPLY_TIMEOUT: Duration = Duration::from_secs(7 * 60);
 /// The ports the proxy listens on: a domain leading there would loop.
 const PROXY_PORTS: [u16; 2] = [80, 443];
+/// How often the proxies get the tunnel's certificates again in tunnel-only
+/// mode: those close to their end, or those of a root that ends soon, are
+/// replaced within this time.
+const TUNNEL_REFRESH_EVERY: Duration = Duration::from_secs(3_600);
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -241,8 +246,8 @@ fn ordered(mut domains: Vec<ProxyDomain>) -> Vec<ProxyDomain> {
 
 /// The routes of the published domains among `ordered` ones, in their order.
 /// A protected domain goes through the gate; it is left out when the agent
-/// does not have it. One leading to a container names it in its project's
-/// folder, out of `folders`.
+/// does not have it, and served inside the tunnel only under its zones. One
+/// leading to a container names it in its project's folder, out of `folders`.
 fn routes(
     ordered: &[ProxyDomain],
     gates: &RouteGates,
@@ -253,7 +258,7 @@ fn routes(
         .filter(|d| d.publication == ProxyPublication::Published)
         .filter(|d| !d.protected || gates.supported)
         .filter_map(|d| {
-            let tunnel = gates.closed && gates.tunnel.is_some();
+            let tunnel = gates.closed && gates.tunnel.is_some() && gates.zones.covers(&d.hostname);
             let gate = d.protected.then(|| RouteGate {
                 // Closed: nothing is served, open or not; but inside the tunnel.
                 open_paths: if gates.closed && !tunnel {
@@ -358,11 +363,43 @@ async fn with_tunnel(
             .tunnel
             .as_ref()
             .zip(gates.tunnel.as_ref())
-            .map(|(_, path)| Target {
+            .map(|(tunnel, path)| Target {
                 dial: path.dial,
-                hostnames: names,
+                // Those the root vouches for, and no other.
+                hostnames: tunnel
+                    .certificates
+                    .iter()
+                    .map(|c| c.hostname.clone())
+                    .collect(),
             });
         vpn.routes.set(server_id, target);
+    }
+}
+
+/// Sends every server's proxy again when it changed, after the tunnel's zones
+/// changed or as time goes by: the certificates of a new root, those renewed,
+/// and the names now in or out.
+pub async fn sync_all(state: &AppState) -> sqlx::Result<()> {
+    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM servers")
+        .fetch_all(&state.db)
+        .await?;
+    for id in ids {
+        sync(state, id, false).await;
+    }
+    Ok(())
+}
+
+/// In tunnel-only mode, keeps the tunnel's certificates of every proxy
+/// current: nothing else asks for them while domains and agents stay as
+/// they are.
+pub async fn refresh_tunnel(state: AppState) {
+    let first = tokio::time::Instant::now() + TUNNEL_REFRESH_EVERY;
+    let mut tick = tokio::time::interval_at(first, TUNNEL_REFRESH_EVERY);
+    loop {
+        tick.tick().await;
+        if let Err(err) = sync_all(&state).await {
+            tracing::warn!(%err, "cannot refresh the tunnel's certificates");
+        }
     }
 }
 
@@ -384,6 +421,8 @@ pub struct Proxies {
 pub struct Capabilities {
     /// The sign-in gate (`AgentHello::gate`).
     pub gate: bool,
+    /// Access tokens through the gate (`AgentHello::gate_tokens`).
+    pub gate_tokens: bool,
     /// Protected routes served inside the tunnel (`AgentHello::tunnel`).
     pub tunnel: bool,
     /// Projects that are plain folders (`AgentHello::folders`).
@@ -775,7 +814,7 @@ mod tests {
     use tokio::sync::mpsc;
 
     use super::*;
-    use crate::projects::tests::server;
+    use crate::{projects::tests::server, vpn::zones};
 
     /// The routes of domains that lead to ports of the server.
     fn routes(ordered: &[ProxyDomain], gates: &RouteGates) -> Vec<ProxyRoute> {
@@ -957,6 +996,7 @@ mod tests {
             supported: true,
             closed: false,
             tunnel: None,
+            zones: zones::for_tests(&["example.com"]),
             entry: Some("https://hinoko.example.com/api/gate/authorize".into()),
             open_paths: HashMap::from([(project, vec!["/health".to_owned()])]),
         };
@@ -1013,6 +1053,21 @@ mod tests {
             })
         );
         assert_eq!(tunnel_names(&config), ["admin.example.com"]);
+
+        // Outside the tunnel's zones: closed to its visitors too.
+        gates.zones = zones::for_tests(&["example.org"]);
+        let config = desired(&overview, &gates);
+        assert_eq!(
+            config.routes[0].gate,
+            Some(RouteGate {
+                open_paths: Vec::new(),
+                closed: true,
+                tunnel: false,
+            })
+        );
+        assert_eq!(config.tunnel, None);
+        assert!(tunnel_names(&config).is_empty());
+        gates.zones = zones::for_tests(&["example.com"]);
         gates.tunnel = None;
 
         // An older agent would serve it to anyone: it is left out.
@@ -1457,9 +1512,9 @@ mod tests {
         // Enabling tells every domain of the server; they carry it.
         switch(&state, server_id, true).await;
         let mut told = Vec::new();
-        while let Ok(event) = live.try_recv() {
-            if let LiveEvent::DomainUpdated { domain } = event {
-                told.push((domain.hostname, domain.proxy));
+        while let Ok(message) = live.try_recv() {
+            if let LiveEvent::DomainUpdated { domain } = &message.event {
+                told.push((domain.hostname.clone(), domain.proxy));
             }
         }
         told.sort_by(|x, y| x.0.cmp(&y.0));
@@ -1560,9 +1615,8 @@ mod tests {
         let (_, config) = next_config(&mut agent).unwrap();
         assert_eq!(config.routes[0].headers, summary.headers);
         let mut told = false;
-        while let Ok(event) = live.try_recv() {
-            told |=
-                matches!(event, LiveEvent::DomainUpdated { domain } if domain.headers.len() == 2);
+        while let Ok(message) = live.try_recv() {
+            told |= matches!(&message.event, LiveEvent::DomainUpdated { domain } if domain.headers.len() == 2);
         }
         assert!(told, "the web clients are told");
         let details: serde_json::Value = sqlx::query_scalar(

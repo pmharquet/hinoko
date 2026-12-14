@@ -184,6 +184,9 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant) {
     link.close();
     state.detach_agent(server_id, &link);
     state.set_online(server_id, false);
+    if let Err(err) = db::touch_last_seen(&state.db, server_id).await {
+        tracing::warn!(%err, "cannot date the agent's disconnection");
+    }
     state.publish(LiveEvent::ServerOffline { server_id });
     if state.agent(server_id).is_none() {
         proxy::disconnected(&state, server_id).await;
@@ -224,6 +227,7 @@ async fn wait_hello(
             };
             let can = proxy::Capabilities {
                 gate: hello.gate,
+                gate_tokens: hello.gate_tokens,
                 tunnel: hello.tunnel,
                 folders: hello.folders,
                 headers: hello.headers,

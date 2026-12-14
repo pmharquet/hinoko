@@ -1,21 +1,32 @@
 //! REST routes under `/api`.
 
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{Path, Query, State},
     http::{StatusCode, header},
     middleware,
     response::{IntoResponse, Response},
     routing::get,
 };
-use hinoko_protocol::{MetricPoint, MetricRange, VpnStatus};
+use hinoko_protocol::{
+    ActivityKind, MetricPoint, MetricRange, TunnelZones, TunnelZonesUpdate, VpnStatus,
+};
 use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
-    activity, agents, auth, backups, containers, db, deployments, domains, gate, live, me, oidc,
-    projects, proxy, security, servers, settings, state::AppState, terminal, twofactor, users,
-    vpn::Vpn,
+    activity::{self, Entry},
+    agents, alerts,
+    auth::{self, CurrentUser},
+    backups, containers, db, deployments, domains, gate, live, me, notify, oidc, projects, proxy,
+    security, servers, settings,
+    state::AppState,
+    terminal, twofactor, users,
+    vpn::{
+        Vpn,
+        ca::{self, NoZones},
+        zones::{self, Zones, ZonesError},
+    },
 };
 
 /// Everything but `/auth/*`, `/gate/authorize` and `/agent` requires a session.
@@ -35,7 +46,10 @@ pub fn router(state: AppState) -> Router<AppState> {
         )
         .route("/vpn", get(vpn_status))
         .route("/vpn/ca.crt", get(vpn_root))
+        .route("/vpn/zones", get(get_zones).put(set_zones))
         .merge(activity::router())
+        .merge(alerts::router())
+        .merge(notify::router())
         .merge(me::router())
         .merge(security::router())
         .merge(projects::router())
@@ -125,14 +139,19 @@ async fn vpn_status(State(state): State<AppState>) -> Json<VpnStatus> {
 }
 
 /// The root certificate devices trust to open protected domains inside the
-/// tunnel (see `vpn::ca`), to install: made on first use.
+/// tunnel (see `vpn::ca`), to install: made on first use. None until the
+/// tunnel has zones.
 async fn vpn_root(State(state): State<AppState>) -> Result<Response, ApiError> {
     if state.vpn.is_none() {
         return Err(ApiError::not_found());
     }
-    let root = crate::vpn::ca::root(&state.db)
-        .await
-        .map_err(ApiError::internal)?;
+    let root = ca::root(&state.db).await.map_err(|err| {
+        if err.is::<NoZones>() {
+            ApiError::not_found()
+        } else {
+            ApiError::internal(err)
+        }
+    })?;
     Ok((
         [
             (header::CONTENT_TYPE, "application/x-x509-ca-cert"),
@@ -144,6 +163,60 @@ async fn vpn_root(State(state): State<AppState>) -> Result<Response, ApiError> {
         root.certificate,
     )
         .into_response())
+}
+
+async fn get_zones(State(state): State<AppState>) -> Result<Json<TunnelZones>, ApiError> {
+    if state.vpn.is_none() {
+        return Err(ApiError::not_found());
+    }
+    tunnel_zones(&state).await.map(Json)
+}
+
+/// Replaces the tunnel's zones. Other zones make a new root, so every
+/// server's proxy gets new certificates, and the names now outside are
+/// closed inside the tunnel.
+async fn set_zones(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Json(body): Json<TunnelZonesUpdate>,
+) -> Result<Json<TunnelZones>, ApiError> {
+    let Some(vpn) = &state.vpn else {
+        return Err(ApiError::not_found());
+    };
+    let zones = Zones::parse(&body.zones).map_err(|err| match err {
+        ZonesError::Invalid(zone) => {
+            ApiError::code(StatusCode::BAD_REQUEST, "invalid_tunnel_zone").with_detail(zone)
+        }
+        ZonesError::TooMany => ApiError::code(StatusCode::BAD_REQUEST, "too_many_tunnel_zones"),
+    })?;
+    if zones != zones::load(&state.db).await? {
+        zones::save(&state.db, &zones).await?;
+        vpn.routes.set_zones(zones.clone());
+        let entry = Entry::new(ActivityKind::TunnelZonesChanged)
+            .user(user.id)
+            .detail_opt(
+                "zones",
+                (!zones.is_empty()).then(|| zones.as_slice().join(", ")),
+            );
+        activity::record(&state, entry).await;
+        proxy::sync_all(&state).await?;
+    }
+    tunnel_zones(&state).await.map(Json)
+}
+
+/// The tunnel's zones, and when the root that vouches for them, made now if
+/// needed, is replaced.
+async fn tunnel_zones(state: &AppState) -> Result<TunnelZones, ApiError> {
+    let zones = zones::load(&state.db).await?;
+    let root_replaced_at = match ca::root(&state.db).await {
+        Ok(root) => Some(root.replaced_at()),
+        Err(err) if err.is::<NoZones>() => None,
+        Err(err) => return Err(ApiError::internal(err)),
+    };
+    Ok(TunnelZones {
+        zones: zones.as_slice().to_vec(),
+        root_replaced_at,
+    })
 }
 
 #[derive(Deserialize)]
@@ -166,7 +239,11 @@ async fn get_metrics(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use axum::{body::Body, http::Request};
+    use serde_json::{Value, json};
+    use sqlx::PgPool;
     use tower::ServiceExt;
 
     use super::*;
@@ -389,5 +466,145 @@ mod tests {
         // Not behind the session middleware: it is routed and does its own bearer check.
         let status = status_of("GET", "/api/agent").await;
         assert_ne!(status, StatusCode::NOT_FOUND);
+    }
+
+    async fn signed_in(db: &PgPool) -> String {
+        let id = Uuid::new_v4();
+        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, 'ada', '!')")
+            .bind(id)
+            .execute(db)
+            .await
+            .unwrap();
+        auth::create_session(db, id, None).await.unwrap()
+    }
+
+    async fn call(
+        hub: &Router,
+        method: &str,
+        uri: &str,
+        token: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, String) {
+        let mut req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::COOKIE, format!("{}={token}", auth::COOKIE_NAME));
+        if body.is_some() {
+            req = req.header(header::CONTENT_TYPE, "application/json");
+        }
+        let body = body.map_or_else(Body::empty, |b| Body::from(b.to_string()));
+        let res = hub.clone().oneshot(req.body(body).unwrap()).await.unwrap();
+        let status = res.status();
+        let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (status, String::from_utf8(bytes.to_vec()).unwrap())
+    }
+
+    fn json(body: &str) -> Value {
+        serde_json::from_str(body).unwrap()
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn declares_the_tunnels_zones(db: PgPool) {
+        let token = signed_in(&db).await;
+        let vpn = Arc::new(Vpn::for_tests(true));
+        let state = AppState::new(db.clone(), false).with_vpn(Some(vpn.clone()));
+        let hub = Router::new()
+            .nest("/api", router(state.clone()))
+            .with_state(state);
+
+        // None at first: no root to install.
+        let (status, body) = call(&hub, "GET", "/api/vpn/zones", &token, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            json(&body),
+            json!({ "zones": [], "root_replaced_at": null })
+        );
+        let (status, _) = call(&hub, "GET", "/api/vpn/ca.crt", &token, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        for (zones, code, detail) in [
+            (
+                json!(["example.com", "com"]),
+                "invalid_tunnel_zone",
+                json!("com"),
+            ),
+            (
+                json!(["*.example.com"]),
+                "invalid_tunnel_zone",
+                json!("*.example.com"),
+            ),
+            (
+                json!(
+                    (0..21)
+                        .map(|i| format!("z{i}.example.com"))
+                        .collect::<Vec<_>>()
+                ),
+                "too_many_tunnel_zones",
+                Value::Null,
+            ),
+        ] {
+            let update = json!({ "zones": zones });
+            let (status, body) = call(&hub, "PUT", "/api/vpn/zones", &token, Some(update)).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+            assert_eq!(json(&body)["error"], code);
+            assert_eq!(json(&body)["detail"], detail);
+        }
+
+        let update = json!({ "zones": [" Example.com ", "apps.example.org"] });
+        let (status, body) = call(&hub, "PUT", "/api/vpn/zones", &token, Some(update)).await;
+        assert_eq!(status, StatusCode::OK);
+        let zones = json(&body);
+        assert_eq!(zones["zones"], json!(["apps.example.org", "example.com"]));
+        assert!(zones["root_replaced_at"].is_string());
+        assert!(vpn.routes.covers("app.example.com"));
+        assert!(!vpn.routes.covers("github.com"));
+        let (status, root) = call(&hub, "GET", "/api/vpn/ca.crt", &token, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(root.starts_with("-----BEGIN CERTIFICATE-----"));
+
+        // The same zones again: the same root, nothing to journal.
+        let update = json!({ "zones": ["example.com", "apps.example.org"] });
+        let (_, again) = call(&hub, "PUT", "/api/vpn/zones", &token, Some(update)).await;
+        assert_eq!(json(&again), zones);
+        let (_, same_root) = call(&hub, "GET", "/api/vpn/ca.crt", &token, None).await;
+        assert_eq!(same_root, root);
+
+        // Other zones: another root.
+        let update = json!({ "zones": ["example.com"] });
+        call(&hub, "PUT", "/api/vpn/zones", &token, Some(update)).await;
+        let (_, new_root) = call(&hub, "GET", "/api/vpn/ca.crt", &token, None).await;
+        assert_ne!(new_root, root);
+        assert!(!vpn.routes.covers("x.apps.example.org"));
+        let details: Vec<Value> = sqlx::query_scalar(
+            "SELECT details FROM activity WHERE kind = 'tunnel_zones_changed' ORDER BY id",
+        )
+        .fetch_all(&db)
+        .await
+        .unwrap();
+        assert_eq!(
+            details,
+            [
+                json!({ "zones": "apps.example.org, example.com" }),
+                json!({ "zones": "example.com" })
+            ]
+        );
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn has_no_zones_without_vpn(db: PgPool) {
+        let token = signed_in(&db).await;
+        let state = AppState::new(db.clone(), false);
+        let hub = Router::new()
+            .nest("/api", router(state.clone()))
+            .with_state(state);
+        let (status, _) = call(&hub, "GET", "/api/vpn/zones", &token, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let update = json!({ "zones": ["example.com"] });
+        let (status, _) = call(&hub, "PUT", "/api/vpn/zones", &token, Some(update)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
     }
 }

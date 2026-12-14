@@ -142,7 +142,11 @@
     "agentDisconnected": "Agente v{{version}} desconectado",
     "refresh": "Atualização a cada 5 segundos",
     "serverCount_one": "{{count}} servidor",
-    "serverCount_other": "{{count}} servidores"
+    "serverCount_other": "{{count}} servidores",
+    "backups": {
+      "last": "Backup {{ago}}",
+      "never": "Sem backup"
+    }
   },
   "activity": {
     "title": "Atividade recente",
@@ -217,7 +221,12 @@
       "app_token_reused": "Token do aplicativo reutilizado",
       "gate_enabled": "Proteção por login ativada",
       "gate_disabled": "Proteção por login removida",
-      "gate_open_paths_changed": "Caminhos abertos alterados"
+      "gate_open_paths_changed": "Caminhos abertos alterados",
+      "gate_token_created": "Token de acesso criado",
+      "gate_token_revoked": "Token de acesso revogado",
+      "alert_opened": "Alerta aberto",
+      "alert_resolved": "Alerta resolvido",
+      "tunnel_zones_changed": "Zonas do túnel alteradas"
     },
     "detail": {
       "target": "para {{target}}",
@@ -231,10 +240,36 @@
       "noHeaders": "sem cabeçalhos",
       "openPaths": "abertos: {{paths}}",
       "noOpenPath": "nenhum caminho aberto",
+      "noZone": "nenhuma zona",
       "recoveryLeft_one": "{{count}} código restante",
       "recoveryLeft_other": "{{count}} códigos restantes",
       "twoFactorRequired": "Obrigatória para todas as contas",
       "twoFactorOptional": "Não é mais obrigatória"
+    }
+  },
+  "alerts": {
+    "title": "Alertas abertos",
+    "openCount_one": "{{count}} alerta aberto",
+    "openCount_other": "{{count}} alertas abertos",
+    "kinds": {
+      "server_offline": "$t(activity.kinds.server_offline)",
+      "disk_full": "Disco quase cheio",
+      "domain_down": "$t(activity.kinds.domain_down)",
+      "cert_expiring": "$t(activity.kinds.domain_cert_expiring)",
+      "deployment_failed": "$t(activity.kinds.deployment_failed)",
+      "backup_stale": "Backup atrasado"
+    },
+    "severity": {
+      "critical": "Crítico",
+      "warning": "Aviso",
+      "info": "Info"
+    },
+    "detail": {
+      "lastSeen": "visto pela última vez {{ago}}",
+      "diskUsed": "{{percent}} usado",
+      "expires": "expira em {{date}}",
+      "lastBackup": "último backup {{ago}}",
+      "neverBackedUp": "sem backup"
     }
   },
   "projects": {
@@ -351,6 +386,52 @@
       "removeHint": "{{username}} será desconectado de todos os dispositivos e perderá o acesso. Informe sua senha para confirmar.",
       "yourPassword": "Sua senha",
       "gone": "Esta conta não existe mais."
+    },
+    "alerts": {
+      "title": "Alertas",
+      "hint": "Um alerta abre quando um servidor ultrapassa um destes limites.",
+      "offline": "Minutos offline antes de um alerta",
+      "disk": "Porcentagem de uso do disco antes de um alerta",
+      "range": "Informe um número inteiro de {{min}} a {{max}}."
+    },
+    "channels": {
+      "title": "Canais de notificação",
+      "hint": "Para onde os alertas são enviados quando abrem e quando são resolvidos.",
+      "empty": "Nenhum canal ainda. Adicione um para receber alertas fora do hinoko.",
+      "add": "Adicionar canal",
+      "addTitle": "Adicionar canal de notificação",
+      "name": "Nome",
+      "type": "Tipo",
+      "minSeverity": "Alertas enviados",
+      "min": {
+        "info": "Todos os alertas",
+        "warning": "Avisos e críticos",
+        "critical": "Somente críticos"
+      },
+      "kind": {
+        "webhook": "Webhook",
+        "ntfy": "ntfy",
+        "discord": "Discord",
+        "telegram": "Telegram"
+      },
+      "url": {
+        "webhook": "URL",
+        "ntfy": "URL do tópico",
+        "discord": "URL do webhook"
+      },
+      "accessToken": "Token de acesso",
+      "accessTokenNote": "Só para um tópico protegido.",
+      "botToken": "Token do bot",
+      "chatId": "ID do chat",
+      "secretNote": "A URL e o token não podem ser lidos de novo depois de salvos.",
+      "create": "Adicionar",
+      "test": "Testar",
+      "testing": "Enviando…",
+      "testSent": "Mensagem de teste enviada.",
+      "testFailed": "A mensagem de teste não foi entregue. Confira a URL e o token do canal.",
+      "remove": "Remover",
+      "removeTitle": "Remover o canal {{name}}?",
+      "removeHint": "Os alertas deixam de ser enviados a este canal. Não dá para desfazer."
     },
     "data": {
       "title": "Dados",
@@ -615,14 +696,24 @@
     "confirmation_mismatch": "O nome digitado não corresponde ao do projeto.",
     "no_public_url": "Defina primeiro o endereço público do hub (HINOKO_PUBLIC_URL).",
     "invalid_open_path": "“{{detail}}” não pode ser um caminho aberto: digite um caminho simples como /health.",
+    "invalid_tunnel_zone": "“{{detail}}” não pode ser uma zona do túnel. Digite um domínio seu, como example.com.",
+    "too_many_tunnel_zones": "O túnel aceita no máximo 20 zonas. Remova uma primeiro.",
     "too_many_open_paths": "No máximo 20 caminhos abertos.",
+    "invalid_token_name": "$t(errors.invalid_server_name)",
+    "token_name_taken": "Outro token deste projeto já usa este nome.",
+    "invalid_token_expiry": "Escolha uma data de expiração no futuro.",
+    "too_many_tokens": "Um projeto pode ter no máximo 100 tokens de acesso.",
     "invalid_schedule": "Escolha um horário, um dia e entre 1 e 100 backups para manter.",
     "restore_running": "Há uma restauração deste projeto em andamento: espere ela terminar.",
     "invalid_app_name": "$t(errors.invalid_server_name)",
     "invalid_redirect_uri": "Use endereços completos http:// ou https://, sem # nem espaços, no máximo 10 por lista; o aplicativo precisa de pelo menos uma URI de redirecionamento.",
     "invalid_backchannel_logout_uri": "Use um endereço completo http:// ou https:// para a URI de logout back-channel, sem # nem espaços.",
     "unknown_project": "Este projeto não existe mais.",
-    "public_app": "Um aplicativo público não tem segredo para substituir."
+    "public_app": "Um aplicativo público não tem segredo para substituir.",
+    "invalid_channel_name": "$t(errors.invalid_server_name)",
+    "invalid_channel_url": "Informe uma URL completa com http:// ou https://. No ntfy, termine com o tópico.",
+    "invalid_channel_token": "Informe o token como recebido, sem espaços.",
+    "invalid_chat_id": "Informe o ID numérico do chat, ou @nome para um canal público."
   },
   "addServer": {
     "title": "Adicionar servidor",
@@ -641,6 +732,7 @@
     "run": "No servidor, inicie o agente com o token dele:",
     "replace": "No servidor, substitua o contêiner do agente usando o novo token, na versão do hub:",
     "files": "-v /:/host dá ao agente acesso aos arquivos do servidor, para os projetos. Remova-o (junto com HINOKO_HOST_ROOT) se este servidor deve ser apenas monitorado.",
+    "httpsFirst": "Os agentes precisam do hub por HTTPS. Configure o HTTPS e abra o hinoko no endereço https://.",
     "waiting": "Aguardando a conexão do agente…",
     "connected": "{{name}} está conectado",
     "open": "Ver o servidor"
@@ -657,6 +749,7 @@
     "check": "Verificar",
     "branchLabel": "Branch acompanhada",
     "loadingRefs": "Lendo o repositório remoto…",
+    "localRefs": "Não foi possível ler o repositório remoto. Estas são as branches e tags que já estão no servidor.",
     "detachedHint": "A pasta não está em nenhuma branch (há uma release instalada): escolha uma branch para acompanhá-la.",
     "behind_one": "{{count}} commit atrasado",
     "behind_other": "{{count}} commits atrasados",
@@ -687,7 +780,7 @@
     "stableHint": "Deixa de fora as pré-versões: tags com um sufixo depois do número da versão, como v1.2.0-rc.1 ou v2.0-beta.",
     "fetchError": {
       "read_only": "A verificação falhou: o hinoko não consegue gravar na pasta do projeto (somente leitura).",
-      "auth": "A verificação falhou: o remoto recusou o acesso. Confira a chave SSH ou as credenciais do servidor.",
+      "auth": "A verificação falhou: o remoto recusou o acesso. Confira a chave SSH ou as credenciais do dono da pasta.",
       "unreachable": "A verificação falhou: o remoto está inacessível.",
       "timeout": "A verificação falhou: o remoto não respondeu a tempo.",
       "other": "A verificação falhou. Passe o mouse para ver a mensagem do git."
@@ -1039,6 +1132,8 @@
     "noPublicUrl": "Para proteger domínios, defina o endereço público do hub em <b>HINOKO_PUBLIC_URL</b>: é lá que os visitantes fazem login.",
     "tunnelOnly": "O hub só responde dentro do túnel VPN, e os domínios protegidos também: um dispositivo do túnel os abre assim que confia no <a>certificado raiz do túnel</a>.",
     "tunnelClosed": "O hub não alcança este servidor pelo túnel VPN: os domínios protegidos dele continuam fechados para todos, inclusive no túnel. Conecte o servidor ao túnel para abri-los lá.",
+    "outsideZones_one": "Nenhuma zona do túnel cobre {{domains}}. Ele continua fechado, inclusive no túnel. Adicione uma <a>zona do túnel</a>.",
+    "outsideZones_other": "Nenhuma zona do túnel cobre {{domains}}. Eles continuam fechados, inclusive no túnel. Adicione uma <a>zona do túnel</a>.",
     "agentOutdated": "O agente deste servidor é antigo demais para a proteção: os domínios protegidos não são servidos até que ele seja atualizado.",
     "notRouted": "O proxy reverso ainda não serve nenhum destes domínios: a proteção vale assim que ele servir.",
     "openPaths": "Caminhos abertos",
@@ -1055,7 +1150,36 @@
     "protected": "Protegido",
     "protectedHint": "Os visitantes fazem login no hinoko antes",
     "closed": "Fechado",
-    "closedHint": "Protegido: fechado fora do túnel VPN"
+    "closedHint": "Protegido: fechado fora do túnel VPN",
+    "tokens": {
+      "title": "Tokens de acesso",
+      "hint": "Scripts e outros servidores enviam um no cabeçalho <c>{{header}}</c> em vez de entrar.",
+      "create": "Criar token",
+      "outdated": "O agente deste servidor é antigo demais para tokens de acesso. Atualize-o para usá-los.",
+      "none": "Nenhum token de acesso. Crie um para cada script ou servidor que chama estes domínios.",
+      "created": "criado {{when}}",
+      "createdBy": "criado {{when}} por {{name}}",
+      "neverExpires": "não expira",
+      "expires": "expira em {{date}}",
+      "expired": "expirou em {{date}}",
+      "lastUsed": "último uso {{when}}",
+      "neverUsed": "nunca usado",
+      "revoke": "Revogar",
+      "createTitle": "Novo token de acesso para {{name}}",
+      "name": "Nome",
+      "namePlaceholder": "ci",
+      "nameHint": "O app recebe <c>token:{{name}}</c> como usuário.",
+      "expiry": "Validade",
+      "expiryNever": "Sem expiração",
+      "expiryDays_one": "{{count}} dia",
+      "expiryDays_other": "{{count}} dias",
+      "createdTitle": "Token {{name}} criado",
+      "token": "Token de acesso",
+      "once": "Copie este token agora. Ele não será mostrado de novo.",
+      "example": "Exemplo",
+      "revokeTitle": "Revogar {{name}}?",
+      "revokeBody": "Requisições com este token são recusadas em segundos. Não dá para desfazer."
+    }
   },
   "network": {
     "noDomains": "Nenhum domínio ainda. Adicione-os na página de um projeto.",
@@ -1071,7 +1195,22 @@
     "port": "Porta",
     "protocol": "Protocolo",
     "address": "Endereço",
-    "process": "Processo"
+    "process": "Processo",
+    "zones": {
+      "title": "Zonas do túnel",
+      "hint": "O certificado raiz do túnel só garante os domínios destas zonas.",
+      "empty": "Nenhuma zona ainda. Adicione um domínio seu para abrir os domínios protegidos dele no túnel.",
+      "field": "Zona",
+      "placeholder": "example.com",
+      "add": "Adicionar",
+      "remove": "Remover {{zone}}",
+      "root": "Instale o <a>certificado raiz</a> em cada dispositivo. Ele muda em {{date}}.",
+      "addTitle": "Adicionar {{zone}}?",
+      "removeTitle": "Remover {{zone}}?",
+      "removeBody": "Os domínios protegidos em <b>{{zone}}</b> também fecham dentro do túnel.",
+      "removeConfirm": "Remover",
+      "newRoot": "O túnel recebe um novo certificado raiz. Instale-o em cada dispositivo para abrir os domínios protegidos de novo."
+    }
   },
   "containers": {
     "title": "Contêineres",

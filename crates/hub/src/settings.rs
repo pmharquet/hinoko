@@ -3,7 +3,9 @@
 
 use axum::Extension;
 use axum::{Json, Router, extract::State, routing::get};
-use hinoko_protocol::{About, ActivityKind, AgentVersion, Settings, SettingsUpdate};
+use hinoko_protocol::{
+    About, ActivityKind, AgentVersion, AlertThresholds, Settings, SettingsUpdate,
+};
 use sqlx::PgPool;
 
 use crate::{
@@ -18,6 +20,9 @@ use crate::{
 pub const MIN_RETENTION_DAYS: u32 = 7;
 pub const MAX_RETENTION_DAYS: u32 = 365;
 const MAX_NAME_LEN: usize = 64;
+/// Bounds of the alert thresholds, as the database checks them.
+pub const OFFLINE_MINUTES: std::ops::RangeInclusive<u32> = 1..=1440;
+pub const DISK_PERCENT: std::ops::RangeInclusive<u32> = 50..=99;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -30,11 +35,14 @@ struct Row {
     workspace_name: Option<String>,
     metrics_retention_days: i32,
     require_two_factor: bool,
+    alert_offline_minutes: i32,
+    alert_disk_percent: i32,
 }
 
 pub async fn load(db: &PgPool) -> sqlx::Result<Settings> {
     let row: Row = sqlx::query_as(
-        "SELECT workspace_name, metrics_retention_days, require_two_factor FROM settings",
+        "SELECT workspace_name, metrics_retention_days, require_two_factor, \
+         alert_offline_minutes, alert_disk_percent FROM settings",
     )
     .fetch_one(db)
     .await?;
@@ -45,6 +53,10 @@ pub async fn load(db: &PgPool) -> sqlx::Result<Settings> {
         metrics_retention_min_days: MIN_RETENTION_DAYS,
         metrics_retention_max_days: MAX_RETENTION_DAYS,
         require_two_factor: row.require_two_factor,
+        alerts: AlertThresholds {
+            offline_minutes: u32::try_from(row.alert_offline_minutes).unwrap_or(5),
+            disk_percent: u32::try_from(row.alert_disk_percent).unwrap_or(90),
+        },
     })
 }
 
@@ -66,6 +78,20 @@ fn validate_retention(days: u32) -> Result<i32, ApiError> {
     Ok(i32::try_from(days).unwrap_or(i32::MAX))
 }
 
+fn validate_thresholds(thresholds: AlertThresholds) -> Result<(i32, i32), ApiError> {
+    let AlertThresholds {
+        offline_minutes,
+        disk_percent,
+    } = thresholds;
+    if !OFFLINE_MINUTES.contains(&offline_minutes) || !DISK_PERCENT.contains(&disk_percent) {
+        return Err(ApiError::bad_request("alert thresholds out of range"));
+    }
+    Ok((
+        i32::try_from(offline_minutes).unwrap_or(i32::MAX),
+        i32::try_from(disk_percent).unwrap_or(i32::MAX),
+    ))
+}
+
 async fn get_settings(State(state): State<AppState>) -> Result<Json<Settings>, ApiError> {
     Ok(Json(load(&state.db).await?))
 }
@@ -84,6 +110,7 @@ async fn update_settings(
         .metrics_retention_days
         .map(validate_retention)
         .transpose()?;
+    let thresholds = update.alerts.map(validate_thresholds).transpose()?;
 
     if let Some(required) = update.require_two_factor {
         crate::twofactor::set_required(&state, &user, required).await?;
@@ -99,6 +126,13 @@ async fn update_settings(
     if let Some(days) = days {
         sqlx::query("UPDATE settings SET metrics_retention_days = $1")
             .bind(days)
+            .execute(&mut *tx)
+            .await?;
+    }
+    if let Some((minutes, percent)) = thresholds {
+        sqlx::query("UPDATE settings SET alert_offline_minutes = $1, alert_disk_percent = $2")
+            .bind(minutes)
+            .bind(percent)
             .execute(&mut *tx)
             .await?;
     }
@@ -178,6 +212,23 @@ mod tests {
         assert_eq!(validate_name("   ").unwrap(), None);
         assert!(validate_name(&"x".repeat(65)).is_err());
         assert!(validate_name(&"é".repeat(64)).is_ok());
+    }
+
+    #[test]
+    fn bounds_the_alert_thresholds() {
+        let at = |offline_minutes, disk_percent| {
+            validate_thresholds(AlertThresholds {
+                offline_minutes,
+                disk_percent,
+            })
+        };
+        assert_eq!(at(5, 90).unwrap(), (5, 90));
+        assert_eq!(at(1, 50).unwrap(), (1, 50));
+        assert_eq!(at(1440, 99).unwrap(), (1440, 99));
+        assert!(at(0, 90).is_err());
+        assert!(at(1441, 90).is_err());
+        assert!(at(5, 49).is_err());
+        assert!(at(5, 100).is_err());
     }
 
     #[test]
