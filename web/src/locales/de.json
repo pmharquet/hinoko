@@ -14,7 +14,8 @@
     "copy": "Kopieren",
     "copied": "Kopiert",
     "copyNamed": "{{name}} kopieren",
-    "save": "Speichern"
+    "save": "Speichern",
+    "learnMore": "Mehr erfahren"
   },
   "language": {
     "label": "Sprache",
@@ -311,7 +312,7 @@
     "ended": {
       "exited": "Die Shell wurde beendet.",
       "exitedWithCode": "Die Shell wurde mit Code {{code}} beendet.",
-      "serverOffline": "Der Server ist offline gegangen.",
+      "serverOffline": "$t(deploy.error.server_offline)",
       "tooMany": "Auf diesem Server sind bereits so viele Terminals offen wie erlaubt. Schließe eines und verbinde dich dann neu.",
       "failed": "Die Shell konnte nicht gestartet werden.",
       "signedOut": "Deine Sitzung ist beendet: Melde dich erneut an, um ein Terminal zu öffnen.",
@@ -358,7 +359,6 @@
       "title": "Info",
       "hint": "Agents, die älter als der Hub sind, sollten aktualisiert werden.",
       "hub": "Hub-Version",
-      "noServers": "Noch keine Server.",
       "outdated": "Älter als der Hub ({{version}})"
     }
   },
@@ -463,7 +463,6 @@
     },
     "errors": {
       "tooMany": "Zu viele falsche Passwörter. Versuche es in ein paar Minuten erneut.",
-      "generic": "Etwas ist schiefgelaufen ({{message}}).",
       "wrongPassword": "Falsches Passwort."
     }
   },
@@ -610,7 +609,7 @@
     "too_many_open_paths": "Höchstens 20 offene Pfade.",
     "invalid_schedule": "Wähle eine Uhrzeit, einen Tag und zwischen 1 und 100 zu behaltende Backups.",
     "restore_running": "Für dieses Projekt läuft eine Wiederherstellung: Warte, bis sie abgeschlossen ist.",
-    "invalid_app_name": "Gib einen Namen mit 1 bis 64 Zeichen ein.",
+    "invalid_app_name": "$t(errors.invalid_server_name)",
     "invalid_redirect_uri": "Verwende vollständige http://- oder https://-Adressen ohne # und Leerzeichen, höchstens 10 pro Liste; die App braucht mindestens eine Weiterleitungs-URI.",
     "invalid_backchannel_logout_uri": "Verwende für die Back-Channel-Logout-URI eine vollständige http://- oder https://-Adresse ohne # und Leerzeichen.",
     "unknown_project": "Dieses Projekt existiert nicht mehr.",
@@ -765,7 +764,6 @@
       "hint": "So ist dieser Hub konfiguriert. Die Einstellungen stammen aus Umgebungsvariablen und werden hier nicht geändert.",
       "on": "An",
       "off": "Aus",
-      "docs": "Dokumentation: {{file}}",
       "vpn": {
         "title": "VPN",
         "body": "Agents und Browser erreichen den Hub über einen verschlüsselten WireGuard-Tunnel. Im reinen Tunnelmodus wird jede andere Anfrage verworfen."
@@ -894,7 +892,7 @@
     "origin_cert_invalid": "Das Zertifikat des Origin-Servers ist ungültig: abgelaufen, für einen anderen Namen ausgestellt oder nicht vertrauenswürdig.",
     "origin_server_error": "Der Origin-Server hat mit einem Serverfehler (5xx) geantwortet.",
     "origin_cert_expiring": "Das Zertifikat des Origin-Servers läuft in weniger als 14 Tagen ab.",
-    "origin_blocked": "Der Hub kann sich nicht mit dem Origin-Server verbinden (abgelehnt oder Zeitüberschreitung), obwohl die Website über das CDN antwortet. Wenn die Firewall des Servers nur das CDN durchlässt, lass auch die Adresse des Hubs durch (docs/production.md, Network and domains)."
+    "origin_blocked": "Der Hub kann sich nicht mit dem Origin-Server verbinden (abgelehnt oder Zeitüberschreitung), obwohl die Website über das CDN antwortet. Wenn die Firewall des Servers nur das CDN durchlässt, lass auch die Adresse des Hubs durch."
   },
   "domains": {
     "title": "Domains",
@@ -956,7 +954,6 @@
   "domainPort": {
     "label": "Port",
     "placeholder": "z. B. 8080",
-    "invalid": "Gib einen Port von 1 bis 65535 ein.",
     "suggested": "Vom Projekt veröffentlicht:",
     "suggestion": "{{port}} · {{containers}}",
     "value": "Port {{port}}"
@@ -969,7 +966,6 @@
     "forAll": "Wohin diese Namen führen; gilt für die ganze Liste.",
     "service": "Dienst",
     "servicePlaceholder": "z. B. web",
-    "invalidService": "Gib einen Compose-Dienstnamen ein: Buchstaben, Ziffern, Punkte, Binde- oder Unterstriche, beginnend mit einem Buchstaben oder einer Ziffer.",
     "services": "Dienste des Projekts:",
     "containerPort": "Container-Port",
     "exposed": "Exponiert:",
@@ -1110,7 +1106,6 @@
       "stopBody": "<b>{{name}}</b> bleibt gestoppt, bis du ihn wieder startest: Was er bereitstellt, ist so lange nicht verfügbar.",
       "restartTitle": "{{name}} neu starten?",
       "restartBody": "<b>{{name}}</b> wird gestoppt und wieder gestartet: Was er bereitstellt, ist kurz nicht verfügbar.",
-      "restartAllTitle": "{{name}} neu starten?",
       "restartAllBody_one": "Der Container von <b>{{name}}</b> wird gestoppt und wieder gestartet: Das Projekt ist kurz nicht verfügbar.",
       "restartAllBody_other": "Die {{count}} Container von <b>{{name}}</b> werden gleichzeitig gestoppt und wieder gestartet: Das Projekt ist kurz nicht verfügbar."
     }
@@ -1205,14 +1200,14 @@
       "compose_failed": "Nur Ordner: Die Compose-Datei konnte nicht gelesen werden"
     },
     "error": {
-      "server_offline": "Der Server ist offline gegangen.",
-      "timed_out": "Hat zu lange gedauert.",
+      "server_offline": "$t(deploy.error.server_offline)",
+      "timed_out": "$t(deploy.error.timed_out)",
       "interrupted": "Durch einen Neustart von hinoko unterbrochen.",
       "agent_failed": "Der Agent konnte es nicht abschließen."
     },
     "blocked": {
       "notReady": "Das Projekt ist nicht auf seinem Server.",
-      "serverOffline": "Der Server ist offline.",
+      "serverOffline": "$t(errors.server_offline)",
       "backupRunning": "Ein Backup oder eine Wiederherstellung dieses Projekts läuft."
     },
     "step": {
@@ -1298,7 +1293,7 @@
     "error": {
       "ports_taken_one": "Nicht gestartet: Ein benötigter Port ist bereits belegt.",
       "ports_taken_other": "Nicht gestartet: Die benötigten Ports sind bereits belegt.",
-      "no_docker": "Der Agent erreicht Docker auf diesem Server nicht. Installiere Docker oder mach seinen Socket (/var/run/docker.sock) für den Agent zugänglich.",
+      "no_docker": "$t(containers.noDockerHint)",
       "no_host_root": "Der Agent sieht die Dateien des Servers nicht (HINOKO_HOST_ROOT): Der Proxy bewahrt dort seine Zertifikate auf, in /var/lib/hinoko/proxy.",
       "name_taken": "Ein Container namens hinoko-proxy existiert bereits und wurde außerhalb von hinoko erstellt. Entferne ihn oder benenne ihn um und versuche es dann erneut.",
       "docker": "Docker hat abgelehnt: {{message}}",

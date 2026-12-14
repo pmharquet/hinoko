@@ -65,6 +65,22 @@ pub fn is_clone_url(url: &str) -> bool {
     scheme || scp
 }
 
+/// `url` without the user and password of its authority, so it is safe to
+/// show or record. A plain SSH user (`ssh://git@host`, `git@host:path`) is not
+/// a secret and stays.
+pub fn strip_credentials(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return url.to_owned();
+    };
+    let (authority, path) = rest.find('/').map_or((rest, ""), |i| rest.split_at(i));
+    match authority.rsplit_once('@') {
+        Some((user, host)) if scheme.starts_with("http") || user.contains(':') => {
+            format!("{scheme}://{host}{path}")
+        }
+        _ => url.to_owned(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -94,6 +110,30 @@ mod tests {
         for name in ["", ".", "..", "a/b", "a\\b"] {
             assert!(!is_folder_name(name), "{name}");
         }
+    }
+
+    #[test]
+    fn strips_credentials() {
+        assert_eq!(
+            strip_credentials("https://user:secret@github.com/a/b.git"),
+            "https://github.com/a/b.git"
+        );
+        assert_eq!(
+            strip_credentials("https://token@github.com/a/b"),
+            "https://github.com/a/b"
+        );
+        assert_eq!(
+            strip_credentials("ssh://git@host/a.git"),
+            "ssh://git@host/a.git"
+        );
+        assert_eq!(
+            strip_credentials("git@github.com:a/b.git"),
+            "git@github.com:a/b.git"
+        );
+        assert_eq!(
+            strip_credentials("https://github.com/a"),
+            "https://github.com/a"
+        );
     }
 
     #[test]
