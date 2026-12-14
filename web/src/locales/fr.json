@@ -387,17 +387,17 @@
     "inContainer": "Les commandes s’exécutent dans le conteneur avec son utilisateur par défaut. Fermer le terminal les arrête.",
     "connecting": "Connexion…",
     "close": "Fermer le terminal et arrêter son shell",
-    "reconnect": "Se reconnecter",
+    "reconnect": "Reconnecter",
     "shortcuts": "Sélectionne du texte, puis {{copy}} pour copier · {{paste}} pour coller",
     "ended": {
       "exited": "Le shell s’est terminé.",
       "exitedWithCode": "Le shell s’est terminé avec le code {{code}}.",
       "serverOffline": "$t(deploy.error.server_offline)",
-      "tooMany": "Trop de terminaux sont ouverts sur ce serveur. Fermes-en un, puis reconnecte-toi.",
-      "failed": "Le shell n’a pas pu démarrer. Reconnecte-toi pour réessayer.",
-      "signedOut": "Ta session a pris fin. Reconnecte-toi pour ouvrir un terminal.",
+      "tooMany": "Trop de terminaux sont ouverts sur ce serveur. Fermes-en un, puis reconnecte le terminal.",
+      "failed": "Le shell n’a pas pu démarrer. Reconnecte le terminal pour réessayer.",
+      "signedOut": "Ta session a pris fin. Connecte-toi à nouveau pour ouvrir un terminal.",
       "agentOutdated": "$t(errors.agent_outdated)",
-      "disconnected": "La connexion au hub a été coupée. Reconnecte-toi pour ouvrir un nouveau shell."
+      "disconnected": "La connexion au hub a été coupée. Reconnecte le terminal pour ouvrir un nouveau shell."
     }
   },
   "format": {
