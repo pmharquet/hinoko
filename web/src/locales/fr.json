@@ -121,7 +121,7 @@
     "signInTitle": "Connexion",
     "setupHint": "Première utilisation\u00a0: choisis tes identifiants.",
     "setupToken": "Jeton d’installation",
-    "setupTokenHint": "Affiché dans le log du hub à son démarrage\u00a0: <code>docker compose logs hub</code>",
+    "setupTokenHint": "Affiché dans les logs du hub au démarrage\u00a0: <code>docker compose logs hub</code>",
     "username": "Nom d’utilisateur",
     "password": "Mot de passe",
     "confirm": "Confirmer le mot de passe",
@@ -129,7 +129,7 @@
     "minLength_other": "{{count}} caractères minimum.",
     "mismatch": "Les mots de passe sont différents.",
     "setupFailed": "Création impossible ({{message}}).",
-    "wrongSetupToken": "Jeton d’installation incorrect. Copie celui du dernier log du hub\u00a0: chaque redémarrage en crée un nouveau.",
+    "wrongSetupToken": "Jeton d’installation incorrect. Copie celui des derniers logs du hub. Chaque redémarrage en crée un nouveau.",
     "signInFailed": "Identifiants incorrects ({{message}}).",
     "tooManyAttempts": "Trop de tentatives échouées. Réessaie dans quelques minutes.",
     "create": "Créer le compte",
@@ -772,7 +772,7 @@
       },
       "cookie": {
         "title": "Cookie de session sécurisé",
-        "body": "Le cookie de session n’est envoyé qu’en HTTPS\u00a0: activé d’office avec une HINOKO_PUBLIC_URL en https, ou avec HINOKO_SECURE_COOKIE=true."
+        "body": "Le cookie de session n’est envoyé qu’en HTTPS. Une HINOKO_PUBLIC_URL en https l’active."
       },
       "proxy": {
         "title": "Proxy inverse de confiance",

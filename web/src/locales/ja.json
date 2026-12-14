@@ -126,7 +126,7 @@
     "minLength_other": "{{count}} 文字以上で入力してください。",
     "mismatch": "パスワードが一致しません。",
     "setupFailed": "アカウントを作成できませんでした（{{message}}）。",
-    "wrongSetupToken": "セットアップトークンが違います。ハブの最新のログからコピーしてください（再起動のたびに新しくなります）。",
+    "wrongSetupToken": "セットアップトークンが違います。ハブの最新のログからコピーしてください。再起動のたびに新しいトークンになります。",
     "signInFailed": "ユーザー名またはパスワードが違います（{{message}}）。",
     "tooManyAttempts": "ログインの失敗が多すぎます。数分後にもう一度お試しください。",
     "create": "アカウントを作成",
@@ -755,7 +755,7 @@
       },
       "cookie": {
         "title": "セキュアなセッション Cookie",
-        "body": "セッション Cookie は HTTPS でのみ送信されます。HINOKO_PUBLIC_URL が https なら自動でオンになり、HINOKO_SECURE_COOKIE=true でもオンにできます。"
+        "body": "セッション Cookie は HTTPS でのみ送信されます。HINOKO_PUBLIC_URL が https ならオンになります。"
       },
       "proxy": {
         "title": "信頼するリバースプロキシ",

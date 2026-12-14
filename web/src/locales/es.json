@@ -121,7 +121,7 @@
     "signInTitle": "Iniciar sesión",
     "setupHint": "Primer uso: elige tus credenciales.",
     "setupToken": "Token de instalación",
-    "setupTokenHint": "Aparece en el log del hub al arrancar: <code>docker compose logs hub</code>",
+    "setupTokenHint": "Aparece en los logs del hub al arrancar: <code>docker compose logs hub</code>",
     "username": "Nombre de usuario",
     "password": "Contraseña",
     "confirm": "Confirmar la contraseña",
@@ -129,7 +129,7 @@
     "minLength_other": "Mínimo {{count}} caracteres.",
     "mismatch": "Las contraseñas no coinciden.",
     "setupFailed": "No se pudo crear la cuenta ({{message}}).",
-    "wrongSetupToken": "Token de instalación incorrecto. Copia el del log más reciente del hub: cada reinicio genera uno nuevo.",
+    "wrongSetupToken": "Token de instalación incorrecto. Copia el de los logs más recientes del hub. Cada reinicio genera uno nuevo.",
     "signInFailed": "Usuario o contraseña incorrectos ({{message}}).",
     "tooManyAttempts": "Demasiados intentos fallidos. Vuelve a intentarlo en unos minutos.",
     "create": "Crear la cuenta",
@@ -772,7 +772,7 @@
       },
       "cookie": {
         "title": "Cookie de sesión segura",
-        "body": "La cookie de sesión solo se envía por HTTPS: se activa sola con una HINOKO_PUBLIC_URL en https, o con HINOKO_SECURE_COOKIE=true."
+        "body": "La cookie de sesión solo se envía por HTTPS. Una HINOKO_PUBLIC_URL en https la activa."
       },
       "proxy": {
         "title": "Proxy inverso de confianza",
