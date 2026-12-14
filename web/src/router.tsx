@@ -2,7 +2,6 @@ import { createRootRoute, createRoute, createRouter, lazyRouteComponent } from '
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AuthGate } from './components/AuthGate'
-import { ALL_NAV_ITEMS } from './components/nav'
 import { PlaceholderPage } from './pages/PlaceholderPage'
 
 // Each page is its own chunk, fetched when the route is first opened (or previewed on hover).
@@ -146,11 +145,10 @@ const backupsRoute = createRoute({
 const sectionRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '$section',
-  component: function SectionPage() {
+  // Every section of the menu has its own route: anything else doesn't exist.
+  component: function NotFoundPage() {
     const { t } = useTranslation()
-    const { section } = sectionRoute.useParams()
-    const item = ALL_NAV_ITEMS.find((i) => i.section === section)
-    return <PlaceholderPage title={item ? t(`nav.${item.key}`) : t('shell.notFound')} />
+    return <PlaceholderPage title={t('shell.notFound')} />
   },
 })
 
