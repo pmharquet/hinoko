@@ -68,14 +68,14 @@ function HardeningSection() {
       title: t('security.hardening.cookie.title'),
       state: hardening && (hardening.secure_cookie ? { label: t('security.hardening.on'), tone: 'ok' } : { label: t('security.hardening.off'), tone: 'surveiller' }),
       body: t('security.hardening.cookie.body'),
-      docs: 'publicUrl',
+      docs: 'environment',
     },
     {
       key: 'proxy',
       title: t('security.hardening.proxy.title'),
       state: hardening && { label: hardening.trust_proxy ? t('security.hardening.on') : t('security.hardening.off'), tone: 'veille' },
       body: t('security.hardening.proxy.body'),
-      docs: 'httpsProxy',
+      docs: 'environment',
     },
   ]
 
@@ -194,7 +194,14 @@ function TokensSection() {
   const canRotate = (token: AgentTokenInfo) => servers.some((s) => s.name === token.server_name) || pending.some((p) => p.name === token.server_name)
 
   return (
-    <ListSection title={t('security.tokens.title')} hint={t('security.tokens.hint')}>
+    <ListSection
+      title={t('security.tokens.title')}
+      hint={
+        <>
+          {t('security.tokens.hint')} <DocsLink section="agentTokens" />
+        </>
+      }
+    >
       {!tokens ? (
         <Empty>{error ? errorText(error) : t('common.loading')}</Empty>
       ) : tokens.length === 0 ? (

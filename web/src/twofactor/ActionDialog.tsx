@@ -25,7 +25,7 @@ export function ActionDialog({ action, onClose }: { action: 'disable' | 'regener
 
   if (codes) {
     return (
-      <Dialog title={t('twoFactor.regenerate.title')} onClose={onClose}>
+      <Dialog title={t('twoFactor.newCodes')} onClose={onClose}>
         <RecoveryCodesPanel codes={codes} onDone={onClose} />
       </Dialog>
     )
@@ -33,7 +33,7 @@ export function ActionDialog({ action, onClose }: { action: 'disable' | 'regener
 
   return (
     <Dialog
-      title={t(`twoFactor.${action}.title`)}
+      title={action === 'disable' ? t('twoFactor.disable.title') : t('twoFactor.newCodes')}
       onClose={onClose}
       footer={
         <>
@@ -41,7 +41,7 @@ export function ActionDialog({ action, onClose }: { action: 'disable' | 'regener
             {t('common.cancel')}
           </button>
           <button type="submit" form="two-factor-action" disabled={!password || !code.trim() || mutation.isPending} className={action === 'disable' ? DANGER : BUTTON}>
-            {t(`twoFactor.${action}.submit`)}
+            {action === 'disable' ? t('twoFactor.turnOff') : t('twoFactor.regenerate.submit')}
           </button>
         </>
       }

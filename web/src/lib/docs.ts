@@ -13,24 +13,35 @@ export const DOCS = {
   accounts: { page: 'production', heading: 'Accounts' },
   /** Installing an agent: the hub address it connects to. */
   addServer: { page: 'production', heading: 'Add a server' },
+  /** Each server's token: shown once, only its hash kept, and the commands that issue and revoke it. */
+  agentTokens: { page: 'configuration', heading: 'Tokens' },
   /** The hub's own data: its database's backups, its secret key, and a restore. */
   backUpAndRestore: { page: 'production', heading: 'Back up and restore' },
   /** How servers drop banned addresses, and the addresses never banned. */
   bans: { page: 'production', heading: 'Banned addresses' },
   /** What the hub checks behind a CDN, and the firewall rule the origin check needs. */
   behindCdn: { page: 'production', heading: 'Behind a CDN' },
-  /** The reverse proxy in front of the hub, and the client address it passes on (`HINOKO_TRUST_PROXY`). */
-  httpsProxy: { page: 'production', heading: 'HTTPS with a reverse proxy' },
+  /** What a back-channel logout URI receives, and when. */
+  backchannelLogout: { page: 'oidc', heading: 'Back-channel logout' },
   /** Who may reach a domain and how large a request may be: behind a CDN, and the hub's checks. */
   domainLimits: { page: 'production', heading: 'Access limits' },
   /** What a domain that redirects answers: its destination, the path kept, the sign-in and the checks. */
   domainRedirects: { page: 'production', heading: 'Domains that redirect' },
+  /** The hub's settings: what each environment variable does, the session cookie and the trusted proxy among them. */
+  environment: { page: 'configuration', heading: 'Environment variables' },
   /** How scripts get through a project's sign-in protection with an access token. */
   gateTokens: { page: 'production', heading: 'Access tokens' },
   /** What each kind of notification channel needs, and what a webhook receives. */
   notificationChannels: { page: 'production', heading: 'Notification channels' },
-  /** `HINOKO_PUBLIC_URL`: the hosts the hub answers, and the session cookie an `https` URL makes `Secure`. */
-  publicUrl: { page: 'configuration', heading: 'Public URL' },
+  /** Apps that sign in with hinoko over OpenID Connect. */
+  oidc: { page: 'oidc' },
+  /** Registering an app: each field, with an example redirect URI. */
+  oidcApps: { page: 'oidc', heading: 'Register an app' },
+  /** Turning the OpenID Connect provider on with the hub's public address. */
+  oidcSetup: { page: 'oidc', heading: 'Turn it on' },
+  production: { page: 'production' },
+  /** A project's sign-in protection: who gets in, open paths, sessions, and the tunnel. */
+  protectedDomains: { page: 'production', heading: 'Protected domains' },
   /** How to fix each check of a server's security checklist. */
   firewallCheck: { page: 'production', heading: 'Firewall check' },
   sshSignIn: { page: 'production', heading: 'SSH sign-in' },

@@ -168,7 +168,7 @@ function BanDialog({ yourAddress, onClose }: { yourAddress: string | null; onClo
 
   return (
     <Dialog
-      title={t('security.bans.dialog.title')}
+      title={t('security.bans.ban')}
       onClose={onClose}
       className="max-w-[480px]"
       footer={
