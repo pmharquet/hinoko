@@ -4,6 +4,6 @@ UPDATE activity
 SET details = jsonb_set(
     details,
     '{url}',
-    to_jsonb(regexp_replace(details->>'url', '^(https?://)[^/@]*@', '\1', 'i'))
+    to_jsonb(regexp_replace(details->>'url', '^(https?://)[^/]*@', '\1', 'i'))
 )
-WHERE details->>'url' ~* '^https?://[^/@]*@';
+WHERE details->>'url' ~* '^https?://[^/]*@';

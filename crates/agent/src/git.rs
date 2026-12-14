@@ -346,7 +346,6 @@ pub async fn clone(url: &str, target: &Path) -> Result<RepoInfo, Failure> {
     })
 }
 
-/// `https://user:token@host/repo` → `https://host/repo`, so no secret leaves the server.
 fn parse_commit(line: &str) -> Option<CommitInfo> {
     let mut fields = line.trim().splitn(4, SEP);
     let sha = fields.next()?.to_owned();

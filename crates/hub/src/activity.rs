@@ -447,6 +447,7 @@ mod tests {
     async fn migration_strips_url_credentials(db: PgPool) {
         for url in [
             "https://user:token@github.com/a/b.git",
+            "https://user:p@ss@github.com/a/b.git",
             "ssh://git@host/a.git",
             "git@github.com:a/b.git",
             "https://github.com/a/b.git",
@@ -472,6 +473,7 @@ mod tests {
         assert_eq!(
             urls,
             [
+                "https://github.com/a/b.git",
                 "https://github.com/a/b.git",
                 "ssh://git@host/a.git",
                 "git@github.com:a/b.git",
