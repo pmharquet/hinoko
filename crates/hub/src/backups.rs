@@ -34,17 +34,17 @@ use crate::{
 };
 
 /// Longest wait for a backup or a restore.
-const RUN_TIMEOUT: Duration = Duration::from_secs(6 * 3_600);
+pub(crate) const RUN_TIMEOUT: Duration = Duration::from_secs(6 * 3_600);
 /// Longest wait for an archive to be deleted.
 const DELETE_TIMEOUT: Duration = Duration::from_secs(60);
 /// Failed backups kept per project, the newest (they hold no file).
-const FAILED_KEPT: i64 = 10;
+pub(crate) const FAILED_KEPT: i64 = 10;
 /// Most backups listed.
 const LISTED: i64 = 2_000;
 /// Most scheduled backups a project keeps.
-const MAX_KEEP: u32 = 100;
+pub(crate) const MAX_KEEP: u32 = 100;
 /// How often the scheduler looks for due backups.
-const SCHEDULER_EVERY: Duration = Duration::from_secs(60);
+pub(crate) const SCHEDULER_EVERY: Duration = Duration::from_secs(60);
 /// Longest message of the agent kept, in characters.
 const MAX_DETAIL: usize = 2_000;
 
@@ -176,13 +176,7 @@ async fn remove(
         let link = connected(&state, project.server_id)?;
         delete_archive(&link, location)
             .await
-            .map_err(|err| match err {
-                Deletion::Offline => ApiError::code(StatusCode::CONFLICT, "server_offline"),
-                Deletion::TimedOut => ApiError::code(StatusCode::GATEWAY_TIMEOUT, "timeout"),
-                Deletion::Failed(message) => {
-                    ApiError::code(StatusCode::BAD_GATEWAY, "agent_failed").with_detail(message)
-                }
-            })?;
+            .map_err(Deletion::into_api)?;
     }
     match delete_row(&state.db, id).await? {
         Some(project_id) => {
@@ -246,7 +240,7 @@ struct Archived {
     detail: Option<String>,
 }
 
-type Failure = (BackupError, Option<String>);
+pub(crate) type Failure = (BackupError, Option<String>);
 
 /// Takes a backup, in the background, then keeps the newest scheduled ones.
 async fn run(state: AppState, project: ProjectSummary, id: Uuid, user: Option<Uuid>) {
@@ -366,7 +360,7 @@ async fn put_back(
     }
 }
 
-fn request_error(err: RequestError) -> BackupError {
+pub(crate) fn request_error(err: RequestError) -> BackupError {
     match err {
         RequestError::Disconnected => BackupError::ServerOffline,
         RequestError::TimedOut => BackupError::TimedOut,
@@ -374,14 +368,36 @@ fn request_error(err: RequestError) -> BackupError {
 }
 
 /// Why an archive could not be deleted.
-enum Deletion {
+pub(crate) enum Deletion {
     Offline,
     TimedOut,
     Failed(String),
 }
 
+impl Deletion {
+    /// The answer to a deletion asked from the web.
+    pub(crate) fn into_api(self) -> ApiError {
+        match self {
+            Self::Offline => ApiError::code(StatusCode::CONFLICT, "server_offline"),
+            Self::TimedOut => ApiError::code(StatusCode::GATEWAY_TIMEOUT, "timeout"),
+            Self::Failed(message) => {
+                ApiError::code(StatusCode::BAD_GATEWAY, "agent_failed").with_detail(message)
+            }
+        }
+    }
+
+    /// What went wrong, for the hub's log.
+    pub(crate) fn message(self) -> String {
+        match self {
+            Self::Failed(message) => message,
+            Self::Offline => "the server went offline".to_owned(),
+            Self::TimedOut => "the server took too long".to_owned(),
+        }
+    }
+}
+
 /// Deletes an archive on its server; one already gone counts as deleted.
-async fn delete_archive(link: &AgentLink, location: &str) -> Result<(), Deletion> {
+pub(crate) async fn delete_archive(link: &AgentLink, location: &str) -> Result<(), Deletion> {
     let request = AgentRequest::DeleteBackup {
         archive: location.to_owned(),
     };
@@ -409,11 +425,7 @@ async fn prune_scheduled(state: &AppState, project: &ProjectSummary) {
     };
     for (id, location) in old {
         if let Err(err) = delete_archive(&link, &location).await {
-            let message = match err {
-                Deletion::Failed(message) => message,
-                Deletion::Offline => "the server went offline".to_owned(),
-                Deletion::TimedOut => "the server took too long".to_owned(),
-            };
+            let message = err.message();
             tracing::warn!(%location, %message, "cannot delete an old backup");
             continue;
         }
@@ -478,14 +490,14 @@ pub async fn progress(
 
 /// When backups are due, apart from how many are kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Plan {
-    frequency: BackupFrequency,
-    minute: u16,
-    weekday: u8,
+pub(crate) struct Plan {
+    pub frequency: BackupFrequency,
+    pub minute: u16,
+    pub weekday: u8,
 }
 
 /// The first time `plan` falls strictly after `after`.
-fn next_run(plan: &Plan, after: DateTime<Utc>) -> Option<DateTime<Utc>> {
+pub(crate) fn next_run(plan: &Plan, after: DateTime<Utc>) -> Option<DateTime<Utc>> {
     let time = NaiveTime::from_num_seconds_from_midnight_opt(u32::from(plan.minute) * 60, 0)?;
     let today = after.date_naive().and_time(time).and_utc();
     let day = chrono::Duration::days(1);
@@ -639,7 +651,7 @@ pub async fn restoring(db: &PgPool, project_id: Uuid) -> sqlx::Result<bool> {
     .await
 }
 
-async fn get_backup(db: &PgPool, id: Uuid) -> sqlx::Result<Option<BackupSummary>> {
+pub(crate) async fn get_backup(db: &PgPool, id: Uuid) -> sqlx::Result<Option<BackupSummary>> {
     let row: Option<BackupRow> = sqlx::query_as(select!("WHERE b.id = $1"))
         .bind(id)
         .fetch_optional(db)
@@ -671,7 +683,7 @@ async fn insert(
     get_backup(db, id).await
 }
 
-fn clip(text: Option<String>) -> Option<String> {
+pub(crate) fn clip(text: Option<String>) -> Option<String> {
     text.map(|t| t.chars().take(MAX_DETAIL).collect())
 }
 

@@ -88,4 +88,10 @@ security: boolean,
  * older one would send its requests to port 0, so it gets no such route
  * (`ProxyPublication::RedirectUnsupported`).
  */
-redirects: boolean, };
+redirects: boolean, 
+/**
+ * The agent sends a backup's file in chunks (`AgentRequest::ReadBackup`)
+ * and dumps the hub's database (`AgentRequest::DumpHub`): a hub asks
+ * only an agent that says so.
+ */
+backup_files: boolean, };

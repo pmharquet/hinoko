@@ -24,7 +24,7 @@ use http_body_util::{BodyExt, Full, Limited};
 use hyper::{Method, Request, Response, StatusCode, body::Incoming};
 use hyper_util::rt::TokioIo;
 use serde::{Deserialize, de::DeserializeOwned};
-use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use crate::files::{Failure, HostFs};
 
@@ -363,6 +363,13 @@ impl Docker {
     /// written goes to its terminal, what is read comes from it, until its
     /// process ends.
     pub async fn attach_exec(&self, exec: &str, cols: u16, rows: u16) -> Result<Attached, Failure> {
+        let body = serde_json::json!({"Detach": false, "Tty": true, "ConsoleSize": [rows, cols]});
+        self.hijack(exec, &body).await
+    }
+
+    /// Starts an exec and takes over its connection (`body` says how): its
+    /// input one way, its output the other, until its process ends.
+    async fn hijack(&self, exec: &str, body: &serde_json::Value) -> Result<Attached, Failure> {
         let exec = valid_exec(exec)?;
         let io = self.connect().await.map_err(|err| {
             Failure::new(
@@ -373,11 +380,10 @@ impl Docker {
         let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(io))
             .await
             .map_err(broken)?;
-        // Ends once the connection is handed over to the terminal.
+        // Ends once the connection is handed over to the exec.
         tokio::spawn(async move {
             let _ = connection.with_upgrades().await;
         });
-        let body = serde_json::json!({"Detach": false, "Tty": true, "ConsoleSize": [rows, cols]});
         let request = Request::post(format!("/exec/{exec}/start"))
             .header(hyper::header::HOST, "docker")
             .header(hyper::header::CONTENT_TYPE, "application/json")
@@ -436,6 +442,83 @@ impl Docker {
         let exec = valid_exec(exec)?;
         let state: ExecState = self.json(&format!("/exec/{exec}/json")).await?;
         Ok((!state.running).then_some(state.exit_code))
+    }
+
+    /// The id of the running container of Compose service `service` in
+    /// Compose project `project`, if there is one.
+    pub async fn service_container(
+        &self,
+        project: &str,
+        service: &str,
+    ) -> Result<Option<String>, Failure> {
+        let filters = serde_json::json!({
+            "label": [format!("{PROJECT_LABEL}={project}"), format!("{SERVICE_LABEL}={service}")]
+        });
+        let path = format!("/containers/json?filters={}", escape(&filters.to_string()));
+        let summaries: Vec<Summary> = self.json(&path).await?;
+        Ok(summaries.into_iter().next().map(|s| s.id))
+    }
+
+    /// Runs `cmd` in the running `container`, without a terminal, and waits
+    /// for it to end: `stdin`, when given, is its input, and what it prints
+    /// goes to `stdout`. Fails after `timeout`, the process left running.
+    pub async fn exec_piped<R, W>(
+        &self,
+        container: &str,
+        cmd: &[&str],
+        stdin: Option<R>,
+        stdout: &mut W,
+        timeout: Duration,
+    ) -> Result<Piped, Failure>
+    where
+        R: AsyncRead + Unpin + Send,
+        W: AsyncWrite + Unpin + Send,
+    {
+        let config = serde_json::json!({
+            "AttachStdin": stdin.is_some(),
+            "AttachStdout": true,
+            "AttachStderr": true,
+            "Tty": false,
+            "Cmd": cmd,
+        });
+        let exec = self.create_exec(container, &config).await?;
+        let io = self
+            .hijack(&exec, &serde_json::json!({"Detach": false, "Tty": false}))
+            .await?;
+        let (mut output, mut input) = tokio::io::split(io);
+        let feeding = async {
+            if let Some(mut stdin) = stdin {
+                // The process may end before it read everything: then Docker
+                // closes the connection, and how it ended is what counts.
+                let _ = tokio::io::copy(&mut stdin, &mut input).await;
+                let _ = input.shutdown().await;
+            }
+            // Without input, the connection stays as it is until the end.
+            std::future::pending::<()>().await;
+        };
+        let draining = demux(&mut output, stdout);
+        let drained = tokio::time::timeout(timeout, async {
+            tokio::select! {
+                () = feeding => unreachable!("feeding never ends"),
+                drained = draining => drained,
+            }
+        })
+        .await
+        .map_err(|_| Failure::new(AgentError::Other, "the command took too long"))?
+        .map_err(|err| Failure::new(AgentError::Docker, format!("the command's output: {err}")))?;
+        // Docker may tell it still runs for a moment after its output ended.
+        let mut exit_code = None;
+        for _ in 0..EXEC_END_CHECKS {
+            if let Some(code) = self.exec_ended(&exec).await? {
+                exit_code = code;
+                break;
+            }
+            tokio::time::sleep(EXEC_END_EVERY).await;
+        }
+        Ok(Piped {
+            exit_code,
+            stderr: String::from_utf8_lossy(&drained).trim().to_owned(),
+        })
     }
 
     /// Whether Docker answers.
@@ -691,6 +774,61 @@ impl EventDecoder {
 
 /// The connection of an attached exec: its terminal, both ways.
 pub type Attached = TokioIo<hyper::upgrade::Upgraded>;
+
+/// How a process run with `Docker::exec_piped` ended.
+#[derive(Debug)]
+pub struct Piped {
+    /// None when Docker could not tell.
+    pub exit_code: Option<i32>,
+    /// The end of what it printed on its standard error.
+    pub stderr: String,
+}
+
+/// Largest end of a piped process's standard error kept, in bytes.
+const MAX_STDERR: usize = 4 << 10;
+/// How many times, and how often, Docker is asked whether a piped process
+/// ended once its output did.
+const EXEC_END_CHECKS: u32 = 50;
+const EXEC_END_EVERY: Duration = Duration::from_millis(100);
+
+/// Splits the output of a process without a terminal, as Docker multiplexes
+/// it (frames of an 8-byte header, the stream then the length, and the
+/// data): standard output to `stdout`, the end of standard error returned.
+async fn demux<R, W>(reader: &mut R, stdout: &mut W) -> std::io::Result<Vec<u8>>
+where
+    R: AsyncRead + Unpin,
+    W: AsyncWrite + Unpin,
+{
+    let mut header = [0u8; 8];
+    const BUF: usize = 64 << 10;
+    let mut buf = vec![0u8; BUF];
+    let mut stderr = Vec::new();
+    loop {
+        // The output ends between two frames.
+        if reader.read(&mut header[..1]).await? == 0 {
+            stdout.flush().await?;
+            return Ok(stderr);
+        }
+        reader.read_exact(&mut header[1..]).await?;
+        let mut left = u32::from_be_bytes([header[4], header[5], header[6], header[7]]) as usize;
+        while left > 0 {
+            let n = reader.read(&mut buf[..left.min(BUF)]).await?;
+            if n == 0 {
+                return Err(std::io::ErrorKind::UnexpectedEof.into());
+            }
+            match header[0] {
+                1 => stdout.write_all(&buf[..n]).await?,
+                2 => {
+                    stderr.extend_from_slice(&buf[..n]);
+                    let over = stderr.len().saturating_sub(MAX_STDERR);
+                    stderr.drain(..over);
+                }
+                _ => {}
+            }
+            left -= n;
+        }
+    }
+}
 
 /// The filter of `docker image prune --all`: every image no container uses,
 /// tagged or not.
@@ -1874,6 +2012,45 @@ mod tests {
             escape(UNUSED_IMAGES),
             "%7B%22dangling%22%3A%5B%22false%22%5D%7D"
         );
+    }
+
+    fn frames(frames: &[(u8, &[u8])]) -> Vec<u8> {
+        let mut stream = Vec::new();
+        for (kind, data) in frames {
+            stream.extend_from_slice(&[*kind, 0, 0, 0]);
+            stream.extend_from_slice(&u32::try_from(data.len()).unwrap().to_be_bytes());
+            stream.extend_from_slice(data);
+        }
+        stream
+    }
+
+    #[tokio::test]
+    async fn splits_a_process_s_output() {
+        let stream = frames(&[
+            (1, b"PGDMP"),
+            (2, b"warning: "),
+            (1, b""),
+            (1, b"rest"),
+            (2, b"done"),
+        ]);
+        let mut out = Vec::new();
+        let stderr = demux(&mut &stream[..], &mut out).await.unwrap();
+        assert_eq!(
+            (out.as_slice(), stderr.as_slice()),
+            (&b"PGDMPrest"[..], &b"warning: done"[..])
+        );
+        // Cut in the middle of a frame: the output is not whole.
+        let cut = &stream[..stream.len() - 2];
+        assert!(demux(&mut &cut[..], &mut Vec::new()).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn keeps_the_end_of_stderr() {
+        let noise = vec![b'x'; MAX_STDERR * 2];
+        let stream = frames(&[(2, &noise), (2, b"the error")]);
+        let stderr = demux(&mut &stream[..], &mut Vec::new()).await.unwrap();
+        assert_eq!(stderr.len(), MAX_STDERR);
+        assert!(stderr.ends_with(b"the error"));
     }
 
     #[test]

@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import type { BackupSchedule } from '../api/types'
+import type { HubBackupSchedule } from '../api/types'
 import { useFormat } from '../lib/format'
 import { shiftSlot } from '../lib/schedule'
 
@@ -7,7 +7,7 @@ import { shiftSlot } from '../lib/schedule'
 export function useScheduleText() {
   const { t } = useTranslation()
   const format = useFormat()
-  return (schedule: BackupSchedule | undefined) => {
+  return (schedule: HubBackupSchedule | undefined) => {
     if (!schedule || schedule.frequency === 'off') return t('backups.summary.off')
     const local = shiftSlot(schedule, format.zoneOffset(schedule.next_run ?? undefined))
     const time = format.timeOfDay(local.minute)
