@@ -118,8 +118,10 @@ A folder without git (files copied by hand, a Compose stack…) is a project too
 
 The agent does the work on its server, through the host's root mounted at `/host` (`-v /:/host` and `HINOKO_HOST_ROOT=/host`, already set for the hub machine's agent in `docker-compose.yml`):
 
-- it runs as root in its container, so it can read every folder and repository, and the folders it clones belong to root;
-- it clones over HTTPS or SSH without prompting: public repositories work as is; for a private one, use a URL the server can already fetch (SSH keys of the root user mounted into the container, or a token in an HTTPS URL; hinoko never shows the credentials of a remote URL);
+- it runs as root in its container, so it can read every folder and repository;
+- it runs git as the owner of the repository, or for a clone as the owner of the folder it goes into. git gets that user's home, so their SSH keys, config and known hosts apply. Every file git writes belongs to that user, a clone included. An agent of 0.3.0 or older ran git as root. [Troubleshooting](#troubleshooting) shows how to repair the files it left. git is the server's own, run in a `chroot` into the mounted root like deployment commands. On a server without git, the agent's own git runs as that user, without their SSH keys;
+- it clones and fetches over HTTPS or SSH without prompting: public repositories work as is; for a private one, use a URL the owner can already fetch (an SSH key of that user on the server, or a token in an HTTPS URL; hinoko never shows the credentials of a remote URL);
+- over SSH, it accepts the key of a host it hasn't met yet and gives up after 10 seconds without an answer. A `core.sshCommand` set in the repository or in the owner's git config replaces these settings. It is where a deploy key that serves one repository goes;
 - in VPN mode, the hub machine's own agent reaches the hub over an internal network and the internet over a second one (`agent-egress`), so it fetches and clones like any other; an install still on a `docker-compose.vpn.yml` from before 0.3.0 has to update it ([Troubleshooting](#troubleshooting)).
 
 Removing a project only stops hinoko from following it: its files stay on the server.
@@ -133,7 +135,7 @@ Each git project follows either a **branch** or **releases**, chosen in the **Ve
 - **Branch**: the checked-out branch, compared with the same branch on `origin`. The branch shows `+N` when it is N commits behind; **Get the commits** moves it forward (fast-forward only). Another branch of the remote can be picked from the list.
 - **Releases**: the newest git tag matching a pattern (`v*`, `v1.*`; `*` stands for any characters, `?` for one), in version order (`v1.10` after `v1.9`), stable versions only unless unticked (`v2.0.0-rc.1` is a pre-release). A newer matching tag shows as `↑ v0.3.0`; **Install** checks out a tag (also an older one, to roll back). GitHub and GitLab releases are git tags, so any git host works.
 
-The agent fetches each git project from its remote every 10 minutes (**Check** does it at once), so it needs the same access as for a clone. Switching is refused while the folder has uncommitted changes, so nothing local is lost. Switching changes the files only, unless the project has deployment commands (below): the confirmation then offers to deploy right after.
+The agent fetches each git project from its remote every 10 minutes (**Check** does it at once), so it needs the same access as for a clone. When the remote refuses access, the wait doubles after each refusal in a row, up to 6 hours. Any other outcome brings it back to 10 minutes. With git 2.29 or later on the server, a fetch leaves the owner's `FETCH_HEAD` as it is. When the remote can't be read, the branch and tag lists show the ones already in the repository, with a notice. Switching is refused while the folder has uncommitted changes, so nothing local is lost. Switching changes the files only, unless the project has deployment commands (below): the confirmation then offers to deploy right after.
 
 ### Deployment
 
@@ -415,6 +417,8 @@ docker run -d --name hinoko-agent ... ghcr.io/pmharquet/hinoko-agent:vX.Y.Z   # 
 
 The hub's own update (the **hinoko** project's deployment, or the commands above) does the same for the hub, the database and the agent of its machine.
 
+Agents of 0.3.0 and older ran git as root. Newer ones run it as the repository's owner, who can't change the files root wrote. After updating from such a version, repair each git project once, as shown under "Permission denied" in [Troubleshooting](#troubleshooting). SSH keys mounted into the agent's container now serve only repositories of root's on a server without git. With git on the server, a fetch uses the keys of the repository's owner there, in their `~/.ssh`.
+
 **Before updating agents that use `ws://` to a public address.** The UI generated that for a hub opened over `http://<public ip>:8080`. From this release on, such an agent refuses the connection and no longer connects, so the hub loses its terminal and file access to that server. Put the hub behind HTTPS and recreate the agent with a `wss://` `HINOKO_HUB_URL`. Until then, add `-e HINOKO_ALLOW_INSECURE_HUB=true` to its `docker run` before updating it. The token then crosses the network in clear. Agents on a private network, on the VPN or on the hub's own machine are not affected. A tunnel on a public IPv4 range (`HINOKO_VPN_ADDRESS`) needs the opt-in too.
 
 ## Verify the images
@@ -493,6 +497,20 @@ Restoring into the same install keeps the key in its volume. To move to a new ma
 - **A domain is not served over HTTPS**: its row says whether the proxy routes it and why not. A routed domain without a certificate usually has its DNS pointing elsewhere or port 80 closed: `docker logs hinoko-proxy` shows the failed challenges.
 - **The UI is unreachable in VPN-only mode**: that is expected outside the tunnel (the connection is closed without an answer). Activate the device's tunnel and use `http://10.73.0.1:8080`.
 - **The hub closes the connection without an answer while `HINOKO_PUBLIC_URL` is set**: the request named another host. Curl reports "Empty reply from server". Use the public URL, `localhost` through a tunnel, or the tunnel address in VPN mode. A reverse proxy in front must pass the visitor's `Host`, see [HTTPS with a reverse proxy](#https-with-a-reverse-proxy). An agent's `HINOKO_HUB_URL` must use one of those hosts too.
+- **Check or a version switch fails, and git's message says "Permission denied"**: the file it names belongs to root. An agent of 0.3.0 or older wrote it, or someone ran `sudo git pull`. First stop what the owner runs in that folder, a CI runner for instance. Then, from the project's folder, as the owner of its `.git`:
+
+  ```sh
+  owner=$(stat -c %u:%g .git)
+  sudo find .git -user root \( -type d -o -links 1 \) -execdir chown -h "$owner" {} +
+  tracked=$(mktemp)
+  git ls-tree -r -t --name-only -z HEAD | LC_ALL=C sort -z > "$tracked"
+  sudo find . -path ./.git -prune -o -user root \( -type d -o -links 1 \) -printf '%P\0' |
+    LC_ALL=C sort -z | LC_ALL=C comm -z -12 - "$tracked" |
+    sudo xargs -0 -r chown -h --from=root "$owner"
+  rm "$tracked"
+  ```
+
+  The first `find` gives git's own files back to the owner. The second `find` lists root's entries in the working tree, and `comm` keeps the files and folders git tracks. Untracked files keep their owner, a container's data among them. `find` never follows a symbolic link, so nothing behind a link in the folder changes. It also skips a file with a second hard link. The last `chown` would still follow a folder replaced by a link after `find` listed it. That is why the owner's processes stop first. When git's message then names another path, give it back the same way.
 - **"Wrong setup token" when creating the first account**: copy the token from the hub's latest start with `docker compose logs hub | grep setup_token`. Each restart makes a new one.
 - **The hub machine's agent cannot fetch or clone in VPN mode** (a timeout, or a name that does not resolve): its `docker-compose.vpn.yml` is older than 0.3.0 and keeps it on the internal network alone. Update the file (`git pull`, or fetch it from the release you run), then `docker compose up -d`; `docker compose exec agent git ls-remote https://github.com/pmharquet/hinoko.git HEAD` should print a commit, and `docker network inspect hinoko_agent-egress` should list the agent only.
 - **A protected domain does not open inside the tunnel**: from the device, `nslookup <domain>` must answer `10.73.0.1`; if not, its WireGuard config lacks `DNS = 10.73.0.1` ([VPN mode](vpn.md#how-it-works)), or the domain is outside the [tunnel zones](vpn.md#tunnel-zones). A certificate warning means the device does not trust the [tunnel's root certificate](vpn.md#certificates) yet. `docker compose logs hub` saying the hub needs `NET_BIND_SERVICE` means it runs with an older `docker-compose.vpn.yml`. The project's **Sign-in protection** panel says when the hub cannot reach the server through the tunnel.

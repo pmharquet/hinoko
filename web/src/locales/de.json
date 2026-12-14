@@ -739,6 +739,7 @@
     "check": "Prüfen",
     "branchLabel": "Verfolgter Branch",
     "loadingRefs": "Remote-Repository wird gelesen…",
+    "localRefs": "Das Remote-Repository lässt sich nicht lesen. Hier stehen die Branches und Tags, die schon auf dem Server liegen.",
     "detachedHint": "Der Ordner ist auf keinem Branch (ein Release ist installiert): Wähle einen Branch, um ihn zu verfolgen.",
     "behind_one": "{{count}} Commit zurück",
     "behind_other": "{{count}} Commits zurück",
@@ -769,7 +770,7 @@
     "stableHint": "Lässt Vorabversionen weg: Tags mit einem Zusatz nach der Versionsnummer, etwa v1.2.0-rc.1 oder v2.0-beta.",
     "fetchError": {
       "read_only": "Prüfung fehlgeschlagen: hinoko kann im Projektordner nicht schreiben (schreibgeschützt).",
-      "auth": "Prüfung fehlgeschlagen: Das Remote verweigert den Zugriff. Prüfe den SSH-Schlüssel oder die Zugangsdaten des Servers.",
+      "auth": "Prüfung fehlgeschlagen: Das Remote verweigert den Zugriff. Prüfe den SSH-Schlüssel oder die Zugangsdaten des Ordnerbesitzers.",
       "unreachable": "Prüfung fehlgeschlagen: Das Remote ist nicht erreichbar.",
       "timeout": "Prüfung fehlgeschlagen: Das Remote hat nicht rechtzeitig geantwortet.",
       "other": "Prüfung fehlgeschlagen. Für die Meldung von git mit der Maus darüberfahren."

@@ -739,6 +739,7 @@
     "check": "Verificar",
     "branchLabel": "Branch acompanhada",
     "loadingRefs": "Lendo o repositório remoto…",
+    "localRefs": "Não foi possível ler o repositório remoto. Estas são as branches e tags que já estão no servidor.",
     "detachedHint": "A pasta não está em nenhuma branch (há uma release instalada): escolha uma branch para acompanhá-la.",
     "behind_one": "{{count}} commit atrasado",
     "behind_other": "{{count}} commits atrasados",
@@ -769,7 +770,7 @@
     "stableHint": "Deixa de fora as pré-versões: tags com um sufixo depois do número da versão, como v1.2.0-rc.1 ou v2.0-beta.",
     "fetchError": {
       "read_only": "A verificação falhou: o hinoko não consegue gravar na pasta do projeto (somente leitura).",
-      "auth": "A verificação falhou: o remoto recusou o acesso. Confira a chave SSH ou as credenciais do servidor.",
+      "auth": "A verificação falhou: o remoto recusou o acesso. Confira a chave SSH ou as credenciais do dono da pasta.",
       "unreachable": "A verificação falhou: o remoto está inacessível.",
       "timeout": "A verificação falhou: o remoto não respondeu a tempo.",
       "other": "A verificação falhou. Passe o mouse para ver a mensagem do git."

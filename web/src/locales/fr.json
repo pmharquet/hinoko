@@ -739,6 +739,7 @@
     "check": "Vérifier",
     "branchLabel": "Branche suivie",
     "loadingRefs": "Lecture du dépôt distant…",
+    "localRefs": "Impossible de lire le dépôt distant. Voici les branches et les tags déjà présents sur le serveur.",
     "detachedHint": "Le dossier n’est sur aucune branche (une release est installée)\u00a0: choisis une branche pour la suivre.",
     "behind_one": "{{count}} commit de retard",
     "behind_other": "{{count}} commits de retard",
@@ -769,7 +770,7 @@
     "stableHint": "Écarte les pré-versions\u00a0: les tags avec un suffixe après le numéro, comme v1.2.0-rc.1 ou v2.0-beta.",
     "fetchError": {
       "read_only": "Échec de la vérification\u00a0: hinoko ne peut pas écrire dans le dossier du projet (lecture seule).",
-      "auth": "Échec de la vérification\u00a0: le dépôt distant refuse l’accès. Vérifie la clé SSH ou les identifiants du serveur.",
+      "auth": "Échec de la vérification\u00a0: le dépôt distant refuse l’accès. Vérifie la clé SSH ou les identifiants du propriétaire du dossier.",
       "unreachable": "Échec de la vérification\u00a0: le dépôt distant est injoignable.",
       "timeout": "Échec de la vérification\u00a0: le dépôt distant n’a pas répondu à temps.",
       "other": "Échec de la vérification. Survole pour voir le message de git."

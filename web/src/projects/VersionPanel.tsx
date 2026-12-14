@@ -69,6 +69,12 @@ export function VersionPanel({ project, server }: { project: ProjectSummary; ser
             {errorText(refs.error)}
           </p>
         )}
+        {usable && refs.data?.remote_error && (
+          // git's own words on hover, as for a failed check.
+          <p role="status" className="text-[11.5px] text-surveiller" title={refs.data.remote_error.detail}>
+            {t('version.localRefs')}
+          </p>
+        )}
         {usable && mode === 'branch' && <BranchMode project={project} branches={refs.data?.branches} onPick={setTarget} />}
         {usable && mode === 'release' && <ReleaseMode project={project} tags={refs.data?.tags} onPick={setTarget} />}
         {setTrack.isError && (
@@ -96,7 +102,8 @@ function FetchStatus({ project, usable }: { project: ProjectSummary; usable: boo
     <div className="flex min-w-0 items-center gap-3 text-[11.5px]">
       {message ? (
         // git's own words on hover, for whoever has to fix it on the server.
-        <span role="alert" className="min-w-0 truncate text-panne" title={fetch.isError ? undefined : failure?.detail}>
+        // It wraps: cut short, the line would lose what to do.
+        <span role="alert" className="min-w-0 text-panne" title={fetch.isError ? undefined : failure?.detail}>
           {message}
         </span>
       ) : (
