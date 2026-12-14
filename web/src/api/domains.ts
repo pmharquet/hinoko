@@ -9,7 +9,6 @@ export function useDomains() {
   return useQuery({
     queryKey: domainsKey,
     queryFn: () => request<DomainSummary[]>('/api/domains'),
-    refetchInterval: 60_000,
   })
 }
 

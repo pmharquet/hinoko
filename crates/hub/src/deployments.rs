@@ -676,7 +676,7 @@ mod tests {
         let mut events = Vec::new();
         while let Ok(LiveEvent::DeploymentLog {
             text, truncated, ..
-        }) = live.try_recv()
+        }) = live.try_recv().map(|m| m.event.clone())
         {
             events.push((text.len(), truncated));
         }
