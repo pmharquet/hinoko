@@ -54,6 +54,7 @@ The agent maintains this list itself; it does not wait to be asked.
 - Make a check of what the network reaches (firewall, open ports) pass only when it covers IPv4 and IPv6 alike, unless the server has IPv6 turned off. Why: the security checklist's firewall check passed with only IPv4 filtered, while sshd and every `::` listener stayed reachable over IPv6. (#207)
 - On every use of a session or code issued for what a name led to (a gate session, a gate code), check that the name still leads there (`gate::protected_project`), not only that the account may enter. Why: a domain moved to another project let a member in through a gate session of their own project. (#215)
 - Reserve the attempt in a throttle before the check it limits (`SignInThrottle::begin`, `PasswordThrottle::begin`: counted until its outcome is known, released when dropped), never check the limit and count the failure only after an `await`. Why: password confirmations sent at once all passed the per-user check before Argon2 counted any failure. (#191)
+- Run every address an automatic or manual block reaches (a ban at a server's firewall or proxy) through the hub's `bans::Protected` and the agent's `firewall::spare_hub`, and count an address the hub sees off the internet outside the tunnel as unknown. Why: the hub's own address and the tunnel peers' endpoints were bannable, and a ban on them cut agents and tunnels off with no remote way back. (#168)
 
 ### Development environment
 
