@@ -26,7 +26,7 @@ Set them in `.env` (see `.env.example`); Docker Compose passes them to the conta
 | `HINOKO_PROXY_IMAGE` | agent | `caddy:2.11.9`, pinned by digest; the Caddy image of the server's [reverse proxy](production.md#reverse-proxy) (a mirror, another version) |
 | `HINOKO_PROXY_LOCAL_CA` | agent | `false`; `true` makes the reverse proxy's own certificate authority issue its certificates instead of Let's Encrypt. No browser trusts them. It is for test stacks without public DNS, such as the [smoke test](development.md#smoke-test) |
 | `HINOKO_GEOIP` | hub | `true`: the hub downloads the [DB-IP Lite](https://db-ip.com) databases once a month, to place the addresses of the [attacks page](production.md#attacks) on a map and in their network. `false`: no download, and the page lists addresses without their place. `false` in the development stack |
-| `HINOKO_GEOIP_DIR` | hub | `/var/lib/hinoko/geoip`, in the `hub` volume: where the databases are kept, as `dbip-city-lite.mmdb` and `dbip-asn-lite.mmdb`. Databases copied there by hand are read at start |
+| `HINOKO_GEOIP_DIR` | hub | `/var/lib/hinoko/geoip`, in the `hub` volume: where the databases are kept, as `dbip-city-lite.mmdb` and `dbip-asn-lite.mmdb`. Databases copied there by hand are read at start. Every user may write to a folder the hub makes there, so that both hub images can. To mount a host folder in place of the `hub` volume, put it in a folder only root can open, such as `/srv/hinoko` with mode `700` |
 | `HINOKO_GEOIP_URL` | hub | `https://download.db-ip.com/free`; a mirror serving the same file names, such as `dbip-city-lite-2026-12.mmdb.gz` |
 | `RUST_LOG` | hub, agent | `info` |
 
