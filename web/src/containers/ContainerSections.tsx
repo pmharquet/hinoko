@@ -125,7 +125,7 @@ function RestartDialog({ project, count, onClose }: { project: ProjectSummary; c
   const restart = useRestartProject(project.id)
   return (
     <Dialog
-      title={t('containers.confirm.restartAllTitle', { name: project.name })}
+      title={t('containers.confirm.restartTitle', { name: project.name })}
       onClose={onClose}
       className="max-w-[480px]"
       footer={

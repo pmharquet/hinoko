@@ -8,6 +8,6 @@ export function useErrorText() {
     if (!error) return null
     const status = error instanceof HttpError ? error.status : 0
     if (status === 429) return t('profile.errors.tooMany')
-    return byStatus[status] ?? t('profile.errors.generic', { message: error.message })
+    return byStatus[status] ?? t('errors.generic', { message: error.message })
   }
 }

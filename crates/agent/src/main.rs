@@ -163,8 +163,11 @@ async fn run(
     // Everything sent to the hub goes through one channel: metrics, scan
     // reports, replies to requests, which are answered in their own tasks, and
     // terminal output, which each terminal's window bounds; container logs
-    // through their own, bounded.
+    // through their own, bounded; deployment output through its own, bounded,
+    // with the replies to deployments after it, so the hub has the whole
+    // output when it ends a deployment.
     let (out, mut outgoing) = mpsc::unbounded_channel::<AgentMessage>();
+    let (deploy_out, mut deploy_in) = mpsc::channel::<AgentMessage>(deploy::OUTPUT_QUEUE);
     config.gate.connected(out.clone());
     // Handled here, in the order they come: a terminal exists before its input.
     let mut terminals = Terminals::new(config.fs.clone(), out.clone());
@@ -221,6 +224,9 @@ async fn run(
             Some(message) = logs_in.recv() => {
                 tx.send(Message::text(serde_json::to_string(&message)?)).await?;
             }
+            Some(message) = deploy_in.recv() => {
+                tx.send(Message::text(serde_json::to_string(&message)?)).await?;
+            }
             incoming = rx.next() => match incoming {
                 Some(Ok(Message::Close(_))) | None => break Ok(()),
                 Some(Err(err)) => break Err(err.into()),
@@ -228,6 +234,13 @@ async fn run(
                     Ok(HubMessage::Watch { projects }) => watchlist.replace(projects).await,
                     Ok(HubMessage::Request { id, request: AgentRequest::Proxy { config } }) => {
                         let _ = proxy_requests.send((id, config));
+                    }
+                    Ok(HubMessage::Request { id, request: AgentRequest::Deploy { deployment, path, commands } }) => {
+                        let (fs, out) = (config.fs.clone(), deploy_out.clone());
+                        tokio::spawn(async move {
+                            let reply = deploy::answer(&fs, deployment, &path, &commands, &out).await;
+                            let _ = out.send(AgentMessage::Reply { id, reply }).await;
+                        });
                     }
                     Ok(HubMessage::Request { id, request }) => {
                         let (fs, out, watchlist) = (config.fs.clone(), out.clone(), watchlist.clone());
