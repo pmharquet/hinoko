@@ -202,6 +202,8 @@
       "container_stopped": "Contenedor detenido",
       "container_restarted": "Contenedor reiniciado",
       "container_auto_restarted": "Contenedor reiniciado automáticamente",
+      "container_deleted": "Contenedor eliminado",
+      "images_pruned": "Imágenes sin usar eliminadas",
       "backup_succeeded": "Copia completada",
       "backup_failed": "Copia fallida",
       "backup_restored": "Copia restaurada",
@@ -232,6 +234,7 @@
       "trackRelease": "sigue las versiones {{pattern}}",
       "restarts_one": "{{count}} reinicio",
       "restarts_other": "{{count}} reinicios",
+      "freed": "{{size}} liberados",
       "port": "puerto {{port}}",
       "noPort": "sin puerto",
       "portChange": "{{domain}} · {{from}} → {{to}}",
@@ -341,7 +344,9 @@
     "open": "Abrir un terminal en {{name}}",
     "offline": "{{name}} está sin conexión: no hay terminal hasta que vuelva.",
     "title": "Terminal · {{name}}",
+    "containerTitle": "Shell · {{container}} en {{name}}",
     "root": "Shell de root en el servidor: cada comando se ejecuta como root.",
+    "inContainer": "Shell en el contenedor, con su usuario predeterminado. Al cerrarla, termina lo que inició.",
     "connecting": "Conectando…",
     "close": "Cerrar el terminal y terminar su shell",
     "reconnect": "Reconectar",
@@ -353,6 +358,7 @@
       "tooMany": "Este servidor ya tiene abiertos todos los terminales permitidos. Cierra uno y vuelve a conectar.",
       "failed": "No se pudo iniciar el shell.",
       "signedOut": "Tu sesión ha terminado: vuelve a iniciar sesión para abrir un terminal.",
+      "agentOutdated": "$t(errors.agent_outdated)",
       "disconnected": "Se ha perdido la conexión con el hub."
     }
   },
@@ -683,6 +689,9 @@
     "no_docker": "Docker no está disponible en este servidor.",
     "docker_failed": "Docker lo rechazó: {{detail}}",
     "container_not_found": "Este contenedor no existe (o ya no existe).",
+    "container_running": "Este contenedor está en ejecución. Detenlo y luego elimínalo.",
+    "own_container": "Los contenedores de hinoko no se pueden eliminar desde aquí.",
+    "agent_outdated": "El agente de este servidor es demasiado antiguo para esto. Actualízalo y vuelve a intentarlo.",
     "no_containers": "Este proyecto no tiene contenedores que reiniciar.",
     "too_many_logs": "Se están siguiendo demasiados logs en este servidor: cierra uno y vuelve a intentarlo.",
     "backup_running": "Ya hay una copia o una restauración de este proyecto en curso.",
@@ -1191,6 +1200,9 @@
     "createdAgo": "Creado {{ago}}",
     "restarts_one": "Reiniciado {{count}} vez",
     "restarts_other": "Reiniciado {{count}} veces",
+    "cpu": "CPU {{value}}",
+    "memory": "RAM {{value}}",
+    "memoryOf": "Memoria: {{used}} de {{limit}}",
     "status": {
       "running": "En ejecución",
       "starting": "Iniciando",
@@ -1206,11 +1218,14 @@
     "actions": {
       "start": "Iniciar",
       "stop": "Detener",
-      "restart": "Reiniciar"
+      "restart": "Reiniciar",
+      "shell": "Abrir una shell",
+      "delete": "Eliminar"
     },
     "pending": {
       "stop": "Deteniendo…",
-      "restart": "Reiniciando…"
+      "restart": "Reiniciando…",
+      "delete": "Eliminando…"
     },
     "confirm": {
       "stopTitle": "¿Detener {{name}}?",
@@ -1218,7 +1233,18 @@
       "restartTitle": "¿Reiniciar {{name}}?",
       "restartBody": "<b>{{name}}</b> se detiene y vuelve a iniciarse: lo que sirve no estará disponible por un momento.",
       "restartAllBody_one": "El contenedor de <b>{{name}}</b> se detiene y vuelve a iniciarse: el proyecto no estará disponible por un momento.",
-      "restartAllBody_other": "Los {{count}} contenedores de <b>{{name}}</b> se detienen y vuelven a iniciarse a la vez: el proyecto no estará disponible por un momento."
+      "restartAllBody_other": "Los {{count}} contenedores de <b>{{name}}</b> se detienen y vuelven a iniciarse a la vez: el proyecto no estará disponible por un momento.",
+      "deleteTitle": "¿Eliminar el contenedor {{name}}?",
+      "deleteBody": "<b>{{name}}</b> se elimina, con sus logs y archivos. Sus volúmenes se conservan. No se puede deshacer."
+    },
+    "prune": {
+      "open": "Eliminar imágenes sin usar",
+      "title": "¿Eliminar las imágenes sin usar en {{name}}?",
+      "body": "Se eliminan las imágenes que ningún contenedor usa, para liberar espacio en disco. No se puede deshacer.",
+      "confirm": "Eliminar imágenes",
+      "pending": "$t(containers.pending.delete)",
+      "freed": "Imágenes sin usar eliminadas. Se liberaron {{size}} de espacio en disco.",
+      "nothing": "No había imágenes sin usar. No se liberó espacio."
     }
   },
   "logs": {

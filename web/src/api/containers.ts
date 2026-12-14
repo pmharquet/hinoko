@@ -2,11 +2,16 @@ import { type Query, type QueryClient, useMutation, useQueries, useQuery, useQue
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { request } from './auth'
 import { projectsKey } from './projects'
-import type { ContainerAction, ContainerInfo, ContainerList, ContainerLogEvent, LogLine, LogsEnd, ProjectSummary, ServerSummary } from './types'
+import type { ContainerAction, ContainerInfo, ContainerList, ContainerLogEvent, ContainerStats, LogLine, LogsEnd, ProjectSummary, PrunedImages, ServerSummary } from './types'
 import { countByProject } from '../lib/containers'
 
 export const serverContainersKey = (serverId: string) => ['containers', 'server', serverId] as const
 export const projectContainersKey = (projectId: string) => ['containers', 'project', projectId] as const
+/** Not under `containers`: a change of the lists does not ask for it again. */
+export const containerStatsKey = (serverId: string) => ['container-stats', serverId] as const
+
+/** How often what running containers use is measured while a list shows it. */
+const STATS_EVERY = 5_000
 
 /**
  * How often a list on screen is asked again when its changes do not come live (an older agent, Docker's events not
@@ -109,6 +114,41 @@ export function useContainerAction(serverId: string) {
     mutationFn: ({ container, action }: { container: string; action: ContainerAction }) =>
       request<ContainerInfo>(`/api/servers/${serverId}/containers/${encodeURIComponent(container)}/${action}`, { method: 'POST' }),
     onSuccess: (container) => updateContainer(queryClient, container),
+  })
+}
+
+/**
+ * What the server's running containers use, by container id, measured again every `STATS_EVERY` while `enabled`
+ * (and the page is visible). Fails with `agent_outdated` on an agent too old to measure them.
+ */
+export function useContainerStats(serverId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: containerStatsKey(serverId),
+    enabled,
+    queryFn: () => request<ContainerStats[]>(`/api/servers/${serverId}/container-stats`),
+    select: (stats) => new Map(stats.map((s) => [s.id, s])),
+    refetchInterval: STATS_EVERY,
+    retry: false,
+  })
+}
+
+/** Deletes a stopped container of the server, and takes it out of every list. */
+export function useDeleteContainer(serverId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (container: ContainerInfo) =>
+      request<void>(`/api/servers/${serverId}/containers/${encodeURIComponent(container.name)}`, { method: 'DELETE' }),
+    onSuccess: (_, gone) =>
+      queryClient.setQueriesData<ContainerList>({ queryKey: ['containers'] }, (list) =>
+        list && list.containers.some((c) => c.id === gone.id) ? { ...list, containers: list.containers.filter((c) => c.id !== gone.id) } : list,
+      ),
+  })
+}
+
+/** Deletes the server's images that no container uses; tells the space freed. */
+export function usePruneImages(serverId: string) {
+  return useMutation({
+    mutationFn: () => request<PrunedImages>(`/api/servers/${serverId}/images/prune`, { method: 'POST' }),
   })
 }
 

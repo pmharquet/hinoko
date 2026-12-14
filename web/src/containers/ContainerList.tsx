@@ -1,9 +1,9 @@
 import { Link } from '@tanstack/react-router'
-import { Ellipsis, Play, RotateCw, ScrollText, Square } from 'lucide-react'
+import { Ellipsis, Play, RotateCw, ScrollText, Square, SquareTerminal, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import { useContainerAction } from '../api/containers'
-import type { ContainerAction, ContainerInfo, ContainerPort } from '../api/types'
+import { useContainerAction, useContainerStats, useDeleteContainer } from '../api/containers'
+import type { ContainerAction, ContainerInfo, ContainerPort, ContainerStats } from '../api/types'
 import { Dialog } from '../components/Dialog'
 import { Menu } from '../components/Dropdown'
 import { Panel } from '../components/Panel'
@@ -11,20 +11,36 @@ import { StatusPill } from '../components/StatusPill'
 import { useApiError } from '../lib/apiError'
 import { containerStatus, isUp, logsLink } from '../lib/containers'
 import { useFormat } from '../lib/format'
-import { BUTTON, DANGER, SECONDARY } from '../lib/styles'
+import { CONFIRM, DANGER, SECONDARY } from '../lib/styles'
 import { useNow } from '../lib/useNow'
+import { openTerminal } from '../terminal/openTerminal'
 
 const bold = { b: <span className="font-medium text-fg" /> }
 
-/** A server's containers (or some of them), each with its state, what it runs, and its actions. */
+/** What a row's menu can do besides `ContainerAction`s. */
+type RowAction = ContainerAction | 'delete'
+/** The actions confirmed first. */
+type Confirmed = Exclude<RowAction, 'start'>
+
+/**
+ * A server's containers (or some of them), each with its state, what it runs, what it uses while it runs, and its
+ * actions.
+ */
 export function ContainerList({ serverId, containers }: { serverId: string; containers: ContainerInfo[] }) {
   const { t } = useTranslation()
   const errorText = useApiError()
   const now = useNow(30_000)
   const act = useContainerAction(serverId)
-  // Stopping and restarting are confirmed; starting is not.
-  const [confirming, setConfirming] = useState<{ container: ContainerInfo; action: 'stop' | 'restart' } | null>(null)
+  const remove = useDeleteContainer(serverId)
+  // Measured only while one of them runs; none from an agent too old to measure.
+  const { data: stats } = useContainerStats(serverId, containers.some((c) => c.state === 'running'))
+  // Stopping, restarting and deleting are confirmed; starting is not.
+  const [confirming, setConfirming] = useState<{ container: ContainerInfo; action: Confirmed } | null>(null)
   const run = (container: ContainerInfo, action: ContainerAction) => act.mutate({ container: container.name, action })
+  const confirmed = confirming?.action === 'delete' ? remove : act
+  const close = () => setConfirming(null)
+  const confirm = ({ container, action }: { container: ContainerInfo; action: Confirmed }) =>
+    action === 'delete' ? remove.mutate(container, { onSuccess: close }) : act.mutate({ container: container.name, action }, { onSuccess: close })
 
   return (
     <>
@@ -40,9 +56,11 @@ export function ContainerList({ serverId, containers }: { serverId: string; cont
             container={c}
             serverId={serverId}
             now={now}
-            busy={act.isPending && act.variables?.container === c.name}
+            stats={stats?.get(c.id)}
+            busy={(act.isPending && act.variables?.container === c.name) || (remove.isPending && remove.variables?.id === c.id)}
             onAction={(action) => {
               act.reset()
+              remove.reset()
               if (action === 'start') run(c, action)
               else setConfirming({ container: c, action })
             }}
@@ -52,20 +70,20 @@ export function ContainerList({ serverId, containers }: { serverId: string; cont
       {confirming && (
         <Dialog
           title={t(`containers.confirm.${confirming.action}Title`, { name: confirming.container.name })}
-          onClose={() => setConfirming(null)}
+          onClose={close}
           className="max-w-[460px]"
           footer={
             <>
-              <button type="button" className={SECONDARY} onClick={() => setConfirming(null)}>
+              <button type="button" className={SECONDARY} onClick={close}>
                 {t('common.cancel')}
               </button>
               <button
                 type="button"
-                className={confirming.action === 'stop' ? DANGER : `${BUTTON} py-[6px] text-[12px]`}
-                disabled={act.isPending}
-                onClick={() => act.mutate({ container: confirming.container.name, action: confirming.action }, { onSuccess: () => setConfirming(null) })}
+                className={confirming.action === 'restart' ? CONFIRM : DANGER}
+                disabled={confirmed.isPending}
+                onClick={() => confirm(confirming)}
               >
-                {act.isPending ? t(`containers.pending.${confirming.action}`) : t(`containers.actions.${confirming.action}`)}
+                {confirmed.isPending ? t(`containers.pending.${confirming.action}`) : t(`containers.actions.${confirming.action}`)}
               </button>
             </>
           }
@@ -73,9 +91,9 @@ export function ContainerList({ serverId, containers }: { serverId: string; cont
           <p>
             <Trans i18nKey={`containers.confirm.${confirming.action}Body`} values={{ name: confirming.container.name }} components={bold} />
           </p>
-          {act.isError && (
+          {confirmed.isError && (
             <p role="alert" className="mt-3 text-panne">
-              {errorText(act.error)}
+              {errorText(confirmed.error)}
             </p>
           )}
         </Dialog>
@@ -84,7 +102,21 @@ export function ContainerList({ serverId, containers }: { serverId: string; cont
   )
 }
 
-function Row({ container: c, serverId, now, busy, onAction }: { container: ContainerInfo; serverId: string; now: number; busy: boolean; onAction: (action: ContainerAction) => void }) {
+function Row({
+  container: c,
+  serverId,
+  now,
+  stats,
+  busy,
+  onAction,
+}: {
+  container: ContainerInfo
+  serverId: string
+  now: number
+  stats: ContainerStats | undefined
+  busy: boolean
+  onAction: (action: RowAction) => void
+}) {
   const { t } = useTranslation()
   const format = useFormat()
   const { status, tone } = containerStatus(c)
@@ -96,6 +128,11 @@ function Row({ container: c, serverId, now, busy, onAction }: { container: Conta
       ? { id: 'restart', label: t('containers.actions.restart'), icon: <RotateCw className={icon} strokeWidth={1.75} />, disabled: busy, onSelect: () => onAction('restart') }
       : { id: 'start', label: t('containers.actions.start'), icon: <Play className={icon} strokeWidth={1.75} />, disabled: busy, onSelect: () => onAction('start') },
     ...(up ? [{ id: 'stop', label: t('containers.actions.stop'), icon: <Square className={icon} strokeWidth={1.75} />, disabled: busy, onSelect: () => onAction('stop') }] : []),
+    // Docker opens a shell only in a running container.
+    ...(c.state === 'running'
+      ? [{ id: 'shell', label: t('containers.actions.shell'), icon: <SquareTerminal className={icon} strokeWidth={1.75} />, onSelect: () => openTerminal(serverId, c.name) }]
+      : []),
+    ...(up ? [] : [{ id: 'delete', label: t('containers.actions.delete'), icon: <Trash2 className={icon} strokeWidth={1.75} />, disabled: busy, onSelect: () => onAction('delete') }]),
   ]
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
@@ -113,6 +150,14 @@ function Row({ container: c, serverId, now, busy, onAction }: { container: Conta
         </p>
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted">
+        {stats && c.state === 'running' && (
+          <>
+            {stats.cpu !== null && <span className="tabular-nums">{t('containers.cpu', { value: format.percent(stats.cpu, 1) })}</span>}
+            <span className="tabular-nums" title={t('containers.memoryOf', { used: format.bytes(stats.memory), limit: format.bytes(stats.memory_limit) })}>
+              {t('containers.memory', { value: format.bytes(stats.memory) })}
+            </span>
+          </>
+        )}
         {c.ports.length > 0 && <span className="font-mono">{c.ports.map(portLabel).join(', ')}</span>}
         {since && (
           <span title={format.dateTime(since)}>

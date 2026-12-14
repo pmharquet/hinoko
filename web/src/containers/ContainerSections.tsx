@@ -1,23 +1,29 @@
 import { Link } from '@tanstack/react-router'
-import { Boxes, RotateCw, ScrollText } from 'lucide-react'
+import { Boxes, Layers, RotateCw, ScrollText } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import { useProjectContainers, useRestartProject, useServerContainers } from '../api/containers'
+import { usePruneImages, useProjectContainers, useRestartProject, useServerContainers } from '../api/containers'
 import type { ContainerList as List, ProjectSummary, ServerSummary } from '../api/types'
 import { Dialog } from '../components/Dialog'
 import { Panel } from '../components/Panel'
 import { useApiError } from '../lib/apiError'
 import { logsLink } from '../lib/containers'
-import { BUTTON, SECONDARY } from '../lib/styles'
+import { useFormat } from '../lib/format'
+import { BUTTON, DANGER, SECONDARY } from '../lib/styles'
 import { ContainerList } from './ContainerList'
 
-/** The server's Docker containers, with their actions. */
+/** The server's Docker containers, with their actions, and a way to delete its unused images. */
 export function ServerContainers({ server }: { server: ServerSummary }) {
   const { t } = useTranslation()
   const { data, error } = useServerContainers(server.id, server.online)
+  const [pruning, setPruning] = useState(false)
   return (
     <section className="flex flex-col gap-4">
       <Header count={data?.containers.length}>
+        <button type="button" className={`${SECONDARY} flex items-center gap-2`} disabled={!server.online || !data?.docker} onClick={() => setPruning(true)}>
+          <Layers className="size-[12px]" />
+          {t('containers.prune.open')}
+        </button>
         <Link {...logsLink(server.id)} className={`${SECONDARY} flex items-center gap-2`}>
           <ScrollText className="size-[12px]" />
           {t('containers.openLogs')}
@@ -26,7 +32,51 @@ export function ServerContainers({ server }: { server: ServerSummary }) {
       <Body online={server.online} data={data} error={error} empty={t('containers.emptyServer')}>
         {data && <ContainerList serverId={server.id} containers={data.containers} />}
       </Body>
+      {pruning && <PruneDialog server={server} onClose={() => setPruning(false)} />}
     </section>
+  )
+}
+
+/** Confirms, then deletes the server's images that no container uses, and tells the space it freed. */
+function PruneDialog({ server, onClose }: { server: ServerSummary; onClose: () => void }) {
+  const { t } = useTranslation()
+  const errorText = useApiError()
+  const format = useFormat()
+  const prune = usePruneImages(server.id)
+  const freed = prune.data?.space
+  return (
+    <Dialog
+      title={t('containers.prune.title', { name: server.name })}
+      onClose={onClose}
+      className="max-w-[480px]"
+      footer={
+        prune.isSuccess ? (
+          <button type="button" className={SECONDARY} onClick={onClose}>
+            {t('common.close')}
+          </button>
+        ) : (
+          <>
+            <button type="button" className={SECONDARY} onClick={onClose}>
+              {t('common.cancel')}
+            </button>
+            <button type="button" className={DANGER} disabled={prune.isPending} onClick={() => prune.mutate()}>
+              {prune.isPending ? t('containers.prune.pending') : t('containers.prune.confirm')}
+            </button>
+          </>
+        )
+      }
+    >
+      {freed === undefined ? (
+        <p>{t('containers.prune.body')}</p>
+      ) : (
+        <p role="status">{freed > 0 ? t('containers.prune.freed', { size: format.bytes(freed) }) : t('containers.prune.nothing')}</p>
+      )}
+      {prune.isError && (
+        <p role="alert" className="mt-3 text-panne">
+          {errorText(prune.error)}
+        </p>
+      )}
+    </Dialog>
   )
 }
 

@@ -202,6 +202,8 @@
       "container_stopped": "Container stopped",
       "container_restarted": "Container restarted",
       "container_auto_restarted": "Container restarted automatically",
+      "container_deleted": "Container deleted",
+      "images_pruned": "Unused images deleted",
       "backup_succeeded": "Backup completed",
       "backup_failed": "Backup failed",
       "backup_restored": "Backup restored",
@@ -232,6 +234,7 @@
       "trackRelease": "follows releases {{pattern}}",
       "restarts_one": "{{count}} restart",
       "restarts_other": "{{count}} restarts",
+      "freed": "{{size}} freed",
       "port": "port {{port}}",
       "noPort": "no port",
       "portChange": "{{domain}} · {{from}} → {{to}}",
@@ -341,7 +344,9 @@
     "open": "Open a terminal on {{name}}",
     "offline": "{{name}} is offline: no terminal until it is back.",
     "title": "Terminal · {{name}}",
+    "containerTitle": "Shell · {{container}} on {{name}}",
     "root": "Root shell on the server: every command runs as root.",
+    "inContainer": "Shell in the container, as its default user. Closing it ends what it started.",
     "connecting": "Connecting…",
     "close": "Close the terminal and end its shell",
     "reconnect": "Reconnect",
@@ -353,6 +358,7 @@
       "tooMany": "This server already has as many terminals open as allowed. Close one, then reconnect.",
       "failed": "The shell could not start.",
       "signedOut": "Your session ended: sign in again to open a terminal.",
+      "agentOutdated": "$t(errors.agent_outdated)",
       "disconnected": "The connection to the hub was lost."
     }
   },
@@ -683,6 +689,9 @@
     "no_docker": "Docker isn’t available on this server.",
     "docker_failed": "Docker refused: {{detail}}",
     "container_not_found": "This container doesn’t exist (anymore).",
+    "container_running": "This container is running. Stop it, then delete it.",
+    "own_container": "hinoko’s own containers can’t be deleted from here.",
+    "agent_outdated": "This server’s agent is too old for this. Update it, then try again.",
     "no_containers": "This project has no containers to restart.",
     "too_many_logs": "Too many logs are being followed on this server: close one, then try again.",
     "backup_running": "A backup or restore of this project is already running.",
@@ -1191,6 +1200,9 @@
     "createdAgo": "Created {{ago}}",
     "restarts_one": "Restarted {{count}} time",
     "restarts_other": "Restarted {{count}} times",
+    "cpu": "CPU {{value}}",
+    "memory": "RAM {{value}}",
+    "memoryOf": "Memory: {{used}} of {{limit}}",
     "status": {
       "running": "Running",
       "starting": "Starting",
@@ -1206,11 +1218,14 @@
     "actions": {
       "start": "Start",
       "stop": "Stop",
-      "restart": "Restart"
+      "restart": "Restart",
+      "shell": "Open a shell",
+      "delete": "Delete"
     },
     "pending": {
       "stop": "Stopping…",
-      "restart": "Restarting…"
+      "restart": "Restarting…",
+      "delete": "Deleting…"
     },
     "confirm": {
       "stopTitle": "Stop {{name}}?",
@@ -1218,7 +1233,18 @@
       "restartTitle": "Restart {{name}}?",
       "restartBody": "<b>{{name}}</b> stops, then starts again: what it serves is unavailable for a moment.",
       "restartAllBody_one": "The container of <b>{{name}}</b> stops, then starts again: the project is unavailable for a moment.",
-      "restartAllBody_other": "The {{count}} containers of <b>{{name}}</b> stop, then start again, all at once: the project is unavailable for a moment."
+      "restartAllBody_other": "The {{count}} containers of <b>{{name}}</b> stop, then start again, all at once: the project is unavailable for a moment.",
+      "deleteTitle": "Delete container {{name}}?",
+      "deleteBody": "<b>{{name}}</b> is deleted, with its logs and files. Its volumes are kept. This can’t be undone."
+    },
+    "prune": {
+      "open": "Delete unused images",
+      "title": "Delete unused images on {{name}}?",
+      "body": "Images that no container uses are deleted to free disk space. This can’t be undone.",
+      "confirm": "Delete images",
+      "pending": "$t(containers.pending.delete)",
+      "freed": "Unused images deleted. {{size}} of disk space freed.",
+      "nothing": "There were no unused images. No space was freed."
     }
   },
   "logs": {

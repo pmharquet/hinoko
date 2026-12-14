@@ -202,6 +202,8 @@
       "container_stopped": "Conteneur arrêté",
       "container_restarted": "Conteneur redémarré",
       "container_auto_restarted": "Conteneur redémarré automatiquement",
+      "container_deleted": "Conteneur supprimé",
+      "images_pruned": "Images inutilisées supprimées",
       "backup_succeeded": "Sauvegarde terminée",
       "backup_failed": "Sauvegarde échouée",
       "backup_restored": "Sauvegarde restaurée",
@@ -232,6 +234,7 @@
       "trackRelease": "suit les versions {{pattern}}",
       "restarts_one": "{{count}} redémarrage",
       "restarts_other": "{{count}} redémarrages",
+      "freed": "{{size}} libérés",
       "port": "port {{port}}",
       "noPort": "aucun port",
       "portChange": "{{domain}} · {{from}} → {{to}}",
@@ -341,7 +344,9 @@
     "open": "Ouvrir un terminal sur {{name}}",
     "offline": "{{name}} est hors ligne\u00a0: pas de terminal avant son retour.",
     "title": "Terminal · {{name}}",
+    "containerTitle": "Shell · {{container}} sur {{name}}",
     "root": "Shell root sur le serveur\u00a0: chaque commande s’exécute en root.",
+    "inContainer": "Shell dans le conteneur, avec son utilisateur par défaut. Le fermer arrête ce qu’il a lancé.",
     "connecting": "Connexion…",
     "close": "Fermer le terminal et arrêter son shell",
     "reconnect": "Se reconnecter",
@@ -353,6 +358,7 @@
       "tooMany": "Ce serveur a déjà autant de terminaux ouverts que permis. Ferme-en un, puis reconnecte-toi.",
       "failed": "Le shell n’a pas pu démarrer.",
       "signedOut": "Ta session a pris fin\u00a0: reconnecte-toi pour ouvrir un terminal.",
+      "agentOutdated": "$t(errors.agent_outdated)",
       "disconnected": "La connexion au hub a été perdue."
     }
   },
@@ -683,6 +689,9 @@
     "no_docker": "Docker n’est pas disponible sur ce serveur.",
     "docker_failed": "Docker a refusé\u00a0: {{detail}}",
     "container_not_found": "Ce conteneur n’existe pas (ou plus).",
+    "container_running": "Ce conteneur est en marche. Arrête-le, puis supprime-le.",
+    "own_container": "Les conteneurs de hinoko ne peuvent pas être supprimés d’ici.",
+    "agent_outdated": "L’agent de ce serveur est trop ancien pour ça. Mets-le à jour, puis réessaie.",
     "no_containers": "Ce projet n’a aucun conteneur à redémarrer.",
     "too_many_logs": "Trop de logs sont suivis sur ce serveur\u00a0: fermes-en un, puis réessaie.",
     "backup_running": "Une sauvegarde ou une restauration de ce projet est déjà en cours.",
@@ -1191,6 +1200,9 @@
     "createdAgo": "Créé {{ago}}",
     "restarts_one": "Redémarré {{count}} fois",
     "restarts_other": "Redémarré {{count}} fois",
+    "cpu": "CPU {{value}}",
+    "memory": "RAM {{value}}",
+    "memoryOf": "Mémoire : {{used}} sur {{limit}}",
     "status": {
       "running": "En marche",
       "starting": "Démarrage",
@@ -1206,11 +1218,14 @@
     "actions": {
       "start": "Démarrer",
       "stop": "Arrêter",
-      "restart": "Redémarrer"
+      "restart": "Redémarrer",
+      "shell": "Ouvrir un shell",
+      "delete": "Supprimer"
     },
     "pending": {
       "stop": "Arrêt…",
-      "restart": "Redémarrage…"
+      "restart": "Redémarrage…",
+      "delete": "Suppression…"
     },
     "confirm": {
       "stopTitle": "Arrêter {{name}}\u00a0?",
@@ -1218,7 +1233,18 @@
       "restartTitle": "Redémarrer {{name}}\u00a0?",
       "restartBody": "<b>{{name}}</b> s’arrête puis redémarre\u00a0: ce qu’il sert est indisponible un instant.",
       "restartAllBody_one": "Le conteneur de <b>{{name}}</b> s’arrête puis redémarre\u00a0: le projet est indisponible un instant.",
-      "restartAllBody_other": "Les {{count}} conteneurs de <b>{{name}}</b> s’arrêtent puis redémarrent, tous en même temps\u00a0: le projet est indisponible un instant."
+      "restartAllBody_other": "Les {{count}} conteneurs de <b>{{name}}</b> s’arrêtent puis redémarrent, tous en même temps\u00a0: le projet est indisponible un instant.",
+      "deleteTitle": "Supprimer le conteneur {{name}} ?",
+      "deleteBody": "<b>{{name}}</b> est supprimé, avec ses logs et ses fichiers. Ses volumes sont conservés. C’est irréversible."
+    },
+    "prune": {
+      "open": "Supprimer les images inutilisées",
+      "title": "Supprimer les images inutilisées sur {{name}} ?",
+      "body": "Les images qu’aucun conteneur n’utilise sont supprimées pour libérer de l’espace disque. C’est irréversible.",
+      "confirm": "Supprimer les images",
+      "pending": "$t(containers.pending.delete)",
+      "freed": "Images inutilisées supprimées. {{size}} d’espace disque libérés.",
+      "nothing": "Il n’y avait aucune image inutilisée. Aucun espace n’a été libéré."
     }
   },
   "logs": {

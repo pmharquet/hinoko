@@ -202,6 +202,8 @@
       "container_stopped": "Container gestoppt",
       "container_restarted": "Container neu gestartet",
       "container_auto_restarted": "Container automatisch neu gestartet",
+      "container_deleted": "Container gelöscht",
+      "images_pruned": "Unbenutzte Images gelöscht",
       "backup_succeeded": "Backup abgeschlossen",
       "backup_failed": "Backup fehlgeschlagen",
       "backup_restored": "Backup wiederhergestellt",
@@ -232,6 +234,7 @@
       "trackRelease": "folgt den Releases {{pattern}}",
       "restarts_one": "{{count}} Neustart",
       "restarts_other": "{{count}} Neustarts",
+      "freed": "{{size}} freigegeben",
       "port": "Port {{port}}",
       "noPort": "kein Port",
       "portChange": "{{domain}} · {{from}} → {{to}}",
@@ -341,7 +344,9 @@
     "open": "Terminal auf {{name}} öffnen",
     "offline": "{{name}} ist offline: kein Terminal, bis der Server wieder da ist.",
     "title": "Terminal · {{name}}",
+    "containerTitle": "Shell · {{container}} auf {{name}}",
     "root": "Root-Shell auf dem Server: Jeder Befehl läuft als root.",
+    "inContainer": "Shell im Container, mit seinem Standardbenutzer. Beim Schließen endet, was darin gestartet wurde.",
     "connecting": "Verbinden…",
     "close": "Terminal schließen und seine Shell beenden",
     "reconnect": "Neu verbinden",
@@ -353,6 +358,7 @@
       "tooMany": "Auf diesem Server sind bereits so viele Terminals offen wie erlaubt. Schließe eines und verbinde dich dann neu.",
       "failed": "Die Shell konnte nicht gestartet werden.",
       "signedOut": "Deine Sitzung ist beendet: Melde dich erneut an, um ein Terminal zu öffnen.",
+      "agentOutdated": "$t(errors.agent_outdated)",
       "disconnected": "Die Verbindung zum Hub wurde unterbrochen."
     }
   },
@@ -683,6 +689,9 @@
     "no_docker": "Docker ist auf diesem Server nicht verfügbar.",
     "docker_failed": "Docker hat abgelehnt: {{detail}}",
     "container_not_found": "Diesen Container gibt es nicht (mehr).",
+    "container_running": "Dieser Container läuft. Stoppe ihn und lösche ihn dann.",
+    "own_container": "Die Container von hinoko lassen sich hier nicht löschen.",
+    "agent_outdated": "Der Agent dieses Servers ist dafür zu alt. Aktualisiere ihn und versuche es dann erneut.",
     "no_containers": "Dieses Projekt hat keine Container zum Neustarten.",
     "too_many_logs": "Auf diesem Server werden zu viele Logs verfolgt: Schließe eines und versuche es erneut.",
     "backup_running": "Für dieses Projekt läuft bereits ein Backup oder eine Wiederherstellung.",
@@ -1191,6 +1200,9 @@
     "createdAgo": "Erstellt {{ago}}",
     "restarts_one": "{{count}}-mal neu gestartet",
     "restarts_other": "{{count}}-mal neu gestartet",
+    "cpu": "CPU {{value}}",
+    "memory": "RAM {{value}}",
+    "memoryOf": "Arbeitsspeicher: {{used}} von {{limit}}",
     "status": {
       "running": "Läuft",
       "starting": "Startet",
@@ -1206,11 +1218,14 @@
     "actions": {
       "start": "Starten",
       "stop": "Stoppen",
-      "restart": "Neu starten"
+      "restart": "Neu starten",
+      "shell": "Shell öffnen",
+      "delete": "Löschen"
     },
     "pending": {
       "stop": "Wird gestoppt…",
-      "restart": "Wird neu gestartet…"
+      "restart": "Wird neu gestartet…",
+      "delete": "Wird gelöscht…"
     },
     "confirm": {
       "stopTitle": "{{name}} stoppen?",
@@ -1218,7 +1233,18 @@
       "restartTitle": "{{name}} neu starten?",
       "restartBody": "<b>{{name}}</b> wird gestoppt und wieder gestartet: Was er bereitstellt, ist kurz nicht verfügbar.",
       "restartAllBody_one": "Der Container von <b>{{name}}</b> wird gestoppt und wieder gestartet: Das Projekt ist kurz nicht verfügbar.",
-      "restartAllBody_other": "Die {{count}} Container von <b>{{name}}</b> werden gleichzeitig gestoppt und wieder gestartet: Das Projekt ist kurz nicht verfügbar."
+      "restartAllBody_other": "Die {{count}} Container von <b>{{name}}</b> werden gleichzeitig gestoppt und wieder gestartet: Das Projekt ist kurz nicht verfügbar.",
+      "deleteTitle": "Container {{name}} löschen?",
+      "deleteBody": "<b>{{name}}</b> wird mit seinen Logs und Dateien gelöscht. Seine Volumes bleiben erhalten. Das lässt sich nicht rückgängig machen."
+    },
+    "prune": {
+      "open": "Unbenutzte Images löschen",
+      "title": "Unbenutzte Images auf {{name}} löschen?",
+      "body": "Images, die kein Container nutzt, werden gelöscht, um Speicherplatz freizugeben. Das lässt sich nicht rückgängig machen.",
+      "confirm": "Images löschen",
+      "pending": "$t(containers.pending.delete)",
+      "freed": "Unbenutzte Images gelöscht. {{size}} Speicherplatz freigegeben.",
+      "nothing": "Es gab keine unbenutzten Images. Es wurde kein Speicherplatz freigegeben."
     }
   },
   "logs": {
