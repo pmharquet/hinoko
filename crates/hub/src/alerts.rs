@@ -774,6 +774,7 @@ mod tests {
             protected: false,
             headers: vec![],
             limits: Default::default(),
+            redirect: None,
         }
     }
 

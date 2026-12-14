@@ -35,6 +35,13 @@
 //! (`RouteGate::closed`), so that no wildcard above serves it either. One
 //! without the gate (before 0.2.0) cannot close a name: it is left out, and a
 //! wildcard above serves it without its limits.
+//!
+//! A domain may redirect its visitors to another address instead
+//! (`ProxyRoute::redirect`): its route goes to no port, and the proxy answers
+//! the redirect itself, behind the gate of a protected project, without the
+//! response headers. An agent that cannot (`AgentHello::redirects`) would
+//! send its requests to port 0: `ProxyPublication::RedirectUnsupported`, its
+//! name is closed like that of a domain with limits it cannot apply.
 
 use std::{
     collections::HashMap,
@@ -49,9 +56,9 @@ use axum::{
 };
 use hinoko_protocol::{
     ActivityKind, AgentReply, AgentRequest, DomainContainer, DomainOverlap, DomainProblem,
-    LiveEvent, OverlapKind, PortHolder, ProxyAccessLogSetting, ProxyConfig, ProxyDomain,
-    ProxyError, ProxyOverview, ProxyPublication, ProxyRoute, ProxySetting, ProxyState, ProxyStatus,
-    ProxyTunnel, RouteContainer, RouteGate,
+    DomainRedirect, LiveEvent, OverlapKind, PortHolder, ProxyAccessLogSetting, ProxyConfig,
+    ProxyDomain, ProxyError, ProxyOverview, ProxyPublication, ProxyRoute, ProxySetting, ProxyState,
+    ProxyStatus, ProxyTunnel, RouteContainer, RouteGate,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -173,27 +180,35 @@ pub fn publication(
     }
 }
 
-/// Like `publication`, for a domain that may lead to a container instead: a
-/// container's ports are its own, nothing to share.
+/// Like `publication`, for a domain that may lead to a container or redirect
+/// instead: a container's ports are its own, nothing to share, and a
+/// redirect goes to no port.
 pub fn target_publication(
     port: Option<u16>,
     container: Option<&DomainContainer>,
+    redirect: Option<&DomainRedirect>,
     overlaps: &[DomainOverlap],
     problems: &[DomainProblem],
 ) -> ProxyPublication {
-    match container {
-        Some(_) => ProxyPublication::Published,
-        None => publication(port, overlaps, problems),
+    if container.is_some() || redirect.is_some() {
+        ProxyPublication::Published
+    } else {
+        publication(port, overlaps, problems)
     }
 }
 
 /// Leaves out the domains that lead to a container when the server's
-/// connected agent cannot route to one, and those with limits when it cannot
-/// apply them.
+/// connected agent cannot route to one, closes those that redirect when it
+/// cannot answer a redirect, and those with limits when it cannot apply them.
 fn outdated(mut domains: Vec<ProxyDomain>, connected: bool, can: Capabilities) -> Vec<ProxyDomain> {
     if connected && !can.containers {
         for d in domains.iter_mut().filter(|d| d.container.is_some()) {
             d.publication = ProxyPublication::AgentOutdated;
+        }
+    }
+    if connected && !can.redirects {
+        for d in domains.iter_mut().filter(|d| d.redirect.is_some()) {
+            d.publication = ProxyPublication::RedirectUnsupported;
         }
     }
     if connected && !can.limits {
@@ -268,8 +283,8 @@ fn ordered(mut domains: Vec<ProxyDomain>) -> Vec<ProxyDomain> {
 /// A protected domain goes through the gate; it is left out when the agent
 /// does not have it, and served inside the tunnel only under its zones. One
 /// leading to a container names it in its project's folder, out of `folders`.
-/// Those with limits the agent cannot apply come after, closed (`closed_route`);
-/// then exact names come before wildcards.
+/// Those with limits or a redirect the agent cannot apply come after, closed
+/// (`closed_route`); then exact names come before wildcards.
 fn routes(
     ordered: &[ProxyDomain],
     gates: &RouteGates,
@@ -279,7 +294,12 @@ fn routes(
     routes.extend(
         ordered
             .iter()
-            .filter(|d| d.publication == ProxyPublication::LimitsUnsupported)
+            .filter(|d| {
+                matches!(
+                    d.publication,
+                    ProxyPublication::LimitsUnsupported | ProxyPublication::RedirectUnsupported
+                )
+            })
             .filter_map(|d| closed_route(d, gates)),
     );
     // Stable: the served ones keep their order.
@@ -287,15 +307,18 @@ fn routes(
     routes
 }
 
-/// A domain with limits its agent cannot apply, closed to everyone like a
-/// name not routed. An agent without the gate cannot close it: left out.
+/// A domain with limits or a redirect its agent cannot apply, closed to
+/// everyone like a name not routed. An agent without the gate cannot close
+/// it: left out.
 fn closed_route(domain: &ProxyDomain, gates: &RouteGates) -> Option<ProxyRoute> {
     if !gates.supported {
         return None;
     }
+    // Closed: never dialled.
     let port = domain
         .port
-        .or_else(|| domain.container.as_ref().map(|c| c.port))?;
+        .or_else(|| domain.container.as_ref().map(|c| c.port))
+        .or_else(|| domain.redirect.as_ref().map(|_| 0))?;
     Some(ProxyRoute {
         hostname: domain.hostname.clone(),
         port,
@@ -308,6 +331,7 @@ fn closed_route(domain: &ProxyDomain, gates: &RouteGates) -> Option<ProxyRoute> 
         headers: Vec::new(),
         allowed: Vec::new(),
         max_request_mb: None,
+        redirect: None,
     })
 }
 
@@ -336,8 +360,8 @@ fn served_routes(
                 closed: gates.closed,
                 tunnel,
             });
-            let (port, container) = match &d.container {
-                Some(c) => {
+            let (port, container) = match (&d.container, &d.redirect) {
+                (Some(c), _) => {
                     let folder = folders.get(&d.project_id)?;
                     let container = RouteContainer {
                         working_dir: folder.path.clone(),
@@ -346,16 +370,24 @@ fn served_routes(
                     };
                     (c.port, Some(container))
                 }
-                None => (d.port?, None),
+                // The proxy answers it: no port.
+                (None, Some(_)) => (0, None),
+                (None, None) => (d.port?, None),
             };
             Some(ProxyRoute {
                 hostname: d.hostname.clone(),
                 port,
                 gate,
                 container,
-                headers: d.headers.clone(),
+                // Set on an app's answers: a redirect has no app.
+                headers: if d.redirect.is_some() {
+                    Vec::new()
+                } else {
+                    d.headers.clone()
+                },
                 allowed: d.limits.allowed.clone(),
                 max_request_mb: d.limits.max_request_mb,
+                redirect: d.redirect.clone(),
             })
         })
         .collect()
@@ -516,6 +548,8 @@ pub struct Capabilities {
     /// Container stats, shells, deletion and image pruning
     /// (`AgentHello::container_tools`).
     pub container_tools: bool,
+    /// Redirects on routes (`AgentHello::redirects`).
+    pub redirects: bool,
 }
 
 #[derive(Debug, Default)]
@@ -929,6 +963,7 @@ mod tests {
             protected: false,
             headers: Vec::new(),
             limits: Default::default(),
+            redirect: None,
         }
     }
 
@@ -940,6 +975,7 @@ mod tests {
             project_id: Uuid::new_v4(),
             port: Some(8080),
             container: None,
+            redirect: None,
         }
     }
 
@@ -1016,6 +1052,7 @@ mod tests {
             headers: Vec::new(),
             allowed: Vec::new(),
             max_request_mb: None,
+            redirect: None,
         };
         assert_eq!(
             routes(&all, &RouteGates::default()),
@@ -1088,6 +1125,81 @@ mod tests {
 
     fn routes_of(all: &[ProxyDomain], gates: &RouteGates) -> Vec<String> {
         routes(all, gates).into_iter().map(|r| r.hostname).collect()
+    }
+
+    #[test]
+    fn redirects_through_an_agent_that_can_and_closes_the_name_on_one_that_cannot() {
+        use ProxyPublication::Published;
+        let to = DomainRedirect {
+            to: "https://example.com/".into(),
+            permanent: true,
+            keep_path: true,
+        };
+        let redirecting = ProxyDomain {
+            redirect: Some(to.clone()),
+            headers: vec![hinoko_protocol::ResponseHeader {
+                name: "X-Frame-Options".into(),
+                value: "DENY".into(),
+            }],
+            limits: DomainLimits {
+                allowed: vec!["203.0.113.0/24".into()],
+                max_request_mb: None,
+            },
+            ..domain("www.example.com", None, Published)
+        };
+        assert_eq!(
+            target_publication(None, None, Some(&to), &[], &[]),
+            Published
+        );
+        let gates = RouteGates {
+            supported: true,
+            ..RouteGates::default()
+        };
+        let all = vec![
+            redirecting.clone(),
+            domain("*.example.com", Some(3000), Published),
+        ];
+        let can = Capabilities {
+            gate: true,
+            limits: true,
+            redirects: true,
+            ..Capabilities::default()
+        };
+        let served = routes(&ordered(outdated(all.clone(), true, can)), &gates);
+        // No port, and no response headers: the proxy answers it.
+        assert_eq!(
+            served[0],
+            ProxyRoute {
+                hostname: "www.example.com".into(),
+                port: 0,
+                gate: None,
+                container: None,
+                headers: Vec::new(),
+                allowed: vec!["203.0.113.0/24".into()],
+                max_request_mb: None,
+                redirect: Some(to),
+            }
+        );
+
+        // An older agent would send its requests to port 0: closed instead,
+        // so the wildcard does not serve it either.
+        let old = Capabilities {
+            redirects: false,
+            ..can
+        };
+        let all = ordered(outdated(all, true, old));
+        assert_eq!(all[1].publication, ProxyPublication::RedirectUnsupported);
+        let routes = routes(&all, &gates);
+        assert_eq!(
+            routes
+                .iter()
+                .map(|r| (r.hostname.as_str(), r.gate.as_ref().map(|g| g.closed)))
+                .collect::<Vec<_>>(),
+            [("www.example.com", Some(true)), ("*.example.com", None)]
+        );
+        assert!(routes.iter().all(|r| r.redirect.is_none()));
+        // An agent without the gate cannot close it: left out.
+        assert_eq!(routes_of(&all, &RouteGates::default()), ["*.example.com"]);
     }
 
     #[test]
@@ -2131,15 +2243,15 @@ mod tests {
         let shared = [overlap(OverlapKind::PortShared)];
         let problems = [DomainProblem::PortOtherProject];
         assert_eq!(
-            target_publication(None, Some(&web), &shared, &problems),
+            target_publication(None, Some(&web), None, &shared, &problems),
             ProxyPublication::Published
         );
         assert_eq!(
-            target_publication(Some(8080), None, &shared, &[]),
+            target_publication(Some(8080), None, None, &shared, &[]),
             ProxyPublication::PortShared
         );
         assert_eq!(
-            target_publication(None, None, &[], &[]),
+            target_publication(None, None, None, &[], &[]),
             ProxyPublication::NoPort
         );
 
@@ -2207,6 +2319,7 @@ mod tests {
             headers: Vec::new(),
             allowed: Vec::new(),
             max_request_mb: None,
+            redirect: None,
         };
         assert_eq!(
             super::routes(&all, &RouteGates::default(), &folders),

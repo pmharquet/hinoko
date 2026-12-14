@@ -1095,6 +1095,7 @@ pub(crate) mod tests {
             gate_tokens: false,
             limits: false,
             security: false,
+            redirects: false,
         };
         crate::db::upsert_server(db, "web", &hello).await.unwrap()
     }

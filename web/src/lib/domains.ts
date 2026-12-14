@@ -1,4 +1,4 @@
-import type { ContainerInfo, DomainContainer, DomainPort, DomainStatus, DomainSummary, ProxyOverview, ProxyPublication } from '../api/types'
+import type { ContainerInfo, DomainContainer, DomainPort, DomainRedirect, DomainStatus, DomainSummary, ProxyOverview, ProxyPublication } from '../api/types'
 import type { Tone } from './tones'
 
 const TONE: Record<DomainStatus, Tone> = {
@@ -73,44 +73,71 @@ export function projectServices(containers: ContainerInfo[] | undefined): Projec
     .sort((a, b) => a.service.localeCompare(b.service))
 }
 
-/** Where a domain leads, as typed: a port of the server, or a service of the project and a port of its container. */
+/** Where a domain leads, as typed: a port of the server, a service of the project and a port of its container, or the address it redirects to. */
 export interface TargetDraft {
-  mode: 'port' | 'container'
+  mode: 'port' | 'container' | 'redirect'
   port: string
   service: string
   containerPort: string
+  redirectTo: string
+  /** 308, else 307. */
+  permanent: boolean
+  keepPath: boolean
 }
 
-/** The draft of what a domain leads to now; a port of the server when nothing yet. */
-export function draftOf(target?: { port: number | null; container?: DomainContainer | null }): TargetDraft {
+/** The draft of what a domain leads to now; a port of the server when nothing yet. A new redirect is permanent and keeps the path. */
+export function draftOf(target?: { port: number | null; container?: DomainContainer | null; redirect?: DomainRedirect | null }): TargetDraft {
   const container = target?.container
+  const redirect = target?.redirect
   return {
-    mode: container ? 'container' : 'port',
+    mode: container ? 'container' : redirect ? 'redirect' : 'port',
     port: target?.port == null ? '' : String(target.port),
     service: container?.service ?? '',
     containerPort: container ? String(container.port) : '',
+    redirectTo: redirect?.to ?? '',
+    permanent: redirect?.permanent ?? true,
+    keepPath: redirect?.keep_path ?? true,
   }
 }
 
-/** The target a draft sends (neither port nor container when it is empty); null while it is incomplete or invalid. */
+/** A redirect destination typed by the user, as far as the UI can tell: a domain name or an `https://` URL, without spaces. The hub checks the rest. */
+export const isRedirectDestination = (text: string) => /^\S+\.\S+$/.test(text) && (!/^[a-z][a-z0-9+.-]*:\/\//i.test(text) || /^https:\/\//i.test(text))
+
+/** A destination that has a query or a fragment, which the path asked for can't follow. */
+export const hasQuery = (text: string) => /[?#]/.test(text)
+
+/** The target a draft sends (no port, container or redirect when it is empty); null while it is incomplete or invalid. */
 export function parseTarget(draft: TargetDraft): DomainPort | null {
   if (draft.mode === 'port') {
     const port = parsePort(draft.port)
-    return Number.isNaN(port) ? null : { port, container: null }
+    return Number.isNaN(port) ? null : { port, container: null, redirect: null }
+  }
+  if (draft.mode === 'redirect') {
+    const to = draft.redirectTo.trim()
+    if (!isRedirectDestination(to) || (draft.keepPath && hasQuery(to))) return null
+    return { port: null, container: null, redirect: { to, permanent: draft.permanent, keep_path: draft.keepPath } }
   }
   const service = draft.service.trim()
   const port = parsePort(draft.containerPort)
-  if (!service && port === null) return { port: null, container: null }
+  if (!service && port === null) return { port: null, container: null, redirect: null }
   if (!isServiceName(service) || port === null || Number.isNaN(port)) return null
-  return { port: null, container: { service, port } }
+  return { port: null, container: { service, port }, redirect: null }
 }
 
 /** Whether two targets lead to the same place. */
 export const sameTarget = (a: DomainPort, b: DomainPort) =>
-  a.port === b.port && a.container?.service === b.container?.service && a.container?.port === b.container?.port
+  a.port === b.port &&
+  a.container?.service === b.container?.service &&
+  a.container?.port === b.container?.port &&
+  a.redirect?.to === b.redirect?.to &&
+  a.redirect?.permanent === b.redirect?.permanent &&
+  a.redirect?.keep_path === b.redirect?.keep_path
+
+/** A redirect's destination as the UI shows it: without `https://`, nor the `/` of a bare domain (`example.com`, `example.com/new`). */
+export const redirectTarget = (to: string) => to.replace(/^https:\/\//i, '').replace(/^([^/]+)\/$/, '$1')
 
 /** Why the server's proxy leaves out a domain its domains list says is served: its connected agent is too old for it. Only the proxy's overview knows. */
 export function outdatedPublication(proxy: ProxyOverview | undefined, domain: DomainSummary): ProxyPublication | null {
   const publication = proxy?.domains.find((d) => d.domain_id === domain.id)?.publication
-  return publication === 'agent_outdated' || publication === 'limits_unsupported' ? publication : null
+  return publication === 'agent_outdated' || publication === 'limits_unsupported' || publication === 'redirect_unsupported' ? publication : null
 }

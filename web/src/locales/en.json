@@ -758,8 +758,11 @@
     "domain_taken": "This domain is already used by a project.",
     "too_many_domains": "A project can have up to 20 domains.",
     "invalid_port": "Enter a port from 1 to 65535.",
-    "invalid_target": "Choose a server port or a container, not both.",
+    "invalid_target": "Choose one target: a server port, a container or a redirect.",
     "invalid_service": "Enter a Compose service name: letters, digits, dots, dashes or underscores, starting with a letter or a digit.",
+    "invalid_redirect": "Enter a domain name or an https:// URL.",
+    "redirect_query": "The path can’t follow a query or a fragment. Remove them or don’t keep the path.",
+    "redirect_loop": "The destination leads back to {{detail}}. Choose another address.",
     "missing_header_name": "Give each header a name.",
     "invalid_header_name": "“{{detail}}” isn’t a valid header name: use letters, digits and hyphens, up to 64 characters.",
     "reserved_header": "“{{detail}}” is managed by hinoko or the proxy and can’t be set.",
@@ -1163,12 +1166,21 @@
     "containerPort": "Container port",
     "exposed": "Exposed:",
     "containerHint": "The proxy reaches the container on its Docker network: the port doesn’t need to be published.",
+    "redirect": "Redirect",
+    "redirectTo": "Destination",
+    "redirectPlaceholder": "e.g. example.com",
+    "redirectHint": "A domain name or an https:// URL.",
+    "status": "Status",
+    "permanent": "308 permanent",
+    "temporary": "307 temporary",
+    "keepPath": "Keep the path and query",
+    "redirectValue": "Redirects to {{to}}",
     "value": "{{service}} · port {{port}}",
     "none": "No target",
     "edit": "Change the target",
     "editNamed": "Change the target of {{name}}",
     "title": "Domain target",
-    "body": "Where <b>{{name}}</b> leads: a port of the server, or a port of one of the project’s containers. Several domains can share a target.",
+    "body": "Where <b>{{name}}</b> leads: a server port, a container port or another address. Several domains can share a target.",
     "save": "Save",
     "clear": "Remove the target"
   },
@@ -1564,7 +1576,8 @@
       "port_shared": "Another project’s domain also leads to port {{port}}.",
       "port_other_project": "Port {{port}} is published by another project’s container.",
       "agent_outdated": "It leads to a container, and this server’s agent is too old to route to one: update the agent.",
-      "limits_unsupported": "It has access limits this server’s agent can’t apply. It stays closed to everyone until you update the agent."
+      "limits_unsupported": "It has access limits this server’s agent can’t apply. It stays closed to everyone until you update the agent.",
+      "redirect_unsupported": "This server’s agent can’t answer its redirect. It stays closed to everyone until you update the agent."
     },
     "error": {
       "ports_taken_one": "Not started: a port it needs is already in use.",
@@ -1603,6 +1616,7 @@
   "domainProxy": {
     "published": "Routed to port {{port}} by the server’s <a>reverse proxy</a>.",
     "publishedContainer": "Routed to port {{port}} of <b>{{service}}</b> by the server’s <a>reverse proxy</a>.",
+    "publishedRedirect": "Redirected to <b>{{to}}</b> by the server’s <a>reverse proxy</a>.",
     "notPublished": "Not routed by the server’s <a>reverse proxy</a>. {{reason}}"
   }
 }

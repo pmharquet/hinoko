@@ -82,4 +82,10 @@ limits: boolean,
  * The agent sends its server's security checklist and answers
  * `AgentRequest::Security`: a hub asks only an agent that says so.
  */
-security: boolean, };
+security: boolean, 
+/**
+ * The agent answers a route's redirect (`ProxyRoute::redirect`): an
+ * older one would send its requests to port 0, so it gets no such route
+ * (`ProxyPublication::RedirectUnsupported`).
+ */
+redirects: boolean, };

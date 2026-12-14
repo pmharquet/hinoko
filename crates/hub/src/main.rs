@@ -14,6 +14,7 @@ mod deployments;
 mod domain_check;
 mod domain_headers;
 mod domain_limits;
+mod domain_redirect;
 mod domains;
 mod gate;
 mod headers;

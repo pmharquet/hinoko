@@ -197,7 +197,7 @@ A domain proxied by Cloudflare resolves to Cloudflare's addresses, and its HTTPS
 
 hinoko can run a reverse proxy on each server, driven by the domains of its projects. On a server's page, **Reverse proxy** → **Enable** starts `hinoko-proxy`, a [Caddy](https://caddyserver.com) container, and from then on:
 
-- Every domain of the server's projects that has a port is served at `https://<domain>` and forwarded to `127.0.0.1:<port>` on the server; one that leads to a container instead is forwarded to that container ([Domains that lead to a container](#domains-that-lead-to-a-container)). A domain is left out when it has neither, when its port is 80 or 443, when a domain of another project leads to the same port, or when a container of another project publishes that port; its row (project page, **Network & domains**) and the panel say why. An exact name wins over the wildcard above it.
+- Every domain of the server's projects that has a port is served at `https://<domain>` and forwarded to `127.0.0.1:<port>` on the server; one that leads to a container instead is forwarded to that container ([Domains that lead to a container](#domains-that-lead-to-a-container)), and one that redirects gets the redirect from the proxy ([Domains that redirect](#domains-that-redirect)). A domain is left out when it has none of them, when its port is 80 or 443, when a domain of another project leads to the same port, or when a container of another project publishes that port; its row (project page, **Network & domains**) and the panel say why. An exact name wins over the wildcard above it.
 - `http://` redirects to `https://`. A name no domain declares gets no answer at all (the connection is closed), and responses carry no `Server` header.
 - Certificates come from Let's Encrypt, without an account email: Let's Encrypt no longer sends expiry emails, and hinoko's domain checks already warn 14 days before a certificate expires. Point each domain's DNS at the server and open `80/tcp` and `443/tcp` ([Firewall](#firewall)) first: the certificate challenge comes in on port 80.
 - A wildcard (`*.example.com`) gets no wildcard certificate, which would need access to the DNS: each name one label under it gets its own certificate the first time it is asked for (on-demand TLS), once Caddy has checked with a loopback-only endpoint that the name is declared. The first visit of a new name waits a few seconds for it, and Let's Encrypt's rate limits apply.
@@ -223,6 +223,20 @@ Since v0.3.0, a domain can lead to a container of its project instead of a port 
 - The agent looks the container up again when Docker says a container started, stopped or changed networks (half a second later, once a `docker compose up` settles), and every 30 seconds: a recreated container is followed within a second or so, and Caddy reloads only when an address changed. It only follows while it is connected to the hub; it looks again when it reconnects.
 - Agents before 0.3.0 cannot do it: their server leaves those domains out (the panel and the domain's row say the agent needs updating) and keeps routing the others.
 - A container target is the project's own: two projects may lead to the same service name and port without sharing anything, and the domain checks do not look for a listening port on the server.
+
+### Domains that redirect
+
+A domain can send its visitors to another address instead of an app: `www.example.com` to `example.com`, or an old domain to a new one. In the domain's target (or when adding a list), choose **Redirect**, then type the destination.
+
+- The destination is a domain name (`example.com` stands for `https://example.com/`) or an `https://` URL, with a path or a port if needed. `http://`, other schemes, IP addresses, a user or password and names that only exist inside a network are refused. So is the domain's own name, or a name under a wildcard domain, which would redirect forever.
+- **308 permanent**, the default, tells browsers and search engines that the move is for good, and they remember it. **307 temporary** is not remembered. Both keep the method and body of the request.
+- **Keep the path and query**, on by default, adds what was asked for after the destination's path: with `https://example.com/blog/`, `https://www.example.com/a?b=1` goes to `https://example.com/blog/a?b=1`. Off, every request goes to the destination itself. A destination with a query or a fragment cannot keep the path.
+- The proxy answers the redirect itself, without any app or port. The name still gets its own certificate, so `https://` on the old name works, and `http://` first redirects to `https://` on the same name.
+- On a project with [sign-in protection](#protected-domains), visitors sign in before they are redirected; with `HINOKO_VPN_ONLY=true`, the name stays closed outside the tunnel like the others. [Access limits](#access-limits) apply. [Response headers](#response-headers) do not.
+- The destination is used as written: braces are not read as Caddy placeholders.
+- The domain's checks count the `308` or `307` as an answer, so the domain is up.
+- Setting, changing or removing the redirect appears in the activity journal with the destination.
+- An agent older than the hub cannot answer it: the panel and the domain's row say so, and its proxy closes the name to everyone until the agent is updated.
 
 ### Headers apps receive
 

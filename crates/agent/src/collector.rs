@@ -51,6 +51,7 @@ impl Collector {
             gate_tokens: true,
             limits: true,
             security: true,
+            redirects: true,
         }
     }
 

@@ -9,7 +9,7 @@ import { Panel } from '../components/Panel'
 import { Rise } from '../components/Rise'
 import { StatusPill } from '../components/StatusPill'
 import { DomainFacts, DomainName, DomainOverlaps, DomainProblems, DomainProxy, ProtectedChip } from '../domains/DomainFacts'
-import { byUrgency, domainTone } from '../lib/domains'
+import { byUrgency, domainTone, redirectTarget } from '../lib/domains'
 import { useFormat } from '../lib/format'
 import { useNow } from '../lib/useNow'
 import { ServerNetworkPanel } from '../network/ServerNetworkPanel'
@@ -57,7 +57,9 @@ export function NetworkPage() {
                       <StatusPill tone={domainTone(d.status)} flame>
                         {t(`domainStatus.${d.status}`)}
                       </StatusPill>
-                      {d.container ? (
+                      {d.redirect ? (
+                        <span className="font-mono text-[11px] text-muted">{t('domainTarget.redirectValue', { to: redirectTarget(d.redirect.to) })}</span>
+                      ) : d.container ? (
                         <span className="font-mono text-[11px] text-muted">{t('domainTarget.value', { service: d.container.service, port: d.container.port })}</span>
                       ) : (
                         d.port !== null && <span className="font-mono text-[11px] text-muted">{t('domainPort.value', { port: d.port })}</span>

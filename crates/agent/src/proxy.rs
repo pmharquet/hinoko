@@ -40,6 +40,11 @@
 //! the client is the visitor its edge names in `CF-Connecting-IP`. A route
 //! with a request size limit (`ProxyRoute::max_request_mb`) answers `413` to
 //! a larger body.
+//!
+//! A route that redirects (`ProxyRoute::redirect`) answers every request with
+//! `308` or `307` to its destination, the path and query asked for after it
+//! when it keeps them; behind the gate when protected, without the route's
+//! response headers. Its name gets a certificate like any other.
 
 use std::{
     path::Path,
@@ -53,9 +58,9 @@ use std::{
 mod access_log;
 
 use hinoko_protocol::{
-    AgentError, AgentMessage, AgentReply, ContainerState, GATE_CALLBACK, GATE_COOKIE,
-    GATE_TOKEN_HEADER, GATE_USER_HEADER, PortHolder, ProxyConfig, ProxyError, ProxyRoute,
-    ProxyState, ProxyStatus, ProxyTunnel, ResponseHeader, RouteGate, TransportProtocol,
+    AgentError, AgentMessage, AgentReply, ContainerState, DomainRedirect, GATE_CALLBACK,
+    GATE_COOKIE, GATE_TOKEN_HEADER, GATE_USER_HEADER, PortHolder, ProxyConfig, ProxyError,
+    ProxyRoute, ProxyState, ProxyStatus, ProxyTunnel, ResponseHeader, RouteGate, TransportProtocol,
 };
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -859,12 +864,18 @@ pub fn caddy_config(
         if let Some(subnet) = from {
             matcher["remote_ip"] = json!({ "ranges": [subnet] });
         }
-        let mut app = json!({
-            "handler": "reverse_proxy",
-            "upstreams": [{ "dial": upstreams.dial(r) }],
-            "headers": to_app_headers(),
-        });
-        with_response_headers(&mut app, &r.headers);
+        let app = match &r.redirect {
+            Some(redirect) => redirect_answer(redirect),
+            None => {
+                let mut app = json!({
+                    "handler": "reverse_proxy",
+                    "upstreams": [{ "dial": upstreams.dial(r) }],
+                    "headers": to_app_headers(),
+                });
+                with_response_headers(&mut app, &r.headers);
+                app
+            }
+        };
         let mut handle = vec![json!({
             "handler": "headers",
             // Only the gate says who the user is.
@@ -1160,6 +1171,23 @@ fn with_response_headers(handler: &mut Value, headers: &[ResponseHeader]) {
         .map(|h| (h.name.clone(), json!([literal(&h.value)])))
         .collect();
     handler["headers"]["response"] = json!({ "set": set });
+}
+
+/// The answer of a route that redirects: `308` or `307`, to its destination
+/// taken literally, followed by the path and query asked for when it keeps
+/// them (`https://example.com/` and `/a?b=1` give `https://example.com/a?b=1`).
+fn redirect_answer(redirect: &DomainRedirect) -> Value {
+    let location = if redirect.keep_path {
+        let base = redirect.to.trim_end_matches('/');
+        format!("{}{{http.request.uri}}", literal(base))
+    } else {
+        literal(&redirect.to)
+    };
+    json!({
+        "handler": "static_response",
+        "status_code": if redirect.permanent { 308 } else { 307 },
+        "headers": { "Location": [location] },
+    })
 }
 
 /// `text` as Caddy takes it literally: its replacer reads `{...}` as a
@@ -1496,6 +1524,7 @@ mod tests {
             headers: Vec::new(),
             allowed: Vec::new(),
             max_request_mb: None,
+            redirect: None,
         }
     }
 
@@ -2635,5 +2664,134 @@ mod tests {
             assert_eq!(mode & 0o077, 0);
         }
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn redirecting(hostname: &str, to: &str, permanent: bool, keep_path: bool) -> ProxyRoute {
+        ProxyRoute {
+            redirect: Some(DomainRedirect {
+                to: to.into(),
+                permanent,
+                keep_path,
+            }),
+            ..route(hostname, 0)
+        }
+    }
+
+    /// The handler answering the first route of the HTTPS server.
+    fn first_answer(config: &Value) -> &Value {
+        &config["apps"]["http"]["servers"]["https"]["routes"][0]["handle"][1]
+    }
+
+    #[test]
+    fn answers_a_redirect_itself_and_gets_its_name_a_certificate() {
+        let config = caddy_config(
+            &[
+                redirecting("www.example.com", "https://example.com/", true, true),
+                redirecting(
+                    "old.example.org",
+                    "https://example.com/new?from=old",
+                    false,
+                    false,
+                ),
+                redirecting(
+                    "*.legacy.example.com",
+                    "https://example.com/legacy/",
+                    true,
+                    true,
+                ),
+            ],
+            None,
+            &PORTS,
+        );
+        let https = &config["apps"]["http"]["servers"]["https"]["routes"];
+        assert_eq!(
+            https[0]["handle"][1],
+            json!({
+                "handler": "static_response",
+                "status_code": 308,
+                "headers": { "Location": ["https://example.com{http.request.uri}"] },
+            })
+        );
+        assert_eq!(
+            https[1]["handle"][1],
+            json!({
+                "handler": "static_response",
+                "status_code": 307,
+                "headers": { "Location": ["https://example.com/new?from=old"] },
+            })
+        );
+        assert_eq!(
+            https[2]["handle"][1]["headers"]["Location"],
+            json!(["https://example.com/legacy{http.request.uri}"])
+        );
+        // The server is never asked: no upstream at all.
+        assert!(!config.to_string().contains("reverse_proxy"));
+        // Certificates as for any name, and `http://` to `https://` first.
+        assert_eq!(
+            config["apps"]["tls"]["certificates"]["automate"],
+            json!(["www.example.com", "old.example.org"])
+        );
+        assert_eq!(
+            config["apps"]["tls"]["automation"]["policies"][0]["subjects"],
+            json!(["*.legacy.example.com"])
+        );
+        let http = &config["apps"]["http"]["servers"]["http"]["routes"];
+        assert_eq!(
+            http[0]["match"][0]["host"],
+            json!(["www.example.com", "old.example.org", "*.legacy.example.com"])
+        );
+    }
+
+    #[test]
+    fn takes_a_redirects_destination_literally() {
+        let to = "https://example.com/?q={env.HOME}{file./etc/passwd}";
+        let config = caddy_config(
+            &[redirecting("www.example.com", to, true, false)],
+            None,
+            &PORTS,
+        );
+        let location = first_answer(&config)["headers"]["Location"][0]
+            .as_str()
+            .unwrap();
+        assert_eq!(unescape(location), to);
+        // Only the path asked for is a placeholder.
+        let config = caddy_config(
+            &[redirecting(
+                "www.example.com",
+                "https://example.com/{x}/",
+                true,
+                true,
+            )],
+            None,
+            &PORTS,
+        );
+        assert_eq!(
+            first_answer(&config)["headers"]["Location"],
+            json!([r"https://example.com/\{x\}{http.request.uri}"])
+        );
+    }
+
+    #[test]
+    fn redirects_behind_the_gate_and_the_limits_without_response_headers() {
+        let mut route = redirecting("www.example.com", "https://example.com/", true, true);
+        route.gate = Some(RouteGate {
+            open_paths: Vec::new(),
+            closed: false,
+            tunnel: false,
+        });
+        route.headers = headers(&[("X-Frame-Options", "DENY")]);
+        route.allowed = vec!["203.0.113.0/24".into()];
+        let config = caddy_config(&[route], None, &PORTS);
+        let https = &config["apps"]["http"]["servers"]["https"]["routes"];
+        // Anyone else gets no answer, not even the redirect.
+        assert_eq!(
+            https[0]["handle"],
+            json!([{ "handler": "static_response", "abort": true }])
+        );
+        let gate = &https[1]["handle"][1];
+        assert_eq!(gate["handler"], "subroute");
+        let after_sign_in = gate["routes"].as_array().unwrap().last().unwrap();
+        assert_eq!(after_sign_in["handle"][2]["status_code"], 308);
+        assert!(!config.to_string().contains("X-Frame-Options"));
     }
 }
