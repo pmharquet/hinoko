@@ -6,6 +6,7 @@ import { useSetMemberAccess } from '../api/settings'
 import type { AccountRole, Member, MemberAccess } from '../api/types'
 import { Dialog } from '../components/Dialog'
 import { Outcome } from '../components/FormParts'
+import { useFormat } from '../lib/format'
 import { CONFIRM, SECONDARY } from '../lib/styles'
 import { useErrorText } from '../lib/useErrorText'
 
@@ -22,11 +23,13 @@ export function RoleChip({ member }: { member: Member }) {
 /** Under a member's name: the projects it signs in to. */
 export function MemberProjects({ member }: { member: Member }) {
   const { t } = useTranslation()
+  const format = useFormat()
   const { data: projects } = useProjects()
   if (member.role !== 'member') return null
   if (member.projects.length === 0) return <p className="mt-[2px] text-[11px] text-attention">{t('settings.members.noProjects')}</p>
-  const names = member.projects.map((id) => projects?.find((p) => p.id === id)?.name).filter(Boolean)
-  return <p className="mt-[2px] text-[11px] text-muted">{t('settings.members.projects', { projects: names.join(', ') })}</p>
+  if (!projects) return null
+  const names = member.projects.flatMap((id) => projects.find((p) => p.id === id)?.name ?? [])
+  return <p className="mt-[2px] text-[11px] text-muted">{t('settings.members.projects', { projects: format.list(names) })}</p>
 }
 
 /**
