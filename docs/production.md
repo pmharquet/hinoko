@@ -474,11 +474,11 @@ The same server also shows whether every account signs in with a second factor: 
 What is counted:
 
 - **SSH**: a wrong password, an unknown user, and a connection closed before any password was tried. The agent reads the systemd journal with `journalctl`, else `/var/log/auth.log` (Debian, Ubuntu) or `/var/log/secure`. It needs `-v /:/host`. **Sources** at the bottom of the page shows which log each server uses, or that none can be read.
-- **Web**: requests for paths that scanners probe, such as `/.env`, `/.git/config` or `/wp-login.php`, whatever the answer. Also bursts of 30 client errors (`4xx`) or more from one address within a minute. Both come from the [access log](#access-log) of the reverse proxy. While it is off they are not counted, and **Sources** says so.
+- **Web**: requests for paths only scanners ask for, whatever the answer. That is secrets left on a web root such as `/.env` or `/.git/config`, known exploits, and paths climbing out of the web root (`../`). Requests for the pages of apps a server may run, such as `/wp-login.php`, `/phpmyadmin` or `/actuator/`, count only when they get a client error (`4xx`). The visitors of a WordPress site are then not counted. Bursts of 30 client errors or more from one address within a minute count too. All of them come from the [access log](#access-log) of the reverse proxy. While it is off they are not counted, and **Sources** says so.
 - **Sign-in protection**: the requests a [protected domain](#protected-domains) turns away. That is a wrong access token, a wrong sign-in code, or a call without a session. A page sent to the sign-in is not counted.
 - **The hub**: wrong usernames or passwords at its sign-in, and in VPN-only mode the connections from outside the tunnel it closes. Attempts the sign-in limit refuses before checking the password are not counted.
 
-The agent reads only what is new in the logs, every 15 seconds: from the journal's cursor, or from where it stopped in the file, following its rotation. After an agent restart it starts at the end of the logs. Lines written while it was stopped are not counted.
+The agent reads only what is new in the logs, every 15 seconds: from the journal's cursor, from where it stopped in the file, following its rotation, or from the time of the last access log line it read. After a flood or a hub outage, it reads the access log lines written meanwhile in order, 50,000 at a time. After an agent restart it starts at the end of the logs. Lines written while it was stopped are not counted.
 
 Each attempt is kept 3 days as it came, for the **Attack spike** [alert](#alerts). The counts per hour are kept as long as the metrics.
 
