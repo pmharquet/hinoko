@@ -116,7 +116,14 @@ function SecuritySummary({ serverId }: { serverId: string }) {
         ? ['ok', t('serverSecurity.summary.nothing')]
         : ['veille', t('serverSecurity.status.not_checked')]
   return (
-    <Link to="/serveurs/$serverId" params={{ serverId }} hash={SECURITY_ANCHOR} className="hover:underline">
+    <Link
+      to="/serveurs/$serverId"
+      params={{ serverId }}
+      hash={SECURITY_ANCHOR}
+      // Already on the server's page: the checklist is below.
+      onClick={() => document.getElementById(SECURITY_ANCHOR)?.scrollIntoView({ block: 'start' })}
+      className="hover:underline"
+    >
       <StatusPill tone={tone} flame bare>
         {label}
       </StatusPill>

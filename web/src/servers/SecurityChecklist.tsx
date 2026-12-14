@@ -1,4 +1,6 @@
+import { useLocation } from '@tanstack/react-router'
 import { RotateCw } from 'lucide-react'
+import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SECURITY_ANCHOR, useCheckSecurity, useServerSecurity } from '../api/serverSecurity'
 import type { ExposedPort, SecurityCheck, SecurityCheckId, SecurityStatus, ServerSummary } from '../api/types'
@@ -41,9 +43,16 @@ export function SecurityChecklist({ server }: { server: ServerSummary }) {
   const { data: security, error } = useServerSecurity(server.id)
   const check = useCheckSecurity(server.id)
   const canCheck = server.online && !!security?.can_check
+  // Reached from a server's card: the router does not scroll to the anchor of a page it loads. The margin clears the
+  // sticky top bar.
+  const hash = useLocation({ select: (l) => l.hash })
+  const section = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (hash === SECURITY_ANCHOR) section.current?.scrollIntoView({ block: 'start' })
+  }, [hash])
 
   return (
-    <section id={SECURITY_ANCHOR} className="flex scroll-mt-6 flex-col gap-4">
+    <section ref={section} id={SECURITY_ANCHOR} className="flex scroll-mt-20 flex-col gap-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h2 className="text-[14px] font-medium">{t('serverSecurity.title')}</h2>
         {security?.checked_at && <span className="text-[11px] text-muted">{t('serverSecurity.checkedAgo', { ago: format.ago(security.checked_at, now) })}</span>}
