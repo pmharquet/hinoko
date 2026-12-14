@@ -266,7 +266,8 @@
       "security_check_failed": "安全检查未通过",
       "disk_filling": "磁盘正在填满",
       "oom_kill": "因内存不足被终止",
-      "cpu_steal": "CPU 时间被宿主机占用"
+      "cpu_steal": "CPU 时间被宿主机占用",
+      "attack_spike": "攻击激增"
     },
     "severity": {
       "critical": "严重",
@@ -282,7 +283,8 @@
       "fullIn_other": "约 {{count}} 天后写满",
       "processIn": "{{container}} 中的 {{process}}",
       "kills_other": "过去 1 小时内 {{count}} 次",
-      "stolen": "占 CPU 时间的 {{percent}}"
+      "stolen": "占 CPU 时间的 {{percent}}",
+      "attempts_other": "过去 1 小时内 {{count}} 次尝试"
     }
   },
   "projects": {

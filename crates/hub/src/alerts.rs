@@ -388,6 +388,13 @@ async fn evaluate(state: &AppState, inputs: &Inputs) -> Vec<(AlertKind, Option<V
                 "the CPU steal",
             ),
         ),
+        (
+            AlertKind::AttackSpike,
+            logged(
+                crate::attacks::spikes(&state.db, inputs.now).await,
+                "the attacks",
+            ),
+        ),
     ]
 }
 

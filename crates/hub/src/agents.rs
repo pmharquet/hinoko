@@ -26,7 +26,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::{
-    activity, backups, containers, db, deployments, gate, projects, proxy, resources,
+    activity, attacks, backups, containers, db, deployments, gate, projects, proxy, resources,
     security_checks,
     state::{AgentLink, AppState},
     terminal::FromAgent,
@@ -160,6 +160,16 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant, idle_limit
                 if let Err(err) = resources::disk_reported(&state.db, server_id, &report).await {
                     tracing::warn!(%err, "cannot store the disk report");
                 }
+            }
+            Ok(AgentMessage::Attacks { events }) => {
+                tracing::debug!(%server_id, count = events.len(), "attacks");
+                let now = chrono::Utc::now();
+                if let Err(err) = attacks::store(&state.db, Some(server_id), &events, now).await {
+                    tracing::warn!(%err, "cannot store the attacks");
+                }
+            }
+            Ok(AgentMessage::AttackSources { ssh }) => {
+                state.attacks.set_ssh(server_id, ssh);
             }
             Ok(AgentMessage::OomKills { kills }) => {
                 tracing::info!(%server_id, count = kills.len(), "out-of-memory kills");

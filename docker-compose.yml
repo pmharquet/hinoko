@@ -40,6 +40,9 @@ services:
       # restore a dump on another machine (docs/production.md).
       HINOKO_SECRET_KEY_FILE: /var/lib/hinoko/secret.key
       HINOKO_SECRET_KEY: ${HINOKO_SECRET_KEY:-}
+      # The attacks page places addresses with the DB-IP Lite databases, which
+      # the hub downloads once a month into its volume. false: no download.
+      HINOKO_GEOIP: ${HINOKO_GEOIP:-true}
       RUST_LOG: ${RUST_LOG:-info}
     volumes:
       - local:/run/hinoko-local:ro

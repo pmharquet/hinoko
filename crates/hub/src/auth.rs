@@ -31,8 +31,8 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use hinoko_protocol::{
-    AccountRole, ActivityKind, AuthStatus, Credentials, DateFormat, Preferences, SetupInput,
-    ThrottledClient, TimeFormat, UserInfo,
+    AccountRole, ActivityKind, AttackKind, AuthStatus, Credentials, DateFormat, Preferences,
+    SetupInput, ThrottledClient, TimeFormat, UserInfo,
 };
 use rand::RngCore;
 use sha2::{Digest, Sha256};
@@ -1206,6 +1206,9 @@ async fn login(
         _ => {
             let refused = attempt.failed(username);
             tracing::info!(%client, "failed sign-in");
+            state
+                .attacks
+                .record(AttackKind::HubSignIn, client, Some(username));
             if refused {
                 // Once per throttling, not per attempt.
                 activity::record(
@@ -1781,7 +1784,7 @@ mod tests {
         let state = AppState::new(pool.clone(), false);
         let hub: Router = Router::new()
             .nest("/api", crate::api::router(state.clone()))
-            .with_state(state);
+            .with_state(state.clone());
         let (attacker, user) = ("203.0.113.7", "198.51.100.2");
         sqlx::query("INSERT INTO users (id, username, password_hash, role) VALUES ($1, 'alice', $2, 'admin')")
             .bind(Uuid::new_v4())
@@ -1817,6 +1820,25 @@ mod tests {
         assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
         let status = login_from(&hub, user, "alice", "correct horse").await;
         assert_eq!(status, StatusCode::OK);
+
+        // Each failure is an attack on the hub; the attempts refused unchecked are not.
+        let attacks = state.attacks.take();
+        let from = |address: &str| -> u32 {
+            attacks
+                .iter()
+                .filter(|e| {
+                    e.address == address && e.kind == hinoko_protocol::AttackKind::HubSignIn
+                })
+                .map(|e| e.count)
+                .sum()
+        };
+        assert_eq!(from(attacker), MAX_SIGN_IN_FAILURES);
+        assert_eq!(from(user), 2 * (MAX_SIGN_IN_FAILURES - 1));
+        assert!(
+            attacks
+                .iter()
+                .any(|e| e.username.as_deref() == Some("nobody"))
+        );
     }
 
     /// A hub whose Argon2 computations are capped at `slots`, with `alice`.

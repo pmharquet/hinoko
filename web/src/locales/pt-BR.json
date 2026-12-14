@@ -274,7 +274,8 @@
       "security_check_failed": "Verificação de segurança falhou",
       "disk_filling": "Disco enchendo",
       "oom_kill": "Processo encerrado por falta de memória",
-      "cpu_steal": "CPU tomada pelo host"
+      "cpu_steal": "CPU tomada pelo host",
+      "attack_spike": "Pico de ataques"
     },
     "severity": {
       "critical": "Crítico",
@@ -292,7 +293,9 @@
       "processIn": "{{process}} em {{container}}",
       "kills_one": "{{count}} processo encerrado na última hora",
       "kills_other": "{{count}} processos encerrados na última hora",
-      "stolen": "{{percent}} do tempo de CPU"
+      "stolen": "{{percent}} do tempo de CPU",
+      "attempts_one": "{{count}} tentativa na última hora",
+      "attempts_other": "{{count}} tentativas na última hora"
     }
   },
   "projects": {

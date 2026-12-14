@@ -274,7 +274,8 @@
       "security_check_failed": "Contrôle de sécurité échoué",
       "disk_filling": "Disque qui se remplit",
       "oom_kill": "Processus tué faute de mémoire",
-      "cpu_steal": "CPU pris par l’hôte"
+      "cpu_steal": "CPU pris par l’hôte",
+      "attack_spike": "Pic d’attaques"
     },
     "severity": {
       "critical": "Critique",
@@ -292,7 +293,9 @@
       "processIn": "{{process}} dans {{container}}",
       "kills_one": "{{count}} processus tué dans la dernière heure",
       "kills_other": "{{count}} processus tués dans la dernière heure",
-      "stolen": "{{percent}} du temps CPU"
+      "stolen": "{{percent}} du temps CPU",
+      "attempts_one": "{{count}} tentative dans la dernière heure",
+      "attempts_other": "{{count}} tentatives dans la dernière heure"
     }
   },
   "projects": {

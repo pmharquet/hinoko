@@ -274,7 +274,8 @@
       "security_check_failed": "Sicherheitsprüfung fehlgeschlagen",
       "disk_filling": "Festplatte läuft voll",
       "oom_kill": "Prozess wegen Speichermangel beendet",
-      "cpu_steal": "CPU-Zeit vom Host belegt"
+      "cpu_steal": "CPU-Zeit vom Host belegt",
+      "attack_spike": "Angriffsspitze"
     },
     "severity": {
       "critical": "Kritisch",
@@ -292,7 +293,9 @@
       "processIn": "{{process}} in {{container}}",
       "kills_one": "{{count}} beendeter Prozess in der letzten Stunde",
       "kills_other": "{{count}} beendete Prozesse in der letzten Stunde",
-      "stolen": "{{percent}} der CPU-Zeit"
+      "stolen": "{{percent}} der CPU-Zeit",
+      "attempts_one": "{{count}} Versuch in der letzten Stunde",
+      "attempts_other": "{{count}} Versuche in der letzten Stunde"
     }
   },
   "projects": {

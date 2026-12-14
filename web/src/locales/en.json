@@ -274,7 +274,8 @@
       "security_check_failed": "Security check failed",
       "disk_filling": "Disk filling up",
       "oom_kill": "Out-of-memory kill",
-      "cpu_steal": "CPU taken by the host"
+      "cpu_steal": "CPU taken by the host",
+      "attack_spike": "Attack spike"
     },
     "severity": {
       "critical": "Critical",
@@ -292,7 +293,9 @@
       "processIn": "{{process}} in {{container}}",
       "kills_one": "{{count}} kill in the last hour",
       "kills_other": "{{count}} kills in the last hour",
-      "stolen": "{{percent}} of CPU time"
+      "stolen": "{{percent}} of CPU time",
+      "attempts_one": "{{count}} attempt in the last hour",
+      "attempts_other": "{{count}} attempts in the last hour"
     }
   },
   "projects": {

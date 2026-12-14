@@ -484,6 +484,10 @@ pub fn summary(alert: &Alert) -> String {
             Some(percent) => format!("The host takes {percent}% of the CPU time of {server}"),
             None => format!("The host takes CPU time from {server}"),
         },
+        AlertKind::AttackSpike => match alert.details.get("count") {
+            Some(count) => format!("{count} attempts to get into {server} in the last hour"),
+            None => format!("Far more attempts than usual to get into {server}"),
+        },
     }
 }
 

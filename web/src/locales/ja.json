@@ -266,7 +266,8 @@
       "security_check_failed": "セキュリティチェック不合格",
       "disk_filling": "ディスク使用量の増加",
       "oom_kill": "メモリ不足による強制終了",
-      "cpu_steal": "ホストによる CPU 時間の占有"
+      "cpu_steal": "ホストによる CPU 時間の占有",
+      "attack_spike": "攻撃の急増"
     },
     "severity": {
       "critical": "重大",
@@ -282,7 +283,8 @@
       "fullIn_other": "約 {{count}} 日で満杯",
       "processIn": "{{container}} の {{process}}",
       "kills_other": "直近 1 時間で {{count}} 件",
-      "stolen": "CPU 時間の {{percent}}"
+      "stolen": "CPU 時間の {{percent}}",
+      "attempts_other": "直近 1 時間で {{count}} 回の試行"
     }
   },
   "projects": {
