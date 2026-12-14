@@ -262,7 +262,7 @@
     }
   },
   "attacks": {
-    "hint": "Tentativas de invadir os servidores e o hub, lidas dos logs deles.",
+    "hint": "Tentativas de invadir os servidores e o hub.",
     "server": "Servidor",
     "allServers": "Todos os servidores",
     "ranges": {
@@ -318,7 +318,7 @@
       "outdated": "Requer um agente mais recente",
       "accessLogOn": "Log de acesso ativado",
       "accessLogOff": "Log de acesso desativado",
-      "accessLogHint": "As requisições de scanners são coletadas quando o log de acesso do proxy reverso está ativado.",
+      "accessLogHint": "Ative o log de acesso do proxy reverso para coletar as requisições de scanners.",
       "none": "Nenhum servidor ainda. Adicione um para coletar as tentativas dele."
     },
     "geoip": {

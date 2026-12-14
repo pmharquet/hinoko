@@ -262,7 +262,7 @@
     }
   },
   "attacks": {
-    "hint": "Versuche, in die Server und den Hub einzudringen, aus ihren Logs gelesen.",
+    "hint": "Versuche, in die Server und den Hub einzudringen.",
     "server": "Server",
     "allServers": "Alle Server",
     "ranges": {
@@ -318,7 +318,7 @@
       "outdated": "Erfordert einen neueren Agent",
       "accessLogOn": "Zugriffslog an",
       "accessLogOff": "Zugriffslog aus",
-      "accessLogHint": "Scanner-Anfragen werden erfasst, sobald das Zugriffslog des Reverse-Proxys an ist.",
+      "accessLogHint": "Schalte das Zugriffslog des Reverse-Proxys ein, um Scanner-Anfragen zu erfassen.",
       "none": "Noch kein Server. Füge einen hinzu, um seine Versuche zu erfassen."
     },
     "geoip": {

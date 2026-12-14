@@ -255,7 +255,7 @@
     }
   },
   "attacks": {
-    "hint": "针对服务器和 Hub 的入侵尝试，读取自它们的日志。",
+    "hint": "针对服务器和 Hub 的入侵尝试。",
     "server": "服务器",
     "allServers": "全部服务器",
     "ranges": {
@@ -309,7 +309,7 @@
       "outdated": "需要更新版本的 Agent",
       "accessLogOn": "访问日志已开启",
       "accessLogOff": "访问日志已关闭",
-      "accessLogHint": "开启反向代理的访问日志后，才会收集扫描器请求。",
+      "accessLogHint": "开启反向代理的访问日志即可收集扫描器请求。",
       "none": "还没有服务器。添加一台以收集它的尝试。"
     },
     "geoip": {
