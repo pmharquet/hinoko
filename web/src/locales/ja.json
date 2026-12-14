@@ -928,7 +928,7 @@
     "too_many_bans": "ブロック中のアドレスが多すぎます。先にいくつか解除してください。",
     "ban_allowlist_too_long": "ブロックしないアドレスは最大 100 件です。",
     "invalid_request_size": "リクエストの最大サイズは 1〜10240 MB の整数で指定してください。",
-    "no_docker": "このサーバーでは Docker を利用できません。",
+    "no_docker": "$t(containers.noDockerHint)",
     "docker_failed": "Docker に拒否されました。サーバーの Docker を確認してから、もう一度お試しください。",
     "container_not_found": "このコンテナはもう存在しません。",
     "container_running": "このコンテナは実行中です。停止してから削除してください。",

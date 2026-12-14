@@ -952,7 +952,7 @@
     "too_many_bans": "Too many banned addresses. Lift some first.",
     "ban_allowlist_too_long": "The never-banned list holds up to 100 entries.",
     "invalid_request_size": "The maximum request size must be a whole number from 1 to 10240 MB.",
-    "no_docker": "Docker isn’t available on this server.",
+    "no_docker": "$t(containers.noDockerHint)",
     "docker_failed": "Docker refused the action. Check Docker on the server, then try again.",
     "container_not_found": "This container no longer exists.",
     "container_running": "This container is running. Stop it, then delete it.",

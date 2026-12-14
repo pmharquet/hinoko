@@ -952,7 +952,7 @@
     "too_many_bans": "Endereços banidos demais. Remova alguns banimentos primeiro.",
     "ban_allowlist_too_long": "A lista de endereços nunca banidos aceita até 100 entradas.",
     "invalid_request_size": "O tamanho máximo da requisição deve ser um número inteiro de 1 a 10240 MB.",
-    "no_docker": "O Docker não está disponível neste servidor.",
+    "no_docker": "$t(containers.noDockerHint)",
     "docker_failed": "O Docker recusou a ação. Verifique o Docker no servidor e tente novamente.",
     "container_not_found": "Este contêiner não existe mais.",
     "container_running": "Este contêiner está em execução. Pare-o e depois exclua-o.",

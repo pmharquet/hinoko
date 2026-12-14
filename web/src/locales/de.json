@@ -952,7 +952,7 @@
     "too_many_bans": "Zu viele gesperrte Adressen. Hebe zuerst einige Sperren auf.",
     "ban_allowlist_too_long": "Die Liste der nie gesperrten Adressen fasst höchstens 100 Einträge.",
     "invalid_request_size": "Die maximale Anfragegröße muss eine ganze Zahl von 1 bis 10240 MB sein.",
-    "no_docker": "Docker ist auf diesem Server nicht verfügbar.",
+    "no_docker": "$t(containers.noDockerHint)",
     "docker_failed": "Docker hat die Aktion abgelehnt. Prüfe Docker auf dem Server und versuche es dann erneut.",
     "container_not_found": "Diesen Container gibt es nicht mehr.",
     "container_running": "Dieser Container läuft. Stoppe ihn und lösche ihn dann.",

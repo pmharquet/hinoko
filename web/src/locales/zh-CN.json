@@ -928,7 +928,7 @@
     "too_many_bans": "已封禁的地址过多。请先解除一些。",
     "ban_allowlist_too_long": "永不封禁列表最多 100 项。",
     "invalid_request_size": "最大请求大小必须是 1 到 10240 MB 之间的整数。",
-    "no_docker": "此服务器上的 Docker 不可用。",
+    "no_docker": "$t(containers.noDockerHint)",
     "docker_failed": "Docker 拒绝了该操作。请检查服务器上的 Docker，然后重试。",
     "container_not_found": "此容器已不存在。",
     "container_running": "此容器正在运行。请先停止它，然后再删除。",

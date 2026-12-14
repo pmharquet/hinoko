@@ -952,7 +952,7 @@
     "too_many_bans": "Demasiadas direcciones bloqueadas. Levanta algunos bloqueos primero.",
     "ban_allowlist_too_long": "La lista de direcciones nunca bloqueadas admite hasta 100 entradas.",
     "invalid_request_size": "El tamaño máximo de una petición debe ser un número entero de 1 a 10240 MB.",
-    "no_docker": "Docker no está disponible en este servidor.",
+    "no_docker": "$t(containers.noDockerHint)",
     "docker_failed": "Docker rechazó la acción. Revisa Docker en el servidor y vuelve a intentarlo.",
     "container_not_found": "Este contenedor ya no existe.",
     "container_running": "Este contenedor está en ejecución. Detenlo y luego elimínalo.",
