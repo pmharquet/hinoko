@@ -74,7 +74,8 @@ gate_tokens: boolean,
 /**
  * The agent applies a route's allowed addresses and request size limit
  * (`ProxyRoute::allowed`, `ProxyRoute::max_request_mb`): an older one
- * would serve the route to anyone, so it gets no such route.
+ * would serve the route to anyone, so it gets the name closed instead
+ * (`ProxyPublication::LimitsUnsupported`).
  */
 limits: boolean, 
 /**
