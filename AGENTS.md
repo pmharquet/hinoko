@@ -50,6 +50,7 @@ The agent maintains this list itself; it does not wait to be asked.
 - In a folder another user controls, read an owner without following links (`symlink_metadata`, `stat` without `-L`), and let `find`, which never follows a link, pick what a root command changes there (code or documented commands): run the command with `-execdir`, or stop the owner's processes first when it gets `find`'s paths. Why: a `.git` linked to `/tmp` made git run as root, and `chown -h` on a listed path followed a tracked folder swapped for a link to a root file outside the repository. (#190)
 - Make a check of what the network reaches (firewall, open ports) pass only when it covers IPv4 and IPv6 alike, unless the server has IPv6 turned off. Why: the security checklist's firewall check passed with only IPv4 filtered, while sshd and every `::` listener stayed reachable over IPv6. (#207)
 - On every use of a session or code issued for what a name led to (a gate session, a gate code), check that the name still leads there (`gate::protected_project`), not only that the account may enter. Why: a domain moved to another project let a member in through a gate session of their own project. (#215)
+- Reserve the attempt in a throttle before the check it limits (`SignInThrottle::begin`, `PasswordThrottle::begin`: counted until its outcome is known, released when dropped), never check the limit and count the failure only after an `await`. Why: password confirmations sent at once all passed the per-user check before Argon2 counted any failure. (#191)
 
 ### Development environment
 

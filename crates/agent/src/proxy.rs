@@ -79,7 +79,8 @@ pub const NAME: &str = "hinoko-proxy";
 const ROLE_LABEL: &str = "hinoko.role";
 const ROLE: &str = "proxy";
 /// The image run unless `HINOKO_PROXY_IMAGE` says otherwise.
-pub const DEFAULT_IMAGE: &str = "caddy:2.11.9";
+pub const DEFAULT_IMAGE: &str =
+    "caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7";
 /// Set to `true`, Caddy's own certificate authority issues the certificates.
 const LOCAL_CA_VAR: &str = "HINOKO_PROXY_LOCAL_CA";
 /// The proxy's folder, relative to the server's root.
@@ -2608,6 +2609,28 @@ mod tests {
         // The daemon or the user bounded it another way: left alone.
         assert!(can_keep(&container(log("local", None)), "caddy:2.11.9"));
         assert!(!can_keep(&container(log("local", None)), "caddy:2.11.10"));
+    }
+
+    #[test]
+    fn default_image_is_pinned_by_digest() {
+        let (reference, digest) = DEFAULT_IMAGE.split_once('@').unwrap();
+        assert!(reference.starts_with("caddy:2."));
+        let hex = digest.strip_prefix("sha256:").unwrap();
+        assert_eq!(hex.len(), 64);
+        assert!(hex.bytes().all(|b| b.is_ascii_hexdigit()));
+        // A container started from the bare tag is replaced once.
+        let old = Details {
+            id: "abc".into(),
+            state: ContainerState::Running,
+            image: reference.into(),
+            labels: Default::default(),
+            mounts: Vec::new(),
+            log: crate::docker::LogConfig {
+                driver: "json-file".into(),
+                config: Some([("max-size".to_owned(), "20m".to_owned())].into()),
+            },
+        };
+        assert!(!can_keep(&old, DEFAULT_IMAGE));
     }
 
     #[test]

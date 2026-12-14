@@ -15,7 +15,8 @@
 //! - `HINOKO_DOCKER_SOCKET`: the server's Docker socket, as seen by the agent;
 //!   `<HINOKO_HOST_ROOT>/var/run/docker.sock` by default
 //! - `HINOKO_PROXY_IMAGE`: the Caddy image of the reverse proxy hinoko runs on
-//!   the server when enabled, `caddy:2.11.9` by default (see `proxy`)
+//!   the server when enabled, `caddy:2.11.9` pinned by digest by default (see
+//!   `proxy`); a plain `name:tag` works too
 //! - `HINOKO_PROXY_LOCAL_CA`: `true` to get that proxy's certificates from its
 //!   own certificate authority instead of Let's Encrypt, for test stacks
 
