@@ -402,6 +402,7 @@ This section is about hinoko's own data; projects have their [backups](#backups)
 
 ```sh
 # the hub's secret key, once: it does not change
+# with HINOKO_SECRET_KEY set in .env, keep that value instead
 docker compose cp hub:/var/lib/hinoko/secret.key hinoko-secret.key
 
 # back up (from the hinoko directory; add it to cron for a daily copy)
@@ -413,7 +414,7 @@ docker compose exec -T db pg_restore -U hinoko -d hinoko --clean --if-exists < h
 docker compose start hub agent
 ```
 
-The hub encrypts its secrets in the database with its **secret key**. They are the two-factor secrets, the signing keys, the WireGuard key and the certificate authority's keys. The key is the file `/var/lib/hinoko/secret.key` in the `hub` volume, made on first start, or `HINOKO_SECRET_KEY` when set. A dump cannot be restored without it. With it, a dump gives every secret away. Keep the key apart from the dumps, in a password manager or on another machine. Keep the dumps safe too. They hold the accounts and the hashes of their passwords and tokens.
+The hub encrypts its secrets in the database with its **secret key**. They are the two-factor secrets, the signing keys, the WireGuard key and the certificate authority's keys. The key is the file `/var/lib/hinoko/secret.key` in the `hub` volume, made on first start. When `HINOKO_SECRET_KEY` is set, its value is the key instead, and the one to keep. A key file left in the volume then decrypts nothing. The hub logs a warning when the two differ. A dump cannot be restored without it. With it, a dump gives every secret away. Keep the key apart from the dumps, in a password manager or on another machine. Keep the dumps safe too. They hold the accounts and the hashes of their passwords and tokens.
 
 Restoring into the same install keeps the key in its volume. To move to a new machine, install as above with the same `POSTGRES_PASSWORD`. Set `HINOKO_SECRET_KEY` in `.env` to the content of the saved key file. Start only `db`, restore the dump, then start everything. Keep the same `HINOKO_VPN_ENDPOINT` (or update it, then rotate the configs) so the VPN peers keep working, and the same `HINOKO_PUBLIC_URL`, the issuer the apps that sign in with hinoko are configured with.
 
