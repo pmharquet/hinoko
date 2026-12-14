@@ -299,10 +299,16 @@ impl GeoIp {
         month: DateTime<Utc>,
     ) -> anyhow::Result<bool> {
         let url = Url::parse(&format!("{base}/{}", database.release(month)))?;
-        std::fs::create_dir_all(dir)?;
-        readable_dir(dir);
+        if !dir.exists() {
+            std::fs::create_dir_all(dir)?;
+            shared_dir(dir);
+        }
         let compressed = dir.join(format!("{}.gz.part", database.file()));
         let unpacked = dir.join(format!("{}.part", database.file()));
+        // Parts the other hub image left: its files, which this one can't
+        // write to, only remove.
+        let _ = std::fs::remove_file(&compressed);
+        let _ = std::fs::remove_file(&unpacked);
         let downloaded = tokio::time::timeout(
             DOWNLOAD_TIMEOUT,
             outbound::download(&url, &compressed, MOST_COMPRESSED),
@@ -371,17 +377,20 @@ fn readable(path: &Path) {
     let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644));
 }
 
+/// Lets both hub images put releases in the folder the hub made, whichever
+/// made it: the other one can't change its owner or mode. Only the hub's
+/// container mounts its volume.
 #[cfg(unix)]
-fn readable_dir(path: &Path) {
+fn shared_dir(path: &Path) {
     use std::os::unix::fs::PermissionsExt;
-    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755));
+    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o777));
 }
 
 #[cfg(not(unix))]
 fn readable(_path: &Path) {}
 
 #[cfg(not(unix))]
-fn readable_dir(_path: &Path) {}
+fn shared_dir(_path: &Path) {}
 
 /// Looks for new releases every `CHECK_EVERY`, when the hub downloads them.
 pub async fn maintain(geoip: Arc<GeoIp>) {
@@ -787,6 +796,12 @@ mod tests {
             .map(|e| e.unwrap().file_name().into_string().unwrap())
             .collect();
         assert_eq!(left.len(), 2, "no part left: {left:?}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o777, "both hub images write there");
+        }
 
         // Up to date: December's cities are not asked again, the networks are.
         asked.lock().unwrap().clear();
