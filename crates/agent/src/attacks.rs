@@ -198,24 +198,28 @@ pub async fn watch(
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tick.tick().await;
-        let log = {
+        {
             let mut readers = attacks.readers.lock().await;
             let now = Utc::now();
-            let ssh = readers.ssh.read(&root, now).await;
-            let http = readers.http.read(&docker, now).await;
-            for read in ssh.into_iter().chain(http) {
+            // Kept, and their source told, before the access log is read:
+            // that read can take a while, and the hub's connection may end
+            // meanwhile, which cuts it.
+            for read in readers.ssh.read(&root, now).await {
                 read.keep(&attacks);
             }
-            readers.ssh.log()
-        };
-        if told.as_ref() != Some(&log) {
-            if out
-                .send(AgentMessage::AttackSources { ssh: log.clone() })
-                .is_err()
-            {
-                return;
+            let log = readers.ssh.log();
+            if told.as_ref() != Some(&log) {
+                if out
+                    .send(AgentMessage::AttackSources { ssh: log.clone() })
+                    .is_err()
+                {
+                    return;
+                }
+                told = Some(log);
             }
-            told = Some(log);
+            for read in readers.http.read(&docker, now).await {
+                read.keep(&attacks);
+            }
         }
         let events = attacks.take();
         let mut chunks = events.chunks(MAX_ATTACK_EVENTS);
