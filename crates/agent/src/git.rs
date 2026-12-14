@@ -2420,5 +2420,9 @@ mod tests {
         assert_eq!(commit.summary, "feat: x");
         assert_eq!(commit.at.to_string(), "2026-12-01T09:00:00Z");
         assert!(parse_commit("garbage").is_none());
+        // A commit date past year 9999 in UTC, as `git log` writes it in the
+        // commit's own offset: the line is skipped, the scan goes on.
+        let line = format!("abc{SEP}feat: x{SEP}Ada{SEP}9999-12-31T23:10:00-01:00");
+        assert!(parse_commit(&line).is_none());
     }
 }

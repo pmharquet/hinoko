@@ -1,6 +1,7 @@
 //! Instants and calendar days as hinoko sends and stores them: always in UTC.
 
 use std::{
+    error::Error,
     fmt,
     ops::{Add, AddAssign, Sub, SubAssign},
     str::FromStr,
@@ -52,6 +53,12 @@ impl Timestamp {
         self.0.nanosecond()
     }
 
+    /// The instant `duration` later (earlier if negative), if within years
+    /// ±9999.
+    pub fn checked_add(self, duration: Duration) -> Option<Self> {
+        self.0.checked_add(duration).map(Self)
+    }
+
     /// The calendar day, in UTC.
     pub const fn date(self) -> time::Date {
         self.0.date()
@@ -98,9 +105,12 @@ impl From<Timestamp> for UtcDateTime {
     }
 }
 
-impl From<OffsetDateTime> for Timestamp {
-    fn from(at: OffsetDateTime) -> Self {
-        Self(at.to_utc())
+impl TryFrom<OffsetDateTime> for Timestamp {
+    type Error = TimestampOutOfRange;
+
+    /// The same instant in UTC, if it stays within years ±9999 there.
+    fn try_from(at: OffsetDateTime) -> Result<Self, TimestampOutOfRange> {
+        at.checked_to_utc().map(Self).ok_or(TimestampOutOfRange)
     }
 }
 
@@ -185,12 +195,55 @@ impl fmt::Debug for Timestamp {
     }
 }
 
+/// An instant that falls outside years ±9999 once moved to UTC, such as
+/// `9999-12-31T23:30:00-01:00`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TimestampOutOfRange;
+
+impl fmt::Display for TimestampOutOfRange {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the instant is out of range in UTC")
+    }
+}
+
+impl Error for TimestampOutOfRange {}
+
+/// Why text is not a [`Timestamp`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ParseTimestampError {
+    /// The text is not an RFC 3339 date and time.
+    Format(time::error::Parse),
+    /// It is, but out of range once moved to UTC.
+    OutOfRange(TimestampOutOfRange),
+}
+
+impl fmt::Display for ParseTimestampError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Format(err) => fmt::Display::fmt(err, f),
+            Self::OutOfRange(err) => fmt::Display::fmt(err, f),
+        }
+    }
+}
+
+impl Error for ParseTimestampError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Format(err) => Some(err),
+            Self::OutOfRange(err) => Some(err),
+        }
+    }
+}
+
 impl FromStr for Timestamp {
-    type Err = time::error::Parse;
+    type Err = ParseTimestampError;
 
     /// RFC 3339 text in any offset, moved to UTC.
     fn from_str(text: &str) -> Result<Self, Self::Err> {
-        UtcDateTime::parse(text, &Rfc3339).map(Self)
+        // Not `UtcDateTime::parse`: it panics when the text's own year is in
+        // range but the instant in UTC is not.
+        let at = OffsetDateTime::parse(text, &Rfc3339).map_err(ParseTimestampError::Format)?;
+        Self::try_from(at).map_err(ParseTimestampError::OutOfRange)
     }
 }
 
@@ -269,7 +322,9 @@ mod postgres {
 
     impl<'r> Decode<'r, Postgres> for Timestamp {
         fn decode(value: PgValueRef<'r>) -> Result<Self, BoxDynError> {
-            <OffsetDateTime as Decode<Postgres>>::decode(value).map(Self::from)
+            Ok(Self::try_from(
+                <OffsetDateTime as Decode<Postgres>>::decode(value)?,
+            )?)
         }
     }
 }
@@ -312,8 +367,22 @@ mod tests {
             at("2026-12-14T09:30:00.5-00:30").to_string(),
             "2026-12-14T10:00:00.500Z"
         );
-        assert!("2026-12-14 09:30:00".parse::<Timestamp>().is_err());
+        assert!(matches!(
+            "2026-12-14 09:30:00".parse::<Timestamp>(),
+            Err(ParseTimestampError::Format(_))
+        ));
         assert!(serde_json::from_str::<Timestamp>("1797240600").is_err());
+        // Within year 9999 in its own offset, past it in UTC: refused, not a
+        // panic (`git log` writes such dates from a commit's own offset).
+        assert_eq!(
+            "9999-12-31T23:30:00-01:00".parse::<Timestamp>(),
+            Err(ParseTimestampError::OutOfRange(TimestampOutOfRange))
+        );
+        assert!(serde_json::from_str::<Timestamp>(r#""9999-12-31T23:30:00-01:00""#).is_err());
+        assert_eq!(
+            at("9999-12-31T22:30:00-01:00").to_string(),
+            "9999-12-31T23:30:00Z"
+        );
     }
 
     #[test]
@@ -326,6 +395,16 @@ mod tests {
         assert_eq!(start.unix_seconds(), 1_797_240_615);
         assert_eq!(start.subsec_nanos(), 750_000_000);
         assert_eq!(Timestamp::from_unix(0, 1_000_000_000), None);
+        assert_eq!(
+            start.checked_add(Duration::minutes(30)),
+            Some(at("2026-12-14T10:00:15.75Z"))
+        );
+        let last = at("9999-12-31T23:59:59.999999999Z");
+        assert_eq!(last.checked_add(Duration::NANOSECOND), None);
+        assert_eq!(
+            last.checked_add(-Duration::NANOSECOND),
+            Some(at("9999-12-31T23:59:59.999999998Z"))
+        );
         assert_eq!(start + Duration::minutes(30), at("2026-12-14T10:00:15.75Z"));
         assert_eq!(
             start - std::time::Duration::from_millis(750),
