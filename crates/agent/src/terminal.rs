@@ -472,10 +472,21 @@ impl ContainerShell {
         ));
         tokio::select! {
             _ = &mut reader => {
-                // Docker ends the output when the shell exits.
+                // Docker ends the output when the shell exits. The output also
+                // stops when the hub is gone, the shell still running: then it
+                // is hung up.
                 stop(writer).await;
-                let exit_code = self.exit_code(&exec).await;
-                tracing::info!(%id, ?exit_code, "container shell exited");
+                let exit_code = match self.ended(&exec).await {
+                    Some(exit_code) => {
+                        tracing::info!(%id, ?exit_code, "container shell exited");
+                        exit_code
+                    }
+                    None => {
+                        self.hang_up().await;
+                        tracing::info!(%id, "container shell hung up: its output ended while it ran");
+                        None
+                    }
+                };
                 let _ = out.send(AgentMessage::TerminalExit {
                     session: id,
                     exit_code,
@@ -513,12 +524,13 @@ impl ContainerShell {
         Ok((exec, terminal))
     }
 
-    /// The shell's exit code, once Docker knows it.
-    async fn exit_code(&self, exec: &str) -> Option<i32> {
+    /// Whether the shell ended, with its exit code when Docker knows it; none
+    /// when it still runs `EXIT_GRACE` later, or Docker cannot tell.
+    async fn ended(&self, exec: &str) -> Option<Option<i32>> {
         let deadline = tokio::time::Instant::now() + EXIT_GRACE;
         loop {
             match self.docker.exec_ended(exec).await {
-                Ok(Some(code)) => return code,
+                Ok(Some(code)) => return Some(code),
                 Ok(None) if tokio::time::Instant::now() < deadline => {
                     tokio::time::sleep(Duration::from_millis(100)).await;
                 }
@@ -705,8 +717,9 @@ mod tests {
         }
 
         /// Docker as far as a container's terminal needs it: a shell in
-        /// `web` that echoes each line it gets and exits with 3 on `exit`;
-        /// `stopped` is not running. What it was asked is kept.
+        /// `web` that echoes each line it gets and exits with 3 on `exit`; a
+        /// shell in `chatty` that prints until it is hung up; `stopped` is not
+        /// running. What it was asked is kept.
         mod fake {
             use std::{convert::Infallible, path::PathBuf, sync::Mutex};
 
@@ -763,12 +776,11 @@ mod tests {
                 let call = format!("{} {}", request.method(), request.uri());
                 let upgrade = hyper::upgrade::on(&mut request);
                 let body = request.into_body().collect().await.unwrap().to_bytes();
+                // Execs are numbered by container, from 1.
                 let execs = {
                     let mut all = asked.0.lock().unwrap();
                     all.push((call.clone(), String::from_utf8_lossy(&body).into_owned()));
-                    all.iter()
-                        .filter(|(c, _)| c == "POST /containers/web/exec")
-                        .count()
+                    all.iter().filter(|(c, _)| *c == call).count()
                 };
                 let json = |status: u16, body: String| {
                     Ok(Response::builder()
@@ -808,6 +820,27 @@ mod tests {
                     }
                     "GET /exec/exec1/json" => json(200, r#"{"Running":false,"ExitCode":3}"#.into()),
                     "POST /exec/exec2/start" => json(200, String::new()),
+                    "POST /containers/chatty/exec" => {
+                        json(201, format!(r#"{{"Id":"chatty{execs}"}}"#))
+                    }
+                    "POST /exec/chatty1/start" => {
+                        tokio::spawn(async move {
+                            let mut terminal = TokioIo::new(upgrade.await.unwrap());
+                            while terminal.write_all(b"tick\n").await.is_ok() {
+                                tokio::time::sleep(Duration::from_millis(5)).await;
+                            }
+                        });
+                        Ok(Response::builder()
+                            .status(StatusCode::SWITCHING_PROTOCOLS)
+                            .header("connection", "Upgrade")
+                            .header("upgrade", "tcp")
+                            .body(Full::default())
+                            .unwrap())
+                    }
+                    "GET /exec/chatty1/json" => {
+                        json(200, r#"{"Running":true,"ExitCode":null}"#.into())
+                    }
+                    "POST /exec/chatty2/start" => json(200, String::new()),
                     call if call.starts_with("POST /exec/exec1/resize") => json(201, String::new()),
                     _ => json(404, r#"{"message":"page not found"}"#.into()),
                 }
@@ -904,6 +937,43 @@ mod tests {
                 serde_json::json!(["/bin/sh", "-c", HANG_UP, "sh", id.to_string()])
             );
             assert!(rx.try_recv().is_err(), "closed: nothing more told");
+        }
+
+        #[tokio::test]
+        async fn a_container_shell_whose_hub_is_gone_is_hung_up() {
+            let (mut terminals, mut rx, asked) = in_containers();
+            let id = Uuid::new_v4();
+            terminals.open(id, 80, 24, Some("chatty".into()));
+            read_until(&terminals, &mut rx, id, "tick").await.unwrap();
+            // The hub is gone while the shell prints: its output can no
+            // longer be sent, and the shell still runs.
+            drop(rx);
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            while !asked
+                .all()
+                .iter()
+                .any(|(call, _)| call == "POST /exec/chatty2/start")
+            {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "not hung up: {:?}",
+                    asked.all()
+                );
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            let asked = asked.all();
+            let (_, created) = asked
+                .iter()
+                .filter(|(call, _)| call == "POST /containers/chatty/exec")
+                .nth(1)
+                .unwrap();
+            let created: serde_json::Value = serde_json::from_str(created).unwrap();
+            assert_eq!(
+                created["Cmd"],
+                serde_json::json!(["/bin/sh", "-c", HANG_UP, "sh", id.to_string()])
+            );
+            // The terminal is still open: only its shell's output ended.
+            drop(terminals);
         }
 
         #[tokio::test]
