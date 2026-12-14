@@ -118,6 +118,7 @@ mod tests {
             headers: Vec::new(),
             allowed: Vec::new(),
             max_request_mb: None,
+            redirect: None,
         }
     }
 

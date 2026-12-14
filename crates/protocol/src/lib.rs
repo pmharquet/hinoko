@@ -106,6 +106,11 @@ pub struct AgentHello {
     /// `AgentRequest::Security`: a hub asks only an agent that says so.
     #[serde(default)]
     pub security: bool,
+    /// The agent answers a route's redirect (`ProxyRoute::redirect`): an
+    /// older one would send its requests to port 0, so it gets no such route
+    /// (`ProxyPublication::RedirectUnsupported`).
+    #[serde(default)]
+    pub redirects: bool,
 }
 
 /// One measurement of a server's resources.
@@ -2040,17 +2045,41 @@ pub struct NewDomains {
     /// Or the container of the project they all lead to.
     #[serde(default)]
     pub container: Option<DomainContainer>,
+    /// Or where they all redirect.
+    #[serde(default)]
+    pub redirect: Option<DomainRedirect>,
 }
 
 /// Body of `PUT /api/domains/{id}/port`: the port of the server or the
-/// container the domain leads to; neither to clear it.
+/// container the domain leads to, or where it redirects; none to clear it.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct DomainPort {
     pub port: Option<u16>,
     #[serde(default)]
     pub container: Option<DomainContainer>,
+    #[serde(default)]
+    pub redirect: Option<DomainRedirect>,
 }
+
+/// Where a domain sends its visitors instead of an app: another domain or an
+/// HTTPS URL.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DomainRedirect {
+    /// An HTTPS URL as the hub writes it (`https://example.com/`). In a body,
+    /// a domain name alone stands for its root (`example.com`).
+    pub to: String,
+    /// `308 Permanent Redirect`, else `307 Temporary Redirect`.
+    pub permanent: bool,
+    /// The path and query asked for follow the path of `to`
+    /// (`/a?b=1` goes to `https://example.com/a?b=1`); else every request
+    /// goes to `to` itself.
+    pub keep_path: bool,
+}
+
+/// Longest redirect destination, as the hub writes it.
+pub const MAX_REDIRECT_LEN: usize = 2048;
 
 /// A container of a domain's project and the port it listens on inside it:
 /// where the domain leads instead of a port of the server, with no port
@@ -2163,6 +2192,9 @@ pub struct DomainSummary {
     /// Or the container of the project it leads to.
     #[serde(default)]
     pub container: Option<DomainContainer>,
+    /// Or where it redirects.
+    #[serde(default)]
+    pub redirect: Option<DomainRedirect>,
     pub created_at: DateTime<Utc>,
     pub status: DomainStatus,
     /// What is wrong, when `status` is not ok.
@@ -2196,6 +2228,8 @@ pub struct DomainOverlap {
     pub port: Option<u16>,
     #[serde(default)]
     pub container: Option<DomainContainer>,
+    #[serde(default)]
+    pub redirect: Option<DomainRedirect>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -2368,9 +2402,10 @@ pub struct CertificateInfo {
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub enum ProxyPublication {
-    /// A route leads it to its port on the server, or to its container.
+    /// A route leads it to its port on the server, or to its container, or
+    /// answers its redirect.
     Published,
-    /// It leads to no port and no container.
+    /// It leads to no port and no container, and redirects nowhere.
     NoPort,
     /// Its port is 80 or 443, the proxy's own.
     ProxyPort,
@@ -2387,11 +2422,15 @@ pub enum ProxyPublication {
     /// to apply: closed to everyone until the agent is updated, rather than
     /// served to anyone.
     LimitsUnsupported,
+    /// It redirects, which the connected agent is too old to do: left out
+    /// until the agent is updated.
+    RedirectUnsupported,
 }
 
 /// A route of a server's reverse proxy: requests for `hostname` go to the
 /// server's own `port`, on `127.0.0.1`; or, with `container`, to that port
-/// of the container, at its address.
+/// of the container, at its address; or, with `redirect`, the proxy answers
+/// them with a redirect.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct ProxyRoute {
@@ -2420,6 +2459,13 @@ pub struct ProxyRoute {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub max_request_mb: Option<u32>,
+    /// Where the proxy redirects the requests, instead of sending them to a
+    /// port (then 0) or a container; only an agent with
+    /// `AgentHello::redirects` gets such a route. Response headers do not
+    /// apply to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub redirect: Option<DomainRedirect>,
 }
 
 /// The container of a route: the one Compose started for `service` from the
@@ -2614,6 +2660,8 @@ pub struct ProxyDomain {
     pub port: Option<u16>,
     #[serde(default)]
     pub container: Option<DomainContainer>,
+    #[serde(default)]
+    pub redirect: Option<DomainRedirect>,
     pub publication: ProxyPublication,
     /// Its project asks for a hinoko sign-in (`ProjectGate`).
     pub protected: bool,
@@ -3342,6 +3390,7 @@ mod tests {
             headers: Vec::new(),
             allowed: Vec::new(),
             max_request_mb: None,
+            redirect: None,
         };
         assert!(!serde_json::to_string(&route).unwrap().contains("headers"));
         let old = r#"{"hostname":"a.example.com","port":8080}"#;
@@ -3360,6 +3409,7 @@ mod tests {
             headers: Vec::new(),
             allowed: Vec::new(),
             max_request_mb: None,
+            redirect: None,
         };
         assert_eq!(
             serde_json_like(&route),
@@ -3383,6 +3433,40 @@ mod tests {
         let limits: DomainLimits =
             serde_json::from_str(r#"{"allowed":[],"max_request_mb":null}"#).unwrap();
         assert!(limits.is_empty());
+    }
+
+    #[test]
+    fn a_redirect_travels_only_when_set_and_old_agents_say_nothing_of_it() {
+        let hello = r#"{"name":"n","hostname":"h","os":"Linux","ip":null,"cpu_cores":1,"memory_total":1,"disk_total":1,"agent_version":"0.3.0"}"#;
+        assert!(!serde_json::from_str::<AgentHello>(hello).unwrap().redirects);
+        let mut route = ProxyRoute {
+            hostname: "www.example.com".into(),
+            port: 0,
+            gate: None,
+            container: None,
+            headers: Vec::new(),
+            allowed: Vec::new(),
+            max_request_mb: None,
+            redirect: None,
+        };
+        assert_eq!(
+            serde_json_like(&route),
+            r#"{"hostname":"www.example.com","port":0}"#
+        );
+        route.redirect = Some(DomainRedirect {
+            to: "https://example.com/".into(),
+            permanent: true,
+            keep_path: true,
+        });
+        assert_eq!(
+            serde_json_like(&route),
+            r#"{"hostname":"www.example.com","port":0,"redirect":{"to":"https://example.com/","permanent":true,"keep_path":true}}"#
+        );
+        // A body or a domain from before redirects has none.
+        let body: DomainPort = serde_json::from_str(r#"{"port":8080}"#).unwrap();
+        assert!(body.redirect.is_none());
+        let body: NewDomains = serde_json::from_str(r#"{"hostnames":"a.example.com"}"#).unwrap();
+        assert!(body.redirect.is_none());
     }
 
     #[test]
@@ -3543,6 +3627,7 @@ mod tests {
                         headers: Vec::new(),
                         allowed: Vec::new(),
                         max_request_mb: None,
+                        redirect: None,
                     }],
                     gate_url: None,
                     tunnel: None,
@@ -3607,6 +3692,7 @@ mod tests {
             headers: Vec::new(),
             allowed: Vec::new(),
             max_request_mb: None,
+            redirect: None,
         };
         assert_eq!(
             serde_json_like(&route),
@@ -3682,6 +3768,7 @@ mod tests {
             headers: Vec::new(),
             allowed: Vec::new(),
             max_request_mb: None,
+            redirect: None,
         };
         assert_eq!(
             serde_json_like(&route),
