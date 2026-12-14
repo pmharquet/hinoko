@@ -385,8 +385,8 @@
     "alerts": {
       "title": "Alarme",
       "hint": "Ein Alarm wird ausgelöst, wenn ein Server einen dieser Schwellenwerte überschreitet.",
-      "offline": "Server offline seit mehr als (Minuten)",
-      "disk": "Festplatte voller als (%)",
+      "offline": "Minuten offline bis zum Alarm",
+      "disk": "Festplattenbelegung in Prozent bis zum Alarm",
       "range": "Gib eine ganze Zahl zwischen {{min}} und {{max}} ein."
     },
     "channels": {

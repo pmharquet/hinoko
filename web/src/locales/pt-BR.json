@@ -385,8 +385,8 @@
     "alerts": {
       "title": "Alertas",
       "hint": "Um alerta abre quando um servidor ultrapassa um destes limites.",
-      "offline": "Servidor offline por mais de (minutos)",
-      "disk": "Disco mais cheio que (%)",
+      "offline": "Minutos offline antes de um alerta",
+      "disk": "Porcentagem de uso do disco antes de um alerta",
       "range": "Informe um número inteiro de {{min}} a {{max}}."
     },
     "channels": {

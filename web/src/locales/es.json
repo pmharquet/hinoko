@@ -385,8 +385,8 @@
     "alerts": {
       "title": "Alertas",
       "hint": "Se abre una alerta cuando un servidor supera uno de estos umbrales.",
-      "offline": "Servidor sin conexión durante más de (minutos)",
-      "disk": "Disco lleno por encima de (%)",
+      "offline": "Minutos sin conexión antes de una alerta",
+      "disk": "Porcentaje de uso del disco antes de una alerta",
       "range": "Introduce un número entero de {{min}} a {{max}}."
     },
     "channels": {

@@ -385,8 +385,8 @@
     "alerts": {
       "title": "Alertes",
       "hint": "Une alerte s’ouvre quand un serveur dépasse l’un de ces seuils.",
-      "offline": "Serveur hors ligne depuis plus de (minutes)",
-      "disk": "Disque rempli à plus de (%)",
+      "offline": "Minutes hors ligne avant une alerte",
+      "disk": "Pourcentage d’occupation du disque avant une alerte",
       "range": "Saisis un nombre entier de {{min}} à {{max}}."
     },
     "channels": {

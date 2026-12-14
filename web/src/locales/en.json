@@ -385,8 +385,8 @@
     "alerts": {
       "title": "Alerts",
       "hint": "An alert opens when a server crosses one of these thresholds.",
-      "offline": "Server offline for more than (minutes)",
-      "disk": "Disk fuller than (%)",
+      "offline": "Minutes offline before an alert",
+      "disk": "Percent of disk used before an alert",
       "range": "Enter a whole number from {{min}} to {{max}}."
     },
     "channels": {
