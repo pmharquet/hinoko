@@ -278,6 +278,7 @@
     "empty": "No attempt to get in during this period.",
     "noneInPeriod": "None in this period.",
     "unknownPlace": "Unknown place",
+    "place": "{{city}}, {{country}}",
     "hosting": "hosting",
     "stats": {
       "attempts": "Attempts",

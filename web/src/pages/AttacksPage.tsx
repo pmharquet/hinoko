@@ -94,7 +94,8 @@ function Figures({ report }: { report: AttackReport }) {
   const placed = report.geoip.cities
   const place = (p: AttackPlace | null) => {
     if (!p) return undefined
-    const where = [p.city, p.country && format.region(p.country)].filter(Boolean).join(', ')
+    const country = p.country ? format.region(p.country) : null
+    const where = p.city && country ? t('attacks.place', { city: p.city, country }) : p.city || country
     return [where || t('attacks.unknownPlace'), p.network].filter(Boolean).join(' · ')
   }
 
@@ -158,7 +159,7 @@ function Figures({ report }: { report: AttackReport }) {
             sub: (
               <>
                 <span className="truncate">
-                  {[place(a.place), [...new Set(a.kinds.map((k) => t(`attacks.sources.${SOURCE_OF[k]}`)))].join(', ')].filter(Boolean).join(' · ')}
+                  {[place(a.place), format.list([...new Set(a.kinds.map((k) => t(`attacks.sources.${SOURCE_OF[k]}`)))])].filter(Boolean).join(' · ')}
                 </span>
                 {a.place?.hosting && <HostingTag />}
               </>

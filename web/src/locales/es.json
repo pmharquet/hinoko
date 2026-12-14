@@ -278,6 +278,7 @@
     "empty": "Ningún intento de intrusión en este periodo.",
     "noneInPeriod": "Nada en este periodo.",
     "unknownPlace": "Lugar desconocido",
+    "place": "{{city}}, {{country}}",
     "hosting": "alojamiento",
     "stats": {
       "attempts": "Intentos",

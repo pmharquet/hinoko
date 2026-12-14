@@ -278,6 +278,7 @@
     "empty": "Keine Einbruchsversuche in diesem Zeitraum.",
     "noneInPeriod": "Nichts in diesem Zeitraum.",
     "unknownPlace": "Unbekannter Ort",
+    "place": "{{city}}, {{country}}",
     "hosting": "Hosting",
     "stats": {
       "attempts": "Versuche",

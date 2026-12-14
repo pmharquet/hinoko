@@ -269,6 +269,7 @@
     "empty": "此期间没有入侵尝试。",
     "noneInPeriod": "此期间没有记录。",
     "unknownPlace": "位置未知",
+    "place": "{{country}} {{city}}",
     "hosting": "托管",
     "stats": {
       "attempts": "尝试次数",

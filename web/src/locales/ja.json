@@ -269,6 +269,7 @@
     "empty": "この期間に侵入の試みはありません。",
     "noneInPeriod": "この期間はありません。",
     "unknownPlace": "場所不明",
+    "place": "{{country}}・{{city}}",
     "hosting": "ホスティング",
     "stats": {
       "attempts": "試行",
