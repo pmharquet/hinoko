@@ -8,7 +8,7 @@
 use std::{
     collections::HashMap,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, MutexGuard},
     time::{Duration, Instant},
 };
 
@@ -475,6 +475,10 @@ impl PasswordThrottle {
 /// successful sign-in clears only that username's failures: signing in to
 /// one's own account does not buy more guesses on another one. There is no
 /// per-account limit, which would let anyone lock a real user out.
+///
+/// A password being checked counts against the limit until its outcome is
+/// known (see [`SignInThrottle::begin`]), so attempts sent all at once cannot
+/// get past it.
 #[derive(Default)]
 pub struct SignInThrottle {
     clients: Mutex<HashMap<IpAddr, SignInFailures>>,
@@ -483,30 +487,89 @@ pub struct SignInThrottle {
 struct SignInFailures {
     since: Instant,
     by_username: HashMap<String, u32>,
+    /// Passwords from this address being checked right now.
+    pending: u32,
 }
 
+impl SignInFailures {
+    fn failures(&self) -> u32 {
+        self.by_username.values().sum()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.by_username.is_empty() && self.pending == 0
+    }
+}
+
+type Clients = HashMap<IpAddr, SignInFailures>;
+
 impl SignInThrottle {
+    fn lock(&self) -> MutexGuard<'_, Clients> {
+        self.clients.lock().expect("throttle lock poisoned")
+    }
+
     /// 429 while the address has used up its attempts.
     pub fn check(&self, client: IpAddr) -> Result<(), ApiError> {
         self.check_at(client, Instant::now())
     }
 
     fn check_at(&self, client: IpAddr, now: Instant) -> Result<(), ApiError> {
-        let mut clients = self.clients.lock().expect("throttle lock poisoned");
-        match clients.get(&client) {
-            Some(f) if now.duration_since(f.since) >= SIGN_IN_FAILURE_WINDOW => {
+        let mut clients = self.lock();
+        Self::refusal(&mut clients, client, now)
+    }
+
+    /// Starts a password check from `client`: 429 while the address has used
+    /// up its attempts, those still being checked included. The attempt
+    /// counts against the limit until it ends, and no longer counts if it is
+    /// dropped without an outcome.
+    pub fn begin(&self, client: IpAddr) -> Result<SignInAttempt<'_>, ApiError> {
+        self.begin_at(client, Instant::now())
+    }
+
+    fn begin_at(&self, client: IpAddr, now: Instant) -> Result<SignInAttempt<'_>, ApiError> {
+        let mut clients = self.lock();
+        Self::refusal(&mut clients, client, now)?;
+        Self::entry(&mut clients, client, now).pending += 1;
+        Ok(SignInAttempt {
+            throttle: self,
+            client,
+            ended: false,
+        })
+    }
+
+    fn refusal(clients: &mut Clients, client: IpAddr, now: Instant) -> Result<(), ApiError> {
+        let Some(f) = clients.get_mut(&client) else {
+            return Ok(());
+        };
+        if now.duration_since(f.since) >= SIGN_IN_FAILURE_WINDOW {
+            f.by_username.clear();
+            f.since = now;
+            if f.is_empty() {
                 clients.remove(&client);
-                Ok(())
             }
-            Some(f) if f.by_username.values().sum::<u32>() >= MAX_SIGN_IN_FAILURES => {
-                tracing::warn!(%client, "sign-in refused: too many failures");
-                Err(ApiError::new(
-                    StatusCode::TOO_MANY_REQUESTS,
-                    "too many failed sign-ins, try again later",
-                ))
-            }
-            _ => Ok(()),
+            return Ok(());
         }
+        if f.failures() + f.pending >= MAX_SIGN_IN_FAILURES {
+            tracing::warn!(%client, "sign-in refused: too many failures");
+            return Err(ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "too many failed sign-ins, try again later",
+            ));
+        }
+        Ok(())
+    }
+
+    fn entry(clients: &mut Clients, client: IpAddr, now: Instant) -> &mut SignInFailures {
+        if clients.len() >= MAX_TRACKED_CLIENTS {
+            clients.retain(|_, f| {
+                f.pending > 0 || now.duration_since(f.since) < SIGN_IN_FAILURE_WINDOW
+            });
+        }
+        clients.entry(client).or_insert_with(|| SignInFailures {
+            since: now,
+            by_username: HashMap::new(),
+            pending: 0,
+        })
     }
 
     /// Counts a failure; `true` when it is the one that gets the address refused.
@@ -515,18 +578,30 @@ impl SignInThrottle {
     }
 
     fn failed_at(&self, client: IpAddr, username: &str, now: Instant) -> bool {
-        let mut clients = self.clients.lock().expect("throttle lock poisoned");
-        if clients.len() >= MAX_TRACKED_CLIENTS {
-            clients.retain(|_, f| now.duration_since(f.since) < SIGN_IN_FAILURE_WINDOW);
+        let mut clients = self.lock();
+        Self::add_failure(&mut clients, client, username, now)
+    }
+
+    fn add_failure(clients: &mut Clients, client: IpAddr, username: &str, now: Instant) -> bool {
+        let failures = Self::entry(clients, client, now);
+        if failures.by_username.is_empty() {
+            // The window starts at the first failure.
+            failures.since = now;
         }
-        let failures = clients.entry(client).or_insert_with(|| SignInFailures {
-            since: now,
-            by_username: HashMap::new(),
-        });
         // Bounded: an address stops being counted once it is refused.
         let username: String = username.chars().take(MAX_FIELD_LEN).collect();
         *failures.by_username.entry(username).or_default() += 1;
-        failures.by_username.values().sum::<u32>() == MAX_SIGN_IN_FAILURES
+        failures.failures() == MAX_SIGN_IN_FAILURES
+    }
+
+    /// Ends a password check started by [`SignInThrottle::begin`].
+    fn end(clients: &mut Clients, client: IpAddr) {
+        if let Some(f) = clients.get_mut(&client) {
+            f.pending = f.pending.saturating_sub(1);
+            if f.is_empty() {
+                clients.remove(&client);
+            }
+        }
     }
 
     /// The addresses refused right now, for the security page.
@@ -535,12 +610,12 @@ impl SignInThrottle {
     }
 
     fn refused_at(&self, now: Instant) -> Vec<ThrottledClient> {
-        let clients = self.clients.lock().expect("throttle lock poisoned");
+        let clients = self.lock();
         let mut refused: Vec<_> = clients
             .iter()
             .filter_map(|(client, f)| {
                 let elapsed = now.duration_since(f.since);
-                let failures = f.by_username.values().sum::<u32>();
+                let failures = f.failures();
                 (elapsed < SIGN_IN_FAILURE_WINDOW && failures >= MAX_SIGN_IN_FAILURES).then(|| {
                     ThrottledClient {
                         client: client.to_string(),
@@ -558,12 +633,57 @@ impl SignInThrottle {
     }
 
     pub fn succeeded(&self, client: IpAddr, username: &str) {
-        let mut clients = self.clients.lock().expect("throttle lock poisoned");
+        let mut clients = self.lock();
+        Self::clear(&mut clients, client, username);
+    }
+
+    fn clear(clients: &mut Clients, client: IpAddr, username: &str) {
         if let Some(failures) = clients.get_mut(&client) {
             failures.by_username.remove(username);
-            if failures.by_username.is_empty() {
+            if failures.is_empty() {
                 clients.remove(&client);
             }
+        }
+    }
+}
+
+/// A password check from one address, counted by its [`SignInThrottle`]
+/// until it ends.
+pub struct SignInAttempt<'a> {
+    throttle: &'a SignInThrottle,
+    client: IpAddr,
+    ended: bool,
+}
+
+impl SignInAttempt<'_> {
+    /// A wrong password; `true` when it is the failure that gets the address
+    /// refused (see [`SignInThrottle::failed`]).
+    pub fn failed(self, username: &str) -> bool {
+        self.failed_at(username, Instant::now())
+    }
+
+    fn failed_at(mut self, username: &str, now: Instant) -> bool {
+        let mut clients = self.throttle.lock();
+        SignInThrottle::end(&mut clients, self.client);
+        self.ended = true;
+        SignInThrottle::add_failure(&mut clients, self.client, username, now)
+    }
+
+    /// The right password: clears the failures of `username` (see
+    /// [`SignInThrottle::succeeded`]).
+    pub fn succeeded(mut self, username: &str) {
+        let mut clients = self.throttle.lock();
+        SignInThrottle::end(&mut clients, self.client);
+        self.ended = true;
+        SignInThrottle::clear(&mut clients, self.client, username);
+    }
+}
+
+impl Drop for SignInAttempt<'_> {
+    fn drop(&mut self) {
+        if !self.ended {
+            let mut clients = self.throttle.lock();
+            SignInThrottle::end(&mut clients, self.client);
         }
     }
 }
@@ -819,8 +939,9 @@ async fn login(
 ) -> Result<Response, ApiError> {
     let peer = peer.map(|Extension(ConnectInfo(ClientAddr(addr)))| addr.ip());
     let client = client_address(state.trust_proxy, &headers, peer);
-    // Before the password check: a refused address costs no Argon2 work.
-    state.sign_in_throttle.check(client)?;
+    // Before the password check: a refused address costs no Argon2 work, and
+    // the attempt counts until its outcome is known.
+    let attempt = state.sign_in_throttle.begin(client)?;
     let username = creds.username.trim();
 
     #[derive(sqlx::FromRow)]
@@ -856,7 +977,7 @@ async fn login(
     match row {
         Some(_) if second_step.is_some() => Ok(second_step.expect("checked just above")),
         Some(row) if ok => {
-            state.sign_in_throttle.succeeded(client, username);
+            attempt.succeeded(username);
             let token = create_session(&state.db, row.id, device_from(&headers)).await?;
             let user = UserInfo {
                 username: row.username,
@@ -865,7 +986,7 @@ async fn login(
             Ok(signed_in(&state, &token, user))
         }
         _ => {
-            let refused = state.sign_in_throttle.failed(client, username);
+            let refused = attempt.failed(username);
             tracing::info!(%client, "failed sign-in");
             if refused {
                 // Once per throttling, not per attempt.
@@ -1120,6 +1241,64 @@ mod tests {
         assert!(throttle.clients.lock().unwrap().is_empty());
     }
 
+    #[test]
+    fn counts_the_passwords_being_checked() {
+        let throttle = SignInThrottle::default();
+        let (client, other): (IpAddr, IpAddr) = (
+            "203.0.113.7".parse().unwrap(),
+            "198.51.100.2".parse().unwrap(),
+        );
+        let now = Instant::now();
+        let pending = |throttle: &SignInThrottle| {
+            throttle
+                .clients
+                .lock()
+                .unwrap()
+                .get(&client)
+                .map(|f| (f.failures(), f.pending))
+        };
+
+        // Sent all at once: the attempts beyond the limit are refused before
+        // any outcome is known.
+        let attempts: Vec<_> = (0..MAX_SIGN_IN_FAILURES)
+            .map(|_| throttle.begin_at(client, now).unwrap())
+            .collect();
+        assert!(throttle.begin_at(client, now).is_err());
+        assert!(throttle.check_at(client, now).is_err());
+        assert!(throttle.begin_at(other, now).is_ok());
+        // Dropped without an outcome, as when the hub is busy: no longer counted.
+        drop(attempts);
+        assert_eq!(pending(&throttle), None);
+
+        // A wrong password counts as a failure, a right one clears its username.
+        let (a, b) = (
+            throttle.begin_at(client, now).unwrap(),
+            throttle.begin_at(client, now).unwrap(),
+        );
+        assert_eq!(pending(&throttle), Some((0, 2)));
+        assert!(!a.failed_at("alice", now));
+        b.succeeded("bob");
+        assert_eq!(pending(&throttle), Some((1, 0)));
+
+        // The failure that gets the address refused is reported once.
+        let attempts: Vec<_> = (1..MAX_SIGN_IN_FAILURES)
+            .map(|_| throttle.begin_at(client, now).unwrap())
+            .collect();
+        let refused: Vec<bool> = attempts
+            .into_iter()
+            .map(|a| a.failed_at("alice", now))
+            .collect();
+        assert_eq!(refused.iter().filter(|r| **r).count(), 1);
+        assert_eq!(refused.last(), Some(&true));
+        assert!(throttle.begin_at(client, now).is_err());
+        // The window ends, and so does the block.
+        assert!(
+            throttle
+                .begin_at(client, now + SIGN_IN_FAILURE_WINDOW)
+                .is_ok()
+        );
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn caps_the_argon2_computations_at_once() {
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1281,6 +1460,66 @@ mod tests {
             .await
             .unwrap();
         (hub, state)
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn concurrent_sign_ins_are_capped(pool: PgPool) {
+        let (hub, state) = hub_with_slots(&pool, 2, Duration::from_secs(60)).await;
+        let attacker = "203.0.113.7";
+        let client: IpAddr = attacker.parse().unwrap();
+        let pending = || {
+            state
+                .sign_in_throttle
+                .clients
+                .lock()
+                .unwrap()
+                .get(&client)
+                .map_or((0, 0), |f| (f.failures(), f.pending))
+        };
+
+        // Every slot taken: the sign-ins sent at once wait for one.
+        let slots = Arc::clone(&state.password_hashing.slots)
+            .acquire_many_owned(2)
+            .await
+            .unwrap();
+        let extra = 5;
+        let tries: Vec<_> = (0..MAX_SIGN_IN_FAILURES + extra)
+            .map(|_| {
+                let hub = hub.clone();
+                tokio::spawn(async move { sign_in(&hub, attacker, "alice", "guess").await })
+            })
+            .collect();
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while pending() != (0, MAX_SIGN_IN_FAILURES)
+                || tries.iter().filter(|t| t.is_finished()).count() < extra as usize
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the sign-ins beyond the limit are refused at once");
+
+        // The ones beyond the address's limit were refused before Argon2;
+        // the others ran none yet.
+        let journaled: i64 = sqlx::query_scalar("SELECT count(*) FROM sign_in_attempts")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(journaled, 0);
+        drop(slots);
+        let mut answers = Vec::new();
+        for task in tries {
+            answers.push(task.await.unwrap().0);
+        }
+        let count = |status| answers.iter().filter(|s| **s == status).count() as u32;
+        assert_eq!(count(StatusCode::UNAUTHORIZED), MAX_SIGN_IN_FAILURES);
+        assert_eq!(count(StatusCode::TOO_MANY_REQUESTS), extra);
+        assert_eq!(pending(), (MAX_SIGN_IN_FAILURES, 0));
+        // The slots are all free again.
+        assert_eq!(state.password_hashing.slots.available_permits(), 2);
+        let status = login_from(&hub, attacker, "alice", "correct horse").await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
     }
 
     #[sqlx::test]
