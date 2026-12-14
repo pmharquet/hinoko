@@ -97,10 +97,16 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant, idle_limit
     // Pushed back by every message of the agent, and by nothing else.
     let idle = tokio::time::sleep(idle_limit);
     tokio::pin!(idle);
+    let mut heard = false;
     loop {
+        // Reset once the message is handled: a slow handler must not eat the limit.
+        if std::mem::take(&mut heard) {
+            idle.as_mut()
+                .reset(tokio::time::Instant::now() + idle_limit);
+        }
         let msg = tokio::select! {
             msg = socket.next() => {
-                idle.as_mut().reset(tokio::time::Instant::now() + idle_limit);
+                heard = true;
                 msg
             }
             () = &mut idle => {
@@ -217,15 +223,18 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant, idle_limit
     // No request can start waiting once the receiver is gone: fail the waiting ones.
     drop(outgoing);
     link.close();
-    state.detach_agent(server_id, &link);
+    if !state.detach_agent(server_id, &link) {
+        // A newer connection of this server replaced this one: it is the one
+        // that decides whether the server is online.
+        tracing::info!(%server_id, "replaced agent connection ended");
+        return;
+    }
     state.set_online(server_id, false);
     if let Err(err) = db::touch_last_seen(&state.db, server_id).await {
         tracing::warn!(%err, "cannot date the agent's disconnection");
     }
     state.publish(LiveEvent::ServerOffline { server_id });
-    if state.agent(server_id).is_none() {
-        proxy::disconnected(&state, server_id).await;
-    }
+    proxy::disconnected(&state, server_id).await;
     activity::server_disconnected(&state, server_id);
     tracing::info!(%server_id, "agent disconnected");
 }
@@ -339,6 +348,7 @@ mod tests {
     async fn a_silent_agent_goes_offline(db: PgPool) {
         let server_id = server(&db).await;
         let state = AppState::new(db, false);
+        let mut live = state.live.subscribe();
         let addr = serve(state.clone(), Duration::from_millis(400)).await;
         let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/agent"))
             .await
@@ -350,6 +360,33 @@ mod tests {
             !state.is_online(server_id)
         })
         .await;
+        let mut offline = false;
+        while let Ok(message) = live.try_recv() {
+            offline |= matches!(message.event, LiveEvent::ServerOffline { server_id: id } if id == server_id);
+        }
+        assert!(offline, "the offline event is published");
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn a_replaced_silent_connection_does_not_take_the_server_offline(db: PgPool) {
+        let server_id = server(&db).await;
+        let state = AppState::new(db, false);
+        let addr = serve(state.clone(), Duration::from_millis(400)).await;
+        let url = format!("ws://{addr}/agent");
+        // A goes half-open: it said hello, then nothing.
+        let (mut a, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+        a.send(hello()).await.unwrap();
+        wait_for("A to be online", || state.is_online(server_id)).await;
+        // The agent reconnects (B) and keeps talking, well past A's idle limit.
+        let (mut b, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+        b.send(hello()).await.unwrap();
+        for _ in 0..12 {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            b.send(hello()).await.unwrap();
+            assert!(state.is_online(server_id), "B keeps the server online");
+        }
+        assert!(state.agent(server_id).is_some(), "B stays attached");
     }
 
     #[sqlx::test]
