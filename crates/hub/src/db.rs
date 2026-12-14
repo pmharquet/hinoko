@@ -138,7 +138,8 @@ pub async fn upsert_server(db: &PgPool, name: &str, hello: &AgentHello) -> sqlx:
 const LAST_SEEN_GRANULARITY_SECS: i32 = 30;
 
 /// Stores a sample and refreshes the server's `last_seen` (at most every
-/// `LAST_SEEN_GRANULARITY_SECS`), in a single statement and round trip.
+/// `LAST_SEEN_GRANULARITY_SECS`), in a single statement (the pool still pings an
+/// idle connection before handing it out).
 pub async fn insert_sample(db: &PgPool, server_id: Uuid, s: &MetricSample) -> sqlx::Result<()> {
     sqlx::query(
         r"
