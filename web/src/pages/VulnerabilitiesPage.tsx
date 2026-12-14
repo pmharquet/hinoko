@@ -227,14 +227,13 @@ function ServerSection({
               {server.name}
             </Link>
           ) : null}
+          {/* The button says a scan runs: this line keeps the last one. */}
           <span className="text-[11.5px] text-muted">
-            {scanning
-              ? t('vulnerabilities.server.scanning')
-              : vulns.scanned_at
-                ? [t('vulnerabilities.server.scannedAgo', { ago: format.ago(vulns.scanned_at, now) }), vulns.scanner_version && `Trivy ${vulns.scanner_version}`]
-                    .filter(Boolean)
-                    .join(' · ')
-                : t('vulnerabilities.server.never')}
+            {vulns.scanned_at
+              ? [t('vulnerabilities.server.scannedAgo', { ago: format.ago(vulns.scanned_at, now) }), vulns.scanner_version && `Trivy ${vulns.scanner_version}`]
+                  .filter(Boolean)
+                  .join(' · ')
+              : t('vulnerabilities.server.never')}
           </span>
         </div>
         {canScan && (
