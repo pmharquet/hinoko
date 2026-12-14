@@ -208,9 +208,9 @@ A project's domains are listed on its page, and every project's on **Network & d
 
 The chart button of a domain's row shows its traffic and availability over the last hour, 6 hours, day or week.
 
-- **Traffic**: requests by status class, response time (median and 95th percentile) and bytes received and sent, minute by minute. Only the domains the server's [reverse proxy](#reverse-proxy) serves are counted. Caddy counts the requests of each name, and the agent reads those counters on Caddy's admin socket every minute: nothing is reloaded and no log is read. A name under a wildcard domain counts for the wildcard. Requests on port 80, which only redirect to HTTPS, are left out. Response times are estimates within the buckets of Caddy's histogram.
+- **Traffic**: requests by status class, response time at the median and 95th percentile, and bytes received and sent, minute by minute. Only the domains the server's [reverse proxy](#reverse-proxy) serves are counted. Caddy counts the requests of each name, and the agent reads those counters on Caddy's admin socket every minute: nothing is reloaded and no log is read. A name under a wildcard domain counts for the wildcard. Requests on port 80, which only redirect to HTTPS, are left out. Response times are estimates within the buckets of Caddy's histogram.
 - **Uptime**: the share of the domain's checks that did not find it down, over the last 24 hours, 7 days and 30 days. Time without checks, while the hub is stopped, does not count. The checks chart gives each check's response time, in red when one found the domain down.
-- **Top paths and clients**: with the [access log](#access-log) on, the paths (without their query) and client addresses seen most often in the last lines of the log. The agent reads them when the panel opens, and the hub keeps none of them.
+- **Top paths and clients**: with the [access log](#access-log) on, the paths, without their query, and the client addresses seen most often in the last lines of the log. The agent reads them when the panel opens, and the hub keeps none of them.
 - Traffic and checks are kept as long as the server metrics, and deleted with them.
 - An agent older than the hub counts nothing: the panel says to update it.
 
