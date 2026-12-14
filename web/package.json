@@ -9,6 +9,7 @@
     "lint": "oxlint",
     "check:locales": "node scripts/check-locales.mjs",
     "check:audit": "npm audit --omit=dev --json | node scripts/check-audit.mjs",
+    "check:size": "node scripts/check-size.mjs",
     "test": "node --experimental-strip-types --no-warnings --test scripts/*.test.mjs",
     "preview": "vite preview"
   },

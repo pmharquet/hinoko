@@ -129,6 +129,8 @@ jobs:
       - run: npm run check:locales
       - run: npm test
       - run: npm run build
+      # Also writes the sizes to the job's summary.
+      - run: npm run check:size
 
   # Builds every image the release publishes. The three targets share the
   # Dockerfile's Rust stage: built one after the other by the same builder, it
