@@ -296,27 +296,60 @@ fn recent_git(root: &Path) -> bool {
     if let Some((_, recent)) = cache.iter().find(|(known, _)| known == root) {
         return *recent;
     }
-    let version = std::process::Command::new("chroot")
-        .arg(root)
-        .args(["git", "version"])
-        .env_clear()
-        .env("PATH", deploy::PATH)
-        .env("LC_ALL", "C")
-        .stdin(Stdio::null())
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .and_then(|out| parse_git_version(&String::from_utf8_lossy(&out.stdout)));
-    let recent = version.is_none_or(|version| version >= MIN_GIT);
+    let version = probe_git_version(root);
+    let recent = version_is_recent(version);
     if let Some((major, minor)) = version.filter(|_| !recent) {
         tracing::warn!(
-            "the server's git is {major}.{minor}, older than {}.{}: using the agent's own git",
+            "the server's git is {major}.{minor}, older than {}.{}: using the agent's own git \
+             until the agent restarts, so the owner's SSH keys do not apply",
             MIN_GIT.0,
             MIN_GIT.1
         );
     }
     cache.push((root.to_owned(), recent));
     recent
+}
+
+/// How long `git version` may take before its version counts as unknown.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Whether a server git of this version (`None` when unknown, which keeps the
+/// server's git) is new enough, see [`MIN_GIT`].
+fn version_is_recent(version: Option<(u32, u32)>) -> bool {
+    version.is_none_or(|version| version >= MIN_GIT)
+}
+
+/// The version of the git of the server at `root`, read in the chroot. `None`
+/// when it fails or takes longer than [`PROBE_TIMEOUT`] (the probe is killed).
+fn probe_git_version(root: &Path) -> Option<(u32, u32)> {
+    let mut child = std::process::Command::new("chroot")
+        .arg(root)
+        .args(["git", "version"])
+        .env_clear()
+        .env("PATH", deploy::PATH)
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let deadline = std::time::Instant::now() + PROBE_TIMEOUT;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    let mut output = String::new();
+    std::io::Read::read_to_string(&mut child.stdout.take()?, &mut output).ok()?;
+    status.success().then(|| parse_git_version(&output))?
 }
 
 /// The major and minor version in the output of `git version`
@@ -2091,6 +2124,15 @@ mod tests {
         assert_eq!(parse_git_version("git version 2.15.0"), Some(MIN_GIT));
         assert_eq!(parse_git_version("not git"), None);
         assert_eq!(parse_git_version(""), None);
+    }
+
+    #[test]
+    fn keeps_a_git_of_2_15_or_newer_or_unknown() {
+        assert!(!version_is_recent(Some((2, 14))));
+        assert!(!version_is_recent(Some((1, 8))));
+        assert!(version_is_recent(Some((2, 15))));
+        assert!(version_is_recent(Some((3, 0))));
+        assert!(version_is_recent(None));
     }
 
     #[cfg(unix)]
