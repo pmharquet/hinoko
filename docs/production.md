@@ -141,7 +141,7 @@ The agent fetches each git project from its remote every 10 minutes (**Check** d
 
 Each project has an ordered list of **commands**, edited in the **Deployment** section of its page (prefilled from the detected stack, e.g. `docker compose up -d --build`, until saved). A script of the project folder is run like any command (`./deploy.sh`). **Deploy** runs them, and so does switching version with "then deploy" ticked:
 
-- they run one after the other, in the project folder, **as root on the server**: the agent `chroot`s into the server's root it has mounted, so `docker compose` and the rest are the server's own, with its paths. They run in a login shell, with root's usual environment (its profile, e.g. `~/.cargo/bin` added by rustup). Every hinoko account can edit and run them.
+- they run one after the other, in the project folder, **as root on the server**: the agent `chroot`s into the server's root it has mounted, so `docker compose` and the rest are the server's own, with its paths. They run in a login shell, with root's usual environment (its profile, e.g. `~/.cargo/bin` added by rustup). Every administrator can edit and run them.
 - the first command that fails (non-zero exit code, or 30 minutes without finishing) stops the deployment;
 - the output appears live and is kept, with who started it, for the last 20 deployments of the project. Only its first 512 KB are kept: past that the log says it was cut, the commands go on and their output is dropped. One deployment runs at a time per project.
 
@@ -247,7 +247,7 @@ Off by default. **Reverse proxy** → **Access log** → **Turn on** makes Caddy
 
 ### Protected domains
 
-A project's domains can ask for a hinoko sign-in before anything reaches the app: on the project's page, **Sign-in protection** → **Protect**. Every hinoko account gets in; there is no per-project access list yet. It needs the hub's public address in `HINOKO_PUBLIC_URL` ([Configuration](configuration.md)), where visitors sign in (not in VPN-only mode, see below), and works on the domains the server's reverse proxy serves.
+A project's domains can ask for a hinoko sign-in before anything reaches the app: on the project's page, **Sign-in protection** → **Protect**. Administrators get in, and the members given the project (see [Accounts](#accounts)). It needs the hub's public address in `HINOKO_PUBLIC_URL` ([Configuration](configuration.md)), where visitors sign in (not in VPN-only mode, see below), and works on the domains the server's reverse proxy serves.
 
 - A visitor without a session for that domain is sent to the hub, which sends them on to its sign-in page when they are not signed in there either, then back to the page they asked for. Only pages (`GET`, `HEAD`) are sent there; anything else gets `401`.
 - Coming back, the browser goes through `https://<domain>/.hinoko/callback` with a single-use code valid one minute; the proxy answers that path itself (the app never sees it) and sets a cookie for that domain alone (`__Host-hinoko-gate`: `Secure`, `HttpOnly`, `SameSite=Lax`, no `Domain`). The hub's own session cookie is left as it is, and only declared domains of protected projects are ever redirected to.
@@ -352,7 +352,7 @@ A channel's URL and token can't be read back once saved. To change them, remove 
 
 The **Terminal** button of a server (on its card and on its page) or the palette's **Open a terminal** opens a shell on that server in the browser, through the agent's own connection to the hub: no SSH port to open, no key to hand out.
 
-- **Every hinoko account gets a root shell on every server**, as with deployment commands. Only give accounts to people you would give root to.
+- **Every administrator gets a root shell on every server**, as with deployment commands. Only make administrators of people you would give root to. Members never reach a terminal.
 - The shell is root's login shell in the server's `/etc/passwd` (`/bin/sh` if it is missing), run like deployment commands: in a `chroot` into the server's root mounted by the agent, with root's usual environment and none of the agent's settings. It sees the server's files and processes (`--pid host`); its network and hostname are those of the agent's container. On a server whose agent has no `-v /:/host`, it is a shell in the agent's container.
 - It ends, killing what it runs (as a closed SSH session does: a hangup, then a kill), when its panel is closed, when the server goes offline, and within seconds of the session it was opened from being signed out or revoked. Each opening is recorded in the activity journal.
 - **Open a shell** in a running container's menu opens the same panel on a shell in that container, like `docker exec -it`. The shell is bash when the container has it, else `sh`. It runs as the container's default user, with the container's environment. Closing the panel hangs up, then kills, the processes the shell started in the container. So does a lost connection to the hub. It counts among the server's terminals, and the journal names the container. It needs an agent of the hub's version. An older agent is not asked, and the panel says to update it.
@@ -364,15 +364,31 @@ The **Terminal** button of a server (on its card and on its page) or the palette
 - At most 8 terminals are open on a server at once.
 - The hub only accepts a terminal from its own pages (the `Origin` must match the host): behind a reverse proxy, keep the `Host` header the visitor sent (Caddy does) or send it as `X-Forwarded-Host` with `HINOKO_TRUST_PROXY=true`.
 
+## Accounts
+
+The account made at setup is an administrator. Add the others in **Settings → Accounts**, each with a role:
+
+- An **administrator** has every right: servers, projects, deployments, terminals, settings and accounts. It gets a root shell on every server. Only make administrators of people you would give root to.
+- A **member** only signs in to the projects an administrator chose for it: their [protected domains](#protected-domains) and the [apps that sign in with hinoko](oidc.md) of those projects. On the hub, it sees its own profile and nothing else: its password, email address, preferences, two-factor setup and sessions. Every other route of the API answers `403`, and live updates and terminals are closed to it.
+
+Rules:
+
+- **Access** on an account changes its role and its projects. Taking a right away, the administrator role or a project, signs the account out everywhere, with the domains and apps it was signed in to. Adding one keeps its sessions.
+- An administrator does not change its own access: another administrator does.
+- The hub always keeps an administrator. The last one can neither lose the role nor delete its account.
+- A member reaching a protected domain of another project gets an empty `403` page. An app of another project, or of no project, gets `access_denied`.
+- The workspace's [two-factor requirement](#two-factor-authentication) applies to members too.
+- Accounts made before roles existed are administrators. Changes of access are in the activity journal.
+
 ## Two-factor authentication
 
-An account can ask for a one-time code (TOTP, the 6 digits of any authenticator app: Aegis, 2FAS, Google Authenticator, a password manager…) after its password. Every hinoko account can open a root shell on every server, so turn it on.
+An account can ask for a one-time code (TOTP, the 6 digits of any authenticator app: Aegis, 2FAS, Google Authenticator, a password manager…) after its password. Every administrator can open a root shell on every server, so turn it on.
 
 - **Set it up** on the **Profile** page: enter your password, scan the QR code (or type the secret), enter a first code, and keep the 10 **recovery codes** shown once. Each works once if you lose the app; only their hashes are stored. Turning it off, or getting new recovery codes, asks for your password and a current code.
 - **Signing in** takes two steps. After a right password the hub creates no session, only a pending sign-in that lasts 5 minutes and is deleted after 5 wrong codes. A code is accepted within one 30-second step either side of the current one, and only once: a code already used (even a few seconds ago) is refused, so wait for the next one. Every way of signing in to the hub goes through this check.
 - **Wrong codes** count in the sign-in limit (per address, like wrong passwords) and in the **sign-in journal** of the Security page, which tells a wrong code from a wrong password. An account whose code was guessed wrong 10 times in 15 minutes refuses codes for a while. Turning it on or off, its reset, new recovery codes and the use of a recovery code are in the activity journal.
-- **Require it** on the **Sign-in** page to make every account use it: an account without it must set it up at its next sign-in before doing anything else (sessions already open stay open). You need it on your own account first, and it can then no longer be turned off.
-- **Lost the app and the recovery codes?** Another account resets it in **Settings → Members** with its own password, or from the machine: `docker compose run --rm hub user reset-2fa <username>` (see [Command line](configuration.md#accounts)).
+- **Require it** on the **Sign-in** page to make every account use it, members included: an account without it must set it up at its next sign-in before doing anything else (sessions already open stay open). You need it on your own account first, and it can then no longer be turned off.
+- **Lost the app and the recovery codes?** An administrator resets it in **Settings → Accounts** with its own password, or from the machine: `docker compose run --rm hub user reset-2fa <username>` (see [Command line](configuration.md#accounts)).
 - The **Sign-in** page lists which accounts have it on.
 
 The secrets are stored in Postgres, encrypted with the hub's [secret key](#back-up-and-restore). Behind a reverse proxy, keep `HINOKO_TRUST_PROXY=true`, or every wrong code counts against the proxy's address.

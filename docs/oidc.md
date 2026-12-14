@@ -3,7 +3,7 @@
 hinoko is an OpenID Connect provider: the other apps on your servers (dashboards, admin tools, internal apps) can offer "sign in with hinoko" with the hinoko accounts, instead of keeping their own logins or needing a separate identity provider.
 
 - Signing in to an app goes through the hub's own sign-in page and session: the same failed sign-in limit and sign-in journal. An account already signed in to hinoko goes straight through.
-- There is no consent screen: apps are registered by the workspace and trusted. Every account can sign in to every app (there are no roles yet).
+- There is no consent screen: apps are registered by the workspace and trusted. Every administrator can sign in to every app. A member only signs in to the apps of the projects it was given (see [Accounts](production.md#accounts)). Any other app, or an app of no project, gets `access_denied`.
 - Supported: the authorization code flow with PKCE (`S256`), discovery, JWKS, token (authorization code and refresh token), userinfo, revocation ([RFC 7009](https://www.rfc-editor.org/rfc/rfc7009)), RP-initiated logout and [back-channel logout](#back-channel-logout). Not supported: the implicit and hybrid flows, request objects, dynamic client registration, front-channel logout.
 
 ## Turn it on
@@ -62,7 +62,7 @@ An account can have an email address. Set it on the **Profile** page. Two accoun
 
 With the `email` scope, the ID token and userinfo carry `email` and `email_verified`. An account without an address sends neither claim. An app that requires one refuses that account until it sets one.
 
-hinoko sends no email, so it cannot check that an address belongs to its owner. It sends `email_verified` as `true` for every address. Every hinoko account is already trusted with root on the servers. An app that refuses an unverified address would refuse every account.
+hinoko sends no email, so it cannot check that an address belongs to its owner. It sends `email_verified` as `true` for every address. An app that refuses an unverified address would refuse every account.
 
 Any account can enter any address. Do not let an app trust it to link or merge accounts with the app's own users.
 
