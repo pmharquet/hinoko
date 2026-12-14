@@ -374,6 +374,8 @@ PermitRootLogin no
 
 Reload SSH with `systemctl reload ssh` (`sshd` on some systems). `sshd` keeps the first value it reads, so the file's name sorts before the others of the folder (some cloud images add one that turns passwords on).
 
+The check reads the global settings only. A `Match` block that lets some users or addresses sign in with a password is not checked. Review those blocks yourself.
+
 ### Open ports
 
 The check lists the TCP ports listening on a public address, and the ports Docker publishes on one, with their program or container. SSH, HTTP, HTTPS, the hub's port and its VPN tunnel's port are expected. Another service of hinoko's Compose project, such as its database, is listed like any container. Any other port is to watch. Loopback and private networks (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `fc00::/7`) are not public.

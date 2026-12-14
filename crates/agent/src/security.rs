@@ -514,7 +514,9 @@ impl Sshd {
 }
 
 /// The SSH server's settings: from `sshd -T` when it runs on the server,
-/// else from its configuration files; none without an SSH server.
+/// else from its configuration files; none without an SSH server. Both are
+/// the global settings: a `Match` block that lets some users or addresses
+/// in with a password is not seen (documented under "SSH sign-in").
 async fn sshd(root: &Path) -> Option<Sshd> {
     if let Ok(dump) = host::output(root, "sshd", &["-T"], SSHD_TIMEOUT).await
         && !dump.trim().is_empty()
