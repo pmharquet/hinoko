@@ -56,10 +56,7 @@ const serversRoute = createRoute({
 const serverRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'serveurs/$serverId',
-  component: function ServerRoute() {
-    const { serverId } = serverRoute.useParams()
-    return <ServerPage key={serverId} id={serverId} />
-  },
+  component: ServerPage,
 })
 
 const projectsRoute = createRoute({
