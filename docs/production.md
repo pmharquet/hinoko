@@ -359,7 +359,7 @@ The **Terminal** button of a server (on its card and on its page) or the palette
 - A container shell still open when its agent stops or is updated keeps running in its container. Restarting the container ends it. This command ends it without a restart:
 
   ```sh
-  docker exec <container> sh -c 'for p in /proc/[0-9]*; do grep -qsF HINOKO_TERMINAL= "$p/environ" && kill -KILL "${p#/proc/}"; done'
+  docker exec <container> sh -c 'for p in /proc/[0-9]*; do if grep -qsF HINOKO_TERMINAL= "$p/environ"; then kill -KILL "${p#/proc/}"; fi; done'
   ```
 - At most 8 terminals are open on a server at once.
 - The hub only accepts a terminal from its own pages (the `Origin` must match the host): behind a reverse proxy, keep the `Host` header the visitor sent (Caddy does) or send it as `X-Forwarded-Host` with `HINOKO_TRUST_PROXY=true`.
