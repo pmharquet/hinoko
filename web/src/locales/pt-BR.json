@@ -404,7 +404,7 @@
       },
       "projectsLabel": "Projetos em que pode entrar",
       "create": "Criar conta",
-      "access": "Acesso",
+      "access": "Alterar o acesso",
       "accessTitle": "Alterar o acesso de {{username}}",
       "signsOut": "Salvar desconecta {{username}} de todos os dispositivos.",
       "unknownProject": "Um projeto escolhido não existe mais. Recarregue a página e tente de novo.",

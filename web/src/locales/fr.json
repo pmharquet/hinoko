@@ -404,7 +404,7 @@
       },
       "projectsLabel": "Projets où il peut se connecter",
       "create": "Créer le compte",
-      "access": "Accès",
+      "access": "Modifier l’accès",
       "accessTitle": "Modifier l’accès de {{username}}",
       "signsOut": "L’enregistrement déconnecte {{username}} partout.",
       "unknownProject": "Un projet choisi n’existe plus. Recharge la page, puis réessaie.",

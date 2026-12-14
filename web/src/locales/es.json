@@ -404,7 +404,7 @@
       },
       "projectsLabel": "Proyectos en los que puede iniciar sesión",
       "create": "Crear cuenta",
-      "access": "Acceso",
+      "access": "Cambiar el acceso",
       "accessTitle": "Cambiar el acceso de {{username}}",
       "signsOut": "Guardar cierra la sesión de {{username}} en todas partes.",
       "unknownProject": "Un proyecto elegido ya no existe. Recarga la página y vuelve a intentarlo.",

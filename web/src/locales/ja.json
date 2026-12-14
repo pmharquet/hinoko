@@ -395,7 +395,7 @@
       },
       "projectsLabel": "サインインできるプロジェクト",
       "create": "アカウントを作成",
-      "access": "アクセス",
+      "access": "アクセスを変更",
       "accessTitle": "{{username}} のアクセスを変更",
       "signsOut": "保存すると、{{username}} はすべての場所からサインアウトされます。",
       "unknownProject": "選択したプロジェクトは既に存在しません。ページを再読み込みしてから、もう一度お試しください。",

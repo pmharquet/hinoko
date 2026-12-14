@@ -395,7 +395,7 @@
       },
       "projectsLabel": "可登录的项目",
       "create": "创建账户",
-      "access": "访问权限",
+      "access": "更改访问权限",
       "accessTitle": "更改 {{username}} 的访问权限",
       "signsOut": "保存后，{{username}} 将在所有设备上退出登录。",
       "unknownProject": "所选项目已不存在。请刷新页面后重试。",

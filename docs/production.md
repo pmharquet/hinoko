@@ -453,7 +453,7 @@ The account made at setup is an administrator. Add the others in **Settings → 
 
 Rules:
 
-- **Access** on an account changes its role and its projects. Taking a right away, the administrator role or a project, signs the account out everywhere, with the domains and apps it was signed in to. Adding one keeps its sessions.
+- **Change access** on an account changes its role and its projects. Taking a right away, the administrator role or a project, signs the account out everywhere, with the domains and apps it was signed in to. Adding one keeps its sessions.
 - An administrator does not change its own access: another administrator does.
 - The hub always keeps an administrator. The last one can neither lose the role nor delete its account.
 - A member reaching a protected domain of another project gets an empty `403` page. An app of another project, or of no project, gets `access_denied`.

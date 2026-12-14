@@ -404,7 +404,7 @@
       },
       "projectsLabel": "Projekte, bei denen es sich anmelden kann",
       "create": "Konto erstellen",
-      "access": "Zugriff",
+      "access": "Zugriff ändern",
       "accessTitle": "Zugriff von {{username}} ändern",
       "signsOut": "Beim Speichern wird {{username}} überall abgemeldet.",
       "unknownProject": "Ein gewähltes Projekt existiert nicht mehr. Lade die Seite neu und versuche es dann erneut.",

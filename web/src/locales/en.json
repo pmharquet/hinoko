@@ -404,7 +404,7 @@
       },
       "projectsLabel": "Projects it can sign in to",
       "create": "Create account",
-      "access": "Access",
+      "access": "Change access",
       "accessTitle": "Change {{username}}’s access",
       "signsOut": "Saving signs {{username}} out everywhere.",
       "unknownProject": "A chosen project no longer exists. Reload the page, then try again.",
