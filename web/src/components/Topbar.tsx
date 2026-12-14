@@ -3,7 +3,6 @@ import { Layers, Menu, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useUsername } from '../api/auth'
-import { useLiveStatus } from '../api/hub'
 import { useWorkspaceName } from '../api/settings'
 import type { ServerSummary } from '../api/types'
 import { useFormat } from '../lib/format'
@@ -67,12 +66,11 @@ function GlobalStatus({ servers, failed }: { servers: ServerSummary[] | undefine
   const { t } = useTranslation()
   const format = useFormat()
   const now = useNow(10_000)
-  const live = useLiveStatus()
   if (!servers) return failed ? <StatusPill tone="panne" flame>{t('status.hubUnreachable')}</StatusPill> : null
   if (servers.length === 0) return <StatusPill tone="veille" flame>{t('status.noServers')}</StatusPill>
 
   const offline = servers.filter((s) => !s.online).length
-  const synced = lastSync(servers, live, now)
+  const synced = lastSync(servers)
   return (
     <span title={synced && t('status.lastSync', { ago: format.ago(synced, now) })}>
       {offline === 0 ? (

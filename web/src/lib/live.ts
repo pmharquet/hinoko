@@ -1,8 +1,5 @@
 import type { LiveCommand, ServerSummary } from '../api/types'
 
-/** Whether the live stream is open; when it is not, the moment it dropped, if it was ever open. */
-export type LiveStatus = { open: true } | { open: false; droppedAt?: string }
-
 /** The caches live events keep up to date, by the first part of their key. */
 const LIVE_ROOTS = new Set<unknown>(['servers', 'domains', 'containers', 'deployments', 'activity', 'backups', 'proxy'])
 
@@ -57,14 +54,11 @@ export class WatchedServers {
 }
 
 /**
- * When the UI last knew its servers' state. While the live stream is open and a server is online, that is now: every
- * change comes through the stream. Otherwise it is the latest sample or sighting of a server, or the moment the stream
- * dropped.
+ * When a server last reported: its latest sample (which the live stream brings for the servers on screen), or else
+ * when it was last seen. The stream says nothing of a server that stopped reporting while its connection stays open.
  */
-export function lastSync(servers: ServerSummary[], live: LiveStatus, now: number): string | undefined {
-  const online = servers.some((s) => s.online)
-  if (online && live.open) return new Date(now).toISOString()
-  const times = servers.map((s) => s.latest?.ts ?? s.last_seen)
-  if (online && !live.open && live.droppedAt) times.push(live.droppedAt)
-  return times.reduce<string | undefined>((latest, t) => (latest === undefined || Date.parse(t) > Date.parse(latest) ? t : latest), undefined)
+export function lastSync(servers: ServerSummary[]): string | undefined {
+  return servers
+    .map((s) => s.latest?.ts ?? s.last_seen)
+    .reduce<string | undefined>((latest, t) => (latest === undefined || Date.parse(t) > Date.parse(latest) ? t : latest), undefined)
 }

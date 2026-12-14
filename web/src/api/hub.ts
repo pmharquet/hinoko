@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useSyncExternalStore } from 'react'
-import { isLiveKey, type LiveStatus, WatchedServers } from '../lib/live'
+import { useEffect } from 'react'
+import { isLiveKey, WatchedServers } from '../lib/live'
 import { activityRecorded } from './activity'
 import { authKey, HttpError } from './auth'
 import { backupProgressed, removeBackup, upsertBackup, upsertSchedule } from './backups'
@@ -55,25 +55,6 @@ export function useLiveMetrics(serverId: string) {
   useEffect(() => watched.add(serverId), [serverId])
 }
 
-let liveStatus: LiveStatus = { open: false }
-const liveListeners = new Set<() => void>()
-
-function setLiveStatus(status: LiveStatus) {
-  liveStatus = status
-  liveListeners.forEach((listener) => listener())
-}
-
-/** Whether the live stream is open, and when it dropped. */
-export function useLiveStatus() {
-  return useSyncExternalStore(
-    (listener) => {
-      liveListeners.add(listener)
-      return () => liveListeners.delete(listener)
-    },
-    () => liveStatus,
-  )
-}
-
 /** Keeps the caches in sync with the hub's live event stream, which replaces polling them. */
 export function useLiveUpdates(enabled: boolean) {
   const queryClient = useQueryClient()
@@ -110,7 +91,6 @@ export function useLiveUpdates(enabled: boolean) {
       sent = WATCH_NONE
       socket.onopen = () => {
         delay = 1_000
-        setLiveStatus({ open: true })
         sendWatched()
         // Back after a gap: what changed meanwhile was missed.
         if (opened) void queryClient.invalidateQueries({ predicate: ({ queryKey }) => isLiveKey(queryKey) })
@@ -173,7 +153,6 @@ export function useLiveUpdates(enabled: boolean) {
       }
       socket.onclose = () => {
         if (stopped) return
-        if (liveStatus.open) setLiveStatus({ open: false, droppedAt: new Date().toISOString() })
         // The hub ends the stream of a session that is gone: asking the servers again tells (401), and leads to the
         // login form.
         void queryClient.refetchQueries({ queryKey: serversKey, exact: true })
@@ -188,7 +167,6 @@ export function useLiveUpdates(enabled: boolean) {
       unwatch()
       window.clearTimeout(retry)
       socket?.close()
-      setLiveStatus({ open: false })
     }
   }, [enabled, queryClient])
 }
