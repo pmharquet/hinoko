@@ -33,6 +33,9 @@ const RECHECK_EVERY: Duration = Duration::from_secs(5 * 60);
 /// Interval between two reports to the hub of the projects checked unchanged,
 /// so it can date the last look (`checked_at`).
 const CHECKED_EVERY: Duration = Duration::from_secs(60);
+/// Interval between two rounds of every report, changed or not, read without
+/// git: a report the hub failed to store does not stay lost.
+const RESEND_EVERY: Duration = Duration::from_secs(5 * 60);
 /// Interval between two fetches of a project from its remote.
 const FETCH_EVERY: Duration = Duration::from_secs(10 * 60);
 /// Longest interval between two fetches, reached by doubling `FETCH_EVERY`
@@ -216,6 +219,8 @@ struct Scanned {
 struct Scans {
     repos: HashMap<Uuid, Scanned>,
     sent: HashMap<Uuid, ProjectReport>,
+    /// When every report was last sent, changed or not.
+    sent_all: Option<Instant>,
     /// When the projects checked unchanged were last told to the hub.
     told_checked: Option<Instant>,
 }
@@ -323,8 +328,8 @@ impl Watchlist {
     /// Scans the watched projects every `SCAN_EVERY`, as soon as the list
     /// changes, and after each periodic fetch, which runs on its own. Hands
     /// `send` the reports that changed since they were last sent (all of
-    /// them after the list changes), and every `CHECKED_EVERY` the projects
-    /// checked unchanged.
+    /// them after the list changes, and every `RESEND_EVERY`), and every
+    /// `CHECKED_EVERY` the projects checked unchanged.
     pub async fn run(&self, fs: &HostFs, send: impl Fn(Vec<ProjectReport>, Vec<Uuid>)) {
         let mut scans = Scans::default();
         let mut fetches: JoinSet<Result<(), Failure>> = JoinSet::new();
@@ -379,8 +384,8 @@ impl Watchlist {
     }
 
     /// One scan of `projects`, at `now` and on the system's clock at `wall`:
-    /// the reports that changed since they were last sent, and when due,
-    /// the projects checked unchanged.
+    /// the reports that changed since they were last sent, or every one each
+    /// `RESEND_EVERY`, and when due, the projects checked unchanged.
     async fn scan(
         &self,
         fs: &HostFs,
@@ -399,6 +404,13 @@ impl Watchlist {
         let watched: HashSet<Uuid> = projects.iter().map(|p| p.id).collect();
         scans.repos.retain(|id, _| watched.contains(id));
         scans.sent.retain(|id, _| watched.contains(id));
+        if scans
+            .sent_all
+            .is_none_or(|at| now.saturating_duration_since(at) >= RESEND_EVERY)
+        {
+            scans.sent.clear();
+            scans.sent_all = Some(now);
+        }
 
         let mut changed = Vec::new();
         let mut checked = Vec::new();
@@ -835,9 +847,19 @@ mod tests {
         let (changed, _, ran) = scan_at(&watchlist, &fs, &projects, &mut scans, at(told + 4)).await;
         assert_eq!((changed.len(), ran), (0, 0));
 
+        // Every report again each `RESEND_EVERY`, without git: one the hub
+        // failed to store does not stay lost.
+        let resend = later + RESEND_EVERY.as_secs();
+        let (changed, checked, ran) =
+            scan_at(&watchlist, &fs, &projects, &mut scans, at(resend)).await;
+        assert_eq!((changed.len(), checked.len(), ran), (1, 0, 0));
+        let (changed, _, _) = scan_at(&watchlist, &fs, &projects, &mut scans, at(resend + 1)).await;
+        assert!(changed.is_empty());
+
         // Gone: reported as missing, and forgotten.
         std::fs::remove_dir_all(&work).unwrap();
-        let (changed, _, ran) = scan_at(&watchlist, &fs, &projects, &mut scans, at(told + 5)).await;
+        let (changed, _, ran) =
+            scan_at(&watchlist, &fs, &projects, &mut scans, at(resend + 2)).await;
         assert_eq!((changed[0].repo.as_ref(), ran), (None, 0));
         assert!(scans.repos.is_empty());
 
