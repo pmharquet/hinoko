@@ -32,6 +32,7 @@ use crate::{
     notify::{self, Change},
     resources, security_checks, settings,
     state::AppState,
+    vulnerabilities,
 };
 
 macro_rules! alert_columns {
@@ -331,6 +332,13 @@ async fn evaluate(state: &AppState, inputs: &Inputs) -> Vec<(AlertKind, Option<V
     let projects = logged(project_names(&state.db).await, "the projects");
     let domains = logged(domains::list_with_servers(&state.db).await, "the domains")
         .map(|all| all.into_iter().map(|(_, d)| d).collect::<Vec<_>>());
+    let (exploited, critical) = match logged(
+        vulnerabilities::alerts(&state.db).await,
+        "the vulnerabilities",
+    ) {
+        Some((exploited, critical)) => (Some(exploited), Some(critical)),
+        None => (None, None),
+    };
     let of_domains =
         |rule: fn(&[DomainSummary], &HashMap<Uuid, ProjectNames>) -> Vec<Condition>| {
             domains
@@ -388,6 +396,8 @@ async fn evaluate(state: &AppState, inputs: &Inputs) -> Vec<(AlertKind, Option<V
                 "the CPU steal",
             ),
         ),
+        (AlertKind::VulnerabilityExploited, exploited),
+        (AlertKind::VulnerabilityCritical, critical),
     ]
 }
 

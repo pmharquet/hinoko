@@ -67,6 +67,7 @@ impl Collector {
             security: true,
             redirects: true,
             backup_files: true,
+            vulnerabilities: true,
         }
     }
 

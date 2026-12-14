@@ -285,6 +285,38 @@ impl Docker {
             .collect())
     }
 
+    /// The images running containers use, one per image id: named as the
+    /// first container names it, with the names of every container using it.
+    pub async fn images_in_use(&self) -> Result<Vec<(String, Vec<String>)>, Failure> {
+        let summaries: Vec<Summary> = self.json("/containers/json").await?;
+        let mut images: Vec<(String, String, Vec<String>)> = Vec::new();
+        for summary in summaries {
+            let name = summary
+                .names
+                .first()
+                .map_or("", |n| n.trim_start_matches('/'))
+                .to_owned();
+            let id = if summary.image_id.is_empty() {
+                summary.image.clone()
+            } else {
+                summary.image_id
+            };
+            match images.iter_mut().find(|(known, _, _)| *known == id) {
+                Some((_, _, containers)) => containers.push(name),
+                None => images.push((id, summary.image, vec![name])),
+            }
+        }
+        let mut images: Vec<_> = images
+            .into_iter()
+            .map(|(_, image, mut containers)| {
+                containers.sort();
+                (image, containers)
+            })
+            .collect();
+        images.sort();
+        Ok(images)
+    }
+
     /// What a running container uses now (`GET /containers/{id}/stats`).
     /// With `one_shot`, at once and without Docker's previous measure;
     /// otherwise once Docker measured twice, a second apart, to compare.
@@ -1134,6 +1166,11 @@ struct Summary {
     /// With Docker's leading slash.
     #[serde(default)]
     names: Vec<String>,
+    /// The image, as the container was created with it.
+    #[serde(default)]
+    image: String,
+    #[serde(default, rename = "ImageID")]
+    image_id: String,
 }
 
 /// `GET /containers/{id}/stats` of a Linux container, as far as hinoko reads it.

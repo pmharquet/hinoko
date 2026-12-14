@@ -70,6 +70,8 @@ pub struct AppState {
     pub public_url: Option<url::Url>,
     /// The backup download links given and not followed yet.
     pub downloads: Arc<crate::downloads::Downloads>,
+    /// What each connected agent says of its vulnerability scanner.
+    pub scanners: Arc<crate::vulnerabilities::Scanners>,
 }
 
 impl AppState {
@@ -99,6 +101,7 @@ impl AppState {
             proxies: Arc::default(),
             public_url: None,
             downloads: Arc::default(),
+            scanners: Arc::default(),
         }
     }
 

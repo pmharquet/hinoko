@@ -42,6 +42,8 @@ mod totp;
 mod twofactor;
 mod users;
 mod vpn;
+mod vuln_feeds;
+mod vulnerabilities;
 mod web;
 
 use std::{
@@ -178,6 +180,8 @@ async fn main() -> anyhow::Result<()> {
         tokio::spawn(proxy::refresh_tunnel(state.clone()));
     }
     tokio::spawn(alerts::run(state.clone()));
+    tokio::spawn(vulnerabilities::run_scheduler(state.clone()));
+    tokio::spawn(vuln_feeds::maintain(state.clone()));
     tokio::spawn(notify::run_sender(state.clone()));
 
     let app = app(state, &web_dir);

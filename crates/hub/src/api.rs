@@ -27,6 +27,7 @@ use crate::{
         ca::{self, NoZones},
         zones::{self, Zones, ZonesError},
     },
+    vulnerabilities,
 };
 
 /// Everything but `/auth/*`, `/gate/authorize` and `/agent` requires a session.
@@ -62,6 +63,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(downloads::router())
         .merge(servers::router())
         .merge(security_checks::router())
+        .merge(vulnerabilities::router())
         .merge(resources::router())
         .merge(containers::router(state.clone()))
         .merge(domains::router())

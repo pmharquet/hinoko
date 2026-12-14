@@ -484,6 +484,9 @@ pub fn summary(alert: &Alert) -> String {
             Some(percent) => format!("The host takes {percent}% of the CPU time of {server}"),
             None => format!("The host takes CPU time from {server}"),
         },
+        AlertKind::VulnerabilityExploited | AlertKind::VulnerabilityCritical => {
+            crate::vulnerabilities::summary(alert)
+        }
     }
 }
 

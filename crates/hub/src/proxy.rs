@@ -553,6 +553,8 @@ pub struct Capabilities {
     /// Backup downloads and dumps of the hub's database
     /// (`AgentHello::backup_files`).
     pub backup_files: bool,
+    /// Vulnerability scans (`AgentHello::vulnerabilities`).
+    pub vulnerabilities: bool,
 }
 
 #[derive(Debug, Default)]

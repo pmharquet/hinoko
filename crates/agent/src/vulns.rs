@@ -1,0 +1,904 @@
+//! Vulnerability scans, run in the server's scanner: an optional container
+//! of Trivy, the `scanner` service of hinoko's Compose project or a container
+//! named `hinoko-scanner`, that sees the server's root at `/host` and its
+//! Docker. The agent runs `trivy` there with `docker exec`, one location at a
+//! time: the system packages, each image a running container uses, then each
+//! project's folder for its lockfiles. The container's CPU and memory limits
+//! hold every scan, and nothing listens: the agent reads Trivy's JSON.
+//!
+//! A scan runs on its own, past the connection that asked for it; its
+//! findings wait for the next connection when the hub is gone meanwhile.
+
+use std::{
+    collections::BTreeSet,
+    io,
+    pin::Pin,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    task::{Context, Poll},
+    time::Duration,
+};
+
+use chrono::Utc;
+use hinoko_protocol::{
+    AgentError, AgentMessage, AgentReply, ContainerState, InstalledSoftware, ScanProject,
+    ScannedLocation, ScannerStatus, VulnFinding, VulnLocation, VulnSeverity, VulnerabilityScan,
+    paths,
+};
+use serde::Deserialize;
+use tokio::{io::AsyncWrite, sync::Notify};
+
+use crate::docker::Docker;
+
+/// The scanner's Compose service, in hinoko's own Compose project.
+const SCANNER_SERVICE: &str = "scanner";
+/// The scanner's container, on a server whose agent runs without Compose.
+const SCANNER_CONTAINER: &str = "hinoko-scanner";
+/// Where the scanner's container sees the server's root.
+const SCANNER_ROOT: &str = "/host";
+/// Longest scan of one location: the first one downloads Trivy's database.
+const LOCATION_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+/// Largest report Trivy may print for one location.
+const MAX_OUTPUT: usize = 64 << 20;
+/// Most findings kept for one location, the most severe first.
+const MAX_FINDINGS: usize = 5_000;
+/// Longest vulnerability title kept, in characters.
+const MAX_TITLE: usize = 200;
+/// Longest error kept, in characters.
+const MAX_ERROR: usize = 500;
+/// How often the agent looks whether the scanner runs.
+const STATUS_EVERY: Duration = Duration::from_secs(60);
+/// Folders of the server the system scan skips: no system package lives
+/// there, and some are huge (Docker's layers, the projects).
+const HOST_SKIPPED: &[&str] = &[
+    "proc",
+    "sys",
+    "dev",
+    "run",
+    "tmp",
+    "mnt",
+    "media",
+    "home",
+    "root",
+    "srv",
+    "opt",
+    "snap",
+    "lost+found",
+    "var/lib/docker",
+    "var/lib/containerd",
+    "var/lib/kubelet",
+    "var/backups",
+    "var/cache",
+    "var/log",
+    "var/tmp",
+];
+
+/// The server's scanner, across connections.
+pub struct Scanner {
+    docker: Docker,
+    /// hinoko's Compose project, where the scanner is a service.
+    own_compose: Option<String>,
+    scanning: AtomicBool,
+    /// The findings of the last scan, until a connection sends them.
+    unsent: Mutex<Option<VulnerabilityScan>>,
+    /// A scan started or ended.
+    changed: Notify,
+}
+
+impl Scanner {
+    pub fn new(docker: Docker, own_compose: Option<String>) -> Self {
+        Self {
+            docker,
+            own_compose,
+            scanning: AtomicBool::new(false),
+            unsent: Mutex::new(None),
+            changed: Notify::new(),
+        }
+    }
+
+    /// The scanner's running container: the `scanner` service of hinoko's
+    /// Compose project, or else the container named `hinoko-scanner`.
+    async fn container(&self) -> Option<String> {
+        if let Some(project) = &self.own_compose
+            && let Ok(Some(id)) = self
+                .docker
+                .service_container(project, SCANNER_SERVICE)
+                .await
+        {
+            return Some(id);
+        }
+        match self.docker.details(SCANNER_CONTAINER).await {
+            Ok(Some(details)) if details.state == ContainerState::Running => Some(details.id),
+            _ => None,
+        }
+    }
+
+    async fn status(&self) -> ScannerStatus {
+        ScannerStatus {
+            available: self.container().await.is_some(),
+            scanning: self.scanning.load(Ordering::SeqCst),
+        }
+    }
+
+    /// Starts a scan, unless one runs already.
+    pub async fn start(self: &Arc<Self>, projects: Vec<ScanProject>) -> AgentReply {
+        let Some(container) = self.container().await else {
+            return AgentReply::Error {
+                code: AgentError::NotFound,
+                message: format!(
+                    "no scanner runs on this server: no {SCANNER_SERVICE} service in hinoko's \
+                     Compose project, no container named {SCANNER_CONTAINER}"
+                ),
+            };
+        };
+        if self.scanning.swap(true, Ordering::SeqCst) {
+            return AgentReply::ScanStarted;
+        }
+        self.changed.notify_one();
+        let scanner = self.clone();
+        tokio::spawn(async move {
+            let scan = scanner.scan(&container, &projects).await;
+            tracing::info!(
+                locations = scan.locations.len(),
+                findings = scan
+                    .locations
+                    .iter()
+                    .map(|l| l.findings.len())
+                    .sum::<usize>(),
+                "vulnerability scan done"
+            );
+            *scanner.unsent.lock().expect("scanner lock poisoned") = Some(scan);
+            scanner.scanning.store(false, Ordering::SeqCst);
+            scanner.changed.notify_one();
+        });
+        AgentReply::ScanStarted
+    }
+
+    /// Tells the hub of one connection how the scanner is, now and when it
+    /// changes, and sends the findings of each scan that ends.
+    pub async fn report(self: Arc<Self>, out: tokio::sync::mpsc::UnboundedSender<AgentMessage>) {
+        let mut told = None;
+        let mut tick = tokio::time::interval(STATUS_EVERY);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            let unsent = self.unsent.lock().expect("scanner lock poisoned").take();
+            if let Some(scan) = unsent
+                && let Err(unsent) = out.send(AgentMessage::Vulnerabilities(scan))
+            {
+                // Gone: the next connection sends it.
+                if let AgentMessage::Vulnerabilities(scan) = unsent.0 {
+                    *self.unsent.lock().expect("scanner lock poisoned") = Some(scan);
+                }
+                return;
+            }
+            let status = self.status().await;
+            if told != Some(status) {
+                if out.send(AgentMessage::Scanner(status)).is_err() {
+                    return;
+                }
+                told = Some(status);
+            }
+            tokio::select! {
+                _ = tick.tick() => {}
+                () = self.changed.notified() => {}
+            }
+        }
+    }
+
+    /// Scans every location, one after the other.
+    async fn scan(&self, container: &str, projects: &[ScanProject]) -> VulnerabilityScan {
+        let scanned_at = Utc::now();
+        let mut version = None;
+        let mut locations = Vec::new();
+
+        let mut host = vec![
+            "rootfs".to_owned(),
+            "--pkg-types".to_owned(),
+            "os".to_owned(),
+        ];
+        for dir in HOST_SKIPPED {
+            host.push("--skip-dirs".to_owned());
+            host.push(format!("{SCANNER_ROOT}/{dir}"));
+        }
+        host.push(SCANNER_ROOT.to_owned());
+        locations.push(
+            self.location(container, VulnLocation::Host, &host, &mut version)
+                .await,
+        );
+
+        match self.docker.images_in_use().await {
+            Ok(images) => {
+                for (image, containers) in images {
+                    let args = [
+                        "image".to_owned(),
+                        "--image-src".to_owned(),
+                        "docker".to_owned(),
+                        image.clone(),
+                    ];
+                    let location = VulnLocation::Image {
+                        image: image.clone(),
+                    };
+                    let mut scanned = self
+                        .location(container, location, &args, &mut version)
+                        .await;
+                    scanned.containers = containers;
+                    scanned.software.extend(image_software(&image));
+                    scanned.software.sort();
+                    scanned.software.dedup();
+                    locations.push(scanned);
+                }
+            }
+            Err(failure) => {
+                tracing::warn!(message = %failure.message, "cannot list the images in use");
+            }
+        }
+
+        for project in projects {
+            let location = VulnLocation::Project {
+                project_id: project.id,
+            };
+            let Some(path) = paths::normalize(&project.path).filter(|p| p != "/") else {
+                locations.push(failed(location, "not a project folder"));
+                continue;
+            };
+            let args = [
+                "fs".to_owned(),
+                "--skip-dirs".to_owned(),
+                "**/node_modules".to_owned(),
+                "--skip-dirs".to_owned(),
+                "**/.git".to_owned(),
+                format!("{SCANNER_ROOT}{path}"),
+            ];
+            locations.push(
+                self.location(container, location, &args, &mut version)
+                    .await,
+            );
+        }
+        VulnerabilityScan {
+            scanned_at,
+            scanner_version: version,
+            locations,
+        }
+    }
+
+    /// Runs `trivy <args>` for one location and reads its report.
+    async fn location(
+        &self,
+        container: &str,
+        location: VulnLocation,
+        args: &[String],
+        version: &mut Option<String>,
+    ) -> ScannedLocation {
+        let (command, target) = args.split_at(1);
+        let mut cmd: Vec<&str> = vec!["trivy", &command[0]];
+        cmd.extend([
+            "--quiet",
+            "--format",
+            "json",
+            "--scanners",
+            "vuln",
+            "--list-all-pkgs",
+            "--timeout",
+            "30m",
+            // Nothing about the server leaves it but the database download.
+            "--disable-telemetry",
+            "--skip-version-check",
+        ]);
+        cmd.extend(target.iter().map(String::as_str));
+        let mut out = Capped::default();
+        let ran = self
+            .docker
+            .exec_piped(
+                container,
+                &cmd,
+                None::<tokio::io::Empty>,
+                &mut out,
+                LOCATION_TIMEOUT,
+            )
+            .await;
+        let piped = match ran {
+            Ok(piped) => piped,
+            Err(failure) => return failed(location, &failure.message),
+        };
+        if piped.exit_code != Some(0) {
+            let error = clean_error(&piped.stderr);
+            return failed(
+                location,
+                if error.is_empty() {
+                    "the scanner failed"
+                } else {
+                    &error
+                },
+            );
+        }
+        match parse(&out.0, location.clone()) {
+            Ok((scanned, scanner_version)) => {
+                if version.is_none() {
+                    *version = scanner_version;
+                }
+                scanned
+            }
+            Err(err) => failed(
+                location,
+                &format!("cannot read the scanner's report: {err}"),
+            ),
+        }
+    }
+}
+
+fn failed(location: VulnLocation, error: &str) -> ScannedLocation {
+    ScannedLocation {
+        location,
+        error: Some(error.chars().take(MAX_ERROR).collect()),
+        os: None,
+        os_end_of_life: false,
+        packages: 0,
+        files: Vec::new(),
+        containers: Vec::new(),
+        software: Vec::new(),
+        findings: Vec::new(),
+    }
+}
+
+/// What Trivy printed on its error output, without its log prefixes
+/// (`2026-12-14T03:00:00Z\tFATAL\t`), on one line.
+fn clean_error(stderr: &str) -> String {
+    let text = stderr
+        .lines()
+        .map(|line| {
+            let mut fields = line.splitn(3, '\t');
+            match (fields.next(), fields.next(), fields.next()) {
+                (Some(at), Some(level), Some(rest))
+                    if at.contains('T') && level.chars().all(|c| c.is_ascii_uppercase()) =>
+                {
+                    rest.replace('\t', " ")
+                }
+                _ => line.replace('\t', " "),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    text.chars().take(MAX_ERROR).collect()
+}
+
+/// What `trivy` prints, up to `MAX_OUTPUT` bytes.
+#[derive(Default)]
+struct Capped(Vec<u8>);
+
+impl AsyncWrite for Capped {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+        data: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        let this = self.get_mut();
+        if this.0.len() + data.len() > MAX_OUTPUT {
+            return Poll::Ready(Err(io::Error::other("the scanner's report is too large")));
+        }
+        this.0.extend_from_slice(data);
+        Poll::Ready(Ok(data.len()))
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+}
+
+// ---------------------------------------------------------------- Trivy's report
+
+/// Trivy's JSON report, as far as hinoko reads it.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+struct Report {
+    trivy: Option<Tool>,
+    metadata: Metadata,
+    results: Option<Vec<TrivyResult>>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+struct Tool {
+    version: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+struct Metadata {
+    #[serde(rename = "OS")]
+    os: Option<Os>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+struct Os {
+    family: String,
+    name: String,
+    /// End of service life: the distribution gets no fixes anymore.
+    #[serde(rename = "EOSL")]
+    eosl: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+struct TrivyResult {
+    target: String,
+    /// `os-pkgs` or `lang-pkgs`.
+    class: String,
+    packages: Option<Vec<Package>>,
+    vulnerabilities: Option<Vec<TrivyVulnerability>>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+struct Package {
+    name: String,
+    version: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+struct TrivyVulnerability {
+    #[serde(rename = "VulnerabilityID")]
+    vulnerability_id: String,
+    pkg_name: String,
+    /// Where the package is, in an image or a folder.
+    pkg_path: Option<String>,
+    installed_version: String,
+    fixed_version: Option<String>,
+    severity: String,
+    title: Option<String>,
+}
+
+/// One location's report, and the scanner's version it names.
+fn parse(
+    json: &[u8],
+    location: VulnLocation,
+) -> Result<(ScannedLocation, Option<String>), serde_json::Error> {
+    let report: Report = serde_json::from_slice(json)?;
+    let mut packages = 0u32;
+    let mut files = BTreeSet::new();
+    let mut software = BTreeSet::new();
+    let mut findings = Vec::new();
+    let os = report.metadata.os.as_ref();
+    if let Some(os) = os
+        && let Some(found) = os_software(&os.family, &os.name)
+    {
+        software.insert(found);
+    }
+    let watch_packages = !matches!(location, VulnLocation::Project { .. });
+    for result in report.results.unwrap_or_default() {
+        let system = result.class == "os-pkgs";
+        if result.class == "lang-pkgs" && matches!(location, VulnLocation::Project { .. }) {
+            files.insert(result.target.clone());
+        }
+        for package in result.packages.unwrap_or_default() {
+            packages = packages.saturating_add(1);
+            if system
+                && watch_packages
+                && let Some(found) = package_software(&package.name, &package.version)
+            {
+                software.insert(found);
+            }
+        }
+        for vuln in result.vulnerabilities.unwrap_or_default() {
+            if vuln.vulnerability_id.is_empty() {
+                continue;
+            }
+            let file = if system {
+                None
+            } else {
+                vuln.pkg_path
+                    .filter(|p| !p.is_empty())
+                    .or_else(|| Some(result.target.clone()))
+            };
+            findings.push(VulnFinding {
+                id: vuln.vulnerability_id,
+                package: vuln.pkg_name,
+                installed: vuln.installed_version,
+                fixed: vuln.fixed_version.filter(|v| !v.trim().is_empty()),
+                severity: severity(&vuln.severity),
+                title: vuln
+                    .title
+                    .filter(|t| !t.trim().is_empty())
+                    .map(|t| t.chars().take(MAX_TITLE).collect()),
+                file,
+            });
+        }
+    }
+    findings.sort_by(|a, b| b.severity.cmp(&a.severity).then_with(|| a.id.cmp(&b.id)));
+    findings.dedup();
+    findings.truncate(MAX_FINDINGS);
+    let scanned = ScannedLocation {
+        location,
+        error: None,
+        os: os.map(|os| format!("{} {}", os.family, os.name).trim().to_owned()),
+        os_end_of_life: os.is_some_and(|os| os.eosl),
+        packages,
+        files: files.into_iter().collect(),
+        containers: Vec::new(),
+        software: software.into_iter().collect(),
+        findings,
+    };
+    Ok((scanned, report.trivy.and_then(|t| t.version)))
+}
+
+fn severity(name: &str) -> VulnSeverity {
+    match name.to_ascii_uppercase().as_str() {
+        "CRITICAL" => VulnSeverity::Critical,
+        "HIGH" => VulnSeverity::High,
+        "MEDIUM" => VulnSeverity::Medium,
+        "LOW" => VulnSeverity::Low,
+        _ => VulnSeverity::Unknown,
+    }
+}
+
+// ---------------------------------------------------------------- end of life
+
+fn software(product: &str, version: Option<String>) -> Option<InstalledSoftware> {
+    version.map(|version| InstalledSoftware {
+        product: product.to_owned(),
+        version,
+    })
+}
+
+/// The leading `1.2.3` of a version: without a Debian epoch (`2:`), a
+/// revision or a suffix. None when it does not start with a number.
+fn upstream_version(version: &str) -> Option<String> {
+    let version = match version.split_once(':') {
+        Some((epoch, rest)) if epoch.chars().all(|c| c.is_ascii_digit()) => rest,
+        _ => version,
+    };
+    let end = version
+        .find(|c: char| !c.is_ascii_digit() && c != '.')
+        .unwrap_or(version.len());
+    let number = version[..end].trim_end_matches('.');
+    (!number.is_empty() && number.starts_with(|c: char| c.is_ascii_digit()))
+        .then(|| number.to_owned())
+}
+
+/// A distribution, by the family Trivy gives it, as endoflife.date names it.
+fn os_software(family: &str, name: &str) -> Option<InstalledSoftware> {
+    let product = match family {
+        "debian" => "debian",
+        "ubuntu" => "ubuntu",
+        "alpine" => "alpine-linux",
+        "redhat" => "rhel",
+        "centos" => "centos",
+        "rocky" => "rocky-linux",
+        "alma" => "almalinux",
+        "amazon" => "amazon-linux",
+        "fedora" => "fedora",
+        "oracle" => "oracle-linux",
+        _ => return None,
+    };
+    software(product, upstream_version(name))
+}
+
+/// A runtime or a server among a system's packages: PHP, Node.js, nginx,
+/// Apache, PostgreSQL, MySQL, MariaDB or Redis.
+fn package_software(name: &str, version: &str) -> Option<InstalledSoftware> {
+    let name = name.to_ascii_lowercase();
+    let product = if name == "nodejs" {
+        "nodejs"
+    } else if [
+        "nginx",
+        "nginx-core",
+        "nginx-full",
+        "nginx-light",
+        "nginx-extras",
+    ]
+    .contains(&name.as_str())
+    {
+        "nginx"
+    } else if ["apache2", "httpd"].contains(&name.as_str()) {
+        "apache-http-server"
+    } else if ["redis", "redis-server"].contains(&name.as_str()) {
+        "redis"
+    } else if name == "mariadb-server" || name.starts_with("mariadb-server-") {
+        "mariadb"
+    } else if name == "mysql-server"
+        || name == "mysql-community-server"
+        || name.starts_with("mysql-server-")
+    {
+        "mysql"
+    } else if is_versioned(&name, "postgresql", &["", "-server"]) {
+        "postgresql"
+    } else if is_versioned(&name, "php", &["", "-common", "-cli", "-fpm"]) {
+        "php"
+    } else {
+        return None;
+    };
+    software(product, upstream_version(version))
+}
+
+/// Whether `name` is `prefix`, a version maybe (`8.2`, `16`, or `-16`), then
+/// one of the suffixes.
+fn is_versioned(name: &str, prefix: &str, suffixes: &[&str]) -> bool {
+    let Some(rest) = name.strip_prefix(prefix) else {
+        return false;
+    };
+    let rest = rest
+        .strip_prefix('-')
+        .filter(|r| r.starts_with(|c: char| c.is_ascii_digit()))
+        .unwrap_or(rest);
+    let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.');
+    suffixes.contains(&rest)
+}
+
+/// A runtime or a server an official image holds, from its name and tag
+/// (`php:8.1-fpm` is PHP 8.1): it is built from source there, not a package.
+fn image_software(image: &str) -> Option<InstalledSoftware> {
+    let image = image.split('@').next().unwrap_or(image);
+    let last = image.rsplit('/').next().unwrap_or(image);
+    let (name, tag) = last.split_once(':')?;
+    let product = match name {
+        "php" => "php",
+        "node" => "nodejs",
+        "python" => "python",
+        "ruby" => "ruby",
+        "golang" => "go",
+        "nginx" => "nginx",
+        "httpd" => "apache-http-server",
+        "postgres" => "postgresql",
+        "mysql" => "mysql",
+        "mariadb" => "mariadb",
+        "redis" => "redis",
+        "mongo" => "mongodb",
+        _ => return None,
+    };
+    software(product, upstream_version(tag))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn host() -> ScannedLocation {
+        parse(
+            include_str!("../fixtures/trivy-host.json").as_bytes(),
+            VulnLocation::Host,
+        )
+        .unwrap()
+        .0
+    }
+
+    #[test]
+    fn reads_the_system_packages_of_a_server() {
+        let (host, version) = parse(
+            include_str!("../fixtures/trivy-host.json").as_bytes(),
+            VulnLocation::Host,
+        )
+        .unwrap();
+        assert_eq!(version.as_deref(), Some("0.77.0"));
+        assert_eq!(host.os.as_deref(), Some("debian 11.11"));
+        assert!(host.os_end_of_life);
+        assert_eq!(host.packages, 6);
+        assert!(host.files.is_empty());
+        assert_eq!(host.error, None);
+        assert_eq!(
+            host.findings,
+            vec![
+                VulnFinding {
+                    id: "CVE-2024-3094".into(),
+                    package: "liblzma5".into(),
+                    installed: "5.2.5-2.1~deb11u1".into(),
+                    fixed: Some("5.2.5-2.1~deb11u2".into()),
+                    severity: VulnSeverity::Critical,
+                    title: Some("xz: malicious code in distributed source".into()),
+                    file: None,
+                },
+                VulnFinding {
+                    id: "CVE-2024-0727".into(),
+                    package: "openssl".into(),
+                    installed: "1.1.1w-0+deb11u1".into(),
+                    fixed: None,
+                    severity: VulnSeverity::Medium,
+                    title: None,
+                    file: None,
+                },
+                VulnFinding {
+                    id: "CVE-2011-3374".into(),
+                    package: "apt".into(),
+                    installed: "2.2.4".into(),
+                    fixed: None,
+                    severity: VulnSeverity::Low,
+                    title: Some("It was found that apt-key in apt, all versions, do not correctly validate gpg keys with the master keyring, leading to a potential man-in-the-middle attack.".into()),
+                    file: None,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn finds_the_software_whose_end_of_life_counts() {
+        assert_eq!(
+            host().software,
+            vec![
+                InstalledSoftware {
+                    product: "debian".into(),
+                    version: "11.11".into()
+                },
+                InstalledSoftware {
+                    product: "nginx".into(),
+                    version: "1.18.0".into()
+                },
+                InstalledSoftware {
+                    product: "php".into(),
+                    version: "7.4.33".into()
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn reads_the_libraries_of_an_image() {
+        let image = VulnLocation::Image {
+            image: "node:16-alpine".into(),
+        };
+        let (scanned, _) = parse(
+            include_str!("../fixtures/trivy-image.json").as_bytes(),
+            image.clone(),
+        )
+        .unwrap();
+        assert_eq!(scanned.location, image);
+        assert_eq!(scanned.os.as_deref(), Some("alpine 3.18.4"));
+        assert!(!scanned.os_end_of_life);
+        assert_eq!(scanned.packages, 3);
+        let ip = scanned.findings.iter().find(|f| f.package == "ip").unwrap();
+        assert_eq!(ip.severity, VulnSeverity::High);
+        assert_eq!(
+            ip.file.as_deref(),
+            Some("usr/local/lib/node_modules/npm/node_modules/ip/package.json")
+        );
+        let ssl = scanned
+            .findings
+            .iter()
+            .find(|f| f.package == "libssl3")
+            .unwrap();
+        assert_eq!(ssl.file, None);
+        assert_eq!(
+            scanned.software,
+            vec![InstalledSoftware {
+                product: "alpine-linux".into(),
+                version: "3.18.4".into()
+            }]
+        );
+    }
+
+    #[test]
+    fn reads_the_lockfiles_of_a_project() {
+        let project = VulnLocation::Project {
+            project_id: uuid::Uuid::nil(),
+        };
+        let (scanned, _) = parse(
+            include_str!("../fixtures/trivy-project.json").as_bytes(),
+            project,
+        )
+        .unwrap();
+        assert_eq!(scanned.os, None);
+        assert_eq!(
+            scanned.files,
+            vec![
+                "composer.lock".to_owned(),
+                "web/package-lock.json".to_owned()
+            ]
+        );
+        assert_eq!(scanned.packages, 3);
+        assert!(scanned.software.is_empty());
+        let lodash = scanned
+            .findings
+            .iter()
+            .find(|f| f.id == "CVE-2021-23337")
+            .unwrap();
+        assert_eq!(lodash.package, "lodash");
+        assert_eq!(lodash.file.as_deref(), Some("web/package-lock.json"));
+        assert_eq!(lodash.fixed.as_deref(), Some("4.17.21"));
+        assert_eq!(scanned.findings[0].severity, VulnSeverity::Critical);
+    }
+
+    #[test]
+    fn reads_a_report_without_results() {
+        let (scanned, version) = parse(
+            br#"{"SchemaVersion":2,"Trivy":{"Version":"0.77.0"},"ArtifactName":"/host/srv/empty","Results":null}"#,
+            VulnLocation::Host,
+        )
+        .unwrap();
+        assert_eq!(version.as_deref(), Some("0.77.0"));
+        assert_eq!(scanned.packages, 0);
+        assert!(scanned.findings.is_empty());
+        assert!(parse(b"not json", VulnLocation::Host).is_err());
+    }
+
+    #[test]
+    fn keeps_what_trivy_says_went_wrong() {
+        let stderr = "2026-12-14T14:50:09Z\tFATAL\tFatal error\trun error: init error: DB error: \
+                      failed to download vulnerability DB\n\t* Get \"https://mirror.gcr.io/v2/\": \
+                      network is unreachable\n\n";
+        assert_eq!(
+            clean_error(stderr),
+            "Fatal error run error: init error: DB error: failed to download vulnerability DB * \
+             Get \"https://mirror.gcr.io/v2/\": network is unreachable"
+        );
+        assert_eq!(clean_error(&"x".repeat(2_000)).len(), MAX_ERROR);
+    }
+
+    #[test]
+    fn names_the_software_of_images() {
+        let found = |image: &str| image_software(image).map(|s| (s.product, s.version));
+        assert_eq!(found("php:8.1-fpm"), Some(("php".into(), "8.1".into())));
+        assert_eq!(
+            found("node:16-alpine"),
+            Some(("nodejs".into(), "16".into()))
+        );
+        assert_eq!(
+            found("docker.io/library/postgres:12.4@sha256:abc"),
+            Some(("postgresql".into(), "12.4".into()))
+        );
+        assert_eq!(found("python:latest"), None);
+        assert_eq!(found("nginx"), None);
+        assert_eq!(found("ghcr.io/acme/shop:1.0"), None);
+    }
+
+    #[test]
+    fn names_the_software_of_packages() {
+        let found = |name: &str, version: &str| {
+            package_software(name, version).map(|s| (s.product, s.version))
+        };
+        assert_eq!(
+            found("php8.2-fpm", "8.2.7-1~deb12u1"),
+            Some(("php".into(), "8.2.7".into()))
+        );
+        assert_eq!(
+            found("php82", "8.2.13-r0"),
+            Some(("php".into(), "8.2.13".into()))
+        );
+        assert_eq!(
+            found("postgresql-16", "16.2-1.pgdg120+2"),
+            Some(("postgresql".into(), "16.2".into()))
+        );
+        assert_eq!(
+            found("redis-server", "5:7.0.15-1~deb12u1"),
+            Some(("redis".into(), "7.0.15".into()))
+        );
+        assert_eq!(
+            found("mariadb-server", "1:10.11.6-0+deb12u1"),
+            Some(("mariadb".into(), "10.11.6".into()))
+        );
+        assert_eq!(found("php-pear", "1:1.10.13"), None);
+        assert_eq!(found("phpmyadmin", "4:5.2.1"), None);
+        assert_eq!(found("postgresql-common", "248"), None);
+        assert_eq!(found("libnginx-mod-http-geoip", "1.18.0"), None);
+    }
+
+    #[test]
+    fn keeps_the_upstream_part_of_a_version() {
+        assert_eq!(upstream_version("2:8.2+93").as_deref(), Some("8.2"));
+        assert_eq!(upstream_version("3.18.4").as_deref(), Some("3.18.4"));
+        assert_eq!(upstream_version("12.").as_deref(), Some("12"));
+        assert_eq!(upstream_version("bookworm"), None);
+        assert_eq!(upstream_version(""), None);
+    }
+
+    #[test]
+    fn caps_the_report() {
+        let mut out = Capped::default();
+        let waker = std::task::Waker::noop();
+        let mut cx = Context::from_waker(waker);
+        let big = vec![b'x'; MAX_OUTPUT];
+        assert!(matches!(
+            Pin::new(&mut out).poll_write(&mut cx, &big),
+            Poll::Ready(Ok(_))
+        ));
+        assert!(matches!(
+            Pin::new(&mut out).poll_write(&mut cx, b"y"),
+            Poll::Ready(Err(_))
+        ));
+    }
+}

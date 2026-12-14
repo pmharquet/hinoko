@@ -94,4 +94,10 @@ redirects: boolean,
  * and dumps the hub's database (`AgentRequest::DumpHub`): a hub asks
  * only an agent that says so.
  */
-backup_files: boolean, };
+backup_files: boolean, 
+/**
+ * The agent runs vulnerability scans in the server's scanner
+ * (`AgentRequest::ScanVulnerabilities`) and tells how the scanner is
+ * (`AgentMessage::Scanner`): a hub asks only an agent that says so.
+ */
+vulnerabilities: boolean, };

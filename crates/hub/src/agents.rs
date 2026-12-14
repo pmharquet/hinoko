@@ -31,6 +31,7 @@ use crate::{
     state::{AgentLink, AppState},
     terminal::FromAgent,
     tokens::{self, Grant},
+    vulnerabilities,
 };
 
 /// How often a live connection checks that its token is still valid.
@@ -161,6 +162,12 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant, idle_limit
                     tracing::warn!(%err, "cannot store the disk report");
                 }
             }
+            Ok(AgentMessage::Scanner(status)) => {
+                vulnerabilities::scanner_reported(&state, server_id, status);
+            }
+            Ok(AgentMessage::Vulnerabilities(scan)) => {
+                vulnerabilities::scanned(&state, server_id, scan).await;
+            }
             Ok(AgentMessage::OomKills { kills }) => {
                 tracing::info!(%server_id, count = kills.len(), "out-of-memory kills");
                 if let Err(err) = resources::oom_killed(&state.db, server_id, &kills).await {
@@ -235,6 +242,7 @@ async fn handle(mut socket: WebSocket, state: AppState, grant: Grant, idle_limit
     }
     state.publish(LiveEvent::ServerOffline { server_id });
     proxy::disconnected(&state, server_id).await;
+    vulnerabilities::disconnected(&state, server_id);
     activity::server_disconnected(&state, server_id);
     tracing::info!(%server_id, "agent disconnected");
 }
@@ -283,6 +291,7 @@ async fn wait_hello(
                 container_tools: hello.container_tools,
                 redirects: hello.redirects,
                 backup_files: hello.backup_files,
+                vulnerabilities: hello.vulnerabilities,
             };
             Ok((server_id, install_dir, compose_project, can))
         }
