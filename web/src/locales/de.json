@@ -633,6 +633,7 @@
     "run": "Starte auf dem Server den Agent mit seinem Token:",
     "replace": "Ersetze auf dem Server den Container des Agents mit dem neuen Token, in der Version des Hubs:",
     "files": "-v /:/host gibt dem Agent Zugriff auf die Dateien des Servers, für Projekte. Lass es (zusammen mit HINOKO_HOST_ROOT) weg, wenn dieser Server nur überwacht werden soll.",
+    "httpsFirst": "hinoko ist über unverschlüsseltes HTTP an einer öffentlichen Adresse geöffnet: Das Token des Agents würde im Klartext übertragen, und der Agent lehnt das ab. Richte zuerst HTTPS für den Hub ein und öffne ihn dann unter seiner https://-Adresse.",
     "waiting": "Warte auf die Verbindung des Agents…",
     "connected": "{{name}} ist verbunden",
     "open": "Server ansehen"

@@ -6,6 +6,7 @@ import { useServers } from '../api/hub'
 import type { ServerCredentials } from '../api/types'
 import { CodeBlock } from '../components/CodeBlock'
 import { StatusPill } from '../components/StatusPill'
+import { pageHubUrl } from '../lib/hubAddress'
 
 const CONTAINER = 'hinoko-agent'
 
@@ -18,7 +19,8 @@ export const removeAgentCommand = `docker rm -f ${CONTAINER}`
 export function AgentSetup({ credentials, replacing = false, onOpen }: { credentials: ServerCredentials; replacing?: boolean; onOpen?: () => void }) {
   const { t } = useTranslation()
   const { name, token, vpn, hub_version } = credentials
-  const hubUrl = credentials.hub_url ?? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/agent`
+  // Never a clear-text URL to a public host: the agent would refuse it.
+  const hubUrl = credentials.hub_url ?? pageHubUrl()
   // The release image of the hub's own version: the agent and the hub speak the same protocol.
   const run = [
     ...(replacing ? [`${removeAgentCommand}`] : []),
@@ -52,9 +54,17 @@ export function AgentSetup({ credentials, replacing = false, onOpen }: { credent
           </li>
         )}
         <li className="flex min-w-0 flex-col gap-2">
-          <span>{replacing ? t('setup.replace') : t('setup.run')}</span>
-          <CodeBlock code={run} />
-          <p className="text-[11.5px] text-muted">{t('setup.files')}</p>
+          {hubUrl ? (
+            <>
+              <span>{replacing ? t('setup.replace') : t('setup.run')}</span>
+              <CodeBlock code={run} />
+              <p className="text-[11.5px] text-muted">{t('setup.files')}</p>
+            </>
+          ) : (
+            <p role="alert" className="text-surveiller">
+              {t('setup.httpsFirst')}
+            </p>
+          )}
         </li>
       </ol>
       <Connection name={name} onOpen={onOpen} />
