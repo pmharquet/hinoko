@@ -8,12 +8,14 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+pub mod attacks;
 pub mod paths;
 pub mod refs;
 pub mod resources;
 pub mod security;
 pub mod two_factor;
 
+pub use attacks::*;
 pub use resources::*;
 pub use security::*;
 pub use two_factor::*;
@@ -189,6 +191,16 @@ pub enum AgentMessage {
     /// Processes the kernel killed for lack of memory since the agent last told.
     OomKills {
         kills: Vec<OomKill>,
+    },
+    /// Attempts to get into the server since the agent last told: SSH, and
+    /// what its reverse proxy saw. At most `MAX_ATTACK_EVENTS`.
+    Attacks {
+        events: Vec<AttackEvent>,
+    },
+    /// Where the agent reads the server's SSH attempts from, sent on connect
+    /// and when it changes.
+    AttackSources {
+        ssh: SshLog,
     },
     /// Output of a running deployment's commands, in arrival order.
     DeployLog {
@@ -3346,7 +3358,9 @@ impl AlertSeverity {
 /// - `DiskFilling`: `days`, the days left before it is full (at least 1);
 /// - `OomKill`: `count`, the kills within the hour, and of the last one
 ///   `at`, and `process` and `container` when known;
-/// - `CpuSteal`: `percent`, the average share stolen (whole number).
+/// - `CpuSteal`: `percent`, the average share stolen (whole number);
+/// - `AttackSpike`: `count`, the attempts of the last hour, and `usual`, the
+///   hourly average of the 7 days before (whole numbers).
 ///
 /// Times are RFC 3339, in UTC.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -3379,10 +3393,13 @@ pub enum AlertKind {
     /// About a server: the hypervisor took a large share of its CPU time
     /// over the last 15 minutes.
     CpuSteal,
+    /// About a server: far more attempts to get in within the last hour than
+    /// usual.
+    AttackSpike,
 }
 
 impl AlertKind {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::ServerOffline,
         Self::DiskFull,
         Self::DomainDown,
@@ -3393,6 +3410,7 @@ impl AlertKind {
         Self::DiskFilling,
         Self::OomKill,
         Self::CpuSteal,
+        Self::AttackSpike,
     ];
 
     /// The name stored in the database and sent over the wire.
@@ -3408,6 +3426,7 @@ impl AlertKind {
             Self::DiskFilling => "disk_filling",
             Self::OomKill => "oom_kill",
             Self::CpuSteal => "cpu_steal",
+            Self::AttackSpike => "attack_spike",
         }
     }
 
@@ -3425,7 +3444,8 @@ impl AlertKind {
             | Self::SecurityCheckFailed
             | Self::DiskFilling
             | Self::OomKill
-            | Self::CpuSteal => AlertSeverity::Warning,
+            | Self::CpuSteal
+            | Self::AttackSpike => AlertSeverity::Warning,
         }
     }
 }

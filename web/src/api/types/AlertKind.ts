@@ -15,8 +15,10 @@
  * - `DiskFilling`: `days`, the days left before it is full (at least 1);
  * - `OomKill`: `count`, the kills within the hour, and of the last one
  *   `at`, and `process` and `container` when known;
- * - `CpuSteal`: `percent`, the average share stolen (whole number).
+ * - `CpuSteal`: `percent`, the average share stolen (whole number);
+ * - `AttackSpike`: `count`, the attempts of the last hour, and `usual`, the
+ *   hourly average of the 7 days before (whole numbers).
  *
  * Times are RFC 3339, in UTC.
  */
-export type AlertKind = "server_offline" | "disk_full" | "domain_down" | "cert_expiring" | "deployment_failed" | "backup_stale" | "security_check_failed" | "disk_filling" | "oom_kill" | "cpu_steal";
+export type AlertKind = "server_offline" | "disk_full" | "domain_down" | "cert_expiring" | "deployment_failed" | "backup_stale" | "security_check_failed" | "disk_filling" | "oom_kill" | "cpu_steal" | "attack_spike";
