@@ -425,7 +425,11 @@
       "title": "Cuenta",
       "memberSince": "Miembro desde el {{date}}.",
       "taken": "Este nombre de usuario ya está en uso.",
-      "invalid": "Escribe un nombre de usuario de 1 a 256 caracteres."
+      "invalid": "Escribe un nombre de usuario de 1 a 256 caracteres.",
+      "email": "Correo electrónico",
+      "emailHint": "Opcional. Se envía a las apps que inician sesión con hinoko, que pueden necesitarlo para crear tu cuenta allí.",
+      "emailTaken": "Otra cuenta ya usa este correo electrónico.",
+      "emailInvalid": "Introduce un correo electrónico válido (por ejemplo nombre@ejemplo.es)."
     },
     "preferences": {
       "title": "Preferencias de visualización",

@@ -41,12 +41,23 @@ function AccountSection({ profile }: { profile: Profile }) {
   const errorText = useErrorText()
   const update = useUpdateProfile()
   const [username, setUsername] = useState(profile.username)
+  const [email, setEmail] = useState(profile.email ?? '')
   const [password, setPassword] = useState('')
-  const changed = username.trim() !== profile.username
+  const renamed = username.trim() !== profile.username
+  const emailChanged = email.trim().toLowerCase() !== (profile.email ?? '')
+  const changed = renamed || emailChanged
+  const valid = !!username.trim() && (!renamed || !!password)
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (changed && username.trim() && password) update.mutate({ username: username.trim(), password }, { onSuccess: () => setPassword('') })
+    if (!changed || !valid) return
+    update.mutate(
+      {
+        ...(renamed && { username: username.trim(), password }),
+        ...(emailChanged && { email: email.trim() || null }),
+      },
+      { onSuccess: () => setPassword('') },
+    )
   }
 
   return (
@@ -64,7 +75,20 @@ function AccountSection({ profile }: { profile: Profile }) {
             required
           />
         </Field>
-        {changed && (
+        <Field label={t('profile.account.email')} note={t('profile.account.emailHint')}>
+          <input
+            className={FIELD}
+            type="email"
+            value={email}
+            onChange={(e) => {
+              setEmail(e.target.value)
+              update.reset()
+            }}
+            autoComplete="email"
+            maxLength={254}
+          />
+        </Field>
+        {renamed && (
           <Field label={t('profile.password.current')}>
             <input
               className={FIELD}
@@ -81,13 +105,13 @@ function AccountSection({ profile }: { profile: Profile }) {
         )}
         <Outcome
           error={errorText(update.error, {
-            409: t('profile.account.taken'),
-            400: t('profile.account.invalid'),
+            409: emailChanged && !renamed ? t('profile.account.emailTaken') : t('profile.account.taken'),
+            400: emailChanged && !renamed ? t('profile.account.emailInvalid') : t('profile.account.invalid'),
             403: t('profile.errors.wrongPassword'),
           })}
           success={update.isSuccess && !changed ? t('profile.saved') : null}
         />
-        <button type="submit" disabled={!changed || !username.trim() || !password || update.isPending} className={BUTTON}>
+        <button type="submit" disabled={!changed || !valid || update.isPending} className={BUTTON}>
           {t('profile.save')}
         </button>
       </form>
