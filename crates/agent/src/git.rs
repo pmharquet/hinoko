@@ -65,18 +65,36 @@ impl Runner {
     /// git as the owner of `owned`: a repository's `.git`, or the folder a
     /// clone goes into.
     fn new(fs: &HostFs, owned: &Path) -> Self {
-        if !is_root() {
+        let root = fs.root();
+        let server_git = deploy::use_chroot(root) && has_git(root);
+        Self::plan(
+            is_root(),
+            server_git.then_some(root),
+            owner(owned),
+            |system| std::fs::read_to_string(system.join("etc/passwd")).unwrap_or_default(),
+        )
+    }
+
+    /// How git runs, from what the agent found: whether it runs as root, the
+    /// server's root when the server has git, the owner's uid and gid, and
+    /// how to read the `/etc/passwd` of a system's root.
+    fn plan(
+        is_root: bool,
+        server: Option<&Path>,
+        owner: Option<(u32, u32)>,
+        passwd: impl FnOnce(&Path) -> String,
+    ) -> Self {
+        // Not root: the agent cannot run git as anyone but itself.
+        if !is_root {
             return Self {
                 chroot: None,
                 user: None,
             };
         }
-        let root = fs.root();
-        let chroot = (deploy::use_chroot(root) && has_git(root)).then(|| root.to_owned());
-        // The users of the system git runs in.
-        let system = chroot.as_deref().unwrap_or(Path::new("/"));
-        let passwd = std::fs::read_to_string(system.join("etc/passwd")).unwrap_or_default();
-        let user = owner(owned).map(|(uid, gid)| {
+        let chroot = server.map(Path::to_owned);
+        let user = owner.map(|(uid, gid)| {
+            // The users of the system git runs in.
+            let passwd = passwd(chroot.as_deref().unwrap_or(Path::new("/")));
             let entry = passwd_entry(&passwd, uid);
             User {
                 uid,
@@ -900,6 +918,64 @@ mod tests {
         assert_eq!(args(&cmd)[..2], ["-C", "/host/srv/app"]);
         assert_eq!(env(&cmd, "HOME"), Some("/"), "never the agent's home");
         assert_eq!(env(&cmd, "USER"), None);
+    }
+
+    #[test]
+    fn plans_how_git_runs() {
+        let passwd = "root:x:0:0:root:/root:/bin/bash\n\
+                      ubuntu:x:1000:1000:Ubuntu:/home/ubuntu:/bin/bash\n";
+        let host = Path::new("/host");
+        let never = |_: &Path| -> String { unreachable!("no user to look up") };
+
+        // Not root: git runs as the agent, whoever owns the repository.
+        let git = Runner::plan(false, Some(host), Some((1000, 1001)), never);
+        assert_eq!(
+            git,
+            Runner {
+                chroot: None,
+                user: None
+            }
+        );
+
+        // Root, the server has git: in the chroot, a user of the server.
+        let git = Runner::plan(true, Some(host), Some((1000, 1001)), |system| {
+            assert_eq!(system, host, "the server's users");
+            passwd.to_owned()
+        });
+        assert_eq!(
+            git,
+            Runner {
+                chroot: Some(host.to_owned()),
+                user: Some(ubuntu())
+            }
+        );
+
+        // Root, no git on the server: the agent's own git, its own users.
+        let git = Runner::plan(true, None, Some((1000, 1001)), |system| {
+            assert_eq!(system, Path::new("/"), "the agent's users");
+            String::new()
+        });
+        assert_eq!(
+            git,
+            Runner {
+                chroot: None,
+                user: Some(User {
+                    name: None,
+                    home: None,
+                    ..ubuntu()
+                })
+            }
+        );
+
+        // An owner that cannot be read: git runs as the agent.
+        let git = Runner::plan(true, Some(host), None, never);
+        assert_eq!(
+            git,
+            Runner {
+                chroot: Some(host.to_owned()),
+                user: None
+            }
+        );
     }
 
     #[test]
