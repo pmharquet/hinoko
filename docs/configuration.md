@@ -21,6 +21,7 @@ Set them in `.env` (see `.env.example`); Docker Compose passes them to the conta
 | `HINOKO_BACKUP_DIR` | agent | `/var/backups/hinoko`; the folder of the server, outside every project, where [project backups](production.md#backups) are written |
 | `HINOKO_DOCKER_SOCKET` | agent | the Docker socket of the mounted root (`/var/run/docker.sock`, else `/run/docker.sock`); the path of another one, for containers and logs |
 | `HINOKO_PROXY_IMAGE` | agent | `caddy:2.11.9`; the Caddy image of the server's [reverse proxy](production.md#reverse-proxy) (a mirror, another version) |
+| `HINOKO_PROXY_LOCAL_CA` | agent | `false`; `true` makes the reverse proxy's own certificate authority issue its certificates instead of Let's Encrypt. No browser trusts them. It is for test stacks without public DNS, such as the [smoke test](development.md#smoke-test) |
 | `RUST_LOG` | hub, agent | `info` |
 
 VPN mode ([details](vpn.md)):
