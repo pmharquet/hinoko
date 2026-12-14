@@ -60,22 +60,30 @@ async fn check_now(
 }
 
 /// Keeps what the agent of `server_id` found, replacing its last report,
-/// and tells the web clients.
+/// and tells the web clients. A report older than the one kept (a check
+/// asked for that ends after the hourly one) changes nothing.
 pub async fn reported(
     state: &AppState,
     server_id: Uuid,
     report: SecurityReport,
 ) -> sqlx::Result<ServerSecurity> {
-    sqlx::query(
+    let kept = sqlx::query(
         "INSERT INTO security_reports (server_id, checked_at, checks) VALUES ($1, $2, $3) \
          ON CONFLICT (server_id) DO UPDATE \
-         SET checked_at = EXCLUDED.checked_at, checks = EXCLUDED.checks",
+         SET checked_at = EXCLUDED.checked_at, checks = EXCLUDED.checks \
+         WHERE security_reports.checked_at <= EXCLUDED.checked_at",
     )
     .bind(server_id)
     .bind(report.checked_at)
     .bind(Jsonb(&report.checks))
     .execute(&state.db)
-    .await?;
+    .await?
+    .rows_affected()
+        > 0;
+    if !kept {
+        let newer = stored(&state.db, server_id).await?;
+        return view(state, server_id, newer).await;
+    }
     let security = view(state, server_id, Some(report)).await?;
     state.publish(LiveEvent::SecurityUpdated {
         security: security.clone(),
@@ -354,6 +362,26 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["checks"][0]["facts"]["tool"], "ufw");
         assert_eq!(body["checks"].as_array().unwrap().len(), 3);
+
+        // An older report, from a check that ended late, replaces nothing.
+        let older = SecurityReport {
+            checked_at: "2026-12-14T09:00:00Z".parse().unwrap(),
+            ..report(vec![check(
+                SecurityCheckId::Firewall,
+                SecurityStatus::Failed,
+                SecurityFinding::NoFirewall,
+            )])
+        };
+        let security = reported(&state, id, older).await.unwrap();
+        assert_eq!(security.checks[0].finding, SecurityFinding::FirewallOn);
+        assert_eq!(
+            stored(&db, id).await.unwrap().unwrap().checks[0].finding,
+            SecurityFinding::FirewallOn
+        );
+        assert!(
+            live.try_recv().is_err(),
+            "nothing new to tell the web clients"
+        );
 
         // A check of a newer agent is left out.
         sqlx::query(
