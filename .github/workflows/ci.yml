@@ -48,6 +48,15 @@ jobs:
       - run: cargo test --workspace -- --include-ignored
         env:
           DATABASE_URL: postgres://postgres:test@localhost:5432/postgres
+      # The agent's tests of git as root check nothing as another user: run
+      # them again as root (the runner has passwordless sudo).
+      - name: Run the agent's root tests as root
+        run: |
+          set -o pipefail
+          bin=$(cargo test --workspace --no-run --message-format=json |
+            jq -r 'select(.reason == "compiler-artifact" and .target.name == "hinoko-agent" and .profile.test) | .executable')
+          sudo "$bin" --exact git::tests::runs_git_as_root_only_on_root_s_repositories | tee "$RUNNER_TEMP/root-tests.log"
+          grep -q '^test result: ok. 1 passed' "$RUNNER_TEMP/root-tests.log"
       - name: Check generated types are up to date
         run: |
           git diff --exit-code -- web/src/api/types || {
