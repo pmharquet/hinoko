@@ -42,7 +42,12 @@ use crate::{
     state::AppState,
 };
 
+/// The session cookie, when it is not `Secure` (see [`cookie_name`]).
 pub const COOKIE_NAME: &str = "hinoko_session";
+/// The session cookie, when it is `Secure`: browsers accept a `__Host-`
+/// cookie only from the host itself, `Secure`, on `Path=/` and without a
+/// `Domain`, so a sibling subdomain cannot set one for the hub.
+pub const SECURE_COOKIE_NAME: &str = "__Host-hinoko_session";
 /// How long a session stays valid after login.
 const SESSION_TTL: chrono::Duration = chrono::Duration::days(30);
 /// A session's last-seen time is written at most this often.
@@ -212,14 +217,27 @@ pub fn hash_token(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
 
-pub fn token_from_headers(headers: &HeaderMap) -> Option<&str> {
+/// The name of the session cookie: with the `__Host-` prefix when it is
+/// `Secure` (`HINOKO_SECURE_COOKIE`). Only this name is read, so a cookie a
+/// sibling host planted under the other one is ignored.
+pub fn cookie_name(secure: bool) -> &'static str {
+    if secure {
+        SECURE_COOKIE_NAME
+    } else {
+        COOKIE_NAME
+    }
+}
+
+/// The session token the request's cookie holds.
+pub fn token_from_headers(headers: &HeaderMap, secure: bool) -> Option<&str> {
+    let wanted = cookie_name(secure);
     headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
         .filter_map(|pair| pair.trim().split_once('='))
-        .find_map(|(name, value)| (name == COOKIE_NAME).then_some(value))
+        .find_map(|(name, value)| (name == wanted).then_some(value))
         .filter(|v| !v.is_empty())
 }
 
@@ -256,10 +274,9 @@ impl SetupToken {
 }
 
 pub fn session_cookie(token: &str, secure: bool, max_age_secs: i64) -> String {
+    let name = cookie_name(secure);
     let secure = if secure { "; Secure" } else { "" };
-    format!(
-        "{COOKIE_NAME}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={max_age_secs}{secure}"
-    )
+    format!("{name}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={max_age_secs}{secure}")
 }
 
 // ----------------------------------------------------------------- database
@@ -750,7 +767,7 @@ pub async fn require_session(
     mut req: Request,
     next: Next,
 ) -> Response {
-    let Some(token) = token_from_headers(req.headers()) else {
+    let Some(token) = token_from_headers(req.headers(), state.secure_cookie) else {
         return ApiError::unauthorized().into_response();
     };
     match user_for_token(&state.db, token).await {
@@ -823,7 +840,7 @@ async fn status(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<AuthStatus>, ApiError> {
-    let user = match token_from_headers(&headers) {
+    let user = match token_from_headers(&headers, state.secure_cookie) {
         Some(token) => user_for_token(&state.db, token).await?,
         None => None,
     };
@@ -1004,7 +1021,7 @@ async fn login(
 }
 
 async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
-    if let Some(token) = token_from_headers(&headers) {
+    if let Some(token) = token_from_headers(&headers, state.secure_cookie) {
         let hash = hash_token(token);
         let mut tx = state.db.begin().await?;
         let apps = logout::collect(&mut *tx, &Ended::Token(hash.clone())).await?;
@@ -1106,9 +1123,25 @@ mod tests {
             header::COOKIE,
             "a=1; hinoko_session=abc; b=2".parse().unwrap(),
         );
-        assert_eq!(token_from_headers(&headers), Some("abc"));
+        assert_eq!(token_from_headers(&headers, false), Some("abc"));
         headers.insert(header::COOKIE, "other=1".parse().unwrap());
-        assert_eq!(token_from_headers(&headers), None);
+        assert_eq!(token_from_headers(&headers, false), None);
+    }
+
+    #[test]
+    fn a_secure_hub_reads_only_its_host_only_cookie() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::COOKIE,
+            "hinoko_session=planted; __Host-hinoko_session=abc"
+                .parse()
+                .unwrap(),
+        );
+        assert_eq!(token_from_headers(&headers, true), Some("abc"));
+        assert_eq!(token_from_headers(&headers, false), Some("planted"));
+        // A cookie set by a sibling host, or before the rename: signed out.
+        headers.insert(header::COOKIE, "hinoko_session=abc".parse().unwrap());
+        assert_eq!(token_from_headers(&headers, true), None);
     }
 
     #[test]
@@ -1643,7 +1676,11 @@ mod tests {
     #[test]
     fn cookie_flags() {
         let c = session_cookie("t", false, 10);
+        assert!(c.starts_with("hinoko_session=t;"), "{c}");
         assert!(c.contains("HttpOnly") && c.contains("SameSite=Strict") && !c.contains("Secure"));
-        assert!(session_cookie("t", true, 10).ends_with("; Secure"));
+        // `__Host-`: Secure, Path=/ and no Domain, or browsers drop it.
+        let c = session_cookie("t", true, 10);
+        assert!(c.starts_with("__Host-hinoko_session=t;"), "{c}");
+        assert!(c.contains("; Path=/;") && c.ends_with("; Secure") && !c.contains("Domain"));
     }
 }

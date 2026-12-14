@@ -33,7 +33,7 @@ Edit `.env`:
 | Setting | Value in production |
 | --- | --- |
 | `POSTGRES_PASSWORD` | a long random password, e.g. the output of `openssl rand -hex 24`; set it before the first start, the database is created with it |
-| `HINOKO_SECURE_COOKIE` | leave it empty. The session cookie is then only sent over TLS once `HINOKO_PUBLIC_URL` is `https` |
+| `HINOKO_SECURE_COOKIE` | leave it empty. The session cookie is then only sent over TLS once `HINOKO_PUBLIC_URL` is `https`, and named `__Host-hinoko_session`, which no other subdomain can set. Turning it on signs everyone out once |
 | `HINOKO_PORT` | `127.0.0.1:8080`, the default. Only the reverse proxy on this machine reaches the hub |
 | `HINOKO_TRUST_PROXY` | `true` behind the reverse proxy, so failed sign-ins are limited per visitor rather than all counted as the proxy's; leave `false` for VPN only |
 | `HINOKO_PUBLIC_URL` | `https://hinoko.example.com`, the hub's public address. The hub closes requests for any other host without an answer, except loopback, Compose service names such as `hub` and, in VPN mode, its tunnel address. The session cookie becomes `Secure`. Visitors of [protected domains](#protected-domains) sign in there, and the apps that [sign in with hinoko](oidc.md) use it as issuer |

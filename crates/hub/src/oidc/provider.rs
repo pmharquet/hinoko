@@ -389,7 +389,7 @@ async fn authorize(state: AppState, headers: HeaderMap, params: AuthorizeParams)
         return back.error(error);
     }
 
-    let session = match auth::token_from_headers(&headers) {
+    let session = match auth::token_from_headers(&headers, state.secure_cookie) {
         Some(token) => match auth::user_for_token(&state.db, token).await {
             Ok(user) => user,
             Err(err) => return internal(err),
