@@ -27,12 +27,14 @@ mod docker;
 mod files;
 mod gate;
 mod git;
+mod host;
 mod hub_addr;
 mod install;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod network;
 mod projects;
 mod proxy;
+mod security;
 mod stack;
 mod terminal;
 mod upstreams;
@@ -41,7 +43,7 @@ use std::{env, path::PathBuf, sync::Arc, time::Duration};
 
 use anyhow::Context;
 use futures_util::{SinkExt, StreamExt};
-use hinoko_protocol::{AgentMessage, AgentRequest, HubMessage, SAMPLE_INTERVAL_SECS};
+use hinoko_protocol::{AgentMessage, AgentReply, AgentRequest, HubMessage, SAMPLE_INTERVAL_SECS};
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest, http::HeaderValue};
 use tracing_subscriber::EnvFilter;
@@ -223,6 +225,15 @@ async fn run(
         AbortOnDrop(tokio::spawn(async move { report_network(root, out).await }))
     };
 
+    let _security = {
+        let (fs, docker, out) = (config.fs.clone(), config.docker.clone(), out.clone());
+        let own = config.compose_project.clone();
+        let next_to_hub = config.local_key.is_some();
+        AbortOnDrop(tokio::spawn(async move {
+            report_security(&fs, &docker, own.as_deref(), next_to_hub, &out).await;
+        }))
+    };
+
     // Applied in the order they come, one at a time: not in a task each.
     let (proxy_requests, requests) = mpsc::unbounded_channel();
     let _proxy = {
@@ -264,9 +275,16 @@ async fn run(
                     Ok(HubMessage::Request { id, request }) => {
                         let (fs, out, watchlist) = (config.fs.clone(), out.clone(), watchlist.clone());
                         let (docker, logs) = (config.docker.clone(), logs.clone());
-                        let (watch, measures) = (config.containers.clone(), config.measures.clone());
+                        let watch = config.containers.clone();
+                        let own = config.compose_project.clone();
+                        let next_to_hub = config.local_key.is_some();
+                        let measures = config.measures.clone();
                         tokio::spawn(async move {
                             let reply = match request {
+                                AgentRequest::Security => AgentReply::Security {
+                                    report: security::report(&fs, &docker, own.as_deref(), next_to_hub)
+                                        .await,
+                                },
                                 AgentRequest::Containers => containers::list(&docker, &watch).await,
                                 AgentRequest::Container { container, action } => {
                                     containers::act(&docker, &container, action).await
@@ -318,6 +336,25 @@ async fn report_network(root: PathBuf, out: mpsc::UnboundedSender<AgentMessage>)
         if last.as_ref() != Some(&facts) {
             let _ = out.send(AgentMessage::Network(facts.clone()));
             last = Some(facts);
+        }
+    }
+}
+
+/// Sends the server's security checklist now, then every `security::CHECK_EVERY`.
+async fn report_security(
+    fs: &HostFs,
+    docker: &Docker,
+    own_compose: Option<&str>,
+    next_to_hub: bool,
+    out: &mpsc::UnboundedSender<AgentMessage>,
+) {
+    let mut tick = tokio::time::interval(security::CHECK_EVERY);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tick.tick().await;
+        let report = security::report(fs, docker, own_compose, next_to_hub).await;
+        if out.send(AgentMessage::Security(report)).is_err() {
+            return;
         }
     }
 }

@@ -10,8 +10,10 @@ use uuid::Uuid;
 
 pub mod paths;
 pub mod refs;
+pub mod security;
 pub mod two_factor;
 
+pub use security::*;
 pub use two_factor::*;
 
 /// Interval between two metric samples sent by an agent, in seconds.
@@ -99,6 +101,10 @@ pub struct AgentHello {
     /// would serve the route to anyone, so it gets no such route.
     #[serde(default)]
     pub limits: bool,
+    /// The agent sends its server's security checklist and answers
+    /// `AgentRequest::Security`: a hub asks only an agent that says so.
+    #[serde(default)]
+    pub security: bool,
 }
 
 /// One measurement of a server's resources.
@@ -140,6 +146,8 @@ pub enum AgentMessage {
     },
     /// The server's addresses and listening ports, sent on connect and when they change.
     Network(NetworkFacts),
+    /// The server's security checklist, sent on connect and every hour.
+    Security(SecurityReport),
     /// Output of a running deployment's commands, in arrival order.
     DeployLog {
         deployment: Uuid,
@@ -479,6 +487,9 @@ pub enum AgentRequest {
     /// reloaded with its routes, or removed. The whole desired state each
     /// time, so sending it again changes nothing. Applied in the order sent.
     Proxy { config: ProxyConfig },
+    /// Checks the server's security now; answered with `AgentReply::Security`.
+    /// Only for an agent that announces `AgentHello::security`.
+    Security,
 }
 
 /// Answer of an agent to an `AgentRequest`.
@@ -544,6 +555,9 @@ pub enum AgentReply {
     Proxy {
         seq: u64,
         status: ProxyStatus,
+    },
+    Security {
+        report: SecurityReport,
     },
     Error {
         code: AgentError,
@@ -1422,6 +1436,10 @@ pub enum LiveEvent {
     /// An alert opened, changed or resolved (`resolved_at` set).
     AlertUpdated {
         alert: Alert,
+    },
+    /// A server's agent reported its security checklist.
+    SecurityUpdated {
+        security: ServerSecurity,
     },
 }
 
@@ -3062,7 +3080,8 @@ impl AlertSeverity {
 /// - `CertExpiring`: `expires_at`;
 /// - `DeploymentFailed`: `deployment_id`, and `error` when there is one;
 /// - `BackupStale`: `frequency` (`daily` or `weekly`), and `last_success`
-///   when the project was ever backed up.
+///   when the project was ever backed up;
+/// - `SecurityCheckFailed`: `check`, the `SecurityCheckId` that failed.
 ///
 /// Times are RFC 3339, in UTC.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -3083,16 +3102,20 @@ pub enum AlertKind {
     /// About a project with a backup schedule: no backup succeeded for
     /// twice its interval.
     BackupStale,
+    /// About a check of a server's security checklist: it failed. One alert
+    /// per server and check.
+    SecurityCheckFailed,
 }
 
 impl AlertKind {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::ServerOffline,
         Self::DiskFull,
         Self::DomainDown,
         Self::CertExpiring,
         Self::DeploymentFailed,
         Self::BackupStale,
+        Self::SecurityCheckFailed,
     ];
 
     /// The name stored in the database and sent over the wire.
@@ -3104,6 +3127,7 @@ impl AlertKind {
             Self::CertExpiring => "cert_expiring",
             Self::DeploymentFailed => "deployment_failed",
             Self::BackupStale => "backup_stale",
+            Self::SecurityCheckFailed => "security_check_failed",
         }
     }
 
@@ -3114,9 +3138,11 @@ impl AlertKind {
     pub fn severity(self) -> AlertSeverity {
         match self {
             Self::ServerOffline | Self::DomainDown => AlertSeverity::Critical,
-            Self::DiskFull | Self::CertExpiring | Self::DeploymentFailed | Self::BackupStale => {
-                AlertSeverity::Warning
-            }
+            Self::DiskFull
+            | Self::CertExpiring
+            | Self::DeploymentFailed
+            | Self::BackupStale
+            | Self::SecurityCheckFailed => AlertSeverity::Warning,
         }
     }
 }

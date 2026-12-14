@@ -76,4 +76,9 @@ gate_tokens: boolean,
  * (`ProxyRoute::allowed`, `ProxyRoute::max_request_mb`): an older one
  * would serve the route to anyone, so it gets no such route.
  */
-limits: boolean, };
+limits: boolean, 
+/**
+ * The agent sends its server's security checklist and answers
+ * `AgentRequest::Security`: a hub asks only an agent that says so.
+ */
+security: boolean, };

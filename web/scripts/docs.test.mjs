@@ -21,6 +21,7 @@ test('anchors headings like GitHub', () => {
   assert.equal(anchor('The hub behind its own proxy'), 'the-hub-behind-its-own-proxy')
   assert.equal(anchor('Back up and restore'), 'back-up-and-restore')
   assert.equal(anchor('Network & domains'), 'network--domains')
+  assert.equal(anchor("hinoko's port"), 'hinokos-port')
 })
 
 test('every linked page and heading exists in docs/', () => {

@@ -128,7 +128,7 @@ pub async fn answer(
             },
             Err(failure) => Err(failure),
         },
-        // Answered by `containers`, `deploy` and `proxy`.
+        // Answered by `containers`, `deploy`, `proxy` and `security`.
         AgentRequest::Containers
         | AgentRequest::Container { .. }
         | AgentRequest::ContainerStats
@@ -136,7 +136,8 @@ pub async fn answer(
         | AgentRequest::PruneImages
         | AgentRequest::FollowLogs { .. }
         | AgentRequest::Deploy { .. }
-        | AgentRequest::Proxy { .. } => Err(Failure::new(
+        | AgentRequest::Proxy { .. }
+        | AgentRequest::Security => Err(Failure::new(
             hinoko_protocol::AgentError::Other,
             "not a project request",
         )),

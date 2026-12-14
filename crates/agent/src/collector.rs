@@ -50,6 +50,7 @@ impl Collector {
             container_tools: true,
             gate_tokens: true,
             limits: true,
+            security: true,
         }
     }
 

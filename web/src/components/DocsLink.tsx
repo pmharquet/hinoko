@@ -1,9 +1,10 @@
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAbout } from '../api/settings'
 import { type DocsSection, docsUrl } from '../lib/docs'
 
-/** "Learn more": a part of the docs, as they are at the hub's version, in a new tab. */
-export function DocsLink({ section }: { section: DocsSection }) {
+/** "Learn more", or `children`: a part of the docs, as they are at the hub's version, in a new tab. */
+export function DocsLink({ section, children }: { section: DocsSection; children?: ReactNode }) {
   const { t } = useTranslation()
   const { data: about } = useAbout()
   return (
@@ -13,7 +14,7 @@ export function DocsLink({ section }: { section: DocsSection }) {
       rel="noreferrer noopener"
       className="whitespace-nowrap underline decoration-dotted underline-offset-2 hover:text-braise"
     >
-      {t('common.learnMore')}
+      {children ?? t('common.learnMore')}
     </a>
   )
 }
