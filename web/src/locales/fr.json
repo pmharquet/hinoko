@@ -251,7 +251,9 @@
       "recoveryLeft_one": "{{count}} code restant",
       "recoveryLeft_other": "{{count}} codes restants",
       "twoFactorRequired": "Obligatoire pour tous les comptes",
-      "twoFactorOptional": "Plus obligatoire"
+      "twoFactorOptional": "Plus obligatoire",
+      "projectsGiven": "Se connecte désormais à {{projects}}",
+      "projectsTaken": "Ne se connecte plus à {{projects}}"
     }
   },
   "alerts": {

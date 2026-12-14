@@ -38,6 +38,15 @@ const proxyError = (entry: ActivityEntry, t: TFunction) => {
 /** The paths a project's sign-in gate leaves open. */
 const openPaths = (entry: ActivityEntry, t: TFunction) => (entry.details.paths ? t('activity.detail.openPaths', { paths: entry.details.paths }) : undefined)
 
+/** The projects an account got and lost, from its `given` and `taken`: names one per line. */
+const accountProjects = (entry: ActivityEntry, t: TFunction) => {
+  const list = new Intl.ListFormat(i18n.resolvedLanguage ?? 'en', { style: 'long', type: 'conjunction' })
+  const names = (value: string | undefined) => (value ? list.format(value.split('\n')) : undefined)
+  const given = names(entry.details.given)
+  const taken = names(entry.details.taken)
+  return [given && t('activity.detail.projectsGiven', { projects: given }), taken && t('activity.detail.projectsTaken', { projects: taken })]
+}
+
 /** What an alert was about: its title, and its domain or the security check that failed. */
 const alertDetail = (entry: ActivityEntry, t: TFunction) => {
   const { alert, domain, check } = entry.details
@@ -119,15 +128,17 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
     tone: 'veille',
     detail: (e, t) => (e.details.required === 'true' ? t('activity.detail.twoFactorRequired') : t('activity.detail.twoFactorOptional')),
   },
-  member_added: { icon: UserPlus, tone: 'veille', detail: (e) => e.details.username },
+  // `given`: the projects a member signs in to.
+  member_added: { icon: UserPlus, tone: 'veille', detail: (e, t) => [e.details.username, ...accountProjects(e, t)].filter(Boolean).join(' · ') },
   member_removed: { icon: UserMinus, tone: 'attention', detail: (e) => e.details.username },
-  // `role`: what the account is now.
+  // `role`: what the account is now; `given`, `taken`: the projects it got and lost.
   member_access_changed: {
     icon: UserCog,
     tone: 'attention',
     detail: (e, t) => {
       const { username, role } = e.details
-      return [username, role === 'admin' || role === 'member' ? t(`settings.members.roles.${role}`) : undefined].filter(Boolean).join(' · ')
+      const roleName = role === 'admin' || role === 'member' ? t(`settings.members.roles.${role}`) : undefined
+      return [username, roleName, ...accountProjects(e, t)].filter(Boolean).join(' · ')
     },
   },
   workspace_renamed: { icon: Pencil, tone: 'veille', detail: change },

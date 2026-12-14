@@ -175,6 +175,20 @@ async fn grant(db: &mut PgConnection, user: Uuid, projects: &[Uuid]) -> Result<(
     Ok(())
 }
 
+/// The names of `projects` for the journal, one per line in name order;
+/// `None` for no project.
+async fn project_names(db: &mut PgConnection, projects: &[Uuid]) -> sqlx::Result<Option<String>> {
+    if projects.is_empty() {
+        return Ok(None);
+    }
+    let names: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM projects WHERE id = ANY($1) ORDER BY name, id")
+            .bind(projects)
+            .fetch_all(db)
+            .await?;
+    Ok((!names.is_empty()).then(|| names.join("\n")))
+}
+
 async fn create(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
@@ -199,7 +213,9 @@ async fn create(
             }
             _ => err.into(),
         })?;
-    grant(&mut tx, id, &granted(new.role, &new.projects)).await?;
+    let projects = granted(new.role, &new.projects);
+    grant(&mut tx, id, &projects).await?;
+    let given = project_names(&mut tx, &projects).await?;
     tx.commit().await?;
     tracing::info!(%username, role = new.role.as_str(), by = %user.username, "account created");
     activity::record(
@@ -207,7 +223,8 @@ async fn create(
         Entry::new(ActivityKind::MemberAdded)
             .user(user.id)
             .detail("username", &username)
-            .detail("role", new.role.as_str()),
+            .detail("role", new.role.as_str())
+            .detail_opt("given", given),
     )
     .await;
     Ok((
@@ -270,6 +287,25 @@ async fn set_access(
     let mut had = had;
     had.sort_unstable();
     let changed = role_before != access.role || had != projects;
+    // The projects a member got and lost; an administrator passes them all.
+    let (given, taken) = if access.role == AccountRole::Member {
+        let given: Vec<Uuid> = projects
+            .iter()
+            .filter(|p| !had.contains(p))
+            .copied()
+            .collect();
+        let taken: Vec<Uuid> = had
+            .iter()
+            .filter(|p| !projects.contains(p))
+            .copied()
+            .collect();
+        (
+            project_names(&mut tx, &given).await?,
+            project_names(&mut tx, &taken).await?,
+        )
+    } else {
+        (None, None)
+    };
     tx.commit().await?;
     if let Some(apps) = signed_out {
         logout::notify(&state, apps);
@@ -281,7 +317,9 @@ async fn set_access(
             Entry::new(ActivityKind::MemberAccessChanged)
                 .user(user.id)
                 .detail("username", &username)
-                .detail("role", access.role.as_str()),
+                .detail("role", access.role.as_str())
+                .detail_opt("given", given)
+                .detail_opt("taken", taken),
         )
         .await;
     }
@@ -758,6 +796,55 @@ mod tests {
             .unwrap();
         let (_, list) = call(&hub, "GET", "/api/users", &token, None).await;
         assert_eq!(list[1]["projects"], json!([app]));
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn records_the_projects_given_and_taken(pool: PgPool) {
+        let hub = hub(&pool);
+        let alice = create_user(&pool, "alice").await;
+        let token = sign_in(&pool, alice).await;
+        let (app, wiki, docs) = (
+            project(&pool, "app").await,
+            project(&pool, "wiki").await,
+            project(&pool, "docs").await,
+        );
+        let body = json!({
+            "username": "bob", "password": "long enough", "role": "member",
+            "projects": [wiki, app],
+        });
+        let (_, bob) = call(&hub, "POST", "/api/users", &token, Some(body)).await;
+        let access = format!("/api/users/{}/access", bob["id"].as_str().unwrap());
+        let body = json!({ "role": "member", "projects": [wiki, docs] });
+        call(&hub, "PUT", &access, &token, Some(body)).await;
+        // An administrator passes every project: none listed.
+        call(
+            &hub,
+            "PUT",
+            &access,
+            &token,
+            Some(json!({ "role": "admin" })),
+        )
+        .await;
+        // Back to a member: what it gets.
+        let body = json!({ "role": "member", "projects": [app] });
+        call(&hub, "PUT", &access, &token, Some(body)).await;
+
+        let details: Vec<Value> = sqlx::query_scalar(
+            "SELECT details FROM activity WHERE kind LIKE 'member_%' ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            details,
+            [
+                json!({ "username": "bob", "role": "member", "given": "app\nwiki" }),
+                json!({ "username": "bob", "role": "member", "given": "docs", "taken": "app" }),
+                json!({ "username": "bob", "role": "admin" }),
+                json!({ "username": "bob", "role": "member", "given": "app" }),
+            ]
+        );
     }
 
     async fn session_count(pool: &PgPool, user: Uuid) -> i64 {

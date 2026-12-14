@@ -251,7 +251,9 @@
       "recoveryLeft_one": "{{count}} code left",
       "recoveryLeft_other": "{{count}} codes left",
       "twoFactorRequired": "Required for every account",
-      "twoFactorOptional": "No longer required"
+      "twoFactorOptional": "No longer required",
+      "projectsGiven": "Now signs in to {{projects}}",
+      "projectsTaken": "No longer signs in to {{projects}}"
     }
   },
   "alerts": {

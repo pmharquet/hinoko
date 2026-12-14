@@ -244,7 +244,9 @@
       "noZone": "ゾーンなし",
       "recoveryLeft_other": "残り {{count}} 個",
       "twoFactorRequired": "すべてのアカウントで必須",
-      "twoFactorOptional": "必須ではなくなりました"
+      "twoFactorOptional": "必須ではなくなりました",
+      "projectsGiven": "サインイン先を追加：{{projects}}",
+      "projectsTaken": "サインイン先を解除：{{projects}}"
     }
   },
   "alerts": {

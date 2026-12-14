@@ -251,7 +251,9 @@
       "recoveryLeft_one": "queda {{count}} código",
       "recoveryLeft_other": "quedan {{count}} códigos",
       "twoFactorRequired": "Obligatoria para todas las cuentas",
-      "twoFactorOptional": "Ya no es obligatoria"
+      "twoFactorOptional": "Ya no es obligatoria",
+      "projectsGiven": "Ahora inicia sesión en {{projects}}",
+      "projectsTaken": "Ya no inicia sesión en {{projects}}"
     }
   },
   "alerts": {
