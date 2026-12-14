@@ -200,7 +200,11 @@ async fn clone(
         project: project.clone(),
     });
 
-    activity::record(&state, project_added(&project, user.id).detail("url", &url)).await;
+    activity::record(
+        &state,
+        project_added(&project, user.id).detail("url", paths::strip_credentials(&url)),
+    )
+    .await;
     let (task_state, id, server_id) = (state.clone(), project.id, body.server_id);
     tokio::spawn(async move {
         let result = match link
