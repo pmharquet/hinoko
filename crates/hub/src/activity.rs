@@ -444,6 +444,44 @@ mod tests {
 
     #[sqlx::test]
     #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn migration_strips_url_credentials(db: PgPool) {
+        for url in [
+            "https://user:token@github.com/a/b.git",
+            "ssh://git@host/a.git",
+            "git@github.com:a/b.git",
+            "https://github.com/a/b.git",
+        ] {
+            insert(
+                &db,
+                &Entry::new(ActivityKind::ProjectAdded).detail("url", url),
+            )
+            .await
+            .unwrap();
+        }
+        sqlx::raw_sql(include_str!(
+            "../migrations/0028_strip_activity_url_credentials.sql"
+        ))
+        .execute(&db)
+        .await
+        .unwrap();
+        let urls: Vec<String> =
+            sqlx::query_scalar("SELECT details->>'url' FROM activity ORDER BY id")
+                .fetch_all(&db)
+                .await
+                .unwrap();
+        assert_eq!(
+            urls,
+            [
+                "https://github.com/a/b.git",
+                "ssh://git@host/a.git",
+                "git@github.com:a/b.git",
+                "https://github.com/a/b.git"
+            ]
+        );
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn pages_newest_first_and_filters(db: PgPool) {
         let server_id = server(&db).await;
         for _ in 0..5 {
