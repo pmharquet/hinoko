@@ -103,6 +103,13 @@ backup_files: boolean,
  */
 traffic: boolean, 
 /**
+ * The agent finds which program holds each socket only every few
+ * minutes, and at once when told the network is shown
+ * (`HubMessage::NetworkShown`): a hub sends that only to an agent that
+ * says so. An older one finds them every 30 seconds.
+ */
+network_on_demand: boolean, 
+/**
  * The agent applies banned addresses at its server's firewall
  * (`AgentRequest::Bans`) and proxy (`ProxyConfig::banned`): a hub sends
  * them only to an agent that says so.

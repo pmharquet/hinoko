@@ -68,6 +68,7 @@ impl Collector {
             redirects: true,
             backup_files: true,
             traffic: true,
+            network_on_demand: true,
             bans: true,
         }
     }

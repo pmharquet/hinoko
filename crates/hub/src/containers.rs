@@ -15,7 +15,7 @@
 //! another folder than the install.
 //!
 //! A log is followed only from the hub's own pages (`Origin` checked), and
-//! ends within `REVALIDATE_EVERY` of its session being signed out or revoked.
+//! ends within a second or so of its session being signed out or revoked.
 //!
 //! What running containers use is measured by the agent only when asked:
 //! the web asks every few seconds while it shows them.
@@ -70,8 +70,6 @@ const ACTION_TIMEOUT: Duration = Duration::from_secs(200);
 const LOOKUP_TIMEOUT: Duration = Duration::from_secs(10);
 /// Lines of a log read back before following it, unless asked otherwise.
 const DEFAULT_TAIL: u32 = 200;
-/// How often a followed log checks that its session is still signed in.
-const REVALIDATE_EVERY: Duration = Duration::from_secs(3);
 /// Shortest time between two journal entries about a container's automatic
 /// restarts; those in between are counted in the next one.
 const QUIET: Duration = Duration::from_secs(60 * 60);
@@ -315,24 +313,9 @@ async fn logs(
             tail,
             since: q.since,
         };
-        let signed_out = session_ended(&state.db, user.session_id);
+        let signed_out = auth::session_ended(&state, user.session_id);
         follow(socket, state.agent(server_id), request, signed_out).await;
     }))
-}
-
-/// Resolves once the session `id` no longer holds: a sign-out, a revocation,
-/// the account's removal or its expiry.
-async fn session_ended(db: &PgPool, id: Uuid) {
-    let mut revalidate = tokio::time::interval(REVALIDATE_EVERY);
-    revalidate.tick().await;
-    loop {
-        revalidate.tick().await;
-        match auth::session_is_active(db, id).await {
-            Ok(true) => {}
-            Ok(false) => return,
-            Err(err) => tracing::warn!(%err, "cannot revalidate a followed log's session"),
-        }
-    }
 }
 
 /// Records the restarts Docker did by itself, as the agent saw them.
@@ -1319,17 +1302,20 @@ mod tests {
     #[sqlx::test]
     #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn a_followed_log_ends_with_its_session(db: PgPool) {
+        let state = AppState::new(db.clone(), false);
+        let _listener = crate::revocations::listen_through(&state.revocations, &db).await;
         let (session, _) = signed_in(&db).await;
-        let ended = session_ended(&db, session);
+        let ended = auth::session_ended(&state, session);
         tokio::pin!(ended);
-        let still = tokio::time::timeout(REVALIDATE_EVERY + Duration::from_millis(500), &mut ended);
+        let still = tokio::time::timeout(Duration::from_secs(4), &mut ended);
         assert!(still.await.is_err(), "a signed-in session keeps the log");
         sqlx::query("DELETE FROM sessions WHERE id = $1")
             .bind(session)
             .execute(&db)
             .await
             .unwrap();
-        let gone = tokio::time::timeout(REVALIDATE_EVERY * 2, &mut ended);
+        // Told at once, well before any check of the database.
+        let gone = tokio::time::timeout(Duration::from_secs(1), &mut ended);
         assert!(gone.await.is_ok(), "signing out ends the log");
     }
 }

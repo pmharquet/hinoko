@@ -15,8 +15,8 @@
 //! (`ContainerReach`).
 //!
 //! The containers are looked up again when Docker says one started, stopped
-//! or changed networks (`Moves`), and every 30 seconds; Caddy is loaded again
-//! only when an address changed.
+//! or changed networks (`Moves`), and every 5 minutes in case an event was
+//! missed; Caddy is loaded again only when an address changed.
 
 use std::{
     collections::{BTreeMap, HashMap},

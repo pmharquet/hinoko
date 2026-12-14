@@ -70,6 +70,9 @@ pub struct AppState {
     pub public_url: Option<url::Url>,
     /// The backup download links given and not followed yet.
     pub downloads: Arc<crate::downloads::Downloads>,
+    /// The sessions and agent tokens that ended, told to the connections
+    /// standing on them.
+    pub revocations: Arc<crate::revocations::Revocations>,
 }
 
 impl AppState {
@@ -99,6 +102,7 @@ impl AppState {
             proxies: Arc::default(),
             public_url: None,
             downloads: Arc::default(),
+            revocations: Arc::default(),
         }
     }
 

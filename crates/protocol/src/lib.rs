@@ -128,6 +128,12 @@ pub struct AgentHello {
     /// asks that only of an agent that says so.
     #[serde(default)]
     pub traffic: bool,
+    /// The agent finds which program holds each socket only every few
+    /// minutes, and at once when told the network is shown
+    /// (`HubMessage::NetworkShown`): a hub sends that only to an agent that
+    /// says so. An older one finds them every 30 seconds.
+    #[serde(default)]
+    pub network_on_demand: bool,
     /// The agent applies banned addresses at its server's firewall
     /// (`AgentRequest::Bans`) and proxy (`ProxyConfig::banned`): a hub sends
     /// them only to an agent that says so.
@@ -403,6 +409,11 @@ pub enum HubMessage {
         id: u64,
         answer: GateAnswer,
     },
+    /// Someone shows the server's network: the agent finds again which
+    /// program holds each socket, at most every 30 seconds while it is shown.
+    /// Sent with each request of the page; only to an agent that announces
+    /// `AgentHello::network_on_demand`.
+    NetworkShown,
 }
 
 /// Raw bytes as a base64 string, for the binary data of JSON messages.
