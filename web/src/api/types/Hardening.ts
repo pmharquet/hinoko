@@ -5,7 +5,8 @@
  */
 export type Hardening = { 
 /**
- * `HINOKO_SECURE_COOKIE`: the session cookie is only sent over HTTPS.
+ * The session cookie is only sent over HTTPS: `HINOKO_SECURE_COOKIE`,
+ * on by default with an `https` `HINOKO_PUBLIC_URL`.
  */
 secure_cookie: boolean, 
 /**

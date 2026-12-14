@@ -1,5 +1,5 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { AuthStatus, CodeInput, Credentials, Preferences, SignInChallenge, UserInfo } from './types'
+import type { AuthStatus, CodeInput, Credentials, Preferences, SetupInput, SignInChallenge, UserInfo } from './types'
 
 /** Who is looking at the UI: a hub user, or nobody yet (first account to create, or signed out). */
 export type AuthState =
@@ -76,7 +76,7 @@ function useSignIn<Body extends object>(path: string) {
 }
 
 export const useLogin = () => useSignIn<Credentials>('/api/auth/login')
-export const useSetup = () => useSignIn<Credentials>('/api/auth/setup')
+export const useSetup = () => useSignIn<SetupInput>('/api/auth/setup')
 /** Second step of a sign-in: a code of the authenticator app, or a recovery code. */
 export const useVerifySecondFactor = () => useSignIn<CodeInput>('/api/auth/2fa/verify')
 /** Last step of a sign-in that set up the second factor, once the recovery codes are saved. */

@@ -1631,12 +1631,24 @@ pub struct AuthStatus {
     pub user: Option<UserInfo>,
 }
 
-/// Body of `POST /api/auth/setup` and `POST /api/auth/login`.
+/// Body of `POST /api/auth/login`.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct Credentials {
     pub username: String,
     pub password: String,
+}
+
+/// Body of `POST /api/auth/setup`, which creates the first account.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct SetupInput {
+    pub username: String,
+    pub password: String,
+    /// The one-time setup token the hub writes to its log when it starts
+    /// without any account. Missing is refused like a wrong one.
+    #[serde(default)]
+    pub token: String,
 }
 
 /// Answer of `GET /api/me` and `PATCH /api/me`: the signed-in user's account.
@@ -2493,7 +2505,8 @@ pub struct AgentTokenInfo {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct Hardening {
-    /// `HINOKO_SECURE_COOKIE`: the session cookie is only sent over HTTPS.
+    /// The session cookie is only sent over HTTPS: `HINOKO_SECURE_COOKIE`,
+    /// on by default with an `https` `HINOKO_PUBLIC_URL`.
     pub secure_cookie: bool,
     /// `HINOKO_TRUST_PROXY`: the client address is read from `X-Forwarded-For`.
     pub trust_proxy: bool,

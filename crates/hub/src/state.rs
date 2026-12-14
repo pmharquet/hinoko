@@ -45,6 +45,8 @@ pub struct AppState {
     pub password_throttle: Arc<crate::auth::PasswordThrottle>,
     /// Failed sign-ins per client address.
     pub sign_in_throttle: Arc<crate::auth::SignInThrottle>,
+    /// The token creating the first account asks for, while none exists.
+    pub setup_token: Arc<crate::auth::SetupToken>,
     /// A reverse proxy in front of the hub sets `X-Forwarded-For`: the client
     /// address is read from it rather than from the TCP peer.
     pub trust_proxy: bool,
@@ -81,6 +83,7 @@ impl AppState {
             vpn: None,
             password_throttle: Arc::default(),
             sign_in_throttle: Arc::default(),
+            setup_token: Arc::default(),
             trust_proxy: false,
             local_key_file: None,
             own_compose: Arc::default(),
