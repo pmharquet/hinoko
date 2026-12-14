@@ -78,7 +78,7 @@ export function Kinds({ report }: { report: AttackReport }) {
         {report.kinds.map((k) => (
           <li key={k.kind} className="flex flex-col gap-1">
             <div className="flex items-baseline gap-3 text-[12px]">
-              <span className="min-w-0 flex-1 truncate">{t(`attacks.kinds.${k.kind}`)}</span>
+              <span className="min-w-0 flex-1">{t(`attacks.kinds.${k.kind}`)}</span>
               <span className="text-muted tabular-nums">{format.integer(k.count)}</span>
             </div>
             <span className="h-[3px] rounded-full bg-line">
@@ -101,8 +101,8 @@ export interface TopRow {
   aside?: ReactNode
 }
 
-/** A ranked list: what was tried the most, with its attempts. */
-export function TopList({ title, rows }: { title: string; rows: TopRow[] }) {
+/** A ranked list: what was tried the most, with its attempts; `mono` for addresses, usernames and paths. */
+export function TopList({ title, rows, mono = true }: { title: string; rows: TopRow[]; mono?: boolean }) {
   const { t } = useTranslation()
   const format = useFormat()
   return (
@@ -115,7 +115,7 @@ export function TopList({ title, rows }: { title: string; rows: TopRow[] }) {
           {rows.map((row) => (
             <li key={row.key} className="flex items-center gap-4 px-5 py-[10px]">
               <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
-                <span className="truncate font-mono text-[12px]">{row.main}</span>
+                <span className={`truncate text-[12px] ${mono ? 'font-mono' : 'font-medium'}`}>{row.main}</span>
                 {row.sub && <span className="flex min-w-0 items-center gap-2 text-[11px] text-muted">{row.sub}</span>}
               </div>
               <div className="flex shrink-0 flex-col items-end gap-[2px]">

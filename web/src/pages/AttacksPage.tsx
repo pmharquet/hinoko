@@ -169,6 +169,7 @@ function Figures({ report }: { report: AttackReport }) {
         />
         <TopList
           title={t('attacks.top.networks')}
+          mono={false}
           rows={report.top_networks.map((n) => ({
             key: String(n.asn),
             main: n.name ?? `AS${n.asn}`,
