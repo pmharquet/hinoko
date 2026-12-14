@@ -93,7 +93,8 @@ services:
     volumes:
       # Read only: the system packages and the projects' lockfiles.
       - /:/host:ro
-      # The images the running containers use.
+      # The images the running containers use. `:ro` does not make Docker's
+      # API read-only: the scanner can drive Docker fully, like the agent.
       - /var/run/docker.sock:/var/run/docker.sock:ro
       # Trivy's vulnerability database, downloaded again when 6 hours old.
       - scanner:/root/.cache/trivy
