@@ -74,3 +74,19 @@ updates:
       prefix: build
       include: scope
     labels: [dependencies]
+
+  # The scanner's image in docker-compose.yml, pinned by digest: it reads the
+  # server's whole file system and Docker. The other images there follow
+  # their tag.
+  - package-ecosystem: docker-compose
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+      day: monday
+    allow:
+      - dependency-name: "aquasec/trivy"
+    commit-message:
+      prefix: build
+      include: scope
+    labels: [dependencies]
