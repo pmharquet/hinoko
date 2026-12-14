@@ -60,7 +60,7 @@ Accounts have no email address yet, so there is no `email` claim: an app that re
 ## Tokens and sessions
 
 - Authorization codes work once, for 60 seconds, for the app and the redirect URI they were issued to. A code used twice revokes the tokens of its first use.
-- Access tokens last one hour; ID tokens too. With refresh tokens on, each refresh gives a new refresh token and the old one stops working. A used refresh token sent again means someone else holds a copy: every token of that sign-in is revoked, the activity journal notes it, and the app must sign in again. Send each refresh token once, even after a network error.
+- Access tokens last one hour; ID tokens too. With refresh tokens on, each refresh gives a new refresh token and the old one stops working. A used refresh token sent again means someone else holds a copy. Every token of that sign-in is then revoked, the activity journal notes it, and the app must sign in again. Send each refresh token once, even after a network error.
 - Everything an app holds comes from one hub session: signing out of hinoko, or signing that session out from the sign-in page, revokes it, and so does its expiry. The sign-in page lists the app tokens of every account, with a **Revoke** button; the account stays signed in to hinoko, and signing in to the app again gives new tokens.
 - An app's sign-out link (`end_session_endpoint`) with the ID token it got (`id_token_hint`) signs the browser out of hinoko, then goes to one of the app's sign-out redirect URIs, or to the hub. Without an ID token, nobody is signed out.
 - Sign-ins to an app (once per hub session), and app changes, are in the activity journal.
