@@ -125,6 +125,13 @@ async fn main() -> anyhow::Result<()> {
                 .filter(|f| !f.is_empty())
                 .map(std::path::PathBuf::from),
         );
+    if auth::user_count(&state.db).await? == 0 {
+        let token = state.setup_token.issue();
+        tracing::warn!(
+            setup_token = %token,
+            "no account yet: create the admin account in the web UI with this setup token"
+        );
+    }
     tokio::spawn(prune_expired(state.clone()));
     tokio::spawn(backups::run_scheduler(state.clone()));
     tokio::spawn(cdn::maintain());
