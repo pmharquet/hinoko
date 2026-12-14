@@ -1,12 +1,12 @@
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
-import de from '../locales/de.json'
 import en from '../locales/en.json'
-import es from '../locales/es.json'
-import fr from '../locales/fr.json'
-import ja from '../locales/ja.json'
-import ptBR from '../locales/pt-BR.json'
-import zhCN from '../locales/zh-CN.json'
+
+// `en` is bundled (it is the fallback and the source of the message types); every other locale is its own chunk,
+// fetched when it is the active one.
+const loaders = import.meta.glob<Messages>(['../locales/*.json', '!../locales/en.json'], { import: 'default' })
+
+type Messages = typeof en
 
 /** Locales of the UI; `en` is the fallback. */
 export const LOCALES = ['en', 'fr', 'zh-CN', 'pt-BR', 'es', 'de', 'ja'] as const
@@ -52,6 +52,27 @@ export function storedLocale(): Locale | null {
   }
 }
 
+/** Fetches the messages of a locale, once; `en` is always there. */
+async function loadMessages(locale: Locale) {
+  if (i18n.hasResourceBundle(locale, 'translation')) return
+  const load = loaders[`../locales/${locale}.json`]
+  if (load) i18n.addResourceBundle(locale, 'translation', await load(), true, true)
+}
+
+let latest: Locale | null = null
+
+/** Loads a locale then makes it the active one; a later call wins over one still loading. */
+async function activate(locale: Locale) {
+  latest = locale
+  try {
+    await loadMessages(locale)
+  } catch {
+    // Offline or a stale deploy: stay on the current language (English for missing messages).
+    return
+  }
+  if (latest === locale) await i18n.changeLanguage(locale)
+}
+
 /** Switches the UI language and remembers it in this browser; `null` follows the browser again. */
 export function setLocale(locale: Locale | null) {
   try {
@@ -60,7 +81,7 @@ export function setLocale(locale: Locale | null) {
   } catch {
     // Private mode: the choice lasts until the page is reloaded.
   }
-  void i18n.changeLanguage(locale ?? browserLocale())
+  void activate(locale ?? browserLocale())
 }
 
 // Registered before `init`, which emits the first change.
@@ -70,23 +91,18 @@ i18n.on('languageChanged', (lng) => {
 })
 
 void i18n.use(initReactI18next).init({
-  resources: {
-    en: { translation: en },
-    fr: { translation: fr },
-    'zh-CN': { translation: zhCN },
-    'pt-BR': { translation: ptBR },
-    es: { translation: es },
-    de: { translation: de },
-    ja: { translation: ja },
-  },
-  lng: storedLocale() ?? browserLocale(),
+  resources: { en: { translation: en } },
+  lng: 'en',
   fallbackLng: 'en',
   supportedLngs: LOCALES,
   load: 'currentOnly',
-  // Resources are bundled: initialise synchronously, so the first render is translated.
+  // `en` is bundled: initialise synchronously.
   initAsync: false,
   // React already escapes what it renders.
   interpolation: { escapeValue: false },
 })
+
+/** Resolves once the starting locale is active. */
+export const i18nReady = activate(storedLocale() ?? browserLocale())
 
 export default i18n
