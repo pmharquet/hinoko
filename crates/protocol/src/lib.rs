@@ -1258,6 +1258,10 @@ pub enum LiveEvent {
     ServerRemoved {
         server_id: Uuid,
     },
+    /// The server list changed in a way no other event tells: a server
+    /// renamed, a pending one added or cancelled, a tunnel up or down. The
+    /// list is to be asked again.
+    ServersChanged,
     ProjectUpdated {
         project: ProjectSummary,
     },

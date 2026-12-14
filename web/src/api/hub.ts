@@ -168,6 +168,9 @@ export function useLiveUpdates(enabled: boolean) {
           queryClient.setQueryData<ProxyOverview>(proxyKey(event.proxy.server_id), event.proxy)
         } else if (event.type === 'containers_changed') {
           containersChanged(queryClient, event.server_id)
+        } else if (event.type === 'servers_changed') {
+          // Renamed, pending added or cancelled, tunnel up or down: the servers and the pending ones are asked again.
+          void queryClient.invalidateQueries({ queryKey: serversKey })
         } else {
           // Its agent is back: its containers may have changed while it was away.
           if (event.type === 'server_online') containersChanged(queryClient, event.server.id)

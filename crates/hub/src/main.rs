@@ -143,6 +143,9 @@ async fn main() -> anyhow::Result<()> {
         );
     }
     tokio::spawn(prune_expired(state.clone()));
+    if let Some(vpn) = &state.vpn {
+        tokio::spawn(vpn::publish_tunnel_changes(vpn.clone(), state.clone()));
+    }
     tokio::spawn(backups::run_scheduler(state.clone()));
     tokio::spawn(cdn::maintain());
     tokio::spawn(domains::run_checks(state.clone()));

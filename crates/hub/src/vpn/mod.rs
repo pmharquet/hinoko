@@ -23,19 +23,23 @@ use std::{
     collections::HashMap,
     env, io,
     net::{IpAddr, Ipv4Addr, SocketAddr},
-    sync::{Arc, RwLock},
+    sync::Arc,
     time::Duration,
 };
 
 use anyhow::{Context, bail};
 use axum::serve::Listener;
 use chrono::{DateTime, Utc};
-use hinoko_protocol::VpnStatus;
+use hinoko_protocol::{LiveEvent, VpnStatus};
 use sqlx::PgPool;
-use tokio::net::{TcpListener, TcpStream, UdpSocket};
+use tokio::{
+    net::{TcpListener, TcpStream, UdpSocket},
+    sync::watch,
+};
 
 pub use self::net::Ipv4Net;
-use self::store::PeerKind;
+use self::store::{Peer, PeerKind};
+use crate::state::AppState;
 
 /// Name of the hub's WireGuard interface.
 pub const INTERFACE: &str = "hinoko0";
@@ -139,8 +143,9 @@ impl Config {
 /// The running VPN, shared with the API.
 pub struct Vpn {
     pub config: Config,
-    /// Latest handshake of each peer, by peer name.
-    handshakes: RwLock<HashMap<String, Option<DateTime<Utc>>>>,
+    /// Whether each server's tunnel is up, by server name, as of the last
+    /// sync: its subscribers hear when one goes up or down.
+    tunnels: watch::Sender<HashMap<String, bool>>,
     /// The protected domains relayed inside the tunnel, by server.
     pub routes: Arc<relay::Routes>,
     /// How the hub reaches the reverse proxy of its own machine, whose agent
@@ -185,11 +190,21 @@ fn default_gateway(routes: &str) -> Option<Ipv4Addr> {
 }
 
 impl Vpn {
-    /// Whether `name`'s tunnel is up; `None` when it has no peer.
+    /// Whether server `name`'s tunnel is up; `None` when it has no peer.
     pub fn tunnel_up(&self, name: &str) -> Option<bool> {
-        let handshakes = self.handshakes.read().expect("handshakes lock poisoned");
-        let latest = handshakes.get(name)?;
-        Some(latest.is_some_and(|t| Utc::now() - t < HANDSHAKE_FRESH))
+        self.tunnels.borrow().get(name).copied()
+    }
+
+    /// Records whether each server's tunnel is up; subscribers hear of it
+    /// only when one went up or down, or a server came or went.
+    fn set_tunnels(&self, tunnels: HashMap<String, bool>) {
+        self.tunnels.send_if_modified(|current| {
+            let changed = *current != tunnels;
+            if changed {
+                *current = tunnels;
+            }
+            changed
+        });
     }
 
     pub fn status(this: Option<&Self>) -> VpnStatus {
@@ -215,7 +230,7 @@ pub async fn start(db: PgPool, config: Config) -> anyhow::Result<Arc<Vpn>> {
     );
     let vpn = Arc::new(Vpn {
         config,
-        handshakes: RwLock::default(),
+        tunnels: watch::Sender::default(),
         routes: Arc::default(),
         local: LocalPath::find(),
     });
@@ -304,17 +319,36 @@ async fn sync_once(
         tracing::info!("VPN peers updated");
         *applied = conf;
     }
-    let by_key = wg::parse_dump(&wg::dump(INTERFACE).await?);
-    let by_name = store::peers(db)
-        .await?
-        .into_iter()
-        .map(|p| {
-            let latest = by_key.get(&p.public_key).copied().flatten();
-            (p.name, latest)
-        })
-        .collect();
-    *vpn.handshakes.write().expect("handshakes lock poisoned") = by_name;
+    let handshakes = wg::parse_dump(&wg::dump(INTERFACE).await?);
+    let peers = store::peers(db).await?;
+    vpn.set_tunnels(tunnels(peers, &handshakes, Utc::now()));
     Ok(())
+}
+
+/// Whether each server's tunnel is up at `now`, by server name, from the
+/// latest handshake of each peer, by public key.
+fn tunnels(
+    peers: Vec<Peer>,
+    handshakes: &HashMap<String, Option<DateTime<Utc>>>,
+    now: DateTime<Utc>,
+) -> HashMap<String, bool> {
+    peers
+        .into_iter()
+        .filter(Peer::is_server)
+        .map(|p| {
+            let latest = handshakes.get(&p.public_key).copied().flatten();
+            (p.name, latest.is_some_and(|t| now - t < HANDSHAKE_FRESH))
+        })
+        .collect()
+}
+
+/// Tells the web clients when a server's tunnel goes up or down: the server
+/// list shows it, and nothing else would refresh it.
+pub async fn publish_tunnel_changes(vpn: Arc<Vpn>, state: AppState) {
+    let mut tunnels = vpn.tunnels.subscribe();
+    while tunnels.changed().await.is_ok() {
+        state.publish(LiveEvent::ServersChanged);
+    }
 }
 
 /// Listener of VPN-only mode: a connection from outside the tunnel is closed
@@ -505,33 +539,99 @@ mod tests {
         assert_eq!(&client.await.unwrap(), b"pong");
     }
 
-    #[test]
-    fn tunnel_state_from_handshakes() {
-        let vpn = Vpn {
+    fn peer(name: &str, kind: &str, public_key: &str) -> Peer {
+        Peer {
+            name: name.to_owned(),
+            kind: kind.to_owned(),
+            address: "10.73.0.2".to_owned(),
+            public_key: public_key.to_owned(),
+            created_at: Utc::now(),
+        }
+    }
+
+    fn vpn() -> Vpn {
+        Vpn {
             config: config(&[("HINOKO_VPN", "true")]).unwrap().unwrap(),
-            handshakes: RwLock::new(HashMap::from([
-                (
-                    "fresh".to_owned(),
-                    Some(Utc::now() - chrono::Duration::seconds(30)),
-                ),
-                (
-                    "stale".to_owned(),
-                    Some(Utc::now() - chrono::Duration::minutes(10)),
-                ),
-                ("never".to_owned(), None),
-            ])),
+            tunnels: watch::Sender::default(),
             routes: Arc::default(),
             local: None,
-        };
+        }
+    }
+
+    #[test]
+    fn tunnel_state_from_handshakes() {
+        let now = Utc::now();
+        let peers = vec![
+            peer("fresh", "server", "k1"),
+            peer("stale", "server", "k2"),
+            peer("never", "server", "k3"),
+            peer("missing", "server", "k4"),
+            peer("laptop", "device", "k5"),
+        ];
+        let handshakes = HashMap::from([
+            ("k1".to_owned(), Some(now - chrono::Duration::seconds(30))),
+            ("k2".to_owned(), Some(now - chrono::Duration::minutes(10))),
+            ("k3".to_owned(), None),
+            ("k5".to_owned(), Some(now)),
+        ]);
+        let vpn = vpn();
+        vpn.set_tunnels(tunnels(peers, &handshakes, now));
         assert_eq!(vpn.tunnel_up("fresh"), Some(true));
         assert_eq!(vpn.tunnel_up("stale"), Some(false));
         assert_eq!(vpn.tunnel_up("never"), Some(false));
+        // A peer not in the interface yet has no handshake.
+        assert_eq!(vpn.tunnel_up("missing"), Some(false));
+        // Only servers show a tunnel.
+        assert_eq!(vpn.tunnel_up("laptop"), None);
         assert_eq!(vpn.tunnel_up("unknown"), None);
+
+        // A handshake goes stale with time alone.
+        let later = tunnels(
+            vec![peer("fresh", "server", "k1")],
+            &handshakes,
+            now + chrono::Duration::minutes(3),
+        );
+        assert_eq!(later, HashMap::from([("fresh".to_owned(), false)]));
 
         let status = Vpn::status(Some(&vpn));
         assert!(status.enabled && !status.vpn_only);
         assert_eq!(status.hub_address.as_deref(), Some("10.73.0.1"));
         assert!(!Vpn::status(None).enabled);
+    }
+
+    #[tokio::test]
+    async fn tells_web_clients_when_a_tunnel_goes_up_or_down() {
+        let vpn = Arc::new(vpn());
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://invalid@127.0.0.1:1/none")
+            .unwrap();
+        let state = AppState::new(pool, false);
+        let mut live = state.live.subscribe();
+        tokio::spawn(publish_tunnel_changes(vpn.clone(), state));
+        tokio::task::yield_now().await;
+
+        vpn.set_tunnels(HashMap::from([("web".to_owned(), true)]));
+        assert!(matches!(
+            next_event(&mut live).await,
+            Some(LiveEvent::ServersChanged)
+        ));
+        // The same state again tells nothing.
+        vpn.set_tunnels(HashMap::from([("web".to_owned(), true)]));
+        assert!(next_event(&mut live).await.is_none());
+        vpn.set_tunnels(HashMap::from([("web".to_owned(), false)]));
+        assert!(matches!(
+            next_event(&mut live).await,
+            Some(LiveEvent::ServersChanged)
+        ));
+    }
+
+    async fn next_event(
+        live: &mut tokio::sync::broadcast::Receiver<Arc<crate::live::LiveMessage>>,
+    ) -> Option<LiveEvent> {
+        let message = tokio::time::timeout(Duration::from_millis(500), live.recv())
+            .await
+            .ok()?;
+        Some(message.unwrap().event.clone())
     }
 
     #[test]
