@@ -7,6 +7,12 @@
 //! `chroot` like deployment commands, where the server's users are known;
 //! otherwise it is the agent's own git, switched to that user. An agent that
 //! does not run as root runs git as itself.
+//!
+//! An agent that runs as root never runs git as root on a repository another
+//! user can swap in: it runs no git when it cannot read the owner; on Linux,
+//! git works in the very folder whose owner it read, held open, whatever takes
+//! its path meanwhile; and git run as root keeps its own ownership check, which
+//! refuses a repository, or a folder around it, that belongs to another user.
 
 use std::{
     collections::BTreeSet,
@@ -55,9 +61,27 @@ struct Runner {
     /// The server's root, seen from the agent, to `chroot` into: git and the
     /// paths are then the server's own. None: the agent's git, on its paths.
     chroot: Option<PathBuf>,
-    /// The user git runs as; none to run it as the agent itself.
+    /// The user git runs as; none to run it as the agent itself, which then
+    /// is not root.
     user: Option<User>,
+    /// The repository's folder, held open since its owner was read: git
+    /// works in it rather than in whatever has its path by then.
+    pinned: Option<Pinned>,
 }
+
+/// A folder held open, for git to work in through `/proc/self/fd`.
+#[cfg(target_os = "linux")]
+#[derive(Debug, Clone)]
+struct Pinned {
+    /// The folder's path, seen from the agent, when it was opened.
+    path: PathBuf,
+    fd: std::sync::Arc<std::os::fd::OwnedFd>,
+}
+
+/// Only Linux has `/proc/self/fd`: git works on a folder's path.
+#[cfg(not(target_os = "linux"))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Pinned {}
 
 /// A user of the system git runs in.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,52 +94,72 @@ struct User {
 }
 
 impl Runner {
-    /// git as the owner of `owned`: a repository's `.git`, or the folder a
-    /// clone goes into.
-    fn new(fs: &HostFs, owned: &Path) -> Self {
-        let root = fs.root();
-        let server_git = deploy::use_chroot(root) && has_git(root);
-        Self::plan(
-            is_root(),
-            server_git.then_some(root),
-            owner(owned),
-            |system| std::fs::read_to_string(system.join("etc/passwd")).unwrap_or_default(),
-        )
+    /// git as the owner of `folder`, which a clone goes into. None when the
+    /// agent runs as root and cannot read that owner.
+    fn new(fs: &HostFs, folder: &Path) -> Option<Self> {
+        Self::plan(is_root(), server_git(fs), owner(folder), read_passwd)
+    }
+
+    /// git as the owner of the repository at `dir`, working in that very
+    /// folder on Linux: it is held open before its `.git`'s owner is read.
+    /// None when the agent runs as root and cannot read that owner.
+    fn in_repo(fs: &HostFs, dir: &Path) -> Option<Self> {
+        let server = server_git(fs);
+        let pinned = Pinned::open(dir, server.unwrap_or(Path::new("/")));
+        let owner = match &pinned {
+            Some(pinned) => pinned.git_owner(),
+            None => owner(&dir.join(".git")),
+        };
+        let mut git = Self::plan(is_root(), server, owner, read_passwd)?;
+        git.pinned = pinned;
+        Some(git)
     }
 
     /// How git runs, from what the agent found: whether it runs as root, the
     /// server's root when the server has git, the owner's uid and gid, and
-    /// how to read the `/etc/passwd` of a system's root.
+    /// how to read the `/etc/passwd` of a system's root. None when the agent
+    /// runs as root and the owner is unknown: git would run as root, on a
+    /// folder another user may have swapped in.
     fn plan(
         is_root: bool,
         server: Option<&Path>,
         owner: Option<(u32, u32)>,
         passwd: impl FnOnce(&Path) -> String,
-    ) -> Self {
+    ) -> Option<Self> {
         // Not root: the agent cannot run git as anyone but itself.
         if !is_root {
-            return Self {
+            return Some(Self {
                 chroot: None,
                 user: None,
-            };
+                pinned: None,
+            });
         }
+        let (uid, gid) = owner?;
         let chroot = server.map(Path::to_owned);
-        let user = owner.map(|(uid, gid)| {
-            // The users of the system git runs in.
-            let passwd = passwd(chroot.as_deref().unwrap_or(Path::new("/")));
-            let entry = passwd_entry(&passwd, uid);
-            User {
-                uid,
-                gid,
-                name: entry.map(|(name, _)| name.to_owned()),
-                home: entry.map(|(_, home)| home.to_owned()),
-            }
-        });
-        Self { chroot, user }
+        // The users of the system git runs in.
+        let passwd = passwd(chroot.as_deref().unwrap_or(Path::new("/")));
+        let entry = passwd_entry(&passwd, uid);
+        let user = User {
+            uid,
+            gid,
+            name: entry.map(|(name, _)| name.to_owned()),
+            home: entry.map(|(_, home)| home.to_owned()),
+        };
+        Some(Self {
+            chroot,
+            user: Some(user),
+            pinned: None,
+        })
     }
 
-    /// A `git` command in `dir` (seen from the agent) that never prompts, and
-    /// works on repositories owned by another user.
+    /// Whether git runs as root.
+    fn as_root(&self) -> bool {
+        self.user.as_ref().is_some_and(|user| user.uid == 0)
+    }
+
+    /// A `git` command in `dir` (seen from the agent) that never prompts.
+    /// Run as another user than root, it works on repositories owned by
+    /// someone else; as root, git refuses them.
     fn command(&self, dir: Option<&Path>) -> Command {
         let mut cmd = if let Some(root) = &self.chroot {
             let mut cmd = Command::new("chroot");
@@ -141,7 +185,7 @@ impl Runner {
             cmd
         };
         if let Some(dir) = dir {
-            cmd.arg("-C").arg(self.path(dir));
+            self.work_in(&mut cmd, dir);
         }
         if let Some(user) = &self.user {
             // A user without a home still gets one, never the agent's.
@@ -150,7 +194,14 @@ impl Runner {
                 cmd.env("USER", name).env("LOGNAME", name);
             }
         }
-        cmd.args(["-c", "safe.directory=*", "--no-optional-locks"])
+        if self.as_root() {
+            // git's own check: as root, it reads no repository of another
+            // user. `SUDO_UID` would make that user's count as root's.
+            cmd.env_remove("SUDO_UID");
+        } else {
+            cmd.args(["-c", "safe.directory=*"]);
+        }
+        cmd.arg("--no-optional-locks")
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("LC_ALL", "C")
             .stdin(Stdio::null())
@@ -201,6 +252,127 @@ impl Runner {
         } else {
             server
         })
+    }
+
+    /// Has `cmd` work in `dir`: in the folder held open when it is that one,
+    /// otherwise at its path.
+    fn work_in(&self, cmd: &mut Command, dir: &Path) {
+        match self.pinned.as_ref().filter(|pinned| pinned.path() == dir) {
+            Some(pinned) => pinned.pass(cmd),
+            None => {
+                cmd.arg("-C").arg(self.path(dir));
+            }
+        }
+    }
+}
+
+/// The server's root, seen from the agent, when git runs there: in a chroot,
+/// with the server's own git.
+fn server_git(fs: &HostFs) -> Option<&Path> {
+    let root = fs.root();
+    (deploy::use_chroot(root) && has_git(root)).then_some(root)
+}
+
+/// The `/etc/passwd` of the system whose root is at `system`.
+fn read_passwd(system: &Path) -> String {
+    std::fs::read_to_string(system.join("etc/passwd")).unwrap_or_default()
+}
+
+#[cfg(target_os = "linux")]
+impl Pinned {
+    /// The folder at `dir`, held open; none when it cannot be opened, or
+    /// when the system git runs in, whose root is at `system`, has no
+    /// `/proc` to reach it through.
+    fn open(dir: &Path, system: &Path) -> Option<Self> {
+        use std::os::unix::fs::OpenOptionsExt;
+        if !system.join("proc/self/fd").is_dir() {
+            return None;
+        }
+        // `O_PATH`: held, not read, so no permission on the folder is needed.
+        let folder = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_PATH | libc::O_DIRECTORY)
+            .open(dir)
+            .ok()?;
+        Some(Self {
+            path: dir.to_owned(),
+            fd: std::sync::Arc::new(folder.into()),
+        })
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// The user and group owning the folder's `.git`, a symbolic link's own
+    /// like [`owner`].
+    fn git_owner(&self) -> Option<(u32, u32)> {
+        use std::os::fd::AsRawFd;
+        let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
+        // SAFETY: the name is a C string, the folder an open descriptor, and
+        // `fstatat` writes no more than a `stat` into the buffer.
+        let done = unsafe {
+            libc::fstatat(
+                self.fd.as_raw_fd(),
+                c".git".as_ptr(),
+                stat.as_mut_ptr(),
+                libc::AT_SYMLINK_NOFOLLOW,
+            )
+        };
+        // SAFETY: `fstatat` succeeded, so it filled `stat`.
+        (done == 0)
+            .then(|| unsafe { stat.assume_init() })
+            .map(|stat| (stat.st_uid, stat.st_gid))
+    }
+
+    /// Has `cmd` work in the folder: git gets it open, and goes into it with
+    /// `-C /proc/self/fd/<fd>`.
+    fn pass(&self, cmd: &mut Command) {
+        use std::os::fd::AsRawFd;
+        let fd = std::sync::Arc::clone(&self.fd);
+        cmd.arg("-C")
+            .arg(format!("/proc/self/fd/{}", fd.as_raw_fd()));
+        // SAFETY: between fork and exec, the closure only calls `fcntl`,
+        // which is async-signal-safe. It holds the folder, open until the
+        // command is dropped.
+        unsafe {
+            cmd.pre_exec(move || {
+                // Opened close-on-exec: only the git started here gets it.
+                if libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, 0) == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl PartialEq for Pinned {
+    fn eq(&self, other: &Self) -> bool {
+        self.path == other.path && std::sync::Arc::ptr_eq(&self.fd, &other.fd)
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Eq for Pinned {}
+
+#[cfg(not(target_os = "linux"))]
+impl Pinned {
+    fn open(_dir: &Path, _system: &Path) -> Option<Self> {
+        None
+    }
+
+    fn path(&self) -> &Path {
+        match *self {}
+    }
+
+    fn git_owner(&self) -> Option<(u32, u32)> {
+        match *self {}
+    }
+
+    fn pass(&self, _cmd: &mut Command) {
+        match *self {}
     }
 }
 
@@ -253,9 +425,14 @@ fn passwd_entry(passwd: &str, uid: u32) -> Option<(&str, &str)> {
         .filter(|(_, home)| home.starts_with('/'))
 }
 
-/// git as the owner of the repository at `dir`.
-fn in_repo(fs: &HostFs, dir: &Path) -> Runner {
-    Runner::new(fs, &dir.join(".git"))
+/// git as the owner of the repository at `dir`, see [`Runner::in_repo`].
+fn in_repo(fs: &HostFs, dir: &Path) -> Result<Runner, Failure> {
+    Runner::in_repo(fs, dir).ok_or_else(|| {
+        Failure::new(
+            AgentError::NotARepository,
+            "cannot read who owns the repository",
+        )
+    })
 }
 
 /// Runs `cmd` and returns its trimmed stdout, or git's error message.
@@ -395,10 +572,14 @@ pub struct Repo<'a> {
 }
 
 impl<'a> Repo<'a> {
-    /// The repository at `dir`; none when there is none.
+    /// The repository at `dir`; none when there is none, or when the agent
+    /// runs as root and cannot read who owns it.
     pub fn open(fs: &HostFs, dir: &'a Path) -> Option<Self> {
-        is_repo(dir).then(|| Self {
-            git: in_repo(fs, dir),
+        if !is_repo(dir) {
+            return None;
+        }
+        Some(Self {
+            git: Runner::in_repo(fs, dir)?,
             dir,
         })
     }
@@ -643,7 +824,7 @@ fn stamp(path: &Path) -> Stamp {
 /// Updates the remote branches and tags from `origin`.
 pub async fn fetch(fs: &HostFs, dir: &Path) -> Result<(), Failure> {
     require_repo(dir)?;
-    fetch_as(&in_repo(fs, dir), dir).await
+    fetch_as(&in_repo(fs, dir)?, dir).await
 }
 
 /// Fetches `origin` with `git`, the runner of the repository at `dir`.
@@ -710,7 +891,7 @@ pub fn fetch_error(failure: &Failure) -> FetchError {
 /// cannot be read, those the repository knows, with the remote's error.
 pub async fn remote_refs(fs: &HostFs, dir: &Path) -> Result<RemoteRefs, Failure> {
     require_repo(dir)?;
-    let git = in_repo(fs, dir);
+    let git = in_repo(fs, dir)?;
     let mut cmd = git.remote(Some(dir), git.ssh(Some(dir)).await);
     cmd.args(["ls-remote", "--heads", "--tags", "--refs", "origin"]);
     let failure = match run(cmd, NETWORK_TIMEOUT).await {
@@ -770,7 +951,7 @@ fn collect_refs<'a>(names: impl Iterator<Item = &'a str>) -> RemoteRefs {
 /// when the working tree has changes, so nothing local is ever lost.
 pub async fn checkout(fs: &HostFs, dir: &Path, target: &CheckoutTarget) -> Result<(), Failure> {
     require_repo(dir)?;
-    let git = in_repo(fs, dir);
+    let git = in_repo(fs, dir)?;
     let mut status = git.command(Some(dir));
     status.args(["status", "--porcelain", "--untracked-files=no"]);
     if !run(status, COMMAND_TIMEOUT).await?.is_empty() {
@@ -851,7 +1032,7 @@ fn require_repo(dir: &Path) -> Result<(), Failure> {
 /// The last `limit` commits of the repository at `dir`.
 pub async fn log(fs: &HostFs, dir: &Path, limit: u32) -> Result<Vec<CommitInfo>, Failure> {
     require_repo(dir)?;
-    let mut cmd = in_repo(fs, dir).command(Some(dir));
+    let mut cmd = in_repo(fs, dir)?.command(Some(dir));
     cmd.args(["log", &format!("-{}", limit.clamp(1, 200)), LOG_FORMAT]);
     match run(cmd, COMMAND_TIMEOUT).await {
         Ok(out) => Ok(out.lines().filter_map(parse_commit).collect()),
@@ -876,13 +1057,10 @@ pub async fn clone(fs: &HostFs, url: &str, target: &Path) -> Result<RepoInfo, Fa
             "the folder already exists",
         ));
     }
-    let Some(parent) = target.parent().filter(|p| p.is_dir()) else {
-        return Err(Failure::new(
-            AgentError::NotFound,
-            "the parent folder does not exist",
-        ));
-    };
-    let git = Runner::new(fs, parent);
+    let missing = || Failure::new(AgentError::NotFound, "the parent folder does not exist");
+    let parent = target.parent().filter(|p| p.is_dir()).ok_or_else(missing)?;
+    // An owner that cannot be read: the folder went away meanwhile.
+    let git = Runner::new(fs, parent).ok_or_else(missing)?;
     let mut cmd = git.remote(None, git.ssh(None).await);
     cmd.args(["clone", "--quiet", "--"])
         .arg(url)
@@ -1262,6 +1440,7 @@ mod tests {
         let git = Runner {
             chroot: Some("/host".into()),
             user: Some(ubuntu()),
+            pinned: None,
         };
         let cmd = git.command(Some(&Path::new("/host").join("srv").join("app")));
         assert_eq!(cmd.as_std().get_program(), "chroot");
@@ -1282,12 +1461,63 @@ mod tests {
                 home: None,
                 ..ubuntu()
             }),
+            pinned: None,
         };
         let cmd = git.command(Some(Path::new("/host/srv/app")));
         assert_eq!(cmd.as_std().get_program(), "git");
         assert_eq!(args(&cmd)[..2], ["-C", "/host/srv/app"]);
         assert_eq!(env(&cmd, "HOME"), Some("/"), "never the agent's home");
         assert_eq!(env(&cmd, "USER"), None);
+    }
+
+    #[test]
+    fn keeps_git_s_ownership_check_as_root() {
+        let safe_anywhere = |git: &Runner| {
+            args(&git.command(Some(Path::new("/srv/app"))))
+                .windows(2)
+                .any(|pair| pair == ["-c", "safe.directory=*"])
+        };
+        // As another user: repositories of someone else's are read too.
+        let user = Runner {
+            chroot: None,
+            user: Some(ubuntu()),
+            pinned: None,
+        };
+        assert!(safe_anywhere(&user));
+        let agent = Runner {
+            chroot: None,
+            user: None,
+            pinned: None,
+        };
+        assert!(safe_anywhere(&agent), "an agent that is not root");
+
+        // As root: git refuses a repository, or a folder around it, of
+        // another user's, should one take the place of root's.
+        let root = User {
+            uid: 0,
+            gid: 0,
+            name: Some("root".into()),
+            home: Some("/root".into()),
+        };
+        let in_chroot = Runner {
+            chroot: Some("/host".into()),
+            user: Some(root.clone()),
+            pinned: None,
+        };
+        assert!(!safe_anywhere(&in_chroot));
+        let git = Runner {
+            chroot: None,
+            user: Some(root),
+            pinned: None,
+        };
+        assert!(!safe_anywhere(&git));
+        // Nor does a sudo user's count as root's.
+        let cmd = git.command(Some(Path::new("/srv/app")));
+        assert!(
+            cmd.as_std()
+                .get_envs()
+                .any(|(name, value)| name == "SUDO_UID" && value.is_none())
+        );
     }
 
     #[test]
@@ -1298,14 +1528,15 @@ mod tests {
         let never = |_: &Path| -> String { unreachable!("no user to look up") };
 
         // Not root: git runs as the agent, whoever owns the repository.
+        let as_agent = Runner {
+            chroot: None,
+            user: None,
+            pinned: None,
+        };
         let git = Runner::plan(false, Some(host), Some((1000, 1001)), never);
-        assert_eq!(
-            git,
-            Runner {
-                chroot: None,
-                user: None
-            }
-        );
+        assert_eq!(git.as_ref(), Some(&as_agent));
+        let git = Runner::plan(false, Some(host), None, never);
+        assert_eq!(git.as_ref(), Some(&as_agent), "whatever its owner");
 
         // Root, the server has git: in the chroot, a user of the server.
         let git = Runner::plan(true, Some(host), Some((1000, 1001)), |system| {
@@ -1314,10 +1545,11 @@ mod tests {
         });
         assert_eq!(
             git,
-            Runner {
+            Some(Runner {
                 chroot: Some(host.to_owned()),
-                user: Some(ubuntu())
-            }
+                user: Some(ubuntu()),
+                pinned: None,
+            })
         );
 
         // Root, no git on the server: the agent's own git, its own users.
@@ -1327,25 +1559,134 @@ mod tests {
         });
         assert_eq!(
             git,
-            Runner {
+            Some(Runner {
                 chroot: None,
                 user: Some(User {
                     name: None,
                     home: None,
                     ..ubuntu()
-                })
-            }
+                }),
+                pinned: None,
+            })
         );
 
-        // An owner that cannot be read: git runs as the agent.
-        let git = Runner::plan(true, Some(host), None, never);
+        // Root, and a repository of root's: git runs as root.
+        let git = Runner::plan(true, Some(host), Some((0, 0)), |_| passwd.to_owned()).unwrap();
+        assert!(git.as_root());
+
+        // Root, and an owner that cannot be read: no git at all, rather
+        // than as root on a folder another user may have put there.
+        assert_eq!(Runner::plan(true, Some(host), None, never), None);
+        assert_eq!(Runner::plan(true, None, None, never), None);
+    }
+
+    /// A repository at `dir` whose `origin` is `url`.
+    #[cfg(target_os = "linux")]
+    fn repo_with_origin(dir: &Path, url: &str) {
+        std::fs::create_dir_all(dir).unwrap();
+        sh(dir, &["init", "--quiet"]);
+        sh(dir, &["remote", "add", "origin", url]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn works_in_the_folder_whose_owner_it_read() {
+        let root = std::env::temp_dir().join(format!("hinoko-pin-{}", uuid::Uuid::new_v4()));
+        let (app, moved, other) = (root.join("app"), root.join("app.real"), root.join("other"));
+        repo_with_origin(&app, "https://example.com/app.git");
+        repo_with_origin(&other, "https://example.com/other.git");
+        let fs = HostFs::new("/".into());
+        let repo = Repo::open(&fs, &app).unwrap();
+        // SAFETY: `geteuid` only reads the process's credentials.
+        let me = unsafe { libc::geteuid() };
+        let pinned = repo.git.pinned.as_ref().expect("the folder is held open");
+        assert_eq!(pinned.git_owner().map(|(uid, _)| uid), Some(me));
+        let cmd = repo.git.command(Some(&app));
+        assert!(args(&cmd).iter().any(|a| a.starts_with("/proc/self/fd/")));
+
+        // Another repository takes the folder's path once its owner was
+        // read: git still reads the one it was meant for.
+        std::fs::rename(&app, &moved).unwrap();
+        std::fs::rename(&other, &app).unwrap();
         assert_eq!(
-            git,
-            Runner {
-                chroot: Some(host.to_owned()),
-                user: None
-            }
+            repo.remote_url().await.as_deref(),
+            Some("https://example.com/app.git")
         );
+        assert!(repo.status().await.is_some());
+        // Once read again, the path is the other repository.
+        let swapped = Repo::open(&fs, &app).unwrap();
+        assert_eq!(
+            swapped.remote_url().await.as_deref(),
+            Some("https://example.com/other.git")
+        );
+
+        // A folder that went away: as root, no git runs at all.
+        let gone = root.join("gone");
+        assert_eq!(Runner::in_repo(&fs, &gone).is_none(), is_root());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// As root: git runs as root only on a repository whose `.git` and
+    /// folder root owns. Run by CI as another user, it checks nothing; the
+    /// agent's dev container runs it as root.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn runs_git_as_root_only_on_root_s_repositories() {
+        use std::os::unix::fs::{chown, lchown};
+        if !is_root() {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("hinoko-root-{}", uuid::Uuid::new_v4()));
+        let fs = HostFs::new("/".into());
+        let user = |dir: &Path| Runner::in_repo(&fs, dir).unwrap().user.map(|user| user.uid);
+
+        // Root's repository: git runs as root, and reads it.
+        let ours = root.join("ours");
+        repo_with_origin(&ours, "https://example.com/ours.git");
+        assert_eq!(user(&ours), Some(0));
+        let repo = Repo::open(&fs, &ours).unwrap();
+        assert!(repo.status().await.is_some());
+
+        // Another user's: git runs as them.
+        let theirs = root.join("theirs");
+        repo_with_origin(&theirs, "https://example.com/theirs.git");
+        let walk = std::process::Command::new("chown")
+            .args(["-R", "4242:4242"])
+            .arg(&theirs)
+            .status()
+            .unwrap();
+        assert!(walk.success());
+        assert_eq!(user(&theirs), Some(4242));
+        let repo = Repo::open(&fs, &theirs).unwrap();
+        assert!(repo.status().await.is_some(), "read as its owner");
+
+        // A `.git` of root's in another user's folder: they could swap the
+        // `.git`, so git, run as root, refuses the repository.
+        let mixed = root.join("mixed");
+        repo_with_origin(&mixed, "https://example.com/mixed.git");
+        chown(&mixed, Some(4242), Some(4242)).unwrap();
+        assert_eq!(user(&mixed), Some(0));
+        let repo = Repo::open(&fs, &mixed).unwrap();
+        assert!(repo.status().await.is_none(), "git's ownership check");
+        assert!(repo.remote_url().await.is_none());
+
+        // Root's repository, swapped for another user's before git starts,
+        // without the folder held open: git refuses it too.
+        let swapped = root.join("swapped");
+        repo_with_origin(&swapped, "https://example.com/swapped.git");
+        let mut repo = Repo::open(&fs, &swapped).unwrap();
+        assert_eq!(repo.git.user.as_ref().map(|user| user.uid), Some(0));
+        repo.git.pinned = None;
+        std::fs::rename(&swapped, root.join("swapped.real")).unwrap();
+        std::fs::rename(&theirs, &swapped).unwrap();
+        assert!(repo.remote_url().await.is_none());
+        // A `.git` that links to root's: its link's owner, never root.
+        let linked = root.join("linked");
+        std::fs::create_dir_all(&linked).unwrap();
+        std::os::unix::fs::symlink(ours.join(".git"), linked.join(".git")).unwrap();
+        lchown(linked.join(".git"), Some(4242), Some(4242)).unwrap();
+        assert_eq!(user(&linked), Some(4242));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test]
@@ -1356,6 +1697,7 @@ mod tests {
         let git = Runner {
             chroot: None,
             user: None,
+            pinned: None,
         };
         // A core.sshCommand in this machine's own git config, such as the
         // one pointing Git for Windows at OpenSSH, counts like the owner's.
