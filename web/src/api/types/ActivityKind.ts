@@ -35,8 +35,10 @@
  * - alert kinds: `alert`, the `AlertKind`, `severity`, `domain` for an alert
  *   about a domain, and the alert's own `details`.
  * - ban kinds: `address`; `AddressBanned` adds `until`, when the ban ends
- *   (RFC 3339). `BanAllowlistChanged`: `entries`, the new allowlist
- *   (comma-separated, absent when empty), and `lifted`, the bans it lifted
- *   (comma-separated, absent for none).
+ *   (RFC 3339), and for a ban of the automatic rule, which has no account,
+ *   `automatic` (`true`) and `attempts`, the attempts counted.
+ *   `BanAllowlistChanged`: `entries`, the new allowlist (comma-separated,
+ *   absent when empty), and `lifted`, the bans it lifted (comma-separated,
+ *   absent for none).
  */
 export type ActivityKind = "deployment_started" | "deployment_succeeded" | "deployment_failed" | "server_added" | "server_removed" | "server_online" | "server_offline" | "project_added" | "project_removed" | "project_renamed" | "project_version_changed" | "project_track_changed" | "domain_down" | "domain_up" | "domain_cert_expiring" | "domain_added" | "domain_removed" | "domain_port_changed" | "domain_headers_changed" | "domain_limits_changed" | "session_revoked" | "sign_ins_throttled" | "two_factor_enabled" | "two_factor_disabled" | "two_factor_reset" | "recovery_codes_regenerated" | "recovery_code_used" | "two_factor_requirement_changed" | "member_added" | "member_removed" | "member_access_changed" | "workspace_renamed" | "terminal_opened" | "container_started" | "container_stopped" | "container_restarted" | "container_auto_restarted" | "container_deleted" | "images_pruned" | "backup_succeeded" | "backup_failed" | "backup_restored" | "backup_restore_failed" | "hub_backup_succeeded" | "hub_backup_failed" | "backup_downloaded" | "proxy_enabled" | "proxy_disabled" | "proxy_access_log_enabled" | "proxy_access_log_disabled" | "proxy_failed" | "app_added" | "app_removed" | "app_enabled" | "app_disabled" | "app_secret_rotated" | "app_signed_in" | "app_access_revoked" | "app_token_reused" | "gate_enabled" | "gate_disabled" | "gate_open_paths_changed" | "gate_token_created" | "gate_token_revoked" | "alert_opened" | "alert_resolved" | "tunnel_zones_changed" | "address_banned" | "address_unbanned" | "ban_allowlist_changed";

@@ -267,7 +267,9 @@
       "projectsGiven": "Meldet sich jetzt an bei {{projects}}",
       "projectsTaken": "Meldet sich nicht mehr an bei {{projects}}",
       "noAddress": "keine Adresse",
-      "bansLifted": "Sperren aufgehoben: {{addresses}}"
+      "bansLifted": "Sperren aufgehoben: {{addresses}}",
+      "automaticBan_one": "automatisch nach {{count}} Versuch",
+      "automaticBan_other": "automatisch nach {{count}} Versuchen"
     }
   },
   "attacks": {
@@ -287,6 +289,7 @@
     "unknownPlace": "Unbekannter Ort",
     "place": "{{city}}, {{country}}",
     "hosting": "Hosting",
+    "banned": "gesperrt",
     "stats": {
       "attempts": "Versuche",
       "countries": "Länder",
@@ -1013,6 +1016,7 @@
     "ban_cdn": "Diese Adresse gehört zu Cloudflare, das deine Besucher weiterleitet.",
     "too_many_bans": "Zu viele gesperrte Adressen. Hebe zuerst einige Sperren auf.",
     "ban_allowlist_too_long": "Die Liste der nie gesperrten Adressen fasst höchstens 100 Einträge.",
+    "invalid_ban_rule": "Gib 1 bis 10.000 Versuche innerhalb von 1 bis 1.440 Minuten an.",
     "invalid_request_size": "Die maximale Anfragegröße muss eine ganze Zahl von 1 bis 10240 MB sein.",
     "no_docker": "$t(containers.noDockerHint)",
     "docker_failed": "Docker hat die Aktion abgelehnt. Prüfe Docker auf dem Server und versuche es dann erneut.",
@@ -1213,9 +1217,14 @@
       "empty": "Keine gesperrte Adresse. Sperre eine, um ihren Datenverkehr auf allen Servern zu verwerfen.",
       "bannedBy": "Gesperrt von {{name}} {{when}}",
       "banned": "Gesperrt {{when}}",
+      "bannedAutomatically": "Automatisch gesperrt {{when}}",
       "until": "bis {{date}}",
       "lift": "Aufheben",
       "liftNamed": "Sperre von {{address}} aufheben",
+      "banNamed": "{{address}} sperren",
+      "banTitle": "{{address}} sperren?",
+      "minutes_one": "{{count}} Minute",
+      "minutes_other": "{{count}} Minuten",
       "hours_one": "{{count}} Stunde",
       "hours_other": "{{count}} Stunden",
       "days_one": "{{count}} Tag",
@@ -1228,6 +1237,16 @@
       "failed": "Fehlgeschlagen",
       "noAnswer": "Keine Antwort",
       "outdated": "Agent zu alt",
+      "rule": {
+        "title": "Automatische Sperren",
+        "on_one": "{{count}} Versuch innerhalb von {{window}} sperrt eine Adresse für {{duration}}.",
+        "on_other": "{{count}} Versuche innerhalb von {{window}} sperren eine Adresse für {{duration}}.",
+        "off": "Aus. Adressen werden nur von Hand gesperrt.",
+        "dialogBody": "Die Regel zählt die Versuche, die die Angriffsseite zeigt. Adressen, die nicht gesperrt werden können, werden übersprungen.",
+        "enabled": "Adressen automatisch sperren",
+        "attempts": "Versuche",
+        "window": "Zeitfenster in Minuten"
+      },
       "allowlist": {
         "title": "Nie gesperrt",
         "body": "Auch der Tunnel, deine Server und angemeldete Konten werden nie gesperrt.",
