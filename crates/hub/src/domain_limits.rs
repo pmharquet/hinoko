@@ -5,10 +5,14 @@
 
 use std::net::IpAddr;
 
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use hinoko_protocol::{DomainLimits, MAX_ALLOWED_ADDRESSES, MAX_REQUEST_MB};
 
-use crate::api::ApiError;
+use crate::{
+    api::ApiError,
+    auth::{client_ip, request_host},
+    cdn::{self, Net},
+};
 
 /// Longest list of refused entries quoted back in an error's `detail`.
 const DETAIL_LEN: usize = 200;
@@ -117,6 +121,63 @@ pub fn normalize(entry: &str) -> Option<String> {
     } else {
         format!("{net}/{prefix}")
     })
+}
+
+/// The address the domain's proxy checks for this request, when the hub can
+/// tell it: the request came to the domain itself, through the hub's own
+/// proxy (`HINOKO_TRUST_PROXY`), which names the visitor last in
+/// `X-Forwarded-For`. `direct`: the domain is served by the proxy of its
+/// server, not behind a CDN (or before its check says so), with no tunnel on.
+/// None in any doubt.
+pub fn checked_address(
+    hostname: &str,
+    direct: bool,
+    headers: &HeaderMap,
+    trust_proxy: bool,
+) -> Option<IpAddr> {
+    if !direct || !trust_proxy {
+        return None;
+    }
+    if bare_host(request_host(headers, trust_proxy)?) != bare_host(hostname) {
+        return None;
+    }
+    let ip = client_ip(true, headers, None)?;
+    // Cloudflare's edge ends the list when the domain is behind it, while the
+    // proxy checks the visitor named in `CF-Connecting-IP`.
+    (!cdn::is_cloudflare(ip)).then_some(ip)
+}
+
+/// A host without its port and the dot that may end a full name, in lowercase.
+fn bare_host(host: &str) -> String {
+    let host = host.trim();
+    let host = if host.starts_with('[') {
+        host
+    } else {
+        host.split(':').next().unwrap_or_default()
+    };
+    host.strip_suffix('.').unwrap_or(host).to_ascii_lowercase()
+}
+
+/// The address the list would refuse: `address` when the list has entries
+/// and none covers it; None for an empty list, a covered address, no address,
+/// or entries that are not valid.
+pub fn lockout(allowed: &[String], address: Option<IpAddr>) -> Option<IpAddr> {
+    let address = address?;
+    let ranges = validate(&DomainLimits {
+        allowed: allowed.to_vec(),
+        max_request_mb: None,
+    })
+    .ok()?
+    .allowed;
+    (!ranges.is_empty() && !ranges.iter().any(|range| covers(range, address))).then_some(address)
+}
+
+/// Whether a stored entry (see `normalize`) is the address or holds it.
+fn covers(entry: &str, address: IpAddr) -> bool {
+    if entry.contains('/') {
+        return entry.parse::<Net>().is_ok_and(|net| net.contains(address));
+    }
+    entry.parse::<IpAddr>().is_ok_and(|ip| ip == address)
 }
 
 #[cfg(test)]
@@ -267,5 +328,80 @@ mod tests {
                 ("invalid_request_size", None)
             );
         }
+    }
+
+    fn headers(host: &str, forwarded: &[&str]) -> HeaderMap {
+        let mut map = HeaderMap::new();
+        map.insert("host", host.parse().unwrap());
+        for value in forwarded {
+            map.append("x-forwarded-for", value.parse().unwrap());
+        }
+        map
+    }
+
+    fn ip(text: &str) -> Option<IpAddr> {
+        Some(text.parse().unwrap())
+    }
+
+    fn list(entries: &[&str]) -> Vec<String> {
+        entries.iter().map(|e| (*e).to_owned()).collect()
+    }
+
+    #[test]
+    fn names_the_visitor_of_the_domain_itself() {
+        let h = headers("hinoko.example.com:443", &["10.0.0.9", "203.0.113.7"]);
+        assert_eq!(
+            checked_address("Hinoko.Example.com.", true, &h, true),
+            ip("203.0.113.7")
+        );
+        let h = headers("hinoko.example.com", &["::ffff:203.0.113.7"]);
+        assert_eq!(
+            checked_address("hinoko.example.com", true, &h, true),
+            ip("203.0.113.7")
+        );
+    }
+
+    #[test]
+    fn names_no_visitor_when_it_cannot_tell() {
+        let h = headers("hinoko.example.com", &["203.0.113.7"]);
+        // Another domain than the page's.
+        assert_eq!(checked_address("app.example.com", true, &h, true), None);
+        // Behind a CDN, through the tunnel, not served by the proxy.
+        assert_eq!(checked_address("hinoko.example.com", false, &h, true), None);
+        // The proxy's address, not the visitor's.
+        assert_eq!(checked_address("hinoko.example.com", true, &h, false), None);
+        // No or unreadable forwarded address.
+        let h = headers("hinoko.example.com", &[]);
+        assert_eq!(checked_address("hinoko.example.com", true, &h, true), None);
+        let h = headers("hinoko.example.com", &["unknown"]);
+        assert_eq!(checked_address("hinoko.example.com", true, &h, true), None);
+        // Cloudflare's edge ends the list: the visitor is not the one named.
+        let h = headers("hinoko.example.com", &["198.51.100.1", "104.16.0.5"]);
+        assert_eq!(checked_address("hinoko.example.com", true, &h, true), None);
+    }
+
+    #[test]
+    fn refuses_only_an_address_no_entry_covers() {
+        let visitor = ip("203.0.113.7");
+        let refused = |entries: &[&str]| lockout(&list(entries), visitor);
+        assert_eq!(refused(&["198.51.100.0/24"]), visitor);
+        assert_eq!(refused(&["2001:db8::/32", "203.0.113.8"]), visitor);
+        assert_eq!(refused(&["203.0.113.7"]), None);
+        assert_eq!(refused(&["198.51.100.1", "203.0.113.0/24"]), None);
+        assert_eq!(refused(&["::ffff:203.0.113.7"]), None);
+        assert_eq!(refused(&["0.0.0.0/0"]), None);
+        // Empty, or not a list the hub accepts.
+        assert_eq!(refused(&[]), None);
+        assert_eq!(refused(&["", " "]), None);
+        assert_eq!(refused(&["example.com"]), None);
+        assert_eq!(lockout(&list(&["198.51.100.1"]), None), None);
+    }
+
+    #[test]
+    fn matches_ipv6_ranges() {
+        let visitor = ip("2001:db8:1::5");
+        assert_eq!(lockout(&list(&["2001:db8::/32"]), visitor), None);
+        assert_eq!(lockout(&list(&["2001:db8:2::/48"]), visitor), visitor);
+        assert_eq!(lockout(&list(&["2001:db8:1::5"]), visitor), None);
     }
 }

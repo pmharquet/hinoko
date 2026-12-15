@@ -1,9 +1,9 @@
 import type { TFunction } from 'i18next'
 import { ShieldCheck, TriangleAlert } from 'lucide-react'
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { HttpError } from '../api/auth'
-import { useSetDomainLimits } from '../api/domains'
+import { useLimitsLockout, useSetDomainLimits } from '../api/domains'
 import { useProjects } from '../api/projects'
 import { useProxy } from '../api/proxy'
 import type { DomainLimits, DomainSummary } from '../api/types'
@@ -77,6 +77,17 @@ function LimitsDialog({ domain, onClose }: { domain: DomainSummary; onClose: () 
     (sent.allowed.length > 0 || sent.max_request_mb !== null)
   const same = JSON.stringify(sent) === JSON.stringify(domain.limits)
   const addressError = save.error instanceof HttpError && ADDRESS_ERRORS.has(save.error.message)
+  // The page is served from this domain: once the list stops changing, the hub tells whether it would refuse this very visitor.
+  const here = window.location.hostname.toLowerCase() === domain.hostname.toLowerCase()
+  const typed = sent.allowed.join('\n')
+  const [settled, setSettled] = useState(typed)
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(typed), 400)
+    return () => clearTimeout(timer)
+  }, [typed])
+  const asking = here && settled === typed && sent.allowed.length > 0
+  const lockout = useLimitsLockout(domain.id, sent.allowed, asking)
+  const refused = asking ? lockout.data?.refused : null
   const cdn = domain.check?.cdn ? t(`cdn.${domain.check.cdn}`) : null
 
   return (
@@ -157,6 +168,12 @@ function LimitsDialog({ domain, onClose }: { domain: DomainSummary; onClose: () 
             {sizeValid ? t('domainLimits.sizeHint') : t('errors.invalid_request_size')}
           </p>
         </div>
+        {refused && (
+          <p role="status" className="flex items-start gap-2 text-[11.5px] text-attention">
+            <TriangleAlert className="mt-[2px] size-[12px] shrink-0" aria-hidden="true" />
+            <span>{t('domainLimits.lockout', { address: refused })}</span>
+          </p>
+        )}
         {unsupported && (
           <p className="flex items-start gap-2 text-[11.5px] text-attention">
             <TriangleAlert className="mt-[2px] size-[12px] shrink-0" aria-hidden="true" />

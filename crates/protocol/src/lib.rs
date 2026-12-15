@@ -2516,6 +2516,17 @@ impl DomainLimits {
     }
 }
 
+/// Answer to `POST /api/domains/{id}/limits/lockout`: whether the allowed
+/// addresses typed would close the domain to the one who asks.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct LimitsLockout {
+    /// The address the domain's proxy checks for this request, when no entry
+    /// covers it. None when they cover it, when the list is empty, and when the
+    /// hub cannot tell which address the proxy checks.
+    pub refused: Option<String>,
+}
+
 /// Most allowed addresses per domain.
 pub const MAX_ALLOWED_ADDRESSES: usize = 50;
 /// Largest request size limit, in MiB.
