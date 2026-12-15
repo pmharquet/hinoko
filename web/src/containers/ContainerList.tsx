@@ -3,6 +3,7 @@ import { Ellipsis, Play, RotateCw, ScrollText, Square, SquareTerminal, Trash2 } 
 import { useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { useContainerAction, useContainerStats, useDeleteContainer } from '../api/containers'
+import { useServerTerminal } from '../api/terminal'
 import type { ContainerAction, ContainerInfo, ContainerPort, ContainerStats } from '../api/types'
 import { Dialog } from '../components/Dialog'
 import { Menu } from '../components/Dropdown'
@@ -126,6 +127,7 @@ function Row({
   const { status, tone } = containerStatus(c)
   const up = isUp(c)
   const since = up ? c.started_at : (c.finished_at ?? c.created_at)
+  const terminal = useServerTerminal(serverId)
   const icon = 'size-[14px]'
   const items = [
     up
@@ -133,7 +135,7 @@ function Row({
       : { id: 'start', label: t('containers.actions.start'), icon: <Play className={icon} strokeWidth={1.75} />, disabled: busy, onSelect: () => onAction('start') },
     ...(up ? [{ id: 'stop', label: t('containers.actions.stop'), icon: <Square className={icon} strokeWidth={1.75} />, disabled: busy, onSelect: () => onAction('stop') }] : []),
     // Docker opens a shell only in a running container.
-    ...(c.state === 'running'
+    ...(c.state === 'running' && terminal
       ? [{ id: 'shell', label: t('containers.actions.shell'), icon: <SquareTerminal className={icon} strokeWidth={1.75} />, onSelect: () => openTerminal(serverId, c.name) }]
       : []),
     ...(deletable ? [{ id: 'delete', label: t('containers.actions.delete'), icon: <Trash2 className={icon} strokeWidth={1.75} />, disabled: busy, onSelect: () => onAction('delete') }] : []),
