@@ -84,12 +84,11 @@ async fn main() -> anyhow::Result<()> {
 
     let cli = Cli::parse();
     let database_url = env::var("DATABASE_URL").context("DATABASE_URL is not set")?;
-    let bind: SocketAddr = env::var("HINOKO_BIND")
-        .unwrap_or_else(|_| "0.0.0.0:8080".into())
+    let bind: SocketAddr = env_or("HINOKO_BIND", "0.0.0.0:8080")
         .parse()
         .context("HINOKO_BIND is not a valid socket address")?;
     let trust_proxy = env_flag("HINOKO_TRUST_PROXY")?;
-    let web_dir = PathBuf::from(env::var("HINOKO_WEB_DIR").unwrap_or_else(|_| "web/dist".into()));
+    let web_dir = PathBuf::from(env_or("HINOKO_WEB_DIR", "web/dist"));
     let public_url = parse_public_url(&env::var("HINOKO_PUBLIC_URL").unwrap_or_default())?;
     let secure_cookie = secure_cookie(
         &env::var("HINOKO_SECURE_COOKIE").unwrap_or_default(),
@@ -238,6 +237,19 @@ fn app(state: AppState, web_dir: &Path) -> Router {
 }
 
 /// Boolean environment variable: unset or empty is false.
+/// Value of the variable `name`, or `default` when it is unset or empty: the
+/// compose file passes an empty value for a setting left out of `.env`.
+fn env_or(name: &str, default: &str) -> String {
+    setting(env::var(name).ok(), default)
+}
+
+fn setting(value: Option<String>, default: &str) -> String {
+    value
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| default.to_owned())
+}
+
 fn env_flag(name: &str) -> anyhow::Result<bool> {
     parse_flag(name, &env::var(name).unwrap_or_default())
 }
@@ -383,7 +395,19 @@ async fn shutdown_signal() {
 
 #[cfg(test)]
 mod tests {
-    use super::{AppState, app, parse_public_url, secure_cookie};
+    use super::{AppState, app, parse_public_url, secure_cookie, setting};
+
+    #[test]
+    fn an_empty_setting_keeps_its_default() {
+        assert_eq!(setting(None, "0.0.0.0:8080"), "0.0.0.0:8080");
+        assert_eq!(setting(Some(String::new()), "0.0.0.0:8080"), "0.0.0.0:8080");
+        assert_eq!(setting(Some("  ".into()), "web/dist"), "web/dist");
+        assert_eq!(setting(Some(" /srv/web ".into()), "web/dist"), "/srv/web");
+        assert_eq!(
+            setting(Some("127.0.0.1:9".into()), "0.0.0.0:8080"),
+            "127.0.0.1:9"
+        );
+    }
 
     #[tokio::test]
     async fn every_route_of_the_hub_sends_the_security_headers() {

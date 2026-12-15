@@ -418,10 +418,18 @@ mod tests {
             !state.is_online(server_id)
         })
         .await;
-        let mut offline = false;
-        while let Ok(message) = live.try_recv() {
-            offline |= matches!(message.event, LiveEvent::ServerOffline { server_id: id } if id == server_id);
-        }
+        // The event follows the flag once the last-seen write is done: wait for it.
+        let offline = tokio::time::timeout(Duration::from_secs(10), async {
+            while let Ok(message) = live.recv().await {
+                if matches!(message.event, LiveEvent::ServerOffline { server_id: id } if id == server_id)
+                {
+                    return true;
+                }
+            }
+            false
+        })
+        .await
+        .unwrap_or(false);
         assert!(offline, "the offline event is published");
     }
 
