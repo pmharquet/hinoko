@@ -10,9 +10,10 @@
 //!
 //! An agent that runs as root never runs git as a user on a repository another
 //! user can change, and runs no git when it cannot read who can. The
-//! repository's folder, every folder above it, its `.git` and the `config` in
-//! it must belong to that user or root, and no other user may write them: a
-//! group writes them only when no other user belongs to it, never for root.
+//! repository's folder, every folder above it, its `.git` and the `config`
+//! and `config.worktree` in it must belong to that user or root, and no other
+//! user may write them: a group writes them only when no other user belongs
+//! to it, never for root.
 //! Otherwise another user could swap in their own repository or config, and
 //! git would run their commands as the owner. A `.git` link or file counts by
 //! the git folder it leads to, and a git folder's `commondir` by the one it
@@ -466,10 +467,17 @@ impl Hold {
                 }
                 git_user(
                     Some(stat),
-                    || config_at(&git),
+                    || config_at(&git, "config"),
                     // Nothing held to follow a link, a `gitdir:` or a
-                    // `commondir` from: no git.
-                    |kind, _| kind == FOLDER && no_commondir(&git),
+                    // `commondir` from: no git. git reads the
+                    // `config.worktree` too, with `extensions.worktreeConfig`.
+                    |kind, theirs| {
+                        kind == FOLDER
+                            && no_commondir(&git)
+                            && config_at(&git, "config.worktree").is_some_and(|config| {
+                                config.is_none_or(|config| theirs(config, false))
+                            })
+                    },
                     |theirs| folders_at(dir, system, theirs),
                     own_group,
                 )
@@ -665,10 +673,11 @@ fn only_member(passwd: &str, group: &str, gid: u32, uid: u32) -> bool {
             .all(|&(_, id, primary)| primary != gid || ours(id))
 }
 
-/// The `config` in the `.git` folder at `git`, read at its path: none when
-/// there is none, None when it can't be read or is a link.
-fn config_at(git: &Path) -> Option<Option<Stat>> {
-    let config = git.join("config");
+/// The config file `name` (`config` or `config.worktree`) in the `.git`
+/// folder at `git`, read at its path: none when there is none, None when it
+/// can't be read or is a link.
+fn config_at(git: &Path, name: &str) -> Option<Option<Stat>> {
+    let config = git.join(name);
     match std::fs::symlink_metadata(&config) {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Some(None),
         // git follows a link: nothing held to follow it from, as for a
@@ -813,15 +822,15 @@ impl Pinned {
     }
 
     /// Whether the git folder the folder's `.git` leads to passes `theirs`,
-    /// with the `config` in it, and so does the one its `commondir` file
-    /// names, as for a linked worktree. A `config` link counts by the file
-    /// it points to, see [`config_in`]. The `.git` of this `kind` is that
-    /// folder ([`FOLDER`]), a link to it ([`LINK`]), or a file that names it
-    /// ([`FILE`], `gitdir: <path>`, for a worktree, a submodule or a
-    /// `--separate-git-dir` clone). git follows it, and a `commondir` in any
-    /// git folder, and reads that folder by its path: another user who could
-    /// change it, or rename a folder on the way, could put their own config
-    /// there. Followed from the folder held open, see [`reach`], with
+    /// with the `config` and `config.worktree` in it, and so does the one its
+    /// `commondir` file names, as for a linked worktree. A link to either
+    /// counts by the file it points to, see [`config_in`]. The `.git` of this
+    /// `kind` is that folder ([`FOLDER`]), a link to it ([`LINK`]), or a file
+    /// that names it ([`FILE`], `gitdir: <path>`, for a worktree, a submodule
+    /// or a `--separate-git-dir` clone). git follows it, and a `commondir` in
+    /// any git folder, and reads that folder by its path: another user who
+    /// could change it, or rename a folder on the way, could put their own
+    /// config there. Followed from the folder held open, see [`reach`], with
     /// absolute paths from the root of `system`, where git runs.
     fn leads_to_theirs(
         &self,
@@ -849,10 +858,16 @@ impl Pinned {
         let Ok(top) = top.map(std::os::fd::OwnedFd::from) else {
             return false;
         };
-        let config_is_theirs = |git: &std::os::fd::OwnedFd| config_in(&top, git, theirs);
+        // git reads `config.worktree` after `config` with
+        // `extensions.worktreeConfig`, in the git folder of a linked worktree
+        // as in the main one's.
+        let config_is_theirs = |git: &std::os::fd::OwnedFd| {
+            config_in(&top, git, c"config", theirs)
+                && config_in(&top, git, c"config.worktree", theirs)
+        };
         let git = match named {
             Some(named) => reach(&top, &self.fd, &named, theirs),
-            // The `.git` folder itself: its `config` may be a link too.
+            // The `.git` folder itself: its config files may be links too.
             None => open_folder_in(held, c".git"),
         }
         .filter(config_is_theirs);
@@ -995,20 +1010,21 @@ fn reach(
     theirs(Stat::of(&stat), false).then_some(here)
 }
 
-/// Whether the `config` in the git folder `git`, held open, passes
-/// `theirs`, or there is none. git opens it by its path and follows a
-/// symbolic link, whoever owns the link: a link counts by the regular file
-/// it points to, whose folder is reached like a git folder, see [`reach`],
-/// from `git` or from `top`. A link there fails it, as its target was never
-/// checked.
+/// Whether the config file `name` (`config` or `config.worktree`) in the git
+/// folder `git`, held open, passes `theirs`, or there is none. git opens it
+/// by its path and follows a symbolic link, whoever owns the link: a link
+/// counts by the regular file it points to, whose folder is reached like a
+/// git folder, see [`reach`], from `git` or from `top`. A link there fails
+/// it, as its target was never checked.
 #[cfg(target_os = "linux")]
 fn config_in(
     top: &std::os::fd::OwnedFd,
     git: &std::os::fd::OwnedFd,
+    name: &std::ffi::CStr,
     theirs: &dyn Fn(Stat, bool) -> bool,
 ) -> bool {
     use std::os::fd::AsRawFd;
-    let config = match stat_in(git.as_raw_fd(), c"config") {
+    let config = match stat_in(git.as_raw_fd(), name) {
         Ok(config) => config,
         Err(err) => return err.kind() == std::io::ErrorKind::NotFound,
     };
@@ -1018,7 +1034,7 @@ fn config_in(
     if config.mode & KIND != LINK {
         return true;
     }
-    let Some(target) = read_link_in(git.as_raw_fd(), c"config") else {
+    let Some(target) = read_link_in(git.as_raw_fd(), name) else {
         return false;
     };
     let (folder, name) = match target.iter().rposition(|&byte| byte == b'/') {
@@ -2783,7 +2799,9 @@ mod tests {
         // At its path, a `config` link is never followed.
         std::fs::rename(dir.join(".git/config"), dir.join(".git/config.orig")).unwrap();
         std::os::unix::fs::symlink("config.orig", dir.join(".git/config")).unwrap();
-        assert_eq!(config_at(&dir.join(".git")), None);
+        assert_eq!(config_at(&dir.join(".git"), "config"), None);
+        std::os::unix::fs::symlink("config.orig", dir.join(".git/config.worktree")).unwrap();
+        assert_eq!(config_at(&dir.join(".git"), "config.worktree"), None);
         assert!(matches!(
             Pinned::open(&dir.join("gone"), system),
             Hold::Failed
@@ -3303,6 +3321,59 @@ mod tests {
         assert_eq!(user(&to_configured), Some(0));
         relink(&evil.join(".git/config"));
         assert_eq!(user(&to_configured), None);
+
+        // A `config.worktree` of root's: git reads it after `config` with
+        // `extensions.worktreeConfig`, so it counts the same way.
+        let split = root.join("split");
+        repo_with_origin(&split, "https://example.com/split.git");
+        sh(
+            &split,
+            &["commit", "--quiet", "--allow-empty", "-m", "first"],
+        );
+        sh(&split, &["config", "extensions.worktreeConfig", "true"]);
+        sh(
+            &split,
+            &["config", "--worktree", "remote.origin.pushurl", "x"],
+        );
+        mode(&split, 0o755);
+        lock(&split.join(".git"));
+        let worktree_config = split.join(".git/config.worktree");
+        assert!(worktree_config.is_file());
+        assert_eq!(user(&split), Some(0));
+        assert!(Repo::open(&fs, &split).unwrap().status().await.is_some());
+        // Another user's file: no git runs.
+        chown(&worktree_config, Some(4242), Some(4242)).unwrap();
+        assert_eq!(user(&split), None, "another user's `config.worktree`");
+        chown(&worktree_config, Some(0), Some(0)).unwrap();
+        mode(&worktree_config, 0o646);
+        assert_eq!(user(&split), None, "others write `config.worktree`");
+        mode(&worktree_config, 0o644);
+        // A link of root's to another user's file, as in #272: git would
+        // run their `core.fsmonitor` as root.
+        let kept = split.join(".git/config.worktree.orig");
+        std::fs::rename(&worktree_config, &kept).unwrap();
+        symlink(evil.join(".git/config"), &worktree_config).unwrap();
+        assert_eq!(user(&split), None);
+        assert!(Repo::open(&fs, &split).is_none());
+        // A link to root's own file counts by that file.
+        std::fs::remove_file(&worktree_config).unwrap();
+        symlink("config.worktree.orig", &worktree_config).unwrap();
+        assert_eq!(user(&split), Some(0));
+        // A linked worktree's own `config.worktree`, in its git folder.
+        let branch = root.join("branch");
+        sh(
+            &split,
+            &["worktree", "add", "--quiet", branch.to_str().unwrap()],
+        );
+        lock(&branch);
+        lock(&split.join(".git"));
+        assert_eq!(user(&branch), Some(0));
+        // Recent gits copy the main one's when they add the worktree.
+        let own = split.join(".git/worktrees/branch/config.worktree");
+        let _ = std::fs::remove_file(&own);
+        symlink(evil.join(".git/config"), &own).unwrap();
+        assert_eq!(user(&branch), None, "the worktree's `config.worktree`");
+        assert!(Repo::open(&fs, &branch).is_none());
         assert!(!witness.exists(), "their command never ran");
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -3394,6 +3465,18 @@ mod tests {
         mode(&config, 0o646);
         assert_eq!(user(&app), None);
         mode(&config, 0o644);
+        assert_eq!(user(&app), Some(4242));
+        // Its `config.worktree` counts like its `config`.
+        let worktree_config = git.join("config.worktree");
+        std::fs::write(&worktree_config, "").unwrap();
+        own(&worktree_config, 4242, 4242);
+        assert_eq!(user(&app), Some(4242));
+        own(&worktree_config, 4243, 4243);
+        assert_eq!(user(&app), None, "a's `config.worktree`");
+        own(&worktree_config, 4242, 4242);
+        mode(&worktree_config, 0o646);
+        assert_eq!(user(&app), None, "others write `config.worktree`");
+        std::fs::remove_file(&worktree_config).unwrap();
         assert_eq!(user(&app), Some(4242));
 
         // b's `.git` in a folder of a's: a could swap the `.git`, and git
