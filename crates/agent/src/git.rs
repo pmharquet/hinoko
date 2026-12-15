@@ -23,7 +23,8 @@
 //! `switch` or `checkout` go back into the work tree and its `.git` by their
 //! paths. git run as root also keeps its own ownership check, whatever root's
 //! git config says, which refuses a repository, or a folder around it, that
-//! belongs to another user.
+//! belongs to another user. git runs no hook, wherever the repository's
+//! config looks for them, since nothing checks who can change them.
 
 use std::{
     collections::BTreeSet,
@@ -236,6 +237,11 @@ impl Runner {
         } else {
             cmd.args(["-c", "safe.directory=*"]);
         }
+        // No hook runs: a fetch, a switch or a merge would run those of
+        // `.git/hooks`, or of the folder `core.hooksPath` names, as the user
+        // git runs as, and the checks above don't cover them. `/dev/null`
+        // holds no file, and no user can add one there.
+        cmd.args(["-c", "core.hooksPath=/dev/null"]);
         cmd.arg("--no-optional-locks")
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("LC_ALL", "C")
@@ -2141,6 +2147,89 @@ mod tests {
         let _ = std::fs::remove_dir_all(&work);
     }
 
+    #[tokio::test]
+    async fn runs_no_hook_of_the_repository() {
+        let root = std::env::temp_dir().join(format!("hinoko-hooks-{}", uuid::Uuid::new_v4()));
+        let (origin, work) = (root.join("origin"), root.join("work"));
+        let (ran, shared) = (root.join("ran"), root.join("shared-hooks"));
+        let fs = HostFs::new("/".into());
+        std::fs::create_dir_all(&origin).unwrap();
+        sh(&origin, &["init", "--quiet"]);
+        sh(
+            &origin,
+            &["commit", "--quiet", "--allow-empty", "-m", "one"],
+        );
+        sh(&origin, &["tag", "v1.0.0"]);
+        sh(
+            &root,
+            &[
+                "clone",
+                "--quiet",
+                origin.to_str().unwrap(),
+                work.to_str().unwrap(),
+            ],
+        );
+        sh(
+            &origin,
+            &["commit", "--quiet", "--allow-empty", "-m", "two"],
+        );
+        sh(&origin, &["tag", "v1.1.0"]);
+        // Hooks that a fetch, a switch or a merge would run, in `.git/hooks`
+        // and in a folder the repository's config names.
+        let marker = ran.to_string_lossy().replace('\\', "/");
+        let hook = format!("#!/bin/sh\necho \"$0\" >> '{marker}'\n");
+        for folder in [work.join(".git").join("hooks"), shared.clone()] {
+            std::fs::create_dir_all(&folder).unwrap();
+            for name in [
+                "reference-transaction",
+                "post-checkout",
+                "post-merge",
+                "pre-auto-gc",
+            ] {
+                let path = folder.join(name);
+                std::fs::write(&path, &hook).unwrap();
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+                        .unwrap();
+                }
+            }
+        }
+        // git run by hand runs them, the agent's does not.
+        let runs_hooks = |work: &Path| {
+            sh(work, &["checkout", "--quiet", "--detach", "v1.0.0"]);
+            assert!(ran.exists(), "the hooks are live");
+            std::fs::remove_file(&ran).unwrap();
+        };
+        runs_hooks(&work);
+        fetch(&fs, &work).await.unwrap();
+        let tag = CheckoutTarget::Tag {
+            name: "v1.1.0".into(),
+        };
+        checkout(&fs, &work, &tag).await.unwrap();
+        assert!(!ran.exists(), "ran {:?}", std::fs::read_to_string(&ran));
+
+        sh(
+            &work,
+            &["config", "core.hooksPath", &shared.to_string_lossy()],
+        );
+        runs_hooks(&work);
+        // A switch, then a merge that moves `main` forward.
+        let main = CheckoutTarget::Branch {
+            name: "main".into(),
+        };
+        checkout(&fs, &work, &main).await.unwrap();
+        assert!(!ran.exists(), "ran {:?}", std::fs::read_to_string(&ran));
+        let repo = inspect(&fs, &work, &ProjectTrack::Branch).await.unwrap();
+        assert_eq!(
+            (repo.branch.as_deref(), repo.behind),
+            (Some("main"), Some(0))
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn tells_why_a_fetch_failed() {
         let reason = |m: &str| fetch_error(&Failure::new(AgentError::Git, m)).reason;
@@ -2328,6 +2417,10 @@ mod tests {
         assert!(!safe_anywhere(&git));
         assert!(safe(&git, "safe.directory="));
         assert!(!safe(&user, "safe.directory="));
+        // As anyone, no hook runs.
+        for runner in [&user, &agent, &in_chroot, &git] {
+            assert!(safe(runner, "core.hooksPath=/dev/null"));
+        }
         // Nor does a sudo user's count as root's.
         let cmd = git.command(Some(Path::new("/srv/app")));
         assert!(
