@@ -61,7 +61,7 @@ export function SetupPanel({
       <Outcome error={codeError(enable.error)} />
       <div className="flex gap-2">
         <button type="submit" disabled={!code.trim() || enable.isPending} className={BUTTON}>
-          {t('twoFactor.setup.submit')}
+          {t('common.turnOn')}
         </button>
         {onCancel && (
           <button type="button" className={`${SECONDARY} self-start`} onClick={onCancel}>

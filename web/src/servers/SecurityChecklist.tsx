@@ -60,7 +60,7 @@ export function SecurityChecklist({ server }: { server: ServerSummary }) {
         {canCheck && (
           <button type="button" className={`${SECONDARY} flex items-center gap-2`} disabled={check.isPending} onClick={() => check.mutate()}>
             <RotateCw className={`size-[12px] ${check.isPending ? 'animate-spin' : ''}`} />
-            {check.isPending ? t('serverSecurity.checking') : t('serverSecurity.checkNow')}
+            {check.isPending ? t('serverSecurity.checking') : t('common.checkNow')}
           </button>
         )}
       </div>

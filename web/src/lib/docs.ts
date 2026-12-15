@@ -50,6 +50,16 @@ export const DOCS = {
   /** Turning the OpenID Connect provider on with the hub's public address. */
   oidcSetup: { page: 'oidc', heading: 'Turn it on' },
   production: { page: 'production' },
+  /** What the access log writes, where to read it, and what it never writes. */
+  accessLog: { page: 'production', heading: 'Access log' },
+  /** A domain that leads to a container: which container, its networks, and the 502 while it isn't reached. */
+  domainContainers: { page: 'production', heading: 'Domains that lead to a container' },
+  /** What the reverse proxy serves, what it needs (DNS, ports 80 and 443) and its certificates. */
+  reverseProxy: { page: 'production', heading: 'Reverse proxy' },
+  /** Why the reverse proxy did not start, and what to stop or mount. */
+  proxyNotStarting: { page: 'production', heading: 'The reverse proxy does not start' },
+  /** A domain's response headers: where they apply, the rules for names and values, the reserved names. */
+  responseHeaders: { page: 'production', heading: 'Response headers' },
   /** What a project is, and how to add one. */
   projects: { page: 'production', heading: 'Projects' },
   /** A git project marked "Not found" while its folder is on the server. */

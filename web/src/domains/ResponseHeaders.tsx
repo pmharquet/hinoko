@@ -7,6 +7,7 @@ import { useProjects } from '../api/projects'
 import { useProxy } from '../api/proxy'
 import type { DomainSummary, ResponseHeader } from '../api/types'
 import { Dialog } from '../components/Dialog'
+import { DocsLink } from '../components/DocsLink'
 import { useApiError } from '../lib/apiError'
 import { CHIP, CONFIRM, FIELD, ICON_BUTTON, SECONDARY } from '../lib/styles'
 
@@ -98,7 +99,7 @@ function HeadersDialog({ domain, onClose }: { domain: DomainSummary; onClose: ()
             {t('common.cancel')}
           </button>
           <button type="submit" form={formId} className={CONFIRM} disabled={save.isPending || same}>
-            {t('domainHeaders.save')}
+            {t('common.save')}
           </button>
         </>
       }
@@ -112,7 +113,8 @@ function HeadersDialog({ domain, onClose }: { domain: DomainSummary; onClose: ()
         }}
       >
         <p>
-          <Trans i18nKey="domainHeaders.body" values={{ name: domain.hostname }} components={{ b: <b className="font-mono font-medium" /> }} />
+          <Trans i18nKey="domainHeaders.body" values={{ name: domain.hostname }} components={{ b: <b className="font-mono font-medium" /> }} />{' '}
+          <DocsLink section="responseHeaders" />
         </p>
         {rows.length === 0 ? (
           <p className="text-muted">{t('domainHeaders.none')}</p>
