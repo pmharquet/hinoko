@@ -169,7 +169,8 @@ async fn clone(
     let parent = paths::normalize(&body.parent)
         .ok_or_else(|| ApiError::code(StatusCode::BAD_REQUEST, "invalid_path"))?;
     let link = connected(&state, body.server_id)?;
-    // Fail fast, before the project exists, on a missing parent or a taken name.
+    // Fail fast, before the project exists, on a missing parent, a taken name,
+    // or a parent another user can change, where the agent clones nothing.
     match ask(
         &link,
         AgentRequest::ListDir {
@@ -181,6 +182,9 @@ async fn clone(
     {
         AgentReply::Dir { listing } if listing.entries.iter().any(|e| e.name == name) => {
             return Err(ApiError::code(StatusCode::CONFLICT, "path_exists"));
+        }
+        AgentReply::Dir { listing } if listing.shared => {
+            return Err(ApiError::code(StatusCode::BAD_REQUEST, "shared_folder"));
         }
         AgentReply::Dir { .. } => {}
         other => return Err(unexpected(other)),
@@ -1511,6 +1515,72 @@ pub(crate) mod tests {
             get_project(&db, c.id).await.unwrap().unwrap().state,
             ProjectState::Failed
         );
+    }
+
+    /// A parent folder another user can change is refused before the project
+    /// exists, and nothing is cloned there.
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn clones_only_into_a_folder_no_other_user_can_change(db: PgPool) {
+        let server_id = server(&db).await;
+        let (state, seen) = with_agent(&db, server_id, true, |request| match request {
+            AgentRequest::ListDir { path } => Some(AgentReply::Dir {
+                listing: DirListing {
+                    path: path.clone(),
+                    parent: Some("/".into()),
+                    repo: false,
+                    entries: Vec::new(),
+                    truncated: false,
+                    shared: path == "/srv/shared",
+                },
+            }),
+            AgentRequest::Clone { .. } => Some(AgentReply::Repo {
+                repo: Some(repo("init", false)),
+            }),
+            _ => None,
+        })
+        .await;
+        let clone_into = |parent: &str| {
+            Json(CloneProject {
+                server_id,
+                url: "https://example.com/app.git".into(),
+                parent: parent.into(),
+                name: "app".into(),
+            })
+        };
+        let projects = || {
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM projects WHERE server_id = $1")
+                .bind(server_id)
+                .fetch_one(&db)
+        };
+
+        let refused = clone(
+            State(state.clone()),
+            Extension(user()),
+            clone_into("/srv/shared"),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(code(refused).await, "shared_folder");
+        assert_eq!(projects().await.unwrap(), 0);
+        assert!(
+            seen.lock()
+                .unwrap()
+                .iter()
+                .all(|r| matches!(r, AgentRequest::ListDir { .. })),
+            "{seen:?}"
+        );
+
+        let (status, Json(project)) =
+            clone(State(state.clone()), Extension(user()), clone_into("/srv"))
+                .await
+                .unwrap();
+        assert_eq!(status, StatusCode::ACCEPTED);
+        assert_eq!(
+            (project.state, project.path.as_str()),
+            (ProjectState::Cloning, "/srv/app")
+        );
+        assert_eq!(projects().await.unwrap(), 1);
     }
 
     fn folder(stack: &str) -> FolderInfo {

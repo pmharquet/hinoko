@@ -21,7 +21,7 @@ export function DeploymentsPage() {
     <div className="flex flex-col gap-6 px-4 pt-7 pb-10 sm:px-6 lg:px-9 lg:pt-9">
       <Rise index={0} className="flex flex-wrap items-center gap-3">
         <h1 className="text-[26px] leading-[1.3] font-semibold">{t('nav.deployments')}</h1>
-        {running.length > 0 && <span className="text-encours">{t('deploy.runningCount', { count: running.length })}</span>}
+        {running.length > 0 && <span className="text-encours">{t('common.runningCount', { count: running.length })}</span>}
       </Rise>
       <Rise index={1}>
         <Panel>

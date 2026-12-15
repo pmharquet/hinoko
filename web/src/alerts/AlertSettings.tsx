@@ -226,9 +226,9 @@ function AddChannelDialog({ onClose }: { onClose: () => void }) {
           <input className={FIELD} value={name} onChange={(e) => setName(e.target.value)} maxLength={64} autoComplete="off" required />
         </Field>
         <div className="flex flex-wrap gap-3">
-          <Labeled label={t('settings.channels.type')}>
+          <Labeled label={t('common.type')}>
             <Dropdown<ChannelKind>
-              label={t('settings.channels.type')}
+              label={t('common.type')}
               value={kind}
               onChange={(value) => {
                 setKind(value)
