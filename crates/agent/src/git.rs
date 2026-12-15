@@ -23,7 +23,8 @@
 //! `switch` or `checkout` go back into the work tree and its `.git` by their
 //! paths. git run as root also keeps its own ownership check, whatever root's
 //! git config says, which refuses a repository, or a folder around it, that
-//! belongs to another user.
+//! belongs to another user. git runs no hook, wherever the repository's
+//! config looks for them, since nothing checks who can change them.
 
 use std::{
     collections::BTreeSet,
@@ -244,6 +245,11 @@ impl Runner {
         } else {
             cmd.args(["-c", "safe.directory=*"]);
         }
+        // No hook runs: a fetch, a switch or a merge would run those of
+        // `.git/hooks`, or of the folder `core.hooksPath` names, as the user
+        // git runs as, and the checks above don't cover them. `/dev/null`
+        // holds no file, and no user can add one there.
+        cmd.args(["-c", "core.hooksPath=/dev/null"]);
         cmd.arg("--no-optional-locks")
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("LC_ALL", "C")
@@ -660,11 +666,14 @@ fn only_member(passwd: &str, group: &str, gid: u32, uid: u32) -> bool {
 }
 
 /// The `config` in the `.git` folder at `git`, read at its path: none when
-/// there is none, None when it can't be read.
+/// there is none, None when it can't be read or is a link.
 fn config_at(git: &Path) -> Option<Option<Stat>> {
     let config = git.join("config");
     match std::fs::symlink_metadata(&config) {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Some(None),
+        // git follows a link: nothing held to follow it from, as for a
+        // `.git` link.
+        Ok(meta) if meta.file_type().is_symlink() => None,
         _ => stat_at(&config).map(Some),
     }
 }
@@ -805,10 +814,10 @@ impl Pinned {
 
     /// Whether the git folder the folder's `.git` leads to passes `theirs`,
     /// with the `config` in it, and so does the one its `commondir` file
-    /// names, as for a linked worktree. The `.git` of this `kind` is that
-    /// folder ([`FOLDER`], whose `config` [`Self::config_stat`] reads), a
-    /// link to it ([`LINK`]), or a file that names it ([`FILE`],
-    /// `gitdir: <path>`, for a worktree, a submodule or a
+    /// names, as for a linked worktree. A `config` link counts by the file
+    /// it points to, see [`config_in`]. The `.git` of this `kind` is that
+    /// folder ([`FOLDER`]), a link to it ([`LINK`]), or a file that names it
+    /// ([`FILE`], `gitdir: <path>`, for a worktree, a submodule or a
     /// `--separate-git-dir` clone). git follows it, and a `commondir` in any
     /// git folder, and reads that folder by its path: another user who could
     /// change it, or rename a folder on the way, could put their own config
@@ -840,16 +849,13 @@ impl Pinned {
         let Ok(top) = top.map(std::os::fd::OwnedFd::from) else {
             return false;
         };
-        let config_is_theirs =
-            |git: &std::os::fd::OwnedFd| match stat_in(git.as_raw_fd(), c"config") {
-                Ok(config) => theirs(config, false),
-                Err(err) => err.kind() == std::io::ErrorKind::NotFound,
-            };
+        let config_is_theirs = |git: &std::os::fd::OwnedFd| config_in(&top, git, theirs);
         let git = match named {
-            Some(named) => reach(&top, &self.fd, &named, theirs).filter(config_is_theirs),
-            // The `.git` folder itself, its `config` already read.
+            Some(named) => reach(&top, &self.fd, &named, theirs),
+            // The `.git` folder itself: its `config` may be a link too.
             None => open_folder_in(held, c".git"),
-        };
+        }
+        .filter(config_is_theirs);
         let Some(git) = git else {
             return false;
         };
@@ -987,6 +993,45 @@ fn reach(
     }
     // The git folder: no one else may add their files to it, sticky or not.
     theirs(Stat::of(&stat), false).then_some(here)
+}
+
+/// Whether the `config` in the git folder `git`, held open, passes
+/// `theirs`, or there is none. git opens it by its path and follows a
+/// symbolic link, whoever owns the link: a link counts by the regular file
+/// it points to, whose folder is reached like a git folder, see [`reach`],
+/// from `git` or from `top`. A link there fails it, as its target was never
+/// checked.
+#[cfg(target_os = "linux")]
+fn config_in(
+    top: &std::os::fd::OwnedFd,
+    git: &std::os::fd::OwnedFd,
+    theirs: &dyn Fn(Stat, bool) -> bool,
+) -> bool {
+    use std::os::fd::AsRawFd;
+    let config = match stat_in(git.as_raw_fd(), c"config") {
+        Ok(config) => config,
+        Err(err) => return err.kind() == std::io::ErrorKind::NotFound,
+    };
+    if !theirs(config, false) {
+        return false;
+    }
+    if config.mode & KIND != LINK {
+        return true;
+    }
+    let Some(target) = read_link_in(git.as_raw_fd(), c"config") else {
+        return false;
+    };
+    let (folder, name) = match target.iter().rposition(|&byte| byte == b'/') {
+        Some(at) => target.split_at(at + 1),
+        None => (&b"."[..], &target[..]),
+    };
+    let Ok(name) = std::ffi::CString::new(name) else {
+        return false;
+    };
+    reach(top, git, folder, theirs).is_some_and(|folder| {
+        stat_in(folder.as_raw_fd(), &name)
+            .is_ok_and(|file| file.mode & KIND == FILE && theirs(file, false))
+    })
 }
 
 /// The text of the small regular file `name` in the open folder `fd`,
@@ -2163,6 +2208,89 @@ mod tests {
         let _ = std::fs::remove_dir_all(&work);
     }
 
+    #[tokio::test]
+    async fn runs_no_hook_of_the_repository() {
+        let root = std::env::temp_dir().join(format!("hinoko-hooks-{}", uuid::Uuid::new_v4()));
+        let (origin, work) = (root.join("origin"), root.join("work"));
+        let (ran, shared) = (root.join("ran"), root.join("shared-hooks"));
+        let fs = HostFs::new("/".into());
+        std::fs::create_dir_all(&origin).unwrap();
+        sh(&origin, &["init", "--quiet"]);
+        sh(
+            &origin,
+            &["commit", "--quiet", "--allow-empty", "-m", "one"],
+        );
+        sh(&origin, &["tag", "v1.0.0"]);
+        sh(
+            &root,
+            &[
+                "clone",
+                "--quiet",
+                origin.to_str().unwrap(),
+                work.to_str().unwrap(),
+            ],
+        );
+        sh(
+            &origin,
+            &["commit", "--quiet", "--allow-empty", "-m", "two"],
+        );
+        sh(&origin, &["tag", "v1.1.0"]);
+        // Hooks that a fetch, a switch or a merge would run, in `.git/hooks`
+        // and in a folder the repository's config names.
+        let marker = ran.to_string_lossy().replace('\\', "/");
+        let hook = format!("#!/bin/sh\necho \"$0\" >> '{marker}'\n");
+        for folder in [work.join(".git").join("hooks"), shared.clone()] {
+            std::fs::create_dir_all(&folder).unwrap();
+            for name in [
+                "reference-transaction",
+                "post-checkout",
+                "post-merge",
+                "pre-auto-gc",
+            ] {
+                let path = folder.join(name);
+                std::fs::write(&path, &hook).unwrap();
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+                        .unwrap();
+                }
+            }
+        }
+        // git run by hand runs them, the agent's does not.
+        let runs_hooks = |work: &Path| {
+            sh(work, &["checkout", "--quiet", "--detach", "v1.0.0"]);
+            assert!(ran.exists(), "the hooks are live");
+            std::fs::remove_file(&ran).unwrap();
+        };
+        runs_hooks(&work);
+        fetch(&fs, &work).await.unwrap();
+        let tag = CheckoutTarget::Tag {
+            name: "v1.1.0".into(),
+        };
+        checkout(&fs, &work, &tag).await.unwrap();
+        assert!(!ran.exists(), "ran {:?}", std::fs::read_to_string(&ran));
+
+        sh(
+            &work,
+            &["config", "core.hooksPath", &shared.to_string_lossy()],
+        );
+        runs_hooks(&work);
+        // A switch, then a merge that moves `main` forward.
+        let main = CheckoutTarget::Branch {
+            name: "main".into(),
+        };
+        checkout(&fs, &work, &main).await.unwrap();
+        assert!(!ran.exists(), "ran {:?}", std::fs::read_to_string(&ran));
+        let repo = inspect(&fs, &work, &ProjectTrack::Branch).await.unwrap();
+        assert_eq!(
+            (repo.branch.as_deref(), repo.behind),
+            (Some("main"), Some(0))
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn tells_why_a_fetch_failed() {
         let reason = |m: &str| fetch_error(&Failure::new(AgentError::Git, m)).reason;
@@ -2350,6 +2478,10 @@ mod tests {
         assert!(!safe_anywhere(&git));
         assert!(safe(&git, "safe.directory="));
         assert!(!safe(&user, "safe.directory="));
+        // As anyone, no hook runs.
+        for runner in [&user, &agent, &in_chroot, &git] {
+            assert!(safe(runner, "core.hooksPath=/dev/null"));
+        }
         // Nor does a sudo user's count as root's.
         let cmd = git.command(Some(Path::new("/srv/app")));
         assert!(
@@ -2648,6 +2780,10 @@ mod tests {
         let config = pinned.config_stat().flatten();
         assert_eq!(config, stat_at(&dir.join(".git/config")));
         assert!(config.is_some());
+        // At its path, a `config` link is never followed.
+        std::fs::rename(dir.join(".git/config"), dir.join(".git/config.orig")).unwrap();
+        std::os::unix::fs::symlink("config.orig", dir.join(".git/config")).unwrap();
+        assert_eq!(config_at(&dir.join(".git")), None);
         assert!(matches!(
             Pinned::open(&dir.join("gone"), system),
             Hold::Failed
@@ -3119,6 +3255,54 @@ mod tests {
         assert_eq!(user(&plain), Some(0));
         mode(&common, 0o646);
         assert_eq!(user(&plain), None, "others write `commondir`");
+
+        // A `config` link of root's: git follows it, so it counts by the
+        // file it points to, with every folder on the way there.
+        let configured = root.join("configured");
+        repo_with_origin(&configured, "https://example.com/configured.git");
+        mode(&configured, 0o755);
+        let config = configured.join(".git/config");
+        let kept = configured.join(".git/config.orig");
+        std::fs::rename(&config, &kept).unwrap();
+        symlink("config.orig", &config).unwrap();
+        assert_eq!(user(&configured), Some(0));
+        let repo = Repo::open(&fs, &configured).unwrap();
+        assert_eq!(
+            repo.remote_url().await.as_deref(),
+            Some("https://example.com/configured.git")
+        );
+        let relink = |target: &Path| {
+            std::fs::remove_file(&config).unwrap();
+            symlink(target, &config).unwrap();
+        };
+        // To another user's file: git would run their `core.fsmonitor` as
+        // root. No git runs.
+        relink(&evil.join(".git/config"));
+        assert_eq!(user(&configured), None);
+        assert!(Repo::open(&fs, &configured).is_none());
+        // Nor to root's file in a folder another user can change.
+        let copy = home.join("config");
+        std::fs::copy(&kept, &copy).unwrap();
+        relink(&copy);
+        assert_eq!(user(&configured), None, "in another user's folder");
+        // Nor through a link on the way, or to another link.
+        relink(&root.join("via/configured/.git/config.orig"));
+        assert_eq!(user(&configured), None, "a link on the way");
+        let chained = configured.join(".git/config.link");
+        symlink(&copy, &chained).unwrap();
+        relink(&chained);
+        assert_eq!(user(&configured), None, "a link to a link");
+        relink(&kept);
+        assert_eq!(user(&configured), Some(0));
+        mode(&kept, 0o646);
+        assert_eq!(user(&configured), None, "others write the file");
+        mode(&kept, 0o644);
+        // The git folder a `.git` link leads to counts the same way.
+        let to_configured = project("to-configured");
+        symlink(configured.join(".git"), to_configured.join(".git")).unwrap();
+        assert_eq!(user(&to_configured), Some(0));
+        relink(&evil.join(".git/config"));
+        assert_eq!(user(&to_configured), None);
         assert!(!witness.exists(), "their command never ran");
         let _ = std::fs::remove_dir_all(&root);
     }
