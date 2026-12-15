@@ -870,6 +870,7 @@ mod tests {
             protected: false,
             headers: vec![],
             limits: Default::default(),
+            sticky: false,
             redirect: None,
         }
     }
