@@ -121,7 +121,8 @@
       "running": "正在部署",
       "checking": "正在检查…",
       "noContainers": "$t(containers.empty)",
-      "backupRunning": "正在备份"
+      "backupRunning": "正在备份",
+      "terminalDisabled": "$t(terminal.disabled)"
     },
     "pick": {
       "project": "搜索项目…",
@@ -447,6 +448,8 @@
   "terminal": {
     "open": "在 {{name}} 上打开终端",
     "offline": "{{name}} 已离线。",
+    "disabled": "终端已禁用",
+    "disabledOnServer": "{{name}} 上已禁用终端。",
     "title": "终端 · {{name}}",
     "containerTitle": "Shell · {{name}} 上的 {{container}}",
     "root": "命令在服务器上以 root 身份运行。",
@@ -463,6 +466,7 @@
       "failed": "无法启动 shell。请重新连接再试一次。",
       "signedOut": "你的会话已结束。请重新登录后再打开终端。",
       "agentOutdated": "$t(errors.agent_outdated)",
+      "disabled": "此服务器已禁用终端。",
       "disconnected": "与 Hub 的连接已断开。请重新连接以打开新的 shell。"
     }
   },

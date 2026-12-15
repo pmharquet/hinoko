@@ -124,7 +124,8 @@
       "running": "Deployment running",
       "checking": "Checking…",
       "noContainers": "$t(containers.empty)",
-      "backupRunning": "Backup running"
+      "backupRunning": "Backup running",
+      "terminalDisabled": "$t(terminal.disabled)"
     },
     "pick": {
       "project": "Search for a project…",
@@ -465,6 +466,8 @@
   "terminal": {
     "open": "Open a terminal on {{name}}",
     "offline": "{{name}} is offline.",
+    "disabled": "Terminal disabled",
+    "disabledOnServer": "Terminals are disabled on {{name}}.",
     "title": "Terminal · {{name}}",
     "containerTitle": "Shell · {{container}} on {{name}}",
     "root": "Commands run as root on the server.",
@@ -481,6 +484,7 @@
       "failed": "The shell couldn’t start. Reconnect to try again.",
       "signedOut": "Your session ended. Sign in again to open a terminal.",
       "agentOutdated": "$t(errors.agent_outdated)",
+      "disabled": "Terminals are disabled on this server.",
       "disconnected": "The connection to the hub dropped. Reconnect to open a new shell."
     }
   },

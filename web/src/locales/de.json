@@ -124,7 +124,8 @@
       "running": "Deployment läuft",
       "checking": "Wird geprüft…",
       "noContainers": "$t(containers.empty)",
-      "backupRunning": "Backup läuft"
+      "backupRunning": "Backup läuft",
+      "terminalDisabled": "$t(terminal.disabled)"
     },
     "pick": {
       "project": "Projekt suchen…",
@@ -465,6 +466,8 @@
   "terminal": {
     "open": "Terminal auf {{name}} öffnen",
     "offline": "{{name}} ist offline.",
+    "disabled": "Terminal deaktiviert",
+    "disabledOnServer": "Terminals sind auf {{name}} deaktiviert.",
     "title": "Terminal · {{name}}",
     "containerTitle": "Shell · {{container}} auf {{name}}",
     "root": "Befehle laufen als root auf dem Server.",
@@ -481,6 +484,7 @@
       "failed": "Die Shell konnte nicht starten. Verbinde dich neu, um es erneut zu versuchen.",
       "signedOut": "Deine Sitzung ist beendet. Melde dich erneut an, um ein Terminal zu öffnen.",
       "agentOutdated": "$t(errors.agent_outdated)",
+      "disabled": "Terminals sind auf diesem Server deaktiviert.",
       "disconnected": "Die Verbindung zum Hub wurde unterbrochen. Verbinde dich neu, um eine neue Shell zu öffnen."
     }
   },

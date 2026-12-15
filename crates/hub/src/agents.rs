@@ -339,6 +339,7 @@ async fn wait_hello(
                 traffic: hello.traffic,
                 network_on_demand: hello.network_on_demand,
                 bans: hello.bans,
+                terminal_off: !hello.terminal,
             };
             Ok((server_id, install_dir, compose_project, can))
         }

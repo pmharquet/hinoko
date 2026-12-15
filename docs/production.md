@@ -1628,6 +1628,17 @@ Limits:
 - At most 8 terminals are open on a server at once.
 - The hub only accepts a terminal from its own pages, where the `Origin` matches the host. Behind a reverse proxy, keep the `Host` header the visitor sent, as Caddy does. Or send it as `X-Forwarded-Host` with `HINOKO_TRUST_PROXY=true`.
 
+### Turn terminals off
+
+Two settings turn terminals off. Both leave them on by default.
+
+- **`HINOKO_AGENT_TERMINAL=false`** on an agent. The agent refuses every terminal of its server, a shell on the server and a container shell. This is the setting that holds if the hub is compromised. The server's card and page show **Terminal disabled**, and the palette lists the server as unavailable.
+- **`HINOKO_TERMINAL=false`** on the hub. The UI shows no terminal, and the API refuses every one. The agents still accept terminals from a hub that asks, so use it with the agent setting where the terminal must stay closed.
+
+Set them as described in [Configuration](configuration.md). An agent started with the setting reports it when it connects. An older agent does not report it, and counts as enabled.
+
+Turning terminals off does not stop deployment commands or cloning. They run commands on the server too, as root.
+
 ### Container shell
 
 **Open a shell** in a running container's menu opens the same panel on a shell in that container, like `docker exec -it`.

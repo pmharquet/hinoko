@@ -51,6 +51,7 @@ services:
       HINOKO_KEV_URL: ${HINOKO_KEV_URL:-}
       HINOKO_EPSS_URL: ${HINOKO_EPSS_URL:-}
       HINOKO_EOL_URL: ${HINOKO_EOL_URL:-}
+      HINOKO_TERMINAL: ${HINOKO_TERMINAL:-}
       RUST_LOG: ${RUST_LOG:-info}
     volumes:
       - local:/run/hinoko-local:ro
@@ -82,6 +83,7 @@ services:
       HINOKO_PROXY_LOCAL_CA: ${HINOKO_PROXY_LOCAL_CA:-}
       HINOKO_INSTALL_DIR: ${HINOKO_INSTALL_DIR:-}
       HINOKO_DEPLOY_CHROOT: ${HINOKO_DEPLOY_CHROOT:-}
+      HINOKO_AGENT_TERMINAL: ${HINOKO_AGENT_TERMINAL:-}
       RUST_LOG: ${RUST_LOG:-info}
     # See the host's processes and uptime rather than the container's.
     pid: host

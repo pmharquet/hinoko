@@ -34,6 +34,8 @@ export type TargetKind = keyof PaletteTargets
 /** Data an action may need to tell whether a target is available. */
 export interface PaletteContext {
   servers: ServerSummary[]
+  /** The hub offers terminals. */
+  terminal: boolean
   /** The latest deployments across projects. */
   deployments: DeploymentSummary[]
   /** Every project's backups. */
@@ -45,7 +47,7 @@ export interface PaletteContext {
 export type Navigate = ReturnType<typeof useNavigate>
 
 /** Key of a reason under `palette.reasons`. */
-export type Reason = 'notReady' | 'serverOffline' | 'noCommands' | 'running' | 'checking' | 'noContainers' | 'backupRunning'
+export type Reason = 'notReady' | 'serverOffline' | 'noCommands' | 'running' | 'checking' | 'noContainers' | 'backupRunning' | 'terminalDisabled'
 
 interface Base {
   id: ActionId
@@ -90,7 +92,7 @@ export const ACTIONS: PaletteAction[] = [
     id: 'ssh',
     icon: SquareTerminal,
     target: 'server',
-    available: (server) => (server.online ? undefined : 'serverOffline'),
+    available: (server) => (!server.online ? 'serverOffline' : server.terminal ? undefined : 'terminalDisabled'),
     // Opens the terminal panel over the current page: nothing runs until one types in it.
     run: (server) => openTerminal(server.id),
   },

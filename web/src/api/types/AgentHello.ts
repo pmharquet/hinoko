@@ -120,4 +120,10 @@ network_on_demand: boolean,
  * (`AgentRequest::Bans`) and proxy (`ProxyConfig::banned`): a hub sends
  * them only to an agent that says so.
  */
-bans: boolean, };
+bans: boolean, 
+/**
+ * The agent opens terminals (`HINOKO_AGENT_TERMINAL`, on by default):
+ * when it says not, it refuses every one. An older agent does not say
+ * and counts as enabled.
+ */
+terminal: boolean, };
