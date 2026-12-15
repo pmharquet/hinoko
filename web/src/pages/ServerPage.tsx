@@ -39,7 +39,7 @@ function ServerView({ id }: { id: string }) {
   const back = (
     <Link to="/serveurs" className="flex items-center gap-2 self-start text-[11.5px] text-muted transition-colors hover:text-fg">
       <ArrowLeft className="size-[13px]" />
-      {t('servers.back')}
+      {t('common.allServers')}
     </Link>
   )
   if (!server)

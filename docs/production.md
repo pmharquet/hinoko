@@ -315,6 +315,12 @@ Migrations run at start.
 
 Step 1 can run from the UI. On the **hinoko** project's page, install the new release with **Then deploy** ticked. It updates the hub, the database and the agent of the hub's machine. See [Versions](#versions) and [Deployment](#deployment).
 
+The hub and its agent restart during the update. To follow the restart, run this on the hub's machine:
+
+```sh
+docker logs -f hinoko-self-update
+```
+
 ### From 0.3.0 or older
 
 - **Secrets.** A hub of 0.3.0 or older stored its secrets in clear. Its first start after the update encrypts them with a new key, kept in the new `hub` volume. [Keep a copy of that key](#back-up-and-restore).
@@ -605,7 +611,7 @@ The server's agent then reports the project's branch, last commit, uncommitted c
 
 - A commit, checkout or fetch shows within 15 seconds.
 - A file edited on the server without git shows as an uncommitted change within 5 minutes.
-- Removing a project only stops hinoko from following it. Its files stay on the server.
+- Removing a project removes it from hinoko with its domains, deployments and backup history. Its files and backup archives stay on the server.
 
 ### Folders without git
 
@@ -637,11 +643,14 @@ Which git runs:
 - The agent reads the version once. Restart the agent after a git upgrade.
 - On a server without git, the agent's own git runs as the owner, without their SSH keys.
 
-git runs as root only on a repository root owns, in a folder no other user can rename.
+git runs as the owner of `.git` only when no other user can change the repository. Another user could otherwise put their own commands in it, and git would run them as the owner.
 
-- That folder, and every folder above it, must be root's, with write access for root alone or the sticky bit, like `/tmp`.
+- The project's folder and every folder above it must belong to that user or root. Only they may write in them, unless a folder has the sticky bit, like `/tmp`.
+- `.git` and the `config` in it must belong to that user or root. Only they may write them.
+- A group may write them when no other user belongs to it, like the group many systems give each user. For root, no group may.
+- The agent reads a group's members from the server's `/etc/group` and `/etc/passwd` only. Don't let a group write there when LDAP or SSSD gives it other members.
 - Root's git config can't widen this with `safe.directory`.
-- When the agent can't read the owner, it doesn't run git.
+- When the agent can't read these owners, it doesn't run git.
 
 An agent of 0.3.0 or older ran git as root. [Permission denied from git](#permission-denied-from-git) shows how to repair the files it left.
 
@@ -1752,9 +1761,16 @@ What the commands do:
 
 ### A git project shows "Not found" while its folder is there
 
-Its `.git` belongs to root, but another user can rename or replace the folder. The folder or one above it is theirs, or others can write in one of them without the sticky bit. That user could swap in their own repository, so the agent doesn't run git there as root.
+A user other than the owner of its `.git` can change the repository. The folder or one above it is theirs, or a group with other users or everyone can write in one of them without the sticky bit. The same goes for `.git` and its `config`. That user could swap in their own repository or config, so the agent doesn't run git there.
 
-Fix it in one of two ways:
+Fix it in one of these ways:
 
-- Give the repository to that user. As them, from the project's folder, run `sudo chown "$(id -u):$(id -g)" .`. Then run the commands of [Permission denied from git](#permission-denied-from-git), with `owner=$(id -u):$(id -g)` as their first line.
-- Or let only root write in those folders. Run `sudo chmod go-w <folder>` on each one others can write in.
+- When `.git` belongs to root, give the repository to the user who owns the folder. As them, from the project's folder, run `sudo chown "$(id -u):$(id -g)" .`. Then run the commands of [Permission denied from git](#permission-denied-from-git), with `owner=$(id -u):$(id -g)` as their first line.
+- When `.git` belongs to a user and the folder to another, give the folder to the owner of `.git`. From the project's folder, run `sudo chown "$(stat -c %u:%g .git)" .`. Do the same for a folder above that belongs to another user, or move the project out of it.
+- Let only the owner of `.git` write there. Run `sudo chmod go-w <folder>` on each folder others can write in without the sticky bit. Start with the outermost one. Then, from the project's folder, run:
+
+  ```sh
+  sudo find .git ! -type l -perm /022 \( -type d -o -links 1 \) -execdir chmod go-w {} \;
+  ```
+
+  Once the outer folders are fixed, no other user can swap an inner one, `.git` included, for a link. `find` never follows a link, and it skips a file with a second hard link. It fixes each folder before it lists the files in it. Its group and others can then no longer swap them for links.

@@ -46,7 +46,7 @@ export function AttacksPage({ server }: { server?: string }) {
             onChange={(id) => void navigate({ to: '/attaques', search: id ? { server: id } : {}, replace: true })}
             label={t('common.server')}
             options={[
-              { value: '', label: t('projects.allServers') },
+              { value: '', label: t('common.allServers') },
               ...servers.map((s) => ({ value: s.id, label: s.name, icon: <PixelFlame color={TONE_HEX[s.online ? 'ok' : 'panne']} /> })),
             ]}
           />
