@@ -124,7 +124,8 @@
       "running": "Implantação em andamento",
       "checking": "Verificando…",
       "noContainers": "$t(containers.empty)",
-      "backupRunning": "Backup em andamento"
+      "backupRunning": "Backup em andamento",
+      "terminalDisabled": "$t(terminal.disabled)"
     },
     "pick": {
       "project": "Procure um projeto…",
@@ -462,6 +463,8 @@
   "terminal": {
     "open": "Abrir um terminal em {{name}}",
     "offline": "{{name}} está offline.",
+    "disabled": "Terminal desativado",
+    "disabledOnServer": "Os terminais estão desativados em {{name}}.",
     "title": "Terminal · {{name}}",
     "containerTitle": "Shell · {{container}} em {{name}}",
     "root": "Os comandos rodam como root no servidor.",
@@ -478,6 +481,7 @@
       "failed": "Não foi possível iniciar o shell. Reconecte para tentar de novo.",
       "signedOut": "Sua sessão terminou. Entre novamente para abrir um terminal.",
       "agentOutdated": "$t(errors.agent_outdated)",
+      "disabled": "Os terminais estão desativados neste servidor.",
       "disconnected": "A conexão com o hub caiu. Reconecte para abrir um novo shell."
     }
   },

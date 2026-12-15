@@ -5,7 +5,7 @@ import type { AccountRole, AuthStatus, CodeInput, Credentials, Preferences, Setu
 export type AuthState =
   | { kind: 'setup' }
   | { kind: 'anonymous' }
-  | { kind: 'user'; username: string; role: AccountRole; preferences: Preferences }
+  | { kind: 'user'; username: string; role: AccountRole; preferences: Preferences; terminal: boolean }
 
 export const authKey = ['auth'] as const
 
@@ -44,7 +44,7 @@ export function useAuth() {
     // Fails when the hub is unreachable: the auth gate then shows an error with a retry.
     queryFn: async (): Promise<AuthState> => {
       const status = await request<AuthStatus>('/api/auth/status')
-      if (status.user) return { kind: 'user', ...status.user }
+      if (status.user) return { kind: 'user', ...status.user, terminal: status.terminal }
       return { kind: status.setup_required ? 'setup' : 'anonymous' }
     },
   })
@@ -70,7 +70,9 @@ function useSignIn<Body extends object>(path: string) {
       // No session yet: the second factor comes next.
       if (isChallenge(user)) return
       queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== authKey[0] })
-      queryClient.setQueryData<AuthState>(authKey, { kind: 'user', ...user })
+      // What the hub offers is not in the sign-in's answer.
+      const status = await request<AuthStatus>('/api/auth/status').catch(() => null)
+      queryClient.setQueryData<AuthState>(authKey, { kind: 'user', ...user, terminal: status?.terminal ?? true })
     },
   })
 }
