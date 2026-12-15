@@ -163,6 +163,8 @@ pub struct Proxy {
     /// The configuration Caddy last accepted from the agent; none when
     /// unknown.
     running: Mutex<Option<Value>>,
+    /// The configurations Caddy may keep for their open streams.
+    kept: Mutex<traffic::Kept>,
 }
 
 impl Proxy {
@@ -192,6 +194,7 @@ impl Proxy {
             gate,
             loaded: Mutex::new(None),
             running: Mutex::new(None),
+            kept: Mutex::new(traffic::Kept::default()),
         }
     }
 
@@ -300,10 +303,12 @@ impl Proxy {
                     // Still the change it refused, if any.
                     Some(last) if last.state == ProxyState::Running => last.clone(),
                     // Back on its own: what it loaded is unknown, the next
-                    // look at the containers loads them again.
+                    // look at the containers loads them again. Caddy started
+                    // again and keeps no older configuration.
                     _ => {
                         *self.loaded.lock().expect("proxy lock poisoned") = None;
                         *self.running.lock().expect("proxy lock poisoned") = None;
+                        self.kept.lock().expect("proxy lock poisoned").clear();
                         running(&container, None)
                     }
                 }
@@ -331,7 +336,7 @@ impl Proxy {
         let loaded = self.loaded.lock().expect("proxy lock poisoned").clone();
         if loaded.as_ref() != Some(&lookup.upstreams) {
             let caddy = caddy_for(&wanted, &lookup.upstreams, self.local_ca);
-            match self.load(&caddy).await {
+            match self.reload(&caddy, &wanted.routes).await {
                 Ok(()) => tracing::info!("a container of the routes moved: routes loaded again"),
                 Err(Load::Refused(message)) => {
                     let error = Some(ProxyError::Caddy { message });
@@ -416,7 +421,7 @@ impl Proxy {
         let status = match existing {
             Some(container) if !is_ours(&container) => failed(ProxyError::NameTaken),
             Some(container) if can_keep(&container, &self.image) => {
-                match self.load(&caddy).await {
+                match self.reload(&caddy, &config.routes).await {
                     Ok(()) => running(&container, None),
                     // It keeps the routes it had.
                     Err(Load::Refused(message)) => {
@@ -441,6 +446,8 @@ impl Proxy {
         {
             return failed(docker_error(failure));
         }
+        // Gone with the old container.
+        self.kept.lock().expect("proxy lock poisoned").clear();
         match self.ports_taken().await {
             Ok(holders) if holders.is_empty() => {}
             Ok(holders) => return failed(ProxyError::PortsTaken { holders }),
@@ -527,6 +534,28 @@ impl Proxy {
                 .join("\n"),
             Err(failure) => failure.message,
         }
+    }
+
+    /// Loads `caddy` into the container that runs, and counts the
+    /// configuration it replaces, with the hosts no route serves in its
+    /// counters: Caddy keeps it while a stream opened on it stays open
+    /// (`STREAM_CLOSE_DELAY`).
+    async fn reload(&self, caddy: &Value, routes: &[ProxyRoute]) -> Result<(), Load> {
+        // Caddy skips a configuration it already runs.
+        let same = self.running.lock().expect("proxy lock poisoned").as_ref() == Some(caddy);
+        let hosts = if same {
+            None
+        } else {
+            Some(self.unknown_hosts_now(routes).await)
+        };
+        self.load(caddy).await?;
+        if let Some(hosts) = hosts {
+            self.kept
+                .lock()
+                .expect("proxy lock poisoned")
+                .replaced(Timestamp::now(), hosts);
+        }
+        Ok(())
     }
 
     /// Loads the whole configuration through the admin socket.
@@ -944,6 +973,30 @@ fn spread_over_upstreams(handler: &mut Value) {
 /// Caddy's dial timeout (3s), so a silent address still leaves time to move on.
 const UPSTREAM_RETRY: &str = "7s";
 
+/// How long an upgraded stream (a WebSocket) may outlive the configuration
+/// that opened it. Every load of the configuration (a ban, a lift, a route
+/// change) replaces the handlers, and Caddy force-closes the streams still
+/// open on a replaced handler once this delay ends. It is long enough for
+/// streams to end on their own. A new request follows the new configuration
+/// at once.
+///
+/// Caddy keeps a replaced configuration, with its counters, while a stream
+/// opened on it stays open: a visitor holding a stream on each could make it
+/// keep one per load. The agent counts them (`traffic::Kept`). Past
+/// `traffic::MAX_REPLACED` of them, or past `traffic::MAX_UNKNOWN_HOSTS` hosts
+/// no route serves in their counters and the running one's together, it
+/// replaces the proxy's container, which frees them all. It looks every
+/// minute, and starts over at most once every `traffic::START_OVER_EVERY`.
+/// Caddy so keeps at most `MAX_REPLACED` replaced configurations and
+/// `MAX_UNKNOWN_HOSTS` such hosts, plus what loads and requests add until the
+/// next look, or until a start-over may run again.
+const STREAM_CLOSE_DELAY: time::Duration = time::Duration::hours(24);
+
+/// `STREAM_CLOSE_DELAY` as Caddy reads it.
+fn stream_close_delay() -> String {
+    format!("{}s", STREAM_CLOSE_DELAY.whole_seconds())
+}
+
 pub fn caddy_config(
     routes: &[ProxyRoute],
     tunnel: Option<&ProxyTunnel>,
@@ -985,6 +1038,7 @@ pub fn caddy_config(
                     "handler": "reverse_proxy",
                     "upstreams": dials.iter().map(|d| json!({ "dial": d })).collect::<Vec<_>>(),
                     "headers": to_app_headers(),
+                    "stream_close_delay": stream_close_delay(),
                 });
                 if dials.len() > 1 {
                     spread_over_upstreams(&mut app);
@@ -1892,6 +1946,7 @@ mod tests {
                 "handler": "reverse_proxy",
                 "upstreams": [{ "dial": "127.0.0.1:8080" }],
                 "headers": to_app_headers(),
+                "stream_close_delay": stream_close_delay(),
             })
         );
         assert_eq!(
@@ -1982,6 +2037,7 @@ mod tests {
                 "handler": "reverse_proxy",
                 "upstreams": [{ "dial": "127.0.0.1:4000" }],
                 "headers": to_app_headers(),
+                "stream_close_delay": stream_close_delay(),
             })
         );
         // The redirect and the abort route set nothing.
@@ -2103,6 +2159,17 @@ mod tests {
             }
             Value::Array(items) => items.iter().for_each(|v| app_handlers(v, found)),
             _ => {}
+        }
+    }
+
+    #[test]
+    fn delays_closing_streams_after_a_reload() {
+        let config = sample();
+        let mut handlers = Vec::new();
+        app_handlers(&config, &mut handlers);
+        assert_eq!(handlers.len(), 3);
+        for handler in handlers {
+            assert_eq!(handler["stream_close_delay"], "86400s");
         }
     }
 
@@ -2792,6 +2859,7 @@ mod tests {
                 "handler": "reverse_proxy",
                 "upstreams": [{ "dial": "172.18.0.5:80" }],
                 "headers": to_app_headers(),
+                "stream_close_delay": stream_close_delay(),
             })
         );
         // Its open paths, and what the gate lets through.
