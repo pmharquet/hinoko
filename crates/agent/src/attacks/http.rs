@@ -10,8 +10,7 @@
 
 use std::{collections::HashMap, net::IpAddr, time::Duration};
 
-use chrono::{DateTime, TimeDelta, Utc};
-use hinoko_protocol::{AttackKind, LogLine};
+use hinoko_protocol::{AttackKind, LogLine, Timestamp};
 use serde::Deserialize;
 
 use super::{Read, address};
@@ -29,7 +28,7 @@ const MOST_FORWARD: usize = 50_000;
 const FORWARD_TIME: Duration = Duration::from_secs(20);
 /// Client errors to one address within `BURST_WINDOW` that make a burst.
 const BURST: u32 = 30;
-const BURST_WINDOW: TimeDelta = TimeDelta::seconds(60);
+const BURST_WINDOW: time::Duration = time::Duration::seconds(60);
 /// Addresses followed at once for bursts.
 const MOST_WINDOWS: usize = 10_000;
 
@@ -149,7 +148,7 @@ struct Request {
 /// A request the log holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Logged {
-    at: DateTime<Utc>,
+    at: Timestamp,
     address: IpAddr,
     host: Option<String>,
     path: String,
@@ -158,7 +157,7 @@ struct Logged {
 
 impl Logged {
     /// A line of the access log; none for another of Caddy's.
-    fn parse(at: DateTime<Utc>, text: &str) -> Option<Self> {
+    fn parse(at: Timestamp, text: &str) -> Option<Self> {
         let entry: Entry = serde_json::from_str(text).ok()?;
         if !entry.logger.starts_with("http.log.access") {
             return None;
@@ -182,7 +181,7 @@ impl Logged {
 /// An address's client errors within a window.
 #[derive(Debug, Clone)]
 struct Window {
-    start: DateTime<Utc>,
+    start: Timestamp,
     count: u32,
     host: Option<String>,
 }
@@ -190,13 +189,13 @@ struct Window {
 /// The access log, read bit by bit.
 pub struct AccessLog {
     /// The time of the last line read.
-    since: DateTime<Utc>,
+    since: Timestamp,
     windows: HashMap<IpAddr, Window>,
 }
 
 impl AccessLog {
     /// Reads from `now` on.
-    pub fn new(now: DateTime<Utc>) -> Self {
+    pub fn new(now: Timestamp) -> Self {
         Self {
             since: now,
             windows: HashMap::new(),
@@ -207,7 +206,7 @@ impl AccessLog {
     ///
     /// Cut at any of its awaits, when the hub's connection ends, it leaves
     /// the log as it was: the next read goes over the same lines.
-    pub async fn read(&mut self, docker: &Docker, now: DateTime<Utc>) -> Vec<Read> {
+    pub async fn read(&mut self, docker: &Docker, now: Timestamp) -> Vec<Read> {
         let page = match docker
             .lines_since(proxy::NAME, self.since, MOST_LINES)
             .await
@@ -236,8 +235,8 @@ impl AccessLog {
         &mut self,
         page: Vec<LogLine>,
         forward: Option<Result<Forward, Failure>>,
-        now: DateTime<Utc>,
-    ) -> (Vec<Logged>, DateTime<Utc>) {
+        now: Timestamp,
+    ) -> (Vec<Logged>, Timestamp) {
         match forward {
             None => (take(page, &mut self.since, now), now),
             Some(Ok(read)) if read.since > self.since || !read.more => {
@@ -260,7 +259,7 @@ impl AccessLog {
     /// The lines from the last one read on, the oldest first: up to
     /// `MOST_FORWARD` of them, within `FORWARD_TIME`. Leaves `since` to
     /// `settle`, after the last await.
-    async fn forward(&self, docker: &Docker, now: DateTime<Utc>) -> Result<Forward, Failure> {
+    async fn forward(&self, docker: &Docker, now: Timestamp) -> Result<Forward, Failure> {
         let mut reader = docker.lines_between(proxy::NAME, self.since, now).await?;
         let deadline = tokio::time::Instant::now() + FORWARD_TIME;
         let mut read = Forward {
@@ -290,7 +289,7 @@ impl AccessLog {
 
     /// The attempts among `logged`, and the bursts over by `horizon`: the
     /// time the log was read up to.
-    fn events(&mut self, logged: Vec<Logged>, horizon: DateTime<Utc>) -> Vec<Read> {
+    fn events(&mut self, logged: Vec<Logged>, horizon: Timestamp) -> Vec<Read> {
         let mut found = Vec::new();
         for request in logged {
             let client_error = (400..500).contains(&request.status);
@@ -351,14 +350,14 @@ impl AccessLog {
 struct Forward {
     logged: Vec<Logged>,
     /// The time of its last line, or of the last line read before it.
-    since: DateTime<Utc>,
+    since: Timestamp,
     /// The log holds more lines.
     more: bool,
 }
 
 /// The requests among `lines`. Moves `since` to the time of the last one:
 /// the next read starts past it.
-fn take(lines: Vec<LogLine>, since: &mut DateTime<Utc>, now: DateTime<Utc>) -> Vec<Logged> {
+fn take(lines: Vec<LogLine>, since: &mut Timestamp, now: Timestamp) -> Vec<Logged> {
     let mut logged = Vec::new();
     for line in lines {
         if let Some(ts) = line.ts {
@@ -399,8 +398,8 @@ fn burst(address: IpAddr, window: Window) -> Option<Read> {
 mod tests {
     use super::*;
 
-    fn at(seconds: i64) -> DateTime<Utc> {
-        DateTime::from_timestamp(1_765_530_000 + seconds, 0).unwrap()
+    fn at(seconds: i64) -> Timestamp {
+        Timestamp::from_unix_seconds(1_765_530_000 + seconds).unwrap()
     }
 
     fn line(client: &str, uri: &str, status: u16) -> String {

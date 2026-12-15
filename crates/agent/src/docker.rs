@@ -670,7 +670,7 @@ impl Docker {
     pub async fn lines_since(
         &self,
         container: &str,
-        since: DateTime<Utc>,
+        since: Timestamp,
         most: u32,
     ) -> Result<LogPage, Failure> {
         let inspect = self.inspect(container).await?;
@@ -699,8 +699,8 @@ impl Docker {
     pub async fn lines_between(
         &self,
         container: &str,
-        since: DateTime<Utc>,
-        until: DateTime<Utc>,
+        since: Timestamp,
+        until: Timestamp,
     ) -> Result<LogReader, Failure> {
         let inspect = self.inspect(container).await?;
         let path = format!(
@@ -1324,14 +1324,15 @@ fn pull_error(body: &[u8]) -> Option<String> {
 }
 
 /// A time as Docker's logs take it: seconds and nanoseconds.
-fn stamp(at: DateTime<Utc>) -> String {
-    format!("{}.{:09}", at.timestamp(), at.timestamp_subsec_nanos())
+fn stamp(at: Timestamp) -> String {
+    format!("{}.{:09}", at.unix_seconds(), at.subsec_nanos())
 }
 
 /// The `since` of the lines written after `at`: Docker counts a line written
-/// at `since` in, so a nanosecond later.
-fn after(at: DateTime<Utc>) -> String {
-    stamp(at + chrono::Duration::nanoseconds(1))
+/// at `since` in, so a nanosecond later. The last instant stays as it is:
+/// nothing follows it.
+fn after(at: Timestamp) -> String {
+    stamp(at.checked_add(time::Duration::NANOSECOND).unwrap_or(at))
 }
 
 /// The last lines of a container's standard output (`Docker::lines_since`).

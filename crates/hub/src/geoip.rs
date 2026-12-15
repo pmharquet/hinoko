@@ -21,10 +21,10 @@ use std::{
     time::Duration,
 };
 
-use chrono::{DateTime, Datelike, Months, Utc};
-use hinoko_protocol::GeoIpStatus;
+use hinoko_protocol::{GeoIpStatus, Timestamp};
 use maxminddb::{Mmap, Reader};
 use serde::Deserialize;
+use time::Date;
 use url::Url;
 
 use crate::outbound::{self, Downloaded};
@@ -63,9 +63,13 @@ impl Database {
     }
 
     /// The release of `month`: `dbip-city-lite-2026-12.mmdb.gz`.
-    fn release(self, month: DateTime<Utc>) -> String {
+    fn release(self, month: Date) -> String {
         let name = self.file().trim_end_matches(".mmdb");
-        format!("{name}-{:04}-{:02}.mmdb.gz", month.year(), month.month())
+        format!(
+            "{name}-{:04}-{:02}.mmdb.gz",
+            month.year(),
+            u8::from(month.month())
+        )
     }
 }
 
@@ -243,7 +247,7 @@ impl GeoIp {
     pub fn status(&self) -> GeoIpStatus {
         let built = |database| {
             self.reader(database).and_then(|r| {
-                DateTime::from_timestamp(r.metadata().build_epoch.try_into().ok()?, 0)
+                Timestamp::from_unix_seconds(r.metadata().build_epoch.try_into().ok()?)
             })
         };
         let (cities, networks) = (built(Database::Cities), built(Database::Networks));
@@ -258,22 +262,25 @@ impl GeoIp {
     /// Downloads the release of each database the hub lacks or has an older
     /// one of: `now`'s month, or the month before while `now`'s is not out.
     /// Loads each one downloaded.
-    async fn update(&self, now: DateTime<Utc>) {
+    async fn update(&self, now: Timestamp) {
         let (Some(dir), Some(base)) = (&self.dir, &self.updates) else {
             return;
         };
-        let month = now.with_day(1).unwrap_or(now);
+        let month = month_of(now.date());
         for database in Database::ALL {
-            let built = self.reader(database).and_then(|r| {
-                DateTime::from_timestamp(r.metadata().build_epoch.try_into().ok()?, 0)
-            });
-            if built.is_some_and(|b| (b.year(), b.month()) >= (month.year(), month.month())) {
+            let built = self
+                .reader(database)
+                .and_then(|r| {
+                    Timestamp::from_unix_seconds(r.metadata().build_epoch.try_into().ok()?)
+                })
+                .map(|b| month_of(b.date()));
+            if built.is_some_and(|b| b >= month) {
                 continue;
             }
-            let before = month.checked_sub_months(Months::new(1)).unwrap_or(month);
+            let before = month.previous_day().map_or(month, month_of);
             let mut months = vec![month];
             // The previous month's release only replaces an older one.
-            if built.is_none_or(|b| (b.year(), b.month()) < (before.year(), before.month())) {
+            if built.is_none_or(|b| b < before) {
                 months.push(before);
             }
             for month in months {
@@ -296,7 +303,7 @@ impl GeoIp {
         dir: &Path,
         base: &Url,
         database: Database,
-        month: DateTime<Utc>,
+        month: Date,
     ) -> anyhow::Result<bool> {
         let url = Url::parse(&format!("{base}/{}", database.release(month)))?;
         if !dir.exists() {
@@ -344,6 +351,11 @@ impl GeoIp {
         *self.slot(database).write().expect("geoip lock poisoned") = Some(Arc::new(reader));
         Ok(true)
     }
+}
+
+/// The first day of `day`'s month: the month a release is named after.
+fn month_of(day: Date) -> Date {
+    day.replace_day(1).unwrap_or(day)
 }
 
 /// Opens a database by mapping its file into memory.
@@ -402,7 +414,7 @@ pub async fn maintain(geoip: Arc<GeoIp>) {
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tick.tick().await;
-        geoip.update(Utc::now()).await;
+        geoip.update(Timestamp::now()).await;
     }
 }
 
@@ -694,7 +706,7 @@ mod tests {
         assert!(status.cities && status.networks && !status.updates);
         assert_eq!(
             status.built_at,
-            DateTime::from_timestamp(NOVEMBER as i64, 0)
+            Timestamp::from_unix_seconds(NOVEMBER as i64)
         );
         drop(geoip);
         std::fs::remove_dir_all(&dir).unwrap();
@@ -765,7 +777,7 @@ mod tests {
     #[tokio::test]
     async fn downloads_the_months_release_or_the_one_before() {
         let dir = temp_dir("download");
-        let december = DateTime::from_timestamp(DECEMBER, 0).unwrap();
+        let december = Timestamp::from_unix_seconds(DECEMBER).unwrap();
         // December's networks are not out yet: November's are taken.
         let (url, asked) = mirror(vec![
             (
@@ -816,7 +828,7 @@ mod tests {
         restarted.load();
         assert_eq!(
             restarted.status().built_at,
-            DateTime::from_timestamp(NOVEMBER as i64, 0)
+            Timestamp::from_unix_seconds(NOVEMBER as i64)
         );
         drop((geoip, restarted));
         std::fs::remove_dir_all(&dir).unwrap();
@@ -837,7 +849,7 @@ mod tests {
         let geoip = GeoIp::new(Some(dir.clone()), Some(url));
         geoip.load();
         geoip
-            .update(DateTime::from_timestamp(DECEMBER, 0).unwrap())
+            .update(Timestamp::from_unix_seconds(DECEMBER).unwrap())
             .await;
         let place = geoip.locate("203.0.113.7".parse().unwrap()).unwrap();
         assert_eq!(place.city.as_deref(), Some("Paris"));

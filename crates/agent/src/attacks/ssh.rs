@@ -21,8 +21,7 @@ use std::{
     time::Duration,
 };
 
-use chrono::{DateTime, Utc};
-use hinoko_protocol::{AttackKind, SshLog};
+use hinoko_protocol::{AttackKind, SshLog, Timestamp};
 
 use super::{Read, address};
 use crate::host::{self, CommandError};
@@ -58,7 +57,7 @@ enum Source {
 /// sshd's log, read bit by bit.
 pub struct Reader {
     source: Source,
-    started: DateTime<Utc>,
+    started: Timestamp,
     /// The last look found no log to read.
     unreadable: bool,
     connections: Connections,
@@ -66,7 +65,7 @@ pub struct Reader {
 
 impl Reader {
     /// Reads from `now` on.
-    pub fn new(now: DateTime<Utc>) -> Self {
+    pub fn new(now: Timestamp) -> Self {
         Self {
             source: Source::Unknown,
             started: now,
@@ -87,7 +86,7 @@ impl Reader {
     }
 
     /// The attempts logged since the last read.
-    pub async fn read(&mut self, root: &Path, now: DateTime<Utc>) -> Vec<Read> {
+    pub async fn read(&mut self, root: &Path, now: Timestamp) -> Vec<Read> {
         let lines = match self.source.clone() {
             Source::Journal { cursor } => match self.journal(root, cursor).await {
                 Ok(lines) => lines,
@@ -134,7 +133,7 @@ impl Reader {
     ) -> Result<Vec<Line>, CommandError> {
         let from = match &cursor {
             Some(cursor) => format!("--after-cursor={cursor}"),
-            None => format!("--since=@{}", self.started.timestamp()),
+            None => format!("--since=@{}", self.started.unix_seconds()),
         };
         let args = [
             "-q",
@@ -259,7 +258,7 @@ fn read_from(root: &Path, path: &str, offset: u64, most: u64) -> (Vec<Line>, u64
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Line {
     /// None when the line does not say it fully (a syslog date without year).
-    at: Option<DateTime<Utc>>,
+    at: Option<Timestamp>,
     pid: u32,
     said: Said,
 }
@@ -277,11 +276,7 @@ impl Line {
         let (pid, message) = rest.split_once("]: ")?;
         let said = Said::parse(message)?;
         let first = start.split(' ').next().unwrap_or_default();
-        let at = unix_time(first).or_else(|| {
-            DateTime::parse_from_rfc3339(first)
-                .ok()
-                .map(|t| t.with_timezone(&Utc))
-        });
+        let at = unix_time(first).or_else(|| first.parse().ok());
         Some(Self {
             at,
             pid: pid.parse().ok()?,
@@ -291,14 +286,14 @@ impl Line {
 }
 
 /// `1765530000.123456`: seconds since the epoch, with microseconds.
-fn unix_time(text: &str) -> Option<DateTime<Utc>> {
+fn unix_time(text: &str) -> Option<Timestamp> {
     let (seconds, fraction) = text.split_once('.')?;
     if seconds.len() < 9 || !fraction.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
     let digits = fraction.get(..fraction.len().min(9))?;
     let nanos = format!("{digits:0<9}").parse().ok()?;
-    DateTime::from_timestamp(seconds.parse().ok()?, nanos)
+    Timestamp::from_unix(seconds.parse().ok()?, nanos)
 }
 
 /// What a line of sshd's says.
@@ -405,7 +400,7 @@ impl Connections {
     }
 
     /// The event a line tells, if it counts.
-    fn event(&mut self, line: &Line, now: DateTime<Utc>) -> Option<Read> {
+    fn event(&mut self, line: &Line, now: Timestamp) -> Option<Read> {
         let read = |kind, address, username: &Option<String>| Read {
             at: line.at.unwrap_or(now),
             kind,
@@ -440,8 +435,8 @@ impl Connections {
 mod tests {
     use super::*;
 
-    fn at(seconds: i64) -> DateTime<Utc> {
-        DateTime::from_timestamp(1_765_530_000 + seconds, 0).unwrap()
+    fn at(seconds: i64) -> Timestamp {
+        Timestamp::from_unix_seconds(1_765_530_000 + seconds).unwrap()
     }
 
     /// The events of `lines`, as `kind address username`.
@@ -536,10 +531,7 @@ mod tests {
         let journal =
             Line::parse("1765530001.250000 web-01 sshd[7]: Invalid user a from 192.0.2.1 port 1")
                 .unwrap();
-        assert_eq!(
-            journal.at,
-            DateTime::from_timestamp(1_765_530_001, 250_000_000)
-        );
+        assert_eq!(journal.at, Timestamp::from_unix(1_765_530_001, 250_000_000));
         let rfc = Line::parse(
             "2025-12-12T10:00:01.000000+01:00 web-01 sshd[7]: Invalid user a from 192.0.2.1 port 1",
         )

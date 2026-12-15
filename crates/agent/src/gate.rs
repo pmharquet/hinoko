@@ -33,7 +33,7 @@ use std::{
 use bytes::Bytes;
 use hinoko_protocol::{
     AgentMessage, AttackKind, GATE_CALLBACK, GATE_COOKIE, GATE_TOKEN_HEADER, GATE_TOKEN_PREFIX,
-    GATE_USER_HEADER, GateAnswer, GateQuery,
+    GATE_USER_HEADER, GateAnswer, GateQuery, Timestamp,
 };
 use http_body_util::Full;
 use hyper::{HeaderMap, Response, StatusCode, header};
@@ -294,7 +294,7 @@ impl Gate {
             host: Some(host),
             ..Target::default()
         };
-        let now = chrono::Utc::now();
+        let now = Timestamp::now();
         self.attacks
             .record(now, AttackKind::GateRefused, address, target, 1);
     }

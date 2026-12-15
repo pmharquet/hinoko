@@ -3,7 +3,7 @@
 //! reads its server's SSH attempts from (`SshLog`), and what the attacks
 //! page shows (`AttackReport`).
 
-use chrono::{DateTime, Utc};
+use crate::Timestamp;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -105,7 +105,7 @@ fn is_one(count: &u32) -> bool {
 /// address, at the same target, `at` being the first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AttackEvent {
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
     pub kind: AttackKind,
     /// The client's IP address.
     pub address: String,
@@ -180,7 +180,7 @@ pub struct AttackKindCount {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct AttackBucket {
-    pub ts: DateTime<Utc>,
+    pub ts: Timestamp,
     #[ts(type = "number")]
     pub ssh: u64,
     #[ts(type = "number")]
@@ -225,7 +225,7 @@ pub struct AttackAddress {
     pub address: String,
     #[ts(type = "number")]
     pub count: u64,
-    pub last_seen: DateTime<Utc>,
+    pub last_seen: Timestamp,
     /// What it tried, sorted.
     pub kinds: Vec<AttackKind>,
     /// None until the databases are there.
@@ -275,7 +275,7 @@ pub struct GeoIpStatus {
     /// Networks can be told.
     pub networks: bool,
     /// When the oldest database loaded was built.
-    pub built_at: Option<DateTime<Utc>>,
+    pub built_at: Option<Timestamp>,
     /// The hub downloads them every month (`HINOKO_GEOIP`).
     pub updates: bool,
 }
@@ -330,7 +330,7 @@ mod tests {
 
     #[test]
     fn events_travel_without_what_they_lack() {
-        let at = DateTime::from_timestamp(1_765_530_000, 0).unwrap();
+        let at = Timestamp::from_unix_seconds(1_765_530_000).unwrap();
         let message = AgentMessage::Attacks {
             events: vec![AttackEvent {
                 at,

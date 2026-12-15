@@ -26,10 +26,9 @@ use std::{
     time::Duration,
 };
 
-use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     AgentMessage, AttackEvent, AttackKind, MAX_ATTACK_EVENTS, MAX_ATTACK_HOST, MAX_ATTACK_PATH,
-    MAX_ATTACK_USERNAME, SshLog,
+    MAX_ATTACK_USERNAME, SshLog, Timestamp,
 };
 use tokio::sync::mpsc;
 
@@ -66,13 +65,13 @@ struct Readers {
 
 impl Default for Attacks {
     fn default() -> Self {
-        Self::new(Utc::now())
+        Self::new(Timestamp::now())
     }
 }
 
 impl Attacks {
     /// Logs are read from `now` on.
-    pub fn new(now: DateTime<Utc>) -> Self {
+    pub fn new(now: Timestamp) -> Self {
         Self {
             pending: Mutex::default(),
             dropped: Mutex::default(),
@@ -86,7 +85,7 @@ impl Attacks {
     /// Keeps an attempt until the hub takes it, with those alike.
     pub fn record(
         &self,
-        at: DateTime<Utc>,
+        at: Timestamp,
         kind: AttackKind,
         address: IpAddr,
         target: Target<'_>,
@@ -164,7 +163,7 @@ pub struct Target<'a> {
 /// An event read from a log, before it is kept.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Read {
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
     pub kind: AttackKind,
     pub address: IpAddr,
     pub username: Option<String>,
@@ -200,7 +199,7 @@ pub async fn watch(
         tick.tick().await;
         {
             let mut readers = attacks.readers.lock().await;
-            let now = Utc::now();
+            let now = Timestamp::now();
             // Kept, and their source told, before the access log is read:
             // that read can take a while, and the hub's connection may end
             // meanwhile, which cuts it.
@@ -251,8 +250,8 @@ pub fn address(text: &str) -> Option<IpAddr> {
 mod tests {
     use super::*;
 
-    fn at(seconds: i64) -> DateTime<Utc> {
-        DateTime::from_timestamp(1_765_530_000 + seconds, 0).unwrap()
+    fn at(seconds: i64) -> Timestamp {
+        Timestamp::from_unix_seconds(1_765_530_000 + seconds).unwrap()
     }
 
     #[test]

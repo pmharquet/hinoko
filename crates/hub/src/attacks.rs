@@ -24,12 +24,11 @@ use axum::{
     extract::{Query, State},
     routing::get,
 };
-use chrono::{DateTime, TimeDelta, Utc};
 use hinoko_protocol::{
     AlertKind, AttackAddress, AttackBucket, AttackCountry, AttackEvent, AttackKind,
     AttackKindCount, AttackNetwork, AttackPlace, AttackRange, AttackReport, AttackServer,
     AttackSource, AttackTarget, MAX_ATTACK_EVENTS, MAX_ATTACK_HOST, MAX_ATTACK_PATH,
-    MAX_ATTACK_USERNAME, SshLog,
+    MAX_ATTACK_USERNAME, SshLog, Timestamp,
 };
 use serde::Deserialize;
 use sqlx::PgPool;
@@ -44,7 +43,7 @@ use crate::{
 };
 
 /// How long the attempts are kept as told.
-pub const RAW_KEPT: TimeDelta = TimeDelta::days(3);
+pub const RAW_KEPT: time::Duration = time::Duration::days(3);
 /// Time between two writes of the hub's own attempts.
 const FLUSH_EVERY: Duration = Duration::from_secs(15);
 /// Most of the hub's own attempts waiting to be written; past it they are dropped.
@@ -59,7 +58,7 @@ const SPIKE_FLOOR: i64 = 200;
 const SPIKE_FACTOR: f64 = 5.0;
 /// …averaged over this long before the last hour. An open alert holds above
 /// half of what opens it.
-const SPIKE_USUAL: TimeDelta = TimeDelta::days(7);
+const SPIKE_USUAL: time::Duration = time::Duration::days(7);
 
 pub fn router() -> Router<AppState> {
     Router::new().route("/attacks", get(report))
@@ -97,7 +96,7 @@ type Alike = (AttackKind, IpAddr, Option<String>);
 struct AddressRow {
     address: String,
     count: i64,
-    last_seen: DateTime<Utc>,
+    last_seen: Timestamp,
     kinds: Vec<String>,
     addresses: i64,
 }
@@ -136,7 +135,7 @@ impl Attacks {
             std::collections::hash_map::Entry::Vacant(_) if full => {}
             std::collections::hash_map::Entry::Vacant(slot) => {
                 slot.insert(AttackEvent {
-                    at: Utc::now(),
+                    at: Timestamp::now(),
                     kind,
                     address: address.to_string(),
                     username,
@@ -166,7 +165,7 @@ pub async fn run(state: AppState) {
         if events.is_empty() {
             continue;
         }
-        if let Err(err) = store(&state.db, None, &events, Utc::now()).await {
+        if let Err(err) = store(&state.db, None, &events, Timestamp::now()).await {
             tracing::warn!(%err, count = events.len(), "cannot store the hub's attacks");
         }
     }
@@ -184,7 +183,7 @@ fn canonical(address: IpAddr) -> IpAddr {
 
 /// One attempt as stored: checked, its address written one way only.
 struct Stored {
-    at: DateTime<Utc>,
+    at: Timestamp,
     kind: AttackKind,
     address: String,
     username: Option<String>,
@@ -196,7 +195,7 @@ struct Stored {
 /// What `server_id`'s agent (none: the hub) told, checked: an attempt of a
 /// kind its source cannot see, without a valid address or count, is
 /// dropped; past `MAX_ATTACK_EVENTS`, the rest too.
-fn checked(server_id: Option<Uuid>, events: &[AttackEvent], now: DateTime<Utc>) -> Vec<Stored> {
+fn checked(server_id: Option<Uuid>, events: &[AttackEvent], now: Timestamp) -> Vec<Stored> {
     let text = |value: &Option<String>, most: usize| {
         value
             .as_deref()
@@ -229,13 +228,13 @@ pub async fn store(
     db: &PgPool,
     server_id: Option<Uuid>,
     events: &[AttackEvent],
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> sqlx::Result<()> {
     let stored = checked(server_id, events, now);
     if stored.is_empty() {
         return Ok(());
     }
-    let at: Vec<DateTime<Utc>> = stored.iter().map(|s| s.at).collect();
+    let at: Vec<Timestamp> = stored.iter().map(|s| s.at).collect();
     let kind: Vec<&str> = stored.iter().map(|s| s.kind.as_str()).collect();
     let address: Vec<&str> = stored.iter().map(|s| s.address.as_str()).collect();
     let username: Vec<Option<&str>> = stored.iter().map(|s| s.username.as_deref()).collect();
@@ -315,8 +314,8 @@ pub async fn store(
 /// counts from before `counted_before`.
 pub async fn prune(
     db: &PgPool,
-    raw_before: DateTime<Utc>,
-    counted_before: DateTime<Utc>,
+    raw_before: Timestamp,
+    counted_before: Timestamp,
 ) -> sqlx::Result<u64> {
     let mut deleted = 0;
     deleted += sqlx::query("DELETE FROM attack_events WHERE at < $1")
@@ -355,7 +354,14 @@ async fn report(
     if query.server.is_some() && servers.is_empty() {
         return Err(ApiError::not_found());
     }
-    let mut report = build(&state.db, &state.geoip, range, query.server, Utc::now()).await?;
+    let mut report = build(
+        &state.db,
+        &state.geoip,
+        range,
+        query.server,
+        Timestamp::now(),
+    )
+    .await?;
     report.servers = servers;
     Ok(Json(report))
 }
@@ -383,12 +389,12 @@ async fn servers(state: &AppState, server: Option<Uuid>) -> sqlx::Result<Vec<Att
 }
 
 /// The first hour of the timeline of `range` drawn at `now`, and its bars' length.
-fn period(range: AttackRange, now: DateTime<Utc>) -> (DateTime<Utc>, i64) {
+fn period(range: AttackRange, now: Timestamp) -> (Timestamp, i64) {
     let bucket = range.bucket_hours() * 3600;
     let bars = range.hours() / range.bucket_hours();
     // The bars are aligned on the Unix epoch, as `date_bin` from 2000-01-01.
-    let last = now.timestamp().div_euclid(bucket) * bucket;
-    let first = DateTime::from_timestamp(last - (bars - 1) * bucket, 0).unwrap_or(now);
+    let last = now.unix_seconds().div_euclid(bucket) * bucket;
+    let first = Timestamp::from_unix_seconds(last - (bars - 1) * bucket).unwrap_or(now);
     (first, bars)
 }
 
@@ -399,13 +405,13 @@ async fn build(
     geoip: &GeoIp,
     range: AttackRange,
     server: Option<Uuid>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> sqlx::Result<AttackReport> {
     let (since, bars) = period(range, now);
     let bucket_hours = i32::try_from(range.bucket_hours()).unwrap_or(1);
 
     // The timeline and the kinds.
-    let rows: Vec<(DateTime<Utc>, String, i64)> = sqlx::query_as(
+    let rows: Vec<(Timestamp, String, i64)> = sqlx::query_as(
         "SELECT date_bin(make_interval(hours => $3), hour, TIMESTAMPTZ '2000-01-01 00:00:00+00'), \
                 kind, sum(count)::int8 \
          FROM attack_hourly WHERE hour >= $1 AND ($2::uuid IS NULL OR server_id = $2) \
@@ -416,7 +422,7 @@ async fn build(
     .bind(bucket_hours)
     .fetch_all(db)
     .await?;
-    let step = TimeDelta::hours(range.bucket_hours());
+    let step = time::Duration::hours(range.bucket_hours());
     let mut timeline: Vec<AttackBucket> = (0..bars)
         .map(|i| AttackBucket {
             ts: since + step * i32::try_from(i).unwrap_or(0),
@@ -431,7 +437,7 @@ async fn build(
             continue;
         };
         *kinds.entry(kind).or_default() += count;
-        let index = (ts - since).num_hours() / range.bucket_hours();
+        let index = (ts - since).whole_hours() / range.bucket_hours();
         let Some(bar) = usize::try_from(index)
             .ok()
             .and_then(|i| timeline.get_mut(i))
@@ -514,7 +520,7 @@ async fn build(
 /// The usernames or the paths most tried since `since`.
 async fn targets(
     db: &PgPool,
-    since: DateTime<Utc>,
+    since: Timestamp,
     server: Option<Uuid>,
     kinds: &[AttackKind],
 ) -> sqlx::Result<Vec<AttackTarget>> {
@@ -635,11 +641,11 @@ impl Places {
 
 /// Servers getting far more attempts in the last hour than usual (`count`:
 /// those of the last hour; `usual`: the hourly average of the 7 days before).
-pub async fn spikes(db: &PgPool, now: DateTime<Utc>) -> sqlx::Result<Vec<Condition>> {
-    let hour = TimeDelta::hours(1);
+pub async fn spikes(db: &PgPool, now: Timestamp) -> sqlx::Result<Vec<Condition>> {
+    let hour = time::Duration::hours(1);
     // The usual stops at the first hour the last one touches.
-    let edge = (now - hour).timestamp().div_euclid(3600) * 3600;
-    let edge = DateTime::from_timestamp(edge, 0).unwrap_or(now - hour);
+    let edge = (now - hour).unix_seconds().div_euclid(3600) * 3600;
+    let edge = Timestamp::from_unix_seconds(edge).unwrap_or(now - hour);
     let rows: Vec<(Uuid, String, i64, i64)> = sqlx::query_as(
         "SELECT s.id, s.name, \
                 COALESCE((SELECT sum(count) FROM attack_events \
@@ -653,7 +659,7 @@ pub async fn spikes(db: &PgPool, now: DateTime<Utc>) -> sqlx::Result<Vec<Conditi
     .bind(edge)
     .fetch_all(db)
     .await?;
-    let hours = SPIKE_USUAL.num_hours() as f64;
+    let hours = SPIKE_USUAL.whole_hours() as f64;
     Ok(rows
         .into_iter()
         .filter_map(|(id, name, count, usual)| spike(id, name, count, usual as f64 / hours))
@@ -689,7 +695,7 @@ mod tests {
 
     use super::*;
 
-    fn event(at: DateTime<Utc>, kind: AttackKind, address: &str) -> AttackEvent {
+    fn event(at: Timestamp, kind: AttackKind, address: &str) -> AttackEvent {
         AttackEvent {
             at,
             kind,
@@ -708,7 +714,7 @@ mod tests {
 
     #[test]
     fn keeps_only_what_each_source_can_see() {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let server = Some(Uuid::new_v4());
         let events = vec![
             event(now, AttackKind::SshPassword, " ::ffff:203.0.113.7 "),
@@ -719,7 +725,7 @@ mod tests {
             }),
             with(
                 event(
-                    now + TimeDelta::days(1),
+                    now + time::Duration::days(1),
                     AttackKind::HttpScanner,
                     "2001:DB8::2",
                 ),
@@ -774,10 +780,8 @@ mod tests {
 
     #[test]
     fn draws_whole_bars_up_to_now() {
-        let now = DateTime::parse_from_rfc3339("2026-12-14T10:42:00Z")
-            .unwrap()
-            .to_utc();
-        let at = |text| DateTime::parse_from_rfc3339(text).unwrap().to_utc();
+        let at = |text: &str| text.parse::<Timestamp>().unwrap();
+        let now = at("2026-12-14T10:42:00Z");
         assert_eq!(
             period(AttackRange::Day, now),
             (at("2026-12-13T11:00:00Z"), 24)
@@ -827,8 +831,8 @@ mod tests {
     #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn counts_ranks_and_places_the_attempts(db: PgPool) {
         let web = server(&db).await;
-        let now = Utc::now();
-        let ago = |minutes| now - TimeDelta::minutes(minutes);
+        let now = Timestamp::now();
+        let ago = |minutes| now - time::Duration::minutes(minutes);
         let paris = "203.0.113.7";
         let amsterdam = "198.51.100.4";
         let agent = vec![
@@ -854,7 +858,7 @@ mod tests {
             }),
             // Older than the day: in the week only.
             event(
-                now - TimeDelta::days(2),
+                now - time::Duration::days(2),
                 AttackKind::SshPreauth,
                 "192.0.2.9",
             ),
@@ -942,11 +946,17 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
 
         // Pruned: the raw ones after a few days, the counts with the metrics.
-        let deleted = prune(&db, now - TimeDelta::days(1), now - TimeDelta::days(30))
+        let deleted = prune(
+            &db,
+            now - time::Duration::days(1),
+            now - time::Duration::days(30),
+        )
+        .await
+        .unwrap();
+        assert_eq!(deleted, 1);
+        let deleted = prune(&db, now, now + time::Duration::hours(1))
             .await
             .unwrap();
-        assert_eq!(deleted, 1);
-        let deleted = prune(&db, now, now + TimeDelta::hours(1)).await.unwrap();
         assert!(deleted > 0);
         let report = build(&db, &GeoIp::none(), AttackRange::Month, None, now)
             .await
@@ -959,10 +969,10 @@ mod tests {
     #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn opens_an_alert_when_a_server_is_flooded(db: PgPool) {
         let web = server(&db).await;
-        let now = Utc::now();
+        let now = Timestamp::now();
         let flood = vec![with(
             event(
-                now - TimeDelta::minutes(10),
+                now - time::Duration::minutes(10),
                 AttackKind::SshPreauth,
                 "192.0.2.1",
             ),
@@ -976,7 +986,7 @@ mod tests {
         assert_eq!(found[0].details["usual"], "0");
         // An hour later, over.
         assert!(
-            spikes(&db, now + TimeDelta::minutes(55))
+            spikes(&db, now + time::Duration::minutes(55))
                 .await
                 .unwrap()
                 .is_empty()
