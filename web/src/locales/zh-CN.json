@@ -206,7 +206,7 @@
       "domain_port_changed": "已更改域名端口",
       "domain_headers_changed": "域名响应头已更改",
       "domain_limits_changed": "域名访问限制已更改",
-      "domain_sticky_changed": "域名的容器粘性已更改",
+      "domain_sticky_changed": "域名的访客容器保持选项已更改",
       "terminal_opened": "已打开终端",
       "container_started": "容器已启动",
       "container_stopped": "容器已停止",
