@@ -168,10 +168,16 @@ async fn inspect_folder(fs: &HostFs, dir: &Path, path: &str) -> Result<AgentRepl
         ));
     }
     if is_repo(dir) {
-        // A repository git cannot read is not taken for a plain folder.
-        let repo = git::inspect(fs, dir, &ProjectTrack::Branch)
-            .await
-            .ok_or_else(|| Failure::new(AgentError::Git, "git cannot read this repository"))?;
+        // A repository git cannot read is not taken for a plain folder. Tell
+        // why the agent runs no git there, when it refuses to.
+        let repo = match git::inspect(fs, dir, &ProjectTrack::Branch).await {
+            Some(repo) => repo,
+            None => {
+                return Err(git::Repo::refusal(fs, dir).unwrap_or_else(|| {
+                    Failure::new(AgentError::Git, "git cannot read this repository")
+                }));
+            }
+        };
         return Ok(AgentReply::Folder {
             repo: Some(repo),
             folder: None,
@@ -745,6 +751,40 @@ mod tests {
         let missing = inspect_folder(&fs, &site, "/srv/site").await.unwrap_err();
         assert_eq!(missing.code, AgentError::NotFound);
 
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// As root: adding root's repository in another user's folder, such as
+    /// a clone of root's in their home, says that user can change it. As
+    /// another user it checks nothing: CI runs it again as root.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn says_when_another_user_can_change_a_repository() {
+        use std::os::unix::fs::{PermissionsExt, chown};
+        if !git::is_root() {
+            return;
+        }
+        let root = temp_root("unsafe");
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let home = root.join("home");
+        let app = home.join("app");
+        std::fs::create_dir_all(&app).unwrap();
+        // Whatever the umask: only root writes in the folders it makes.
+        for dir in [&home, &app] {
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        git_init(&app);
+        let fs = HostFs::new("/".into());
+        let path = app.to_str().unwrap();
+        let reply = inspect_folder(&fs, &app, path).await.unwrap();
+        assert!(
+            matches!(reply, AgentReply::Folder { repo: Some(_), .. }),
+            "{reply:?}"
+        );
+
+        chown(&home, Some(4242), Some(4242)).unwrap();
+        let refused = inspect_folder(&fs, &app, path).await.unwrap_err();
+        assert_eq!(refused.code, AgentError::UnsafeRepository);
         let _ = std::fs::remove_dir_all(&root);
     }
 

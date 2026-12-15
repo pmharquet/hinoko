@@ -270,10 +270,20 @@ pub enum AgentMessage {
     /// containers changed (Docker said so), or the agent started or stopped
     /// following Docker's events, so the list it gives is live or no longer.
     ContainersChanged,
-    /// Answer to the hub's request `id`.
+    /// Answer to the hub's request `id`. Build it with `AgentMessage::reply`
+    /// and read it with `AgentReply::with_error`.
     Reply {
         id: u64,
         reply: AgentReply,
+        /// The code of an `AgentReply::Error` that older hubs don't know:
+        /// `reply` then holds its fallback (`AgentError::fallback`), which
+        /// they read instead. A code this hub doesn't know is ignored.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "known_error"
+        )]
+        error: Option<AgentError>,
     },
     /// The reverse proxy changed by itself (it stopped, or came back) since
     /// the agent last said how it is. `seq` orders it with the replies to
@@ -640,6 +650,33 @@ pub enum AgentRequest {
     ScanVulnerabilities { projects: Vec<ScanProject> },
 }
 
+impl AgentMessage {
+    /// The answer to the hub's request `id`. An error whose code older hubs
+    /// don't know goes with its fallback, see `AgentMessage::Reply::error`.
+    pub fn reply(id: u64, mut reply: AgentReply) -> Self {
+        let mut error = None;
+        if let AgentReply::Error { code, .. } = &mut reply {
+            let fallback = code.fallback();
+            if fallback != *code {
+                error = Some(*code);
+                *code = fallback;
+            }
+        }
+        Self::Reply { id, reply, error }
+    }
+}
+
+/// An `AgentError` from its name, none when this version doesn't know it.
+fn known_error<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<AgentError>, D::Error> {
+    use serde::de::IntoDeserializer;
+    let name = Option::<String>::deserialize(de)?;
+    Ok(name.and_then(|name| {
+        let name: serde::de::value::StringDeserializer<serde::de::value::Error> =
+            name.into_deserializer();
+        AgentError::deserialize(name).ok()
+    }))
+}
+
 /// Answer of an agent to an `AgentRequest`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -768,7 +805,33 @@ pub enum AgentError {
     Busy,
     /// The container runs: it has to be stopped first.
     ContainerRunning,
+    /// Another user than the repository's owner can change it or a folder
+    /// above it, so the agent runs no git there. Older hubs get
+    /// `NotARepository`.
+    UnsafeRepository,
     Other,
+}
+
+impl AgentError {
+    /// The code sent in its place to hubs that don't know it, see
+    /// `AgentMessage::Reply::error`.
+    pub fn fallback(self) -> Self {
+        match self {
+            Self::UnsafeRepository => Self::NotARepository,
+            code => code,
+        }
+    }
+}
+
+impl AgentReply {
+    /// The reply of an `AgentMessage::Reply`, with the exact code of its
+    /// error when the agent sent one apart.
+    pub fn with_error(mut self, error: Option<AgentError>) -> Self {
+        if let (Self::Error { code, .. }, Some(error)) = (&mut self, error) {
+            *code = error;
+        }
+        self
+    }
 }
 
 /// What an agent found at a project's path during its last scan.
@@ -4072,9 +4135,48 @@ mod tests {
                 reply: AgentReply::Error {
                     code: AgentError::NotFound,
                     ..
-                }
+                },
+                error: None,
             }
         ));
+    }
+
+    #[test]
+    fn new_error_codes_reach_older_hubs_as_their_fallback() {
+        let reply = AgentMessage::reply(
+            3,
+            AgentReply::Error {
+                code: AgentError::UnsafeRepository,
+                message: "x".into(),
+            },
+        );
+        let json = serde_json_like(&reply);
+        assert_eq!(
+            json,
+            r#"{"type":"reply","id":3,"reply":{"kind":"error","code":"not_a_repository","message":"x"},"error":"unsafe_repository"}"#
+        );
+        // An older hub reads the fallback; this one the exact code.
+        let read = |json: &str| match serde_json::from_str::<AgentMessage>(json).unwrap() {
+            AgentMessage::Reply { reply, error, .. } => match reply.with_error(error) {
+                AgentReply::Error { code, .. } => code,
+                other => panic!("{other:?}"),
+            },
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(read(&json), AgentError::UnsafeRepository);
+        // A code this hub doesn't know leaves the fallback.
+        let newer = json.replace("unsafe_repository", "from_the_future");
+        assert_eq!(read(&newer), AgentError::NotARepository);
+        // A code every hub knows goes as is, with nothing apart.
+        let known = AgentMessage::reply(
+            4,
+            AgentReply::Error {
+                code: AgentError::NotFound,
+                message: "x".into(),
+            },
+        );
+        assert!(!serde_json_like(&known).contains(r#""error":"#));
+        assert_eq!(read(&serde_json_like(&known)), AgentError::NotFound);
     }
 
     #[test]
@@ -4468,14 +4570,14 @@ mod tests {
                 },
             })
         );
-        let reply = AgentMessage::Reply {
-            id: 9,
-            reply: AgentReply::Bans {
+        let reply = AgentMessage::reply(
+            9,
+            AgentReply::Bans {
                 firewall: FirewallStatus::Failed {
                     message: "nft: not found".into(),
                 },
             },
-        };
+        );
         assert_eq!(
             serde_json::to_value(&reply).unwrap(),
             serde_json::json!({

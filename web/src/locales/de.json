@@ -972,6 +972,7 @@
     "invalid_url": "Gib eine Repository-URL ein, die mit https://, ssh:// oder git@ beginnt.",
     "invalid_name": "Gib einen Namen mit 1 bis 100 Zeichen ohne Schrägstrich ein.",
     "not_a_repository": "Dieser Ordner ist kein Git-Repository. Prüfe, ob sein .git-Ordner noch da ist.",
+    "unsafe_repository": "Ein anderer Benutzer kann dieses Repository oder einen Ordner darüber ändern. Übergib es dem Besitzer dieses Ordners oder verschiebe es.",
     "folder_unsupported": "Der Agent dieses Servers ist zu alt für Ordner ohne Git. Aktualisiere ihn oder wähle ein Git-Repository.",
     "root_folder": "$t(addProject.rootFolder)",
     "already_added": "Dieser Ordner ist bereits ein Projekt.",

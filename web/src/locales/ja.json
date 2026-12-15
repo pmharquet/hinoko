@@ -942,6 +942,7 @@
     "invalid_url": "https://、ssh://、git@ のいずれかで始まるリポジトリの URL を入力してください。",
     "invalid_name": "スラッシュを含まない 1〜100 文字の名前を入力してください。",
     "not_a_repository": "このフォルダーは git リポジトリではありません。.git フォルダーがまだあるか確認してください。",
+    "unsafe_repository": "別のユーザーがこのリポジトリまたは上位のフォルダーを変更できます。そのフォルダーの所有者に渡すか、移動してください。",
     "folder_unsupported": "このサーバーのエージェントは古く、git なしのフォルダーに対応していません。更新するか、git リポジトリを選んでください。",
     "root_folder": "$t(addProject.rootFolder)",
     "already_added": "このフォルダーはすでにプロジェクトです。",

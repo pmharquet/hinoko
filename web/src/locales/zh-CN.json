@@ -942,6 +942,7 @@
     "invalid_url": "请输入以 https://、ssh:// 或 git@ 开头的仓库 URL。",
     "invalid_name": "请输入 1 到 100 个字符的名称，不能包含斜杠。",
     "not_a_repository": "该文件夹不是 git 仓库。请检查其 .git 文件夹是否仍然存在。",
+    "unsafe_repository": "其他用户可以修改此仓库或其上级文件夹。请将其交给该文件夹的所有者，或将其移走。",
     "folder_unsupported": "此服务器的 Agent 版本太旧，不支持无 git 的文件夹。请更新它，或选择一个 git 仓库。",
     "root_folder": "$t(addProject.rootFolder)",
     "already_added": "该文件夹已经是一个项目。",

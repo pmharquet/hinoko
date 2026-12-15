@@ -230,7 +230,7 @@ impl Proxy {
                     let (seq, status) = self.apply(config).await;
                     for id in ids {
                         let reply = AgentReply::Proxy { seq, status: status.clone() };
-                        let _ = out.send(AgentMessage::Reply { id, reply });
+                        let _ = out.send(AgentMessage::reply(id, reply));
                     }
                 }
                 _ = tick.tick() => {

@@ -110,7 +110,7 @@ impl Firewall {
                 let reply = AgentReply::Bans {
                     firewall: firewall.clone(),
                 };
-                let _ = out.send(AgentMessage::Reply { id, reply });
+                let _ = out.send(AgentMessage::reply(id, reply));
             }
         }
     }
