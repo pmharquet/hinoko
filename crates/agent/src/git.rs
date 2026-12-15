@@ -12,8 +12,8 @@
 //! user can change, and runs no git when it cannot read who can. The
 //! repository's folder, every folder above it, its `.git` and the `config`
 //! and `config.worktree` in it must belong to that user or root, and no other
-//! user may write them: a
-//! group writes them only when no other user belongs to it, never for root.
+//! user may write them: a group writes them only when no other user belongs
+//! to it, never for root.
 //! Otherwise another user could swap in their own repository or config, and
 //! git would run their commands as the owner. A `.git` link or file counts by
 //! the git folder it leads to, and a git folder's `commondir` by the one it
@@ -799,13 +799,13 @@ impl Pinned {
     /// Whether the git folder the folder's `.git` leads to passes `theirs`,
     /// with the `config` and `config.worktree` in it, and so does the one its
     /// `commondir` file names, as for a linked worktree. A link to either
-    /// counts by the file it points to, see [`config_in`]. The `.git` of this `kind` is that
-    /// folder ([`FOLDER`]), a link to it ([`LINK`]), or a file that names it
-    /// ([`FILE`], `gitdir: <path>`, for a worktree, a submodule or a
-    /// `--separate-git-dir` clone). git follows it, and a `commondir` in any
-    /// git folder, and reads that folder by its path: another user who could
-    /// change it, or rename a folder on the way, could put their own config
-    /// there. Followed from the folder held open, see [`reach`], with
+    /// counts by the file it points to, see [`config_in`]. The `.git` of this
+    /// `kind` is that folder ([`FOLDER`]), a link to it ([`LINK`]), or a file
+    /// that names it ([`FILE`], `gitdir: <path>`, for a worktree, a submodule
+    /// or a `--separate-git-dir` clone). git follows it, and a `commondir` in
+    /// any git folder, and reads that folder by its path: another user who
+    /// could change it, or rename a folder on the way, could put their own
+    /// config there. Followed from the folder held open, see [`reach`], with
     /// absolute paths from the root of `system`, where git runs.
     fn leads_to_theirs(
         &self,
@@ -2754,6 +2754,8 @@ mod tests {
         std::fs::rename(dir.join(".git/config"), dir.join(".git/config.orig")).unwrap();
         std::os::unix::fs::symlink("config.orig", dir.join(".git/config")).unwrap();
         assert_eq!(config_at(&dir.join(".git"), "config"), None);
+        std::os::unix::fs::symlink("config.orig", dir.join(".git/config.worktree")).unwrap();
+        assert_eq!(config_at(&dir.join(".git"), "config.worktree"), None);
         assert!(matches!(
             Pinned::open(&dir.join("gone"), system),
             Hold::Failed
