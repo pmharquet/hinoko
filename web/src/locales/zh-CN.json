@@ -627,7 +627,6 @@
     "cancelBody": "删除 <b>{{name}}</b> 的令牌。用它安装的 Agent 将无法连接。",
     "cancelConfirm": "取消添加",
     "keep": "保留",
-    "menu": "{{name}} 的操作",
     "namePlaceholder": "web-02",
     "renameTitle": "重命名服务器",
     "renameHint": "Agent 会用同一个令牌保持连接。",

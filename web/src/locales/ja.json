@@ -627,7 +627,6 @@
     "cancelBody": "<b>{{name}}</b> のトークンを削除します。このトークンでインストールしたエージェントは接続できません。",
     "cancelConfirm": "追加を取り消す",
     "keep": "残す",
-    "menu": "{{name}} の操作",
     "namePlaceholder": "web-02",
     "renameTitle": "サーバー名を変更",
     "renameHint": "エージェントは同じトークンのまま接続を続けます。",

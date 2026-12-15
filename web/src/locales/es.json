@@ -641,7 +641,6 @@
     "cancelBody": "Elimina el token de <b>{{name}}</b>. Un agente instalado con él no podrá conectarse.",
     "cancelConfirm": "Cancelar el alta",
     "keep": "Conservar",
-    "menu": "Acciones para {{name}}",
     "namePlaceholder": "web-02",
     "renameTitle": "Renombrar el servidor",
     "renameHint": "El agente sigue conectado con el mismo token.",

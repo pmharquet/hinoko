@@ -641,7 +641,6 @@
     "cancelBody": "Löscht das Token von <b>{{name}}</b>. Ein damit installierter Agent kann sich nicht verbinden.",
     "cancelConfirm": "Hinzufügen abbrechen",
     "keep": "Behalten",
-    "menu": "Aktionen für {{name}}",
     "namePlaceholder": "web-02",
     "renameTitle": "Server umbenennen",
     "renameHint": "Der Agent bleibt mit demselben Token verbunden.",

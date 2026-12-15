@@ -641,7 +641,6 @@
     "cancelBody": "Supprime le jeton de <b>{{name}}</b>. Un agent installé avec ce jeton ne pourra pas se connecter.",
     "cancelConfirm": "Annuler l’ajout",
     "keep": "Garder",
-    "menu": "Actions pour {{name}}",
     "namePlaceholder": "web-02",
     "renameTitle": "Renommer le serveur",
     "renameHint": "L’agent reste connecté avec le même jeton.",

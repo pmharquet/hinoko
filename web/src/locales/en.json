@@ -641,7 +641,6 @@
     "cancelBody": "Deletes the token of <b>{{name}}</b>. An agent installed with it can’t connect.",
     "cancelConfirm": "Cancel adding",
     "keep": "Keep",
-    "menu": "Actions for {{name}}",
     "namePlaceholder": "web-02",
     "renameTitle": "Rename the server",
     "renameHint": "The agent stays connected with the same token.",
