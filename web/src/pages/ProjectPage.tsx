@@ -6,6 +6,7 @@ import { useServers } from '../api/hub'
 import { useCommits, useProjects } from '../api/projects'
 import type { ProjectSummary, ServerSummary } from '../api/types'
 import { ProjectAppsPanel } from '../apps/AppsPanel'
+import { DocsLink } from '../components/DocsLink'
 import { HubError } from '../components/HubError'
 import { Panel } from '../components/Panel'
 import { ProjectContainers } from '../containers/ContainerSections'
@@ -134,7 +135,15 @@ export function ProjectPage({
       )}
       {project.state === 'ready' && !project.found && (
         <Rise index={2}>
-          <Panel className="border-attention/40 px-5 py-4 text-attention">{git ? t('project.missing') : t('project.missingFolder')}</Panel>
+          <Panel className="border-attention/40 px-5 py-4 text-attention">
+            {git ? (
+              <>
+                {t('project.missing')} <DocsLink section="projectNotFound" />
+              </>
+            ) : (
+              t('project.missingFolder')
+            )}
+          </Panel>
         </Rise>
       )}
 

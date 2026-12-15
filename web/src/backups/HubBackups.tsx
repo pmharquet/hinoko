@@ -172,9 +172,7 @@ function BackUpHubDialog({ onClose }: { onClose: () => void }) {
       }
     >
       <div className="flex flex-col gap-3">
-        <p>
-          <Trans i18nKey="hubBackups.confirmBody" components={{ code: <code className="font-mono text-[11.5px]" /> }} />
-        </p>
+        <p>{t('hubBackups.confirmBody')}</p>
         <p className="text-muted">
           {t('hubBackups.secretKey')} <DocsLink section="backUpAndRestore" />
         </p>

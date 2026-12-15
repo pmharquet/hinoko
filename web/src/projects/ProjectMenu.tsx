@@ -117,7 +117,7 @@ function RemoveDialog({ project, onClose, onRemoved }: { project: ProjectSummary
   const errorText = useApiError()
   return (
     <Dialog
-      title={t('projects.removeTitle')}
+      title={t('projects.removeTitle', { name: project.name })}
       onClose={onClose}
       className="max-w-[440px]"
       footer={
@@ -149,7 +149,7 @@ function RemoveDialog({ project, onClose, onRemoved }: { project: ProjectSummary
       <p>
         <Trans i18nKey="projects.removeBody" values={{ name: project.name }} components={{ b: <span className="font-medium" /> }} />
       </p>
-      <p className="mt-2 text-muted">{t('projects.removeHint', { path: project.path })}</p>
+      <p className="mt-2 text-muted">{t('projects.removeHint')}</p>
       {remove.isError && <p role="alert" className="mt-3 text-panne">{errorText(remove.error)}</p>}
     </Dialog>
   )
