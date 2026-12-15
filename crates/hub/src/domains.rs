@@ -2,8 +2,8 @@
 //!
 //! Domains are records hinoko checks. A domain is a name or a wildcard
 //! (`*.example.com`, one label deep), and may name what it leads to (`Lead`):
-//! a port of the project's server, or a port of a container of the project
-//! (a Compose service). Names are added as a list, all or none. When that
+//! a port of the project's server, a port of a container of the project (a
+//! Compose service), or another address its visitors are redirected to. Names are added as a list, all or none. When that
 //! server runs hinoko's reverse proxy, the domain is routed there (see
 //! `proxy`): every change that can alter its routes pushes them again.
 //!
@@ -23,16 +23,16 @@ use std::{
 use axum::{
     Extension, Json, Router,
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post, put},
 };
-use chrono::{DateTime, Utc};
 use hinoko_protocol::{
-    ActivityKind, DomainCheck, DomainContainer, DomainHeaders, DomainOverlap, DomainPort,
-    DomainProblem, DomainRefusal, DomainRefusalReason, DomainStatus, DomainSummary, DomainsRefused,
-    LiveEvent, NewDomains, OverlapKind, PortCheck, ProxyDomain, ResponseHeader, ServerNetwork,
-    is_container_name,
+    ActivityKind, DomainCheck, DomainContainer, DomainHeaders, DomainLimits, DomainOverlap,
+    DomainPort, DomainProblem, DomainRedirect, DomainRefusal, DomainRefusalReason, DomainStatus,
+    DomainSticky, DomainSummary, DomainsRefused, HubMessage, LimitsLockout, LiveEvent, NewDomains,
+    OverlapKind, PortCheck, ProxyDomain, ProxyPublication, ResponseHeader, ServerNetwork,
+    Timestamp, is_container_name,
 };
 use sqlx::{FromRow, PgPool};
 use tokio::sync::Semaphore;
@@ -44,7 +44,7 @@ use crate::{
     auth::CurrentUser,
     containers,
     domain_check::{self, covering_wildcard, evaluate, parse_list, validate, wildcard_base},
-    domain_headers, gate, proxy,
+    domain_headers, domain_history, domain_limits, domain_redirect, gate, proxy,
     state::AppState,
 };
 
@@ -52,8 +52,9 @@ macro_rules! select {
     ($rest:literal) => {
         concat!(
             "SELECT d.id, d.project_id, p.server_id, d.hostname, d.is_primary, d.port, d.container_service, d.container_port,
-                    d.created_at, d.last_check::text AS last_check,
-                    s.proxy_enabled, p.gate_enabled, d.response_headers::text AS response_headers
+                    d.redirect_to, d.redirect_permanent, d.redirect_keep_path, d.created_at, d.last_check::text AS last_check,
+                    s.proxy_enabled, p.gate_enabled, d.response_headers::text AS response_headers,
+                    d.allowed_addresses, d.max_request_mb, d.sticky
              FROM domains d JOIN projects p ON p.id = d.project_id JOIN servers s ON s.id = p.server_id ",
             $rest
         )
@@ -79,6 +80,9 @@ pub fn router() -> Router<AppState> {
         .route("/domains/{id}/primary", put(set_primary))
         .route("/domains/{id}/port", put(set_port))
         .route("/domains/{id}/headers", put(set_headers))
+        .route("/domains/{id}/limits", put(set_limits))
+        .route("/domains/{id}/limits/lockout", post(limits_lockout))
+        .route("/domains/{id}/sticky", put(set_sticky))
         .route("/domains/{id}/check", post(recheck))
         .route("/network", get(network))
 }
@@ -89,8 +93,29 @@ async fn list(State(state): State<AppState>) -> Result<Json<Vec<DomainSummary>>,
     Ok(Json(list_domains(&state.db).await?))
 }
 
+/// What the agents last said of their server's network. The page asks every
+/// 15 seconds while it is open: each request tells the agents that can find
+/// the programs of their sockets on demand to do so.
 async fn network(State(state): State<AppState>) -> Json<Vec<ServerNetwork>> {
+    network_shown(&state);
     Json(state.networks())
+}
+
+/// Tells the agents that find the programs of their sockets on demand that
+/// someone shows their network.
+fn network_shown(state: &AppState) {
+    let agents: Vec<_> = state
+        .agents
+        .read()
+        .expect("agents lock poisoned")
+        .iter()
+        .map(|(server_id, link)| (*server_id, link.clone()))
+        .collect();
+    for (server_id, link) in agents {
+        if state.proxies.capabilities(server_id).network_on_demand {
+            link.send(HubMessage::NetworkShown);
+        }
+    }
 }
 
 /// Adds every name of the list to a project, or none: when one is refused,
@@ -109,7 +134,14 @@ async fn add(
     if names.len() > MAX_LIST {
         return Err(ApiError::code(StatusCode::BAD_REQUEST, "too_many_domains"));
     }
-    let lead = Lead::of(body.port, body.container)?;
+    let lead = Lead::of(body.port, body.container, body.redirect)?;
+    if let Some(redirect) = lead.redirect()
+        && let Some(name) = names
+            .iter()
+            .find(|n| domain_redirect::leads_back(redirect, n))
+    {
+        return Err(domain_redirect::loop_refused(name));
+    }
     let server_id = server_of(&state.db, project_id)
         .await?
         .ok_or_else(ApiError::not_found)?;
@@ -136,7 +168,8 @@ async fn add(
             .user(user.id)
             .detail("domain", &domain.hostname)
             .detail_opt("port", domain.port)
-            .detail_opt("container", domain.container.as_ref().map(container_detail));
+            .detail_opt("container", domain.container.as_ref().map(container_detail))
+            .detail_opt("redirect", domain.redirect.as_ref().map(|r| r.to.clone()));
         activity::record(&state, entry).await;
     }
     let targets = added
@@ -181,15 +214,23 @@ async fn set_primary(
         .ok_or_else(ApiError::not_found)
 }
 
-/// Sets or clears the port or the container the domain leads to, then checks
-/// it again.
+/// Sets or clears the port or the container the domain leads to, or where it
+/// redirects, then checks it again.
 async fn set_port(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
     Path(id): Path<Uuid>,
     Json(body): Json<DomainPort>,
 ) -> Result<Json<DomainSummary>, ApiError> {
-    let lead = Lead::of(body.port, body.container)?;
+    let lead = Lead::of(body.port, body.container, body.redirect)?;
+    if let Some(redirect) = lead.redirect() {
+        let current = target(&state.db, id)
+            .await?
+            .ok_or_else(ApiError::not_found)?;
+        if domain_redirect::leads_back(redirect, &current.hostname) {
+            return Err(domain_redirect::loop_refused(&current.hostname));
+        }
+    }
     let before = endpoints(&state.db).await?;
     let (old, target) = change_lead(&state.db, id, &lead)
         .await?
@@ -213,7 +254,9 @@ async fn set_port(
         .detail_opt("from", old.port())
         .detail_opt("to", lead.port())
         .detail_opt("from_container", old.container().map(container_detail))
-        .detail_opt("to_container", lead.container().map(container_detail));
+        .detail_opt("to_container", lead.container().map(container_detail))
+        .detail_opt("from_redirect", old.redirect().map(|r| r.to.clone()))
+        .detail_opt("to_redirect", lead.redirect().map(|r| r.to.clone()));
     activity::record(&state, entry).await;
     proxy::sync(&state, target.server_id, false).await;
     tokio::spawn(check_all(state.clone(), vec![(id, target)], None));
@@ -251,6 +294,102 @@ pub(crate) async fn set_headers(
     activity::record(&state, entry).await;
     proxy::sync(&state, server_id, false).await;
     Ok(Json(domain))
+}
+
+/// Sets whether a visitor stays on the same container when the domain's
+/// service runs several, then sends it to its server's proxy.
+pub(crate) async fn set_sticky(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<DomainSticky>,
+) -> Result<Json<DomainSummary>, ApiError> {
+    let (old, server_id) = change_sticky(&state.db, id, body.sticky)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let domain = get_domain(&state.db, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    if old == body.sticky {
+        return Ok(Json(domain));
+    }
+    state.publish(LiveEvent::DomainUpdated {
+        domain: domain.clone(),
+    });
+    let entry = Entry::new(ActivityKind::DomainStickyChanged)
+        .server(server_id)
+        .project(domain.project_id)
+        .user(user.id)
+        .detail("domain", &domain.hostname)
+        .detail("sticky", body.sticky);
+    activity::record(&state, entry).await;
+    proxy::sync(&state, server_id, false).await;
+    Ok(Json(domain))
+}
+
+/// Replaces who may reach the domain and how large a request may be, then
+/// sends them to its server's proxy.
+pub(crate) async fn set_limits(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<DomainLimits>,
+) -> Result<Json<DomainSummary>, ApiError> {
+    let limits = domain_limits::validate(&body)?;
+    let (old, server_id) = change_limits(&state.db, id, &limits)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let domain = get_domain(&state.db, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    if old == limits {
+        return Ok(Json(domain));
+    }
+    state.publish(LiveEvent::DomainUpdated {
+        domain: domain.clone(),
+    });
+    let entry = Entry::new(ActivityKind::DomainLimitsChanged)
+        .server(server_id)
+        .project(domain.project_id)
+        .user(user.id)
+        .detail("domain", &domain.hostname)
+        .detail_opt(
+            "addresses",
+            (!limits.allowed.is_empty()).then(|| limits.allowed.join(", ")),
+        )
+        .detail_opt(
+            "max_request_mb",
+            limits.max_request_mb.map(|mb| mb.to_string()),
+        );
+    activity::record(&state, entry).await;
+    proxy::sync(&state, server_id, false).await;
+    Ok(Json(domain))
+}
+
+/// Whether the allowed addresses typed would refuse the one who asks, so the
+/// web can warn before saving. It says so only when the hub can tell the
+/// address the proxy checks (see `domain_limits::checked_address`), and
+/// answers nothing otherwise. Nothing is stored.
+async fn limits_lockout(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(body): Json<DomainLimits>,
+) -> Result<Json<LimitsLockout>, ApiError> {
+    let domain = get_domain(&state.db, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let direct = state.vpn.is_none()
+        && domain.proxy == Some(ProxyPublication::Published)
+        && domain
+            .check
+            .as_ref()
+            .is_some_and(|check| check.cdn.is_none() && check.dns_error.is_none());
+    let address =
+        domain_limits::checked_address(&domain.hostname, direct, &headers, state.trust_proxy);
+    Ok(Json(LimitsLockout {
+        refused: domain_limits::lockout(&body.allowed, address).map(|ip| ip.to_string()),
+    }))
 }
 
 async fn remove(
@@ -294,34 +433,50 @@ enum Lead {
     Port(u16),
     /// A port of a container of the project.
     Container(DomainContainer),
+    /// Another address, its visitors redirected there.
+    Redirect(DomainRedirect),
 }
 
 impl Lead {
-    /// From a body: a port or a container, or neither.
-    fn of(port: Option<u16>, container: Option<DomainContainer>) -> Result<Self, ApiError> {
-        match (valid_port(port)?, container) {
-            (None, None) => Ok(Self::Nothing),
-            (Some(port), None) => Ok(Self::Port(port)),
-            (Some(_), Some(_)) => Err(ApiError::code(StatusCode::BAD_REQUEST, "invalid_target")),
-            (None, Some(container)) if !is_container_name(&container.service) => {
+    /// From a body: a port, a container or a redirect, or none of them.
+    fn of(
+        port: Option<u16>,
+        container: Option<DomainContainer>,
+        redirect: Option<DomainRedirect>,
+    ) -> Result<Self, ApiError> {
+        match (valid_port(port)?, container, redirect) {
+            (None, None, None) => Ok(Self::Nothing),
+            (Some(port), None, None) => Ok(Self::Port(port)),
+            (None, Some(container), None) if !is_container_name(&container.service) => {
                 Err(ApiError::code(StatusCode::BAD_REQUEST, "invalid_service"))
             }
-            (None, Some(container)) => {
+            (None, Some(container), None) => {
                 valid_port(Some(container.port))?;
                 Ok(Self::Container(container))
             }
+            (None, None, Some(redirect)) => {
+                Ok(Self::Redirect(domain_redirect::validate(&redirect)?))
+            }
+            _ => Err(ApiError::code(StatusCode::BAD_REQUEST, "invalid_target")),
         }
     }
 
-    /// As stored: `port`, `container_service`, `container_port`.
-    fn from_columns(port: Option<i32>, service: Option<&str>, container_port: Option<i32>) -> Self {
+    /// As stored: `port`, `container_service` and `container_port`, the
+    /// redirect (`redirect_of`).
+    fn from_columns(
+        port: Option<i32>,
+        service: Option<&str>,
+        container_port: Option<i32>,
+        redirect: Option<DomainRedirect>,
+    ) -> Self {
         let port_of = |p: Option<i32>| p.and_then(|p| u16::try_from(p).ok());
-        match (port_of(port), service, port_of(container_port)) {
-            (Some(port), _, _) => Self::Port(port),
-            (None, Some(service), Some(port)) => Self::Container(DomainContainer {
+        match (port_of(port), service, port_of(container_port), redirect) {
+            (Some(port), _, _, _) => Self::Port(port),
+            (None, Some(service), Some(port), _) => Self::Container(DomainContainer {
                 service: service.to_owned(),
                 port,
             }),
+            (None, _, _, Some(redirect)) => Self::Redirect(redirect),
             _ => Self::Nothing,
         }
     }
@@ -339,6 +494,23 @@ impl Lead {
             _ => None,
         }
     }
+
+    fn redirect(&self) -> Option<&DomainRedirect> {
+        match self {
+            Self::Redirect(redirect) => Some(redirect),
+            _ => None,
+        }
+    }
+}
+
+/// A redirect as stored: `redirect_to`, `redirect_permanent`,
+/// `redirect_keep_path`; none without a destination.
+fn redirect_of(to: Option<&str>, permanent: bool, keep_path: bool) -> Option<DomainRedirect> {
+    to.map(|to| DomainRedirect {
+        to: to.to_owned(),
+        permanent,
+        keep_path,
+    })
 }
 
 /// A container in the journal's details: `web:8080`.
@@ -355,13 +527,27 @@ async fn run_check(state: &AppState, id: Uuid, target: &Target) -> Result<Domain
     // A domain closed to everyone has no HTTPS to check; inside the tunnel,
     // it is checked through the hub's relay.
     let reach = gate::reach(state, id).await;
-    let mut result = domain_check::check(&target.hostname, &addresses, reach).await;
+    // Its proxy may close the hub's request, like any client not allowed:
+    // when hinoko's proxy serves it, through an agent that applies limits.
+    let outdated = state.agent(target.server_id).is_some()
+        && !state.proxies.capabilities(target.server_id).limits;
+    let limited = !outdated
+        && before.as_ref().is_some_and(|d| {
+            !d.limits.allowed.is_empty() && d.proxy == Some(ProxyPublication::Published)
+        });
+    let mut result = domain_check::check(&target.hostname, &addresses, reach, limited).await;
     if let Some(port) = target.port() {
         result.port = Some(port_check(state, target.server_id, port).await);
     }
     let domain = save_check(&state.db, id, &result)
         .await?
         .ok_or_else(ApiError::not_found)?;
+    let latency = result.https.as_ref().and_then(|h| h.latency_ms);
+    if let Err(err) =
+        domain_history::record_check(&state.db, id, result.checked_at, domain.status, latency).await
+    {
+        tracing::warn!(%err, domain = %target.hostname, "cannot keep the check in the history");
+    }
     for kind in transitions(before.as_ref(), &domain) {
         let entry = Entry::new(kind)
             .server(target.server_id)
@@ -496,6 +682,9 @@ struct Endpoint {
     port: Option<i32>,
     container_service: Option<String>,
     container_port: Option<i32>,
+    redirect_to: Option<String>,
+    redirect_permanent: bool,
+    redirect_keep_path: bool,
 }
 
 impl Endpoint {
@@ -504,6 +693,11 @@ impl Endpoint {
             self.port,
             self.container_service.as_deref(),
             self.container_port,
+            redirect_of(
+                self.redirect_to.as_deref(),
+                self.redirect_permanent,
+                self.redirect_keep_path,
+            ),
         )
     }
 
@@ -516,6 +710,7 @@ impl Endpoint {
             project_id: self.project_id,
             port: lead.port(),
             container: lead.container().cloned(),
+            redirect: lead.redirect().cloned(),
         }
     }
 }
@@ -632,6 +827,7 @@ fn is_endpoint_of(e: &Endpoint, domain: &DomainSummary) -> bool {
         && e.is_primary == domain.primary
         && e.lead().port() == domain.port
         && e.lead().container() == domain.container.as_ref()
+        && e.lead().redirect() == domain.redirect.as_ref()
 }
 
 // -------------------------------------------------------------- database
@@ -660,7 +856,10 @@ struct DomainRow {
     port: Option<i32>,
     container_service: Option<String>,
     container_port: Option<i32>,
-    created_at: DateTime<Utc>,
+    redirect_to: Option<String>,
+    redirect_permanent: bool,
+    redirect_keep_path: bool,
+    created_at: Timestamp,
     last_check: Option<String>,
     /// Whether the server runs hinoko's reverse proxy.
     proxy_enabled: bool,
@@ -668,6 +867,12 @@ struct DomainRow {
     gate_enabled: bool,
     /// The response headers it sets, as JSON.
     response_headers: String,
+    /// The client addresses its proxy serves; empty: anyone.
+    allowed_addresses: Vec<String>,
+    /// Largest request body, in MiB.
+    max_request_mb: Option<i32>,
+    /// A visitor stays on the same container of a spread service.
+    sticky: bool,
 }
 
 impl DomainRow {
@@ -681,19 +886,32 @@ impl DomainRow {
             port: self.port,
             container_service: self.container_service.clone(),
             container_port: self.container_port,
+            redirect_to: self.redirect_to.clone(),
+            redirect_permanent: self.redirect_permanent,
+            redirect_keep_path: self.redirect_keep_path,
         }
     }
 
-    fn into_summary(self, now: DateTime<Utc>, overlaps: Vec<DomainOverlap>) -> DomainSummary {
+    fn into_summary(self, now: Timestamp, overlaps: Vec<DomainOverlap>) -> DomainSummary {
         let lead = self.endpoint().lead();
-        let (port, container) = (lead.port(), lead.container().cloned());
+        let (port, container, redirect) = (
+            lead.port(),
+            lead.container().cloned(),
+            lead.redirect().cloned(),
+        );
         let check: Option<DomainCheck> = self
             .last_check
             .and_then(|json| serde_json::from_str(&json).ok());
         let (status, problems) = evaluate(check.as_ref(), port, self.project_id, now);
-        let proxy = self
-            .proxy_enabled
-            .then(|| proxy::target_publication(port, container.as_ref(), &overlaps, &problems));
+        let proxy = self.proxy_enabled.then(|| {
+            proxy::target_publication(
+                port,
+                container.as_ref(),
+                redirect.as_ref(),
+                &overlaps,
+                &problems,
+            )
+        });
         DomainSummary {
             id: self.id,
             project_id: self.project_id,
@@ -701,6 +919,7 @@ impl DomainRow {
             primary: self.is_primary,
             port,
             container,
+            redirect,
             created_at: self.created_at,
             status,
             problems,
@@ -709,6 +928,11 @@ impl DomainRow {
             proxy,
             protected: self.gate_enabled,
             headers: serde_json::from_str(&self.response_headers).unwrap_or_default(),
+            limits: DomainLimits {
+                allowed: self.allowed_addresses,
+                max_request_mb: self.max_request_mb.and_then(|mb| u32::try_from(mb).ok()),
+            },
+            sticky: self.sticky,
         }
     }
 }
@@ -722,12 +946,12 @@ async fn list_domains(db: &PgPool) -> sqlx::Result<Vec<DomainSummary>> {
 }
 
 /// Every domain, with the server of its project.
-async fn list_with_servers(db: &PgPool) -> sqlx::Result<Vec<(Uuid, DomainSummary)>> {
+pub(crate) async fn list_with_servers(db: &PgPool) -> sqlx::Result<Vec<(Uuid, DomainSummary)>> {
     let rows: Vec<DomainRow> = sqlx::query_as(select!("ORDER BY d.is_primary DESC, d.hostname"))
         .fetch_all(db)
         .await?;
     let mut overlaps = overlaps(&rows.iter().map(DomainRow::endpoint).collect::<Vec<_>>());
-    let now = Utc::now();
+    let now = Timestamp::now();
     Ok(rows
         .into_iter()
         .map(|r| {
@@ -753,14 +977,18 @@ pub(crate) async fn of_server(db: &PgPool, server_id: Uuid) -> sqlx::Result<Vec<
                 publication: proxy::target_publication(
                     d.port,
                     d.container.as_ref(),
+                    d.redirect.as_ref(),
                     &overlaps,
                     &problems,
                 ),
                 hostname: d.hostname,
                 port: d.port,
                 container: d.container,
+                redirect: d.redirect,
                 protected: d.protected,
                 headers: d.headers,
+                limits: d.limits,
+                sticky: d.sticky,
             }
         })
         .collect())
@@ -777,7 +1005,7 @@ pub(crate) async fn publish_server(state: &AppState, server_id: Uuid) -> sqlx::R
     Ok(())
 }
 
-async fn get_domain(db: &PgPool, id: Uuid) -> sqlx::Result<Option<DomainSummary>> {
+pub(crate) async fn get_domain(db: &PgPool, id: Uuid) -> sqlx::Result<Option<DomainSummary>> {
     let row: Option<DomainRow> = sqlx::query_as(select!("WHERE d.id = $1"))
         .bind(id)
         .fetch_optional(db)
@@ -788,13 +1016,14 @@ async fn get_domain(db: &PgPool, id: Uuid) -> sqlx::Result<Option<DomainSummary>
     let found = overlaps(&endpoints(db).await?)
         .remove(&id)
         .unwrap_or_default();
-    Ok(Some(row.into_summary(Utc::now(), found)))
+    Ok(Some(row.into_summary(Timestamp::now(), found)))
 }
 
 async fn endpoints(db: &PgPool) -> sqlx::Result<Vec<Endpoint>> {
     sqlx::query_as(
         "SELECT d.id, d.project_id, p.server_id, d.hostname, d.is_primary, d.port,
-                d.container_service, d.container_port
+                d.container_service, d.container_port,
+                d.redirect_to, d.redirect_permanent, d.redirect_keep_path
          FROM domains d JOIN projects p ON p.id = d.project_id",
     )
     .fetch_all(db)
@@ -911,8 +1140,9 @@ async fn insert_leading(
     for (i, hostname) in fresh.iter().enumerate() {
         let id = Uuid::new_v4();
         let inserted = sqlx::query(
-            "INSERT INTO domains (id, project_id, hostname, is_primary, port, container_service, container_port)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)
+            "INSERT INTO domains (id, project_id, hostname, is_primary, port, container_service, container_port,
+                                  redirect_to, redirect_permanent, redirect_keep_path)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
              ON CONFLICT DO NOTHING",
         )
         .bind(id)
@@ -922,6 +1152,9 @@ async fn insert_leading(
         .bind(lead.port().map(i32::from))
         .bind(lead.container().map(|c| c.service.as_str()))
         .bind(lead.container().map(|c| i32::from(c.port)))
+        .bind(lead.redirect().map(|r| r.to.as_str()))
+        .bind(lead.redirect().is_none_or(|r| r.permanent))
+        .bind(lead.redirect().is_none_or(|r| r.keep_path))
         .execute(&mut *tx)
         .await?;
         if inserted.rows_affected() == 0 {
@@ -953,17 +1186,22 @@ async fn change_port(
 /// Sets what the domain leads to: what it led to, and what checking it needs.
 async fn change_lead(db: &PgPool, id: Uuid, lead: &Lead) -> sqlx::Result<Option<(Lead, Target)>> {
     let mut tx = db.begin().await?;
-    let old: Option<(Option<i32>, Option<String>, Option<i32>)> = sqlx::query_as(
-        "SELECT port, container_service, container_port FROM domains WHERE id = $1 FOR UPDATE",
+    let old: Option<Endpoint> = sqlx::query_as(
+        "SELECT d.id, d.project_id, p.server_id, d.hostname, d.is_primary, d.port,
+                d.container_service, d.container_port,
+                d.redirect_to, d.redirect_permanent, d.redirect_keep_path
+         FROM domains d JOIN projects p ON p.id = d.project_id
+         WHERE d.id = $1 FOR UPDATE OF d",
     )
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((port, service, container_port)) = old else {
+    let Some(old) = old else {
         return Ok(None);
     };
     let target: Target = sqlx::query_as(
-        "UPDATE domains d SET port = $2, container_service = $3, container_port = $4
+        "UPDATE domains d SET port = $2, container_service = $3, container_port = $4,
+             redirect_to = $5, redirect_permanent = $6, redirect_keep_path = $7
          FROM projects p
          WHERE d.id = $1 AND p.id = d.project_id
          RETURNING d.hostname, p.server_id, d.port",
@@ -972,11 +1210,13 @@ async fn change_lead(db: &PgPool, id: Uuid, lead: &Lead) -> sqlx::Result<Option<
     .bind(lead.port().map(i32::from))
     .bind(lead.container().map(|c| c.service.as_str()))
     .bind(lead.container().map(|c| i32::from(c.port)))
+    .bind(lead.redirect().map(|r| r.to.as_str()))
+    .bind(lead.redirect().is_none_or(|r| r.permanent))
+    .bind(lead.redirect().is_none_or(|r| r.keep_path))
     .fetch_one(&mut *tx)
     .await?;
     tx.commit().await?;
-    let old = Lead::from_columns(port, service.as_deref(), container_port);
-    Ok(Some((old, target)))
+    Ok(Some((old.lead(), target)))
 }
 
 /// Stores the domain's response headers; the ones it had and its server.
@@ -1008,6 +1248,65 @@ async fn change_headers(
         serde_json::from_str(&old).unwrap_or_default(),
         server_id,
     )))
+}
+
+/// Stores whether a visitor of the domain stays on one container; the
+/// previous value and the domain's server.
+async fn change_sticky(db: &PgPool, id: Uuid, sticky: bool) -> sqlx::Result<Option<(bool, Uuid)>> {
+    let mut tx = db.begin().await?;
+    let old: Option<bool> =
+        sqlx::query_scalar("SELECT sticky FROM domains WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some(old) = old else {
+        return Ok(None);
+    };
+    let server_id: Uuid = sqlx::query_scalar(
+        "UPDATE domains d SET sticky = $2 FROM projects p
+         WHERE d.id = $1 AND p.id = d.project_id
+         RETURNING p.server_id",
+    )
+    .bind(id)
+    .bind(sticky)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Some((old, server_id)))
+}
+
+/// Stores the domain's limits; the ones it had and its server.
+async fn change_limits(
+    db: &PgPool,
+    id: Uuid,
+    limits: &DomainLimits,
+) -> sqlx::Result<Option<(DomainLimits, Uuid)>> {
+    let mut tx = db.begin().await?;
+    let old: Option<(Vec<String>, Option<i32>)> = sqlx::query_as(
+        "SELECT allowed_addresses, max_request_mb FROM domains WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((allowed, max_request_mb)) = old else {
+        return Ok(None);
+    };
+    let server_id: Uuid = sqlx::query_scalar(
+        "UPDATE domains d SET allowed_addresses = $2, max_request_mb = $3 FROM projects p
+         WHERE d.id = $1 AND p.id = d.project_id
+         RETURNING p.server_id",
+    )
+    .bind(id)
+    .bind(&limits.allowed)
+    .bind(limits.max_request_mb.and_then(|mb| i32::try_from(mb).ok()))
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let old = DomainLimits {
+        allowed,
+        max_request_mb: max_request_mb.and_then(|mb| u32::try_from(mb).ok()),
+    };
+    Ok(Some((old, server_id)))
 }
 
 async fn save_check(
@@ -1134,6 +1433,7 @@ mod tests {
         CurrentUser {
             id: Uuid::new_v4(),
             username: "ada".into(),
+            role: hinoko_protocol::AccountRole::Admin,
             preferences: Default::default(),
             session_id: Uuid::new_v4(),
         }
@@ -1194,6 +1494,7 @@ mod tests {
                 hostnames: "*.example.com, app.example.com, bare.example.com".into(),
                 port: Some(8080),
                 container: None,
+                redirect: None,
             }),
         )
         .await
@@ -1214,6 +1515,7 @@ mod tests {
             Json(DomainPort {
                 port: None,
                 container: None,
+                redirect: None,
             }),
         )
         .await
@@ -1266,6 +1568,7 @@ mod tests {
                     hostnames: hostnames.into(),
                     port,
                     container: None,
+                    redirect: None,
                 }),
             )
             .await
@@ -1332,6 +1635,7 @@ mod tests {
                     hostnames: "example.com".into(),
                     port,
                     container: container.clone(),
+                    redirect: None,
                 }),
             )
             .await
@@ -1342,7 +1646,11 @@ mod tests {
                 State(state.clone()),
                 Extension(user()),
                 Path(Uuid::new_v4()),
-                Json(DomainPort { port, container }),
+                Json(DomainPort {
+                    port,
+                    container,
+                    redirect: None,
+                }),
             )
             .await
             .unwrap_err();
@@ -1360,12 +1668,12 @@ mod tests {
         let body: DomainPort =
             serde_json::from_str(r#"{"container":{"service":"web","port":3000}}"#).unwrap();
         assert_eq!(
-            Lead::of(body.port, body.container).unwrap(),
+            Lead::of(body.port, body.container, body.redirect).unwrap(),
             Lead::Container(web(3000).unwrap())
         );
         let body: DomainPort = serde_json::from_str(r#"{"port":8080}"#).unwrap();
         assert_eq!(
-            Lead::of(body.port, body.container).unwrap(),
+            Lead::of(body.port, body.container, body.redirect).unwrap(),
             Lead::Port(8080)
         );
     }
@@ -1398,7 +1706,7 @@ mod tests {
             .await
             .unwrap();
         let ada = user();
-        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, 'ada', '!')")
+        sqlx::query("INSERT INTO users (id, username, password_hash, role) VALUES ($1, 'ada', '!', 'admin')")
             .bind(ada.id)
             .execute(&db)
             .await
@@ -1420,6 +1728,7 @@ mod tests {
                 hostnames: "app.example.com".into(),
                 port: None,
                 container: web(80),
+                redirect: None,
             }),
         )
         .await
@@ -1430,11 +1739,15 @@ mod tests {
             port,
             gate: None,
             headers: Vec::new(),
+            allowed: Vec::new(),
+            max_request_mb: None,
             container: Some(hinoko_protocol::RouteContainer {
                 working_dir: "/srv/app".into(),
                 compose_project: None,
                 service: "web".into(),
             }),
+            redirect: None,
+            sticky: false,
         };
         assert_eq!(
             pushed_routes(&mut agent),
@@ -1460,6 +1773,7 @@ mod tests {
             Json(DomainPort {
                 port: None,
                 container: web(3000),
+                redirect: None,
             }),
         )
         .await
@@ -1475,6 +1789,7 @@ mod tests {
             Json(DomainPort {
                 port: Some(8080),
                 container: None,
+                redirect: None,
             }),
         )
         .await
@@ -1493,6 +1808,7 @@ mod tests {
             Json(DomainPort {
                 port: Some(8080),
                 container: None,
+                redirect: None,
             }),
         )
         .await
@@ -1532,6 +1848,210 @@ mod tests {
         );
     }
 
+    fn redirect(to: &str, permanent: bool, keep_path: bool) -> Option<DomainRedirect> {
+        Some(DomainRedirect {
+            to: to.into(),
+            permanent,
+            keep_path,
+        })
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn redirects_a_domain_elsewhere_and_journals_it(db: PgPool) {
+        let server_id = server(&db).await;
+        let project_id = project(&db, server_id, "/srv/app").await;
+        sqlx::query("UPDATE servers SET proxy_enabled = true WHERE id = $1")
+            .bind(server_id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let ada = user();
+        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, 'ada', '!')")
+            .bind(ada.id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let state = AppState::new(db.clone(), false);
+        let (tx, mut agent) = tokio::sync::mpsc::unbounded_channel();
+        let can = proxy::Capabilities {
+            redirects: true,
+            ..proxy::Capabilities::default()
+        };
+        proxy::announced(&state, server_id, can);
+        state.attach_agent(server_id, Arc::new(crate::state::AgentLink::new(tx)));
+        let adding = |names: &str, redirect: Option<DomainRedirect>| {
+            add(
+                State(state.clone()),
+                Extension(ada.clone()),
+                Path(project_id),
+                Json(NewDomains {
+                    hostnames: names.into(),
+                    port: None,
+                    container: None,
+                    redirect,
+                }),
+            )
+        };
+        let unprocessable = |code: &str| (StatusCode::UNPROCESSABLE_ENTITY, code.to_owned());
+
+        // Back to one of its own names, or to plain HTTP: nothing is added.
+        let err = adding(
+            "old.example.com www.example.com",
+            redirect("www.example.com", true, true),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(refusal(err).await, unprocessable("redirect_loop"));
+        let err = adding(
+            "www.example.com",
+            redirect("http://example.com", true, true),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(refusal(err).await, unprocessable("invalid_redirect"));
+        assert_eq!(count_for(&db, project_id).await, 0);
+
+        let added = adding("www.example.com", redirect("Example.com", true, true))
+            .await
+            .unwrap();
+        assert_eq!(added.status(), StatusCode::CREATED);
+        let route = |to: &str, permanent, keep_path| hinoko_protocol::ProxyRoute {
+            hostname: "www.example.com".into(),
+            port: 0,
+            gate: None,
+            container: None,
+            headers: Vec::new(),
+            allowed: Vec::new(),
+            max_request_mb: None,
+            redirect: redirect(to, permanent, keep_path),
+            sticky: false,
+        };
+        assert_eq!(
+            pushed_routes(&mut agent),
+            Some(vec![route("https://example.com/", true, true)])
+        );
+        let id = sqlx::query_scalar::<_, Uuid>("SELECT id FROM domains WHERE hostname = $1")
+            .bind("www.example.com")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        let domain = get_domain(&db, id).await.unwrap().unwrap();
+        assert_eq!(
+            (domain.port, domain.container, domain.redirect),
+            (None, None, redirect("https://example.com/", true, true))
+        );
+        assert_eq!(
+            domain.proxy,
+            Some(hinoko_protocol::ProxyPublication::Published)
+        );
+
+        // Temporary, every request to one page.
+        let moved = |redirect, port| {
+            set_port(
+                State(state.clone()),
+                Extension(ada.clone()),
+                Path(id),
+                Json(DomainPort {
+                    port,
+                    container: None,
+                    redirect,
+                }),
+            )
+        };
+        let domain = moved(
+            redirect("https://example.com/moved?from=www", false, false),
+            None,
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(
+            domain.redirect,
+            redirect("https://example.com/moved?from=www", false, false)
+        );
+        assert_eq!(
+            pushed_routes(&mut agent),
+            Some(vec![route(
+                "https://example.com/moved?from=www",
+                false,
+                false
+            )])
+        );
+        // Back to itself, or along with a port: refused, nothing changes.
+        let err = moved(redirect("https://www.example.com/new", true, true), None)
+            .await
+            .unwrap_err();
+        assert_eq!(refusal(err).await, unprocessable("redirect_loop"));
+        let err = moved(redirect("example.com", true, true), Some(8080))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            refusal(err).await,
+            (StatusCode::BAD_REQUEST, "invalid_target".into())
+        );
+        assert_eq!(pushed_routes(&mut agent), None);
+        // To a port of the server.
+        let domain = moved(None, Some(8080)).await.unwrap().0;
+        assert_eq!((domain.port, domain.redirect), (Some(8080), None));
+        assert_eq!(
+            pushed(&mut agent),
+            Some(vec![("www.example.com".into(), 8080)])
+        );
+
+        let journal: Vec<(String, serde_json::Value)> =
+            sqlx::query_as("SELECT kind, details FROM activity ORDER BY id")
+                .fetch_all(&db)
+                .await
+                .unwrap();
+        let details = |kind: &str| -> Vec<serde_json::Value> {
+            journal
+                .iter()
+                .filter(|(k, _)| k == kind)
+                .map(|(_, d)| d.clone())
+                .collect()
+        };
+        assert_eq!(
+            details("domain_added"),
+            [
+                serde_json::json!({ "domain": "www.example.com", "redirect": "https://example.com/" })
+            ]
+        );
+        assert_eq!(
+            details("domain_port_changed"),
+            [
+                serde_json::json!({
+                    "domain": "www.example.com",
+                    "from_redirect": "https://example.com/",
+                    "to_redirect": "https://example.com/moved?from=www",
+                }),
+                serde_json::json!({
+                    "domain": "www.example.com",
+                    "from_redirect": "https://example.com/moved?from=www",
+                    "to": "8080",
+                }),
+            ]
+        );
+
+        // One target: never a redirect along with a port or a container.
+        for (port, service, container_port) in
+            [(Some(8080), None, None), (None, Some("web"), Some(80))]
+        {
+            let stored = sqlx::query(
+                "UPDATE domains SET port = $2, container_service = $3, container_port = $4,
+                     redirect_to = 'https://example.com/'
+                 WHERE id = $1",
+            )
+            .bind(id)
+            .bind(port)
+            .bind(service)
+            .bind(container_port)
+            .execute(&db)
+            .await;
+            assert!(stored.is_err(), "{port:?} {service:?}");
+        }
+    }
+
     #[tokio::test]
     async fn lists_the_networks_agents_reported() {
         let pool = PgPool::connect_lazy("postgres://invalid@127.0.0.1:1/none").unwrap();
@@ -1552,6 +2072,30 @@ mod tests {
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].server_id, id);
         assert_eq!(all[0].facts.interfaces[0].addresses, ["192.0.2.7"]);
+    }
+
+    #[tokio::test]
+    async fn showing_the_network_tells_the_agents_that_scan_on_demand() {
+        let pool = PgPool::connect_lazy("postgres://invalid@127.0.0.1:1/none").unwrap();
+        let state = AppState::new(pool, false);
+        let agent = |on_demand: bool| {
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            let id = Uuid::new_v4();
+            state.attach_agent(id, std::sync::Arc::new(crate::state::AgentLink::new(tx)));
+            let can = proxy::Capabilities {
+                network_on_demand: on_demand,
+                ..proxy::Capabilities::default()
+            };
+            proxy::announced(&state, id, can);
+            rx
+        };
+        let (mut recent, mut older) = (agent(true), agent(false));
+        let _ = network(State(state.clone())).await;
+        assert!(matches!(recent.try_recv(), Ok(HubMessage::NetworkShown)));
+        assert!(recent.try_recv().is_err(), "once per request");
+        // An older agent finds them every 30 seconds anyway, and would not
+        // know the message.
+        assert!(older.try_recv().is_err());
     }
 
     /// The server of the domains built by `endpoint`.
@@ -1576,6 +2120,9 @@ mod tests {
             port,
             container_service: None,
             container_port: None,
+            redirect_to: None,
+            redirect_permanent: true,
+            redirect_keep_path: true,
         }
     }
 
@@ -1791,7 +2338,7 @@ mod tests {
 
     fn check() -> DomainCheck {
         DomainCheck {
-            checked_at: Utc::now(),
+            checked_at: Timestamp::now(),
             probe: None,
             addresses: vec!["203.0.113.5".into()],
             points_to_server: Some(true),
@@ -2073,6 +2620,17 @@ mod tests {
             folders: false,
             access_log: false,
             headers: false,
+            container_tools: false,
+            gate_tokens: false,
+            limits: false,
+            security: false,
+            redirects: false,
+            backup_files: false,
+            vulnerabilities: false,
+            traffic: false,
+            network_on_demand: false,
+            bans: false,
+            terminal: true,
         };
         crate::db::upsert_server(db, "db", &hello).await.unwrap()
     }
@@ -2165,7 +2723,7 @@ mod tests {
             compose_service: Some("hub".into()),
             working_dir: Some("/srv/hinoko".into()),
             restart_count: 0,
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
             started_at: None,
             finished_at: None,
         };
@@ -2220,6 +2778,7 @@ mod tests {
                 project_id: b,
                 port: None,
                 container: None,
+                redirect: None,
             }]
         );
         assert_eq!(on_exact.status, DomainStatus::Pending, "a warning only");
@@ -2340,7 +2899,7 @@ mod tests {
             primary: true,
             port: None,
             container: None,
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
             status,
             problems,
             check: None,
@@ -2348,6 +2907,9 @@ mod tests {
             proxy: None,
             protected: false,
             headers: Vec::new(),
+            limits: Default::default(),
+            sticky: false,
+            redirect: None,
         }
     }
 

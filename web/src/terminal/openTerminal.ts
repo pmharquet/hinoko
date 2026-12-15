@@ -1,22 +1,29 @@
 import { useSyncExternalStore } from 'react'
 
-// The server whose terminal is open: one at a time, over the whole app, so that
-// a server card, the palette or any page can open it.
-let current: string | null = null
+/** Where the open terminal's shell runs: on the server, or in one of its containers. */
+export interface TerminalTarget {
+  serverId: string
+  /** A shell in this container (by name) rather than a root shell on the server. */
+  container?: string
+}
+
+// The open terminal: one at a time, over the whole app, so that a server card,
+// a container list, the palette or any page can open it.
+let current: TerminalTarget | null = null
 const listeners = new Set<() => void>()
 
-function set(serverId: string | null) {
-  current = serverId
+function set(target: TerminalTarget | null) {
+  current = target
   listeners.forEach((listener) => listener())
 }
 
-/** Opens the terminal panel on a server (an online one: see `ServerCard`). */
-export const openTerminal = (serverId: string) => set(serverId)
+/** Opens the terminal panel on a server (an online one: see `ServerCard`), or in one of its running containers. */
+export const openTerminal = (serverId: string, container?: string) => set({ serverId, container })
 
 /** Closes the terminal panel, which ends its shell. */
 export const closeTerminal = () => set(null)
 
-/** The server whose terminal panel is open, if any. */
+/** The open terminal panel's target, if any. */
 export function useOpenTerminal() {
   return useSyncExternalStore(
     (listener) => {

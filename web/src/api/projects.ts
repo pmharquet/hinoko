@@ -11,7 +11,6 @@ export function useProjects() {
   return useQuery({
     queryKey: projectsKey,
     queryFn: () => request<ProjectSummary[]>('/api/projects'),
-    refetchInterval: 60_000,
   })
 }
 

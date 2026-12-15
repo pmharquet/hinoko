@@ -5,9 +5,21 @@ import { useTranslation } from 'react-i18next'
 import { useServers } from '../api/hub'
 import type { ServerCredentials } from '../api/types'
 import { CodeBlock } from '../components/CodeBlock'
+import { DocsLink } from '../components/DocsLink'
 import { StatusPill } from '../components/StatusPill'
+import { pageHubUrl } from '../lib/hubAddress'
 
 const CONTAINER = 'hinoko-agent'
+
+/** Shown in place of the action that would issue credentials the agent could not use. */
+export function HttpsFirst() {
+  const { t } = useTranslation()
+  return (
+    <p role="alert" className="text-surveiller">
+      {t('setup.httpsFirst')} <DocsLink section="addServer" />
+    </p>
+  )
+}
 
 export const removeAgentCommand = `docker rm -f ${CONTAINER}`
 
@@ -18,7 +30,8 @@ export const removeAgentCommand = `docker rm -f ${CONTAINER}`
 export function AgentSetup({ credentials, replacing = false, onOpen }: { credentials: ServerCredentials; replacing?: boolean; onOpen?: () => void }) {
   const { t } = useTranslation()
   const { name, token, vpn, hub_version } = credentials
-  const hubUrl = credentials.hub_url ?? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/agent`
+  // Never a clear-text URL to a public host: the agent would refuse it.
+  const hubUrl = credentials.hub_url ?? pageHubUrl()
   // The release image of the hub's own version: the agent and the hub speak the same protocol.
   const run = [
     ...(replacing ? [`${removeAgentCommand}`] : []),
@@ -33,7 +46,7 @@ export function AgentSetup({ credentials, replacing = false, onOpen }: { credent
     <div className="flex flex-col gap-5">
       <p role="note" className="flex gap-2 rounded-md border border-surveiller/30 bg-surveiller/8 px-3 py-2 text-surveiller">
         <TriangleAlert className="mt-[2px] size-[14px] shrink-0" />
-        <span>{vpn ? t('setup.onceVpn') : t('setup.once')}</span>
+        <span>{vpn ? t('setup.onceVpn') : t('common.tokenOnce')}</span>
       </p>
       <ol className="flex list-decimal flex-col gap-4 pl-5 marker:text-muted">
         {vpn && (
@@ -52,9 +65,21 @@ export function AgentSetup({ credentials, replacing = false, onOpen }: { credent
           </li>
         )}
         <li className="flex min-w-0 flex-col gap-2">
-          <span>{replacing ? t('setup.replace') : t('setup.run')}</span>
-          <CodeBlock code={run} />
-          <p className="text-[11.5px] text-muted">{t('setup.files')}</p>
+          {hubUrl ? (
+            <>
+              <span>{replacing ? t('setup.replace') : t('setup.run')}</span>
+              <CodeBlock code={run} />
+              <p className="text-[11.5px] text-muted">
+                {t('setup.files')} <DocsLink section="addServer" />
+              </p>
+            </>
+          ) : (
+            // Issued anyway (the page's address changed): never hide the token.
+            <>
+              <HttpsFirst />
+              <CodeBlock code={token} label="HINOKO_AGENT_TOKEN" />
+            </>
+          )}
         </li>
       </ol>
       <Connection name={name} onOpen={onOpen} />

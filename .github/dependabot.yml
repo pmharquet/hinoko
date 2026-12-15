@@ -1,0 +1,92 @@
+# Weekly update pull requests against `dev`, one per ecosystem (the week's
+# updates grouped together). Major versions are left out: they can break
+# things, so they are upgraded by hand.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      cargo:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    commit-message:
+      prefix: build
+      include: scope
+    labels: [dependencies]
+
+  - package-ecosystem: npm
+    directory: /web
+    target-branch: dev
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      npm:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    commit-message:
+      prefix: build
+      include: scope
+    labels: [dependencies]
+
+  # The actions of .github/workflows, pinned by commit SHA with the version in
+  # a comment: Dependabot updates both.
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      github-actions:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    commit-message:
+      prefix: ci
+      include: scope
+    labels: [dependencies]
+
+  # The Dockerfile's base images, pinned by digest: Dependabot moves the digest
+  # when the tag gets a new image (security fixes of the base system).
+  - package-ecosystem: docker
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      docker:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    commit-message:
+      prefix: build
+      include: scope
+    labels: [dependencies]
+
+  # The scanner's image in docker-compose.yml, pinned by digest: it reads the
+  # server's whole file system and Docker. The other images there follow
+  # their tag.
+  - package-ecosystem: docker-compose
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+      day: monday
+    allow:
+      - dependency-name: "aquasec/trivy"
+    commit-message:
+      prefix: build
+      include: scope
+    labels: [dependencies]

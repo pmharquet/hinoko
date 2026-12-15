@@ -4,9 +4,14 @@ import type { Preferences } from "./Preferences";
 /**
  * Answer of `GET /api/me` and `PATCH /api/me`: the signed-in user's account.
  */
-export type Profile = { username: string, preferences: Preferences, created_at: string, 
+export type Profile = { username: string, 
 /**
- * This is the hub's only account: deleting it is refused, since the hub
- * would go back to first-run setup and be claimable by anyone.
+ * Sent to apps that sign in with hinoko, with the `email` scope.
  */
-last_account: boolean, };
+email: string | null, preferences: Preferences, created_at: string, 
+/**
+ * This is the hub's only administrator: deleting it is refused, since
+ * nobody could manage the hub any more (or, as the only account, the hub
+ * would go back to first-run setup and be claimable by anyone).
+ */
+last_admin: boolean, };

@@ -9,7 +9,7 @@ use axum::{
 };
 use hinoko_protocol::{
     ActivityKind, LiveEvent, PendingServer, ServerCredentials, ServerName, ServerSummary,
-    VpnPeerConfig,
+    Timestamp, VpnPeerConfig,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -77,11 +77,13 @@ async fn add(
         .server_label(name)
         .user(user.id);
     let Some(config) = state.vpn.as_ref().map(|v| &v.config) else {
+        state.publish(LiveEvent::ServersChanged);
         activity::record(&state, added).await;
         return Ok((StatusCode::CREATED, Json(credentials(name, token, None))));
     };
     match vpn::issue_peer(&state.db, config, name, PeerKind::Server).await {
         Ok(peer) => {
+            state.publish(LiveEvent::ServersChanged);
             activity::record(&state, added).await;
             Ok((
                 StatusCode::CREATED,
@@ -112,11 +114,7 @@ async fn rename(
         .await?
         .map(|s| state.with_tunnel(s))
         .ok_or_else(ApiError::not_found)?;
-    if server.online {
-        state.publish(LiveEvent::ServerOnline {
-            server: server.clone(),
-        });
-    }
+    state.publish(LiveEvent::ServersChanged);
     Ok(Json(server))
 }
 
@@ -176,6 +174,7 @@ async fn cancel_pending(
         return Err(ApiError::not_found());
     }
     forget(&state.db, &name, None).await?;
+    state.publish(LiveEvent::ServersChanged);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -234,7 +233,7 @@ fn credentials(
 // ---------------------------------------------------------------- database
 
 pub async fn list_pending(db: &PgPool) -> sqlx::Result<Vec<PendingServer>> {
-    let rows: Vec<(String, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
+    let rows: Vec<(String, Timestamp)> = sqlx::query_as(
         "SELECT t.server_name, t.created_at FROM server_tokens t
          WHERE t.revoked_at IS NULL
            AND NOT EXISTS (SELECT 1 FROM servers s WHERE s.name = t.server_name)
@@ -431,6 +430,17 @@ mod tests {
             folders: false,
             access_log: false,
             headers: false,
+            container_tools: false,
+            gate_tokens: false,
+            limits: false,
+            security: false,
+            redirects: false,
+            backup_files: false,
+            vulnerabilities: false,
+            traffic: false,
+            network_on_demand: false,
+            bans: false,
+            terminal: true,
         };
         let id = db::upsert_server(&db, "web", &hello).await.unwrap();
         assert!(list_pending(&db).await.unwrap().is_empty());
@@ -454,5 +464,48 @@ mod tests {
         assert!(server_name(&db, id).await.unwrap().is_none());
         // The name is free again.
         assert!(create_token(&db, "front", b"hash-4").await.unwrap());
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs DATABASE_URL"]
+    async fn tells_web_clients_when_the_server_list_changes(db: PgPool) {
+        use crate::projects::tests::{server, user};
+
+        let state = AppState::new(db.clone(), false);
+        let mut live = state.live.subscribe();
+        let mut told = || {
+            let mut changes = 0;
+            while let Ok(message) = live.try_recv() {
+                if matches!(message.event, LiveEvent::ServersChanged) {
+                    changes += 1;
+                }
+            }
+            changes
+        };
+        let name = |name: &str| {
+            Json(ServerName {
+                name: name.to_owned(),
+            })
+        };
+
+        // A pending server, added then cancelled.
+        let (status, _) = add(State(state.clone()), Extension(user()), name("spare"))
+            .await
+            .unwrap();
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(told(), 1);
+        cancel_pending(State(state.clone()), Path("spare".to_owned()))
+            .await
+            .unwrap();
+        assert_eq!(told(), 1);
+
+        // A server renamed while its agent is away.
+        assert!(create_token(&db, "web", b"hash").await.unwrap());
+        let id = server(&db).await;
+        let Json(renamed) = rename(State(state.clone()), Path(id), name("front"))
+            .await
+            .unwrap();
+        assert!(!renamed.online);
+        assert_eq!(told(), 1);
     }
 }

@@ -17,13 +17,31 @@
 //! The domains of a project whose sign-in gate is on are routed through it
 //! (`ProxyRoute::gate`, see `gate`), only by an agent that has it. In
 //! tunnel-only mode they are closed, but for the visitors the hub relays
-//! from its tunnel (`vpn::relay`), with certificates of its own authority.
+//! from its tunnel (`vpn::relay`), with certificates of its own authority;
+//! those outside the tunnel's zones (`vpn::zones`) stay closed to them too.
 //!
 //! A domain may lead to a container of its project instead (a Compose
 //! service, `ProxyRoute::container`): the agent finds the container from the
 //! project's folder and sends the requests to its address. An agent that
 //! does not say it can (`AgentHello::containers`) gets no such route: those
 //! domains are `ProxyPublication::AgentOutdated`.
+//!
+//! A domain may serve only some client addresses, and cap the size of
+//! requests (`DomainLimits`). Behind Cloudflare, the address is the visitor's
+//! its edge names: its ranges go to the proxy along with the routes, again
+//! when they change (`cdn::maintain`). An agent that cannot apply limits
+//! (`AgentHello::limits`) would serve such a domain to anyone:
+//! `ProxyPublication::LimitsUnsupported`, it gets its name closed to everyone
+//! (`RouteGate::closed`), so that no wildcard above serves it either. One
+//! without the gate (before 0.2.0) cannot close a name: it is left out, and a
+//! wildcard above serves it without its limits.
+//!
+//! A domain may redirect its visitors to another address instead
+//! (`ProxyRoute::redirect`): its route goes to no port, and the proxy answers
+//! the redirect itself, behind the gate of a protected project, without the
+//! response headers. An agent that cannot (`AgentHello::redirects`) would
+//! send its requests to port 0: `ProxyPublication::RedirectUnsupported`, its
+//! name is closed like that of a domain with limits it cannot apply.
 
 use std::{
     collections::HashMap,
@@ -37,10 +55,10 @@ use axum::{
     routing::{get, put},
 };
 use hinoko_protocol::{
-    ActivityKind, AgentReply, AgentRequest, DomainContainer, DomainOverlap, DomainProblem,
-    LiveEvent, OverlapKind, PortHolder, ProxyAccessLogSetting, ProxyConfig, ProxyDomain,
-    ProxyError, ProxyOverview, ProxyPublication, ProxyRoute, ProxySetting, ProxyState, ProxyStatus,
-    ProxyTunnel, RouteContainer, RouteGate,
+    ActivityKind, AgentReply, AgentRequest, BannedAddress, DomainContainer, DomainOverlap,
+    DomainProblem, DomainRedirect, LiveEvent, OverlapKind, PortHolder, ProxyAccessLogSetting,
+    ProxyConfig, ProxyDomain, ProxyError, ProxyOverview, ProxyPublication, ProxyRoute,
+    ProxySetting, ProxyState, ProxyStatus, ProxyTunnel, RouteContainer, RouteGate, Timestamp,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -49,6 +67,7 @@ use crate::{
     activity::{self, Entry},
     api::ApiError,
     auth::CurrentUser,
+    bans, cdn,
     domain_check::wildcard_base,
     domains,
     gate::{self, RouteGates},
@@ -61,6 +80,10 @@ use crate::{
 const APPLY_TIMEOUT: Duration = Duration::from_secs(7 * 60);
 /// The ports the proxy listens on: a domain leading there would loop.
 const PROXY_PORTS: [u16; 2] = [80, 443];
+/// How often the proxies get the tunnel's certificates again in tunnel-only
+/// mode: those close to their end, or those of a root that ends soon, are
+/// replaced within this time.
+const TUNNEL_REFRESH_EVERY: Duration = Duration::from_secs(3_600);
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -157,26 +180,43 @@ pub fn publication(
     }
 }
 
-/// Like `publication`, for a domain that may lead to a container instead: a
-/// container's ports are its own, nothing to share.
+/// Like `publication`, for a domain that may lead to a container or redirect
+/// instead: a container's ports are its own, nothing to share, and a
+/// redirect goes to no port.
 pub fn target_publication(
     port: Option<u16>,
     container: Option<&DomainContainer>,
+    redirect: Option<&DomainRedirect>,
     overlaps: &[DomainOverlap],
     problems: &[DomainProblem],
 ) -> ProxyPublication {
-    match container {
-        Some(_) => ProxyPublication::Published,
-        None => publication(port, overlaps, problems),
+    if container.is_some() || redirect.is_some() {
+        ProxyPublication::Published
+    } else {
+        publication(port, overlaps, problems)
     }
 }
 
 /// Leaves out the domains that lead to a container when the server's
-/// connected agent cannot route to one.
+/// connected agent cannot route to one, closes those that redirect when it
+/// cannot answer a redirect, and those with limits when it cannot apply them.
 fn outdated(mut domains: Vec<ProxyDomain>, connected: bool, can: Capabilities) -> Vec<ProxyDomain> {
     if connected && !can.containers {
         for d in domains.iter_mut().filter(|d| d.container.is_some()) {
             d.publication = ProxyPublication::AgentOutdated;
+        }
+    }
+    if connected && !can.redirects {
+        for d in domains.iter_mut().filter(|d| d.redirect.is_some()) {
+            d.publication = ProxyPublication::RedirectUnsupported;
+        }
+    }
+    if connected && !can.limits {
+        for d in domains
+            .iter_mut()
+            .filter(|d| d.publication == ProxyPublication::Published && !d.limits.is_empty())
+        {
+            d.publication = ProxyPublication::LimitsUnsupported;
         }
     }
     domains
@@ -241,9 +281,62 @@ fn ordered(mut domains: Vec<ProxyDomain>) -> Vec<ProxyDomain> {
 
 /// The routes of the published domains among `ordered` ones, in their order.
 /// A protected domain goes through the gate; it is left out when the agent
-/// does not have it. One leading to a container names it in its project's
-/// folder, out of `folders`.
+/// does not have it, and served inside the tunnel only under its zones. One
+/// leading to a container names it in its project's folder, out of `folders`.
+/// Those with limits or a redirect the agent cannot apply come after, closed
+/// (`closed_route`); then exact names come before wildcards.
 fn routes(
+    ordered: &[ProxyDomain],
+    gates: &RouteGates,
+    folders: &HashMap<Uuid, Folder>,
+) -> Vec<ProxyRoute> {
+    let mut routes = served_routes(ordered, gates, folders);
+    routes.extend(
+        ordered
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d.publication,
+                    ProxyPublication::LimitsUnsupported | ProxyPublication::RedirectUnsupported
+                )
+            })
+            .filter_map(|d| closed_route(d, gates)),
+    );
+    // Stable: the served ones keep their order.
+    routes.sort_by_key(|r| wildcard_base(&r.hostname).is_some());
+    routes
+}
+
+/// A domain with limits or a redirect its agent cannot apply, closed to
+/// everyone like a name not routed. An agent without the gate cannot close
+/// it: left out.
+fn closed_route(domain: &ProxyDomain, gates: &RouteGates) -> Option<ProxyRoute> {
+    if !gates.supported {
+        return None;
+    }
+    // Closed: never dialled.
+    let port = domain
+        .port
+        .or_else(|| domain.container.as_ref().map(|c| c.port))
+        .or_else(|| domain.redirect.as_ref().map(|_| 0))?;
+    Some(ProxyRoute {
+        hostname: domain.hostname.clone(),
+        port,
+        gate: Some(RouteGate {
+            open_paths: Vec::new(),
+            closed: true,
+            tunnel: false,
+        }),
+        container: None,
+        headers: Vec::new(),
+        allowed: Vec::new(),
+        max_request_mb: None,
+        redirect: None,
+        sticky: false,
+    })
+}
+
+fn served_routes(
     ordered: &[ProxyDomain],
     gates: &RouteGates,
     folders: &HashMap<Uuid, Folder>,
@@ -253,7 +346,7 @@ fn routes(
         .filter(|d| d.publication == ProxyPublication::Published)
         .filter(|d| !d.protected || gates.supported)
         .filter_map(|d| {
-            let tunnel = gates.closed && gates.tunnel.is_some();
+            let tunnel = gates.closed && gates.tunnel.is_some() && gates.zones.covers(&d.hostname);
             let gate = d.protected.then(|| RouteGate {
                 // Closed: nothing is served, open or not; but inside the tunnel.
                 open_paths: if gates.closed && !tunnel {
@@ -268,8 +361,8 @@ fn routes(
                 closed: gates.closed,
                 tunnel,
             });
-            let (port, container) = match &d.container {
-                Some(c) => {
+            let (port, container) = match (&d.container, &d.redirect) {
+                (Some(c), _) => {
                     let folder = folders.get(&d.project_id)?;
                     let container = RouteContainer {
                         working_dir: folder.path.clone(),
@@ -278,14 +371,25 @@ fn routes(
                     };
                     (c.port, Some(container))
                 }
-                None => (d.port?, None),
+                // The proxy answers it: no port.
+                (None, Some(_)) => (0, None),
+                (None, None) => (d.port?, None),
             };
             Some(ProxyRoute {
                 hostname: d.hostname.clone(),
                 port,
                 gate,
                 container,
-                headers: d.headers.clone(),
+                // Set on an app's answers: a redirect has no app.
+                headers: if d.redirect.is_some() {
+                    Vec::new()
+                } else {
+                    d.headers.clone()
+                },
+                allowed: d.limits.allowed.clone(),
+                max_request_mb: d.limits.max_request_mb,
+                redirect: d.redirect.clone(),
+                sticky: d.sticky,
             })
         })
         .collect()
@@ -318,11 +422,32 @@ fn desired(
                 subnet: path.subnet.clone(),
                 certificates: Vec::new(),
             }),
-        routes,
         gate_url: gates.entry.clone().filter(|_| gated),
         // An agent too old to write it is not sent it.
         access_log: overview.access_log && !overview.access_log_outdated,
+        trusted_proxies: if routes.iter().any(|r| !r.allowed.is_empty()) {
+            cdn::trusted_proxies()
+        } else {
+            Vec::new()
+        },
+        // Counted whatever the agent: an older one ignores it.
+        traffic: true,
+        // Added when sent, for an agent that applies them (`with_bans`).
+        banned: Vec::new(),
+        routes,
     }
+}
+
+/// Gives `banned` no answer at a running proxy, each until its end; behind
+/// Cloudflare, the visitor its edge names, so its ranges come too.
+fn with_bans(config: &mut ProxyConfig, banned: Vec<BannedAddress>) {
+    if !config.enabled || banned.is_empty() {
+        return;
+    }
+    if config.trusted_proxies.is_empty() {
+        config.trusted_proxies = cdn::trusted_proxies();
+    }
+    config.banned = banned;
 }
 
 /// The names the proxy serves inside the tunnel.
@@ -358,11 +483,47 @@ async fn with_tunnel(
             .tunnel
             .as_ref()
             .zip(gates.tunnel.as_ref())
-            .map(|(_, path)| Target {
+            .map(|(tunnel, path)| Target {
                 dial: path.dial,
-                hostnames: names,
+                // Those the root vouches for, and no other.
+                hostnames: tunnel
+                    .certificates
+                    .iter()
+                    .map(|c| c.hostname.clone())
+                    .collect(),
             });
         vpn.routes.set(server_id, target);
+    }
+}
+
+/// Sends every server's proxy again when it changed, after the tunnel's zones
+/// or Cloudflare's ranges changed, or as time goes by: the certificates of a
+/// new root, those renewed, and the names now in or out. Every server is
+/// tried; an error when the routes of one could not be worked out.
+pub async fn sync_all(state: &AppState) -> sqlx::Result<()> {
+    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM servers")
+        .fetch_all(&state.db)
+        .await?;
+    let mut failed = None;
+    for id in ids {
+        if let Err(err) = send(state, id, false).await {
+            failed = Some(err);
+        }
+    }
+    failed.map_or(Ok(()), Err)
+}
+
+/// In tunnel-only mode, keeps the tunnel's certificates of every proxy
+/// current: nothing else asks for them while domains and agents stay as
+/// they are.
+pub async fn refresh_tunnel(state: AppState) {
+    let first = tokio::time::Instant::now() + TUNNEL_REFRESH_EVERY;
+    let mut tick = tokio::time::interval_at(first, TUNNEL_REFRESH_EVERY);
+    loop {
+        tick.tick().await;
+        if let Err(err) = sync_all(&state).await {
+            tracing::warn!(%err, "cannot refresh the tunnel's certificates");
+        }
     }
 }
 
@@ -384,6 +545,8 @@ pub struct Proxies {
 pub struct Capabilities {
     /// The sign-in gate (`AgentHello::gate`).
     pub gate: bool,
+    /// Access tokens through the gate (`AgentHello::gate_tokens`).
+    pub gate_tokens: bool,
     /// Protected routes served inside the tunnel (`AgentHello::tunnel`).
     pub tunnel: bool,
     /// Projects that are plain folders (`AgentHello::folders`).
@@ -396,6 +559,30 @@ pub struct Capabilities {
     pub containers: bool,
     /// The access log (`AgentHello::access_log`).
     pub access_log: bool,
+    /// Allowed addresses and request size limits (`AgentHello::limits`).
+    pub limits: bool,
+    /// The security checklist (`AgentHello::security`).
+    pub security: bool,
+    /// Container stats, shells, deletion and image pruning
+    /// (`AgentHello::container_tools`).
+    pub container_tools: bool,
+    /// Redirects on routes (`AgentHello::redirects`).
+    pub redirects: bool,
+    /// Backup downloads and dumps of the hub's database
+    /// (`AgentHello::backup_files`).
+    pub backup_files: bool,
+    /// Vulnerability scans (`AgentHello::vulnerabilities`).
+    pub vulnerabilities: bool,
+    /// Traffic counted per route and the access log's top paths
+    /// (`AgentHello::traffic`).
+    pub traffic: bool,
+    /// Finding the programs of its sockets when the network is shown
+    /// (`AgentHello::network_on_demand`).
+    pub network_on_demand: bool,
+    /// Banned addresses at its firewall and proxy (`AgentHello::bans`).
+    pub bans: bool,
+    /// The agent refuses terminals (`AgentHello::terminal`).
+    pub terminal_off: bool,
 }
 
 #[derive(Debug, Default)]
@@ -407,6 +594,9 @@ struct Runtime {
     /// What the agent said last, and its `seq`.
     status: Option<ProxyStatus>,
     seq: u64,
+    /// Since when the agent cannot read the proxy's counters, while so
+    /// (`AgentMessage::ProxyCounting`).
+    traffic_stopped: Option<Timestamp>,
 }
 
 impl Proxies {
@@ -458,6 +648,18 @@ impl Proxies {
         };
     }
 
+    /// Since when the connected agent of the server cannot read its proxy's
+    /// counters, while so.
+    pub fn traffic_stopped(&self, server_id: Uuid) -> Option<Timestamp> {
+        let servers = self.servers.lock().expect("proxies lock poisoned");
+        servers.get(&server_id).and_then(|r| r.traffic_stopped)
+    }
+
+    /// The agent said whether it can read its proxy's counters.
+    pub fn counting(&self, server_id: Uuid, stopped_since: Option<Timestamp>) {
+        self.with(server_id, |r| r.traffic_stopped = stopped_since);
+    }
+
     /// Keeps what the agent said, unless it already said something newer.
     /// Whether it was kept.
     fn report(&self, server_id: Uuid, seq: u64, status: ProxyStatus) -> bool {
@@ -486,8 +688,7 @@ pub async fn overview(state: &AppState, server_id: Uuid) -> sqlx::Result<Option<
     );
     let domains = ordered(domains);
     let (status, applying) = state.proxies.runtime(server_id);
-    let headers_unsupported =
-        state.agent(server_id).is_some() && !state.proxies.capabilities(server_id).headers;
+    let headers_unsupported = connected && !can.headers;
     Ok(Some(ProxyOverview {
         server_id,
         enabled,
@@ -497,13 +698,25 @@ pub async fn overview(state: &AppState, server_id: Uuid) -> sqlx::Result<Option<
         access_log,
         access_log_outdated: access_log && state.proxies.lacks_access_log(server_id),
         headers_unsupported,
+        limits_unsupported: connected && !can.limits,
     }))
 }
 
 /// Sends the server's desired proxy to its agent, when connected: when it
 /// changed since it was last sent, or anyway with `force`. Tells the web
-/// clients; the overview, none when there is no such server.
+/// clients; the overview, none when there is no such server or its routes
+/// could not be worked out.
 pub async fn sync(state: &AppState, server_id: Uuid, force: bool) -> Option<ProxyOverview> {
+    send(state, server_id, force).await.unwrap_or(None)
+}
+
+/// `sync`, with the error (already logged) when the server's routes could
+/// not be worked out.
+async fn send(
+    state: &AppState,
+    server_id: Uuid,
+    force: bool,
+) -> sqlx::Result<Option<ProxyOverview>> {
     let turn = state.proxies.sending.lock().await;
     let mut overview = match overview(state, server_id).await {
         Ok(Some(overview)) => overview,
@@ -511,28 +724,37 @@ pub async fn sync(state: &AppState, server_id: Uuid, force: bool) -> Option<Prox
             if let Some(vpn) = &state.vpn {
                 vpn.routes.set(server_id, None);
             }
-            return None;
+            return Ok(None);
         }
         Err(err) => {
             tracing::warn!(%err, %server_id, "cannot work out the proxy's routes");
-            return None;
+            return Err(err);
         }
     };
     let gates = match gate::route_gates(state, server_id).await {
         Ok(gates) => gates,
         Err(err) => {
             tracing::warn!(%err, %server_id, "cannot work out the proxy's gates");
-            return None;
+            return Err(err);
         }
     };
     let folders = match folders(state, server_id, &overview).await {
         Ok(folders) => folders,
         Err(err) => {
             tracing::warn!(%err, %server_id, "cannot find the folders of the proxy's containers");
-            return None;
+            return Err(err);
         }
     };
     let mut config = desired(&overview, &gates, &folders);
+    if state.proxies.capabilities(server_id).bans {
+        match bans::active(&state.db).await {
+            Ok(banned) => with_bans(&mut config, banned),
+            Err(err) => {
+                tracing::warn!(%err, %server_id, "cannot read the banned addresses");
+                return Err(err);
+            }
+        }
+    }
     if overview.headers_unsupported {
         // Served without them: what is sent is what the agent applies.
         for route in &mut config.routes {
@@ -566,7 +788,7 @@ pub async fn sync(state: &AppState, server_id: Uuid, force: bool) -> Option<Prox
     state.publish(LiveEvent::ProxyUpdated {
         proxy: overview.clone(),
     });
-    Some(overview)
+    Ok(Some(overview))
 }
 
 /// The agent answered a `Proxy` request, or did not.
@@ -771,11 +993,11 @@ async fn remember_failure(
 
 #[cfg(test)]
 mod tests {
-    use hinoko_protocol::{DomainHeaders, HubMessage, ResponseHeader};
+    use hinoko_protocol::{DomainHeaders, DomainLimits, DomainSticky, HubMessage, ResponseHeader};
     use tokio::sync::mpsc;
 
     use super::*;
-    use crate::projects::tests::server;
+    use crate::{projects::tests::server, vpn::zones};
 
     /// The routes of domains that lead to ports of the server.
     fn routes(ordered: &[ProxyDomain], gates: &RouteGates) -> Vec<ProxyRoute> {
@@ -797,6 +1019,9 @@ mod tests {
             publication,
             protected: false,
             headers: Vec::new(),
+            limits: Default::default(),
+            sticky: false,
+            redirect: None,
         }
     }
 
@@ -808,6 +1033,7 @@ mod tests {
             project_id: Uuid::new_v4(),
             port: Some(8080),
             container: None,
+            redirect: None,
         }
     }
 
@@ -882,6 +1108,10 @@ mod tests {
             gate: None,
             container: None,
             headers: Vec::new(),
+            allowed: Vec::new(),
+            max_request_mb: None,
+            redirect: None,
+            sticky: false,
         };
         assert_eq!(
             routes(&all, &RouteGates::default()),
@@ -892,6 +1122,162 @@ mod tests {
                 route("*.example.com", 3000),
             ]
         );
+    }
+
+    #[test]
+    fn closes_a_name_whose_limits_the_agent_cannot_apply() {
+        use ProxyPublication::Published;
+        let limited = |hostname: &str, port| ProxyDomain {
+            limits: DomainLimits {
+                allowed: vec!["203.0.113.0/24".into()],
+                max_request_mb: Some(1),
+            },
+            ..domain(hostname, port, Published)
+        };
+        let all = ordered(outdated(
+            vec![
+                domain("*.example.com", Some(3000), Published),
+                limited("a.example.com", Some(8080)),
+                limited("*.limited.example", Some(4000)),
+                domain("b.example.com", Some(8081), Published),
+            ],
+            true,
+            Capabilities {
+                gate: true,
+                ..Capabilities::default()
+            },
+        ));
+        let gates = RouteGates {
+            supported: true,
+            ..RouteGates::default()
+        };
+        let closed = RouteGate {
+            open_paths: Vec::new(),
+            closed: true,
+            tunnel: false,
+        };
+        let routes = routes(&all, &gates);
+        let names: Vec<(&str, Option<&RouteGate>)> = routes
+            .iter()
+            .map(|r| (r.hostname.as_str(), r.gate.as_ref()))
+            .collect();
+        // Exact names first: no wildcard above serves the closed one.
+        assert_eq!(
+            names,
+            [
+                ("b.example.com", None),
+                ("a.example.com", Some(&closed)),
+                ("*.example.com", None),
+                ("*.limited.example", Some(&closed)),
+            ]
+        );
+        assert!(
+            routes
+                .iter()
+                .all(|r| r.allowed.is_empty() && r.max_request_mb.is_none()),
+            "nothing the agent would ignore"
+        );
+        // An agent without the gate cannot close it: left out.
+        let without_gate = routes_of(&all, &RouteGates::default());
+        assert_eq!(without_gate, ["b.example.com", "*.example.com"]);
+    }
+
+    #[test]
+    fn sends_the_sticky_option_of_a_domain_to_its_route() {
+        use ProxyPublication::Published;
+        let all = [
+            ProxyDomain {
+                sticky: true,
+                ..domain("a.example.com", Some(8080), Published)
+            },
+            domain("b.example.com", Some(8081), Published),
+        ];
+        let routes = routes(&all, &RouteGates::default());
+        let sticky: Vec<(&str, bool)> = routes
+            .iter()
+            .map(|r| (r.hostname.as_str(), r.sticky))
+            .collect();
+        assert_eq!(sticky, [("a.example.com", true), ("b.example.com", false)]);
+    }
+
+    fn routes_of(all: &[ProxyDomain], gates: &RouteGates) -> Vec<String> {
+        routes(all, gates).into_iter().map(|r| r.hostname).collect()
+    }
+
+    #[test]
+    fn redirects_through_an_agent_that_can_and_closes_the_name_on_one_that_cannot() {
+        use ProxyPublication::Published;
+        let to = DomainRedirect {
+            to: "https://example.com/".into(),
+            permanent: true,
+            keep_path: true,
+        };
+        let redirecting = ProxyDomain {
+            redirect: Some(to.clone()),
+            headers: vec![hinoko_protocol::ResponseHeader {
+                name: "X-Frame-Options".into(),
+                value: "DENY".into(),
+            }],
+            limits: DomainLimits {
+                allowed: vec!["203.0.113.0/24".into()],
+                max_request_mb: None,
+            },
+            ..domain("www.example.com", None, Published)
+        };
+        assert_eq!(
+            target_publication(None, None, Some(&to), &[], &[]),
+            Published
+        );
+        let gates = RouteGates {
+            supported: true,
+            ..RouteGates::default()
+        };
+        let all = vec![
+            redirecting.clone(),
+            domain("*.example.com", Some(3000), Published),
+        ];
+        let can = Capabilities {
+            gate: true,
+            limits: true,
+            redirects: true,
+            ..Capabilities::default()
+        };
+        let served = routes(&ordered(outdated(all.clone(), true, can)), &gates);
+        // No port, and no response headers: the proxy answers it.
+        assert_eq!(
+            served[0],
+            ProxyRoute {
+                hostname: "www.example.com".into(),
+                port: 0,
+                gate: None,
+                container: None,
+                headers: Vec::new(),
+                allowed: vec!["203.0.113.0/24".into()],
+                max_request_mb: None,
+                redirect: Some(to),
+                sticky: false,
+            }
+        );
+
+        // An older agent would send its requests to port 0: closed instead,
+        // so the wildcard does not serve it either.
+        let old = Capabilities {
+            redirects: false,
+            ..can
+        };
+        let all = ordered(outdated(all, true, old));
+        assert_eq!(all[1].publication, ProxyPublication::RedirectUnsupported);
+        let routes = routes(&all, &gates);
+        assert_eq!(
+            routes
+                .iter()
+                .map(|r| (r.hostname.as_str(), r.gate.as_ref().map(|g| g.closed)))
+                .collect::<Vec<_>>(),
+            [("www.example.com", Some(true)), ("*.example.com", None)]
+        );
+        assert!(routes.iter().all(|r| r.redirect.is_none()));
+        // An agent without the gate cannot close it: left out.
+        assert_eq!(routes_of(&all, &RouteGates::default()), ["*.example.com"]);
     }
 
     #[test]
@@ -909,10 +1295,48 @@ mod tests {
                 ProxyPublication::Published,
             )],
             headers_unsupported: false,
+            limits_unsupported: false,
         };
         let gates = RouteGates::default();
         assert_eq!(desired(&overview(true), &gates).routes.len(), 1);
         assert_eq!(desired(&overview(false), &gates), ProxyConfig::default());
+    }
+
+    #[test]
+    fn gives_banned_addresses_no_answer_with_cloudflare_trusted_to_name_them() {
+        let overview = |enabled| ProxyOverview {
+            server_id: Uuid::nil(),
+            enabled,
+            status: None,
+            applying: false,
+            access_log: false,
+            access_log_outdated: false,
+            domains: vec![domain(
+                "a.example.com",
+                Some(8080),
+                ProxyPublication::Published,
+            )],
+            headers_unsupported: false,
+            limits_unsupported: false,
+        };
+        let gates = RouteGates::default();
+        let ban = BannedAddress {
+            address: "203.0.113.7".into(),
+            until: "2026-12-14T10:00:00Z".parse().unwrap(),
+        };
+        let mut config = desired(&overview(true), &gates);
+        assert!(config.banned.is_empty() && config.trusted_proxies.is_empty());
+        with_bans(&mut config, vec![ban.clone()]);
+        assert_eq!(config.banned, std::slice::from_ref(&ban));
+        assert_eq!(config.trusted_proxies, cdn::trusted_proxies());
+
+        // A stopped proxy answers nobody anyway; no ban, nothing changes.
+        let mut stopped = desired(&overview(false), &gates);
+        with_bans(&mut stopped, vec![ban]);
+        assert_eq!(stopped, ProxyConfig::default());
+        let mut none = desired(&overview(true), &gates);
+        with_bans(&mut none, Vec::new());
+        assert_eq!(none, desired(&overview(true), &gates));
     }
 
     #[test]
@@ -926,6 +1350,7 @@ mod tests {
             access_log_outdated,
             domains: Vec::new(),
             headers_unsupported: false,
+            limits_unsupported: false,
         };
         let gates = RouteGates::default();
         assert!(desired(&overview(true, false), &gates).access_log);
@@ -952,11 +1377,13 @@ mod tests {
                 domain("www.example.com", Some(3000), ProxyPublication::Published),
             ],
             headers_unsupported: false,
+            limits_unsupported: false,
         };
         let mut gates = RouteGates {
             supported: true,
             closed: false,
             tunnel: None,
+            zones: zones::for_tests(&["example.com"]),
             entry: Some("https://hinoko.example.com/api/gate/authorize".into()),
             open_paths: HashMap::from([(project, vec!["/health".to_owned()])]),
         };
@@ -1013,6 +1440,21 @@ mod tests {
             })
         );
         assert_eq!(tunnel_names(&config), ["admin.example.com"]);
+
+        // Outside the tunnel's zones: closed to its visitors too.
+        gates.zones = zones::for_tests(&["example.org"]);
+        let config = desired(&overview, &gates);
+        assert_eq!(
+            config.routes[0].gate,
+            Some(RouteGate {
+                open_paths: Vec::new(),
+                closed: true,
+                tunnel: false,
+            })
+        );
+        assert_eq!(config.tunnel, None);
+        assert!(tunnel_names(&config).is_empty());
+        gates.zones = zones::for_tests(&["example.com"]);
         gates.tunnel = None;
 
         // An older agent would serve it to anyone: it is left out.
@@ -1061,6 +1503,22 @@ mod tests {
             containers: Vec::new(),
         };
         assert!(failure_of(&stopped).is_none(), "disabled: nothing to tell");
+    }
+
+    #[test]
+    fn keeps_since_when_an_agent_cannot_count_while_it_is_connected() {
+        let proxies = Proxies::default();
+        let id = Uuid::new_v4();
+        assert_eq!(proxies.traffic_stopped(id), None);
+        let since: Timestamp = "2026-12-14T10:00:02Z".parse().unwrap();
+        proxies.counting(id, Some(since));
+        assert_eq!(proxies.traffic_stopped(id), Some(since));
+        proxies.counting(id, None);
+        assert_eq!(proxies.traffic_stopped(id), None);
+        // A new connection counts until its agent says otherwise.
+        proxies.counting(id, Some(since));
+        proxies.forget(id);
+        assert_eq!(proxies.traffic_stopped(id), None);
     }
 
     #[test]
@@ -1124,6 +1582,7 @@ mod tests {
         CurrentUser {
             id: Uuid::new_v4(),
             username: "ada".into(),
+            role: hinoko_protocol::AccountRole::Admin,
             preferences: Default::default(),
             session_id: Uuid::new_v4(),
         }
@@ -1132,12 +1591,14 @@ mod tests {
     /// Enables or disables the server's proxy as a signed-in user would.
     async fn switch(state: &AppState, server_id: Uuid, enabled: bool) -> ProxyOverview {
         let user = user();
-        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, $2, '!')")
-            .bind(user.id)
-            .bind(format!("ada-{}", user.id.simple()))
-            .execute(&state.db)
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, username, password_hash, role) VALUES ($1, $2, '!', 'admin')",
+        )
+        .bind(user.id)
+        .bind(format!("ada-{}", user.id.simple()))
+        .execute(&state.db)
+        .await
+        .unwrap();
         set(
             State(state.clone()),
             Extension(user),
@@ -1281,12 +1742,14 @@ mod tests {
     /// Turns the access log on or off as a signed-in user would.
     async fn log_access(state: &AppState, server_id: Uuid, enabled: bool) -> ProxyOverview {
         let user = user();
-        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, $2, '!')")
-            .bind(user.id)
-            .bind(format!("ada-{}", user.id.simple()))
-            .execute(&state.db)
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, username, password_hash, role) VALUES ($1, $2, '!', 'admin')",
+        )
+        .bind(user.id)
+        .bind(format!("ada-{}", user.id.simple()))
+        .execute(&state.db)
+        .await
+        .unwrap();
         set_access_log(
             State(state.clone()),
             Extension(user),
@@ -1457,9 +1920,9 @@ mod tests {
         // Enabling tells every domain of the server; they carry it.
         switch(&state, server_id, true).await;
         let mut told = Vec::new();
-        while let Ok(event) = live.try_recv() {
-            if let LiveEvent::DomainUpdated { domain } = event {
-                told.push((domain.hostname, domain.proxy));
+        while let Ok(message) = live.try_recv() {
+            if let LiveEvent::DomainUpdated { domain } = &message.event {
+                told.push((domain.hostname.clone(), domain.proxy));
             }
         }
         told.sort_by(|x, y| x.0.cmp(&y.0));
@@ -1534,7 +1997,7 @@ mod tests {
             };
             async move {
                 let user = user();
-                sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, $2, '!') ON CONFLICT DO NOTHING")
+                sqlx::query("INSERT INTO users (id, username, password_hash, role) VALUES ($1, $2, '!', 'admin') ON CONFLICT DO NOTHING")
                     .bind(user.id)
                     .bind(format!("ada-{}", user.id.simple()))
                     .execute(&state.db)
@@ -1560,9 +2023,8 @@ mod tests {
         let (_, config) = next_config(&mut agent).unwrap();
         assert_eq!(config.routes[0].headers, summary.headers);
         let mut told = false;
-        while let Ok(event) = live.try_recv() {
-            told |=
-                matches!(event, LiveEvent::DomainUpdated { domain } if domain.headers.len() == 2);
+        while let Ok(message) = live.try_recv() {
+            told |= matches!(&message.event, LiveEvent::DomainUpdated { domain } if domain.headers.len() == 2);
         }
         assert!(told, "the web clients are told");
         let details: serde_json::Value = sqlx::query_scalar(
@@ -1656,6 +2118,295 @@ mod tests {
         assert!(details.get("headers").is_none());
     }
 
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn the_sticky_option_reaches_the_agent_and_the_journal(db: PgPool) {
+        let server_id = server(&db).await;
+        let project =
+            project_with(&db, server_id, "/srv/a", &[("a.example.com", Some(8080))]).await;
+        let domain_id: Uuid = sqlx::query_scalar(
+            "SELECT id FROM domains WHERE project_id = $1 AND hostname = 'a.example.com'",
+        )
+        .bind(project)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        let state = AppState::new(db.clone(), false);
+        switch(&state, server_id, true).await;
+        let (tx, mut agent) = mpsc::unbounded_channel();
+        state.attach_agent(server_id, Arc::new(AgentLink::new(tx)));
+        connected(&state, server_id, Capabilities::default()).await;
+        let (_, config) = next_config(&mut agent).unwrap();
+        assert!(!config.routes[0].sticky, "off by default");
+
+        let user = user();
+        sqlx::query("INSERT INTO users (id, username, password_hash, role) VALUES ($1, $2, '!', 'admin') ON CONFLICT DO NOTHING")
+            .bind(user.id)
+            .bind(format!("ada-{}", user.id.simple()))
+            .execute(&db)
+            .await
+            .unwrap();
+        let put = |sticky: bool| {
+            domains::set_sticky(
+                State(state.clone()),
+                Extension(user.clone()),
+                Path(domain_id),
+                Json(DomainSticky { sticky }),
+            )
+        };
+        assert!(put(true).await.unwrap().0.sticky);
+        let (_, config) = next_config(&mut agent).unwrap();
+        assert!(config.routes[0].sticky);
+        let details: serde_json::Value =
+            sqlx::query_scalar("SELECT details FROM activity WHERE kind = 'domain_sticky_changed'")
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        assert_eq!(details["domain"], "a.example.com");
+        assert_eq!(details["sticky"], "true");
+
+        // Unchanged: nothing is sent or journaled.
+        let _ = put(true).await.unwrap();
+        assert!(next_config(&mut agent).is_none());
+
+        assert!(!put(false).await.unwrap().0.sticky);
+        let (_, config) = next_config(&mut agent).unwrap();
+        assert!(!config.routes[0].sticky);
+        let unknown = domains::set_sticky(
+            State(state.clone()),
+            Extension(user.clone()),
+            Path(Uuid::new_v4()),
+            Json(DomainSticky { sticky: true }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            axum::response::IntoResponse::into_response(unknown).status(),
+            axum::http::StatusCode::NOT_FOUND
+        );
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn limits_reach_only_an_agent_that_applies_them(db: PgPool) {
+        let server_id = server(&db).await;
+        let project = project_with(
+            &db,
+            server_id,
+            "/srv/a",
+            &[("a.example.com", Some(8080)), ("b.example.com", Some(8081))],
+        )
+        .await;
+        let domain_id: Uuid = sqlx::query_scalar(
+            "SELECT id FROM domains WHERE project_id = $1 AND hostname = 'a.example.com'",
+        )
+        .bind(project)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        let state = AppState::new(db.clone(), false);
+        let mut live = state.live.subscribe();
+        switch(&state, server_id, true).await;
+        let (tx, mut agent) = mpsc::unbounded_channel();
+        state.attach_agent(server_id, Arc::new(AgentLink::new(tx)));
+        let can = Capabilities {
+            limits: true,
+            ..Capabilities::default()
+        };
+        connected(&state, server_id, can).await;
+        let (_, config) = next_config(&mut agent).unwrap();
+        assert!(
+            config.trusted_proxies.is_empty(),
+            "no allowed addresses yet"
+        );
+
+        let put = |allowed: &[&str], max_request_mb: Option<u32>| {
+            let state = state.clone();
+            let body = DomainLimits {
+                allowed: allowed.iter().map(|a| (*a).to_owned()).collect(),
+                max_request_mb,
+            };
+            async move {
+                let user = user();
+                sqlx::query("INSERT INTO users (id, username, password_hash, role) VALUES ($1, $2, '!', 'admin') ON CONFLICT DO NOTHING")
+                    .bind(user.id)
+                    .bind(format!("ada-{}", user.id.simple()))
+                    .execute(&state.db)
+                    .await
+                    .unwrap();
+                domains::set_limits(State(state), Extension(user), Path(domain_id), Json(body))
+                    .await
+            }
+        };
+        let summary = put(&["203.0.113.9/24", " 2001:db8::1 ", ""], Some(5))
+            .await
+            .unwrap()
+            .0;
+        let stored = DomainLimits {
+            allowed: vec!["203.0.113.0/24".into(), "2001:db8::1".into()],
+            max_request_mb: Some(5),
+        };
+        assert_eq!(summary.limits, stored);
+        let (_, config) = next_config(&mut agent).unwrap();
+        let a = config
+            .routes
+            .iter()
+            .find(|r| r.hostname == "a.example.com")
+            .unwrap();
+        assert_eq!(a.allowed, stored.allowed);
+        assert_eq!(a.max_request_mb, Some(5));
+        let b = config
+            .routes
+            .iter()
+            .find(|r| r.hostname == "b.example.com")
+            .unwrap();
+        assert!(b.allowed.is_empty() && b.max_request_mb.is_none());
+        assert_eq!(
+            config.trusted_proxies,
+            cdn::trusted_proxies(),
+            "the visitor behind Cloudflare is the one matched"
+        );
+        let mut told = false;
+        while let Ok(message) = live.try_recv() {
+            told |= matches!(&message.event, LiveEvent::DomainUpdated { domain } if domain.limits == stored);
+        }
+        assert!(told, "the web clients are told");
+        let details: serde_json::Value =
+            sqlx::query_scalar("SELECT details FROM activity WHERE kind = 'domain_limits_changed'")
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        assert_eq!(details["domain"], "a.example.com");
+        assert_eq!(details["addresses"], "203.0.113.0/24, 2001:db8::1");
+        assert_eq!(details["max_request_mb"], "5");
+
+        // The same limits, written another way: nothing is sent or journaled.
+        let _ = put(
+            &["203.0.113.0/24", "2001:db8::1/128", "203.0.113.0/24"],
+            Some(5),
+        )
+        .await
+        .unwrap();
+        assert!(next_config(&mut agent).is_none());
+        assert_eq!(
+            kinds(&db)
+                .await
+                .iter()
+                .filter(|k| *k == "domain_limits_changed")
+                .count(),
+            1
+        );
+
+        // Refused: nothing changes.
+        for (allowed, mb) in [
+            (vec!["example.com", "10.0.0.0/33"], None),
+            (vec!["10.0.0.1"], Some(0)),
+        ] {
+            let refused = put(&allowed[..], mb).await.unwrap_err();
+            assert_eq!(
+                axum::response::IntoResponse::into_response(refused).status(),
+                axum::http::StatusCode::UNPROCESSABLE_ENTITY
+            );
+        }
+        assert!(next_config(&mut agent).is_none());
+        let unknown = domains::set_limits(
+            State(state.clone()),
+            Extension(user()),
+            Path(Uuid::new_v4()),
+            Json(DomainLimits::default()),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            axum::response::IntoResponse::into_response(unknown).status(),
+            axum::http::StatusCode::NOT_FOUND
+        );
+
+        // An agent too old for them would serve the domain to anyone: it is
+        // left out, the other one stays.
+        connected(&state, server_id, Capabilities::default()).await;
+        let overview = overview_of(&state, server_id).await;
+        assert!(overview.limits_unsupported);
+        let publication = |hostname: &str| {
+            overview
+                .domains
+                .iter()
+                .find(|d| d.hostname == hostname)
+                .unwrap()
+                .publication
+        };
+        assert_eq!(
+            publication("a.example.com"),
+            ProxyPublication::LimitsUnsupported
+        );
+        assert_eq!(publication("b.example.com"), ProxyPublication::Published);
+        let (_, config) = next_config(&mut agent).unwrap();
+        assert_eq!(
+            config
+                .routes
+                .iter()
+                .map(|r| r.hostname.as_str())
+                .collect::<Vec<_>>(),
+            ["b.example.com"]
+        );
+        assert!(config.trusted_proxies.is_empty());
+
+        // One with the gate closes its name instead, so that no wildcard
+        // above serves it.
+        let gate = Capabilities {
+            gate: true,
+            ..Capabilities::default()
+        };
+        connected(&state, server_id, gate).await;
+        let (_, config) = next_config(&mut agent).unwrap();
+        let closed = RouteGate {
+            open_paths: Vec::new(),
+            closed: true,
+            tunnel: false,
+        };
+        let routes: Vec<(&str, Option<&RouteGate>, &[String])> = config
+            .routes
+            .iter()
+            .map(|r| (r.hostname.as_str(), r.gate.as_ref(), r.allowed.as_slice()))
+            .collect();
+        assert_eq!(
+            routes,
+            [
+                ("b.example.com", None, &[][..]),
+                ("a.example.com", Some(&closed), &[][..]),
+            ]
+        );
+        assert!(config.trusted_proxies.is_empty());
+        assert!(config.routes[1].max_request_mb.is_none());
+        assert!(overview_of(&state, server_id).await.limits_unsupported);
+
+        // A size limit alone does not need Cloudflare's ranges.
+        connected(&state, server_id, can).await;
+        while next_config(&mut agent).is_some() {}
+        let _ = put(&[], Some(1)).await.unwrap();
+        let (_, config) = next_config(&mut agent).unwrap();
+        assert!(config.trusted_proxies.is_empty());
+        assert_eq!(config.routes[0].max_request_mb, Some(1));
+
+        // Cleared: back to anyone, journaled without addresses nor size.
+        let _ = put(&[], None).await.unwrap();
+        let (_, config) = next_config(&mut agent).unwrap();
+        assert!(
+            config
+                .routes
+                .iter()
+                .all(|r| r.allowed.is_empty() && r.max_request_mb.is_none())
+        );
+        let details: serde_json::Value = sqlx::query_scalar(
+            "SELECT details FROM activity WHERE kind = 'domain_limits_changed' ORDER BY id DESC LIMIT 1",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert!(details.get("addresses").is_none());
+        assert!(details.get("max_request_mb").is_none());
+    }
+
     #[tokio::test]
     async fn an_answer_to_an_old_connection_is_dropped() {
         let pool = PgPool::connect_lazy("postgres://invalid@127.0.0.1:1/none").unwrap();
@@ -1696,15 +2447,15 @@ mod tests {
         let shared = [overlap(OverlapKind::PortShared)];
         let problems = [DomainProblem::PortOtherProject];
         assert_eq!(
-            target_publication(None, Some(&web), &shared, &problems),
+            target_publication(None, Some(&web), None, &shared, &problems),
             ProxyPublication::Published
         );
         assert_eq!(
-            target_publication(Some(8080), None, &shared, &[]),
+            target_publication(Some(8080), None, None, &shared, &[]),
             ProxyPublication::PortShared
         );
         assert_eq!(
-            target_publication(None, None, &[], &[]),
+            target_publication(None, None, None, &[], &[]),
             ProxyPublication::NoPort
         );
 
@@ -1770,6 +2521,10 @@ mod tests {
             gate: None,
             container,
             headers: Vec::new(),
+            allowed: Vec::new(),
+            max_request_mb: None,
+            redirect: None,
+            sticky: false,
         };
         assert_eq!(
             super::routes(&all, &RouteGates::default(), &folders),

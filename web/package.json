@@ -8,6 +8,10 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "check:locales": "node scripts/check-locales.mjs",
+    "check:audit": "npm audit --omit=dev --json | node scripts/check-audit.mjs",
+    "check:size": "node scripts/check-size.mjs",
+    "test": "node --experimental-strip-types --no-warnings --test scripts/*.test.mjs",
+    "test:e2e": "playwright test",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -19,12 +23,14 @@
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "i18next": "^27.2.12",
-    "lucide-react": "^1.89.0",
+    "lucide-react": "^1.90.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-i18next": "^18.0.3"
+    "react-i18next": "^18.0.3",
+    "world-atlas": "^2.0.2"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",

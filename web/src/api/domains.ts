@@ -1,6 +1,6 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { HttpError, request } from './auth'
-import type { DomainHeaders, DomainPort, DomainRefusal, DomainsRefused, DomainSummary, NewDomains, ResponseHeader, ServerNetwork } from './types'
+import type { DomainHeaders, DomainHistory, DomainLimits, DomainPort, DomainRefusal, DomainsRefused, DomainSticky, DomainSummary, DomainTop, LimitsLockout, MetricRange, NewDomains, ResponseHeader, ServerNetwork } from './types'
 
 export const domainsKey = ['domains'] as const
 
@@ -9,7 +9,27 @@ export function useDomains() {
   return useQuery({
     queryKey: domainsKey,
     queryFn: () => request<DomainSummary[]>('/api/domains'),
+  })
+}
+
+/** A domain's traffic and checks over a period, in `buckets` slots, and its uptime; refreshed every minute while shown. */
+export function useDomainHistory(id: string, range: MetricRange, buckets: number) {
+  return useQuery({
+    queryKey: ['domainHistory', id, range, buckets],
+    queryFn: () => request<DomainHistory>(`/api/domains/${id}/history?range=${range}&buckets=${buckets}`),
     refetchInterval: 60_000,
+    placeholderData: (previous) => previous,
+  })
+}
+
+/** The paths and clients that asked for a domain most, read from its server's access log when shown. */
+export function useDomainTop(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['domainTop', id],
+    queryFn: () => request<DomainTop>(`/api/domains/${id}/top`),
+    enabled,
+    staleTime: 60_000,
+    retry: false,
   })
 }
 
@@ -81,6 +101,24 @@ export function useSetDomainHeaders(id: string) {
   })
 }
 
+/** Replaces who may reach the domain and how large a request may be; the hub checks them and sends them to the proxy. */
+export function useSetDomainLimits(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (limits: DomainLimits) => request<DomainSummary>(`/api/domains/${id}/limits`, { method: 'PUT', body: JSON.stringify(limits) }),
+    onSuccess: (domain) => upsertDomain(queryClient, domain),
+  })
+}
+
+/** Sets whether a visitor stays on the same container of a spread service; the hub sends it to the proxy. */
+export function useSetDomainSticky(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (sticky: boolean) => request<DomainSummary>(`/api/domains/${id}/sticky`, { method: 'PUT', body: JSON.stringify({ sticky } satisfies DomainSticky) }),
+    onSuccess: (domain) => upsertDomain(queryClient, domain),
+  })
+}
+
 /** Checks the domain now (takes a few seconds). */
 export const useRecheckDomain = (id: string) => useDomainAction(`/api/domains/${id}/check`, 'POST')
 export const useSetPrimaryDomain = (id: string) => useDomainAction(`/api/domains/${id}/primary`, 'PUT')
@@ -90,5 +128,15 @@ export function useRemoveDomain(id: string) {
   return useMutation({
     mutationFn: () => request<void>(`/api/domains/${id}`, { method: 'DELETE' }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: domainsKey }),
+  })
+}
+
+/** The address the domain's proxy checks for this page when it is not in `allowed`: the hub says none when they cover it or it cannot tell. */
+export function useLimitsLockout(id: string, allowed: string[], enabled: boolean) {
+  return useQuery({
+    queryKey: ['limitsLockout', id, allowed],
+    queryFn: () => request<LimitsLockout>(`/api/domains/${id}/limits/lockout`, { method: 'POST', body: JSON.stringify({ allowed, max_request_mb: null }) }),
+    enabled,
+    retry: false,
   })
 }

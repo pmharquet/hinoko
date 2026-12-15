@@ -10,18 +10,35 @@
  * - `ProjectTrackChanged`: `track` (`branch` or the release pattern);
  * - containers: `container` (names, comma-separated, when a whole project is
  *   restarted); `ContainerAutoRestarted` adds `count`, the restarts it tells of;
+ *   `TerminalOpened` has `container` too for a shell in a container;
+ *   `ImagesPruned`: `size`, the disk space freed, in bytes;
  * - domain kinds: `domain` (the host name); `DomainAdded` adds `port` or
  *   `container` (`service:port`) when it leads to one, `DomainPortChanged`
  *   `from` and `to` (ports), or `from_container` and `to_container` (each
  *   absent for none), `DomainHeadersChanged` `headers`, the names of the
  *   response headers set (comma-separated, absent for none; never their
- *   values).
+ *   values), `DomainLimitsChanged` `addresses`, the allowed addresses
+ *   (comma-separated, absent for anyone), and `max_request_mb` (absent for
+ *   no limit), `DomainStickyChanged` `sticky` (`true` or `false`).
  * - backups: `size` in bytes on success, `trigger` (`manual` or `scheduled`),
- *   `error` on failure.
+ *   `error` on failure; the hub's own (`HubBackupSucceeded`,
+ *   `HubBackupFailed`) have the hub's server. `BackupDownloaded`:
+ *   `backup_at`, when the backup was taken, and `hub` (`true`) for one of
+ *   the hub's database, else the project.
  * - `ProxyFailed`: `error`, the kind of `ProxyError`, and `message`, what
  *   Docker or Caddy said or who holds the ports, when there is one.
  * - apps (OpenID Connect clients): `app`, the app's name; `AppAccessRevoked`
- *   adds `username`, the account whose access was revoked.
- * - gate kinds: `paths`, the open paths (comma-separated), when there are.
+ *   and `AppTokenReused` add `username`, the account whose access was
+ *   revoked.
+ * - gate kinds: `paths`, the open paths (comma-separated), when there are;
+ *   `token`, the name of the access token, for the token kinds.
+ * - alert kinds: `alert`, the `AlertKind`, `severity`, `domain` for an alert
+ *   about a domain, and the alert's own `details`.
+ * - ban kinds: `address`; `AddressBanned` adds `until`, when the ban ends
+ *   (RFC 3339), and for a ban of the automatic rule, which has no account,
+ *   `automatic` (`true`) and `attempts`, the attempts counted.
+ *   `BanAllowlistChanged`: `entries`, the new allowlist (comma-separated,
+ *   absent when empty), and `lifted`, the bans it lifted (comma-separated,
+ *   absent for none).
  */
-export type ActivityKind = "deployment_started" | "deployment_succeeded" | "deployment_failed" | "server_added" | "server_removed" | "server_online" | "server_offline" | "project_added" | "project_removed" | "project_renamed" | "project_version_changed" | "project_track_changed" | "domain_down" | "domain_up" | "domain_cert_expiring" | "domain_added" | "domain_removed" | "domain_port_changed" | "domain_headers_changed" | "session_revoked" | "sign_ins_throttled" | "two_factor_enabled" | "two_factor_disabled" | "two_factor_reset" | "recovery_codes_regenerated" | "recovery_code_used" | "two_factor_requirement_changed" | "member_added" | "member_removed" | "workspace_renamed" | "terminal_opened" | "container_started" | "container_stopped" | "container_restarted" | "container_auto_restarted" | "backup_succeeded" | "backup_failed" | "backup_restored" | "backup_restore_failed" | "proxy_enabled" | "proxy_disabled" | "proxy_access_log_enabled" | "proxy_access_log_disabled" | "proxy_failed" | "app_added" | "app_removed" | "app_enabled" | "app_disabled" | "app_secret_rotated" | "app_signed_in" | "app_access_revoked" | "gate_enabled" | "gate_disabled" | "gate_open_paths_changed";
+export type ActivityKind = "deployment_started" | "deployment_succeeded" | "deployment_failed" | "server_added" | "server_removed" | "server_online" | "server_offline" | "project_added" | "project_removed" | "project_renamed" | "project_version_changed" | "project_track_changed" | "domain_down" | "domain_up" | "domain_cert_expiring" | "domain_added" | "domain_removed" | "domain_port_changed" | "domain_headers_changed" | "domain_limits_changed" | "domain_sticky_changed" | "session_revoked" | "sign_ins_throttled" | "two_factor_enabled" | "two_factor_disabled" | "two_factor_reset" | "recovery_codes_regenerated" | "recovery_code_used" | "two_factor_requirement_changed" | "member_added" | "member_removed" | "member_access_changed" | "workspace_renamed" | "terminal_opened" | "container_started" | "container_stopped" | "container_restarted" | "container_auto_restarted" | "container_deleted" | "images_pruned" | "backup_succeeded" | "backup_failed" | "backup_restored" | "backup_restore_failed" | "hub_backup_succeeded" | "hub_backup_failed" | "backup_downloaded" | "proxy_enabled" | "proxy_disabled" | "proxy_access_log_enabled" | "proxy_access_log_disabled" | "proxy_failed" | "app_added" | "app_removed" | "app_enabled" | "app_disabled" | "app_secret_rotated" | "app_signed_in" | "app_access_revoked" | "app_token_reused" | "gate_enabled" | "gate_disabled" | "gate_open_paths_changed" | "gate_token_created" | "gate_token_revoked" | "alert_opened" | "alert_resolved" | "tunnel_zones_changed" | "address_banned" | "address_unbanned" | "ban_allowlist_changed";

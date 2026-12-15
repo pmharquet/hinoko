@@ -1,8 +1,10 @@
 //! Terminals: a browser's WebSocket relayed to a root shell its agent runs on
-//! a server.
+//! a server, or to a shell in one of its containers.
 //!
 //! The browser opens `/api/servers/{id}/terminal?cols=…&rows=…` with its
-//! session cookie, from a page of this hub only. It sends keystrokes as binary
+//! session cookie, from a page of this hub only; with `&container=<name>`, the
+//! shell is in that container, for an agent that can open one
+//! (`AgentHello::container_tools`): an older one would open the server's. It sends keystrokes as binary
 //! messages and `TerminalCommand`s as text; it gets the shell's output as
 //! binary messages, acknowledges each once written to its screen, and gets a
 //! `TerminalEvent` when the terminal ends, right before the hub closes it.
@@ -10,7 +12,7 @@
 //! The agent keeps at most `TERMINAL_WINDOW` output messages unacknowledged,
 //! so a flood or a slow browser holds the shell back: what waits here per
 //! terminal is bounded. A terminal ends with its shell, when the browser
-//! leaves, when the server goes offline, or within `REVALIDATE_EVERY` of its
+//! leaves, when the server goes offline, or within a second or so of its
 //! session being signed out or revoked; the hub then has the agent close it.
 
 use std::{
@@ -25,12 +27,14 @@ use axum::{
         Path, Query, State, WebSocketUpgrade,
         ws::{Message, WebSocket},
     },
+    http::StatusCode,
     middleware,
-    response::Response,
+    response::{IntoResponse, Response},
     routing::get,
 };
 use hinoko_protocol::{
     ActivityKind, HubMessage, TERMINAL_WINDOW, TerminalCommand, TerminalEnd, TerminalEvent,
+    is_container_name,
 };
 use serde::Deserialize;
 use tokio::sync::mpsc;
@@ -38,6 +42,7 @@ use uuid::Uuid;
 
 use crate::{
     activity::{self, Entry as Activity},
+    api::ApiError,
     auth::{self, CurrentUser},
     state::{AgentLink, AppState},
 };
@@ -46,8 +51,6 @@ use crate::{
 pub const MAX_PER_SERVER: usize = 8;
 /// How long the agent may take to start the shell.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
-/// How often an open terminal checks that its session is still signed in.
-const REVALIDATE_EVERY: Duration = Duration::from_secs(3);
 /// Largest message from the browser: keystrokes, a paste is cut in pieces.
 const MAX_MESSAGE: usize = 64 * 1024;
 /// Largest terminal, in characters.
@@ -59,11 +62,26 @@ pub fn router(state: AppState) -> Router<AppState> {
     // pages may open a shell with it.
     Router::new().route(
         "/servers/{id}/terminal",
-        get(connect).layer(middleware::from_fn_with_state(
-            state,
-            auth::require_same_origin,
-        )),
+        get(connect)
+            .layer(middleware::from_fn_with_state(
+                state.clone(),
+                auth::require_same_origin,
+            ))
+            .layer(middleware::from_fn_with_state(state, require_enabled)),
     )
+}
+
+/// Refuses every terminal when the hub has them turned off
+/// (`HINOKO_TERMINAL=false`).
+async fn require_enabled(
+    State(state): State<AppState>,
+    req: axum::extract::Request,
+    next: middleware::Next,
+) -> Response {
+    if !state.terminal {
+        return ApiError::code(StatusCode::FORBIDDEN, "terminal_disabled").into_response();
+    }
+    next.run(req).await
 }
 
 /// What the agent said about a terminal.
@@ -91,7 +109,6 @@ struct Entry {
 /// A terminal while its browser is connected; dropping it forgets it.
 pub struct Registration {
     pub id: Uuid,
-    pub server_id: Uuid,
     pub events: mpsc::Receiver<FromAgent>,
     terminals: Arc<Terminals>,
 }
@@ -115,7 +132,6 @@ impl Terminals {
         open.insert(id, Entry { server_id, events });
         Some(Registration {
             id,
-            server_id,
             events: rx,
             terminals: self.clone(),
         })
@@ -141,22 +157,43 @@ impl Terminals {
 }
 
 #[derive(Deserialize)]
-struct Size {
+struct Opening {
     cols: Option<u16>,
     rows: Option<u16>,
+    /// A shell in this container rather than on the server.
+    container: Option<String>,
 }
 
 async fn connect(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
     Path(server_id): Path<Uuid>,
-    Query(size): Query<Size>,
+    Query(opening): Query<Opening>,
     ws: WebSocketUpgrade,
 ) -> Response {
-    let (cols, rows) = clamp(size.cols.unwrap_or(80), size.rows.unwrap_or(24));
+    if opening
+        .container
+        .as_deref()
+        .is_some_and(|c| !is_container_name(c))
+    {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let size = clamp(opening.cols.unwrap_or(80), opening.rows.unwrap_or(24));
+    let shell = Shell {
+        server_id,
+        container: opening.container,
+    };
     ws.max_message_size(MAX_MESSAGE)
         .max_frame_size(MAX_MESSAGE)
-        .on_upgrade(move |socket| relay(socket, state, server_id, user, (cols, rows)))
+        .on_upgrade(move |socket| relay(socket, state, shell, user, size))
+}
+
+/// Where a terminal's shell runs: on the server, or in one of its containers.
+#[derive(Debug, Clone)]
+pub struct Shell {
+    pub server_id: Uuid,
+    /// A valid container name (`is_container_name`).
+    pub container: Option<String>,
 }
 
 fn clamp(cols: u16, rows: u16) -> (u16, u16) {
@@ -167,12 +204,23 @@ fn clamp(cols: u16, rows: u16) -> (u16, u16) {
 pub async fn relay(
     mut socket: WebSocket,
     state: AppState,
-    server_id: Uuid,
+    shell: Shell,
     user: CurrentUser,
     (cols, rows): (u16, u16),
 ) {
+    let server_id = shell.server_id;
     let end = match state.agent(server_id) {
         None => Some(ended(TerminalEnd::ServerOffline)),
+        // Its agent refuses on its own too: this only says why.
+        Some(_) if state.proxies.capabilities(server_id).terminal_off => {
+            Some(ended(TerminalEnd::Disabled))
+        }
+        Some(_)
+            if shell.container.is_some()
+                && !state.proxies.capabilities(server_id).container_tools =>
+        {
+            Some(ended(TerminalEnd::AgentOutdated))
+        }
         Some(link) => match state.terminals.register(server_id) {
             None => Some(ended(TerminalEnd::TooMany)),
             Some(terminal) => {
@@ -181,8 +229,9 @@ pub async fn relay(
                     session: id,
                     cols,
                     rows,
+                    container: shell.container.clone(),
                 });
-                let end = pump(&mut socket, &state, &link, terminal, &user).await;
+                let end = pump(&mut socket, &state, &link, terminal, &user, &shell).await;
                 link.send(HubMessage::TerminalClose { session: id });
                 end
             }
@@ -212,13 +261,14 @@ async fn pump(
     link: &AgentLink,
     mut terminal: Registration,
     user: &CurrentUser,
+    shell: &Shell,
 ) -> Option<TerminalEvent> {
     let id = terminal.id;
     let mut opened = false;
     let open_timeout = tokio::time::sleep(OPEN_TIMEOUT);
     tokio::pin!(open_timeout);
-    let mut revalidate = tokio::time::interval(REVALIDATE_EVERY);
-    revalidate.tick().await;
+    let signed_out = auth::session_ended(state, user.session_id);
+    tokio::pin!(signed_out);
     // Output messages sent to the browser that it has not acknowledged yet.
     let mut unacked = 0usize;
     loop {
@@ -226,10 +276,11 @@ async fn pump(
             event = terminal.events.recv() => match event {
                 Some(FromAgent::Opened) => {
                     opened = true;
-                    let entry = Activity::new(ActivityKind::TerminalOpened)
-                        .server(terminal.server_id)
-                        .user(user.id);
-                    activity::record(state, entry).await;
+                    // Aside: finding a container's project asks its agent.
+                    let (state, shell, user_id) = (state.clone(), shell.clone(), user.id);
+                    tokio::spawn(async move {
+                        activity::record(&state, opened_entry(&state, &shell, user_id).await).await;
+                    });
                 }
                 Some(FromAgent::Output(data)) => {
                     opened = true;
@@ -269,18 +320,67 @@ async fn pump(
                 tracing::warn!(terminal = %id, "the agent did not open the terminal (outdated agent?)");
                 return Some(ended(TerminalEnd::Failed));
             }
-            _ = revalidate.tick() => match auth::session_is_active(&state.db, user.session_id).await {
-                Ok(true) => {}
-                Ok(false) => return Some(ended(TerminalEnd::SignedOut)),
-                Err(err) => tracing::warn!(%err, "cannot revalidate a terminal's session"),
-            },
+            () = &mut signed_out => return Some(ended(TerminalEnd::SignedOut)),
         }
+    }
+}
+
+/// The journal's entry for a terminal that opened: in a container, with its
+/// name and the project it belongs to.
+async fn opened_entry(state: &AppState, shell: &Shell, user_id: Uuid) -> Activity {
+    let entry = Activity::new(ActivityKind::TerminalOpened)
+        .server(shell.server_id)
+        .user(user_id);
+    let Some(name) = &shell.container else {
+        return entry;
+    };
+    let containers = crate::containers::of_server_or_none(state, shell.server_id).await;
+    let project = match containers.iter().find(|c| &c.name == name || &c.id == name) {
+        Some(container) => crate::containers::project_of(state, shell.server_id, container).await,
+        None => None,
+    };
+    let entry = entry.detail("container", name);
+    match project {
+        Some(project) => entry.project(project),
+        None => entry,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_hub_with_terminals_off_refuses_them_all() {
+        use axum::{body::Body, http::Request};
+        use tower::ServiceExt;
+
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .acquire_timeout(Duration::from_millis(50))
+            .connect_lazy("postgres://invalid@127.0.0.1:1/none")
+            .unwrap();
+        let path = "/servers/00000000-0000-4000-8000-000000000001/terminal";
+        let body = |terminal: bool| {
+            let state = AppState::new(pool.clone(), false).with_terminal(terminal);
+            let app = router(state.clone()).with_state(state);
+            async move {
+                let request = Request::get(path).body(Body::empty()).unwrap();
+                let answer = app.oneshot(request).await.unwrap();
+                let status = answer.status();
+                let bytes = axum::body::to_bytes(answer.into_body(), 4096)
+                    .await
+                    .unwrap();
+                (status, String::from_utf8_lossy(&bytes).into_owned())
+            }
+        };
+        let (status, text) = body(false).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert!(text.contains("terminal_disabled"), "{text}");
+        // On, the request goes on to the next checks, which refuse it for
+        // another reason (the browser's origin).
+        let (_, text) = body(true).await;
+        assert!(!text.contains("terminal_disabled"), "{text}");
+    }
 
     #[test]
     fn limits_terminals_per_server() {
@@ -370,20 +470,29 @@ mod tests {
             let user = CurrentUser {
                 id: Uuid::new_v4(),
                 username: "pol".into(),
+                role: hinoko_protocol::AccountRole::Admin,
                 preferences: Preferences::default(),
                 session_id: Uuid::new_v4(),
             };
             let app = Router::new()
                 .route(
                     "/terminal",
-                    get(move |State(state): State<AppState>, ws: WebSocketUpgrade| {
-                        let user = user.clone();
-                        async move {
-                            ws.on_upgrade(move |socket| {
-                                relay(socket, state, server_id, user, (100, 30))
-                            })
-                        }
-                    }),
+                    get(
+                        move |State(state): State<AppState>,
+                              Query(opening): Query<Opening>,
+                              ws: WebSocketUpgrade| {
+                            let user = user.clone();
+                            let shell = Shell {
+                                server_id,
+                                container: opening.container,
+                            };
+                            async move {
+                                ws.on_upgrade(move |socket| {
+                                    relay(socket, state, shell, user, (100, 30))
+                                })
+                            }
+                        },
+                    ),
                 )
                 .with_state(state.clone());
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -399,7 +508,11 @@ mod tests {
         }
 
         async fn browser(hub: &Hub) -> Client {
-            let url = format!("ws://{}/terminal", hub.addr);
+            browser_at(hub, "/terminal").await
+        }
+
+        async fn browser_at(hub: &Hub, path: &str) -> Client {
+            let url = format!("ws://{}{path}", hub.addr);
             tokio_tungstenite::connect_async(url).await.unwrap().0
         }
 
@@ -425,6 +538,7 @@ mod tests {
                     session,
                     cols: 100,
                     rows: 30,
+                    container: None,
                 } => session,
                 other => panic!("{other:?}"),
             }
@@ -523,6 +637,52 @@ mod tests {
             opened(&mut hub).await;
             hub.link.close();
             assert_eq!(end_of(&mut client).await, ended(TerminalEnd::ServerOffline));
+        }
+
+        #[tokio::test]
+        async fn an_agent_that_refuses_terminals_gets_none() {
+            let mut hub = hub().await;
+            let can = crate::proxy::Capabilities {
+                terminal_off: true,
+                ..Default::default()
+            };
+            crate::proxy::announced(&hub.state, hub.server_id, can);
+            let mut client = browser(&hub).await;
+            assert_eq!(end_of(&mut client).await, ended(TerminalEnd::Disabled));
+            assert!(hub.agent.try_recv().is_err(), "nothing sent to the agent");
+        }
+
+        #[tokio::test]
+        async fn opens_a_shell_in_a_container_only_on_an_agent_that_can() {
+            let mut hub = hub().await;
+            // An older agent would open the server's shell instead.
+            let mut client = browser_at(&hub, "/terminal?container=web").await;
+            assert_eq!(end_of(&mut client).await, ended(TerminalEnd::AgentOutdated));
+            assert!(hub.agent.try_recv().is_err(), "nothing sent to the agent");
+
+            let can = crate::proxy::Capabilities {
+                container_tools: true,
+                ..Default::default()
+            };
+            crate::proxy::announced(&hub.state, hub.server_id, can);
+            let mut client = browser_at(&hub, "/terminal?container=web").await;
+            let session = match next(hub.agent.recv()).await {
+                HubMessage::TerminalOpen {
+                    session,
+                    container: Some(container),
+                    ..
+                } if container == "web" => session,
+                other => panic!("{other:?}"),
+            };
+            // The server's own shell is still the default.
+            let mut server = browser(&hub).await;
+            opened(&mut hub).await;
+            server.close(None).await.unwrap();
+            next(hub.agent.recv()).await;
+            client.close(None).await.unwrap();
+            assert!(
+                matches!(next(hub.agent.recv()).await, HubMessage::TerminalClose { session: s } if s == session)
+            );
         }
 
         #[tokio::test]

@@ -15,4 +15,23 @@ net_rx: number,
 /**
  * Sent bytes per second.
  */
-net_tx: number, uptime_secs: number, };
+net_tx: number, uptime_secs: number, 
+/**
+ * Load average over 1, 5 and 15 minutes. None from an older agent, like
+ * every field below, or when the system does not tell.
+ */
+load1: number | null, load5: number | null, load15: number | null, 
+/**
+ * Share of CPU time the hypervisor gave to other machines since the
+ * previous sample, 0–100.
+ */
+steal: number | null, 
+/**
+ * Share of CPU time spent idle waiting for the disk since the previous
+ * sample, 0–100.
+ */
+iowait: number | null, swap_used: number | null, 
+/**
+ * 0 when the server has no swap.
+ */
+swap_total: number | null, };

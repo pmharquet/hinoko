@@ -18,11 +18,9 @@ export function useUpdateProfile() {
     mutationFn: (update: ProfileUpdate) => request<Profile>('/api/me', json('PATCH', update)),
     onSuccess: (profile) => {
       queryClient.setQueryData(profileKey, profile)
-      queryClient.setQueryData<AuthState>(authKey, {
-        kind: 'user',
-        username: profile.username,
-        preferences: profile.preferences,
-      })
+      queryClient.setQueryData<AuthState>(authKey, (auth) =>
+        auth?.kind === 'user' ? { ...auth, username: profile.username, preferences: profile.preferences } : auth,
+      )
     },
   })
 }

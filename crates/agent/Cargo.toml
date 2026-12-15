@@ -7,10 +7,9 @@ license.workspace = true
 [dependencies]
 anyhow = "1.0.105"
 bytes = "1.12.2"
-chrono = "0.4.46"
 flate2 = "1.1.11"
 futures-util = "0.3.34"
-hinoko-protocol = { version = "0.3.0", path = "../protocol" }
+hinoko-protocol = { version = "0.4.0", path = "../protocol" }
 http-body-util = "0.1.5"
 # The Docker Engine API, over the server's unix socket; the proxy's sign-in
 # gate, on its own.
@@ -20,6 +19,7 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sysinfo = "0.40.5"
 tar = "0.4.46"
+time = { version = "0.3.55", default-features = false, features = ["std", "formatting", "macros"] }
 tokio = { version = "1.54.1", features = ["full"] }
 tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"] }
 tracing = "0.1.44"
@@ -27,4 +27,10 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 uuid = { version = "1.29.3", features = ["v4"] }
 
 [target.'cfg(unix)'.dependencies]
+# Whether the agent runs as root, to run git as a repository's owner.
+libc = "0.2.191"
 pty-process = { version = "0.5.4", features = ["async"] }
+
+[dev-dependencies]
+# Paused time, to follow events that settle without waiting for them.
+tokio = { version = "1.54.1", features = ["full", "test-util"] }

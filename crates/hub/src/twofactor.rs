@@ -18,10 +18,13 @@
 //! (counted from the sign-in journal, so it survives restarts). Only someone
 //! with the right password can reach the second step.
 //!
-//! **Account actions** (`/api/me/2fa/*`) are for the signed-in account; the
-//! reset of someone else's two-factor authentication is
-//! `POST /api/users/{id}/2fa/reset`, and `hinoko-hub user reset-2fa` serves
-//! when nobody can sign in.
+//! **Account actions** (`/api/me/2fa/*`) are for the signed-in account,
+//! members included. Setting it up, turning it off and new recovery codes ask
+//! for its password: a stolen session cannot add its own authenticator, nor
+//! remove the owner's. The reset of someone else's two-factor authentication
+//! is `POST /api/users/{id}/2fa/reset`, for administrators, and
+//! `hinoko-hub user reset-2fa` serves when nobody can sign in. The workspace's
+//! requirement applies to every account, members included.
 
 use std::{
     net::IpAddr,
@@ -35,10 +38,10 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     ActivityKind, CodeInput, PasswordAndCode, Preferences, RecoveryCodes, SecondFactorStep,
-    SignInChallenge, TwoFactorReset, TwoFactorSetup, TwoFactorStatus, UserInfo,
+    SignInChallenge, Timestamp, TwoFactorEnrollment, TwoFactorReset, TwoFactorSetup,
+    TwoFactorStatus, UserInfo,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -46,27 +49,29 @@ use uuid::Uuid;
 use crate::{
     activity::{self, Entry},
     api::ApiError,
-    auth::{self, ClientAddr, CurrentUser, PreferenceRow},
+    auth::{self, ClientAddr, CurrentUser, Factor, PreferenceRow},
+    secrets::{self, Column},
     state::AppState,
     totp,
 };
 
 pub const PENDING_COOKIE: &str = "hinoko_2fa";
 /// How long a pending sign-in waits for the second factor.
-const PENDING_TTL: chrono::Duration = chrono::Duration::minutes(5);
+const PENDING_TTL: time::Duration = time::Duration::minutes(5);
 /// Once the second factor is set up during a sign-in: time to save the
 /// recovery codes before going on.
-const ENROLLED_TTL: chrono::Duration = chrono::Duration::minutes(10);
+const ENROLLED_TTL: time::Duration = time::Duration::minutes(10);
 /// Wrong codes after which a pending sign-in is deleted.
 const MAX_PENDING_ATTEMPTS: i32 = 5;
 /// Pending sign-ins kept per account: the oldest are dropped.
 const MAX_PENDING_PER_USER: i64 = 5;
 /// Wrong second factors allowed per account, per window.
 const MAX_ACCOUNT_FAILURES: i64 = 10;
-const ACCOUNT_FAILURE_WINDOW: chrono::Duration = chrono::Duration::minutes(15);
+const ACCOUNT_FAILURE_WINDOW: time::Duration = time::Duration::minutes(15);
 /// A secret set up but never confirmed is replaced after this long.
-const UNCONFIRMED_TTL: chrono::Duration = chrono::Duration::hours(1);
+const UNCONFIRMED_TTL: time::Duration = time::Duration::hours(1);
 
+/// The signed-in account's own second factor: members too.
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/me/2fa", get(status))
@@ -74,7 +79,11 @@ pub fn router() -> Router<AppState> {
         .route("/me/2fa/enable", post(enable))
         .route("/me/2fa/disable", post(disable))
         .route("/me/2fa/recovery-codes", post(regenerate))
-        .route("/users/{id}/2fa/reset", post(reset_account))
+}
+
+/// Another account's second factor: administrators only.
+pub fn admin_router() -> Router<AppState> {
+    Router::new().route("/users/{id}/2fa/reset", post(reset_account))
 }
 
 /// The second step of a sign-in: no session yet, so outside `require_session`.
@@ -104,7 +113,7 @@ pub async fn required(db: &PgPool) -> sqlx::Result<bool> {
         .await
 }
 
-pub async fn prune_pending(db: &PgPool, now: DateTime<Utc>) -> sqlx::Result<u64> {
+pub async fn prune_pending(db: &PgPool, now: Timestamp) -> sqlx::Result<u64> {
     Ok(
         sqlx::query("DELETE FROM two_factor_pending WHERE expires_at <= $1")
             .bind(now)
@@ -153,6 +162,9 @@ async fn check_code_at(db: &PgPool, user: Uuid, input: &str, now: u64) -> sqlx::
         .bind(user)
         .fetch_optional(db)
         .await?;
+        let secret = secret
+            .map(|s| secrets::open(Column::TotpSecret, &s))
+            .transpose()?;
         let Some(step) = secret.and_then(|s| totp::matching_step(&s, &code, now)) else {
             return Ok(Checked::Wrong);
         };
@@ -201,7 +213,7 @@ async fn recovery_codes_left(db: &PgPool, user: Uuid) -> sqlx::Result<i64> {
 /// The secret of an account whose setup is not confirmed yet, made now unless
 /// a recent one waits. `None` when two-factor authentication is already on.
 async fn start_setup(db: &PgPool, user: Uuid) -> sqlx::Result<Option<Vec<u8>>> {
-    type Row = (Vec<u8>, Option<DateTime<Utc>>, DateTime<Utc>);
+    type Row = (Vec<u8>, Option<Timestamp>, Timestamp);
     let existing: Option<Row> =
         sqlx::query_as("SELECT secret, enabled_at, created_at FROM user_totp WHERE user_id = $1")
             .bind(user)
@@ -209,8 +221,8 @@ async fn start_setup(db: &PgPool, user: Uuid) -> sqlx::Result<Option<Vec<u8>>> {
             .await?;
     match existing {
         Some((_, Some(_), _)) => return Ok(None),
-        Some((secret, None, created)) if Utc::now() - created < UNCONFIRMED_TTL => {
-            return Ok(Some(secret));
+        Some((secret, None, created)) if Timestamp::now() - created < UNCONFIRMED_TTL => {
+            return Ok(Some(secrets::open(Column::TotpSecret, &secret)?));
         }
         _ => {}
     }
@@ -222,7 +234,7 @@ async fn start_setup(db: &PgPool, user: Uuid) -> sqlx::Result<Option<Vec<u8>>> {
          WHERE user_totp.enabled_at IS NULL",
     )
     .bind(user)
-    .bind(&secret)
+    .bind(secrets::seal(Column::TotpSecret, &secret))
     .execute(db)
     .await?
     .rows_affected();
@@ -248,6 +260,7 @@ async fn confirm_setup(
             "two-factor authentication is not being set up",
         ));
     };
+    let secret = secrets::open(Column::TotpSecret, &secret).map_err(sqlx::Error::from)?;
     let step = totp::totp_input(code).and_then(|c| totp::matching_step(&secret, &c, unix_now()));
     let Some(step) = step else {
         return Ok(None);
@@ -391,7 +404,7 @@ pub async fn challenge(state: &AppState, user: Uuid) -> Result<Option<Response>,
         SecondFactorStep::Code => "code",
         SecondFactorStep::Setup => "setup",
     })
-    .bind(Utc::now() + PENDING_TTL)
+    .bind(Timestamp::now() + PENDING_TTL)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -400,7 +413,7 @@ pub async fn challenge(state: &AppState, user: Uuid) -> Result<Option<Response>,
             StatusCode::ACCEPTED,
             [(
                 header::SET_COOKIE,
-                pending_cookie(&token, state.secure_cookie, PENDING_TTL.num_seconds()),
+                pending_cookie(&token, state.secure_cookie, PENDING_TTL.whole_seconds()),
             )],
             Json(SignInChallenge { step }),
         )
@@ -491,7 +504,7 @@ async fn check_account(state: &AppState, username: &str) -> Result<(), ApiError>
          WHERE step = 'second_factor' AND NOT success AND username = $1 AND at > $2",
     )
     .bind(auth::truncate(username, auth::JOURNAL_USERNAME_LEN))
-    .bind(Utc::now() - ACCOUNT_FAILURE_WINDOW)
+    .bind(Timestamp::now() - ACCOUNT_FAILURE_WINDOW)
     .fetch_one(&state.db)
     .await?;
     if failures >= MAX_ACCOUNT_FAILURES {
@@ -579,22 +592,29 @@ async fn finish(
     }
     #[derive(sqlx::FromRow)]
     struct Row {
+        role: String,
         #[sqlx(flatten)]
         preferences: PreferenceRow,
     }
     let row: Row = sqlx::query_as(
-        "SELECT locale, time_zone, date_format, time_format FROM users WHERE id = $1",
+        "SELECT role, locale, time_zone, date_format, time_format FROM users WHERE id = $1",
     )
     .bind(pending.user_id)
     .fetch_one(&state.db)
     .await?;
-    let token =
-        auth::create_session(&state.db, pending.user_id, auth::device_from(headers)).await?;
+    let token = auth::create_session_from(
+        &state.db,
+        pending.user_id,
+        auth::device_from(headers),
+        Some(client),
+    )
+    .await?;
     let mut response = auth::signed_in(
         state,
         &token,
         UserInfo {
             username: pending.username.clone(),
+            role: auth::role_of(&row.role),
             preferences: Preferences::from(row.preferences),
         },
     );
@@ -683,7 +703,7 @@ async fn pending_enable(
          WHERE token_hash = $1",
     )
     .bind(&pending.token_hash)
-    .bind(Utc::now() + ENROLLED_TTL)
+    .bind(Timestamp::now() + ENROLLED_TTL)
     .execute(&state.db)
     .await?;
     activity::record(
@@ -716,7 +736,7 @@ async fn status(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
 ) -> Result<Json<TwoFactorStatus>, ApiError> {
-    let enabled_at: Option<DateTime<Utc>> =
+    let enabled_at: Option<Timestamp> =
         sqlx::query_scalar("SELECT enabled_at FROM user_totp WHERE user_id = $1")
             .bind(user.id)
             .fetch_optional(&state.db)
@@ -731,12 +751,20 @@ async fn status(
     }))
 }
 
-/// `POST /api/me/2fa/setup`: the secret and QR code to scan. Nothing is
-/// protected until a first code confirms it (`enable`).
+/// `POST /api/me/2fa/setup`: the secret and QR code to scan, for the account's
+/// password. Nothing is protected until a first code confirms it (`enable`).
 async fn setup(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
+    Json(input): Json<TwoFactorEnrollment>,
 ) -> Result<Json<TwoFactorSetup>, ApiError> {
+    if is_enabled(&state.db, user.id).await? {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "two-factor authentication is already on",
+        ));
+    }
+    auth::confirm_password(&state, &user, input.password).await?;
     let secret = start_setup(&state.db, user.id).await?.ok_or_else(|| {
         ApiError::new(
             StatusCode::CONFLICT,
@@ -746,19 +774,26 @@ async fn setup(
     setup_answer(&secret, &user.username)
 }
 
-/// A wrong code on an account action: 403, counted like a wrong password.
-async fn confirm_code(
+/// Checks the password, then the code, of an account action: 403 when either
+/// is wrong, 429 after too many wrong passwords or codes. The right password
+/// leaves the wrong codes counted.
+async fn confirm_password_and_code(
     state: &AppState,
     user: &CurrentUser,
+    password: String,
     code: &str,
 ) -> Result<Checked, ApiError> {
-    state.password_throttle.check(user.id)?;
+    // Before the password check: a user out of code attempts costs no Argon2
+    // work, and the code counts until its outcome is known. A wrong password
+    // drops it uncounted.
+    let attempt = state.password_throttle.begin(user.id, Factor::Code)?;
+    auth::confirm_password(state, user, password).await?;
     let checked = check_code(&state.db, user.id, code).await?;
     if checked.is_ok() {
-        state.password_throttle.succeeded(user.id);
+        attempt.succeeded();
         Ok(checked)
     } else {
-        state.password_throttle.failed(user.id);
+        attempt.failed();
         Err(ApiError::new(
             StatusCode::FORBIDDEN,
             match checked {
@@ -774,12 +809,12 @@ async fn enable(
     Extension(user): Extension<CurrentUser>,
     Json(input): Json<CodeInput>,
 ) -> Result<Json<RecoveryCodes>, ApiError> {
-    state.password_throttle.check(user.id)?;
+    let attempt = state.password_throttle.begin(user.id, Factor::Code)?;
     let Some(codes) = confirm_setup(&state.db, user.id, &input.code).await? else {
-        state.password_throttle.failed(user.id);
+        attempt.failed();
         return Err(ApiError::new(StatusCode::FORBIDDEN, "wrong code"));
     };
-    state.password_throttle.succeeded(user.id);
+    attempt.succeeded();
     activity::record(
         &state,
         Entry::new(ActivityKind::TwoFactorEnabled).user(user.id),
@@ -799,8 +834,7 @@ async fn disable(
             "the workspace requires two-factor authentication",
         ));
     }
-    auth::confirm_password(&state, &user, input.password).await?;
-    confirm_code(&state, &user, &input.code).await?;
+    confirm_password_and_code(&state, &user, input.password, &input.code).await?;
     if remove(&state.db, user.id).await? {
         activity::record(
             &state,
@@ -822,8 +856,7 @@ async fn regenerate(
             "two-factor authentication is off",
         ));
     }
-    auth::confirm_password(&state, &user, input.password).await?;
-    confirm_code(&state, &user, &input.code).await?;
+    confirm_password_and_code(&state, &user, input.password, &input.code).await?;
     let mut tx = state.db.begin().await?;
     let codes = replace_recovery_codes(&mut tx, user.id).await?;
     tx.commit().await?;
@@ -836,8 +869,8 @@ async fn regenerate(
 }
 
 /// Removes another account's two-factor authentication, for someone who lost
-/// their authenticator and recovery codes. There are no roles, so any account
-/// may, with its own password (as for deleting an account).
+/// their authenticator and recovery codes. An administrator does it, with its
+/// own password (as for deleting an account).
 async fn reset_account(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
@@ -926,13 +959,15 @@ mod tests {
 
     async fn create_user(pool: &PgPool, username: &str) -> Uuid {
         let id = Uuid::new_v4();
-        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, $2, $3)")
-            .bind(id)
-            .bind(username)
-            .bind(auth::hash_password(PASSWORD).unwrap())
-            .execute(pool)
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, username, password_hash, role) VALUES ($1, $2, $3, 'admin')",
+        )
+        .bind(id)
+        .bind(username)
+        .bind(auth::hash_password(PASSWORD).unwrap())
+        .execute(pool)
+        .await
+        .unwrap();
         id
     }
 
@@ -940,7 +975,7 @@ mod tests {
     async fn enable_for(pool: &PgPool, user: Uuid, secret: &[u8]) -> Vec<String> {
         sqlx::query("INSERT INTO user_totp (user_id, secret, enabled_at) VALUES ($1, $2, now())")
             .bind(user)
-            .bind(secret)
+            .bind(secrets::seal(Column::TotpSecret, secret))
             .execute(pool)
             .await
             .unwrap();
@@ -1264,7 +1299,7 @@ mod tests {
         .await;
         assert_eq!(late.status, StatusCode::GONE);
         assert_eq!(sessions(&pool).await, 0);
-        assert_eq!(prune_pending(&pool, Utc::now()).await.unwrap(), 1);
+        assert_eq!(prune_pending(&pool, Timestamp::now()).await.unwrap(), 1);
     }
 
     #[sqlx::test]
@@ -1435,6 +1470,7 @@ mod tests {
             .fetch_one(&pool)
             .await
             .unwrap();
+        let secret = secrets::open(Column::TotpSecret, &secret).unwrap();
         assert_eq!(setup.body["secret"], totp::base32_encode(&secret));
         assert!(
             setup.body["uri"]
@@ -1486,6 +1522,67 @@ mod tests {
         assert_eq!(next.body, json!({ "step": "code" }));
     }
 
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn the_requirement_applies_to_members_too(pool: PgPool) {
+        let hub = hub(&pool);
+        let bob = create_user(&pool, "bob").await;
+        sqlx::query("UPDATE users SET role = 'member' WHERE id = $1")
+            .bind(bob)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE settings SET require_two_factor = true")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let first = login(&hub, CLIENT, "bob").await;
+        assert_eq!(first.status, StatusCode::ACCEPTED);
+        assert_eq!(first.body, json!({ "step": "setup" }));
+        let pending = first.cookie(PENDING_COOKIE).unwrap();
+        let setup = call(
+            &hub,
+            CLIENT,
+            "/api/auth/2fa/setup",
+            Some(&pending),
+            json!({}),
+        )
+        .await;
+        assert_eq!(setup.status, StatusCode::OK);
+        let secret: Vec<u8> = sqlx::query_scalar("SELECT secret FROM user_totp WHERE user_id = $1")
+            .bind(bob)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let secret = secrets::open(Column::TotpSecret, &secret).unwrap();
+        let step = step_lasting(5).await;
+        let enabled = call(
+            &hub,
+            CLIENT,
+            "/api/auth/2fa/enable",
+            Some(&pending),
+            json!({ "code": totp::code_at(&secret, step) }),
+        )
+        .await;
+        assert_eq!(enabled.status, StatusCode::OK);
+        let done = call(
+            &hub,
+            CLIENT,
+            "/api/auth/2fa/complete",
+            Some(&pending),
+            json!({}),
+        )
+        .await;
+        assert_eq!(done.status, StatusCode::OK);
+        assert_eq!(done.body["role"], "member");
+        assert!(done.cookie(auth::COOKIE_NAME).is_some());
+
+        // From now on it is the ordinary second step.
+        let next = login(&hub, CLIENT, "bob").await;
+        assert_eq!(next.body, json!({ "step": "code" }));
+    }
+
     /// A signed-in request.
     async fn as_user(
         hub: &Router,
@@ -1524,13 +1621,27 @@ mod tests {
         let (status, body) = as_user(&hub, &token, "GET", "/api/me/2fa", None).await;
         assert_eq!((status, &body["enabled"]), (StatusCode::OK, &json!(false)));
 
-        let (status, setup) =
-            as_user(&hub, &token, "POST", "/api/me/2fa/setup", Some(json!({}))).await;
+        // A stolen session alone cannot add its own authenticator.
+        let (status, _) = as_user(&hub, &token, "POST", "/api/me/2fa/setup", Some(json!({}))).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        let wrong = Some(json!({ "password": "wrong horse" }));
+        let (status, body) = as_user(&hub, &token, "POST", "/api/me/2fa/setup", wrong).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(body["error"], "wrong password");
+        let none: Option<Vec<u8>> = sqlx::query_scalar("SELECT secret FROM user_totp")
+            .fetch_optional(&pool)
+            .await
+            .unwrap();
+        assert!(none.is_none(), "no secret made without the password");
+
+        let password = || Some(json!({ "password": PASSWORD }));
+        let (status, setup) = as_user(&hub, &token, "POST", "/api/me/2fa/setup", password()).await;
         assert_eq!(status, StatusCode::OK);
         let secret: Vec<u8> = sqlx::query_scalar("SELECT secret FROM user_totp")
             .fetch_one(&pool)
             .await
             .unwrap();
+        let secret = secrets::open(Column::TotpSecret, &secret).unwrap();
         assert_eq!(setup["secret"], totp::base32_encode(&secret));
         // Not protected before a first code.
         assert!(!is_enabled(&pool, alice).await.unwrap());
@@ -1558,7 +1669,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["codes"].as_array().unwrap().len(), 10);
         assert!(is_enabled(&pool, alice).await.unwrap());
-        let (status, _) = as_user(&hub, &token, "POST", "/api/me/2fa/setup", Some(json!({}))).await;
+        let (status, _) = as_user(&hub, &token, "POST", "/api/me/2fa/setup", password()).await;
         assert_eq!(status, StatusCode::CONFLICT);
 
         // Turning it off, or new recovery codes, need the password and a code
@@ -1625,6 +1736,50 @@ mod tests {
                 "two_factor_disabled"
             ]
         );
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn the_right_password_does_not_clear_wrong_codes(pool: PgPool) {
+        let hub = hub(&pool);
+        let alice = create_user(&pool, "alice").await;
+        let token = auth::create_session(&pool, alice, None).await.unwrap();
+        let recovery = enable_for(&pool, alice, &totp::new_secret()).await;
+        let attempt = |code: &str| json!({ "password": PASSWORD, "code": code });
+
+        // Both account actions count against the same codes' limit.
+        for uri in [
+            "/api/me/2fa/disable",
+            "/api/me/2fa/recovery-codes",
+            "/api/me/2fa/disable",
+            "/api/me/2fa/recovery-codes",
+            "/api/me/2fa/disable",
+        ] {
+            let (status, body) = as_user(&hub, &token, "POST", uri, Some(attempt("000000"))).await;
+            assert_eq!(
+                (status, &body["error"]),
+                (StatusCode::FORBIDDEN, &json!("wrong code"))
+            );
+        }
+        // Even with the right password and a right code: refused, and the code
+        // isn't used up.
+        let (status, body) = as_user(
+            &hub,
+            &token,
+            "POST",
+            "/api/me/2fa/disable",
+            Some(attempt(&recovery[0])),
+        )
+        .await;
+        assert_eq!(
+            (status, &body["error"]),
+            (
+                StatusCode::TOO_MANY_REQUESTS,
+                &json!("too many wrong codes, try again later")
+            )
+        );
+        assert!(is_enabled(&pool, alice).await.unwrap());
+        assert_eq!(recovery_codes_left(&pool, alice).await.unwrap(), 2);
     }
 
     #[sqlx::test]

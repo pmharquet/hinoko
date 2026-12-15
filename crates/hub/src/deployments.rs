@@ -9,11 +9,10 @@ use axum::{
     http::StatusCode,
     routing::{get, post},
 };
-use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     ActivityKind, AgentReply, AgentRequest, CheckoutTarget, DeploymentError, DeploymentLog,
-    DeploymentStatus, DeploymentSummary, LiveEvent, ProjectKind, ProjectReport, ProjectState,
-    ProjectSummary, StartDeployment,
+    DeploymentStatus, DeploymentSummary, LiveEvent, MAX_DEPLOYMENT_LOG, ProjectKind, ProjectReport,
+    ProjectState, ProjectSummary, StartDeployment, Timestamp,
 };
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
@@ -31,8 +30,11 @@ use crate::{
 const KEPT: i64 = 20;
 /// Deployments listed across all projects.
 const LATEST: i64 = 50;
-/// Longest log kept, in bytes; output beyond is dropped.
-const MAX_LOG: i32 = 512 * 1024;
+/// Stored once after the output that fits, when more came: it takes the log
+/// past `MAX_DEPLOYMENT_LOG`, which output alone never is, and so marks it cut.
+const TRUNCATED: &str = "\n[output truncated]\n";
+// Output is cut at most 3 bytes (part of a character) short of the cap.
+const _: () = assert!(TRUNCATED.len() > 3);
 /// Longest wait for a switch of version (fetch included).
 const CHECKOUT_TIMEOUT: Duration = Duration::from_secs(150);
 
@@ -135,9 +137,16 @@ async fn log(
         .bind(id)
         .fetch_optional(&state.db)
         .await?;
-    Ok(Json(DeploymentLog {
-        log: log.ok_or_else(ApiError::not_found)?,
-    }))
+    Ok(Json(stored_log(log.ok_or_else(ApiError::not_found)?)))
+}
+
+/// A stored log as the web reads it: its output, and whether it was cut.
+fn stored_log(mut log: String) -> DeploymentLog {
+    let truncated = log.len() > MAX_DEPLOYMENT_LOG;
+    if let Some(output) = log.strip_suffix(TRUNCATED).filter(|_| truncated) {
+        log.truncate(output.len());
+    }
+    DeploymentLog { log, truncated }
 }
 
 /// What a deployment ended with.
@@ -285,32 +294,85 @@ fn request_error(err: RequestError) -> DeploymentError {
     }
 }
 
-/// Adds output to a running deployment of one of `server_id`'s projects, and
-/// streams it to the web UI.
+/// Adds output to a running deployment of one of `server_id`'s projects, up
+/// to `MAX_DEPLOYMENT_LOG`, and streams what was kept to the web UI.
 pub async fn append(state: &AppState, server_id: Uuid, deployment: Uuid, text: &str) {
-    let project: Result<Option<Uuid>, _> = sqlx::query_scalar(
-        r"
-        UPDATE deployments d
-        SET log = CASE WHEN octet_length(d.log) + octet_length($3) > $4 THEN d.log ELSE d.log || $3 END
-        FROM projects p
-        WHERE d.id = $1 AND d.project_id = p.id AND p.server_id = $2 AND d.status = 'running'
-        RETURNING d.project_id",
-    )
-    .bind(deployment)
-    .bind(server_id)
-    .bind(text)
-    .bind(MAX_LOG)
-    .fetch_optional(&state.db)
-    .await;
-    match project {
-        Ok(Some(project_id)) => state.publish(LiveEvent::DeploymentLog {
+    if text.is_empty() {
+        return;
+    }
+    match store(&state.db, server_id, deployment, text).await {
+        Ok(Some((project_id, kept))) => state.publish(LiveEvent::DeploymentLog {
             deployment_id: deployment,
             project_id,
-            text: text.to_owned(),
+            text: kept.text.to_owned(),
+            truncated: kept.truncated,
         }),
         Ok(None) => {}
         Err(err) => tracing::warn!(%err, "cannot store deployment output"),
     }
+}
+
+/// What a log keeps of new output.
+#[derive(Debug, PartialEq, Eq)]
+struct Kept<'a> {
+    text: &'a str,
+    /// Some of it did not fit: the log is cut here.
+    truncated: bool,
+}
+
+/// What a log of `length` bytes keeps of `text`: as many whole characters as
+/// fit; none once it was cut.
+fn keep(length: usize, text: &str) -> Option<Kept<'_>> {
+    let room = MAX_DEPLOYMENT_LOG.checked_sub(length)?;
+    if text.len() <= room {
+        return Some(Kept {
+            text,
+            truncated: false,
+        });
+    }
+    let mut end = room;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    Some(Kept {
+        text: &text[..end],
+        truncated: true,
+    })
+}
+
+/// Stores what the deployment's log keeps of `text`; its project and that part.
+async fn store<'a>(
+    db: &PgPool,
+    server_id: Uuid,
+    deployment: Uuid,
+    text: &'a str,
+) -> sqlx::Result<Option<(Uuid, Kept<'a>)>> {
+    let mut tx = db.begin().await?;
+    let row: Option<(Uuid, i32)> = sqlx::query_as(
+        r"
+        SELECT d.project_id, octet_length(d.log)
+        FROM deployments d JOIN projects p ON p.id = d.project_id
+        WHERE d.id = $1 AND p.server_id = $2 AND d.status = 'running'
+        FOR UPDATE OF d",
+    )
+    .bind(deployment)
+    .bind(server_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((project_id, length)) = row else {
+        return Ok(None);
+    };
+    let Some(kept) = keep(usize::try_from(length).unwrap_or(usize::MAX), text) else {
+        return Ok(None);
+    };
+    sqlx::query("UPDATE deployments SET log = log || $2 || $3 WHERE id = $1")
+        .bind(deployment)
+        .bind(kept.text)
+        .bind(if kept.truncated { TRUNCATED } else { "" })
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(Some((project_id, kept)))
 }
 
 /// Whether a deployment of the project is running.
@@ -342,8 +404,8 @@ struct DeploymentRow {
     status: String,
     target: Option<String>,
     started_by: Option<String>,
-    started_at: DateTime<Utc>,
-    finished_at: Option<DateTime<Utc>>,
+    started_at: Timestamp,
+    finished_at: Option<Timestamp>,
     error: Option<String>,
     failed_command: Option<i32>,
     exit_code: Option<i32>,
@@ -466,7 +528,7 @@ mod tests {
         .await
         .unwrap();
         let user_id = Uuid::new_v4();
-        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, 'ada', '!')")
+        sqlx::query("INSERT INTO users (id, username, password_hash, role) VALUES ($1, 'ada', '!', 'admin')")
             .bind(user_id)
             .execute(db)
             .await
@@ -576,6 +638,95 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(log, "$ ls\n");
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn stops_the_log_at_its_cap_and_says_so_once(db: PgPool) {
+        let (project_id, user_id) = project(&db).await;
+        let server_id: Uuid = sqlx::query_scalar("SELECT server_id FROM projects")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        let state = AppState::new(db.clone(), false);
+        let mut live = state.live.subscribe();
+        let d = insert(&db, project_id, None, user_id)
+            .await
+            .unwrap()
+            .unwrap();
+        let start = "a".repeat(MAX_DEPLOYMENT_LOG - 10);
+        append(&state, server_id, d.id, &start).await;
+        append(&state, server_id, d.id, "0123456789+past the cap\n").await;
+        append(&state, server_id, d.id, "more\n").await;
+        append(&state, server_id, d.id, "$ next command\n").await;
+
+        // Stored up to the cap, then the notice, once.
+        let stored: String = sqlx::query_scalar("SELECT log FROM deployments")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(stored, format!("{start}0123456789{TRUNCATED}"));
+        let Json(log) = super::log(State(state.clone()), Path(d.id)).await.unwrap();
+        assert!(log.truncated);
+        assert_eq!(log.log, format!("{start}0123456789"));
+        assert_eq!(log.log.len(), MAX_DEPLOYMENT_LOG);
+
+        // Streamed: what was kept, cut at the end, then nothing.
+        let mut events = Vec::new();
+        while let Ok(LiveEvent::DeploymentLog {
+            text, truncated, ..
+        }) = live.try_recv().map(|m| m.event.clone())
+        {
+            events.push((text.len(), truncated));
+        }
+        assert_eq!(events, [(start.len(), false), (10, true)]);
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn reads_a_whole_log_as_not_truncated(db: PgPool) {
+        let (project_id, user_id) = project(&db).await;
+        let d = insert(&db, project_id, None, user_id)
+            .await
+            .unwrap()
+            .unwrap();
+        // Full to the byte, nothing refused: not cut.
+        let full = "a".repeat(MAX_DEPLOYMENT_LOG);
+        sqlx::query("UPDATE deployments SET log = $1")
+            .bind(&full)
+            .execute(&db)
+            .await
+            .unwrap();
+        let state = AppState::new(db.clone(), false);
+        let Json(log) = super::log(State(state), Path(d.id)).await.unwrap();
+        assert!(!log.truncated);
+        assert_eq!(log.log, full);
+    }
+
+    #[test]
+    fn keeps_whole_characters_that_fit() {
+        let fits = Kept {
+            text: "abc",
+            truncated: false,
+        };
+        assert_eq!(keep(MAX_DEPLOYMENT_LOG - 3, "abc"), Some(fits));
+        // "é" is two bytes: it does not fit in the last one.
+        assert_eq!(
+            keep(MAX_DEPLOYMENT_LOG - 2, "aé"),
+            Some(Kept {
+                text: "a",
+                truncated: true
+            })
+        );
+        assert_eq!(
+            keep(MAX_DEPLOYMENT_LOG, "a"),
+            Some(Kept {
+                text: "",
+                truncated: true
+            })
+        );
+        // Past the cap, the notice is there already: nothing more.
+        assert_eq!(keep(MAX_DEPLOYMENT_LOG + TRUNCATED.len(), "a"), None);
     }
 
     #[sqlx::test]

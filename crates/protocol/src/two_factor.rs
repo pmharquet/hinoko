@@ -1,8 +1,9 @@
 //! Wire types of two-factor authentication (TOTP).
 
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+
+use crate::Timestamp;
 
 /// Which second step a sign-in waits for: the answer of `POST /api/auth/login`
 /// when the password was right but the sign-in is not over.
@@ -47,11 +48,19 @@ pub struct PasswordAndCode {
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct TwoFactorStatus {
     pub enabled: bool,
-    pub enabled_at: Option<DateTime<Utc>>,
+    pub enabled_at: Option<Timestamp>,
     /// Recovery codes not used yet.
     pub recovery_codes_left: u32,
     /// The workspace requires every account to have it: it cannot be turned off.
     pub required: bool,
+}
+
+/// Body of `POST /api/me/2fa/setup`: the account's password, so that a stolen
+/// session cannot add its own authenticator.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct TwoFactorEnrollment {
+    pub password: String,
 }
 
 /// What an authenticator app needs, from `POST /api/me/2fa/setup`. The secret

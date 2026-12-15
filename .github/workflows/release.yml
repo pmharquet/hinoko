@@ -2,10 +2,14 @@ name: Release
 
 # Publishes the hub, hub-vpn and agent images of a release to GHCR, for amd64
 # and arm64, tagged with the exact git tag (`vX.Y.Z`) and nothing else: every
-# install, update and "Add a server" command names its version.
+# install, update and "Add a server" command names its version. Each image is
+# signed with cosign (keyless, through this workflow's GitHub identity) and
+# gets an SBOM per architecture and a build provenance attestation, stored in
+# the registry next to the image: docs/production.md says how to verify them.
 #
 # Runs on a pushed `v*` tag. Run it by hand with a tag to publish (again) an
-# existing one, e.g. a release made before this workflow existed.
+# existing one, e.g. a release made before this workflow existed. Run it from
+# `dev`: the verify commands accept only a `v*` tag or `dev` as its ref.
 on:
   push:
     tags: ["v*"]
@@ -32,11 +36,15 @@ jobs:
     name: Check the tag
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: refs/tags/${{ env.TAG }}
-      - name: Check the tag against the workspace version
+      - name: Check the ref, and the tag against the workspace version
         run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" != refs/heads/dev ]; then
+            echo "::error::Run this workflow from dev. The signatures of images published from $GITHUB_REF fail the verify commands of docs/production.md."
+            exit 1
+          fi
           if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "::error::'$TAG' is not a release tag (vX.Y.Z)."
             exit 1
@@ -63,11 +71,11 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: refs/tags/${{ env.TAG }}
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -77,11 +85,13 @@ jobs:
       # Cache scopes are `<target>-<arch>`, the ones ci.yml writes on `dev`
       # (amd64 only there): keep them in step.
       # Images are pushed by digest, untagged: the publish job joins the two
-      # architectures into one tag. No provenance, so the image lists hold no
-      # `unknown/unknown` entry; OCI media types so that index annotations stick.
+      # architectures into one tag, then signs it and attests its SBOM and
+      # provenance. No buildx provenance (nor SBOM): it would add an
+      # `unknown/unknown` entry to the image lists. OCI media types so that
+      # index annotations stick.
       - name: Build hub
         id: hub
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           target: hub
@@ -95,7 +105,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=hub-${{ matrix.arch }}
       - name: Build hub-vpn
         id: hub-vpn
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           target: hub-vpn
@@ -109,7 +119,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=hub-vpn-${{ matrix.arch }}
       - name: Build agent
         id: agent
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           target: agent
@@ -131,45 +141,119 @@ jobs:
           echo "$HUB" > digests/hub
           echo "$HUB_VPN" > digests/hub-vpn
           echo "$AGENT" > digests/agent
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: digests-${{ matrix.arch }}
           path: digests/*
           if-no-files-found: error
           retention-days: 1
 
+  # One job per image: join the architectures into one tag, sign it, attest
+  # the SBOMs and the provenance. Signatures and attestations are separate
+  # artifacts that refer to the image's digest, so its list keeps the two
+  # architectures only.
   publish:
-    name: Publish
+    name: Publish (${{ matrix.target }})
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
+      # A GitHub OIDC token, for which Sigstore issues the signing certificate.
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [hub, hub-vpn, agent]
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: digests-*
           path: digests
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Join the architectures into one tag per image
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Join the architectures into one tag
+        id: index
         env:
+          TARGET: ${{ matrix.target }}
           SOURCE: ${{ github.server_url }}/${{ github.repository }}
           REVISION: ${{ github.sha }}
         run: |
-          for target in hub hub-vpn agent; do
-            image="$REGISTRY/hinoko-$target"
-            docker buildx imagetools create \
-              --annotation "index:org.opencontainers.image.source=$SOURCE" \
-              --annotation "index:org.opencontainers.image.licenses=Apache-2.0" \
-              --annotation "index:org.opencontainers.image.version=$TAG" \
-              --annotation "index:org.opencontainers.image.revision=$REVISION" \
-              -t "$image:$TAG" \
-              "$image@$(cat "digests/digests-amd64/$target")" \
-              "$image@$(cat "digests/digests-arm64/$target")"
-            docker buildx imagetools inspect "$image:$TAG"
-          done
+          image="$REGISTRY/hinoko-$TARGET"
+          amd64=$(cat "digests/digests-amd64/$TARGET")
+          arm64=$(cat "digests/digests-arm64/$TARGET")
+          docker buildx imagetools create \
+            --annotation "index:org.opencontainers.image.source=$SOURCE" \
+            --annotation "index:org.opencontainers.image.licenses=Apache-2.0" \
+            --annotation "index:org.opencontainers.image.version=$TAG" \
+            --annotation "index:org.opencontainers.image.revision=$REVISION" \
+            -t "$image:$TAG" \
+            "$image@$amd64" \
+            "$image@$arm64"
+          docker buildx imagetools inspect "$image:$TAG"
+          digest=$(docker buildx imagetools inspect "$image:$TAG" --format '{{json .Manifest}}' | jq -r .digest)
+          {
+            echo "image=$image"
+            echo "digest=$digest"
+            echo "amd64=$amd64"
+            echo "arm64=$arm64"
+          } >> "$GITHUB_OUTPUT"
+      - name: Sign the image
+        env:
+          IMAGE: ${{ steps.index.outputs.image }}
+          DIGEST: ${{ steps.index.outputs.digest }}
+        run: cosign sign --yes "$IMAGE@$DIGEST"
+      # One SBOM per architecture (packages and binaries differ), both attested
+      # on the image's digest, which `docker pull` and the verify commands use.
+      # syft lists the Debian packages and the crates that `cargo auditable`
+      # embeds in the binaries (Dockerfile). The npm packages bundled in
+      # /app/web are not in it.
+      - name: SBOM (amd64)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ steps.index.outputs.image }}@${{ steps.index.outputs.amd64 }}
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GITHUB_TOKEN }}
+          format: spdx-json
+          output-file: sbom-amd64.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: SBOM (arm64)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ steps.index.outputs.image }}@${{ steps.index.outputs.arm64 }}
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GITHUB_TOKEN }}
+          format: spdx-json
+          output-file: sbom-arm64.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: Attest the SBOM (amd64)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.index.outputs.image }}
+          subject-digest: ${{ steps.index.outputs.digest }}
+          sbom-path: sbom-amd64.spdx.json
+          push-to-registry: true
+          create-storage-record: false
+      - name: Attest the SBOM (arm64)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.index.outputs.image }}
+          subject-digest: ${{ steps.index.outputs.digest }}
+          sbom-path: sbom-arm64.spdx.json
+          push-to-registry: true
+          create-storage-record: false
+      - name: Attest the build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.index.outputs.image }}
+          subject-digest: ${{ steps.index.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false

@@ -9,12 +9,11 @@ export const pendingKey = ['servers', 'pending'] as const
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) })
 const pendingPath = (name: string) => `/api/servers/pending/${encodeURIComponent(name)}`
 
-/** Servers whose token is issued but whose agent never connected. */
+/** Servers whose token is issued but whose agent never connected; asked again when one connects (`server_online`). */
 export function usePendingServers() {
   return useQuery({
     queryKey: pendingKey,
     queryFn: () => request<PendingServer[]>('/api/servers/pending'),
-    refetchInterval: 30_000,
   })
 }
 

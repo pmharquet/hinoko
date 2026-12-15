@@ -9,4 +9,9 @@ export type ServerSummary = { id: string, name: string, hostname: string, os: st
  * Whether the server's WireGuard tunnel to the hub is up (recent
  * handshake). Absent when VPN mode is off or the server has no peer.
  */
-tunnel_up?: boolean, };
+tunnel_up?: boolean, 
+/**
+ * Whether the server's agent opens terminals (`AgentHello::terminal`);
+ * true while it is offline, since nothing says otherwise.
+ */
+terminal: boolean, };

@@ -7,17 +7,20 @@ import { usePendingServers } from '../api/servers'
 import { tokensKey, useAgentTokens, useHardening, useSignIns } from '../api/security'
 import type { AgentTokenInfo, ServerSummary, SignInAttempt } from '../api/types'
 import { useVpnStatus } from '../api/vpn'
+import { BansSection } from '../bans/BansSection'
+import { DocsLink } from '../components/DocsLink'
 import { HubError } from '../components/HubError'
 import { Empty, ListSection } from '../components/ListSection'
 import { Rise } from '../components/Rise'
 import { type Tone, StatusPill } from '../components/StatusPill'
 import { useApiError } from '../lib/apiError'
+import type { DocsSection } from '../lib/docs'
 import { useFormat } from '../lib/format'
 import { SECONDARY } from '../lib/styles'
 import { useNow } from '../lib/useNow'
 import { RotateTokenDialog } from '../servers/ServerDialogs'
 
-/** How the hub is hardened, the sign-in journal and the agent tokens. Two-factor, sessions and app tokens are on the sign-in page. */
+/** How the hub is hardened, the sign-in journal, the banned addresses and the agent tokens. Two-factor, sessions and app tokens are on the sign-in page. */
 export function SecurityPage() {
   const { t } = useTranslation()
   const { isError, isFetching, refetch, data } = useSignIns()
@@ -36,6 +39,9 @@ export function SecurityPage() {
         <SignInsSection />
       </Rise>
       <Rise index={3}>
+        <BansSection />
+      </Rise>
+      <Rise index={4}>
         <TokensSection />
       </Rise>
     </div>
@@ -49,27 +55,27 @@ function HardeningSection() {
   const vpn = useVpnStatus()
   const { data: hardening } = useHardening()
 
-  const rows: { key: string; title: string; state?: { label: string; tone: Tone }; body: string; docs: string }[] = [
+  const rows: { key: string; title: string; state?: { label: string; tone: Tone }; body: string; docs: DocsSection }[] = [
     {
       key: 'vpn',
       title: t('security.hardening.vpn.title'),
       state: vpn && (vpn.vpn_only ? { label: t('status.vpnOnly'), tone: 'ok' } : vpn.enabled ? { label: t('status.vpnOn'), tone: 'ok' } : { label: t('security.hardening.off'), tone: 'veille' }),
       body: t('security.hardening.vpn.body'),
-      docs: 'docs/vpn.md',
+      docs: 'vpn',
     },
     {
       key: 'cookie',
       title: t('security.hardening.cookie.title'),
       state: hardening && (hardening.secure_cookie ? { label: t('security.hardening.on'), tone: 'ok' } : { label: t('security.hardening.off'), tone: 'surveiller' }),
       body: t('security.hardening.cookie.body'),
-      docs: 'docs/production.md',
+      docs: 'environment',
     },
     {
       key: 'proxy',
       title: t('security.hardening.proxy.title'),
       state: hardening && { label: hardening.trust_proxy ? t('security.hardening.on') : t('security.hardening.off'), tone: 'veille' },
       body: t('security.hardening.proxy.body'),
-      docs: 'docs/production.md',
+      docs: 'environment',
     },
   ]
 
@@ -81,7 +87,9 @@ function HardeningSection() {
             <div className="min-w-0 flex-1">
               <p className="font-medium">{row.title}</p>
               <p className="mt-[2px] text-[12px] text-muted">{row.body}</p>
-              <p className="mt-[2px] text-[11px] text-muted">{t('security.hardening.docs', { file: row.docs })}</p>
+              <p className="mt-[2px] text-[11px] text-muted">
+                <DocsLink section={row.docs} />
+              </p>
             </div>
             {row.state ? (
               <StatusPill tone={row.state.tone} flame>
@@ -186,7 +194,14 @@ function TokensSection() {
   const canRotate = (token: AgentTokenInfo) => servers.some((s) => s.name === token.server_name) || pending.some((p) => p.name === token.server_name)
 
   return (
-    <ListSection title={t('security.tokens.title')} hint={t('security.tokens.hint')}>
+    <ListSection
+      title={t('security.tokens.title')}
+      hint={
+        <>
+          {t('security.tokens.hint')} <DocsLink section="agentTokens" />
+        </>
+      }
+    >
       {!tokens ? (
         <Empty>{error ? errorText(error) : t('common.loading')}</Empty>
       ) : tokens.length === 0 ? (

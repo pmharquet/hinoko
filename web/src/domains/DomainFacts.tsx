@@ -2,9 +2,12 @@ import { Link } from '@tanstack/react-router'
 import { Lock, Network } from 'lucide-react'
 import { Trans, useTranslation } from 'react-i18next'
 import { useProjects } from '../api/projects'
+import { useProxy } from '../api/proxy'
 import { useVpnStatus } from '../api/vpn'
-import type { CertificateInfo, DomainOverlap, DomainSummary, HttpsCheck, OriginCheck } from '../api/types'
-import { isWildcard } from '../lib/domains'
+import type { CertificateInfo, DomainOverlap, DomainProblem, DomainSummary, HttpsCheck, OriginCheck } from '../api/types'
+import { DocsLink } from '../components/DocsLink'
+import type { DocsSection } from '../lib/docs'
+import { isWildcard, outdatedPublication, redirectTarget } from '../lib/domains'
 import { useFormat } from '../lib/format'
 import { ContainerProxy } from './ContainerProxy'
 
@@ -74,7 +77,7 @@ export function DomainFacts({ domain }: { domain: DomainSummary }) {
           <span className="text-muted">{t('domains.noAddress')}</span>
         )}
       </Fact>
-      <Fact label={t('domains.factServer')}>{pointing}</Fact>
+      <Fact label={t('common.server')}>{pointing}</Fact>
       {https && (
         <Fact label={cdn ? t('domains.factHttpsCdn', { cdn }) : t('domains.factHttps')}>
           <HttpsAnswer https={https} />
@@ -87,7 +90,7 @@ export function DomainFacts({ domain }: { domain: DomainSummary }) {
       )}
       {cdn && https && <OriginFacts origin={check.origin} />}
       {container && domain.port !== null && (
-        <Fact label={t('domains.factContainer')}>
+        <Fact label={t('common.container')}>
           <span className="font-mono" title={t('domains.containerHint', { port: domain.port })}>
             {container}
           </span>
@@ -97,9 +100,16 @@ export function DomainFacts({ domain }: { domain: DomainSummary }) {
   )
 }
 
-/** The status of `GET /` and how long it took, or that nothing answered. */
+/** The status of `GET /` and how long it took, or that nothing answered: the proxy closed the hub's request, on a domain the hub isn't allowed to reach. */
 function HttpsAnswer({ https }: { https: HttpsCheck }) {
   const { t } = useTranslation()
+  if (https.error === 'hub_not_allowed') {
+    return (
+      <span className="text-muted" title={t('domains.hubNotAllowedHint')}>
+        {t('domains.hubNotAllowed')}
+      </span>
+    )
+  }
   if (https.status === null) return <span className="text-muted">{t('domains.noAnswer')}</span>
   return <>{t('domains.http', { code: https.status, ms: https.latency_ms ?? 0 })}</>
 }
@@ -149,15 +159,28 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   )
 }
 
+/** The problems the docs explain further. */
+const PROBLEM_DOCS: Partial<Record<DomainProblem, DocsSection>> = { origin_blocked: 'behindCdn' }
+
 /** The reasons a domain is not ok. */
 export function DomainProblems({ domain }: { domain: DomainSummary }) {
   const { t } = useTranslation()
   if (domain.problems.length === 0) return null
   return (
     <ul className={`flex flex-col gap-[2px] text-[11.5px] ${domain.status === 'down' ? 'text-panne' : 'text-attention'}`}>
-      {domain.problems.map((problem) => (
-        <li key={problem}>{problem === 'port_other_project' ? <OtherProjectPort domain={domain} /> : t(`domainProblem.${problem}`, { port: domain.port ?? '' })}</li>
-      ))}
+      {domain.problems.map((problem) => {
+        const docs = PROBLEM_DOCS[problem]
+        return (
+          <li key={problem}>
+            {problem === 'port_other_project' ? <OtherProjectPort domain={domain} /> : t(`domainProblem.${problem}`, { port: domain.port ?? '' })}
+            {docs && (
+              <span className="ms-1">
+                <DocsLink section={docs} />
+              </span>
+            )}
+          </li>
+        )
+      })}
     </ul>
   )
 }
@@ -192,24 +215,35 @@ function ProjectLink({ projectId, children }: { projectId: string; children?: Re
 export function DomainProxy({ domain }: { domain: DomainSummary }) {
   const { t } = useTranslation()
   const { data: projects = [] } = useProjects()
-  if (!domain.proxy) return null
   const serverId = projects.find((p) => p.id === domain.project_id)?.server_id
+  const { data: proxy } = useProxy(serverId ?? '', !!serverId && !!domain.proxy)
+  if (!domain.proxy) return null
   const link = serverId ? (
     <Link to="/serveurs/$serverId" params={{ serverId }} className="underline decoration-dotted underline-offset-2 hover:text-braise" />
   ) : (
     <span />
   )
   if (domain.container) return <ContainerProxy domain={domain} container={domain.container} serverId={serverId} link={link} />
+  // The hub leaves it out for an agent too old to apply its limits.
+  const publication = outdatedPublication(proxy, domain) ?? domain.proxy
   return (
     <p className="flex items-start gap-2 text-[11.5px] text-muted">
       <Network className="mt-[2px] size-[12px] shrink-0" aria-hidden="true" />
       <span>
-        {domain.proxy === 'published' ? (
-          <Trans i18nKey="domainProxy.published" values={{ port: domain.port ?? '' }} components={{ a: link }} />
+        {publication === 'published' ? (
+          domain.redirect ? (
+            <Trans
+              i18nKey="domainProxy.publishedRedirect"
+              values={{ to: redirectTarget(domain.redirect.to) }}
+              components={{ a: link, b: <b className="font-mono font-medium" /> }}
+            />
+          ) : (
+            <Trans i18nKey="domainProxy.published" values={{ port: domain.port ?? '' }} components={{ a: link }} />
+          )
         ) : (
           <Trans
             i18nKey="domainProxy.notPublished"
-            values={{ reason: t(`proxy.publication.${domain.proxy}`, { port: domain.port ?? '' }) }}
+            values={{ reason: t(`proxy.publication.${publication}`, { port: domain.port ?? '' }) }}
             components={{ a: link }}
           />
         )}
@@ -242,11 +276,13 @@ function Overlap({ domain, overlap }: { domain: DomainSummary; overlap: DomainOv
   if (overlap.kind === 'port_shared') {
     return <Trans i18nKey="domainOverlap.portShared" values={{ name: overlap.hostname, project, port: overlap.port ?? '' }} components={components} />
   }
-  const port = overlap.container
+  const port = overlap.redirect
+    ? t('domainTarget.redirectValue', { to: redirectTarget(overlap.redirect.to) })
+    : overlap.container
     ? t('domainTarget.value', { service: overlap.container.service, port: overlap.container.port })
     : overlap.port === null
-      ? t('domainOverlap.noPort')
-      : t('domainOverlap.port', { port: overlap.port })
+      ? t('domainPort.none')
+      : t('domainPort.value', { port: overlap.port })
   const key = overlap.kind === 'redundant' ? 'domainOverlap.redundant' : isWildcard(domain.hostname) ? 'domainOverlap.onWildcard' : 'domainOverlap.onName'
   return <Trans i18nKey={key} values={{ name: overlap.hostname, project, port }} components={components} />
 }

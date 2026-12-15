@@ -1,14 +1,34 @@
-import { type QueryClient, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type Query, type QueryClient, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { request } from './auth'
-import type { ContainerAction, ContainerInfo, ContainerList, ContainerLogEvent, LogLine, LogsEnd, ProjectSummary, ServerSummary } from './types'
+import { HttpError, request } from './auth'
+import { projectsKey } from './projects'
+import type { ContainerAction, ContainerInfo, ContainerList, ContainerLogEvent, ContainerStats, LogLine, LogsEnd, ProjectSummary, PrunedImages, ServerSummary } from './types'
 import { countByProject } from '../lib/containers'
 
 export const serverContainersKey = (serverId: string) => ['containers', 'server', serverId] as const
 export const projectContainersKey = (projectId: string) => ['containers', 'project', projectId] as const
+/** Not under `containers`: a change of the lists does not ask for it again. */
+export const containerStatsKey = (serverId: string) => ['container-stats', serverId] as const
 
-/** Docker changes container states by itself (crashes, restarts): lists on screen refresh this often. */
+/** How often what running containers use is measured while a list shows it. */
+const STATS_EVERY = 5_000
+
+/**
+ * How often a list on screen is asked again when its changes do not come live (an older agent, Docker's events not
+ * followed, an error): Docker changes container states by itself (crashes, restarts).
+ */
 const REFRESH = 10_000
+
+/**
+ * A live list waits for `containers_changed`; any other is asked again every `REFRESH`, a live one whose last refetch
+ * failed too (the data kept is the last one that came).
+ */
+const refreshUnlessLive = (query: Query<ContainerList>) => (query.state.status === 'success' && query.state.data?.live ? false : REFRESH)
+
+/** Least time between two refetches of a server's lists on `containers_changed`, where containers come and go all the time. */
+const CHANGED_EVERY = 1_000
+/** The servers whose lists were asked again less than `CHANGED_EVERY` ago: whether they changed since. */
+const recent = new Map<string, boolean>()
 
 const serverContainers = (serverId: string) => request<ContainerList>(`/api/servers/${serverId}/containers`)
 
@@ -18,7 +38,7 @@ export function useServerContainers(serverId: string | undefined, enabled = true
     queryKey: serverContainersKey(serverId ?? ''),
     enabled: !!serverId && enabled,
     queryFn: () => serverContainers(serverId!),
-    refetchInterval: REFRESH,
+    refetchInterval: refreshUnlessLive,
     retry: false,
   })
 }
@@ -29,7 +49,7 @@ export function useProjectContainers(projectId: string, enabled: boolean) {
     queryKey: projectContainersKey(projectId),
     enabled,
     queryFn: () => request<ContainerList>(`/api/projects/${projectId}/containers`),
-    refetchInterval: REFRESH,
+    refetchInterval: refreshUnlessLive,
     retry: false,
   })
 }
@@ -55,6 +75,29 @@ export function useProjectContainerCounts(projects: ProjectSummary[] | undefined
   })
 }
 
+/**
+ * The server's containers changed: every list showing them, its projects' too, is asked again, at most once per
+ * `CHANGED_EVERY`. A change told meanwhile is asked for at its end.
+ */
+export function containersChanged(queryClient: QueryClient, serverId: string) {
+  if (recent.has(serverId)) {
+    recent.set(serverId, true)
+    return
+  }
+  recent.set(serverId, false)
+  window.setTimeout(() => {
+    const changed = recent.get(serverId)
+    recent.delete(serverId)
+    if (changed) containersChanged(queryClient, serverId)
+  }, CHANGED_EVERY)
+  const projects = queryClient.getQueryData<ProjectSummary[]>(projectsKey)
+  void queryClient.invalidateQueries({
+    predicate: ({ queryKey: [kind, scope, id] }) =>
+      kind === 'containers' &&
+      (scope === 'server' ? id === serverId : !projects || projects.some((p) => p.id === id && p.server_id === serverId)),
+  })
+}
+
 /** Puts a container's new state in every list showing it. */
 function updateContainer(queryClient: QueryClient, container: ContainerInfo) {
   queryClient.setQueriesData<ContainerList>({ queryKey: ['containers'] }, (list) =>
@@ -71,6 +114,44 @@ export function useContainerAction(serverId: string) {
     mutationFn: ({ container, action }: { container: string; action: ContainerAction }) =>
       request<ContainerInfo>(`/api/servers/${serverId}/containers/${encodeURIComponent(container)}/${action}`, { method: 'POST' }),
     onSuccess: (container) => updateContainer(queryClient, container),
+  })
+}
+
+/**
+ * What the server's running containers use, by container id, measured again every `STATS_EVERY` while `enabled`
+ * (and the page is visible). Fails with `agent_outdated` on an agent too old to measure them, and is not asked again.
+ */
+export function useContainerStats(serverId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: containerStatsKey(serverId),
+    enabled,
+    queryFn: () => request<ContainerStats[]>(`/api/servers/${serverId}/container-stats`),
+    select: (stats) => new Map(stats.map((s) => [s.id, s])),
+    refetchInterval: (query) => (outdated(query.state.error) ? false : STATS_EVERY),
+    retry: false,
+  })
+}
+
+/** The agent is too old for what was asked: asking again changes nothing until it is updated. */
+const outdated = (error: Error | null) => error instanceof HttpError && error.message === 'agent_outdated'
+
+/** Deletes a stopped container of the server, and takes it out of every list. */
+export function useDeleteContainer(serverId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (container: ContainerInfo) =>
+      request<void>(`/api/servers/${serverId}/containers/${encodeURIComponent(container.name)}`, { method: 'DELETE' }),
+    onSuccess: (_, gone) =>
+      queryClient.setQueriesData<ContainerList>({ queryKey: ['containers'] }, (list) =>
+        list && list.containers.some((c) => c.id === gone.id) ? { ...list, containers: list.containers.filter((c) => c.id !== gone.id) } : list,
+      ),
+  })
+}
+
+/** Deletes the server's images that no container uses; tells the space freed. */
+export function usePruneImages(serverId: string) {
+  return useMutation({
+    mutationFn: () => request<PrunedImages>(`/api/servers/${serverId}/images/prune`, { method: 'POST' }),
   })
 }
 

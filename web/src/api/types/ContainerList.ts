@@ -13,4 +13,14 @@ docker: boolean,
 /**
  * By name.
  */
-containers: Array<ContainerInfo>, };
+containers: Array<ContainerInfo>, 
+/**
+ * Every change comes as `LiveEvent::ContainersChanged`: no need to ask
+ * again until then (see `AgentReply::Containers`).
+ */
+live: boolean, 
+/**
+ * The Compose project of hinoko's own containers on the server, which
+ * hinoko does not delete.
+ */
+own_compose: string | null, };

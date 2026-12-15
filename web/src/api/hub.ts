@@ -1,13 +1,18 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
+import { isLiveKey, WatchedServers } from '../lib/live'
 import { activityRecorded } from './activity'
+import { alertUpdated } from './alerts'
 import { authKey, HttpError } from './auth'
-import { backupProgressed, removeBackup, upsertBackup, upsertSchedule } from './backups'
-import { deploymentLogKey, upsertDeployment } from './deployments'
+import { backupProgressed, hubBackupScheduleKey, removeBackup, removeHubBackup, upsertBackup, upsertHubBackup, upsertSchedule } from './backups'
+import { containersChanged } from './containers'
+import { appendDeploymentLog, deploymentLogKey, upsertDeployment } from './deployments'
 import { domainsKey, upsertDomain } from './domains'
 import { projectsKey } from './projects'
 import { proxyKey } from './proxy'
-import type { DomainSummary, LiveEvent, MetricPoint, MetricRange, ProjectSummary, ProxyOverview, ServerSummary } from './types'
+import { serverSecurityKey } from './serverSecurity'
+import type { DeploymentLog, DomainSummary, LiveCommand, LiveEvent, MetricPoint, MetricRange, ProjectSummary, ProxyOverview, ServerSecurity, ServerSummary } from './types'
+import { vulnerabilitiesKey } from './vulnerabilities'
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(path, { headers: { Accept: 'application/json' } })
@@ -17,6 +22,7 @@ async function getJson<T>(path: string): Promise<T> {
 
 export const serversKey = ['servers'] as const
 
+/** Every server; kept up to date by the live event stream (`useLiveUpdates`). */
 export function useServers() {
   const queryClient = useQueryClient()
   return useQuery({
@@ -30,7 +36,6 @@ export function useServers() {
         throw err
       }
     },
-    refetchInterval: 30_000,
   })
 }
 
@@ -44,7 +49,16 @@ export function useMetrics(server: ServerSummary | undefined, range: MetricRange
   })
 }
 
-/** Keeps the servers cache in sync with the hub's live event stream. */
+const watched = new WatchedServers()
+/** What a new connection watches. */
+const WATCH_NONE = JSON.stringify({ type: 'watch_metrics', server_ids: [] } satisfies LiveCommand)
+
+/** Has the live stream carry the server's metrics while the calling component is on screen. */
+export function useLiveMetrics(serverId: string) {
+  useEffect(() => watched.add(serverId), [serverId])
+}
+
+/** Keeps the caches in sync with the hub's live event stream, which replaces polling them. */
 export function useLiveUpdates(enabled: boolean) {
   const queryClient = useQueryClient()
 
@@ -54,12 +68,36 @@ export function useLiveUpdates(enabled: boolean) {
     let retry: number | undefined
     let delay = 1_000
     let stopped = false
+    let opened = false
+    /** The last command sent on the socket. */
+    let sent = WATCH_NONE
+    let sending = false
+
+    const sendWatched = () => {
+      sending = false
+      if (socket?.readyState !== WebSocket.OPEN) return
+      const command = JSON.stringify(watched.command())
+      if (command === sent) return
+      sent = command
+      socket.send(command)
+    }
+    // A page change unmounts some views and mounts others at once: one command for both.
+    const unwatch = watched.subscribe(() => {
+      if (sending) return
+      sending = true
+      queueMicrotask(sendWatched)
+    })
 
     const connect = () => {
       const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
       socket = new WebSocket(`${scheme}://${location.host}/api/live`)
+      sent = WATCH_NONE
       socket.onopen = () => {
         delay = 1_000
+        sendWatched()
+        // Back after a gap: what changed meanwhile was missed.
+        if (opened) void queryClient.invalidateQueries({ predicate: ({ queryKey }) => isLiveKey(queryKey) })
+        opened = true
       }
       socket.onmessage = (message) => {
         const event = JSON.parse(message.data as string) as LiveEvent
@@ -80,7 +118,7 @@ export function useLiveUpdates(enabled: boolean) {
           upsertDeployment(queryClient, event.deployment)
         } else if (event.type === 'deployment_log') {
           // Only logs already loaded grow; others are read whole when opened.
-          queryClient.setQueryData<string>(deploymentLogKey(event.deployment_id), (log) => (log === undefined ? log : log + event.text))
+          queryClient.setQueryData<DeploymentLog>(deploymentLogKey(event.deployment_id), (log) => log && appendDeploymentLog(log, event.text, event.truncated))
         } else if (event.type === 'domain_updated') {
           upsertDomain(queryClient, event.domain)
         } else if (event.type === 'domain_removed') {
@@ -102,15 +140,38 @@ export function useLiveUpdates(enabled: boolean) {
           backupProgressed(queryClient, event.backup_id, { step: event.step, done: event.done, total: event.total })
         } else if (event.type === 'backup_schedule_updated') {
           upsertSchedule(queryClient, event.schedule)
+        } else if (event.type === 'hub_backup_updated') {
+          upsertHubBackup(queryClient, event.backup)
+        } else if (event.type === 'hub_backup_removed') {
+          removeHubBackup(queryClient, event.backup_id)
+        } else if (event.type === 'hub_backup_schedule_updated') {
+          queryClient.setQueryData(hubBackupScheduleKey, event.schedule)
         } else if (event.type === 'proxy_updated') {
           queryClient.setQueryData<ProxyOverview>(proxyKey(event.proxy.server_id), event.proxy)
+        } else if (event.type === 'containers_changed') {
+          containersChanged(queryClient, event.server_id)
+        } else if (event.type === 'alert_updated') {
+          alertUpdated(queryClient, event.alert)
+        } else if (event.type === 'security_updated') {
+          queryClient.setQueryData<ServerSecurity>(serverSecurityKey(event.security.server_id), event.security)
+        } else if (event.type === 'vulnerabilities_changed') {
+          // A scan arrived or started, a scanner came or went, a feed was downloaded.
+          void queryClient.invalidateQueries({ queryKey: vulnerabilitiesKey })
+        } else if (event.type === 'servers_changed') {
+          // Renamed, pending added or cancelled, tunnel up or down: the servers and the pending ones are asked again.
+          void queryClient.invalidateQueries({ queryKey: serversKey })
         } else {
+          // Its agent is back: its containers may have changed while it was away.
+          if (event.type === 'server_online') containersChanged(queryClient, event.server.id)
           // A server came online: maybe a pending one, connecting for the first time.
           void queryClient.invalidateQueries({ queryKey: serversKey })
         }
       }
       socket.onclose = () => {
         if (stopped) return
+        // The hub ends the stream of a session that is gone: asking the servers again tells (401), and leads to the
+        // login form.
+        void queryClient.refetchQueries({ queryKey: serversKey, exact: true })
         retry = window.setTimeout(connect, delay)
         delay = Math.min(delay * 2, 30_000)
       }
@@ -119,6 +180,7 @@ export function useLiveUpdates(enabled: boolean) {
     connect()
     return () => {
       stopped = true
+      unwatch()
       window.clearTimeout(retry)
       socket?.close()
     }

@@ -6,7 +6,8 @@ import { CodeBlock } from '../components/CodeBlock'
 import { Dialog } from '../components/Dialog'
 import { useApiError } from '../lib/apiError'
 import { BUTTON, DANGER, FIELD, SECONDARY } from '../lib/styles'
-import { AgentSetup, removeAgentCommand } from './AgentSetup'
+import { AgentSetup, HttpsFirst, removeAgentCommand } from './AgentSetup'
+import { useCanSetupAgent } from './useCanSetupAgent'
 
 const bold = { b: <span className="font-medium text-fg" /> }
 
@@ -27,7 +28,7 @@ export function RenameServerDialog({ server, onClose }: { server: ServerSummary;
     <Dialog title={t('servers.renameTitle')} onClose={onClose} className="max-w-[460px]">
       <form onSubmit={submit} className="flex flex-col gap-3">
         <label htmlFor={fieldId} className="text-[12px] text-muted">
-          {t('servers.name')}
+          {t('common.name')}
         </label>
         <input
           id={fieldId}
@@ -61,6 +62,7 @@ export function RotateTokenDialog({ server, pending, onClose }: { server?: Serve
   const errorText = useApiError()
   const rotate = useRotateToken(server ? { id: server.id } : { pending: pending ?? '' })
   const name = server?.name ?? pending ?? ''
+  const canSetup = useCanSetupAgent()
 
   if (rotate.data)
     return (
@@ -90,13 +92,18 @@ export function RotateTokenDialog({ server, pending, onClose }: { server?: Serve
           <button type="button" className={SECONDARY} onClick={onClose}>
             {t('common.cancel')}
           </button>
-          <button type="button" className={DANGER} disabled={rotate.isPending} onClick={() => rotate.mutate()}>
-            {t('servers.rotateConfirm')}
+          <button type="button" className={DANGER} disabled={rotate.isPending || !canSetup} onClick={() => rotate.mutate()}>
+            {t('servers.rotate')}
           </button>
         </>
       }
     >
       <p>{server ? t('servers.rotateBody') : t('servers.rotatePendingBody')}</p>
+      {!canSetup && (
+        <div className="mt-2">
+          <HttpsFirst />
+        </div>
+      )}
       {server?.tunnel_up !== undefined && <p className="mt-2 text-muted">{t('servers.rotateVpn')}</p>}
       {rotate.isError && (
         <p role="alert" className="mt-3 text-panne">
@@ -113,7 +120,7 @@ export function RemoveServerDialog({ server, onClose, onRemoved }: { server: Ser
   const remove = useRemoveServer()
   return (
     <Dialog
-      title={t('servers.removeTitle')}
+      title={t('servers.removeTitle', { name: server.name })}
       onClose={onClose}
       className="max-w-[480px]"
       footer={
@@ -136,7 +143,7 @@ export function RemoveServerDialog({ server, onClose, onRemoved }: { server: Ser
               )
             }
           >
-            {t('servers.removeConfirm')}
+            {t('common.remove')}
           </button>
         </>
       }
@@ -161,7 +168,7 @@ export function CancelPendingDialog({ name, onClose }: { name: string; onClose: 
   const cancel = useCancelPending()
   return (
     <Dialog
-      title={t('servers.cancelTitle')}
+      title={t('servers.cancelTitle', { name })}
       onClose={onClose}
       className="max-w-[460px]"
       footer={

@@ -5,6 +5,7 @@ import { useStartDeployment } from '../api/deployments'
 import { useCheckout, useFetchProject, useRefs, useSetTrack } from '../api/projects'
 import type { CheckoutTarget, ProjectSummary, ServerSummary } from '../api/types'
 import { Dialog } from '../components/Dialog'
+import { DocsLink } from '../components/DocsLink'
 import { Dropdown } from '../components/Dropdown'
 import { Panel } from '../components/Panel'
 import { useApiError } from '../lib/apiError'
@@ -61,12 +62,20 @@ export function VersionPanel({ project, server }: { project: ProjectSummary; ser
             </button>
           ))}
         </div>
-        <p className="-mt-1 text-[11.5px] text-muted">{t(mode === 'branch' ? 'version.branchHelp' : 'version.releaseHelp')}</p>
+        <p className="-mt-1 text-[11.5px] text-muted">
+          {t(mode === 'branch' ? 'version.branchHelp' : 'version.releaseHelp')} <DocsLink section="versions" />
+        </p>
 
         {!usable && <p className="text-muted">{server?.online ? t('version.unavailable') : t('version.offline')}</p>}
         {usable && refs.isError && (
           <p role="alert" className="text-panne">
             {errorText(refs.error)}
+          </p>
+        )}
+        {usable && refs.data?.remote_error && (
+          // git's own words on hover, as for a failed check.
+          <p role="status" className="text-[11.5px] text-surveiller" title={refs.data.remote_error.detail}>
+            {t('version.localRefs')}
           </p>
         )}
         {usable && mode === 'branch' && <BranchMode project={project} branches={refs.data?.branches} onPick={setTarget} />}
@@ -96,7 +105,8 @@ function FetchStatus({ project, usable }: { project: ProjectSummary; usable: boo
     <div className="flex min-w-0 items-center gap-3 text-[11.5px]">
       {message ? (
         // git's own words on hover, for whoever has to fix it on the server.
-        <span role="alert" className="min-w-0 truncate text-panne" title={fetch.isError ? undefined : failure?.detail}>
+        // It wraps: cut short, the line would lose what to do.
+        <span role="alert" className="min-w-0 text-panne" title={fetch.isError ? undefined : failure?.detail}>
           {message}
         </span>
       ) : (
@@ -303,7 +313,7 @@ function CheckoutDialog({
         {project.commands.length > 0 ? (
           <label htmlFor={deployId} className="mt-1 flex items-start gap-2">
             <input id={deployId} type="checkbox" className="mt-[3px] accent-braise" checked={andDeploy} onChange={(e) => setAndDeploy(e.target.checked)} />
-            <span>{t('version.andDeploy', { count: project.commands.length })}</span>
+            <span>{t('version.andDeploy')}</span>
           </label>
         ) : (
           <p className="text-muted">{t('version.noDeploy')}</p>

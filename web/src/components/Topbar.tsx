@@ -6,6 +6,7 @@ import { useUsername } from '../api/auth'
 import { useWorkspaceName } from '../api/settings'
 import type { ServerSummary } from '../api/types'
 import { useFormat } from '../lib/format'
+import { lastSync } from '../lib/live'
 import { useNow } from '../lib/useNow'
 import { ALL_NAV_ITEMS } from './nav'
 import { NotificationsBell } from './NotificationsBell'
@@ -69,12 +70,9 @@ function GlobalStatus({ servers, failed }: { servers: ServerSummary[] | undefine
   if (servers.length === 0) return <StatusPill tone="veille" flame>{t('status.noServers')}</StatusPill>
 
   const offline = servers.filter((s) => !s.online).length
-  const lastSync = servers
-    .map((s) => s.latest?.ts ?? s.last_seen)
-    .sort()
-    .at(-1)
+  const synced = lastSync(servers)
   return (
-    <span title={lastSync && t('status.lastSync', { ago: format.ago(lastSync, now) })}>
+    <span title={synced && t('status.lastSync', { ago: format.ago(synced, now) })}>
       {offline === 0 ? (
         <StatusPill tone="ok" flame>{t('status.allGood')}</StatusPill>
       ) : (
