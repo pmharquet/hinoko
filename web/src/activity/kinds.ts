@@ -53,7 +53,7 @@ const accountProjects = (entry: ActivityEntry, t: TFunction) => {
 /** The projects a new account signs in to, from its `given`. */
 const newAccountProjects = (entry: ActivityEntry, t: TFunction) => {
   const given = projectNames(entry.details.given)
-  return given && t('activity.detail.projectsAllowed', { projects: given })
+  return given && t('settings.members.projects', { projects: given })
 }
 
 /** What an alert was about: its title, and its domain, the security check that failed or what ran out of memory. */

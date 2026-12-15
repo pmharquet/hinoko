@@ -173,7 +173,7 @@ function Row({
       <div className="flex items-center gap-2">
         <Link {...logsLink(serverId, c.name)} className={`${SECONDARY} flex items-center gap-[6px]`}>
           <ScrollText className="size-[12px]" />
-          {t('containers.logs')}
+          {t('nav.logs')}
         </Link>
         <Menu label={t('containers.menu', { name: c.name })} items={items} className="size-[30px] border border-line text-muted hover:text-fg">
           <Ellipsis className="size-[15px]" />

@@ -415,7 +415,7 @@ function TokenSecretDialog({ project, shown, onClose }: { project: ProjectSummar
       <div className="flex flex-col gap-3">
         <CodeBlock code={shown.secret} label={t('gate.tokens.token')} />
         <p role="note" className="text-[12px] text-attention">
-          {t('gate.tokens.once')}
+          {t('common.tokenOnce')}
         </p>
         <div className="flex flex-col gap-1">
           <p className="text-[11px] text-muted">{t('gate.tokens.example')}</p>

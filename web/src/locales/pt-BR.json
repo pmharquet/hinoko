@@ -7,15 +7,20 @@
     "retry": "Tentar novamente",
     "retrying": "Tentando novamente…",
     "soon": "Em breve",
-    "comingSoon": "Disponível em breve",
     "close": "Fechar",
     "cancel": "Cancelar",
+    "add": "Adicionar",
+    "remove": "Remover",
     "download": "Baixar",
     "copy": "Copiar",
     "copied": "Copiado",
     "copyNamed": "Copiar {{name}}",
     "save": "Salvar",
-    "learnMore": "Saiba mais"
+    "tokenOnce": "Copie este token agora. Ele não será mostrado de novo.",
+    "learnMore": "Saiba mais",
+    "name": "Nome",
+    "server": "Servidor",
+    "project": "Projeto"
   },
   "language": {
     "label": "Idioma",
@@ -41,6 +46,7 @@
   },
   "shell": {
     "notFound": "Página não encontrada",
+    "notFoundHint": "Esta página não existe. Escolha uma no menu.",
     "workspace": "Espaço de trabalho",
     "mainNav": "Navegação principal",
     "openMenu": "Abrir menu",
@@ -52,7 +58,7 @@
   "status": {
     "hubUnreachable": "Hub inacessível",
     "noServers": "Nenhum servidor",
-    "allGood": "Tudo aceso",
+    "allGood": "Todos os servidores online",
     "offline_one": "{{count}} offline",
     "offline_other": "{{count}} offline",
     "lastSync": "Última sincronização {{ago}}",
@@ -65,17 +71,14 @@
     "hubAddress": "Hub acessível em {{address}}"
   },
   "hubError": {
-    "body": "Não foi possível conectar ao hub do hinoko. Verifique se ele está em execução e acessível e tente novamente."
+    "body": "Não foi possível conectar ao hub. Verifique se ele está em execução e tente novamente."
   },
   "boot": {
-    "titleLit": "Sua fogueira está acesa",
-    "titleWaiting": "Acenda sua fogueira",
-    "searching": "O hinoko está procurando seus agentes…",
-    "online_one": "{{count}} servidor online. O hinoko está de olho nele.",
-    "online_other": "{{count}} servidores online. O hinoko está de olho neles.",
-    "unreachable": "Não foi possível conectar ao hub no momento.",
-    "noAgent": "Nenhum agente conectado ainda.",
-    "open": "Ver minha fogueira"
+    "searching": "Conectando ao hub…",
+    "online_one": "{{count}} servidor online.",
+    "online_other": "{{count}} servidores online.",
+    "noAgent": "Nenhum agente está conectado.",
+    "open": "Continuar"
   },
   "palette": {
     "label": "Paleta de comandos",
@@ -90,9 +93,7 @@
       "goTo": "Ir para"
     },
     "hints": {
-      "server": "Servidor",
-      "page": "Página",
-      "project": "Projeto"
+      "page": "Página"
     },
     "actions": {
       "deploy": "Fazer deploy de um projeto",
@@ -106,16 +107,13 @@
       "noCommands": "Sem comandos de implantação",
       "running": "Implantação em andamento",
       "checking": "Verificando…",
-      "noContainers": "Nenhum contêiner",
+      "noContainers": "$t(containers.empty)",
       "backupRunning": "Backup em andamento"
     },
     "pick": {
       "project": "Procure um projeto…",
       "server": "Procure um servidor…"
     }
-  },
-  "placeholder": {
-    "soon": "Esta seção chega em breve."
   },
   "auth": {
     "setupTitle": "Criar a conta de administrador",
@@ -139,8 +137,6 @@
     "signIn": "Entrar"
   },
   "overview": {
-    "greetingDay": "Olá, {{name}}",
-    "greetingEvening": "Boa noite, {{name}}",
     "agentConnected": "Agente v{{version}} conectado",
     "agentDisconnected": "Agente v{{version}} desconectado",
     "refresh": "Atualização a cada 5 segundos",
@@ -162,8 +158,6 @@
     "bellUnread_one": "Notificações, {{count}} não lida",
     "bellUnread_other": "Notificações, {{count}} não lidas",
     "filters": {
-      "server": "Servidor",
-      "project": "Projeto",
       "kind": "Evento",
       "allServers": "Todos os servidores",
       "allProjects": "Todos os projetos",
@@ -191,7 +185,7 @@
       "two_factor_enabled": "Autenticação em duas etapas ativada",
       "two_factor_disabled": "Autenticação em duas etapas desativada",
       "two_factor_reset": "Autenticação em duas etapas redefinida",
-      "recovery_codes_regenerated": "Novos códigos de recuperação gerados",
+      "recovery_codes_regenerated": "Códigos de recuperação substituídos",
       "recovery_code_used": "Código de recuperação usado para entrar",
       "two_factor_requirement_changed": "Exigência de autenticação em duas etapas alterada",
       "domain_down": "Domínio fora do ar",
@@ -230,7 +224,7 @@
       "app_access_revoked": "Acesso do aplicativo revogado",
       "app_token_reused": "Token do aplicativo reutilizado",
       "gate_enabled": "Proteção por login ativada",
-      "gate_disabled": "Proteção por login removida",
+      "gate_disabled": "Proteção por login desativada",
       "gate_open_paths_changed": "Caminhos abertos alterados",
       "gate_token_created": "Token de acesso criado",
       "gate_token_revoked": "Token de acesso revogado",
@@ -261,7 +255,6 @@
       "recoveryLeft_other": "{{count}} códigos restantes",
       "twoFactorRequired": "Obrigatória para todas as contas",
       "twoFactorOptional": "Não é mais obrigatória",
-      "projectsAllowed": "Entra em {{projects}}",
       "projectsGiven": "Agora entra em {{projects}}",
       "projectsTaken": "Não entra mais em {{projects}}",
       "noAddress": "nenhum endereço",
@@ -339,9 +332,9 @@
   },
   "noServers": {
     "title": "Nenhum servidor ainda",
-    "hint": "Adicione um primeiro agente para acender sua fogueira.",
+    "hint": "Adicione um servidor para ver as métricas dele aqui.",
     "exampleName": "meu-servidor",
-    "cli": "Ou crie o token pela linha de comando, na máquina do hub:"
+    "cli": "Ou crie um token na máquina do hub:"
   },
   "metrics": {
     "cpu": "CPU",
@@ -374,7 +367,7 @@
     "load": "carga {{load}}",
     "loadScale": "A altura máxima é uma carga igual ao número de núcleos.",
     "noSwap": "Este servidor não tem swap.",
-    "notCollected": "O agente dele ainda não coleta este dado. Atualize o agente para vê-lo."
+    "notCollected": "O agente deste servidor ainda não coleta este dado. Atualize-o para ver este gráfico."
   },
   "server": {
     "selected": "Servidor exibido",
@@ -387,11 +380,11 @@
   },
   "terminal": {
     "open": "Abrir um terminal em {{name}}",
-    "offline": "{{name}} está offline: sem terminal até ele voltar.",
+    "offline": "{{name}} está offline.",
     "title": "Terminal · {{name}}",
     "containerTitle": "Shell · {{container}} em {{name}}",
-    "root": "Shell root no servidor: todo comando roda como root.",
-    "inContainer": "Shell no contêiner, com o usuário padrão dele. Fechar encerra o que ele iniciou.",
+    "root": "Os comandos rodam como root no servidor.",
+    "inContainer": "Os comandos rodam no contêiner com o usuário padrão dele. Fechar o terminal os encerra.",
     "connecting": "Conectando…",
     "close": "Fechar o terminal e encerrar o shell",
     "reconnect": "Reconectar",
@@ -400,11 +393,11 @@
       "exited": "O shell foi encerrado.",
       "exitedWithCode": "O shell foi encerrado com o código {{code}}.",
       "serverOffline": "$t(deploy.error.server_offline)",
-      "tooMany": "Este servidor já tem o máximo de terminais abertos permitido. Feche um e reconecte.",
-      "failed": "Não foi possível iniciar o shell.",
-      "signedOut": "Sua sessão terminou: entre novamente para abrir um terminal.",
+      "tooMany": "Há terminais demais abertos neste servidor. Feche um e reconecte.",
+      "failed": "Não foi possível iniciar o shell. Reconecte para tentar de novo.",
+      "signedOut": "Sua sessão terminou. Entre novamente para abrir um terminal.",
       "agentOutdated": "$t(errors.agent_outdated)",
-      "disconnected": "A conexão com o hub foi perdida."
+      "disconnected": "A conexão com o hub caiu. Reconecte para abrir um novo shell."
     }
   },
   "format": {
@@ -413,9 +406,7 @@
   },
   "settings": {
     "workspace": {
-      "title": "Espaço de trabalho",
       "hint": "O nome aparece na barra lateral, na barra superior e na aba do navegador.",
-      "name": "Nome",
       "invalid": "Informe um nome com até 64 caracteres."
     },
     "members": {
@@ -428,7 +419,6 @@
       "noProjects": "Nenhum projeto para entrar.",
       "rights": "Administradores executam comandos como root em todos os servidores. Membros só entram nos projetos que você der a eles.",
       "add": "Adicionar conta",
-      "addTitle": "Adicionar conta",
       "addHint": "A pessoa entra com esta senha e pode alterá-la no próprio perfil.",
       "initialPassword": "Senha inicial",
       "role": "Função",
@@ -441,14 +431,13 @@
         "member": "Só entra nos projetos escolhidos abaixo."
       },
       "projectsLabel": "Projetos em que pode entrar",
-      "create": "Criar conta",
       "access": "Alterar o acesso",
       "accessTitle": "Alterar o acesso de {{username}}",
       "signsOut": "Salvar desconecta {{username}} de todos os dispositivos.",
       "unknownProject": "Um projeto escolhido não existe mais. Recarregue a página e tente de novo.",
       "remove": "Remover",
-      "removeTitle": "Remover {{username}}",
-      "removeHint": "{{username}} será desconectado de todos os dispositivos e perderá o acesso. Informe sua senha para confirmar.",
+      "removeTitle": "Remover {{username}}?",
+      "removeHint": "{{username}} é desconectado de todos os dispositivos e perde o acesso. Informe sua senha para confirmar.",
       "yourPassword": "Sua senha",
       "gone": "Esta conta não existe mais.",
       "lastAdmin": "O hub precisa manter pelo menos um administrador."
@@ -467,7 +456,6 @@
       "empty": "Nenhum canal ainda. Adicione um para receber alertas fora do hinoko.",
       "add": "Adicionar canal",
       "addTitle": "Adicionar canal de notificação",
-      "name": "Nome",
       "type": "Tipo",
       "minSeverity": "Alertas enviados",
       "min": {
@@ -491,12 +479,10 @@
       "botToken": "Token do bot",
       "chatId": "ID do chat",
       "secretNote": "A URL e o token não podem ser lidos de novo depois de salvos.",
-      "create": "Adicionar",
       "test": "Testar",
       "testing": "Enviando…",
       "testSent": "Mensagem de teste enviada.",
       "testFailed": "A mensagem de teste não foi entregue. Confira a URL e o token do canal.",
-      "remove": "Remover",
       "removeTitle": "Remover o canal {{name}}?",
       "removeHint": "Os alertas deixam de ser enviados a este canal. Não dá para desfazer."
     },
@@ -504,12 +490,12 @@
       "title": "Dados",
       "hint_one": "As métricas são mantidas por {{count}} dia e depois excluídas.",
       "hint_other": "As métricas são mantidas por {{count}} dias e depois excluídas.",
-      "retention": "Retenção das métricas (dias, de {{min}} a {{max}})",
+      "retention": "Dias de retenção das métricas, de {{min}} a {{max}}",
       "range": "Informe um número inteiro de dias, de {{min}} a {{max}}."
     },
     "about": {
       "title": "Sobre",
-      "hint": "Agentes mais antigos que o hub devem ser atualizados.",
+      "hint": "Atualize os agentes mais antigos que o hub.",
       "hub": "Versão do hub",
       "outdated": "Mais antigo que o hub ({{version}})"
     }
@@ -654,30 +640,26 @@
     "noProjectsOffline": "Nenhum projeto neste servidor. Você pode adicionar quando ele voltar a ficar online.",
     "add": "Adicionar servidor",
     "pending": "Aguardando",
-    "pendingHint": "Token criado {{ago}}, o agente ainda não se conectou",
+    "pendingHint": "Token criado {{ago}}. O agente ainda não se conectou.",
     "cancelPending": "Cancelar a adição de {{name}}",
-    "cancelTitle": "Cancelar a adição do servidor?",
-    "cancelBody": "O token de <b>{{name}}</b> será excluído: um agente já instalado com ele não conseguirá se conectar.",
+    "cancelTitle": "Cancelar a adição de {{name}}?",
+    "cancelBody": "Exclui o token de <b>{{name}}</b>. Um agente instalado com ele não vai conseguir se conectar.",
     "cancelConfirm": "Cancelar a adição",
     "keep": "Manter",
     "menu": "Ações para {{name}}",
-    "name": "Nome",
     "namePlaceholder": "web-02",
     "rename": "Renomear",
     "renameTitle": "Renomear o servidor",
-    "renameHint": "O agente mantém a conexão e o token: não é preciso mudar nada no servidor.",
-    "rotate": "Novo token",
+    "renameHint": "O agente continua conectado com o mesmo token.",
+    "rotate": "Substituir o token",
     "rotateTitle": "Substituir o token de {{name}}?",
     "rotatedTitle": "Novo token para {{name}}",
-    "rotateBody": "O token antigo vai parar de funcionar e o agente será desconectado em poucos segundos. Você vai precisar reiniciá-lo com o novo token.",
-    "rotatePendingBody": "O token exibido quando o servidor foi adicionado vai parar de funcionar. Você vai receber novas instruções de instalação.",
-    "rotateVpn": "As chaves VPN dele também serão substituídas.",
-    "rotateConfirm": "Substituir o token",
-    "remove": "Remover",
-    "removeTitle": "Remover o servidor?",
-    "removeBody": "O hinoko vai esquecer <b>{{name}}</b>, o histórico de métricas e os projetos dele. O token é excluído e o agente, desconectado.",
-    "removeHint": "Nada é apagado no servidor. Para parar o agente lá:",
-    "removeConfirm": "Remover o servidor"
+    "rotateBody": "Desativa o token atual e desconecta o agente. Reinicie o agente com o novo token.",
+    "rotatePendingBody": "Desativa o token criado com o servidor. A próxima etapa mostra novos comandos de instalação.",
+    "rotateVpn": "Também substitui as chaves VPN dele.",
+    "removeTitle": "Remover o servidor {{name}}?",
+    "removeBody": "Remove <b>{{name}}</b> do hinoko com as métricas e os projetos dele, e desconecta o agente.",
+    "removeHint": "Nada muda no servidor. O agente continua rodando lá. Para pará-lo:"
   },
   "serverSecurity": {
     "title": "Verificações de segurança",
@@ -853,9 +835,9 @@
         "image": "Imagens",
         "project": "$t(nav.projects)"
       },
-      "server": "$t(activity.filters.server)",
+      "server": "$t(common.server)",
       "allServers": "$t(activity.filters.allServers)",
-      "project": "$t(activity.filters.project)",
+      "project": "$t(common.project)",
       "allProjects": "$t(activity.filters.allProjects)",
       "exploited": "$t(vulnerabilities.exploited)",
       "fixable": "Correção disponível"
@@ -910,7 +892,7 @@
     }
   },
   "errors": {
-    "server_offline": "O servidor está offline.",
+    "server_offline": "O servidor está offline. Inicie o agente dele e tente novamente.",
     "security_unsupported": "O agente deste servidor é antigo demais para verificar a segurança. Atualize-o primeiro.",
     "scanner_unsupported": "O agente deste servidor é antigo demais para buscar vulnerabilidades. Atualize-o primeiro.",
     "scanner_missing": "Nenhum scanner em execução neste servidor. Ative-o e analise de novo.",
@@ -926,11 +908,11 @@
     "root_folder": "A raiz do servidor só pode ser adicionada como repositório git: escolha uma das pastas dela.",
     "already_added": "Esta pasta já é um projeto.",
     "git_failed": "O git falhou: {{detail}}",
-    "agent_failed": "O agente não conseguiu fazer isso.",
-    "timeout": "O servidor demorou demais para responder.",
+    "agent_failed": "O agente não conseguiu fazer isso. Confira os logs dele no servidor.",
+    "timeout": "O servidor demorou demais para responder. Tente novamente.",
     "busy": "O hub está ocupado. Tente de novo em instantes.",
-    "generic": "Algo deu errado ({{message}}).",
-    "name_taken": "Outro servidor já usa este nome.",
+    "generic": "A solicitação falhou. Tente novamente.",
+    "name_taken": "Outro servidor já usa este nome. Escolha outro.",
     "invalid_server_name": "Digite um nome de 1 a 64 caracteres.",
     "dirty": "A pasta tem alterações sem commit: faça commit ou descarte-as no servidor primeiro.",
     "unknown_ref": "Esta branch ou tag não existe no repositório remoto.",
@@ -970,14 +952,14 @@
     "too_many_bans": "Endereços banidos demais. Remova alguns banimentos primeiro.",
     "ban_allowlist_too_long": "A lista de endereços nunca banidos aceita até 100 entradas.",
     "invalid_request_size": "O tamanho máximo da requisição deve ser um número inteiro de 1 a 10240 MB.",
-    "no_docker": "O Docker não está disponível neste servidor.",
-    "docker_failed": "O Docker recusou: {{detail}}",
-    "container_not_found": "Este contêiner não existe (mais).",
+    "no_docker": "$t(containers.noDockerHint)",
+    "docker_failed": "O Docker recusou a ação. Verifique o Docker no servidor e tente novamente.",
+    "container_not_found": "Este contêiner não existe mais.",
     "container_running": "Este contêiner está em execução. Pare-o e depois exclua-o.",
     "own_container": "Os contêineres do hinoko não podem ser excluídos daqui.",
     "agent_outdated": "O agente deste servidor é antigo demais para isso. Atualize-o e tente novamente.",
     "no_containers": "Este projeto não tem contêineres para reiniciar.",
-    "too_many_logs": "Há logs demais sendo acompanhados neste servidor: feche um e tente novamente.",
+    "too_many_logs": "Há logs demais sendo acompanhados neste servidor. Feche um e tente novamente.",
     "backup_running": "Já há um backup ou uma restauração deste projeto em andamento.",
     "backup_unavailable": "Este backup falhou ou o arquivo dele não existe mais.",
     "no_hub_agent": "O agente do próprio hub não está conectado. Inicie-o e tente novamente.",
@@ -1005,22 +987,19 @@
     "invalid_chat_id": "Informe o ID numérico do chat, ou @nome para um canal público."
   },
   "addServer": {
-    "title": "Adicionar servidor",
-    "nameHint": "O nome exibido no hinoko, por exemplo web-02. Você pode mudá-lo depois.",
-    "create": "Criar o servidor",
+    "nameHint": "O nome exibido no hinoko. Você pode renomear o servidor depois.",
     "setupTitle": "Instalar o agente em {{name}}",
     "done": "Concluído"
   },
   "setup": {
-    "once": "Copie isto agora: não será exibido de novo, o hinoko não guarda o token.",
-    "onceVpn": "Copie isto agora: não será exibido de novo, o hinoko não guarda nem o token nem a chave privada da VPN.",
-    "vpn": "Conecte o servidor à VPN do hub: salve esta configuração em {{path}}.",
-    "vpnStart": "Depois, ative o túnel (o wireguard-tools precisa estar instalado):",
+    "onceVpn": "Copie o token e a configuração da VPN agora. Eles não serão mostrados de novo.",
+    "vpn": "Salve esta configuração do WireGuard no servidor como {{path}}.",
+    "vpnStart": "Instale o wireguard-tools e ative o túnel:",
     "vpnRestart": "Depois, reinicie o túnel:",
-    "endpointMissing": "HINOKO_VPN_ENDPOINT não está definido no hub: substitua o valor de Endpoint pelo endereço público do hub e a porta UDP.",
+    "endpointMissing": "HINOKO_VPN_ENDPOINT não está definido no hub. Substitua Endpoint pelo endereço público e a porta UDP do hub.",
     "run": "No servidor, inicie o agente com o token dele:",
-    "replace": "No servidor, substitua o contêiner do agente usando o novo token, na versão do hub:",
-    "files": "-v /:/host dá ao agente acesso aos arquivos do servidor, para os projetos. Remova-o (junto com HINOKO_HOST_ROOT) se este servidor deve ser apenas monitorado.",
+    "replace": "No servidor, recrie o contêiner do agente com o novo token:",
+    "files": "-v /:/host dá ao agente acesso aos arquivos do servidor, para os projetos.",
     "httpsFirst": "Os agentes precisam do hub por HTTPS. Configure o HTTPS e abra o hinoko no endereço https://.",
     "waiting": "Aguardando a conexão do agente…",
     "connected": "{{name}} está conectado",
@@ -1533,7 +1512,6 @@
       "expiryDays_other": "{{count}} dias",
       "createdTitle": "Token {{name}} criado",
       "token": "Token de acesso",
-      "once": "Copie este token agora. Ele não será mostrado de novo.",
       "example": "Exemplo",
       "revokeTitle": "Revogar {{name}}?",
       "revokeBody": "Requisições com este token são recusadas em segundos. Não dá para desfazer."
@@ -1573,13 +1551,12 @@
   "containers": {
     "title": "Contêineres",
     "openLogs": "Ver logs",
-    "logs": "Logs",
     "restartAll": "Reiniciar todos",
     "empty": "Nenhum contêiner",
     "emptyServer": "Os contêineres criados com o Docker neste servidor aparecem aqui.",
     "emptyProject": "Os contêineres que o Docker Compose inicia a partir de {{path}} aparecem aqui.",
     "noDocker": "O Docker não está disponível",
-    "noDockerHint": "O agente não consegue acessar o Docker neste servidor. Instale o Docker ou deixe o socket dele (/var/run/docker.sock) acessível ao agente.",
+    "noDockerHint": "O agente não consegue acessar o Docker neste servidor. Instale o Docker ou dê ao agente acesso ao socket dele.",
     "serverOffline": "Os contêineres voltam a aparecer quando o servidor estiver online de novo.",
     "busy": "Em andamento…",
     "menu": "Ações de {{name}}",
@@ -1617,11 +1594,11 @@
     },
     "confirm": {
       "stopTitle": "Parar {{name}}?",
-      "stopBody": "<b>{{name}}</b> fica parado até você iniciá-lo de novo: o que ele serve fica indisponível enquanto isso.",
+      "stopBody": "<b>{{name}}</b> fica parado até você iniciá-lo de novo. O que ele serve fica indisponível enquanto isso.",
       "restartTitle": "Reiniciar {{name}}?",
-      "restartBody": "<b>{{name}}</b> para e inicia de novo: o que ele serve fica indisponível por um instante.",
-      "restartAllBody_one": "O contêiner de <b>{{name}}</b> para e inicia de novo: o projeto fica indisponível por um instante.",
-      "restartAllBody_other": "Os {{count}} contêineres de <b>{{name}}</b> param e iniciam de novo, todos ao mesmo tempo: o projeto fica indisponível por um instante.",
+      "restartBody": "<b>{{name}}</b> para e inicia de novo. O que ele serve fica indisponível por um instante.",
+      "restartAllBody_one": "O contêiner de <b>{{name}}</b> para e inicia de novo. O projeto fica indisponível por um instante.",
+      "restartAllBody_other": "Os {{count}} contêineres de <b>{{name}}</b> reiniciam ao mesmo tempo. O projeto fica indisponível por um instante.",
       "deleteTitle": "Excluir o contêiner {{name}}?",
       "deleteBody": "<b>{{name}}</b> é excluído, com os logs e arquivos dele. Os volumes dele são mantidos. Não dá para desfazer."
     },
@@ -1636,12 +1613,11 @@
     }
   },
   "logs": {
-    "server": "Servidor",
     "container": "Contêiner",
     "pickServer": "Escolha um servidor",
     "pickContainer": "Escolha um contêiner",
-    "pickContainerHint_one": "{{count}} contêiner neste servidor: escolha-o para acompanhar o log ao vivo.",
-    "pickContainerHint_other": "{{count}} contêineres neste servidor: escolha um para acompanhar o log ao vivo.",
+    "pickContainerHint_one": "Este servidor tem {{count}} contêiner. Escolha-o para acompanhar o log ao vivo.",
+    "pickContainerHint_other": "Este servidor tem {{count}} contêineres. Escolha um para acompanhar o log ao vivo.",
     "unknownServer": "Servidor não encontrado",
     "noServers": "Nenhum servidor",
     "noServersHint": "Adicione um servidor para acompanhar os logs dos contêineres dele.",
@@ -1650,7 +1626,6 @@
     "of": "Log de {{name}}",
     "live": "Ao vivo",
     "connecting": "Conectando…",
-    "paused": "Pausado",
     "pause": "Pausar",
     "follow": "Acompanhar",
     "followWaiting_one": "Acompanhar ({{count}} linha nova)",
@@ -1660,12 +1635,12 @@
     "empty": "Nenhuma linha ainda.",
     "noMatch": "Nenhuma linha corresponde ao filtro.",
     "stderr": "Saída de erro:",
-    "dropped_one": "{{count}} linha pulada: o navegador não deu conta.",
-    "dropped_other": "{{count}} linhas puladas: o navegador não deu conta.",
+    "dropped_one": "{{count}} linha pulada. O navegador não deu conta.",
+    "dropped_other": "{{count}} linhas puladas. O navegador não deu conta.",
     "capped": "Só as últimas {{max, number}} linhas são mantidas.",
     "ended": {
       "stopped": "Contêiner parado",
-      "server_offline": "Servidor offline",
+      "server_offline": "$t(activity.kinds.server_offline)",
       "not_found": "Contêiner não encontrado",
       "no_docker": "Docker indisponível",
       "busy": "Logs demais acompanhados",

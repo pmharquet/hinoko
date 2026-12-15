@@ -158,7 +158,7 @@ function ChannelRow({ channel, onDelete }: { channel: NotificationChannel; onDel
           {test.isPending ? t('settings.channels.testing') : t('settings.channels.test')}
         </button>
         <button type="button" className={SECONDARY} onClick={onDelete}>
-          {t('settings.channels.remove')}
+          {t('common.remove')}
         </button>
       </div>
       {test.isSuccess && (
@@ -216,13 +216,13 @@ function AddChannelDialog({ onClose }: { onClose: () => void }) {
             {t('common.cancel')}
           </button>
           <button type="submit" form="add-channel" disabled={invalid || create.isPending} className={CONFIRM}>
-            {t('settings.channels.create')}
+            {t('common.add')}
           </button>
         </>
       }
     >
       <form id="add-channel" onSubmit={submit} className="flex flex-col gap-3">
-        <Field label={t('settings.channels.name')}>
+        <Field label={t('common.name')}>
           <input className={FIELD} value={name} onChange={(e) => setName(e.target.value)} maxLength={64} autoComplete="off" required />
         </Field>
         <div className="flex flex-wrap gap-3">
@@ -291,7 +291,7 @@ function DeleteChannelDialog({ channel, onClose }: { channel: NotificationChanne
             {t('common.cancel')}
           </button>
           <button type="button" disabled={remove.isPending} className={DANGER} onClick={() => remove.mutate(channel.id, { onSuccess: onClose })}>
-            {t('settings.channels.remove')}
+            {t('common.remove')}
           </button>
         </>
       }
