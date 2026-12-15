@@ -41,7 +41,7 @@ export function ActionDialog({ action, onClose }: { action: 'disable' | 'regener
             {t('common.cancel')}
           </button>
           <button type="submit" form="two-factor-action" disabled={!password || !code.trim() || mutation.isPending} className={action === 'disable' ? DANGER : BUTTON}>
-            {action === 'disable' ? t('twoFactor.turnOff') : t('twoFactor.regenerate.submit')}
+            {action === 'disable' ? t('common.turnOff') : t('twoFactor.regenerate.submit')}
           </button>
         </>
       }

@@ -19,7 +19,7 @@ interface KindView {
 const backupError = (entry: ActivityEntry, t: TFunction) => (entry.details.error ? t(`backups.error.${entry.details.error as BackupError}`) : undefined)
 
 /** A domain's port in an entry: `port 8080`, or none. */
-const port = (value: string | undefined, t: TFunction) => (value ? t('activity.detail.port', { port: value }) : t('activity.detail.noPort'))
+const port = (value: string | undefined, t: TFunction) => (value ? t('domainPort.value', { port: value }) : t('domainPort.none'))
 
 /** Where a domain leads in an entry's details: the URL it redirects to, a container (`service:port`), else a port. */
 const target = (portValue: string | undefined, container: string | undefined, redirect: string | undefined, t: TFunction) => {

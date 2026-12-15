@@ -77,7 +77,7 @@ export function DomainFacts({ domain }: { domain: DomainSummary }) {
           <span className="text-muted">{t('domains.noAddress')}</span>
         )}
       </Fact>
-      <Fact label={t('domains.factServer')}>{pointing}</Fact>
+      <Fact label={t('common.server')}>{pointing}</Fact>
       {https && (
         <Fact label={cdn ? t('domains.factHttpsCdn', { cdn }) : t('domains.factHttps')}>
           <HttpsAnswer https={https} />
@@ -90,7 +90,7 @@ export function DomainFacts({ domain }: { domain: DomainSummary }) {
       )}
       {cdn && https && <OriginFacts origin={check.origin} />}
       {container && domain.port !== null && (
-        <Fact label={t('domains.factContainer')}>
+        <Fact label={t('common.container')}>
           <span className="font-mono" title={t('domains.containerHint', { port: domain.port })}>
             {container}
           </span>
@@ -281,8 +281,8 @@ function Overlap({ domain, overlap }: { domain: DomainSummary; overlap: DomainOv
     : overlap.container
     ? t('domainTarget.value', { service: overlap.container.service, port: overlap.container.port })
     : overlap.port === null
-      ? t('domainOverlap.noPort')
-      : t('domainOverlap.port', { port: overlap.port })
+      ? t('domainPort.none')
+      : t('domainPort.value', { port: overlap.port })
   const key = overlap.kind === 'redundant' ? 'domainOverlap.redundant' : isWildcard(domain.hostname) ? 'domainOverlap.onWildcard' : 'domainOverlap.onName'
   return <Trans i18nKey={key} values={{ name: overlap.hostname, project, port }} components={components} />
 }
