@@ -973,6 +973,7 @@
     "not_a_directory": "Esto no es una carpeta.",
     "permission_denied": "El agente no tiene permiso para leer esta carpeta.",
     "path_exists": "Ya existe una carpeta con este nombre aquí.",
+    "shared_folder": "Otros usuarios pueden escribir en esta carpeta o en una carpeta superior. Elige una carpeta en la que solo su propietario pueda escribir.",
     "invalid_path": "Escribe una ruta absoluta que empiece por /.",
     "invalid_url": "Escribe la URL de un repositorio (https://…, ssh://… o git@host:ruta).",
     "invalid_name": "Escribe un nombre de 1 a 100 caracteres, sin barras.",

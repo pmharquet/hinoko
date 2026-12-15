@@ -973,6 +973,7 @@
     "not_a_directory": "Ce n’est pas un dossier.",
     "permission_denied": "L’agent n’a pas le droit de lire ce dossier.",
     "path_exists": "Un dossier de ce nom existe déjà ici.",
+    "shared_folder": "D’autres utilisateurs peuvent écrire dans ce dossier ou dans un dossier parent. Choisis un dossier où seul son propriétaire peut écrire.",
     "invalid_path": "Saisis un chemin absolu, qui commence par /.",
     "invalid_url": "Saisis l’URL d’un dépôt (https://…, ssh://… ou git@hôte:chemin).",
     "invalid_name": "Saisis un nom de 1 à 100 caractères, sans barre oblique.",

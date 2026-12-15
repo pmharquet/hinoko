@@ -973,6 +973,7 @@
     "not_a_directory": "This isn’t a folder.",
     "permission_denied": "The agent isn’t allowed to read this folder.",
     "path_exists": "A folder with this name already exists here.",
+    "shared_folder": "Other users can write to this folder or one above it. Choose a folder only its owner can write to.",
     "invalid_path": "Enter an absolute path, starting with /.",
     "invalid_url": "Enter a repository URL (https://…, ssh://… or git@host:path).",
     "invalid_name": "Enter a name of 1 to 100 characters, without slashes.",
