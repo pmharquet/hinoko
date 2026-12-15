@@ -1407,6 +1407,7 @@ The same server also shows whether every account signs in with a second factor. 
 - Pick a period of 24 hours, 7 days or 30 days, and every server or one.
 - The page shows the attempts over time by source and a map of the countries they come from.
 - It ranks the addresses, networks, usernames and paths tried the most.
+- **Ban** bans one of the addresses ranked, and **Lift** ends its ban. Banned addresses are marked. See [Banned addresses](#banned-addresses).
 - The overview shows the last 24 hours.
 
 | Source | What counts | Read from |
@@ -1448,7 +1449,9 @@ The **Security** page lists the addresses banned from every server. Only adminis
 
 - **Ban an address** bans one for 1 hour, 24 hours, 7 days or 30 days.
 - **Lift** ends a ban early.
-- The activity journal records bans, lifts and changes to the addresses never banned.
+- The [attacks page](#attacks) bans and lifts the addresses it ranks.
+- [Automatic bans](#automatic-bans) bans the addresses that make too many attempts.
+- The activity journal records bans, lifts and changes to the addresses never banned. An automatic ban has no account and gives the attempts it counted.
 
 Each agent gets the whole list when it connects and on every change.
 
@@ -1483,6 +1486,16 @@ The hub reads your address like the sign-in throttle does.
 - When the hub cannot tell it, it bans nothing. That happens when it only sees an address off the internet: on a local network, through an SSH tunnel, or behind a reverse proxy without `HINOKO_TRUST_PROXY`.
 
 Up to 5000 addresses can be banned at once, one address per ban.
+
+### Automatic bans
+
+The hub bans an address on its own after too many attempts within a window. By default, 10 attempts within 10 minutes ban it for 24 hours.
+
+- **Automatic bans**, on the **Security** page, turns the rule off or sets its attempts, from 1 to 10,000, its window, from 1 minute to 24 hours, and the duration of its bans.
+- The rule counts the attempts of the [attacks page](#attacks), on every server and the hub, every 10 seconds.
+- It never bans the addresses the hub never bans, listed above, and stops at 5000 addresses banned.
+- An address's attempts count from the start of its last ban, or from its lift. A lifted address is banned again only for new attempts.
+- A ban in force keeps its end and its author.
 
 ## Vulnerabilities
 
