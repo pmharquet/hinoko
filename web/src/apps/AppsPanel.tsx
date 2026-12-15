@@ -272,7 +272,7 @@ function AppRow({ app, showProject, onAction }: { app: OidcApp; showProject?: bo
           </button>
         )}
         <button type="button" className={SECONDARY} disabled={update.isPending} onClick={toggle}>
-          {app.enabled ? t('apps.disable') : t('apps.enable')}
+          {app.enabled ? t('common.disable') : t('common.enable')}
         </button>
         <button type="button" className={SECONDARY} onClick={() => onAction({ kind: 'remove', app })}>
           {t('apps.remove')}

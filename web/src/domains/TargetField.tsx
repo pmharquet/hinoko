@@ -8,7 +8,7 @@ import { PortField } from './PortField'
 /** The labels of the kinds of target. */
 const MODES = {
   port: 'domainTarget.port',
-  container: 'domainTarget.container',
+  container: 'common.container',
   redirect: 'domainTarget.redirect',
 } as const satisfies Record<TargetDraft['mode'], string>
 
@@ -44,7 +44,7 @@ export function TargetField({
         <Choice labelledBy={labelId} options={(Object.keys(MODES) as TargetDraft['mode'][]).map((mode) => ({ value: mode, label: t(MODES[mode]) }))} value={value.mode} onChange={(mode) => set({ mode })} />
       </div>
       {value.mode === 'port' ? (
-        <PortField value={value.port} onChange={(port) => set({ port })} suggestions={ports} label={t('domainPort.label')} />
+        <PortField value={value.port} onChange={(port) => set({ port })} suggestions={ports} label={t('common.port')} />
       ) : value.mode === 'redirect' ? (
         <RedirectFields value={value} set={set} />
       ) : (
@@ -59,7 +59,9 @@ export function TargetField({
               label={t('domainTarget.containerPort')}
             />
           </div>
-          <p className="text-[11px] text-muted">{t('domainTarget.containerHint')}</p>
+          <p className="text-[11px] text-muted">
+            {t('domainTarget.containerHint')} <DocsLink section="domainContainers" />
+          </p>
         </>
       )}
       {note && <p className="text-[11px] text-muted">{note}</p>}

@@ -62,7 +62,7 @@ export function ServerNetworkPanel({ server, now }: { server: ServerSummary; now
                 <table className="w-full min-w-[420px] text-left text-[12px]">
                   <thead className="text-[11px] text-muted">
                     <tr>
-                      <th className="pr-4 pb-1 font-normal">{t('network.port')}</th>
+                      <th className="pr-4 pb-1 font-normal">{t('common.port')}</th>
                       <th className="pr-4 pb-1 font-normal">{t('network.protocol')}</th>
                       <th className="pr-4 pb-1 font-normal">{t('network.address')}</th>
                       <th className="pb-1 font-normal">{t('network.process')}</th>

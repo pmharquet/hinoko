@@ -3,6 +3,7 @@ import { ScrollText } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useSetAccessLog } from '../api/proxy'
 import type { ProxyOverview } from '../api/types'
+import { DocsLink } from '../components/DocsLink'
 import { useApiError } from '../lib/apiError'
 import { logsLink } from '../lib/containers'
 import { SECONDARY } from '../lib/styles'
@@ -25,10 +26,12 @@ export function AccessLog({ proxy }: { proxy: ProxyOverview }) {
           </Link>
         )}
         <button type="button" className={SECONDARY} disabled={set.isPending} onClick={() => set.mutate(!proxy.access_log)}>
-          {proxy.access_log ? t('proxy.accessLog.disable') : t('proxy.accessLog.enable')}
+          {proxy.access_log ? t('common.turnOff') : t('common.turnOn')}
         </button>
       </div>
-      <p className="text-[11.5px] text-muted">{t('proxy.accessLog.hint')}</p>
+      <p className="text-[11.5px] text-muted">
+        {t('proxy.accessLog.hint')} <DocsLink section="accessLog" />
+      </p>
       {proxy.access_log_outdated && (
         <p role="status" className="text-attention">
           {t('proxy.accessLog.outdated')}

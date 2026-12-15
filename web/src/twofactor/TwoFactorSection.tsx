@@ -56,7 +56,7 @@ export function TwoFactorSection() {
             </button>
             {!status.required && (
               <button type="button" className={SECONDARY} onClick={() => setAction('disable')}>
-                {t('twoFactor.turnOff')}
+                {t('common.turnOff')}
               </button>
             )}
           </div>
