@@ -442,13 +442,6 @@ async fn evaluate(state: &AppState, inputs: &Inputs) -> Vec<(AlertKind, Option<V
             ),
         ),
         (
-            AlertKind::AttackSpike,
-            logged(
-                crate::attacks::spikes(&state.db, inputs.now).await,
-                "the attacks",
-            ),
-        ),
-        (
             AlertKind::DomainErrors,
             domains
                 .as_deref()
@@ -458,6 +451,13 @@ async fn evaluate(state: &AppState, inputs: &Inputs) -> Vec<(AlertKind, Option<V
         ),
         (AlertKind::VulnerabilityExploited, exploited),
         (AlertKind::VulnerabilityCritical, critical),
+        (
+            AlertKind::AttackSpike,
+            logged(
+                crate::attacks::spikes(&state.db, inputs.now).await,
+                "the attacks",
+            ),
+        ),
     ]
 }
 
