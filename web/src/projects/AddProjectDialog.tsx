@@ -121,6 +121,12 @@ export function AddProjectDialog({ serverId: initialServer, onClose }: { serverI
             {saveError && (
               <p role="alert" className="mr-auto min-w-0 flex-1 text-panne">
                 {errorText(saveError)}
+                {saveError.message === 'unsafe_repository' && (
+                  <>
+                    {' '}
+                    <DocsLink section="projectNotFound" />
+                  </>
+                )}
               </p>
             )}
             <button type="button" className={SECONDARY} onClick={onClose}>

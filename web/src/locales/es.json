@@ -972,6 +972,7 @@
     "invalid_url": "Escribe la URL de un repositorio que empiece por https://, ssh:// o git@.",
     "invalid_name": "Escribe un nombre de 1 a 100 caracteres, sin barras.",
     "not_a_repository": "Esta carpeta no es un repositorio git. Comprueba que su carpeta .git sigue ahí.",
+    "unsafe_repository": "Otro usuario puede modificar este repositorio o una carpeta superior. Dáselo al propietario de esa carpeta o muévelo.",
     "folder_unsupported": "El agente de este servidor es demasiado antiguo para carpetas sin git. Actualízalo o elige un repositorio git.",
     "root_folder": "$t(addProject.rootFolder)",
     "already_added": "Esta carpeta ya es un proyecto.",
