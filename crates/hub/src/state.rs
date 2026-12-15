@@ -69,6 +69,11 @@ pub struct AppState {
     pub public_url: Option<url::Url>,
     /// The backup download links given and not followed yet.
     pub downloads: Arc<crate::downloads::Downloads>,
+    /// Where each agent reads SSH attempts from, and the hub's own attempts
+    /// not written yet.
+    pub attacks: Arc<crate::attacks::Attacks>,
+    /// The offline databases that place addresses.
+    pub geoip: Arc<crate::geoip::GeoIp>,
     /// What each connected agent says of its vulnerability scanner.
     pub scanners: Arc<crate::vulnerabilities::Scanners>,
     /// The sessions and agent tokens that ended, told to the connections
@@ -105,10 +110,17 @@ impl AppState {
             proxies: Arc::default(),
             public_url: None,
             downloads: Arc::default(),
+            attacks: Arc::default(),
+            geoip: Arc::new(crate::geoip::GeoIp::none()),
             scanners: Arc::default(),
             revocations: Arc::default(),
             bans: Arc::default(),
         }
+    }
+
+    pub fn with_geoip(mut self, geoip: Arc<crate::geoip::GeoIp>) -> Self {
+        self.geoip = geoip;
+        self
     }
 
     pub fn with_public_url(mut self, url: Option<url::Url>) -> Self {

@@ -8,7 +8,7 @@ This guide installs hinoko on a Linux server, such as a VPS, and puts it behind 
 | Keep it running | [Update](#update), [Verify the images](#verify-the-images), [Build from source](#build-from-source), [Back up and restore](#back-up-and-restore) |
 | Manage access | [Accounts](#accounts), [Two-factor authentication](#two-factor-authentication), [Terminal](#terminal) |
 | Watch servers and projects | [Server resources](#server-resources), [Projects](#projects), [Network and domains](#network-and-domains), [Reverse proxy](#reverse-proxy), [Alerts](#alerts) |
-| Secure the servers | [Security checklist](#security-checklist), [Banned addresses](#banned-addresses), [Vulnerabilities](#vulnerabilities) |
+| Secure the servers | [Security checklist](#security-checklist), [Attacks](#attacks), [Banned addresses](#banned-addresses), [Vulnerabilities](#vulnerabilities) |
 | Fix a problem | [Troubleshooting](#troubleshooting) |
 
 ## How it fits together
@@ -358,7 +358,7 @@ Images of 0.3.0 and earlier releases are not signed.
 
 For a fork or a branch, build the images instead of pulling the release's.
 
-1. List the compose files in `.env`, with `docker-compose.build.yml` last, or just before an [override file](configuration.md#in-an-override-file). Every `docker compose` command then uses them, hinoko's own update included.
+1. List the compose files in `.env`, with `docker-compose.build.yml` last. Every `docker compose` command then uses them, hinoko's own update included.
 
    ```
    COMPOSE_FILE=docker-compose.yml:docker-compose.build.yml
@@ -392,7 +392,7 @@ Everything the hub knows lives in Postgres: the accounts with their two-factor s
 The **Hub database** section at the top of the **Backups** page backs it up now, or every day or every week. It keeps the number of backups you choose.
 
 - The hub's own agent, the `agent` service of the same Compose project, runs `pg_dump` inside the `db` container. Its version always matches the server's.
-- It writes the dump to `/var/backups/hinoko/hub/` on the hub's machine, readable by root only. `HINOKO_BACKUP_DIR` on the agent sets another folder. Set it in an [override file](configuration.md#in-an-override-file).
+- It writes the dump to `/var/backups/hinoko/hub/` on the hub's machine, readable by root only. `HINOKO_BACKUP_DIR` on the agent sets another folder. Set it in `.env`.
 - It checks the dump with `pg_restore --list` before keeping it. A dump that fails, or that `pg_restore` can't read, is deleted and never replaces a good one.
 - It needs the hub's own agent connected and up to date, and the database served by the `db` service of hinoko's Compose project, as in [Install](#install).
 - A backup due while the agent is offline runs once it is back.
@@ -652,7 +652,7 @@ An agent of 0.3.0 or older ran git as root. [Permission denied from git](#permis
 
 The **hinoko** project is there from the start. It is the folder hinoko runs from, and it follows stable releases, `v*`.
 
-- The agent of the hinoko machine finds the folder. It is the Compose project of the agent's own container, read through the Docker socket of the mounted root. Set `HINOKO_INSTALL_DIR` on the agent, in an [override file](configuration.md#in-an-override-file), to name it yourself.
+- The agent of the hinoko machine finds the folder. It is the Compose project of the agent's own container, read through the Docker socket of the mounted root. Set `HINOKO_INSTALL_DIR` on the agent, in `.env`, to name it yourself.
 - The project can be renamed or switched to a branch, not removed.
 - If hinoko moves to another folder, the new one takes its place, and the old one becomes an ordinary project.
 - Only the agent of this hub's own install counts. It writes a random key to the `local` volume it shares with the hub, at `HINOKO_LOCAL_KEY_FILE`, and sends it when it connects.
@@ -1220,6 +1220,7 @@ Open alerts show at the top of the overview and in the bell, the most severe fir
 | Disk filling up | warning | The server's [disk forecast](#server-resources) says it is full within 7 days. | The forecast says 8 days or more, or the disk stops filling up. |
 | Out-of-memory kill | warning | The kernel killed a process of the server for lack of memory in the last hour. | An hour passes without a kill. |
 | CPU taken by the host | warning | The server's CPU steal averaged more than 10 % over the last 15 minutes. | The steal averages 5 % or less. |
+| Attack spike | warning | The server got at least 200 [attempts to get in](#attacks) in the last hour, and at least 5 times its hourly average of the 7 days before. | The attempts of the last hour fall below half of that. |
 
 Set the thresholds under **Settings › Alerts**. By default:
 
@@ -1227,7 +1228,7 @@ Set the thresholds under **Settings › Alerts**. By default:
 - a server alerts above 90 % disk use;
 - a domain alerts above 5 % of server errors.
 
-The last three alerts of the table have fixed thresholds.
+The last four alerts of the table have fixed thresholds.
 
 - After a hub restart, offline alerts wait for the threshold again before opening. Alerts open before the restart stay open.
 - Removing a server, project or domain resolves its alerts at the next check.
@@ -1387,6 +1388,48 @@ The check shows "Not checked" while Docker cannot be read or the hub restarts.
 
 The same server also shows whether every account signs in with a second factor. See [Two-factor authentication](#two-factor-authentication). It is to watch while an account has not set it up, even when the workspace requires it. Until then, whoever has the account's password can set it up.
 
+## Attacks
+
+**Attacks**, under **Infrastructure**, shows who tries to get into the servers and the hub, and from where. Only administrators see it.
+
+- Pick a period of 24 hours, 7 days or 30 days, and every server or one.
+- The page shows the attempts over time by source and a map of the countries they come from.
+- It ranks the addresses, networks, usernames and paths tried the most.
+- The overview shows the last 24 hours.
+
+| Source | What counts | Read from |
+| --- | --- | --- |
+| SSH | A wrong password, an unknown user, and a connection closed before any password was tried. | The systemd journal with `journalctl`, else `/var/log/auth.log` (Debian, Ubuntu) or `/var/log/secure`. The agent needs `-v /:/host`. |
+| Web | Requests for paths only scanners ask for, whatever the answer. Requests for the pages of apps a server may run that get a client error, `4xx`. Bursts of 30 client errors or more from one address within a minute. | The [access log](#access-log) of the reverse proxy. Nothing is counted while it is off. |
+| Sign-in protection | The requests a [protected domain](#protected-domains) turns away: a wrong access token, a wrong sign-in code, or a call without a session. | The agent's sign-in gate. |
+| The hub | Wrong usernames or passwords at its sign-in. In VPN-only mode, the connections from outside the tunnel it closes. | The hub itself. |
+
+- Paths only scanners ask for are secrets left on a web root such as `/.env` or `/.git/config`, known exploits, and paths climbing out of the web root (`../`).
+- The pages of apps include `/wp-login.php`, `/phpmyadmin` and `/actuator/`. They count only with a `4xx`, so the visitors of a WordPress site are not counted.
+- A page sent to the sign-in of a protected domain is not counted.
+- Attempts the hub's sign-in limit refuses before checking the password are not counted.
+- **Sources**, at the bottom of the page, shows which SSH log each server reads, or that none can be read. It also says when the access log is off.
+
+The agent reads only what is new in the logs, every 15 seconds.
+
+- It reads the journal from its cursor, and a log file from where it stopped, following its rotation.
+- It reads the proxy's log from the time of the last entry it read. After a flood or a hub outage, it reads the lines written meanwhile in order, 50,000 at a time.
+- After an agent restart it starts at the end of the logs. Lines written while it was stopped are not counted.
+
+Each attempt is kept 3 days as it came, for the **Attack spike** [alert](#alerts). The counts per hour are kept as long as the metrics.
+
+### Location databases
+
+The hub places each address in its country, its approximate city and its network, or autonomous system, with the [DB-IP Lite](https://db-ip.com) databases. They are under the CC BY 4.0 license.
+
+- They run inside the hub. No address leaves it.
+- The hub downloads them into its volume, over 100 MB in all, at start and when DB-IP publishes the month's release.
+- It needs to reach `download.db-ip.com` over HTTPS.
+- Set `HINOKO_GEOIP=false` in `.env` to never download them. The page then lists addresses without their place.
+- To use a mirror or databases copied by hand, set `HINOKO_GEOIP_URL` or `HINOKO_GEOIP_DIR` in an [override file](configuration.md#in-an-override-file).
+
+**From hosting networks** is the share of attempts from the networks of hosting and cloud providers, known by their number or their name. Bots run there, rather than people.
+
 ## Banned addresses
 
 The **Security** page lists the addresses banned from every server. Only administrators see and change them.
@@ -1493,7 +1536,7 @@ Once a server has sent a scan, the hub downloads these every day. It downloads t
 | FIRST's [EPSS](https://www.first.org/epss/) scores | The probability that a vulnerability is exploited within 30 days. | `HINOKO_EPSS_URL` |
 | [endoflife.date](https://endoflife.date) | The release cycles of the distributions, runtimes and servers the scanner recognizes. | `HINOKO_EOL_URL` |
 
-A failed download keeps the previous one, and the hub tries again an hour later. Set a mirror on the hub in an [override file](configuration.md#in-an-override-file).
+A failed download keeps the previous one, and the hub tries again an hour later. Set a mirror on the hub in `.env`.
 
 ### Reading the results
 

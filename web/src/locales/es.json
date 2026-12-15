@@ -36,6 +36,7 @@
     "network": "Red y dominios",
     "backups": "Copias de seguridad",
     "security": "Seguridad",
+    "attacks": "Ataques",
     "vulnerabilities": "Vulnerabilidades",
     "signIn": "Inicio de sesión",
     "settings": "Ajustes",
@@ -261,6 +262,75 @@
       "bansLifted": "bloqueos levantados: {{addresses}}"
     }
   },
+  "attacks": {
+    "hint": "Intentos de entrar en los servidores y el hub.",
+    "ranges": {
+      "24h": "24 horas",
+      "7d": "7 días",
+      "30d": "30 días"
+    },
+    "attempts_one": "{{count, number}} intento",
+    "attempts_other": "{{count, number}} intentos",
+    "addressCount_one": "{{count, number}} dirección",
+    "addressCount_other": "{{count, number}} direcciones",
+    "lastAttempt": "último intento {{ago}}",
+    "empty": "Ningún intento de intrusión en este periodo.",
+    "noneInPeriod": "Nada en este periodo.",
+    "unknownPlace": "Lugar desconocido",
+    "place": "{{city}}, {{country}}",
+    "hosting": "alojamiento",
+    "stats": {
+      "attempts": "Intentos",
+      "countries": "Países",
+      "hosting": "Desde redes de alojamiento"
+    },
+    "map": "De dónde vienen",
+    "mapLabel": "Mapa mundial de los intentos por país",
+    "timeline": "A lo largo del tiempo",
+    "kindsTitle": "Qué intentan",
+    "kinds": {
+      "ssh_password": "Contraseña SSH incorrecta",
+      "ssh_invalid_user": "Usuario SSH desconocido",
+      "ssh_preauth": "Conexión SSH cerrada antes de iniciar sesión",
+      "http_scanner": "Petición de escáner",
+      "http_errors": "Ráfaga de errores de cliente",
+      "gate_refused": "Rechazado por la protección con inicio de sesión",
+      "hub_sign_in": "Inicio de sesión fallido en el hub",
+      "tunnel_closed": "Conexión desde fuera del túnel"
+    },
+    "top": {
+      "addresses": "Direcciones más activas",
+      "networks": "Redes más activas",
+      "usernames": "Usuarios probados",
+      "paths": "Rutas sondeadas"
+    },
+    "sources": {
+      "title": "Fuentes",
+      "hint": "De dónde se leen los intentos de cada servidor.",
+      "ssh": "SSH",
+      "http": "Web",
+      "hub": "hub",
+      "journal": "journal de systemd",
+      "unreadable": "No se puede leer",
+      "unknown": "Se sabrá cuando el agente se conecte",
+      "outdated": "Requiere un agente más reciente",
+      "accessLogOn": "Log de acceso activado",
+      "accessLogOff": "Log de acceso desactivado",
+      "accessLogHint": "Activa el log de acceso del proxy inverso para recoger las peticiones de escáneres.",
+      "none": "Aún no hay servidores. Añade uno para recoger sus intentos."
+    },
+    "geoip": {
+      "pending": "Las bases de geolocalización aún no se han descargado. Las direcciones se muestran sin su ubicación.",
+      "off": "Las bases de geolocalización están desactivadas. Las direcciones se muestran sin su ubicación.",
+      "attribution": "Geolocalización IP de <a>DB-IP</a>"
+    },
+    "overview": {
+      "attempts_one": "intento en las últimas 24 horas",
+      "attempts_other": "intentos en las últimas 24 horas",
+      "mostFrom": "país principal: {{country}}",
+      "none": "Ningún intento de intrusión en las últimas 24 horas."
+    }
+  },
   "alerts": {
     "title": "Alertas abiertas",
     "openCount_one": "{{count}} alerta abierta",
@@ -278,7 +348,8 @@
       "cpu_steal": "CPU tomada por el host",
       "domain_errors": "$t(domainTraffic.serverErrors)",
       "vulnerability_exploited": "Vulnerabilidad explotada",
-      "vulnerability_critical": "Vulnerabilidad crítica"
+      "vulnerability_critical": "Vulnerabilidad crítica",
+      "attack_spike": "Pico de ataques"
     },
     "severity": {
       "critical": "Crítica",
@@ -300,7 +371,9 @@
       "serverErrors": "{{percent}} de las solicitudes",
       "systemPackages": "paquetes del sistema",
       "vulnerabilities_one": "{{count}} vulnerabilidad",
-      "vulnerabilities_other": "{{count}} vulnerabilidades"
+      "vulnerabilities_other": "{{count}} vulnerabilidades",
+      "attempts_one": "{{count, number}} intento en la última hora",
+      "attempts_other": "{{count, number}} intentos en la última hora"
     }
   },
   "projects": {
