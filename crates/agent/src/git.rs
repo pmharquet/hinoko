@@ -3467,6 +3467,24 @@ mod tests {
         assert!(parse_decorated("gpg: Signature made").is_none());
     }
 
+    /// Sets the time of `path` and of everything inside it to `at`.
+    fn age_files(path: &Path, at: SystemTime) {
+        if path.is_dir() {
+            for entry in std::fs::read_dir(path).unwrap() {
+                age_files(&entry.unwrap().path(), at);
+            }
+        }
+        let mut open = std::fs::OpenOptions::new();
+        open.write(true);
+        // Windows opens a folder only to back it up.
+        #[cfg(windows)]
+        std::os::windows::fs::OpenOptionsExt::custom_flags(&mut open, 0x0200_0000);
+        // Unix opens a folder only to read it.
+        #[cfg(unix)]
+        open.write(false).read(true);
+        open.open(path).unwrap().set_modified(at).unwrap();
+    }
+
     #[test]
     fn marks_what_git_writes() {
         let repo = std::env::temp_dir().join(format!("hinoko-marks-{}", uuid::Uuid::new_v4()));
@@ -3479,6 +3497,10 @@ mod tests {
         assert_eq!(read(), None);
         std::fs::remove_file(repo.join(".git")).unwrap();
         sh(&repo, &["init", "--quiet"]);
+        // A kernel may stamp files with a coarse clock, so a commit right
+        // after `init` could leave every time as it was: age them first.
+        let aged = SystemTime::now() - Duration::from_secs(3600);
+        age_files(&repo.join(".git"), aged);
         let later = SystemTime::now() + Duration::from_secs(60);
         let marks = read().unwrap().settled(later);
         assert!(marks.same(&read().unwrap()), "the same until git writes");
