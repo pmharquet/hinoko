@@ -961,6 +961,7 @@
     "not_a_directory": "Isto não é uma pasta. Digite o caminho de uma pasta.",
     "permission_denied": "O agente não tem permissão para ler esta pasta. Confira o acesso dele aos arquivos do servidor.",
     "path_exists": "Já existe uma pasta com este nome aqui. Escolha outro nome.",
+    "shared_folder": "Outros usuários podem gravar nesta pasta ou em uma pasta acima dela. Escolha uma pasta em que só o dono possa gravar.",
     "invalid_path": "Digite um caminho absoluto, começando por /.",
     "invalid_url": "Digite a URL de um repositório que comece com https://, ssh:// ou git@.",
     "invalid_name": "Digite um nome de 1 a 100 caracteres, sem barras.",

@@ -961,6 +961,7 @@
     "not_a_directory": "Das ist kein Ordner. Gib den Pfad eines Ordners ein.",
     "permission_denied": "Der Agent darf diesen Ordner nicht lesen. Prüfe seinen Zugriff auf die Dateien des Servers.",
     "path_exists": "Hier gibt es bereits einen Ordner mit diesem Namen. Wähle einen anderen Namen.",
+    "shared_folder": "Andere Benutzer können in diesen Ordner oder einen übergeordneten Ordner schreiben. Wähle einen Ordner, in den nur sein Besitzer schreiben kann.",
     "invalid_path": "Gib einen absoluten Pfad ein, der mit / beginnt.",
     "invalid_url": "Gib eine Repository-URL ein, die mit https://, ssh:// oder git@ beginnt.",
     "invalid_name": "Gib einen Namen mit 1 bis 100 Zeichen ohne Schrägstrich ein.",

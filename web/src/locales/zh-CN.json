@@ -932,6 +932,7 @@
     "not_a_directory": "这不是文件夹。请输入文件夹的路径。",
     "permission_denied": "Agent 没有权限读取该文件夹。请检查它对服务器文件的访问权限。",
     "path_exists": "这里已有同名文件夹。请换一个名称。",
+    "shared_folder": "其他用户可以写入此文件夹或其上级文件夹。请选择只有所有者能写入的文件夹。",
     "invalid_path": "请输入以 / 开头的绝对路径。",
     "invalid_url": "请输入以 https://、ssh:// 或 git@ 开头的仓库 URL。",
     "invalid_name": "请输入 1 到 100 个字符的名称，不能包含斜杠。",

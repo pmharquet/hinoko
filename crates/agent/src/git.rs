@@ -15,7 +15,9 @@
 //! group writes them only when no other user belongs to it, never for root.
 //! Otherwise another user could swap in their own repository or config, and
 //! git would run their commands as the owner. A `.git` link or file counts by
-//! the git folder it leads to, followed one folder at a time without links. It runs git as root only on
+//! the git folder it leads to, followed one folder at a time without links. A
+//! clone goes only into a folder that the same holds for, and that no other
+//! user may write in, even with the sticky bit. It runs git as root only on
 //! Linux, in the folder held open. Holding the folder open alone doesn't keep
 //! git in it: `git status`, `switch` or `checkout` go back into the work tree
 //! and its `.git` by their paths. git run as root also keeps its own ownership
@@ -103,10 +105,29 @@ struct User {
 }
 
 impl Runner {
-    /// git as the owner of `folder`, which a clone goes into. None when the
-    /// agent runs as root and cannot read that owner.
-    fn new(fs: &HostFs, folder: &Path) -> Option<Self> {
-        Self::plan(is_root(), server_git(fs), owner(folder), read_passwd)
+    /// git as the owner of `folder`, which a clone goes into, working in that
+    /// very folder on Linux: it is held open before its owner is read. Fails
+    /// when the agent runs as root and has no owner to run git as: the folder
+    /// can't be read (`NotFound`), or another user can change it
+    /// (`PermissionDenied`), see [`Hold::clone_user`].
+    fn new(fs: &HostFs, folder: &Path) -> Result<Self, Failure> {
+        let server = server_git(fs);
+        let system = server.unwrap_or(Path::new("/"));
+        let hold = Pinned::open(folder, system);
+        let root = is_root();
+        let owner = match hold.clone_user(folder, system, fs.root()) {
+            Ok(owner) => Some(owner),
+            Err(refused) if root => return Err(refused),
+            // Not root: git runs as the agent, whoever owns the folder.
+            Err(_) => None,
+        };
+        let mut git = Self::plan(root, server, owner, read_passwd).ok_or_else(|| {
+            Failure::new(AgentError::NotFound, "the parent folder does not exist")
+        })?;
+        if let Hold::Held(pinned) = hold {
+            git.pinned = Some(pinned);
+        }
+        Ok(git)
     }
 
     /// git as the owner of the repository at `dir`, working in that very
@@ -404,12 +425,7 @@ impl Hold {
     /// groups that own the server's files are those of the system whose root
     /// is at `accounts`, read only for a folder or file its group can write.
     fn git_user(&self, dir: &Path, system: &Path, accounts: &Path) -> Option<(u32, u32)> {
-        let files = std::cell::OnceCell::new();
-        let own_group = |gid, uid| {
-            let (passwd, group) =
-                files.get_or_init(|| (read_passwd(accounts), read_group(accounts)));
-            only_member(passwd, group, gid, uid)
-        };
+        let own_group = own_group(accounts);
         match self {
             Self::Held(pinned) => git_user(
                 pinned.git_stat(),
@@ -431,6 +447,68 @@ impl Hold {
             }
             Self::Failed => None,
         }
+    }
+
+    /// The user and group git clones into the folder at `dir` as: its owner,
+    /// when no other user can change the folder or one above it, see
+    /// [`only_theirs`] and [`Hold::git_user`]. Another user who could would
+    /// rename the clone while git writes it, and git would go on as the
+    /// owner, root included, in whatever has its path by then. Unlike a
+    /// repository's folder, this one may not let others write in it, even
+    /// with the sticky bit: they could make the clone's folder before git
+    /// does, and git would clone into theirs. Fails with `NotFound` when the
+    /// folder can't be read, and with `PermissionDenied` when another user
+    /// can change it. Never root at its path, see [`Hold::Path`].
+    fn clone_user(
+        &self,
+        dir: &Path,
+        system: &Path,
+        accounts: &Path,
+    ) -> Result<(u32, u32), Failure> {
+        let folder = match self {
+            Self::Held(pinned) => pinned.stat(),
+            Self::Path => stat_at(dir),
+            Self::Failed => None,
+        }
+        .ok_or_else(|| Failure::new(AgentError::NotFound, "the parent folder does not exist"))?;
+        let uid = folder.uid;
+        if uid == 0 && matches!(self, Self::Path) {
+            return Err(Failure::new(
+                AgentError::Other,
+                "the folder the clone goes into can't be held open, so git doesn't run as root there",
+            ));
+        }
+        let own_group = own_group(accounts);
+        let theirs =
+            |stat: Stat| only_theirs(stat, uid, true, |gid| uid != 0 && own_group(gid, uid));
+        let unshared = Stat {
+            mode: folder.mode & !STICKY,
+            ..folder
+        };
+        let alone = theirs(unshared)
+            && match self {
+                Self::Held(pinned) => pinned.folders_are(system, &theirs),
+                _ => folders_at(dir, system, &theirs),
+            };
+        if !alone {
+            return Err(Failure::new(
+                AgentError::PermissionDenied,
+                "another user can change the folder the clone goes into, or one above it",
+            ));
+        }
+        Ok((uid, folder.gid))
+    }
+}
+
+/// Whether no user but `uid` and root belongs to the group `gid`, see
+/// [`only_member`], in the system whose root is at `accounts`. Its `passwd`
+/// and `group` are read once, for the first folder or file its group can
+/// write.
+fn own_group(accounts: &Path) -> impl Fn(u32, u32) -> bool + '_ {
+    let files = std::cell::OnceCell::new();
+    move |gid, uid| {
+        let (passwd, group) = files.get_or_init(|| (read_passwd(accounts), read_group(accounts)));
+        only_member(passwd, group, gid, uid)
     }
 }
 
@@ -478,6 +556,9 @@ const FOLDER: u32 = 0o040_000;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 const FILE: u32 = 0o100_000;
 const LINK: u32 = 0o120_000;
+/// The sticky bit of a folder's mode: in it, only a file's owner and the
+/// folder's can rename or remove the file.
+const STICKY: u32 = 0o1000;
 
 /// Who owns a file, and its mode with its type, as `lstat` reads them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -499,7 +580,6 @@ struct Stat {
 fn only_theirs(stat: Stat, uid: u32, folder: bool, own_group: impl FnOnce(u32) -> bool) -> bool {
     const GROUP_WRITES: u32 = 0o020;
     const OTHERS_WRITE: u32 = 0o002;
-    const STICKY: u32 = 0o1000;
     let kind = stat.mode & KIND;
     if (stat.uid != 0 && stat.uid != uid) || (folder && kind != FOLDER) {
         return false;
@@ -612,6 +692,12 @@ impl Pinned {
         &self.path
     }
 
+    /// The folder itself, as held.
+    fn stat(&self) -> Option<Stat> {
+        use std::os::fd::AsRawFd;
+        fstat(self.fd.as_raw_fd()).map(|stat| Stat::of(&stat))
+    }
+
     /// Whether the folder, and every folder above it up to the root of
     /// `system`, pass `theirs`, see [`only_theirs`]: then no other user can
     /// rename the folder or swap its `.git`. Read up from the folder held
@@ -667,7 +753,7 @@ impl Pinned {
         false
     }
 
-    /// The folder's `.git`, a symbolic link's own like [`owner`].
+    /// The folder's `.git`, a symbolic link's own like [`stat_at`].
     fn git_stat(&self) -> Option<Stat> {
         use std::os::fd::AsRawFd;
         stat_in(self.fd.as_raw_fd(), c".git").ok()
@@ -951,6 +1037,10 @@ impl Pinned {
         match *self {}
     }
 
+    fn stat(&self) -> Option<Stat> {
+        match *self {}
+    }
+
     fn folders_are(&self, _system: &Path, _theirs: &dyn Fn(Stat) -> bool) -> bool {
         match *self {}
     }
@@ -992,6 +1082,7 @@ fn is_root() -> bool {
 /// The user and group owning `path`. A symbolic link counts as its own
 /// owner's, never its target's: a `.git` that links to a folder of root's,
 /// such as `/tmp`, still gets git as whoever made the link.
+#[cfg(all(test, unix))]
 fn owner(path: &Path) -> Option<(u32, u32)> {
     stat_at(path).map(|stat| (stat.uid, stat.gid))
 }
@@ -1739,8 +1830,16 @@ pub async fn log(fs: &HostFs, dir: &Path, limit: u32) -> Result<Vec<CommitInfo>,
     }
 }
 
+/// Whether another user can change the folder at `dir`, or one above it, so
+/// that [`clone`] refuses to clone into it. Only an agent that runs as root
+/// refuses.
+pub fn shared(fs: &HostFs, dir: &Path) -> bool {
+    Runner::new(fs, dir).is_err_and(|failure| failure.code == AgentError::PermissionDenied)
+}
+
 /// Clones `url` into `target`, which must not exist; its parent must. The
-/// clone belongs to the parent's owner.
+/// clone belongs to the parent's owner. git starts in the parent held open,
+/// and only when no other user can change it, see [`Runner::new`].
 pub async fn clone(fs: &HostFs, url: &str, target: &Path) -> Result<RepoInfo, Failure> {
     if !is_clone_url(url) {
         return Err(Failure::new(
@@ -1756,12 +1855,12 @@ pub async fn clone(fs: &HostFs, url: &str, target: &Path) -> Result<RepoInfo, Fa
     }
     let missing = || Failure::new(AgentError::NotFound, "the parent folder does not exist");
     let parent = target.parent().filter(|p| p.is_dir()).ok_or_else(missing)?;
-    // An owner that cannot be read: the folder went away meanwhile.
-    let git = Runner::new(fs, parent).ok_or_else(missing)?;
-    let mut cmd = git.remote(None, git.ssh(None).await);
-    cmd.args(["clone", "--quiet", "--"])
-        .arg(url)
-        .arg(git.path(target));
+    let name = target.file_name().ok_or_else(missing)?;
+    let git = Runner::new(fs, parent)?;
+    // In the parent held open: the clone's path goes through no folder that
+    // another user could rename meanwhile.
+    let mut cmd = git.remote(Some(parent), git.ssh(None).await);
+    cmd.args(["clone", "--quiet", "--"]).arg(url).arg(name);
     run(cmd, CLONE_TIMEOUT).await?;
     inspect(fs, target, &ProjectTrack::Branch)
         .await
@@ -3025,6 +3124,145 @@ mod tests {
         assert_eq!(user(&nested), None);
         own(&above, 4242, 4242);
         assert_eq!(user(&nested), Some(4242), "b's own");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// git clones into the parent folder it held open, wherever that folder
+    /// is by then, not into whatever took its path.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn clones_into_the_parent_held_open() {
+        let root = std::env::temp_dir().join(format!("hinoko-into-{}", uuid::Uuid::new_v4()));
+        let (origin, parent, moved) =
+            (root.join("origin"), root.join("srv"), root.join("srv.real"));
+        std::fs::create_dir_all(&origin).unwrap();
+        std::fs::create_dir_all(&parent).unwrap();
+        sh(&origin, &["init", "--quiet"]);
+        sh(
+            &origin,
+            &["commit", "--quiet", "--allow-empty", "-m", "one"],
+        );
+        let fs = HostFs::new("/".into());
+        // A parent of the test's own user, which only it writes: as root,
+        // git runs as root there.
+        let locked = std::process::Command::new("chmod")
+            .args(["go-w"])
+            .arg(&parent)
+            .status()
+            .unwrap();
+        assert!(locked.success());
+        let git = Runner::new(&fs, &parent).unwrap();
+        let pinned = git.pinned.as_ref().expect("the parent is held open");
+        assert_eq!(pinned.path(), parent);
+        assert!(!shared(&fs, &parent));
+
+        // Another folder takes the parent's path once it was checked.
+        std::fs::rename(&parent, &moved).unwrap();
+        std::fs::create_dir_all(&parent).unwrap();
+        let mut cmd = git.remote(Some(&parent), None);
+        assert!(args(&cmd).iter().any(|a| a.starts_with("/proc/self/fd/")));
+        cmd.args(["clone", "--quiet", "--"]).arg(&origin).arg("app");
+        run(cmd, COMMAND_TIMEOUT).await.unwrap();
+        assert!(moved.join("app/.git").is_dir(), "in the folder held open");
+        assert!(!parent.join("app").exists());
+
+        // A target the agent can't reach is refused before git runs.
+        RUNS.with(|runs| runs.set(0));
+        let url = "https://example.invalid/app.git";
+        let gone = clone(&fs, url, &root.join("gone/app")).await.unwrap_err();
+        assert_eq!(gone.code, AgentError::NotFound);
+        let taken = clone(&fs, url, &moved.join("app")).await.unwrap_err();
+        assert_eq!(taken.code, AgentError::AlreadyExists);
+        assert_eq!(RUNS.with(std::cell::Cell::get), 0);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// As root: git clones only into a folder no other user can change, nor
+    /// one above it, and as root only into root's. CI runs it as root, like
+    /// [`runs_git_as_root_only_on_root_s_repositories`].
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn clones_only_where_no_other_user_can_change_the_folder() {
+        use std::os::unix::fs::{PermissionsExt, chown};
+        if !is_root() {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("hinoko-clone-{}", uuid::Uuid::new_v4()));
+        let fs = HostFs::new("/".into());
+        let folder = |path: &Path, mode: u32, owner: (u32, u32)| {
+            std::fs::create_dir_all(path).unwrap();
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+            chown(path, Some(owner.0), Some(owner.1)).unwrap();
+            path.to_owned()
+        };
+        let user = |dir: &Path| Runner::new(&fs, dir).map(|git| git.user.map(|user| user.uid));
+        let refused = |dir: &Path| user(dir).map_err(|failure| failure.code);
+        folder(&root, 0o755, (0, 0));
+
+        // A folder of root's that only root can change, like `/srv` or
+        // `/opt`: git clones as root, in that folder held open.
+        let srv = folder(&root.join("srv"), 0o755, (0, 0));
+        assert_eq!(user(&srv).unwrap(), Some(0));
+        assert!(Runner::new(&fs, &srv).unwrap().pinned.is_some());
+        assert!(!shared(&fs, &srv));
+
+        // `/srv/shared`, root's with a group that writes in it: its members
+        // could rename the clone while root's git writes it.
+        let shared_folder = folder(&root.join("shared"), 0o2775, (0, 4244));
+        assert_eq!(refused(&shared_folder), Err(AgentError::PermissionDenied));
+        assert!(shared(&fs, &shared_folder));
+        // Nor in a folder below it: they could rename that one.
+        let below = folder(&shared_folder.join("apps"), 0o755, (0, 0));
+        assert_eq!(refused(&below), Err(AgentError::PermissionDenied));
+        // Nor where everyone writes, sticky or not: someone could make the
+        // clone's folder before git does.
+        let tmp = folder(&root.join("tmp"), 0o1777, (0, 0));
+        assert_eq!(refused(&tmp), Err(AgentError::PermissionDenied));
+        // Below a sticky folder, root's own is fine: no one else renames it.
+        let kept = folder(&tmp.join("kept"), 0o755, (0, 0));
+        assert_eq!(user(&kept).unwrap(), Some(0));
+        // No git ran, and nothing was cloned.
+        RUNS.with(|runs| runs.set(0));
+        let url = "https://example.invalid/app.git";
+        for dir in [&shared_folder, &below, &tmp] {
+            let failure = clone(&fs, url, &dir.join("app")).await.unwrap_err();
+            assert_eq!(failure.code, AgentError::PermissionDenied);
+            assert!(!dir.join("app").exists());
+        }
+        assert_eq!(RUNS.with(std::cell::Cell::get), 0);
+
+        // Another user's folder: git clones as them, unless another user
+        // owns a folder above it.
+        let home = folder(&root.join("home"), 0o755, (4242, 4242));
+        assert_eq!(user(&home).unwrap(), Some(4242));
+        let theirs = folder(&root.join("a/app"), 0o755, (4242, 4242));
+        folder(&root.join("a"), 0o755, (4243, 4243));
+        assert_eq!(refused(&theirs), Err(AgentError::PermissionDenied));
+
+        // A group of b's alone may write b's folder, never root's.
+        let accounts = root.join("accounts");
+        std::fs::create_dir_all(accounts.join("etc")).unwrap();
+        std::fs::write(
+            accounts.join("etc/passwd"),
+            "root:x:0:0:root:/root:/bin/sh\nb:x:4242:4242::/home/b:/bin/sh\n",
+        )
+        .unwrap();
+        std::fs::write(accounts.join("etc/group"), "root:x:0:\nb:x:4242:\n").unwrap();
+        let system = Path::new("/");
+        let owner = |dir: &Path| {
+            let held = Pinned::open(dir, system).clone_user(dir, system, &accounts);
+            held.map(|(uid, _)| uid).map_err(|failure| failure.code)
+        };
+        let own = folder(&root.join("b"), 0o2775, (4242, 4242));
+        assert_eq!(owner(&own), Ok(4242));
+        let roots = folder(&root.join("r"), 0o2775, (0, 4242));
+        assert_eq!(owner(&roots), Err(AgentError::PermissionDenied));
+        // Root's folder read at its path: git never runs as root there.
+        let at_path = Hold::Path.clone_user(&srv, system, &accounts);
+        assert_eq!(
+            at_path.map_err(|failure| failure.code),
+            Err(AgentError::Other)
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
