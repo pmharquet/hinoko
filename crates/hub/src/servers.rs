@@ -440,6 +440,7 @@ mod tests {
             traffic: false,
             network_on_demand: false,
             bans: false,
+            terminal: true,
         };
         let id = db::upsert_server(&db, "web", &hello).await.unwrap();
         assert!(list_pending(&db).await.unwrap().is_empty());

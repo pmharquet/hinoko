@@ -149,6 +149,16 @@ pub struct AgentHello {
     /// them only to an agent that says so.
     #[serde(default)]
     pub bans: bool,
+    /// The agent opens terminals (`HINOKO_AGENT_TERMINAL`, on by default):
+    /// when it says not, it refuses every one. An older agent does not say
+    /// and counts as enabled.
+    #[serde(default = "enabled")]
+    pub terminal: bool,
+}
+
+/// The default of the settings that are on unless a message says otherwise.
+fn enabled() -> bool {
+    true
 }
 
 /// One measurement of a server's resources.
@@ -1560,6 +1570,10 @@ pub struct ServerSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub tunnel_up: Option<bool>,
+    /// Whether the server's agent opens terminals (`AgentHello::terminal`);
+    /// true while it is offline, since nothing says otherwise.
+    #[serde(default = "enabled")]
+    pub terminal: bool,
 }
 
 /// A server whose token is issued but whose agent never connected yet.
@@ -2073,6 +2087,8 @@ pub enum TerminalEnd {
     SignedOut,
     /// A shell in a container was asked of an agent too old to open one.
     AgentOutdated,
+    /// The server's agent refuses terminals (`AgentHello::terminal`).
+    Disabled,
 }
 
 /// The signed-in user, as shown by the web UI.
@@ -2194,6 +2210,10 @@ pub struct AuthStatus {
     pub setup_required: bool,
     /// The user behind the session cookie, if any.
     pub user: Option<UserInfo>,
+    /// The hub offers terminals (`HINOKO_TERMINAL`, on by default). Told to a
+    /// signed-in user only: false for anybody else.
+    #[serde(default = "enabled")]
+    pub terminal: bool,
 }
 
 /// Body of `POST /api/auth/login`.
@@ -4247,6 +4267,21 @@ mod tests {
             }),
             r#"{"type":"ended","reason":"no_docker"}"#
         );
+    }
+
+    #[test]
+    fn terminals_count_as_enabled_unless_said_otherwise() {
+        let hello = r#"{"name":"n","hostname":"h","os":"Linux","ip":null,"cpu_cores":1,"memory_total":1,"disk_total":1,"agent_version":"0.3.0"}"#;
+        // An older agent says nothing: its terminal is on.
+        assert!(serde_json::from_str::<AgentHello>(hello).unwrap().terminal);
+        let off = hello.replace(
+            r#""agent_version":"0.3.0""#,
+            r#""agent_version":"0.3.0","terminal":false"#,
+        );
+        assert!(!serde_json::from_str::<AgentHello>(&off).unwrap().terminal);
+        let status: AuthStatus =
+            serde_json::from_str(r#"{"setup_required":false,"user":null}"#).unwrap();
+        assert!(status.terminal);
     }
 
     #[test]

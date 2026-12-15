@@ -21,6 +21,8 @@
 //!   own certificate authority instead of Let's Encrypt, for test stacks
 //! - `HINOKO_FIREWALL`: `false` to leave the server's firewall alone; banned
 //!   addresses are then refused by the reverse proxy only (see `firewall`)
+//! - `HINOKO_AGENT_TERMINAL`: `false` to refuse every terminal; deployment
+//!   commands and cloning still run (see `terminal`)
 
 mod attacks;
 mod backups;
@@ -117,6 +119,8 @@ struct Config {
     usage: Arc<tokio::sync::Mutex<usage::Meter>>,
     /// The vulnerability scanner and its last scan, across connections.
     scanner: Arc<Scanner>,
+    /// Terminals may be opened (`HINOKO_AGENT_TERMINAL`).
+    terminal: bool,
 }
 
 #[tokio::main]
@@ -154,6 +158,7 @@ async fn main() -> anyhow::Result<()> {
         usage: Arc::default(),
         // Once the Compose project is known, below.
         scanner: Arc::new(Scanner::new(Docker::new(fs.clone()), None)),
+        terminal: terminal::enabled(),
     };
     config.install_dir = install::detect(&config.fs, &config.docker).await;
     if let Some(dir) = &config.install_dir {
@@ -224,6 +229,7 @@ async fn run(
     hello.install_dir.clone_from(&config.install_dir);
     hello.compose_project.clone_from(&config.compose_project);
     hello.local_key.clone_from(&config.local_key);
+    hello.terminal = config.terminal;
     tracing::info!(name = %hello.name, url = %config.hub_url, "connected to hub");
     tx.send(Message::text(serde_json::to_string(&AgentMessage::Hello(
         hello,
@@ -240,7 +246,12 @@ async fn run(
     let (deploy_out, mut deploy_in) = mpsc::channel::<AgentMessage>(deploy::OUTPUT_QUEUE);
     config.gate.connected(out.clone());
     // Handled here, in the order they come: a terminal exists before its input.
-    let mut terminals = Terminals::new(config.fs.clone(), config.docker.clone(), out.clone());
+    let mut terminals = Terminals::new(
+        config.fs.clone(),
+        config.docker.clone(),
+        out.clone(),
+        config.terminal,
+    );
     let (logs_out, mut logs_in) = mpsc::channel::<AgentMessage>(containers::LOG_QUEUE);
     let logs = Arc::new(LogStreams::new(logs_out));
     let watchlist = Arc::new(Watchlist::default());

@@ -42,6 +42,7 @@ use uuid::Uuid;
 
 use crate::{
     activity::{self, Entry as Activity},
+    api::ApiError,
     auth::{self, CurrentUser},
     state::{AgentLink, AppState},
 };
@@ -61,11 +62,26 @@ pub fn router(state: AppState) -> Router<AppState> {
     // pages may open a shell with it.
     Router::new().route(
         "/servers/{id}/terminal",
-        get(connect).layer(middleware::from_fn_with_state(
-            state,
-            auth::require_same_origin,
-        )),
+        get(connect)
+            .layer(middleware::from_fn_with_state(
+                state.clone(),
+                auth::require_same_origin,
+            ))
+            .layer(middleware::from_fn_with_state(state, require_enabled)),
     )
+}
+
+/// Refuses every terminal when the hub has them turned off
+/// (`HINOKO_TERMINAL=false`).
+async fn require_enabled(
+    State(state): State<AppState>,
+    req: axum::extract::Request,
+    next: middleware::Next,
+) -> Response {
+    if !state.terminal {
+        return ApiError::code(StatusCode::FORBIDDEN, "terminal_disabled").into_response();
+    }
+    next.run(req).await
 }
 
 /// What the agent said about a terminal.
@@ -195,6 +211,10 @@ pub async fn relay(
     let server_id = shell.server_id;
     let end = match state.agent(server_id) {
         None => Some(ended(TerminalEnd::ServerOffline)),
+        // Its agent refuses on its own too: this only says why.
+        Some(_) if state.proxies.capabilities(server_id).terminal_off => {
+            Some(ended(TerminalEnd::Disabled))
+        }
         Some(_)
             if shell.container.is_some()
                 && !state.proxies.capabilities(server_id).container_tools =>
@@ -329,6 +349,38 @@ async fn opened_entry(state: &AppState, shell: &Shell, user_id: Uuid) -> Activit
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_hub_with_terminals_off_refuses_them_all() {
+        use axum::{body::Body, http::Request};
+        use tower::ServiceExt;
+
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .acquire_timeout(Duration::from_millis(50))
+            .connect_lazy("postgres://invalid@127.0.0.1:1/none")
+            .unwrap();
+        let path = "/servers/00000000-0000-4000-8000-000000000001/terminal";
+        let body = |terminal: bool| {
+            let state = AppState::new(pool.clone(), false).with_terminal(terminal);
+            let app = router(state.clone()).with_state(state);
+            async move {
+                let request = Request::get(path).body(Body::empty()).unwrap();
+                let answer = app.oneshot(request).await.unwrap();
+                let status = answer.status();
+                let bytes = axum::body::to_bytes(answer.into_body(), 4096)
+                    .await
+                    .unwrap();
+                (status, String::from_utf8_lossy(&bytes).into_owned())
+            }
+        };
+        let (status, text) = body(false).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert!(text.contains("terminal_disabled"), "{text}");
+        // On, the request goes on to the next checks, which refuse it for
+        // another reason (the browser's origin).
+        let (_, text) = body(true).await;
+        assert!(!text.contains("terminal_disabled"), "{text}");
+    }
 
     #[test]
     fn limits_terminals_per_server() {
@@ -585,6 +637,19 @@ mod tests {
             opened(&mut hub).await;
             hub.link.close();
             assert_eq!(end_of(&mut client).await, ended(TerminalEnd::ServerOffline));
+        }
+
+        #[tokio::test]
+        async fn an_agent_that_refuses_terminals_gets_none() {
+            let mut hub = hub().await;
+            let can = crate::proxy::Capabilities {
+                terminal_off: true,
+                ..Default::default()
+            };
+            crate::proxy::announced(&hub.state, hub.server_id, can);
+            let mut client = browser(&hub).await;
+            assert_eq!(end_of(&mut client).await, ended(TerminalEnd::Disabled));
+            assert!(hub.agent.try_recv().is_err(), "nothing sent to the agent");
         }
 
         #[tokio::test]

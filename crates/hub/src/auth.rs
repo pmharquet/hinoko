@@ -1089,6 +1089,7 @@ async fn status(
     let setup_required = user.is_none() && user_count(&state.db).await? == 0;
     Ok(Json(AuthStatus {
         setup_required,
+        terminal: user.is_some() && state.terminal,
         user: user.map(|u| u.info()),
     }))
 }

@@ -1,3 +1,5 @@
+import { useAuth } from './auth'
+import { useServers } from './hub'
 import type { TerminalCommand } from './types'
 
 /** WebSocket address of a new terminal on the server, or in one of its containers, `cols` × `rows` characters. */
@@ -13,3 +15,16 @@ export const terminalCommand = (command: TerminalCommand) => JSON.stringify(comm
 
 /** Largest binary message the hub accepts: a longer paste is sent in pieces. */
 export const MAX_INPUT = 32 * 1024
+
+/** Whether the hub offers terminals (`HINOKO_TERMINAL`): when not, the UI shows none. */
+export function useTerminalEnabled() {
+  const { data } = useAuth()
+  return data?.kind === 'user' && data.terminal
+}
+
+/** Whether a terminal can be offered on a server: the hub offers them and the server's agent does not refuse them. */
+export function useServerTerminal(serverId: string) {
+  const enabled = useTerminalEnabled()
+  const { data: servers } = useServers()
+  return enabled && (servers?.find((s) => s.id === serverId)?.terminal ?? true)
+}

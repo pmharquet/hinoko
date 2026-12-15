@@ -774,6 +774,7 @@ mod tests {
                 ..MetricSample::default()
             }),
             tunnel_up: None,
+            terminal: true,
         }
     }
 
