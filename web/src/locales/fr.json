@@ -1648,7 +1648,7 @@
     "downloadTitle": "Télécharger cette sauvegarde\u00a0?",
     "downloadBody": "L’archive du {{date}} ({{size}}) contient les fichiers du projet, secrets compris.",
     "restored": "Restaurée {{ago}} par {{user}}",
-    "restoreFailed": "Échec de la restauration\u00a0: {{reason}}",
+    "restoreFailed": "La restauration a échoué. {{reason}}",
     "progress": "{{done}} sur {{total}}",
     "confirmTitle": "Sauvegarder {{name}}\u00a0?",
     "confirmBody": "Archive <code>{{path}}</code> sur <b>{{server}}</b> avec les volumes Docker de son projet Compose, s’il en a un.",

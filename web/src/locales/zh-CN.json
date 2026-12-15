@@ -1605,7 +1605,7 @@
     "downloadTitle": "下载此备份？",
     "downloadBody": "{{date}} 的归档（{{size}}）包含项目的全部文件，其中含有机密信息。",
     "restored": "{{user}} 于{{ago}}恢复",
-    "restoreFailed": "恢复失败：{{reason}}",
+    "restoreFailed": "恢复失败。{{reason}}",
     "progress": "{{done}} / {{total}}",
     "confirmTitle": "备份 {{name}}？",
     "confirmBody": "归档 <b>{{server}}</b> 上的 <code>{{path}}</code>，如有 Compose 项目，还会一并归档其 Docker 卷。",

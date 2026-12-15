@@ -133,7 +133,7 @@ function Details({ backup: b }: { backup: BackupSummary }) {
   if (r?.status === 'succeeded' && r.finished_at)
     lines.push({ text: t('backups.restored', { ago: format.ago(r.finished_at, now), user: r.started_by ?? '—' }), title: format.dateTime(r.finished_at) })
   if (r?.status === 'failed')
-    lines.push({ text: t('backups.restoreFailed', { reason: r.error ? t(`backups.error.${r.error}`) : '' }), tone: 'text-panne', title: r.detail ?? undefined })
+    lines.push({ text: t('backups.restoreFailed', { reason: r.error ? t(`backups.error.${r.error}`) : '' }).trimEnd(), tone: 'text-panne', title: r.detail ?? undefined })
   return lines.map((l, i) => (
     <span key={i} className={`line-clamp-2 text-[11px] break-words ${l.tone ?? 'text-muted'}`} title={l.title}>
       {l.text}

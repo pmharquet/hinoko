@@ -1648,7 +1648,7 @@
     "downloadTitle": "Dieses Backup herunterladen?",
     "downloadBody": "Das Archiv vom {{date}} ({{size}}) enthält die Dateien des Projekts, Secrets inklusive.",
     "restored": "{{ago}} von {{user}} wiederhergestellt",
-    "restoreFailed": "Wiederherstellung fehlgeschlagen: {{reason}}",
+    "restoreFailed": "Die Wiederherstellung ist fehlgeschlagen. {{reason}}",
     "progress": "{{done}} von {{total}}",
     "confirmTitle": "{{name}} sichern?",
     "confirmBody": "Archiviert <code>{{path}}</code> auf <b>{{server}}</b> samt den Docker-Volumes seines Compose-Projekts, falls vorhanden.",

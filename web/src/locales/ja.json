@@ -1605,7 +1605,7 @@
     "downloadTitle": "このバックアップをダウンロードしますか？",
     "downloadBody": "{{date}} のアーカイブ（{{size}}）には、シークレットを含むプロジェクトのファイルが入っています。",
     "restored": "{{ago}}に {{user}} が復元",
-    "restoreFailed": "復元に失敗しました：{{reason}}",
+    "restoreFailed": "復元に失敗しました。{{reason}}",
     "progress": "{{done}} / {{total}}",
     "confirmTitle": "{{name}} をバックアップしますか？",
     "confirmBody": "<b>{{server}}</b> の <code>{{path}}</code> をアーカイブします。Compose プロジェクトがあれば、その Docker ボリュームも含めます。",

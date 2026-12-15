@@ -1648,7 +1648,7 @@
     "downloadTitle": "¿Descargar esta copia?",
     "downloadBody": "El archivo del {{date}} ({{size}}) contiene los archivos del proyecto, secretos incluidos.",
     "restored": "Restaurada {{ago}} por {{user}}",
-    "restoreFailed": "La restauración falló: {{reason}}",
+    "restoreFailed": "La restauración falló. {{reason}}",
     "progress": "{{done}} de {{total}}",
     "confirmTitle": "¿Hacer una copia de {{name}}?",
     "confirmBody": "Archiva <code>{{path}}</code> en <b>{{server}}</b> con los volúmenes Docker de su proyecto Compose, si lo tiene.",
