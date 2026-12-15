@@ -358,7 +358,7 @@ Images of 0.3.0 and earlier releases are not signed.
 
 For a fork or a branch, build the images instead of pulling the release's.
 
-1. List the compose files in `.env`, with `docker-compose.build.yml` last, or just before an [override file](configuration.md#in-an-override-file). Every `docker compose` command then uses them, hinoko's own update included.
+1. List the compose files in `.env`, with `docker-compose.build.yml` last. Every `docker compose` command then uses them, hinoko's own update included.
 
    ```
    COMPOSE_FILE=docker-compose.yml:docker-compose.build.yml
@@ -392,7 +392,7 @@ Everything the hub knows lives in Postgres: the accounts with their two-factor s
 The **Hub database** section at the top of the **Backups** page backs it up now, or every day or every week. It keeps the number of backups you choose.
 
 - The hub's own agent, the `agent` service of the same Compose project, runs `pg_dump` inside the `db` container. Its version always matches the server's.
-- It writes the dump to `/var/backups/hinoko/hub/` on the hub's machine, readable by root only. `HINOKO_BACKUP_DIR` on the agent sets another folder. Set it in an [override file](configuration.md#in-an-override-file).
+- It writes the dump to `/var/backups/hinoko/hub/` on the hub's machine, readable by root only. `HINOKO_BACKUP_DIR` on the agent sets another folder. Set it in `.env`.
 - It checks the dump with `pg_restore --list` before keeping it. A dump that fails, or that `pg_restore` can't read, is deleted and never replaces a good one.
 - It needs the hub's own agent connected and up to date, and the database served by the `db` service of hinoko's Compose project, as in [Install](#install).
 - A backup due while the agent is offline runs once it is back.
@@ -649,7 +649,7 @@ An agent of 0.3.0 or older ran git as root. [Permission denied from git](#permis
 
 The **hinoko** project is there from the start. It is the folder hinoko runs from, and it follows stable releases, `v*`.
 
-- The agent of the hinoko machine finds the folder. It is the Compose project of the agent's own container, read through the Docker socket of the mounted root. Set `HINOKO_INSTALL_DIR` on the agent, in an [override file](configuration.md#in-an-override-file), to name it yourself.
+- The agent of the hinoko machine finds the folder. It is the Compose project of the agent's own container, read through the Docker socket of the mounted root. Set `HINOKO_INSTALL_DIR` on the agent, in `.env`, to name it yourself.
 - The project can be renamed or switched to a branch, not removed.
 - If hinoko moves to another folder, the new one takes its place, and the old one becomes an ordinary project.
 - Only the agent of this hub's own install counts. It writes a random key to the `local` volume it shares with the hub, at `HINOKO_LOCAL_KEY_FILE`, and sends it when it connects.
@@ -1490,7 +1490,7 @@ Once a server has sent a scan, the hub downloads these every day. It downloads t
 | FIRST's [EPSS](https://www.first.org/epss/) scores | The probability that a vulnerability is exploited within 30 days. | `HINOKO_EPSS_URL` |
 | [endoflife.date](https://endoflife.date) | The release cycles of the distributions, runtimes and servers the scanner recognizes. | `HINOKO_EOL_URL` |
 
-A failed download keeps the previous one, and the hub tries again an hour later. Set a mirror on the hub in an [override file](configuration.md#in-an-override-file).
+A failed download keeps the previous one, and the hub tries again an hour later. Set a mirror on the hub in `.env`.
 
 ### Reading the results
 
