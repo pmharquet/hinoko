@@ -267,7 +267,9 @@
       "projectsGiven": "Agora entra em {{projects}}",
       "projectsTaken": "Não entra mais em {{projects}}",
       "noAddress": "nenhum endereço",
-      "bansLifted": "banimentos removidos: {{addresses}}"
+      "bansLifted": "banimentos removidos: {{addresses}}",
+      "automaticBan_one": "automático após {{count}} tentativa",
+      "automaticBan_other": "automático após {{count}} tentativas"
     }
   },
   "attacks": {
@@ -287,6 +289,7 @@
     "unknownPlace": "Local desconhecido",
     "place": "{{city}}, {{country}}",
     "hosting": "hospedagem",
+    "banned": "banido",
     "stats": {
       "attempts": "Tentativas",
       "countries": "Países",
@@ -1013,6 +1016,7 @@
     "ban_cdn": "Este endereço pertence à Cloudflare, que encaminha seus visitantes.",
     "too_many_bans": "Endereços banidos demais. Remova alguns banimentos primeiro.",
     "ban_allowlist_too_long": "A lista de endereços nunca banidos aceita até 100 entradas.",
+    "invalid_ban_rule": "Informe de 1 a 10.000 tentativas em 1 a 1.440 minutos.",
     "invalid_request_size": "O tamanho máximo da requisição deve ser um número inteiro de 1 a 10240 MB.",
     "no_docker": "$t(containers.noDockerHint)",
     "docker_failed": "O Docker recusou a ação. Verifique o Docker no servidor e tente novamente.",
@@ -1213,9 +1217,14 @@
       "empty": "Nenhum endereço banido. Adicione um banimento para descartar o tráfego de um endereço em todos os servidores.",
       "bannedBy": "Banido por {{name}} {{when}}",
       "banned": "Banido {{when}}",
+      "bannedAutomatically": "Banido automaticamente {{when}}",
       "until": "até {{date}}",
       "lift": "Desbanir",
       "liftNamed": "Desbanir {{address}}",
+      "banNamed": "Banir {{address}}",
+      "banTitle": "Banir {{address}}?",
+      "minutes_one": "{{count}} minuto",
+      "minutes_other": "{{count}} minutos",
       "hours_one": "{{count}} hora",
       "hours_other": "{{count}} horas",
       "days_one": "{{count}} dia",
@@ -1228,6 +1237,16 @@
       "failed": "Falhou",
       "noAnswer": "Sem resposta",
       "outdated": "Agente desatualizado",
+      "rule": {
+        "title": "Banimentos automáticos",
+        "on_one": "{{count}} tentativa em {{window}} bane um endereço por {{duration}}.",
+        "on_other": "{{count}} tentativas em {{window}} banem um endereço por {{duration}}.",
+        "off": "Desativados. Endereços só são banidos manualmente.",
+        "dialogBody": "A regra conta as tentativas mostradas na página de ataques. Endereços que não podem ser banidos são ignorados.",
+        "enabled": "Banir endereços automaticamente",
+        "attempts": "Tentativas",
+        "window": "Janela em minutos"
+      },
       "allowlist": {
         "title": "Nunca banidos",
         "body": "O túnel, seus servidores e as contas com login ativo também nunca são banidos.",
