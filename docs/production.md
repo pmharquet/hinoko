@@ -611,7 +611,7 @@ The server's agent then reports the project's branch, last commit, uncommitted c
 
 - A commit, checkout or fetch shows within 15 seconds.
 - A file edited on the server without git shows as an uncommitted change within 5 minutes.
-- Removing a project only stops hinoko from following it. Its files stay on the server.
+- Removing a project removes it from hinoko with its domains, deployments and backup history. Its files and backup archives stay on the server.
 
 ### Folders without git
 
