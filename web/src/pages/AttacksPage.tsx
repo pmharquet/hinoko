@@ -2,17 +2,21 @@ import { useNavigate } from '@tanstack/react-router'
 import { lazy, Suspense, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { useAttacks } from '../api/attacks'
+import { useBans, useLiftBan } from '../api/bans'
 import { useServers } from '../api/hub'
-import type { AttackPlace, AttackRange, AttackReport } from '../api/types'
-import { HostingTag, Kinds, Sources, Stat, Timeline, TopList } from '../attacks/parts'
+import type { AttackPlace, AttackRange, AttackReport, Ban } from '../api/types'
+import { BannedTag, HostingTag, Kinds, Sources, Stat, Timeline, TopList } from '../attacks/parts'
 import { SOURCE_OF } from '../attacks/sources'
+import { BanDialog } from '../bans/BansSection'
 import { DocsLink } from '../components/DocsLink'
 import { Dropdown } from '../components/Dropdown'
 import { HubError } from '../components/HubError'
 import { Panel } from '../components/Panel'
 import { PixelFlame } from '../components/PixelFlame'
 import { Rise } from '../components/Rise'
+import { useApiError } from '../lib/apiError'
 import { useFormat } from '../lib/format'
+import { CHIP } from '../lib/styles'
 import { TONE_HEX } from '../lib/tones'
 import { useNow } from '../lib/useNow'
 
@@ -90,7 +94,12 @@ export function AttacksPage({ server }: { server?: string }) {
 function Figures({ report }: { report: AttackReport }) {
   const { t } = useTranslation()
   const format = useFormat()
+  const errorText = useApiError()
   const now = useNow(30_000)
+  const { data: bans } = useBans()
+  const lift = useLiftBan()
+  const [banning, setBanning] = useState<string | null>(null)
+  const banOf = new Map<string, Ban>(bans?.bans.map((b) => [b.address, b]))
   const placed = report.geoip.cities
   const place = (p: AttackPlace | null) => {
     if (!p) return undefined
@@ -153,20 +162,41 @@ function Figures({ report }: { report: AttackReport }) {
       <Rise index={4} className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <TopList
           title={t('attacks.top.addresses')}
-          rows={report.top_addresses.map((a) => ({
-            key: a.address,
-            main: a.address,
-            sub: (
-              <>
-                <span className="truncate">
-                  {[place(a.place), format.list([...new Set(a.kinds.map((k) => t(`attacks.sources.${SOURCE_OF[k]}`)))])].filter(Boolean).join(' · ')}
-                </span>
-                {a.place?.hosting && <HostingTag />}
-              </>
-            ),
-            count: a.count,
-            aside: <time dateTime={a.last_seen} title={format.dateTime(a.last_seen)}>{t('attacks.lastAttempt', { ago: format.ago(a.last_seen, now) })}</time>,
-          }))}
+          rows={report.top_addresses.map((a) => {
+            const ban = banOf.get(a.address)
+            return {
+              key: a.address,
+              main: a.address,
+              sub: (
+                <>
+                  <span className="truncate">
+                    {[place(a.place), format.list([...new Set(a.kinds.map((k) => t(`attacks.sources.${SOURCE_OF[k]}`)))])].filter(Boolean).join(' · ')}
+                  </span>
+                  {a.place?.hosting && <HostingTag />}
+                  {ban && <BannedTag until={ban.until} />}
+                </>
+              ),
+              count: a.count,
+              aside: <time dateTime={a.last_seen} title={format.dateTime(a.last_seen)}>{t('attacks.lastAttempt', { ago: format.ago(a.last_seen, now) })}</time>,
+              error: lift.error && lift.variables === a.address ? errorText(lift.error) : undefined,
+              // Your own address can't be banned.
+              action: !bans ? undefined : ban ? (
+                <button
+                  type="button"
+                  className={CHIP}
+                  disabled={lift.isPending}
+                  aria-label={t('security.bans.liftNamed', { address: a.address })}
+                  onClick={() => lift.mutate(a.address)}
+                >
+                  {t('security.bans.lift')}
+                </button>
+              ) : a.address !== bans.your_address ? (
+                <button type="button" className={CHIP} aria-label={t('security.bans.banNamed', { address: a.address })} onClick={() => setBanning(a.address)}>
+                  {t('security.bans.dialog.confirm')}
+                </button>
+              ) : undefined,
+            }
+          })}
         />
         <TopList
           title={t('attacks.top.networks')}
@@ -189,6 +219,7 @@ function Figures({ report }: { report: AttackReport }) {
         <TopList title={t('attacks.top.usernames')} rows={report.top_usernames.map((u) => ({ key: u.value, main: u.value, count: u.count }))} />
         <TopList title={t('attacks.top.paths')} rows={report.top_paths.map((p) => ({ key: p.value, main: p.value, count: p.count }))} />
       </Rise>
+      {banning && bans && <BanDialog yourAddress={bans.your_address} address={banning} onClose={() => setBanning(null)} />}
     </>
   )
 }

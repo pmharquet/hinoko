@@ -5,6 +5,11 @@
  */
 export type Ban = { address: string, since: string, until: string, 
 /**
- * The account that banned it; none once that account is gone.
+ * The account that banned it; none once that account is gone, or for
+ * an automatic ban.
  */
-by: string | null, };
+by: string | null, 
+/**
+ * Banned by the automatic rule.
+ */
+automatic: boolean, };
