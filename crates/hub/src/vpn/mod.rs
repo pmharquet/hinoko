@@ -425,11 +425,21 @@ pub async fn publish_tunnel_changes(vpn: Arc<Vpn>, state: AppState) {
 pub struct TunnelOnly {
     inner: TcpListener,
     config: Arc<Config>,
+    /// Where the connections closed are told.
+    attacks: Arc<crate::attacks::Attacks>,
 }
 
 impl TunnelOnly {
-    pub fn new(inner: TcpListener, config: Arc<Config>) -> Self {
-        Self { inner, config }
+    pub fn new(
+        inner: TcpListener,
+        config: Arc<Config>,
+        attacks: Arc<crate::attacks::Attacks>,
+    ) -> Self {
+        Self {
+            inner,
+            config,
+            attacks,
+        }
     }
 }
 
@@ -445,6 +455,8 @@ impl Listener for TunnelOnly {
             }
             tracing::debug!(%addr, "connection closed: not through the VPN");
             drop(stream);
+            self.attacks
+                .record(hinoko_protocol::AttackKind::TunnelClosed, addr.ip(), None);
         }
     }
 
@@ -586,7 +598,11 @@ mod tests {
     #[tokio::test]
     async fn listener_serves_allowed_peers() {
         let c = Arc::new(config(&[("HINOKO_VPN", "true")]).unwrap().unwrap());
-        let mut listener = TunnelOnly::new(TcpListener::bind("127.0.0.1:0").await.unwrap(), c);
+        let mut listener = TunnelOnly::new(
+            TcpListener::bind("127.0.0.1:0").await.unwrap(),
+            c,
+            Arc::default(),
+        );
         let addr = Listener::local_addr(&listener).unwrap();
         let client = tokio::spawn(async move {
             let mut stream = TcpStream::connect(addr).await.unwrap();

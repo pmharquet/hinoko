@@ -11,12 +11,16 @@ export type DocsPage = 'configuration' | 'development' | 'oidc' | 'production' |
 export const DOCS = {
   /** Administrators and members, and what a member can reach. */
   accounts: { page: 'production', heading: 'Accounts' },
+  /** What the attacks page collects, where from, and the location databases. */
+  attacks: { page: 'production', heading: 'Attacks' },
   /** Installing an agent: the hub address it connects to. */
   addServer: { page: 'production', heading: 'Add a server' },
   /** Each server's token: shown once, only its hash kept, and the commands that issue and revoke it. */
   agentTokens: { page: 'configuration', heading: 'Tokens' },
   /** The hub's own data: its database's backups, its secret key, and a restore. */
   backUpAndRestore: { page: 'production', heading: 'Back up and restore' },
+  /** A project's backups: where the archive goes, what it holds, restoring and automatic backups. */
+  backups: { page: 'production', heading: 'Backups' },
   /** How servers drop banned addresses, and the addresses never banned. */
   bans: { page: 'production', heading: 'Banned addresses' },
   /** What the hub checks behind a CDN, and the firewall rule the origin check needs. */
@@ -25,6 +29,8 @@ export const DOCS = {
   backchannelLogout: { page: 'oidc', heading: 'Back-channel logout' },
   /** How the agent reaches Docker, and what the container lists and the logs page show. */
   containers: { page: 'production', heading: 'Containers and logs' },
+  /** What a deployment runs, how, and how the built-in hinoko project updates itself. */
+  deployment: { page: 'production', heading: 'Deployment' },
   /** Who may reach a domain and how large a request may be: behind a CDN, and the hub's checks. */
   domainLimits: { page: 'production', heading: 'Access limits' },
   /** What a domain that redirects answers: its destination, the path kept, the sign-in and the checks. */
@@ -35,6 +41,8 @@ export const DOCS = {
   gateTokens: { page: 'production', heading: 'Access tokens' },
   /** What each kind of notification channel needs, and what a webhook receives. */
   notificationChannels: { page: 'production', heading: 'Notification channels' },
+  /** A project without git: what it lacks, and the agent version it needs. */
+  foldersWithoutGit: { page: 'production', heading: 'Folders without git' },
   /** Apps that sign in with hinoko over OpenID Connect. */
   oidc: { page: 'oidc' },
   /** Registering an app: each field, with an example redirect URI. */
@@ -42,6 +50,10 @@ export const DOCS = {
   /** Turning the OpenID Connect provider on with the hub's public address. */
   oidcSetup: { page: 'oidc', heading: 'Turn it on' },
   production: { page: 'production' },
+  /** What a project is, and how to add one. */
+  projects: { page: 'production', heading: 'Projects' },
+  /** A git project marked "Not found" while its folder is on the server. */
+  projectNotFound: { page: 'production', heading: 'A git project shows "Not found" while its folder is there' },
   /** A project's sign-in protection: who gets in, open paths, sessions, and the tunnel. */
   protectedDomains: { page: 'production', heading: 'Protected domains' },
   /** How to fix each check of a server's security checklist. */
@@ -51,6 +63,10 @@ export const DOCS = {
   systemUpdates: { page: 'production', heading: 'System updates' },
   hubPort: { page: 'production', heading: 'Hub port' },
   twoFactor: { page: 'production', heading: 'Two-factor authentication' },
+  /** Updating the hub and the agents to a new release. */
+  update: { page: 'production', heading: 'Update' },
+  /** Following a branch or releases, fetches and switching version. */
+  versions: { page: 'production', heading: 'Versions' },
   /** Turning on a server's vulnerability scanner, what it scans and what the results mean. */
   vulnerabilities: { page: 'production', heading: 'Vulnerabilities' },
   /** The zones the tunnel's root certificate vouches for, and installing it again. */

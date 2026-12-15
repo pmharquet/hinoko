@@ -20,7 +20,7 @@ export function ProjectsSection({ servers }: { servers: ServerSummary[] }) {
   return (
     <section className="flex flex-col gap-4">
       <div className="flex items-center gap-2">
-        <h2 className="text-[14px] font-medium">{t('projects.title')}</h2>
+        <h2 className="text-[14px] font-medium">{t('nav.projects')}</h2>
         {projects.length > 0 && <span className="text-[11px] text-muted">{projects.length}</span>}
         <span className="flex-1" />
         {projects.length > 0 && (

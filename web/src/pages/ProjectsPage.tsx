@@ -34,11 +34,11 @@ export function ProjectsPage() {
         <span className="flex-1" />
         {filtering && (
           <Dropdown
-            label={t('projects.filter')}
+            label={t('common.server')}
             value={serverId}
             onChange={setServerId}
             options={[
-              { value: ALL, label: t('projects.allServers') },
+              { value: ALL, label: t('common.allServers') },
               ...servers.map((s) => ({ value: s.id, label: s.name, icon: <PixelFlame color={TONE_HEX[s.online ? 'ok' : 'panne']} /> })),
             ]}
             className="rounded-md border border-line px-3 py-[7px] hover:bg-[#23252c]"
