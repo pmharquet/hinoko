@@ -21,11 +21,12 @@
 //! the port the client wrote: anyone can make it keep more of them, asking
 //! for names no route serves or for a routed name with any port. Past
 //! `MAX_UNKNOWN_HOSTS` such names, or once its counters outgrow
-//! `MAX_METRICS`, the agent has Caddy load its configuration again, which
-//! starts them over (at most once every `START_OVER_EVERY`; open WebSocket
-//! connections close, as with any load). While the counters cannot be read,
-//! the hub is told since when nothing is counted
-//! (`AgentMessage::ProxyCounting`).
+//! `MAX_METRICS`, the agent replaces the proxy's container with a new one, which
+//! starts them over (at most once every `START_OVER_EVERY`). This drops open
+//! WebSocket connections. A load would not: Caddy keeps the counters of a
+//! replaced configuration for as long as a stream opened on it stays open.
+//! While the counters cannot be read, the hub is told since when nothing is
+//! counted (`AgentMessage::ProxyCounting`).
 //!
 //! A later Caddy labels a request with its name alone, without the port, and
 //! counts the names that no host matcher names outright, those under a
@@ -49,8 +50,9 @@ use serde::Deserialize;
 use tokio::sync::mpsc;
 
 use super::{
-    ADMIN_SOCKET, DATA_DIR, LOAD_TIMEOUT, Load, NAME, Proxy,
+    ADMIN_SOCKET, DATA_DIR, Load, NAME, Proxy,
     admin::{self, Unread},
+    caddy_for, is_ours, upstreams,
 };
 
 /// The handler every route serving a name starts with (`caddy_config`).
@@ -178,18 +180,44 @@ impl Proxy {
         (wanted.enabled && wanted.traffic && running).then_some(wanted.routes)
     }
 
-    /// Has Caddy load the configuration it runs once more, forced: it starts
-    /// every counter from zero.
+    /// Replaces the proxy's container with a new one running the same
+    /// configuration: it starts every counter from zero. A load would not
+    /// free them while a stream opened on the old configuration stays open
+    /// (see `STREAM_CLOSE_DELAY`), and a visitor could keep it so.
     async fn start_counters_over(&self) -> Result<(), Load> {
         let _busy = self.busy.lock().await;
-        let caddy = self
-            .running
+        let wanted = self
+            .wanted
             .lock()
             .expect("proxy lock poisoned")
             .clone()
-            .ok_or_else(|| Load::Unreachable("what Caddy runs is unknown".into()))?;
-        let socket = self.fs.root().join(DATA_DIR).join(ADMIN_SOCKET);
-        admin::post(&socket, "/load", &caddy, LOAD_TIMEOUT, true).await
+            .filter(|w| w.enabled)
+            .ok_or_else(|| Load::Unreachable("the proxy is not asked for".into()))?;
+        let mount = self
+            .data_mount()
+            .await
+            .map_err(|e| Load::Unreachable(format!("{e:?}")))?;
+        let existing = self
+            .docker
+            .details(NAME)
+            .await
+            .map_err(|f| Load::Unreachable(f.message))?
+            .filter(is_ours)
+            .ok_or_else(|| Load::Unreachable("the proxy's container is gone".into()))?;
+        let lookup = upstreams::look_up(&self.docker, &wanted.routes)
+            .await
+            .unwrap_or_default();
+        let caddy = caddy_for(&wanted, &lookup.upstreams, self.local_ca);
+        let status = self.create(&caddy, &mount, Some(existing)).await;
+        match status.error {
+            // `watch` brings it back, as for a container removed behind
+            // hinoko's back.
+            Some(error) => Err(Load::Unreachable(format!("{error:?}"))),
+            None => {
+                self.loaded(status, lookup);
+                Ok(())
+            }
+        }
     }
 
     /// The paths and clients that asked for the route `hostname` most often,

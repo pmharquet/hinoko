@@ -814,7 +814,7 @@ The chart button of a domain's row shows its traffic and availability over the l
 - Requests on port 80, which only redirect to HTTPS, are left out.
 - Response times are estimates within the buckets of Caddy's histogram.
 - The p95 of a period is the average of its minutes' 95th percentiles, weighted by their requests. It is not a percentile of the whole period.
-- Caddy also keeps counters for names it doesn't route, and for routed names requested with a port. Past 1,000 such names, or once its counters outgrow 16 MiB, the agent has Caddy load its configuration again to start them over. It does so at most once every 10 minutes. Like any configuration change, this leaves open WebSocket connections open for up to 24 hours, then closes them.
+- Caddy also keeps counters for names it doesn't route, and for routed names requested with a port. Past 1,000 such names, or once its counters outgrow 16 MiB, the agent replaces the proxy's container to start them over. It does so at most once every 10 minutes. This closes open WebSocket connections and briefly interrupts the proxy. A configuration change does not: open WebSocket connections stay open for up to 24 hours, then close.
 - While the counters can't be read, the panel says since when requests aren't counted.
 
 **Uptime** is the share of the domain's checks that did not find it down, over the last 24 hours, 7 days and 30 days.
@@ -1398,7 +1398,7 @@ Each agent gets the whole list when it connects and on every change.
 - Its server's firewall drops every packet from a banned address, on every port: SSH, the reverse proxy and the ports Docker publishes.
 - The agent keeps its own nftables table, `inet hinoko`. Its chains run on `input` and `forward` before the other rules, those of `ufw` and Docker included. The rest of the firewall stays as it is.
 - Each address leaves the table at the end of its ban, even while the agent is stopped or the hub is unreachable.
-- Its [reverse proxy](#reverse-proxy) closes new connections from them without an answer. A WebSocket they already hold stays open for up to 24 hours after the ban, then closes. With the firewall on, the drop cuts it at once.
+- Its [reverse proxy](#reverse-proxy) closes new connections from them without an answer. A WebSocket they already hold stays open for up to 24 hours after the ban, then closes. With the firewall on and no CDN in front, the drop cuts it at once.
 - Behind Cloudflare, the proxy reads the visitor's address in `CF-Connecting-IP`, from Cloudflare's ranges only, as for [Access limits](#access-limits). There the firewall only sees Cloudflare's edge, which is never banned.
 - While the agent can't reach the hub, it takes ended bans out of the proxy itself, within 2 minutes of their end.
 - The agent never applies a ban to the address it reaches the hub at, so a ban can't cut it off from the hub.

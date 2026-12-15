@@ -948,9 +948,11 @@ const UPSTREAM_RETRY: &str = "7s";
 /// that opened it. Every load of the configuration (a ban, a lift, a route
 /// change) replaces the handlers, and Caddy force-closes the streams still
 /// open on a replaced handler once this delay ends. It is long enough for
-/// streams to end on their own, and Caddy releases the old handler as soon as
-/// its last stream ends, so memory stays bounded. A new request follows the
-/// new configuration at once.
+/// streams to end on their own. A new request follows the new configuration
+/// at once. Caddy keeps a replaced configuration, with its counters, for as
+/// long as a stream opened on it stays open, so a visitor holding streams
+/// could pin one generation per load: the counters' start-over replaces the
+/// proxy's container instead of loading (see `traffic`), which frees them all.
 const STREAM_CLOSE_DELAY: &str = "24h";
 
 pub fn caddy_config(
