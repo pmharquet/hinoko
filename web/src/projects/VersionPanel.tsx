@@ -5,6 +5,7 @@ import { useStartDeployment } from '../api/deployments'
 import { useCheckout, useFetchProject, useRefs, useSetTrack } from '../api/projects'
 import type { CheckoutTarget, ProjectSummary, ServerSummary } from '../api/types'
 import { Dialog } from '../components/Dialog'
+import { DocsLink } from '../components/DocsLink'
 import { Dropdown } from '../components/Dropdown'
 import { Panel } from '../components/Panel'
 import { useApiError } from '../lib/apiError'
@@ -61,7 +62,9 @@ export function VersionPanel({ project, server }: { project: ProjectSummary; ser
             </button>
           ))}
         </div>
-        <p className="-mt-1 text-[11.5px] text-muted">{t(mode === 'branch' ? 'version.branchHelp' : 'version.releaseHelp')}</p>
+        <p className="-mt-1 text-[11.5px] text-muted">
+          {t(mode === 'branch' ? 'version.branchHelp' : 'version.releaseHelp')} <DocsLink section="versions" />
+        </p>
 
         {!usable && <p className="text-muted">{server?.online ? t('version.unavailable') : t('version.offline')}</p>}
         {usable && refs.isError && (
@@ -310,7 +313,7 @@ function CheckoutDialog({
         {project.commands.length > 0 ? (
           <label htmlFor={deployId} className="mt-1 flex items-start gap-2">
             <input id={deployId} type="checkbox" className="mt-[3px] accent-braise" checked={andDeploy} onChange={(e) => setAndDeploy(e.target.checked)} />
-            <span>{t('version.andDeploy', { count: project.commands.length })}</span>
+            <span>{t('version.andDeploy')}</span>
           </label>
         ) : (
           <p className="text-muted">{t('version.noDeploy')}</p>

@@ -41,7 +41,7 @@ export function DownloadDialog({
             {t('common.cancel')}
           </button>
           <button type="submit" form="download-backup" className={CONFIRM} disabled={!password || download.isPending}>
-            {t('backups.download')}
+            {t('common.download')}
           </button>
         </>
       }
