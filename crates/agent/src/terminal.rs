@@ -21,6 +21,11 @@
 //! goes, so its processes carry a marker in their environment
 //! (`HINOKO_TERMINAL`), and closing the terminal hangs them up, then kills
 //! what is left of them `HANGUP_GRACE` later, from another exec.
+//!
+//! `HINOKO_AGENT_TERMINAL=false` refuses every terminal, on the server and in
+//! containers: the agent answers each opening with an error and starts nothing.
+//! The hub learns it from the agent's hello. Deployment commands and cloning
+//! still run commands on the server.
 
 // Elsewhere than on Unix no shell starts: most of this module goes unused.
 #![cfg_attr(not(unix), allow(dead_code))]
@@ -40,6 +45,8 @@ use crate::{
     files::{Failure, HostFs},
 };
 
+/// The variable that turns terminals off.
+const ENABLED_VAR: &str = "HINOKO_AGENT_TERMINAL";
 /// Terminals open at once on this server, whatever the hub asks.
 const MAX_TERMINALS: usize = 32;
 /// Largest output message, in bytes.
@@ -81,20 +88,38 @@ struct Session {
     task: JoinHandle<()>,
 }
 
+/// Whether this agent opens terminals: on unless `HINOKO_AGENT_TERMINAL` is
+/// `false`.
+pub fn enabled() -> bool {
+    parse_enabled(std::env::var(ENABLED_VAR).ok().as_deref())
+}
+
+fn parse_enabled(value: Option<&str>) -> bool {
+    !value.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false" | "no"))
+}
+
 /// The terminals of one connection to the hub; dropping it closes them all.
 pub struct Terminals {
     fs: HostFs,
     docker: Docker,
     out: mpsc::UnboundedSender<AgentMessage>,
+    /// `HINOKO_AGENT_TERMINAL`: false refuses every terminal.
+    enabled: bool,
     sessions: HashMap<Uuid, Session>,
 }
 
 impl Terminals {
-    pub fn new(fs: HostFs, docker: Docker, out: mpsc::UnboundedSender<AgentMessage>) -> Self {
+    pub fn new(
+        fs: HostFs,
+        docker: Docker,
+        out: mpsc::UnboundedSender<AgentMessage>,
+        enabled: bool,
+    ) -> Self {
         Self {
             fs,
             docker,
             out,
+            enabled,
             sessions: HashMap::new(),
         }
     }
@@ -103,6 +128,15 @@ impl Terminals {
     /// tells the hub `TerminalOpened`, or `TerminalExit` with the reason it
     /// could not.
     pub fn open(&mut self, id: Uuid, cols: u16, rows: u16, container: Option<String>) {
+        if !self.enabled {
+            tracing::warn!(%id, "terminal refused: HINOKO_AGENT_TERMINAL is false");
+            let _ = self.out.send(AgentMessage::TerminalExit {
+                session: id,
+                exit_code: None,
+                error: Some("terminals are disabled on this server".into()),
+            });
+            return;
+        }
         // Shells that ended, whose terminal the hub has not closed yet.
         self.sessions.retain(|_, s| !s.task.is_finished());
         if self.sessions.contains_key(&id) {
@@ -586,6 +620,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn terminals_are_on_unless_turned_off() {
+        assert!(parse_enabled(None));
+        assert!(parse_enabled(Some("")));
+        assert!(parse_enabled(Some("true")));
+        assert!(!parse_enabled(Some("false")));
+        assert!(!parse_enabled(Some(" False ")));
+        assert!(!parse_enabled(Some("0")));
+    }
+
+    #[test]
+    fn a_disabled_agent_refuses_every_terminal() {
+        let (out, mut rx) = mpsc::unbounded_channel();
+        let fs = HostFs::new("/".into());
+        let mut terminals = Terminals::new(fs.clone(), Docker::new(fs), out, false);
+        for container in [None, Some("web".to_owned())] {
+            let id = Uuid::new_v4();
+            terminals.open(id, 80, 24, container);
+            assert!(matches!(
+                rx.try_recv(),
+                Ok(AgentMessage::TerminalExit { session, error: Some(_), .. }) if session == id
+            ));
+        }
+        assert!(terminals.sessions.is_empty());
+    }
+
+    #[test]
     fn reads_root_s_shell_and_home() {
         let passwd = "daemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\n\
                       root:x:0:0:root:/root:/bin/bash\n";
@@ -657,7 +717,7 @@ mod tests {
         fn terminals() -> (Terminals, mpsc::UnboundedReceiver<AgentMessage>) {
             let (out, rx) = mpsc::unbounded_channel();
             let fs = HostFs::new("/".into());
-            (Terminals::new(fs.clone(), Docker::new(fs), out), rx)
+            (Terminals::new(fs.clone(), Docker::new(fs), out, true), rx)
         }
 
         #[tokio::test]
@@ -855,7 +915,7 @@ mod tests {
             let (out, rx) = mpsc::unbounded_channel();
             let (docker, asked) = fake::docker();
             (
-                Terminals::new(HostFs::new("/".into()), docker, out),
+                Terminals::new(HostFs::new("/".into()), docker, out, true),
                 rx,
                 asked,
             )

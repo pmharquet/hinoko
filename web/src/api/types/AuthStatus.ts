@@ -12,4 +12,9 @@ setup_required: boolean,
 /**
  * The user behind the session cookie, if any.
  */
-user: UserInfo | null, };
+user: UserInfo | null, 
+/**
+ * The hub offers terminals (`HINOKO_TERMINAL`, on by default). Told to a
+ * signed-in user only: false for anybody else.
+ */
+terminal: boolean, };
