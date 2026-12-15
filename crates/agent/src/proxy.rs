@@ -944,6 +944,12 @@ fn spread_over_upstreams(handler: &mut Value) {
 /// Caddy's dial timeout (3s), so a silent address still leaves time to move on.
 const UPSTREAM_RETRY: &str = "7s";
 
+/// How long an upgraded stream (a WebSocket) outlives the configuration that
+/// opened it. Every load of the configuration (a ban, a lift, a route change)
+/// closes the streams of the handlers it replaces, unless they have this
+/// delay. A new request follows the new configuration at once.
+const STREAM_CLOSE_DELAY: &str = "5m";
+
 pub fn caddy_config(
     routes: &[ProxyRoute],
     tunnel: Option<&ProxyTunnel>,
@@ -985,6 +991,7 @@ pub fn caddy_config(
                     "handler": "reverse_proxy",
                     "upstreams": dials.iter().map(|d| json!({ "dial": d })).collect::<Vec<_>>(),
                     "headers": to_app_headers(),
+                    "stream_close_delay": STREAM_CLOSE_DELAY,
                 });
                 if dials.len() > 1 {
                     spread_over_upstreams(&mut app);
@@ -1892,6 +1899,7 @@ mod tests {
                 "handler": "reverse_proxy",
                 "upstreams": [{ "dial": "127.0.0.1:8080" }],
                 "headers": to_app_headers(),
+                "stream_close_delay": STREAM_CLOSE_DELAY,
             })
         );
         assert_eq!(
@@ -1982,6 +1990,7 @@ mod tests {
                 "handler": "reverse_proxy",
                 "upstreams": [{ "dial": "127.0.0.1:4000" }],
                 "headers": to_app_headers(),
+                "stream_close_delay": STREAM_CLOSE_DELAY,
             })
         );
         // The redirect and the abort route set nothing.
@@ -2103,6 +2112,17 @@ mod tests {
             }
             Value::Array(items) => items.iter().for_each(|v| app_handlers(v, found)),
             _ => {}
+        }
+    }
+
+    #[test]
+    fn keeps_open_streams_through_a_reload() {
+        let config = sample();
+        let mut handlers = Vec::new();
+        app_handlers(&config, &mut handlers);
+        assert_eq!(handlers.len(), 3);
+        for handler in handlers {
+            assert_eq!(handler["stream_close_delay"], "5m");
         }
     }
 
@@ -2792,6 +2812,7 @@ mod tests {
                 "handler": "reverse_proxy",
                 "upstreams": [{ "dial": "172.18.0.5:80" }],
                 "headers": to_app_headers(),
+                "stream_close_delay": STREAM_CLOSE_DELAY,
             })
         );
         // Its open paths, and what the gate lets through.
