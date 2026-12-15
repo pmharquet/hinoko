@@ -57,7 +57,9 @@
     "profile": "プロフィール"
   },
   "navGroups": {
-    "infrastructure": "インフラ"
+    "infrastructure": "インフラ",
+    "monitoring": "モニタリング",
+    "security": "$t(nav.security)"
   },
   "shell": {
     "notFound": "ページが見つかりません",

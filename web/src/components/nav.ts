@@ -33,9 +33,14 @@ export const NAV_SECTIONS: { title?: keyof typeof en.navGroups; items: NavItem[]
   {
     items: [
       { key: 'overview', icon: Layers },
-      { section: 'serveurs', key: 'servers', icon: Server, count: 'servers' },
       { section: 'projets', key: 'projects', icon: FolderClosed, count: 'projects' },
+      { section: 'serveurs', key: 'servers', icon: Server, count: 'servers' },
       { section: 'deploiements', key: 'deployments', icon: Boxes },
+    ],
+  },
+  {
+    title: 'monitoring',
+    items: [
       { section: 'activite', key: 'activity', icon: Activity },
       { section: 'logs', key: 'logs', icon: SquareTerminal },
     ],
@@ -45,9 +50,14 @@ export const NAV_SECTIONS: { title?: keyof typeof en.navGroups; items: NavItem[]
     items: [
       { section: 'reseau', key: 'network', icon: Globe },
       { section: 'sauvegardes', key: 'backups', icon: Database },
+    ],
+  },
+  {
+    title: 'security',
+    items: [
       { section: 'securite', key: 'security', icon: Shield },
-      { section: 'attaques', key: 'attacks', icon: Swords },
       { section: 'vulnerabilites', key: 'vulnerabilities', icon: Bug },
+      { section: 'attaques', key: 'attacks', icon: Swords },
       { section: 'connexion', key: 'signIn', icon: LogIn },
     ],
   },
