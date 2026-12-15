@@ -14,13 +14,16 @@
 //! it must belong to that user or root, and no other user may write them: a
 //! group writes them only when no other user belongs to it, never for root.
 //! Otherwise another user could swap in their own repository or config, and
-//! git would run their commands as the owner. A clone goes only into a folder
-//! that the same holds for, and that no other user may write in, even with
-//! the sticky bit. It runs git as root only on Linux, in the folder held open. Holding the folder open alone doesn't keep
-//! git in it: `git status`, `switch` or `checkout` go back into the work tree
-//! and its `.git` by their paths. git run as root also keeps its own ownership
-//! check, whatever root's git config says, which refuses a repository, or a
-//! folder around it, that belongs to another user.
+//! git would run their commands as the owner. A `.git` link or file counts by
+//! the git folder it leads to, and a git folder's `commondir` by the one it
+//! names, followed one folder at a time without links. A clone goes only into
+//! a folder that the same holds for, and that no other user may write in, even
+//! with the sticky bit. It runs git as root only on Linux, in the folder held
+//! open. Holding the folder open alone doesn't keep git in it: `git status`,
+//! `switch` or `checkout` go back into the work tree and its `.git` by their
+//! paths. git run as root also keeps its own ownership check, whatever root's
+//! git config says, which refuses a repository, or a folder around it, that
+//! belongs to another user.
 
 use std::{
     collections::BTreeSet,
@@ -428,6 +431,7 @@ impl Hold {
             Self::Held(pinned) => git_user(
                 pinned.git_stat(),
                 || pinned.config_stat(),
+                |kind, theirs| pinned.leads_to_theirs(kind, system, theirs),
                 |theirs| pinned.folders_are(system, theirs),
                 own_group,
             ),
@@ -436,6 +440,9 @@ impl Hold {
                 git_user(
                     stat_at(&git).filter(|git| git.uid != 0),
                     || config_at(&git),
+                    // Nothing held to follow a link, a `gitdir:` or a
+                    // `commondir` from: no git.
+                    |kind, _| kind == FOLDER && no_commondir(&git),
                     |theirs| folders_at(dir, system, theirs),
                     own_group,
                 )
@@ -511,15 +518,19 @@ fn own_group(accounts: &Path) -> impl Fn(u32, u32) -> bool + '_ {
 /// owner, when no other user can change the repository, see [`only_theirs`].
 /// That covers the `.git`, the `config` in it when it is a folder, and the
 /// repository's folder and every folder above it, which `folders` walks with
-/// the check it gets. Another user who could change one of them could put
-/// their own repository or config there, and git would run their commands
-/// (`core.fsmonitor`) as the owner, root included, whatever its version or
-/// config. None too when one of them can't be read. `own_group(gid, uid)`
-/// tells whether no user but `uid` and root belongs to a group; it never
-/// counts for root.
+/// the check it gets. A `.git` link or file leads to the git folder git
+/// reads, and the `commondir` file of any git folder to another one:
+/// `elsewhere` gets the `.git`'s type and checks those folders and the way
+/// there with `theirs(stat, folder)`. Another user who could change one of
+/// them could put their own repository or config there, and git would run
+/// their commands (`core.fsmonitor`) as the owner, root included, whatever
+/// its version or config. None too when one of them can't be read.
+/// `own_group(gid, uid)` tells whether no user but `uid` and root belongs to
+/// a group; it never counts for root.
 fn git_user(
     git: Option<Stat>,
     config: impl FnOnce() -> Option<Option<Stat>>,
+    elsewhere: impl FnOnce(u32, &dyn Fn(Stat, bool) -> bool) -> bool,
     folders: impl FnOnce(&dyn Fn(Stat) -> bool) -> bool,
     own_group: impl Fn(u32, u32) -> bool,
 ) -> Option<(u32, u32)> {
@@ -530,16 +541,20 @@ fn git_user(
     };
     let config_is_theirs =
         || config().is_some_and(|config| config.is_none_or(|config| theirs(config, false)));
+    let kind = git.mode & KIND;
     (theirs(git, false)
-        && (git.mode & KIND != FOLDER || config_is_theirs())
-        && folders(&|folder| theirs(folder, true)))
+        && folders(&|folder| theirs(folder, true))
+        && (kind != FOLDER || config_is_theirs())
+        && elsewhere(kind, &theirs))
     .then_some((git.uid, git.gid))
 }
 
-/// The type bits of a file's mode, and their value for a folder and for a
-/// symbolic link.
+/// The type bits of a file's mode, and their value for a folder, a regular
+/// file and a symbolic link.
 const KIND: u32 = 0o170_000;
 const FOLDER: u32 = 0o040_000;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const FILE: u32 = 0o100_000;
 const LINK: u32 = 0o120_000;
 /// The sticky bit of a folder's mode: in it, only a file's owner and the
 /// folder's can rename or remove the file.
@@ -627,6 +642,13 @@ fn config_at(git: &Path) -> Option<Option<Stat>> {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Some(None),
         _ => stat_at(&config).map(Some),
     }
+}
+
+/// Whether the `.git` folder at `git` has no `commondir`, read at its path.
+/// git would follow one to another git folder and read its config.
+fn no_commondir(git: &Path) -> bool {
+    std::fs::symlink_metadata(git.join("commondir"))
+        .is_err_and(|err| err.kind() == std::io::ErrorKind::NotFound)
 }
 
 /// Whether `theirs` holds for the folder at `dir` and every folder above it
@@ -747,24 +769,72 @@ impl Pinned {
     /// The `config` in the folder's `.git` folder: none when there is none.
     /// None when it can't be read, or `.git` is no folder by then.
     fn config_stat(&self) -> Option<Option<Stat>> {
-        use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-        // SAFETY: the name is a C string, and the folder an open descriptor.
-        let git = unsafe {
-            libc::openat(
-                self.fd.as_raw_fd(),
-                c".git".as_ptr(),
-                libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-            )
-        };
-        if git < 0 {
-            return None;
-        }
-        // SAFETY: `openat` just opened it, and nothing else owns it.
-        let git = unsafe { OwnedFd::from_raw_fd(git) };
+        use std::os::fd::AsRawFd;
+        let git = open_folder_in(self.fd.as_raw_fd(), c".git")?;
         match stat_in(git.as_raw_fd(), c"config") {
             Ok(stat) => Some(Some(stat)),
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => Some(None),
             Err(_) => None,
+        }
+    }
+
+    /// Whether the git folder the folder's `.git` leads to passes `theirs`,
+    /// with the `config` in it, and so does the one its `commondir` file
+    /// names, as for a linked worktree. The `.git` of this `kind` is that
+    /// folder ([`FOLDER`], whose `config` [`Self::config_stat`] reads), a
+    /// link to it ([`LINK`]), or a file that names it ([`FILE`],
+    /// `gitdir: <path>`, for a worktree, a submodule or a
+    /// `--separate-git-dir` clone). git follows it, and a `commondir` in any
+    /// git folder, and reads that folder by its path: another user who could
+    /// change it, or rename a folder on the way, could put their own config
+    /// there. Followed from the folder held open, see [`reach`], with
+    /// absolute paths from the root of `system`, where git runs.
+    fn leads_to_theirs(
+        &self,
+        kind: u32,
+        system: &Path,
+        theirs: &dyn Fn(Stat, bool) -> bool,
+    ) -> bool {
+        use std::os::{fd::AsRawFd, unix::fs::OpenOptionsExt};
+        let held = self.fd.as_raw_fd();
+        let named = match kind {
+            FOLDER => None,
+            LINK => read_link_in(held, c".git"),
+            FILE => read_in(held, c".git")
+                .ok()
+                .and_then(|(_, text)| text.strip_prefix(b"gitdir: ").map(<[u8]>::to_vec)),
+            _ => return false,
+        };
+        if kind != FOLDER && named.is_none() {
+            return false;
+        }
+        let top = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_PATH | libc::O_DIRECTORY)
+            .open(system);
+        let Ok(top) = top.map(std::os::fd::OwnedFd::from) else {
+            return false;
+        };
+        let config_is_theirs =
+            |git: &std::os::fd::OwnedFd| match stat_in(git.as_raw_fd(), c"config") {
+                Ok(config) => theirs(config, false),
+                Err(err) => err.kind() == std::io::ErrorKind::NotFound,
+            };
+        let git = match named {
+            Some(named) => reach(&top, &self.fd, &named, theirs).filter(config_is_theirs),
+            // The `.git` folder itself, its `config` already read.
+            None => open_folder_in(held, c".git"),
+        };
+        let Some(git) = git else {
+            return false;
+        };
+        match read_in(git.as_raw_fd(), c"commondir") {
+            Ok((stat, common)) => {
+                theirs(stat, false)
+                    && reach(&top, &git, &common, theirs)
+                        .is_some_and(|common| config_is_theirs(&common))
+            }
+            Err(err) => err.kind() == std::io::ErrorKind::NotFound,
         }
     }
 
@@ -832,6 +902,139 @@ fn stat_in(fd: std::os::fd::RawFd, name: &std::ffi::CStr) -> std::io::Result<Sta
     Ok(Stat::of(&unsafe { stat.assume_init() }))
 }
 
+/// The folder at `named`, a path in a `.git` link or file or a `commondir`
+/// file, held open: relative to the folder `base`, or absolute from `top`,
+/// the root of the system git runs in. None unless `theirs(stat, folder)`
+/// holds for every folder met on the way, `base` or `top` included, as
+/// folders, and for the folder reached as a file others may not add to.
+/// Each name is opened in the folder before it, without following a link: a
+/// link on the way fails it, as its target was never checked. `..` goes to
+/// the real parent, as it does for git, and stays at `top`.
+#[cfg(target_os = "linux")]
+fn reach(
+    top: &std::os::fd::OwnedFd,
+    base: &std::os::fd::OwnedFd,
+    named: &[u8],
+    theirs: &dyn Fn(Stat, bool) -> bool,
+) -> Option<std::os::fd::OwnedFd> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    if named.is_empty() {
+        return None;
+    }
+    let id = |stat: &libc::stat| (stat.st_dev, stat.st_ino);
+    let top_id = fstat(top.as_raw_fd()).map(|stat| id(&stat))?;
+    let start = if named.starts_with(b"/") { top } else { base };
+    let mut here = start.try_clone().ok()?;
+    let mut stat = fstat(here.as_raw_fd())?;
+    if !theirs(Stat::of(&stat), true) {
+        return None;
+    }
+    for name in named
+        .split(|&byte| byte == b'/')
+        .filter(|name| !name.is_empty() && *name != b".")
+    {
+        let (name, flags) = if name == b".." {
+            if id(&stat) == top_id {
+                continue;
+            }
+            (c"..".to_owned(), libc::O_DIRECTORY)
+        } else {
+            (std::ffi::CString::new(name).ok()?, libc::O_NOFOLLOW)
+        };
+        // SAFETY: the name is a C string, and the folder an open descriptor.
+        let next = unsafe {
+            libc::openat(
+                here.as_raw_fd(),
+                name.as_ptr(),
+                libc::O_PATH | libc::O_CLOEXEC | flags,
+            )
+        };
+        if next < 0 {
+            return None;
+        }
+        // SAFETY: `openat` just opened it, and nothing else owns it.
+        here = unsafe { OwnedFd::from_raw_fd(next) };
+        stat = fstat(here.as_raw_fd())?;
+        // A folder, never a link: `O_NOFOLLOW` opened the link itself.
+        if !theirs(Stat::of(&stat), true) {
+            return None;
+        }
+    }
+    // The git folder: no one else may add their files to it, sticky or not.
+    theirs(Stat::of(&stat), false).then_some(here)
+}
+
+/// The text of the small regular file `name` in the open folder `fd`,
+/// without its line end, and who owns it. Never follows a link, nor waits on
+/// a pipe or a device put in its place, see [`read_pointer`].
+#[cfg(target_os = "linux")]
+fn read_in(fd: std::os::fd::RawFd, name: &std::ffi::CStr) -> std::io::Result<(Stat, Vec<u8>)> {
+    use std::{
+        io::{Error, ErrorKind, Read},
+        os::fd::{AsRawFd, FromRawFd, OwnedFd},
+    };
+    let refused = || Error::new(ErrorKind::InvalidData, "not a small regular file");
+    // SAFETY: the name is a C string, and the folder an open descriptor.
+    let file = unsafe {
+        libc::openat(
+            fd,
+            name.as_ptr(),
+            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
+        )
+    };
+    if file < 0 {
+        return Err(Error::last_os_error());
+    }
+    // SAFETY: `openat` just opened it, and nothing else owns it.
+    let file = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(file) });
+    let stat = fstat(file.as_raw_fd()).ok_or_else(refused)?;
+    if stat.st_mode & libc::S_IFMT != libc::S_IFREG {
+        return Err(refused());
+    }
+    let mut text = Vec::new();
+    file.take(MAX_POINTER + 1).read_to_end(&mut text)?;
+    if text.len() as u64 > MAX_POINTER {
+        return Err(refused());
+    }
+    while text.last().is_some_and(|&end| end == b'\n' || end == b'\r') {
+        text.pop();
+    }
+    Ok((Stat::of(&stat), text))
+}
+
+/// The folder `name` in the open folder `fd`, held open: none when it is no
+/// folder, a link to one included.
+#[cfg(target_os = "linux")]
+fn open_folder_in(fd: std::os::fd::RawFd, name: &std::ffi::CStr) -> Option<std::os::fd::OwnedFd> {
+    use std::os::fd::{FromRawFd, OwnedFd};
+    // SAFETY: the name is a C string, and the folder an open descriptor.
+    let folder = unsafe {
+        libc::openat(
+            fd,
+            name.as_ptr(),
+            libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    };
+    // SAFETY: `openat` just opened it, and nothing else owns it.
+    (folder >= 0).then(|| unsafe { OwnedFd::from_raw_fd(folder) })
+}
+
+/// Where the symbolic link `name` in the open folder `fd` points: none when
+/// it is no link, or longer than [`MAX_POINTER`].
+#[cfg(target_os = "linux")]
+fn read_link_in(fd: std::os::fd::RawFd, name: &std::ffi::CStr) -> Option<Vec<u8>> {
+    let mut target = vec![0_u8; MAX_POINTER as usize + 1];
+    // SAFETY: the name is a C string, the folder an open descriptor, and
+    // `readlinkat` writes no more than the buffer's length into it.
+    let len =
+        unsafe { libc::readlinkat(fd, name.as_ptr(), target.as_mut_ptr().cast(), target.len()) };
+    let len = usize::try_from(len)
+        .ok()
+        .filter(|&len| len <= MAX_POINTER as usize)?;
+    target.truncate(len);
+    Some(target)
+}
+
 #[cfg(target_os = "linux")]
 impl Stat {
     fn of(stat: &libc::stat) -> Self {
@@ -866,6 +1069,15 @@ impl Pinned {
     }
 
     fn config_stat(&self) -> Option<Option<Stat>> {
+        match *self {}
+    }
+
+    fn leads_to_theirs(
+        &self,
+        _kind: u32,
+        _system: &Path,
+        _theirs: &dyn Fn(Stat, bool) -> bool,
+    ) -> bool {
         match *self {}
     }
 
@@ -2183,50 +2395,123 @@ mod tests {
         let config = stat(1000, 1000, 0o100644);
         let folders = |ok: bool| move |theirs: &dyn Fn(Stat) -> bool| ok && theirs(git);
         let not_own = |_: u32, _: u32| false;
+        // A `.git` folder with no `commondir` leads nowhere else.
+        let nowhere = |kind: u32, _: &dyn Fn(Stat, bool) -> bool| -> bool {
+            assert_eq!(kind, FOLDER);
+            true
+        };
         assert_eq!(
-            git_user(Some(git), || Some(Some(config)), folders(true), not_own),
+            git_user(
+                Some(git),
+                || Some(Some(config)),
+                nowhere,
+                folders(true),
+                not_own
+            ),
             Some((1000, 1000))
         );
         assert_eq!(
-            git_user(Some(git), || Some(None), folders(true), not_own),
+            git_user(Some(git), || Some(None), nowhere, folders(true), not_own),
             Some((1000, 1000)),
             "no config"
         );
         // Not when another user could change the folders, the `.git` or
         // its config, nor when one of them can't be read.
         assert_eq!(
-            git_user(Some(git), || Some(Some(config)), folders(false), not_own),
+            git_user(
+                Some(git),
+                || Some(Some(config)),
+                nowhere,
+                folders(false),
+                not_own
+            ),
             None
         );
         let shared = stat(1000, 1000, 0o42775);
         let group = |own: bool| move |gid: u32, uid: u32| (gid, uid) == (1000, 1000) && own;
         assert_eq!(
-            git_user(Some(shared), || Some(None), folders(true), group(false)),
+            git_user(
+                Some(shared),
+                || Some(None),
+                nowhere,
+                folders(true),
+                group(false)
+            ),
             None
         );
         assert_eq!(
-            git_user(Some(shared), || Some(None), folders(true), group(true)),
+            git_user(
+                Some(shared),
+                || Some(None),
+                nowhere,
+                folders(true),
+                group(true)
+            ),
             Some((1000, 1000))
         );
         let writable = stat(1000, 1000, 0o100666);
         assert_eq!(
-            git_user(Some(git), || Some(Some(writable)), folders(true), not_own),
+            git_user(
+                Some(git),
+                || Some(Some(writable)),
+                nowhere,
+                folders(true),
+                not_own
+            ),
             None
         );
-        assert_eq!(git_user(Some(git), || None, folders(true), not_own), None);
-        assert_eq!(git_user(None, || Some(None), folders(true), not_own), None);
-        // A `.git` file or link has no config of its own to read.
-        let link = stat(1000, 1000, 0o120777);
-        let unread = || -> Option<Option<Stat>> { unreachable!("no config in a link") };
         assert_eq!(
-            git_user(Some(link), unread, folders(true), not_own),
-            Some((1000, 1000))
+            git_user(Some(git), || None, nowhere, folders(true), not_own),
+            None
         );
+        assert_eq!(
+            git_user(None, || Some(None), nowhere, folders(true), not_own),
+            None
+        );
+        // Nor when its `commondir` leads to a git folder that fails.
+        assert_eq!(
+            git_user(
+                Some(git),
+                || Some(Some(config)),
+                |_, _| false,
+                folders(true),
+                not_own
+            ),
+            None
+        );
+        // A `.git` file or link has no config of its own to read: the git
+        // folder it leads to decides, with the same check.
+        let unread = || -> Option<Option<Stat>> { unreachable!("no config in a link") };
+        let leads = |ok: bool, to: Stat, expected: u32| {
+            move |kind: u32, theirs: &dyn Fn(Stat, bool) -> bool| {
+                assert_eq!(kind, expected);
+                ok && theirs(to, false)
+            }
+        };
+        for kind in [LINK, FILE] {
+            let pointer = stat(1000, 1000, kind | 0o644);
+            let user =
+                |elsewhere| git_user(Some(pointer), unread, elsewhere, folders(true), not_own);
+            assert_eq!(user(leads(true, git, kind)), Some((1000, 1000)));
+            assert_eq!(
+                user(leads(true, stat(0, 0, 0o40755), kind)),
+                Some((1000, 1000))
+            );
+            assert_eq!(user(leads(false, git, kind)), None);
+            assert_eq!(user(leads(true, stat(1001, 1001, 0o40755), kind)), None);
+            assert_eq!(user(leads(true, stat(1000, 1000, 0o41777), kind)), None);
+        }
         // Root's group never counts as root's own.
         let root_git = stat(0, 0, 0o40775);
         let unasked = |_: u32, _: u32| -> bool { unreachable!("never for root") };
         assert_eq!(
-            git_user(Some(root_git), || Some(None), folders(true), unasked),
+            git_user(
+                Some(root_git),
+                || Some(None),
+                nowhere,
+                folders(true),
+                unasked
+            ),
             None
         );
 
@@ -2258,6 +2543,9 @@ mod tests {
                 Hold::Path.git_user(&dir, system, system),
                 owner(&dir.join(".git")).filter(|&(uid, _)| uid != 0)
             );
+            // Nor where a `commondir` leads, with nothing held to follow it.
+            std::fs::write(dir.join(".git/commondir"), "../../other/.git\n").unwrap();
+            assert_eq!(Hold::Path.git_user(&dir, system, system), None);
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2605,6 +2893,187 @@ mod tests {
         // The repository's folder counts too: others could rename its `.git`.
         mode(&app, 0o757);
         assert!(Runner::in_repo(&fs, &app).is_none());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// As root: a `.git` link or file counts by the git folder it leads to,
+    /// with every folder on the way there, and any git folder's `commondir`
+    /// too.
+    /// CI runs it as root, like [`runs_git_as_root_only_on_root_s_repositories`].
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn follows_a_git_link_or_file_only_where_no_other_can_change_it() {
+        use std::os::unix::fs::{PermissionsExt, chown, lchown, symlink};
+        if !is_root() {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("hinoko-gitdir-{}", uuid::Uuid::new_v4()));
+        let fs = HostFs::new("/".into());
+        let user = |dir: &Path| {
+            Runner::in_repo(&fs, dir)
+                .and_then(|git| git.user)
+                .map(|user| user.uid)
+        };
+        let mode = |path: &Path, mode: u32| {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        // A project folder of root's, that only root writes in.
+        let project = |name: &str| {
+            let dir = root.join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            mode(&dir, 0o755);
+            dir
+        };
+        let gitdir = |dir: &Path, named: &str| {
+            std::fs::write(dir.join(".git"), format!("gitdir: {named}\n")).unwrap();
+        };
+        let lock = |path: &Path| {
+            let locked = std::process::Command::new("chmod")
+                .args(["-R", "go-w"])
+                .arg(path)
+                .status()
+                .unwrap();
+            assert!(locked.success());
+        };
+
+        // Root's repository.
+        let ours = root.join("ours");
+        repo_with_origin(&ours, "https://example.com/ours.git");
+        sh(
+            &ours,
+            &["commit", "--quiet", "--allow-empty", "-m", "first"],
+        );
+        mode(&root, 0o755);
+        mode(&ours, 0o755);
+        // Another user's, in their home, with a command git would run.
+        let home = root.join("home");
+        let evil = home.join("evil");
+        repo_with_origin(&evil, "https://example.com/evil.git");
+        let witness = root.join("who");
+        let command = format!("id -u > {}; false", witness.display());
+        sh(&evil, &["config", "core.fsmonitor", &command]);
+        let walk = std::process::Command::new("chown")
+            .args(["-R", "4242:4242"])
+            .arg(&home)
+            .status()
+            .unwrap();
+        assert!(walk.success());
+
+        // A `.git` link of root's to another user's repository: git would
+        // run their `core.fsmonitor` as root. No git runs.
+        let app = project("app");
+        symlink(evil.join(".git"), app.join(".git")).unwrap();
+        assert_eq!(user(&app), None);
+        assert!(Repo::open(&fs, &app).is_none());
+        // Its own owner's link to their own repository: git runs as them.
+        let mine = project("mine");
+        symlink(evil.join(".git"), mine.join(".git")).unwrap();
+        lchown(mine.join(".git"), Some(4242), Some(4242)).unwrap();
+        assert_eq!(user(&mine), Some(4242));
+
+        // A link of root's to root's repository: git follows it, as root.
+        let linked = project("linked");
+        symlink(ours.join(".git"), linked.join(".git")).unwrap();
+        assert_eq!(user(&linked), Some(0));
+        let repo = Repo::open(&fs, &linked).unwrap();
+        assert_eq!(
+            repo.remote_url().await.as_deref(),
+            Some("https://example.com/ours.git")
+        );
+        assert!(repo.status().await.is_some());
+        let relative = project("relative");
+        symlink("../ours/.git", relative.join(".git")).unwrap();
+        assert_eq!(user(&relative), Some(0));
+        // Not through a link on the way: its target was never checked.
+        symlink(&root, root.join("via")).unwrap();
+        let through = project("through");
+        symlink(root.join("via/ours/.git"), through.join(".git")).unwrap();
+        assert_eq!(user(&through), None);
+        // Nor to root's repository in a folder another user can rename,
+        // such as a clone of root's in their home: they could swap in their
+        // own repository at its path.
+        let cloned = home.join("cloned");
+        repo_with_origin(&cloned, "https://example.com/cloned.git");
+        let into_home = project("into-home");
+        symlink(cloned.join(".git"), into_home.join(".git")).unwrap();
+        assert_eq!(user(&into_home), None);
+        // Nor to a git folder another user can write in.
+        let open = root.join("open");
+        repo_with_origin(&open, "https://example.com/open.git");
+        mode(&open, 0o755);
+        mode(&open.join(".git"), 0o1777);
+        let to_open = project("to-open");
+        symlink(open.join(".git"), to_open.join(".git")).unwrap();
+        assert_eq!(user(&to_open), None, "sticky or not");
+        mode(&open.join(".git"), 0o755);
+        assert_eq!(user(&to_open), Some(0));
+        chown(open.join(".git/config"), Some(4242), Some(4242)).unwrap();
+        assert_eq!(user(&to_open), None, "another user's config");
+
+        // A `.git` file naming another user's repository, absolute or not.
+        let named = project("named");
+        gitdir(&named, &evil.join(".git").display().to_string());
+        assert_eq!(user(&named), None);
+        gitdir(&named, "../home/evil/.git");
+        assert_eq!(user(&named), None);
+        // Root's: git reads it, as root.
+        gitdir(&named, &ours.join(".git").display().to_string());
+        assert_eq!(user(&named), Some(0));
+        gitdir(&named, "../ours/.git");
+        assert_eq!(user(&named), Some(0));
+        let repo = Repo::open(&fs, &named).unwrap();
+        assert!(repo.status().await.is_some());
+        // The file belongs to the folder's owner, or root: another user's
+        // runs git as them, and one others can write runs none.
+        gitdir(&named, "../home/evil/.git");
+        lchown(named.join(".git"), Some(4242), Some(4242)).unwrap();
+        assert_eq!(user(&named), Some(4242));
+        lchown(named.join(".git"), Some(0), Some(0)).unwrap();
+        gitdir(&named, "../ours/.git");
+        mode(&named.join(".git"), 0o646);
+        assert_eq!(user(&named), None);
+        mode(&named.join(".git"), 0o644);
+        gitdir(&named, "../through/../via/ours/.git");
+        assert_eq!(user(&named), None, "a link on the way");
+
+        // A linked worktree of root's repository: its git folder, and the
+        // one its `commondir` names.
+        let tree = root.join("tree");
+        sh(
+            &ours,
+            &["worktree", "add", "--quiet", tree.to_str().unwrap()],
+        );
+        lock(&tree);
+        lock(&ours.join(".git"));
+        assert_eq!(user(&tree), Some(0));
+        let repo = Repo::open(&fs, &tree).unwrap();
+        let status = repo.status().await.expect("git reads the worktree");
+        assert_eq!(status.branch.as_deref(), Some("tree"));
+        let common = ours.join(".git/worktrees/tree/commondir");
+        mode(&common, 0o646);
+        assert_eq!(user(&tree), None, "others write `commondir`");
+        mode(&common, 0o644);
+        // A `commondir` naming another user's repository.
+        std::fs::write(&common, format!("{}\n", evil.join(".git").display())).unwrap();
+        assert_eq!(user(&tree), None);
+
+        // A `.git` folder of root's whose `commondir` names another user's
+        // repository: git reads that one's config too, worktree or not.
+        let plain = root.join("plain");
+        repo_with_origin(&plain, "https://example.com/plain.git");
+        mode(&plain, 0o755);
+        lock(&plain.join(".git"));
+        assert_eq!(user(&plain), Some(0));
+        let common = plain.join(".git/commondir");
+        std::fs::write(&common, "../../home/evil/.git\n").unwrap();
+        assert_eq!(user(&plain), None);
+        assert!(Repo::open(&fs, &plain).is_none());
+        // Naming root's own repository, it counts like a worktree's.
+        std::fs::write(&common, format!("{}\n", ours.join(".git").display())).unwrap();
+        assert_eq!(user(&plain), Some(0));
+        mode(&common, 0o646);
+        assert_eq!(user(&plain), None, "others write `commondir`");
+        assert!(!witness.exists(), "their command never ran");
         let _ = std::fs::remove_dir_all(&root);
     }
 
