@@ -207,6 +207,7 @@
       "domain_port_changed": "ドメインのポートを変更",
       "domain_headers_changed": "ドメインのヘッダーを変更しました",
       "domain_limits_changed": "ドメインのアクセス制限を変更しました",
+      "domain_sticky_changed": "ドメインの訪問者のコンテナ固定を変更しました",
       "terminal_opened": "ターミナルを起動",
       "container_started": "コンテナを起動",
       "container_stopped": "コンテナを停止",
@@ -256,6 +257,8 @@
       "noHeaders": "ヘッダーなし",
       "anyAddress": "すべてのアドレス",
       "noSizeLimit": "サイズ制限なし",
+      "stickyOn": "訪問者を 1 つのコンテナに固定",
+      "stickyOff": "リクエストをラウンドロビンで分散",
       "openPaths": "公開：{{paths}}",
       "noOpenPath": "公開パスなし",
       "noZone": "ゾーンなし",
@@ -1437,6 +1440,10 @@
     "title": "ドメインの転送先",
     "body": "<b>{{name}}</b> の転送先を選んでください：サーバーのポート、コンテナ、または別のアドレスです。",
     "clear": "転送先を削除"
+  },
+  "domainSticky": {
+    "label": "訪問者を同じコンテナに固定する",
+    "hint": "サービスが複数のコンテナで動くときに適用されます。"
   },
   "domainReach": {
     "reached": "{{network}} ネットワーク上のコンテナ {{container}}（{{address}}）に接続しています。",

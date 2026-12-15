@@ -213,6 +213,7 @@
       "domain_port_changed": "Puerto del dominio cambiado",
       "domain_headers_changed": "Cabeceras del dominio modificadas",
       "domain_limits_changed": "Límites de acceso del dominio modificados",
+      "domain_sticky_changed": "Opción de mantener visitantes en el mismo contenedor del dominio modificada",
       "terminal_opened": "Terminal abierto",
       "container_started": "Contenedor iniciado",
       "container_stopped": "Contenedor detenido",
@@ -263,6 +264,8 @@
       "noHeaders": "sin cabeceras",
       "anyAddress": "cualquier dirección",
       "noSizeLimit": "sin límite de tamaño",
+      "stickyOn": "los visitantes se quedan en un contenedor",
+      "stickyOff": "solicitudes repartidas por turnos",
       "openPaths": "abiertas: {{paths}}",
       "noOpenPath": "ninguna ruta abierta",
       "noZone": "ninguna zona",
@@ -1478,6 +1481,10 @@
     "title": "Destino del dominio",
     "body": "Elige adónde lleva <b>{{name}}</b>: a un puerto del servidor, a un contenedor o a otra dirección.",
     "clear": "Quitar el destino"
+  },
+  "domainSticky": {
+    "label": "Mantener a los visitantes en el mismo contenedor",
+    "hint": "Se aplica cuando el servicio ejecuta varios contenedores."
   },
   "domainReach": {
     "reached": "Llega al contenedor {{container}} en {{address}}, en la red {{network}}.",

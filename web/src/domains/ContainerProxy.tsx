@@ -2,9 +2,11 @@ import type { TFunction } from 'i18next'
 import { Box, Network } from 'lucide-react'
 import type { ReactElement } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { useSetDomainSticky } from '../api/domains'
 import { useProxy } from '../api/proxy'
 import type { ContainerReach, DomainContainer, DomainSummary } from '../api/types'
 import { DocsLink } from '../components/DocsLink'
+import { useApiError } from '../lib/apiError'
 import { outdatedPublication } from '../lib/domains'
 
 /** Where the proxy reaches a route's container, or why it answers 502 instead. */
@@ -24,6 +26,29 @@ function reachText(reach: ContainerReach, service: string, t: TFunction): string
     case 'unreachable':
       return t('domainReach.unreachable', { container: reach.container, networks: reach.networks.join(', ') || t('domainReach.noNetwork') })
   }
+}
+
+/** The switch that keeps a visitor on the same container when the service runs several. */
+function StickyToggle({ domain }: { domain: DomainSummary }) {
+  const { t } = useTranslation()
+  const errorText = useApiError()
+  const set = useSetDomainSticky(domain.id)
+  return (
+    <div className="flex flex-col gap-1">
+      <label className="flex items-center gap-2 text-[11.5px]">
+        <input type="checkbox" className="accent-braise" checked={domain.sticky} disabled={set.isPending} onChange={(e) => set.mutate(e.target.checked)} />
+        {t('domainSticky.label')}
+      </label>
+      <p className="text-[11.5px] text-muted">
+        {t('domainSticky.hint')} <DocsLink section="domainContainers" />
+      </p>
+      {set.isError && (
+        <p role="alert" className="text-[11.5px] text-panne">
+          {errorText(set.error)}
+        </p>
+      )}
+    </div>
+  )
 }
 
 /** Whether the reverse proxy routes a domain to its container, and where the agent found that container; nothing while the proxy is disabled. */
@@ -65,6 +90,7 @@ export function ContainerProxy({ domain, container, serverId, link }: { domain: 
           </span>
         </p>
       )}
+      <StickyToggle domain={domain} />
     </>
   )
 }

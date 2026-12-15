@@ -213,6 +213,7 @@
       "domain_port_changed": "Port der Domain geändert",
       "domain_headers_changed": "Domain-Header geändert",
       "domain_limits_changed": "Zugriffsbeschränkungen der Domain geändert",
+      "domain_sticky_changed": "Container-Bindung der Besucher der Domain geändert",
       "terminal_opened": "Terminal geöffnet",
       "container_started": "Container gestartet",
       "container_stopped": "Container gestoppt",
@@ -263,6 +264,8 @@
       "noHeaders": "keine Header",
       "anyAddress": "jede Adresse",
       "noSizeLimit": "keine Größenbeschränkung",
+      "stickyOn": "Besucher bleiben auf einem Container",
+      "stickyOff": "Anfragen im Wechsel verteilt",
       "openPaths": "offen: {{paths}}",
       "noOpenPath": "kein offener Pfad",
       "noZone": "keine Zone",
@@ -1478,6 +1481,10 @@
     "title": "Ziel der Domain",
     "body": "Wähle, wohin <b>{{name}}</b> führt: zu einem Port des Servers, einem Container oder einer anderen Adresse.",
     "clear": "Ziel entfernen"
+  },
+  "domainSticky": {
+    "label": "Besucher auf demselben Container halten",
+    "hint": "Gilt, wenn der Service mehrere Container ausführt."
   },
   "domainReach": {
     "reached": "Erreicht den Container {{container}} unter {{address}} im Netzwerk {{network}}.",

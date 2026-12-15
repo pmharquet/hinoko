@@ -45,4 +45,10 @@ max_request_mb?: number,
  * `AgentHello::redirects` gets such a route. Response headers do not
  * apply to it.
  */
-redirect?: DomainRedirect, };
+redirect?: DomainRedirect, 
+/**
+ * With `container` spread over several containers, a cookie set by the
+ * proxy keeps a visitor on the one that served them (`DomainSticky`).
+ * An older agent ignores it and keeps spreading round robin.
+ */
+sticky?: boolean, };
