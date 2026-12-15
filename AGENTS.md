@@ -73,6 +73,7 @@ The agent maintains this list itself; it does not wait to be asked.
 - Make every file the hub writes into a volume readable by both hub images, the plain one (uid 65532) and the VPN one (root with every capability dropped but `NET_ADMIN` and `NET_BIND_SERVICE`), and check it with those users rather than on the dev stack. Why: the plain image wrote the secret key 0600, so turning VPN mode on stopped the hub with "Permission denied", which the dev stack, running as root with every capability, could not show. (#148)
 - Declare in each crate's own `Cargo.toml` every dependency feature it uses, and check new dependencies with `cargo build -p <crate>`. Why: workspace builds unify features, so CI passed while the dev agent (`cargo run -p hinoko-agent`) failed to build. (#53)
 - Never edit a migration once it is on `dev`: add a new one. Keep migration files LF. Why: sqlx checksums the file bytes, so an edited or CRLF copy makes the hub refuse to start on an existing database.
+- Give every new `AgentError` code a fallback that older hubs know (`AgentError::fallback`), and send every reply with `AgentMessage::reply`. Why: a hub drops a whole agent message whose code it doesn't know, and the request only times out. (#259)
 - When a protocol type the web imports is added, renamed or removed, update `web/src/api/types/index.ts` by hand (sorted, case-insensitive) and delete the generated file of a removed type. Why: ts-rs writes the type files but neither the index nor the removal of stale files. (#79)
 
 ### CI
