@@ -40,6 +40,11 @@ services:
       # restore a dump on another machine (docs/production.md).
       HINOKO_SECRET_KEY_FILE: /var/lib/hinoko/secret.key
       HINOKO_SECRET_KEY: ${HINOKO_SECRET_KEY:-}
+      # The attacks page places addresses with the DB-IP Lite databases, which
+      # the hub downloads once a month into its volume. false: no download.
+      HINOKO_GEOIP: ${HINOKO_GEOIP:-true}
+      HINOKO_GEOIP_DIR: ${HINOKO_GEOIP_DIR:-}
+      HINOKO_GEOIP_URL: ${HINOKO_GEOIP_URL:-}
       # Left out of .env, each keeps its default (docs/configuration.md).
       HINOKO_BIND: ${HINOKO_BIND:-0.0.0.0:8080}
       HINOKO_WEB_DIR: ${HINOKO_WEB_DIR:-/app/web}

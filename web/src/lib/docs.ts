@@ -11,6 +11,8 @@ export type DocsPage = 'configuration' | 'development' | 'oidc' | 'production' |
 export const DOCS = {
   /** Administrators and members, and what a member can reach. */
   accounts: { page: 'production', heading: 'Accounts' },
+  /** What the attacks page collects, where from, and the location databases. */
+  attacks: { page: 'production', heading: 'Attacks' },
   /** Installing an agent: the hub address it connects to. */
   addServer: { page: 'production', heading: 'Add a server' },
   /** Each server's token: shown once, only its hash kept, and the commands that issue and revoke it. */

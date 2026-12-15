@@ -20,14 +20,14 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use futures_util::StreamExt;
-use hinoko_protocol::{AgentMessage, HubMessage, LiveEvent, SAMPLE_INTERVAL_SECS};
+use hinoko_protocol::{AgentMessage, HubMessage, LiveEvent, SAMPLE_INTERVAL_SECS, Timestamp};
 use std::{net::IpAddr, sync::Arc, time::Duration};
 use tokio::sync::mpsc;
 
 use uuid::Uuid;
 
 use crate::{
-    activity,
+    activity, attacks,
     auth::{self, ClientAddr},
     backups, bans, containers, db, deployments, domain_history, gate, projects, proxy, resources,
     revocations::Credential,
@@ -172,6 +172,16 @@ async fn handle(
                 if let Err(err) = resources::disk_reported(&state.db, server_id, &report).await {
                     tracing::warn!(%err, "cannot store the disk report");
                 }
+            }
+            Ok(AgentMessage::Attacks { events }) => {
+                tracing::debug!(%server_id, count = events.len(), "attacks");
+                let now = Timestamp::now();
+                if let Err(err) = attacks::store(&state.db, Some(server_id), &events, now).await {
+                    tracing::warn!(%err, "cannot store the attacks");
+                }
+            }
+            Ok(AgentMessage::AttackSources { ssh }) => {
+                state.attacks.set_ssh(server_id, ssh);
             }
             Ok(AgentMessage::Usage(report)) => {
                 if let Err(err) = usage::reported(&state, server_id, report).await {

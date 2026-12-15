@@ -8,7 +8,7 @@ This guide installs hinoko on a Linux server, such as a VPS, and puts it behind 
 | Keep it running | [Update](#update), [Verify the images](#verify-the-images), [Build from source](#build-from-source), [Back up and restore](#back-up-and-restore) |
 | Manage access | [Accounts](#accounts), [Two-factor authentication](#two-factor-authentication), [Terminal](#terminal) |
 | Watch servers and projects | [Server resources](#server-resources), [Projects](#projects), [Network and domains](#network-and-domains), [Reverse proxy](#reverse-proxy), [Alerts](#alerts) |
-| Secure the servers | [Security checklist](#security-checklist), [Banned addresses](#banned-addresses), [Vulnerabilities](#vulnerabilities) |
+| Secure the servers | [Security checklist](#security-checklist), [Attacks](#attacks), [Banned addresses](#banned-addresses), [Vulnerabilities](#vulnerabilities) |
 | Fix a problem | [Troubleshooting](#troubleshooting) |
 
 ## How it fits together
@@ -1217,6 +1217,7 @@ Open alerts show at the top of the overview and in the bell, the most severe fir
 | Disk filling up | warning | The server's [disk forecast](#server-resources) says it is full within 7 days. | The forecast says 8 days or more, or the disk stops filling up. |
 | Out-of-memory kill | warning | The kernel killed a process of the server for lack of memory in the last hour. | An hour passes without a kill. |
 | CPU taken by the host | warning | The server's CPU steal averaged more than 10 % over the last 15 minutes. | The steal averages 5 % or less. |
+| Attack spike | warning | The server got at least 200 [attempts to get in](#attacks) in the last hour, and at least 5 times its hourly average of the 7 days before. | The attempts of the last hour fall below half of that. |
 
 Set the thresholds under **Settings › Alerts**. By default:
 
@@ -1224,7 +1225,7 @@ Set the thresholds under **Settings › Alerts**. By default:
 - a server alerts above 90 % disk use;
 - a domain alerts above 5 % of server errors.
 
-The last three alerts of the table have fixed thresholds.
+The last four alerts of the table have fixed thresholds.
 
 - After a hub restart, offline alerts wait for the threshold again before opening. Alerts open before the restart stay open.
 - Removing a server, project or domain resolves its alerts at the next check.
@@ -1383,6 +1384,48 @@ On the hub's server, the check fails when Docker publishes the hub's port on a p
 The check shows "Not checked" while Docker cannot be read or the hub restarts.
 
 The same server also shows whether every account signs in with a second factor. See [Two-factor authentication](#two-factor-authentication). It is to watch while an account has not set it up, even when the workspace requires it. Until then, whoever has the account's password can set it up.
+
+## Attacks
+
+**Attacks**, under **Infrastructure**, shows who tries to get into the servers and the hub, and from where. Only administrators see it.
+
+- Pick a period of 24 hours, 7 days or 30 days, and every server or one.
+- The page shows the attempts over time by source and a map of the countries they come from.
+- It ranks the addresses, networks, usernames and paths tried the most.
+- The overview shows the last 24 hours.
+
+| Source | What counts | Read from |
+| --- | --- | --- |
+| SSH | A wrong password, an unknown user, and a connection closed before any password was tried. | The systemd journal with `journalctl`, else `/var/log/auth.log` (Debian, Ubuntu) or `/var/log/secure`. The agent needs `-v /:/host`. |
+| Web | Requests for paths only scanners ask for, whatever the answer. Requests for the pages of apps a server may run that get a client error, `4xx`. Bursts of 30 client errors or more from one address within a minute. | The [access log](#access-log) of the reverse proxy. Nothing is counted while it is off. |
+| Sign-in protection | The requests a [protected domain](#protected-domains) turns away: a wrong access token, a wrong sign-in code, or a call without a session. | The agent's sign-in gate. |
+| The hub | Wrong usernames or passwords at its sign-in. In VPN-only mode, the connections from outside the tunnel it closes. | The hub itself. |
+
+- Paths only scanners ask for are secrets left on a web root such as `/.env` or `/.git/config`, known exploits, and paths climbing out of the web root (`../`).
+- The pages of apps include `/wp-login.php`, `/phpmyadmin` and `/actuator/`. They count only with a `4xx`, so the visitors of a WordPress site are not counted.
+- A page sent to the sign-in of a protected domain is not counted.
+- Attempts the hub's sign-in limit refuses before checking the password are not counted.
+- **Sources**, at the bottom of the page, shows which SSH log each server reads, or that none can be read. It also says when the access log is off.
+
+The agent reads only what is new in the logs, every 15 seconds.
+
+- It reads the journal from its cursor, and a log file from where it stopped, following its rotation.
+- It reads the proxy's log from the time of the last entry it read. After a flood or a hub outage, it reads the lines written meanwhile in order, 50,000 at a time.
+- After an agent restart it starts at the end of the logs. Lines written while it was stopped are not counted.
+
+Each attempt is kept 3 days as it came, for the **Attack spike** [alert](#alerts). The counts per hour are kept as long as the metrics.
+
+### Location databases
+
+The hub places each address in its country, its approximate city and its network, or autonomous system, with the [DB-IP Lite](https://db-ip.com) databases. They are under the CC BY 4.0 license.
+
+- They run inside the hub. No address leaves it.
+- The hub downloads them into its volume, over 100 MB in all, at start and when DB-IP publishes the month's release.
+- It needs to reach `download.db-ip.com` over HTTPS.
+- Set `HINOKO_GEOIP=false` in `.env` to never download them. The page then lists addresses without their place.
+- To use a mirror or databases copied by hand, set `HINOKO_GEOIP_URL` or `HINOKO_GEOIP_DIR` in an [override file](configuration.md#in-an-override-file).
+
+**From hosting networks** is the share of attempts from the networks of hosting and cloud providers, known by their number or their name. Bots run there, rather than people.
 
 ## Banned addresses
 

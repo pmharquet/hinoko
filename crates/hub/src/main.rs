@@ -4,6 +4,7 @@ mod activity;
 mod agents;
 mod alerts;
 mod api;
+mod attacks;
 mod auth;
 mod backups;
 mod bans;
@@ -21,6 +22,7 @@ mod domains;
 mod downloads;
 mod forecast;
 mod gate;
+mod geoip;
 mod headers;
 mod hub_backups;
 mod live;
@@ -155,7 +157,9 @@ async fn main() -> anyhow::Result<()> {
         let tunnel = vpn.as_ref().map(|v| v.config.address.addr);
         serve::Hosts::new(url, tunnel, trust_proxy)
     });
+    let geoip = Arc::new(geoip::GeoIp::from_env()?);
     let state = AppState::new(pool, secure_cookie)
+        .with_geoip(geoip.clone())
         .with_vpn(vpn)
         .with_trust_proxy(trust_proxy)
         .with_public_url(public_url)
@@ -192,7 +196,10 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(vulnerabilities::run_scheduler(state.clone()));
     tokio::spawn(vuln_feeds::maintain(state.clone()));
     tokio::spawn(notify::run_sender(state.clone()));
+    tokio::spawn(attacks::run(state.clone()));
+    tokio::spawn(geoip::maintain(geoip));
 
+    let attacks = state.attacks.clone();
     let app = app(state, &web_dir);
 
     let listener = tokio::net::TcpListener::bind(bind).await?;
@@ -200,7 +207,7 @@ async fn main() -> anyhow::Result<()> {
     match vpn_only {
         // Connections from outside the tunnel are closed unanswered.
         Some(config) => {
-            let listener = vpn::TunnelOnly::new(listener, config);
+            let listener = vpn::TunnelOnly::new(listener, config, attacks);
             serve::serve(listener, app, hosts, shutdown_signal()).await;
         }
         None => serve::serve(listener, app, hosts, shutdown_signal()).await,
@@ -326,6 +333,12 @@ async fn prune_expired(state: AppState) {
                     Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old domain history"),
                     Ok(_) => {}
                     Err(err) => tracing::warn!(%err, "domain history pruning failed"),
+                }
+                let now = Timestamp::now();
+                match attacks::prune(&state.db, now - attacks::RAW_KEPT, now - keep).await {
+                    Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old attacks"),
+                    Ok(_) => {}
+                    Err(err) => tracing::warn!(%err, "attacks pruning failed"),
                 }
             }
             Err(err) => tracing::warn!(%err, "reading the settings failed"),
