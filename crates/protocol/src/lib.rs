@@ -1802,7 +1802,7 @@ pub enum LiveCommand {
 ///   response headers set (comma-separated, absent for none; never their
 ///   values), `DomainLimitsChanged` `addresses`, the allowed addresses
 ///   (comma-separated, absent for anyone), and `max_request_mb` (absent for
-///   no limit).
+///   no limit), `DomainStickyChanged` `sticky` (`true` or `false`).
 /// - backups: `size` in bytes on success, `trigger` (`manual` or `scheduled`),
 ///   `error` on failure; the hub's own (`HubBackupSucceeded`,
 ///   `HubBackupFailed`) have the hub's server. `BackupDownloaded`:
@@ -1847,6 +1847,7 @@ pub enum ActivityKind {
     DomainPortChanged,
     DomainHeadersChanged,
     DomainLimitsChanged,
+    DomainStickyChanged,
     SessionRevoked,
     SignInsThrottled,
     /// `username` is whose account it is; by the account itself, or by another
@@ -1948,6 +1949,7 @@ impl ActivityKind {
             Self::DomainPortChanged => "domain_port_changed",
             Self::DomainHeadersChanged => "domain_headers_changed",
             Self::DomainLimitsChanged => "domain_limits_changed",
+            Self::DomainStickyChanged => "domain_sticky_changed",
             Self::SessionRevoked => "session_revoked",
             Self::SignInsThrottled => "sign_ins_throttled",
             Self::TwoFactorEnabled => "two_factor_enabled",
@@ -2503,6 +2505,14 @@ pub struct DomainHeaders {
     pub headers: Vec<ResponseHeader>,
 }
 
+/// Body of `PUT /api/domains/{id}/sticky`: whether a visitor stays on the
+/// same container when the domain's service runs several.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DomainSticky {
+    pub sticky: bool,
+}
+
 /// Most response headers per domain.
 pub const MAX_RESPONSE_HEADERS: usize = 20;
 
@@ -2617,6 +2627,10 @@ pub struct DomainSummary {
     /// Who may reach it and how large a request may be.
     #[serde(default)]
     pub limits: DomainLimits,
+    /// A visitor stays on the same container of its service while it runs
+    /// (`ProxyRoute::sticky`).
+    #[serde(default)]
+    pub sticky: bool,
 }
 
 /// Another domain covering names of this one.
@@ -2869,6 +2883,11 @@ pub struct ProxyRoute {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub redirect: Option<DomainRedirect>,
+    /// With `container` spread over several containers, a cookie set by the
+    /// proxy keeps a visitor on the one that served them (`DomainSticky`).
+    /// An older agent ignores it and keeps spreading round robin.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sticky: bool,
 }
 
 /// The container of a route: the one Compose started for `service` from the
@@ -3238,6 +3257,9 @@ pub struct ProxyDomain {
     /// Who may reach it and how large a request may be.
     #[serde(default)]
     pub limits: DomainLimits,
+    /// A visitor stays on the same container of its service (`ProxyRoute::sticky`).
+    #[serde(default)]
+    pub sticky: bool,
 }
 
 /// A server's reverse proxy: `GET` and `PUT /api/servers/{id}/proxy`.
@@ -4037,6 +4059,7 @@ mod tests {
             allowed: Vec::new(),
             max_request_mb: None,
             redirect: None,
+            sticky: false,
         };
         assert!(!serde_json::to_string(&route).unwrap().contains("headers"));
         let old = r#"{"hostname":"a.example.com","port":8080}"#;
@@ -4056,6 +4079,7 @@ mod tests {
             allowed: Vec::new(),
             max_request_mb: None,
             redirect: None,
+            sticky: false,
         };
         assert_eq!(
             serde_json_like(&route),
@@ -4094,6 +4118,7 @@ mod tests {
             allowed: Vec::new(),
             max_request_mb: None,
             redirect: None,
+            sticky: false,
         };
         assert_eq!(
             serde_json_like(&route),
@@ -4341,6 +4366,7 @@ mod tests {
                         allowed: Vec::new(),
                         max_request_mb: None,
                         redirect: None,
+                        sticky: false,
                     }],
                     gate_url: None,
                     tunnel: None,
@@ -4408,6 +4434,7 @@ mod tests {
             allowed: Vec::new(),
             max_request_mb: None,
             redirect: None,
+            sticky: false,
         };
         assert_eq!(
             serde_json_like(&route),
@@ -4484,6 +4511,7 @@ mod tests {
             allowed: Vec::new(),
             max_request_mb: None,
             redirect: None,
+            sticky: false,
         };
         assert_eq!(
             serde_json_like(&route),

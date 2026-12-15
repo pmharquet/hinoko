@@ -58,4 +58,9 @@ headers: Array<ResponseHeader>,
 /**
  * Who may reach it and how large a request may be.
  */
-limits: DomainLimits, };
+limits: DomainLimits, 
+/**
+ * A visitor stays on the same container of its service while it runs
+ * (`ProxyRoute::sticky`).
+ */
+sticky: boolean, };

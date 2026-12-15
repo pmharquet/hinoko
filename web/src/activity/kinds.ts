@@ -115,6 +115,11 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
     tone: 'veille',
     detail: (e, t) => `${e.details.domain} · ${e.details.headers ? e.details.headers.split(',').join(', ') : t('activity.detail.noHeaders')}`,
   },
+  domain_sticky_changed: {
+    icon: Layers,
+    tone: 'veille',
+    detail: (e, t) => `${e.details.domain} · ${t(e.details.sticky === 'true' ? 'activity.detail.stickyOn' : 'activity.detail.stickyOff')}`,
+  },
   domain_limits_changed: {
     icon: ShieldCheck,
     tone: 'veille',

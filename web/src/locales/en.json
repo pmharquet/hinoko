@@ -213,6 +213,7 @@
       "domain_port_changed": "Domain port changed",
       "domain_headers_changed": "Domain headers changed",
       "domain_limits_changed": "Domain access limits changed",
+      "domain_sticky_changed": "Domain visitors kept on the same container changed",
       "terminal_opened": "Terminal opened",
       "container_started": "Container started",
       "container_stopped": "Container stopped",
@@ -263,6 +264,8 @@
       "noHeaders": "no headers",
       "anyAddress": "any address",
       "noSizeLimit": "no size limit",
+      "stickyOn": "visitors stay on one container",
+      "stickyOff": "requests spread round robin",
       "openPaths": "open: {{paths}}",
       "noOpenPath": "no open path",
       "noZone": "no zone",
@@ -1478,6 +1481,10 @@
     "title": "Domain target",
     "body": "Choose where <b>{{name}}</b> leads: a port of the server, a container or another address.",
     "clear": "Remove the target"
+  },
+  "domainSticky": {
+    "label": "Keep visitors on the same container",
+    "hint": "Applies when the service runs several containers."
   },
   "domainReach": {
     "reached": "Reaches the container {{container}} at {{address}}, on the {{network}} network.",

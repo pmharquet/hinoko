@@ -404,6 +404,7 @@ mod tests {
             allowed: Vec::new(),
             max_request_mb: None,
             redirect: None,
+            sticky: false,
         }
     }
 
