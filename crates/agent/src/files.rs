@@ -98,6 +98,7 @@ impl HostFs {
             path,
             entries,
             truncated,
+            shared: false,
         })
     }
 }

@@ -876,6 +876,10 @@ pub struct DirListing {
     pub entries: Vec<DirEntry>,
     /// More folders exist than the agent listed.
     pub truncated: bool,
+    /// Another user can change the folder or one above it, so the agent
+    /// clones nothing into it. Older agents never say so.
+    #[serde(default)]
+    pub shared: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
