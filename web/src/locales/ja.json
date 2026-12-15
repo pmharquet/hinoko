@@ -206,7 +206,7 @@
       "domain_port_changed": "ドメインのポートを変更",
       "domain_headers_changed": "ドメインのヘッダーを変更しました",
       "domain_limits_changed": "ドメインのアクセス制限を変更しました",
-      "domain_sticky_changed": "ドメインのコンテナ固定を変更しました",
+      "domain_sticky_changed": "ドメインの訪問者のコンテナ固定を変更しました",
       "terminal_opened": "ターミナルを起動",
       "container_started": "コンテナを起動",
       "container_stopped": "コンテナを停止",

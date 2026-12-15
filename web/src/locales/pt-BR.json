@@ -212,7 +212,7 @@
       "domain_port_changed": "Porta do domínio alterada",
       "domain_headers_changed": "Cabeçalhos do domínio alterados",
       "domain_limits_changed": "Limites de acesso do domínio alterados",
-      "domain_sticky_changed": "Afinidade de contêiner do domínio alterada",
+      "domain_sticky_changed": "Opção de manter visitantes no mesmo contêiner do domínio alterada",
       "terminal_opened": "Terminal aberto",
       "container_started": "Contêiner iniciado",
       "container_stopped": "Contêiner parado",

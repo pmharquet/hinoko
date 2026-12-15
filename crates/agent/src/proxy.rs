@@ -963,8 +963,9 @@ fn use_local_ca(caddy: &mut Value) {
 /// The application's own `5xx` answers pass through.
 ///
 /// With `sticky`, a session cookie the proxy sets keeps a visitor on the
-/// container that first served them. Its value is a hash of the container's
-/// address, so a visitor learns nothing about the server. While the container
+/// container that first served them. Its value is an unkeyed hash of the
+/// container's address and port: a visitor can work it out, so it is no secret
+/// and gives no access. While the container
 /// the cookie names is gone, the request goes round robin to the next one,
 /// and the cookie follows it.
 fn spread_over_upstreams(handler: &mut Value, sticky: bool) {
@@ -2954,7 +2955,7 @@ mod tests {
             config["apps"]["http"]["servers"]["https"]["routes"][0]["handle"][1].clone()
         };
         let spread = sticky("app.example.com", &["172.18.0.5", "172.18.0.6"]);
-        // A session cookie, no secret or name that says what sets it, and
+        // A session cookie, no `secret` (the value is not one) and no name that says what sets it, and
         // the next container round robin when the one it names is gone.
         assert_eq!(
             spread["load_balancing"]["selection_policy"],
