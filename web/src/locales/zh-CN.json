@@ -1337,7 +1337,7 @@
     "removeNamed": "移除 {{name}}",
     "removeTitle": "移除域名 {{name}}？",
     "removeBody": "将 <b>{{name}}</b> 连同其流量和检查记录从 hinoko 移除。",
-    "removeServed": "服务器的反向代理将停止提供此域名。",
+    "removeServed": "服务器的反向代理将移除此域名的路由。",
     "removeKept": "服务器上不会有任何变化。",
     "checkedAgo": "{{ago}}检查",
     "notChecked": "尚未检查。",
@@ -1784,12 +1784,13 @@
       "ports_taken_other": "反向代理未启动。所需端口正被以下程序占用：",
       "stopHolders_other": "请将其停止后重试。",
       "no_docker": "$t(containers.noDockerHint)",
-      "no_host_root": "Agent 看不到服务器的文件。请将服务器的根目录挂载到 Agent 后重试。",
+      "no_host_root": "Agent 看不到服务器的文件。请将服务器的根目录挂载到 Agent。",
       "name_taken": "已存在一个名为 hinoko-proxy 的容器，且并非由 hinoko 创建。请删除或重命名它，然后重试。",
-      "docker": "Docker 拒绝运行反向代理。请检查服务器上的 Docker 后重试。",
-      "caddy": "Caddy 拒绝了该配置。",
-      "caddyKept": "Caddy 拒绝了最近的更改。它保留之前的路由。",
-      "exited": "反向代理已停止。最后几行输出："
+      "docker": "Agent 无法运行反向代理。请修复下方的错误后重试。",
+      "caddy": "Caddy 拒绝了该配置。请撤销对域名的最近一次更改。",
+      "caddyKept": "Caddy 拒绝了最近的更改。它保留之前的路由。请撤销该更改。",
+      "exited": "反向代理已停止。最后几行输出：",
+      "exitedNext": "请修复这些输出中的问题后重试。"
     },
     "errorKind": {
       "ports_taken": "80 或 443 端口被占用",

@@ -1374,7 +1374,7 @@
     "removeNamed": "{{name}} entfernen",
     "removeTitle": "Domain {{name}} entfernen?",
     "removeBody": "Entfernt <b>{{name}}</b> mit dem Verlauf von Traffic und Prüfungen aus hinoko.",
-    "removeServed": "Der Reverse-Proxy des Servers stellt sie nicht mehr bereit.",
+    "removeServed": "Der Reverse-Proxy des Servers entfernt ihre Route.",
     "removeKept": "Auf dem Server ändert sich nichts.",
     "checkedAgo": "Geprüft {{ago}}",
     "notChecked": "Noch nicht geprüft.",
@@ -1839,12 +1839,13 @@
       "stopHolders_one": "Stoppe es und versuche es dann erneut.",
       "stopHolders_other": "Stoppe sie und versuche es dann erneut.",
       "no_docker": "$t(containers.noDockerHint)",
-      "no_host_root": "Der Agent sieht die Dateien des Servers nicht. Binde das Wurzelverzeichnis des Servers in den Agent ein und versuche es dann erneut.",
+      "no_host_root": "Der Agent sieht die Dateien des Servers nicht. Binde das Wurzelverzeichnis des Servers in den Agent ein.",
       "name_taken": "Ein Container namens hinoko-proxy existiert bereits und wurde außerhalb von hinoko erstellt. Entferne ihn oder benenne ihn um und versuche es dann erneut.",
-      "docker": "Docker hat das Starten des Reverse-Proxys abgelehnt. Prüfe Docker auf dem Server und versuche es dann erneut.",
-      "caddy": "Caddy hat die Konfiguration abgelehnt.",
-      "caddyKept": "Caddy hat die letzte Änderung abgelehnt. Er behält seine bisherigen Routen.",
-      "exited": "Der Reverse-Proxy wurde beendet. Seine letzten Zeilen:"
+      "docker": "Der Agent konnte den Reverse-Proxy nicht starten. Behebe den Fehler unten und versuche es dann erneut.",
+      "caddy": "Caddy hat die Konfiguration abgelehnt. Mach die letzte Änderung an einer Domain rückgängig.",
+      "caddyKept": "Caddy hat die letzte Änderung abgelehnt. Er behält seine bisherigen Routen. Mach diese Änderung rückgängig.",
+      "exited": "Der Reverse-Proxy wurde beendet. Seine letzten Zeilen:",
+      "exitedNext": "Behebe, was diese Zeilen zeigen, und versuche es dann erneut."
     },
     "errorKind": {
       "ports_taken": "Port 80 oder 443 belegt",

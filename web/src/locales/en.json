@@ -1374,7 +1374,7 @@
     "removeNamed": "Remove {{name}}",
     "removeTitle": "Remove the {{name}} domain?",
     "removeBody": "Removes <b>{{name}}</b> from hinoko with its traffic and check history.",
-    "removeServed": "The server’s reverse proxy stops serving it.",
+    "removeServed": "The server’s reverse proxy drops its route.",
     "removeKept": "Nothing changes on the server.",
     "checkedAgo": "Checked {{ago}}",
     "notChecked": "Not checked yet.",
@@ -1839,12 +1839,13 @@
       "stopHolders_one": "Stop it, then try again.",
       "stopHolders_other": "Stop them, then try again.",
       "no_docker": "$t(containers.noDockerHint)",
-      "no_host_root": "The agent can’t see the server’s files. Mount the server’s root into the agent, then try again.",
+      "no_host_root": "The agent can’t see the server’s files. Mount the server’s root into the agent.",
       "name_taken": "A container named hinoko-proxy already exists, created outside hinoko. Remove or rename it, then try again.",
-      "docker": "Docker refused to run the reverse proxy. Check Docker on the server, then try again.",
-      "caddy": "Caddy refused the configuration.",
-      "caddyKept": "Caddy refused the last change. It keeps its previous routes.",
-      "exited": "The reverse proxy stopped. Its last lines:"
+      "docker": "The agent couldn’t run the reverse proxy. Fix the error below, then try again.",
+      "caddy": "Caddy refused the configuration. Undo the last change to a domain.",
+      "caddyKept": "Caddy refused the last change. It keeps its previous routes. Undo that change.",
+      "exited": "The reverse proxy stopped. Its last lines:",
+      "exitedNext": "Fix what these lines show, then try again."
     },
     "errorKind": {
       "ports_taken": "Ports 80 or 443 in use",

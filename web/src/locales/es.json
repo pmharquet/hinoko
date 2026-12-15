@@ -1374,7 +1374,7 @@
     "removeNamed": "Quitar {{name}}",
     "removeTitle": "¿Quitar el dominio {{name}}?",
     "removeBody": "Quita <b>{{name}}</b> de hinoko con su historial de tráfico y comprobaciones.",
-    "removeServed": "El proxy inverso del servidor deja de servirlo.",
+    "removeServed": "El proxy inverso del servidor quita su ruta.",
     "removeKept": "No cambia nada en el servidor.",
     "checkedAgo": "Comprobado {{ago}}",
     "notChecked": "Aún sin comprobar.",
@@ -1839,12 +1839,13 @@
       "stopHolders_one": "Detenlo y vuelve a intentarlo.",
       "stopHolders_other": "Detenlos y vuelve a intentarlo.",
       "no_docker": "$t(containers.noDockerHint)",
-      "no_host_root": "El agente no ve los archivos del servidor. Monta la raíz del servidor en el agente y vuelve a intentarlo.",
+      "no_host_root": "El agente no ve los archivos del servidor. Monta la raíz del servidor en el agente.",
       "name_taken": "Ya existe un contenedor llamado hinoko-proxy, creado fuera de hinoko. Elimínalo o cámbiale el nombre y vuelve a intentarlo.",
-      "docker": "Docker se negó a ejecutar el proxy inverso. Revisa Docker en el servidor y vuelve a intentarlo.",
-      "caddy": "Caddy rechazó la configuración.",
-      "caddyKept": "Caddy rechazó el último cambio. Mantiene sus rutas anteriores.",
-      "exited": "El proxy inverso se detuvo. Sus últimas líneas:"
+      "docker": "El agente no pudo ejecutar el proxy inverso. Corrige el error de abajo y vuelve a intentarlo.",
+      "caddy": "Caddy rechazó la configuración. Deshaz el último cambio de un dominio.",
+      "caddyKept": "Caddy rechazó el último cambio. Mantiene sus rutas anteriores. Deshaz ese cambio.",
+      "exited": "El proxy inverso se detuvo. Sus últimas líneas:",
+      "exitedNext": "Corrige lo que muestran estas líneas y vuelve a intentarlo."
     },
     "errorKind": {
       "ports_taken": "Puertos 80 o 443 en uso",

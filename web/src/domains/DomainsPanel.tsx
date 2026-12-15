@@ -6,6 +6,7 @@ import { refusedNames, useAddDomains, useDomains, useRecheckDomain, useRemoveDom
 import { useProjects } from '../api/projects'
 import type { DomainRefusal, DomainRefusalReason, DomainSummary, ProjectSummary, ServerSummary } from '../api/types'
 import { Dialog } from '../components/Dialog'
+import { DocsLink } from '../components/DocsLink'
 import { Panel } from '../components/Panel'
 import { StatusPill } from '../components/StatusPill'
 import { useApiError } from '../lib/apiError'
@@ -107,7 +108,7 @@ function AddDomains({ project, ports, services }: { project: ProjectSummary; por
           }}
         />
         <p id={hintId} className="text-[11px] text-muted">
-          {t('domainAdd.hint')}
+          {t('domainAdd.hint')} <DocsLink section="reverseProxy" />
         </p>
       </div>
       <div className="flex flex-wrap items-end justify-between gap-3">

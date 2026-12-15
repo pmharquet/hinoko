@@ -1374,7 +1374,7 @@
     "removeNamed": "Remover {{name}}",
     "removeTitle": "Remover o domínio {{name}}?",
     "removeBody": "Remove <b>{{name}}</b> do hinoko com o histórico de tráfego e verificações dele.",
-    "removeServed": "O proxy reverso do servidor deixa de atendê-lo.",
+    "removeServed": "O proxy reverso do servidor remove sua rota.",
     "removeKept": "Nada muda no servidor.",
     "checkedAgo": "Verificado {{ago}}",
     "notChecked": "Ainda não verificado.",
@@ -1839,12 +1839,13 @@
       "stopHolders_one": "Pare-o e tente novamente.",
       "stopHolders_other": "Pare-os e tente novamente.",
       "no_docker": "$t(containers.noDockerHint)",
-      "no_host_root": "O agente não vê os arquivos do servidor. Monte a raiz do servidor no agente e tente novamente.",
+      "no_host_root": "O agente não vê os arquivos do servidor. Monte a raiz do servidor no agente.",
       "name_taken": "Já existe um contêiner chamado hinoko-proxy, criado fora do hinoko. Remova ou renomeie esse contêiner e tente novamente.",
-      "docker": "O Docker recusou executar o proxy reverso. Verifique o Docker no servidor e tente novamente.",
-      "caddy": "O Caddy recusou a configuração.",
-      "caddyKept": "O Caddy recusou a última alteração. Ele mantém as rotas anteriores.",
-      "exited": "O proxy reverso parou. Últimas linhas:"
+      "docker": "O agente não conseguiu executar o proxy reverso. Corrija o erro abaixo e tente novamente.",
+      "caddy": "O Caddy recusou a configuração. Desfaça a última alteração de um domínio.",
+      "caddyKept": "O Caddy recusou a última alteração. Ele mantém as rotas anteriores. Desfaça essa alteração.",
+      "exited": "O proxy reverso parou. Últimas linhas:",
+      "exitedNext": "Corrija o que essas linhas mostram e tente novamente."
     },
     "errorKind": {
       "ports_taken": "Portas 80 ou 443 em uso",

@@ -877,6 +877,7 @@ What it serves:
 - A domain with a port is served at `https://<domain>` and forwarded to `127.0.0.1:<port>` on the server.
 - A domain that leads to a container is forwarded to that container. See [Domains that lead to a container](#domains-that-lead-to-a-container).
 - A domain that redirects gets the redirect from the proxy. See [Domains that redirect](#domains-that-redirect).
+- A wildcard such as `*.example.com` covers the names one level below it, like `a.example.com`. It covers neither `example.com` nor `a.b.example.com`.
 - An exact name wins over the wildcard above it.
 - `http://` redirects to `https://`.
 - A name no domain declares gets no answer at all. The connection is closed.
@@ -1702,6 +1703,8 @@ The panel on the server's page says why.
 
 - **Ports 80 or 443 in use** names what listens on them. Stop it, then choose **Try again**. On the server, `ss -ltnp 'sport = :80 or sport = :443'` lists them.
 - **Docker unreachable** or **Server files not mounted** means the agent has no Docker or no server root. See the two entries above.
+- **Configuration refused** shows what Caddy rejected. Undo the last change to a domain.
+- **Reverse proxy stopped** shows its last lines. Fix what they show, then choose **Try again**.
 - `docker logs hinoko-proxy` shows Caddy's own log.
 
 ### A domain is not served over HTTPS

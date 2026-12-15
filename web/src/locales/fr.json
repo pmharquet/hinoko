@@ -1374,7 +1374,7 @@
     "removeNamed": "Retirer {{name}}",
     "removeTitle": "Retirer le domaine {{name}}\u00a0?",
     "removeBody": "Retire <b>{{name}}</b> de hinoko avec son historique de trafic et de vérifications.",
-    "removeServed": "Le proxy inverse du serveur cesse de le servir.",
+    "removeServed": "Le proxy inverse du serveur retire sa route.",
     "removeKept": "Rien ne change sur le serveur.",
     "checkedAgo": "Vérifié {{ago}}",
     "notChecked": "Pas encore vérifié.",
@@ -1839,12 +1839,13 @@
       "stopHolders_one": "Arrête-le, puis réessaie.",
       "stopHolders_other": "Arrête-les, puis réessaie.",
       "no_docker": "$t(containers.noDockerHint)",
-      "no_host_root": "L’agent ne voit pas les fichiers du serveur. Monte la racine du serveur dans l’agent, puis réessaie.",
+      "no_host_root": "L’agent ne voit pas les fichiers du serveur. Monte la racine du serveur dans l’agent.",
       "name_taken": "Un conteneur nommé hinoko-proxy existe déjà, créé en dehors de hinoko. Supprime-le ou renomme-le, puis réessaie.",
-      "docker": "Docker a refusé de lancer le proxy inverse. Vérifie Docker sur le serveur, puis réessaie.",
-      "caddy": "Caddy a refusé la configuration.",
-      "caddyKept": "Caddy a refusé la dernière modification. Il garde ses routes précédentes.",
-      "exited": "Le proxy inverse s’est arrêté. Ses dernières lignes\u00a0:"
+      "docker": "L’agent n’a pas pu lancer le proxy inverse. Corrige l’erreur ci-dessous, puis réessaie.",
+      "caddy": "Caddy a refusé la configuration. Annule la dernière modification d’un domaine.",
+      "caddyKept": "Caddy a refusé la dernière modification. Il garde ses routes précédentes. Annule cette modification.",
+      "exited": "Le proxy inverse s’est arrêté. Ses dernières lignes\u00a0:",
+      "exitedNext": "Corrige ce que montrent ces lignes, puis réessaie."
     },
     "errorKind": {
       "ports_taken": "Ports 80 ou 443 occupés",

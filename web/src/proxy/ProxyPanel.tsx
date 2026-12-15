@@ -206,7 +206,9 @@ function ErrorText({ error, kept }: { error: ProxyError; kept: boolean }) {
     case 'caddy':
       return (
         <>
-          <p>{t(kept ? 'proxy.error.caddyKept' : 'proxy.error.caddy')}</p>
+          <p>
+            {t(kept ? 'proxy.error.caddyKept' : 'proxy.error.caddy')} {!kept && <DocsLink section="proxyNotStarting" />}
+          </p>
           <Output text={error.message} />
         </>
       )
@@ -215,6 +217,9 @@ function ErrorText({ error, kept }: { error: ProxyError; kept: boolean }) {
         <>
           <p>{t('proxy.error.exited')}</p>
           <Output text={error.output} />
+          <p>
+            {t('proxy.error.exitedNext')} <DocsLink section="proxyNotStarting" />
+          </p>
         </>
       )
     case 'no_host_root':
