@@ -206,6 +206,7 @@
       "domain_port_changed": "已更改域名端口",
       "domain_headers_changed": "域名响应头已更改",
       "domain_limits_changed": "域名访问限制已更改",
+      "domain_sticky_changed": "域名的容器粘性已更改",
       "terminal_opened": "已打开终端",
       "container_started": "容器已启动",
       "container_stopped": "容器已停止",
@@ -255,6 +256,8 @@
       "noHeaders": "无响应头",
       "anyAddress": "任意地址",
       "noSizeLimit": "无大小限制",
+      "stickyOn": "访客固定在同一容器",
+      "stickyOff": "请求轮询分配",
       "openPaths": "开放：{{paths}}",
       "noOpenPath": "无开放路径",
       "noZone": "无区域",
@@ -1433,6 +1436,10 @@
     "title": "域名目标",
     "body": "选择 <b>{{name}}</b> 的指向：服务器端口、容器或另一个地址。",
     "clear": "移除目标"
+  },
+  "domainSticky": {
+    "label": "让访客保持在同一容器",
+    "hint": "服务运行多个容器时生效。"
   },
   "domainReach": {
     "reached": "通过 {{network}} 网络访问容器 {{container}}，地址为 {{address}}。",

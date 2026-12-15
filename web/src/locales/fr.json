@@ -212,6 +212,7 @@
       "domain_port_changed": "Port du domaine modifié",
       "domain_headers_changed": "En-têtes du domaine modifiés",
       "domain_limits_changed": "Limites d’accès du domaine modifiées",
+      "domain_sticky_changed": "Affinité de conteneur du domaine modifiée",
       "terminal_opened": "Terminal ouvert",
       "container_started": "Conteneur démarré",
       "container_stopped": "Conteneur arrêté",
@@ -262,6 +263,8 @@
       "noHeaders": "aucun en-tête",
       "anyAddress": "toute adresse",
       "noSizeLimit": "sans limite de taille",
+      "stickyOn": "les visiteurs restent sur un conteneur",
+      "stickyOff": "requêtes réparties à tour de rôle",
       "openPaths": "ouverts\u00a0: {{paths}}",
       "noOpenPath": "aucun chemin ouvert",
       "noZone": "aucune zone",
@@ -1474,6 +1477,10 @@
     "title": "Cible du domaine",
     "body": "Choisis où mène <b>{{name}}</b>\u00a0: un port du serveur, un conteneur ou une autre adresse.",
     "clear": "Retirer la cible"
+  },
+  "domainSticky": {
+    "label": "Garder les visiteurs sur le même conteneur",
+    "hint": "S’applique quand le service lance plusieurs conteneurs."
   },
   "domainReach": {
     "reached": "Joint le conteneur {{container}} à l’adresse {{address}}, sur le réseau {{network}}.",
