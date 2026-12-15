@@ -971,6 +971,16 @@ Several containers, started with `--scale`:
 - A running container on no reachable network is skipped. The others still serve.
 - With a single container, nothing changes.
 
+Keep a visitor on the same container:
+
+- Turn on **Keep visitors on the same container** under the domain's proxy line. It is off by default.
+- A cookie named `lb`, set by the reverse proxy, names the container that served the visitor. It lasts until the browser closes.
+- A request with the cookie goes to that container while it runs. The cookie holds a hash of its address, nothing readable.
+- A request without the cookie, or whose container is gone, goes to the next container round robin and gets a new cookie.
+- Use it for an app that keeps sessions in memory. An app that shares its sessions needs no cookie.
+- With a single container, the proxy sets no cookie.
+- An agent older than this option keeps spreading round robin.
+
 Networks:
 
 - The proxy reaches the container on a `bridge` network that is not `internal`, such as the project's `default` network. It uses the container's IPv4 address, else its IPv6.
