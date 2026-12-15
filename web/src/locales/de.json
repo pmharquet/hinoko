@@ -20,7 +20,15 @@
     "learnMore": "Mehr erfahren",
     "name": "Name",
     "server": "Server",
-    "project": "Projekt"
+    "project": "Projekt",
+    "allServers": "Alle Server",
+    "delete": "Löschen",
+    "folder": "Ordner",
+    "menu": "Aktionen für {{name}}",
+    "rename": "Umbenennen",
+    "runningCount_one": "{{count}} läuft",
+    "runningCount_other": "{{count}} laufen",
+    "type": "Typ"
   },
   "language": {
     "label": "Sprache",
@@ -304,29 +312,21 @@
     }
   },
   "projects": {
-    "title": "Deine Projekte",
     "all": "Alle Projekte",
     "add": "Projekt hinzufügen",
     "empty": "Noch keine Projekte",
     "emptyHint": "Ein Projekt ist ein Ordner auf einem deiner Server, meist ein Git-Repository: Wähle einen vorhandenen aus oder klone ein Repository.",
-    "filter": "Server",
-    "allServers": "Alle Server",
     "noneOnServer": "Keine Projekte auf diesem Server.",
     "open": "Öffnen",
-    "remove": "Aus hinoko entfernen",
-    "menu": "Aktionen für {{name}}",
     "removeTitle": "Projekt entfernen",
     "removeBody": "<b>{{name}}</b> aus hinoko entfernen?",
     "removeHint": "hinoko verfolgt es nicht mehr. Die Dateien bleiben auf dem Server, in {{path}}.",
-    "removeConfirm": "Entfernen",
     "noCommit": "Noch keine Commits",
     "detached": "Losgelöster HEAD",
     "plainFolder": "Ordner ohne Git",
     "noVersionTracking": "Keine Versionsverfolgung",
     "cloningHint": "Das Repository erscheint hier, sobald es geklont ist.",
-    "back": "Alle Projekte",
     "notFound": "Dieses Projekt existiert nicht oder wurde entfernt.",
-    "rename": "Umbenennen",
     "renameTitle": "Projekt umbenennen",
     "renameHint": "Nur der in hinoko angezeigte Name ändert sich: Der Ordner bleibt {{path}} auf dem Server."
   },
@@ -456,7 +456,6 @@
       "empty": "Noch kein Kanal. Füge einen hinzu, um Alarme außerhalb von hinoko zu erhalten.",
       "add": "Kanal hinzufügen",
       "addTitle": "Benachrichtigungskanal hinzufügen",
-      "type": "Typ",
       "minSeverity": "Gesendete Alarme",
       "min": {
         "info": "Alle Alarme",
@@ -617,7 +616,6 @@
     "present": "Vorhanden"
   },
   "project": {
-    "server": "Server",
     "stack": "Stack",
     "remote": "Remote",
     "noRemote": "Keines",
@@ -628,12 +626,9 @@
     "missingFolder": "Unter diesem Pfad gibt es den Ordner nicht mehr: Er wurde vielleicht verschoben oder gelöscht. Angezeigt wird der letzte bekannte Stand.",
     "commits": "Letzte Commits",
     "commitsOffline": "Der Server ist offline: Seine Commits erscheinen, sobald er wieder da ist.",
-    "commitsUnavailable": "Die Commits können gerade nicht gelesen werden.",
-    "version": "Version",
-    "type": "Typ"
+    "commitsUnavailable": "Die Commits können gerade nicht gelesen werden."
   },
   "servers": {
-    "back": "Alle Server",
     "notFound": "Dieser Server existiert nicht.",
     "lastSeen": "Zuletzt gesehen {{ago}}",
     "noProjectsHint": "Wähle einen Ordner auf {{name}} oder klone ein Repository dorthin.",
@@ -648,7 +643,6 @@
     "keep": "Behalten",
     "menu": "Aktionen für {{name}}",
     "namePlaceholder": "web-02",
-    "rename": "Umbenennen",
     "renameTitle": "Server umbenennen",
     "renameHint": "Der Agent bleibt mit demselben Token verbunden.",
     "rotate": "Token ersetzen",
@@ -778,24 +772,19 @@
     "sharedNetwork_other": "{{containers}} haben kein eigenes Netzwerk. Ihr Datenverkehr wird nicht gesondert gezählt."
   },
   "addProject": {
-    "title": "Projekt hinzufügen",
     "mode": "Art des Hinzufügens",
     "existing": "Vorhandener Ordner",
     "clone": "Repository klonen",
     "existingHint": "Durchsuche die Dateien des Servers und öffne den Ordner des Projekts, ob Git-Repository oder nicht.",
     "cloneHint": "Wähle einen Ordner auf dem Server: Das Repository wird in einen neuen Ordner darin geklont.",
-    "server": "Server",
     "url": "Repository-URL",
-    "projectFolder": "Ordner",
     "location": "Speicherort",
     "isRepo": "Git-Repository: {{path}}",
     "plainFolder": "Hier gibt es kein Git: {{path}} wird als Ordner ohne Git hinzugefügt, ohne Versionsverfolgung.",
     "rootFolder": "Das Stammverzeichnis des Servers kann nur als Git-Repository hinzugefügt werden: Öffne einen seiner Ordner.",
     "agentTooOld": "Der Agent von {{server}} ({{version}}) ist zu alt für Ordner ohne Git: Aktualisiere ihn auf hinoko 0.3.0 oder neuer, um diesen Ordner hinzuzufügen.",
-    "name": "Name",
     "folder": "Name des neuen Ordners",
     "cloneInto": "Wird nach {{path}} geklont",
-    "submitExisting": "Projekt hinzufügen",
     "submitClone": "Klonen",
     "noServer": "Kein Server ist online: Starte einen Agent, um ein Projekt hinzuzufügen."
   },
@@ -1095,8 +1084,6 @@
       "agent_failed": "Der Agent konnte die Befehle nicht ausführen."
     },
     "openProject": "{{name}} öffnen",
-    "runningCount_one": "{{count}} läuft",
-    "runningCount_other": "{{count}} laufen",
     "noneAnywhere": "Noch keine Bereitstellung. Projekte werden auf ihrer Seite im Bereich Bereitstellung bereitgestellt.",
     "reorder": "Befehl {{n}} verschieben",
     "reorderHint": "Zum Umsortieren ziehen oder die Pfeiltasten nach oben und unten verwenden"
@@ -1559,7 +1546,6 @@
     "noDockerHint": "Der Agent erreicht Docker auf diesem Server nicht. Installiere Docker oder gib dem Agent Zugriff auf seinen Socket.",
     "serverOffline": "Die Container erscheinen wieder, sobald der Server online ist.",
     "busy": "Läuft…",
-    "menu": "Aktionen für {{name}}",
     "upSince": "Gestartet {{ago}}",
     "downSince": "Gestoppt {{ago}}",
     "createdAgo": "Erstellt {{ago}}",
@@ -1585,7 +1571,7 @@
       "stop": "Stoppen",
       "restart": "Neu starten",
       "shell": "Shell öffnen",
-      "delete": "Löschen"
+      "delete": "$t(common.delete)"
     },
     "pending": {
       "stop": "Wird gestoppt…",
@@ -1650,21 +1636,16 @@
     }
   },
   "backups": {
-    "title": "Backups",
     "backUpNow": "Jetzt sichern",
     "backUp": "Sichern",
     "running": "Backup läuft…",
     "history": "Verlauf",
     "none": "Noch kein Backup.",
     "noProjects": "Noch kein Projekt: Füge eins hinzu, um es zu sichern.",
-    "runningCount_one": "{{count}} läuft",
-    "runningCount_other": "{{count}} laufen",
     "total_one": "{{count}} Backup, {{size}}",
     "total_other": "{{count}} Backups, {{size}}",
     "last": "letztes {{ago}}",
     "restore": "Wiederherstellen",
-    "delete": "Löschen",
-    "download": "Herunterladen",
     "downloadTitle": "Dieses Backup herunterladen?",
     "downloadBody": "Das Archiv vom {{date}} ({{size}}) enthält die Dateien des Projekts, Secrets inklusive.",
     "restored": "{{ago}} von {{user}} wiederhergestellt",
@@ -1693,7 +1674,6 @@
       "scheduled": "Geplant"
     },
     "content": {
-      "folder": "Ordner",
       "withVolumes_one": "Ordner und {{count}} Volume",
       "withVolumes_other": "Ordner und {{count}} Volumes"
     },
@@ -1718,10 +1698,7 @@
       "restoreStarting": "Wiederherstellung wird gestartet…",
       "backup": {
         "folder": "Ordner wird archiviert",
-        "volumes": "Volumes werden archiviert",
-        "stopping": "Container werden angehalten",
-        "replacing": "Dateien werden ersetzt",
-        "starting": "Container werden gestartet"
+        "volumes": "Volumes werden archiviert"
       },
       "restore": {
         "folder": "Ordner wird entpackt",

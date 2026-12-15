@@ -97,7 +97,7 @@ export function AddProjectDialog({ serverId: initialServer, onClose }: { serverI
 
   return (
     <Dialog
-      title={t('addProject.title')}
+      title={t('projects.add')}
       onClose={onClose}
       className="max-w-[620px]"
       footer={
@@ -112,7 +112,7 @@ export function AddProjectDialog({ serverId: initialServer, onClose }: { serverI
               {t('common.cancel')}
             </button>
             <button type="submit" form={formId} disabled={!ready || saving} className={`${BUTTON} !self-auto py-[6px] text-[12px]`}>
-              {mode === 'existing' ? t('addProject.submitExisting') : t('addProject.submitClone')}
+              {mode === 'existing' ? t('common.add') : t('addProject.submitClone')}
             </button>
           </>
         )
@@ -141,9 +141,9 @@ export function AddProjectDialog({ serverId: initialServer, onClose }: { serverI
           </div>
           <p className="-mt-1 text-[11.5px] text-muted">{t(mode === 'existing' ? 'addProject.existingHint' : 'addProject.cloneHint')}</p>
 
-          <Field label={t('addProject.server')} as="div">
+          <Field label={t('common.server')} as="div">
             <Dropdown
-              label={t('addProject.server')}
+              label={t('common.server')}
               value={serverId ?? ''}
               onChange={(id) => {
                 setServerId(id)
@@ -170,7 +170,7 @@ export function AddProjectDialog({ serverId: initialServer, onClose }: { serverI
             </Field>
           )}
 
-          <Field label={mode === 'existing' ? t('addProject.projectFolder') : t('addProject.location')} as="div">
+          <Field label={mode === 'existing' ? t('common.folder') : t('addProject.location')} as="div">
             <FileBrowser
               path={path}
               onNavigate={(p) => {
@@ -184,7 +184,7 @@ export function AddProjectDialog({ serverId: initialServer, onClose }: { serverI
             {mode === 'existing' && folderHint && !directory.isFetching && <p className={`text-[11.5px] ${folderHint.tone}`}>{folderHint.text}</p>}
           </Field>
 
-          <Field label={mode === 'existing' ? t('addProject.name') : t('addProject.folder')}>
+          <Field label={mode === 'existing' ? t('common.name') : t('addProject.folder')}>
             <input className={FIELD} value={shownName} onChange={(e) => setName(e.target.value)} maxLength={100} autoComplete="off" spellCheck={false} />
             {mode === 'clone' && target && <p className="font-mono text-[11px] break-all text-muted">{t('addProject.cloneInto', { path: target })}</p>}
           </Field>

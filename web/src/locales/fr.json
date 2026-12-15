@@ -20,7 +20,15 @@
     "learnMore": "En savoir plus",
     "name": "Nom",
     "server": "Serveur",
-    "project": "Projet"
+    "project": "Projet",
+    "allServers": "Tous les serveurs",
+    "delete": "Supprimer",
+    "folder": "Dossier",
+    "menu": "Actions pour {{name}}",
+    "rename": "Renommer",
+    "runningCount_one": "{{count}} en cours",
+    "runningCount_other": "{{count}} en cours",
+    "type": "Type"
   },
   "language": {
     "label": "Langue",
@@ -304,29 +312,21 @@
     }
   },
   "projects": {
-    "title": "Tes projets",
     "all": "Tous les projets",
     "add": "Ajouter un projet",
     "empty": "Aucun projet pour l’instant",
     "emptyHint": "Un projet est un dossier sur l’un de tes serveurs, le plus souvent un dépôt git\u00a0: choisis-en un déjà présent, ou clone un dépôt.",
-    "filter": "Serveur",
-    "allServers": "Tous les serveurs",
     "noneOnServer": "Aucun projet sur ce serveur.",
     "open": "Ouvrir",
-    "remove": "Retirer de hinoko",
-    "menu": "Actions pour {{name}}",
     "removeTitle": "Retirer le projet",
     "removeBody": "Retirer <b>{{name}}</b> de hinoko\u00a0?",
     "removeHint": "hinoko arrête de le suivre. Ses fichiers restent sur le serveur, dans {{path}}.",
-    "removeConfirm": "Retirer",
     "noCommit": "Aucun commit pour l’instant",
     "detached": "HEAD détachée",
     "plainFolder": "Dossier sans git",
     "noVersionTracking": "Pas de suivi de version",
     "cloningHint": "Le dépôt apparaîtra ici une fois cloné.",
-    "back": "Tous les projets",
     "notFound": "Ce projet n’existe pas, ou il a été retiré.",
-    "rename": "Renommer",
     "renameTitle": "Renommer le projet",
     "renameHint": "Seul le nom affiché dans hinoko change\u00a0: le dossier reste {{path}} sur le serveur."
   },
@@ -456,7 +456,6 @@
       "empty": "Aucun canal pour l’instant. Ajoutes-en un pour recevoir les alertes hors de hinoko.",
       "add": "Ajouter un canal",
       "addTitle": "Ajouter un canal de notification",
-      "type": "Type",
       "minSeverity": "Alertes envoyées",
       "min": {
         "info": "Toutes les alertes",
@@ -617,7 +616,6 @@
     "present": "Présent"
   },
   "project": {
-    "server": "Serveur",
     "stack": "Techno",
     "remote": "Dépôt distant",
     "noRemote": "Aucun",
@@ -628,12 +626,9 @@
     "missingFolder": "Ce dossier n’est plus à ce chemin\u00a0: il a peut-être été déplacé ou supprimé. Le dernier état connu est affiché.",
     "commits": "Commits récents",
     "commitsOffline": "Le serveur est hors ligne\u00a0: ses commits s’afficheront à son retour.",
-    "commitsUnavailable": "Les commits ne peuvent pas être lus pour le moment.",
-    "version": "Version",
-    "type": "Type"
+    "commitsUnavailable": "Les commits ne peuvent pas être lus pour le moment."
   },
   "servers": {
-    "back": "Tous les serveurs",
     "notFound": "Ce serveur n’existe pas.",
     "lastSeen": "Vu {{ago}}",
     "noProjectsHint": "Choisis un dossier sur {{name}}, ou clones-y un dépôt.",
@@ -648,7 +643,6 @@
     "keep": "Garder",
     "menu": "Actions pour {{name}}",
     "namePlaceholder": "web-02",
-    "rename": "Renommer",
     "renameTitle": "Renommer le serveur",
     "renameHint": "L’agent reste connecté avec le même jeton.",
     "rotate": "Remplacer le jeton",
@@ -778,24 +772,19 @@
     "sharedNetwork_other": "{{containers}} n’ont pas de réseau propre. Leur trafic n’est pas compté à part."
   },
   "addProject": {
-    "title": "Ajouter un projet",
     "mode": "Mode d’ajout",
     "existing": "Dossier existant",
     "clone": "Cloner un dépôt",
     "existingHint": "Parcours les fichiers du serveur et ouvre le dossier du projet, dépôt git ou non.",
     "cloneHint": "Choisis un dossier du serveur\u00a0: le dépôt sera cloné dans un nouveau dossier à l’intérieur.",
-    "server": "Serveur",
     "url": "URL du dépôt",
-    "projectFolder": "Dossier",
     "location": "Emplacement",
     "isRepo": "Dépôt git\u00a0: {{path}}",
     "plainFolder": "Pas de git ici\u00a0: {{path}} sera ajouté comme dossier sans git, sans suivi de version.",
     "rootFolder": "La racine du serveur ne peut être ajoutée que comme dépôt git\u00a0: ouvre l’un de ses dossiers.",
     "agentTooOld": "L’agent de {{server}} ({{version}}) est trop ancien pour les dossiers sans git\u00a0: mets-le à jour vers hinoko 0.3.0 ou plus récent pour ajouter ce dossier.",
-    "name": "Nom",
     "folder": "Nom du nouveau dossier",
     "cloneInto": "Cloné dans {{path}}",
-    "submitExisting": "Ajouter le projet",
     "submitClone": "Cloner",
     "noServer": "Aucun serveur n’est en ligne\u00a0: démarre un agent pour ajouter un projet."
   },
@@ -1095,8 +1084,6 @@
       "agent_failed": "L’agent n’a pas pu lancer les commandes."
     },
     "openProject": "Ouvrir {{name}}",
-    "runningCount_one": "{{count}} en cours",
-    "runningCount_other": "{{count}} en cours",
     "noneAnywhere": "Aucun déploiement pour l’instant. Les projets se déploient depuis leur page, section Déploiement.",
     "reorder": "Déplacer la commande {{n}}",
     "reorderHint": "Glisser pour réordonner, ou flèches haut et bas du clavier"
@@ -1559,7 +1546,6 @@
     "noDockerHint": "L’agent ne joint pas Docker sur ce serveur. Installe Docker ou donne son socket à l’agent.",
     "serverOffline": "Les conteneurs réapparaîtront quand le serveur sera de nouveau en ligne.",
     "busy": "En cours…",
-    "menu": "Actions pour {{name}}",
     "upSince": "Démarré {{ago}}",
     "downSince": "Arrêté {{ago}}",
     "createdAgo": "Créé {{ago}}",
@@ -1585,7 +1571,7 @@
       "stop": "Arrêter",
       "restart": "Redémarrer",
       "shell": "Ouvrir un shell",
-      "delete": "Supprimer"
+      "delete": "$t(common.delete)"
     },
     "pending": {
       "stop": "Arrêt…",
@@ -1650,21 +1636,16 @@
     }
   },
   "backups": {
-    "title": "Sauvegardes",
     "backUpNow": "Sauvegarder maintenant",
     "backUp": "Sauvegarder",
     "running": "Sauvegarde en cours…",
     "history": "Historique",
     "none": "Aucune sauvegarde pour l’instant.",
     "noProjects": "Aucun projet pour l’instant\u00a0: ajoute-en un pour le sauvegarder.",
-    "runningCount_one": "{{count}} en cours",
-    "runningCount_other": "{{count}} en cours",
     "total_one": "{{count}} sauvegarde, {{size}}",
     "total_other": "{{count}} sauvegardes, {{size}}",
     "last": "dernière {{ago}}",
     "restore": "Restaurer",
-    "delete": "Supprimer",
-    "download": "Télécharger",
     "downloadTitle": "Télécharger cette sauvegarde\u00a0?",
     "downloadBody": "L’archive du {{date}} ({{size}}) contient les fichiers du projet, secrets compris.",
     "restored": "Restaurée {{ago}} par {{user}}",
@@ -1693,7 +1674,6 @@
       "scheduled": "Planifiée"
     },
     "content": {
-      "folder": "Dossier",
       "withVolumes_one": "Dossier et {{count}} volume",
       "withVolumes_other": "Dossier et {{count}} volumes"
     },
@@ -1718,10 +1698,7 @@
       "restoreStarting": "Démarrage de la restauration…",
       "backup": {
         "folder": "Archivage du dossier",
-        "volumes": "Archivage des volumes",
-        "stopping": "Arrêt des conteneurs",
-        "replacing": "Mise en place des fichiers",
-        "starting": "Redémarrage des conteneurs"
+        "volumes": "Archivage des volumes"
       },
       "restore": {
         "folder": "Extraction du dossier",

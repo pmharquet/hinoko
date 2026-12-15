@@ -49,7 +49,7 @@ export function BackupPanel({
   return (
     <section className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h2 className="text-[14px] font-medium">{t('backups.title')}</h2>
+        <h2 className="text-[14px] font-medium">{t('nav.backups')}</h2>
         <span className="flex-1" />
         <button
           type="button"

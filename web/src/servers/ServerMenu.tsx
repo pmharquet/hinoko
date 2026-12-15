@@ -13,7 +13,7 @@ export function ServerMenu({ server, onRemoved, className = '' }: { server: Serv
   const [action, setAction] = useState<Action | null>(null)
   const icon = 'size-[14px]'
   const items = [
-    { id: 'rename', label: t('servers.rename'), icon: <Pencil className={icon} strokeWidth={1.75} />, onSelect: () => setAction('rename') },
+    { id: 'rename', label: t('common.rename'), icon: <Pencil className={icon} strokeWidth={1.75} />, onSelect: () => setAction('rename') },
     { id: 'rotate', label: t('servers.rotate'), icon: <KeyRound className={icon} strokeWidth={1.75} />, onSelect: () => setAction('rotate') },
     { id: 'remove', label: t('common.remove'), icon: <Trash2 className={icon} strokeWidth={1.75} />, onSelect: () => setAction('remove') },
   ]

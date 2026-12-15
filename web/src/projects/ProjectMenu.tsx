@@ -39,7 +39,7 @@ export function ProjectMenu({
       : []),
     {
       id: 'rename',
-      label: t('projects.rename'),
+      label: t('common.rename'),
       icon: <Pencil className="size-[14px]" strokeWidth={1.75} />,
       onSelect: () => setAction('rename'),
     },
@@ -49,7 +49,7 @@ export function ProjectMenu({
       : [
           {
             id: 'remove',
-            label: t('projects.remove'),
+            label: t('common.remove'),
             icon: <Trash2 className="size-[14px]" strokeWidth={1.75} />,
             onSelect: () => setAction('remove'),
           },
@@ -57,7 +57,7 @@ export function ProjectMenu({
   ]
   return (
     <>
-      <Menu label={t('projects.menu', { name: project.name })} items={items} className={`size-7 text-muted hover:text-fg ${className}`}>
+      <Menu label={t('common.menu', { name: project.name })} items={items} className={`size-7 text-muted hover:text-fg ${className}`}>
         <Ellipsis className="size-[15px]" />
       </Menu>
       {action === 'rename' && <RenameDialog project={project} onClose={() => setAction(null)} />}
@@ -83,7 +83,7 @@ function RenameDialog({ project, onClose }: { project: ProjectSummary; onClose: 
     <Dialog title={t('projects.renameTitle')} onClose={onClose} className="max-w-[460px]">
       <form onSubmit={submit} className="flex flex-col gap-3">
         <label htmlFor={fieldId} className="text-[12px] text-muted">
-          {t('addProject.name')}
+          {t('common.name')}
         </label>
         <input
           id={fieldId}
@@ -141,7 +141,7 @@ function RemoveDialog({ project, onClose, onRemoved }: { project: ProjectSummary
               )
             }
           >
-            {t('projects.removeConfirm')}
+            {t('common.remove')}
           </button>
         </>
       }

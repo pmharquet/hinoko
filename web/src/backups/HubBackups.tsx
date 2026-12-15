@@ -136,10 +136,10 @@ function HubBackupRow({ backup: b, server }: { backup: HubBackupSummary; server:
           </time>
         </span>
         <span className="flex shrink-0 items-center gap-1">
-          <IconButton label={t('backups.download')} title={b.status === 'succeeded' ? offlineTitle : undefined} disabled={downloadBlocked} onClick={() => setDialog('download')}>
+          <IconButton label={t('common.download')} title={b.status === 'succeeded' ? offlineTitle : undefined} disabled={downloadBlocked} onClick={() => setDialog('download')}>
             <Download className="size-[13px]" />
           </IconButton>
-          <IconButton label={t('backups.delete')} title={running ? undefined : offlineTitle} disabled={deleteBlocked} onClick={() => setDialog('delete')}>
+          <IconButton label={t('common.delete')} title={running ? undefined : offlineTitle} disabled={deleteBlocked} onClick={() => setDialog('delete')}>
             <Trash2 className="size-[13px]" />
           </IconButton>
         </span>
@@ -204,7 +204,7 @@ function DeleteHubBackupDialog({ backup, server, onClose }: { backup: HubBackupS
             {t('common.cancel')}
           </button>
           <button type="button" className={DANGER} disabled={remove.isPending} onClick={() => remove.mutate(backup.id, { onSuccess: onClose })}>
-            {t('backups.delete')}
+            {t('common.delete')}
           </button>
         </>
       }

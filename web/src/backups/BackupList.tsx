@@ -74,7 +74,7 @@ function BackupRow({ backup: b, project, server, busy }: { backup: BackupSummary
         </span>
         <span className="flex shrink-0 items-center gap-1">
           <IconButton
-            label={t('backups.download')}
+            label={t('common.download')}
             title={offline && b.status === 'succeeded' ? t('backups.blocked.serverOffline') : undefined}
             disabled={downloadBlocked}
             onClick={() => setDialog('download')}
@@ -84,7 +84,7 @@ function BackupRow({ backup: b, project, server, busy }: { backup: BackupSummary
           <IconButton label={t('backups.restore')} title={why(restoreBlocked)} disabled={restoreBlocked} onClick={() => setDialog('restore')}>
             <RotateCcw className="size-[13px]" />
           </IconButton>
-          <IconButton label={t('backups.delete')} title={why(deleteBlocked)} disabled={deleteBlocked} onClick={() => setDialog('delete')}>
+          <IconButton label={t('common.delete')} title={why(deleteBlocked)} disabled={deleteBlocked} onClick={() => setDialog('delete')}>
             <Trash2 className="size-[13px]" />
           </IconButton>
         </span>
@@ -126,7 +126,7 @@ function Details({ backup: b }: { backup: BackupSummary }) {
       ? t(`backups.folderOnly.${b.folder_only}`)
       : b.volumes.length > 0
         ? t('backups.content.withVolumes', { count: b.volumes.length })
-        : t('backups.content.folder')
+        : t('common.folder')
     lines.push({ text: content, title: b.volumes.length > 0 ? b.volumes.join(', ') : (b.detail ?? undefined) })
   }
   const r = b.restore
@@ -148,13 +148,19 @@ function Progress({ backup }: { backup: BackupSummary }) {
   const restoring = backup.restore?.status === 'running'
   const share = progress && progress.total > 0 ? Math.min(1, progress.done / progress.total) : null
   const counted = progress && (progress.step === 'folder' || progress.step === 'volumes')
+  // A backup only archives: stopping, replacing and starting the containers are steps of a restore.
+  const step =
+    progress &&
+    (progress.step === 'folder' || progress.step === 'volumes'
+      ? t(`backups.step.${restoring ? 'restore' : 'backup'}.${progress.step}`)
+      : t(`backups.step.restore.${progress.step}`))
   return (
     <div className="flex flex-col gap-[6px] pl-1">
       <div className="h-[3px] overflow-hidden rounded-full bg-line" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={share === null ? undefined : Math.round(share * 100)}>
         <div className={`h-full rounded-full bg-encours transition-[width] duration-500 ${share === null ? 'w-1/3 animate-pulse' : ''}`} style={share === null ? undefined : { width: `${share * 100}%` }} />
       </div>
       <span className="text-[11px] text-muted">
-        {progress ? t(`backups.step.${restoring ? 'restore' : 'backup'}.${progress.step}`) : restoring ? t('backups.step.restoreStarting') : t('backups.step.starting')}
+        {step || (restoring ? t('backups.step.restoreStarting') : t('backups.step.starting'))}
         {counted && progress.total > 0 && ` · ${t('backups.progress', { done: format.bytes(progress.done), total: format.bytes(progress.total) })}`}
       </span>
     </div>
@@ -247,7 +253,7 @@ function DeleteDialog({ backup, server, onClose }: { backup: BackupSummary; serv
             {t('common.cancel')}
           </button>
           <button type="button" className={DANGER} disabled={remove.isPending} onClick={() => remove.mutate(backup.id, { onSuccess: onClose })}>
-            {t('backups.delete')}
+            {t('common.delete')}
           </button>
         </>
       }

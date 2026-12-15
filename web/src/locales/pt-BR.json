@@ -20,7 +20,15 @@
     "learnMore": "Saiba mais",
     "name": "Nome",
     "server": "Servidor",
-    "project": "Projeto"
+    "project": "Projeto",
+    "allServers": "Todos os servidores",
+    "delete": "Excluir",
+    "folder": "Pasta",
+    "menu": "Ações de {{name}}",
+    "rename": "Renomear",
+    "runningCount_one": "{{count}} em andamento",
+    "runningCount_other": "{{count}} em andamento",
+    "type": "Tipo"
   },
   "language": {
     "label": "Idioma",
@@ -304,29 +312,21 @@
     }
   },
   "projects": {
-    "title": "Seus projetos",
     "all": "Todos os projetos",
     "add": "Adicionar projeto",
     "empty": "Nenhum projeto ainda",
     "emptyHint": "Um projeto é uma pasta em um dos seus servidores, geralmente um repositório git: escolha uma que já esteja lá ou clone um repositório.",
-    "filter": "Servidor",
-    "allServers": "Todos os servidores",
     "noneOnServer": "Nenhum projeto neste servidor.",
     "open": "Abrir",
-    "remove": "Remover do hinoko",
-    "menu": "Ações de {{name}}",
     "removeTitle": "Remover o projeto",
     "removeBody": "Remover <b>{{name}}</b> do hinoko?",
     "removeHint": "O hinoko deixa de acompanhá-lo. Os arquivos continuam no servidor, em {{path}}.",
-    "removeConfirm": "Remover",
     "noCommit": "Nenhum commit ainda",
     "detached": "HEAD desanexado",
     "plainFolder": "Pasta sem git",
     "noVersionTracking": "Sem controle de versões",
     "cloningHint": "O repositório vai aparecer aqui quando terminar de ser clonado.",
-    "back": "Todos os projetos",
     "notFound": "Este projeto não existe ou foi removido.",
-    "rename": "Renomear",
     "renameTitle": "Renomear o projeto",
     "renameHint": "Só o nome exibido no hinoko muda: a pasta continua sendo {{path}} no servidor."
   },
@@ -456,7 +456,6 @@
       "empty": "Nenhum canal ainda. Adicione um para receber alertas fora do hinoko.",
       "add": "Adicionar canal",
       "addTitle": "Adicionar canal de notificação",
-      "type": "Tipo",
       "minSeverity": "Alertas enviados",
       "min": {
         "info": "Todos os alertas",
@@ -617,7 +616,6 @@
     "present": "Presente"
   },
   "project": {
-    "server": "Servidor",
     "stack": "Tecnologia",
     "remote": "Remoto",
     "noRemote": "Nenhum",
@@ -628,12 +626,9 @@
     "missingFolder": "Esta pasta não está mais neste caminho: ela pode ter sido movida ou excluída. O último estado conhecido é exibido.",
     "commits": "Commits recentes",
     "commitsOffline": "O servidor está offline: os commits vão aparecer quando ele voltar.",
-    "commitsUnavailable": "Não é possível ler os commits agora.",
-    "version": "Versão",
-    "type": "Tipo"
+    "commitsUnavailable": "Não é possível ler os commits agora."
   },
   "servers": {
-    "back": "Todos os servidores",
     "notFound": "Este servidor não existe.",
     "lastSeen": "Visto {{ago}}",
     "noProjectsHint": "Escolha uma pasta em {{name}} ou clone um repositório lá.",
@@ -648,7 +643,6 @@
     "keep": "Manter",
     "menu": "Ações para {{name}}",
     "namePlaceholder": "web-02",
-    "rename": "Renomear",
     "renameTitle": "Renomear o servidor",
     "renameHint": "O agente continua conectado com o mesmo token.",
     "rotate": "Substituir o token",
@@ -778,24 +772,19 @@
     "sharedNetwork_other": "{{containers}} não têm rede própria. O tráfego deles não é contado separadamente."
   },
   "addProject": {
-    "title": "Adicionar projeto",
     "mode": "Forma de adicionar",
     "existing": "Pasta existente",
     "clone": "Clonar repositório",
     "existingHint": "Navegue pelos arquivos do servidor e abra a pasta do projeto, seja ou não um repositório git.",
     "cloneHint": "Escolha uma pasta do servidor: o repositório será clonado em uma nova pasta dentro dela.",
-    "server": "Servidor",
     "url": "URL do repositório",
-    "projectFolder": "Pasta",
     "location": "Local",
     "isRepo": "Repositório git: {{path}}",
     "plainFolder": "Não há git aqui: {{path}} será adicionada como pasta sem git, sem controle de versões.",
     "rootFolder": "A raiz do servidor só pode ser adicionada como repositório git: abra uma das pastas dela.",
     "agentTooOld": "O agente de {{server}} ({{version}}) é antigo demais para pastas sem git: atualize-o para o hinoko 0.3.0 ou mais recente para adicionar esta pasta.",
-    "name": "Nome",
     "folder": "Nome da nova pasta",
     "cloneInto": "Será clonado em {{path}}",
-    "submitExisting": "Adicionar projeto",
     "submitClone": "Clonar",
     "noServer": "Nenhum servidor está online: inicie um agente para adicionar um projeto."
   },
@@ -1095,8 +1084,6 @@
       "agent_failed": "O agente não conseguiu executar os comandos."
     },
     "openProject": "Abrir {{name}}",
-    "runningCount_one": "{{count}} em andamento",
-    "runningCount_other": "{{count}} em andamento",
     "noneAnywhere": "Nenhuma implantação ainda. Os projetos são implantados pela própria página, na seção Implantação.",
     "reorder": "Mover o comando {{n}}",
     "reorderHint": "Arraste para reordenar ou use as setas para cima e para baixo do teclado"
@@ -1559,7 +1546,6 @@
     "noDockerHint": "O agente não consegue acessar o Docker neste servidor. Instale o Docker ou dê ao agente acesso ao socket dele.",
     "serverOffline": "Os contêineres voltam a aparecer quando o servidor estiver online de novo.",
     "busy": "Em andamento…",
-    "menu": "Ações de {{name}}",
     "upSince": "Iniciado {{ago}}",
     "downSince": "Parado {{ago}}",
     "createdAgo": "Criado {{ago}}",
@@ -1585,7 +1571,7 @@
       "stop": "Parar",
       "restart": "Reiniciar",
       "shell": "Abrir um shell",
-      "delete": "Excluir"
+      "delete": "$t(common.delete)"
     },
     "pending": {
       "stop": "Parando…",
@@ -1650,21 +1636,16 @@
     }
   },
   "backups": {
-    "title": "Backups",
     "backUpNow": "Fazer backup agora",
     "backUp": "Fazer backup",
     "running": "Backup em andamento…",
     "history": "Histórico",
     "none": "Nenhum backup ainda.",
     "noProjects": "Nenhum projeto ainda: adicione um para fazer backup dele.",
-    "runningCount_one": "{{count}} em andamento",
-    "runningCount_other": "{{count}} em andamento",
     "total_one": "{{count}} backup, {{size}}",
     "total_other": "{{count}} backups, {{size}}",
     "last": "último {{ago}}",
     "restore": "Restaurar",
-    "delete": "Excluir",
-    "download": "Baixar",
     "downloadTitle": "Baixar este backup?",
     "downloadBody": "O arquivo de {{date}} ({{size}}) contém os arquivos do projeto, incluindo os segredos.",
     "restored": "Restaurado {{ago}} por {{user}}",
@@ -1693,7 +1674,6 @@
       "scheduled": "Agendado"
     },
     "content": {
-      "folder": "Pasta",
       "withVolumes_one": "Pasta e {{count}} volume",
       "withVolumes_other": "Pasta e {{count}} volumes"
     },
@@ -1718,10 +1698,7 @@
       "restoreStarting": "Iniciando a restauração…",
       "backup": {
         "folder": "Arquivando a pasta",
-        "volumes": "Arquivando os volumes",
-        "stopping": "Parando os contêineres",
-        "replacing": "Colocando os arquivos no lugar",
-        "starting": "Iniciando os contêineres"
+        "volumes": "Arquivando os volumes"
       },
       "restore": {
         "folder": "Extraindo a pasta",

@@ -52,7 +52,7 @@ export function ProjectPage({
   const back = (
     <Link to="/projets" className="flex items-center gap-2 self-start text-[11.5px] text-muted transition-colors hover:text-fg">
       <ArrowLeft className="size-[13px]" />
-      {t('projects.back')}
+      {t('projects.all')}
     </Link>
   )
   if (!project)
@@ -90,7 +90,7 @@ export function ProjectPage({
             <ProjectMenu project={project} open={false} onRemoved={() => void navigate({ to: '/projets' })} />
           </div>
           <div className="grid grid-cols-2 gap-4 border-t border-line pt-4 sm:grid-cols-3 lg:grid-cols-5">
-            <Fact label={t('project.server')}>
+            <Fact label={t('common.server')}>
               {server ? (
                 <Link to="/serveurs/$serverId" params={{ serverId: server.id }} className="hover:text-braise">
                   {server.name}
@@ -99,7 +99,7 @@ export function ProjectPage({
                 '—'
               )}
             </Fact>
-            <Fact label={git ? t('project.version') : t('project.type')}>
+            <Fact label={git ? t('version.title') : t('common.type')}>
               <VersionLabel project={project} />
             </Fact>
             <Fact label={t('project.stack')}>{stackOf(project) ?? '—'}</Fact>

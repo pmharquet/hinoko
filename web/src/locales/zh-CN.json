@@ -20,7 +20,14 @@
     "learnMore": "了解更多",
     "name": "名称",
     "server": "服务器",
-    "project": "项目"
+    "project": "项目",
+    "allServers": "全部服务器",
+    "delete": "删除",
+    "folder": "文件夹",
+    "menu": "{{name}} 的操作",
+    "rename": "重命名",
+    "runningCount_other": "{{count}} 个进行中",
+    "type": "类型"
   },
   "language": {
     "label": "语言",
@@ -293,29 +300,21 @@
     }
   },
   "projects": {
-    "title": "你的项目",
     "all": "全部项目",
     "add": "添加项目",
     "empty": "还没有项目",
     "emptyHint": "项目就是你服务器上的一个文件夹，通常是 git 仓库：选择已有的文件夹，或克隆一个仓库。",
-    "filter": "服务器",
-    "allServers": "全部服务器",
     "noneOnServer": "这台服务器上没有项目。",
     "open": "打开",
-    "remove": "从 hinoko 移除",
-    "menu": "{{name}} 的操作",
     "removeTitle": "移除项目",
     "removeBody": "要从 hinoko 移除 <b>{{name}}</b> 吗？",
     "removeHint": "hinoko 将不再跟踪它。文件仍保留在服务器的 {{path}} 中。",
-    "removeConfirm": "移除",
     "noCommit": "还没有提交",
     "detached": "分离的 HEAD",
     "plainFolder": "无 git 的文件夹",
     "noVersionTracking": "不跟踪版本",
     "cloningHint": "克隆完成后，仓库会显示在这里。",
-    "back": "全部项目",
     "notFound": "该项目不存在或已被移除。",
-    "rename": "重命名",
     "renameTitle": "重命名项目",
     "renameHint": "只会更改 hinoko 中显示的名称，服务器上的文件夹仍为 {{path}}。"
   },
@@ -444,7 +443,6 @@
       "empty": "还没有通知渠道。添加一个，即可在 hinoko 之外接收告警。",
       "add": "添加渠道",
       "addTitle": "添加通知渠道",
-      "type": "类型",
       "minSeverity": "发送的告警",
       "min": {
         "info": "全部告警",
@@ -604,7 +602,6 @@
     "present": "已找到"
   },
   "project": {
-    "server": "服务器",
     "stack": "技术栈",
     "remote": "远程仓库",
     "noRemote": "无",
@@ -615,12 +612,9 @@
     "missingFolder": "该路径下已没有这个文件夹：它可能已被移动或删除。当前显示的是最后已知的状态。",
     "commits": "最近提交",
     "commitsOffline": "服务器离线：恢复后会显示它的提交。",
-    "commitsUnavailable": "暂时无法读取提交。",
-    "version": "版本",
-    "type": "类型"
+    "commitsUnavailable": "暂时无法读取提交。"
   },
   "servers": {
-    "back": "全部服务器",
     "notFound": "该服务器不存在。",
     "lastSeen": "最后在线：{{ago}}",
     "noProjectsHint": "选择 {{name}} 上的文件夹，或克隆一个仓库到那里。",
@@ -635,7 +629,6 @@
     "keep": "保留",
     "menu": "{{name}} 的操作",
     "namePlaceholder": "web-02",
-    "rename": "重命名",
     "renameTitle": "重命名服务器",
     "renameHint": "Agent 会用同一个令牌保持连接。",
     "rotate": "替换令牌",
@@ -757,24 +750,19 @@
     "sharedNetwork_other": "{{containers}} 没有独立的网络。其流量不单独统计。"
   },
   "addProject": {
-    "title": "添加项目",
     "mode": "添加方式",
     "existing": "已有文件夹",
     "clone": "克隆仓库",
     "existingHint": "浏览服务器上的文件，打开项目所在的文件夹，无论是否为 git 仓库。",
     "cloneHint": "选择服务器上的一个文件夹：仓库会被克隆到其中的新文件夹里。",
-    "server": "服务器",
     "url": "仓库 URL",
-    "projectFolder": "文件夹",
     "location": "位置",
     "isRepo": "git 仓库：{{path}}",
     "plainFolder": "这里没有 git：{{path}} 将作为无 git 的文件夹添加，不跟踪版本。",
     "rootFolder": "服务器根目录只能作为 git 仓库添加：请打开其中的某个文件夹。",
     "agentTooOld": "{{server}} 的 Agent（{{version}}）版本太旧，不支持无 git 的文件夹：请将其更新到 hinoko 0.3.0 或更高版本，才能添加此文件夹。",
-    "name": "名称",
     "folder": "新文件夹名称",
     "cloneInto": "将克隆到 {{path}}",
-    "submitExisting": "添加项目",
     "submitClone": "克隆",
     "noServer": "没有在线的服务器：请先启动一个代理再添加项目。"
   },
@@ -1066,7 +1054,6 @@
       "agent_failed": "代理无法执行这些命令。"
     },
     "openProject": "打开 {{name}}",
-    "runningCount_other": "{{count}} 个进行中",
     "noneAnywhere": "还没有部署记录。可在各项目页面的“部署”部分进行部署。",
     "reorder": "移动命令 {{n}}",
     "reorderHint": "拖动以调整顺序，或使用键盘上下方向键"
@@ -1521,7 +1508,6 @@
     "noDockerHint": "Agent 无法连接此服务器上的 Docker。请安装 Docker，或让 Agent 能访问它的套接字。",
     "serverOffline": "服务器重新上线后，容器会再次显示。",
     "busy": "进行中…",
-    "menu": "{{name}} 的操作",
     "upSince": "{{ago}}启动",
     "downSince": "{{ago}}停止",
     "createdAgo": "{{ago}}创建",
@@ -1546,7 +1532,7 @@
       "stop": "停止",
       "restart": "重启",
       "shell": "打开 Shell",
-      "delete": "删除"
+      "delete": "$t(common.delete)"
     },
     "pending": {
       "stop": "正在停止…",
@@ -1607,19 +1593,15 @@
     }
   },
   "backups": {
-    "title": "备份",
     "backUpNow": "立即备份",
     "backUp": "备份",
     "running": "正在备份…",
     "history": "历史记录",
     "none": "还没有备份。",
     "noProjects": "还没有项目：添加一个项目即可备份。",
-    "runningCount_other": "{{count}} 个进行中",
     "total_other": "{{count}} 个备份，{{size}}",
     "last": "最近一次：{{ago}}",
     "restore": "恢复",
-    "delete": "删除",
-    "download": "下载",
     "downloadTitle": "下载此备份？",
     "downloadBody": "{{date}} 的归档（{{size}}）包含项目的全部文件，其中含有机密信息。",
     "restored": "{{user}} 于{{ago}}恢复",
@@ -1648,7 +1630,6 @@
       "scheduled": "计划"
     },
     "content": {
-      "folder": "文件夹",
       "withVolumes_other": "文件夹和 {{count}} 个卷"
     },
     "folderOnly": {
@@ -1672,10 +1653,7 @@
       "restoreStarting": "正在开始恢复…",
       "backup": {
         "folder": "正在归档文件夹",
-        "volumes": "正在归档卷",
-        "stopping": "正在停止容器",
-        "replacing": "正在放置文件",
-        "starting": "正在启动容器"
+        "volumes": "正在归档卷"
       },
       "restore": {
         "folder": "正在解压文件夹",

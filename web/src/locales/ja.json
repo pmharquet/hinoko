@@ -20,7 +20,14 @@
     "learnMore": "詳細",
     "name": "名前",
     "server": "サーバー",
-    "project": "プロジェクト"
+    "project": "プロジェクト",
+    "allServers": "すべてのサーバー",
+    "delete": "削除",
+    "folder": "フォルダー",
+    "menu": "{{name}} の操作",
+    "rename": "名前を変更",
+    "runningCount_other": "{{count}} 件実行中",
+    "type": "種類"
   },
   "language": {
     "label": "言語",
@@ -293,29 +300,21 @@
     }
   },
   "projects": {
-    "title": "プロジェクト",
     "all": "すべてのプロジェクト",
     "add": "プロジェクトを追加",
     "empty": "プロジェクトはまだありません",
     "emptyHint": "プロジェクトは、サーバー上のフォルダーです（多くは git リポジトリ）。既存のものを選ぶか、リポジトリをクローンしてください。",
-    "filter": "サーバー",
-    "allServers": "すべてのサーバー",
     "noneOnServer": "このサーバーにはプロジェクトがありません。",
     "open": "開く",
-    "remove": "hinoko から削除",
-    "menu": "{{name}} の操作",
     "removeTitle": "プロジェクトを削除",
     "removeBody": "<b>{{name}}</b> を hinoko から削除しますか？",
     "removeHint": "hinoko での追跡を停止します。ファイルはサーバーの {{path}} にそのまま残ります。",
-    "removeConfirm": "削除",
     "noCommit": "コミットはまだありません",
     "detached": "デタッチされた HEAD",
     "plainFolder": "git なしのフォルダー",
     "noVersionTracking": "バージョン追跡なし",
     "cloningHint": "クローンが完了すると、ここにリポジトリが表示されます。",
-    "back": "すべてのプロジェクト",
     "notFound": "このプロジェクトは存在しないか、削除されました。",
-    "rename": "名前を変更",
     "renameTitle": "プロジェクト名を変更",
     "renameHint": "変わるのは hinoko での表示名だけです。サーバー上のフォルダーは {{path}} のままです。"
   },
@@ -444,7 +443,6 @@
       "empty": "通知チャネルはまだありません。追加すると、hinoko の外でアラートを受け取れます。",
       "add": "チャネルを追加",
       "addTitle": "通知チャネルを追加",
-      "type": "種類",
       "minSeverity": "送信するアラート",
       "min": {
         "info": "すべてのアラート",
@@ -604,7 +602,6 @@
     "present": "検出済み"
   },
   "project": {
-    "server": "サーバー",
     "stack": "技術スタック",
     "remote": "リモート",
     "noRemote": "なし",
@@ -615,12 +612,9 @@
     "missingFolder": "このパスにはフォルダーがありません。移動または削除された可能性があります。最後に確認した状態を表示しています。",
     "commits": "最近のコミット",
     "commitsOffline": "サーバーがオフラインです。復帰するとコミットが表示されます。",
-    "commitsUnavailable": "現在コミットを読み込めません。",
-    "version": "バージョン",
-    "type": "種類"
+    "commitsUnavailable": "現在コミットを読み込めません。"
   },
   "servers": {
-    "back": "すべてのサーバー",
     "notFound": "このサーバーは存在しません。",
     "lastSeen": "最終確認：{{ago}}",
     "noProjectsHint": "{{name}} 上のフォルダーを選ぶか、そこにリポジトリをクローンしてください。",
@@ -635,7 +629,6 @@
     "keep": "残す",
     "menu": "{{name}} の操作",
     "namePlaceholder": "web-02",
-    "rename": "名前を変更",
     "renameTitle": "サーバー名を変更",
     "renameHint": "エージェントは同じトークンのまま接続を続けます。",
     "rotate": "トークンを置き換える",
@@ -757,24 +750,19 @@
     "sharedNetwork_other": "{{containers}} には専用のネットワークがありません。その通信量は個別には集計されません。"
   },
   "addProject": {
-    "title": "プロジェクトを追加",
     "mode": "追加方法",
     "existing": "既存のフォルダー",
     "clone": "リポジトリをクローン",
     "existingHint": "サーバーのファイルを参照して、プロジェクトのフォルダーを開いてください（git リポジトリでなくてもかまいません）。",
     "cloneHint": "サーバー上のフォルダーを選んでください。その中の新しいフォルダーにクローンされます。",
-    "server": "サーバー",
     "url": "リポジトリの URL",
-    "projectFolder": "フォルダー",
     "location": "場所",
     "isRepo": "git リポジトリ：{{path}}",
     "plainFolder": "ここには git がありません。{{path}} は git なしのフォルダーとして追加され、バージョンは追跡されません。",
     "rootFolder": "サーバーのルートは git リポジトリとしてのみ追加できます。その中のフォルダーを開いてください。",
     "agentTooOld": "{{server}} のエージェント（{{version}}）は古く、git なしのフォルダーに対応していません。このフォルダーを追加するには、hinoko 0.3.0 以降に更新してください。",
-    "name": "名前",
     "folder": "新しいフォルダーの名前",
     "cloneInto": "クローン先：{{path}}",
-    "submitExisting": "プロジェクトを追加",
     "submitClone": "クローン",
     "noServer": "オンラインのサーバーがありません。エージェントを起動してからプロジェクトを追加してください。"
   },
@@ -1066,7 +1054,6 @@
       "agent_failed": "エージェントがコマンドを実行できませんでした。"
     },
     "openProject": "{{name}} を開く",
-    "runningCount_other": "{{count}} 件実行中",
     "noneAnywhere": "まだデプロイはありません。各プロジェクトのページの「デプロイ」セクションからデプロイできます。",
     "reorder": "コマンド {{n}} を移動",
     "reorderHint": "ドラッグするか、上下の矢印キーで並べ替えます"
@@ -1521,7 +1508,6 @@
     "noDockerHint": "エージェントがこのサーバーの Docker に接続できません。Docker をインストールするか、エージェントにソケットへのアクセスを与えてください。",
     "serverOffline": "サーバーがオンラインに戻ると、コンテナが再び表示されます。",
     "busy": "処理中…",
-    "menu": "{{name}} の操作",
     "upSince": "{{ago}}に起動",
     "downSince": "{{ago}}に停止",
     "createdAgo": "{{ago}}に作成",
@@ -1546,7 +1532,7 @@
       "stop": "停止",
       "restart": "再起動",
       "shell": "シェルを開く",
-      "delete": "削除"
+      "delete": "$t(common.delete)"
     },
     "pending": {
       "stop": "停止中…",
@@ -1607,19 +1593,15 @@
     }
   },
   "backups": {
-    "title": "バックアップ",
     "backUpNow": "今すぐバックアップ",
     "backUp": "バックアップ",
     "running": "バックアップ中…",
     "history": "履歴",
     "none": "バックアップはまだありません。",
     "noProjects": "プロジェクトはまだありません。追加するとバックアップできます。",
-    "runningCount_other": "{{count}} 件実行中",
     "total_other": "{{count}} 件、{{size}}",
     "last": "最終：{{ago}}",
     "restore": "復元",
-    "delete": "削除",
-    "download": "ダウンロード",
     "downloadTitle": "このバックアップをダウンロードしますか？",
     "downloadBody": "{{date}} のアーカイブ（{{size}}）には、シークレットを含むプロジェクトのファイルが入っています。",
     "restored": "{{ago}}に {{user}} が復元",
@@ -1648,7 +1630,6 @@
       "scheduled": "スケジュール"
     },
     "content": {
-      "folder": "フォルダー",
       "withVolumes_other": "フォルダーと {{count}} 個のボリューム"
     },
     "folderOnly": {
@@ -1672,10 +1653,7 @@
       "restoreStarting": "復元を開始しています…",
       "backup": {
         "folder": "フォルダーをアーカイブ中",
-        "volumes": "ボリュームをアーカイブ中",
-        "stopping": "コンテナーを停止中",
-        "replacing": "ファイルを配置中",
-        "starting": "コンテナーを起動中"
+        "volumes": "ボリュームをアーカイブ中"
       },
       "restore": {
         "folder": "フォルダーを展開中",
