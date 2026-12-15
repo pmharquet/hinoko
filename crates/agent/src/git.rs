@@ -3320,7 +3320,9 @@ mod tests {
         lock(&branch);
         lock(&split.join(".git"));
         assert_eq!(user(&branch), Some(0));
+        // Recent gits copy the main one's when they add the worktree.
         let own = split.join(".git/worktrees/branch/config.worktree");
+        let _ = std::fs::remove_file(&own);
         symlink(evil.join(".git/config"), &own).unwrap();
         assert_eq!(user(&branch), None, "the worktree's `config.worktree`");
         assert!(Repo::open(&fs, &branch).is_none());
