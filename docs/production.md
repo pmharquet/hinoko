@@ -646,10 +646,10 @@ Which git runs:
 git runs as the owner of `.git` only when no other user can change the repository. Another user could otherwise put their own commands in it, and git would run them as the owner.
 
 - The project's folder and every folder above it must belong to that user or root. Only they may write in them, unless a folder has the sticky bit, like `/tmp`.
-- `.git` and the `config` in it must belong to that user or root. Only they may write them.
+- `.git` and the `config` and `config.worktree` in it must belong to that user or root. Only they may write them. A link there counts by the file it points to.
 - A group may write them when no other user belongs to it, like the group many systems give each user. For root, no group may.
 - The agent reads a group's members from the server's `/etc/group` and `/etc/passwd` only. Don't let a group write there when LDAP or SSSD gives it other members.
-- A `.git` link or file, as in a worktree or a submodule, counts by the git folder it leads to. That folder, its `config` and every folder on the way must pass the same checks. So must the git folder that a `commondir` file names, in a worktree or in `.git` itself. A symbolic link on the way stops git.
+- A `.git` link or file, as in a worktree or a submodule, counts by the git folder it leads to. That folder, its `config` and `config.worktree` and every folder on the way must pass the same checks. So must the git folder that a `commondir` file names, in a worktree or in `.git` itself. A symbolic link on the way stops git.
 - Root's git config can't widen this with `safe.directory`.
 - git runs no hook, neither those of `.git/hooks` nor those of a `core.hooksPath` folder. Put what must run after a version switch in the project's deployment commands.
 - When the agent can't read these owners, it doesn't run git.
@@ -1787,7 +1787,7 @@ What the commands do:
 
 ### A git project shows "Not found" while its folder is there
 
-A user other than the owner of its `.git` can change the repository. The folder or one above it is theirs, or a group with other users or everyone can write in one of them without the sticky bit. The same goes for `.git` and its `config`. That user could swap in their own repository or config, so the agent doesn't run git there. Adding such a folder as a project says that another user can change the repository.
+A user other than the owner of its `.git` can change the repository. The folder or one above it is theirs, or a group with other users or everyone can write in one of them without the sticky bit. The same goes for `.git` and its `config` and `config.worktree`. That user could swap in their own repository or config, so the agent doesn't run git there. Adding such a folder as a project says that another user can change the repository.
 
 Fix it in one of these ways:
 
