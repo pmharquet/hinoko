@@ -315,6 +315,12 @@ Migrations run at start.
 
 Step 1 can run from the UI. On the **hinoko** project's page, install the new release with **Then deploy** ticked. It updates the hub, the database and the agent of the hub's machine. See [Versions](#versions) and [Deployment](#deployment).
 
+The hub and its agent restart during the update. To follow the restart, run this on the hub's machine:
+
+```sh
+docker logs -f hinoko-self-update
+```
+
 ### From 0.3.0 or older
 
 - **Secrets.** A hub of 0.3.0 or older stored its secrets in clear. Its first start after the update encrypts them with a new key, kept in the new `hub` volume. [Keep a copy of that key](#back-up-and-restore).
@@ -605,7 +611,7 @@ The server's agent then reports the project's branch, last commit, uncommitted c
 
 - A commit, checkout or fetch shows within 15 seconds.
 - A file edited on the server without git shows as an uncommitted change within 5 minutes.
-- Removing a project only stops hinoko from following it. Its files stay on the server.
+- Removing a project removes it from hinoko with its domains, deployments and backup history. Its files and backup archives stay on the server.
 
 ### Folders without git
 
@@ -645,6 +651,12 @@ git runs as the owner of `.git` only when no other user can change the repositor
 - The agent reads a group's members from the server's `/etc/group` and `/etc/passwd` only. Don't let a group write there when LDAP or SSSD gives it other members.
 - Root's git config can't widen this with `safe.directory`.
 - When the agent can't read these owners, it doesn't run git.
+
+A clone goes only into a folder that no other user can change. Another user could otherwise rename the clone while git writes it as the folder's owner.
+
+- The folder the clone goes into and every folder above it follow the rules above, with the owner of that folder.
+- No other user may write in the folder the clone goes into, even with the sticky bit. In `/tmp`, another user could create the clone's folder first.
+- Otherwise adding the project fails before git starts. Clone into a folder such as `/srv` or `/opt`, or into a folder of the user who should own the clone.
 
 An agent of 0.3.0 or older ran git as root. [Permission denied from git](#permission-denied-from-git) shows how to repair the files it left.
 

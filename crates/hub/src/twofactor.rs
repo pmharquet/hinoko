@@ -49,7 +49,7 @@ use uuid::Uuid;
 use crate::{
     activity::{self, Entry},
     api::ApiError,
-    auth::{self, ClientAddr, CurrentUser, PreferenceRow},
+    auth::{self, ClientAddr, CurrentUser, Factor, PreferenceRow},
     secrets::{self, Column},
     state::AppState,
     totp,
@@ -774,13 +774,20 @@ async fn setup(
     setup_answer(&secret, &user.username)
 }
 
-/// A wrong code on an account action: 403, counted like a wrong password.
-async fn confirm_code(
+/// Checks the password, then the code, of an account action: 403 when either
+/// is wrong, 429 after too many wrong passwords or codes. The right password
+/// leaves the wrong codes counted.
+async fn confirm_password_and_code(
     state: &AppState,
     user: &CurrentUser,
+    password: String,
     code: &str,
 ) -> Result<Checked, ApiError> {
-    let attempt = state.password_throttle.begin(user.id)?;
+    // Before the password check: a user out of code attempts costs no Argon2
+    // work, and the code counts until its outcome is known. A wrong password
+    // drops it uncounted.
+    let attempt = state.password_throttle.begin(user.id, Factor::Code)?;
+    auth::confirm_password(state, user, password).await?;
     let checked = check_code(&state.db, user.id, code).await?;
     if checked.is_ok() {
         attempt.succeeded();
@@ -802,7 +809,7 @@ async fn enable(
     Extension(user): Extension<CurrentUser>,
     Json(input): Json<CodeInput>,
 ) -> Result<Json<RecoveryCodes>, ApiError> {
-    let attempt = state.password_throttle.begin(user.id)?;
+    let attempt = state.password_throttle.begin(user.id, Factor::Code)?;
     let Some(codes) = confirm_setup(&state.db, user.id, &input.code).await? else {
         attempt.failed();
         return Err(ApiError::new(StatusCode::FORBIDDEN, "wrong code"));
@@ -827,8 +834,7 @@ async fn disable(
             "the workspace requires two-factor authentication",
         ));
     }
-    auth::confirm_password(&state, &user, input.password).await?;
-    confirm_code(&state, &user, &input.code).await?;
+    confirm_password_and_code(&state, &user, input.password, &input.code).await?;
     if remove(&state.db, user.id).await? {
         activity::record(
             &state,
@@ -850,8 +856,7 @@ async fn regenerate(
             "two-factor authentication is off",
         ));
     }
-    auth::confirm_password(&state, &user, input.password).await?;
-    confirm_code(&state, &user, &input.code).await?;
+    confirm_password_and_code(&state, &user, input.password, &input.code).await?;
     let mut tx = state.db.begin().await?;
     let codes = replace_recovery_codes(&mut tx, user.id).await?;
     tx.commit().await?;
@@ -1731,6 +1736,50 @@ mod tests {
                 "two_factor_disabled"
             ]
         );
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn the_right_password_does_not_clear_wrong_codes(pool: PgPool) {
+        let hub = hub(&pool);
+        let alice = create_user(&pool, "alice").await;
+        let token = auth::create_session(&pool, alice, None).await.unwrap();
+        let recovery = enable_for(&pool, alice, &totp::new_secret()).await;
+        let attempt = |code: &str| json!({ "password": PASSWORD, "code": code });
+
+        // Both account actions count against the same codes' limit.
+        for uri in [
+            "/api/me/2fa/disable",
+            "/api/me/2fa/recovery-codes",
+            "/api/me/2fa/disable",
+            "/api/me/2fa/recovery-codes",
+            "/api/me/2fa/disable",
+        ] {
+            let (status, body) = as_user(&hub, &token, "POST", uri, Some(attempt("000000"))).await;
+            assert_eq!(
+                (status, &body["error"]),
+                (StatusCode::FORBIDDEN, &json!("wrong code"))
+            );
+        }
+        // Even with the right password and a right code: refused, and the code
+        // isn't used up.
+        let (status, body) = as_user(
+            &hub,
+            &token,
+            "POST",
+            "/api/me/2fa/disable",
+            Some(attempt(&recovery[0])),
+        )
+        .await;
+        assert_eq!(
+            (status, &body["error"]),
+            (
+                StatusCode::TOO_MANY_REQUESTS,
+                &json!("too many wrong codes, try again later")
+            )
+        );
+        assert!(is_enabled(&pool, alice).await.unwrap());
+        assert_eq!(recovery_codes_left(&pool, alice).await.unwrap(), 2);
     }
 
     #[sqlx::test]
