@@ -665,8 +665,8 @@ impl Docker {
         Ok(found)
     }
 
-    /// The lines of the container's standard output written after `since`,
-    /// with their timestamps, among the last `most` entries of its log.
+    /// The lines of the container's log written after `since`, of both
+    /// outputs, with their timestamps, among the last `most` of them.
     pub async fn lines_since(
         &self,
         container: &str,
@@ -676,7 +676,7 @@ impl Docker {
         let inspect = self.inspect(container).await?;
         // Both outputs: Docker counts the entries of both in `tail`, then
         // keeps those of the outputs asked for. A page of standard output
-        // alone would not tell whether it is full.
+        // alone would not tell whether it is full, nor where the log ends.
         let path = format!(
             "/containers/{}/logs?stdout=1&stderr=1&timestamps=1&tail={most}&since={}",
             inspect.id,
@@ -688,14 +688,13 @@ impl Docker {
         found.extend(decoder.finish());
         // An entry gives one line or more, never none.
         let full = found.len() >= most as usize;
-        found.retain(|line| line.source == LogSource::Stdout);
         Ok(LogPage { lines: found, full })
     }
 
-    /// The lines of the container's standard output written after `since`
-    /// and up to `until`, with their timestamps, the oldest first, as they
-    /// come. Docker reads the whole log up to `since` to find them: slower
-    /// than `lines_since`.
+    /// The lines of the container's log written after `since` and up to
+    /// `until`, of both outputs, with their timestamps, the oldest first, as
+    /// they come. Docker reads the whole log up to `since` to find them:
+    /// slower than `lines_since`.
     pub async fn lines_between(
         &self,
         container: &str,
@@ -704,7 +703,7 @@ impl Docker {
     ) -> Result<LogReader, Failure> {
         let inspect = self.inspect(container).await?;
         let path = format!(
-            "/containers/{}/logs?stdout=1&timestamps=1&since={}&until={}",
+            "/containers/{}/logs?stdout=1&stderr=1&timestamps=1&since={}&until={}",
             inspect.id,
             after(since),
             stamp(until)
@@ -1335,7 +1334,8 @@ fn after(at: Timestamp) -> String {
     stamp(at.checked_add(time::Duration::NANOSECOND).unwrap_or(at))
 }
 
-/// The last lines of a container's standard output (`Docker::lines_since`).
+/// The last lines of a container's log, of both outputs
+/// (`Docker::lines_since`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LogPage {
     pub lines: Vec<LogLine>,
@@ -2625,17 +2625,15 @@ mod tests {
             "only the new run: {lines:?}"
         );
 
-        // The last entries of both outputs, standard output kept: a page is
-        // full even with fewer of its lines than asked.
+        // The last entries of both outputs: a page of as many as asked is full.
         tokio::time::sleep(Duration::from_secs(4)).await;
         let start = since.expect("started");
         let page = docker.lines_since(&name, start, 4).await.unwrap();
         assert!(page.full, "{page:?}");
-        assert!(
-            (1..4).contains(&page.lines.len()),
-            "error output counted, not kept: {page:?}"
-        );
-        assert!(page.lines.iter().all(|l| l.source == LogSource::Stdout));
+        assert_eq!(page.lines.len(), 4, "{page:?}");
+        for source in [LogSource::Stdout, LogSource::Stderr] {
+            assert!(page.lines.iter().any(|l| l.source == source), "{page:?}");
+        }
         let all = docker
             .lines_since(&name, start, MAX_LOG_TAIL)
             .await
@@ -2657,7 +2655,7 @@ mod tests {
         assert!(read[0].ts.unwrap() < first);
         assert_eq!(read.last().unwrap().ts, Some(until));
         assert!(read.windows(2).all(|w| w[0].ts <= w[1].ts));
-        assert!(read.iter().all(|l| l.source == LogSource::Stdout));
+        assert!(read.iter().any(|l| l.source == LogSource::Stderr));
         assert_eq!(
             docker
                 .follow("hinoko-surely-missing", 1, None)

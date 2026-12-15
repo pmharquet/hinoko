@@ -1,6 +1,7 @@
 //! The reverse proxy's access log (see `proxy::access_log`): the JSON lines
-//! Caddy writes to the output of `hinoko-proxy` while the log is on, read
-//! through Docker from the time of the last line read.
+//! Caddy writes to the standard output of `hinoko-proxy` while the log is
+//! on, read through Docker from the time of the last line read. Lines of the
+//! error output, Caddy's own messages, only move that time on.
 //!
 //! A request for a path only scanners ask for (`Probe::Always`) counts as one
 //! attempt, whatever the answer. A request for a page of an app the server
@@ -10,7 +11,7 @@
 
 use std::{collections::HashMap, net::IpAddr, time::Duration};
 
-use hinoko_protocol::{AttackKind, LogLine, Timestamp};
+use hinoko_protocol::{AttackKind, LogLine, LogSource, Timestamp};
 use serde::Deserialize;
 
 use super::{Read, address};
@@ -188,7 +189,7 @@ struct Window {
 
 /// The access log, read bit by bit.
 pub struct AccessLog {
-    /// The time of the last line read.
+    /// The time of the last line read, of either output.
     since: Timestamp,
     windows: HashMap<IpAddr, Window>,
 }
@@ -355,15 +356,18 @@ struct Forward {
     more: bool,
 }
 
-/// The requests among `lines`. Moves `since` to the time of the last one:
-/// the next read starts past it.
+/// The requests among `lines`, those of the standard output. Moves `since`
+/// to the time of the last line of either output: the next read starts past
+/// it, even while the access log is off and only Caddy's own messages come.
 fn take(lines: Vec<LogLine>, since: &mut Timestamp, now: Timestamp) -> Vec<Logged> {
     let mut logged = Vec::new();
     for line in lines {
         if let Some(ts) = line.ts {
             *since = (*since).max(ts);
         }
-        logged.extend(Logged::parse(line.ts.unwrap_or(now), &line.text));
+        if line.source == LogSource::Stdout {
+            logged.extend(Logged::parse(line.ts.unwrap_or(now), &line.text));
+        }
     }
     logged
 }
@@ -539,7 +543,7 @@ mod tests {
     fn stamped(seconds: Option<i64>, uri: &str) -> LogLine {
         LogLine {
             ts: seconds.map(at),
-            source: hinoko_protocol::LogSource::Stdout,
+            source: LogSource::Stdout,
             text: line("203.0.113.7", uri, 404),
         }
     }
@@ -564,6 +568,70 @@ mod tests {
 
     fn paths(logged: &[Logged]) -> Vec<&str> {
         logged.iter().map(|l| l.path.as_str()).collect()
+    }
+
+    /// A line of Caddy's error output.
+    fn error(seconds: i64, text: String) -> LogLine {
+        LogLine {
+            ts: Some(at(seconds)),
+            source: LogSource::Stderr,
+            text,
+        }
+    }
+
+    fn upstream_down() -> String {
+        r#"{"level":"error","ts":1765530000.5,"logger":"http.log.error","msg":"dial tcp 10.0.0.5:80: connect: connection refused","status":502}"#.into()
+    }
+
+    #[test]
+    fn goes_past_the_error_output_without_reading_it() {
+        let mut since = at(0);
+        let logged = take(
+            vec![
+                stamped(Some(3), "/.env"),
+                error(4, upstream_down()),
+                // Shaped like one or not, a line of the error output is no request.
+                error(7, line("203.0.113.7", "/.git/config", 404)),
+            ],
+            &mut since,
+            at(60),
+        );
+        assert_eq!(paths(&logged), ["/.env"]);
+        assert_eq!(since, at(7));
+    }
+
+    #[test]
+    fn moves_on_past_a_page_of_the_error_output_alone() {
+        // The access log is off: only Caddy's own messages come. The next
+        // read starts past them, not at the agent's start.
+        let page = || {
+            (1..=3)
+                .map(|s| error(s, upstream_down()))
+                .collect::<Vec<_>>()
+        };
+        let mut log = AccessLog::new(at(0));
+        let (logged, horizon) = log.settle(page(), None, at(60));
+        assert!(logged.is_empty());
+        assert_eq!((log.since, horizon), (at(3), at(60)));
+
+        // A full page of them: the read in order goes past them too.
+        let mut log = AccessLog::new(at(0));
+        let mut read = Forward {
+            logged: Vec::new(),
+            since: log.since,
+            more: false,
+        };
+        read.logged = take(page(), &mut read.since, at(60));
+        let (logged, _) = log.settle(page(), Some(Ok(read)), at(60));
+        assert!(logged.is_empty());
+        assert_eq!(log.since, at(3));
+
+        // When that read fails, the page alone moves it.
+        let mut log = AccessLog::new(at(0));
+        let failed = Failure::new(hinoko_protocol::AgentError::Docker, "cut");
+        let (logged, _) = log.settle(page(), Some(Err(failed)), at(60));
+        assert!(logged.is_empty());
+        assert_eq!(log.since, at(3));
     }
 
     #[test]
