@@ -774,6 +774,7 @@ mod tests {
                 ..MetricSample::default()
             }),
             tunnel_up: None,
+            terminal: true,
         }
     }
 
@@ -870,6 +871,7 @@ mod tests {
             protected: false,
             headers: vec![],
             limits: Default::default(),
+            sticky: false,
             redirect: None,
         }
     }

@@ -121,7 +121,8 @@
       "running": "デプロイ実行中",
       "checking": "確認中…",
       "noContainers": "$t(containers.empty)",
-      "backupRunning": "バックアップ実行中"
+      "backupRunning": "バックアップ実行中",
+      "terminalDisabled": "$t(terminal.disabled)"
     },
     "pick": {
       "project": "プロジェクトを検索…",
@@ -206,6 +207,7 @@
       "domain_port_changed": "ドメインのポートを変更",
       "domain_headers_changed": "ドメインのヘッダーを変更しました",
       "domain_limits_changed": "ドメインのアクセス制限を変更しました",
+      "domain_sticky_changed": "ドメインの訪問者のコンテナ固定を変更しました",
       "terminal_opened": "ターミナルを起動",
       "container_started": "コンテナを起動",
       "container_stopped": "コンテナを停止",
@@ -255,6 +257,8 @@
       "noHeaders": "ヘッダーなし",
       "anyAddress": "すべてのアドレス",
       "noSizeLimit": "サイズ制限なし",
+      "stickyOn": "訪問者を 1 つのコンテナに固定",
+      "stickyOff": "リクエストをラウンドロビンで分散",
       "openPaths": "公開：{{paths}}",
       "noOpenPath": "公開パスなし",
       "noZone": "ゾーンなし",
@@ -444,6 +448,8 @@
   "terminal": {
     "open": "{{name}} でターミナルを開く",
     "offline": "{{name}} はオフラインです。",
+    "disabled": "ターミナル無効",
+    "disabledOnServer": "{{name}} ではターミナルが無効です。",
     "title": "ターミナル · {{name}}",
     "containerTitle": "シェル · {{name}} の {{container}}",
     "root": "コマンドはサーバー上で root として実行されます。",
@@ -460,6 +466,7 @@
       "failed": "シェルを起動できませんでした。再接続してもう一度お試しください。",
       "signedOut": "セッションが終了しました。ターミナルを開くには再度サインインしてください。",
       "agentOutdated": "$t(errors.agent_outdated)",
+      "disabled": "このサーバーではターミナルが無効です。",
       "disconnected": "ハブとの接続が切れました。再接続すると新しいシェルが開きます。"
     }
   },
@@ -1434,6 +1441,10 @@
     "body": "<b>{{name}}</b> の転送先を選んでください：サーバーのポート、コンテナ、または別のアドレスです。",
     "clear": "転送先を削除"
   },
+  "domainSticky": {
+    "label": "訪問者を同じコンテナに固定する",
+    "hint": "サービスが複数のコンテナで動くときに適用されます。"
+  },
   "domainReach": {
     "reached": "{{network}} ネットワーク上のコンテナ {{container}}（{{address}}）に接続しています。",
     "reachedSpread": "リクエストを {{replicas}} 個のコンテナに分散します。",
@@ -1477,6 +1488,7 @@
     "cdn": "{{cdn}} 経由の場合、リバースプロキシは訪問者自身のアドレスで判定します。",
     "checks": "ハブのアドレスを許可しない限り、ハブのチェックで確認できるのは証明書だけです。",
     "notServed": "リバースプロキシがこのドメインを配信し始めると、制限が適用されます。",
+    "lockout": "{{address}} はこの一覧にありません。保存すると、このドメインにアクセスできなくなります。",
     "unsupported": "このサーバーのエージェントは制限を適用できません。エージェントを更新するまで、ドメインは全員に対して閉じたままです。"
   },
   "domainOverlap": {

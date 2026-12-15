@@ -124,7 +124,8 @@
       "running": "Implantação em andamento",
       "checking": "Verificando…",
       "noContainers": "$t(containers.empty)",
-      "backupRunning": "Backup em andamento"
+      "backupRunning": "Backup em andamento",
+      "terminalDisabled": "$t(terminal.disabled)"
     },
     "pick": {
       "project": "Procure um projeto…",
@@ -212,6 +213,7 @@
       "domain_port_changed": "Porta do domínio alterada",
       "domain_headers_changed": "Cabeçalhos do domínio alterados",
       "domain_limits_changed": "Limites de acesso do domínio alterados",
+      "domain_sticky_changed": "Opção de manter visitantes no mesmo contêiner do domínio alterada",
       "terminal_opened": "Terminal aberto",
       "container_started": "Contêiner iniciado",
       "container_stopped": "Contêiner parado",
@@ -262,6 +264,8 @@
       "noHeaders": "sem cabeçalhos",
       "anyAddress": "qualquer endereço",
       "noSizeLimit": "sem limite de tamanho",
+      "stickyOn": "visitantes ficam em um contêiner",
+      "stickyOff": "requisições divididas em rodízio",
       "openPaths": "abertos: {{paths}}",
       "noOpenPath": "nenhum caminho aberto",
       "noZone": "nenhuma zona",
@@ -462,6 +466,8 @@
   "terminal": {
     "open": "Abrir um terminal em {{name}}",
     "offline": "{{name}} está offline.",
+    "disabled": "Terminal desativado",
+    "disabledOnServer": "Os terminais estão desativados em {{name}}.",
     "title": "Terminal · {{name}}",
     "containerTitle": "Shell · {{container}} em {{name}}",
     "root": "Os comandos rodam como root no servidor.",
@@ -478,6 +484,7 @@
       "failed": "Não foi possível iniciar o shell. Reconecte para tentar de novo.",
       "signedOut": "Sua sessão terminou. Entre novamente para abrir um terminal.",
       "agentOutdated": "$t(errors.agent_outdated)",
+      "disabled": "Os terminais estão desativados neste servidor.",
       "disconnected": "A conexão com o hub caiu. Reconecte para abrir um novo shell."
     }
   },
@@ -1475,6 +1482,10 @@
     "body": "Escolha para onde <b>{{name}}</b> leva: uma porta do servidor, um contêiner ou outro endereço.",
     "clear": "Remover o destino"
   },
+  "domainSticky": {
+    "label": "Manter os visitantes no mesmo contêiner",
+    "hint": "Vale quando o serviço roda vários contêineres."
+  },
   "domainReach": {
     "reached": "Chega ao contêiner {{container}} em {{address}}, na rede {{network}}.",
     "reachedSpread": "Distribui as requisições entre {{replicas}} contêineres.",
@@ -1519,6 +1530,7 @@
     "cdn": "Atrás do {{cdn}}, o proxy reverso verifica o endereço do próprio visitante.",
     "checks": "As verificações do hub só veem o certificado, a menos que você permita o endereço dele.",
     "notServed": "Os limites valerão assim que o proxy reverso atender este domínio.",
+    "lockout": "{{address}} não está nesta lista. Ao salvar, este domínio fica fechado para você.",
     "unsupported": "O agente deste servidor não consegue aplicar limites. O domínio fica fechado para todos até você atualizar o agente."
   },
   "domainOverlap": {

@@ -124,7 +124,8 @@
       "running": "Deployment läuft",
       "checking": "Wird geprüft…",
       "noContainers": "$t(containers.empty)",
-      "backupRunning": "Backup läuft"
+      "backupRunning": "Backup läuft",
+      "terminalDisabled": "$t(terminal.disabled)"
     },
     "pick": {
       "project": "Projekt suchen…",
@@ -212,6 +213,7 @@
       "domain_port_changed": "Port der Domain geändert",
       "domain_headers_changed": "Domain-Header geändert",
       "domain_limits_changed": "Zugriffsbeschränkungen der Domain geändert",
+      "domain_sticky_changed": "Container-Bindung der Besucher der Domain geändert",
       "terminal_opened": "Terminal geöffnet",
       "container_started": "Container gestartet",
       "container_stopped": "Container gestoppt",
@@ -262,6 +264,8 @@
       "noHeaders": "keine Header",
       "anyAddress": "jede Adresse",
       "noSizeLimit": "keine Größenbeschränkung",
+      "stickyOn": "Besucher bleiben auf einem Container",
+      "stickyOff": "Anfragen im Wechsel verteilt",
       "openPaths": "offen: {{paths}}",
       "noOpenPath": "kein offener Pfad",
       "noZone": "keine Zone",
@@ -462,6 +466,8 @@
   "terminal": {
     "open": "Terminal auf {{name}} öffnen",
     "offline": "{{name}} ist offline.",
+    "disabled": "Terminal deaktiviert",
+    "disabledOnServer": "Terminals sind auf {{name}} deaktiviert.",
     "title": "Terminal · {{name}}",
     "containerTitle": "Shell · {{container}} auf {{name}}",
     "root": "Befehle laufen als root auf dem Server.",
@@ -478,6 +484,7 @@
       "failed": "Die Shell konnte nicht starten. Verbinde dich neu, um es erneut zu versuchen.",
       "signedOut": "Deine Sitzung ist beendet. Melde dich erneut an, um ein Terminal zu öffnen.",
       "agentOutdated": "$t(errors.agent_outdated)",
+      "disabled": "Terminals sind auf diesem Server deaktiviert.",
       "disconnected": "Die Verbindung zum Hub wurde unterbrochen. Verbinde dich neu, um eine neue Shell zu öffnen."
     }
   },
@@ -1475,6 +1482,10 @@
     "body": "Wähle, wohin <b>{{name}}</b> führt: zu einem Port des Servers, einem Container oder einer anderen Adresse.",
     "clear": "Ziel entfernen"
   },
+  "domainSticky": {
+    "label": "Besucher auf demselben Container halten",
+    "hint": "Gilt, wenn der Service mehrere Container ausführt."
+  },
   "domainReach": {
     "reached": "Erreicht den Container {{container}} unter {{address}} im Netzwerk {{network}}.",
     "reachedSpread": "Verteilt Anfragen auf {{replicas}} Container.",
@@ -1519,6 +1530,7 @@
     "cdn": "Hinter {{cdn}} prüft der Reverse-Proxy die Adresse des Besuchers selbst.",
     "checks": "Die Prüfungen des Hubs sehen nur das Zertifikat, es sei denn, du erlaubst seine Adresse.",
     "notServed": "Die Beschränkungen gelten, sobald der Reverse-Proxy diese Domain ausliefert.",
+    "lockout": "{{address}} steht nicht in dieser Liste. Nach dem Speichern ist diese Domain für dich gesperrt.",
     "unsupported": "Der Agent dieses Servers kann keine Beschränkungen anwenden. Die Domain bleibt für alle geschlossen, bis du den Agent aktualisierst."
   },
   "domainOverlap": {

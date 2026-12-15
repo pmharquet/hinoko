@@ -994,6 +994,7 @@ caddy_http_requests_in_flight{handler="static_response",host="app.example.com:10
             allowed: Vec::new(),
             max_request_mb: None,
             redirect: None,
+            sticky: false,
         }
     }
 

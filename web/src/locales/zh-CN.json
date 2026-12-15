@@ -121,7 +121,8 @@
       "running": "正在部署",
       "checking": "正在检查…",
       "noContainers": "$t(containers.empty)",
-      "backupRunning": "正在备份"
+      "backupRunning": "正在备份",
+      "terminalDisabled": "$t(terminal.disabled)"
     },
     "pick": {
       "project": "搜索项目…",
@@ -206,6 +207,7 @@
       "domain_port_changed": "已更改域名端口",
       "domain_headers_changed": "域名响应头已更改",
       "domain_limits_changed": "域名访问限制已更改",
+      "domain_sticky_changed": "域名的访客容器保持选项已更改",
       "terminal_opened": "已打开终端",
       "container_started": "容器已启动",
       "container_stopped": "容器已停止",
@@ -255,6 +257,8 @@
       "noHeaders": "无响应头",
       "anyAddress": "任意地址",
       "noSizeLimit": "无大小限制",
+      "stickyOn": "访客固定在同一容器",
+      "stickyOff": "请求轮询分配",
       "openPaths": "开放：{{paths}}",
       "noOpenPath": "无开放路径",
       "noZone": "无区域",
@@ -444,6 +448,8 @@
   "terminal": {
     "open": "在 {{name}} 上打开终端",
     "offline": "{{name}} 已离线。",
+    "disabled": "终端已禁用",
+    "disabledOnServer": "{{name}} 上已禁用终端。",
     "title": "终端 · {{name}}",
     "containerTitle": "Shell · {{name}} 上的 {{container}}",
     "root": "命令在服务器上以 root 身份运行。",
@@ -460,6 +466,7 @@
       "failed": "无法启动 shell。请重新连接再试一次。",
       "signedOut": "你的会话已结束。请重新登录后再打开终端。",
       "agentOutdated": "$t(errors.agent_outdated)",
+      "disabled": "此服务器已禁用终端。",
       "disconnected": "与 Hub 的连接已断开。请重新连接以打开新的 shell。"
     }
   },
@@ -1434,6 +1441,10 @@
     "body": "选择 <b>{{name}}</b> 的指向：服务器端口、容器或另一个地址。",
     "clear": "移除目标"
   },
+  "domainSticky": {
+    "label": "让访客保持在同一容器",
+    "hint": "服务运行多个容器时生效。"
+  },
   "domainReach": {
     "reached": "通过 {{network}} 网络访问容器 {{container}}，地址为 {{address}}。",
     "reachedSpread": "将请求分发到 {{replicas}} 个容器。",
@@ -1477,6 +1488,7 @@
     "cdn": "经 {{cdn}} 代理时，反向代理检查的是访客自己的地址。",
     "checks": "除非你允许 Hub 的地址，否则 Hub 的检查只能看到证书。",
     "notServed": "反向代理开始提供此域名后，限制才会生效。",
+    "lockout": "{{address}} 不在此列表中。保存后，你将无法访问此域名。",
     "unsupported": "此服务器的 Agent 无法应用访问限制。在你更新 Agent 之前，该域名对所有人关闭。"
   },
   "domainOverlap": {

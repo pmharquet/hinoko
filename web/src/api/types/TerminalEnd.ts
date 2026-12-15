@@ -3,4 +3,4 @@
 /**
  * Why a terminal ended.
  */
-export type TerminalEnd = "exited" | "server_offline" | "too_many" | "failed" | "signed_out" | "agent_outdated";
+export type TerminalEnd = "exited" | "server_offline" | "too_many" | "failed" | "signed_out" | "agent_outdated" | "disabled";

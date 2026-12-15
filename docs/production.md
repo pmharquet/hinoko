@@ -971,6 +971,17 @@ Several containers, started with `--scale`:
 - A running container on no reachable network is skipped. The others still serve.
 - With a single container, nothing changes.
 
+Keep a visitor on the same container:
+
+- Turn on **Keep visitors on the same container** under the domain's proxy line. It is off by default.
+- A cookie named `lb`, set by the reverse proxy, names the container that served the visitor. It lasts until the browser closes.
+- A request with the cookie goes to that container while it runs. The cookie holds a hash of the container's internal address and port. It has no secret, so a visitor can work out that address. It gives no access to it.
+- A request without the cookie, or whose container is gone, goes to the next container round robin and gets a new cookie.
+- A container that stops answering stays chosen until the agent updates the proxy, about a second after it stops. Requests with its cookie wait until then, and fail if it does not answer.
+- Use it for an app that keeps sessions in memory. An app that shares its sessions needs no cookie.
+- With a single container, the proxy sets no cookie.
+- An agent older than this option keeps spreading round robin.
+
 Networks:
 
 - The proxy reaches the container on a `bridge` network that is not `internal`, such as the project's `default` network. It uses the container's IPv4 address, else its IPv6.
@@ -1174,6 +1185,7 @@ Allowed addresses:
 - The limits of a wildcard cover the names under it that have no domain of their own. An exact name follows its own limits.
 - Through the hub's tunnel, the address checked is the device's address in the tunnel. See [VPN mode](#vpn-mode).
 - Behind Cloudflare, the address checked is the visitor's. The proxy reads it in `CF-Connecting-IP`, from Cloudflare's [ranges](#behind-a-cdn) only. The proxies get new ranges as soon as the hub downloads them. Anyone else is checked at the address of its connection.
+- When you edit the limits of the domain you are on, through [the hub behind its own proxy](#the-hub-behind-its-own-proxy), the dialog warns if the list would refuse your address. It says nothing behind a CDN, with VPN mode on, when the limits belong to a wildcard domain, or when the hub cannot tell the address the proxy checks. Saving stays possible.
 - Apps still get the address of the connection. See [Headers apps receive](#headers-apps-receive).
 - Behind another CDN, the address checked is the CDN's edge. Allow its ranges, and filter visitors at the CDN.
 
@@ -1615,6 +1627,17 @@ Limits:
 
 - At most 8 terminals are open on a server at once.
 - The hub only accepts a terminal from its own pages, where the `Origin` matches the host. Behind a reverse proxy, keep the `Host` header the visitor sent, as Caddy does. Or send it as `X-Forwarded-Host` with `HINOKO_TRUST_PROXY=true`.
+
+### Turn terminals off
+
+Two settings turn terminals off. Both leave them on by default.
+
+- **`HINOKO_AGENT_TERMINAL=false`** on an agent. The agent refuses every terminal of its server, a shell on the server and a container shell. This is the setting that holds if the hub is compromised. The server's card and page show **Terminal disabled**, and the palette lists the server as unavailable.
+- **`HINOKO_TERMINAL=false`** on the hub. The UI shows no terminal, and the API refuses every one. The agents still accept terminals from a hub that asks, so use it with the agent setting where the terminal must stay closed.
+
+Set them as described in [Configuration](configuration.md). An agent started with the setting reports it when it connects. An older agent does not report it, and counts as enabled.
+
+Turning terminals off does not stop deployment commands or cloning. They run commands on the server too, as root.
 
 ### Container shell
 

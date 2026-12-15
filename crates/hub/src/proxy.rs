@@ -332,6 +332,7 @@ fn closed_route(domain: &ProxyDomain, gates: &RouteGates) -> Option<ProxyRoute> 
         allowed: Vec::new(),
         max_request_mb: None,
         redirect: None,
+        sticky: false,
     })
 }
 
@@ -388,6 +389,7 @@ fn served_routes(
                 allowed: d.limits.allowed.clone(),
                 max_request_mb: d.limits.max_request_mb,
                 redirect: d.redirect.clone(),
+                sticky: d.sticky,
             })
         })
         .collect()
@@ -579,6 +581,8 @@ pub struct Capabilities {
     pub network_on_demand: bool,
     /// Banned addresses at its firewall and proxy (`AgentHello::bans`).
     pub bans: bool,
+    /// The agent refuses terminals (`AgentHello::terminal`).
+    pub terminal_off: bool,
 }
 
 #[derive(Debug, Default)]
@@ -989,7 +993,7 @@ async fn remember_failure(
 
 #[cfg(test)]
 mod tests {
-    use hinoko_protocol::{DomainHeaders, DomainLimits, HubMessage, ResponseHeader};
+    use hinoko_protocol::{DomainHeaders, DomainLimits, DomainSticky, HubMessage, ResponseHeader};
     use tokio::sync::mpsc;
 
     use super::*;
@@ -1016,6 +1020,7 @@ mod tests {
             protected: false,
             headers: Vec::new(),
             limits: Default::default(),
+            sticky: false,
             redirect: None,
         }
     }
@@ -1106,6 +1111,7 @@ mod tests {
             allowed: Vec::new(),
             max_request_mb: None,
             redirect: None,
+            sticky: false,
         };
         assert_eq!(
             routes(&all, &RouteGates::default()),
@@ -1176,6 +1182,24 @@ mod tests {
         assert_eq!(without_gate, ["b.example.com", "*.example.com"]);
     }
 
+    #[test]
+    fn sends_the_sticky_option_of_a_domain_to_its_route() {
+        use ProxyPublication::Published;
+        let all = [
+            ProxyDomain {
+                sticky: true,
+                ..domain("a.example.com", Some(8080), Published)
+            },
+            domain("b.example.com", Some(8081), Published),
+        ];
+        let routes = routes(&all, &RouteGates::default());
+        let sticky: Vec<(&str, bool)> = routes
+            .iter()
+            .map(|r| (r.hostname.as_str(), r.sticky))
+            .collect();
+        assert_eq!(sticky, [("a.example.com", true), ("b.example.com", false)]);
+    }
+
     fn routes_of(all: &[ProxyDomain], gates: &RouteGates) -> Vec<String> {
         routes(all, gates).into_iter().map(|r| r.hostname).collect()
     }
@@ -1231,6 +1255,7 @@ mod tests {
                 allowed: vec!["203.0.113.0/24".into()],
                 max_request_mb: None,
                 redirect: Some(to),
+                sticky: false,
             }
         );
 
@@ -2095,6 +2120,74 @@ mod tests {
 
     #[sqlx::test]
     #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn the_sticky_option_reaches_the_agent_and_the_journal(db: PgPool) {
+        let server_id = server(&db).await;
+        let project =
+            project_with(&db, server_id, "/srv/a", &[("a.example.com", Some(8080))]).await;
+        let domain_id: Uuid = sqlx::query_scalar(
+            "SELECT id FROM domains WHERE project_id = $1 AND hostname = 'a.example.com'",
+        )
+        .bind(project)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        let state = AppState::new(db.clone(), false);
+        switch(&state, server_id, true).await;
+        let (tx, mut agent) = mpsc::unbounded_channel();
+        state.attach_agent(server_id, Arc::new(AgentLink::new(tx)));
+        connected(&state, server_id, Capabilities::default()).await;
+        let (_, config) = next_config(&mut agent).unwrap();
+        assert!(!config.routes[0].sticky, "off by default");
+
+        let user = user();
+        sqlx::query("INSERT INTO users (id, username, password_hash, role) VALUES ($1, $2, '!', 'admin') ON CONFLICT DO NOTHING")
+            .bind(user.id)
+            .bind(format!("ada-{}", user.id.simple()))
+            .execute(&db)
+            .await
+            .unwrap();
+        let put = |sticky: bool| {
+            domains::set_sticky(
+                State(state.clone()),
+                Extension(user.clone()),
+                Path(domain_id),
+                Json(DomainSticky { sticky }),
+            )
+        };
+        assert!(put(true).await.unwrap().0.sticky);
+        let (_, config) = next_config(&mut agent).unwrap();
+        assert!(config.routes[0].sticky);
+        let details: serde_json::Value =
+            sqlx::query_scalar("SELECT details FROM activity WHERE kind = 'domain_sticky_changed'")
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        assert_eq!(details["domain"], "a.example.com");
+        assert_eq!(details["sticky"], "true");
+
+        // Unchanged: nothing is sent or journaled.
+        let _ = put(true).await.unwrap();
+        assert!(next_config(&mut agent).is_none());
+
+        assert!(!put(false).await.unwrap().0.sticky);
+        let (_, config) = next_config(&mut agent).unwrap();
+        assert!(!config.routes[0].sticky);
+        let unknown = domains::set_sticky(
+            State(state.clone()),
+            Extension(user.clone()),
+            Path(Uuid::new_v4()),
+            Json(DomainSticky { sticky: true }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            axum::response::IntoResponse::into_response(unknown).status(),
+            axum::http::StatusCode::NOT_FOUND
+        );
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn limits_reach_only_an_agent_that_applies_them(db: PgPool) {
         let server_id = server(&db).await;
         let project = project_with(
@@ -2431,6 +2524,7 @@ mod tests {
             allowed: Vec::new(),
             max_request_mb: None,
             redirect: None,
+            sticky: false,
         };
         assert_eq!(
             super::routes(&all, &RouteGates::default(), &folders),
