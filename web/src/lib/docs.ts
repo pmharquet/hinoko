@@ -15,6 +15,8 @@ export const DOCS = {
   attacks: { page: 'production', heading: 'Attacks' },
   /** Installing an agent: the hub address it connects to. */
   addServer: { page: 'production', heading: 'Add a server' },
+  /** The rule that bans attacking addresses on its own: what it counts, and what it spares. */
+  automaticBans: { page: 'production', heading: 'Automatic bans' },
   /** Each server's token: shown once, only its hash kept, and the commands that issue and revoke it. */
   agentTokens: { page: 'configuration', heading: 'Tokens' },
   /** The hub's own data: its database's backups, its secret key, and a restore. */

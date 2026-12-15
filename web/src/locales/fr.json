@@ -272,7 +272,9 @@
       "projectsGiven": "Se connecte désormais à {{projects}}",
       "projectsTaken": "Ne se connecte plus à {{projects}}",
       "noAddress": "aucune adresse",
-      "bansLifted": "bannissements levés : {{addresses}}"
+      "bansLifted": "bannissements levés : {{addresses}}",
+      "automaticBan_one": "automatique après {{count}} tentative",
+      "automaticBan_other": "automatique après {{count}} tentatives"
     }
   },
   "attacks": {
@@ -292,6 +294,7 @@
     "unknownPlace": "Lieu inconnu",
     "place": "{{city}}, {{country}}",
     "hosting": "hébergeur",
+    "banned": "bannie",
     "stats": {
       "attempts": "Tentatives",
       "countries": "Pays",
@@ -964,6 +967,7 @@
     "not_a_directory": "Ce n’est pas un dossier. Saisis le chemin d’un dossier.",
     "permission_denied": "L’agent n’a pas le droit de lire ce dossier. Vérifie son accès aux fichiers du serveur.",
     "path_exists": "Un dossier de ce nom existe déjà ici. Choisis un autre nom.",
+    "shared_folder": "D’autres utilisateurs peuvent écrire dans ce dossier ou dans un dossier parent. Choisis un dossier où seul son propriétaire peut écrire.",
     "invalid_path": "Saisis un chemin absolu, qui commence par /.",
     "invalid_url": "Saisis l’URL d’un dépôt qui commence par https://, ssh:// ou git@.",
     "invalid_name": "Saisis un nom de 1 à 100 caractères, sans barre oblique.",
@@ -1015,6 +1019,7 @@
     "ban_cdn": "Cette adresse appartient à Cloudflare, qui achemine tes visiteurs.",
     "too_many_bans": "Trop d’adresses bannies. Lèves-en d’abord quelques-unes.",
     "ban_allowlist_too_long": "La liste des adresses jamais bannies compte au plus 100 entrées.",
+    "invalid_ban_rule": "Indique de 1 à 10\u00a0000 tentatives sur 1 à 1\u00a0440 minutes.",
     "invalid_request_size": "La taille maximale d’une requête doit être un nombre entier de 1 à 10240 Mo.",
     "no_docker": "$t(containers.noDockerHint)",
     "docker_failed": "Docker a refusé l’action. Vérifie Docker sur le serveur, puis réessaie.",
@@ -1215,9 +1220,14 @@
       "empty": "Aucune adresse bannie. Bannis-en une pour rejeter son trafic sur tous les serveurs.",
       "bannedBy": "Bannie par {{name}} {{when}}",
       "banned": "Bannie {{when}}",
+      "bannedAutomatically": "Bannie automatiquement {{when}}",
       "until": "jusqu’au {{date}}",
       "lift": "Lever",
       "liftNamed": "Lever le bannissement de {{address}}",
+      "banNamed": "Bannir {{address}}",
+      "banTitle": "Bannir {{address}}\u00a0?",
+      "minutes_one": "{{count}} minute",
+      "minutes_other": "{{count}} minutes",
       "hours_one": "{{count}} heure",
       "hours_other": "{{count}} heures",
       "days_one": "{{count}} jour",
@@ -1230,6 +1240,16 @@
       "failed": "Échec",
       "noAnswer": "Pas de réponse",
       "outdated": "Agent trop ancien",
+      "rule": {
+        "title": "Bannissements automatiques",
+        "on_one": "{{count}} tentative en {{window}} bannit une adresse pour {{duration}}.",
+        "on_other": "{{count}} tentatives en {{window}} bannissent une adresse pour {{duration}}.",
+        "off": "Désactivés. Les adresses ne sont bannies qu’à la main.",
+        "dialogBody": "La règle compte les tentatives affichées sur la page des attaques. Les adresses qui ne peuvent pas être bannies sont ignorées.",
+        "enabled": "Bannir les adresses automatiquement",
+        "attempts": "Tentatives",
+        "window": "Fenêtre en minutes"
+      },
       "allowlist": {
         "title": "Jamais bannies",
         "body": "Le tunnel, tes serveurs et les comptes connectés ne sont jamais bannis non plus.",
@@ -1289,6 +1309,7 @@
     },
     "wrongCode": "Code incorrect. Saisis celui que ton application affiche maintenant.",
     "codeUsed": "Ce code a déjà été utilisé. Attends le suivant.",
+    "tooManyCodes": "Trop de codes incorrects. Réessaie dans quelques minutes.",
     "recoveryCodes": {
       "title": "Tes codes de secours",
       "hint": "Chaque code sert une fois si tu perds ton application. Garde-les loin de ton téléphone. Ils ne seront plus affichés.",

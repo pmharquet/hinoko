@@ -264,7 +264,8 @@
       "projectsGiven": "サインイン先を追加：{{projects}}",
       "projectsTaken": "サインイン先を解除：{{projects}}",
       "noAddress": "アドレスなし",
-      "bansLifted": "解除：{{addresses}}"
+      "bansLifted": "解除：{{addresses}}",
+      "automaticBan_other": "{{count}} 回の試行で自動ブロック"
     }
   },
   "attacks": {
@@ -282,6 +283,7 @@
     "unknownPlace": "場所不明",
     "place": "{{country}}・{{city}}",
     "hosting": "ホスティング",
+    "banned": "ブロック中",
     "stats": {
       "attempts": "試行",
       "countries": "国",
@@ -935,6 +937,7 @@
     "not_a_directory": "フォルダーではありません。フォルダーのパスを入力してください。",
     "permission_denied": "エージェントにはこのフォルダーを読む権限がありません。サーバーのファイルへのアクセスを確認してください。",
     "path_exists": "同じ名前のフォルダーがすでにあります。別の名前を選んでください。",
+    "shared_folder": "このフォルダーまたは上位のフォルダーには、ほかのユーザーも書き込めます。所有者だけが書き込めるフォルダーを選んでください。",
     "invalid_path": "/ で始まる絶対パスを入力してください。",
     "invalid_url": "https://、ssh://、git@ のいずれかで始まるリポジトリの URL を入力してください。",
     "invalid_name": "スラッシュを含まない 1〜100 文字の名前を入力してください。",
@@ -986,6 +989,7 @@
     "ban_cdn": "このアドレスは訪問者を中継する Cloudflare のものです。",
     "too_many_bans": "ブロック中のアドレスが多すぎます。先にいくつか解除してください。",
     "ban_allowlist_too_long": "ブロックしないアドレスは最大 100 件です。",
+    "invalid_ban_rule": "試行回数は 1〜10,000 回、期間は 1〜1,440 分で入力してください。",
     "invalid_request_size": "リクエストの最大サイズは 1〜10240 MB の整数で指定してください。",
     "no_docker": "$t(containers.noDockerHint)",
     "docker_failed": "Docker に拒否されました。サーバーの Docker を確認してから、もう一度お試しください。",
@@ -1181,9 +1185,13 @@
       "empty": "ブロック中のアドレスはありません。ブロックすると、すべてのサーバーでその通信を破棄します。",
       "bannedBy": "{{name}} が{{when}}にブロック",
       "banned": "{{when}}にブロック",
+      "bannedAutomatically": "{{when}}に自動でブロック",
       "until": "{{date}} まで",
       "lift": "解除",
       "liftNamed": "{{address}} のブロックを解除",
+      "banNamed": "{{address}} をブロック",
+      "banTitle": "{{address}} をブロックしますか？",
+      "minutes_other": "{{count}} 分",
       "hours_other": "{{count}} 時間",
       "days_other": "{{count}} 日",
       "firewalls": "サーバーのファイアウォール",
@@ -1194,6 +1202,15 @@
       "failed": "失敗",
       "noAnswer": "応答なし",
       "outdated": "エージェントが古い",
+      "rule": {
+        "title": "自動ブロック",
+        "on_other": "{{window}}以内に {{count}} 回試行したアドレスを {{duration}}ブロックします。",
+        "off": "無効です。アドレスは手動でのみブロックされます。",
+        "dialogBody": "攻撃ページに表示される試行を数えます。ブロックできないアドレスは対象外です。",
+        "enabled": "アドレスを自動でブロック",
+        "attempts": "試行回数",
+        "window": "期間（分）"
+      },
       "allowlist": {
         "title": "ブロックしないアドレス",
         "body": "トンネル、サーバー、サインイン中のアカウントもブロックされません。",
@@ -1252,6 +1269,7 @@
     },
     "wrongCode": "コードが正しくありません。アプリに今表示されているコードを入力してください。",
     "codeUsed": "このコードはすでに使われています。次のコードをお待ちください。",
+    "tooManyCodes": "コードの誤りが多すぎます。数分後にもう一度お試しください。",
     "recoveryCodes": {
       "title": "リカバリーコード",
       "hint": "アプリを失ったとき、各コードを 1 回ずつ使えます。スマートフォンとは別の場所に保管してください。再表示はされません。",
