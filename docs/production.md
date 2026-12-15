@@ -651,6 +651,7 @@ git runs as the owner of `.git` only when no other user can change the repositor
 - The agent reads a group's members from the server's `/etc/group` and `/etc/passwd` only. Don't let a group write there when LDAP or SSSD gives it other members.
 - A `.git` link or file, as in a worktree or a submodule, counts by the git folder it leads to. That folder, its `config` and every folder on the way must pass the same checks. So must the git folder that a `commondir` file names, in a worktree or in `.git` itself. A symbolic link on the way stops git.
 - Root's git config can't widen this with `safe.directory`.
+- git runs no hook, neither those of `.git/hooks` nor those of a `core.hooksPath` folder. Put what must run after a version switch in the project's deployment commands.
 - When the agent can't read these owners, it doesn't run git.
 
 A clone goes only into a folder that no other user can change. Another user could otherwise rename the clone while git writes it as the folder's owner.
