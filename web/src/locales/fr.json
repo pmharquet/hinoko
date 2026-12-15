@@ -1519,6 +1519,7 @@
     "cdn": "Derrière {{cdn}}, le proxy inverse vérifie l’adresse réelle du visiteur.",
     "checks": "Les vérifications du hub ne voient que le certificat, sauf si tu autorises son adresse.",
     "notServed": "Les limites s’appliqueront dès que le proxy inverse servira ce domaine.",
+    "lockout": "{{address}} n’est pas dans cette liste. Si tu enregistres, ce domaine te sera fermé.",
     "unsupported": "L’agent de ce serveur ne sait pas appliquer de limites. Le domaine reste fermé à tous tant que tu n’as pas mis l’agent à jour."
   },
   "domainOverlap": {

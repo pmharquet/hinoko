@@ -1519,6 +1519,7 @@
     "cdn": "Behind {{cdn}}, the reverse proxy checks the visitor’s own address.",
     "checks": "The hub’s checks see only the certificate unless you allow its address.",
     "notServed": "The limits apply once the reverse proxy serves this domain.",
+    "lockout": "{{address}} isn’t in this list. Saving closes this domain to you.",
     "unsupported": "This server’s agent can’t apply limits. The domain stays closed to everyone until you update the agent."
   },
   "domainOverlap": {
