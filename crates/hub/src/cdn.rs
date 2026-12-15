@@ -218,6 +218,11 @@ pub fn serving(addresses: &[IpAddr], server: &[IpAddr]) -> Option<Cdn> {
     serving_with(cloudflare(), addresses, server)
 }
 
+/// Whether `ip` is one of Cloudflare's addresses.
+pub fn is_cloudflare(ip: IpAddr) -> bool {
+    cloudflare().contains(ip)
+}
+
 /// The ranges a proxy trusts to name the visitor of a request (Cloudflare's,
 /// in its `CF-Connecting-IP` header), those in use: the proxies get a new
 /// list as soon as it is downloaded (`maintain`).

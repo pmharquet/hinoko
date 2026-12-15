@@ -1523,6 +1523,7 @@
     "cdn": "Hinter {{cdn}} prüft der Reverse-Proxy die Adresse des Besuchers selbst.",
     "checks": "Die Prüfungen des Hubs sehen nur das Zertifikat, es sei denn, du erlaubst seine Adresse.",
     "notServed": "Die Beschränkungen gelten, sobald der Reverse-Proxy diese Domain ausliefert.",
+    "lockout": "{{address}} steht nicht in dieser Liste. Nach dem Speichern ist diese Domain für dich gesperrt.",
     "unsupported": "Der Agent dieses Servers kann keine Beschränkungen anwenden. Die Domain bleibt für alle geschlossen, bis du den Agent aktualisierst."
   },
   "domainOverlap": {

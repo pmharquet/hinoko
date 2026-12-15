@@ -1523,6 +1523,7 @@
     "cdn": "Atrás do {{cdn}}, o proxy reverso verifica o endereço do próprio visitante.",
     "checks": "As verificações do hub só veem o certificado, a menos que você permita o endereço dele.",
     "notServed": "Os limites valerão assim que o proxy reverso atender este domínio.",
+    "lockout": "{{address}} não está nesta lista. Ao salvar, este domínio fica fechado para você.",
     "unsupported": "O agente deste servidor não consegue aplicar limites. O domínio fica fechado para todos até você atualizar o agente."
   },
   "domainOverlap": {
