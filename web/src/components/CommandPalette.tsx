@@ -6,6 +6,7 @@ import { useBackups } from '../api/backups'
 import { useProjectContainerCounts } from '../api/containers'
 import { useLatestDeployments } from '../api/deployments'
 import { useProjects } from '../api/projects'
+import { useTerminalEnabled } from '../api/terminal'
 import type { ServerSummary } from '../api/types'
 import { ACTIONS, isRunnable, type PaletteAction } from '../lib/paletteActions'
 import { TONE_HEX } from '../lib/tones'
@@ -43,6 +44,7 @@ export function CommandPalette({ servers, onClose }: { servers: ServerSummary[] 
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
   const dialogRef = useRef<HTMLDivElement>(null)
+  const terminal = useTerminalEnabled()
   const { data: projects } = useProjects()
   const { data: deployments } = useLatestDeployments()
   const { data: backups } = useBackups()
@@ -64,7 +66,7 @@ export function CommandPalette({ servers, onClose }: { servers: ServerSummary[] 
     const q = normalize(query.trim())
     const match = (c: Command) => normalize(`${c.label} ${c.hint ?? ''}`).includes(q)
     if (action) {
-      const context = { servers: servers ?? [], deployments: deployments ?? [], backups: backups ?? [], containers }
+      const context = { servers: servers ?? [], terminal, deployments: deployments ?? [], backups: backups ?? [], containers }
       const targets: Command[] =
         action.target === 'project'
           ? (projects ?? []).map((p) => {
@@ -77,7 +79,7 @@ export function CommandPalette({ servers, onClose }: { servers: ServerSummary[] 
             })
       return targets.filter(match)
     }
-    const actions: Command[] = ACTIONS.map((a) => ({
+    const actions: Command[] = ACTIONS.filter((a) => a.id !== 'ssh' || terminal).map((a) => ({
       id: a.id,
       group: 'actions',
       label: t(`palette.actions.${a.id}`),
@@ -93,7 +95,7 @@ export function CommandPalette({ servers, onClose }: { servers: ServerSummary[] 
     // Pages and projects only show up once a search is typed, to keep the default list short.
     if (!q) return [...actions, ...goTo.filter((c) => c.id.startsWith('server-'))]
     return [...actions, ...goTo].filter(match)
-  }, [servers, projects, deployments, backups, containers, query, action, navigate, t])
+  }, [servers, terminal, projects, deployments, backups, containers, query, action, navigate, t])
 
   const runnable = commands.filter((c) => (c.run || c.step) && !c.reason)
   const current = runnable[Math.min(active, runnable.length - 1)]

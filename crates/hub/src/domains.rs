@@ -23,15 +23,16 @@ use std::{
 use axum::{
     Extension, Json, Router,
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post, put},
 };
 use hinoko_protocol::{
     ActivityKind, DomainCheck, DomainContainer, DomainHeaders, DomainLimits, DomainOverlap,
     DomainPort, DomainProblem, DomainRedirect, DomainRefusal, DomainRefusalReason, DomainStatus,
-    DomainSummary, DomainsRefused, HubMessage, LiveEvent, NewDomains, OverlapKind, PortCheck,
-    ProxyDomain, ProxyPublication, ResponseHeader, ServerNetwork, Timestamp, is_container_name,
+    DomainSticky, DomainSummary, DomainsRefused, HubMessage, LimitsLockout, LiveEvent, NewDomains,
+    OverlapKind, PortCheck, ProxyDomain, ProxyPublication, ResponseHeader, ServerNetwork,
+    Timestamp, is_container_name,
 };
 use sqlx::{FromRow, PgPool};
 use tokio::sync::Semaphore;
@@ -53,7 +54,7 @@ macro_rules! select {
             "SELECT d.id, d.project_id, p.server_id, d.hostname, d.is_primary, d.port, d.container_service, d.container_port,
                     d.redirect_to, d.redirect_permanent, d.redirect_keep_path, d.created_at, d.last_check::text AS last_check,
                     s.proxy_enabled, p.gate_enabled, d.response_headers::text AS response_headers,
-                    d.allowed_addresses, d.max_request_mb
+                    d.allowed_addresses, d.max_request_mb, d.sticky
              FROM domains d JOIN projects p ON p.id = d.project_id JOIN servers s ON s.id = p.server_id ",
             $rest
         )
@@ -80,6 +81,8 @@ pub fn router() -> Router<AppState> {
         .route("/domains/{id}/port", put(set_port))
         .route("/domains/{id}/headers", put(set_headers))
         .route("/domains/{id}/limits", put(set_limits))
+        .route("/domains/{id}/limits/lockout", post(limits_lockout))
+        .route("/domains/{id}/sticky", put(set_sticky))
         .route("/domains/{id}/check", post(recheck))
         .route("/network", get(network))
 }
@@ -293,6 +296,37 @@ pub(crate) async fn set_headers(
     Ok(Json(domain))
 }
 
+/// Sets whether a visitor stays on the same container when the domain's
+/// service runs several, then sends it to its server's proxy.
+pub(crate) async fn set_sticky(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<DomainSticky>,
+) -> Result<Json<DomainSummary>, ApiError> {
+    let (old, server_id) = change_sticky(&state.db, id, body.sticky)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let domain = get_domain(&state.db, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    if old == body.sticky {
+        return Ok(Json(domain));
+    }
+    state.publish(LiveEvent::DomainUpdated {
+        domain: domain.clone(),
+    });
+    let entry = Entry::new(ActivityKind::DomainStickyChanged)
+        .server(server_id)
+        .project(domain.project_id)
+        .user(user.id)
+        .detail("domain", &domain.hostname)
+        .detail("sticky", body.sticky);
+    activity::record(&state, entry).await;
+    proxy::sync(&state, server_id, false).await;
+    Ok(Json(domain))
+}
+
 /// Replaces who may reach the domain and how large a request may be, then
 /// sends them to its server's proxy.
 pub(crate) async fn set_limits(
@@ -330,6 +364,32 @@ pub(crate) async fn set_limits(
     activity::record(&state, entry).await;
     proxy::sync(&state, server_id, false).await;
     Ok(Json(domain))
+}
+
+/// Whether the allowed addresses typed would refuse the one who asks, so the
+/// web can warn before saving. It says so only when the hub can tell the
+/// address the proxy checks (see `domain_limits::checked_address`), and
+/// answers nothing otherwise. Nothing is stored.
+async fn limits_lockout(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(body): Json<DomainLimits>,
+) -> Result<Json<LimitsLockout>, ApiError> {
+    let domain = get_domain(&state.db, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let direct = state.vpn.is_none()
+        && domain.proxy == Some(ProxyPublication::Published)
+        && domain
+            .check
+            .as_ref()
+            .is_some_and(|check| check.cdn.is_none() && check.dns_error.is_none());
+    let address =
+        domain_limits::checked_address(&domain.hostname, direct, &headers, state.trust_proxy);
+    Ok(Json(LimitsLockout {
+        refused: domain_limits::lockout(&body.allowed, address).map(|ip| ip.to_string()),
+    }))
 }
 
 async fn remove(
@@ -811,6 +871,8 @@ struct DomainRow {
     allowed_addresses: Vec<String>,
     /// Largest request body, in MiB.
     max_request_mb: Option<i32>,
+    /// A visitor stays on the same container of a spread service.
+    sticky: bool,
 }
 
 impl DomainRow {
@@ -870,6 +932,7 @@ impl DomainRow {
                 allowed: self.allowed_addresses,
                 max_request_mb: self.max_request_mb.and_then(|mb| u32::try_from(mb).ok()),
             },
+            sticky: self.sticky,
         }
     }
 }
@@ -925,6 +988,7 @@ pub(crate) async fn of_server(db: &PgPool, server_id: Uuid) -> sqlx::Result<Vec<
                 protected: d.protected,
                 headers: d.headers,
                 limits: d.limits,
+                sticky: d.sticky,
             }
         })
         .collect())
@@ -1184,6 +1248,31 @@ async fn change_headers(
         serde_json::from_str(&old).unwrap_or_default(),
         server_id,
     )))
+}
+
+/// Stores whether a visitor of the domain stays on one container; the
+/// previous value and the domain's server.
+async fn change_sticky(db: &PgPool, id: Uuid, sticky: bool) -> sqlx::Result<Option<(bool, Uuid)>> {
+    let mut tx = db.begin().await?;
+    let old: Option<bool> =
+        sqlx::query_scalar("SELECT sticky FROM domains WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some(old) = old else {
+        return Ok(None);
+    };
+    let server_id: Uuid = sqlx::query_scalar(
+        "UPDATE domains d SET sticky = $2 FROM projects p
+         WHERE d.id = $1 AND p.id = d.project_id
+         RETURNING p.server_id",
+    )
+    .bind(id)
+    .bind(sticky)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Some((old, server_id)))
 }
 
 /// Stores the domain's limits; the ones it had and its server.
@@ -1658,6 +1747,7 @@ mod tests {
                 service: "web".into(),
             }),
             redirect: None,
+            sticky: false,
         };
         assert_eq!(
             pushed_routes(&mut agent),
@@ -1835,6 +1925,7 @@ mod tests {
             allowed: Vec::new(),
             max_request_mb: None,
             redirect: redirect(to, permanent, keep_path),
+            sticky: false,
         };
         assert_eq!(
             pushed_routes(&mut agent),
@@ -2539,6 +2630,7 @@ mod tests {
             traffic: false,
             network_on_demand: false,
             bans: false,
+            terminal: true,
         };
         crate::db::upsert_server(db, "db", &hello).await.unwrap()
     }
@@ -2816,6 +2908,7 @@ mod tests {
             protected: false,
             headers: Vec::new(),
             limits: Default::default(),
+            sticky: false,
             redirect: None,
         }
     }

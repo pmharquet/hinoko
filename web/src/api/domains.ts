@@ -1,6 +1,6 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { HttpError, request } from './auth'
-import type { DomainHeaders, DomainHistory, DomainLimits, DomainPort, DomainRefusal, DomainsRefused, DomainSummary, DomainTop, MetricRange, NewDomains, ResponseHeader, ServerNetwork } from './types'
+import type { DomainHeaders, DomainHistory, DomainLimits, DomainPort, DomainRefusal, DomainsRefused, DomainSticky, DomainSummary, DomainTop, LimitsLockout, MetricRange, NewDomains, ResponseHeader, ServerNetwork } from './types'
 
 export const domainsKey = ['domains'] as const
 
@@ -110,6 +110,15 @@ export function useSetDomainLimits(id: string) {
   })
 }
 
+/** Sets whether a visitor stays on the same container of a spread service; the hub sends it to the proxy. */
+export function useSetDomainSticky(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (sticky: boolean) => request<DomainSummary>(`/api/domains/${id}/sticky`, { method: 'PUT', body: JSON.stringify({ sticky } satisfies DomainSticky) }),
+    onSuccess: (domain) => upsertDomain(queryClient, domain),
+  })
+}
+
 /** Checks the domain now (takes a few seconds). */
 export const useRecheckDomain = (id: string) => useDomainAction(`/api/domains/${id}/check`, 'POST')
 export const useSetPrimaryDomain = (id: string) => useDomainAction(`/api/domains/${id}/primary`, 'PUT')
@@ -119,5 +128,15 @@ export function useRemoveDomain(id: string) {
   return useMutation({
     mutationFn: () => request<void>(`/api/domains/${id}`, { method: 'DELETE' }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: domainsKey }),
+  })
+}
+
+/** The address the domain's proxy checks for this page when it is not in `allowed`: the hub says none when they cover it or it cannot tell. */
+export function useLimitsLockout(id: string, allowed: string[], enabled: boolean) {
+  return useQuery({
+    queryKey: ['limitsLockout', id, allowed],
+    queryFn: () => request<LimitsLockout>(`/api/domains/${id}/limits/lockout`, { method: 'POST', body: JSON.stringify({ allowed, max_request_mb: null }) }),
+    enabled,
+    retry: false,
   })
 }

@@ -70,6 +70,7 @@ impl Collector {
             traffic: true,
             network_on_demand: true,
             bans: true,
+            terminal: true,
         }
     }
 

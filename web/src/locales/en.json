@@ -124,7 +124,8 @@
       "running": "Deployment running",
       "checking": "Checking…",
       "noContainers": "$t(containers.empty)",
-      "backupRunning": "Backup running"
+      "backupRunning": "Backup running",
+      "terminalDisabled": "$t(terminal.disabled)"
     },
     "pick": {
       "project": "Search for a project…",
@@ -212,6 +213,7 @@
       "domain_port_changed": "Domain port changed",
       "domain_headers_changed": "Domain headers changed",
       "domain_limits_changed": "Domain access limits changed",
+      "domain_sticky_changed": "Domain visitors kept on the same container changed",
       "terminal_opened": "Terminal opened",
       "container_started": "Container started",
       "container_stopped": "Container stopped",
@@ -262,6 +264,8 @@
       "noHeaders": "no headers",
       "anyAddress": "any address",
       "noSizeLimit": "no size limit",
+      "stickyOn": "visitors stay on one container",
+      "stickyOff": "requests spread round robin",
       "openPaths": "open: {{paths}}",
       "noOpenPath": "no open path",
       "noZone": "no zone",
@@ -462,6 +466,8 @@
   "terminal": {
     "open": "Open a terminal on {{name}}",
     "offline": "{{name}} is offline.",
+    "disabled": "Terminal disabled",
+    "disabledOnServer": "Terminals are disabled on {{name}}.",
     "title": "Terminal · {{name}}",
     "containerTitle": "Shell · {{container}} on {{name}}",
     "root": "Commands run as root on the server.",
@@ -478,6 +484,7 @@
       "failed": "The shell couldn’t start. Reconnect to try again.",
       "signedOut": "Your session ended. Sign in again to open a terminal.",
       "agentOutdated": "$t(errors.agent_outdated)",
+      "disabled": "Terminals are disabled on this server.",
       "disconnected": "The connection to the hub dropped. Reconnect to open a new shell."
     }
   },
@@ -1475,6 +1482,10 @@
     "body": "Choose where <b>{{name}}</b> leads: a port of the server, a container or another address.",
     "clear": "Remove the target"
   },
+  "domainSticky": {
+    "label": "Keep visitors on the same container",
+    "hint": "Applies when the service runs several containers."
+  },
   "domainReach": {
     "reached": "Reaches the container {{container}} at {{address}}, on the {{network}} network.",
     "reachedSpread": "Spreads requests over {{replicas}} containers.",
@@ -1519,6 +1530,7 @@
     "cdn": "Behind {{cdn}}, the reverse proxy checks the visitor’s own address.",
     "checks": "The hub’s checks see only the certificate unless you allow its address.",
     "notServed": "The limits apply once the reverse proxy serves this domain.",
+    "lockout": "{{address}} isn’t in this list. Saving closes this domain to you.",
     "unsupported": "This server’s agent can’t apply limits. The domain stays closed to everyone until you update the agent."
   },
   "domainOverlap": {
