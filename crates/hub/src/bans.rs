@@ -26,6 +26,13 @@
 //! address: through the tunnel, it is the endpoint of the caller's tunnel;
 //! any other address off the internet hides it (an SSH tunnel, a reverse
 //! proxy the hub does not trust).
+//!
+//! The automatic rule ([`AutoBanRule`], a workspace setting) bans, every
+//! `AUTOMATIC_EVERY`, the addresses that made its attempts within its window
+//! (`attack_events`, see `attacks`), through the same protection, cap and
+//! journal, with no account. An address's attempts count from the start or
+//! the lift of its last ban on (`auto_ban_since`): those it was banned for
+//! don't ban it again.
 
 use std::{
     collections::HashMap,
@@ -41,8 +48,9 @@ use axum::{
     routing::{delete, get, put},
 };
 use hinoko_protocol::{
-    ActivityKind, AgentReply, AgentRequest, Ban, BanAllowlist, BanOverview, BanServer,
-    BannedAddress, FirewallStatus, MAX_BAN_ALLOWLIST, MAX_BAN_MINUTES, MAX_BANS, NewBan, Timestamp,
+    ActivityKind, AgentReply, AgentRequest, AutoBanRule, Ban, BanAllowlist, BanOverview, BanServer,
+    BannedAddress, FirewallStatus, MAX_AUTO_BAN_ATTEMPTS, MAX_AUTO_BAN_WINDOW_MINUTES,
+    MAX_BAN_ALLOWLIST, MAX_BAN_MINUTES, MAX_BANS, NewBan, Timestamp,
 };
 use sqlx::PgPool;
 use url::Url;
@@ -59,6 +67,9 @@ use crate::{
 
 /// How often bans that ended are deleted.
 const EXPIRE_EVERY: Duration = Duration::from_secs(30);
+/// How often the automatic rule looks at the attempts: agents tell theirs
+/// every 15 seconds.
+const AUTOMATIC_EVERY: Duration = Duration::from_secs(10);
 /// Longest wait for an agent to apply the list.
 const APPLY_TIMEOUT: Duration = Duration::from_secs(2 * 60);
 /// Longest wait for the hub's own names to resolve.
@@ -69,6 +80,7 @@ pub fn router() -> Router<AppState> {
         .route("/bans", get(overview).post(ban))
         .route("/bans/{address}", delete(lift))
         .route("/bans/allowlist", put(set_allowlist))
+        .route("/bans/rule", put(set_rule))
 }
 
 // ---------------------------------------------------------------- protection
@@ -347,6 +359,38 @@ async fn allowlist<'e>(db: impl sqlx::PgExecutor<'e>) -> sqlx::Result<Vec<String
         .await
 }
 
+/// The automatic rule, as saved.
+pub async fn rule(db: &PgPool) -> sqlx::Result<AutoBanRule> {
+    let (enabled, attempts, window, minutes): (bool, i32, i32, i32) = sqlx::query_as(
+        "SELECT auto_ban, auto_ban_attempts, auto_ban_window_minutes, auto_ban_minutes \
+         FROM settings",
+    )
+    .fetch_one(db)
+    .await?;
+    let default = AutoBanRule::default();
+    Ok(AutoBanRule {
+        enabled,
+        attempts: u32::try_from(attempts).unwrap_or(default.attempts),
+        window_minutes: u32::try_from(window).unwrap_or(default.window_minutes),
+        ban_minutes: u32::try_from(minutes).unwrap_or(default.ban_minutes),
+    })
+}
+
+/// The automatic rule counts the attempts of `addresses` from now on.
+async fn count_from_now<'e>(
+    db: impl sqlx::PgExecutor<'e>,
+    addresses: &[String],
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO auto_ban_since (address, since) SELECT unnest($1::text[]), now() \
+         ON CONFLICT (address) DO UPDATE SET since = EXCLUDED.since",
+    )
+    .bind(addresses)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 // ---------------------------------------------------------------- runtime
 
 /// What the hub knows of each connected server's firewall.
@@ -518,9 +562,146 @@ pub async fn expire(state: AppState) {
 }
 
 async fn delete_ended(db: &PgPool) -> sqlx::Result<Vec<String>> {
+    // Past the longest window, every attempt counted is newer anyway.
+    sqlx::query("DELETE FROM auto_ban_since WHERE since < now() - make_interval(mins => $1)")
+        .bind(i32::try_from(MAX_AUTO_BAN_WINDOW_MINUTES).unwrap_or(i32::MAX))
+        .execute(db)
+        .await?;
     sqlx::query_scalar("DELETE FROM bans WHERE until <= now() RETURNING address")
         .fetch_all(db)
         .await
+}
+
+// ---------------------------------------------------------------- automatic
+
+/// An address the automatic rule banned.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Banned {
+    pub address: String,
+    /// The attempts it made within the window.
+    pub attempts: i64,
+    pub until: Timestamp,
+}
+
+/// Runs the automatic rule every `AUTOMATIC_EVERY`.
+pub async fn automatic(state: AppState) {
+    let mut tick = tokio::time::interval(AUTOMATIC_EVERY);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tick.tick().await;
+        if let Err(err) = ban_automatically(&state).await {
+            tracing::warn!(%err, "cannot apply the automatic ban rule");
+        }
+    }
+}
+
+/// Bans, for the rule's duration, every address that made the rule's
+/// attempts within its window and is not banned yet, unless it can't be
+/// banned ([`Protected`]) or `MAX_BANS` are; nothing while the rule is off.
+/// Journals each ban and sends the new list to the servers.
+pub async fn ban_automatically(state: &AppState) -> sqlx::Result<Vec<Banned>> {
+    let rule = rule(&state.db).await?;
+    if !rule.enabled {
+        return Ok(Vec::new());
+    }
+    let to_i32 = |value: u32| i32::try_from(value).unwrap_or(i32::MAX);
+    let found: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT e.address, sum(e.count)::int8 FROM attack_events e \
+         LEFT JOIN auto_ban_since s ON s.address = e.address \
+         WHERE e.at > now() - make_interval(mins => $1) \
+           AND (s.since IS NULL OR e.at > s.since) \
+           AND NOT EXISTS (SELECT 1 FROM bans b WHERE b.address = e.address AND b.until > now()) \
+         GROUP BY e.address HAVING sum(e.count) >= $2 \
+         ORDER BY 2 DESC, 1 LIMIT $3",
+    )
+    .bind(to_i32(rule.window_minutes))
+    .bind(i64::from(rule.attempts))
+    .bind(i64::try_from(MAX_BANS).unwrap_or(i64::MAX))
+    .fetch_all(&state.db)
+    .await?;
+    // Addresses off the internet first: they need no lookup.
+    let found: Vec<(IpAddr, i64)> = found
+        .into_iter()
+        .filter_map(|(address, attempts)| Some((address.parse::<IpAddr>().ok()?, attempts)))
+        .filter(|(ip, _)| !is_reserved(*ip))
+        .collect();
+    if found.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut protected = protected(state, None).await?;
+    let minutes = to_i32(rule.ban_minutes.clamp(1, MAX_BAN_MINUTES));
+    let mut banned = Vec::new();
+    let mut tx = state.db.begin().await?;
+    // As for a ban by an account: the cap and the allowlist hold.
+    sqlx::query("LOCK TABLE bans IN SHARE ROW EXCLUSIVE MODE")
+        .execute(&mut *tx)
+        .await?;
+    protected.allowlist = allowlist(&mut *tx)
+        .await?
+        .iter()
+        .filter_map(|e| Net::parse(e))
+        .collect();
+    let active: i64 = sqlx::query_scalar("SELECT count(*) FROM bans WHERE until > now()")
+        .fetch_one(&mut *tx)
+        .await?;
+    let mut room = MAX_BANS.saturating_sub(usize::try_from(active).unwrap_or(usize::MAX));
+    for (ip, attempts) in found {
+        if let Some(protection) = protected.protection(ip) {
+            tracing::debug!(%ip, ?protection, "the automatic rule spares a protected address");
+            continue;
+        }
+        if room == 0 {
+            tracing::warn!(
+                max = MAX_BANS,
+                "too many bans: the automatic rule bans no more"
+            );
+            break;
+        }
+        let address = ip.to_string();
+        // A ban in force, an account's included, keeps its end.
+        let until: Option<Timestamp> = sqlx::query_scalar(
+            "INSERT INTO bans (address, until, banned_by, automatic) \
+             VALUES ($1, now() + make_interval(mins => $2), NULL, true) \
+             ON CONFLICT (address) DO UPDATE \
+             SET since = now(), until = EXCLUDED.until, banned_by = NULL, automatic = true \
+             WHERE bans.until <= now() \
+             RETURNING until",
+        )
+        .bind(&address)
+        .bind(minutes)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(until) = until {
+            room -= 1;
+            banned.push(Banned {
+                address,
+                attempts,
+                until,
+            });
+        }
+    }
+    let addresses: Vec<String> = banned.iter().map(|b| b.address.clone()).collect();
+    count_from_now(&mut *tx, &addresses).await?;
+    tx.commit().await?;
+    for ban in &banned {
+        tracing::info!(address = %ban.address, until = %ban.until, attempts = ban.attempts, "address banned automatically");
+        activity::record(
+            state,
+            Entry::new(ActivityKind::AddressBanned)
+                .detail("address", &ban.address)
+                .detail(
+                    "until",
+                    ban.until.truncate(time::Duration::SECOND).to_string(),
+                )
+                .detail("automatic", "true")
+                .detail("attempts", ban.attempts.to_string()),
+        )
+        .await;
+    }
+    if !banned.is_empty() {
+        changed(state).await;
+    }
+    Ok(banned)
 }
 
 // --------------------------------------------------------------------- api
@@ -560,6 +741,7 @@ struct BanRow {
     since: Timestamp,
     until: Timestamp,
     by: Option<String>,
+    automatic: bool,
 }
 
 impl From<BanRow> for Ban {
@@ -569,6 +751,7 @@ impl From<BanRow> for Ban {
             since: row.since,
             until: row.until,
             by: row.by,
+            automatic: row.automatic,
         }
     }
 }
@@ -579,7 +762,7 @@ async fn overview(
     headers: HeaderMap,
 ) -> Result<Json<BanOverview>, ApiError> {
     let bans: Vec<Ban> = sqlx::query_as::<_, BanRow>(
-        "SELECT b.address, b.since, b.until, u.username AS by FROM bans b \
+        "SELECT b.address, b.since, b.until, u.username AS by, b.automatic FROM bans b \
          LEFT JOIN users u ON u.id = b.banned_by \
          WHERE b.until > now() ORDER BY b.until, b.address",
     )
@@ -611,6 +794,7 @@ async fn overview(
         allowlist: allowlist(&state.db).await?,
         servers,
         your_address: caller(&state, peer, &headers).map(|ip| ip.to_string()),
+        rule: rule(&state.db).await?,
     }))
 }
 
@@ -664,7 +848,8 @@ async fn ban(
         "INSERT INTO bans (address, until, banned_by) \
          VALUES ($1, now() + make_interval(mins => $2), $3) \
          ON CONFLICT (address) DO UPDATE \
-         SET since = now(), until = EXCLUDED.until, banned_by = EXCLUDED.banned_by \
+         SET since = now(), until = EXCLUDED.until, banned_by = EXCLUDED.banned_by, \
+             automatic = false \
          RETURNING until",
     )
     .bind(&address)
@@ -672,6 +857,7 @@ async fn ban(
     .bind(user.id)
     .fetch_one(&mut *tx)
     .await?;
+    count_from_now(&mut *tx, std::slice::from_ref(&address)).await?;
     tx.commit().await?;
     tracing::info!(%address, %until, username = %user.username, "address banned");
     activity::record(
@@ -695,14 +881,18 @@ async fn lift(
         return Err(ApiError::not_found());
     };
     let address = ip.to_string();
+    let mut tx = state.db.begin().await?;
     let lifted: Option<String> =
         sqlx::query_scalar("DELETE FROM bans WHERE address = $1 RETURNING address")
             .bind(&address)
-            .fetch_optional(&state.db)
+            .fetch_optional(&mut *tx)
             .await?;
     if lifted.is_none() {
         return Err(ApiError::not_found());
     }
+    // The attempts it was banned for don't ban it again.
+    count_from_now(&mut *tx, std::slice::from_ref(&address)).await?;
+    tx.commit().await?;
     tracing::info!(%address, username = %user.username, "ban lifted");
     activity::record(
         &state,
@@ -780,6 +970,7 @@ async fn set_allowlist(
             .bind(&lifted)
             .execute(&mut *tx)
             .await?;
+        count_from_now(&mut *tx, &lifted).await?;
     }
     tx.commit().await?;
     activity::record(
@@ -794,6 +985,44 @@ async fn set_allowlist(
         changed(&state).await;
     }
     Ok(Json(entries))
+}
+
+/// The rule as it is stored, with each value in its bounds.
+fn validate_rule(rule: AutoBanRule) -> Result<(i32, i32, i32), ApiError> {
+    if !(1..=MAX_AUTO_BAN_ATTEMPTS).contains(&rule.attempts)
+        || !(1..=MAX_AUTO_BAN_WINDOW_MINUTES).contains(&rule.window_minutes)
+    {
+        return Err(refused("invalid_ban_rule"));
+    }
+    if !(1..=MAX_BAN_MINUTES).contains(&rule.ban_minutes) {
+        return Err(refused("invalid_ban_duration"));
+    }
+    let to_i32 = |value: u32| i32::try_from(value).unwrap_or(i32::MAX);
+    Ok((
+        to_i32(rule.attempts),
+        to_i32(rule.window_minutes),
+        to_i32(rule.ban_minutes),
+    ))
+}
+
+async fn set_rule(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Json(body): Json<AutoBanRule>,
+) -> Result<Json<AutoBanRule>, ApiError> {
+    let (attempts, window, minutes) = validate_rule(body)?;
+    sqlx::query(
+        "UPDATE settings SET auto_ban = $1, auto_ban_attempts = $2, \
+         auto_ban_window_minutes = $3, auto_ban_minutes = $4",
+    )
+    .bind(body.enabled)
+    .bind(attempts)
+    .bind(window)
+    .bind(minutes)
+    .execute(&state.db)
+    .await?;
+    tracing::info!(?body, username = %user.username, "automatic ban rule changed");
+    Ok(Json(rule(&state.db).await?))
 }
 
 #[cfg(test)]
@@ -1048,6 +1277,42 @@ mod tests {
             format!("{err:?}"),
             format!("{:?}", refused("ban_allowlist_too_long"))
         );
+    }
+
+    #[test]
+    fn bounds_the_automatic_rule() {
+        let rule = |attempts, window_minutes, ban_minutes| AutoBanRule {
+            enabled: true,
+            attempts,
+            window_minutes,
+            ban_minutes,
+        };
+        assert_eq!(validate_rule(rule(10, 10, 1440)).unwrap(), (10, 10, 1440));
+        assert_eq!(
+            validate_rule(rule(
+                MAX_AUTO_BAN_ATTEMPTS,
+                MAX_AUTO_BAN_WINDOW_MINUTES,
+                MAX_BAN_MINUTES
+            ))
+            .unwrap(),
+            (10_000, 1440, 43_200)
+        );
+        assert_eq!(validate_rule(rule(1, 1, 1)).unwrap(), (1, 1, 1));
+        let code = |rule| format!("{:?}", validate_rule(rule).unwrap_err());
+        for wrong in [
+            rule(0, 10, 60),
+            rule(MAX_AUTO_BAN_ATTEMPTS + 1, 10, 60),
+            rule(10, 0, 60),
+            rule(10, MAX_AUTO_BAN_WINDOW_MINUTES + 1, 60),
+        ] {
+            assert_eq!(code(wrong), format!("{:?}", refused("invalid_ban_rule")));
+        }
+        for wrong in [rule(10, 10, 0), rule(10, 10, MAX_BAN_MINUTES + 1)] {
+            assert_eq!(
+                code(wrong),
+                format!("{:?}", refused("invalid_ban_duration"))
+            );
+        }
     }
 
     // ------------------------------------------------------------ with Postgres
@@ -1391,5 +1656,222 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::FORBIDDEN);
+    }
+
+    /// `count` attempts of `address` on the hub, `minutes_ago`.
+    async fn attempts(pool: &PgPool, address: &str, count: i32, minutes_ago: i32) {
+        sqlx::query(
+            "INSERT INTO attack_events (server_id, at, kind, address, count) \
+             VALUES (NULL, now() - make_interval(mins => $1), 'hub_sign_in', $2, $3)",
+        )
+        .bind(minutes_ago)
+        .bind(address)
+        .bind(count)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    fn banned(found: &[Banned]) -> Vec<(&str, i64)> {
+        found
+            .iter()
+            .map(|b| (b.address.as_str(), b.attempts))
+            .collect()
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn the_rule_bans_past_its_attempts_within_its_window(pool: PgPool) {
+        let (state, hub) = hub(&pool);
+        let me = "198.51.100.20";
+        let token = admin(&pool, Some(me)).await;
+        // The default: 10 attempts in 10 minutes, banned 24 hours.
+        let (_, overview) = call(&hub, "GET", "/api/bans", &token, Some(me), None).await;
+        assert_eq!(
+            overview["rule"],
+            json!({ "enabled": true, "attempts": 10, "window_minutes": 10, "ban_minutes": 1440 })
+        );
+
+        // One short of the threshold.
+        attempts(&pool, "203.0.113.7", 9, 1).await;
+        // At the threshold, over two reports.
+        attempts(&pool, "203.0.113.8", 4, 8).await;
+        attempts(&pool, "203.0.113.8", 6, 1).await;
+        // Many, but before the window.
+        attempts(&pool, "203.0.113.9", 50, 11).await;
+        // Half in the window, half before it.
+        attempts(&pool, "2001:db8::9", 6, 12).await;
+        attempts(&pool, "2001:db8::9", 6, 2).await;
+        let found = ban_automatically(&state).await.unwrap();
+        assert_eq!(banned(&found), [("203.0.113.8", 10)]);
+        let (_, overview) = call(&hub, "GET", "/api/bans", &token, Some(me), None).await;
+        let ban = &overview["bans"][0];
+        assert_eq!(ban["address"], "203.0.113.8");
+        assert_eq!(ban["automatic"], true);
+        assert_eq!(ban["by"], Value::Null);
+        let since: Timestamp = ban["since"].as_str().unwrap().parse().unwrap();
+        let until: Timestamp = ban["until"].as_str().unwrap().parse().unwrap();
+        assert_eq!((until - since).whole_minutes(), 24 * 60);
+        // Journaled with no account, as automatic.
+        let (user, details): (Option<Uuid>, Value) =
+            sqlx::query_as("SELECT user_id, details FROM activity WHERE kind = 'address_banned'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(user, None);
+        assert_eq!(details["address"], "203.0.113.8");
+        assert_eq!(details["automatic"], "true");
+        assert_eq!(details["attempts"], "10");
+
+        // Banned already: not again.
+        assert!(ban_automatically(&state).await.unwrap().is_empty());
+        // One more attempt reaches the threshold.
+        attempts(&pool, "203.0.113.7", 1, 0).await;
+        let found = ban_automatically(&state).await.unwrap();
+        assert_eq!(banned(&found), [("203.0.113.7", 10)]);
+
+        // Lifted by an account: the attempts it was banned for don't count.
+        let (status, _) = call(
+            &hub,
+            "DELETE",
+            "/api/bans/203.0.113.8",
+            &token,
+            Some(me),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert!(ban_automatically(&state).await.unwrap().is_empty());
+        assert_eq!(addresses(&pool).await.unwrap(), ["203.0.113.7"]);
+        // New attempts do.
+        sqlx::query("UPDATE auto_ban_since SET since = since - interval '1 second'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        attempts(&pool, "203.0.113.8", 10, 0).await;
+        let found = ban_automatically(&state).await.unwrap();
+        assert_eq!(banned(&found), [("203.0.113.8", 10)]);
+
+        // An account's ban keeps its end and its author.
+        let manual = json!({ "address": "198.51.100.9", "minutes": 60 });
+        let (status, _) = call(&hub, "POST", "/api/bans", &token, Some(me), Some(manual)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        attempts(&pool, "198.51.100.9", 30, 0).await;
+        assert!(ban_automatically(&state).await.unwrap().is_empty());
+        let (automatic, by): (bool, Option<Uuid>) =
+            sqlx::query_as("SELECT automatic, banned_by FROM bans WHERE address = '198.51.100.9'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert!(!automatic && by.is_some());
+
+        // Turned off: nothing more.
+        let off =
+            json!({ "enabled": false, "attempts": 3, "window_minutes": 60, "ban_minutes": 60 });
+        let (status, rule) = call(
+            &hub,
+            "PUT",
+            "/api/bans/rule",
+            &token,
+            Some(me),
+            Some(off.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(rule, off);
+        attempts(&pool, "198.51.100.10", 5, 30).await;
+        assert!(ban_automatically(&state).await.unwrap().is_empty());
+        // On again, with its own threshold, window and duration.
+        let on = json!({ "enabled": true, "attempts": 3, "window_minutes": 60, "ban_minutes": 60 });
+        call(&hub, "PUT", "/api/bans/rule", &token, Some(me), Some(on)).await;
+        // Every address past it within the hour, the most attempts first.
+        let found = ban_automatically(&state).await.unwrap();
+        assert_eq!(
+            banned(&found),
+            [
+                ("203.0.113.9", 50),
+                ("2001:db8::9", 12),
+                ("198.51.100.10", 5)
+            ]
+        );
+        let left = found[0].until - Timestamp::now();
+        assert!(left > time::Duration::minutes(59) && left <= time::Duration::minutes(60));
+
+        // Out of bounds: refused, the rule unchanged.
+        let wrong =
+            json!({ "enabled": true, "attempts": 0, "window_minutes": 60, "ban_minutes": 60 });
+        let (status, error) =
+            call(&hub, "PUT", "/api/bans/rule", &token, Some(me), Some(wrong)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error["error"], "invalid_ban_rule");
+        assert_eq!(super::rule(&pool).await.unwrap().attempts, 3);
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn the_rule_never_bans_protected_addresses(pool: PgPool) {
+        let vpn = Arc::new(Vpn::for_tests(true));
+        vpn.set_endpoints_for_tests(&[(Ipv4Addr::new(10, 73, 0, 2), "198.51.100.60")]);
+        let state = AppState::new(pool.clone(), false)
+            .with_public_url(Some(Url::parse("https://198.51.100.50").unwrap()))
+            .with_vpn(Some(vpn));
+        let hub = axum::Router::new()
+            .nest("/api", api::router(state.clone()))
+            .with_state(state.clone());
+        let me = "198.51.100.20";
+        let token = admin(&pool, Some(me)).await;
+        // Another account signed in from an IPv6 /64.
+        admin(&pool, Some("2001:db8:aa:bb::1")).await;
+        let (status, _) = call(
+            &hub,
+            "PUT",
+            "/api/bans/allowlist",
+            &token,
+            Some(me),
+            Some(json!({ "entries": ["192.0.2.0/24"] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        sqlx::query(
+            "INSERT INTO servers (id, name, hostname, os, ip, cpu_cores, memory_total, disk_total, \
+             agent_version, last_seen) VALUES ($1, 'web-01', 'web-01', 'Linux', '198.51.100.40', \
+             1, 1, 1, '0.3.0', now())",
+        )
+        .bind(Uuid::new_v4())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let cloudflare = cdn::trusted_proxies()
+            .iter()
+            .find_map(|r| Net::parse(r).filter(|n| n.addr.is_ipv4()))
+            .unwrap()
+            .addr
+            .to_string();
+
+        for address in [
+            // Off the internet.
+            "10.0.0.5",
+            "172.18.0.1",
+            "fe80::1",
+            // A session's address, and its /64.
+            me,
+            "2001:db8:aa:bb::99",
+            // The allowlist.
+            "192.0.2.9",
+            // A server, and the hub's own public address.
+            "198.51.100.40",
+            "198.51.100.50",
+            // Where a peer's tunnel comes from.
+            "198.51.100.60",
+            cloudflare.as_str(),
+        ] {
+            attempts(&pool, address, 100, 1).await;
+        }
+        attempts(&pool, "203.0.113.7", 10, 1).await;
+        let found = ban_automatically(&state).await.unwrap();
+        assert_eq!(banned(&found), [("203.0.113.7", 10)]);
+        assert_eq!(addresses(&pool).await.unwrap(), ["203.0.113.7"]);
+        // Spared again on the next pass.
+        assert!(ban_automatically(&state).await.unwrap().is_empty());
     }
 }

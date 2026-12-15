@@ -830,7 +830,7 @@ The chart button of a domain's row shows its traffic and availability over the l
 - Requests on port 80, which only redirect to HTTPS, are left out.
 - Response times are estimates within the buckets of Caddy's histogram.
 - The p95 of a period is the average of its minutes' 95th percentiles, weighted by their requests. It is not a percentile of the whole period.
-- Caddy also keeps counters for names it doesn't route, and for routed names requested with a port. Past 1,000 such names, or once its counters outgrow 16 MiB, the agent has Caddy load its configuration again to start them over. It does so at most once every 10 minutes. Like any configuration change, this closes open WebSocket connections.
+- Caddy also keeps counters for names it doesn't route, and for routed names requested with a port. An older configuration kept for an open WebSocket keeps its counters too. Past 1,000 such names in all, or once the counters outgrow 16 MiB, the agent replaces the proxy's container to start them over. It does so at most once every 10 minutes. This closes open WebSocket connections and briefly interrupts the proxy. A configuration change leaves them open for up to 24 hours.
 - While the counters can't be read, the panel says since when requests aren't counted.
 
 **Uptime** is the share of the domain's checks that did not find it down, over the last 24 hours, 7 days and 30 days.
@@ -908,6 +908,8 @@ Routes:
 
 - The routes follow the domains. Adding, removing or re-porting a domain, a port conflict appearing or going, removing a project and the agent reconnecting all send the whole configuration again.
 - Caddy switches without dropping connections.
+- A WebSocket already open stays open for up to 24 hours after a change, then closes. This holds for a domain removed or restricted, sign-in protection turned on, a route closed by tunnel-only mode and a banned address. New requests follow the change at once.
+- Caddy keeps the configuration a WebSocket was opened on until it closes. After more than 50 changes within 24 hours, the agent replaces the proxy's container to free them, at most once every 10 minutes. This closes open WebSocket connections and briefly interrupts the proxy.
 - If Caddy refuses a configuration, it keeps the routes it had, and the panel shows why.
 
 **Disable** stops and removes the container. `/var/lib/hinoko/proxy` stays, so its certificates are reused next time. **Try again** applies the configuration again after a failure. The activity journal records enabling, disabling and failures, once per distinct error.
@@ -1408,6 +1410,7 @@ The same server also shows whether every account signs in with a second factor. 
 - Pick a period of 24 hours, 7 days or 30 days, and every server or one.
 - The page shows the attempts over time by source and a map of the countries they come from.
 - It ranks the addresses, networks, usernames and paths tried the most.
+- **Ban** bans one of the addresses ranked, and **Lift** ends its ban. Banned addresses are marked. See [Banned addresses](#banned-addresses).
 - The overview shows the last 24 hours.
 
 | Source | What counts | Read from |
@@ -1449,14 +1452,16 @@ The **Security** page lists the addresses banned from every server. Only adminis
 
 - **Ban an address** bans one for 1 hour, 24 hours, 7 days or 30 days.
 - **Lift** ends a ban early.
-- The activity journal records bans, lifts and changes to the addresses never banned.
+- The [attacks page](#attacks) bans and lifts the addresses it ranks.
+- [Automatic bans](#automatic-bans) bans the addresses that make too many attempts.
+- The activity journal records bans, lifts and changes to the addresses never banned. An automatic ban has no account and gives the attempts it counted.
 
 Each agent gets the whole list when it connects and on every change.
 
 - Its server's firewall drops every packet from a banned address, on every port: SSH, the reverse proxy and the ports Docker publishes.
 - The agent keeps its own nftables table, `inet hinoko`. Its chains run on `input` and `forward` before the other rules, those of `ufw` and Docker included. The rest of the firewall stays as it is.
 - Each address leaves the table at the end of its ban, even while the agent is stopped or the hub is unreachable.
-- Its [reverse proxy](#reverse-proxy) closes their connections without an answer.
+- Its [reverse proxy](#reverse-proxy) closes new connections from them without an answer. A WebSocket they already hold stays open for up to 24 hours after the ban, then closes. With the firewall on and no CDN in front, the drop cuts it at once.
 - Behind Cloudflare, the proxy reads the visitor's address in `CF-Connecting-IP`, from Cloudflare's ranges only, as for [Access limits](#access-limits). There the firewall only sees Cloudflare's edge, which is never banned.
 - While the agent can't reach the hub, it takes ended bans out of the proxy itself, within 2 minutes of their end.
 - The agent never applies a ban to the address it reaches the hub at, so a ban can't cut it off from the hub.
@@ -1484,6 +1489,16 @@ The hub reads your address like the sign-in throttle does.
 - When the hub cannot tell it, it bans nothing. That happens when it only sees an address off the internet: on a local network, through an SSH tunnel, or behind a reverse proxy without `HINOKO_TRUST_PROXY`.
 
 Up to 5000 addresses can be banned at once, one address per ban.
+
+### Automatic bans
+
+The hub bans an address on its own after too many attempts within a window. By default, 10 attempts within 10 minutes ban it for 24 hours.
+
+- **Automatic bans**, on the **Security** page, turns the rule off or sets its attempts, from 1 to 10,000, its window, from 1 minute to 24 hours, and the duration of its bans.
+- The rule counts the attempts of the [attacks page](#attacks), on every server and the hub, every 10 seconds.
+- It never bans the addresses the hub never bans, listed above, and stops at 5000 addresses banned.
+- An address's attempts count from the start of its last ban, or from its lift. A lifted address is banned again only for new attempts.
+- A ban in force keeps its end and its author.
 
 ## Vulnerabilities
 

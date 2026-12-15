@@ -259,7 +259,8 @@
       "projectsGiven": "新增可登录：{{projects}}",
       "projectsTaken": "不再可登录：{{projects}}",
       "noAddress": "无地址",
-      "bansLifted": "已解除：{{addresses}}"
+      "bansLifted": "已解除：{{addresses}}",
+      "automaticBan_other": "{{count}} 次尝试后自动封禁"
     }
   },
   "attacks": {
@@ -277,6 +278,7 @@
     "unknownPlace": "位置未知",
     "place": "{{country}} {{city}}",
     "hosting": "托管",
+    "banned": "已封禁",
     "stats": {
       "attempts": "尝试次数",
       "countries": "国家/地区",
@@ -984,6 +986,7 @@
     "ban_cdn": "此地址属于为你转发访客的 Cloudflare。",
     "too_many_bans": "已封禁的地址过多。请先解除一些。",
     "ban_allowlist_too_long": "永不封禁列表最多 100 项。",
+    "invalid_ban_rule": "请输入 1 到 10,000 次尝试，时间窗口为 1 到 1,440 分钟。",
     "invalid_request_size": "最大请求大小必须是 1 到 10240 MB 之间的整数。",
     "no_docker": "$t(containers.noDockerHint)",
     "docker_failed": "Docker 拒绝了该操作。请检查服务器上的 Docker，然后重试。",
@@ -1179,9 +1182,13 @@
       "empty": "没有已封禁的地址。封禁一个地址后，所有服务器都会丢弃其流量。",
       "bannedBy": "由 {{name}} 于{{when}}封禁",
       "banned": "于{{when}}封禁",
+      "bannedAutomatically": "于{{when}}自动封禁",
       "until": "至 {{date}}",
       "lift": "解除",
       "liftNamed": "解除对 {{address}} 的封禁",
+      "banNamed": "封禁 {{address}}",
+      "banTitle": "封禁 {{address}}？",
+      "minutes_other": "{{count}} 分钟",
       "hours_other": "{{count}} 小时",
       "days_other": "{{count}} 天",
       "firewalls": "服务器防火墙",
@@ -1192,6 +1199,15 @@
       "failed": "失败",
       "noAnswer": "无响应",
       "outdated": "Agent 版本过旧",
+      "rule": {
+        "title": "自动封禁",
+        "on_other": "{{window}}内尝试 {{count}} 次的地址将被封禁 {{duration}}。",
+        "off": "已关闭。地址只能手动封禁。",
+        "dialogBody": "规则统计攻击页面显示的尝试次数。无法封禁的地址会被跳过。",
+        "enabled": "自动封禁地址",
+        "attempts": "尝试次数",
+        "window": "时间窗口（分钟）"
+      },
       "allowlist": {
         "title": "永不封禁",
         "body": "隧道、你的服务器和已登录的账户也永远不会被封禁。",

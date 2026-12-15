@@ -1741,9 +1741,11 @@ pub enum LiveCommand {
 /// - alert kinds: `alert`, the `AlertKind`, `severity`, `domain` for an alert
 ///   about a domain, and the alert's own `details`.
 /// - ban kinds: `address`; `AddressBanned` adds `until`, when the ban ends
-///   (RFC 3339). `BanAllowlistChanged`: `entries`, the new allowlist
-///   (comma-separated, absent when empty), and `lifted`, the bans it lifted
-///   (comma-separated, absent for none).
+///   (RFC 3339), and for a ban of the automatic rule, which has no account,
+///   `automatic` (`true`) and `attempts`, the attempts counted.
+///   `BanAllowlistChanged`: `entries`, the new allowlist (comma-separated,
+///   absent when empty), and `lifted`, the bans it lifted (comma-separated,
+///   absent for none).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/api/types/")]
@@ -1837,7 +1839,8 @@ pub enum ActivityKind {
     /// The tunnel's zones changed, and with them its root certificate
     /// (`zones`: the new ones, comma-separated; none when there are none).
     TunnelZonesChanged,
-    /// An address banned by an account, or banned again with a new end.
+    /// An address banned by an account or by the automatic rule, or banned
+    /// again with a new end.
     AddressBanned,
     /// A ban lifted by an account before its end.
     AddressUnbanned,
