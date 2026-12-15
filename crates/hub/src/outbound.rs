@@ -1,6 +1,7 @@
 //! Requests the hub sends to other services (an app's back-channel logout, a
 //! notification channel): one `POST` over HTTP or HTTPS, and the status of
-//! the answer. Redirects are not followed.
+//! the answer. Redirects are not followed. And downloads (`download`), such
+//! as the GeoIP databases, which follow a few redirects.
 
 use std::sync::{Arc, OnceLock};
 
@@ -86,6 +87,130 @@ where
         .ok_or_else(|| anyhow::anyhow!("no HTTP answer"))
 }
 
+/// What a download got.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Downloaded {
+    /// The body is in the file.
+    Saved,
+    /// `404 Not Found`: nothing written.
+    Missing,
+}
+
+/// Redirects followed at most by a download.
+const MOST_REDIRECTS: usize = 3;
+
+/// Gets `url` into the file `to`, at most `most` bytes, following up to
+/// `MOST_REDIRECTS` redirects. No timeout: the caller sets one.
+pub async fn download(url: &Url, to: &std::path::Path, most: u64) -> anyhow::Result<Downloaded> {
+    let mut url = url.clone();
+    for _ in 0..=MOST_REDIRECTS {
+        let host = url
+            .host_str()
+            .ok_or_else(|| anyhow::anyhow!("no host in the URL"))?
+            .to_owned();
+        let port = url
+            .port_or_known_default()
+            .ok_or_else(|| anyhow::anyhow!("no port for the URL"))?;
+        let bare = host
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .to_owned();
+        let tcp = TcpStream::connect((bare.as_str(), port)).await?;
+        let answer = match url.scheme() {
+            "https" => {
+                let name = ServerName::try_from(bare)?;
+                let tls = TlsConnector::from(tls_config()).connect(name, tcp).await?;
+                get(tls, &url, to, most).await?
+            }
+            "http" => get(tcp, &url, to, most).await?,
+            other => anyhow::bail!("unsupported scheme {other}"),
+        };
+        match answer {
+            Answer::Done(done) => return Ok(done),
+            Answer::Moved(location) => url = moved(&url, &location)?,
+        }
+    }
+    anyhow::bail!("too many redirects")
+}
+
+/// Where a redirect from `url` leads; never from HTTPS to plain HTTP.
+fn moved(url: &Url, location: &str) -> anyhow::Result<Url> {
+    let next = url.join(location)?;
+    if url.scheme() == "https" && next.scheme() != "https" {
+        anyhow::bail!("{url} redirects to {next}, without HTTPS");
+    }
+    Ok(next)
+}
+
+/// What one `GET` got.
+enum Answer {
+    Done(Downloaded),
+    Moved(String),
+}
+
+/// One `GET` of `url` over `stream`, its body into `to`.
+async fn get<S>(stream: S, url: &Url, to: &std::path::Path, most: u64) -> anyhow::Result<Answer>
+where
+    S: AsyncReadExt + AsyncWriteExt + Unpin + Send + 'static,
+{
+    use http_body_util::{BodyExt, Empty};
+    use hyper::{Request, StatusCode, body::Bytes, header};
+
+    let (mut sender, connection) =
+        hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(stream)).await?;
+    let connection = tokio::spawn(connection);
+    let target = match url.query() {
+        Some(query) => format!("{}?{query}", url.path()),
+        None => url.path().to_owned(),
+    };
+    let authority = match url.port() {
+        Some(port) => format!("{}:{port}", url.host_str().unwrap_or_default()),
+        None => url.host_str().unwrap_or_default().to_owned(),
+    };
+    let request = Request::get(target)
+        .header(header::HOST, authority)
+        .header(header::USER_AGENT, "hinoko")
+        .body(Empty::<Bytes>::new())?;
+    let response = sender.send_request(request).await?;
+    let status = response.status();
+    if status.is_redirection() {
+        let location = response
+            .headers()
+            .get(header::LOCATION)
+            .and_then(|l| l.to_str().ok())
+            .ok_or_else(|| anyhow::anyhow!("a redirect without a location"))?
+            .to_owned();
+        connection.abort();
+        return Ok(Answer::Moved(location));
+    }
+    if status == StatusCode::NOT_FOUND {
+        connection.abort();
+        return Ok(Answer::Done(Downloaded::Missing));
+    }
+    if !status.is_success() {
+        connection.abort();
+        anyhow::bail!("{url} answered {status}");
+    }
+    let mut file = tokio::fs::File::create(to).await?;
+    let mut body = response.into_body();
+    let mut written = 0u64;
+    while let Some(frame) = body.frame().await {
+        let Ok(data) = frame?.into_data() else {
+            continue;
+        };
+        written += data.len() as u64;
+        if written > most {
+            drop(file);
+            let _ = tokio::fs::remove_file(to).await;
+            anyhow::bail!("{url} is larger than {most} bytes");
+        }
+        tokio::io::AsyncWriteExt::write_all(&mut file, &data).await?;
+    }
+    file.sync_all().await?;
+    connection.abort();
+    Ok(Answer::Done(Downloaded::Saved))
+}
+
 fn tls_config() -> Arc<ClientConfig> {
     static CONFIG: OnceLock<Arc<ClientConfig>> = OnceLock::new();
     CONFIG
@@ -159,6 +284,26 @@ mod tests {
         assert!(request.contains("\r\nContent-Length: 7\r\n"));
         assert!(request.contains("\r\nTitle: Disk\r\n"));
         assert!(request.ends_with("\r\n\r\n{\"a\":1}"));
+    }
+
+    #[test]
+    fn follows_no_redirect_out_of_https() {
+        let secure = Url::parse("https://download.example.com/free/a.mmdb.gz").unwrap();
+        assert_eq!(
+            moved(&secure, "/b.mmdb.gz").unwrap().as_str(),
+            "https://download.example.com/b.mmdb.gz"
+        );
+        assert_eq!(
+            moved(&secure, "https://mirror.example.net/a.mmdb.gz")
+                .unwrap()
+                .host_str(),
+            Some("mirror.example.net")
+        );
+        assert!(moved(&secure, "http://mirror.example.net/a.mmdb.gz").is_err());
+        assert!(moved(&secure, "ftp://mirror.example.net/a.mmdb.gz").is_err());
+        // A plain HTTP mirror, as set: it may move on.
+        let plain = Url::parse("http://10.0.0.2/free/a.mmdb.gz").unwrap();
+        assert!(moved(&plain, "https://10.0.0.3/a.mmdb.gz").is_ok());
     }
 
     #[tokio::test]

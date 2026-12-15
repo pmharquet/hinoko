@@ -11,6 +11,7 @@ import {
   Settings,
   Shield,
   SquareTerminal,
+  Swords,
   Database,
   UserRound,
 } from 'lucide-react'
@@ -45,6 +46,7 @@ export const NAV_SECTIONS: { title?: keyof typeof en.navGroups; items: NavItem[]
       { section: 'reseau', key: 'network', icon: Globe },
       { section: 'sauvegardes', key: 'backups', icon: Database },
       { section: 'securite', key: 'security', icon: Shield },
+      { section: 'attaques', key: 'attacks', icon: Swords },
       { section: 'vulnerabilites', key: 'vulnerabilities', icon: Bug },
       { section: 'connexion', key: 'signIn', icon: LogIn },
     ],

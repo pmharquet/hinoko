@@ -24,4 +24,9 @@ entries: Array<DirEntry>,
 /**
  * More folders exist than the agent listed.
  */
-truncated: boolean, };
+truncated: boolean, 
+/**
+ * Another user can change the folder or one above it, so the agent
+ * clones nothing into it. Older agents never say so.
+ */
+shared: boolean, };

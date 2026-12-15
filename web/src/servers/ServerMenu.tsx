@@ -13,14 +13,14 @@ export function ServerMenu({ server, onRemoved, className = '' }: { server: Serv
   const [action, setAction] = useState<Action | null>(null)
   const icon = 'size-[14px]'
   const items = [
-    { id: 'rename', label: t('servers.rename'), icon: <Pencil className={icon} strokeWidth={1.75} />, onSelect: () => setAction('rename') },
+    { id: 'rename', label: t('common.rename'), icon: <Pencil className={icon} strokeWidth={1.75} />, onSelect: () => setAction('rename') },
     { id: 'rotate', label: t('servers.rotate'), icon: <KeyRound className={icon} strokeWidth={1.75} />, onSelect: () => setAction('rotate') },
     { id: 'remove', label: t('common.remove'), icon: <Trash2 className={icon} strokeWidth={1.75} />, onSelect: () => setAction('remove') },
   ]
   const close = () => setAction(null)
   return (
     <>
-      <Menu label={t('servers.menu', { name: server.name })} items={items} className={`size-8 rounded-md border border-line text-muted hover:text-fg ${className}`}>
+      <Menu label={t('common.menu', { name: server.name })} items={items} className={`size-8 rounded-md border border-line text-muted hover:text-fg ${className}`}>
         <Ellipsis className="size-[15px]" />
       </Menu>
       {action === 'rename' && <RenameServerDialog server={server} onClose={close} />}

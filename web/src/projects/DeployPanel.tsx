@@ -7,6 +7,7 @@ import { MAX_DEPLOYMENT_LOG, useDeploymentLog, useDeployments, useStartDeploymen
 import { useSetCommands } from '../api/projects'
 import type { DeploymentSummary, ProjectSummary, ServerSummary } from '../api/types'
 import { Dialog } from '../components/Dialog'
+import { DocsLink } from '../components/DocsLink'
 import { Panel } from '../components/Panel'
 import { StatusPill } from '../components/StatusPill'
 import { useApiError } from '../lib/apiError'
@@ -131,9 +132,14 @@ function Commands({ project, server }: { project: ProjectSummary; server: Server
             b: <span className="text-fg" />,
             code: <code className="font-mono" />,
           }}
-        />
+        />{' '}
+        <DocsLink section="deployment" />
       </p>
-      {project.builtin && <p className="text-[11.5px] text-muted">{t('deploy.selfUpdateHelp')}</p>}
+      {project.builtin && (
+        <p className="text-[11.5px] text-muted">
+          {t('deploy.selfUpdateHelp')} <DocsLink section="update" />
+        </p>
+      )}
       <ol ref={list} className="flex flex-col gap-2">
         {rows.map((row, i) => (
           <li key={row.id} className={`relative flex items-center gap-1 rounded-md transition-opacity ${drag?.from === i ? 'opacity-35' : ''}`}>

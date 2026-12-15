@@ -1,4 +1,4 @@
-import { Bug, CircleAlert, Cpu, DatabaseBackup, Globe, HardDrive, MemoryStick, PowerOff, ServerCrash, ShieldAlert, ShieldX, TrendingUp, type LucideIcon } from 'lucide-react'
+import { Bug, CircleAlert, Cpu, DatabaseBackup, Globe, HardDrive, MemoryStick, PowerOff, ServerCrash, ShieldAlert, ShieldX, Swords, TrendingUp, type LucideIcon } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import type { Alert, AlertKind, SecurityCheckId } from '../api/types'
 import type { useFormat } from '../lib/format'
@@ -62,6 +62,10 @@ export const ALERT_KINDS: Record<AlertKind, KindView> = {
   },
   vulnerability_exploited: { icon: Bug, detail: (a, t) => vulnerabilities(a.details, t) },
   vulnerability_critical: { icon: Bug, detail: (a, t) => vulnerabilities(a.details, t) },
+  attack_spike: {
+    icon: Swords,
+    detail: (a, t) => (a.details.count ? t('alerts.detail.attempts', { count: Number(a.details.count) }) : undefined),
+  },
 }
 
 /** "image nginx:1.25 · 4 vulnerabilities": where they are, then the one or how many. The project is in the subject. */

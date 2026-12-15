@@ -10,6 +10,7 @@ export function useCodeError() {
     if (error instanceof HttpError) {
       if (error.message === 'wrong code') return t('twoFactor.wrongCode')
       if (error.message === 'code already used') return t('twoFactor.codeUsed')
+      if (error.message === 'too many wrong codes, try again later') return t('twoFactor.tooManyCodes')
       if (error.message === 'wrong password') return t('profile.errors.wrongPassword')
       if (error.status === 410) return t('twoFactor.signIn.expired')
     }
