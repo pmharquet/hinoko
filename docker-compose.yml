@@ -24,7 +24,7 @@ services:
 
   hub:
     # The release of this checkout (see docker-compose.build.yml to build from source).
-    image: ghcr.io/pmharquet/hinoko-hub:v0.3.0
+    image: ghcr.io/pmharquet/hinoko-hub:v0.4.0
     restart: unless-stopped
     environment:
       DATABASE_URL: postgres://hinoko:${POSTGRES_PASSWORD:-hinoko}@db:5432/hinoko
@@ -65,7 +65,7 @@ services:
         condition: service_healthy
 
   agent:
-    image: ghcr.io/pmharquet/hinoko-agent:v0.3.0
+    image: ghcr.io/pmharquet/hinoko-agent:v0.4.0
     restart: unless-stopped
     environment:
       HINOKO_HUB_URL: ws://hub:8080/api/agent
