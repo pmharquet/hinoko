@@ -59,9 +59,10 @@ jobs:
             git::tests::runs_git_as_root_only_on_root_s_repositories \
             git::tests::runs_git_as_a_user_only_where_no_other_can_change_it \
             git::tests::clones_only_where_no_other_user_can_change_the_folder \
-            git::tests::follows_a_git_link_or_file_only_where_no_other_can_change_it |
+            git::tests::follows_a_git_link_or_file_only_where_no_other_can_change_it \
+            projects::tests::says_when_another_user_can_change_a_repository |
             tee "$RUNNER_TEMP/root-tests.log"
-          grep -q '^test result: ok. 4 passed' "$RUNNER_TEMP/root-tests.log"
+          grep -q '^test result: ok. 5 passed' "$RUNNER_TEMP/root-tests.log"
       - name: Check generated types are up to date
         run: |
           git diff --exit-code -- web/src/api/types || {

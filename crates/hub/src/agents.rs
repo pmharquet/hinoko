@@ -224,7 +224,9 @@ async fn handle(
             Ok(AgentMessage::ContainersChanged) => {
                 state.publish(LiveEvent::ContainersChanged { server_id });
             }
-            Ok(AgentMessage::Reply { id, reply }) => link.resolve(id, reply),
+            Ok(AgentMessage::Reply { id, reply, error }) => {
+                link.resolve(id, reply.with_error(error))
+            }
             Ok(AgentMessage::ProxyStatus { seq, status }) => {
                 proxy::reported(&state, server_id, seq, status).await;
             }

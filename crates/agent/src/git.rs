@@ -135,19 +135,27 @@ impl Runner {
 
     /// git as the owner of the repository at `dir`, working in that very
     /// folder on Linux: it is held open before its `.git`'s owner is read.
-    /// None when the agent runs as root and has no owner to run git as: it
-    /// can't read them, or another user can change the repository, see
+    /// Fails when the agent runs as root and has no owner to run git as, see
     /// [`Hold::git_user`].
-    fn in_repo(fs: &HostFs, dir: &Path) -> Option<Self> {
+    fn in_repo(fs: &HostFs, dir: &Path) -> Result<Self, Failure> {
         let server = server_git(fs);
         let system = server.unwrap_or(Path::new("/"));
         let hold = Pinned::open(dir, system);
-        let user = hold.git_user(dir, system, fs.root());
-        let mut git = Self::plan(is_root(), server, user, read_passwd)?;
+        let root = is_root();
+        let user = match hold.git_user(dir, system, fs.root()) {
+            Ok(user) => Some(user),
+            Err(refused) if root => return Err(refused),
+            // Not root: git runs as the agent, whoever owns the repository.
+            Err(_) => None,
+        };
+        // Never fails: as root the owner is known by now, and as another
+        // user git runs as the agent.
+        let mut git = Self::plan(root, server, user, read_passwd)
+            .ok_or_else(|| Failure::new(AgentError::NotARepository, "no owner to run git as"))?;
         if let Hold::Held(pinned) = hold {
             git.pinned = Some(pinned);
         }
-        Some(git)
+        Ok(git)
     }
 
     /// How git runs, from what the agent found: whether it runs as root, the
@@ -432,20 +440,33 @@ impl Hold {
     /// system whose root is at `system`, see [`git_user`]. The users and
     /// groups that own the server's files are those of the system whose root
     /// is at `accounts`, read only for a folder or file its group can write.
-    fn git_user(&self, dir: &Path, system: &Path, accounts: &Path) -> Option<(u32, u32)> {
+    /// Fails with `NotFound` when the folder can't be opened, with
+    /// `NotARepository` when it has no `.git` to read, and with
+    /// `UnsafeRepository` when another user can change the repository.
+    fn git_user(&self, dir: &Path, system: &Path, accounts: &Path) -> Result<(u32, u32), Failure> {
         let own_group = own_group(accounts);
+        let no_git = || Failure::new(AgentError::NotARepository, "no .git to read");
+        let refused = |message| Failure::new(AgentError::UnsafeRepository, message);
+        let changeable = "another user can change the repository, or a folder above it";
         match self {
             Self::Held(pinned) => git_user(
-                pinned.git_stat(),
+                Some(pinned.git_stat().ok_or_else(no_git)?),
                 || pinned.config_stat(),
                 |kind, theirs| pinned.leads_to_theirs(kind, system, theirs),
                 |theirs| pinned.folders_are(system, theirs),
                 own_group,
-            ),
+            )
+            .ok_or_else(|| refused(changeable)),
             Self::Path => {
                 let git = dir.join(".git");
+                let stat = stat_at(&git).ok_or_else(no_git)?;
+                if stat.uid == 0 {
+                    return Err(refused(
+                        "the repository's folder can't be held open, so git doesn't run as root there",
+                    ));
+                }
                 git_user(
-                    stat_at(&git).filter(|git| git.uid != 0),
+                    Some(stat),
                     || config_at(&git, "config"),
                     // Nothing held to follow a link, a `gitdir:` or a
                     // `commondir` from: no git. git reads the
@@ -460,8 +481,12 @@ impl Hold {
                     |theirs| folders_at(dir, system, theirs),
                     own_group,
                 )
+                .ok_or_else(|| refused(changeable))
             }
-            Self::Failed => None,
+            Self::Failed => Err(Failure::new(
+                AgentError::NotFound,
+                "the repository's folder can't be opened",
+            )),
         }
     }
 
@@ -1149,13 +1174,13 @@ impl Pinned {
 
 /// Whether the agent runs as root, and so can run git as another user.
 #[cfg(unix)]
-fn is_root() -> bool {
+pub(crate) fn is_root() -> bool {
     // SAFETY: `geteuid` only reads the process's credentials, and cannot fail.
     unsafe { libc::geteuid() == 0 }
 }
 
 #[cfg(not(unix))]
-fn is_root() -> bool {
+pub(crate) fn is_root() -> bool {
     false
 }
 
@@ -1204,16 +1229,6 @@ fn passwd_entry(passwd: &str, uid: u32) -> Option<(&str, &str)> {
         .find(|fields| fields.len() >= 7 && fields[2].parse() == Ok(uid))
         .map(|fields| (fields[0], fields[5].trim()))
         .filter(|(_, home)| home.starts_with('/'))
-}
-
-/// git as the owner of the repository at `dir`, see [`Runner::in_repo`].
-fn in_repo(fs: &HostFs, dir: &Path) -> Result<Runner, Failure> {
-    Runner::in_repo(fs, dir).ok_or_else(|| {
-        Failure::new(
-            AgentError::NotARepository,
-            "cannot read who owns the repository, or another user can change it",
-        )
-    })
 }
 
 /// Runs `cmd` and returns its trimmed stdout, or git's error message.
@@ -1361,9 +1376,16 @@ impl<'a> Repo<'a> {
             return None;
         }
         Some(Self {
-            git: Runner::in_repo(fs, dir)?,
+            git: Runner::in_repo(fs, dir).ok()?,
             dir,
         })
+    }
+
+    /// Why the agent runs no git in the repository at `dir`, when it
+    /// refuses to, such as another user who can change it: what
+    /// [`Repo::open`] leaves out.
+    pub fn refusal(fs: &HostFs, dir: &Path) -> Option<Failure> {
+        Runner::in_repo(fs, dir).err()
     }
 
     /// The branch, its upstream and the state of the working tree, in one
@@ -1692,7 +1714,7 @@ fn read_pointer(path: &Path) -> std::io::Result<String> {
 /// Updates the remote branches and tags from `origin`.
 pub async fn fetch(fs: &HostFs, dir: &Path) -> Result<(), Failure> {
     require_repo(dir)?;
-    fetch_as(&in_repo(fs, dir)?, dir).await
+    fetch_as(&Runner::in_repo(fs, dir)?, dir).await
 }
 
 /// Fetches `origin` with `git`, the runner of the repository at `dir`.
@@ -1759,7 +1781,7 @@ pub fn fetch_error(failure: &Failure) -> FetchError {
 /// cannot be read, those the repository knows, with the remote's error.
 pub async fn remote_refs(fs: &HostFs, dir: &Path) -> Result<RemoteRefs, Failure> {
     require_repo(dir)?;
-    let git = in_repo(fs, dir)?;
+    let git = Runner::in_repo(fs, dir)?;
     let mut cmd = git.remote(Some(dir), git.ssh(Some(dir)).await);
     cmd.args(["ls-remote", "--heads", "--tags", "--refs", "origin"]);
     let failure = match run(cmd, NETWORK_TIMEOUT).await {
@@ -1819,7 +1841,7 @@ fn collect_refs<'a>(names: impl Iterator<Item = &'a str>) -> RemoteRefs {
 /// when the working tree has changes, so nothing local is ever lost.
 pub async fn checkout(fs: &HostFs, dir: &Path, target: &CheckoutTarget) -> Result<(), Failure> {
     require_repo(dir)?;
-    let git = in_repo(fs, dir)?;
+    let git = Runner::in_repo(fs, dir)?;
     let mut status = git.command(Some(dir));
     status.args(["status", "--porcelain", "--untracked-files=no"]);
     if !run(status, COMMAND_TIMEOUT).await?.is_empty() {
@@ -1900,7 +1922,7 @@ fn require_repo(dir: &Path) -> Result<(), Failure> {
 /// The last `limit` commits of the repository at `dir`.
 pub async fn log(fs: &HostFs, dir: &Path, limit: u32) -> Result<Vec<CommitInfo>, Failure> {
     require_repo(dir)?;
-    let mut cmd = in_repo(fs, dir)?.command(Some(dir));
+    let mut cmd = Runner::in_repo(fs, dir)?.command(Some(dir));
     cmd.args(["log", &format!("-{}", limit.clamp(1, 200)), LOG_FORMAT]);
     match run(cmd, COMMAND_TIMEOUT).await {
         Ok(out) => Ok(out.lines().filter_map(parse_commit).collect()),
@@ -2485,6 +2507,13 @@ mod tests {
         );
     }
 
+    /// Whether the agent runs no git in `dir` because another user can
+    /// change the repository.
+    #[cfg(target_os = "linux")]
+    fn refuses_git(fs: &HostFs, dir: &Path) -> bool {
+        Runner::in_repo(fs, dir).is_err_and(|failure| failure.code == AgentError::UnsafeRepository)
+    }
+
     /// A file of `uid`'s, with this mode and type.
     fn stat(uid: u32, gid: u32, mode: u32) -> Stat {
         Stat { uid, gid, mode }
@@ -2668,13 +2697,17 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("hinoko-hold-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(dir.join(".git")).unwrap();
         let system = Path::new("/");
-        assert_eq!(Hold::Failed.git_user(&dir, system, system), None);
+        let code = |user: Result<(u32, u32), Failure>| user.map_err(|failure| failure.code);
+        assert_eq!(
+            code(Hold::Failed.git_user(&dir, system, system)),
+            Err(AgentError::NotFound)
+        );
         let never = |_: &Path| -> String { unreachable!("no user to look up") };
         assert_eq!(
             Runner::plan(
                 true,
                 None,
-                Hold::Failed.git_user(&dir, system, system),
+                Hold::Failed.git_user(&dir, system, system).ok(),
                 never
             ),
             None
@@ -2687,13 +2720,26 @@ mod tests {
             for folder in [&dir, &dir.join(".git")] {
                 std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o755)).unwrap();
             }
+            let git_owner = owner(&dir.join(".git")).unwrap();
             assert_eq!(
-                Hold::Path.git_user(&dir, system, system),
-                owner(&dir.join(".git")).filter(|&(uid, _)| uid != 0)
+                code(Hold::Path.git_user(&dir, system, system)),
+                if git_owner.0 == 0 {
+                    Err(AgentError::UnsafeRepository)
+                } else {
+                    Ok(git_owner)
+                }
             );
             // Nor where a `commondir` leads, with nothing held to follow it.
             std::fs::write(dir.join(".git/commondir"), "../../other/.git\n").unwrap();
-            assert_eq!(Hold::Path.git_user(&dir, system, system), None);
+            assert_eq!(
+                code(Hold::Path.git_user(&dir, system, system)),
+                Err(AgentError::UnsafeRepository)
+            );
+            // A folder without `.git` is no repository.
+            assert_eq!(
+                code(Hold::Path.git_user(&dir.join(".git"), system, system)),
+                Err(AgentError::NotARepository)
+            );
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2881,7 +2927,12 @@ mod tests {
 
         // A folder that went away: as root, no git runs at all.
         let gone = root.join("gone");
-        assert_eq!(Runner::in_repo(&fs, &gone).is_none(), is_root());
+        assert_eq!(
+            Runner::in_repo(&fs, &gone)
+                .err()
+                .map(|failure| failure.code),
+            is_root().then_some(AgentError::NotFound)
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -2916,23 +2967,17 @@ mod tests {
         // put their own commands there, such as `core.fsmonitor`.
         let (git, config) = (ours.join(".git"), ours.join(".git/config"));
         mode(&git, 0o2775);
-        assert!(
-            Runner::in_repo(&fs, &ours).is_none(),
-            "the group writes `.git`"
-        );
+        assert!(refuses_git(&fs, &ours), "the group writes `.git`");
         mode(&git, 0o1777);
-        assert!(Runner::in_repo(&fs, &ours).is_none(), "sticky or not");
+        assert!(refuses_git(&fs, &ours), "sticky or not");
         mode(&git, 0o755);
         mode(&config, 0o664);
-        assert!(Runner::in_repo(&fs, &ours).is_none(), "the group writes it");
+        assert!(refuses_git(&fs, &ours), "the group writes it");
         mode(&config, 0o646);
-        assert!(Runner::in_repo(&fs, &ours).is_none(), "others write it");
+        assert!(refuses_git(&fs, &ours), "others write it");
         mode(&config, 0o644);
         chown(&config, Some(4242), Some(4242)).unwrap();
-        assert!(
-            Runner::in_repo(&fs, &ours).is_none(),
-            "another user's config"
-        );
+        assert!(refuses_git(&fs, &ours), "another user's config");
         chown(&config, Some(0), Some(0)).unwrap();
         assert_eq!(user(&ours), Some(0));
 
@@ -2954,7 +2999,7 @@ mod tests {
         let mixed = root.join("mixed");
         repo_with_origin(&mixed, "https://example.com/mixed.git");
         chown(&mixed, Some(4242), Some(4242)).unwrap();
-        assert!(Runner::in_repo(&fs, &mixed).is_none());
+        assert!(refuses_git(&fs, &mixed));
         assert!(Repo::open(&fs, &mixed).is_none());
         // Should git run as root there anyway, its own check refuses the
         // repository, even when root's git config trusts every folder.
@@ -3020,9 +3065,9 @@ mod tests {
         mode(&server, 0o755);
         mode(&inside, 0o755);
         chown(&home, Some(4242), Some(4242)).unwrap();
-        assert!(Runner::in_repo(&fs, &cloned).is_none());
+        assert!(refuses_git(&fs, &cloned));
         assert!(Repo::open(&fs, &cloned).is_none());
-        assert!(Runner::in_repo(&fs, &inside).is_none());
+        assert!(refuses_git(&fs, &inside));
         // Folders above the system's root don't count: git can't see them.
         let Hold::Held(pinned) = Pinned::open(&inside, Path::new("/")) else {
             panic!("the folder is held open");
@@ -3037,16 +3082,16 @@ mod tests {
         repo_with_origin(&app, "https://example.com/shared.git");
         mode(&app, 0o2775);
         chown(&app, Some(0), Some(33)).unwrap();
-        assert!(Runner::in_repo(&fs, &app).is_none());
+        assert!(refuses_git(&fs, &app));
         mode(&app, 0o755);
         mode(&shared, 0o775);
-        assert!(Runner::in_repo(&fs, &app).is_none());
+        assert!(refuses_git(&fs, &app));
         // A sticky one, like `/tmp`, keeps others from renaming root's.
         mode(&shared, 0o1777);
         assert_eq!(user(&app), Some(0));
         // The repository's folder counts too: others could rename its `.git`.
         mode(&app, 0o757);
-        assert!(Runner::in_repo(&fs, &app).is_none());
+        assert!(refuses_git(&fs, &app));
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -3065,6 +3110,7 @@ mod tests {
         let fs = HostFs::new("/".into());
         let user = |dir: &Path| {
             Runner::in_repo(&fs, dir)
+                .ok()
                 .and_then(|git| git.user)
                 .map(|user| user.uid)
         };
@@ -3375,9 +3421,12 @@ mod tests {
         let user = |dir: &Path| {
             let hold = Pinned::open(dir, system);
             assert!(matches!(hold, Hold::Held(_)));
-            let held = hold.git_user(dir, system, &accounts).map(|(uid, _)| uid);
+            let held = hold
+                .git_user(dir, system, &accounts)
+                .ok()
+                .map(|(uid, _)| uid);
             // Read at its path, it comes out the same.
-            let at_path = Hold::Path.git_user(dir, system, &accounts);
+            let at_path = Hold::Path.git_user(dir, system, &accounts).ok();
             assert_eq!(at_path.map(|(uid, _)| uid), held, "at its path");
             held
         };
@@ -3438,7 +3487,7 @@ mod tests {
         own(&mixed, 4243, 4243);
         assert_eq!(user(&mixed), None);
         let fs = HostFs::new("/".into());
-        assert!(Runner::in_repo(&fs, &mixed).is_none());
+        assert!(refuses_git(&fs, &mixed));
         // Or in a folder of a's further up: a could rename the whole folder.
         let above = root.join("a");
         let nested = above.join("app");
