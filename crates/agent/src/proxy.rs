@@ -961,13 +961,29 @@ fn use_local_ca(caddy: &mut Value) {
 /// error as a failure, including the ones a visitor causes (a body over the
 /// size limit), so one visitor could take a container out of its route.
 /// The application's own `5xx` answers pass through.
-fn spread_over_upstreams(handler: &mut Value) {
+///
+/// With `sticky`, a session cookie the proxy sets keeps a visitor on the
+/// container that first served them. Its value is a hash of the container's
+/// address, so a visitor learns nothing about the server. While the container
+/// the cookie names is gone, the request goes round robin to the next one,
+/// and the cookie follows it.
+fn spread_over_upstreams(handler: &mut Value, sticky: bool) {
+    let round_robin = json!({ "policy": "round_robin" });
+    let policy = if sticky {
+        json!({ "policy": "cookie", "name": STICKY_COOKIE, "fallback": round_robin })
+    } else {
+        round_robin
+    };
     handler["load_balancing"] = json!({
-        "selection_policy": { "policy": "round_robin" },
+        "selection_policy": policy,
         "try_duration": UPSTREAM_RETRY,
         "try_interval": "250ms",
     });
 }
+
+/// The cookie that keeps a visitor on one container (Caddy's own default
+/// name): neutral, so it says nothing of hinoko.
+const STICKY_COOKIE: &str = "lb";
 
 /// How long a request may look for an upstream that answers: longer than
 /// Caddy's dial timeout (3s), so a silent address still leaves time to move on.
@@ -1041,7 +1057,7 @@ pub fn caddy_config(
                     "stream_close_delay": stream_close_delay(),
                 });
                 if dials.len() > 1 {
-                    spread_over_upstreams(&mut app);
+                    spread_over_upstreams(&mut app, r.sticky);
                 }
                 with_response_headers(&mut app, &r.headers);
                 app
@@ -1878,6 +1894,7 @@ mod tests {
             allowed: Vec::new(),
             max_request_mb: None,
             redirect: None,
+            sticky: false,
         }
     }
 
@@ -2918,6 +2935,39 @@ mod tests {
             json!({ "policy": "round_robin" })
         );
         assert!(handler.get("health_checks").is_none());
+    }
+
+    #[test]
+    fn keeps_a_visitor_on_one_container_of_a_sticky_route_only_when_it_is_spread() {
+        let sticky = |hostname: &str, addresses: &[&str]| {
+            let web = ProxyRoute {
+                sticky: true,
+                ..to_container(hostname, "web", 80)
+            };
+            let upstreams: Upstreams = [(
+                web.container.clone().unwrap(),
+                addresses.iter().map(|a| (*a).to_owned()).collect(),
+            )]
+            .into_iter()
+            .collect();
+            let config = super::caddy_config(&[web], None, &PORTS, &upstreams);
+            config["apps"]["http"]["servers"]["https"]["routes"][0]["handle"][1].clone()
+        };
+        let spread = sticky("app.example.com", &["172.18.0.5", "172.18.0.6"]);
+        // A session cookie, no secret or name that says what sets it, and
+        // the next container round robin when the one it names is gone.
+        assert_eq!(
+            spread["load_balancing"]["selection_policy"],
+            json!({
+                "policy": "cookie",
+                "name": "lb",
+                "fallback": { "policy": "round_robin" },
+            })
+        );
+        assert!(spread["load_balancing"]["selection_policy"]["max_age"].is_null());
+        // Nothing to choose between with one container: no cookie.
+        let single = sticky("app.example.com", &["172.18.0.5"]);
+        assert!(single.get("load_balancing").is_none());
     }
 
     #[test]
