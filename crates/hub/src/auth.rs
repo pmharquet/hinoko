@@ -499,10 +499,20 @@ pub fn device_from(headers: &HeaderMap) -> Option<String> {
 ///
 /// A password or code being checked counts against the limit until its
 /// outcome is known (see [`PasswordThrottle::begin`]), so attempts sent all at
-/// once cannot get past it.
+/// once cannot get past it. Passwords and codes are counted apart: the right
+/// password clears only wrong passwords, so whoever knows it still has only a
+/// few guesses at the code.
 #[derive(Default)]
 pub struct PasswordThrottle {
-    users: Mutex<HashMap<Uuid, PasswordFailures>>,
+    users: Mutex<HashMap<(Uuid, Factor), PasswordFailures>>,
+}
+
+/// What a [`PasswordThrottle`] attempt checks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Factor {
+    Password,
+    /// A code of the authenticator app or a recovery code.
+    Code,
 }
 
 struct PasswordFailures {
@@ -513,24 +523,29 @@ struct PasswordFailures {
     pending: u32,
 }
 
-type Users = HashMap<Uuid, PasswordFailures>;
+type Users = HashMap<(Uuid, Factor), PasswordFailures>;
 
 impl PasswordThrottle {
     fn lock(&self) -> MutexGuard<'_, Users> {
         self.users.lock().expect("throttle lock poisoned")
     }
 
-    /// Starts a password or code check for `user`: 429 while the user has
-    /// used up their attempts, those still being checked included. The
-    /// attempt counts against the limit until it ends, and no longer counts if
-    /// it is dropped without an outcome.
-    pub fn begin(&self, user: Uuid) -> Result<PasswordAttempt<'_>, ApiError> {
-        self.begin_at(user, Instant::now())
+    /// Starts a check of `user`'s password or code: 429 while the user has
+    /// used up their attempts at that factor, those still being checked
+    /// included. The attempt counts against the limit until it ends, and no
+    /// longer counts if it is dropped without an outcome.
+    pub fn begin(&self, user: Uuid, factor: Factor) -> Result<PasswordAttempt<'_>, ApiError> {
+        self.begin_at(user, factor, Instant::now())
     }
 
-    fn begin_at(&self, user: Uuid, now: Instant) -> Result<PasswordAttempt<'_>, ApiError> {
+    fn begin_at(
+        &self,
+        user: Uuid,
+        factor: Factor,
+        now: Instant,
+    ) -> Result<PasswordAttempt<'_>, ApiError> {
         let mut users = self.lock();
-        let f = users.entry(user).or_insert(PasswordFailures {
+        let f = users.entry((user, factor)).or_insert(PasswordFailures {
             failures: 0,
             since: now,
             pending: 0,
@@ -542,21 +557,24 @@ impl PasswordThrottle {
         if f.failures + f.pending >= MAX_PASSWORD_FAILURES {
             return Err(ApiError::new(
                 StatusCode::TOO_MANY_REQUESTS,
-                "too many wrong passwords, try again later",
+                match factor {
+                    Factor::Password => "too many wrong passwords, try again later",
+                    Factor::Code => "too many wrong codes, try again later",
+                },
             ));
         }
         f.pending += 1;
         Ok(PasswordAttempt {
             throttle: self,
-            user,
+            key: (user, factor),
             ended: false,
         })
     }
 
     /// Ends a check started by [`PasswordThrottle::begin`].
-    fn end(&self, user: Uuid, outcome: Outcome, now: Instant) {
+    fn end(&self, key: (Uuid, Factor), outcome: Outcome, now: Instant) {
         let mut users = self.lock();
-        let Some(f) = users.get_mut(&user) else {
+        let Some(f) = users.get_mut(&key) else {
             return;
         };
         f.pending = f.pending.saturating_sub(1);
@@ -573,7 +591,7 @@ impl PasswordThrottle {
             Outcome::Unknown => {}
         }
         if f.failures == 0 && f.pending == 0 {
-            users.remove(&user);
+            users.remove(&key);
         }
     }
 }
@@ -590,25 +608,27 @@ enum Outcome {
 /// until it ends.
 pub struct PasswordAttempt<'a> {
     throttle: &'a PasswordThrottle,
-    user: Uuid,
+    key: (Uuid, Factor),
     ended: bool,
 }
 
 impl PasswordAttempt<'_> {
-    /// A wrong password or code: counted against the user's limit.
+    /// A wrong password or code: counted against the user's limit for that
+    /// factor.
     pub fn failed(self) {
         self.failed_at(Instant::now());
     }
 
     fn failed_at(mut self, now: Instant) {
         self.ended = true;
-        self.throttle.end(self.user, Outcome::Wrong, now);
+        self.throttle.end(self.key, Outcome::Wrong, now);
     }
 
-    /// The right password or code: clears the user's failures.
+    /// The right password or code: clears the user's failures at that factor
+    /// only.
     pub fn succeeded(mut self) {
         self.ended = true;
-        self.throttle.end(self.user, Outcome::Right, Instant::now());
+        self.throttle.end(self.key, Outcome::Right, Instant::now());
     }
 }
 
@@ -616,7 +636,7 @@ impl Drop for PasswordAttempt<'_> {
     fn drop(&mut self) {
         if !self.ended {
             self.throttle
-                .end(self.user, Outcome::Unknown, Instant::now());
+                .end(self.key, Outcome::Unknown, Instant::now());
         }
     }
 }
@@ -893,7 +913,7 @@ pub async fn confirm_password(
 ) -> Result<(), ApiError> {
     // Before the password check: a refused user costs no Argon2 work, and the
     // attempt counts until its outcome is known.
-    let attempt = state.password_throttle.begin(user.id)?;
+    let attempt = state.password_throttle.begin(user.id, Factor::Password)?;
     let hash: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1")
         .bind(user.id)
         .fetch_one(&state.db)
@@ -1544,28 +1564,44 @@ mod tests {
         let (alice, bob) = (Uuid::new_v4(), Uuid::new_v4());
         let start = Instant::now();
         for _ in 0..MAX_PASSWORD_FAILURES {
-            throttle.begin_at(alice, start).unwrap().failed_at(start);
+            throttle
+                .begin_at(alice, Factor::Password, start)
+                .unwrap()
+                .failed_at(start);
         }
         assert_eq!(
             throttle
-                .begin_at(alice, start)
+                .begin_at(alice, Factor::Password, start)
                 .err()
                 .unwrap()
                 .into_response()
                 .status(),
             StatusCode::TOO_MANY_REQUESTS
         );
-        assert!(throttle.begin_at(bob, start).is_ok());
+        assert!(throttle.begin_at(bob, Factor::Password, start).is_ok());
         // The window ends, and so does the block.
         assert!(
             throttle
-                .begin_at(alice, start + PASSWORD_FAILURE_WINDOW)
+                .begin_at(alice, Factor::Password, start + PASSWORD_FAILURE_WINDOW)
                 .is_ok()
         );
         // A right password clears the count.
-        throttle.begin_at(bob, start).unwrap().failed_at(start);
-        throttle.begin_at(bob, start).unwrap().succeeded();
-        assert!(throttle.users.lock().unwrap().get(&bob).is_none());
+        throttle
+            .begin_at(bob, Factor::Password, start)
+            .unwrap()
+            .failed_at(start);
+        throttle
+            .begin_at(bob, Factor::Password, start)
+            .unwrap()
+            .succeeded();
+        assert!(
+            throttle
+                .users
+                .lock()
+                .unwrap()
+                .get(&(bob, Factor::Password))
+                .is_none()
+        );
     }
 
     #[test]
@@ -1578,17 +1614,17 @@ mod tests {
                 .users
                 .lock()
                 .unwrap()
-                .get(&alice)
+                .get(&(alice, Factor::Password))
                 .map(|f| (f.failures, f.pending))
         };
 
         // Sent all at once: the attempts beyond the limit are refused before
         // any outcome is known.
         let attempts: Vec<_> = (0..MAX_PASSWORD_FAILURES)
-            .map(|_| throttle.begin_at(alice, now).unwrap())
+            .map(|_| throttle.begin_at(alice, Factor::Password, now).unwrap())
             .collect();
-        assert!(throttle.begin_at(alice, now).is_err());
-        assert!(throttle.begin_at(bob, now).is_ok());
+        assert!(throttle.begin_at(alice, Factor::Password, now).is_err());
+        assert!(throttle.begin_at(bob, Factor::Password, now).is_ok());
         // Dropped without an outcome, as when the hub is busy: no longer counted.
         drop(attempts);
         assert_eq!(counted(&throttle), None);
@@ -1596,9 +1632,9 @@ mod tests {
         // A wrong password counts as a failure while the others still count
         // as pending; a right one clears the failures.
         let (a, b, c) = (
-            throttle.begin_at(alice, now).unwrap(),
-            throttle.begin_at(alice, now).unwrap(),
-            throttle.begin_at(alice, now).unwrap(),
+            throttle.begin_at(alice, Factor::Password, now).unwrap(),
+            throttle.begin_at(alice, Factor::Password, now).unwrap(),
+            throttle.begin_at(alice, Factor::Password, now).unwrap(),
         );
         assert_eq!(counted(&throttle), Some((0, 3)));
         a.failed_at(now);
@@ -1607,6 +1643,50 @@ mod tests {
         assert_eq!(counted(&throttle), Some((0, 1)));
         c.failed_at(now);
         assert_eq!(counted(&throttle), Some((1, 0)));
+    }
+
+    #[test]
+    fn a_right_password_leaves_wrong_codes_counted() {
+        let throttle = PasswordThrottle::default();
+        let alice = Uuid::new_v4();
+        let now = Instant::now();
+        // The right password before each wrong code, as on turning two-factor
+        // authentication off.
+        for _ in 0..MAX_PASSWORD_FAILURES {
+            throttle
+                .begin_at(alice, Factor::Password, now)
+                .unwrap()
+                .succeeded();
+            throttle
+                .begin_at(alice, Factor::Code, now)
+                .unwrap()
+                .failed_at(now);
+        }
+        assert_eq!(
+            throttle
+                .begin_at(alice, Factor::Code, now)
+                .err()
+                .unwrap()
+                .into_response()
+                .status(),
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        // Passwords are still checked, and a right one clears only them.
+        throttle
+            .begin_at(alice, Factor::Password, now)
+            .unwrap()
+            .succeeded();
+        assert!(throttle.begin_at(alice, Factor::Code, now).is_err());
+        // Wrong passwords don't use up the codes' attempts either.
+        let bob = Uuid::new_v4();
+        for _ in 0..MAX_PASSWORD_FAILURES {
+            throttle
+                .begin_at(bob, Factor::Password, now)
+                .unwrap()
+                .failed_at(now);
+        }
+        assert!(throttle.begin_at(bob, Factor::Password, now).is_err());
+        assert!(throttle.begin_at(bob, Factor::Code, now).is_ok());
     }
 
     #[test]
@@ -1989,7 +2069,7 @@ mod tests {
                 .users
                 .lock()
                 .unwrap()
-                .get(&id)
+                .get(&(id, Factor::Password))
                 .map_or((0, 0), |f| (f.failures, f.pending))
         };
 
