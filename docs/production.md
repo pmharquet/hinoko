@@ -649,7 +649,7 @@ git runs as the owner of `.git` only when no other user can change the repositor
 - `.git` and the `config` in it must belong to that user or root. Only they may write them.
 - A group may write them when no other user belongs to it, like the group many systems give each user. For root, no group may.
 - The agent reads a group's members from the server's `/etc/group` and `/etc/passwd` only. Don't let a group write there when LDAP or SSSD gives it other members.
-- A `.git` link or file, as in a worktree or a submodule, counts by the git folder it leads to. That folder, its `config`, a worktree's `commondir` and every folder on the way must pass the same checks. A symbolic link on the way stops git.
+- A `.git` link or file, as in a worktree or a submodule, counts by the git folder it leads to. That folder, its `config` and every folder on the way must pass the same checks. So must the git folder that a `commondir` file names, in a worktree or in `.git` itself. A symbolic link on the way stops git.
 - Root's git config can't widen this with `safe.directory`.
 - When the agent can't read these owners, it doesn't run git.
 
