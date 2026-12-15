@@ -2,7 +2,8 @@
 //! its server's firewall (`AgentRequest::Bans`) and reverse proxy
 //! (`ProxyConfig::banned`), and what the security page shows and sends.
 //!
-//! Every ban ends (`MAX_BAN_MINUTES`). Some addresses can never be banned:
+//! Every ban ends (`MAX_BAN_MINUTES`). An account bans an address, or the
+//! automatic rule does (`AutoBanRule`). Some addresses can never be banned:
 //! private and loopback ones, the tunnel's and where its peers come from,
 //! the allowlist's, those accounts are signed in from, and those of hinoko's
 //! servers and hub (see the hub's `bans`).
@@ -19,6 +20,10 @@ pub const MAX_BAN_MINUTES: u32 = 30 * 24 * 60;
 pub const MAX_BANS: usize = 5_000;
 /// Most entries of the allowlist.
 pub const MAX_BAN_ALLOWLIST: usize = 100;
+/// Most attempts the automatic rule may wait for.
+pub const MAX_AUTO_BAN_ATTEMPTS: u32 = 10_000;
+/// Longest window the automatic rule counts attempts in, in minutes: a day.
+pub const MAX_AUTO_BAN_WINDOW_MINUTES: u32 = 24 * 60;
 
 /// An address banned until `until`, as an agent applies it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,8 +55,11 @@ pub struct Ban {
     pub address: String,
     pub since: Timestamp,
     pub until: Timestamp,
-    /// The account that banned it; none once that account is gone.
+    /// The account that banned it; none once that account is gone, or for
+    /// an automatic ban.
     pub by: Option<String>,
+    /// Banned by the automatic rule.
+    pub automatic: bool,
 }
 
 /// How a server applies the bans.
@@ -85,6 +93,7 @@ pub struct BanOverview {
     /// the hub cannot tell it, behind a reverse proxy it doesn't trust or an
     /// SSH tunnel.
     pub your_address: Option<String>,
+    pub rule: AutoBanRule,
 }
 
 /// Bans one address for `minutes`, at most `MAX_BAN_MINUTES`: `POST /api/bans`.
@@ -93,6 +102,34 @@ pub struct BanOverview {
 pub struct NewBan {
     pub address: String,
     pub minutes: u32,
+}
+
+/// The automatic ban rule, a workspace setting: an address that makes
+/// `attempts` attempts to get in (those of the attacks page) within
+/// `window_minutes` is banned for `ban_minutes`, unless it can't be banned.
+/// Set with `PUT /api/bans/rule`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct AutoBanRule {
+    pub enabled: bool,
+    /// 1 to `MAX_AUTO_BAN_ATTEMPTS`.
+    pub attempts: u32,
+    /// 1 to `MAX_AUTO_BAN_WINDOW_MINUTES`.
+    pub window_minutes: u32,
+    /// 1 to `MAX_BAN_MINUTES`.
+    pub ban_minutes: u32,
+}
+
+impl Default for AutoBanRule {
+    /// 10 attempts in 10 minutes ban an address for 24 hours.
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            attempts: 10,
+            window_minutes: 10,
+            ban_minutes: 24 * 60,
+        }
+    }
 }
 
 /// The whole allowlist, replacing the previous one: `PUT /api/bans/allowlist`.
