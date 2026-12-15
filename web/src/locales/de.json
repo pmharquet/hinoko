@@ -58,7 +58,9 @@
     "profile": "Profil"
   },
   "navGroups": {
-    "infrastructure": "Infrastruktur"
+    "infrastructure": "Infrastruktur",
+    "monitoring": "Monitoring",
+    "security": "$t(nav.security)"
   },
   "shell": {
     "notFound": "Seite nicht gefunden",

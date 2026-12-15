@@ -57,7 +57,9 @@
     "profile": "个人资料"
   },
   "navGroups": {
-    "infrastructure": "基础设施"
+    "infrastructure": "基础设施",
+    "monitoring": "监控",
+    "security": "$t(nav.security)"
   },
   "shell": {
     "notFound": "页面不存在",
