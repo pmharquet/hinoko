@@ -44,6 +44,7 @@
     "network": "Netzwerk & Domains",
     "backups": "Backups",
     "security": "Sicherheit",
+    "attacks": "Angriffe",
     "vulnerabilities": "Schwachstellen",
     "signIn": "Anmeldung",
     "settings": "Einstellungen",
@@ -269,6 +270,75 @@
       "bansLifted": "Sperren aufgehoben: {{addresses}}"
     }
   },
+  "attacks": {
+    "hint": "Versuche, in die Server und den Hub einzudringen.",
+    "ranges": {
+      "24h": "24 Stunden",
+      "7d": "7 Tage",
+      "30d": "30 Tage"
+    },
+    "attempts_one": "{{count, number}} Versuch",
+    "attempts_other": "{{count, number}} Versuche",
+    "addressCount_one": "{{count, number}} Adresse",
+    "addressCount_other": "{{count, number}} Adressen",
+    "lastAttempt": "letzter Versuch {{ago}}",
+    "empty": "Keine Einbruchsversuche in diesem Zeitraum.",
+    "noneInPeriod": "Nichts in diesem Zeitraum.",
+    "unknownPlace": "Unbekannter Ort",
+    "place": "{{city}}, {{country}}",
+    "hosting": "Hosting",
+    "stats": {
+      "attempts": "Versuche",
+      "countries": "Länder",
+      "hosting": "Aus Hosting-Netzen"
+    },
+    "map": "Woher sie kommen",
+    "mapLabel": "Weltkarte der Versuche nach Land",
+    "timeline": "Zeitverlauf",
+    "kindsTitle": "Was versucht wird",
+    "kinds": {
+      "ssh_password": "Falsches SSH-Passwort",
+      "ssh_invalid_user": "Unbekannter SSH-Benutzer",
+      "ssh_preauth": "SSH-Verbindung vor der Anmeldung getrennt",
+      "http_scanner": "Scanner-Anfrage",
+      "http_errors": "Häufung von Client-Fehlern",
+      "gate_refused": "Vom Anmeldeschutz abgewiesen",
+      "hub_sign_in": "Fehlgeschlagene Hub-Anmeldung",
+      "tunnel_closed": "Verbindung von außerhalb des Tunnels"
+    },
+    "top": {
+      "addresses": "Aktivste Adressen",
+      "networks": "Aktivste Netze",
+      "usernames": "Versuchte Benutzernamen",
+      "paths": "Abgetastete Pfade"
+    },
+    "sources": {
+      "title": "Quellen",
+      "hint": "Woher die Versuche jedes Servers gelesen werden.",
+      "ssh": "SSH",
+      "http": "Web",
+      "hub": "Hub",
+      "journal": "systemd-Journal",
+      "unreadable": "Nicht lesbar",
+      "unknown": "Bekannt, sobald der Agent verbunden ist",
+      "outdated": "Erfordert einen neueren Agent",
+      "accessLogOn": "Zugriffslog an",
+      "accessLogOff": "Zugriffslog aus",
+      "accessLogHint": "Schalte das Zugriffslog des Reverse-Proxys ein, um Scanner-Anfragen zu erfassen.",
+      "none": "Noch kein Server. Füge einen hinzu, um seine Versuche zu erfassen."
+    },
+    "geoip": {
+      "pending": "Die Geolokalisierungsdatenbanken sind noch nicht heruntergeladen. Adressen erscheinen ohne ihren Ort.",
+      "off": "Die Geolokalisierungsdatenbanken sind ausgeschaltet. Adressen erscheinen ohne ihren Ort.",
+      "attribution": "IP-Geolokalisierung von <a>DB-IP</a>"
+    },
+    "overview": {
+      "attempts_one": "Versuch in den letzten 24 Stunden",
+      "attempts_other": "Versuche in den letzten 24 Stunden",
+      "mostFrom": "Hauptland: {{country}}",
+      "none": "Keine Einbruchsversuche in den letzten 24 Stunden."
+    }
+  },
   "alerts": {
     "title": "Offene Alarme",
     "openCount_one": "{{count}} offener Alarm",
@@ -286,7 +356,8 @@
       "cpu_steal": "CPU-Zeit vom Host belegt",
       "domain_errors": "$t(domainTraffic.serverErrors)",
       "vulnerability_exploited": "Ausgenutzte Schwachstelle",
-      "vulnerability_critical": "Kritische Schwachstelle"
+      "vulnerability_critical": "Kritische Schwachstelle",
+      "attack_spike": "Angriffsspitze"
     },
     "severity": {
       "critical": "Kritisch",
@@ -308,7 +379,9 @@
       "serverErrors": "{{percent}} der Anfragen",
       "systemPackages": "Systempakete",
       "vulnerabilities_one": "{{count}} Schwachstelle",
-      "vulnerabilities_other": "{{count}} Schwachstellen"
+      "vulnerabilities_other": "{{count}} Schwachstellen",
+      "attempts_one": "{{count, number}} Versuch in der letzten Stunde",
+      "attempts_other": "{{count, number}} Versuche in der letzten Stunde"
     }
   },
   "projects": {

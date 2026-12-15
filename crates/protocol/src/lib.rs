@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+pub mod attacks;
 pub mod bans;
 pub mod paths;
 pub mod refs;
@@ -17,6 +18,7 @@ pub mod two_factor;
 pub mod usage;
 pub mod vulnerabilities;
 
+pub use attacks::*;
 pub use bans::*;
 pub use resources::*;
 pub use security::*;
@@ -223,6 +225,16 @@ pub enum AgentMessage {
     /// Processes the kernel killed for lack of memory since the agent last told.
     OomKills {
         kills: Vec<OomKill>,
+    },
+    /// Attempts to get into the server since the agent last told: SSH, and
+    /// what its reverse proxy saw. At most `MAX_ATTACK_EVENTS`.
+    Attacks {
+        events: Vec<AttackEvent>,
+    },
+    /// Where the agent reads the server's SSH attempts from, sent on connect
+    /// and when it changes.
+    AttackSources {
+        ssh: SshLog,
     },
     /// What the running containers used, every `USAGE_INTERVAL_SECS`.
     Usage(UsageReport),
@@ -3618,7 +3630,9 @@ impl AlertSeverity {
 /// - `DiskFilling`: `days`, the days left before it is full (at least 1);
 /// - `OomKill`: `count`, the kills within the hour, and of the last one
 ///   `at`, and `process` and `container` when known;
-/// - `CpuSteal`: `percent`, the average share stolen (whole number).
+/// - `CpuSteal`: `percent`, the average share stolen (whole number);
+/// - `AttackSpike`: `count`, the attempts of the last hour, and `usual`, the
+///   hourly average of the 7 days before (whole numbers).
 ///
 /// Times are RFC 3339, in UTC.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -3660,10 +3674,13 @@ pub enum AlertKind {
     /// About a location of a server: a critical vulnerability there has a
     /// fixed version out.
     VulnerabilityCritical,
+    /// About a server: far more attempts to get in within the last hour than
+    /// usual.
+    AttackSpike,
 }
 
 impl AlertKind {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::ServerOffline,
         Self::DiskFull,
         Self::DomainDown,
@@ -3677,6 +3694,7 @@ impl AlertKind {
         Self::DomainErrors,
         Self::VulnerabilityExploited,
         Self::VulnerabilityCritical,
+        Self::AttackSpike,
     ];
 
     /// The name stored in the database and sent over the wire.
@@ -3695,6 +3713,7 @@ impl AlertKind {
             Self::DomainErrors => "domain_errors",
             Self::VulnerabilityExploited => "vulnerability_exploited",
             Self::VulnerabilityCritical => "vulnerability_critical",
+            Self::AttackSpike => "attack_spike",
         }
     }
 
@@ -3716,7 +3735,8 @@ impl AlertKind {
             | Self::OomKill
             | Self::CpuSteal
             | Self::DomainErrors
-            | Self::VulnerabilityCritical => AlertSeverity::Warning,
+            | Self::VulnerabilityCritical
+            | Self::AttackSpike => AlertSeverity::Warning,
         }
     }
 }

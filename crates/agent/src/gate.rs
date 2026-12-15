@@ -14,13 +14,17 @@
 //! Both ask the hub over the agent's connection (`AgentMessage::Gate`); its
 //! answers about a cookie or a token are kept a few seconds. Without the hub, nothing
 //! goes through (503).
+//!
+//! A request turned away is an attempt to get in (`attacks`): a wrong access
+//! token, a call that is not a page without a session, a wrong sign-in code.
+//! A page sent to sign in is not: that is how a visitor signs in.
 // The socket's server is unix only.
 #![cfg_attr(not(unix), allow(dead_code))]
 
 use std::{
     collections::HashMap,
     sync::{
-        Mutex,
+        Arc, Mutex,
         atomic::{AtomicU64, Ordering},
     },
     time::{Duration, Instant},
@@ -28,12 +32,14 @@ use std::{
 
 use bytes::Bytes;
 use hinoko_protocol::{
-    AgentMessage, GATE_COOKIE, GATE_TOKEN_HEADER, GATE_TOKEN_PREFIX, GATE_USER_HEADER, GateAnswer,
-    GateQuery,
+    AgentMessage, AttackKind, GATE_CALLBACK, GATE_COOKIE, GATE_TOKEN_HEADER, GATE_TOKEN_PREFIX,
+    GATE_USER_HEADER, GateAnswer, GateQuery, Timestamp,
 };
 use http_body_util::Full;
 use hyper::{HeaderMap, Response, StatusCode, header};
 use tokio::sync::{mpsc, oneshot};
+
+use crate::attacks::{self, Attacks, Target};
 
 /// Where the socket is, under the proxy's folder.
 pub const SOCKET: &str = "gate/gate.sock";
@@ -72,6 +78,8 @@ pub struct Gate {
     pending: Mutex<HashMap<u64, oneshot::Sender<GateAnswer>>>,
     next_id: AtomicU64,
     cache: Mutex<Answers>,
+    /// Where the requests turned away go.
+    attacks: Arc<Attacks>,
     /// The socket's server.
     #[cfg(unix)]
     server: Mutex<Option<tokio::task::JoinHandle<()>>>,
@@ -85,6 +93,14 @@ pub struct Asked<'a> {
 }
 
 impl Gate {
+    /// A gate telling the requests it turns away to `attacks`.
+    pub fn new(attacks: Arc<Attacks>) -> Self {
+        Self {
+            attacks,
+            ..Self::default()
+        }
+    }
+
     /// A connection to the hub opened: questions go there.
     pub fn connected(&self, out: mpsc::UnboundedSender<AgentMessage>) {
         *self.hub.lock().expect("gate lock poisoned") = Some(out);
@@ -187,6 +203,7 @@ impl Gate {
         let token = header_str(headers, GATE_TOKEN_HEADER)
             .filter(|t| is_access_token(t))
             .map(|t| (Credential::Token, t));
+        let mut wrong_token = false;
         for (credential, token) in cookie.into_iter().chain(token) {
             match self.user(credential, host, token).await {
                 Ok(Some(user)) => {
@@ -196,7 +213,7 @@ impl Gate {
                     }
                     return response;
                 }
-                Ok(None) => {}
+                Ok(None) => wrong_token |= credential == Credential::Token,
                 Err(()) => return status(StatusCode::SERVICE_UNAVAILABLE),
             }
         }
@@ -207,8 +224,12 @@ impl Gate {
             .filter(|u| u.starts_with('/') && u.len() <= MAX_URI)
             .unwrap_or("/");
         let entry = self.entry.lock().expect("gate lock poisoned").clone();
+        let page = matches!(method, "GET" | "HEAD") && entry.is_some();
+        if wrong_token || !page {
+            self.refused(host, headers, uri);
+        }
         match entry {
-            Some(entry) if matches!(method, "GET" | "HEAD") => {
+            Some(entry) if page => {
                 let page = format!("https://{host}{uri}");
                 redirect(&format!("{entry}?url={}", encode(&page)))
             }
@@ -224,6 +245,7 @@ impl Gate {
             .find_map(|pair| pair.strip_prefix("code="))
             .filter(|c| is_token(c));
         let Some(code) = code else {
+            self.refused(host, asked.headers, GATE_CALLBACK);
             return status(StatusCode::FORBIDDEN);
         };
         let client = header_str(asked.headers, "x-forwarded-for")
@@ -251,9 +273,30 @@ impl Gate {
                 }
                 response
             }
-            Some(_) => status(StatusCode::FORBIDDEN),
+            Some(_) => {
+                self.refused(host, asked.headers, GATE_CALLBACK);
+                status(StatusCode::FORBIDDEN)
+            }
             None => status(StatusCode::SERVICE_UNAVAILABLE),
         }
+    }
+
+    /// Tells a request turned away, from the visitor Caddy names.
+    fn refused(&self, host: &str, headers: &HeaderMap, uri: &str) {
+        let Some(address) = header_str(headers, "x-forwarded-for")
+            .and_then(|f| f.rsplit(',').next())
+            .and_then(attacks::address)
+        else {
+            return;
+        };
+        let target = Target {
+            path: uri.split(['?', '#']).next(),
+            host: Some(host),
+            ..Target::default()
+        };
+        let now = Timestamp::now();
+        self.attacks
+            .record(now, AttackKind::GateRefused, address, target, 1);
     }
 }
 
@@ -623,6 +666,55 @@ mod tests {
         let offline = Gate::default();
         let response = ask(&offline, "/check", None, &request).await;
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn tells_the_requests_it_turns_away() {
+        let (gate, _) = gate_with(|_| GateAnswer::Denied);
+        let wrong = format!("{GATE_TOKEN_PREFIX}{CODE}");
+        let visitor = |method: &str, uri: &str, token: Option<&str>| {
+            let mut pairs = vec![
+                ("x-forwarded-host", "app.example.com"),
+                ("x-forwarded-for", "198.51.100.1, 203.0.113.7"),
+                ("x-forwarded-method", method),
+                ("x-forwarded-uri", uri),
+            ];
+            if let Some(token) = token {
+                pairs.push(("x-hinoko-token", token));
+            }
+            headers(&pairs)
+        };
+        // A page sent to sign in: that is how a visitor signs in.
+        let response = ask(&gate, "/check", None, &visitor("GET", "/", None)).await;
+        assert_eq!(response.status(), StatusCode::FOUND);
+        assert!(gate.attacks.take().is_empty());
+
+        // A wrong token, even on a page; a call without a session; a wrong code.
+        ask(&gate, "/check", None, &visitor("GET", "/", Some(&wrong))).await;
+        ask(
+            &gate,
+            "/check",
+            None,
+            &visitor("POST", "/api/save?id=4", None),
+        )
+        .await;
+        let code = format!("code={CODE}");
+        let callback = visitor("GET", "/.hinoko/callback", None);
+        ask(&gate, "/callback", Some(&code), &callback).await;
+        ask(&gate, "/callback", None, &callback).await;
+        let events = gate.attacks.take();
+        let mut paths: Vec<(&str, u32)> = events
+            .iter()
+            .map(|e| (e.path.as_deref().unwrap(), e.count))
+            .collect();
+        paths.sort_unstable();
+        assert_eq!(
+            paths,
+            [("/", 1), ("/.hinoko/callback", 2), ("/api/save", 1)]
+        );
+        assert!(events.iter().all(|e| e.kind == AttackKind::GateRefused
+            && e.address == "203.0.113.7"
+            && e.host.as_deref() == Some("app.example.com")));
     }
 
     #[tokio::test]

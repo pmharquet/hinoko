@@ -43,6 +43,7 @@
     "network": "网络与域名",
     "backups": "备份",
     "security": "安全",
+    "attacks": "攻击",
     "vulnerabilities": "漏洞",
     "signIn": "登录",
     "settings": "设置",
@@ -261,6 +262,72 @@
       "bansLifted": "已解除：{{addresses}}"
     }
   },
+  "attacks": {
+    "hint": "针对服务器和 Hub 的入侵尝试。",
+    "ranges": {
+      "24h": "24 小时",
+      "7d": "7 天",
+      "30d": "30 天"
+    },
+    "attempts_other": "{{count, number}} 次尝试",
+    "addressCount_other": "{{count, number}} 个地址",
+    "lastAttempt": "最近一次尝试 {{ago}}",
+    "empty": "此期间没有入侵尝试。",
+    "noneInPeriod": "此期间没有记录。",
+    "unknownPlace": "位置未知",
+    "place": "{{country}} {{city}}",
+    "hosting": "托管",
+    "stats": {
+      "attempts": "尝试次数",
+      "countries": "国家/地区",
+      "hosting": "来自托管网络"
+    },
+    "map": "来源地",
+    "mapLabel": "按国家/地区显示尝试的世界地图",
+    "timeline": "时间分布",
+    "kindsTitle": "尝试类型",
+    "kinds": {
+      "ssh_password": "SSH 密码错误",
+      "ssh_invalid_user": "SSH 用户不存在",
+      "ssh_preauth": "登录前断开的 SSH 连接",
+      "http_scanner": "扫描器请求",
+      "http_errors": "客户端错误激增",
+      "gate_refused": "被登录保护拒绝",
+      "hub_sign_in": "Hub 登录失败",
+      "tunnel_closed": "来自隧道外的连接"
+    },
+    "top": {
+      "addresses": "最活跃的地址",
+      "networks": "最活跃的网络",
+      "usernames": "尝试的用户名",
+      "paths": "探测的路径"
+    },
+    "sources": {
+      "title": "来源",
+      "hint": "每台服务器的尝试从哪里读取。",
+      "ssh": "SSH",
+      "http": "Web",
+      "hub": "Hub",
+      "journal": "systemd 日志",
+      "unreadable": "无法读取",
+      "unknown": "Agent 连接后可知",
+      "outdated": "需要更新版本的 Agent",
+      "accessLogOn": "访问日志已开启",
+      "accessLogOff": "访问日志已关闭",
+      "accessLogHint": "开启反向代理的访问日志即可收集扫描器请求。",
+      "none": "还没有服务器。添加一台以收集它的尝试。"
+    },
+    "geoip": {
+      "pending": "位置数据库尚未下载。地址显示时不含位置。",
+      "off": "位置数据库已关闭。地址显示时不含位置。",
+      "attribution": "IP 地理位置数据来自 <a>DB-IP</a>"
+    },
+    "overview": {
+      "attempts_other": "过去 24 小时内的尝试",
+      "mostFrom": "最多来自{{country}}",
+      "none": "过去 24 小时内没有入侵尝试。"
+    }
+  },
   "alerts": {
     "title": "未解决的告警",
     "openCount_other": "{{count}} 条未解决的告警",
@@ -277,7 +344,8 @@
       "cpu_steal": "CPU 时间被宿主机占用",
       "domain_errors": "$t(domainTraffic.serverErrors)",
       "vulnerability_exploited": "已被利用的漏洞",
-      "vulnerability_critical": "严重漏洞"
+      "vulnerability_critical": "严重漏洞",
+      "attack_spike": "攻击激增"
     },
     "severity": {
       "critical": "严重",
@@ -296,7 +364,8 @@
       "stolen": "占 CPU 时间的 {{percent}}",
       "serverErrors": "占请求的 {{percent}}",
       "systemPackages": "系统软件包",
-      "vulnerabilities_other": "{{count}} 个漏洞"
+      "vulnerabilities_other": "{{count}} 个漏洞",
+      "attempts_other": "过去 1 小时内 {{count, number}} 次尝试"
     }
   },
   "projects": {

@@ -25,7 +25,14 @@ services:
       target: rust-dev
     image: hinoko-hub-dev
     restart: "no"
+    environment:
+      # The web UI is the `web` service's: not the release image's folder.
+      HINOKO_WEB_DIR: web/dist
     command: sh -c "cargo test -q -p hinoko-protocol && exec cargo run -p hinoko-hub"
+    environment:
+      # No GeoIP download in development: HINOKO_GEOIP=true to get them, or
+      # copy databases into /var/lib/hinoko/geoip.
+      HINOKO_GEOIP: ${HINOKO_GEOIP:-false}
     volumes:
       - hub-target:/src/target
       - cargo-registry:/usr/local/cargo/registry
