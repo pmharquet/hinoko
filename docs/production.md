@@ -315,6 +315,12 @@ Migrations run at start.
 
 Step 1 can run from the UI. On the **hinoko** project's page, install the new release with **Then deploy** ticked. It updates the hub, the database and the agent of the hub's machine. See [Versions](#versions) and [Deployment](#deployment).
 
+The hub and its agent restart during the update. To follow the restart, run this on the hub's machine:
+
+```sh
+docker logs -f hinoko-self-update
+```
+
 ### From 0.3.0 or older
 
 - **Secrets.** A hub of 0.3.0 or older stored its secrets in clear. Its first start after the update encrypts them with a new key, kept in the new `hub` volume. [Keep a copy of that key](#back-up-and-restore).
