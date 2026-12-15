@@ -8,7 +8,11 @@ use std::net::IpAddr;
 use axum::http::{HeaderMap, StatusCode};
 use hinoko_protocol::{DomainLimits, MAX_ALLOWED_ADDRESSES, MAX_REQUEST_MB};
 
-use crate::{api::ApiError, auth::request_host};
+use crate::{
+    api::ApiError,
+    auth::{client_ip, request_host},
+    cdn::{self, Net},
+};
 
 /// Longest list of refused entries quoted back in an error's `detail`.
 const DETAIL_LEN: usize = 200;
@@ -137,14 +141,10 @@ pub fn checked_address(
     if bare_host(request_host(headers, trust_proxy)?) != bare_host(hostname) {
         return None;
     }
-    let forwarded = headers
-        .get_all("x-forwarded-for")
-        .iter()
-        .filter_map(|v| v.to_str().ok())
-        .flat_map(|v| v.split(','))
-        .next_back()?;
-    let ip: IpAddr = forwarded.trim().parse().ok()?;
-    Some(ip.to_canonical())
+    let ip = client_ip(true, headers, None)?;
+    // Cloudflare's edge ends the list when the domain is behind it, while the
+    // proxy checks the visitor named in `CF-Connecting-IP`.
+    (!cdn::is_cloudflare(ip)).then_some(ip)
 }
 
 /// A host without its port and the dot that may end a full name, in lowercase.
@@ -174,23 +174,10 @@ pub fn lockout(allowed: &[String], address: Option<IpAddr>) -> Option<IpAddr> {
 
 /// Whether a stored entry (see `normalize`) is the address or holds it.
 fn covers(entry: &str, address: IpAddr) -> bool {
-    let Some((net, prefix)) = entry.split_once('/') else {
-        return entry.parse::<IpAddr>().is_ok_and(|ip| ip == address);
-    };
-    let (Ok(net), Ok(prefix)) = (net.parse::<IpAddr>(), prefix.parse::<u32>()) else {
-        return false;
-    };
-    match (net, address) {
-        (IpAddr::V4(net), IpAddr::V4(ip)) => {
-            let mask = u32::MAX.checked_shl(32 - prefix.min(32)).unwrap_or(0);
-            u32::from(net) & mask == u32::from(ip) & mask
-        }
-        (IpAddr::V6(net), IpAddr::V6(ip)) => {
-            let mask = u128::MAX.checked_shl(128 - prefix.min(128)).unwrap_or(0);
-            u128::from(net) & mask == u128::from(ip) & mask
-        }
-        _ => false,
+    if entry.contains('/') {
+        return entry.parse::<Net>().is_ok_and(|net| net.contains(address));
     }
+    entry.parse::<IpAddr>().is_ok_and(|ip| ip == address)
 }
 
 #[cfg(test)]
@@ -387,6 +374,9 @@ mod tests {
         let h = headers("hinoko.example.com", &[]);
         assert_eq!(checked_address("hinoko.example.com", true, &h, true), None);
         let h = headers("hinoko.example.com", &["unknown"]);
+        assert_eq!(checked_address("hinoko.example.com", true, &h, true), None);
+        // Cloudflare's edge ends the list: the visitor is not the one named.
+        let h = headers("hinoko.example.com", &["198.51.100.1", "104.16.0.5"]);
         assert_eq!(checked_address("hinoko.example.com", true, &h, true), None);
     }
 
