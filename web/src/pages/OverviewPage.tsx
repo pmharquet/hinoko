@@ -1,9 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAlerts } from '../api/alerts'
-import { useUsername } from '../api/auth'
 import { useServers } from '../api/hub'
-import { useFormat } from '../lib/format'
 import { TONE_HEX } from '../lib/tones'
 import { ActivityPanel } from '../overview/ActivityPanel'
 import { AlertsBand } from '../overview/AlertsBand'
@@ -20,9 +18,7 @@ import { VpnIndicator } from '../components/VpnBadge'
 
 export function OverviewPage() {
   const { t } = useTranslation()
-  const format = useFormat()
   const { data: servers, isPending, isError, isFetching, refetch } = useServers()
-  const username = useUsername()
   const { data: alerts = [] } = useAlerts()
   const [selectedId, setSelectedId] = useState<string>()
 
@@ -33,9 +29,7 @@ export function OverviewPage() {
   const server = servers.find((s) => s.id === selectedId) ?? servers[0]
   const heading = (
     <Rise index={0}>
-      <h1 className="text-[26px] leading-[1.3] font-semibold">
-        {format.greeting(username)}
-      </h1>
+      <h1 className="text-[26px] leading-[1.3] font-semibold">{t('nav.overview')}</h1>
     </Rise>
   )
 

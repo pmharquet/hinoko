@@ -11,7 +11,7 @@
 
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use hinoko_protocol::Timestamp;
 use serde_json::json;
 use url::Url;
 use uuid::Uuid;
@@ -20,7 +20,7 @@ use super::{issuer, keys, random_secret};
 use crate::state::AppState;
 
 /// How long a logout token is valid; apps check `exp`.
-const TOKEN_TTL: chrono::Duration = chrono::Duration::minutes(2);
+const TOKEN_TTL: time::Duration = time::Duration::minutes(2);
 /// Connecting, sending and reading the status line, per attempt.
 const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Waits before the second and the third attempt; all within the token's life.
@@ -38,7 +38,7 @@ pub enum Ended {
     /// Every session of a user.
     User(Uuid),
     /// The sessions that expired by this time.
-    Expired(DateTime<Utc>),
+    Expired(Timestamp),
     /// These grants, while their sessions go on.
     Grants(Vec<Uuid>),
 }
@@ -172,14 +172,14 @@ pub fn logout_token(
     issuer: &str,
     notice: &Notice,
 ) -> anyhow::Result<String> {
-    let now = Utc::now();
+    let now = Timestamp::now();
     key.sign_typed(
         "logout+jwt",
         &json!({
             "iss": issuer,
             "aud": notice.app_id.to_string(),
-            "iat": now.timestamp(),
-            "exp": (now + TOKEN_TTL).timestamp(),
+            "iat": now.unix_seconds(),
+            "exp": (now + TOKEN_TTL).unix_seconds(),
             "jti": random_secret(),
             "events": { EVENT: {} },
             "sub": notice.user_id.to_string(),

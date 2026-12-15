@@ -19,6 +19,8 @@
 //!   `proxy`); a plain `name:tag` works too
 //! - `HINOKO_PROXY_LOCAL_CA`: `true` to get that proxy's certificates from its
 //!   own certificate authority instead of Let's Encrypt, for test stacks
+//! - `HINOKO_FIREWALL`: `false` to leave the server's firewall alone; banned
+//!   addresses are then refused by the reverse proxy only (see `firewall`)
 
 mod backups;
 mod collector;
@@ -28,6 +30,7 @@ mod deploy;
 mod disk;
 mod docker;
 mod files;
+mod firewall;
 mod gate;
 mod git;
 mod host;
@@ -46,15 +49,21 @@ mod upstreams;
 mod usage;
 mod vulns;
 
-use std::{env, path::PathBuf, sync::Arc, time::Duration};
+use std::{env, net::IpAddr, path::PathBuf, sync::Arc, time::Duration};
 
 use anyhow::Context;
 use futures_util::{SinkExt, StreamExt};
 use hinoko_protocol::{
     AgentMessage, AgentReply, AgentRequest, HubMessage, SAMPLE_INTERVAL_SECS, USAGE_INTERVAL_SECS,
 };
-use tokio::sync::{Notify, mpsc};
-use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest, http::HeaderValue};
+use tokio::{
+    net::TcpStream,
+    sync::{Notify, mpsc},
+};
+use tokio_tungstenite::{
+    MaybeTlsStream,
+    tungstenite::{Message, client::IntoClientRequest, http::HeaderValue},
+};
 use tracing_subscriber::EnvFilter;
 
 use crate::{
@@ -62,6 +71,7 @@ use crate::{
     containers::{ContainerWatch, LogStreams, Measures},
     docker::Docker,
     files::HostFs,
+    firewall::Firewall,
     gate::Gate,
     projects::Watchlist,
     proxy::Proxy,
@@ -93,6 +103,8 @@ struct Config {
     measures: Arc<Measures>,
     /// The reverse proxy, across connections.
     proxy: Arc<Proxy>,
+    /// The firewall's banned addresses, across connections.
+    firewall: Arc<Firewall>,
     /// The sign-in gate of the proxy's protected routes, across connections.
     gate: Arc<Gate>,
     /// The out-of-memory kills not told yet, across connections.
@@ -124,6 +136,7 @@ async fn main() -> anyhow::Result<()> {
             fs.clone(),
             gate.clone(),
         )),
+        firewall: Arc::new(Firewall::new(Docker::new(fs.clone()), fs.clone())),
         gate,
         fs: fs.clone(),
         install_dir: None,
@@ -148,6 +161,8 @@ async fn main() -> anyhow::Result<()> {
         config.docker.clone(),
         config.compose_project.clone(),
     ));
+
+    tokio::spawn(config.proxy.clone().lift_ended_bans());
 
     let mut collector = Collector::new().context("cannot read system information")?;
     let mut backoff = Duration::from_secs(1);
@@ -195,6 +210,8 @@ async fn run(
             .context("cannot reach hub")?,
     };
     *backoff = Duration::from_secs(1);
+    // Never banned here: see `firewall::spare_hub`.
+    let hub = hub_address(ws.get_ref());
     let (mut tx, mut rx) = ws.split();
 
     let mut hello = collector.hello(config.name.clone());
@@ -298,6 +315,12 @@ async fn run(
         let (proxy, out) = (config.proxy.clone(), out.clone());
         AbortOnDrop(tokio::spawn(proxy.report_traffic(out)))
     };
+    // Like the proxy's: in order, one at a time.
+    let (firewall_requests, requests) = mpsc::unbounded_channel();
+    let _firewall = {
+        let (firewall, out) = (config.firewall.clone(), out.clone());
+        AbortOnDrop(tokio::spawn(firewall.run(requests, out)))
+    };
 
     let mut tick = tokio::time::interval(Duration::from_secs(SAMPLE_INTERVAL_SECS));
     tick.tick().await; // CPU usage needs two refreshes; skip the instant first tick.
@@ -320,8 +343,13 @@ async fn run(
                 Some(Err(err)) => break Err(err.into()),
                 Some(Ok(Message::Text(text))) => match serde_json::from_str::<HubMessage>(&text) {
                     Ok(HubMessage::Watch { projects }) => watchlist.replace(projects).await,
-                    Ok(HubMessage::Request { id, request: AgentRequest::Proxy { config } }) => {
+                    Ok(HubMessage::Request { id, request: AgentRequest::Proxy { mut config } }) => {
+                        firewall::spare_hub(&mut config.banned, hub);
                         let _ = proxy_requests.send((id, config));
+                    }
+                    Ok(HubMessage::Request { id, request: AgentRequest::Bans { mut bans } }) => {
+                        firewall::spare_hub(&mut bans, hub);
+                        let _ = firewall_requests.send((id, bans));
                     }
                     Ok(HubMessage::Request { id, request: AgentRequest::Deploy { deployment, path, commands } }) => {
                         let (fs, out) = (config.fs.clone(), deploy_out.clone());
@@ -387,6 +415,16 @@ async fn run(
     // The logs still followed stop (once no request still holds them).
     drop(logs);
     result
+}
+
+/// The address of the hub at the other end of `stream`; none when unknown.
+fn hub_address(stream: &MaybeTlsStream<TcpStream>) -> Option<IpAddr> {
+    let tcp = match stream {
+        MaybeTlsStream::Plain(tcp) => tcp,
+        MaybeTlsStream::Rustls(tls) => tls.get_ref().0,
+        _ => return None,
+    };
+    tcp.peer_addr().ok().map(|addr| addr.ip().to_canonical())
 }
 
 /// Sends the host's network facts now, then whenever they change. Reads

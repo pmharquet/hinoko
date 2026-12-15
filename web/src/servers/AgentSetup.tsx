@@ -46,7 +46,7 @@ export function AgentSetup({ credentials, replacing = false, onOpen }: { credent
     <div className="flex flex-col gap-5">
       <p role="note" className="flex gap-2 rounded-md border border-surveiller/30 bg-surveiller/8 px-3 py-2 text-surveiller">
         <TriangleAlert className="mt-[2px] size-[14px] shrink-0" />
-        <span>{vpn ? t('setup.onceVpn') : t('setup.once')}</span>
+        <span>{vpn ? t('setup.onceVpn') : t('common.tokenOnce')}</span>
       </p>
       <ol className="flex list-decimal flex-col gap-4 pl-5 marker:text-muted">
         {vpn && (
@@ -69,7 +69,9 @@ export function AgentSetup({ credentials, replacing = false, onOpen }: { credent
             <>
               <span>{replacing ? t('setup.replace') : t('setup.run')}</span>
               <CodeBlock code={run} />
-              <p className="text-[11.5px] text-muted">{t('setup.files')}</p>
+              <p className="text-[11.5px] text-muted">
+                {t('setup.files')} <DocsLink section="addServer" />
+              </p>
             </>
           ) : (
             // Issued anyway (the page's address changed): never hide the token.

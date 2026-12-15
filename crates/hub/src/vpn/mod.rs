@@ -25,14 +25,13 @@ use std::{
     collections::HashMap,
     env, io,
     net::{IpAddr, Ipv4Addr, SocketAddr},
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
 use anyhow::{Context, bail};
 use axum::serve::Listener;
-use chrono::{DateTime, Utc};
-use hinoko_protocol::{LiveEvent, VpnStatus};
+use hinoko_protocol::{LiveEvent, Timestamp, VpnStatus};
 use sqlx::PgPool;
 use tokio::{
     net::{TcpListener, TcpStream, UdpSocket},
@@ -50,7 +49,7 @@ const SYNC_EVERY: Duration = Duration::from_secs(5);
 /// A tunnel whose latest handshake is older than this is reported down.
 /// WireGuard re-handshakes every 2 minutes on an active tunnel, and the
 /// generated peer configs keep it active.
-const HANDSHAKE_FRESH: chrono::Duration = chrono::Duration::seconds(180);
+const HANDSHAKE_FRESH: time::Duration = time::Duration::seconds(180);
 const DEFAULT_ADDRESS: &str = "10.73.0.1/24";
 const DEFAULT_PORT: u16 = 51820;
 
@@ -153,6 +152,8 @@ pub struct Vpn {
     /// How the hub reaches the reverse proxy of its own machine, whose agent
     /// is not a peer: none when the container has no gateway.
     pub local: Option<LocalPath>,
+    /// Where each peer's tunnel comes from, as of the last sync.
+    endpoints: Mutex<Vec<wg::PeerEndpoint>>,
 }
 
 /// How the hub reaches its own machine: through its container's gateway.
@@ -209,6 +210,44 @@ impl Vpn {
         });
     }
 
+    /// The public addresses the peers' tunnels come from, devices' and
+    /// servers' alike.
+    pub fn endpoints(&self) -> Vec<IpAddr> {
+        let endpoints = self.endpoints.lock().expect("endpoints lock poisoned");
+        endpoints.iter().map(|e| e.endpoint).collect()
+    }
+
+    /// The public address the tunnel of the peer at `ip`, its address in the
+    /// tunnel, comes from; none when unknown.
+    pub fn endpoint_of(&self, ip: IpAddr) -> Option<IpAddr> {
+        let IpAddr::V4(ip) = ip.to_canonical() else {
+            return None;
+        };
+        let endpoints = self.endpoints.lock().expect("endpoints lock poisoned");
+        endpoints
+            .iter()
+            .find(|e| e.tunnel == Some(ip))
+            .map(|e| e.endpoint)
+    }
+
+    fn set_endpoints(&self, endpoints: Vec<wg::PeerEndpoint>) {
+        *self.endpoints.lock().expect("endpoints lock poisoned") = endpoints;
+    }
+
+    /// Where the peers' tunnels come from, for tests of what uses it.
+    #[cfg(test)]
+    pub fn set_endpoints_for_tests(&self, endpoints: &[(Ipv4Addr, &str)]) {
+        self.set_endpoints(
+            endpoints
+                .iter()
+                .map(|(tunnel, endpoint)| wg::PeerEndpoint {
+                    tunnel: Some(*tunnel),
+                    endpoint: endpoint.parse().expect("an address"),
+                })
+                .collect(),
+        );
+    }
+
     /// A VPN with no interface behind it, tunnel-only or not, for tests of
     /// what uses it.
     #[cfg(test)]
@@ -226,6 +265,7 @@ impl Vpn {
             tunnels: watch::Sender::default(),
             routes: Arc::default(),
             local: None,
+            endpoints: Mutex::default(),
         }
     }
 
@@ -255,6 +295,7 @@ pub async fn start(db: PgPool, config: Config) -> anyhow::Result<Arc<Vpn>> {
         tunnels: watch::Sender::default(),
         routes: Arc::default(),
         local: LocalPath::find(),
+        endpoints: Mutex::default(),
     });
     vpn.routes.set_zones(zones::load(&db).await?);
     tokio::spawn(sync_loop(db, vpn.clone(), private_key, conf));
@@ -342,9 +383,11 @@ async fn sync_once(
         tracing::info!("VPN peers updated");
         *applied = conf;
     }
-    let handshakes = wg::parse_dump(&wg::dump(INTERFACE).await?);
+    let dump = wg::dump(INTERFACE).await?;
+    let handshakes = wg::parse_dump(&dump);
+    vpn.set_endpoints(wg::parse_endpoints(&dump));
     let peers = store::peers(db).await?;
-    vpn.set_tunnels(tunnels(peers, &handshakes, Utc::now()));
+    vpn.set_tunnels(tunnels(peers, &handshakes, Timestamp::now()));
     Ok(())
 }
 
@@ -352,8 +395,8 @@ async fn sync_once(
 /// latest handshake of each peer, by public key.
 fn tunnels(
     peers: Vec<Peer>,
-    handshakes: &HashMap<String, Option<DateTime<Utc>>>,
-    now: DateTime<Utc>,
+    handshakes: &HashMap<String, Option<Timestamp>>,
+    now: Timestamp,
 ) -> HashMap<String, bool> {
     peers
         .into_iter()
@@ -568,7 +611,7 @@ mod tests {
             kind: kind.to_owned(),
             address: "10.73.0.2".to_owned(),
             public_key: public_key.to_owned(),
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
         }
     }
 
@@ -578,12 +621,13 @@ mod tests {
             tunnels: watch::Sender::default(),
             routes: Arc::default(),
             local: None,
+            endpoints: Mutex::default(),
         }
     }
 
     #[test]
     fn tunnel_state_from_handshakes() {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let peers = vec![
             peer("fresh", "server", "k1"),
             peer("stale", "server", "k2"),
@@ -592,8 +636,8 @@ mod tests {
             peer("laptop", "device", "k5"),
         ];
         let handshakes = HashMap::from([
-            ("k1".to_owned(), Some(now - chrono::Duration::seconds(30))),
-            ("k2".to_owned(), Some(now - chrono::Duration::minutes(10))),
+            ("k1".to_owned(), Some(now - time::Duration::seconds(30))),
+            ("k2".to_owned(), Some(now - time::Duration::minutes(10))),
             ("k3".to_owned(), None),
             ("k5".to_owned(), Some(now)),
         ]);
@@ -612,7 +656,7 @@ mod tests {
         let later = tunnels(
             vec![peer("fresh", "server", "k1")],
             &handshakes,
-            now + chrono::Duration::minutes(3),
+            now + time::Duration::minutes(3),
         );
         assert_eq!(later, HashMap::from([("fresh".to_owned(), false)]));
 
@@ -655,6 +699,26 @@ mod tests {
             .await
             .ok()?;
         Some(message.unwrap().event.clone())
+    }
+
+    #[test]
+    fn tells_where_a_peer_of_the_tunnel_comes_from() {
+        let vpn = vpn();
+        assert!(vpn.endpoints().is_empty());
+        vpn.set_endpoints(wg::parse_endpoints(
+            "hubpriv=\thubpub=\t51820\toff\n\
+             peerA=\t(none)\t203.0.113.7:40123\t10.73.0.2/32\t1765000000\t1\t1\toff\n\
+             peerB=\t(none)\t[2001:db8::7]:51820\t10.73.0.3/32\t1765000000\t1\t1\toff\n",
+        ));
+        let ip = |text: &str| text.parse::<IpAddr>().unwrap();
+        assert_eq!(vpn.endpoints(), [ip("203.0.113.7"), ip("2001:db8::7")]);
+        assert_eq!(vpn.endpoint_of(ip("10.73.0.2")), Some(ip("203.0.113.7")));
+        assert_eq!(
+            vpn.endpoint_of(ip("::ffff:10.73.0.3")),
+            Some(ip("2001:db8::7"))
+        );
+        assert_eq!(vpn.endpoint_of(ip("10.73.0.9")), None);
+        assert_eq!(vpn.endpoint_of(ip("2001:db8::7")), None);
     }
 
     #[test]

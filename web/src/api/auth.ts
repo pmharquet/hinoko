@@ -50,7 +50,7 @@ export function useAuth() {
   })
 }
 
-/** Name shown in the sidebar and the greeting. */
+/** Name shown in the sidebar and the top bar. */
 export function useUsername(): string {
   const { data } = useAuth()
   return data?.kind === 'user' ? data.username : ''

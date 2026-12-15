@@ -45,12 +45,11 @@ use axum::{
     response::Response,
     routing::{delete, get, post},
 };
-use chrono::{DateTime, Utc};
 use futures_util::future::join_all;
 use hinoko_protocol::{
     ActivityKind, AgentError, AgentReply, AgentRequest, AutoRestart, ContainerAction,
     ContainerInfo, ContainerList, ContainerLogEvent, ContainerState, ContainerStats, LogsEnd,
-    MAX_LOG_TAIL, PrunedImages, is_container_name, paths,
+    MAX_LOG_TAIL, PrunedImages, Timestamp, is_container_name, paths,
 };
 use serde::Deserialize;
 use sqlx::PgPool;
@@ -292,7 +291,7 @@ async fn restart_project(
 struct LogsQuery {
     tail: Option<u32>,
     /// Only lines written after this time (to resume after a gap).
-    since: Option<DateTime<Utc>>,
+    since: Option<Timestamp>,
 }
 
 /// Follows a container's log over a WebSocket (`ContainerLogEvent`s), until
@@ -695,7 +694,7 @@ mod tests {
             compose_service: None,
             working_dir: working_dir.map(Into::into),
             restart_count: 0,
-            created_at: DateTime::UNIX_EPOCH,
+            created_at: Timestamp::UNIX_EPOCH,
             started_at: None,
             finished_at: None,
         }
@@ -762,6 +761,21 @@ mod tests {
 
     fn status(err: ApiError) -> StatusCode {
         err.into_response().status()
+    }
+
+    #[test]
+    fn refuses_a_log_since_out_of_range_in_utc() {
+        let query = |since: &str| {
+            let uri = format!("/logs?since={since}").parse().unwrap();
+            Query::<LogsQuery>::try_from_uri(&uri).map(|Query(q)| q.since)
+        };
+        assert_eq!(
+            query("2026-12-14T22:15:00%2B01:00").unwrap(),
+            Some("2026-12-14T21:15:00Z".parse().unwrap())
+        );
+        // In year 9999 in its own offset, past it in UTC: a 400, not a panic.
+        let refused = query("9999-12-31T23:30:00-01:00").unwrap_err();
+        assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
     }
 
     #[test]

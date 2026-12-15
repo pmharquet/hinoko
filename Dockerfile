@@ -83,8 +83,10 @@ ENTRYPOINT ["/usr/local/bin/hinoko-hub"]
 # git as the owner of each repository, with the server's git, or with this one
 # when the server has none.
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS agent
+# nftables: the agent runs this image's `nft` on the server's network to ban
+# addresses (crates/agent/src/firewall.rs).
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates git openssh-client \
+    && apt-get install -y --no-install-recommends ca-certificates git nftables openssh-client \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=builder /src/target/release/hinoko-agent /usr/local/bin/hinoko-agent
 ENTRYPOINT ["/usr/local/bin/hinoko-agent"]

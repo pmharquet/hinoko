@@ -14,12 +14,11 @@ use axum::{
     http::StatusCode,
     routing::get,
 };
-use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     ActivityKind, AgentError, AgentReply, AgentRequest, CheckoutTarget, CloneProject, CommitInfo,
     DeployCommands, DirListing, FolderInfo, HubMessage, LiveEvent, NewProject, ProjectKind,
     ProjectReport, ProjectState, ProjectSummary, ProjectTrack, RemoteRefs, RenameProject, RepoInfo,
-    WatchedProject, paths,
+    Timestamp, WatchedProject, paths,
 };
 use serde::Deserialize;
 use sqlx::{FromRow, PgPool};
@@ -687,8 +686,8 @@ struct ProjectRow {
     found: bool,
     repo: Option<String>,
     folder: Option<String>,
-    checked_at: Option<DateTime<Utc>>,
-    created_at: DateTime<Utc>,
+    checked_at: Option<Timestamp>,
+    created_at: Timestamp,
     track: Option<String>,
     builtin: bool,
     commands: Vec<String>,
@@ -833,7 +832,7 @@ async fn insert_row(
     repo: Option<&RepoInfo>,
     folder: Option<&FolderInfo>,
 ) -> Result<ProjectSummary, ApiError> {
-    let checked_at = (repo.is_some() || folder.is_some()).then(Utc::now);
+    let checked_at = (repo.is_some() || folder.is_some()).then(Timestamp::now);
     let row: Result<ProjectRow, sqlx::Error> = sqlx::query_as(concat!(
         r"
         INSERT INTO projects (id, server_id, name, path, state, repo, folder, checked_at)
@@ -1111,6 +1110,7 @@ pub(crate) mod tests {
             vulnerabilities: false,
             traffic: false,
             network_on_demand: false,
+            bans: false,
         };
         crate::db::upsert_server(db, "web", &hello).await.unwrap()
     }
@@ -1122,7 +1122,7 @@ pub(crate) mod tests {
                 sha: "abc".into(),
                 summary: summary.into(),
                 author: "Ada".into(),
-                at: DateTime::from_timestamp(1_800_000_000, 0).unwrap(),
+                at: Timestamp::from_unix_seconds(1_800_000_000).unwrap(),
             }),
             remote_url: None,
             dirty,
@@ -1214,7 +1214,7 @@ pub(crate) mod tests {
                 .unwrap();
             ids.push(project.id);
         }
-        let long_ago = DateTime::from_timestamp(1_700_000_000, 0).unwrap();
+        let long_ago = Timestamp::from_unix_seconds(1_700_000_000).unwrap();
         sqlx::query("UPDATE projects SET checked_at = $1")
             .bind(long_ago)
             .execute(&db)

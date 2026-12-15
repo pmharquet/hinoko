@@ -15,15 +15,14 @@
 
 use std::collections::HashMap;
 
-use chrono::{DateTime, Duration, Utc};
-use hinoko_protocol::TunnelCertificate;
+use hinoko_protocol::{Timestamp, TunnelCertificate};
 use rcgen::{
     BasicConstraints, CertificateParams, CidrSubnet, DistinguishedName, DnType,
     ExtendedKeyUsagePurpose, GeneralSubtree, IsCa, Issuer, KeyPair, KeyUsagePurpose,
     NameConstraints, PKCS_ECDSA_P256_SHA256, SanType, SerialNumber,
 };
 use sqlx::{PgExecutor, PgPool};
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 
 use super::zones::{self, Zones};
 use crate::secrets::{self, Column};
@@ -43,7 +42,7 @@ pub struct Root {
     pub certificate: String,
     key: KeyPair,
     pub zones: Zones,
-    pub not_after: DateTime<Utc>,
+    pub not_after: Timestamp,
 }
 
 impl std::fmt::Debug for Root {
@@ -57,12 +56,12 @@ impl std::fmt::Debug for Root {
 
 impl Root {
     /// When the hub makes a new one: the certificates it signs end before it.
-    pub fn replaced_at(&self) -> DateTime<Utc> {
+    pub fn replaced_at(&self) -> Timestamp {
         self.not_after - CERT_LIFE
     }
 
     /// Whether it is the one to sign with, for `zones` at `now`.
-    fn serves(&self, zones: &Zones, now: DateTime<Utc>) -> bool {
+    fn serves(&self, zones: &Zones, now: Timestamp) -> bool {
         self.zones == *zones && now < self.replaced_at()
     }
 }
@@ -106,7 +105,7 @@ fn root_params(zones: &Zones) -> CertificateParams {
 }
 
 /// A new root for `zones`, from `now`.
-fn make_root(zones: &Zones, now: DateTime<Utc>) -> anyhow::Result<Root> {
+fn make_root(zones: &Zones, now: Timestamp) -> anyhow::Result<Root> {
     let key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256)?;
     let mut params = root_params(zones);
     let not_after = validity(&mut params, now, ROOT_LIFE)?;
@@ -123,7 +122,7 @@ fn make_root(zones: &Zones, now: DateTime<Utc>) -> anyhow::Result<Root> {
 /// replaces the stored one and the certificates it signed. `NoZones` when no
 /// zone is declared.
 pub async fn root(db: &PgPool) -> anyhow::Result<Root> {
-    let now = Utc::now();
+    let now = Timestamp::now();
     let zones = zones::load(db).await?;
     if zones.is_empty() {
         return Err(NoZones.into());
@@ -179,7 +178,7 @@ struct StoredRoot {
     key_der: Vec<u8>,
     certificate: String,
     zones: Vec<String>,
-    not_after: DateTime<Utc>,
+    not_after: Timestamp,
 }
 
 async fn stored_root(db: impl PgExecutor<'_>) -> anyhow::Result<Option<Root>> {
@@ -219,8 +218,8 @@ pub async fn certificates(
         .filter(|h| root.zones.covers(h))
         .cloned()
         .collect();
-    let now = Utc::now();
-    let stored: Vec<(String, String, String, DateTime<Utc>)> = sqlx::query_as(
+    let now = Timestamp::now();
+    let stored: Vec<(String, String, String, Timestamp)> = sqlx::query_as(
         "SELECT hostname, certificate, key, not_after FROM tunnel_certificates
          WHERE hostname = ANY($1)",
     )
@@ -268,8 +267,8 @@ pub async fn certificates(
 fn issue(
     root: &Root,
     hostname: &str,
-    now: DateTime<Utc>,
-) -> anyhow::Result<(TunnelCertificate, DateTime<Utc>)> {
+    now: Timestamp,
+) -> anyhow::Result<(TunnelCertificate, Timestamp)> {
     let key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256)?;
     let mut params = CertificateParams::default();
     let mut name = DistinguishedName::new();
@@ -294,18 +293,18 @@ fn issue(
 /// for `life`; returns its end, to the second like the certificate's.
 fn validity(
     params: &mut CertificateParams,
-    now: DateTime<Utc>,
+    now: Timestamp,
     life: Duration,
-) -> anyhow::Result<DateTime<Utc>> {
+) -> anyhow::Result<Timestamp> {
     let mut serial = [0u8; 16];
     rand::RngCore::fill_bytes(&mut rand::rng(), &mut serial);
     // Positive, and as long as it looks.
     serial[0] = (serial[0] & 0x7f) | 0x40;
     params.serial_number = Some(SerialNumber::from_slice(&serial));
-    let end = (now + life).timestamp();
-    let not_after = DateTime::from_timestamp(end, 0)
+    let end = (now + life).unix_seconds();
+    let not_after = Timestamp::from_unix_seconds(end)
         .ok_or_else(|| anyhow::anyhow!("a certificate's end out of range"))?;
-    params.not_before = OffsetDateTime::from_unix_timestamp((now - BACKDATE).timestamp())?;
+    params.not_before = OffsetDateTime::from_unix_timestamp((now - BACKDATE).unix_seconds())?;
     params.not_after = OffsetDateTime::from_unix_timestamp(end)?;
     Ok(not_after)
 }
@@ -327,7 +326,7 @@ mod tests {
     use super::*;
 
     fn fresh_root(zones: &[&str]) -> Root {
-        make_root(&zones::for_tests(zones), Utc::now()).unwrap()
+        make_root(&zones::for_tests(zones), Timestamp::now()).unwrap()
     }
 
     /// Verifies `cert` for `name` like a browser that trusts `root` would.
@@ -361,7 +360,7 @@ mod tests {
         params.subject_alt_names = vec![san];
         params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
         params.use_authority_key_identifier_extension = true;
-        validity(&mut params, Utc::now(), CERT_LIFE).unwrap();
+        validity(&mut params, Timestamp::now(), CERT_LIFE).unwrap();
         let issuer = Issuer::new(root_params(&root.zones), &root.key);
         params.signed_by(&key, &issuer).unwrap().pem()
     }
@@ -369,8 +368,8 @@ mod tests {
     #[test]
     fn issues_certificates_its_root_vouches_for() {
         let root = fresh_root(&["example.com"]);
-        let (cert, not_after) = issue(&root, "app.example.com", Utc::now()).unwrap();
-        assert!(not_after - Utc::now() > Duration::days(89));
+        let (cert, not_after) = issue(&root, "app.example.com", Timestamp::now()).unwrap();
+        assert!(not_after - Timestamp::now() > Duration::days(89));
         verify(&root, &cert.certificate, "app.example.com").unwrap();
         assert!(
             verify(&root, &cert.certificate, "other.example.com").is_err(),
@@ -378,7 +377,7 @@ mod tests {
         );
         assert!(cert.key.contains("BEGIN PRIVATE KEY"));
 
-        let (wildcard, _) = issue(&root, "*.apps.example.com", Utc::now()).unwrap();
+        let (wildcard, _) = issue(&root, "*.apps.example.com", Timestamp::now()).unwrap();
         verify(&root, &wildcard.certificate, "one.apps.example.com").unwrap();
         assert!(verify(&root, &wildcard.certificate, "two.one.apps.example.com").is_err());
 
@@ -420,12 +419,12 @@ mod tests {
         );
 
         // Two years, made again 90 days before its end.
-        let life = parsed.validity().not_after.timestamp() - Utc::now().timestamp();
+        let life = parsed.validity().not_after.timestamp() - Timestamp::now().unix_seconds();
         assert!((729 * 86_400..=730 * 86_400).contains(&life), "{life}");
         assert_eq!(root.replaced_at(), root.not_after - Duration::days(90));
         let zones = zones::for_tests(&["apps.example.org", "example.com"]);
-        assert!(root.serves(&zones, Utc::now()));
-        assert!(!root.serves(&zones::for_tests(&["example.com"]), Utc::now()));
+        assert!(root.serves(&zones, Timestamp::now()));
+        assert!(!root.serves(&zones::for_tests(&["example.com"]), Timestamp::now()));
         assert!(!root.serves(&zones, root.replaced_at()));
     }
 
@@ -519,6 +518,6 @@ mod tests {
             .unwrap();
         let third = root(&db).await.unwrap();
         assert_ne!(third.certificate, second.certificate);
-        assert!(third.not_after - Utc::now() > Duration::days(700));
+        assert!(third.not_after - Timestamp::now() > Duration::days(700));
     }
 }

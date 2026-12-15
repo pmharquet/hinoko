@@ -33,6 +33,10 @@ The agent maintains this list itself; it does not wait to be asked.
 - Bump the workspace version (`Cargo.toml`, the `hinoko-protocol` requirements of the crates, `Cargo.lock`, the image tags of `docker-compose.yml` and `docker-compose.vpn.yml`) to the release's version on `dev` before opening the release PR to `main`. Why: v0.2.0 shipped reporting `0.1.0`, so the agent setup built new agents from `#v0.1.0`. (#107)
 - Install, update and start agents from the release images on GHCR (`ghcr.io/pmharquet/hinoko-{hub,hub-vpn,agent}:vX.Y.Z`), never with a build on the server (`--build`, `docker build`); building from source is the opt-in `docker-compose.build.yml`. Why: compiling the hub took several minutes on a small server. (#115)
 
+### Docs
+
+- Add every environment variable hinoko reads (hub, agent, compose files, dev stack and tests) to the one table of `docs/configuration.md`, in alphabetical order, with where it is set on the hub's machine (`.env` only when a compose file names it), in the PR that adds the variable. Why: seven variables were missing from the docs, and the docs said `.env` set variables that no compose file passes to the containers. (#175)
+
 ### UI and design
 
 - Show server and project statuses with the pixel flame in the status tone (red for offline), never a plain dot. Why: the flame is the status language of the UI. (#13)
@@ -54,6 +58,7 @@ The agent maintains this list itself; it does not wait to be asked.
 - Make a check of what the network reaches (firewall, open ports) pass only when it covers IPv4 and IPv6 alike, unless the server has IPv6 turned off. Why: the security checklist's firewall check passed with only IPv4 filtered, while sshd and every `::` listener stayed reachable over IPv6. (#207)
 - On every use of a session or code issued for what a name led to (a gate session, a gate code), check that the name still leads there (`gate::protected_project`), not only that the account may enter. Why: a domain moved to another project let a member in through a gate session of their own project. (#215)
 - Reserve the attempt in a throttle before the check it limits (`SignInThrottle::begin`, `PasswordThrottle::begin`: counted until its outcome is known, released when dropped), never check the limit and count the failure only after an `await`. Why: password confirmations sent at once all passed the per-user check before Argon2 counted any failure. (#191)
+- Run every address an automatic or manual block reaches (a ban at a server's firewall or proxy) through the hub's `bans::Protected` and the agent's `firewall::spare_hub`, and count an address the hub sees off the internet outside the tunnel as unknown. Why: the hub's own address and the tunnel peers' endpoints were bannable, and a ban on them cut agents and tunnels off with no remote way back. (#168)
 
 ### Development environment
 
@@ -74,12 +79,12 @@ The agent maintains this list itself; it does not wait to be asked.
 
 - Never end a message key with a plural suffix (`_zero`, `_one`, `_two`, `_few`, `_many`, `_other`) unless it is a plural: map such enum values (e.g. `too_many`) to camelCase keys. Why: i18next and `check:locales` read the suffix as a plural form. (#79)
 - Never name a `<Trans>` component tag after an HTML void element (`link`, `br`, `img`, `input`, `meta`, `area`, `col`, `hr`, `source`…): use `a`, `b` or a custom name. Why: react-i18next parses the message as HTML, so the text meant inside `<link>…</link>` landed after an empty link. (#79)
-- Never copy a sentence under a second key: use the existing key in the code, or, when the key is built from a code (`backups.error.${code}`), set the second key to `"$t(<first key>)"`, the same in every locale. Keys that some language must translate apart (gender agreement) go to `SAME_SENTENCE` in `web/scripts/locales.mjs`, with the reason. Why: copies drift apart, and `check:locales` fails on a sentence found under two keys. (#170)
+- Never copy a sentence under a second key, nor a label that reads the same in all 7 locales: use the existing key in the code (a label shared by several screens goes under `common`), or, when the key is built from a code (`backups.error.${code}`), set the second key to `"$t(<first key>)"`, the same in every locale. Keys that some language must translate apart (gender agreement) go to `SAME_SENTENCE` in `web/scripts/locales.mjs`, with the reason. Why: copies drift apart, and `check:locales` fails on a sentence found under two keys; it does not see labels, which reviews kept finding repeated. (#252)
 - Edit the locale files line by line (insert or replace the lines of the keys), never by loading and re-dumping their JSON. Why: a re-dump writes the `\u00a0` escapes as raw characters and rewrote 300 lines of `fr.json` for a few new keys. (#207)
 
 ### Data
 
-- Store and send every timestamp in UTC (`TIMESTAMPTZ`, `DateTime<Utc>`, RFC 3339 with `Z`); convert to the user's time zone only when displaying, through `useFormat`. Why: the user asked for UTC everywhere so offsets stay simple; time zone and formats are display preferences on the account.
+- Store and send every timestamp in UTC (`TIMESTAMPTZ`, `hinoko_protocol::Timestamp`, RFC 3339 with `Z`); convert to the user's time zone only when displaying, through `useFormat`. Why: the user asked for UTC everywhere so offsets stay simple; time zone and formats are display preferences on the account.
 - Never let a check that failed or could not tell resolve an alert: keep the last known result, or emit a keep-only condition (`opens: false`). Why: a failed Trivy run stored a location with no findings, so its vulnerability alerts resolved and reopened the next night, with notifications each time. (#165)
 - Keep every message an agent sends to the hub under the hub's 16 MiB WebSocket frame (the agent sends each message in one frame): bound or split whatever grows with the server. Why: the scan of a server with many old images could pass it, and the hub dropped the connection and the scan. (#165)
 

@@ -7,15 +7,20 @@
     "retry": "Try again",
     "retrying": "Retrying…",
     "soon": "Soon",
-    "comingSoon": "Coming soon",
     "close": "Close",
     "cancel": "Cancel",
+    "add": "Add",
+    "remove": "Remove",
     "download": "Download",
     "copy": "Copy",
     "copied": "Copied",
     "copyNamed": "Copy {{name}}",
     "save": "Save",
-    "learnMore": "Learn more"
+    "tokenOnce": "Copy this token now. It won’t be shown again.",
+    "learnMore": "Learn more",
+    "name": "Name",
+    "server": "Server",
+    "project": "Project"
   },
   "language": {
     "label": "Language",
@@ -41,6 +46,7 @@
   },
   "shell": {
     "notFound": "Page not found",
+    "notFoundHint": "This page doesn’t exist. Pick one in the menu.",
     "workspace": "Workspace",
     "mainNav": "Main navigation",
     "openMenu": "Open menu",
@@ -52,7 +58,7 @@
   "status": {
     "hubUnreachable": "Hub unreachable",
     "noServers": "No servers",
-    "allGood": "All burning bright",
+    "allGood": "All servers online",
     "offline_one": "{{count}} offline",
     "offline_other": "{{count}} offline",
     "lastSync": "Last sync {{ago}}",
@@ -65,17 +71,14 @@
     "hubAddress": "Hub reachable at {{address}}"
   },
   "hubError": {
-    "body": "Can’t reach the hinoko hub. Make sure it’s running and reachable, then try again."
+    "body": "Can’t reach the hub. Check that it’s running, then try again."
   },
   "boot": {
-    "titleLit": "Your hearth is lit",
-    "titleWaiting": "Light your hearth",
-    "searching": "hinoko is looking for its agents…",
-    "online_one": "{{count}} server online. hinoko is keeping watch over it.",
-    "online_other": "{{count}} servers online. hinoko is keeping watch over them.",
-    "unreachable": "Can’t reach the hub right now.",
-    "noAgent": "No agent connected yet.",
-    "open": "See my hearth"
+    "searching": "Connecting to the hub…",
+    "online_one": "{{count}} server online.",
+    "online_other": "{{count}} servers online.",
+    "noAgent": "No agent is connected.",
+    "open": "Continue"
   },
   "palette": {
     "label": "Command palette",
@@ -90,9 +93,7 @@
       "goTo": "Go to"
     },
     "hints": {
-      "server": "Server",
-      "page": "Page",
-      "project": "Project"
+      "page": "Page"
     },
     "actions": {
       "deploy": "Deploy a project",
@@ -106,7 +107,7 @@
       "noCommands": "No deployment commands",
       "running": "Deployment running",
       "checking": "Checking…",
-      "noContainers": "No containers",
+      "noContainers": "$t(containers.empty)",
       "backupRunning": "Backup running"
     },
     "pick": {
@@ -114,13 +115,10 @@
       "server": "Search for a server…"
     }
   },
-  "placeholder": {
-    "soon": "This section is coming soon."
-  },
   "auth": {
-    "setupTitle": "Create the admin account",
-    "signInTitle": "Sign in",
-    "setupHint": "First run: choose your credentials.",
+    "setupTitle": "Create the administrator account",
+    "signInTitle": "Sign in to hinoko",
+    "setupHint": "No account exists yet. Choose the administrator’s username and password.",
     "setupToken": "Setup token",
     "setupTokenHint": "Printed in the hub’s logs at start: <code>docker compose logs hub</code>",
     "username": "Username",
@@ -129,16 +127,16 @@
     "minLength_one": "At least {{count}} character.",
     "minLength_other": "At least {{count}} characters.",
     "mismatch": "The passwords don’t match.",
-    "setupFailed": "Couldn’t create the account ({{message}}).",
+    "setupFailed": "Couldn’t create the account. Try again.",
+    "setupDone": "An account already exists. Reload the page to sign in.",
     "wrongSetupToken": "Wrong setup token. Copy the one in the hub’s latest logs. Each restart makes a new one.",
-    "signInFailed": "Wrong username or password ({{message}}).",
+    "signInFailed": "Wrong username or password.",
+    "signInError": "Couldn’t sign in. Try again.",
     "tooManyAttempts": "Too many failed attempts. Try again in a few minutes.",
     "create": "Create account",
     "signIn": "Sign in"
   },
   "overview": {
-    "greetingDay": "Hello, {{name}}",
-    "greetingEvening": "Good evening, {{name}}",
     "agentConnected": "Agent v{{version}} connected",
     "agentDisconnected": "Agent v{{version}} disconnected",
     "refresh": "Refreshes every 5 seconds",
@@ -160,8 +158,6 @@
     "bellUnread_one": "Notifications, {{count}} unread",
     "bellUnread_other": "Notifications, {{count}} unread",
     "filters": {
-      "server": "Server",
-      "project": "Project",
       "kind": "Event",
       "allServers": "All servers",
       "allProjects": "All projects",
@@ -189,7 +185,7 @@
       "two_factor_enabled": "Two-factor authentication turned on",
       "two_factor_disabled": "Two-factor authentication turned off",
       "two_factor_reset": "Two-factor authentication reset",
-      "recovery_codes_regenerated": "New recovery codes generated",
+      "recovery_codes_regenerated": "Recovery codes replaced",
       "recovery_code_used": "Recovery code used to sign in",
       "two_factor_requirement_changed": "Two-factor requirement changed",
       "domain_down": "Domain down",
@@ -234,7 +230,10 @@
       "gate_token_revoked": "Access token revoked",
       "alert_opened": "Alert opened",
       "alert_resolved": "Alert resolved",
-      "tunnel_zones_changed": "Tunnel zones changed"
+      "tunnel_zones_changed": "Tunnel zones changed",
+      "address_banned": "Address banned",
+      "address_unbanned": "Ban lifted",
+      "ban_allowlist_changed": "Never-banned addresses changed"
     },
     "detail": {
       "target": "to {{target}}",
@@ -256,9 +255,10 @@
       "recoveryLeft_other": "{{count}} codes left",
       "twoFactorRequired": "Required for every account",
       "twoFactorOptional": "No longer required",
-      "projectsAllowed": "Signs in to {{projects}}",
       "projectsGiven": "Now signs in to {{projects}}",
-      "projectsTaken": "No longer signs in to {{projects}}"
+      "projectsTaken": "No longer signs in to {{projects}}",
+      "noAddress": "no address",
+      "bansLifted": "lifted: {{addresses}}"
     }
   },
   "alerts": {
@@ -332,9 +332,9 @@
   },
   "noServers": {
     "title": "No servers yet",
-    "hint": "Add a first agent to light your hearth.",
+    "hint": "Add a server to see its metrics here.",
     "exampleName": "my-server",
-    "cli": "Or issue the token from the command line, on the hub’s machine:"
+    "cli": "Or issue a token from the hub’s machine:"
   },
   "metrics": {
     "cpu": "CPU",
@@ -367,7 +367,7 @@
     "load": "load {{load}}",
     "loadScale": "Full height is a load equal to the number of cores.",
     "noSwap": "This server has no swap.",
-    "notCollected": "Its agent doesn’t collect this yet. Update the agent to see it."
+    "notCollected": "This server’s agent doesn’t collect this yet. Update it to see this chart."
   },
   "server": {
     "selected": "Server shown",
@@ -380,11 +380,11 @@
   },
   "terminal": {
     "open": "Open a terminal on {{name}}",
-    "offline": "{{name}} is offline: no terminal until it is back.",
+    "offline": "{{name}} is offline.",
     "title": "Terminal · {{name}}",
     "containerTitle": "Shell · {{container}} on {{name}}",
-    "root": "Root shell on the server: every command runs as root.",
-    "inContainer": "Shell in the container, as its default user. Closing it ends what it started.",
+    "root": "Commands run as root on the server.",
+    "inContainer": "Commands run in the container as its default user. Closing the terminal ends them.",
     "connecting": "Connecting…",
     "close": "Close the terminal and end its shell",
     "reconnect": "Reconnect",
@@ -393,11 +393,11 @@
       "exited": "The shell exited.",
       "exitedWithCode": "The shell exited with code {{code}}.",
       "serverOffline": "$t(deploy.error.server_offline)",
-      "tooMany": "This server already has as many terminals open as allowed. Close one, then reconnect.",
-      "failed": "The shell could not start.",
-      "signedOut": "Your session ended: sign in again to open a terminal.",
+      "tooMany": "Too many terminals are open on this server. Close one, then reconnect.",
+      "failed": "The shell couldn’t start. Reconnect to try again.",
+      "signedOut": "Your session ended. Sign in again to open a terminal.",
       "agentOutdated": "$t(errors.agent_outdated)",
-      "disconnected": "The connection to the hub was lost."
+      "disconnected": "The connection to the hub dropped. Reconnect to open a new shell."
     }
   },
   "format": {
@@ -406,9 +406,7 @@
   },
   "settings": {
     "workspace": {
-      "title": "Workspace",
       "hint": "Its name appears in the sidebar, the top bar and the browser tab.",
-      "name": "Name",
       "invalid": "Enter a name of up to 64 characters."
     },
     "members": {
@@ -421,7 +419,6 @@
       "noProjects": "No project to sign in to.",
       "rights": "Administrators run commands as root on every server. Members only sign in to the projects you give them.",
       "add": "Add an account",
-      "addTitle": "Add an account",
       "addHint": "They sign in with this password and can change it from their profile.",
       "initialPassword": "Initial password",
       "role": "Role",
@@ -434,14 +431,13 @@
         "member": "Signs in only to the projects chosen below."
       },
       "projectsLabel": "Projects it can sign in to",
-      "create": "Create account",
       "access": "Change access",
       "accessTitle": "Change {{username}}’s access",
       "signsOut": "Saving signs {{username}} out everywhere.",
       "unknownProject": "A chosen project no longer exists. Reload the page, then try again.",
       "remove": "Remove",
-      "removeTitle": "Remove {{username}}",
-      "removeHint": "{{username}} will be signed out everywhere and lose access. Enter your password to confirm.",
+      "removeTitle": "Remove {{username}}?",
+      "removeHint": "{{username}} is signed out everywhere and loses access. Enter your password to confirm.",
       "yourPassword": "Your password",
       "gone": "This account no longer exists.",
       "lastAdmin": "The hub must keep at least one administrator."
@@ -460,7 +456,6 @@
       "empty": "No channel yet. Add one to get alerts outside hinoko.",
       "add": "Add a channel",
       "addTitle": "Add a notification channel",
-      "name": "Name",
       "type": "Type",
       "minSeverity": "Alerts sent",
       "min": {
@@ -484,12 +479,10 @@
       "botToken": "Bot token",
       "chatId": "Chat ID",
       "secretNote": "The URL and token can’t be read back once saved.",
-      "create": "Add",
       "test": "Test",
       "testing": "Sending…",
       "testSent": "Test message sent.",
       "testFailed": "The test message wasn’t delivered. Check the channel’s URL and token.",
-      "remove": "Remove",
       "removeTitle": "Remove the {{name}} channel?",
       "removeHint": "Alerts are no longer sent to this channel. This can’t be undone."
     },
@@ -497,40 +490,39 @@
       "title": "Data",
       "hint_one": "Metrics are kept for {{count}} day, then deleted.",
       "hint_other": "Metrics are kept for {{count}} days, then deleted.",
-      "retention": "Metrics retention (days, {{min}} to {{max}})",
+      "retention": "Days to keep metrics, from {{min}} to {{max}}",
       "range": "Enter a whole number of days from {{min}} to {{max}}."
     },
     "about": {
       "title": "About",
-      "hint": "Agents older than the hub should be updated.",
+      "hint": "Update agents older than the hub.",
       "hub": "Hub version",
       "outdated": "Older than the hub ({{version}})"
     }
   },
   "apps": {
     "title": "Apps",
-    "hint": "Other apps that sign in with hinoko over OpenID Connect, such as Grafana or Gitea.",
-    "off": "Signing in with hinoko is off: set HINOKO_PUBLIC_URL to the hub’s public address, then restart the hub.",
+    "hint": "Apps that sign in with hinoko accounts over OpenID Connect.",
+    "off": "Signing in with hinoko is off. Set HINOKO_PUBLIC_URL to the hub’s public address, then restart the hub.",
     "issuer": "Issuer",
     "discovery": "Discovery URL",
-    "empty": "No app yet.",
+    "empty": "No app yet. Add one to let its users sign in with hinoko.",
     "add": "Add an app",
-    "addTitle": "Add an app",
     "editTitle": "Edit {{name}}",
     "create": "Add the app",
     "name": "Name",
     "redirectUris": "Redirect URIs",
-    "redirectHint": "One per line, exactly as the app sends them, e.g. https://grafana.example.com/login/generic_oauth.",
+    "redirectHint": "One per line, exactly as the app sends them.",
     "logoutUris": "Sign-out redirect URIs (optional)",
     "logoutHint": "Where the app may send the browser after signing out of hinoko. One per line.",
     "backchannelUri": "Back-channel logout URI (optional)",
-    "backchannelHint": "Where hinoko tells the app, server to server, that a hinoko session ended, so it can end its own. A full http:// or https:// address.",
+    "backchannelHint": "The app gets a call here when a hinoko session ends. It can then end its own.",
     "backchannelSession": "The app requires the session ID (sid)",
     "backchannelSessionHint": "Tick it if the app expects the sid claim in the logout token.",
     "public": "Public app, without a secret",
-    "publicHint": "For an app that runs entirely in the browser and can’t keep a secret: it must use PKCE. Can’t be changed later.",
+    "publicHint": "For an app that runs only in the browser. It must use PKCE. This can’t be changed later.",
     "refreshTokens": "Refresh tokens",
-    "refreshHint": "The app renews its access without sending the browser back to hinoko, for as long as the hinoko session lasts.",
+    "refreshHint": "The app renews its access without a new sign-in while the hinoko session lasts.",
     "project": "Project",
     "noProject": "None",
     "noProjectHint": "Only administrators sign in to an app without a project.",
@@ -547,36 +539,34 @@
     "enable": "Enable",
     "disable": "Disable",
     "remove": "Remove",
-    "createdTitle": "{{name}} is added",
+    "createdTitle": "{{name}} added",
     "rotatedTitle": "New secret for {{name}}",
-    "secretOnce": "Copy the secret now: it won’t be shown again, only its hash is stored.",
-    "publicCreated": "A public app has no secret: it proves itself with PKCE.",
+    "secretOnce": "Copy this secret now. It won’t be shown again.",
+    "publicCreated": "A public app has no secret. It uses PKCE instead.",
     "done": "Done",
     "rotateTitle": "Replace the secret of {{name}}?",
-    "rotateBody": "The current secret stops working at once: the app can’t sign anyone in until you give it the new one.",
-    "rotateConfirm": "Replace",
+    "rotateBody": "The current secret stops working at once. The app can’t sign anyone in until it gets the new one.",
     "removeTitle": "Remove {{name}}?",
-    "removeBody": "{{name}} will no longer be able to sign anyone in, and everything it holds is revoked. This can’t be undone.",
+    "removeBody": "{{name}} can no longer sign anyone in. Its tokens are revoked. This can’t be undone.",
     "projectTitle": "Sign in with hinoko",
     "projectHint": "Apps of this project that sign in with hinoko over OpenID Connect.",
     "suggestions": "From the project’s domains:"
   },
   "profile": {
-    "save": "Save",
     "saved": "Saved.",
     "account": {
       "title": "Account",
       "created": "Created {{date}}.",
-      "taken": "This username is already taken.",
+      "taken": "This username is taken. Choose another one.",
       "invalid": "Enter a username of 1 to 256 characters.",
       "email": "Email address",
       "emailHint": "Optional. Sent to the apps that sign in with hinoko.",
-      "emailTaken": "This email address is already used by another account.",
+      "emailTaken": "Another account uses this email address.",
       "emailInvalid": "Enter a valid email address."
     },
     "preferences": {
       "title": "Display preferences",
-      "hint": "They follow you on every device.",
+      "hint": "They apply on every device you sign in from.",
       "preview": "Preview: {{value}}",
       "timeZone": "Time zone",
       "dateFormat": "Date format",
@@ -587,13 +577,12 @@
       "h12": "12-hour ({{example}})"
     },
     "password": {
-      "title": "Password",
       "hint": "Changing it signs out all your other sessions.",
       "current": "Current password",
       "new": "New password",
       "confirm": "Confirm the new password",
       "submit": "Change password",
-      "changed": "Password changed. Your other sessions have been signed out."
+      "changed": "Password changed. Your other sessions are signed out."
     },
     "sessions": {
       "title": "Sessions",
@@ -651,30 +640,26 @@
     "noProjectsOffline": "No projects on this server. You can add some once it’s back online.",
     "add": "Add a server",
     "pending": "Waiting",
-    "pendingHint": "Token issued {{ago}}, the agent hasn’t connected yet",
+    "pendingHint": "Token issued {{ago}}. The agent hasn’t connected yet.",
     "cancelPending": "Cancel adding {{name}}",
-    "cancelTitle": "Cancel adding this server?",
-    "cancelBody": "The token of <b>{{name}}</b> will be deleted: an agent already installed with it won’t be able to connect.",
+    "cancelTitle": "Cancel adding {{name}}?",
+    "cancelBody": "Deletes the token of <b>{{name}}</b>. An agent installed with it can’t connect.",
     "cancelConfirm": "Cancel adding",
     "keep": "Keep",
     "menu": "Actions for {{name}}",
-    "name": "Name",
     "namePlaceholder": "web-02",
     "rename": "Rename",
     "renameTitle": "Rename the server",
-    "renameHint": "The agent keeps its connection and token: nothing to change on the server.",
-    "rotate": "New token",
+    "renameHint": "The agent stays connected with the same token.",
+    "rotate": "Replace token",
     "rotateTitle": "Replace the token of {{name}}?",
     "rotatedTitle": "New token for {{name}}",
-    "rotateBody": "The old token will stop working and the agent will be disconnected within seconds. You’ll need to restart it with the new token.",
-    "rotatePendingBody": "The token shown when the server was added will stop working. You’ll get new installation instructions.",
-    "rotateVpn": "Its VPN keys will be replaced too.",
-    "rotateConfirm": "Replace the token",
-    "remove": "Remove",
-    "removeTitle": "Remove the server?",
-    "removeBody": "hinoko will forget <b>{{name}}</b>, its metrics history and its projects. Its token is deleted and its agent disconnected.",
-    "removeHint": "Nothing is deleted on the server. To stop the agent there:",
-    "removeConfirm": "Remove the server"
+    "rotateBody": "Disables the current token and disconnects the agent. Restart the agent with the new token.",
+    "rotatePendingBody": "Disables the token issued with the server. The next step shows new install commands.",
+    "rotateVpn": "Replaces its VPN keys too.",
+    "removeTitle": "Remove the {{name}} server?",
+    "removeBody": "Removes <b>{{name}}</b> from hinoko with its metrics and projects, and disconnects its agent.",
+    "removeHint": "Nothing changes on the server. The agent keeps running there. To stop it:"
   },
   "serverSecurity": {
     "title": "Security checklist",
@@ -850,9 +835,9 @@
         "image": "Images",
         "project": "$t(nav.projects)"
       },
-      "server": "$t(activity.filters.server)",
+      "server": "$t(common.server)",
       "allServers": "$t(activity.filters.allServers)",
-      "project": "$t(activity.filters.project)",
+      "project": "$t(common.project)",
       "allProjects": "$t(activity.filters.allProjects)",
       "exploited": "$t(vulnerabilities.exploited)",
       "fixable": "Fix available"
@@ -907,7 +892,7 @@
     }
   },
   "errors": {
-    "server_offline": "The server is offline.",
+    "server_offline": "The server is offline. Start its agent, then try again.",
     "security_unsupported": "This server’s agent is too old to check its security. Update it first.",
     "scanner_unsupported": "This server’s agent is too old to scan for vulnerabilities. Update it first.",
     "scanner_missing": "No scanner runs on this server. Turn it on, then scan again.",
@@ -923,11 +908,11 @@
     "root_folder": "The server’s root can only be added as a git repository: pick one of its folders.",
     "already_added": "This folder is already a project.",
     "git_failed": "git failed: {{detail}}",
-    "agent_failed": "The agent couldn’t do it.",
-    "timeout": "The server took too long to answer.",
+    "agent_failed": "The agent couldn’t do this. Check its logs on the server.",
+    "timeout": "The server took too long to answer. Try again.",
     "busy": "The hub is busy. Try again in a moment.",
-    "generic": "Something went wrong ({{message}}).",
-    "name_taken": "Another server already uses this name.",
+    "generic": "The request failed. Try again.",
+    "name_taken": "Another server already uses this name. Choose another one.",
     "invalid_server_name": "Enter a name of 1 to 64 characters.",
     "dirty": "The folder has uncommitted changes: commit or discard them on the server first.",
     "unknown_ref": "This branch or tag doesn’t exist on the remote repository.",
@@ -954,33 +939,45 @@
     "too_many_headers": "A domain can have up to 20 headers.",
     "invalid_addresses": "Not an IP or a CIDR range: {{detail}}.",
     "too_many_addresses": "A domain can allow up to 50 addresses.",
+    "invalid_ban_address": "Enter one IP address, like 203.0.113.7.",
+    "invalid_ban_duration": "A ban lasts from 1 minute to 30 days.",
+    "ban_unknown_client": "The hub can’t tell your own address. Nothing was banned.",
+    "ban_reserved": "This address isn’t on the internet. Only public addresses can be banned.",
+    "ban_yours": "This is your own address.",
+    "ban_signed_in": "A signed-in session uses this address. Sign it out first.",
+    "ban_tunnel": "This address belongs to the tunnel or to a network it lets in.",
+    "ban_allowlisted": "This address is on the never-banned list.",
+    "ban_server": "This address belongs to one of your servers.",
+    "ban_cdn": "This address belongs to Cloudflare, which carries your visitors.",
+    "too_many_bans": "Too many banned addresses. Lift some first.",
+    "ban_allowlist_too_long": "The never-banned list holds up to 100 entries.",
     "invalid_request_size": "The maximum request size must be a whole number from 1 to 10240 MB.",
-    "no_docker": "Docker isn’t available on this server.",
-    "docker_failed": "Docker refused: {{detail}}",
-    "container_not_found": "This container doesn’t exist (anymore).",
+    "no_docker": "$t(containers.noDockerHint)",
+    "docker_failed": "Docker refused the action. Check Docker on the server, then try again.",
+    "container_not_found": "This container no longer exists.",
     "container_running": "This container is running. Stop it, then delete it.",
     "own_container": "hinoko’s own containers can’t be deleted from here.",
     "agent_outdated": "This server’s agent is too old for this. Update it, then try again.",
     "no_containers": "This project has no containers to restart.",
-    "too_many_logs": "Too many logs are being followed on this server: close one, then try again.",
+    "too_many_logs": "Too many logs are followed on this server. Close one, then try again.",
     "backup_running": "A backup or restore of this project is already running.",
     "backup_unavailable": "This backup failed, or its file is gone.",
     "no_hub_agent": "The hub’s own agent isn’t connected. Start it, then try again.",
     "hub_backup_running": "A backup of the hub database is already running.",
     "confirmation_mismatch": "The name typed doesn’t match the project’s.",
-    "no_public_url": "Set the hub’s public address (HINOKO_PUBLIC_URL) first.",
-    "invalid_open_path": "“{{detail}}” can’t be an open path: enter a plain path such as /health.",
+    "no_public_url": "The hub has no public address. Set HINOKO_PUBLIC_URL, then try again.",
+    "invalid_open_path": "“{{detail}}” can’t be an open path. Enter a path such as /health.",
     "invalid_tunnel_zone": "“{{detail}}” can’t be a tunnel zone. Enter a domain you own, such as example.com.",
     "too_many_tunnel_zones": "The tunnel takes 20 zones at most. Remove one first.",
-    "too_many_open_paths": "Up to 20 open paths.",
+    "too_many_open_paths": "A project has 20 open paths at most. Remove one first.",
     "invalid_token_name": "$t(errors.invalid_server_name)",
-    "token_name_taken": "Another token of this project has this name.",
+    "token_name_taken": "Another token of this project has this name. Choose another one.",
     "invalid_token_expiry": "Choose an expiry date in the future.",
-    "too_many_tokens": "A project can have up to 100 access tokens.",
+    "too_many_tokens": "A project has 100 access tokens at most. Revoke one first.",
     "invalid_schedule": "Choose a time, a day, and between 1 and 100 backups to keep.",
     "restore_running": "A restore of this project is running: wait for it to end.",
     "invalid_app_name": "$t(errors.invalid_server_name)",
-    "invalid_redirect_uri": "Use full http:// or https:// addresses, without # or spaces, 10 at most per list; the app needs at least one redirect URI.",
+    "invalid_redirect_uri": "Enter full http:// or https:// addresses without # or spaces. A list holds 10 at most.",
     "invalid_backchannel_logout_uri": "Use a full http:// or https:// address for the back-channel logout URI, without # or spaces.",
     "unknown_project": "This project doesn’t exist anymore.",
     "public_app": "A public app has no secret to replace.",
@@ -990,22 +987,19 @@
     "invalid_chat_id": "Enter the chat’s numeric ID, or @name for a public channel."
   },
   "addServer": {
-    "title": "Add a server",
-    "nameHint": "The name shown in hinoko, e.g. web-02. You can change it later.",
-    "create": "Create the server",
+    "nameHint": "The name shown in hinoko. You can rename the server later.",
     "setupTitle": "Install the agent on {{name}}",
     "done": "Done"
   },
   "setup": {
-    "once": "Copy this now: it won’t be shown again, hinoko doesn’t keep the token.",
-    "onceVpn": "Copy this now: it won’t be shown again, hinoko keeps neither the token nor the VPN private key.",
-    "vpn": "Connect the server to the hub’s VPN: save this config as {{path}}.",
-    "vpnStart": "Then bring the tunnel up (wireguard-tools must be installed):",
+    "onceVpn": "Copy the token and the VPN config now. They won’t be shown again.",
+    "vpn": "Save this WireGuard config on the server as {{path}}.",
+    "vpnStart": "Install wireguard-tools, then bring the tunnel up:",
     "vpnRestart": "Then restart the tunnel:",
-    "endpointMissing": "HINOKO_VPN_ENDPOINT isn’t set on the hub: replace the Endpoint value with the hub’s public address and UDP port.",
+    "endpointMissing": "HINOKO_VPN_ENDPOINT isn’t set on the hub. Replace Endpoint with the hub’s public address and UDP port.",
     "run": "On the server, start the agent with its token:",
-    "replace": "On the server, replace the agent’s container with the new token, at the hub’s version:",
-    "files": "-v /:/host gives the agent the server’s files, for projects. Leave it out (with HINOKO_HOST_ROOT) if this server should only be monitored.",
+    "replace": "On the server, recreate the agent’s container with the new token:",
+    "files": "-v /:/host gives the agent the server’s files for projects.",
     "httpsFirst": "Agents need this hub over HTTPS. Set up HTTPS, then open hinoko at its https:// address.",
     "waiting": "Waiting for the agent to connect…",
     "connected": "{{name}} is connected",
@@ -1118,15 +1112,15 @@
       "failures_one": "{{count}} failed sign-in",
       "failures_other": "{{count}} failed sign-ins",
       "retryIn": "retry in {{minutes}} min",
-      "noUsername": "(empty username)",
+      "noUsername": "No username",
       "unknownAgent": "Unknown browser",
       "through": "on {{host}}",
       "failureSecondFactor": "Wrong code"
     },
     "tokens": {
       "title": "Agent tokens",
-      "hint": "One token per server. Only its hash is stored. Replacing a token disconnects the agent.",
-      "empty": "No server token yet.",
+      "hint": "One token per server. Replacing one disconnects its agent.",
+      "empty": "No agent token. Add a server to get one.",
       "issued": "Issued {{date}}",
       "rotated": "replaced {{date}}",
       "lastUsed": "last used {{when}}",
@@ -1137,32 +1131,72 @@
     },
     "hardening": {
       "title": "Hardening",
-      "hint": "How this hub is configured. These settings come from environment variables, they are not changed here.",
+      "hint": "These settings come from the hub’s environment variables. Change them in its .env file.",
       "on": "On",
       "off": "Off",
       "vpn": {
         "title": "VPN",
-        "body": "Agents and browsers reach the hub through an encrypted WireGuard tunnel. In tunnel-only mode, any other request is dropped."
+        "body": "Agents and browsers reach the hub through a WireGuard tunnel. Tunnel-only mode drops every other connection."
       },
       "cookie": {
         "title": "Secure session cookie",
-        "body": "The session cookie is only sent over HTTPS. An https HINOKO_PUBLIC_URL turns it on."
+        "body": "Browsers send the session cookie over HTTPS only. An https HINOKO_PUBLIC_URL turns it on."
       },
       "proxy": {
         "title": "Trusted reverse proxy",
-        "body": "The address of a client is read from X-Forwarded-For to limit failed sign-ins (HINOKO_TRUST_PROXY). Only for a hub reachable solely through a reverse proxy."
+        "body": "The sign-in limit reads each client’s address from X-Forwarded-For. Use it only behind a reverse proxy."
+      }
+    },
+    "bans": {
+      "title": "Banned addresses",
+      "hint": "Every server drops their traffic on every port until the ban ends.",
+      "ban": "Ban an address",
+      "empty": "No banned address. Ban one to drop its traffic on every server.",
+      "bannedBy": "Banned by {{name}} {{when}}",
+      "banned": "Banned {{when}}",
+      "until": "until {{date}}",
+      "lift": "Lift",
+      "liftNamed": "Lift the ban on {{address}}",
+      "hours_one": "{{count}} hour",
+      "hours_other": "{{count}} hours",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
+      "firewalls": "Server firewalls",
+      "firewallsBody": "Each server’s firewall drops banned addresses. Ports Docker publishes are covered too.",
+      "applied": "Applied",
+      "applying": "Applying",
+      "firewallOff": "Firewall off",
+      "failed": "Failed",
+      "noAnswer": "No answer",
+      "outdated": "Agent too old",
+      "allowlist": {
+        "title": "Never banned",
+        "body": "The tunnel, your servers and signed-in accounts are never banned either.",
+        "empty": "No address. Edit the list to add one.",
+        "edit": "Edit",
+        "dialogTitle": "Addresses never banned",
+        "dialogBody": "Saving lifts the bans on the addresses listed.",
+        "label": "Addresses and CIDR ranges",
+        "hint": "One per line, or separated by commas or spaces."
+      },
+      "dialog": {
+        "body": "Every server drops the traffic of this address on every port until the ban ends.",
+        "address": "IP address",
+        "yours": "Your address: {{address}}",
+        "duration": "Duration",
+        "confirm": "Ban"
       }
     }
   },
   "signIn": {
     "sessions": {
-      "title": "Sessions",
-      "hint": "Every signed-in device, on all accounts. Signing one out also closes its live connection within seconds."
+      "title": "All sessions",
+      "hint": "Every device signed in to any account. Signing one out takes effect within seconds."
     },
     "appTokens": {
       "title": "App tokens",
-      "hint": "What apps signed in with hinoko hold, per account and session. Signing the session out revokes them too.",
-      "empty": "No app is signed in.",
+      "hint": "Tokens held by the apps that sign in with hinoko. Signing out a session revokes its tokens.",
+      "empty": "No app token. An app gets one when an account signs in to it.",
       "details": "{{device}} · signed in {{created}} · used {{used}}",
       "refresh": "refresh token",
       "revoke": "Revoke"
@@ -1170,50 +1204,47 @@
   },
   "twoFactor": {
     "title": "Two-factor authentication",
-    "hint": "After your password, hinoko asks for a one-time code from an authenticator app.",
+    "hint": "Signing in asks for a code from an authenticator app after the password.",
     "off": "Two-factor authentication is off.",
-    "on": "Two-factor authentication is on since {{date}}.",
+    "on": "On since {{date}}.",
     "recoveryLeft_one": "{{count}} recovery code left.",
     "recoveryLeft_other": "{{count}} recovery codes left.",
     "start": "Set up",
     "turnOff": "Turn off",
-    "newCodes": "New recovery codes",
-    "requiredNote": "Your workspace requires two-factor authentication: it can’t be turned off.",
+    "newCodes": "Replace recovery codes",
+    "requiredNote": "Your workspace requires two-factor authentication. It can’t be turned off.",
     "setup": {
       "passwordHint": "Confirm your password to set up two-factor authentication.",
       "continue": "Continue",
-      "scan": "Scan this QR code with an authenticator app (Aegis, 2FAS, Google Authenticator…).",
+      "scan": "Scan this QR code with an authenticator app, such as Aegis or 2FAS.",
       "qrAlt": "QR code to scan with your authenticator app",
       "secretHint": "Can’t scan it? Enter this secret in the app instead.",
       "secretLabel": "secret",
-      "confirm": "Code shown by the app, to turn it on",
+      "confirm": "Code from the app",
       "submit": "Turn on"
     },
     "code": {
       "label": "Code",
       "recoveryLabel": "Recovery code",
-      "appOrRecovery": "Code from your app, or a recovery code"
+      "appOrRecovery": "App code or recovery code"
     },
-    "wrongCode": "Wrong code. Check the one the app shows now.",
+    "wrongCode": "Wrong code. Enter the one your app shows now.",
     "codeUsed": "This code was already used. Wait for the next one.",
     "recoveryCodes": {
       "title": "Your recovery codes",
-      "hint": "Keep them somewhere safe, apart from your phone. Each one works once if you lose your authenticator. They won’t be shown again.",
+      "hint": "Each code works once if you lose your app. Keep them away from your phone. They won’t be shown again.",
       "label": "recovery codes",
       "done": "I’ve saved them"
     },
     "disable": {
       "title": "Turn off two-factor authentication",
-      "hint": "Your account will be protected by its password alone. Enter your password and a current code.",
-      "submit": "Turn off"
+      "hint": "Signing in then asks for your password alone. Confirm with your password and a code."
     },
     "regenerate": {
-      "title": "New recovery codes",
-      "hint": "The old codes stop working. Enter your password and a current code.",
-      "submit": "Generate"
+      "hint": "Your current recovery codes stop working. Confirm with your password and a code.",
+      "submit": "Replace"
     },
     "signIn": {
-      "title": "Two-factor authentication",
       "hint": "Enter the code shown by your authenticator app.",
       "recoveryHint": "Enter one of your recovery codes. It works once.",
       "useRecovery": "Use a recovery code",
@@ -1227,14 +1258,14 @@
     "members": {
       "on": "2FA on",
       "reset": "Reset 2FA",
-      "resetTitle": "Reset two-factor authentication of {{username}}",
-      "resetHint": "{{username}} will sign in with their password alone, and can set it up again. Use it when the authenticator and the recovery codes are lost. Enter your own password to confirm.",
+      "resetTitle": "Reset two-factor authentication for {{username}}?",
+      "resetHint": "{{username}} then signs in with a password alone and can set it up again. Confirm with your own password.",
       "resetSubmit": "Reset"
     },
     "require": {
       "label": "Require two-factor authentication for every account",
-      "effect": "Accounts without it must set it up at their next sign-in, before they can do anything else. Sessions already open stay open.",
-      "needFirst": "Set up your own two-factor authentication first, from your profile."
+      "effect": "Accounts without it set it up at their next sign-in. Open sessions stay signed in.",
+      "needFirst": "Your own account doesn’t use two-factor authentication yet. Set it up on your profile first."
     },
     "accounts": {
       "hint": "Which accounts ask for a code after the password.",
@@ -1435,28 +1466,28 @@
     "disabling": "Removing…",
     "intro": "Ask visitors of this project’s domains to sign in to hinoko. Administrators and this project’s members get in.",
     "onIntro": "Visitors of this project’s domains sign in to hinoko. Administrators and this project’s members get in.",
-    "noPublicUrl": "To protect domains, set the hub’s public address in <b>HINOKO_PUBLIC_URL</b>: that’s where visitors sign in.",
-    "tunnelOnly": "The hub only answers inside the VPN tunnel, and so do protected domains: a device of the tunnel opens them once it trusts the <a>tunnel’s root certificate</a>.",
-    "tunnelClosed": "The hub can’t reach this server through the VPN tunnel: its protected domains stay closed to everyone, tunnel included. Connect the server to the tunnel to open them there.",
+    "noPublicUrl": "Visitors sign in at the hub’s public address. Set it in <b>HINOKO_PUBLIC_URL</b> to protect domains.",
+    "tunnelOnly": "Protected domains answer only inside the tunnel. Install the <a>tunnel’s root certificate</a> on each device.",
+    "tunnelClosed": "The hub can’t reach this server through the tunnel. Its protected domains stay closed until you connect it.",
     "outsideZones_one": "No tunnel zone covers {{domains}}. It stays closed, even inside the tunnel. Add a <a>tunnel zone</a>.",
     "outsideZones_other": "No tunnel zone covers {{domains}}. They stay closed, even inside the tunnel. Add a <a>tunnel zone</a>.",
-    "agentOutdated": "This server’s agent is too old for the protection: protected domains aren’t served until it’s updated.",
-    "notRouted": "The reverse proxy doesn’t serve any of these domains yet: the protection applies as soon as it does.",
+    "agentOutdated": "This server’s agent is too old for sign-in protection. Update it to open its protected domains.",
+    "notRouted": "The reverse proxy doesn’t serve these domains yet. The protection applies once it does.",
     "openPaths": "Open paths",
-    "openPathsHint": "Reached without signing in, along with everything below them, such as /health or /webhooks.",
-    "openPathsNone": "None: every page asks for a sign-in.",
+    "openPathsHint": "Reached without a sign-in, with every path below them.",
+    "openPathsNone": "No open path. Every page asks for a sign-in.",
     "pathPlaceholder": "/health",
     "addPath": "Add",
     "removePath": "Remove {{path}}",
     "enableTitle": "Protect the domains of {{name}}?",
-    "enableBody": "Visitors will have to sign in to hinoko to open the domains of <b>{{name}}</b>, except its open paths.",
-    "enableUser": "The app still gets every request, with the user’s name in the <b>X-Hinoko-User</b> header.",
+    "enableBody": "Visitors sign in to hinoko to open the domains of <b>{{name}}</b>, except its open paths.",
+    "enableUser": "The app gets the user’s name in the <b>X-Hinoko-User</b> header.",
     "disableTitle": "Remove the protection of {{name}}?",
-    "disableBody": "The domains of <b>{{name}}</b> will be open to anyone again, and visitors signed in through the protection will be signed out.",
+    "disableBody": "The domains of <b>{{name}}</b> open to everyone again. Visitors signed in through the protection are signed out.",
     "protected": "Protected",
     "protectedHint": "Visitors sign in to hinoko first",
     "closed": "Closed",
-    "closedHint": "Protected: closed outside the VPN tunnel",
+    "closedHint": "Protected and closed outside the tunnel",
     "tokens": {
       "title": "Access tokens",
       "hint": "Scripts and other servers send one in the <c>{{header}}</c> header instead of signing in.",
@@ -1481,7 +1512,6 @@
       "expiryDays_other": "{{count}} days",
       "createdTitle": "Token {{name}} created",
       "token": "Access token",
-      "once": "Copy this token now. It won’t be shown again.",
       "example": "Example",
       "revokeTitle": "Revoke {{name}}?",
       "revokeBody": "Requests with this token are refused within seconds. This can’t be undone."
@@ -1521,13 +1551,12 @@
   "containers": {
     "title": "Containers",
     "openLogs": "View logs",
-    "logs": "Logs",
     "restartAll": "Restart all",
     "empty": "No containers",
     "emptyServer": "Containers created on this server with Docker show up here.",
     "emptyProject": "Containers that Docker Compose starts from {{path}} show up here.",
     "noDocker": "Docker isn’t available",
-    "noDockerHint": "The agent can’t reach Docker on this server. Install Docker, or make its socket (/var/run/docker.sock) reachable by the agent.",
+    "noDockerHint": "The agent can’t reach Docker on this server. Install Docker or give the agent its socket.",
     "serverOffline": "Containers show up again once the server is back online.",
     "busy": "In progress…",
     "menu": "Actions for {{name}}",
@@ -1565,11 +1594,11 @@
     },
     "confirm": {
       "stopTitle": "Stop {{name}}?",
-      "stopBody": "<b>{{name}}</b> stays stopped until you start it again: what it serves is unavailable meanwhile.",
+      "stopBody": "<b>{{name}}</b> stays stopped until you start it again. What it serves is unavailable meanwhile.",
       "restartTitle": "Restart {{name}}?",
-      "restartBody": "<b>{{name}}</b> stops, then starts again: what it serves is unavailable for a moment.",
-      "restartAllBody_one": "The container of <b>{{name}}</b> stops, then starts again: the project is unavailable for a moment.",
-      "restartAllBody_other": "The {{count}} containers of <b>{{name}}</b> stop, then start again, all at once: the project is unavailable for a moment.",
+      "restartBody": "<b>{{name}}</b> stops, then starts again. What it serves is unavailable for a moment.",
+      "restartAllBody_one": "The container of <b>{{name}}</b> stops, then starts again. The project is unavailable for a moment.",
+      "restartAllBody_other": "The {{count}} containers of <b>{{name}}</b> restart at once. The project is unavailable for a moment.",
       "deleteTitle": "Delete container {{name}}?",
       "deleteBody": "<b>{{name}}</b> is deleted, with its logs and files. Its volumes are kept. This can’t be undone."
     },
@@ -1584,12 +1613,11 @@
     }
   },
   "logs": {
-    "server": "Server",
     "container": "Container",
     "pickServer": "Pick a server",
     "pickContainer": "Pick a container",
-    "pickContainerHint_one": "{{count}} container on this server: pick it to follow its log live.",
-    "pickContainerHint_other": "{{count}} containers on this server: pick one to follow its log live.",
+    "pickContainerHint_one": "This server has {{count}} container. Pick it to follow its log live.",
+    "pickContainerHint_other": "This server has {{count}} containers. Pick one to follow its log live.",
     "unknownServer": "Server not found",
     "noServers": "No servers",
     "noServersHint": "Add a server to follow its containers’ logs.",
@@ -1598,7 +1626,6 @@
     "of": "Log of {{name}}",
     "live": "Live",
     "connecting": "Connecting…",
-    "paused": "Paused",
     "pause": "Pause",
     "follow": "Follow",
     "followWaiting_one": "Follow ({{count}} new line)",
@@ -1608,12 +1635,12 @@
     "empty": "No lines yet.",
     "noMatch": "No line matches the filter.",
     "stderr": "Error output:",
-    "dropped_one": "{{count}} line skipped: the browser couldn’t keep up.",
-    "dropped_other": "{{count}} lines skipped: the browser couldn’t keep up.",
+    "dropped_one": "Skipped {{count}} line. The browser couldn’t keep up.",
+    "dropped_other": "Skipped {{count}} lines. The browser couldn’t keep up.",
     "capped": "Only the last {{max, number}} lines are kept.",
     "ended": {
       "stopped": "Container stopped",
-      "server_offline": "Server offline",
+      "server_offline": "$t(activity.kinds.server_offline)",
       "not_found": "Container not found",
       "no_docker": "Docker unavailable",
       "busy": "Too many logs followed",

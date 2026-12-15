@@ -15,10 +15,9 @@ use axum::{
     http::StatusCode,
     routing::{delete, get},
 };
-use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     ActivityKind, AgentReply, AgentRequest, BackupError, BackupFrequency, BackupScheduleUpdate,
-    BackupStatus, BackupTrigger, HubBackupSchedule, HubBackupSummary, LiveEvent,
+    BackupStatus, BackupTrigger, HubBackupSchedule, HubBackupSummary, LiveEvent, Timestamp,
 };
 use sqlx::{FromRow, PgPool, postgres::PgConnectOptions};
 use uuid::Uuid;
@@ -137,7 +136,13 @@ async fn set_schedule(
         minute: body.minute,
         weekday: body.weekday,
     };
-    let schedule = save_schedule(&state.db, &plan, body.keep, next_run(&plan, Utc::now())).await?;
+    let schedule = save_schedule(
+        &state.db,
+        &plan,
+        body.keep,
+        next_run(&plan, Timestamp::now()),
+    )
+    .await?;
     state.publish(LiveEvent::HubBackupScheduleUpdated {
         schedule: schedule.clone(),
     });
@@ -272,7 +277,7 @@ pub async fn run_scheduler(state: AppState) {
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tick.tick().await;
-        if let Err(err) = run_due(&state, Utc::now()).await {
+        if let Err(err) = run_due(&state, Timestamp::now()).await {
             tracing::warn!(%err, "cannot run the hub's scheduled backup");
         }
     }
@@ -281,7 +286,7 @@ pub async fn run_scheduler(state: AppState) {
 /// Starts the backup due at `now`. One due while the hub's agent is offline,
 /// too old, or busy with another one stays due: it runs once, as soon as it
 /// can, then on schedule again.
-async fn run_due(state: &AppState, now: DateTime<Utc>) -> sqlx::Result<()> {
+async fn run_due(state: &AppState, now: Timestamp) -> sqlx::Result<()> {
     let due: Option<ScheduleRow> = sqlx::query_as(
         "SELECT frequency, at_minute, weekday, keep, due_at FROM hub_backup_schedule WHERE frequency <> 'off' AND due_at <= $1",
     )
@@ -330,8 +335,8 @@ struct HubBackupRow {
     status: String,
     trigger: String,
     started_by: Option<String>,
-    started_at: DateTime<Utc>,
-    finished_at: Option<DateTime<Utc>>,
+    started_at: Timestamp,
+    finished_at: Option<Timestamp>,
     location: Option<String>,
     size: Option<i64>,
     error: Option<String>,
@@ -476,7 +481,7 @@ struct ScheduleRow {
     at_minute: i32,
     weekday: i32,
     keep: i32,
-    due_at: Option<DateTime<Utc>>,
+    due_at: Option<Timestamp>,
 }
 
 impl ScheduleRow {
@@ -505,7 +510,7 @@ async fn save_schedule(
     db: &PgPool,
     plan: &Plan,
     keep: u32,
-    due_at: Option<DateTime<Utc>>,
+    due_at: Option<Timestamp>,
 ) -> sqlx::Result<HubBackupSchedule> {
     let row: ScheduleRow = sqlx::query_as(
         r"
@@ -545,8 +550,8 @@ mod tests {
     use super::*;
     use crate::{proxy, state::AgentLink};
 
-    fn at(text: &str) -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339(text).unwrap().to_utc()
+    fn at(text: &str) -> Timestamp {
+        text.parse().unwrap()
     }
 
     #[test]

@@ -114,4 +114,10 @@ vulnerabilities: boolean,
  * (`HubMessage::NetworkShown`): a hub sends that only to an agent that
  * says so. An older one finds them every 30 seconds.
  */
-network_on_demand: boolean, };
+network_on_demand: boolean, 
+/**
+ * The agent applies banned addresses at its server's firewall
+ * (`AgentRequest::Bans`) and proxy (`ProxyConfig::banned`): a hub sends
+ * them only to an agent that says so.
+ */
+bans: boolean, };

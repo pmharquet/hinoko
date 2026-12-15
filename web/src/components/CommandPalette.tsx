@@ -69,11 +69,11 @@ export function CommandPalette({ servers, onClose }: { servers: ServerSummary[] 
         action.target === 'project'
           ? (projects ?? []).map((p) => {
               const why = action.available?.(p, context)
-              return { id: `target-${p.id}`, group: 'targets', label: p.name, icon: FolderGit2, hint: t('palette.hints.project'), reason: why && t(`palette.reasons.${why}`), run: () => action.run?.(p, navigate) }
+              return { id: `target-${p.id}`, group: 'targets', label: p.name, icon: FolderGit2, hint: t('common.project'), reason: why && t(`palette.reasons.${why}`), run: () => action.run?.(p, navigate) }
             })
           : (servers ?? []).map((s) => {
               const why = action.available?.(s, context)
-              return { id: `target-${s.id}`, group: 'targets', label: s.name, icon: Server, hint: t('palette.hints.server'), reason: why && t(`palette.reasons.${why}`), run: () => action.run?.(s, navigate) }
+              return { id: `target-${s.id}`, group: 'targets', label: s.name, icon: Server, hint: t('common.server'), reason: why && t(`palette.reasons.${why}`), run: () => action.run?.(s, navigate) }
             })
       return targets.filter(match)
     }
@@ -86,8 +86,8 @@ export function CommandPalette({ servers, onClose }: { servers: ServerSummary[] 
       step: isRunnable(a) ? a : undefined,
     }))
     const goTo: Command[] = [
-      ...(servers ?? []).map((s) => ({ id: `server-${s.id}`, group: 'goTo' as const, label: s.name, icon: Server, hint: t('palette.hints.server'), run: () => void navigate({ to: `/serveurs/${s.id}` }) })),
-      ...(projects ?? []).map((p) => ({ id: `project-${p.id}`, group: 'goTo' as const, label: p.name, icon: FolderGit2, hint: t('palette.hints.project'), run: () => void navigate({ to: `/projets/${p.id}` }) })),
+      ...(servers ?? []).map((s) => ({ id: `server-${s.id}`, group: 'goTo' as const, label: s.name, icon: Server, hint: t('common.server'), run: () => void navigate({ to: `/serveurs/${s.id}` }) })),
+      ...(projects ?? []).map((p) => ({ id: `project-${p.id}`, group: 'goTo' as const, label: p.name, icon: FolderGit2, hint: t('common.project'), run: () => void navigate({ to: `/projets/${p.id}` }) })),
       ...ALL_NAV_ITEMS.map((i) => ({ id: `page-${i.key}`, group: 'goTo' as const, label: t(`nav.${i.key}`), icon: i.icon, hint: t('palette.hints.page'), run: () => void navigate({ to: i.section ? `/${i.section}` : '/' }) })),
     ]
     // Pages and projects only show up once a search is typed, to keep the default list short.

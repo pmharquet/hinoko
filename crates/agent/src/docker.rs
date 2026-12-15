@@ -13,12 +13,11 @@ use std::{
 };
 
 use bytes::Bytes;
-use chrono::{DateTime, Utc};
 use futures_util::{StreamExt, stream};
 use hinoko_protocol::{
     AgentError, ComposeDisk, ContainerAction, ContainerHealth, ContainerInfo, ContainerPort,
     ContainerState, DockerDiskShare, DockerDiskUsage, LogLine, LogSource, MAX_LOG_TAIL,
-    PrunedImages, is_container_name,
+    PrunedImages, Timestamp, is_container_name,
 };
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::{Method, Request, Response, StatusCode, body::Incoming};
@@ -565,6 +564,7 @@ impl Docker {
             Ok(inspect) => Ok(Some(Details {
                 state: container_state(&inspect.state.status),
                 image: inspect.config.image,
+                image_id: inspect.image,
                 labels: inspect.config.labels.unwrap_or_default(),
                 mounts: inspect.mounts,
                 log: inspect.host_config.log_config,
@@ -623,6 +623,20 @@ impl Docker {
             .map(drop)
     }
 
+    /// Waits up to `timeout` for a container to stop: its exit code.
+    pub async fn wait(&self, id: &str, timeout: Duration) -> Result<i64, Failure> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Waited {
+            status_code: i64,
+        }
+        let path = format!("/containers/{}/wait", escape(id));
+        let (_, body) = self.call(Method::POST, &path, timeout).await?;
+        serde_json::from_slice::<Waited>(&body)
+            .map(|w| w.status_code)
+            .map_err(|err| Failure::new(AgentError::Docker, format!("unexpected answer: {err}")))
+    }
+
     /// Removes a container, stopping it first when it runs.
     pub async fn remove(&self, id: &str) -> Result<(), Failure> {
         let path = format!("/containers/{}?force=1", escape(id));
@@ -657,7 +671,7 @@ impl Docker {
         &self,
         container: &str,
         tail: u32,
-        since: Option<DateTime<Utc>>,
+        since: Option<Timestamp>,
     ) -> Result<LogReader, Failure> {
         let inspect = self.inspect(container).await?;
         let mut path = format!(
@@ -665,13 +679,14 @@ impl Docker {
             inspect.id,
             tail.min(MAX_LOG_TAIL)
         );
-        // Docker counts a line written at `since` in; after it, a nanosecond later.
-        if let Some(since) = since.map(|s| s + chrono::Duration::nanoseconds(1)) {
+        // Docker counts a line written at `since` in; after it, a nanosecond
+        // later. Nothing is later than the last instant: then the whole tail.
+        if let Some(since) = since.and_then(|s| s.checked_add(time::Duration::NANOSECOND)) {
             let _ = write!(
                 path,
                 "&since={}.{:09}",
-                since.timestamp(),
-                since.timestamp_subsec_nanos()
+                since.unix_seconds(),
+                since.subsec_nanos()
             );
         }
         let (response, connection) =
@@ -1495,6 +1510,9 @@ impl Stats {
 #[serde(rename_all = "PascalCase")]
 struct Inspect {
     id: String,
+    /// The id of its image (`sha256:…`).
+    #[serde(default)]
+    image: String,
     #[serde(default)]
     name: String,
     #[serde(default)]
@@ -1518,7 +1536,10 @@ struct Inspect {
 pub struct Details {
     pub id: String,
     pub state: ContainerState,
+    /// Its image as it was named to create it.
     pub image: String,
+    /// The id of that image: the one it runs, wherever the name points now.
+    pub image_id: String,
     pub labels: HashMap<String, String>,
     pub mounts: Vec<Mount>,
     /// How its output is kept.
@@ -1643,7 +1664,7 @@ fn container_info(inspect: Inspect) -> ContainerInfo {
         compose_service: labels.remove(SERVICE_LABEL),
         working_dir: labels.remove(WORKING_DIR_LABEL),
         restart_count: inspect.restart_count,
-        created_at: timestamp(&inspect.created).unwrap_or(DateTime::UNIX_EPOCH),
+        created_at: timestamp(&inspect.created).unwrap_or(Timestamp::UNIX_EPOCH),
         started_at: timestamp(&inspect.state.started_at),
         finished_at: timestamp(&inspect.state.finished_at),
     }
@@ -1662,11 +1683,11 @@ fn container_state(status: &str) -> ContainerState {
 }
 
 /// A time of Docker's; its zero value ("0001-01-01T00:00:00Z") means never.
-fn timestamp(value: &str) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(value)
+fn timestamp(value: &str) -> Option<Timestamp> {
+    value
+        .parse::<Timestamp>()
         .ok()
-        .map(|t| t.with_timezone(&Utc))
-        .filter(|t| t.timestamp() > 0)
+        .filter(|t| t.unix_seconds() > 0)
 }
 
 /// Ports by container port ("8080/tcp"), each with the server ports it is
@@ -1798,8 +1819,7 @@ impl LogDecoder {
 fn parse_line(raw: &[u8], source: LogSource) -> LogLine {
     let stamped = raw.iter().position(|b| *b == b' ').and_then(|space| {
         let ts = std::str::from_utf8(&raw[..space]).ok()?;
-        let ts = DateTime::parse_from_rfc3339(ts).ok()?;
-        Some((ts.with_timezone(&Utc), &raw[space + 1..]))
+        Some((ts.parse::<Timestamp>().ok()?, &raw[space + 1..]))
     });
     let (ts, text) = match stamped {
         Some((ts, text)) => (Some(ts), text),
@@ -1903,8 +1923,8 @@ mod tests {
             ]
         );
         assert_eq!(
-            lines[0].ts.unwrap().to_rfc3339(),
-            "2026-12-12T10:00:00.123456789+00:00"
+            lines[0].ts.unwrap().to_string(),
+            "2026-12-12T10:00:00.123456789Z"
         );
         assert!(decoder.finish().is_empty());
     }
@@ -2044,7 +2064,7 @@ mod tests {
         assert_eq!(info.state, ContainerState::Exited);
         assert_eq!(info.exit_code, Some(3));
         assert_eq!(info.compose_project, None);
-        assert_eq!(info.created_at, DateTime::UNIX_EPOCH);
+        assert_eq!(info.created_at, Timestamp::UNIX_EPOCH);
         // Where it would be published once started.
         assert_eq!(info.ports[0].public, Some(8000));
         assert_eq!(info.ports[0].ip.as_deref(), Some("127.0.0.1"));

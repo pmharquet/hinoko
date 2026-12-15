@@ -5,12 +5,11 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::TransportProtocol;
+use crate::{Timestamp, TransportProtocol};
 
 /// What a check looks at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
@@ -212,7 +211,7 @@ impl SecurityCheck {
 /// (`AgentRequest::Security`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SecurityReport {
-    pub checked_at: DateTime<Utc>,
+    pub checked_at: Timestamp,
     /// A check this version does not know (from a newer agent) is left out.
     #[serde(deserialize_with = "known_only")]
     pub checks: Vec<SecurityCheck>,
@@ -224,7 +223,7 @@ pub struct SecurityReport {
 pub struct ServerSecurity {
     pub server_id: Uuid,
     /// When its agent last checked; none before its first report.
-    pub checked_at: Option<DateTime<Utc>>,
+    pub checked_at: Option<Timestamp>,
     /// Its agent's checks, then, on the hub's server, the hub's own.
     pub checks: Vec<SecurityCheck>,
     /// Its agent is connected and checks when asked

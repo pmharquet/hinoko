@@ -15,13 +15,13 @@ use axum::{
     http::StatusCode,
     routing::{delete, get, post, put},
 };
-use chrono::{DateTime, Datelike, NaiveTime, SecondsFormat, Utc};
 use hinoko_protocol::{
     ActivityKind, AgentError, AgentReply, AgentRequest, BackupError, BackupFrequency,
     BackupSchedule, BackupScheduleUpdate, BackupStatus, BackupStep, BackupSummary, BackupTrigger,
-    FolderOnly, LiveEvent, ProjectState, ProjectSummary, RestoreBackup, RestoreSummary,
+    FolderOnly, LiveEvent, ProjectState, ProjectSummary, RestoreBackup, RestoreSummary, Timestamp,
 };
 use sqlx::{FromRow, PgPool};
+use time::{Time, UtcDateTime};
 use uuid::Uuid;
 
 use crate::{
@@ -221,8 +221,14 @@ async fn set_schedule(
         minute: body.minute,
         weekday: body.weekday,
     };
-    let schedule =
-        save_schedule(&state.db, id, &plan, body.keep, next_run(&plan, Utc::now())).await?;
+    let schedule = save_schedule(
+        &state.db,
+        id,
+        &plan,
+        body.keep,
+        next_run(&plan, Timestamp::now()),
+    )
+    .await?;
     state.publish(LiveEvent::BackupScheduleUpdated {
         schedule: schedule.clone(),
     });
@@ -326,7 +332,10 @@ async fn run_restore(state: AppState, project: ProjectSummary, backup: BackupSum
                 .user(user)
                 .detail(
                     "backup_at",
-                    backup.started_at.to_rfc3339_opts(SecondsFormat::Secs, true),
+                    backup
+                        .started_at
+                        .truncate(time::Duration::SECOND)
+                        .to_string(),
                 )
                 .detail_opt("error", failure.as_ref().map(name));
             activity::record(&state, entry).await;
@@ -497,15 +506,16 @@ pub(crate) struct Plan {
 }
 
 /// The first time `plan` falls strictly after `after`.
-pub(crate) fn next_run(plan: &Plan, after: DateTime<Utc>) -> Option<DateTime<Utc>> {
-    let time = NaiveTime::from_num_seconds_from_midnight_opt(u32::from(plan.minute) * 60, 0)?;
-    let today = after.date_naive().and_time(time).and_utc();
-    let day = chrono::Duration::days(1);
+pub(crate) fn next_run(plan: &Plan, after: Timestamp) -> Option<Timestamp> {
+    let (hour, minute) = (plan.minute / 60, plan.minute % 60);
+    let at = Time::from_hms(u8::try_from(hour).ok()?, u8::try_from(minute).ok()?, 0).ok()?;
+    let today = Timestamp::from(UtcDateTime::new(after.date(), at));
+    let day = time::Duration::days(1);
     match plan.frequency {
         BackupFrequency::Off => None,
         BackupFrequency::Daily => Some(if today > after { today } else { today + day }),
         BackupFrequency::Weekly => {
-            let current = i64::from(after.weekday().num_days_from_monday());
+            let current = i64::from(after.date().weekday().number_days_from_monday());
             let ahead = (i64::from(plan.weekday) - current).rem_euclid(7);
             let at = today + day * i32::try_from(ahead).unwrap_or(0);
             Some(if at > after { at } else { at + day * 7 })
@@ -519,7 +529,7 @@ pub async fn run_scheduler(state: AppState) {
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tick.tick().await;
-        if let Err(err) = run_due(&state, Utc::now()).await {
+        if let Err(err) = run_due(&state, Timestamp::now()).await {
             tracing::warn!(%err, "cannot run scheduled backups");
         }
     }
@@ -528,7 +538,7 @@ pub async fn run_scheduler(state: AppState) {
 /// Starts the backups due at `now`. One whose server is offline (or whose
 /// folder is missing, or which is busy) stays due: it runs once, as soon as
 /// it can, then on schedule again.
-async fn run_due(state: &AppState, now: DateTime<Utc>) -> sqlx::Result<()> {
+async fn run_due(state: &AppState, now: Timestamp) -> sqlx::Result<()> {
     let due: Vec<ScheduleRow> = sqlx::query_as(concat!(
         "SELECT ",
         schedule_columns!(),
@@ -584,8 +594,8 @@ struct BackupRow {
     status: String,
     trigger: String,
     started_by: Option<String>,
-    started_at: DateTime<Utc>,
-    finished_at: Option<DateTime<Utc>>,
+    started_at: Timestamp,
+    finished_at: Option<Timestamp>,
     location: Option<String>,
     size: Option<i64>,
     volumes: Vec<String>,
@@ -594,8 +604,8 @@ struct BackupRow {
     detail: Option<String>,
     restore_status: Option<String>,
     restored_by: Option<String>,
-    restore_started_at: Option<DateTime<Utc>>,
-    restore_finished_at: Option<DateTime<Utc>>,
+    restore_started_at: Option<Timestamp>,
+    restore_finished_at: Option<Timestamp>,
     restore_error: Option<String>,
     restore_detail: Option<String>,
 }
@@ -851,7 +861,7 @@ struct ScheduleRow {
     at_minute: i32,
     weekday: i32,
     keep: i32,
-    due_at: Option<DateTime<Utc>>,
+    due_at: Option<Timestamp>,
 }
 
 impl ScheduleRow {
@@ -873,7 +883,7 @@ async fn save_schedule(
     project_id: Uuid,
     plan: &Plan,
     keep: u32,
-    due_at: Option<DateTime<Utc>>,
+    due_at: Option<Timestamp>,
 ) -> sqlx::Result<BackupSchedule> {
     let row: ScheduleRow = sqlx::query_as(concat!(
         r"
@@ -907,8 +917,8 @@ mod tests {
 
     use super::*;
 
-    fn at(text: &str) -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339(text).unwrap().to_utc()
+    fn at(text: &str) -> Timestamp {
+        text.parse().unwrap()
     }
 
     fn plan(frequency: BackupFrequency, minute: u16, weekday: u8) -> Plan {
@@ -1261,7 +1271,7 @@ mod tests {
         run_due(&state, now).await.unwrap();
         wait_until_idle(&db).await;
         assert_eq!(count().await, 2);
-        let due: Option<DateTime<Utc>> = sqlx::query_scalar("SELECT due_at FROM backup_schedules")
+        let due: Option<Timestamp> = sqlx::query_scalar("SELECT due_at FROM backup_schedules")
             .fetch_one(&db)
             .await
             .unwrap();
@@ -1328,7 +1338,7 @@ mod tests {
     async fn keeps_when_a_schedule_was_turned_on(db: PgPool) {
         let (project_id, _, _) = project(&db).await;
         let on_since = || async {
-            sqlx::query_scalar::<_, Option<DateTime<Utc>>>(
+            sqlx::query_scalar::<_, Option<Timestamp>>(
                 "SELECT on_since FROM backup_schedules WHERE project_id = $1",
             )
             .bind(project_id)

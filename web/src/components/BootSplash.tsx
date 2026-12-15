@@ -62,13 +62,12 @@ export function BootSplash({ servers, failed }: { servers: ServerSummary[] | und
   if (!visible) return null
   const dismiss = () => setLeaving(true)
 
-  const title = lit ? t('boot.titleLit') : t('boot.titleWaiting')
   const status = !resolved
     ? t('boot.searching')
     : lit
       ? t('boot.online', { count: online })
       : failed
-        ? t('boot.unreachable')
+        ? t('hubError.body')
         : t('boot.noAgent')
 
   return (
@@ -102,8 +101,9 @@ export function BootSplash({ servers, failed }: { servers: ServerSummary[] | und
           </div>
         </div>
 
+        {/* The wordmark: what the splash says is in the status line. */}
         <h2 id="boot-title" className="text-center font-brand text-[26px] font-bold tracking-[-0.3px]">
-          {title}
+          hinoko
         </h2>
         <p role="status" className="flex max-w-[40ch] items-center gap-2 text-balance text-center text-[13px] text-muted">
           {!resolved && <span aria-hidden="true" className="size-[6px] animate-pulse rounded-full bg-braise" />}

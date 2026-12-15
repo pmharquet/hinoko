@@ -15,10 +15,9 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use chrono::Utc;
 use hinoko_protocol::{
     ContainerInfo, ContainerState, ExposedPort, NetworkFacts, SecurityCheck, SecurityCheckId,
-    SecurityFinding, SecurityReport, SecurityStatus, TransportProtocol,
+    SecurityFinding, SecurityReport, SecurityStatus, Timestamp, TransportProtocol,
 };
 
 use crate::{docker::Docker, files::HostFs, host, network};
@@ -78,7 +77,7 @@ pub async fn report(
     next_to_hub: bool,
 ) -> SecurityReport {
     let root = fs.root().to_path_buf();
-    let checked_at = Utc::now();
+    let checked_at = Timestamp::now();
     let containers = docker.list().await.ok();
     let hub = hub_port(containers.as_deref(), own_compose, next_to_hub);
     if host::sees_own_container(&root) {

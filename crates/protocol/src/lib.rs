@@ -3,21 +3,24 @@
 //! TypeScript bindings are generated into `web/src/api/types` by
 //! `cargo test -p hinoko-protocol`.
 
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+pub mod bans;
 pub mod paths;
 pub mod refs;
 pub mod resources;
 pub mod security;
+mod timestamp;
 pub mod two_factor;
 pub mod usage;
 pub mod vulnerabilities;
 
+pub use bans::*;
 pub use resources::*;
 pub use security::*;
+pub use timestamp::*;
 pub use two_factor::*;
 pub use usage::*;
 pub use vulnerabilities::*;
@@ -139,13 +142,18 @@ pub struct AgentHello {
     /// says so. An older one finds them every 30 seconds.
     #[serde(default)]
     pub network_on_demand: bool,
+    /// The agent applies banned addresses at its server's firewall
+    /// (`AgentRequest::Bans`) and proxy (`ProxyConfig::banned`): a hub sends
+    /// them only to an agent that says so.
+    #[serde(default)]
+    pub bans: bool,
 }
 
 /// One measurement of a server's resources.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct MetricSample {
-    pub ts: DateTime<Utc>,
+    pub ts: Timestamp,
     /// Global CPU usage, 0–100.
     pub cpu: f32,
     #[ts(type = "number")]
@@ -267,7 +275,7 @@ pub enum AgentMessage {
     /// `minute` is when that count began, to the minute; routes that served
     /// nothing are left out.
     ProxyTraffic {
-        minute: DateTime<Utc>,
+        minute: Timestamp,
         routes: Vec<RouteTraffic>,
     },
     /// Whether the reverse proxy's traffic is counted, sent when that changes
@@ -275,7 +283,7 @@ pub enum AgentMessage {
     /// counters cannot be read, or none once they can again. Counting is on
     /// at the start of a connection.
     ProxyCounting {
-        stopped_since: Option<DateTime<Utc>>,
+        stopped_since: Option<Timestamp>,
     },
     /// The shell of a terminal the hub opened is running.
     TerminalOpened {
@@ -592,7 +600,7 @@ pub enum AgentRequest {
         stream: u64,
         container: String,
         tail: u32,
-        since: Option<DateTime<Utc>>,
+        since: Option<Timestamp>,
     },
     /// Makes the server's reverse proxy what `config` says: started,
     /// reloaded with its routes, or removed. The whole desired state each
@@ -606,6 +614,11 @@ pub enum AgentRequest {
     /// `AgentReply::ProxyTop`. Only for an agent that announces
     /// `AgentHello::traffic`.
     ProxyTop { hostname: String },
+    /// Makes the server's firewall drop the packets of `bans`, each until
+    /// its end, and of no other address: the whole list each time. Applied
+    /// in the order sent; answered with `AgentReply::Bans`. Only for an agent
+    /// that announces `AgentHello::bans`.
+    Bans { bans: Vec<BannedAddress> },
     /// Starts a vulnerability scan of the server's system packages, the
     /// images its running containers use and these projects' folders, in its
     /// scanner; answered with `ScanStarted` (also when one runs already), its
@@ -696,6 +709,10 @@ pub enum AgentReply {
     },
     ProxyTop {
         top: TrafficTop,
+    },
+    /// How the firewall holds the bans once a `Bans` request was applied.
+    Bans {
+        firewall: FirewallStatus,
     },
     /// A vulnerability scan runs.
     ScanStarted,
@@ -789,7 +806,7 @@ pub struct RepoInfo {
     pub latest: Option<String>,
     /// Last successful fetch from `origin`.
     #[serde(default)]
-    pub fetched_at: Option<DateTime<Utc>>,
+    pub fetched_at: Option<Timestamp>,
     /// Why the last fetch failed; cleared by the next success.
     #[serde(default)]
     pub fetch_error: Option<FetchError>,
@@ -830,7 +847,7 @@ pub struct CommitInfo {
     pub summary: String,
     pub author: String,
     /// Commit date.
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
 }
 
 /// The folders inside a folder of a server, for the file browser.
@@ -880,9 +897,9 @@ pub struct ContainerInfo {
     pub working_dir: Option<String>,
     /// Restarts done by its restart policy.
     pub restart_count: u32,
-    pub created_at: DateTime<Utc>,
-    pub started_at: Option<DateTime<Utc>>,
-    pub finished_at: Option<DateTime<Utc>>,
+    pub created_at: Timestamp,
+    pub started_at: Option<Timestamp>,
+    pub finished_at: Option<Timestamp>,
 }
 
 /// A container restarted by its restart policy (Docker's restart count grew).
@@ -1004,7 +1021,7 @@ pub struct PrunedImages {
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct LogLine {
     /// When Docker received it.
-    pub ts: Option<DateTime<Utc>>,
+    pub ts: Option<Timestamp>,
     pub source: LogSource,
     pub text: String,
 }
@@ -1118,8 +1135,8 @@ pub struct ProjectSummary {
     /// The plain folder as last reported, with `ProjectKind::Folder`.
     pub folder: Option<FolderInfo>,
     /// When the agent last reported on the project.
-    pub checked_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
+    pub checked_at: Option<Timestamp>,
+    pub created_at: Timestamp,
     pub track: ProjectTrack,
     /// hinoko's own checkout, added by hinoko: it cannot be removed.
     pub builtin: bool,
@@ -1191,8 +1208,8 @@ pub struct DeploymentSummary {
     pub target: Option<String>,
     /// Who started it; none once their account is gone.
     pub started_by: Option<String>,
-    pub started_at: DateTime<Utc>,
-    pub finished_at: Option<DateTime<Utc>>,
+    pub started_at: Timestamp,
+    pub finished_at: Option<Timestamp>,
     pub error: Option<DeploymentError>,
     /// With `CommandFailed`: which command (from 0) and its exit code.
     pub failed_command: Option<u32>,
@@ -1280,8 +1297,8 @@ pub struct RestoreSummary {
     pub status: BackupStatus,
     /// Who started it; none once their account is gone.
     pub started_by: Option<String>,
-    pub started_at: DateTime<Utc>,
-    pub finished_at: Option<DateTime<Utc>>,
+    pub started_at: Timestamp,
+    pub finished_at: Option<Timestamp>,
     pub error: Option<BackupError>,
     /// The agent's message when it failed.
     pub detail: Option<String>,
@@ -1298,8 +1315,8 @@ pub struct BackupSummary {
     pub trigger: BackupTrigger,
     /// Who started it; none when scheduled or once their account is gone.
     pub started_by: Option<String>,
-    pub started_at: DateTime<Utc>,
-    pub finished_at: Option<DateTime<Utc>>,
+    pub started_at: Timestamp,
+    pub finished_at: Option<Timestamp>,
     /// The `.tar.gz` file on the server, once written.
     pub location: Option<String>,
     /// Its size, in bytes.
@@ -1341,7 +1358,7 @@ pub struct BackupSchedule {
     pub keep: u32,
     /// The next run, while on. A run missed while the server was offline
     /// happens once, as soon as it is back.
-    pub next_run: Option<DateTime<Utc>>,
+    pub next_run: Option<Timestamp>,
 }
 
 /// Body of `PUT /api/projects/{id}/backup-schedule`.
@@ -1371,8 +1388,8 @@ pub struct HubBackupSummary {
     pub trigger: BackupTrigger,
     /// Who started it; none when scheduled or once their account is gone.
     pub started_by: Option<String>,
-    pub started_at: DateTime<Utc>,
-    pub finished_at: Option<DateTime<Utc>>,
+    pub started_at: Timestamp,
+    pub finished_at: Option<Timestamp>,
     /// The server it is kept on, the hub's own; none once removed from hinoko.
     pub server_id: Option<Uuid>,
     /// The `.dump` file on the server, once written.
@@ -1400,7 +1417,7 @@ pub struct HubBackupSchedule {
     pub keep: u32,
     /// The next run, while on. A run missed while the hub's agent was offline
     /// happens once, as soon as it is back.
-    pub next_run: Option<DateTime<Utc>>,
+    pub next_run: Option<Timestamp>,
 }
 
 /// Body of `POST /api/backups/{id}/download` and
@@ -1457,7 +1474,7 @@ pub struct ServerSummary {
     pub disk_total: u64,
     pub agent_version: String,
     pub online: bool,
-    pub last_seen: DateTime<Utc>,
+    pub last_seen: Timestamp,
     pub latest: Option<MetricSample>,
     /// Whether the server's WireGuard tunnel to the hub is up (recent
     /// handshake). Absent when VPN mode is off or the server has no peer.
@@ -1471,7 +1488,7 @@ pub struct ServerSummary {
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct PendingServer {
     pub name: String,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 /// Body of `POST /api/servers` (add) and `PATCH /api/servers/{id}` (rename).
@@ -1514,7 +1531,7 @@ pub struct VpnPeerConfig {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct MetricPoint {
-    pub ts: DateTime<Utc>,
+    pub ts: Timestamp,
     pub cpu: f64,
     pub mem_used: f64,
     pub disk_used: f64,
@@ -1707,6 +1724,10 @@ pub enum LiveCommand {
 ///   `token`, the name of the access token, for the token kinds.
 /// - alert kinds: `alert`, the `AlertKind`, `severity`, `domain` for an alert
 ///   about a domain, and the alert's own `details`.
+/// - ban kinds: `address`; `AddressBanned` adds `until`, when the ban ends
+///   (RFC 3339). `BanAllowlistChanged`: `entries`, the new allowlist
+///   (comma-separated, absent when empty), and `lifted`, the bans it lifted
+///   (comma-separated, absent for none).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/api/types/")]
@@ -1800,6 +1821,11 @@ pub enum ActivityKind {
     /// The tunnel's zones changed, and with them its root certificate
     /// (`zones`: the new ones, comma-separated; none when there are none).
     TunnelZonesChanged,
+    /// An address banned by an account, or banned again with a new end.
+    AddressBanned,
+    /// A ban lifted by an account before its end.
+    AddressUnbanned,
+    BanAllowlistChanged,
 }
 
 impl ActivityKind {
@@ -1873,6 +1899,9 @@ impl ActivityKind {
             Self::AlertOpened => "alert_opened",
             Self::AlertResolved => "alert_resolved",
             Self::TunnelZonesChanged => "tunnel_zones_changed",
+            Self::AddressBanned => "address_banned",
+            Self::AddressUnbanned => "address_unbanned",
+            Self::BanAllowlistChanged => "ban_allowlist_changed",
         }
     }
 }
@@ -1885,7 +1914,7 @@ pub struct ActivityEntry {
     /// Position in the journal: grows with time, the cursor of pagination.
     #[ts(type = "number")]
     pub id: i64,
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
     pub kind: ActivityKind,
     pub server_id: Option<Uuid>,
     pub server: Option<String>,
@@ -2111,7 +2140,7 @@ pub struct Profile {
     /// Sent to apps that sign in with hinoko, with the `email` scope.
     pub email: Option<String>,
     pub preferences: Preferences,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     /// This is the hub's only administrator: deleting it is refused, since
     /// nobody could manage the hub any more (or, as the only account, the hub
     /// would go back to first-run setup and be claimable by anyone).
@@ -2202,9 +2231,9 @@ pub struct AccountDeletion {
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct SessionInfo {
     pub id: Uuid,
-    pub created_at: DateTime<Utc>,
-    pub last_seen_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub last_seen_at: Timestamp,
+    pub expires_at: Timestamp,
     /// Browser and OS, e.g. "Firefox · Windows"; `None` when unknown.
     pub device: Option<String>,
     /// The session making this request.
@@ -2233,7 +2262,7 @@ pub struct TunnelZones {
     pub zones: Vec<String>,
     /// When the hub replaces the root that vouches for them: devices then
     /// install the new one. None without zones, when there is no root.
-    pub root_replaced_at: Option<DateTime<Utc>>,
+    pub root_replaced_at: Option<Timestamp>,
 }
 
 /// Body of `PUT /api/vpn/zones`: every zone, in place of the current ones.
@@ -2288,7 +2317,7 @@ pub struct ListeningPort {
 pub struct ServerNetwork {
     pub server_id: Uuid,
     /// When the agent reported it.
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: Timestamp,
     pub facts: NetworkFacts,
 }
 
@@ -2456,7 +2485,7 @@ pub struct DomainSummary {
     /// Or where it redirects.
     #[serde(default)]
     pub redirect: Option<DomainRedirect>,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     pub status: DomainStatus,
     /// What is wrong, when `status` is not ok.
     pub problems: Vec<DomainProblem>,
@@ -2573,7 +2602,7 @@ pub enum DomainProblem {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct DomainCheck {
-    pub checked_at: DateTime<Utc>,
+    pub checked_at: Timestamp,
     /// The name looked up in place of a wildcard: a random one right below it.
     #[serde(default)]
     pub probe: Option<String>,
@@ -2650,8 +2679,8 @@ pub struct HttpsCheck {
 pub struct CertificateInfo {
     /// Who issued it (organization, else common name).
     pub issuer: String,
-    pub not_before: DateTime<Utc>,
-    pub not_after: DateTime<Utc>,
+    pub not_before: Timestamp,
+    pub not_after: Timestamp,
     /// Trusted, matching the name and not expired.
     pub valid: bool,
     /// What the verification said when it is not valid.
@@ -2787,6 +2816,12 @@ pub struct ProxyConfig {
     /// (`AgentMessage::ProxyTraffic`). An older agent ignores it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub traffic: bool,
+    /// Banned addresses: the proxy gives them no answer, on every name,
+    /// until each ban's end, even while its agent is away from the hub.
+    /// Behind Cloudflare (`trusted_proxies`), the visitor its edge names.
+    /// Sent only to an agent that announces `AgentHello::bans`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub banned: Vec<BannedAddress>,
 }
 
 /// What the reverse proxy served for one route during a count: the requests
@@ -2821,7 +2856,7 @@ pub struct TrafficTop {
     #[ts(type = "number")]
     pub requests: u64,
     /// When the oldest of those requests was served; none without requests.
-    pub since: Option<DateTime<Utc>>,
+    pub since: Option<Timestamp>,
     /// The most asked paths, without their query, the most first.
     pub paths: Vec<TopEntry>,
     /// The clients that asked most, by address, the most first.
@@ -2846,7 +2881,7 @@ pub struct DomainHistory {
     /// Whether the traffic of the domain is counted now.
     pub counting: TrafficCounting,
     /// Since when nothing is counted, while `counting` is `Stopped`.
-    pub stopped_since: Option<DateTime<Utc>>,
+    pub stopped_since: Option<Timestamp>,
     /// The slots with traffic, oldest first; a slot without is left out.
     pub traffic: Vec<TrafficPoint>,
     /// The slots with checks, oldest first; a slot without is left out.
@@ -2876,7 +2911,7 @@ pub enum TrafficCounting {
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct TrafficPoint {
     /// The start of the slot.
-    pub ts: DateTime<Utc>,
+    pub ts: Timestamp,
     #[ts(type = "number")]
     pub requests: u64,
     #[ts(type = "number")]
@@ -2902,7 +2937,7 @@ pub struct TrafficPoint {
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct CheckPoint {
     /// The start of the slot.
-    pub ts: DateTime<Utc>,
+    pub ts: Timestamp,
     pub checks: u32,
     /// Those that found it down.
     pub down: u32,
@@ -3207,12 +3242,12 @@ pub struct GateToken {
     /// What it is for; unique in the project. The app gets it as the user,
     /// `token:<name>`.
     pub name: String,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     /// Who created it; none once their account is gone.
     pub created_by: Option<String>,
     /// None: it never expires.
-    pub expires_at: Option<DateTime<Utc>>,
-    pub last_used_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
+    pub last_used_at: Option<Timestamp>,
 }
 
 /// Body of `POST /api/projects/{id}/gate/tokens`.
@@ -3222,7 +3257,7 @@ pub struct NewGateToken {
     pub name: String,
     /// In the future; none: it never expires.
     #[serde(default)]
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
 }
 
 /// Answer of creating an access token: the token is shown this once.
@@ -3238,7 +3273,7 @@ pub struct GateTokenSecret {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct SignInAttempt {
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
     /// The username that was tried (truncated), never the password.
     pub username: String,
     /// The client address, as the sign-in limit counts it.
@@ -3280,9 +3315,9 @@ pub struct SignInJournal {
 pub struct AccountSession {
     pub id: Uuid,
     pub username: String,
-    pub created_at: DateTime<Utc>,
-    pub last_seen_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub last_seen_at: Timestamp,
+    pub expires_at: Timestamp,
     pub device: Option<String>,
     /// The session making this request.
     pub current: bool,
@@ -3294,11 +3329,11 @@ pub struct AccountSession {
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct AgentTokenInfo {
     pub server_name: String,
-    pub created_at: DateTime<Utc>,
-    pub rotated_at: Option<DateTime<Utc>>,
-    pub revoked_at: Option<DateTime<Utc>>,
+    pub created_at: Timestamp,
+    pub rotated_at: Option<Timestamp>,
+    pub revoked_at: Option<Timestamp>,
     /// The last time an agent connected with it; `None` if never since issued or rotated.
-    pub last_used: Option<DateTime<Utc>>,
+    pub last_used: Option<Timestamp>,
 }
 
 /// Answer of `GET /api/security/hardening`: how the hub is configured.
@@ -3335,10 +3370,10 @@ pub struct OidcApp {
     pub project_id: Option<Uuid>,
     /// A disabled app cannot sign anyone in; its tokens are revoked.
     pub enabled: bool,
-    pub created_at: DateTime<Utc>,
-    pub secret_rotated_at: Option<DateTime<Utc>>,
+    pub created_at: Timestamp,
+    pub secret_rotated_at: Option<Timestamp>,
     /// The last time it signed someone in or used a token.
-    pub last_used_at: Option<DateTime<Utc>>,
+    pub last_used_at: Option<Timestamp>,
 }
 
 /// Answer of `GET /api/oidc/apps`.
@@ -3406,8 +3441,8 @@ pub struct AppToken {
     pub username: String,
     /// The device of the hub session the app was signed in from.
     pub device: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub last_used_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub last_used_at: Timestamp,
     /// It includes a refresh token.
     pub refresh: bool,
 }
@@ -3475,9 +3510,9 @@ pub struct SettingsUpdate {
 pub struct Member {
     pub id: Uuid,
     pub username: String,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     /// Last request of any of its sessions; `None` when it has none left.
-    pub last_active: Option<DateTime<Utc>>,
+    pub last_active: Option<Timestamp>,
     /// The signed-in account itself.
     pub current: bool,
     /// The account has two-factor authentication on.
@@ -3705,9 +3740,9 @@ pub struct Alert {
     pub domain: Option<String>,
     /// What the message needs, per kind (see `AlertKind`).
     pub details: std::collections::BTreeMap<String, String>,
-    pub opened_at: DateTime<Utc>,
+    pub opened_at: Timestamp,
     /// None while it is open.
-    pub resolved_at: Option<DateTime<Utc>>,
+    pub resolved_at: Option<Timestamp>,
 }
 
 /// Where a notification channel sends alerts.
@@ -3756,7 +3791,7 @@ pub struct NotificationChannel {
     /// Where it sends, without its secrets: the host of its URL, or the
     /// Telegram chat.
     pub target: String,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 /// Body of `POST /api/notification-channels`. Which fields a kind needs:
@@ -3962,7 +3997,7 @@ mod tests {
     #[test]
     fn agent_message_is_tagged() {
         let msg = AgentMessage::Metrics(MetricSample {
-            ts: DateTime::from_timestamp(0, 0).unwrap(),
+            ts: Timestamp::from_unix_seconds(0).unwrap(),
             cpu: 12.5,
             mem_used: 1,
             disk_used: 2,
@@ -4137,6 +4172,7 @@ mod tests {
                     access_log: false,
                     trusted_proxies: Vec::new(),
                     traffic: false,
+                    banned: Vec::new(),
                 },
             },
         };
@@ -4361,6 +4397,69 @@ mod tests {
         )
         .unwrap();
         assert!(!hello.access_log);
+    }
+
+    #[test]
+    fn bans_are_sent_to_agents_that_apply_them_and_older_peers_still_read() {
+        let config = ProxyConfig {
+            banned: vec![BannedAddress {
+                address: "203.0.113.7".into(),
+                until: "2026-12-14T10:00:00Z".parse().unwrap(),
+            }],
+            ..ProxyConfig::default()
+        };
+        assert_eq!(
+            serde_json_like(&config),
+            r#"{"enabled":false,"routes":[],"banned":[{"address":"203.0.113.7","until":"2026-12-14T10:00:00Z"}]}"#
+        );
+        let older: ProxyConfig = serde_json::from_str(r#"{"enabled":true,"routes":[]}"#).unwrap();
+        assert!(older.banned.is_empty());
+        // An older agent does not say it applies bans: it gets none.
+        let hello: AgentHello = serde_json::from_str(
+            r#"{"name":"n","hostname":"h","os":"Linux","ip":null,"cpu_cores":1,"memory_total":1,"disk_total":1,"agent_version":"0.1.0"}"#,
+        )
+        .unwrap();
+        assert!(!hello.bans);
+
+        let request = HubMessage::Request {
+            id: 9,
+            request: AgentRequest::Bans {
+                bans: vec![BannedAddress {
+                    address: "2001:db8::7".into(),
+                    until: "2026-12-15T10:00:00Z".parse().unwrap(),
+                }],
+            },
+        };
+        assert_eq!(
+            serde_json::to_value(&request).unwrap(),
+            serde_json::json!({
+                "type": "request",
+                "id": 9,
+                "request": {
+                    "kind": "bans",
+                    "bans": [{ "address": "2001:db8::7", "until": "2026-12-15T10:00:00Z" }],
+                },
+            })
+        );
+        let reply = AgentMessage::Reply {
+            id: 9,
+            reply: AgentReply::Bans {
+                firewall: FirewallStatus::Failed {
+                    message: "nft: not found".into(),
+                },
+            },
+        };
+        assert_eq!(
+            serde_json::to_value(&reply).unwrap(),
+            serde_json::json!({
+                "type": "reply",
+                "id": 9,
+                "reply": {
+                    "kind": "bans",
+                    "firewall": { "state": "failed", "message": "nft: not found" },
+                },
+            })
+        );
     }
 
     #[test]

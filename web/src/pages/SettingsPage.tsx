@@ -51,9 +51,9 @@ function WorkspaceSection({ settings }: { settings: Settings }) {
   }
 
   return (
-    <Section title={t('settings.workspace.title')} hint={t('settings.workspace.hint')}>
+    <Section title={t('shell.workspace')} hint={t('settings.workspace.hint')}>
       <form onSubmit={submit} className="flex flex-col gap-3">
-        <Field label={t('settings.workspace.name')}>
+        <Field label={t('common.name')}>
           <input
             className={FIELD}
             value={name}
@@ -71,7 +71,7 @@ function WorkspaceSection({ settings }: { settings: Settings }) {
           success={update.isSuccess && !changed ? t('profile.saved') : null}
         />
         <button type="submit" disabled={!changed || update.isPending} className={BUTTON}>
-          {t('profile.save')}
+          {t('common.save')}
         </button>
       </form>
     </Section>
@@ -160,7 +160,7 @@ function AddMemberDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <Dialog
-      title={t('settings.members.addTitle')}
+      title={t('settings.members.add')}
       onClose={onClose}
       footer={
         <>
@@ -168,7 +168,7 @@ function AddMemberDialog({ onClose }: { onClose: () => void }) {
             {t('common.cancel')}
           </button>
           <button type="submit" form="add-member" disabled={invalid || create.isPending} className={BUTTON}>
-            {t('settings.members.create')}
+            {t('common.add')}
           </button>
         </>
       }
@@ -276,7 +276,7 @@ function DataSection({ settings }: { settings: Settings }) {
           success={update.isSuccess && !changed ? t('profile.saved') : null}
         />
         <button type="submit" disabled={!changed || update.isPending} className={BUTTON}>
-          {t('profile.save')}
+          {t('common.save')}
         </button>
       </form>
     </Section>
