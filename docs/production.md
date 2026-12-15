@@ -646,6 +646,12 @@ git runs as the owner of `.git` only when no other user can change the repositor
 - Root's git config can't widen this with `safe.directory`.
 - When the agent can't read these owners, it doesn't run git.
 
+A clone goes only into a folder that no other user can change. Another user could otherwise rename the clone while git writes it as the folder's owner.
+
+- The folder the clone goes into and every folder above it follow the rules above, with the owner of that folder.
+- No other user may write in the folder the clone goes into, even with the sticky bit. In `/tmp`, another user could create the clone's folder first.
+- Otherwise adding the project fails before git starts. Clone into a folder such as `/srv` or `/opt`, or into a folder of the user who should own the clone.
+
 An agent of 0.3.0 or older ran git as root. [Permission denied from git](#permission-denied-from-git) shows how to repair the files it left.
 
 ### The hinoko project
