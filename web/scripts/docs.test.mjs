@@ -23,6 +23,7 @@ test('anchors headings like GitHub', () => {
   assert.equal(anchor('Back up and restore'), 'back-up-and-restore')
   assert.equal(anchor('Network & domains'), 'network--domains')
   assert.equal(anchor("hinoko's port"), 'hinokos-port')
+  assert.equal(anchor('A git project shows "Not found" while its folder is there'), 'a-git-project-shows-not-found-while-its-folder-is-there')
 })
 
 test('every linked page and heading exists in docs/', () => {

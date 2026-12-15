@@ -1,11 +1,12 @@
 import { useNavigate } from '@tanstack/react-router'
 import { FolderOpen, GitBranchPlus } from 'lucide-react'
-import { type FormEvent, useId, useState } from 'react'
+import { type FormEvent, type ReactNode, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useServers } from '../api/hub'
 import { useAddProject, useCloneProject, useDirectory } from '../api/projects'
 import { useAbout } from '../api/settings'
 import { Dialog } from '../components/Dialog'
+import { DocsLink } from '../components/DocsLink'
 import { Dropdown } from '../components/Dropdown'
 import { PixelFlame } from '../components/PixelFlame'
 import { useApiError } from '../lib/apiError'
@@ -59,15 +60,29 @@ export function AddProjectDialog({ serverId: initialServer, onClose }: { serverI
   const root = listing?.path === '/'
   // A git repository anywhere; another folder too, but not the whole server: backing up, restoring or deploying `/` would touch everything.
   const addable = !!listing && (listing.repo || (!root && !tooOld))
-  const folderHint =
+  const folderHint: { tone: string; text: ReactNode } | undefined =
     listing &&
     (listing.repo
       ? { tone: 'text-ok', text: t('addProject.isRepo', { path: listing.path }) }
       : root
         ? { tone: 'text-muted', text: t('addProject.rootFolder') }
         : tooOld
-          ? { tone: 'text-attention', text: t('addProject.agentTooOld', { server: server.name, version: server.agent_version }) }
-          : { tone: 'text-muted', text: t('addProject.plainFolder', { path: listing.path }) })
+          ? {
+              tone: 'text-attention',
+              text: (
+                <>
+                  {t('addProject.agentTooOld', { server: server.name, version: FOLDERS_SINCE })} <DocsLink section="update" />
+                </>
+              ),
+            }
+          : {
+              tone: 'text-muted',
+              text: (
+                <>
+                  {t('addProject.plainFolder')} <DocsLink section="foldersWithoutGit" />
+                </>
+              ),
+            })
 
   const suggested = mode === 'existing' ? (listing ? basename(listing.path) : '') : repoName(url)
   const shownName = name ?? suggested
@@ -97,7 +112,7 @@ export function AddProjectDialog({ serverId: initialServer, onClose }: { serverI
 
   return (
     <Dialog
-      title={t('addProject.title')}
+      title={t('projects.add')}
       onClose={onClose}
       className="max-w-[620px]"
       footer={
@@ -112,7 +127,7 @@ export function AddProjectDialog({ serverId: initialServer, onClose }: { serverI
               {t('common.cancel')}
             </button>
             <button type="submit" form={formId} disabled={!ready || saving} className={`${BUTTON} !self-auto py-[6px] text-[12px]`}>
-              {mode === 'existing' ? t('addProject.submitExisting') : t('addProject.submitClone')}
+              {mode === 'existing' ? t('common.add') : t('addProject.submitClone')}
             </button>
           </>
         )
@@ -141,9 +156,9 @@ export function AddProjectDialog({ serverId: initialServer, onClose }: { serverI
           </div>
           <p className="-mt-1 text-[11.5px] text-muted">{t(mode === 'existing' ? 'addProject.existingHint' : 'addProject.cloneHint')}</p>
 
-          <Field label={t('addProject.server')} as="div">
+          <Field label={t('common.server')} as="div">
             <Dropdown
-              label={t('addProject.server')}
+              label={t('common.server')}
               value={serverId ?? ''}
               onChange={(id) => {
                 setServerId(id)
@@ -170,7 +185,7 @@ export function AddProjectDialog({ serverId: initialServer, onClose }: { serverI
             </Field>
           )}
 
-          <Field label={mode === 'existing' ? t('addProject.projectFolder') : t('addProject.location')} as="div">
+          <Field label={mode === 'existing' ? t('common.folder') : t('addProject.location')} as="div">
             <FileBrowser
               path={path}
               onNavigate={(p) => {
@@ -184,7 +199,7 @@ export function AddProjectDialog({ serverId: initialServer, onClose }: { serverI
             {mode === 'existing' && folderHint && !directory.isFetching && <p className={`text-[11.5px] ${folderHint.tone}`}>{folderHint.text}</p>}
           </Field>
 
-          <Field label={mode === 'existing' ? t('addProject.name') : t('addProject.folder')}>
+          <Field label={mode === 'existing' ? t('common.name') : t('addProject.folder')}>
             <input className={FIELD} value={shownName} onChange={(e) => setName(e.target.value)} maxLength={100} autoComplete="off" spellCheck={false} />
             {mode === 'clone' && target && <p className="font-mono text-[11px] break-all text-muted">{t('addProject.cloneInto', { path: target })}</p>}
           </Field>

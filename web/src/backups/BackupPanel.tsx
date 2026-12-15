@@ -5,6 +5,7 @@ import { Trans, useTranslation } from 'react-i18next'
 import { useBackups, useBackupSchedules, useSetBackupSchedule, useStartBackup } from '../api/backups'
 import type { BackupFrequency, BackupScheduleUpdate, HubBackupSchedule, ProjectSummary, ServerSummary } from '../api/types'
 import { Dialog } from '../components/Dialog'
+import { DocsLink } from '../components/DocsLink'
 import { Dropdown } from '../components/Dropdown'
 import { Panel } from '../components/Panel'
 import { useApiError } from '../lib/apiError'
@@ -49,7 +50,7 @@ export function BackupPanel({
   return (
     <section className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h2 className="text-[14px] font-medium">{t('backups.title')}</h2>
+        <h2 className="text-[14px] font-medium">{t('nav.backups')}</h2>
         <span className="flex-1" />
         <button
           type="button"
@@ -102,7 +103,7 @@ export function BackUpDialog({ project, server, onClose }: { project: ProjectSum
           />
         </p>
         <p className="text-muted">
-          <Trans i18nKey="backups.confirmWhere" components={{ code: <code className="font-mono text-[11.5px]" /> }} />
+          {t('backups.confirmWhere')} <DocsLink section="backups" />
         </p>
         {start.isError && (
           <p role="alert" className="text-panne">
