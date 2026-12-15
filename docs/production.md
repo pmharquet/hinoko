@@ -1786,7 +1786,7 @@ What the commands do:
 
 ### A git project shows "Not found" while its folder is there
 
-A user other than the owner of its `.git` can change the repository. The folder or one above it is theirs, or a group with other users or everyone can write in one of them without the sticky bit. The same goes for `.git` and its `config`. That user could swap in their own repository or config, so the agent doesn't run git there.
+A user other than the owner of its `.git` can change the repository. The folder or one above it is theirs, or a group with other users or everyone can write in one of them without the sticky bit. The same goes for `.git` and its `config`. That user could swap in their own repository or config, so the agent doesn't run git there. A fetch, the version picker or a branch switch on the project page says that another user can change the repository.
 
 Fix it in one of these ways:
 

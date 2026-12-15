@@ -972,6 +972,7 @@
     "invalid_url": "Saisis l’URL d’un dépôt qui commence par https://, ssh:// ou git@.",
     "invalid_name": "Saisis un nom de 1 à 100 caractères, sans barre oblique.",
     "not_a_repository": "Ce dossier n’est pas un dépôt git. Vérifie que son dossier .git est toujours là.",
+    "unsafe_repository": "Un autre utilisateur peut modifier ce dépôt ou un dossier au-dessus. Donne-le au propriétaire de ce dossier, ou déplace-le.",
     "folder_unsupported": "L’agent de ce serveur est trop ancien pour les dossiers sans git. Mets-le à jour, ou choisis un dépôt git.",
     "root_folder": "$t(addProject.rootFolder)",
     "already_added": "Ce dossier est déjà un projet.",
