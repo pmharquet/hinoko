@@ -579,6 +579,8 @@ pub struct Capabilities {
     pub network_on_demand: bool,
     /// Banned addresses at its firewall and proxy (`AgentHello::bans`).
     pub bans: bool,
+    /// The agent refuses terminals (`AgentHello::terminal`).
+    pub terminal_off: bool,
 }
 
 #[derive(Debug, Default)]

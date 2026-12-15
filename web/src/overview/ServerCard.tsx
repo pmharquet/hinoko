@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { Server, SquareTerminal } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useLiveMetrics } from '../api/hub'
+import { useTerminalEnabled } from '../api/terminal'
 import { pointsToFix, SECURITY_ANCHOR, useServerSecurity } from '../api/serverSecurity'
 import type { ServerSummary } from '../api/types'
 import { Dropdown } from '../components/Dropdown'
@@ -29,6 +30,7 @@ export function ServerCard({
   const { t } = useTranslation()
   const format = useFormat()
   useLiveMetrics(server.id)
+  const terminal = useTerminalEnabled()
   const name =
     servers.length > 1 ? (
       <Dropdown
@@ -92,17 +94,28 @@ export function ServerCard({
         <Fact label={t('serverSecurity.summary.label')} value={<SecuritySummary serverId={server.id} />} />
       </div>
 
-      <button
-        type="button"
-        disabled={!server.online}
-        onClick={() => openTerminal(server.id)}
-        title={server.online ? undefined : t('terminal.offline', { name: server.name })}
-        aria-label={t(server.online ? 'terminal.open' : 'terminal.offline', { name: server.name })}
-        className="col-start-3 row-start-1 flex items-center gap-2 rounded-md border border-line px-3 py-[7px] font-medium transition-colors enabled:hover:bg-[#23252c] disabled:cursor-not-allowed disabled:opacity-50 xl:col-start-4"
-      >
-        <SquareTerminal className="size-4" strokeWidth={1.5} />
-        <span className="hidden sm:inline">{t('server.terminal')}</span>
-      </button>
+      {terminal &&
+        (server.terminal ? (
+          <button
+            type="button"
+            disabled={!server.online}
+            onClick={() => openTerminal(server.id)}
+            title={server.online ? undefined : t('terminal.offline', { name: server.name })}
+            aria-label={t(server.online ? 'terminal.open' : 'terminal.offline', { name: server.name })}
+            className="col-start-3 row-start-1 flex items-center gap-2 rounded-md border border-line px-3 py-[7px] font-medium transition-colors enabled:hover:bg-[#23252c] disabled:cursor-not-allowed disabled:opacity-50 xl:col-start-4"
+          >
+            <SquareTerminal className="size-4" strokeWidth={1.5} />
+            <span className="hidden sm:inline">{t('server.terminal')}</span>
+          </button>
+        ) : (
+          <span
+            title={t('terminal.disabledOnServer', { name: server.name })}
+            className="col-start-3 row-start-1 flex items-center gap-2 rounded-md border border-line px-3 py-[7px] text-muted xl:col-start-4"
+          >
+            <SquareTerminal className="size-4" strokeWidth={1.5} />
+            <span className="hidden sm:inline">{t('terminal.disabled')}</span>
+          </span>
+        ))}
     </Panel>
   )
 }

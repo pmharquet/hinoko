@@ -121,7 +121,8 @@
       "running": "デプロイ実行中",
       "checking": "確認中…",
       "noContainers": "$t(containers.empty)",
-      "backupRunning": "バックアップ実行中"
+      "backupRunning": "バックアップ実行中",
+      "terminalDisabled": "$t(terminal.disabled)"
     },
     "pick": {
       "project": "プロジェクトを検索…",
@@ -444,6 +445,8 @@
   "terminal": {
     "open": "{{name}} でターミナルを開く",
     "offline": "{{name}} はオフラインです。",
+    "disabled": "ターミナル無効",
+    "disabledOnServer": "{{name}} ではターミナルが無効です。",
     "title": "ターミナル · {{name}}",
     "containerTitle": "シェル · {{name}} の {{container}}",
     "root": "コマンドはサーバー上で root として実行されます。",
@@ -460,6 +463,7 @@
       "failed": "シェルを起動できませんでした。再接続してもう一度お試しください。",
       "signedOut": "セッションが終了しました。ターミナルを開くには再度サインインしてください。",
       "agentOutdated": "$t(errors.agent_outdated)",
+      "disabled": "このサーバーではターミナルが無効です。",
       "disconnected": "ハブとの接続が切れました。再接続すると新しいシェルが開きます。"
     }
   },

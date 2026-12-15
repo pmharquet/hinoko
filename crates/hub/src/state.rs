@@ -81,6 +81,9 @@ pub struct AppState {
     pub revocations: Arc<crate::revocations::Revocations>,
     /// What each connected server's firewall holds of the bans.
     pub bans: Arc<crate::bans::Bans>,
+    /// The hub offers terminals (`HINOKO_TERMINAL`): the API refuses them
+    /// otherwise.
+    pub terminal: bool,
 }
 
 impl AppState {
@@ -115,6 +118,7 @@ impl AppState {
             scanners: Arc::default(),
             revocations: Arc::default(),
             bans: Arc::default(),
+            terminal: true,
         }
     }
 
@@ -142,6 +146,11 @@ impl AppState {
         }
     }
 
+    pub fn with_terminal(mut self, terminal: bool) -> Self {
+        self.terminal = terminal;
+        self
+    }
+
     pub fn with_trust_proxy(mut self, trust_proxy: bool) -> Self {
         self.trust_proxy = trust_proxy;
         self
@@ -152,9 +161,11 @@ impl AppState {
         self
     }
 
-    /// Adds what the database does not know: the state of the server's tunnel.
+    /// Adds what the database does not know: the state of the server's tunnel,
+    /// and whether its agent opens terminals.
     pub fn with_tunnel(&self, mut server: ServerSummary) -> ServerSummary {
         server.tunnel_up = self.vpn.as_ref().and_then(|v| v.tunnel_up(&server.name));
+        server.terminal = !self.proxies.capabilities(server.id).terminal_off;
         server
     }
 
