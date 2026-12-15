@@ -23,15 +23,16 @@ use std::{
 use axum::{
     Extension, Json, Router,
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post, put},
 };
 use hinoko_protocol::{
     ActivityKind, DomainCheck, DomainContainer, DomainHeaders, DomainLimits, DomainOverlap,
     DomainPort, DomainProblem, DomainRedirect, DomainRefusal, DomainRefusalReason, DomainStatus,
-    DomainSummary, DomainsRefused, HubMessage, LiveEvent, NewDomains, OverlapKind, PortCheck,
-    ProxyDomain, ProxyPublication, ResponseHeader, ServerNetwork, Timestamp, is_container_name,
+    DomainSummary, DomainsRefused, HubMessage, LimitsLockout, LiveEvent, NewDomains, OverlapKind,
+    PortCheck, ProxyDomain, ProxyPublication, ResponseHeader, ServerNetwork, Timestamp,
+    is_container_name,
 };
 use sqlx::{FromRow, PgPool};
 use tokio::sync::Semaphore;
@@ -80,6 +81,7 @@ pub fn router() -> Router<AppState> {
         .route("/domains/{id}/port", put(set_port))
         .route("/domains/{id}/headers", put(set_headers))
         .route("/domains/{id}/limits", put(set_limits))
+        .route("/domains/{id}/limits/lockout", post(limits_lockout))
         .route("/domains/{id}/check", post(recheck))
         .route("/network", get(network))
 }
@@ -330,6 +332,32 @@ pub(crate) async fn set_limits(
     activity::record(&state, entry).await;
     proxy::sync(&state, server_id, false).await;
     Ok(Json(domain))
+}
+
+/// Whether the allowed addresses typed would refuse the one who asks, so the
+/// web can warn before saving. It says so only when the hub can tell the
+/// address the proxy checks (see `domain_limits::checked_address`), and
+/// answers nothing otherwise. Nothing is stored.
+async fn limits_lockout(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(body): Json<DomainLimits>,
+) -> Result<Json<LimitsLockout>, ApiError> {
+    let domain = get_domain(&state.db, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let direct = state.vpn.is_none()
+        && domain.proxy == Some(ProxyPublication::Published)
+        && domain
+            .check
+            .as_ref()
+            .is_some_and(|check| check.cdn.is_none());
+    let address =
+        domain_limits::checked_address(&domain.hostname, direct, &headers, state.trust_proxy);
+    Ok(Json(LimitsLockout {
+        refused: domain_limits::lockout(&body.allowed, address).map(|ip| ip.to_string()),
+    }))
 }
 
 async fn remove(
