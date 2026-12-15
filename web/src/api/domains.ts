@@ -1,6 +1,6 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { HttpError, request } from './auth'
-import type { DomainHeaders, DomainHistory, DomainLimits, DomainPort, DomainRefusal, DomainsRefused, DomainSummary, DomainTop, MetricRange, NewDomains, ResponseHeader, ServerNetwork } from './types'
+import type { DomainHeaders, DomainHistory, DomainLimits, DomainPort, DomainRefusal, DomainsRefused, DomainSticky, DomainSummary, DomainTop, MetricRange, NewDomains, ResponseHeader, ServerNetwork } from './types'
 
 export const domainsKey = ['domains'] as const
 
@@ -106,6 +106,15 @@ export function useSetDomainLimits(id: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (limits: DomainLimits) => request<DomainSummary>(`/api/domains/${id}/limits`, { method: 'PUT', body: JSON.stringify(limits) }),
+    onSuccess: (domain) => upsertDomain(queryClient, domain),
+  })
+}
+
+/** Sets whether a visitor stays on the same container of a spread service; the hub sends it to the proxy. */
+export function useSetDomainSticky(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (sticky: boolean) => request<DomainSummary>(`/api/domains/${id}/sticky`, { method: 'PUT', body: JSON.stringify({ sticky } satisfies DomainSticky) }),
     onSuccess: (domain) => upsertDomain(queryClient, domain),
   })
 }
