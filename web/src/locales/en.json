@@ -972,6 +972,7 @@
     "invalid_url": "Enter a repository URL that starts with https://, ssh:// or git@.",
     "invalid_name": "Enter a name of 1 to 100 characters, without slashes.",
     "not_a_repository": "This folder isn’t a git repository. Check that its .git folder is still there.",
+    "unsafe_repository": "Another user can change this repository or a folder above it. Give it to that folder’s owner, or move it.",
     "folder_unsupported": "This server’s agent is too old for folders without git. Update it, or pick a git repository.",
     "root_folder": "$t(addProject.rootFolder)",
     "already_added": "This folder is already a project.",

@@ -366,7 +366,7 @@ async fn run(
                         let (fs, out) = (config.fs.clone(), deploy_out.clone());
                         tokio::spawn(async move {
                             let reply = deploy::answer(&fs, deployment, &path, &commands, &out).await;
-                            let _ = out.send(AgentMessage::Reply { id, reply }).await;
+                            let _ = out.send(AgentMessage::reply(id, reply)).await;
                         });
                     }
                     Ok(HubMessage::Request { id, request }) => {
@@ -401,7 +401,7 @@ async fn run(
                                 AgentRequest::ProxyTop { hostname } => proxy.top(&hostname).await,
                                 request => projects::answer(&fs, &watchlist, &out, request).await,
                             };
-                            let _ = out.send(AgentMessage::Reply { id, reply });
+                            let _ = out.send(AgentMessage::reply(id, reply));
                         });
                     }
                     Ok(HubMessage::Gate { id, answer }) => config.gate.answered(id, answer),
