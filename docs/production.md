@@ -1174,6 +1174,7 @@ Allowed addresses:
 - The limits of a wildcard cover the names under it that have no domain of their own. An exact name follows its own limits.
 - Through the hub's tunnel, the address checked is the device's address in the tunnel. See [VPN mode](#vpn-mode).
 - Behind Cloudflare, the address checked is the visitor's. The proxy reads it in `CF-Connecting-IP`, from Cloudflare's [ranges](#behind-a-cdn) only. The proxies get new ranges as soon as the hub downloads them. Anyone else is checked at the address of its connection.
+- When you edit the limits of the domain you are on, through [the hub behind its own proxy](#the-hub-behind-its-own-proxy), the dialog warns if the list would refuse your address. It says nothing behind a CDN, with VPN mode on, or when the hub cannot tell the address the proxy checks. Saving stays possible.
 - Apps still get the address of the connection. See [Headers apps receive](#headers-apps-receive).
 - Behind another CDN, the address checked is the CDN's edge. Allow its ranges, and filter visitors at the CDN.
 
