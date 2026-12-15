@@ -1794,7 +1794,13 @@ mod tests {
                 ("198.51.100.10", 5)
             ]
         );
-        let left = found[0].until - Timestamp::now();
+        // The ban ends by the database's clock: measure it with that clock,
+        // which may run ahead of this process's.
+        let db_now: Timestamp = sqlx::query_scalar("SELECT now()")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let left = found[0].until - db_now;
         assert!(left > time::Duration::minutes(59) && left <= time::Duration::minutes(60));
 
         // Out of bounds: refused, the rule unchanged.
