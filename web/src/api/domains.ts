@@ -18,7 +18,6 @@ export function useDomainHistory(id: string, range: MetricRange, buckets: number
     queryKey: ['domainHistory', id, range, buckets],
     queryFn: () => request<DomainHistory>(`/api/domains/${id}/history?range=${range}&buckets=${buckets}`),
     refetchInterval: 60_000,
-    placeholderData: (previous) => previous,
   })
 }
 
@@ -129,6 +128,5 @@ export function useLimitsLockout(id: string, allowed: string[], enabled: boolean
     queryFn: () => request<LimitsLockout>(`/api/domains/${id}/limits/lockout`, { method: 'POST', body: JSON.stringify({ allowed, max_request_mb: null }) }),
     enabled,
     retry: false,
-    placeholderData: (previous) => previous,
   })
 }

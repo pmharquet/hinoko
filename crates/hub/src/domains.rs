@@ -352,7 +352,7 @@ async fn limits_lockout(
         && domain
             .check
             .as_ref()
-            .is_some_and(|check| check.cdn.is_none());
+            .is_some_and(|check| check.cdn.is_none() && check.dns_error.is_none());
     let address =
         domain_limits::checked_address(&domain.hostname, direct, &headers, state.trust_proxy);
     Ok(Json(LimitsLockout {
