@@ -264,8 +264,6 @@
   },
   "attacks": {
     "hint": "Tentativas de invadir os servidores e o hub.",
-    "server": "Servidor",
-    "allServers": "Todos os servidores",
     "ranges": {
       "24h": "24 horas",
       "7d": "7 dias",
@@ -283,7 +281,6 @@
     "hosting": "hospedagem",
     "stats": {
       "attempts": "Tentativas",
-      "addresses": "Endereços",
       "countries": "Países",
       "hosting": "De redes de hospedagem"
     },

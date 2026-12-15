@@ -44,9 +44,9 @@ export function AttacksPage({ server }: { server?: string }) {
           <Dropdown
             value={server ?? ''}
             onChange={(id) => void navigate({ to: '/attaques', search: id ? { server: id } : {}, replace: true })}
-            label={t('attacks.server')}
+            label={t('common.server')}
             options={[
-              { value: '', label: t('attacks.allServers') },
+              { value: '', label: t('projects.allServers') },
               ...servers.map((s) => ({ value: s.id, label: s.name, icon: <PixelFlame color={TONE_HEX[s.online ? 'ok' : 'panne']} /> })),
             ]}
           />
@@ -103,7 +103,7 @@ function Figures({ report }: { report: AttackReport }) {
     <>
       <Rise index={1} className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Stat label={t('attacks.stats.attempts')} value={format.integer(report.total)} />
-        <Stat label={t('attacks.stats.addresses')} value={format.integer(report.addresses)} />
+        <Stat label={t('network.addresses')} value={format.integer(report.addresses)} />
         <Stat label={t('attacks.stats.countries')} value={placed ? format.integer(report.countries.length) : '—'} />
         <Stat label={t('attacks.stats.hosting')} value={report.hosting_percent === null ? '—' : format.percent(report.hosting_percent)} />
       </Rise>

@@ -264,8 +264,6 @@
   },
   "attacks": {
     "hint": "Tentatives d’intrusion sur les serveurs et le hub.",
-    "server": "Serveur",
-    "allServers": "Tous les serveurs",
     "ranges": {
       "24h": "24 heures",
       "7d": "7 jours",
@@ -283,7 +281,6 @@
     "hosting": "hébergeur",
     "stats": {
       "attempts": "Tentatives",
-      "addresses": "Adresses",
       "countries": "Pays",
       "hosting": "Depuis des hébergeurs"
     },

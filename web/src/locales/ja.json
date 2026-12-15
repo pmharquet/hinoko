@@ -257,8 +257,6 @@
   },
   "attacks": {
     "hint": "サーバーとハブへの侵入の試み。",
-    "server": "サーバー",
-    "allServers": "すべてのサーバー",
     "ranges": {
       "24h": "24 時間",
       "7d": "7 日",
@@ -274,7 +272,6 @@
     "hosting": "ホスティング",
     "stats": {
       "attempts": "試行",
-      "addresses": "アドレス",
       "countries": "国",
       "hosting": "ホスティング事業者から"
     },

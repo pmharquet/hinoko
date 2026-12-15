@@ -257,8 +257,6 @@
   },
   "attacks": {
     "hint": "针对服务器和 Hub 的入侵尝试。",
-    "server": "服务器",
-    "allServers": "全部服务器",
     "ranges": {
       "24h": "24 小时",
       "7d": "7 天",
@@ -274,7 +272,6 @@
     "hosting": "托管",
     "stats": {
       "attempts": "尝试次数",
-      "addresses": "地址",
       "countries": "国家/地区",
       "hosting": "来自托管网络"
     },
