@@ -499,6 +499,9 @@ fn only_theirs(stat: Stat, uid: u32, folder: bool, own_group: impl FnOnce(u32) -
 /// Whether no user but `uid` and root belongs to the group `gid`, as a
 /// system's `passwd` and `group` files tell: the group is listed, every
 /// member it names is one of them, and it is no other user's primary group.
+/// Members that only NSS adds (LDAP, SSSD), such as a user whose primary
+/// group it is, are not seen: a group these files list counts as theirs
+/// alone even then.
 fn only_member(passwd: &str, group: &str, gid: u32, uid: u32) -> bool {
     let users: Vec<(&str, u32, u32)> = passwd
         .lines()
@@ -548,7 +551,9 @@ fn config_at(git: &Path) -> Option<Option<Stat>> {
 }
 
 /// Whether `theirs` holds for the folder at `dir` and every folder above it
-/// up to `system`, read at their paths. A link among them fails it.
+/// up to `system`, read at their paths. A link among them fails it, so a
+/// project whose path goes through one, such as `/srv` linked to `/data/srv`,
+/// runs no git here, where `Pinned::folders_are` follows the real parents.
 fn folders_at(dir: &Path, system: &Path, theirs: &dyn Fn(Stat) -> bool) -> bool {
     if !dir.starts_with(system) {
         return false;
