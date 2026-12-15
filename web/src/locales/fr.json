@@ -1289,6 +1289,7 @@
     },
     "wrongCode": "Code incorrect. Saisis celui que ton application affiche maintenant.",
     "codeUsed": "Ce code a déjà été utilisé. Attends le suivant.",
+    "tooManyCodes": "Trop de codes incorrects. Réessaie dans quelques minutes.",
     "recoveryCodes": {
       "title": "Tes codes de secours",
       "hint": "Chaque code sert une fois si tu perds ton application. Garde-les loin de ton téléphone. Ils ne seront plus affichés.",
