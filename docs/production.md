@@ -1718,4 +1718,10 @@ Fix it in one of these ways:
 
 - When `.git` belongs to root, give the repository to the user who owns the folder. As them, from the project's folder, run `sudo chown "$(id -u):$(id -g)" .`. Then run the commands of [Permission denied from git](#permission-denied-from-git), with `owner=$(id -u):$(id -g)` as their first line.
 - When `.git` belongs to a user and the folder to another, give the folder to the owner of `.git`. From the project's folder, run `sudo chown "$(stat -c %u:%g .git)" .`. Do the same for a folder above that belongs to another user, or move the project out of it.
-- Let only the owner of `.git` write there. Run `sudo chmod go-w <folder>` on each folder others can write in. From the project's folder, run `sudo chmod -R go-w .git`.
+- Let only the owner of `.git` write there. Run `sudo chmod go-w <folder>` on each folder others can write in without the sticky bit. Start with the outermost one. Then, from the project's folder, run:
+
+  ```sh
+  sudo find .git ! -type l -perm /022 \( -type d -o -links 1 \) -execdir chmod go-w {} \;
+  ```
+
+  Once the outer folders are fixed, no other user can swap an inner one, `.git` included, for a link. `find` never follows a link, and it skips a file with a second hard link. It fixes each folder before it lists the files in it. Its group and others can then no longer swap them for links.
