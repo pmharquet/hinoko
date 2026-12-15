@@ -54,6 +54,7 @@ const END_MESSAGES = {
   failed: 'failed',
   signed_out: 'signedOut',
   agent_outdated: 'agentOutdated',
+  disabled: 'disabled',
   disconnected: 'disconnected',
 } as const satisfies Record<End['reason'], string>
 type Phase = { kind: 'connecting' } | { kind: 'open' } | { kind: 'ended'; end: End }

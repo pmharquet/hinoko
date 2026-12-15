@@ -88,6 +88,7 @@ async fn main() -> anyhow::Result<()> {
         .parse()
         .context("HINOKO_BIND is not a valid socket address")?;
     let trust_proxy = env_flag("HINOKO_TRUST_PROXY")?;
+    let terminal = env_switch("HINOKO_TERMINAL")?;
     let web_dir = PathBuf::from(env_or("HINOKO_WEB_DIR", "web/dist"));
     let public_url = parse_public_url(&env::var("HINOKO_PUBLIC_URL").unwrap_or_default())?;
     let secure_cookie = secure_cookie(
@@ -162,6 +163,7 @@ async fn main() -> anyhow::Result<()> {
         .with_geoip(geoip.clone())
         .with_vpn(vpn)
         .with_trust_proxy(trust_proxy)
+        .with_terminal(terminal)
         .with_public_url(public_url)
         .with_local_key_file(
             std::env::var_os("HINOKO_LOCAL_KEY_FILE")
@@ -253,6 +255,19 @@ fn setting(value: Option<String>, default: &str) -> String {
 
 fn env_flag(name: &str) -> anyhow::Result<bool> {
     parse_flag(name, &env::var(name).unwrap_or_default())
+}
+
+/// Value of the boolean variable `name`, which is on unless set to false.
+fn env_switch(name: &str) -> anyhow::Result<bool> {
+    parse_switch(name, &env::var(name).unwrap_or_default())
+}
+
+/// Like `parse_flag`, but empty is true.
+pub(crate) fn parse_switch(name: &str, value: &str) -> anyhow::Result<bool> {
+    if value.trim().is_empty() {
+        return Ok(true);
+    }
+    parse_flag(name, value)
 }
 
 /// Value of the boolean variable `name`: empty is false.
@@ -396,7 +411,16 @@ async fn shutdown_signal() {
 
 #[cfg(test)]
 mod tests {
-    use super::{AppState, app, parse_public_url, secure_cookie, setting};
+    use super::{AppState, app, parse_public_url, parse_switch, secure_cookie, setting};
+
+    #[test]
+    fn a_switch_is_on_unless_set_to_false() {
+        assert!(parse_switch("HINOKO_TERMINAL", "").unwrap());
+        assert!(parse_switch("HINOKO_TERMINAL", " true ").unwrap());
+        assert!(!parse_switch("HINOKO_TERMINAL", "false").unwrap());
+        assert!(!parse_switch("HINOKO_TERMINAL", "0").unwrap());
+        assert!(parse_switch("HINOKO_TERMINAL", "maybe").is_err());
+    }
 
     #[test]
     fn an_empty_setting_keeps_its_default() {
