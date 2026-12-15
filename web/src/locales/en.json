@@ -1303,6 +1303,7 @@
     },
     "wrongCode": "Wrong code. Enter the one your app shows now.",
     "codeUsed": "This code was already used. Wait for the next one.",
+    "tooManyCodes": "Too many wrong codes. Try again in a few minutes.",
     "recoveryCodes": {
       "title": "Your recovery codes",
       "hint": "Each code works once if you lose your app. Keep them away from your phone. They won’t be shown again.",

@@ -1303,6 +1303,7 @@
     },
     "wrongCode": "Falscher Code. Gib den Code ein, den deine App gerade anzeigt.",
     "codeUsed": "Dieser Code wurde schon verwendet. Warte auf den nächsten.",
+    "tooManyCodes": "Zu viele falsche Codes. Versuche es in ein paar Minuten erneut.",
     "recoveryCodes": {
       "title": "Deine Wiederherstellungscodes",
       "hint": "Jeder Code gilt einmal, falls du deine App verlierst. Bewahre sie getrennt von deinem Handy auf. Sie werden nicht noch einmal angezeigt.",
