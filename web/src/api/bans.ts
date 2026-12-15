@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { request } from './auth'
-import type { BanAllowlist, BanOverview, NewBan } from './types'
+import type { AutoBanRule, BanAllowlist, BanOverview, NewBan } from './types'
 
 const bansKey = ['bans'] as const
 
@@ -33,6 +33,15 @@ export function useSetBanAllowlist() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (allowlist: BanAllowlist) => request<string[]>('/api/bans/allowlist', { method: 'PUT', body: JSON.stringify(allowlist) }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: bansKey }),
+  })
+}
+
+/** Saves the automatic ban rule. */
+export function useSetBanRule() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (rule: AutoBanRule) => request<AutoBanRule>('/api/bans/rule', { method: 'PUT', body: JSON.stringify(rule) }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: bansKey }),
   })
 }

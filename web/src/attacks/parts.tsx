@@ -25,6 +25,17 @@ export function HostingTag() {
   return <span className="shrink-0 rounded border border-line px-[6px] py-px text-[10.5px] text-muted">{t('attacks.hosting')}</span>
 }
 
+/** A tag on an address banned now, with the end of its ban on hover. */
+export function BannedTag({ until }: { until: string }) {
+  const { t } = useTranslation()
+  const format = useFormat()
+  return (
+    <span title={t('security.bans.until', { date: format.dateTime(until) })} className="shrink-0 rounded border border-panne/40 px-[6px] py-px text-[10.5px] text-panne">
+      {t('attacks.banned')}
+    </span>
+  )
+}
+
 /** The attempts of each bar of the period, stacked by source. */
 export function Timeline({ report }: { report: AttackReport }) {
   const { t } = useTranslation()
@@ -99,6 +110,10 @@ export interface TopRow {
   count: number
   /** Under the count. */
   aside?: ReactNode
+  /** What the row's action failed with, under its text. */
+  error?: ReactNode
+  /** After the count: what can be done with the row. */
+  action?: ReactNode
 }
 
 /** A ranked list: what was tried the most, with its attempts; `mono` for addresses, usernames and paths. */
@@ -117,11 +132,17 @@ export function TopList({ title, rows, mono = true }: { title: string; rows: Top
               <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
                 <span className={`truncate text-[12px] ${mono ? 'font-mono' : 'font-medium'}`}>{row.main}</span>
                 {row.sub && <span className="flex min-w-0 items-center gap-2 text-[11px] text-muted">{row.sub}</span>}
+                {row.error && (
+                  <span role="alert" className="text-[11px] text-panne">
+                    {row.error}
+                  </span>
+                )}
               </div>
               <div className="flex shrink-0 flex-col items-end gap-[2px]">
                 <span className="text-[12px] tabular-nums">{format.integer(row.count)}</span>
                 {row.aside && <span className="text-[11px] text-muted">{row.aside}</span>}
               </div>
+              {row.action}
             </li>
           ))}
         </ol>

@@ -259,7 +259,9 @@
       "projectsGiven": "Ahora inicia sesión en {{projects}}",
       "projectsTaken": "Ya no inicia sesión en {{projects}}",
       "noAddress": "ninguna dirección",
-      "bansLifted": "bloqueos levantados: {{addresses}}"
+      "bansLifted": "bloqueos levantados: {{addresses}}",
+      "automaticBan_one": "automático tras {{count}} intento",
+      "automaticBan_other": "automático tras {{count}} intentos"
     }
   },
   "attacks": {
@@ -279,6 +281,7 @@
     "unknownPlace": "Lugar desconocido",
     "place": "{{city}}, {{country}}",
     "hosting": "alojamiento",
+    "banned": "bloqueada",
     "stats": {
       "attempts": "Intentos",
       "countries": "Países",
@@ -1024,6 +1027,7 @@
     "ban_cdn": "Esta dirección pertenece a Cloudflare, que transporta a tus visitantes.",
     "too_many_bans": "Demasiadas direcciones bloqueadas. Levanta algunos bloqueos primero.",
     "ban_allowlist_too_long": "La lista de direcciones nunca bloqueadas admite hasta 100 entradas.",
+    "invalid_ban_rule": "Indica de 1 a 10 000 intentos en 1 a 1440 minutos.",
     "invalid_request_size": "El tamaño máximo de una petición debe ser un número entero de 1 a 10240 MB.",
     "no_docker": "$t(containers.noDockerHint)",
     "docker_failed": "Docker rechazó la acción. Revisa Docker en el servidor y vuelve a intentarlo.",
@@ -1227,9 +1231,14 @@
       "empty": "Ninguna dirección bloqueada. Bloquea una para descartar su tráfico en todos los servidores.",
       "bannedBy": "Bloqueada por {{name}} {{when}}",
       "banned": "Bloqueada {{when}}",
+      "bannedAutomatically": "Bloqueada automáticamente {{when}}",
       "until": "hasta el {{date}}",
       "lift": "Levantar",
       "liftNamed": "Levantar el bloqueo de {{address}}",
+      "banNamed": "Bloquear {{address}}",
+      "banTitle": "¿Bloquear {{address}}?",
+      "minutes_one": "{{count}} minuto",
+      "minutes_other": "{{count}} minutos",
       "hours_one": "{{count}} hora",
       "hours_other": "{{count}} horas",
       "days_one": "{{count}} día",
@@ -1242,6 +1251,16 @@
       "failed": "Error",
       "noAnswer": "Sin respuesta",
       "outdated": "Agente demasiado antiguo",
+      "rule": {
+        "title": "Bloqueos automáticos",
+        "on_one": "{{count}} intento en {{window}} bloquea una dirección durante {{duration}}.",
+        "on_other": "{{count}} intentos en {{window}} bloquean una dirección durante {{duration}}.",
+        "off": "Desactivados. Las direcciones solo se bloquean a mano.",
+        "dialogBody": "La regla cuenta los intentos que muestra la página de ataques. Las direcciones que no se pueden bloquear se omiten.",
+        "enabled": "Bloquear direcciones automáticamente",
+        "attempts": "Intentos",
+        "window": "Ventana en minutos"
+      },
       "allowlist": {
         "title": "Nunca bloqueadas",
         "body": "El túnel, tus servidores y las cuentas con sesión iniciada tampoco se bloquean nunca.",

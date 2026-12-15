@@ -259,7 +259,9 @@
       "projectsGiven": "Se connecte désormais à {{projects}}",
       "projectsTaken": "Ne se connecte plus à {{projects}}",
       "noAddress": "aucune adresse",
-      "bansLifted": "bannissements levés : {{addresses}}"
+      "bansLifted": "bannissements levés : {{addresses}}",
+      "automaticBan_one": "automatique après {{count}} tentative",
+      "automaticBan_other": "automatique après {{count}} tentatives"
     }
   },
   "attacks": {
@@ -279,6 +281,7 @@
     "unknownPlace": "Lieu inconnu",
     "place": "{{city}}, {{country}}",
     "hosting": "hébergeur",
+    "banned": "bannie",
     "stats": {
       "attempts": "Tentatives",
       "countries": "Pays",
@@ -1024,6 +1027,7 @@
     "ban_cdn": "Cette adresse appartient à Cloudflare, qui achemine tes visiteurs.",
     "too_many_bans": "Trop d’adresses bannies. Lèves-en d’abord quelques-unes.",
     "ban_allowlist_too_long": "La liste des adresses jamais bannies compte au plus 100 entrées.",
+    "invalid_ban_rule": "Indique de 1 à 10\u00a0000 tentatives sur 1 à 1\u00a0440 minutes.",
     "invalid_request_size": "La taille maximale d’une requête doit être un nombre entier de 1 à 10240 Mo.",
     "no_docker": "$t(containers.noDockerHint)",
     "docker_failed": "Docker a refusé l’action. Vérifie Docker sur le serveur, puis réessaie.",
@@ -1227,9 +1231,14 @@
       "empty": "Aucune adresse bannie. Bannis-en une pour rejeter son trafic sur tous les serveurs.",
       "bannedBy": "Bannie par {{name}} {{when}}",
       "banned": "Bannie {{when}}",
+      "bannedAutomatically": "Bannie automatiquement {{when}}",
       "until": "jusqu’au {{date}}",
       "lift": "Lever",
       "liftNamed": "Lever le bannissement de {{address}}",
+      "banNamed": "Bannir {{address}}",
+      "banTitle": "Bannir {{address}}\u00a0?",
+      "minutes_one": "{{count}} minute",
+      "minutes_other": "{{count}} minutes",
       "hours_one": "{{count}} heure",
       "hours_other": "{{count}} heures",
       "days_one": "{{count}} jour",
@@ -1242,6 +1251,16 @@
       "failed": "Échec",
       "noAnswer": "Pas de réponse",
       "outdated": "Agent trop ancien",
+      "rule": {
+        "title": "Bannissements automatiques",
+        "on_one": "{{count}} tentative en {{window}} bannit une adresse pour {{duration}}.",
+        "on_other": "{{count}} tentatives en {{window}} bannissent une adresse pour {{duration}}.",
+        "off": "Désactivés. Les adresses ne sont bannies qu’à la main.",
+        "dialogBody": "La règle compte les tentatives affichées sur la page des attaques. Les adresses qui ne peuvent pas être bannies sont ignorées.",
+        "enabled": "Bannir les adresses automatiquement",
+        "attempts": "Tentatives",
+        "window": "Fenêtre en minutes"
+      },
       "allowlist": {
         "title": "Jamais bannies",
         "body": "Le tunnel, tes serveurs et les comptes connectés ne sont jamais bannis non plus.",
