@@ -775,7 +775,7 @@
     "existing": "Existing folder",
     "clone": "Clone a repository",
     "existingHint": "Open the project’s folder below, with or without git.",
-    "cloneHint": "Open a folder of the server. The repository is cloned into a new folder inside it.",
+    "cloneHint": "Open a folder on the server. The repository is cloned into a new folder inside it.",
     "url": "Repository URL",
     "location": "Location",
     "isRepo": "Git repository: {{path}}",
