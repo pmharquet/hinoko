@@ -146,6 +146,8 @@ impl Runner {
             // Not root: git runs as the agent, whoever owns the repository.
             Err(_) => None,
         };
+        // Never fails: as root the owner is known by now, and as another
+        // user git runs as the agent.
         let mut git = Self::plan(root, server, user, read_passwd)
             .ok_or_else(|| Failure::new(AgentError::NotARepository, "no owner to run git as"))?;
         if let Hold::Held(pinned) = hold {
@@ -1111,13 +1113,13 @@ impl Pinned {
 
 /// Whether the agent runs as root, and so can run git as another user.
 #[cfg(unix)]
-fn is_root() -> bool {
+pub(crate) fn is_root() -> bool {
     // SAFETY: `geteuid` only reads the process's credentials, and cannot fail.
     unsafe { libc::geteuid() == 0 }
 }
 
 #[cfg(not(unix))]
-fn is_root() -> bool {
+pub(crate) fn is_root() -> bool {
     false
 }
 
@@ -1316,6 +1318,13 @@ impl<'a> Repo<'a> {
             git: Runner::in_repo(fs, dir).ok()?,
             dir,
         })
+    }
+
+    /// Why the agent runs no git in the repository at `dir`, when it
+    /// refuses to, such as another user who can change it: what
+    /// [`Repo::open`] leaves out.
+    pub fn refusal(fs: &HostFs, dir: &Path) -> Option<Failure> {
+        Runner::in_repo(fs, dir).err()
     }
 
     /// The branch, its upstream and the state of the working tree, in one
