@@ -972,6 +972,7 @@
     "invalid_url": "Digite a URL de um repositório que comece com https://, ssh:// ou git@.",
     "invalid_name": "Digite um nome de 1 a 100 caracteres, sem barras.",
     "not_a_repository": "Esta pasta não é um repositório git. Verifique se a pasta .git dela ainda existe.",
+    "unsafe_repository": "Outro usuário pode alterar este repositório ou uma pasta acima dele. Passe-o para o dono dessa pasta ou mova-o.",
     "folder_unsupported": "O agente deste servidor é antigo demais para pastas sem git. Atualize-o ou escolha um repositório git.",
     "root_folder": "$t(addProject.rootFolder)",
     "already_added": "Esta pasta já é um projeto.",
