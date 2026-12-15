@@ -50,9 +50,13 @@ pub async fn answer(
     request: AgentRequest,
 ) -> AgentReply {
     let result = match request {
-        AgentRequest::ListDir { path } => fs
-            .list_dir(&path)
-            .map(|listing| AgentReply::Dir { listing }),
+        AgentRequest::ListDir { path } => fs.list_dir(&path).map(|mut listing| {
+            // The hub refuses a clone into it before the project exists.
+            listing.shared = fs
+                .resolve(&listing.path)
+                .is_ok_and(|dir| git::shared(fs, &dir));
+            AgentReply::Dir { listing }
+        }),
         AgentRequest::InspectRepo { path } => match fs.resolve(&path) {
             Ok(dir) => Ok(AgentReply::Repo {
                 repo: git::inspect(fs, &dir, &ProjectTrack::Branch).await,

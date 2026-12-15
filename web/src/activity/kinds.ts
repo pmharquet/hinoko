@@ -216,7 +216,11 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
   alert_opened: { icon: BellRing, tone: 'attention', detail: alertDetail },
   alert_resolved: { icon: CheckCircle2, tone: 'ok', detail: alertDetail },
   tunnel_zones_changed: { icon: ShieldCheck, tone: 'attention', detail: (e, t) => e.details.zones ?? t('activity.detail.noZone') },
-  address_banned: { icon: Ban, tone: 'attention', detail: (e) => e.details.address },
+  address_banned: {
+    icon: Ban,
+    tone: 'attention',
+    detail: (e, t) => [e.details.address, e.details.automatic && t('activity.detail.automaticBan', { count: Number(e.details.attempts) })].filter(Boolean).join(' · '),
+  },
   address_unbanned: { icon: ShieldOff, tone: 'veille', detail: (e) => e.details.address },
   ban_allowlist_changed: {
     icon: ShieldCheck,
