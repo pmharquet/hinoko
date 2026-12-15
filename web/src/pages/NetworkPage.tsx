@@ -95,7 +95,7 @@ export function NetworkPage() {
       )}
 
       <Rise index={tunnelOnly ? 3 : 2} className="flex flex-col gap-4">
-        <h2 className="text-[14px] font-medium">{t('network.servers')}</h2>
+        <h2 className="text-[14px] font-medium">{t('nav.servers')}</h2>
         {!servers ? (
           <p className="text-muted">{t('common.loading')}</p>
         ) : servers.length === 0 ? (

@@ -6,6 +6,7 @@ import { useProjects } from '../api/projects'
 import { useProxy, useSetProxy } from '../api/proxy'
 import type { PortHolder, ProxyDomain, ProxyError, ProxyOverview, ServerSummary } from '../api/types'
 import { Dialog } from '../components/Dialog'
+import { DocsLink } from '../components/DocsLink'
 import { Panel } from '../components/Panel'
 import { StatusPill } from '../components/StatusPill'
 import { ReachMark } from '../domains/ContainerProxy'
@@ -68,7 +69,7 @@ export function ProxyPanel({ server }: { server: ServerSummary }) {
         )}
         {proxy && online && (
           <button type="button" className={SECONDARY} onClick={() => setConfirming(true)}>
-            {proxy.enabled ? t('proxy.disable') : t('proxy.enable')}
+            {proxy.enabled ? t('common.disable') : t('common.enable')}
           </button>
         )}
       </div>
@@ -100,7 +101,11 @@ function Body({ proxy, online }: { proxy: ProxyOverview; online: boolean }) {
   const others = proxy.domains.filter((d) => d.publication !== 'published')
   return (
     <>
-      {!proxy.enabled && <p className="px-5 py-4 text-muted">{t('proxy.intro')}</p>}
+      {!proxy.enabled && (
+        <p className="px-5 py-4 text-muted">
+          {t('proxy.intro')} <DocsLink section="reverseProxy" />
+        </p>
+      )}
       {status?.error && (proxy.enabled || status.state === 'unavailable') && (
         <div role={proxy.enabled ? 'alert' : undefined} className={`flex flex-col gap-2 border-t border-line px-5 py-4 first:border-t-0 ${proxy.enabled ? 'text-panne' : 'text-muted'}`}>
           <ErrorText error={status.error} kept={status.state === 'running'} />
@@ -186,26 +191,56 @@ function ErrorText({ error, kept }: { error: ProxyError; kept: boolean }) {
               </li>
             ))}
           </ul>
+          <p>
+            {t('proxy.error.stopHolders', { count: error.holders.length })} <DocsLink section="proxyNotStarting" />
+          </p>
         </>
       )
     case 'docker':
-      return <p>{t('proxy.error.docker', { message: error.message })}</p>
+      return (
+        <>
+          <p>{t('proxy.error.docker')}</p>
+          <Output text={error.message} />
+        </>
+      )
     case 'caddy':
-      return <p>{t(kept ? 'proxy.error.caddyKept' : 'proxy.error.caddy', { message: error.message })}</p>
+      return (
+        <>
+          <p>
+            {t(kept ? 'proxy.error.caddyKept' : 'proxy.error.caddy')} {!kept && <DocsLink section="proxyNotStarting" />}
+          </p>
+          <Output text={error.message} />
+        </>
+      )
     case 'exited':
       return (
         <>
           <p>{t('proxy.error.exited')}</p>
-          {error.output && (
-            <div className="max-h-48 overflow-y-auto">
-              <pre className={CODE}>{error.output}</pre>
-            </div>
-          )}
+          <Output text={error.output} />
+          <p>
+            {t('proxy.error.exitedNext')} <DocsLink section="proxyNotStarting" />
+          </p>
         </>
+      )
+    case 'no_host_root':
+      return (
+        <p>
+          {t('proxy.error.no_host_root')} <DocsLink section="addServer" />
+        </p>
       )
     default:
       return <p>{t(`proxy.error.${error.kind}`)}</p>
   }
+}
+
+/** What Docker, Caddy or the proxy's own output said, as they said it. */
+function Output({ text }: { text: string }) {
+  if (!text) return null
+  return (
+    <div className="max-h-48 overflow-y-auto">
+      <pre className={CODE}>{text}</pre>
+    </div>
+  )
 }
 
 function Holder({ holder }: { holder: PortHolder }) {
@@ -236,7 +271,7 @@ function ConfirmDialog({ server, proxy, onClose }: { server: ServerSummary; prox
             {t('common.cancel')}
           </button>
           <button type="button" className={enabling ? CONFIRM : DANGER} disabled={set.isPending} onClick={() => set.mutate(enabling, { onSuccess: onClose })}>
-            {enabling ? (set.isPending ? t('proxy.enabling') : t('proxy.enable')) : set.isPending ? t('proxy.disabling') : t('proxy.disable')}
+            {enabling ? (set.isPending ? t('proxy.enabling') : t('common.enable')) : set.isPending ? t('proxy.disabling') : t('common.disable')}
           </button>
         </>
       }
@@ -247,6 +282,9 @@ function ConfirmDialog({ server, proxy, onClose }: { server: ServerSummary; prox
             <Trans i18nKey="proxy.enableBody" components={strong} />
           </p>
           <p>{t('proxy.enableRoutes')}</p>
+          <p>
+            {t('proxy.enableSetup')} <DocsLink section="reverseProxy" />
+          </p>
           <p className="text-fg">{routed > 0 ? t('proxy.enableCount', { count: routed }) : t('proxy.enableNone')}</p>
         </div>
       ) : (
