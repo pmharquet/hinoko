@@ -49,7 +49,7 @@ export function LogsPage({ server: serverParam, container }: { server?: string; 
           <Dropdown
             value={container ?? ''}
             onChange={(name) => pick({ server: server.id, container: name })}
-            label={t('logs.container')}
+            label={t('common.container')}
             placeholder={t('logs.pickContainer')}
             panelClassName="max-h-[360px] overflow-y-auto"
             options={containers.map((c) => ({ value: c.name, label: c.name, icon: <PixelFlame color={TONE_HEX[containerStatus(c).tone]} /> }))}

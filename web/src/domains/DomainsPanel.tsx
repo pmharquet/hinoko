@@ -6,6 +6,7 @@ import { refusedNames, useAddDomains, useDomains, useRecheckDomain, useRemoveDom
 import { useProjects } from '../api/projects'
 import type { DomainRefusal, DomainRefusalReason, DomainSummary, ProjectSummary, ServerSummary } from '../api/types'
 import { Dialog } from '../components/Dialog'
+import { DocsLink } from '../components/DocsLink'
 import { Panel } from '../components/Panel'
 import { StatusPill } from '../components/StatusPill'
 import { useApiError } from '../lib/apiError'
@@ -107,7 +108,7 @@ function AddDomains({ project, ports, services }: { project: ProjectSummary; por
           }}
         />
         <p id={hintId} className="text-[11px] text-muted">
-          {t('domainAdd.hint')}
+          {t('domainAdd.hint')} <DocsLink section="reverseProxy" />
         </p>
       </div>
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -123,7 +124,7 @@ function AddDomains({ project, ports, services }: { project: ProjectSummary; por
           note={t('domainTarget.forAll')}
         />
         <button type="submit" className={`${BUTTON} self-end`} disabled={!ready}>
-          {add.isPending ? t('domains.adding') : t('domains.add')}
+          {add.isPending ? t('domains.adding') : t('common.add')}
         </button>
       </div>
       {refused ? (
@@ -251,7 +252,7 @@ function DomainRow({ domain, serverId, ports, services }: { domain: DomainSummar
         <button
           type="button"
           className={ICON_BUTTON}
-          title={t('domains.recheck')}
+          title={t('common.checkNow')}
           aria-label={t('domains.recheckNamed', { name: domain.hostname })}
           disabled={recheck.isPending}
           onClick={() => recheck.mutate()}
@@ -261,7 +262,7 @@ function DomainRow({ domain, serverId, ports, services }: { domain: DomainSummar
         <button
           type="button"
           className={ICON_BUTTON}
-          title={t('domains.remove')}
+          title={t('common.remove')}
           aria-label={t('domains.removeNamed', { name: domain.hostname })}
           onClick={() => setRemoving(true)}
         >
@@ -316,7 +317,7 @@ function TargetDialog({ domain, ports, services, onClose }: { domain: DomainSumm
             {t('common.cancel')}
           </button>
           <button type="submit" form={formId} className={`${BUTTON} !self-auto py-[6px] text-[12px]`} disabled={save.isPending || target === null || sameTarget(target, current)}>
-            {t('domainTarget.save')}
+            {t('common.save')}
           </button>
         </>
       }
@@ -349,7 +350,7 @@ function RemoveDialog({ domain, onClose }: { domain: DomainSummary; onClose: () 
   const remove = useRemoveDomain(domain.id)
   return (
     <Dialog
-      title={t('domains.removeTitle')}
+      title={t('domains.removeTitle', { name: domain.hostname })}
       onClose={onClose}
       className="max-w-[460px]"
       footer={
@@ -364,14 +365,18 @@ function RemoveDialog({ domain, onClose }: { domain: DomainSummary; onClose: () 
             // Not `mutate`'s own callbacks: the live event removes the domain, and this dialog with it, before they would run.
             onClick={() => remove.mutateAsync().then(onClose, () => {})}
           >
-            {t('domains.removeConfirm')}
+            {t('common.remove')}
           </button>
         </>
       }
     >
-      <p>
-        <Trans i18nKey="domains.removeBody" values={{ name: domain.hostname }} components={{ b: <b className="font-medium" /> }} />
-      </p>
+      <div className="flex flex-col gap-3">
+        <p>
+          <Trans i18nKey="domains.removeBody" values={{ name: domain.hostname }} components={{ b: <b className="font-medium" /> }} />
+        </p>
+        {/* A route of the server's proxy goes with it; otherwise the server is left as it is. */}
+        <p>{domain.proxy === 'published' ? t('domains.removeServed') : t('domains.removeKept')}</p>
+      </div>
       {remove.isError && (
         <p role="alert" className="mt-3 text-panne">
           {errorText(remove.error)}

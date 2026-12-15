@@ -4,6 +4,7 @@ import type { ReactElement } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { useProxy } from '../api/proxy'
 import type { ContainerReach, DomainContainer, DomainSummary } from '../api/types'
+import { DocsLink } from '../components/DocsLink'
 import { outdatedPublication } from '../lib/domains'
 
 /** Where the proxy reaches a route's container, or why it answers 502 instead. */
@@ -53,7 +54,15 @@ export function ContainerProxy({ domain, container, serverId, link }: { domain: 
       {reach && (
         <p className={`flex items-start gap-2 text-[11.5px] ${reach.kind === 'reached' ? 'text-muted' : 'text-attention'}`}>
           <Box className="mt-[2px] size-[12px] shrink-0" aria-hidden="true" />
-          <span>{reachText(reach, container.service, t)}</span>
+          <span>
+            {reachText(reach, container.service, t)}
+            {reach.kind === 'unreachable' && (
+              <>
+                {' '}
+                <DocsLink section="domainContainers" />
+              </>
+            )}
+          </span>
         </p>
       )}
     </>

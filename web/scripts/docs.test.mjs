@@ -9,6 +9,7 @@ test('links to the docs at the release tag of the hub', () => {
   assert.equal(docsUrl('behindCdn', '0.3.0'), `${BLOB}/v0.3.0/docs/production.md#behind-a-cdn`)
   assert.equal(docsUrl('vpn', '1.12.4'), `${BLOB}/v1.12.4/docs/vpn.md`)
   assert.equal(docsUrl('environment', '0.4.0'), `${BLOB}/v0.4.0/docs/configuration.md#environment-variables`)
+  assert.equal(docsUrl('accessLog', '0.4.0'), `${BLOB}/v0.4.0/docs/production.md#access-log`)
 })
 
 test('links to main, the latest release, for a version that is not a release', () => {
@@ -24,6 +25,7 @@ test('anchors headings like GitHub', () => {
   assert.equal(anchor('Network & domains'), 'network--domains')
   assert.equal(anchor("hinoko's port"), 'hinokos-port')
   assert.equal(anchor('A git project shows "Not found" while its folder is there'), 'a-git-project-shows-not-found-while-its-folder-is-there')
+  assert.equal(anchor('The reverse proxy does not start'), 'the-reverse-proxy-does-not-start')
 })
 
 test('every linked page and heading exists in docs/', () => {

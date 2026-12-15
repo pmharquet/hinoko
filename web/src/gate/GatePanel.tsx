@@ -173,7 +173,7 @@ function OpenPaths({ project, gate }: { project: ProjectSummary; gate: ProjectGa
           spellCheck={false}
         />
         <button type="submit" className={SECONDARY} disabled={!path.trim() || set.isPending}>
-          {t('gate.addPath')}
+          {t('common.add')}
         </button>
       </form>
       {set.isError && (

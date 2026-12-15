@@ -73,7 +73,7 @@ export function TunnelZonesPanel() {
               spellCheck={false}
             />
             <button type="submit" className={SECONDARY} disabled={!zone.trim()}>
-              {t('network.zones.add')}
+              {t('common.add')}
             </button>
           </form>
           <p className="text-[11.5px] text-muted">
@@ -119,7 +119,7 @@ function ChangeDialog({ change, zones, onClose, onDone }: { change: Change; zone
             {t('common.cancel')}
           </button>
           <button type="button" className={adding ? CONFIRM : DANGER} disabled={set.isPending} onClick={() => set.mutate({ zones: next }, { onSuccess: onDone })}>
-            {adding ? t('network.zones.add') : t('network.zones.removeConfirm')}
+            {adding ? t('common.add') : t('common.remove')}
           </button>
         </>
       }
