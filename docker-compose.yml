@@ -40,6 +40,12 @@ services:
       # restore a dump on another machine (docs/production.md).
       HINOKO_SECRET_KEY_FILE: /var/lib/hinoko/secret.key
       HINOKO_SECRET_KEY: ${HINOKO_SECRET_KEY:-}
+      # Left out of .env, each keeps its default (docs/configuration.md).
+      HINOKO_BIND: ${HINOKO_BIND:-0.0.0.0:8080}
+      HINOKO_WEB_DIR: ${HINOKO_WEB_DIR:-/app/web}
+      HINOKO_KEV_URL: ${HINOKO_KEV_URL:-}
+      HINOKO_EPSS_URL: ${HINOKO_EPSS_URL:-}
+      HINOKO_EOL_URL: ${HINOKO_EOL_URL:-}
       RUST_LOG: ${RUST_LOG:-info}
     volumes:
       - local:/run/hinoko-local:ro
@@ -62,6 +68,15 @@ services:
       HINOKO_SERVER_NAME: ${HINOKO_SERVER_NAME:-local}
       HINOKO_HOST_ROOT: /host
       HINOKO_LOCAL_KEY_FILE: /run/hinoko-local/key
+      # Left out of .env, each keeps its default (docs/configuration.md).
+      HINOKO_ALLOW_INSECURE_HUB: ${HINOKO_ALLOW_INSECURE_HUB:-}
+      HINOKO_BACKUP_DIR: ${HINOKO_BACKUP_DIR:-}
+      HINOKO_DOCKER_SOCKET: ${HINOKO_DOCKER_SOCKET:-}
+      HINOKO_FIREWALL: ${HINOKO_FIREWALL:-}
+      HINOKO_PROXY_IMAGE: ${HINOKO_PROXY_IMAGE:-}
+      HINOKO_PROXY_LOCAL_CA: ${HINOKO_PROXY_LOCAL_CA:-}
+      HINOKO_INSTALL_DIR: ${HINOKO_INSTALL_DIR:-}
+      HINOKO_DEPLOY_CHROOT: ${HINOKO_DEPLOY_CHROOT:-}
       RUST_LOG: ${RUST_LOG:-info}
     # See the host's processes and uptime rather than the container's.
     pid: host

@@ -13,37 +13,7 @@ The **Set in** column of the [table](#environment-variables) says where each var
    docker compose up -d
    ```
 
-Docker Compose passes a variable of `.env` to a container only when a compose file names it. These variables are marked `.env` in the table.
-
-### In an override file
-
-The hub and the agent read more variables than the compose files pass on. On the hub's machine, set them in `docker-compose.override.yml`, next to `docker-compose.yml`.
-
-1. Write the file, with each variable under the container that reads it:
-
-   ```yaml
-   services:
-     hub:
-       environment:
-         HINOKO_KEV_URL: https://mirror.example.com/known_exploited_vulnerabilities.json
-     agent:
-       environment:
-         HINOKO_BACKUP_DIR: /srv/backups/hinoko
-   ```
-
-2. If `.env` sets `COMPOSE_FILE`, add the file at the end of its list. Docker Compose reads the file on its own only when `COMPOSE_FILE` is unset.
-
-   ```
-   COMPOSE_FILE=docker-compose.yml:docker-compose.vpn.yml:docker-compose.override.yml
-   ```
-
-3. Apply it:
-
-   ```sh
-   docker compose up -d
-   ```
-
-Git ignores `docker-compose.override.yml`, so the **hinoko** project shows no local change. Leave `docker-compose.yml` as it is. A change there stops the **hinoko** project from switching to another version.
+Docker Compose passes a variable of `.env` to a container only when a compose file names it. Every variable marked `.env` in the table is named. An empty value keeps the default.
 
 ### On another server
 
@@ -68,37 +38,36 @@ The **Read by** column names what reads the variable:
 The **Set in** column says where to set it on the hub's machine:
 
 - **`.env`**: see [In `.env`](#in-env).
-- **override**: see [In an override file](#in-an-override-file).
 - **fixed**: a compose file sets it. Leave it as it is.
 - **shell**: the environment of the command that reads it.
 
 | Variable | Read by | Set in | Default | Effect |
 | --- | --- | --- | --- | --- |
-| `COMPOSE_FILE` | Docker Compose | `.env` | `docker-compose.yml`, and `docker-compose.override.yml` when it exists | The compose files every `docker compose` command uses, separated by `:`. VPN mode needs `docker-compose.yml:docker-compose.vpn.yml`. To build from source, add `docker-compose.build.yml` after them. An [override file](#in-an-override-file) goes at the end. |
+| `COMPOSE_FILE` | Docker Compose | `.env` | `docker-compose.yml`, and `docker-compose.override.yml` when it exists | The compose files every `docker compose` command uses, separated by `:`. VPN mode needs `docker-compose.yml:docker-compose.vpn.yml`. To build from source, add `docker-compose.build.yml` after them. |
 | `COMPOSE_PROFILES` | Docker Compose | `.env` | empty | `scanner` starts the [vulnerability scanner](production.md#turn-on-the-scanner) with every `docker compose up`. |
 | `DATABASE_URL` | hub | fixed | set by `docker-compose.yml` | The hub's Postgres database. Required. The compose file builds it from `POSTGRES_PASSWORD`. |
 | `E2E_PASSWORD` | dev | shell | random in the smoke test | The password of `E2E_USERNAME`. Playwright needs it. |
 | `E2E_URL` | dev | shell | `http://localhost:5173` | The UI Playwright opens, such as the [smoke test](development.md#smoke-test)'s hub. |
 | `E2E_USERNAME` | dev | shell | `smoke` in the smoke test | The account the smoke test creates. Playwright signs in with it and needs it. |
 | `HINOKO_AGENT_TOKEN` | agent | `.env` | none | The server's own token. Required. In `.env`, it is the token of the hub machine's agent. See [Tokens](#tokens). |
-| `HINOKO_ALLOW_INSECURE_HUB` | agent | override | `false` | `true` lets the agent connect to a public hub over clear-text `ws://`. The token and every request then cross the network unencrypted. Prefer HTTPS. |
-| `HINOKO_BACKUP_DIR` | agent | override | `/var/backups/hinoko` | The folder of the server where [project backups](production.md#backups) and the [hub's database dumps](production.md#back-up-and-restore) go. It must be outside every project. |
-| `HINOKO_BIND` | hub | override | `0.0.0.0:8080` | The address the hub listens on inside its container. |
-| `HINOKO_DEPLOY_CHROOT` | agent | override | `true` | `false` runs what the agent starts on the server, such as deployment commands, terminals and git, in the agent's container instead of a `chroot` into the server's root. The development stack sets it. |
-| `HINOKO_DOCKER_SOCKET` | agent | override | `/var/run/docker.sock` of the mounted root, else `/run/docker.sock` | The Docker socket the agent uses for containers and logs, as a path inside the agent's container. |
-| `HINOKO_EOL_URL` | hub | override | `https://endoflife.date/api` | A mirror of endoflife.date that serves `<url>/<product>.json`. See [What is downloaded](production.md#what-is-downloaded). |
-| `HINOKO_EPSS_URL` | hub | override | FIRST's `epss_scores-current.csv.gz` | A mirror of the EPSS scores file, gzipped or not. |
-| `HINOKO_FIREWALL` | agent | override | `true` | `false` leaves the server's firewall alone. [Banned addresses](production.md#banned-addresses) then reach the server, and only its reverse proxy refuses them. |
+| `HINOKO_ALLOW_INSECURE_HUB` | agent | `.env` | `false` | `true` lets the agent connect to a public hub over clear-text `ws://`. The token and every request then cross the network unencrypted. Prefer HTTPS. |
+| `HINOKO_BACKUP_DIR` | agent | `.env` | `/var/backups/hinoko` | The folder of the server where [project backups](production.md#backups) and the [hub's database dumps](production.md#back-up-and-restore) go. It must be outside every project. |
+| `HINOKO_BIND` | hub | `.env` | `0.0.0.0:8080` | The address the hub listens on inside its container. |
+| `HINOKO_DEPLOY_CHROOT` | agent | `.env` | `true` | `false` runs what the agent starts on the server, such as deployment commands, terminals and git, in the agent's container instead of a `chroot` into the server's root. The development stack sets it. |
+| `HINOKO_DOCKER_SOCKET` | agent | `.env` | `/var/run/docker.sock` of the mounted root, else `/run/docker.sock` | The Docker socket the agent uses for containers and logs, as a path inside the agent's container. |
+| `HINOKO_EOL_URL` | hub | `.env` | `https://endoflife.date/api` | A mirror of endoflife.date that serves `<url>/<product>.json`. See [What is downloaded](production.md#what-is-downloaded). |
+| `HINOKO_EPSS_URL` | hub | `.env` | FIRST's `epss_scores-current.csv.gz` | A mirror of the EPSS scores file, gzipped or not. |
+| `HINOKO_FIREWALL` | agent | `.env` | `true` | `false` leaves the server's firewall alone. [Banned addresses](production.md#banned-addresses) then reach the server, and only its reverse proxy refuses them. |
 | `HINOKO_HOST_ROOT` | agent | fixed | `/` | Where the server's root is mounted in the agent's container. The compose file and the agent command set `/host`. Projects, containers, the reverse proxy and the security checklist need it. |
 | `HINOKO_HUB_PROXY` | dev | shell | `http://127.0.0.1:8080` | Where the Vite dev server sends `/api`, `/oidc` and `/.well-known`. The development stack sets `http://hub:8080`. |
 | `HINOKO_HUB_TARGET` | `docker-compose.build.yml` | `.env` | `hub` | `hub-vpn` builds the VPN hub image from source. See [Build from source](production.md#build-from-source). |
 | `HINOKO_HUB_URL` | agent | fixed | none | The hub's agent endpoint, such as `wss://hinoko.example.com/api/agent`. Required. The agent accepts `ws://` only towards a private network or the [VPN](vpn.md). |
-| `HINOKO_INSTALL_DIR` | agent | override | the folder of the agent's Compose project | The hinoko checkout on the hub's machine, as a path of the server, for the built-in **hinoko** project. Set it when the agent's Compose project is not the checkout. |
-| `HINOKO_KEV_URL` | hub | override | CISA's catalog, `known_exploited_vulnerabilities.json` | A mirror of CISA's catalog of [exploited vulnerabilities](production.md#what-is-downloaded). |
+| `HINOKO_INSTALL_DIR` | agent | `.env` | the folder of the agent's Compose project | The hinoko checkout on the hub's machine, as a path of the server, for the built-in **hinoko** project. Set it when the agent's Compose project is not the checkout. |
+| `HINOKO_KEV_URL` | hub | `.env` | CISA's catalog, `known_exploited_vulnerabilities.json` | A mirror of CISA's catalog of [exploited vulnerabilities](production.md#what-is-downloaded). |
 | `HINOKO_LOCAL_KEY_FILE` | hub, agent | fixed | `/run/hinoko-local/key` in `docker-compose.yml` | The file in the `local` volume through which the hub recognizes its own agent. Only that agent's install becomes the built-in **hinoko** project. Leave it as it is. |
 | `HINOKO_PORT` | compose file | `.env` | `127.0.0.1:8080` | The hub's published port. The default keeps it on this machine, for a reverse proxy or an SSH tunnel. `8080` publishes it on every interface, which `ufw` does not filter. |
-| `HINOKO_PROXY_IMAGE` | agent | override | `caddy:2.11.9`, pinned by digest | The Caddy image of the server's [reverse proxy](production.md#reverse-proxy). Set it to use a mirror or another version. |
-| `HINOKO_PROXY_LOCAL_CA` | agent | override | `false` | `true` makes the reverse proxy issue its own certificates instead of Let's Encrypt's. No browser trusts them. It is for test stacks without public DNS, such as the [smoke test](development.md#smoke-test). |
+| `HINOKO_PROXY_IMAGE` | agent | `.env` | `caddy:2.11.9`, pinned by digest | The Caddy image of the server's [reverse proxy](production.md#reverse-proxy). Set it to use a mirror or another version. |
+| `HINOKO_PROXY_LOCAL_CA` | agent | `.env` | `false` | `true` makes the reverse proxy issue its own certificates instead of Let's Encrypt's. No browser trusts them. It is for test stacks without public DNS, such as the [smoke test](development.md#smoke-test). |
 | `HINOKO_PUBLIC_URL` | hub | `.env` | empty | The hub's public base URL, such as `https://hinoko.example.com`. [Protected domains](production.md#protected-domains) and [sign in with hinoko](oidc.md) need it. See [Public URL](#public-url). |
 | `HINOKO_SCANNER_CPUS` | compose file | `.env` | `1` | The CPUs the [vulnerability scanner](production.md#turn-on-the-scanner) may use. |
 | `HINOKO_SCANNER_MEMORY` | compose file | `.env` | `1g` | The memory the vulnerability scanner may use. |
@@ -115,7 +84,7 @@ The **Set in** column says where to set it on the hub's machine:
 | `HINOKO_VPN_LISTEN_PORT` | hub, `docker-compose.vpn.yml` | `.env` | `51820` | The UDP port of the tunnel. Open it on the hub's firewall. |
 | `HINOKO_VPN_LOCAL_SUBNET` | `docker-compose.vpn.yml` | `.env` | `10.199.73.0/29` | The network between the hub and its bundled agent. Change it if it collides with another network of the host. |
 | `HINOKO_VPN_ONLY` | hub | `.env` | `false` | `true` closes every connection from outside the tunnel without an answer. [Protected domains](vpn.md#protected-domains-in-the-tunnel) then open inside the tunnel only. |
-| `HINOKO_WEB_DIR` | hub | override | `/app/web` in the images, else `web/dist` | The folder of the built web UI. |
+| `HINOKO_WEB_DIR` | hub | `.env` | `/app/web` in the images, else `web/dist` | The folder of the built web UI. |
 | `POSTGRES_PASSWORD` | compose file | `.env` | `hinoko` | The database password. Set a long random one before the first start. The database is created with it. |
 | `RUST_LOG` | hub, agent | `.env` | `info` | The log level, such as `debug`, or a filter per module. |
 | `SMOKE_PORT` | dev | shell | `8080` | The smoke test's hub port, on `127.0.0.1`. |
