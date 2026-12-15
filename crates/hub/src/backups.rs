@@ -15,13 +15,13 @@ use axum::{
     http::StatusCode,
     routing::{delete, get, post, put},
 };
-use chrono::{DateTime, Datelike, NaiveTime, SecondsFormat, Utc};
 use hinoko_protocol::{
     ActivityKind, AgentError, AgentReply, AgentRequest, BackupError, BackupFrequency,
     BackupSchedule, BackupScheduleUpdate, BackupStatus, BackupStep, BackupSummary, BackupTrigger,
-    FolderOnly, LiveEvent, ProjectState, ProjectSummary, RestoreBackup, RestoreSummary,
+    FolderOnly, LiveEvent, ProjectState, ProjectSummary, RestoreBackup, RestoreSummary, Timestamp,
 };
 use sqlx::{FromRow, PgPool};
+use time::{Time, UtcDateTime};
 use uuid::Uuid;
 
 use crate::{
@@ -34,17 +34,17 @@ use crate::{
 };
 
 /// Longest wait for a backup or a restore.
-const RUN_TIMEOUT: Duration = Duration::from_secs(6 * 3_600);
+pub(crate) const RUN_TIMEOUT: Duration = Duration::from_secs(6 * 3_600);
 /// Longest wait for an archive to be deleted.
 const DELETE_TIMEOUT: Duration = Duration::from_secs(60);
 /// Failed backups kept per project, the newest (they hold no file).
-const FAILED_KEPT: i64 = 10;
+pub(crate) const FAILED_KEPT: i64 = 10;
 /// Most backups listed.
 const LISTED: i64 = 2_000;
 /// Most scheduled backups a project keeps.
-const MAX_KEEP: u32 = 100;
+pub(crate) const MAX_KEEP: u32 = 100;
 /// How often the scheduler looks for due backups.
-const SCHEDULER_EVERY: Duration = Duration::from_secs(60);
+pub(crate) const SCHEDULER_EVERY: Duration = Duration::from_secs(60);
 /// Longest message of the agent kept, in characters.
 const MAX_DETAIL: usize = 2_000;
 
@@ -176,13 +176,7 @@ async fn remove(
         let link = connected(&state, project.server_id)?;
         delete_archive(&link, location)
             .await
-            .map_err(|err| match err {
-                Deletion::Offline => ApiError::code(StatusCode::CONFLICT, "server_offline"),
-                Deletion::TimedOut => ApiError::code(StatusCode::GATEWAY_TIMEOUT, "timeout"),
-                Deletion::Failed(message) => {
-                    ApiError::code(StatusCode::BAD_GATEWAY, "agent_failed").with_detail(message)
-                }
-            })?;
+            .map_err(Deletion::into_api)?;
     }
     match delete_row(&state.db, id).await? {
         Some(project_id) => {
@@ -227,8 +221,14 @@ async fn set_schedule(
         minute: body.minute,
         weekday: body.weekday,
     };
-    let schedule =
-        save_schedule(&state.db, id, &plan, body.keep, next_run(&plan, Utc::now())).await?;
+    let schedule = save_schedule(
+        &state.db,
+        id,
+        &plan,
+        body.keep,
+        next_run(&plan, Timestamp::now()),
+    )
+    .await?;
     state.publish(LiveEvent::BackupScheduleUpdated {
         schedule: schedule.clone(),
     });
@@ -246,7 +246,7 @@ struct Archived {
     detail: Option<String>,
 }
 
-type Failure = (BackupError, Option<String>);
+pub(crate) type Failure = (BackupError, Option<String>);
 
 /// Takes a backup, in the background, then keeps the newest scheduled ones.
 async fn run(state: AppState, project: ProjectSummary, id: Uuid, user: Option<Uuid>) {
@@ -332,7 +332,10 @@ async fn run_restore(state: AppState, project: ProjectSummary, backup: BackupSum
                 .user(user)
                 .detail(
                     "backup_at",
-                    backup.started_at.to_rfc3339_opts(SecondsFormat::Secs, true),
+                    backup
+                        .started_at
+                        .truncate(time::Duration::SECOND)
+                        .to_string(),
                 )
                 .detail_opt("error", failure.as_ref().map(name));
             activity::record(&state, entry).await;
@@ -366,7 +369,7 @@ async fn put_back(
     }
 }
 
-fn request_error(err: RequestError) -> BackupError {
+pub(crate) fn request_error(err: RequestError) -> BackupError {
     match err {
         RequestError::Disconnected => BackupError::ServerOffline,
         RequestError::TimedOut => BackupError::TimedOut,
@@ -374,14 +377,36 @@ fn request_error(err: RequestError) -> BackupError {
 }
 
 /// Why an archive could not be deleted.
-enum Deletion {
+pub(crate) enum Deletion {
     Offline,
     TimedOut,
     Failed(String),
 }
 
+impl Deletion {
+    /// The answer to a deletion asked from the web.
+    pub(crate) fn into_api(self) -> ApiError {
+        match self {
+            Self::Offline => ApiError::code(StatusCode::CONFLICT, "server_offline"),
+            Self::TimedOut => ApiError::code(StatusCode::GATEWAY_TIMEOUT, "timeout"),
+            Self::Failed(message) => {
+                ApiError::code(StatusCode::BAD_GATEWAY, "agent_failed").with_detail(message)
+            }
+        }
+    }
+
+    /// What went wrong, for the hub's log.
+    pub(crate) fn message(self) -> String {
+        match self {
+            Self::Failed(message) => message,
+            Self::Offline => "the server went offline".to_owned(),
+            Self::TimedOut => "the server took too long".to_owned(),
+        }
+    }
+}
+
 /// Deletes an archive on its server; one already gone counts as deleted.
-async fn delete_archive(link: &AgentLink, location: &str) -> Result<(), Deletion> {
+pub(crate) async fn delete_archive(link: &AgentLink, location: &str) -> Result<(), Deletion> {
     let request = AgentRequest::DeleteBackup {
         archive: location.to_owned(),
     };
@@ -409,11 +434,7 @@ async fn prune_scheduled(state: &AppState, project: &ProjectSummary) {
     };
     for (id, location) in old {
         if let Err(err) = delete_archive(&link, &location).await {
-            let message = match err {
-                Deletion::Failed(message) => message,
-                Deletion::Offline => "the server went offline".to_owned(),
-                Deletion::TimedOut => "the server took too long".to_owned(),
-            };
+            let message = err.message();
             tracing::warn!(%location, %message, "cannot delete an old backup");
             continue;
         }
@@ -478,22 +499,23 @@ pub async fn progress(
 
 /// When backups are due, apart from how many are kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Plan {
-    frequency: BackupFrequency,
-    minute: u16,
-    weekday: u8,
+pub(crate) struct Plan {
+    pub frequency: BackupFrequency,
+    pub minute: u16,
+    pub weekday: u8,
 }
 
 /// The first time `plan` falls strictly after `after`.
-fn next_run(plan: &Plan, after: DateTime<Utc>) -> Option<DateTime<Utc>> {
-    let time = NaiveTime::from_num_seconds_from_midnight_opt(u32::from(plan.minute) * 60, 0)?;
-    let today = after.date_naive().and_time(time).and_utc();
-    let day = chrono::Duration::days(1);
+pub(crate) fn next_run(plan: &Plan, after: Timestamp) -> Option<Timestamp> {
+    let (hour, minute) = (plan.minute / 60, plan.minute % 60);
+    let at = Time::from_hms(u8::try_from(hour).ok()?, u8::try_from(minute).ok()?, 0).ok()?;
+    let today = Timestamp::from(UtcDateTime::new(after.date(), at));
+    let day = time::Duration::days(1);
     match plan.frequency {
         BackupFrequency::Off => None,
         BackupFrequency::Daily => Some(if today > after { today } else { today + day }),
         BackupFrequency::Weekly => {
-            let current = i64::from(after.weekday().num_days_from_monday());
+            let current = i64::from(after.date().weekday().number_days_from_monday());
             let ahead = (i64::from(plan.weekday) - current).rem_euclid(7);
             let at = today + day * i32::try_from(ahead).unwrap_or(0);
             Some(if at > after { at } else { at + day * 7 })
@@ -507,7 +529,7 @@ pub async fn run_scheduler(state: AppState) {
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tick.tick().await;
-        if let Err(err) = run_due(&state, Utc::now()).await {
+        if let Err(err) = run_due(&state, Timestamp::now()).await {
             tracing::warn!(%err, "cannot run scheduled backups");
         }
     }
@@ -516,7 +538,7 @@ pub async fn run_scheduler(state: AppState) {
 /// Starts the backups due at `now`. One whose server is offline (or whose
 /// folder is missing, or which is busy) stays due: it runs once, as soon as
 /// it can, then on schedule again.
-async fn run_due(state: &AppState, now: DateTime<Utc>) -> sqlx::Result<()> {
+async fn run_due(state: &AppState, now: Timestamp) -> sqlx::Result<()> {
     let due: Vec<ScheduleRow> = sqlx::query_as(concat!(
         "SELECT ",
         schedule_columns!(),
@@ -572,8 +594,8 @@ struct BackupRow {
     status: String,
     trigger: String,
     started_by: Option<String>,
-    started_at: DateTime<Utc>,
-    finished_at: Option<DateTime<Utc>>,
+    started_at: Timestamp,
+    finished_at: Option<Timestamp>,
     location: Option<String>,
     size: Option<i64>,
     volumes: Vec<String>,
@@ -582,8 +604,8 @@ struct BackupRow {
     detail: Option<String>,
     restore_status: Option<String>,
     restored_by: Option<String>,
-    restore_started_at: Option<DateTime<Utc>>,
-    restore_finished_at: Option<DateTime<Utc>>,
+    restore_started_at: Option<Timestamp>,
+    restore_finished_at: Option<Timestamp>,
     restore_error: Option<String>,
     restore_detail: Option<String>,
 }
@@ -639,7 +661,7 @@ pub async fn restoring(db: &PgPool, project_id: Uuid) -> sqlx::Result<bool> {
     .await
 }
 
-async fn get_backup(db: &PgPool, id: Uuid) -> sqlx::Result<Option<BackupSummary>> {
+pub(crate) async fn get_backup(db: &PgPool, id: Uuid) -> sqlx::Result<Option<BackupSummary>> {
     let row: Option<BackupRow> = sqlx::query_as(select!("WHERE b.id = $1"))
         .bind(id)
         .fetch_optional(db)
@@ -671,7 +693,7 @@ async fn insert(
     get_backup(db, id).await
 }
 
-fn clip(text: Option<String>) -> Option<String> {
+pub(crate) fn clip(text: Option<String>) -> Option<String> {
     text.map(|t| t.chars().take(MAX_DETAIL).collect())
 }
 
@@ -839,7 +861,7 @@ struct ScheduleRow {
     at_minute: i32,
     weekday: i32,
     keep: i32,
-    due_at: Option<DateTime<Utc>>,
+    due_at: Option<Timestamp>,
 }
 
 impl ScheduleRow {
@@ -861,14 +883,17 @@ async fn save_schedule(
     project_id: Uuid,
     plan: &Plan,
     keep: u32,
-    due_at: Option<DateTime<Utc>>,
+    due_at: Option<Timestamp>,
 ) -> sqlx::Result<BackupSchedule> {
     let row: ScheduleRow = sqlx::query_as(concat!(
         r"
-        INSERT INTO backup_schedules (project_id, frequency, at_minute, weekday, keep, due_at)
-        VALUES ($1, $2, $3, $4, $5, $6)
+        INSERT INTO backup_schedules (project_id, frequency, at_minute, weekday, keep, due_at, on_since)
+        VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $2 = 'off' THEN NULL ELSE now() END)
         ON CONFLICT (project_id) DO UPDATE
-        SET frequency = $2, at_minute = $3, weekday = $4, keep = $5, due_at = $6
+        SET frequency = $2, at_minute = $3, weekday = $4, keep = $5, due_at = $6,
+            -- Turned on now, or still on since then.
+            on_since = CASE WHEN $2 = 'off' THEN NULL
+                            ELSE COALESCE(backup_schedules.on_since, now()) END
         RETURNING ",
         schedule_columns!()
     ))
@@ -892,8 +917,8 @@ mod tests {
 
     use super::*;
 
-    fn at(text: &str) -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339(text).unwrap().to_utc()
+    fn at(text: &str) -> Timestamp {
+        text.parse().unwrap()
     }
 
     fn plan(frequency: BackupFrequency, minute: u16, weekday: u8) -> Plan {
@@ -964,7 +989,7 @@ mod tests {
         .await
         .unwrap();
         let user_id = Uuid::new_v4();
-        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, 'ada', '!')")
+        sqlx::query("INSERT INTO users (id, username, password_hash, role) VALUES ($1, 'ada', '!', 'admin')")
             .bind(user_id)
             .execute(db)
             .await
@@ -1246,7 +1271,7 @@ mod tests {
         run_due(&state, now).await.unwrap();
         wait_until_idle(&db).await;
         assert_eq!(count().await, 2);
-        let due: Option<DateTime<Utc>> = sqlx::query_scalar("SELECT due_at FROM backup_schedules")
+        let due: Option<Timestamp> = sqlx::query_scalar("SELECT due_at FROM backup_schedules")
             .fetch_one(&db)
             .await
             .unwrap();
@@ -1301,11 +1326,43 @@ mod tests {
             .unwrap();
         progress(&state, Uuid::new_v4(), backup.id, BackupStep::Folder, 1, 2).await;
         progress(&state, server_id, backup.id, BackupStep::Folder, 2, 4).await;
-        match live.try_recv().unwrap() {
-            LiveEvent::BackupProgress { done, total, .. } => assert_eq!((done, total), (2, 4)),
+        match &live.try_recv().unwrap().event {
+            LiveEvent::BackupProgress { done, total, .. } => assert_eq!((*done, *total), (2, 4)),
             other => panic!("unexpected event: {other:?}"),
         }
         assert!(live.try_recv().is_err());
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn keeps_when_a_schedule_was_turned_on(db: PgPool) {
+        let (project_id, _, _) = project(&db).await;
+        let on_since = || async {
+            sqlx::query_scalar::<_, Option<Timestamp>>(
+                "SELECT on_since FROM backup_schedules WHERE project_id = $1",
+            )
+            .bind(project_id)
+            .fetch_one(&db)
+            .await
+            .unwrap()
+        };
+        let daily = plan(BackupFrequency::Daily, 180, 0);
+        save_schedule(&db, project_id, &daily, 7, None)
+            .await
+            .unwrap();
+        let first = on_since().await.expect("on since now");
+        let weekly = plan(BackupFrequency::Weekly, 180, 2);
+        save_schedule(&db, project_id, &weekly, 7, None)
+            .await
+            .unwrap();
+        assert_eq!(on_since().await, Some(first), "still on");
+        let off = plan(BackupFrequency::Off, 180, 0);
+        save_schedule(&db, project_id, &off, 7, None).await.unwrap();
+        assert_eq!(on_since().await, None);
+        save_schedule(&db, project_id, &daily, 7, None)
+            .await
+            .unwrap();
+        assert!(on_since().await.is_some_and(|t| t >= first));
     }
 
     #[test]

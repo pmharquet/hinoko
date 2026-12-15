@@ -1,12 +1,12 @@
 //! The RS256 keys ID tokens are signed with.
 //!
-//! The hub generates them (the `rsa` crate) and keeps them in Postgres; `ring`
-//! signs and verifies. One key signs at a time; it is replaced after
-//! [`ROTATE_AFTER`], and a replaced key stays in the JWKS for [`KEEP_RETIRED`]
-//! so that what it signed still verifies.
+//! The hub generates them (the `rsa` crate) and keeps them in Postgres,
+//! encrypted (see `secrets`); `ring` signs and verifies. One key signs at a
+//! time; it is replaced after [`ROTATE_AFTER`], and a replaced key stays in
+//! the JWKS for [`KEEP_RETIRED`] so that what it signed still verifies.
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use chrono::Utc;
+use hinoko_protocol::Timestamp;
 use ring::{
     rand::SystemRandom,
     rsa::PublicKeyComponents,
@@ -16,10 +16,12 @@ use rsa::pkcs1::EncodeRsaPrivateKey;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
+use crate::secrets::{self, Column};
+
 /// How long a key signs before it is replaced.
-pub const ROTATE_AFTER: chrono::Duration = chrono::Duration::days(30);
+pub const ROTATE_AFTER: time::Duration = time::Duration::days(30);
 /// How long a replaced key stays published.
-pub const KEEP_RETIRED: chrono::Duration = chrono::Duration::days(7);
+pub const KEEP_RETIRED: time::Duration = time::Duration::days(7);
 const KEY_BITS: usize = 2048;
 
 /// The key that signs, ready to use.
@@ -90,6 +92,7 @@ pub async fn signing_key(db: &PgPool) -> anyhow::Result<SigningKey> {
                 .ok_or_else(|| anyhow::anyhow!("no signing key after creating one"))?
         }
     };
+    let der = secrets::open(Column::OidcSigningKey, &der)?;
     let pair = RsaKeyPair::from_der(&der).map_err(|err| anyhow::anyhow!("{err}"))?;
     Ok(SigningKey { kid, pair })
 }
@@ -107,7 +110,7 @@ pub async fn rotate(db: &PgPool, force: bool) -> anyhow::Result<bool> {
         "SELECT NOT EXISTS (SELECT 1 FROM oidc_keys \
          WHERE retired_at IS NULL AND created_at > $1)",
     )
-    .bind(Utc::now() - ROTATE_AFTER)
+    .bind(Timestamp::now() - ROTATE_AFTER)
     .fetch_one(&mut *tx)
     .await?;
     let created = due || force;
@@ -118,7 +121,7 @@ pub async fn rotate(db: &PgPool, force: bool) -> anyhow::Result<bool> {
             .await?;
         sqlx::query("INSERT INTO oidc_keys (kid, private_der, n, e) VALUES ($1, $2, $3, $4)")
             .bind(&kid)
-            .bind(der)
+            .bind(secrets::seal(Column::OidcSigningKey, &der))
             .bind(n)
             .bind(e)
             .execute(&mut *tx)
@@ -126,7 +129,7 @@ pub async fn rotate(db: &PgPool, force: bool) -> anyhow::Result<bool> {
         tracing::info!(%kid, "new ID token signing key");
     }
     sqlx::query("DELETE FROM oidc_keys WHERE retired_at <= $1")
-        .bind(Utc::now() - KEEP_RETIRED)
+        .bind(Timestamp::now() - KEEP_RETIRED)
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
@@ -140,7 +143,7 @@ async fn published(db: &PgPool) -> sqlx::Result<Vec<(String, String, String)>> {
          WHERE retired_at IS NULL OR retired_at > $1 \
          ORDER BY retired_at DESC NULLS FIRST",
     )
-    .bind(Utc::now() - KEEP_RETIRED)
+    .bind(Timestamp::now() - KEEP_RETIRED)
     .fetch_all(db)
     .await
 }

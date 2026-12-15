@@ -1,6 +1,6 @@
 //! `/api/oidc/apps`: the apps registered in the settings, and
 //! `/api/security/app-tokens`: what they hold, per account and session. Like
-//! the rest of the settings, every account may manage them (no roles yet).
+//! the rest of the settings, administrators manage them.
 
 use axum::{
     Extension, Json, Router,
@@ -8,13 +8,18 @@ use axum::{
     http::StatusCode,
     routing::{delete, get, post, put},
 };
-use chrono::{DateTime, Utc};
 use hinoko_protocol::{
-    ActivityKind, AppToken, NewOidcApp, OidcApp, OidcAppSecret, OidcAppUpdate, OidcApps,
+    ActivityKind, AppToken, NewOidcApp, OidcApp, OidcAppSecret, OidcAppUpdate, OidcApps, Timestamp,
 };
 use uuid::Uuid;
 
-use super::{hash, issuer, random_secret};
+use sqlx::PgConnection;
+
+use super::{
+    hash, issuer,
+    logout::{self, Ended, Notice},
+    random_secret,
+};
 use crate::{
     activity::{self, Entry},
     api::ApiError,
@@ -57,9 +62,9 @@ struct Row {
     backchannel_logout_session_required: bool,
     project_id: Option<Uuid>,
     enabled: bool,
-    created_at: DateTime<Utc>,
-    secret_rotated_at: Option<DateTime<Utc>>,
-    last_used_at: Option<DateTime<Utc>>,
+    created_at: Timestamp,
+    secret_rotated_at: Option<Timestamp>,
+    last_used_at: Option<Timestamp>,
 }
 
 impl From<Row> for OidcApp {
@@ -226,8 +231,36 @@ async fn create(
     ))
 }
 
+/// Revokes the grants of `apps` held by members who may no longer sign in to
+/// them (see `users::may_sign_in_to`): the app moved to another project, or
+/// its project is gone. What to tell the apps once committed.
+pub async fn revoke_lost(db: &mut PgConnection, apps: &[Uuid]) -> sqlx::Result<Vec<Notice>> {
+    let lost: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT g.id FROM oidc_grants g
+         JOIN oidc_apps a ON a.id = g.app_id
+         JOIN sessions s ON s.id = g.session_id
+         JOIN users u ON u.id = s.user_id
+         WHERE g.app_id = ANY($1) AND u.role <> 'admin' AND NOT EXISTS (
+             SELECT 1 FROM user_projects p WHERE p.user_id = u.id AND p.project_id = a.project_id)",
+    )
+    .bind(apps)
+    .fetch_all(&mut *db)
+    .await?;
+    if lost.is_empty() {
+        return Ok(Vec::new());
+    }
+    let notices = logout::collect(&mut *db, &Ended::Grants(lost.clone())).await?;
+    // Their tokens go with them.
+    sqlx::query("DELETE FROM oidc_grants WHERE id = ANY($1)")
+        .bind(&lost)
+        .execute(&mut *db)
+        .await?;
+    Ok(notices)
+}
+
 /// Disabling an app revokes what it holds; so does turning off its refresh
-/// tokens, for those.
+/// tokens, for those. Moving it to another project signs the members who
+/// lose it out of it.
 async fn update(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
@@ -240,12 +273,12 @@ async fn update(
     let backchannel = backchannel_uri(input.backchannel_logout_uri.as_deref())?;
     check_project(&state, input.project_id).await?;
     let mut tx = state.db.begin().await?;
-    let was: Option<bool> =
-        sqlx::query_scalar("SELECT enabled FROM oidc_apps WHERE id = $1 FOR UPDATE")
+    let was: Option<(bool, Option<Uuid>)> =
+        sqlx::query_as("SELECT enabled, project_id FROM oidc_apps WHERE id = $1 FOR UPDATE")
             .bind(id)
             .fetch_optional(&mut *tx)
             .await?;
-    let Some(was_enabled) = was else {
+    let Some((was_enabled, project_before)) = was else {
         return Err(ApiError::not_found());
     };
     let row: Row = sqlx::query_as(concat!(
@@ -265,6 +298,7 @@ async fn update(
     .bind(input.backchannel_logout_session_required)
     .fetch_one(&mut *tx)
     .await?;
+    let mut lost = Vec::new();
     if !input.enabled {
         sqlx::query("DELETE FROM oidc_grants WHERE app_id = $1")
             .bind(id)
@@ -274,16 +308,22 @@ async fn update(
             .bind(id)
             .execute(&mut *tx)
             .await?;
-    } else if !input.refresh_tokens {
-        sqlx::query(
-            "DELETE FROM oidc_tokens t USING oidc_grants g \
-             WHERE g.id = t.grant_id AND g.app_id = $1 AND t.kind = 'refresh'",
-        )
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
+    } else {
+        if input.project_id != project_before {
+            lost = revoke_lost(&mut tx, &[id]).await?;
+        }
+        if !input.refresh_tokens {
+            sqlx::query(
+                "DELETE FROM oidc_tokens t USING oidc_grants g \
+                 WHERE g.id = t.grant_id AND g.app_id = $1 AND t.kind = 'refresh'",
+            )
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        }
     }
     tx.commit().await?;
+    logout::notify(&state, lost);
     if was_enabled != input.enabled {
         let kind = if input.enabled {
             ActivityKind::AppEnabled
@@ -369,20 +409,21 @@ async fn app_tokens(State(state): State<AppState>) -> Result<Json<Vec<AppToken>>
         String,
         String,
         Option<String>,
-        DateTime<Utc>,
-        DateTime<Utc>,
+        Timestamp,
+        Timestamp,
         bool,
     );
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT g.id, a.id, a.name, u.username, s.device, g.created_at, g.last_used_at, \
          EXISTS (SELECT 1 FROM oidc_tokens t WHERE t.grant_id = g.id \
-                 AND t.kind = 'refresh' AND t.expires_at > now()) \
+                 AND t.kind = 'refresh' AND t.used_at IS NULL AND t.expires_at > now()) \
          FROM oidc_grants g \
          JOIN oidc_apps a ON a.id = g.app_id \
          JOIN sessions s ON s.id = g.session_id \
          JOIN users u ON u.id = s.user_id \
          WHERE s.expires_at > now() \
-         AND EXISTS (SELECT 1 FROM oidc_tokens t WHERE t.grant_id = g.id AND t.expires_at > now()) \
+         AND EXISTS (SELECT 1 FROM oidc_tokens t WHERE t.grant_id = g.id \
+                     AND t.used_at IS NULL AND t.expires_at > now()) \
          ORDER BY g.last_used_at DESC, g.id",
     )
     .fetch_all(&state.db)

@@ -1,7 +1,8 @@
 //! Postgres queries.
 
-use chrono::{DateTime, Utc};
-use hinoko_protocol::{AgentHello, MetricPoint, MetricRange, MetricSample, ServerSummary};
+use hinoko_protocol::{
+    AgentHello, MetricPoint, MetricRange, MetricSample, ServerSummary, Timestamp,
+};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
@@ -16,15 +17,22 @@ struct ServerRow {
     memory_total: i64,
     disk_total: i64,
     agent_version: String,
-    last_seen: DateTime<Utc>,
+    last_seen: Timestamp,
     // Latest sample, if any.
-    ts: Option<DateTime<Utc>>,
+    ts: Option<Timestamp>,
     cpu: Option<f32>,
     mem_used: Option<i64>,
     disk_used: Option<i64>,
     net_rx: Option<i64>,
     net_tx: Option<i64>,
     uptime_secs: Option<i64>,
+    load1: Option<f32>,
+    load5: Option<f32>,
+    load15: Option<f32>,
+    steal: Option<f32>,
+    iowait: Option<f32>,
+    swap_used: Option<i64>,
+    swap_total: Option<i64>,
 }
 
 impl ServerRow {
@@ -37,6 +45,13 @@ impl ServerRow {
             net_rx: to_u64(self.net_rx),
             net_tx: to_u64(self.net_tx),
             uptime_secs: to_u64(self.uptime_secs),
+            load1: self.load1,
+            load5: self.load5,
+            load15: self.load15,
+            steal: self.steal,
+            iowait: self.iowait,
+            swap_used: self.swap_used.map(|v| to_u64(Some(v))),
+            swap_total: self.swap_total.map(|v| to_u64(Some(v))),
         });
         ServerSummary {
             id: self.id,
@@ -52,6 +67,7 @@ impl ServerRow {
             last_seen: self.last_seen,
             latest,
             tunnel_up: None,
+            terminal: true,
         }
     }
 }
@@ -69,7 +85,8 @@ macro_rules! server_select {
         r"
     SELECT s.id, s.name, s.hostname, s.os, s.ip, s.cpu_cores, s.memory_total, s.disk_total,
            s.agent_version, s.last_seen,
-           m.ts, m.cpu, m.mem_used, m.disk_used, m.net_rx, m.net_tx, m.uptime_secs
+           m.ts, m.cpu, m.mem_used, m.disk_used, m.net_rx, m.net_tx, m.uptime_secs,
+           m.load1, m.load5, m.load15, m.steal, m.iowait, m.swap_used, m.swap_total
     FROM servers s
     LEFT JOIN LATERAL (
         SELECT * FROM metrics WHERE server_id = s.id ORDER BY ts DESC LIMIT 1
@@ -133,13 +150,24 @@ pub async fn upsert_server(db: &PgPool, name: &str, hello: &AgentHello) -> sqlx:
     .await
 }
 
+/// How stale `servers.last_seen` may get while samples keep coming: the status
+/// comes from the live connection, `last_seen` only dates a server that is gone.
+const LAST_SEEN_GRANULARITY_SECS: i32 = 30;
+
+/// Stores a sample and refreshes the server's `last_seen` (at most every
+/// `LAST_SEEN_GRANULARITY_SECS`), in a single statement (the pool still pings an
+/// idle connection before handing it out).
 pub async fn insert_sample(db: &PgPool, server_id: Uuid, s: &MetricSample) -> sqlx::Result<()> {
-    let mut tx = db.begin().await?;
     sqlx::query(
         r"
-        INSERT INTO metrics (server_id, ts, cpu, mem_used, disk_used, net_rx, net_tx, uptime_secs)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-        ON CONFLICT DO NOTHING
+        WITH sample AS (
+            INSERT INTO metrics (server_id, ts, cpu, mem_used, disk_used, net_rx, net_tx, uptime_secs,
+                                 load1, load5, load15, steal, iowait, swap_used, swap_total)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $11, $12, $13, $14, $15, $16)
+            ON CONFLICT DO NOTHING
+        )
+        UPDATE servers SET last_seen = now()
+        WHERE id = $1 AND last_seen < now() - make_interval(secs => $9)
         ",
     )
     .bind(server_id)
@@ -150,13 +178,28 @@ pub async fn insert_sample(db: &PgPool, server_id: Uuid, s: &MetricSample) -> sq
     .bind(to_i64(s.net_rx))
     .bind(to_i64(s.net_tx))
     .bind(to_i64(s.uptime_secs))
-    .execute(&mut *tx)
+    .bind(LAST_SEEN_GRANULARITY_SECS)
+    .bind(s.load1)
+    .bind(s.load5)
+    .bind(s.load15)
+    .bind(s.steal)
+    .bind(s.iowait)
+    .bind(s.swap_used.map(to_i64))
+    .bind(s.swap_total.map(to_i64))
+    .execute(db)
     .await?;
+    Ok(())
+}
+
+/// Dates the server's last contact now, when its agent disconnects: samples
+/// refresh `last_seen` only every `LAST_SEEN_GRANULARITY_SECS`, and the time
+/// offline counts from it.
+pub async fn touch_last_seen(db: &PgPool, server_id: Uuid) -> sqlx::Result<()> {
     sqlx::query("UPDATE servers SET last_seen = now() WHERE id = $1")
         .bind(server_id)
-        .execute(&mut *tx)
+        .execute(db)
         .await?;
-    tx.commit().await
+    Ok(())
 }
 
 /// Averages metrics of the last `range` into `buckets` equal slots.
@@ -168,12 +211,27 @@ pub async fn metric_points(
 ) -> sqlx::Result<Vec<MetricPoint>> {
     let span = range.seconds();
     let step = (span as f64 / f64::from(buckets.max(1))).max(1.0);
-    let since = Utc::now() - chrono::Duration::seconds(span);
-    let rows: Vec<(DateTime<Utc>, f64, f64, f64, f64)> = sqlx::query_as(
+    let since = Timestamp::now() - time::Duration::seconds(span);
+    #[derive(FromRow)]
+    struct Row {
+        bucket: Timestamp,
+        cpu: f64,
+        mem_used: f64,
+        disk_used: f64,
+        net: f64,
+        load: Option<f64>,
+        steal: Option<f64>,
+        iowait: Option<f64>,
+        swap: Option<f64>,
+    }
+    let rows: Vec<Row> = sqlx::query_as(
         r"
         SELECT date_bin(make_interval(secs => $2), ts, $3) AS bucket,
-               avg(cpu)::float8, avg(mem_used)::float8, avg(disk_used)::float8,
-               avg(net_rx + net_tx)::float8
+               avg(cpu)::float8 AS cpu, avg(mem_used)::float8 AS mem_used,
+               avg(disk_used)::float8 AS disk_used, avg(net_rx + net_tx)::float8 AS net,
+               avg(load1)::float8 AS load, avg(steal)::float8 AS steal,
+               avg(iowait)::float8 AS iowait,
+               avg(swap_used::float8 * 100 / NULLIF(swap_total, 0)) AS swap
         FROM metrics
         WHERE server_id = $1 AND ts >= $3
         GROUP BY bucket
@@ -187,20 +245,175 @@ pub async fn metric_points(
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(ts, cpu, mem_used, disk_used, net)| MetricPoint {
-            ts,
-            cpu,
-            mem_used,
-            disk_used,
-            net,
+        .map(|r| MetricPoint {
+            ts: r.bucket,
+            cpu: r.cpu,
+            mem_used: r.mem_used,
+            disk_used: r.disk_used,
+            net: r.net,
+            load: r.load,
+            steal: r.steal,
+            iowait: r.iowait,
+            swap: r.swap,
         })
         .collect())
 }
 
-pub async fn prune_metrics(db: &PgPool, before: DateTime<Utc>) -> sqlx::Result<u64> {
+pub async fn prune_metrics(db: &PgPool, before: Timestamp) -> sqlx::Result<u64> {
     let res = sqlx::query("DELETE FROM metrics WHERE ts < $1")
         .bind(before)
         .execute(db)
         .await?;
     Ok(res.rows_affected())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(ts: Timestamp) -> MetricSample {
+        MetricSample {
+            ts,
+            cpu: 12.5,
+            mem_used: 100,
+            disk_used: 200,
+            net_rx: 3,
+            net_tx: 4,
+            uptime_secs: 5,
+            load1: Some(0.5),
+            load5: Some(0.25),
+            load15: Some(0.125),
+            steal: Some(2.0),
+            iowait: Some(1.0),
+            swap_used: Some(25),
+            swap_total: Some(100),
+        }
+    }
+
+    async fn last_seen(db: &PgPool, id: Uuid) -> Timestamp {
+        sqlx::query_scalar("SELECT last_seen FROM servers WHERE id = $1")
+            .bind(id)
+            .fetch_one(db)
+            .await
+            .unwrap()
+    }
+
+    async fn count(db: &PgPool, id: Uuid) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM metrics WHERE server_id = $1")
+            .bind(id)
+            .fetch_one(db)
+            .await
+            .unwrap()
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn stores_a_sample_and_refreshes_a_stale_last_seen(db: PgPool) {
+        let id = crate::projects::tests::server(&db).await;
+        sqlx::query("UPDATE servers SET last_seen = now() - interval '1 hour' WHERE id = $1")
+            .bind(id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let before = last_seen(&db, id).await;
+        let ts = Timestamp::now();
+        insert_sample(&db, id, &sample(ts)).await.unwrap();
+        assert_eq!(count(&db, id).await, 1);
+        assert!(last_seen(&db, id).await > before + time::Duration::minutes(59));
+        // The same timestamp again is ignored.
+        insert_sample(&db, id, &sample(ts)).await.unwrap();
+        assert_eq!(count(&db, id).await, 1);
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn keeps_the_pressure_figures_and_charts_them(db: PgPool) {
+        let id = crate::projects::tests::server(&db).await;
+        let now = Timestamp::now();
+        insert_sample(&db, id, &sample(now - time::Duration::seconds(10)))
+            .await
+            .unwrap();
+        // An older agent's sample, without them.
+        let old = MetricSample {
+            ts: now,
+            cpu: 12.5,
+            mem_used: 100,
+            disk_used: 200,
+            net_rx: 3,
+            net_tx: 4,
+            uptime_secs: 5,
+            ..MetricSample::default()
+        };
+        insert_sample(&db, id, &old).await.unwrap();
+
+        let server = get_server(&db, id, true).await.unwrap().unwrap();
+        let latest = server.latest.unwrap();
+        assert_eq!(latest.load1, None, "the latest sample is the older agent's");
+
+        let points = metric_points(&db, id, MetricRange::Hour, 1).await.unwrap();
+        assert_eq!(points.len(), 1);
+        let point = &points[0];
+        // Averages leave out the samples without them.
+        assert_eq!(point.load, Some(0.5));
+        assert_eq!(point.steal, Some(2.0));
+        assert_eq!(point.iowait, Some(1.0));
+        assert_eq!(point.swap, Some(25.0));
+
+        insert_sample(&db, id, &sample(now + time::Duration::seconds(5)))
+            .await
+            .unwrap();
+        let latest = get_server(&db, id, true)
+            .await
+            .unwrap()
+            .unwrap()
+            .latest
+            .unwrap();
+        assert_eq!((latest.load1, latest.load15), (Some(0.5), Some(0.125)));
+        assert_eq!((latest.swap_used, latest.swap_total), (Some(25), Some(100)));
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn a_server_without_swap_has_no_swap_share(db: PgPool) {
+        let id = crate::projects::tests::server(&db).await;
+        let no_swap = MetricSample {
+            swap_used: Some(0),
+            swap_total: Some(0),
+            ..sample(Timestamp::now())
+        };
+        insert_sample(&db, id, &no_swap).await.unwrap();
+        let points = metric_points(&db, id, MetricRange::Hour, 1).await.unwrap();
+        assert_eq!(points[0].swap, None);
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn leaves_a_recent_last_seen_alone(db: PgPool) {
+        let id = crate::projects::tests::server(&db).await;
+        sqlx::query("UPDATE servers SET last_seen = now() - interval '5 seconds' WHERE id = $1")
+            .bind(id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let before = last_seen(&db, id).await;
+        insert_sample(&db, id, &sample(Timestamp::now()))
+            .await
+            .unwrap();
+        assert_eq!(count(&db, id).await, 1);
+        assert_eq!(last_seen(&db, id).await, before);
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn a_disconnection_dates_the_last_contact(db: PgPool) {
+        let id = crate::projects::tests::server(&db).await;
+        sqlx::query("UPDATE servers SET last_seen = now() - interval '25 seconds' WHERE id = $1")
+            .bind(id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let before = last_seen(&db, id).await;
+        touch_last_seen(&db, id).await.unwrap();
+        assert!(last_seen(&db, id).await > before + time::Duration::seconds(20));
+    }
 }

@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { KeyRound, Server, Trash2 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useServers } from '../api/hub'
+import { useLiveMetrics, useServers } from '../api/hub'
 import { useProjects } from '../api/projects'
 import { usePendingServers } from '../api/servers'
 import type { PendingServer, ServerSummary } from '../api/types'
@@ -96,6 +96,7 @@ function PendingRow({ server, now }: { server: PendingServer; now: number }) {
 function ServerRow({ server, projects, now }: { server: ServerSummary; projects: number; now: number }) {
   const { t } = useTranslation()
   const format = useFormat()
+  useLiveMetrics(server.id)
   const s = server.online ? server.latest : null
   return (
     <Link to="/serveurs/$serverId" params={{ serverId: server.id }} className="group block rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-braise/60">

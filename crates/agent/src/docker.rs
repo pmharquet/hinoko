@@ -6,24 +6,24 @@
 //! mounted root).
 
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
     fmt::Write as _,
     path::PathBuf,
     time::Duration,
 };
 
 use bytes::Bytes;
-use chrono::{DateTime, Utc};
 use futures_util::{StreamExt, stream};
 use hinoko_protocol::{
-    AgentError, ContainerAction, ContainerHealth, ContainerInfo, ContainerPort, ContainerState,
-    LogLine, LogSource, MAX_LOG_TAIL, is_container_name,
+    AgentError, ComposeDisk, ContainerAction, ContainerHealth, ContainerInfo, ContainerPort,
+    ContainerState, DockerDiskShare, DockerDiskUsage, LogLine, LogSource, MAX_LOG_TAIL,
+    PrunedImages, Timestamp, is_container_name,
 };
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::{Method, Request, Response, StatusCode, body::Incoming};
 use hyper_util::rt::TokioIo;
 use serde::{Deserialize, de::DeserializeOwned};
-use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use crate::files::{Failure, HostFs};
 
@@ -32,6 +32,10 @@ const ANSWER_TIMEOUT: Duration = Duration::from_secs(20);
 /// Longest wait for a start, stop or restart: stopping waits for the
 /// container's own stop timeout before killing it.
 pub const ACTION_TIMEOUT: Duration = Duration::from_secs(180);
+/// Longest wait for Docker to prune unused images: it deletes them one by one.
+pub const PRUNE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+/// Longest wait for Docker's disk use: it measures every volume.
+const DISK_USAGE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 /// Largest answer read whole, in bytes.
 const MAX_ANSWER: usize = 16 << 20;
 /// Containers inspected at once while listing.
@@ -40,6 +44,8 @@ const INSPECT_AT_ONCE: usize = 8;
 const MAX_LINE: usize = 16 << 10;
 /// Largest frame of a multiplexed log accepted (Docker splits long lines at 16 KiB).
 const MAX_FRAME: usize = 1 << 20;
+/// Largest event of Docker's accepted (its labels make most of it).
+const MAX_EVENT: usize = 1 << 20;
 /// Compose's labels on the containers it creates.
 const PROJECT_LABEL: &str = "com.docker.compose.project";
 const SERVICE_LABEL: &str = "com.docker.compose.service";
@@ -73,6 +79,15 @@ impl Docker {
             .filter(|s| !s.is_empty())
             .map(PathBuf::from);
         Self { socket, fs }
+    }
+
+    /// Docker behind another socket, for tests.
+    #[cfg(all(test, unix))]
+    pub fn at(socket: PathBuf) -> Self {
+        Self {
+            socket: Some(socket),
+            fs: HostFs::new("/".into()),
+        }
     }
 
     /// Where the socket is, seen from the agent.
@@ -120,6 +135,7 @@ impl Docker {
         path: &str,
         body: Option<&serde_json::Value>,
     ) -> Result<(Response<Incoming>, Connection), Failure> {
+        tracing::trace!(%method, path, "Docker request");
         let io = self.connect().await.map_err(|err| {
             Failure::new(
                 AgentError::NoDocker,
@@ -252,6 +268,288 @@ impl Docker {
         self.get(&id).await
     }
 
+    /// The running containers, as their id and name.
+    pub async fn running(&self) -> Result<Vec<(String, String)>, Failure> {
+        let summaries: Vec<Summary> = self.json("/containers/json").await?;
+        Ok(summaries
+            .into_iter()
+            .map(|s| {
+                let name = s.name();
+                (s.id, name)
+            })
+            .collect())
+    }
+
+    /// The running containers, with the Compose project they belong to.
+    pub async fn running_compose(&self) -> Result<Vec<Running>, Failure> {
+        let summaries: Vec<Summary> = self.json("/containers/json").await?;
+        Ok(summaries.into_iter().map(Running::from).collect())
+    }
+
+    /// The images running containers use, one per image id: named as the
+    /// first container names it, with the names of every container using it.
+    pub async fn images_in_use(&self) -> Result<Vec<(String, Vec<String>)>, Failure> {
+        let summaries: Vec<Summary> = self.json("/containers/json").await?;
+        let mut images: Vec<(String, String, Vec<String>)> = Vec::new();
+        for summary in summaries {
+            let name = summary.name();
+            let id = if summary.image_id.is_empty() {
+                summary.image.clone()
+            } else {
+                summary.image_id
+            };
+            match images.iter_mut().find(|(known, _, _)| *known == id) {
+                Some((_, _, containers)) => containers.push(name),
+                None => images.push((id, summary.image, vec![name])),
+            }
+        }
+        let mut images: Vec<_> = images
+            .into_iter()
+            .map(|(_, image, mut containers)| {
+                containers.sort();
+                (image, containers)
+            })
+            .collect();
+        images.sort();
+        Ok(images)
+    }
+
+    /// What a running container uses now (`GET /containers/{id}/stats`).
+    /// With `one_shot`, at once and without Docker's previous measure;
+    /// otherwise once Docker measured twice, a second apart, to compare.
+    pub async fn stats(&self, id: &str, one_shot: bool) -> Result<Stats, Failure> {
+        if !is_container_name(id) {
+            return Err(Failure::new(
+                AgentError::NotFound,
+                format!("no such container: {id}"),
+            ));
+        }
+        let once = if one_shot { "&one-shot=true" } else { "" };
+        self.json(&format!("/containers/{id}/stats?stream=false{once}"))
+            .await
+    }
+
+    /// Deletes a container that does not run, keeping its volumes.
+    pub async fn delete_stopped(&self, container: &str) -> Result<(), Failure> {
+        let inspect = self.inspect(container).await?;
+        let state = container_state(&inspect.state.status);
+        if matches!(
+            state,
+            ContainerState::Running | ContainerState::Restarting | ContainerState::Paused
+        ) {
+            return Err(Failure::new(
+                AgentError::ContainerRunning,
+                format!("{} is running", inspect.name.trim_start_matches('/')),
+            ));
+        }
+        self.call(
+            Method::DELETE,
+            &format!("/containers/{}", inspect.id),
+            ACTION_TIMEOUT,
+        )
+        .await
+        .map(drop)
+    }
+
+    /// Deletes every image no container uses, stopped ones included, like
+    /// `docker image prune --all`.
+    pub async fn prune_images(&self) -> Result<PrunedImages, Failure> {
+        let path = format!("/images/prune?filters={}", escape(UNUSED_IMAGES));
+        let (_, body) = self.call(Method::POST, &path, PRUNE_TIMEOUT).await?;
+        pruned(&body)
+    }
+
+    /// Docker's answer to `/system/df`, what its images, containers, volumes
+    /// and build cache take on disk: read with `disk_usage` and `compose_disk`.
+    pub async fn system_df(&self) -> Result<Bytes, Failure> {
+        let (_, body) = self
+            .call(Method::GET, "/system/df", DISK_USAGE_TIMEOUT)
+            .await?;
+        Ok(body)
+    }
+
+    /// Creates a process to run in a running container (`POST
+    /// /containers/{id}/exec` with `config`): its exec id.
+    pub async fn create_exec(
+        &self,
+        container: &str,
+        config: &serde_json::Value,
+    ) -> Result<String, Failure> {
+        if !is_container_name(container) {
+            return Err(Failure::new(
+                AgentError::NotFound,
+                format!("no such container: {container}"),
+            ));
+        }
+        let path = format!("/containers/{container}/exec");
+        let (_, body) = self
+            .call_json(Method::POST, &path, Some(config), ANSWER_TIMEOUT)
+            .await?;
+        created_id(&body)
+    }
+
+    /// Starts an exec created with a terminal and attaches to it: what is
+    /// written goes to its terminal, what is read comes from it, until its
+    /// process ends.
+    pub async fn attach_exec(&self, exec: &str, cols: u16, rows: u16) -> Result<Attached, Failure> {
+        let body = serde_json::json!({"Detach": false, "Tty": true, "ConsoleSize": [rows, cols]});
+        self.hijack(exec, &body).await
+    }
+
+    /// Starts an exec and takes over its connection (`body` says how): its
+    /// input one way, its output the other, until its process ends.
+    async fn hijack(&self, exec: &str, body: &serde_json::Value) -> Result<Attached, Failure> {
+        let exec = valid_exec(exec)?;
+        let io = self.connect().await.map_err(|err| {
+            Failure::new(
+                AgentError::NoDocker,
+                format!("{}: {err}", self.socket().display()),
+            )
+        })?;
+        let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(io))
+            .await
+            .map_err(broken)?;
+        // Ends once the connection is handed over to the exec.
+        tokio::spawn(async move {
+            let _ = connection.with_upgrades().await;
+        });
+        let request = Request::post(format!("/exec/{exec}/start"))
+            .header(hyper::header::HOST, "docker")
+            .header(hyper::header::CONTENT_TYPE, "application/json")
+            .header(hyper::header::CONNECTION, "Upgrade")
+            .header(hyper::header::UPGRADE, "tcp")
+            .body(Full::new(Bytes::from(body.to_string())))
+            .map_err(|err| Failure::new(AgentError::Other, err.to_string()))?;
+        let response = tokio::time::timeout(ANSWER_TIMEOUT, sender.send_request(request))
+            .await
+            .map_err(|_| Failure::new(AgentError::Docker, "Docker did not answer in time"))?
+            .map_err(broken)?;
+        let status = response.status();
+        if status != StatusCode::SWITCHING_PROTOCOLS {
+            let body = Limited::new(response.into_body(), MAX_ANSWER)
+                .collect()
+                .await
+                .map(http_body_util::Collected::to_bytes)
+                .unwrap_or_default();
+            return Err(refused(status, &body));
+        }
+        let upgraded = hyper::upgrade::on(response).await.map_err(broken)?;
+        Ok(TokioIo::new(upgraded))
+    }
+
+    /// Starts an exec created without a terminal, and lets it run.
+    pub async fn start_exec(&self, exec: &str) -> Result<(), Failure> {
+        let exec = valid_exec(exec)?;
+        let body = serde_json::json!({"Detach": true, "Tty": false});
+        self.call_json(
+            Method::POST,
+            &format!("/exec/{exec}/start"),
+            Some(&body),
+            ANSWER_TIMEOUT,
+        )
+        .await
+        .map(drop)
+    }
+
+    /// Gives an exec's terminal a new size.
+    pub async fn resize_exec(&self, exec: &str, cols: u16, rows: u16) -> Result<(), Failure> {
+        let exec = valid_exec(exec)?;
+        let path = format!("/exec/{exec}/resize?h={rows}&w={cols}");
+        self.call(Method::POST, &path, ANSWER_TIMEOUT)
+            .await
+            .map(drop)
+    }
+
+    /// How an exec's process ended: none while it runs; its exit code once ended.
+    pub async fn exec_ended(&self, exec: &str) -> Result<Option<Option<i32>>, Failure> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct ExecState {
+            running: bool,
+            exit_code: Option<i32>,
+        }
+        let exec = valid_exec(exec)?;
+        let state: ExecState = self.json(&format!("/exec/{exec}/json")).await?;
+        Ok((!state.running).then_some(state.exit_code))
+    }
+
+    /// The id of the running container of Compose service `service` in
+    /// Compose project `project`, if there is one.
+    pub async fn service_container(
+        &self,
+        project: &str,
+        service: &str,
+    ) -> Result<Option<String>, Failure> {
+        let filters = serde_json::json!({
+            "label": [format!("{PROJECT_LABEL}={project}"), format!("{SERVICE_LABEL}={service}")]
+        });
+        let path = format!("/containers/json?filters={}", escape(&filters.to_string()));
+        let summaries: Vec<Summary> = self.json(&path).await?;
+        Ok(summaries.into_iter().next().map(|s| s.id))
+    }
+
+    /// Runs `cmd` in the running `container`, without a terminal, and waits
+    /// for it to end: `stdin`, when given, is its input, and what it prints
+    /// goes to `stdout`. Fails after `timeout`, the process left running.
+    pub async fn exec_piped<R, W>(
+        &self,
+        container: &str,
+        cmd: &[&str],
+        stdin: Option<R>,
+        stdout: &mut W,
+        timeout: Duration,
+    ) -> Result<Piped, Failure>
+    where
+        R: AsyncRead + Unpin + Send,
+        W: AsyncWrite + Unpin + Send,
+    {
+        let config = serde_json::json!({
+            "AttachStdin": stdin.is_some(),
+            "AttachStdout": true,
+            "AttachStderr": true,
+            "Tty": false,
+            "Cmd": cmd,
+        });
+        let exec = self.create_exec(container, &config).await?;
+        let io = self
+            .hijack(&exec, &serde_json::json!({"Detach": false, "Tty": false}))
+            .await?;
+        let (mut output, mut input) = tokio::io::split(io);
+        let feeding = async {
+            if let Some(mut stdin) = stdin {
+                // The process may end before it read everything: then Docker
+                // closes the connection, and how it ended is what counts.
+                let _ = tokio::io::copy(&mut stdin, &mut input).await;
+                let _ = input.shutdown().await;
+            }
+            // Without input, the connection stays as it is until the end.
+            std::future::pending::<()>().await;
+        };
+        let draining = demux(&mut output, stdout);
+        let drained = tokio::time::timeout(timeout, async {
+            tokio::select! {
+                () = feeding => unreachable!("feeding never ends"),
+                drained = draining => drained,
+            }
+        })
+        .await
+        .map_err(|_| Failure::new(AgentError::Other, "the command took too long"))?
+        .map_err(|err| Failure::new(AgentError::Docker, format!("the command's output: {err}")))?;
+        // Docker may tell it still runs for a moment after its output ended.
+        let mut exit_code = None;
+        for _ in 0..EXEC_END_CHECKS {
+            if let Some(code) = self.exec_ended(&exec).await? {
+                exit_code = code;
+                break;
+            }
+            tokio::time::sleep(EXEC_END_EVERY).await;
+        }
+        Ok(Piped {
+            exit_code,
+            stderr: String::from_utf8_lossy(&drained).trim().to_owned(),
+        })
+    }
+
     /// Whether Docker answers.
     pub async fn ping(&self) -> Result<(), Failure> {
         self.call(Method::GET, "/_ping", ANSWER_TIMEOUT)
@@ -266,6 +564,7 @@ impl Docker {
             Ok(inspect) => Ok(Some(Details {
                 state: container_state(&inspect.state.status),
                 image: inspect.config.image,
+                image_id: inspect.image,
                 labels: inspect.config.labels.unwrap_or_default(),
                 mounts: inspect.mounts,
                 log: inspect.host_config.log_config,
@@ -310,18 +609,11 @@ impl Docker {
 
     /// Creates a container named `name` (`POST /containers/create`): its id.
     pub async fn create(&self, name: &str, config: &serde_json::Value) -> Result<String, Failure> {
-        #[derive(Deserialize)]
-        #[serde(rename_all = "PascalCase")]
-        struct Created {
-            id: String,
-        }
         let path = format!("/containers/create?name={}", escape(name));
         let (_, body) = self
             .call_json(Method::POST, &path, Some(config), ANSWER_TIMEOUT)
             .await?;
-        serde_json::from_slice::<Created>(&body)
-            .map(|c| c.id)
-            .map_err(|err| Failure::new(AgentError::Docker, format!("unexpected answer: {err}")))
+        created_id(&body)
     }
 
     pub async fn start(&self, id: &str) -> Result<(), Failure> {
@@ -329,6 +621,20 @@ impl Docker {
         self.call(Method::POST, &path, ACTION_TIMEOUT)
             .await
             .map(drop)
+    }
+
+    /// Waits up to `timeout` for a container to stop: its exit code.
+    pub async fn wait(&self, id: &str, timeout: Duration) -> Result<i64, Failure> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Waited {
+            status_code: i64,
+        }
+        let path = format!("/containers/{}/wait", escape(id));
+        let (_, body) = self.call(Method::POST, &path, timeout).await?;
+        serde_json::from_slice::<Waited>(&body)
+            .map(|w| w.status_code)
+            .map_err(|err| Failure::new(AgentError::Docker, format!("unexpected answer: {err}")))
     }
 
     /// Removes a container, stopping it first when it runs.
@@ -359,13 +665,59 @@ impl Docker {
         Ok(found)
     }
 
+    /// The lines of the container's log written after `since`, of both
+    /// outputs, with their timestamps, among the last `most` of them.
+    pub async fn lines_since(
+        &self,
+        container: &str,
+        since: Timestamp,
+        most: u32,
+    ) -> Result<LogPage, Failure> {
+        let inspect = self.inspect(container).await?;
+        // Both outputs: Docker counts the entries of both in `tail`, then
+        // keeps those of the outputs asked for. A page of standard output
+        // alone would not tell whether it is full, nor where the log ends.
+        let path = format!(
+            "/containers/{}/logs?stdout=1&stderr=1&timestamps=1&tail={most}&since={}",
+            inspect.id,
+            after(since)
+        );
+        let (_, body) = self.call(Method::GET, &path, ANSWER_TIMEOUT).await?;
+        let mut decoder = LogDecoder::new(inspect.config.tty);
+        let mut found = decoder.push(&body)?;
+        found.extend(decoder.finish());
+        // An entry gives one line or more, never none.
+        let full = found.len() >= most as usize;
+        Ok(LogPage { lines: found, full })
+    }
+
+    /// The lines of the container's log written after `since` and up to
+    /// `until`, of both outputs, with their timestamps, the oldest first, as
+    /// they come. Docker reads the whole log up to `since` to find them:
+    /// slower than `lines_since`.
+    pub async fn lines_between(
+        &self,
+        container: &str,
+        since: Timestamp,
+        until: Timestamp,
+    ) -> Result<LogReader, Failure> {
+        let inspect = self.inspect(container).await?;
+        let path = format!(
+            "/containers/{}/logs?stdout=1&stderr=1&timestamps=1&since={}&until={}",
+            inspect.id,
+            after(since),
+            stamp(until)
+        );
+        self.log_reader(&path, inspect.config.tty).await
+    }
+
     /// The container's last `tail` lines (written after `since`), then the
     /// new ones until it stops.
     pub async fn follow(
         &self,
         container: &str,
         tail: u32,
-        since: Option<DateTime<Utc>>,
+        since: Option<Timestamp>,
     ) -> Result<LogReader, Failure> {
         let inspect = self.inspect(container).await?;
         let mut path = format!(
@@ -373,17 +725,23 @@ impl Docker {
             inspect.id,
             tail.min(MAX_LOG_TAIL)
         );
-        // Docker counts a line written at `since` in; after it, a nanosecond later.
-        if let Some(since) = since.map(|s| s + chrono::Duration::nanoseconds(1)) {
+        // Docker counts a line written at `since` in; after it, a nanosecond
+        // later. Nothing is later than the last instant: then the whole tail.
+        if let Some(since) = since.and_then(|s| s.checked_add(time::Duration::NANOSECOND)) {
             let _ = write!(
                 path,
                 "&since={}.{:09}",
-                since.timestamp(),
-                since.timestamp_subsec_nanos()
+                since.unix_seconds(),
+                since.subsec_nanos()
             );
         }
+        self.log_reader(&path, inspect.config.tty).await
+    }
+
+    /// The log at `path`, read as it comes.
+    async fn log_reader(&self, path: &str, tty: bool) -> Result<LogReader, Failure> {
         let (response, connection) =
-            tokio::time::timeout(ANSWER_TIMEOUT, self.send(Method::GET, &path))
+            tokio::time::timeout(ANSWER_TIMEOUT, self.send(Method::GET, path))
                 .await
                 .map_err(|_| Failure::new(AgentError::Docker, "Docker did not answer in time"))??;
         let status = response.status();
@@ -397,7 +755,7 @@ impl Docker {
         }
         Ok(LogReader {
             body: response.into_body(),
-            decoder: LogDecoder::new(inspect.config.tty),
+            decoder: LogDecoder::new(tty),
             _connection: connection,
         })
     }
@@ -420,6 +778,7 @@ impl Docker {
         }
         Ok(Events {
             body: response.into_body(),
+            decoder: EventDecoder::default(),
             _connection: connection,
         })
     }
@@ -428,21 +787,467 @@ impl Docker {
 /// Followed events of Docker (see `Docker::events`).
 pub struct Events {
     body: Incoming,
+    decoder: EventDecoder,
     _connection: Connection,
 }
 
 impl Events {
-    /// Waits for more events: false once Docker stopped sending them.
-    /// Cancel-safe.
-    pub async fn next(&mut self) -> bool {
+    /// The next event; none once Docker stopped sending them. Cancel-safe.
+    pub async fn next(&mut self) -> Option<Event> {
         loop {
-            match self.body.frame().await {
-                Some(Ok(frame)) if frame.is_data() => return true,
-                Some(Ok(_)) => {}
-                Some(Err(_)) | None => return false,
+            if let Some(event) = self.decoder.next() {
+                return Some(event);
+            }
+            match self.body.frame().await? {
+                Ok(frame) => {
+                    if let Ok(data) = frame.into_data()
+                        && !self.decoder.push(&data)
+                    {
+                        return None;
+                    }
+                }
+                Err(_) => return None,
             }
         }
     }
+}
+
+/// One of Docker's events, as far as hinoko reads it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Event {
+    /// What it is about: `container`, `network`, `image`…
+    #[serde(rename = "Type")]
+    pub kind: String,
+    /// `start`, `die`, `health_status: healthy`…
+    #[serde(rename = "Action")]
+    pub action: String,
+    #[serde(rename = "Actor")]
+    pub actor: Actor,
+}
+
+/// What an event is about.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Actor {
+    /// The container's id, for a container's event.
+    #[serde(rename = "ID")]
+    pub id: String,
+    /// The container's `name`, `image`… for a container's event.
+    #[serde(rename = "Attributes", default)]
+    pub attributes: HashMap<String, String>,
+}
+
+/// Turns the bytes Docker sends while following its events into events: one
+/// JSON object a line.
+#[derive(Default)]
+struct EventDecoder {
+    pending: Vec<u8>,
+    ready: VecDeque<Event>,
+}
+
+impl EventDecoder {
+    /// Reads `data`; false when a line grows beyond any event's size.
+    fn push(&mut self, data: &[u8]) -> bool {
+        self.pending.extend_from_slice(data);
+        let mut at = 0;
+        while let Some(end) = self.pending[at..].iter().position(|b| *b == b'\n') {
+            let line = &self.pending[at..at + end];
+            // A line that is no event is skipped, not taken for the end.
+            if let Ok(event) = serde_json::from_slice(line) {
+                self.ready.push_back(event);
+            }
+            at += end + 1;
+        }
+        self.pending.drain(..at);
+        self.pending.len() <= MAX_EVENT
+    }
+
+    fn next(&mut self) -> Option<Event> {
+        self.ready.pop_front()
+    }
+}
+
+/// The connection of an attached exec: its terminal, both ways.
+pub type Attached = TokioIo<hyper::upgrade::Upgraded>;
+
+/// How a process run with `Docker::exec_piped` ended.
+#[derive(Debug)]
+pub struct Piped {
+    /// None when Docker could not tell.
+    pub exit_code: Option<i32>,
+    /// The end of what it printed on its standard error.
+    pub stderr: String,
+}
+
+/// Largest end of a piped process's standard error kept, in bytes.
+const MAX_STDERR: usize = 4 << 10;
+/// How many times, and how often, Docker is asked whether a piped process
+/// ended once its output did.
+const EXEC_END_CHECKS: u32 = 50;
+const EXEC_END_EVERY: Duration = Duration::from_millis(100);
+
+/// Splits the output of a process without a terminal, as Docker multiplexes
+/// it (frames of an 8-byte header, the stream then the length, and the
+/// data): standard output to `stdout`, the end of standard error returned.
+async fn demux<R, W>(reader: &mut R, stdout: &mut W) -> std::io::Result<Vec<u8>>
+where
+    R: AsyncRead + Unpin,
+    W: AsyncWrite + Unpin,
+{
+    let mut header = [0u8; 8];
+    const BUF: usize = 64 << 10;
+    let mut buf = vec![0u8; BUF];
+    let mut stderr = Vec::new();
+    loop {
+        // The output ends between two frames.
+        if reader.read(&mut header[..1]).await? == 0 {
+            stdout.flush().await?;
+            return Ok(stderr);
+        }
+        reader.read_exact(&mut header[1..]).await?;
+        let mut left = u32::from_be_bytes([header[4], header[5], header[6], header[7]]) as usize;
+        while left > 0 {
+            let n = reader.read(&mut buf[..left.min(BUF)]).await?;
+            if n == 0 {
+                return Err(std::io::ErrorKind::UnexpectedEof.into());
+            }
+            match header[0] {
+                1 => stdout.write_all(&buf[..n]).await?,
+                2 => {
+                    stderr.extend_from_slice(&buf[..n]);
+                    let over = stderr.len().saturating_sub(MAX_STDERR);
+                    stderr.drain(..over);
+                }
+                _ => {}
+            }
+            left -= n;
+        }
+    }
+}
+
+/// The filter of `docker image prune --all`: every image no container uses,
+/// tagged or not.
+const UNUSED_IMAGES: &str = r#"{"dangling":["false"]}"#;
+
+/// An exec id as Docker gives it, which goes into a path.
+fn valid_exec(exec: &str) -> Result<&str, Failure> {
+    if !exec.is_empty() && exec.len() <= 128 && exec.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        Ok(exec)
+    } else {
+        Err(Failure::new(
+            AgentError::NotFound,
+            format!("no such exec: {exec}"),
+        ))
+    }
+}
+
+/// The id Docker gave what it created (`{"Id": …}`).
+fn created_id(body: &[u8]) -> Result<String, Failure> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Created {
+        id: String,
+    }
+    serde_json::from_slice::<Created>(body)
+        .map(|c| c.id)
+        .map_err(|err| Failure::new(AgentError::Docker, format!("unexpected answer: {err}")))
+}
+
+/// What a prune freed, from Docker's answer.
+fn pruned(body: &[u8]) -> Result<PrunedImages, Failure> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Pruned {
+        #[serde(default)]
+        space_reclaimed: u64,
+    }
+    serde_json::from_slice::<Pruned>(body)
+        .map(|p| PrunedImages {
+            space: p.space_reclaimed,
+        })
+        .map_err(|err| Failure::new(AgentError::Docker, format!("unexpected answer: {err}")))
+}
+
+/// Docker's disk use from its answer to `/system/df`: the totals it works
+/// out since Engine 29 (API 1.52), else worked out from its lists as
+/// `docker system df` does.
+pub fn disk_usage(body: &[u8]) -> Result<DockerDiskUsage, Failure> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Totals {
+        #[serde(default)]
+        total_count: u32,
+        #[serde(default)]
+        total_size: i64,
+        #[serde(default)]
+        reclaimable: i64,
+    }
+    #[derive(Deserialize, Default)]
+    #[serde(rename_all = "PascalCase", default)]
+    struct Image {
+        size: i64,
+        shared_size: i64,
+        containers: i64,
+    }
+    #[derive(Deserialize, Default)]
+    #[serde(rename_all = "PascalCase", default)]
+    struct Container {
+        size_rw: i64,
+        state: String,
+    }
+    #[derive(Deserialize, Default)]
+    #[serde(rename_all = "PascalCase", default)]
+    struct Volume {
+        usage_data: Option<VolumeUsage>,
+    }
+    #[derive(Deserialize, Default)]
+    #[serde(rename_all = "PascalCase", default)]
+    struct VolumeUsage {
+        size: i64,
+        ref_count: i64,
+    }
+    #[derive(Deserialize, Default)]
+    #[serde(rename_all = "PascalCase", default)]
+    struct Cache {
+        size: i64,
+        in_use: bool,
+        shared: bool,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Df {
+        image_usage: Option<Totals>,
+        container_usage: Option<Totals>,
+        volume_usage: Option<Totals>,
+        build_cache_usage: Option<Totals>,
+        #[serde(default)]
+        layers_size: i64,
+        #[serde(default, deserialize_with = "null_as_empty")]
+        images: Vec<Image>,
+        #[serde(default, deserialize_with = "null_as_empty")]
+        containers: Vec<Container>,
+        #[serde(default, deserialize_with = "null_as_empty")]
+        volumes: Vec<Volume>,
+        #[serde(default, deserialize_with = "null_as_empty")]
+        build_cache: Vec<Cache>,
+    }
+    fn share(totals: &Totals) -> DockerDiskShare {
+        DockerDiskShare {
+            count: totals.total_count,
+            size: bytes(totals.total_size),
+            reclaimable: bytes(totals.reclaimable),
+        }
+    }
+    fn count<T>(items: &[T]) -> u32 {
+        u32::try_from(items.len()).unwrap_or(u32::MAX)
+    }
+
+    let df: Df = serde_json::from_slice(body)
+        .map_err(|err| Failure::new(AgentError::Docker, format!("unexpected answer: {err}")))?;
+    let images = df.image_usage.as_ref().map_or_else(
+        || {
+            let used: u64 = df
+                .images
+                .iter()
+                .filter(|i| i.containers > 0 && i.size >= 0 && i.shared_size >= 0)
+                .map(|i| bytes(i.size - i.shared_size))
+                .sum();
+            DockerDiskShare {
+                count: count(&df.images),
+                size: bytes(df.layers_size),
+                reclaimable: bytes(df.layers_size).saturating_sub(used),
+            }
+        },
+        share,
+    );
+    let containers = df.container_usage.as_ref().map_or_else(
+        || DockerDiskShare {
+            count: count(&df.containers),
+            size: df.containers.iter().map(|c| bytes(c.size_rw)).sum(),
+            reclaimable: df
+                .containers
+                .iter()
+                .filter(|c| c.state != "running")
+                .map(|c| bytes(c.size_rw))
+                .sum(),
+        },
+        share,
+    );
+    let volumes = df.volume_usage.as_ref().map_or_else(
+        || {
+            let usage = || df.volumes.iter().filter_map(|v| v.usage_data.as_ref());
+            DockerDiskShare {
+                count: count(&df.volumes),
+                size: usage().map(|u| bytes(u.size)).sum(),
+                reclaimable: usage()
+                    .filter(|u| u.ref_count == 0)
+                    .map(|u| bytes(u.size))
+                    .sum(),
+            }
+        },
+        share,
+    );
+    let build_cache = df.build_cache_usage.as_ref().map_or_else(
+        || {
+            let own = || df.build_cache.iter().filter(|c| !c.shared);
+            DockerDiskShare {
+                count: count(&df.build_cache),
+                size: own().map(|c| bytes(c.size)).sum(),
+                reclaimable: own().filter(|c| !c.in_use).map(|c| bytes(c.size)).sum(),
+            }
+        },
+        share,
+    );
+    Ok(DockerDiskUsage {
+        images,
+        containers,
+        volumes,
+        build_cache,
+    })
+}
+
+fn null_as_empty<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Ok(Option::<Vec<T>>::deserialize(deserializer)?.unwrap_or_default())
+}
+
+/// Docker says -1 for a size it did not measure.
+fn bytes(size: i64) -> u64 {
+    u64::try_from(size).unwrap_or_default()
+}
+
+/// The images and volumes the containers of each Compose project use, from
+/// Docker's answer to `/system/df` (see `ComposeDisk`). Docker 29 also lists
+/// them under `ImageUsage`, `ContainerUsage` and `VolumeUsage`.
+pub fn compose_disk(body: &[u8]) -> Result<Vec<ComposeDisk>, Failure> {
+    #[derive(Deserialize, Default)]
+    #[serde(rename_all = "PascalCase", default)]
+    struct Container {
+        #[serde(rename = "ImageID")]
+        image_id: String,
+        labels: Option<HashMap<String, String>>,
+        #[serde(deserialize_with = "null_as_empty")]
+        mounts: Vec<Mount>,
+    }
+    #[derive(Deserialize, Default)]
+    #[serde(rename_all = "PascalCase", default)]
+    struct Image {
+        id: String,
+        size: i64,
+    }
+    #[derive(Deserialize, Default)]
+    #[serde(rename_all = "PascalCase", default)]
+    struct Volume {
+        name: String,
+        labels: Option<HashMap<String, String>>,
+        usage_data: Option<VolumeUsage>,
+    }
+    #[derive(Deserialize, Default)]
+    #[serde(rename_all = "PascalCase", default)]
+    struct VolumeUsage {
+        size: i64,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "PascalCase", bound(deserialize = "T: Deserialize<'de>"))]
+    struct Usage<T> {
+        #[serde(default = "Vec::new", deserialize_with = "null_as_empty")]
+        items: Vec<T>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Df {
+        #[serde(default, deserialize_with = "null_as_empty")]
+        images: Vec<Image>,
+        #[serde(default, deserialize_with = "null_as_empty")]
+        containers: Vec<Container>,
+        #[serde(default, deserialize_with = "null_as_empty")]
+        volumes: Vec<Volume>,
+        image_usage: Option<Usage<Image>>,
+        container_usage: Option<Usage<Container>>,
+        volume_usage: Option<Usage<Volume>>,
+    }
+    /// A Compose project, as its containers' labels give it.
+    type Key = (Option<String>, Option<String>);
+    /// The list Docker filled: the old one, or its 29's.
+    fn either<T>(old: Vec<T>, new: Option<Usage<T>>) -> Vec<T> {
+        match new {
+            Some(usage) if old.is_empty() => usage.items,
+            _ => old,
+        }
+    }
+    /// Shares `size` evenly between its `users`.
+    fn split(size: u64, users: &BTreeSet<Key>, into: &mut BTreeMap<Key, (u64, u64)>, volume: bool) {
+        let count = u64::try_from(users.len()).unwrap_or(u64::MAX).max(1);
+        let (share, mut rest) = (size / count, size % count);
+        for key in users {
+            let extra = u64::from(rest > 0);
+            rest = rest.saturating_sub(1);
+            let sizes = into.entry(key.clone()).or_default();
+            let slot = if volume { &mut sizes.1 } else { &mut sizes.0 };
+            *slot = slot.saturating_add(share + extra);
+        }
+    }
+
+    let df: Df = serde_json::from_slice(body)
+        .map_err(|err| Failure::new(AgentError::Docker, format!("unexpected answer: {err}")))?;
+    let containers = either(df.containers, df.container_usage);
+    let images = either(df.images, df.image_usage);
+    let volumes = either(df.volumes, df.volume_usage);
+
+    let mut sizes: BTreeMap<Key, (u64, u64)> = BTreeMap::new();
+    let mut image_users: HashMap<&str, BTreeSet<Key>> = HashMap::new();
+    let mut volume_users: HashMap<&str, BTreeSet<Key>> = HashMap::new();
+    for container in &containers {
+        let label = |key: &str| container.labels.as_ref().and_then(|l| l.get(key)).cloned();
+        let key = (label(PROJECT_LABEL), label(WORKING_DIR_LABEL));
+        sizes.entry(key.clone()).or_default();
+        image_users
+            .entry(container.image_id.as_str())
+            .or_default()
+            .insert(key.clone());
+        for mount in &container.mounts {
+            if let (true, Some(name)) = (mount.kind == "volume", mount.name.as_deref()) {
+                volume_users.entry(name).or_default().insert(key.clone());
+            }
+        }
+    }
+    for image in &images {
+        if let Some(users) = image_users.get(image.id.as_str()) {
+            split(bytes(image.size), users, &mut sizes, false);
+        }
+    }
+    for volume in &volumes {
+        let size = volume.usage_data.as_ref().map_or(0, |u| bytes(u.size));
+        if let Some(users) = volume_users.get(volume.name.as_str()) {
+            split(size, users, &mut sizes, true);
+            continue;
+        }
+        // Not mounted: to the containers of its Compose project, if any left.
+        let Some(project) = volume.labels.as_ref().and_then(|l| l.get(PROJECT_LABEL)) else {
+            continue;
+        };
+        let key = sizes
+            .keys()
+            .find(|(name, _)| name.as_ref() == Some(project))
+            .cloned()
+            .unwrap_or_else(|| (Some(project.clone()), None));
+        split(size, &BTreeSet::from([key]), &mut sizes, true);
+    }
+    Ok(sizes
+        .into_iter()
+        .map(
+            |((compose_project, working_dir), (images, volumes))| ComposeDisk {
+                compose_project,
+                working_dir,
+                images,
+                volumes,
+            },
+        )
+        .collect())
 }
 
 /// A connection that failed after Docker accepted it.
@@ -485,16 +1290,23 @@ fn escape(value: &str) -> String {
 }
 
 /// An image reference's repository and tag (or digest): `caddy:2.11.9` is
-/// `caddy` and `2.11.9`, `registry:5000/caddy` is that and `latest`.
+/// `caddy` and `2.11.9`, `registry:5000/caddy` is that and `latest`. A digest
+/// wins over the tag next to it: `caddy:2.11.9@sha256:abc` is `caddy` and
+/// `sha256:abc`.
 fn split_image(image: &str) -> (&str, &str) {
-    if let Some((name, digest)) = image.split_once('@') {
-        return (name, digest);
-    }
-    let last_slash = image.rfind('/').map_or(0, |i| i + 1);
-    match image[last_slash..].rfind(':') {
-        Some(i) => (&image[..last_slash + i], &image[last_slash + i + 1..]),
-        None => (image, "latest"),
-    }
+    let (reference, digest) = match image.split_once('@') {
+        Some((reference, digest)) => (reference, Some(digest)),
+        None => (image, None),
+    };
+    let last_slash = reference.rfind('/').map_or(0, |i| i + 1);
+    let (name, tag) = match reference[last_slash..].rfind(':') {
+        Some(i) => (
+            &reference[..last_slash + i],
+            &reference[last_slash + i + 1..],
+        ),
+        None => (reference, "latest"),
+    };
+    (name, digest.unwrap_or(tag))
 }
 
 /// The failure told in the progress of a pull, if any: its last `error`.
@@ -510,7 +1322,30 @@ fn pull_error(body: &[u8]) -> Option<String> {
         .last()
 }
 
-/// A followed log, read as lines.
+/// A time as Docker's logs take it: seconds and nanoseconds.
+fn stamp(at: Timestamp) -> String {
+    format!("{}.{:09}", at.unix_seconds(), at.subsec_nanos())
+}
+
+/// The `since` of the lines written after `at`: Docker counts a line written
+/// at `since` in, so a nanosecond later. The last instant stays as it is:
+/// nothing follows it.
+fn after(at: Timestamp) -> String {
+    stamp(at.checked_add(time::Duration::NANOSECOND).unwrap_or(at))
+}
+
+/// The last lines of a container's log, of both outputs
+/// (`Docker::lines_since`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LogPage {
+    pub lines: Vec<LogLine>,
+    /// The log held as many entries as asked, of both outputs. Docker counts
+    /// them from its end, so older lines may lie between `since` and the
+    /// first (see `Docker::lines_between`).
+    pub full: bool,
+}
+
+/// A log read as lines, as they come.
 pub struct LogReader {
     body: Incoming,
     decoder: LogDecoder,
@@ -547,6 +1382,201 @@ impl LogReader {
 #[serde(rename_all = "PascalCase")]
 struct Summary {
     id: String,
+    /// With Docker's leading slash.
+    #[serde(default)]
+    names: Vec<String>,
+    /// The image, as the container was created with it.
+    #[serde(default)]
+    image: String,
+    #[serde(default, rename = "ImageID")]
+    image_id: String,
+    #[serde(default)]
+    labels: Option<HashMap<String, String>>,
+    #[serde(default)]
+    host_config: Option<SummaryHostConfig>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct SummaryHostConfig {
+    /// `bridge`, a network's name, `host`, `none` or `container:<id>`, which
+    /// Compose's `network_mode: service:<name>` becomes.
+    #[serde(default)]
+    network_mode: String,
+}
+
+impl Summary {
+    fn name(&self) -> String {
+        self.names
+            .first()
+            .map_or("", |n| n.trim_start_matches('/'))
+            .to_owned()
+    }
+
+    /// It has a network of its own: not the host's, another container's or
+    /// none.
+    fn own_network(&self) -> bool {
+        let mode = self
+            .host_config
+            .as_ref()
+            .map_or("", |h| h.network_mode.as_str());
+        !(mode == "host" || mode == "none" || mode.starts_with("container:"))
+    }
+}
+
+/// A running container, as `GET /containers/json` lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Running {
+    pub id: String,
+    pub name: String,
+    pub compose_project: Option<String>,
+    pub working_dir: Option<String>,
+    /// It has a network of its own. Docker gives a container on another
+    /// container's network that container's counters, so they are not its.
+    pub own_network: bool,
+}
+
+impl From<Summary> for Running {
+    fn from(s: Summary) -> Self {
+        let label = |key: &str| s.labels.as_ref().and_then(|l| l.get(key)).cloned();
+        Running {
+            name: s.name(),
+            compose_project: label(PROJECT_LABEL),
+            working_dir: label(WORKING_DIR_LABEL),
+            own_network: s.own_network(),
+            id: s.id,
+        }
+    }
+}
+
+/// `GET /containers/{id}/stats` of a Linux container, as far as hinoko reads it.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Stats {
+    pub cpu_stats: CpuStats,
+    /// Docker's measure a second before `cpu_stats`; zero with `one-shot`.
+    pub precpu_stats: CpuStats,
+    pub memory_stats: MemoryStats,
+    /// Its network interfaces' counters, by name; none on the host's network
+    /// or none. On another container's network, that container's counters.
+    pub networks: Option<HashMap<String, NetworkStats>>,
+    pub blkio_stats: BlkioStats,
+}
+
+/// The counters of a network interface since the container started.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct NetworkStats {
+    pub rx_bytes: u64,
+    pub tx_bytes: u64,
+}
+
+/// The bytes read from and written to block devices since the container started.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct BlkioStats {
+    /// Null on some systems (Docker Desktop, cgroup v2 without io accounting).
+    pub io_service_bytes_recursive: Option<Vec<BlkioEntry>>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct BlkioEntry {
+    /// `read`, `write` (cgroup v2), `Read`, `Write`, `Sync`, `Total`… (v1).
+    pub op: String,
+    pub value: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct CpuStats {
+    pub cpu_usage: CpuUsage,
+    /// Time every CPU of the server spent, in nanoseconds, since it booted.
+    pub system_cpu_usage: u64,
+    /// CPUs the container may use; zero from older Docker versions.
+    pub online_cpus: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct CpuUsage {
+    /// CPU time the container used, in nanoseconds.
+    pub total_usage: u64,
+    /// The same per CPU (cgroup v1 only).
+    pub percpu_usage: Option<Vec<u64>>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct MemoryStats {
+    /// Bytes, page cache included.
+    pub usage: u64,
+    pub limit: u64,
+    /// The cgroup's counters (`inactive_file`, `total_inactive_file`…).
+    pub stats: HashMap<String, serde_json::Value>,
+}
+
+impl Stats {
+    /// CPU used between `before` and this measure, in percent of one core,
+    /// as `docker stats` counts it; none when they cannot be compared.
+    pub fn cpu_since(&self, before: &CpuStats) -> Option<f32> {
+        let now = &self.cpu_stats;
+        if before.system_cpu_usage == 0 || now.system_cpu_usage <= before.system_cpu_usage {
+            return None;
+        }
+        let cpus = match now.online_cpus {
+            0 => now
+                .cpu_usage
+                .percpu_usage
+                .as_ref()
+                .map_or(1, Vec::len)
+                .max(1),
+            n => n as usize,
+        };
+        let used = now
+            .cpu_usage
+            .total_usage
+            .saturating_sub(before.cpu_usage.total_usage);
+        let elapsed = now.system_cpu_usage - before.system_cpu_usage;
+        #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+        Some((used as f64 / elapsed as f64 * cpus as f64 * 100.0) as f32)
+    }
+
+    /// The bytes received and sent on every interface since the container
+    /// started; none on the host's network or none.
+    pub fn network_total(&self) -> Option<(u64, u64)> {
+        let networks = self.networks.as_ref().filter(|n| !n.is_empty())?;
+        Some(networks.values().fold((0, 0), |(rx, tx), n| {
+            (rx.saturating_add(n.rx_bytes), tx.saturating_add(n.tx_bytes))
+        }))
+    }
+
+    /// The bytes read and written on block devices since the container started.
+    pub fn block_total(&self) -> (u64, u64) {
+        let entries = self.blkio_stats.io_service_bytes_recursive.iter().flatten();
+        entries.fold((0, 0), |(read, write), entry| {
+            if entry.op.eq_ignore_ascii_case("read") {
+                (read.saturating_add(entry.value), write)
+            } else if entry.op.eq_ignore_ascii_case("write") {
+                (read, write.saturating_add(entry.value))
+            } else {
+                (read, write)
+            }
+        })
+    }
+
+    /// Memory used, in bytes, without the page cache the container could
+    /// give back: what `docker stats` shows.
+    pub fn memory_used(&self) -> u64 {
+        let memory = &self.memory_stats;
+        let counter = |name: &str| memory.stats.get(name).and_then(serde_json::Value::as_u64);
+        let below_usage = |name: &str| counter(name).filter(|cache| *cache < memory.usage);
+        // cgroup v1 counts `total_inactive_file`, v2 `inactive_file`.
+        let cache = below_usage("total_inactive_file")
+            .or_else(|| below_usage("inactive_file"))
+            .unwrap_or(0);
+        memory.usage - cache
+    }
 }
 
 /// `GET /containers/{id}/json`, as far as hinoko reads it.
@@ -554,6 +1584,9 @@ struct Summary {
 #[serde(rename_all = "PascalCase")]
 struct Inspect {
     id: String,
+    /// The id of its image (`sha256:…`).
+    #[serde(default)]
+    image: String,
     #[serde(default)]
     name: String,
     #[serde(default)]
@@ -577,7 +1610,10 @@ struct Inspect {
 pub struct Details {
     pub id: String,
     pub state: ContainerState,
+    /// Its image as it was named to create it.
     pub image: String,
+    /// The id of that image: the one it runs, wherever the name points now.
+    pub image_id: String,
     pub labels: HashMap<String, String>,
     pub mounts: Vec<Mount>,
     /// How its output is kept.
@@ -702,7 +1738,7 @@ fn container_info(inspect: Inspect) -> ContainerInfo {
         compose_service: labels.remove(SERVICE_LABEL),
         working_dir: labels.remove(WORKING_DIR_LABEL),
         restart_count: inspect.restart_count,
-        created_at: timestamp(&inspect.created).unwrap_or(DateTime::UNIX_EPOCH),
+        created_at: timestamp(&inspect.created).unwrap_or(Timestamp::UNIX_EPOCH),
         started_at: timestamp(&inspect.state.started_at),
         finished_at: timestamp(&inspect.state.finished_at),
     }
@@ -721,11 +1757,11 @@ fn container_state(status: &str) -> ContainerState {
 }
 
 /// A time of Docker's; its zero value ("0001-01-01T00:00:00Z") means never.
-fn timestamp(value: &str) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(value)
+fn timestamp(value: &str) -> Option<Timestamp> {
+    value
+        .parse::<Timestamp>()
         .ok()
-        .map(|t| t.with_timezone(&Utc))
-        .filter(|t| t.timestamp() > 0)
+        .filter(|t| t.unix_seconds() > 0)
 }
 
 /// Ports by container port ("8080/tcp"), each with the server ports it is
@@ -857,8 +1893,7 @@ impl LogDecoder {
 fn parse_line(raw: &[u8], source: LogSource) -> LogLine {
     let stamped = raw.iter().position(|b| *b == b' ').and_then(|space| {
         let ts = std::str::from_utf8(&raw[..space]).ok()?;
-        let ts = DateTime::parse_from_rfc3339(ts).ok()?;
-        Some((ts.with_timezone(&Utc), &raw[space + 1..]))
+        Some((ts.parse::<Timestamp>().ok()?, &raw[space + 1..]))
     });
     let (ts, text) = match stamped {
         Some((ts, text)) => (Some(ts), text),
@@ -962,8 +1997,8 @@ mod tests {
             ]
         );
         assert_eq!(
-            lines[0].ts.unwrap().to_rfc3339(),
-            "2026-12-12T10:00:00.123456789+00:00"
+            lines[0].ts.unwrap().to_string(),
+            "2026-12-12T10:00:00.123456789Z"
         );
         assert!(decoder.finish().is_empty());
     }
@@ -1103,7 +2138,7 @@ mod tests {
         assert_eq!(info.state, ContainerState::Exited);
         assert_eq!(info.exit_code, Some(3));
         assert_eq!(info.compose_project, None);
-        assert_eq!(info.created_at, DateTime::UNIX_EPOCH);
+        assert_eq!(info.created_at, Timestamp::UNIX_EPOCH);
         // Where it would be published once started.
         assert_eq!(info.ports[0].public, Some(8000));
         assert_eq!(info.ports[0].ip.as_deref(), Some("127.0.0.1"));
@@ -1122,6 +2157,14 @@ mod tests {
             ("registry.example.com:5000/caddy", "2")
         );
         assert_eq!(split_image("caddy@sha256:abc"), ("caddy", "sha256:abc"));
+        assert_eq!(
+            split_image("caddy:2.11.9@sha256:abc"),
+            ("caddy", "sha256:abc")
+        );
+        assert_eq!(
+            split_image("registry.example.com:5000/caddy:2@sha256:abc"),
+            ("registry.example.com:5000/caddy", "sha256:abc")
+        );
         assert_eq!(escape("caddy:2.11.9"), "caddy%3A2.11.9");
         assert_eq!(escape("a/b c"), "a%2Fb%20c");
     }
@@ -1165,6 +2208,344 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_disk_use_totals_of_docker_29() {
+        // As Docker 29 answers, its lists cut short.
+        let body = br#"{"LayersSize":63753736739,"Images":[{"Containers":1,"Size":10,"SharedSize":0}],
+            "Containers":[],"Volumes":null,"BuildCache":[],
+            "ImageUsage":{"ActiveCount":25,"Reclaimable":49888579040,"TotalCount":39,"TotalSize":63753736739,"Items":[]},
+            "ContainerUsage":{"ActiveCount":4,"Reclaimable":252973056,"TotalCount":30,"TotalSize":265113600,"Items":[]},
+            "VolumeUsage":{"ActiveCount":25,"Reclaimable":14210117408,"TotalCount":143,"TotalSize":114832401080,"Items":[]},
+            "BuildCacheUsage":{"Reclaimable":12641944391,"TotalCount":644,"TotalSize":37377984165,"Items":[]}}"#;
+        let usage = disk_usage(body).unwrap();
+        assert_eq!(
+            usage.images,
+            DockerDiskShare {
+                count: 39,
+                size: 63_753_736_739,
+                reclaimable: 49_888_579_040
+            }
+        );
+        assert_eq!(usage.containers.count, 30);
+        assert_eq!(usage.volumes.size, 114_832_401_080);
+        assert_eq!(usage.build_cache.reclaimable, 12_641_944_391);
+    }
+
+    #[test]
+    fn works_out_the_disk_use_of_an_older_docker() {
+        // As Docker 28 answers: lists only.
+        let body = br#"{"LayersSize":1000,
+            "Images":[{"Size":600,"SharedSize":100,"Containers":2},{"Size":400,"SharedSize":100,"Containers":0}],
+            "Containers":[{"SizeRw":50,"State":"running"},{"SizeRw":20,"State":"exited"},{"State":"created"}],
+            "Volumes":[{"UsageData":{"Size":300,"RefCount":1}},{"UsageData":{"Size":70,"RefCount":0}},
+                       {"UsageData":{"Size":-1,"RefCount":-1}},{"Name":"no usage"}],
+            "BuildCache":[{"Size":40,"InUse":false,"Shared":false},{"Size":30,"InUse":true,"Shared":false},
+                          {"Size":500,"InUse":false,"Shared":true}]}"#;
+        let usage = disk_usage(body).unwrap();
+        assert_eq!(
+            usage,
+            DockerDiskUsage {
+                images: DockerDiskShare {
+                    count: 2,
+                    size: 1000,
+                    reclaimable: 500
+                },
+                containers: DockerDiskShare {
+                    count: 3,
+                    size: 70,
+                    reclaimable: 20
+                },
+                volumes: DockerDiskShare {
+                    count: 4,
+                    size: 370,
+                    reclaimable: 70
+                },
+                build_cache: DockerDiskShare {
+                    count: 3,
+                    size: 70,
+                    reclaimable: 40
+                },
+            }
+        );
+        assert!(disk_usage(b"not json").is_err());
+    }
+
+    #[test]
+    fn splits_images_and_volumes_by_compose_project() {
+        let compose = |project: &str, dir: &str| {
+            format!(
+                r#"{{"com.docker.compose.project":"{project}","com.docker.compose.project.working_dir":"{dir}"}}"#
+            )
+        };
+        let body = format!(
+            r#"{{"Images":[{{"Id":"sha256:web","Size":1000}},{{"Id":"sha256:pg","Size":301}},
+                         {{"Id":"sha256:unused","Size":5000}}],
+                "Containers":[
+                  {{"ImageID":"sha256:web","Labels":{shop},"Mounts":[{{"Type":"volume","Name":"shop_data"}}]}},
+                  {{"ImageID":"sha256:pg","Labels":{shop},"Mounts":[{{"Type":"bind","Source":"/srv/shop/db"}}]}},
+                  {{"ImageID":"sha256:pg","Labels":{blog},"Mounts":[{{"Type":"volume","Name":"shared"}}]}},
+                  {{"ImageID":"sha256:pg","Labels":null,"Mounts":[{{"Type":"volume","Name":"shared"}}]}}],
+                "Volumes":[{{"Name":"shop_data","UsageData":{{"Size":200}}}},
+                           {{"Name":"shared","UsageData":{{"Size":11}}}},
+                           {{"Name":"blog_cache","Labels":{{"com.docker.compose.project":"blog"}},"UsageData":{{"Size":40}}}},
+                           {{"Name":"old_data","Labels":{{"com.docker.compose.project":"old"}},"UsageData":{{"Size":7}}}},
+                           {{"Name":"stray","UsageData":{{"Size":-1}}}}]}}"#,
+            shop = compose("shop", "/srv/shop"),
+            blog = compose("blog", "/srv/blog"),
+        );
+        let disk = |project: Option<&str>, dir: Option<&str>, images, volumes| ComposeDisk {
+            compose_project: project.map(Into::into),
+            working_dir: dir.map(Into::into),
+            images,
+            volumes,
+        };
+        assert_eq!(
+            compose_disk(body.as_bytes()).unwrap(),
+            vec![
+                // The containers Compose did not start. The postgres image,
+                // used by three groups, is split in three and the shared
+                // volume in two; the first group gets what is left over.
+                disk(None, None, 101, 6),
+                disk(Some("blog"), Some("/srv/blog"), 100, 45),
+                // A project gone but for its volume.
+                disk(Some("old"), None, 0, 7),
+                disk(Some("shop"), Some("/srv/shop"), 1100, 200),
+            ]
+        );
+
+        // As Docker 29 may answer: the lists under its totals only.
+        let body = br#"{"Images":null,"Containers":[],"Volumes":null,
+            "ImageUsage":{"Items":[{"Id":"sha256:a","Size":10}]},
+            "ContainerUsage":{"Items":[{"ImageID":"sha256:a","Labels":{},"Mounts":null}]},
+            "VolumeUsage":{"Items":null}}"#;
+        assert_eq!(compose_disk(body).unwrap(), vec![disk(None, None, 10, 0)]);
+        assert!(compose_disk(b"[]").is_err());
+    }
+
+    #[test]
+    fn tells_the_containers_without_a_network_of_their_own() {
+        // As Docker 29 lists them; `b` is Compose's `network_mode: service:a`.
+        let body = r#"[
+            {"Id":"a1","Names":["/shop-a-1"],"HostConfig":{"NetworkMode":"shop_default"},
+             "Labels":{"com.docker.compose.project":"shop","com.docker.compose.project.working_dir":"/srv/shop"}},
+            {"Id":"b1","Names":["/shop-b-1"],"HostConfig":{"NetworkMode":"container:a1"},
+             "Labels":{"com.docker.compose.project":"shop"}},
+            {"Id":"c1","Names":["/c"],"HostConfig":{"NetworkMode":"host"}},
+            {"Id":"d1","Names":["/d"],"HostConfig":{"NetworkMode":"none"}},
+            {"Id":"e1","Names":["/e"],"HostConfig":{"NetworkMode":"bridge"},"Labels":null},
+            {"Id":"f1","Names":["/f"]}
+        ]"#;
+        let summaries: Vec<Summary> = serde_json::from_str(body).unwrap();
+        let running: Vec<Running> = summaries.into_iter().map(Running::from).collect();
+        let own: Vec<_> = running
+            .iter()
+            .map(|r| (r.name.as_str(), r.own_network))
+            .collect();
+        assert_eq!(
+            own,
+            [
+                ("shop-a-1", true),
+                ("shop-b-1", false),
+                ("c", false),
+                ("d", false),
+                ("e", true),
+                ("f", true),
+            ]
+        );
+        assert_eq!(
+            running[0],
+            Running {
+                id: "a1".into(),
+                name: "shop-a-1".into(),
+                compose_project: Some("shop".into()),
+                working_dir: Some("/srv/shop".into()),
+                own_network: true,
+            }
+        );
+    }
+
+    #[test]
+    fn reads_the_traffic_and_disk_io_of_a_container() {
+        let stats: Stats = serde_json::from_str(
+            r#"{"networks":{"eth0":{"rx_bytes":100,"tx_bytes":10},"eth1":{"rx_bytes":5,"tx_bytes":1}},
+                "blkio_stats":{"io_service_bytes_recursive":[{"op":"read","value":7},{"op":"write","value":3},
+                                                            {"op":"Read","value":1},{"op":"Total","value":11}]}}"#,
+        )
+        .unwrap();
+        assert_eq!(stats.network_total(), Some((105, 11)));
+        assert_eq!(stats.block_total(), (8, 3));
+        // On the host's network, and without disk accounting.
+        let shared: Stats =
+            serde_json::from_str(r#"{"blkio_stats":{"io_service_bytes_recursive":null}}"#).unwrap();
+        assert_eq!(shared.network_total(), None);
+        assert_eq!(shared.block_total(), (0, 0));
+    }
+
+    #[test]
+    fn reads_events_as_docker_sends_them() {
+        // As Docker 29 sends them, cut anywhere.
+        let bytes = concat!(
+            r#"{"status":"die","id":"4f1c","from":"busybox","Type":"container","Action":"die","#,
+            r#""Actor":{"ID":"4f1c","Attributes":{"exitCode":"1","name":"web"}},"scope":"local","#,
+            r#""time":1765530000,"timeNano":1765530000000000000}"#,
+            "\n",
+            "not an event\n",
+            r#"{"Type":"container","Action":"health_status: healthy","Actor":{"ID":"9a2b"}}"#,
+            "\n",
+            r#"{"Type":"network","Action":"connect","Actor":{"ID":"c260"}}"#,
+        )
+        .as_bytes();
+        let mut decoder = EventDecoder::default();
+        let (a, b) = bytes.split_at(40);
+        assert!(decoder.push(a));
+        assert_eq!(decoder.next(), None, "not a whole line yet");
+        assert!(decoder.push(b));
+        let event = |kind: &str, action: &str, id: &str| Event {
+            kind: kind.into(),
+            action: action.into(),
+            actor: Actor {
+                id: id.into(),
+                attributes: HashMap::new(),
+            },
+        };
+        let mut died = event("container", "die", "4f1c");
+        died.actor.attributes = HashMap::from([
+            ("exitCode".to_owned(), "1".to_owned()),
+            ("name".to_owned(), "web".to_owned()),
+        ]);
+        assert_eq!(decoder.next(), Some(died));
+        assert_eq!(
+            decoder.next(),
+            Some(event("container", "health_status: healthy", "9a2b"))
+        );
+        assert_eq!(decoder.next(), None, "the last line is not ended");
+        assert!(decoder.push(b"\n"));
+        assert_eq!(decoder.next(), Some(event("network", "connect", "c260")));
+        // Endless: the stream is given up.
+        assert!(!decoder.push(&vec![b'x'; MAX_EVENT + 1]));
+    }
+
+    /// A Linux container's stats as Docker 29 sends them on cgroup v2, after
+    /// two measures (`stream=false`).
+    const STATS_V2: &str = r#"{"read":"2026-12-14T08:00:01.5Z","preread":"2026-12-14T08:00:00.5Z",
+        "pids_stats":{"current":3,"limit":38274},"num_procs":0,"storage_stats":{},
+        "cpu_stats":{"cpu_usage":{"total_usage":2500000000,"usage_in_kernelmode":500000000,"usage_in_usermode":2000000000},
+                     "system_cpu_usage":1000000000000,"online_cpus":4,
+                     "throttling_data":{"periods":0,"throttled_periods":0,"throttled_time":0}},
+        "precpu_stats":{"cpu_usage":{"total_usage":2000000000,"usage_in_kernelmode":400000000,"usage_in_usermode":1600000000},
+                        "system_cpu_usage":996000000000,"online_cpus":4,
+                        "throttling_data":{"periods":0,"throttled_periods":0,"throttled_time":0}},
+        "memory_stats":{"usage":104857600,"limit":8589934592,
+                        "stats":{"anon":73400320,"file":31457280,"inactive_file":20971520,"active_file":10485760,"pgfault":1234}},
+        "name":"/web","id":"4f1c2a9b8e7d"}"#;
+
+    #[test]
+    fn reads_what_a_container_uses() {
+        let stats: Stats = serde_json::from_str(STATS_V2).unwrap();
+        // Half a second of CPU in 4 s of the server's 4 CPUs: half a core.
+        assert_eq!(stats.cpu_since(&stats.precpu_stats), Some(50.0));
+        // The inactive page cache is not counted, as in `docker stats`.
+        assert_eq!(stats.memory_used(), 104_857_600 - 20_971_520);
+        assert_eq!(stats.memory_stats.limit, 8_589_934_592);
+
+        // `one-shot`: no previous measure from Docker.
+        let one_shot: Stats = serde_json::from_str(
+            r#"{"cpu_stats":{"cpu_usage":{"total_usage":7},"system_cpu_usage":9,"online_cpus":2},
+                "precpu_stats":{"cpu_usage":{"total_usage":0},"throttling_data":{}},
+                "memory_stats":{"usage":0,"limit":0}}"#,
+        )
+        .unwrap();
+        assert_eq!(one_shot.cpu_since(&one_shot.precpu_stats), None);
+        assert_eq!(one_shot.memory_used(), 0);
+        // A previous measure that is not older: nothing to compare.
+        assert_eq!(stats.cpu_since(&stats.cpu_stats), None);
+    }
+
+    #[test]
+    fn reads_what_a_container_uses_on_cgroup_v1() {
+        let stats: Stats = serde_json::from_str(
+            r#"{"cpu_stats":{"cpu_usage":{"total_usage":1300,"percpu_usage":[700,600]},"system_cpu_usage":3000},
+                "precpu_stats":{"cpu_usage":{"total_usage":1000,"percpu_usage":[500,500]},"system_cpu_usage":2000},
+                "memory_stats":{"usage":5000,"limit":9000,
+                                "stats":{"cache":3000,"total_inactive_file":1000,"inactive_file":1500}}}"#,
+        )
+        .unwrap();
+        // No `online_cpus` from older Docker: one per `percpu_usage`.
+        assert_eq!(stats.cpu_since(&stats.precpu_stats), Some(60.0));
+        assert_eq!(stats.memory_used(), 4000);
+        // A counter above the usage is not taken.
+        let mut odd = stats.clone();
+        odd.memory_stats.usage = 1200;
+        assert_eq!(odd.memory_used(), 1200 - 1000);
+        odd.memory_stats.usage = 900;
+        assert_eq!(odd.memory_used(), 900);
+    }
+
+    #[test]
+    fn reads_what_a_prune_freed() {
+        let answer = br#"{"ImagesDeleted":[{"Untagged":"caddy:2.10"},{"Deleted":"sha256:abc"},{"Deleted":"sha256:def"}],"SpaceReclaimed":52428800}"#;
+        assert_eq!(pruned(answer).unwrap(), PrunedImages { space: 52_428_800 });
+        let nothing = br#"{"ImagesDeleted":null,"SpaceReclaimed":0}"#;
+        assert_eq!(pruned(nothing).unwrap(), PrunedImages { space: 0 });
+        assert!(pruned(b"oops").is_err());
+        assert_eq!(UNUSED_IMAGES, r#"{"dangling":["false"]}"#);
+        assert_eq!(
+            escape(UNUSED_IMAGES),
+            "%7B%22dangling%22%3A%5B%22false%22%5D%7D"
+        );
+    }
+
+    fn frames(frames: &[(u8, &[u8])]) -> Vec<u8> {
+        let mut stream = Vec::new();
+        for (kind, data) in frames {
+            stream.extend_from_slice(&[*kind, 0, 0, 0]);
+            stream.extend_from_slice(&u32::try_from(data.len()).unwrap().to_be_bytes());
+            stream.extend_from_slice(data);
+        }
+        stream
+    }
+
+    #[tokio::test]
+    async fn splits_a_process_s_output() {
+        let stream = frames(&[
+            (1, b"PGDMP"),
+            (2, b"warning: "),
+            (1, b""),
+            (1, b"rest"),
+            (2, b"done"),
+        ]);
+        let mut out = Vec::new();
+        let stderr = demux(&mut &stream[..], &mut out).await.unwrap();
+        assert_eq!(
+            (out.as_slice(), stderr.as_slice()),
+            (&b"PGDMPrest"[..], &b"warning: done"[..])
+        );
+        // Cut in the middle of a frame: the output is not whole.
+        let cut = &stream[..stream.len() - 2];
+        assert!(demux(&mut &cut[..], &mut Vec::new()).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn keeps_the_end_of_stderr() {
+        let noise = vec![b'x'; MAX_STDERR * 2];
+        let stream = frames(&[(2, &noise), (2, b"the error")]);
+        let stderr = demux(&mut &stream[..], &mut Vec::new()).await.unwrap();
+        assert_eq!(stderr.len(), MAX_STDERR);
+        assert!(stderr.ends_with(b"the error"));
+    }
+
+    #[test]
+    fn exec_ids_stay_in_their_path() {
+        assert_eq!(
+            created_id(br#"{"Id":"e2c27a73679d"}"#).unwrap(),
+            "e2c27a73679d"
+        );
+        assert!(valid_exec("e2c27a73679dbf148242711bc1c69b79").is_ok());
+        for bad in ["", "../containers/json", "a/b", "abc?x=1", &"a".repeat(129)] {
+            assert!(valid_exec(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn explains_refusals() {
         let failure = refused(
             StatusCode::NOT_FOUND,
@@ -1191,8 +2572,10 @@ mod tests {
     }
 
     /// Against a real Docker: `HINOKO_TEST_CONTAINER` names a running
-    /// container that logs a line a second; it is restarted. Passes without it
-    /// (the CI runs the ignored tests for the database ones).
+    /// container that logs a line a second to each output; it is restarted.
+    /// E.g. `docker run -d --name hinoko-test busybox sh -c 'while true; do
+    /// echo out; echo err >&2; sleep 1; done'`. Passes without it (the CI runs
+    /// the ignored tests for the database ones).
     #[cfg(unix)]
     #[tokio::test]
     #[ignore = "needs Docker and HINOKO_TEST_CONTAINER"]
@@ -1241,6 +2624,38 @@ mod tests {
             lines.iter().all(|l| l.ts > since),
             "only the new run: {lines:?}"
         );
+
+        // The last entries of both outputs: a page of as many as asked is full.
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        let start = since.expect("started");
+        let page = docker.lines_since(&name, start, 4).await.unwrap();
+        assert!(page.full, "{page:?}");
+        assert_eq!(page.lines.len(), 4, "{page:?}");
+        for source in [LogSource::Stdout, LogSource::Stderr] {
+            assert!(page.lines.iter().any(|l| l.source == source), "{page:?}");
+        }
+        let all = docker
+            .lines_since(&name, start, MAX_LOG_TAIL)
+            .await
+            .unwrap();
+        assert!(!all.full, "{all:?}");
+
+        // From a time on, the oldest first, and only up to the end given.
+        let first = page.lines[0].ts.unwrap();
+        let until = page.lines.last().unwrap().ts.unwrap();
+        let mut between = docker.lines_between(&name, start, until).await.unwrap();
+        let mut read = Vec::new();
+        while let Some(lines) = between.next().await {
+            read.extend(lines.unwrap());
+        }
+        assert!(
+            read.len() > page.lines.len(),
+            "older ones than the page: {read:?}"
+        );
+        assert!(read[0].ts.unwrap() < first);
+        assert_eq!(read.last().unwrap().ts, Some(until));
+        assert!(read.windows(2).all(|w| w[0].ts <= w[1].ts));
+        assert!(read.iter().any(|l| l.source == LogSource::Stderr));
         assert_eq!(
             docker
                 .follow("hinoko-surely-missing", 1, None)

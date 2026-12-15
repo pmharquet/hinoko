@@ -54,7 +54,6 @@ export function dateTimeFormats(locale: string, prefs: Omit<Preferences, 'locale
   const long = new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone })
   const withTime = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', hourCycle, timeZone })
   const numeric = new Intl.DateTimeFormat('en', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone })
-  const hour = new Intl.DateTimeFormat('en', { hour: 'numeric', hourCycle: 'h23', timeZone })
   const clockTime = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit', hourCycle, timeZone: 'UTC' })
   const weekdayName = new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' })
   const zoneParts = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23', timeZone })
@@ -80,8 +79,6 @@ export function dateTimeFormats(locale: string, prefs: Omit<Preferences, 'locale
     seconds: (d: Date) => seconds.format(d),
     /** "Fri 11", for chart ticks over long periods. */
     day: (d: Date) => day.format(d),
-    /** Hour of the day (0–23) in the chosen time zone. */
-    hour: (d: Date) => Number(hour.format(d)) % 24,
     /** A time of day given in minutes after midnight, as is: "03:30", "3:30 AM". */
     timeOfDay: (minute: number) => clockTime.format(MONDAY + minute * 60_000),
     /** A day of the week, 0 being Monday: "Monday", "lundi"… */
@@ -123,18 +120,38 @@ export function useFormat() {
       }),
     }))
     const gigabytes = new Intl.NumberFormat(locale, { style: 'unit', unit: 'gigabyte', maximumFractionDigits: 0 })
+    const compact = new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 })
+    const integer = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 })
+    const regions = new Intl.DisplayNames(locale, { type: 'region', fallback: 'code' })
     const mbPerSec = new Intl.NumberFormat(locale, {
       style: 'unit',
       unit: 'megabyte-per-second',
       minimumFractionDigits: 1,
       maximumFractionDigits: 1,
     })
+    const milliseconds = new Intl.NumberFormat(locale, { style: 'unit', unit: 'millisecond', maximumFractionDigits: 0 })
+    const secondsUnit = new Intl.NumberFormat(locale, { style: 'unit', unit: 'second', maximumFractionDigits: 1 })
     const relative = new Intl.RelativeTimeFormat(locale, { style: 'short', numeric: 'always' })
+    const list = new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' })
     const dates = dateTimeFormats(locale, prefs)
 
     return {
       /** "12.3" */
       oneDecimal: (n: number) => oneDecimal.format(n),
+      /** A large count, short: "6.5M", "650万"… */
+      compact: (n: number) => compact.format(n),
+      /** A whole number with its separators: "12,345", "12 345"… */
+      integer: (n: number) => integer.format(n),
+      /** A country from its ISO 3166-1 code: "France", "フランス"…; the code when unknown. */
+      region: (code: string) => {
+        try {
+          return regions.of(code) ?? code
+        } catch {
+          return code
+        }
+      },
+      /** A duration in milliseconds: "85 ms", "1.2 s"… */
+      ms: (ms: number) => (ms < 1000 ? milliseconds.format(ms) : secondsUnit.format(ms / 1000)),
       /** `value` is out of 100: "12 %", "+1.5%"… */
       percent: (value: number, digits: 0 | 1 = 0, signed = false) =>
         percentFormats[digits][signed ? 'signed' : 'plain'].format(value / 100),
@@ -169,6 +186,8 @@ export function useFormat() {
       date: (iso: string | number) => dates.date(new Date(iso)),
       /** "Dec 11, 2026, 3:08 PM" */
       dateTime: (iso: string | number) => dates.dateTime(new Date(iso)),
+      /** "chat, wiki and docs", "chat、wiki、docs"… */
+      list: (items: string[]) => list.format(items),
       /** "2.4 GB", "512 kB"… */
       bytes: (bytes: number) => formatBytes(bytes, locale),
       /** A time of day given in minutes after midnight: "03:30", "3:30 AM". */
@@ -181,10 +200,6 @@ export function useFormat() {
       logTime: (iso: string) => dates.seconds(new Date(iso)),
       /** A chart tick: the time, or the day for long periods. */
       clock: (iso: string, withDay: boolean) => (withDay ? dates.day : dates.time)(new Date(iso)),
-      greeting: (name: string, date = new Date()) => {
-        const h = dates.hour(date)
-        return h >= 18 || h < 5 ? t('overview.greetingEvening', { name }) : t('overview.greetingDay', { name })
-      },
     }
   }, [locale, prefs, t])
 }

@@ -57,4 +57,73 @@ access_log: boolean,
  * The agent sets a route's response headers (`ProxyRoute::headers`): an
  * older one serves the route without them.
  */
-headers: boolean, };
+headers: boolean, 
+/**
+ * The agent measures containers (`AgentRequest::ContainerStats`), deletes
+ * them (`RemoveContainer`), prunes images (`PruneImages`) and opens a
+ * shell in a container (`HubMessage::TerminalOpen::container`): a hub
+ * asks none of that of an older one, which would open a shell on the
+ * server instead of in the container.
+ */
+container_tools: boolean, 
+/**
+ * The gate of the agent lets requests with a project's access token
+ * through (`GATE_TOKEN_HEADER`): an older one refuses them.
+ */
+gate_tokens: boolean, 
+/**
+ * The agent applies a route's allowed addresses and request size limit
+ * (`ProxyRoute::allowed`, `ProxyRoute::max_request_mb`): an older one
+ * would serve the route to anyone, so it gets the name closed instead
+ * (`ProxyPublication::LimitsUnsupported`).
+ */
+limits: boolean, 
+/**
+ * The agent sends its server's security checklist and answers
+ * `AgentRequest::Security`: a hub asks only an agent that says so.
+ */
+security: boolean, 
+/**
+ * The agent answers a route's redirect (`ProxyRoute::redirect`): an
+ * older one would send its requests to port 0, so it gets no such route
+ * (`ProxyPublication::RedirectUnsupported`).
+ */
+redirects: boolean, 
+/**
+ * The agent sends a backup's file in chunks (`AgentRequest::ReadBackup`)
+ * and dumps the hub's database (`AgentRequest::DumpHub`): a hub asks
+ * only an agent that says so.
+ */
+backup_files: boolean, 
+/**
+ * The agent counts the requests its proxy serves for each route
+ * (`ProxyConfig::traffic`, `AgentMessage::ProxyTraffic`) and reads the
+ * most asked paths of the access log (`AgentRequest::ProxyTop`): a hub
+ * asks that only of an agent that says so.
+ */
+traffic: boolean, 
+/**
+ * The agent runs vulnerability scans in the server's scanner
+ * (`AgentRequest::ScanVulnerabilities`) and tells how the scanner is
+ * (`AgentMessage::Scanner`): a hub asks only an agent that says so.
+ */
+vulnerabilities: boolean, 
+/**
+ * The agent finds which program holds each socket only every few
+ * minutes, and at once when told the network is shown
+ * (`HubMessage::NetworkShown`): a hub sends that only to an agent that
+ * says so. An older one finds them every 30 seconds.
+ */
+network_on_demand: boolean, 
+/**
+ * The agent applies banned addresses at its server's firewall
+ * (`AgentRequest::Bans`) and proxy (`ProxyConfig::banned`): a hub sends
+ * them only to an agent that says so.
+ */
+bans: boolean, 
+/**
+ * The agent opens terminals (`HINOKO_AGENT_TERMINAL`, on by default):
+ * when it says not, it refuses every one. An older agent does not say
+ * and counts as enabled.
+ */
+terminal: boolean, };

@@ -1,6 +1,7 @@
 import { FolderGit2, Plus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ProjectSummary, ServerSummary } from '../api/types'
+import { DocsLink } from '../components/DocsLink'
 import { Panel } from '../components/Panel'
 import { useNow } from '../lib/useNow'
 import { ProjectCard } from './ProjectCard'
@@ -24,7 +25,13 @@ export function NoProjects({ onAdd, hint }: { onAdd: () => void; hint?: string }
       <FolderGit2 className="size-5 shrink-0 text-muted" strokeWidth={1.5} />
       <div className="min-w-0 flex-1">
         <p className="font-medium">{t('projects.empty')}</p>
-        <p className="mt-[2px] text-muted">{hint ?? t('projects.emptyHint')}</p>
+        <p className="mt-[2px] text-muted">
+          {hint ?? (
+            <>
+              {t('projects.emptyHint')} <DocsLink section="projects" />
+            </>
+          )}
+        </p>
       </div>
       <AddProjectButton onClick={onAdd} />
     </Panel>

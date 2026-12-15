@@ -9,6 +9,10 @@
 //! Behind a CDN, a domain's own check only meets the CDN's edge: its origin,
 //! the project's server, is checked at the server's public addresses
 //! (`origin_addresses`), never at an address a DNS answer gave.
+//!
+//! The proxies trust the same ranges to name the visitor of a domain with
+//! allowed addresses (`trusted_proxies`): when they change, the proxies get
+//! them at once.
 
 use std::{
     net::IpAddr,
@@ -26,6 +30,8 @@ use tokio::{
     time::timeout,
 };
 use tokio_rustls::TlsConnector;
+
+use crate::{proxy, state::AppState};
 
 /// Cloudflare's IPv4 ranges, as published at `https://www.cloudflare.com/ips-v4` on 2026-12-13.
 const CLOUDFLARE_V4: &str = "173.245.48.0/20
@@ -117,6 +123,12 @@ impl Net {
     }
 }
 
+impl std::fmt::Display for Net {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}/{}", self.addr, self.prefix)
+    }
+}
+
 impl FromStr for Net {
     type Err = ();
 
@@ -164,24 +176,30 @@ impl Ranges {
         nets.iter().any(|n| n.contains(ip))
     }
 
+    fn list(&self) -> Vec<String> {
+        let nets = self.0.read().expect("ranges lock poisoned");
+        nets.iter().map(ToString::to_string).collect()
+    }
+
     /// Puts the ranges of a download in use, or keeps those in use when it
-    /// failed; how long until the next one.
-    fn update(&self, downloaded: anyhow::Result<Vec<Net>>) -> Duration {
+    /// failed; how long until the next one, and whether they changed.
+    fn update(&self, downloaded: anyhow::Result<Vec<Net>>) -> (Duration, bool) {
         match downloaded {
             Ok(nets) => {
                 let mut current = self.0.write().expect("ranges lock poisoned");
-                if *current != nets {
+                let changed = *current != nets;
+                if changed {
                     tracing::info!(ranges = nets.len(), "Cloudflare's address ranges updated");
                     *current = nets;
                 }
-                REFRESH_EVERY
+                (REFRESH_EVERY, changed)
             }
             Err(err) => {
                 tracing::warn!(
                     err = format!("{err:#}"),
                     "cannot update Cloudflare's address ranges; keeping those in use"
                 );
-                RETRY_AFTER
+                (RETRY_AFTER, false)
             }
         }
     }
@@ -198,6 +216,18 @@ fn cloudflare() -> &'static Ranges {
 /// neither is a record left pointing elsewhere: no CDN then.
 pub fn serving(addresses: &[IpAddr], server: &[IpAddr]) -> Option<Cdn> {
     serving_with(cloudflare(), addresses, server)
+}
+
+/// Whether `ip` is one of Cloudflare's addresses.
+pub fn is_cloudflare(ip: IpAddr) -> bool {
+    cloudflare().contains(ip)
+}
+
+/// The ranges a proxy trusts to name the visitor of a request (Cloudflare's,
+/// in its `CF-Connecting-IP` header), those in use: the proxies get a new
+/// list as soon as it is downloaded (`maintain`).
+pub fn trusted_proxies() -> Vec<String> {
+    cloudflare().list()
 }
 
 fn serving_with(cloudflare: &Ranges, addresses: &[IpAddr], server: &[IpAddr]) -> Option<Cdn> {
@@ -242,8 +272,9 @@ fn is_public(ip: IpAddr) -> bool {
 // ------------------------------------------------------------- download
 
 /// Keeps Cloudflare's ranges up to date: at start, then every day; an hour
-/// after a failure.
-pub async fn maintain() {
+/// after a failure. New ranges reach the proxies that trust them.
+pub async fn maintain(state: AppState) {
+    let mut unsent = Unsent::default();
     loop {
         let downloaded = match timeout(DOWNLOAD_TIMEOUT, download_cloudflare()).await {
             Ok(result) => result,
@@ -252,8 +283,40 @@ pub async fn maintain() {
                 DOWNLOAD_TIMEOUT.as_secs()
             )),
         };
-        let wait = cloudflare().update(downloaded);
+        let (mut wait, changed) = cloudflare().update(downloaded);
+        // Sent only where they are in use: domains with allowed addresses.
+        if unsent.downloaded(changed) {
+            let sent = proxy::sync_all(&state).await;
+            if let Err(err) = &sent {
+                tracing::warn!(%err, "cannot send Cloudflare's new ranges to the proxies");
+            }
+            wait = unsent.sent(sent.is_ok(), wait);
+        }
         tokio::time::sleep(wait).await;
+    }
+}
+
+/// New ranges that some proxy may lack: sent again at the next round, an
+/// hour later at most, until every proxy got them.
+#[derive(Debug, Default)]
+struct Unsent(bool);
+
+impl Unsent {
+    /// The ranges were downloaded, `changed` or not: whether to send them.
+    fn downloaded(&mut self, changed: bool) -> bool {
+        self.0 |= changed;
+        self.0
+    }
+
+    /// They were sent, to every proxy or not: how long until the next round,
+    /// `wait` at most.
+    fn sent(&mut self, everywhere: bool, wait: Duration) -> Duration {
+        self.0 = !everywhere;
+        if everywhere {
+            wait
+        } else {
+            wait.min(RETRY_AFTER)
+        }
     }
 }
 
@@ -359,7 +422,7 @@ fn body(answer: &[u8], complete: bool) -> anyhow::Result<String> {
 
 /// A chunked body put back together; none when it stops before its last,
 /// empty, chunk.
-fn dechunk(mut rest: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn dechunk(mut rest: &[u8]) -> Option<Vec<u8>> {
     let mut body = Vec::new();
     loop {
         let line_end = rest.windows(2).position(|w| w == b"\r\n")?;
@@ -414,6 +477,20 @@ mod tests {
     fn the_built_in_ranges_read() {
         assert_eq!(parse_list(CLOUDFLARE_V4, false).map(|l| l.len()), Some(15));
         assert_eq!(parse_list(CLOUDFLARE_V6, true).map(|l| l.len()), Some(7));
+    }
+
+    #[test]
+    fn the_proxies_trust_the_ranges_in_use_as_written() {
+        let ranges = Ranges::cloudflare_built_in();
+        let list = ranges.list();
+        assert_eq!(list.len(), 22);
+        assert_eq!(list[0], "173.245.48.0/20");
+        assert_eq!(list[15], "2400:cb00::/32");
+        assert_eq!(
+            ranges.update(Ok(vec![net("198.51.100.0/24")])),
+            (REFRESH_EVERY, true)
+        );
+        assert_eq!(ranges.list(), ["198.51.100.0/24"]);
     }
 
     #[test]
@@ -475,13 +552,36 @@ mod tests {
         let ranges = Ranges::cloudflare_built_in();
         assert!(ranges.contains(ip("104.21.3.4")));
 
-        assert_eq!(ranges.update(Err(anyhow!("refused"))), RETRY_AFTER);
+        assert_eq!(ranges.update(Err(anyhow!("refused"))), (RETRY_AFTER, false));
         assert!(ranges.contains(ip("104.21.3.4")), "kept");
 
         let newer = vec![net("104.16.0.0/12"), net("2606:4700::/32")];
-        assert_eq!(ranges.update(Ok(newer)), REFRESH_EVERY);
+        assert_eq!(ranges.update(Ok(newer.clone())), (REFRESH_EVERY, true));
         assert!(ranges.contains(ip("104.31.0.1")), "a new range");
         assert!(!ranges.contains(ip("173.245.48.1")), "a range gone");
+        assert_eq!(
+            ranges.update(Ok(newer)),
+            (REFRESH_EVERY, false),
+            "the same again: the proxies have them"
+        );
+    }
+
+    #[test]
+    fn sends_new_ranges_again_until_every_proxy_has_them() {
+        let mut unsent = Unsent::default();
+        assert!(!unsent.downloaded(false), "nothing new");
+
+        assert!(unsent.downloaded(true), "new ranges");
+        assert_eq!(
+            unsent.sent(false, REFRESH_EVERY),
+            RETRY_AFTER,
+            "a proxy missed them: again within the hour"
+        );
+        assert!(unsent.downloaded(false), "the same ranges, still unsent");
+        assert_eq!(unsent.sent(false, RETRY_AFTER), RETRY_AFTER);
+        assert!(unsent.downloaded(false));
+        assert_eq!(unsent.sent(true, REFRESH_EVERY), REFRESH_EVERY, "sent");
+        assert!(!unsent.downloaded(false), "every proxy has them");
     }
 
     #[test]

@@ -1,9 +1,10 @@
 //! `/api/me`: the signed-in user's own account. Every route acts on the
-//! session's user only; there is no way to name another user.
+//! session's user only; there is no way to name another user. Members reach
+//! these routes too: they are outside `auth::require_admin`.
 //!
-//! There are no roles yet, so every account is effectively an admin: the last
-//! account cannot be deleted, or the hub would go back to first-run setup and
-//! be claimable by anyone who can reach it.
+//! The last administrator cannot delete its account: nobody could manage the
+//! hub any more, and as the last account the hub would go back to first-run
+//! setup, claimable by anyone who can reach it.
 
 use axum::{
     Extension, Json, Router,
@@ -12,8 +13,9 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{delete, get, post},
 };
-use chrono::{DateTime, Utc};
-use hinoko_protocol::{AccountDeletion, PasswordChange, Profile, ProfileUpdate, SessionInfo};
+use hinoko_protocol::{
+    AccountDeletion, PasswordChange, Profile, ProfileUpdate, SessionInfo, Timestamp,
+};
 use uuid::Uuid;
 
 use crate::{
@@ -21,6 +23,7 @@ use crate::{
     auth::{self, CurrentUser, PreferenceRow},
     oidc::logout::{self, Ended},
     state::AppState,
+    users,
 };
 
 /// Locales the web UI ships in (`web/src/i18n`).
@@ -46,12 +49,15 @@ async fn load_profile(state: &AppState, user_id: Uuid) -> Result<Profile, ApiErr
     #[derive(sqlx::FromRow)]
     struct Row {
         username: String,
-        created_at: DateTime<Utc>,
+        email: Option<String>,
+        created_at: Timestamp,
+        last_admin: bool,
         #[sqlx(flatten)]
         preferences: PreferenceRow,
     }
     let row: Row = sqlx::query_as(
-        "SELECT username, created_at, locale, time_zone, date_format, time_format \
+        "SELECT username, email, created_at, locale, time_zone, date_format, time_format, \
+         role = 'admin' AND (SELECT count(*) FROM users WHERE role = 'admin') <= 1 AS last_admin \
          FROM users WHERE id = $1",
     )
     .bind(user_id)
@@ -59,9 +65,10 @@ async fn load_profile(state: &AppState, user_id: Uuid) -> Result<Profile, ApiErr
     .await?;
     Ok(Profile {
         username: row.username,
+        email: row.email,
         preferences: row.preferences.into(),
         created_at: row.created_at,
-        last_account: auth::user_count(&state.db).await? <= 1,
+        last_admin: row.last_admin,
     })
 }
 
@@ -82,6 +89,13 @@ async fn update_profile(
         .as_deref()
         .map(auth::validate_username)
         .transpose()?;
+    // An empty address removes it, like `null`.
+    let email = match &update.email {
+        None => None,
+        Some(None) => Some(None),
+        Some(Some(email)) if email.trim().is_empty() => Some(None),
+        Some(Some(email)) => Some(Some(auth::validate_email(email)?)),
+    };
     if let Some(Some(locale)) = &update.locale
         && !LOCALES.contains(&locale.as_str())
     {
@@ -98,6 +112,15 @@ async fn update_profile(
         }
     }
 
+    // A new name needs the password: a stolen session must not take it.
+    let username = username.filter(|name| *name != user.username);
+    if username.is_some() {
+        let Some(password) = update.password else {
+            return Err(ApiError::new(StatusCode::FORBIDDEN, "password required"));
+        };
+        auth::confirm_password(&state, &user, password).await?;
+    }
+
     let mut tx = state.db.begin().await?;
     if let Some(username) = username {
         sqlx::query("UPDATE users SET username = $1 WHERE id = $2")
@@ -108,6 +131,19 @@ async fn update_profile(
             .map_err(|err| match &err {
                 sqlx::Error::Database(db) if db.is_unique_violation() => {
                     ApiError::new(StatusCode::CONFLICT, "username already taken")
+                }
+                _ => err.into(),
+            })?;
+    }
+    if let Some(email) = email {
+        sqlx::query("UPDATE users SET email = $1 WHERE id = $2")
+            .bind(email)
+            .bind(user.id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| match &err {
+                sqlx::Error::Database(db) if db.is_unique_violation() => {
+                    ApiError::new(StatusCode::CONFLICT, "email already used")
                 }
                 _ => err.into(),
             })?;
@@ -148,7 +184,7 @@ async fn change_password(
 ) -> Result<StatusCode, ApiError> {
     auth::validate_password(&change.new_password)?;
     auth::confirm_password(&state, &user, change.current_password).await?;
-    let hash = auth::hash_blocking(change.new_password).await?;
+    let hash = auth::hash_blocking(&state, change.new_password).await?;
 
     let mut tx = state.db.begin().await?;
     sqlx::query("UPDATE users SET password_hash = $1 WHERE id = $2")
@@ -177,13 +213,7 @@ async fn list_sessions(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
 ) -> Result<Json<Vec<SessionInfo>>, ApiError> {
-    type Row = (
-        Uuid,
-        DateTime<Utc>,
-        DateTime<Utc>,
-        DateTime<Utc>,
-        Option<String>,
-    );
+    type Row = (Uuid, Timestamp, Timestamp, Timestamp, Option<String>);
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT id, created_at, last_seen_at, expires_at, device FROM sessions \
          WHERE user_id = $1 AND expires_at > now() \
@@ -257,7 +287,8 @@ async fn revoke_other_sessions(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Deletes the account and its sessions, then signs out; refused for the last account.
+/// Deletes the account and its sessions, then signs out; refused for the last
+/// administrator.
 async fn delete_account(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
@@ -268,26 +299,19 @@ async fn delete_account(
     }
     auth::confirm_password(&state, &user, deletion.password).await?;
 
-    // Same lock as the first-run setup: two deletions cannot both see another account left.
+    // Same lock as the first-run setup: two deletions cannot both see an
+    // administrator left.
     let mut tx = state.db.begin().await?;
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('hinoko-setup'))")
-        .execute(&mut *tx)
-        .await?;
-    let accounts: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
-        .fetch_one(&mut *tx)
-        .await?;
-    if accounts <= 1 {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            "the last account cannot be deleted: the hub would go back to first-run setup",
-        ));
-    }
+    users::lock_accounts(&mut tx).await?;
     // Sessions go with the user (ON DELETE CASCADE).
     let apps = logout::collect(&mut *tx, &Ended::User(user.id)).await?;
     sqlx::query("DELETE FROM users WHERE id = $1")
         .bind(user.id)
         .execute(&mut *tx)
         .await?;
+    if users::admin_count(&mut tx).await? == 0 {
+        return Err(users::last_admin());
+    }
     tx.commit().await?;
     logout::notify(&state, apps);
     tracing::info!(username = %user.username, "account deleted");
@@ -320,13 +344,15 @@ mod tests {
 
     async fn create_user(pool: &PgPool, username: &str) -> Uuid {
         let id = Uuid::new_v4();
-        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, $2, $3)")
-            .bind(id)
-            .bind(username)
-            .bind(auth::hash_password(PASSWORD).unwrap())
-            .execute(pool)
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, username, password_hash, role) VALUES ($1, $2, $3, 'admin')",
+        )
+        .bind(id)
+        .bind(username)
+        .bind(auth::hash_password(PASSWORD).unwrap())
+        .execute(pool)
+        .await
+        .unwrap();
         id
     }
 
@@ -382,14 +408,47 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(profile["username"], "alice");
         assert_eq!(profile["preferences"]["locale"], Value::Null);
-        assert_eq!(profile["last_account"], false);
+        assert_eq!(profile["last_admin"], false);
+
+        // A new name needs the password; the same name, or none, does not.
+        let (status, body) = call(
+            &hub,
+            "PATCH",
+            "/api/me",
+            &token,
+            Some(json!({ "username": "alicia" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(body["error"], "password required");
+        let (status, body) = call(
+            &hub,
+            "PATCH",
+            "/api/me",
+            &token,
+            Some(json!({ "username": "alicia", "password": "wrong horse" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(body["error"], "wrong password");
+        let (status, profile) = call(
+            &hub,
+            "PATCH",
+            "/api/me",
+            &token,
+            Some(json!({ "username": " alice ", "locale": "fr" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(profile["username"], "alice");
+        assert_eq!(profile["preferences"]["locale"], "fr");
 
         let (status, _) = call(
             &hub,
             "PATCH",
             "/api/me",
             &token,
-            Some(json!({ "username": "bob" })),
+            Some(json!({ "username": "bob", "password": PASSWORD })),
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT);
@@ -417,7 +476,7 @@ mod tests {
             "PATCH",
             "/api/me",
             &token,
-            Some(json!({ "username": " alicia ", "locale": "ja" })),
+            Some(json!({ "username": " alicia ", "locale": "ja", "password": PASSWORD })),
         )
         .await;
         assert_eq!(status, StatusCode::OK);
@@ -635,7 +694,7 @@ mod tests {
         let token = sign_in(&pool, alice).await;
 
         let (_, profile) = call(&hub, "GET", "/api/me", &token, None).await;
-        assert_eq!(profile["last_account"], true);
+        assert_eq!(profile["last_admin"], true);
         let deletion = json!({ "password": PASSWORD, "username": "alice" });
         let (status, _) = call(&hub, "DELETE", "/api/me", &token, Some(deletion)).await;
         assert_eq!(status, StatusCode::CONFLICT);

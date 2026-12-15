@@ -1,9 +1,11 @@
+import type { UseMutationResult } from '@tanstack/react-query'
 import { Database } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { useBackups, useBackupSchedules, useSetBackupSchedule, useStartBackup } from '../api/backups'
-import type { BackupFrequency, BackupSchedule, ProjectSummary, ServerSummary } from '../api/types'
+import type { BackupFrequency, BackupScheduleUpdate, HubBackupSchedule, ProjectSummary, ServerSummary } from '../api/types'
 import { Dialog } from '../components/Dialog'
+import { DocsLink } from '../components/DocsLink'
 import { Dropdown } from '../components/Dropdown'
 import { Panel } from '../components/Panel'
 import { useApiError } from '../lib/apiError'
@@ -43,11 +45,12 @@ export function BackupPanel({
     if (confirmOnMount) onConfirmed?.()
   }
   const schedule = schedules?.find((s) => s.project_id === project.id)
+  const save = useSetBackupSchedule(project.id)
 
   return (
     <section className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h2 className="text-[14px] font-medium">{t('backups.title')}</h2>
+        <h2 className="text-[14px] font-medium">{t('nav.backups')}</h2>
         <span className="flex-1" />
         <button
           type="button"
@@ -60,7 +63,7 @@ export function BackupPanel({
           {busy ? t('backups.running') : t('backups.backUpNow')}
         </button>
       </div>
-      <Panel className="px-5 py-4">{schedules ? <ScheduleEditor key={JSON.stringify(schedule)} project={project} schedule={schedule} /> : <p className="text-muted">{t('common.loading')}</p>}</Panel>
+      <Panel className="px-5 py-4">{schedules ? <ScheduleEditor key={JSON.stringify(schedule)} schedule={schedule} save={save} /> : <p className="text-muted">{t('common.loading')}</p>}</Panel>
       <div className="flex flex-col gap-3">
         <h3 className="text-[12px] text-muted uppercase">{t('backups.history')}</h3>
         <BackupList project={project} server={server} backups={backups} />
@@ -100,7 +103,7 @@ export function BackUpDialog({ project, server, onClose }: { project: ProjectSum
           />
         </p>
         <p className="text-muted">
-          <Trans i18nKey="backups.confirmWhere" components={{ code: <code className="font-mono text-[11.5px]" /> }} />
+          {t('backups.confirmWhere')} <DocsLink section="backups" />
         </p>
         {start.isError && (
           <p role="alert" className="text-panne">
@@ -112,13 +115,18 @@ export function BackUpDialog({ project, server, onClose }: { project: ProjectSum
   )
 }
 
-/** The project's schedule, edited in the account's time zone and saved in UTC. */
-function ScheduleEditor({ project, schedule }: { project: ProjectSummary; schedule: BackupSchedule | undefined }) {
+/** A backup schedule, a project's or the hub database's, edited in the account's time zone and saved in UTC. */
+export function ScheduleEditor({
+  schedule,
+  save,
+}: {
+  schedule: HubBackupSchedule | undefined
+  save: UseMutationResult<unknown, Error, BackupScheduleUpdate>
+}) {
   const { t } = useTranslation()
   const format = useFormat()
   const errorText = useApiError()
   const prefs = usePreferences()
-  const save = useSetBackupSchedule(project.id)
   const saved = schedule ?? NO_SCHEDULE
   // The offset at the next run, so the time shown is the one it runs at.
   const offset = format.zoneOffset(schedule?.next_run ?? undefined)

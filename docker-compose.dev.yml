@@ -25,6 +25,12 @@ services:
       target: rust-dev
     image: hinoko-hub-dev
     restart: "no"
+    environment:
+      # The web UI is the `web` service's: not the release image's folder.
+      HINOKO_WEB_DIR: web/dist
+      # No GeoIP download in development: HINOKO_GEOIP=true to get them, or
+      # copy databases into /var/lib/hinoko/geoip.
+      HINOKO_GEOIP: ${HINOKO_GEOIP:-false}
     command: sh -c "cargo test -q -p hinoko-protocol && exec cargo run -p hinoko-hub"
     volumes:
       - hub-target:/src/target
@@ -57,6 +63,12 @@ services:
       # The "server" is a bare volume, without a system to chroot into: deployment
       # commands run in this container (git, sh, cargo; no docker).
       HINOKO_DEPLOY_CHROOT: "false"
+      # Bans never reach the firewall of the machine running Docker; the
+      # reverse proxy still refuses banned addresses.
+      HINOKO_FIREWALL: "false"
+      # The hub's command above reads the hub's secret key from its volume.
+      HINOKO_SECRET_KEY_FILE: /var/lib/hinoko/secret.key
+      HINOKO_SECRET_KEY: ${HINOKO_SECRET_KEY:-}
     volumes:
       - agent-target:/src/target
       - cargo-registry:/usr/local/cargo/registry
@@ -64,6 +76,7 @@ services:
       - dev-host:/host
       # The machine's Docker, as the agent finds a server's (not a watched path).
       - /var/run/docker.sock:/host/var/run/docker.sock
+      - hub:/var/lib/hinoko
     develop:
       watch:
         - { path: ./Cargo.lock, action: rebuild }

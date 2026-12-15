@@ -10,10 +10,14 @@
 //!
 //! The authorize endpoint reuses the hub's own sign-in: no session sends the
 //! browser to the sign-in page, which comes back once signed in. There is no
-//! consent screen: apps are registered by the workspace and trusted, and every
-//! account may sign in to every app. What an app gets in a hub session (a
+//! consent screen: apps are registered by the workspace and trusted. Every
+//! administrator may sign in to every app, a member only to the apps of the
+//! projects it was given (`users::may_sign_in_to`); another app gets
+//! `access_denied`. What an app gets in a hub session (a
 //! grant) holds its tokens; ending the session, by signing out or revoking it,
-//! revokes them, and tells the apps that asked for it ([`logout`]).
+//! revokes them, and tells the apps that asked for it ([`logout`]). So does
+//! a member losing an app: the app moved to another project, or its project
+//! removed ([`revoke_lost`]).
 
 mod apps;
 mod keys;
@@ -22,22 +26,24 @@ mod provider;
 #[cfg(test)]
 mod tests;
 
+pub use apps::revoke_lost;
+
 use std::time::Duration;
 
 use axum::Router;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use chrono::Utc;
+use hinoko_protocol::Timestamp;
 
 use crate::state::AppState;
 
 /// Scopes the provider knows, in the order claims are added; others are ignored.
 const SCOPES: [&str; 3] = ["openid", "profile", "email"];
 /// How long an authorization code may wait for its exchange.
-const CODE_TTL: chrono::Duration = chrono::Duration::seconds(60);
+const CODE_TTL: time::Duration = time::Duration::seconds(60);
 /// How long an access token (and an ID token) is valid.
-const ACCESS_TTL: chrono::Duration = chrono::Duration::hours(1);
+const ACCESS_TTL: time::Duration = time::Duration::hours(1);
 /// Last-use times are written at most this often.
-const LAST_USED_GRANULARITY: chrono::Duration = chrono::Duration::minutes(1);
+const LAST_USED_GRANULARITY: time::Duration = time::Duration::minutes(1);
 
 /// The protocol endpoints, when the provider is on (`HINOKO_PUBLIC_URL`).
 pub fn router(state: &AppState) -> Router<AppState> {
@@ -97,7 +103,7 @@ pub async fn maintain(state: AppState) {
             Ok(false) => {}
             Err(err) => tracing::warn!(%err, "OpenID Connect key rotation failed"),
         }
-        let now = Utc::now();
+        let now = Timestamp::now();
         for (what, query) in [
             ("codes", "DELETE FROM oidc_codes WHERE expires_at <= $1"),
             ("tokens", "DELETE FROM oidc_tokens WHERE expires_at <= $1"),

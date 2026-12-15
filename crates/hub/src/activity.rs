@@ -30,8 +30,9 @@ use axum::{
     http::StatusCode,
     routing::{get, post},
 };
-use chrono::{DateTime, Utc};
-use hinoko_protocol::{ActivityEntry, ActivityKind, ActivityPage, ActivityUnread, LiveEvent};
+use hinoko_protocol::{
+    ActivityEntry, ActivityKind, ActivityPage, ActivityUnread, LiveEvent, Timestamp,
+};
 use serde::Deserialize;
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
@@ -39,7 +40,7 @@ use uuid::Uuid;
 use crate::{api::ApiError, auth::CurrentUser, state::AppState};
 
 /// How long entries are kept.
-pub const RETENTION: chrono::Duration = chrono::Duration::days(90);
+pub const RETENTION: time::Duration = time::Duration::days(90);
 /// Entries per page when the client does not ask for a number.
 const DEFAULT_PAGE: i64 = 50;
 const MAX_PAGE: i64 = 200;
@@ -214,7 +215,7 @@ async fn last_state(db: &PgPool, server_id: Uuid) -> sqlx::Result<Option<Activit
 }
 
 /// Deletes the entries recorded before `before`.
-pub async fn prune(db: &PgPool, before: DateTime<Utc>) -> sqlx::Result<u64> {
+pub async fn prune(db: &PgPool, before: Timestamp) -> sqlx::Result<u64> {
     let done = sqlx::query("DELETE FROM activity WHERE at < $1")
         .bind(before)
         .execute(db)
@@ -293,7 +294,7 @@ async fn mark_seen(
 #[derive(FromRow, Clone)]
 struct Row {
     id: i64,
-    at: DateTime<Utc>,
+    at: Timestamp,
     kind: String,
     server_id: Option<Uuid>,
     server_name: Option<String>,
@@ -444,6 +445,46 @@ mod tests {
 
     #[sqlx::test]
     #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn migration_strips_url_credentials(db: PgPool) {
+        for url in [
+            "https://user:token@github.com/a/b.git",
+            "https://user:p@ss@github.com/a/b.git",
+            "ssh://git@host/a.git",
+            "git@github.com:a/b.git",
+            "https://github.com/a/b.git",
+        ] {
+            insert(
+                &db,
+                &Entry::new(ActivityKind::ProjectAdded).detail("url", url),
+            )
+            .await
+            .unwrap();
+        }
+        sqlx::raw_sql(include_str!(
+            "../migrations/0028_strip_activity_url_credentials.sql"
+        ))
+        .execute(&db)
+        .await
+        .unwrap();
+        let urls: Vec<String> =
+            sqlx::query_scalar("SELECT details->>'url' FROM activity ORDER BY id")
+                .fetch_all(&db)
+                .await
+                .unwrap();
+        assert_eq!(
+            urls,
+            [
+                "https://github.com/a/b.git",
+                "https://github.com/a/b.git",
+                "ssh://git@host/a.git",
+                "git@github.com:a/b.git",
+                "https://github.com/a/b.git"
+            ]
+        );
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn pages_newest_first_and_filters(db: PgPool) {
         let server_id = server(&db).await;
         for _ in 0..5 {
@@ -489,7 +530,7 @@ mod tests {
         insert(&db, &Entry::new(ActivityKind::ServerRemoved))
             .await
             .unwrap();
-        let removed = prune(&db, Utc::now() - RETENTION).await.unwrap();
+        let removed = prune(&db, Timestamp::now() - RETENTION).await.unwrap();
         assert_eq!(removed, 1);
         let left = page(&db, None, 50, None, None, None).await.unwrap();
         assert_eq!(left.entries.len(), 1);
@@ -544,6 +585,8 @@ mod tests {
             ActivityKind::DomainAdded,
             ActivityKind::DomainRemoved,
             ActivityKind::DomainPortChanged,
+            ActivityKind::AlertOpened,
+            ActivityKind::AlertResolved,
         ] {
             assert_eq!(parse_kind(kind.as_str()), Some(kind));
         }

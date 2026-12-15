@@ -7,13 +7,15 @@
 //! (`host`, `method`, `uri`, `remote_ip`, `client_ip`, headers) and the
 //! answer (`status`, `duration`, `size`). Caddy replaces the `Cookie`,
 //! `Authorization`, `Proxy-Authorization` and `Set-Cookie` headers with
-//! `REDACTED`; `should_log_credentials` is never set. The sign-in code of the
-//! gate's callback never reaches the log: those requests are skipped.
+//! `REDACTED`; `should_log_credentials` is never set. So is the gate's access
+//! token (`X-Hinoko-Token`, and its underscore spellings), through a filter
+//! of the log's encoder. The sign-in code of the gate's callback never
+//! reaches the log: those requests are skipped.
 
 use hinoko_protocol::{GATE_CALLBACK, ProxyRoute, ProxyTunnel};
 use serde_json::{Value, json};
 
-use super::{is_closed, is_relayed};
+use super::{TOKEN_HEADER_NAMES, is_closed, is_relayed};
 
 /// The logger the requests of routed names go to: `http.log.access.hinoko`.
 const LOGGER: &str = "hinoko";
@@ -59,11 +61,45 @@ pub fn apply(caddy: &mut Value, routes: &[ProxyRoute], tunnel: Option<&ProxyTunn
             "default": { "exclude": [format!("http.log.access.{LOGGER}")] },
             LOG: {
                 "writer": { "output": "stdout" },
-                "encoder": { "format": "json" },
+                "encoder": {
+                    "format": "filter",
+                    "wrap": { "format": "json" },
+                    "fields": redacted_tokens(),
+                },
                 "include": [format!("http.log.access.{LOGGER}")],
             },
         },
     });
+}
+
+/// The encoder's filters replacing the access token with `REDACTED`, like
+/// Caddy does for credentials. A line names each header as Go stores it.
+fn redacted_tokens() -> Value {
+    let fields: serde_json::Map<String, Value> = TOKEN_HEADER_NAMES
+        .iter()
+        .map(|name| {
+            let field = format!("request>headers>{}", canonical(name));
+            (field, json!({ "filter": "replace", "value": "REDACTED" }))
+        })
+        .collect();
+    Value::Object(fields)
+}
+
+/// A header name in Go's canonical form (`textproto.CanonicalMIMEHeaderKey`):
+/// a letter first or after `-` uppercase, others lowercase.
+fn canonical(name: &str) -> String {
+    let mut upper = true;
+    name.chars()
+        .map(|c| {
+            let c = if upper {
+                c.to_ascii_uppercase()
+            } else {
+                c.to_ascii_lowercase()
+            };
+            upper = c == '-';
+            c
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -80,6 +116,10 @@ mod tests {
             gate,
             container: None,
             headers: Vec::new(),
+            allowed: Vec::new(),
+            max_request_mb: None,
+            redirect: None,
+            sticky: false,
         }
     }
 
@@ -118,7 +158,20 @@ mod tests {
         }
         let logs = &caddy["logging"]["logs"];
         assert_eq!(logs["access"]["writer"], json!({ "output": "stdout" }));
-        assert_eq!(logs["access"]["encoder"], json!({ "format": "json" }));
+        let redacted = json!({ "filter": "replace", "value": "REDACTED" });
+        assert_eq!(
+            logs["access"]["encoder"],
+            json!({
+                "format": "filter",
+                "wrap": { "format": "json" },
+                "fields": {
+                    "request>headers>X-Hinoko-Token": redacted,
+                    "request>headers>X_hinoko_token": redacted,
+                    "request>headers>X-Hinoko_token": redacted,
+                    "request>headers>X_hinoko-Token": redacted,
+                },
+            })
+        );
         assert_eq!(logs["access"]["include"], json!(["http.log.access.hinoko"]));
         // Caddy's own messages stay where they were.
         assert_eq!(

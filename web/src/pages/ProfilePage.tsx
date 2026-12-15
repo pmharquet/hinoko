@@ -15,7 +15,8 @@ import { TwoFactorSection } from '../twofactor/TwoFactorSection'
 
 const MIN_PASSWORD = 8
 
-export function ProfilePage() {
+/** `note`: a line under the title, e.g. what a member's account is for. */
+export function ProfilePage({ note }: { note?: string }) {
   const { t } = useTranslation()
   const { data: profile, isError, isFetching, refetch } = useProfile()
 
@@ -24,7 +25,10 @@ export function ProfilePage() {
 
   return (
     <div className="flex flex-col gap-6 px-4 pt-7 pb-10 sm:px-6 lg:px-9 lg:pt-9">
-      <h1 className="text-[26px] leading-[1.3] font-semibold">{t('nav.profile')}</h1>
+      <div>
+        <h1 className="text-[26px] leading-[1.3] font-semibold">{t('nav.profile')}</h1>
+        {note && <p className="mt-1 text-[12px] text-muted">{note}</p>}
+      </div>
       <AccountSection profile={profile} />
       <PreferencesSection preferences={profile.preferences} />
       <PasswordSection />
@@ -41,15 +45,34 @@ function AccountSection({ profile }: { profile: Profile }) {
   const errorText = useErrorText()
   const update = useUpdateProfile()
   const [username, setUsername] = useState(profile.username)
-  const changed = username.trim() !== profile.username
+  const [email, setEmail] = useState(profile.email ?? '')
+  const [password, setPassword] = useState('')
+  const renamed = username.trim() !== profile.username
+  const emailChanged = email.trim().toLowerCase() !== (profile.email ?? '')
+  const changed = renamed || emailChanged
+  const valid = !!username.trim() && (!renamed || !!password)
 
+  // The hub names the field at fault: "email already used", "invalid email".
+  const aboutEmail = !!update.error?.message.includes('email')
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (changed && username.trim()) update.mutate({ username: username.trim() })
+    if (!changed || !valid) return
+    update.mutate(
+      {
+        ...(renamed && { username: username.trim(), password }),
+        ...(emailChanged && { email: email.trim() || null }),
+      },
+      {
+        onSuccess: () => {
+          setPassword('')
+          setEmail(email.trim().toLowerCase())
+        },
+      },
+    )
   }
 
   return (
-    <Section title={t('profile.account.title')} hint={t('profile.account.memberSince', { date: format.date(profile.created_at) })}>
+    <Section title={t('profile.account.title')} hint={t('profile.account.created', { date: format.date(profile.created_at) })}>
       <form onSubmit={submit} className="flex flex-col gap-3">
         <Field label={t('auth.username')}>
           <input
@@ -63,12 +86,44 @@ function AccountSection({ profile }: { profile: Profile }) {
             required
           />
         </Field>
+        <Field label={t('profile.account.email')} note={<span className="text-[11px] text-muted">{t('profile.account.emailHint')}</span>}>
+          <input
+            className={FIELD}
+            type="email"
+            value={email}
+            onChange={(e) => {
+              setEmail(e.target.value)
+              update.reset()
+            }}
+            autoComplete="email"
+            maxLength={254}
+          />
+        </Field>
+        {renamed && (
+          <Field label={t('profile.password.current')}>
+            <input
+              className={FIELD}
+              type="password"
+              value={password}
+              onChange={(e) => {
+                setPassword(e.target.value)
+                update.reset()
+              }}
+              autoComplete="current-password"
+              required
+            />
+          </Field>
+        )}
         <Outcome
-          error={errorText(update.error, { 409: t('profile.account.taken'), 400: t('profile.account.invalid') })}
+          error={errorText(update.error, {
+            409: aboutEmail ? t('profile.account.emailTaken') : t('profile.account.taken'),
+            400: aboutEmail ? t('profile.account.emailInvalid') : t('profile.account.invalid'),
+            403: t('profile.errors.wrongPassword'),
+          })}
           success={update.isSuccess && !changed ? t('profile.saved') : null}
         />
-        <button type="submit" disabled={!changed || !username.trim() || update.isPending} className={BUTTON}>
-          {t('profile.save')}
+        <button type="submit" disabled={!changed || !valid || update.isPending} className={BUTTON}>
+          {t('common.save')}
         </button>
       </form>
     </Section>
@@ -203,7 +258,7 @@ function PasswordSection() {
   }
 
   return (
-    <Section title={t('profile.password.title')} hint={t('profile.password.hint')}>
+    <Section title={t('auth.password')} hint={t('profile.password.hint')}>
       <form onSubmit={submit} className="flex flex-col gap-3">
         {/* Lets password managers tie the new password to the account. */}
         <input type="text" autoComplete="username" hidden readOnly />
@@ -283,9 +338,9 @@ function DeleteSection({ profile }: { profile: Profile }) {
 
   return (
     <Section title={t('profile.delete.title')} hint={t('profile.delete.hint')} danger>
-      {profile.last_account ? (
+      {profile.last_admin ? (
         <p role="note" className="max-w-[60ch] text-[12px] text-attention">
-          {t('profile.delete.lastAccount')}
+          {t('profile.delete.lastAdmin')}
         </p>
       ) : (
         <form onSubmit={submit} className="flex flex-col gap-3">
@@ -298,7 +353,7 @@ function DeleteSection({ profile }: { profile: Profile }) {
           <Outcome
             error={errorText(remove.error, {
               403: t('profile.errors.wrongPassword'),
-              409: t('profile.delete.lastAccount'),
+              409: t('profile.delete.lastAdmin'),
               400: t('profile.delete.mismatch'),
             })}
           />

@@ -10,6 +10,7 @@ use base64::{
     Engine,
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
+use hinoko_protocol::Timestamp;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
@@ -28,6 +29,166 @@ fn state(pool: &PgPool, public_url: Option<&str>) -> AppState {
     AppState::new(pool.clone(), false).with_public_url(public_url.map(|u| Url::parse(u).unwrap()))
 }
 
+/// A member given `projects`, and a session cookie of theirs.
+async fn member(pool: &PgPool, username: &str, projects: &[Uuid]) -> (Uuid, String) {
+    let (id, cookie) = signed_in(pool, username).await;
+    sqlx::query("UPDATE users SET role = 'member' WHERE id = $1")
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
+    for project in projects {
+        sqlx::query("INSERT INTO user_projects (user_id, project_id) VALUES ($1, $2)")
+            .bind(id)
+            .bind(project)
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+    (id, cookie)
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_member_who_loses_an_app_is_signed_out_of_it(pool: PgPool) {
+    let hub = hub(&pool);
+    let (_, cookie) = signed_in(&pool, "alice").await;
+    let (chat, wiki) = (project(&pool, "chat").await, project(&pool, "wiki").await);
+    let (uri, mut rx) = logout_receiver().await;
+    let app = create_app(
+        &hub,
+        &cookie,
+        json!({ "project_id": chat, "backchannel_logout_uri": uri }),
+    )
+    .await;
+    let (_, bob_cookie) = member(&pool, "bob", &[chat]).await;
+    let (_, carol_cookie) = member(&pool, "carol", &[chat, wiki]).await;
+    // Each signs in to the app: its access token and the sid of its ID token.
+    let mut held = Vec::new();
+    for account in [&cookie, &bob_cookie, &carol_cookie] {
+        let code = code_for(&hub, account, &app.0, &[]).await;
+        let tokens = exchange(&hub, &app.0, app.1.as_deref(), &code, None)
+            .await
+            .json();
+        let id = keys::verify(&pool, tokens["id_token"].as_str().unwrap())
+            .await
+            .unwrap()
+            .unwrap();
+        held.push((
+            tokens["access_token"].as_str().unwrap().to_owned(),
+            id["sid"].clone(),
+        ));
+    }
+    let [admin, bob, carol] = &held[..] else {
+        unreachable!()
+    };
+    let moved = |project: Value| {
+        json!({
+            "name": "Grafana", "redirect_uris": [REDIRECT], "post_logout_redirect_uris": [SIGNED_OUT],
+            "refresh_tokens": false, "backchannel_logout_uri": uri, "project_id": project,
+            "enabled": true,
+        })
+    };
+
+    // Saved without moving: nobody is signed out.
+    let path = format!("/api/oidc/apps/{}", app.0);
+    let res = send(&hub, api("PUT", &path, &cookie, Some(moved(json!(chat))))).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text);
+    nothing_more(&mut rx).await;
+
+    // Moved to a project bob does not have: bob is signed out of the app.
+    let res = send(&hub, api("PUT", &path, &cookie, Some(moved(json!(wiki))))).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text);
+    let (_, claims) = next_logout_token(&pool, &mut rx).await;
+    assert_eq!(claims["sid"], bob.1);
+    nothing_more(&mut rx).await;
+    assert_eq!(
+        userinfo(&hub, &bob.0).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    for (token, _) in [admin, carol] {
+        assert_eq!(userinfo(&hub, token).await.status, StatusCode::OK);
+    }
+
+    // Its project removed, the app is for administrators only.
+    let res = send(
+        &hub,
+        api("DELETE", &format!("/api/projects/{wiki}"), &cookie, None),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::NO_CONTENT, "{}", res.text);
+    let (_, claims) = next_logout_token(&pool, &mut rx).await;
+    assert_eq!(claims["sid"], carol.1);
+    nothing_more(&mut rx).await;
+    assert_eq!(
+        userinfo(&hub, &carol.0).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(userinfo(&hub, &admin.0).await.status, StatusCode::OK);
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn userinfo_refuses_a_member_without_the_project(pool: PgPool) {
+    let hub = hub(&pool);
+    let (_, cookie) = signed_in(&pool, "alice").await;
+    let chat = project(&pool, "chat").await;
+    let app = create_app(&hub, &cookie, json!({ "project_id": chat })).await;
+    let (bob, bob_cookie) = member(&pool, "bob", &[chat]).await;
+    let code = code_for(&hub, &bob_cookie, &app.0, &[]).await;
+    let tokens = exchange(&hub, &app.0, app.1.as_deref(), &code, None)
+        .await
+        .json();
+    let access = tokens["access_token"].as_str().unwrap();
+    assert_eq!(userinfo(&hub, access).await.status, StatusCode::OK);
+
+    // The project taken away behind the hub's back: its grant still exists.
+    sqlx::query("DELETE FROM user_projects WHERE user_id = $1")
+        .bind(bob)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        userinfo(&hub, access).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_member_s_address_is_not_sent_as_verified(pool: PgPool) {
+    let hub = hub(&pool);
+    let (_, cookie) = signed_in(&pool, "alice").await;
+    let chat = project(&pool, "chat").await;
+    let app = create_app(&hub, &cookie, json!({ "project_id": chat })).await;
+    let (bob, bob_cookie) = member(&pool, "bob", &[chat]).await;
+    let res = set_email(&hub, &bob_cookie, json!("carol@example.com")).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text);
+
+    let code = code_for(&hub, &bob_cookie, &app.0, &[]).await;
+    let tokens = exchange(&hub, &app.0, app.1.as_deref(), &code, None)
+        .await
+        .json();
+    let claims = keys::verify(&pool, tokens["id_token"].as_str().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(claims["email"], "carol@example.com");
+    assert_eq!(claims["email_verified"], false);
+    let access = tokens["access_token"].as_str().unwrap();
+    let info = userinfo(&hub, access).await.json();
+    assert_eq!(info["email"], "carol@example.com");
+    assert_eq!(info["email_verified"], false);
+
+    // The role is read on every answer: made an administrator, verified.
+    sqlx::query("UPDATE users SET role = 'admin' WHERE id = $1")
+        .bind(bob)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(userinfo(&hub, access).await.json()["email_verified"], true);
+}
+
 /// The hub as `main` assembles it, without the web UI.
 fn hub_with(state: AppState) -> Router {
     Router::new()
@@ -42,12 +203,14 @@ fn hub(pool: &PgPool) -> Router {
 
 async fn create_user(pool: &PgPool, username: &str) -> Uuid {
     let id = Uuid::new_v4();
-    sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, $2, 'x')")
-        .bind(id)
-        .bind(username)
-        .execute(pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO users (id, username, password_hash, role) VALUES ($1, $2, 'x', 'admin')",
+    )
+    .bind(id)
+    .bind(username)
+    .execute(pool)
+    .await
+    .unwrap();
     id
 }
 
@@ -160,10 +323,13 @@ fn authorize_uri(client_id: &str, extra: &[(&str, &str)]) -> String {
         ("response_type", "code"),
         ("client_id", client_id),
         ("redirect_uri", REDIRECT),
-        ("scope", "openid profile email"),
         ("state", "the state"),
         ("nonce", "the nonce"),
     ]);
+    // The scope can be replaced, not sent twice.
+    if !extra.iter().any(|(k, _)| *k == "scope") {
+        query.append_pair("scope", "openid profile email");
+    }
     query.extend_pairs(extra);
     format!("/oidc/authorize?{}", query.finish())
 }
@@ -290,6 +456,118 @@ async fn publishes_its_configuration_and_keys(pool: PgPool) {
         !res.headers
             .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN)
     );
+}
+
+/// Sets an account's email address through its profile.
+async fn set_email(hub: &Router, cookie: &str, email: Value) -> Answer {
+    send(
+        hub,
+        api("PATCH", "/api/me", cookie, Some(json!({ "email": email }))),
+    )
+    .await
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn sends_the_email_with_the_email_scope(pool: PgPool) {
+    let hub = hub(&pool);
+    let (_, cookie) = signed_in(&pool, "alice").await;
+    let (_, bob_cookie) = signed_in(&pool, "bob").await;
+    let (client_id, _) = create_app(&hub, &cookie, json!({ "public": true })).await;
+    let (verifier, challenge) = pkce();
+    let pkce_params = [
+        ("code_challenge", challenge.as_str()),
+        ("code_challenge_method", "S256"),
+    ];
+    let discovery = send(&hub, get("/.well-known/openid-configuration", None)).await;
+    let supported = discovery.json()["claims_supported"].clone();
+    assert!(supported.as_array().unwrap().contains(&json!("email")));
+    assert!(
+        supported
+            .as_array()
+            .unwrap()
+            .contains(&json!("email_verified"))
+    );
+
+    // Without an address, the scope gives nothing.
+    let code = code_for(&hub, &cookie, &client_id, &pkce_params).await;
+    let tokens = exchange(&hub, &client_id, None, &code, Some(&verifier))
+        .await
+        .json();
+    let claims = keys::verify(&pool, tokens["id_token"].as_str().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(claims.get("email").is_none() && claims.get("email_verified").is_none());
+    let info = userinfo(&hub, tokens["access_token"].as_str().unwrap()).await;
+    assert!(info.json().get("email").is_none());
+
+    // The address is stored in lowercase, and unique whatever the case.
+    let res = set_email(&hub, &cookie, json!("  Alice@Example.COM ")).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text);
+    assert_eq!(res.json()["email"], "alice@example.com");
+    let res = set_email(&hub, &bob_cookie, json!("ALICE@example.com")).await;
+    assert_eq!(res.status, StatusCode::CONFLICT);
+    for bad in ["alice", "a@b@c", "@example.com", "alice@", "a b@c.d"] {
+        let res = set_email(&hub, &bob_cookie, json!(bad)).await;
+        assert_eq!(res.status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    let too_long = format!("{}@example.com", "a".repeat(250));
+    let res = set_email(&hub, &bob_cookie, json!(too_long)).await;
+    assert_eq!(res.status, StatusCode::BAD_REQUEST);
+
+    // Now both the ID token and userinfo carry it, with the scope only.
+    let (verifier, challenge) = pkce();
+    let pkce_params = [
+        ("code_challenge", challenge.as_str()),
+        ("code_challenge_method", "S256"),
+    ];
+    let code = code_for(&hub, &cookie, &client_id, &pkce_params).await;
+    let tokens = exchange(&hub, &client_id, None, &code, Some(&verifier))
+        .await
+        .json();
+    let claims = keys::verify(&pool, tokens["id_token"].as_str().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(claims["email"], "alice@example.com");
+    assert_eq!(claims["email_verified"], true);
+    let info = userinfo(&hub, tokens["access_token"].as_str().unwrap()).await;
+    assert_eq!(info.json()["email"], "alice@example.com");
+    assert_eq!(info.json()["email_verified"], true);
+
+    let (verifier, challenge) = pkce();
+    let code = code_for(
+        &hub,
+        &cookie,
+        &client_id,
+        &[
+            ("scope", "openid profile"),
+            ("code_challenge", challenge.as_str()),
+            ("code_challenge_method", "S256"),
+        ],
+    )
+    .await;
+    let tokens = exchange(&hub, &client_id, None, &code, Some(&verifier))
+        .await
+        .json();
+    let info = userinfo(&hub, tokens["access_token"].as_str().unwrap()).await;
+    assert!(
+        info.json().get("email").is_none(),
+        "email was not asked for"
+    );
+
+    // Removing it, with `null` or an empty text.
+    let res = set_email(&hub, &cookie, Value::Null).await;
+    assert_eq!(res.json()["email"], Value::Null);
+    assert_eq!(
+        set_email(&hub, &bob_cookie, json!("alice@example.com"))
+            .await
+            .status,
+        StatusCode::OK
+    );
+    let res = set_email(&hub, &bob_cookie, json!("")).await;
+    assert_eq!(res.json()["email"], Value::Null);
 }
 
 #[sqlx::test]
@@ -514,6 +792,21 @@ async fn sends_anonymous_browsers_to_the_sign_in_page(pool: PgPool) {
         res.text
     );
     assert!(!res.text.contains("hinoko"));
+    // The inline script is allowed by its hash alone.
+    let csp = res.headers[header::CONTENT_SECURITY_POLICY]
+        .to_str()
+        .unwrap();
+    let script = res
+        .text
+        .split("<script>")
+        .nth(1)
+        .and_then(|rest| rest.split("</script>").next())
+        .unwrap();
+    assert!(
+        csp.contains(&crate::headers::csp_for_inline_script(script)),
+        "{csp}"
+    );
+    assert!(csp.contains("frame-ancestors 'none'"));
 
     let res = send(
         &hub,
@@ -658,11 +951,14 @@ async fn refresh_tokens_rotate_and_end_with_the_hub_session(pool: PgPool) {
         claims.get("preferred_username").is_none(),
         "profile was left out"
     );
-    // Each refresh token works once.
-    assert_eq!(
-        refresh(refresh_token, None).await.json()["error"],
-        "invalid_grant"
-    );
+    // Each refresh gives a new refresh token (a used one coming back is
+    // `a_reused_refresh_token_revokes_its_grant`).
+    let refresh_token = renewed["refresh_token"].as_str().unwrap().to_owned();
+    let access = renewed["access_token"].as_str().unwrap();
+    assert_eq!(userinfo(&hub, access).await.status, StatusCode::OK);
+    let res = refresh(refresh_token, None).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text);
+    let renewed = res.json();
     let refresh_token = renewed["refresh_token"].as_str().unwrap().to_owned();
     let access = renewed["access_token"].as_str().unwrap();
     assert_eq!(userinfo(&hub, access).await.status, StatusCode::OK);
@@ -683,6 +979,84 @@ async fn refresh_tokens_rotate_and_end_with_the_hub_session(pool: PgPool) {
         refresh(refresh_token, None).await.json()["error"],
         "invalid_grant"
     );
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_reused_refresh_token_revokes_its_grant(pool: PgPool) {
+    let hub = hub(&pool);
+    let (_, cookie) = signed_in(&pool, "alice").await;
+    let (client_id, secret) = create_app(
+        &hub,
+        &cookie,
+        json!({ "name": "wiki", "refresh_tokens": true }),
+    )
+    .await;
+    let secret = secret.unwrap();
+    let refresh = |token: String| {
+        let hub = hub.clone();
+        let (client_id, secret) = (client_id.clone(), secret.clone());
+        async move {
+            let pairs = [
+                ("grant_type", "refresh_token"),
+                ("refresh_token", token.as_str()),
+            ];
+            send(
+                &hub,
+                post_form("/oidc/token", &pairs, Some((&client_id, &secret))),
+            )
+            .await
+        }
+    };
+    let code = code_for(&hub, &cookie, &client_id, &[]).await;
+    let first = exchange(&hub, &client_id, Some(&secret), &code, None)
+        .await
+        .json();
+    let stolen = first["refresh_token"].as_str().unwrap().to_owned();
+
+    // The app (or the thief) refreshes first and goes on with new tokens.
+    let res = refresh(stolen.clone()).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text);
+    let renewed = res.json();
+    let access = renewed["access_token"].as_str().unwrap();
+    assert_eq!(userinfo(&hub, access).await.status, StatusCode::OK);
+
+    // The other copy comes back: refused, and every token of the grant dies.
+    let res = refresh(stolen.clone()).await;
+    assert_eq!(res.json()["error"], "invalid_grant");
+    assert_eq!(
+        userinfo(&hub, access).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    let next = renewed["refresh_token"].as_str().unwrap().to_owned();
+    assert_eq!(refresh(next).await.json()["error"], "invalid_grant");
+    let grants: i64 = sqlx::query_scalar("SELECT count(*) FROM oidc_grants")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(grants, 0);
+    let reused: Vec<Value> = activity(&pool)
+        .await
+        .into_iter()
+        .filter(|(kind, _)| kind == "app_token_reused")
+        .map(|(_, details)| details)
+        .collect();
+    assert_eq!(reused, [json!({ "app": "wiki", "username": "alice" })]);
+    // Once more: nothing left to revoke, nothing more in the activity.
+    assert_eq!(refresh(stolen).await.json()["error"], "invalid_grant");
+    let count = activity(&pool)
+        .await
+        .iter()
+        .filter(|(kind, _)| kind == "app_token_reused")
+        .count();
+    assert_eq!(count, 1);
+
+    // The hub session stays: the app signs in again.
+    let code = code_for(&hub, &cookie, &client_id, &[]).await;
+    let again = exchange(&hub, &client_id, Some(&secret), &code, None).await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.text);
+    let access = again.json()["access_token"].as_str().unwrap().to_owned();
+    assert_eq!(userinfo(&hub, &access).await.status, StatusCode::OK);
 }
 
 #[sqlx::test]
@@ -1278,7 +1652,7 @@ async fn a_logout_token_verifies_against_the_jwks(pool: PgPool) {
         claims["exp"].as_i64().unwrap(),
     );
     assert_eq!(exp - iat, 120);
-    assert!((chrono::Utc::now().timestamp() - iat).abs() < 30);
+    assert!((Timestamp::now().unix_seconds() - iat).abs() < 30);
 
     // Any other signature does not verify.
     let key = keys::signing_key(&pool).await.unwrap();
@@ -1404,7 +1778,7 @@ async fn every_way_a_session_ends_tells_the_apps(pool: PgPool) {
     .unwrap();
     let state = state(&pool, Some(ISSUER));
     assert_eq!(
-        auth::prune_sessions(&state, chrono::Utc::now())
+        auth::prune_sessions(&state, Timestamp::now())
             .await
             .unwrap(),
         1
@@ -1467,5 +1841,96 @@ async fn a_failed_delivery_is_retried_without_following_redirects() {
         seen.load(Ordering::SeqCst),
         0,
         "the redirect is not followed"
+    );
+}
+
+/// A project of the test server, with no domain.
+async fn project(pool: &PgPool, name: &str) -> Uuid {
+    let server = crate::projects::tests::server(pool).await;
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO projects (id, server_id, name, path, state)
+         VALUES ($1, $2, $3, '/srv/' || $3, 'ready')",
+    )
+    .bind(id)
+    .bind(server)
+    .bind(name)
+    .execute(pool)
+    .await
+    .unwrap();
+    id
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_member_signs_in_only_to_the_apps_of_its_projects(pool: PgPool) {
+    let hub = hub(&pool);
+    let (_, cookie) = signed_in(&pool, "alice").await;
+    let (chat, wiki) = (project(&pool, "chat").await, project(&pool, "wiki").await);
+    let (chat_app, chat_secret) = create_app(
+        &hub,
+        &cookie,
+        json!({ "project_id": chat, "refresh_tokens": true }),
+    )
+    .await;
+    let chat_secret = chat_secret.unwrap();
+    let (wiki_app, _) = create_app(&hub, &cookie, json!({ "project_id": wiki })).await;
+    let (workspace_app, _) = create_app(&hub, &cookie, json!({})).await;
+    let (bob, bob_cookie) = signed_in(&pool, "bob").await;
+    sqlx::query("UPDATE users SET role = 'member' WHERE id = $1")
+        .bind(bob)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO user_projects (user_id, project_id) VALUES ($1, $2)")
+        .bind(bob)
+        .bind(chat)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // Another project's app, or an app of no project: back to the app, refused.
+    for client_id in [&wiki_app, &workspace_app] {
+        let res = send(&hub, get(&authorize_uri(client_id, &[]), Some(&bob_cookie))).await;
+        assert_eq!(res.status, StatusCode::SEE_OTHER);
+        let back = res.location();
+        assert!(back.as_str().starts_with(REDIRECT), "{back}");
+        assert_eq!(param(&back, "error").as_deref(), Some("access_denied"));
+        assert_eq!(param(&back, "state").as_deref(), Some("the state"));
+        assert_eq!(param(&back, "code"), None);
+    }
+    // An administrator gets in everywhere.
+    code_for(&hub, &cookie, &workspace_app, &[]).await;
+
+    // Its project's app: in.
+    let code = code_for(&hub, &bob_cookie, &chat_app, &[]).await;
+    let res = exchange(&hub, &chat_app, Some(&chat_secret), &code, None).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text);
+    let refresh_token = res.json()["refresh_token"].as_str().unwrap().to_owned();
+
+    // The project taken away: neither a code issued before nor a refresh
+    // gives tokens any more.
+    let code = code_for(&hub, &bob_cookie, &chat_app, &[]).await;
+    sqlx::query("DELETE FROM user_projects WHERE user_id = $1")
+        .bind(bob)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let res = exchange(&hub, &chat_app, Some(&chat_secret), &code, None).await;
+    assert_eq!(res.json()["error"], "invalid_grant");
+    let pairs = [
+        ("grant_type", "refresh_token"),
+        ("refresh_token", refresh_token.as_str()),
+    ];
+    let res = send(
+        &hub,
+        post_form("/oidc/token", &pairs, Some((&chat_app, &chat_secret))),
+    )
+    .await;
+    assert_eq!(res.json()["error"], "invalid_grant");
+    let res = send(&hub, get(&authorize_uri(&chat_app, &[]), Some(&bob_cookie))).await;
+    assert_eq!(
+        param(&res.location(), "error").as_deref(),
+        Some("access_denied")
     );
 }

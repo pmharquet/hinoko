@@ -1,6 +1,6 @@
-//! `/api/security`: what the security page shows and does. There are no roles
-//! yet, so every account sees the sign-in journal and every session, and may
-//! sign any of them out (the same trust as `/api/me`).
+//! `/api/security`: what the security page shows and does. Administrators
+//! see the sign-in journal and every session of every account, and may sign
+//! any of them out.
 
 use axum::{
     Extension, Json, Router,
@@ -8,10 +8,9 @@ use axum::{
     http::StatusCode,
     routing::{delete, get},
 };
-use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     AccountSession, ActivityKind, AgentTokenInfo, Hardening, SignInAttempt, SignInJournal,
-    SignInStep,
+    SignInStep, Timestamp,
 };
 use uuid::Uuid;
 
@@ -37,7 +36,7 @@ pub fn router() -> Router<AppState> {
 
 async fn sign_ins(State(state): State<AppState>) -> Result<Json<SignInJournal>, ApiError> {
     type Row = (
-        DateTime<Utc>,
+        Timestamp,
         String,
         String,
         Option<String>,
@@ -84,9 +83,9 @@ async fn sessions(
     type Row = (
         Uuid,
         String,
-        DateTime<Utc>,
-        DateTime<Utc>,
-        DateTime<Utc>,
+        Timestamp,
+        Timestamp,
+        Timestamp,
         Option<String>,
     );
     let rows: Vec<Row> = sqlx::query_as(
@@ -155,10 +154,10 @@ async fn revoke_session(
 async fn tokens(State(state): State<AppState>) -> Result<Json<Vec<AgentTokenInfo>>, ApiError> {
     type Row = (
         String,
-        DateTime<Utc>,
-        Option<DateTime<Utc>>,
-        Option<DateTime<Utc>>,
-        Option<DateTime<Utc>>,
+        Timestamp,
+        Option<Timestamp>,
+        Option<Timestamp>,
+        Option<Timestamp>,
     );
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT server_name, created_at, rotated_at, revoked_at, last_used \
@@ -211,13 +210,15 @@ mod tests {
 
     async fn create_user(pool: &PgPool, username: &str) -> Uuid {
         let id = Uuid::new_v4();
-        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, $2, $3)")
-            .bind(id)
-            .bind(username)
-            .bind(auth::hash_password("correct horse").unwrap())
-            .execute(pool)
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, username, password_hash, role) VALUES ($1, $2, $3, 'admin')",
+        )
+        .bind(id)
+        .bind(username)
+        .bind(auth::hash_password("correct horse").unwrap())
+        .execute(pool)
+        .await
+        .unwrap();
         id
     }
 

@@ -5,11 +5,16 @@
 //! root, when mounted (`HINOKO_HOST_ROOT`), is looked at first: its `/proc` is
 //! the host's whatever the agent's own namespaces are. Without either, the
 //! facts are those of the agent's container, or empty off Linux.
+//!
+//! Finding which program holds each socket walks through the descriptors of
+//! every process: it is done only when due (`OwnerScans`), and the sockets
+//! read in between are told with the programs found last (`Owners`).
 
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
     path::Path,
+    time::{Duration, Instant},
 };
 
 use hinoko_protocol::{ListeningPort, NetInterface, NetworkFacts, TransportProtocol};
@@ -22,16 +27,78 @@ struct Socket {
     inode: u64,
 }
 
-/// The host's addresses and listening ports; blocking.
-#[cfg(target_os = "linux")]
+/// How often the programs holding the sockets are found again while nobody
+/// shows the server's network.
+const OWNERS_IDLE: Duration = Duration::from_secs(5 * 60);
+/// How often they are found again while the web shows it.
+const OWNERS_SHOWN: Duration = Duration::from_secs(30);
+/// How long the network counts as shown after the hub said so. The page asks
+/// for it every 15 seconds while it is open.
+const SHOWN_FOR: Duration = Duration::from_secs(60);
+
+/// The program (pid and name) holding each listening socket, by inode, as
+/// last found.
+#[derive(Debug, Default)]
+pub struct Owners(HashMap<u64, (u32, String)>);
+
+/// When the programs holding the sockets are found again: every
+/// `OWNERS_IDLE`, or every `OWNERS_SHOWN` while the network is shown, and
+/// at once when it starts being shown.
+#[derive(Debug, Default)]
+pub struct OwnerScans {
+    last: Option<Instant>,
+    shown_until: Option<Instant>,
+}
+
+impl OwnerScans {
+    /// Whether a scan is due at `now`.
+    pub fn due(&self, now: Instant) -> bool {
+        let every = if self.shown_until.is_some_and(|until| now < until) {
+            OWNERS_SHOWN
+        } else {
+            OWNERS_IDLE
+        };
+        self.last
+            .is_none_or(|last| now.saturating_duration_since(last) >= every)
+    }
+
+    /// The network is shown at `now`: whether that makes a scan due.
+    pub fn shown(&mut self, now: Instant) -> bool {
+        self.shown_until = Some(now + SHOWN_FOR);
+        self.due(now)
+    }
+
+    /// A scan started at `at`.
+    pub fn scanned(&mut self, at: Instant) {
+        self.last = Some(at);
+    }
+}
+
+/// The host's addresses and listening ports, empty when they cannot be read; blocking.
 pub fn collect(host_root: &Path) -> NetworkFacts {
-    let candidates = [host_root.join("proc"), std::path::PathBuf::from("/proc")];
-    let Some(proc) = candidates
-        .iter()
+    read(host_root).unwrap_or_default()
+}
+
+/// The host's addresses and listening ports, with the programs holding them
+/// found now; none when they cannot be read; blocking.
+pub fn read(host_root: &Path) -> Option<NetworkFacts> {
+    read_with(host_root, &mut Owners::default(), true)
+}
+
+/// The `/proc` whose process 1 is in the host's network namespace, if any.
+#[cfg(target_os = "linux")]
+fn host_proc(host_root: &Path) -> Option<std::path::PathBuf> {
+    [host_root.join("proc"), std::path::PathBuf::from("/proc")]
+        .into_iter()
         .find(|p| std::fs::read_to_string(p.join("1/net/tcp")).is_ok())
-    else {
-        return NetworkFacts::default();
-    };
+}
+
+/// The host's addresses and listening ports; none when they cannot be read;
+/// blocking. The programs holding the sockets are found again when `scan`,
+/// else taken from `owners`, which forgets the sockets that closed.
+#[cfg(target_os = "linux")]
+pub fn read_with(host_root: &Path, owners: &mut Owners, scan: bool) -> Option<NetworkFacts> {
+    let proc = host_proc(host_root)?;
     let net = proc.join("1/net");
     let read = |name: &str| std::fs::read_to_string(net.join(name)).unwrap_or_default();
 
@@ -49,11 +116,15 @@ pub fn collect(host_root: &Path) -> NetworkFacts {
         );
     }
     let wanted: HashSet<u64> = sockets.iter().map(|(_, s)| s.inode).collect();
-    let owners = socket_owners(proc, &wanted);
+    if scan {
+        owners.0 = socket_owners(&proc, &wanted);
+    } else {
+        owners.0.retain(|inode, _| wanted.contains(inode));
+    }
     let listening = sockets
         .into_iter()
         .map(|(protocol, s)| {
-            let owner = owners.get(&s.inode);
+            let owner = owners.0.get(&s.inode);
             ListeningPort {
                 protocol,
                 address: s.address.to_string(),
@@ -64,19 +135,36 @@ pub fn collect(host_root: &Path) -> NetworkFacts {
         })
         .collect();
 
-    NetworkFacts {
+    Some(NetworkFacts {
         interfaces: interfaces(
             &parse_fib_trie(&read("fib_trie")),
             &parse_routes(&read("route")),
             &parse_if_inet6(&read("if_inet6")),
         ),
         listening: tidy(listening),
-    }
+    })
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn collect(_host_root: &Path) -> NetworkFacts {
-    NetworkFacts::default()
+pub fn read_with(_host_root: &Path, _owners: &mut Owners, _scan: bool) -> Option<NetworkFacts> {
+    None
+}
+
+/// Whether the host has IPv6 turned off: not even loopback has an IPv6
+/// address (`disable_ipv6`, or `ipv6.disable=1` at boot). False when its
+/// network cannot be read; blocking.
+#[cfg(target_os = "linux")]
+pub fn ipv6_off(host_root: &Path) -> bool {
+    host_proc(host_root).is_some_and(|proc| {
+        std::fs::read_to_string(proc.join("1/net/if_inet6"))
+            .ok()
+            .is_none_or(|text| text.trim().is_empty())
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn ipv6_off(_host_root: &Path) -> bool {
+    false
 }
 
 /// The listening TCP sockets (state `0A`) or bound UDP sockets (state `07`).
@@ -220,11 +308,8 @@ fn interfaces(
 
 /// The program (pid and name) holding each of the `wanted` socket inodes, found through `<proc>/<pid>/fd`.
 #[cfg(target_os = "linux")]
-fn socket_owners(
-    proc: &Path,
-    wanted: &HashSet<u64>,
-) -> std::collections::HashMap<u64, (u32, String)> {
-    let mut owners = std::collections::HashMap::new();
+fn socket_owners(proc: &Path, wanted: &HashSet<u64>) -> HashMap<u64, (u32, String)> {
+    let mut owners = HashMap::new();
     let Ok(entries) = std::fs::read_dir(proc) else {
         return owners;
     };
@@ -274,6 +359,38 @@ mod tests {
    1: 0100007F:0035 00000000:0000 0A 00000000:00000000 00:00000000 00000000   101        0 4243 1 0000000000000000 100 0 0 10 0
    2: 0F01A8C0:D2A0 0101A8C0:01BB 01 00000000:00000000 00:00000000 00000000  1000        0 4244 1 0000000000000000 100 0 0 10 0
 ";
+
+    #[test]
+    fn finds_the_owners_every_few_minutes_while_the_network_is_not_shown() {
+        let start = Instant::now();
+        let mut scans = OwnerScans::default();
+        assert!(scans.due(start), "the first read finds them");
+        scans.scanned(start);
+        assert!(!scans.due(start + Duration::from_secs(30)));
+        assert!(!scans.due(start + OWNERS_IDLE - Duration::from_secs(1)));
+        assert!(scans.due(start + OWNERS_IDLE));
+    }
+
+    #[test]
+    fn finds_the_owners_at_once_and_often_while_the_network_is_shown() {
+        let start = Instant::now();
+        let mut scans = OwnerScans::default();
+        scans.scanned(start);
+        let at = |secs| start + Duration::from_secs(secs);
+        // The page opens: they are found again at once.
+        assert!(scans.shown(at(60)));
+        scans.scanned(at(60));
+        // Its next requests, 15 seconds apart, find them every 30 seconds.
+        assert!(!scans.shown(at(75)));
+        assert!(scans.shown(at(90)));
+        scans.scanned(at(90));
+        assert!(!scans.due(at(105)));
+        assert!(scans.due(at(120)), "the regular read finds them too");
+        scans.scanned(at(120));
+        // The page closed after its request at 90 s: back to every few minutes.
+        assert!(!scans.due(at(90) + SHOWN_FOR + Duration::from_secs(30)));
+        assert!(scans.due(at(120) + OWNERS_IDLE));
+    }
 
     #[test]
     fn reads_listening_tcp_sockets_only() {

@@ -37,4 +37,9 @@ access_log_outdated: boolean,
  * The agent is connected but too old to set response headers: domains
  * with headers are served without them.
  */
-headers_unsupported: boolean, };
+headers_unsupported: boolean, 
+/**
+ * The agent is connected but too old to apply access limits: domains
+ * with limits are closed to everyone (`ProxyPublication::LimitsUnsupported`).
+ */
+limits_unsupported: boolean, };

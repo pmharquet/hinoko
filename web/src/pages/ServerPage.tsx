@@ -1,4 +1,4 @@
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { ArrowLeft } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -14,9 +14,18 @@ import { ServerCard } from '../overview/ServerCard'
 import { AddProjectDialog } from '../projects/AddProjectDialog'
 import { AddProjectButton, NoProjects, ProjectGrid } from '../projects/ProjectGrid'
 import { ProxyPanel } from '../proxy/ProxyPanel'
+import { ProjectUsage } from '../servers/ProjectUsage'
+import { SecurityChecklist } from '../servers/SecurityChecklist'
+import { ServerResources } from '../servers/ServerResources'
 import { ServerMenu } from '../servers/ServerMenu'
 
-export function ServerPage({ id }: { id: string }) {
+/** Route component of `/serveurs/$serverId`: remounts the page when the server changes. */
+export function ServerPage() {
+  const { serverId } = useParams({ strict: false })
+  return serverId ? <ServerView key={serverId} id={serverId} /> : null
+}
+
+function ServerView({ id }: { id: string }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { data: servers, isError, isFetching, refetch } = useServers()
@@ -30,7 +39,7 @@ export function ServerPage({ id }: { id: string }) {
   const back = (
     <Link to="/serveurs" className="flex items-center gap-2 self-start text-[11.5px] text-muted transition-colors hover:text-fg">
       <ArrowLeft className="size-[13px]" />
-      {t('servers.back')}
+      {t('common.allServers')}
     </Link>
   )
   if (!server)
@@ -51,7 +60,7 @@ export function ServerPage({ id }: { id: string }) {
         <ServerMenu server={server} onRemoved={() => void navigate({ to: '/serveurs' })} />
       </Rise>
       <Rise index={1}>
-        <ServerCard server={server} servers={servers} onSelect={(serverId) => void navigate({ to: '/serveurs/$serverId', params: { serverId } })} />
+        <ServerCard heading server={server} servers={servers} onSelect={(serverId) => void navigate({ to: '/serveurs/$serverId', params: { serverId } })} />
       </Rise>
       <Rise index={2}>
         <MetricCards server={server} />
@@ -59,7 +68,13 @@ export function ServerPage({ id }: { id: string }) {
       <Rise index={3}>
         <ResourceChart server={server} />
       </Rise>
-      <Rise index={4} className="flex flex-col gap-4">
+      <Rise index={4}>
+        <ServerResources server={server} />
+      </Rise>
+      <Rise index={5}>
+        <ProjectUsage server={server} />
+      </Rise>
+      <Rise index={6} className="flex flex-col gap-4">
         <div className="flex items-center gap-2">
           <h2 className="text-[14px] font-medium">{t('nav.projects')}</h2>
           {own.length > 0 && <span className="text-[11px] text-muted">{own.length}</span>}
@@ -76,10 +91,13 @@ export function ServerPage({ id }: { id: string }) {
           <ProjectGrid projects={own} servers={servers} showServer={false} />
         )}
       </Rise>
-      <Rise index={5}>
+      <Rise index={7}>
         <ProxyPanel server={server} />
       </Rise>
-      <Rise index={6}>
+      <Rise index={8}>
+        <SecurityChecklist server={server} />
+      </Rise>
+      <Rise index={9}>
         <ServerContainers server={server} />
       </Rise>
       {adding && <AddProjectDialog serverId={server.id} onClose={() => setAdding(false)} />}

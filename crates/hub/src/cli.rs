@@ -2,11 +2,17 @@
 
 use clap::{Parser, Subcommand};
 use sqlx::PgPool;
+use time::{format_description::BorrowedFormatItem, macros::format_description};
 
 use crate::{
     tokens,
     vpn::{self, store::PeerKind},
 };
+
+/// A day, then a time of day, as the commands print them.
+const DATE: &[BorrowedFormatItem<'_>] = format_description!("[year]-[month]-[day]");
+const DATE_TIME: &[BorrowedFormatItem<'_>] =
+    format_description!("[year]-[month]-[day] [hour]:[minute]:[second] UTC");
 
 #[derive(Parser)]
 #[command(name = "hinoko-hub", version, about)]
@@ -112,12 +118,12 @@ pub async fn run_token(
                 };
                 let used = t
                     .last_used
-                    .map_or_else(|| "never".into(), |d| d.format("%F %T UTC").to_string());
+                    .map_or_else(|| "never".into(), |d| d.format(DATE_TIME));
                 println!(
                     "{:<24} {:<8} created {}  last used {}",
                     t.server_name,
                     status,
-                    t.created_at.format("%F %T UTC"),
+                    t.created_at.format(DATE_TIME),
                     used
                 );
             }
@@ -189,9 +195,21 @@ pub async fn run_vpn(
             if vpn.is_none() {
                 anyhow::bail!("VPN mode is off: set HINOKO_VPN=true (see docs/vpn.md)");
             }
+            let root = match vpn::ca::root(db).await {
+                Ok(root) => root,
+                Err(err) if err.is::<vpn::ca::NoZones>() => anyhow::bail!(
+                    "the tunnel has no zone yet. Add the domains you own under Network, Tunnel zones, in the web UI. See docs/vpn.md."
+                ),
+                Err(err) => return Err(err),
+            };
             // Only the certificate goes to stdout:
             // `docker compose run --rm -T hub vpn ca > hinoko-tunnel.crt`.
-            print!("{}", vpn::ca::root(db).await?.certificate);
+            print!("{}", root.certificate);
+            eprintln!(
+                "It vouches for names under {}. The hub replaces it on {}.",
+                root.zones.as_slice().join(", "),
+                root.replaced_at().format(DATE)
+            );
             eprintln!(
                 "Install it on each device as a trusted root (see docs/vpn.md), to open protected domains inside the tunnel."
             );
@@ -250,7 +268,7 @@ pub async fn run_vpn(
                     p.name,
                     p.kind,
                     p.address,
-                    p.created_at.format("%F %T UTC")
+                    p.created_at.format(DATE_TIME)
                 );
             }
         }
@@ -265,6 +283,13 @@ async fn print_server_peer(db: &PgPool, vpn: &vpn::Config, name: &str) -> anyhow
         "Then point its agent at the hub through the tunnel:\n  HINOKO_HUB_URL=ws://{}:{}/api/agent",
         vpn.address.addr, vpn.http_port
     );
+    let ip = vpn.address.addr;
+    let o = ip.octets();
+    if !(ip.is_private() || (o[0] == 100 && (64..128).contains(&o[1]))) {
+        println!(
+            "The tunnel is on a public address range: add -e HINOKO_ALLOW_INSECURE_HUB=true to the agent, which refuses a clear-text ws:// address otherwise (WireGuard encrypts the traffic)."
+        );
+    }
     Ok(())
 }
 

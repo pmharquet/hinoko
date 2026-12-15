@@ -14,8 +14,7 @@ use base64::{
     Engine,
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
-use chrono::{DateTime, Utc};
-use hinoko_protocol::ActivityKind;
+use hinoko_protocol::{AccountRole, ActivityKind, Timestamp};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -33,6 +32,7 @@ use crate::{
     activity::{self, Entry},
     auth,
     state::AppState,
+    users,
 };
 
 /// Longest `state` and `nonce` passed through.
@@ -136,7 +136,7 @@ async fn discovery(State(state): State<AppState>) -> Response {
         "token_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post", "none"],
         "revocation_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post", "none"],
         "code_challenge_methods_supported": ["S256"],
-        "claims_supported": ["sub", "iss", "aud", "exp", "iat", "auth_time", "nonce", "at_hash", "sid", "preferred_username", "name"],
+        "claims_supported": ["sub", "iss", "aud", "exp", "iat", "auth_time", "nonce", "at_hash", "sid", "preferred_username", "name", "email", "email_verified"],
         "authorization_response_iss_parameter_supported": true,
         "request_parameter_supported": false,
         "request_uri_parameter_supported": false,
@@ -192,7 +192,7 @@ async fn app_used(db: &sqlx::PgPool, app: Uuid) {
          WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < $2)",
     )
     .bind(app)
-    .bind(Utc::now() - LAST_USED_GRANULARITY)
+    .bind(Timestamp::now() - LAST_USED_GRANULARITY)
     .execute(db)
     .await;
     if let Err(err) = res {
@@ -389,7 +389,7 @@ async fn authorize(state: AppState, headers: HeaderMap, params: AuthorizeParams)
         return back.error(error);
     }
 
-    let session = match auth::token_from_headers(&headers) {
+    let session = match auth::token_from_headers(&headers, state.secure_cookie) {
         Some(token) => match auth::user_for_token(&state.db, token).await {
             Ok(user) => user,
             Err(err) => return internal(err),
@@ -403,6 +403,15 @@ async fn authorize(state: AppState, headers: HeaderMap, params: AuthorizeParams)
         }
         return sign_in_first(&headers, &params.path());
     };
+    // A member signs in only to the apps of its projects.
+    match users::may_sign_in_to(&state.db, session.id, app.project_id).await {
+        Ok(true) => {}
+        Ok(false) => {
+            tracing::info!(username = %session.username, app = %app.id, "app sign-in refused: project not granted");
+            return back.error("access_denied");
+        }
+        Err(err) => return internal(err),
+    }
 
     let code = random_secret();
     let res = sqlx::query(
@@ -416,7 +425,7 @@ async fn authorize(state: AppState, headers: HeaderMap, params: AuthorizeParams)
     .bind(known_scopes(params.scope.as_deref().unwrap_or_default()))
     .bind(params.nonce.as_deref())
     .bind(params.code_challenge.as_deref())
-    .bind(Utc::now() + CODE_TTL)
+    .bind(Timestamp::now() + CODE_TTL)
     .execute(&state.db)
     .await;
     if let Err(err) = res {
@@ -447,12 +456,23 @@ fn sign_in_first(headers: &HeaderMap, path: &str) -> Response {
     let script = serde_json::to_string(path)
         .unwrap_or_default()
         .replace('<', "\\u003c");
+    let inline = format!("location.replace({script})");
     let page = format!(
         "<!doctype html><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"no-referrer\">\
-         <title></title><script>location.replace({script})</script>\
+         <title></title><script>{inline}</script>\
          <noscript><meta http-equiv=\"refresh\" content=\"0;url={target}\"></noscript>"
     );
-    no_store(([(header::CONTENT_TYPE, "text/html; charset=utf-8")], page).into_response())
+    let csp = crate::headers::csp_for_inline_script(&inline);
+    no_store(
+        (
+            [
+                (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+                (header::CONTENT_SECURITY_POLICY, csp.as_str()),
+            ],
+            page,
+        )
+            .into_response(),
+    )
 }
 
 // -------------------------------------------------------------------- token
@@ -603,13 +623,15 @@ async fn token(
 struct Session {
     user_id: Uuid,
     username: String,
-    created_at: DateTime<Utc>,
-    expires_at: DateTime<Utc>,
+    email: Option<String>,
+    role: String,
+    created_at: Timestamp,
+    expires_at: Timestamp,
 }
 
 async fn live_session(db: &sqlx::PgPool, id: Uuid) -> sqlx::Result<Option<Session>> {
     sqlx::query_as(
-        "SELECT s.user_id, u.username, s.created_at, s.expires_at \
+        "SELECT s.user_id, u.username, u.email, u.role, s.created_at, s.expires_at \
          FROM sessions s JOIN users u ON u.id = s.user_id \
          WHERE s.id = $1 AND s.expires_at > now()",
     )
@@ -637,7 +659,7 @@ async fn exchange_code(
         scope: String,
         nonce: Option<String>,
         code_challenge: Option<String>,
-        expires_at: DateTime<Utc>,
+        expires_at: Timestamp,
     }
     // Used up by this exchange, whatever comes next.
     let issued: Option<Code> = sqlx::query_as(
@@ -679,7 +701,7 @@ async fn exchange_code(
         _ => false,
     };
     if issued.app_id != app.id
-        || issued.expires_at <= Utc::now()
+        || issued.expires_at <= Timestamp::now()
         || form.redirect_uri.as_deref() != Some(issued.redirect_uri.as_str())
         || !pkce_ok
     {
@@ -688,6 +710,9 @@ async fn exchange_code(
     let Some(session) = live_session(&state.db, issued.session_id).await? else {
         return Err(OAuthError::new("invalid_grant"));
     };
+    if !users::may_sign_in_to(&state.db, session.user_id, app.project_id).await? {
+        return Err(OAuthError::new("invalid_grant"));
+    }
 
     let key = keys::signing_key(&state.db).await?;
     let mut tx = state.db.begin().await?;
@@ -748,18 +773,46 @@ async fn refresh(
         .ok_or(OAuthError::new("invalid_request"))?;
     let key = keys::signing_key(&state.db).await?;
     let mut tx = state.db.begin().await?;
-    let found: Option<(Uuid, Uuid, Uuid, String, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT g.id, g.app_id, g.session_id, t.scope, t.expires_at \
+    #[derive(sqlx::FromRow)]
+    struct Found {
+        grant_id: Uuid,
+        app_id: Uuid,
+        session_id: Uuid,
+        scope: String,
+        expires_at: Timestamp,
+        used_at: Option<Timestamp>,
+    }
+    // Locked: a token sent twice at once is used once, then reused.
+    let found: Option<Found> = sqlx::query_as(
+        "SELECT g.id AS grant_id, g.app_id, g.session_id, t.scope, t.expires_at, t.used_at \
          FROM oidc_tokens t JOIN oidc_grants g ON g.id = t.grant_id \
          WHERE t.token_hash = $1 AND t.kind = 'refresh' FOR UPDATE OF t",
     )
     .bind(hash(token))
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((grant_id, app_id, session_id, granted, expires_at)) = found else {
+    let Some(Found {
+        grant_id,
+        app_id,
+        session_id,
+        scope: granted,
+        expires_at,
+        used_at,
+    }) = found
+    else {
         return Err(OAuthError::new("invalid_grant"));
     };
-    if app_id != app.id || !app.refresh_tokens || expires_at <= Utc::now() {
+    if app_id != app.id {
+        return Err(OAuthError::new("invalid_grant"));
+    }
+    if used_at.is_some() {
+        // Rotated already: whoever used it first, the app or a thief, the
+        // other one holds a copy. Every token of the grant is revoked.
+        tx.rollback().await?;
+        reused(state, app, grant_id, session_id).await?;
+        return Err(OAuthError::new("invalid_grant"));
+    }
+    if !app.refresh_tokens || expires_at <= Timestamp::now() {
         return Err(OAuthError::new("invalid_grant"));
     }
     // A narrower scope may be asked for, never a wider one.
@@ -779,8 +832,12 @@ async fn refresh(
     let Some(session) = live_session(&state.db, session_id).await? else {
         return Err(OAuthError::new("invalid_grant"));
     };
-    // Rotated: a refresh token works once.
-    sqlx::query("DELETE FROM oidc_tokens WHERE token_hash = $1")
+    if !users::may_sign_in_to(&state.db, session.user_id, app.project_id).await? {
+        return Err(OAuthError::new("invalid_grant"));
+    }
+    // Rotated: a refresh token works once. It is kept, marked used, to catch
+    // a copy that comes back.
+    sqlx::query("UPDATE oidc_tokens SET used_at = now() WHERE token_hash = $1")
         .bind(hash(token))
         .execute(&mut *tx)
         .await?;
@@ -806,6 +863,34 @@ async fn refresh(
     Ok(tokens)
 }
 
+/// A refresh token that was already used came back: revokes its grant, with
+/// every token in it, and notes it in the activity. The app signs in again.
+async fn reused(state: &AppState, app: &App, grant: Uuid, session: Uuid) -> sqlx::Result<()> {
+    let username: Option<String> = sqlx::query_scalar(
+        "SELECT u.username FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = $1",
+    )
+    .bind(session)
+    .fetch_optional(&state.db)
+    .await?;
+    let revoked = sqlx::query("DELETE FROM oidc_grants WHERE id = $1")
+        .bind(grant)
+        .execute(&state.db)
+        .await?
+        .rows_affected();
+    if revoked == 0 {
+        return Ok(());
+    }
+    tracing::warn!(app = %app.id, "refresh token reused: its grant is revoked");
+    let mut entry = Entry::new(ActivityKind::AppTokenReused)
+        .detail("app", &app.name)
+        .detail_opt("username", username);
+    if let Some(project) = app.project_id {
+        entry = entry.project(project);
+    }
+    activity::record(state, entry).await;
+    Ok(())
+}
+
 /// What a token answer is made of.
 struct Issue<'a> {
     issuer: &'a str,
@@ -823,7 +908,7 @@ async fn issue(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     issue: Issue<'_>,
 ) -> Result<Value, OAuthError> {
-    let now = Utc::now();
+    let now = Timestamp::now();
     let access_token = random_secret();
     sqlx::query(
         "INSERT INTO oidc_tokens (token_hash, grant_id, kind, scope, expires_at) \
@@ -858,22 +943,28 @@ async fn issue(
         "iss": issue.issuer,
         "sub": issue.session.user_id.to_string(),
         "aud": issue.app.id.to_string(),
-        "iat": now.timestamp(),
-        "exp": (now + ACCESS_TTL).timestamp(),
-        "auth_time": issue.session.created_at.timestamp(),
+        "iat": now.unix_seconds(),
+        "exp": (now + ACCESS_TTL).unix_seconds(),
+        "auth_time": issue.session.created_at.unix_seconds(),
         "at_hash": URL_SAFE_NO_PAD.encode(&digest[..16]),
         "sid": issue.grant_id.to_string(),
     });
     if let Some(nonce) = issue.nonce {
         claims["nonce"] = json!(nonce);
     }
-    add_profile(&mut claims, issue.scope, &issue.session.username);
+    add_profile(
+        &mut claims,
+        issue.scope,
+        &issue.session.username,
+        issue.session.email.as_deref(),
+        auth::role_of(&issue.session.role),
+    );
     let id_token = issue.key.sign(&claims)?;
 
     let mut answer = json!({
         "access_token": access_token,
         "token_type": "Bearer",
-        "expires_in": ACCESS_TTL.num_seconds(),
+        "expires_in": ACCESS_TTL.whole_seconds(),
         "id_token": id_token,
         "scope": issue.scope,
     });
@@ -883,12 +974,29 @@ async fn issue(
     Ok(answer)
 }
 
-/// The claims of the `profile` scope. Accounts have no display name or email
-/// yet: `name` is the username, and `email` gives nothing.
-fn add_profile(claims: &mut Value, scope: &str, username: &str) {
-    if scope.split(' ').any(|s| s == "profile") {
+/// The claims of the `profile` and `email` scopes. Accounts have no display
+/// name: `name` is the username. An account without an address sends no
+/// `email` claim. hinoko sends no email, so it cannot verify an address: an
+/// administrator's counts as verified, since administrators are trusted with
+/// root on the servers. A member's does not: it could enter the address of
+/// someone an app already knows.
+fn add_profile(
+    claims: &mut Value,
+    scope: &str,
+    username: &str,
+    email: Option<&str>,
+    role: AccountRole,
+) {
+    let has = |wanted: &str| scope.split(' ').any(|s| s == wanted);
+    if has("profile") {
         claims["preferred_username"] = json!(username);
         claims["name"] = json!(username);
+    }
+    if has("email")
+        && let Some(email) = email
+    {
+        claims["email"] = json!(email);
+        claims["email_verified"] = json!(role == AccountRole::Admin);
     }
 }
 
@@ -914,20 +1022,40 @@ async fn userinfo(State(state): State<AppState>, headers: HeaderMap) -> Response
     else {
         return refused();
     };
-    let found: Result<Option<(Uuid, Uuid, String, String)>, _> = sqlx::query_as(
-        "SELECT g.id, s.user_id, u.username, t.scope \
+    #[derive(sqlx::FromRow)]
+    struct Found {
+        id: Uuid,
+        user_id: Uuid,
+        username: String,
+        email: Option<String>,
+        role: String,
+        scope: String,
+    }
+    // As `users::may_sign_in_to`: a member who lost the app's project gets
+    // nothing, even before its grant is revoked.
+    let found: Result<Option<Found>, _> = sqlx::query_as(
+        "SELECT g.id, s.user_id, u.username, u.email, u.role, t.scope \
          FROM oidc_tokens t \
          JOIN oidc_grants g ON g.id = t.grant_id \
          JOIN oidc_apps a ON a.id = g.app_id \
          JOIN sessions s ON s.id = g.session_id \
          JOIN users u ON u.id = s.user_id \
          WHERE t.token_hash = $1 AND t.kind = 'access' AND t.expires_at > now() \
-         AND s.expires_at > now() AND a.enabled",
+         AND s.expires_at > now() AND a.enabled \
+         AND (u.role = 'admin' OR EXISTS (SELECT 1 FROM user_projects p \
+              WHERE p.user_id = u.id AND p.project_id = a.project_id))",
     )
     .bind(hash(token.trim()))
     .fetch_optional(&state.db)
     .await;
-    let (grant_id, user_id, username, scope) = match found {
+    let Found {
+        id: grant_id,
+        user_id,
+        username,
+        email,
+        role,
+        scope,
+    } = match found {
         Ok(Some(found)) => found,
         Ok(None) => return refused(),
         Err(err) => return internal(err),
@@ -936,14 +1064,20 @@ async fn userinfo(State(state): State<AppState>, headers: HeaderMap) -> Response
         "UPDATE oidc_grants SET last_used_at = now() WHERE id = $1 AND last_used_at < $2",
     )
     .bind(grant_id)
-    .bind(Utc::now() - LAST_USED_GRANULARITY)
+    .bind(Timestamp::now() - LAST_USED_GRANULARITY)
     .execute(&state.db)
     .await;
     if let Err(err) = res {
         tracing::warn!(%err, "cannot note a grant's last use");
     }
     let mut claims = json!({ "sub": user_id.to_string() });
-    add_profile(&mut claims, &scope, &username);
+    add_profile(
+        &mut claims,
+        &scope,
+        &username,
+        email.as_deref(),
+        auth::role_of(&role),
+    );
     no_store(Json(claims).into_response())
 }
 

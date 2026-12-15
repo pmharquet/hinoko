@@ -14,12 +14,11 @@ use axum::{
     http::StatusCode,
     routing::get,
 };
-use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     ActivityKind, AgentError, AgentReply, AgentRequest, CheckoutTarget, CloneProject, CommitInfo,
     DeployCommands, DirListing, FolderInfo, HubMessage, LiveEvent, NewProject, ProjectKind,
     ProjectReport, ProjectState, ProjectSummary, ProjectTrack, RemoteRefs, RenameProject, RepoInfo,
-    WatchedProject, paths,
+    Timestamp, WatchedProject, paths,
 };
 use serde::Deserialize;
 use sqlx::{FromRow, PgPool};
@@ -170,7 +169,8 @@ async fn clone(
     let parent = paths::normalize(&body.parent)
         .ok_or_else(|| ApiError::code(StatusCode::BAD_REQUEST, "invalid_path"))?;
     let link = connected(&state, body.server_id)?;
-    // Fail fast, before the project exists, on a missing parent or a taken name.
+    // Fail fast, before the project exists, on a missing parent, a taken name,
+    // or a parent another user can change, where the agent clones nothing.
     match ask(
         &link,
         AgentRequest::ListDir {
@@ -182,6 +182,9 @@ async fn clone(
     {
         AgentReply::Dir { listing } if listing.entries.iter().any(|e| e.name == name) => {
             return Err(ApiError::code(StatusCode::CONFLICT, "path_exists"));
+        }
+        AgentReply::Dir { listing } if listing.shared => {
+            return Err(ApiError::code(StatusCode::BAD_REQUEST, "shared_folder"));
         }
         AgentReply::Dir { .. } => {}
         other => return Err(unexpected(other)),
@@ -200,7 +203,11 @@ async fn clone(
         project: project.clone(),
     });
 
-    activity::record(&state, project_added(&project, user.id).detail("url", &url)).await;
+    activity::record(
+        &state,
+        project_added(&project, user.id).detail("url", paths::strip_credentials(&url)),
+    )
+    .await;
     let (task_state, id, server_id) = (state.clone(), project.id, body.server_id);
     tokio::spawn(async move {
         let result = match link
@@ -258,17 +265,24 @@ async fn rename(
     Ok(Json(project))
 }
 
-/// Stops tracking a project; its files stay on the server.
+/// Stops tracking a project; its files stay on the server. Its apps stay,
+/// with no project: the members who signed in to them through it are signed
+/// out of them.
 async fn remove(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
+    let mut tx = state.db.begin().await?;
+    let apps: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM oidc_apps WHERE project_id = $1")
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await?;
     let removed: Option<(Uuid, String)> = sqlx::query_as(
         "DELETE FROM projects WHERE id = $1 AND NOT builtin RETURNING server_id, name",
     )
     .bind(id)
-    .fetch_optional(&state.db)
+    .fetch_optional(&mut *tx)
     .await?;
     let Some((server_id, name)) = removed else {
         return Err(match get_project(&state.db, id).await? {
@@ -276,6 +290,9 @@ async fn remove(
             None => ApiError::not_found(),
         });
     };
+    let lost = crate::oidc::revoke_lost(&mut tx, &apps).await?;
+    tx.commit().await?;
+    crate::oidc::logout::notify(&state, lost);
     state.publish(LiveEvent::ProjectRemoved { project_id: id });
     let entry = Entry::new(ActivityKind::ProjectRemoved)
         .server(server_id)
@@ -531,6 +548,7 @@ fn agent_error(code: AgentError, message: String) -> ApiError {
         AgentError::InvalidPath => (StatusCode::BAD_REQUEST, "invalid_path"),
         AgentError::InvalidUrl => (StatusCode::BAD_REQUEST, "invalid_url"),
         AgentError::NotARepository => (StatusCode::BAD_REQUEST, "not_a_repository"),
+        AgentError::UnsafeRepository => (StatusCode::CONFLICT, "unsafe_repository"),
         AgentError::Dirty => (StatusCode::CONFLICT, "dirty"),
         AgentError::UnknownRef => (StatusCode::NOT_FOUND, "unknown_ref"),
         AgentError::Git => {
@@ -541,6 +559,7 @@ fn agent_error(code: AgentError, message: String) -> ApiError {
             return ApiError::code(StatusCode::BAD_GATEWAY, "docker_failed").with_detail(message);
         }
         AgentError::Busy => (StatusCode::TOO_MANY_REQUESTS, "too_many_logs"),
+        AgentError::ContainerRunning => (StatusCode::CONFLICT, "container_running"),
         AgentError::Other => {
             tracing::warn!(%message, "agent request failed");
             (StatusCode::BAD_GATEWAY, "agent_failed")
@@ -648,6 +667,17 @@ pub async fn apply_reports(state: &AppState, server_id: Uuid, reports: Vec<Proje
     }
 }
 
+/// Dates the agent's last look at the projects it checked and found
+/// unchanged, which it does not report.
+pub async fn mark_checked(state: &AppState, server_id: Uuid, checked: &[Uuid]) {
+    if checked.is_empty() {
+        return;
+    }
+    if let Err(err) = touch_checked(&state.db, server_id, checked).await {
+        tracing::warn!(%err, "cannot date the projects checked");
+    }
+}
+
 // ---------------------------------------------------------------- database
 
 #[derive(FromRow)]
@@ -661,8 +691,8 @@ struct ProjectRow {
     found: bool,
     repo: Option<String>,
     folder: Option<String>,
-    checked_at: Option<DateTime<Utc>>,
-    created_at: DateTime<Utc>,
+    checked_at: Option<Timestamp>,
+    created_at: Timestamp,
     track: Option<String>,
     builtin: bool,
     commands: Vec<String>,
@@ -807,7 +837,7 @@ async fn insert_row(
     repo: Option<&RepoInfo>,
     folder: Option<&FolderInfo>,
 ) -> Result<ProjectSummary, ApiError> {
-    let checked_at = (repo.is_some() || folder.is_some()).then(Utc::now);
+    let checked_at = (repo.is_some() || folder.is_some()).then(Timestamp::now);
     let row: Result<ProjectRow, sqlx::Error> = sqlx::query_as(concat!(
         r"
         INSERT INTO projects (id, server_id, name, path, state, repo, folder, checked_at)
@@ -1015,6 +1045,19 @@ async fn apply_report(
     Ok(Some(row.into_summary()))
 }
 
+/// Sets `checked_at` of the reporting server's `projects`, but those being
+/// cloned, in one query.
+async fn touch_checked(db: &PgPool, server_id: Uuid, projects: &[Uuid]) -> sqlx::Result<u64> {
+    let res = sqlx::query(
+        "UPDATE projects SET checked_at = now() WHERE server_id = $1 AND id = ANY($2) AND state <> 'cloning'",
+    )
+    .bind(server_id)
+    .bind(projects)
+    .execute(db)
+    .await?;
+    Ok(res.rows_affected())
+}
+
 /// At start, clones cut short by a hub restart are marked as failed.
 pub async fn fail_interrupted_clones(db: &PgPool) -> sqlx::Result<u64> {
     let res = sqlx::query(
@@ -1038,6 +1081,7 @@ pub(crate) mod tests {
         CurrentUser {
             id: Uuid::new_v4(),
             username: "ada".into(),
+            role: hinoko_protocol::AccountRole::Admin,
             preferences: Default::default(),
             session_id: Uuid::new_v4(),
         }
@@ -1062,6 +1106,17 @@ pub(crate) mod tests {
             folders: false,
             access_log: false,
             headers: false,
+            container_tools: false,
+            gate_tokens: false,
+            limits: false,
+            security: false,
+            redirects: false,
+            backup_files: false,
+            vulnerabilities: false,
+            traffic: false,
+            network_on_demand: false,
+            bans: false,
+            terminal: true,
         };
         crate::db::upsert_server(db, "web", &hello).await.unwrap()
     }
@@ -1073,7 +1128,7 @@ pub(crate) mod tests {
                 sha: "abc".into(),
                 summary: summary.into(),
                 author: "Ada".into(),
-                at: DateTime::from_timestamp(1_800_000_000, 0).unwrap(),
+                at: Timestamp::from_unix_seconds(1_800_000_000).unwrap(),
             }),
             remote_url: None,
             dirty,
@@ -1146,6 +1201,58 @@ pub(crate) mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn dates_projects_reported_or_checked_unchanged(db: PgPool) {
+        let server_id = server(&db).await;
+        let r = repo("feat: a", false);
+        let mut ids = Vec::new();
+        for (name, state) in [
+            ("a", ProjectState::Ready),
+            ("b", ProjectState::Ready),
+            ("c", ProjectState::Cloning),
+        ] {
+            let path = format!("/srv/{name}");
+            let project = insert_project(&db, server_id, name, &path, state, Some(&r))
+                .await
+                .unwrap();
+            ids.push(project.id);
+        }
+        let long_ago = Timestamp::from_unix_seconds(1_700_000_000).unwrap();
+        sqlx::query("UPDATE projects SET checked_at = $1")
+            .bind(long_ago)
+            .execute(&db)
+            .await
+            .unwrap();
+        let checked = |id| {
+            let db = db.clone();
+            async move { get_project(&db, id).await.unwrap().unwrap().checked_at }
+        };
+
+        // A report on one project leaves the others as they were.
+        let report = ProjectReport {
+            id: ids[0],
+            repo: Some(repo("feat: a", true)),
+            folder: None,
+        };
+        assert!(
+            apply_report(&db, server_id, report, true)
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(checked(ids[0]).await > Some(long_ago));
+        assert_eq!(checked(ids[1]).await, Some(long_ago));
+
+        // Checked unchanged: dated in one query, never one being cloned, and
+        // only by its own server.
+        assert_eq!(touch_checked(&db, Uuid::new_v4(), &ids).await.unwrap(), 0);
+        assert_eq!(checked(ids[1]).await, Some(long_ago));
+        assert_eq!(touch_checked(&db, server_id, &ids[1..]).await.unwrap(), 1);
+        assert!(checked(ids[1]).await > Some(long_ago));
+        assert_eq!(checked(ids[2]).await, Some(long_ago));
     }
 
     #[sqlx::test]
@@ -1305,6 +1412,29 @@ pub(crate) mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn a_repository_others_can_change_has_its_own_error() {
+        let refused = |code| {
+            answer(Ok(AgentReply::Error {
+                code,
+                message: "another user can change the repository".into(),
+            }))
+            .unwrap_err()
+        };
+        let status = refused(AgentError::UnsafeRepository)
+            .into_response()
+            .status();
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(
+            code(refused(AgentError::UnsafeRepository)).await,
+            "unsafe_repository"
+        );
+        assert_eq!(
+            code(refused(AgentError::NotARepository)).await,
+            "not_a_repository"
+        );
+    }
+
     #[test]
     fn validates_commands() {
         let ok = valid_commands(vec![
@@ -1410,6 +1540,72 @@ pub(crate) mod tests {
             get_project(&db, c.id).await.unwrap().unwrap().state,
             ProjectState::Failed
         );
+    }
+
+    /// A parent folder another user can change is refused before the project
+    /// exists, and nothing is cloned there.
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn clones_only_into_a_folder_no_other_user_can_change(db: PgPool) {
+        let server_id = server(&db).await;
+        let (state, seen) = with_agent(&db, server_id, true, |request| match request {
+            AgentRequest::ListDir { path } => Some(AgentReply::Dir {
+                listing: DirListing {
+                    path: path.clone(),
+                    parent: Some("/".into()),
+                    repo: false,
+                    entries: Vec::new(),
+                    truncated: false,
+                    shared: path == "/srv/shared",
+                },
+            }),
+            AgentRequest::Clone { .. } => Some(AgentReply::Repo {
+                repo: Some(repo("init", false)),
+            }),
+            _ => None,
+        })
+        .await;
+        let clone_into = |parent: &str| {
+            Json(CloneProject {
+                server_id,
+                url: "https://example.com/app.git".into(),
+                parent: parent.into(),
+                name: "app".into(),
+            })
+        };
+        let projects = || {
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM projects WHERE server_id = $1")
+                .bind(server_id)
+                .fetch_one(&db)
+        };
+
+        let refused = clone(
+            State(state.clone()),
+            Extension(user()),
+            clone_into("/srv/shared"),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(code(refused).await, "shared_folder");
+        assert_eq!(projects().await.unwrap(), 0);
+        assert!(
+            seen.lock()
+                .unwrap()
+                .iter()
+                .all(|r| matches!(r, AgentRequest::ListDir { .. })),
+            "{seen:?}"
+        );
+
+        let (status, Json(project)) =
+            clone(State(state.clone()), Extension(user()), clone_into("/srv"))
+                .await
+                .unwrap();
+        assert_eq!(status, StatusCode::ACCEPTED);
+        assert_eq!(
+            (project.state, project.path.as_str()),
+            (ProjectState::Cloning, "/srv/app")
+        );
+        assert_eq!(projects().await.unwrap(), 1);
     }
 
     fn folder(stack: &str) -> FolderInfo {

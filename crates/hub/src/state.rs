@@ -7,10 +7,9 @@ use std::{
     time::Duration,
 };
 
-use chrono::Utc;
 use hinoko_protocol::{
     AgentReply, AgentRequest, HubMessage, LiveEvent, LogLine, LogsEnd, MAX_LOG_STREAMS,
-    NetworkFacts, ServerNetwork, ServerSummary,
+    NetworkFacts, ServerNetwork, ServerSummary, Timestamp,
 };
 use sqlx::PgPool;
 use tokio::sync::{
@@ -20,7 +19,7 @@ use tokio::sync::{
 };
 use uuid::Uuid;
 
-use crate::{terminal::Terminals, vpn::Vpn};
+use crate::{live::LiveMessage, terminal::Terminals, vpn::Vpn};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -29,8 +28,8 @@ pub struct AppState {
     pub secure_cookie: bool,
     /// Password hash checked for unknown usernames, so login timing does not leak them.
     pub dummy_hash: Arc<str>,
-    /// Fan-out of live events to connected web clients.
-    pub live: broadcast::Sender<LiveEvent>,
+    /// Fan-out of live events to connected web clients, each serialized once.
+    pub live: broadcast::Sender<Arc<LiveMessage>>,
     /// Servers with an agent connected right now.
     pub online: Arc<RwLock<HashSet<Uuid>>>,
     /// The connection to each connected agent, to send it messages.
@@ -41,10 +40,14 @@ pub struct AppState {
     pub terminals: Arc<Terminals>,
     /// The embedded WireGuard interface, when VPN mode is on.
     pub vpn: Option<Arc<Vpn>>,
+    /// The Argon2 computations running at once, capped.
+    pub password_hashing: Arc<crate::auth::PasswordHashing>,
     /// Wrong passwords on sensitive account actions (password change, deletion).
     pub password_throttle: Arc<crate::auth::PasswordThrottle>,
     /// Failed sign-ins per client address.
     pub sign_in_throttle: Arc<crate::auth::SignInThrottle>,
+    /// The token creating the first account asks for, while none exists.
+    pub setup_token: Arc<crate::auth::SetupToken>,
     /// A reverse proxy in front of the hub sets `X-Forwarded-For`: the client
     /// address is read from it rather than from the TCP peer.
     pub trust_proxy: bool,
@@ -57,11 +60,30 @@ pub struct AppState {
     pub own_compose: Arc<RwLock<HashMap<Uuid, String>>>,
     /// Automatic container restarts told in the activity journal.
     pub restarts: Arc<crate::containers::RestartJournal>,
+    /// The trend of each server's disk, for its forecast.
+    pub trends: Arc<crate::resources::Trends>,
     /// The reverse proxy of each connected server: what was sent, what its
     /// agent said.
     pub proxies: Arc<crate::proxy::Proxies>,
     /// The hub's public base URL (`HINOKO_PUBLIC_URL`): scheme, host and port.
     pub public_url: Option<url::Url>,
+    /// The backup download links given and not followed yet.
+    pub downloads: Arc<crate::downloads::Downloads>,
+    /// Where each agent reads SSH attempts from, and the hub's own attempts
+    /// not written yet.
+    pub attacks: Arc<crate::attacks::Attacks>,
+    /// The offline databases that place addresses.
+    pub geoip: Arc<crate::geoip::GeoIp>,
+    /// What each connected agent says of its vulnerability scanner.
+    pub scanners: Arc<crate::vulnerabilities::Scanners>,
+    /// The sessions and agent tokens that ended, told to the connections
+    /// standing on them.
+    pub revocations: Arc<crate::revocations::Revocations>,
+    /// What each connected server's firewall holds of the bans.
+    pub bans: Arc<crate::bans::Bans>,
+    /// The hub offers terminals (`HINOKO_TERMINAL`): the API refuses them
+    /// otherwise.
+    pub terminal: bool,
 }
 
 impl AppState {
@@ -79,15 +101,30 @@ impl AppState {
             network: Arc::default(),
             terminals: Arc::default(),
             vpn: None,
+            password_hashing: Arc::default(),
             password_throttle: Arc::default(),
             sign_in_throttle: Arc::default(),
+            setup_token: Arc::default(),
             trust_proxy: false,
             local_key_file: None,
             own_compose: Arc::default(),
             restarts: Arc::default(),
+            trends: Arc::default(),
             proxies: Arc::default(),
             public_url: None,
+            downloads: Arc::default(),
+            attacks: Arc::default(),
+            geoip: Arc::new(crate::geoip::GeoIp::none()),
+            scanners: Arc::default(),
+            revocations: Arc::default(),
+            bans: Arc::default(),
+            terminal: true,
         }
+    }
+
+    pub fn with_geoip(mut self, geoip: Arc<crate::geoip::GeoIp>) -> Self {
+        self.geoip = geoip;
+        self
     }
 
     pub fn with_public_url(mut self, url: Option<url::Url>) -> Self {
@@ -109,6 +146,11 @@ impl AppState {
         }
     }
 
+    pub fn with_terminal(mut self, terminal: bool) -> Self {
+        self.terminal = terminal;
+        self
+    }
+
     pub fn with_trust_proxy(mut self, trust_proxy: bool) -> Self {
         self.trust_proxy = trust_proxy;
         self
@@ -119,9 +161,11 @@ impl AppState {
         self
     }
 
-    /// Adds what the database does not know: the state of the server's tunnel.
+    /// Adds what the database does not know: the state of the server's tunnel,
+    /// and whether its agent opens terminals.
     pub fn with_tunnel(&self, mut server: ServerSummary) -> ServerSummary {
         server.tunnel_up = self.vpn.as_ref().and_then(|v| v.tunnel_up(&server.name));
+        server.terminal = !self.proxies.capabilities(server.id).terminal_off;
         server
     }
 
@@ -158,11 +202,16 @@ impl AppState {
     }
 
     /// Forgets `link`, unless a newer connection of the same server replaced it.
-    pub fn detach_agent(&self, server_id: Uuid, link: &Arc<AgentLink>) {
+    /// Returns whether `link` was still the attached one: false when a newer
+    /// connection of the same server has replaced it.
+    pub fn detach_agent(&self, server_id: Uuid, link: &Arc<AgentLink>) -> bool {
         let mut agents = self.agents.write().expect("agents lock poisoned");
         if agents.get(&server_id).is_some_and(|l| Arc::ptr_eq(l, link)) {
             agents.remove(&server_id);
             self.set_own_compose(server_id, None);
+            true
+        } else {
+            false
         }
     }
 
@@ -173,6 +222,17 @@ impl AppState {
             Some(name) => own.insert(server_id, name),
             None => own.remove(&server_id),
         };
+    }
+
+    /// The server of the agent that runs next to the hub, in hinoko's own
+    /// Compose project, while it is connected.
+    pub fn hub_server(&self) -> Option<Uuid> {
+        self.own_compose
+            .read()
+            .expect("own compose lock poisoned")
+            .keys()
+            .min()
+            .copied()
     }
 
     /// The Compose project of hinoko's own containers on `server_id`, while
@@ -191,7 +251,7 @@ impl AppState {
             server_id,
             ServerNetwork {
                 server_id,
-                updated_at: Utc::now(),
+                updated_at: Timestamp::now(),
                 facts,
             },
         );
@@ -212,7 +272,16 @@ impl AppState {
 
     /// Sends a live event; having no subscriber is not an error.
     pub fn publish(&self, event: LiveEvent) {
-        let _ = self.live.send(event);
+        // Nobody listens: not even worth serializing.
+        if self.live.receiver_count() == 0 {
+            return;
+        }
+        match LiveMessage::new(event) {
+            Ok(message) => {
+                let _ = self.live.send(Arc::new(message));
+            }
+            Err(err) => tracing::warn!(%err, "cannot serialize live event"),
+        }
     }
 }
 

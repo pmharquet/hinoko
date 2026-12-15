@@ -7,6 +7,7 @@ import { useProjects } from '../api/projects'
 import { useProxy } from '../api/proxy'
 import type { DomainSummary, ResponseHeader } from '../api/types'
 import { Dialog } from '../components/Dialog'
+import { DocsLink } from '../components/DocsLink'
 import { useApiError } from '../lib/apiError'
 import { CHIP, CONFIRM, FIELD, ICON_BUTTON, SECONDARY } from '../lib/styles'
 
@@ -45,7 +46,7 @@ export function HeadersIgnored({ domain }: { domain: DomainSummary }) {
   const { data: projects = [] } = useProjects()
   const serverId = projects.find((p) => p.id === domain.project_id)?.server_id
   const { data: proxy } = useProxy(serverId ?? '')
-  if (!serverId || domain.headers.length === 0 || domain.proxy !== 'published' || !proxy?.headers_unsupported) return null
+  if (!serverId || domain.headers.length === 0 || domain.redirect || domain.proxy !== 'published' || !proxy?.headers_unsupported) return null
   return (
     <p className="flex items-start gap-2 text-[11.5px] text-attention">
       <TriangleAlert className="mt-[2px] size-[12px] shrink-0" aria-hidden="true" />
@@ -98,7 +99,7 @@ function HeadersDialog({ domain, onClose }: { domain: DomainSummary; onClose: ()
             {t('common.cancel')}
           </button>
           <button type="submit" form={formId} className={CONFIRM} disabled={save.isPending || same}>
-            {t('domainHeaders.save')}
+            {t('common.save')}
           </button>
         </>
       }
@@ -112,7 +113,8 @@ function HeadersDialog({ domain, onClose }: { domain: DomainSummary; onClose: ()
         }}
       >
         <p>
-          <Trans i18nKey="domainHeaders.body" values={{ name: domain.hostname }} components={{ b: <b className="font-mono font-medium" /> }} />
+          <Trans i18nKey="domainHeaders.body" values={{ name: domain.hostname }} components={{ b: <b className="font-mono font-medium" /> }} />{' '}
+          <DocsLink section="responseHeaders" />
         </p>
         {rows.length === 0 ? (
           <p className="text-muted">{t('domainHeaders.none')}</p>

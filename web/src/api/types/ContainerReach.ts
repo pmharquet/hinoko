@@ -4,4 +4,8 @@
  * Whether the proxy reaches the container of a route, or why it answers
  * `502` instead.
  */
-export type ContainerReach = { "kind": "reached", container: string, network: string, address: string, } | { "kind": "missing" } | { "kind": "stopped", container: string, } | { "kind": "unreachable", container: string, networks: Array<string>, };
+export type ContainerReach = { "kind": "reached", container: string, network: string, address: string, 
+/**
+ * One for an agent that does not say.
+ */
+replicas: number, } | { "kind": "missing" } | { "kind": "stopped", container: string, } | { "kind": "unreachable", container: string, networks: Array<string>, };

@@ -3,7 +3,7 @@ import { Panel } from './Panel'
 
 /** Form building blocks shared by the profile and settings pages. */
 
-export function Section({ title, hint, danger, children }: { title: string; hint?: string; danger?: boolean; children: ReactNode }) {
+export function Section({ title, hint, danger, children }: { title: string; hint?: ReactNode; danger?: boolean; children: ReactNode }) {
   return (
     <Panel className={`flex max-w-[720px] flex-col gap-4 px-5 py-5 ${danger ? 'border-panne/40' : ''}`}>
       <div>
@@ -28,7 +28,7 @@ export function Field({ label, children, note }: { label: string; children: Reac
 export const Note = ({ children }: { children: ReactNode }) => <span className="text-[11px] text-attention">{children}</span>
 
 /** Result of the last submission: an error, or a confirmation. */
-export function Outcome({ error, success }: { error?: string | null; success?: string | null }) {
+export function Outcome({ error, success }: { error?: ReactNode; success?: string | null }) {
   if (error)
     return (
       <p role="alert" className="text-[12px] text-panne">

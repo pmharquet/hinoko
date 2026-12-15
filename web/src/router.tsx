@@ -1,23 +1,26 @@
-import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent } from '@tanstack/react-router'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AuthGate } from './components/AuthGate'
-import { ALL_NAV_ITEMS } from './components/nav'
-import { ActivityPage } from './pages/ActivityPage'
-import { BackupsPage } from './pages/BackupsPage'
-import { DeploymentsPage } from './pages/DeploymentsPage'
-import { LogsPage } from './pages/LogsPage'
-import { NetworkPage } from './pages/NetworkPage'
-import { OverviewPage } from './pages/OverviewPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
-import { ProfilePage } from './pages/ProfilePage'
-import { SecurityPage } from './pages/SecurityPage'
-import { ProjectPage } from './pages/ProjectPage'
-import { ProjectsPage } from './pages/ProjectsPage'
-import { ServerPage } from './pages/ServerPage'
-import { ServersPage } from './pages/ServersPage'
-import { SettingsPage } from './pages/SettingsPage'
-import { SignInPage } from './pages/SignInPage'
+
+// Each page is its own chunk, fetched when the route is first opened (or previewed on hover).
+const ActivityPage = lazyRouteComponent(() => import('./pages/ActivityPage'), 'ActivityPage')
+const AttacksPage = lazyRouteComponent(() => import('./pages/AttacksPage'), 'AttacksPage')
+const BackupsPage = lazyRouteComponent(() => import('./pages/BackupsPage'), 'BackupsPage')
+const DeploymentsPage = lazyRouteComponent(() => import('./pages/DeploymentsPage'), 'DeploymentsPage')
+const LogsPage = lazyRouteComponent(() => import('./pages/LogsPage'), 'LogsPage')
+const NetworkPage = lazyRouteComponent(() => import('./pages/NetworkPage'), 'NetworkPage')
+const OverviewPage = lazyRouteComponent(() => import('./pages/OverviewPage'), 'OverviewPage')
+const ProfilePage = lazyRouteComponent(() => import('./pages/ProfilePage'), 'ProfilePage')
+const SecurityPage = lazyRouteComponent(() => import('./pages/SecurityPage'), 'SecurityPage')
+const VulnerabilitiesPage = lazyRouteComponent(() => import('./pages/VulnerabilitiesPage'), 'VulnerabilitiesPage')
+const ProjectPage = lazyRouteComponent(() => import('./pages/ProjectPage'), 'ProjectPage')
+const ProjectsPage = lazyRouteComponent(() => import('./pages/ProjectsPage'), 'ProjectsPage')
+const ServerPage = lazyRouteComponent(() => import('./pages/ServerPage'), 'ServerPage')
+const ServersPage = lazyRouteComponent(() => import('./pages/ServersPage'), 'ServersPage')
+const SettingsPage = lazyRouteComponent(() => import('./pages/SettingsPage'), 'SettingsPage')
+const SignInPage = lazyRouteComponent(() => import('./pages/SignInPage'), 'SignInPage')
 
 const rootRoute = createRootRoute({ component: AuthGate })
 
@@ -39,6 +42,12 @@ const securityRoute = createRoute({
   component: SecurityPage,
 })
 
+const vulnerabilitiesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'vulnerabilites',
+  component: VulnerabilitiesPage,
+})
+
 const signInRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'connexion',
@@ -54,10 +63,7 @@ const serversRoute = createRoute({
 const serverRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'serveurs/$serverId',
-  component: function ServerRoute() {
-    const { serverId } = serverRoute.useParams()
-    return <ServerPage key={serverId} id={serverId} />
-  },
+  component: ServerPage,
 })
 
 const projectsRoute = createRoute({
@@ -119,6 +125,19 @@ const networkRoute = createRoute({
   component: NetworkPage,
 })
 
+const attacksRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'attaques',
+  // One server: `/attaques?server=…`; every server and the hub without.
+  validateSearch: (search: Record<string, unknown>): { server?: string } => ({
+    ...(typeof search.server === 'string' && search.server ? { server: search.server } : {}),
+  }),
+  component: function AttacksRoute() {
+    const { server } = attacksRoute.useSearch()
+    return <AttacksPage server={server} />
+  },
+})
+
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'parametres',
@@ -140,11 +159,10 @@ const backupsRoute = createRoute({
 const sectionRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '$section',
-  component: function SectionPage() {
+  // Every section of the menu has its own route: anything else doesn't exist.
+  component: function NotFoundPage() {
     const { t } = useTranslation()
-    const { section } = sectionRoute.useParams()
-    const item = ALL_NAV_ITEMS.find((i) => i.section === section)
-    return <PlaceholderPage title={item ? t(`nav.${item.key}`) : t('shell.notFound')} />
+    return <PlaceholderPage title={t('shell.notFound')} />
   },
 })
 
@@ -153,6 +171,7 @@ export const router = createRouter({
     overviewRoute,
     profileRoute,
     securityRoute,
+    vulnerabilitiesRoute,
     signInRoute,
     serversRoute,
     serverRoute,
@@ -161,6 +180,7 @@ export const router = createRouter({
     deploymentsRoute,
     logsRoute,
     networkRoute,
+    attacksRoute,
     activityRoute,
     backupsRoute,
     settingsRoute,
