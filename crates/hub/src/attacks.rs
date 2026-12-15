@@ -161,12 +161,17 @@ pub async fn run(state: AppState) {
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tick.tick().await;
-        let events = state.attacks.take();
-        if events.is_empty() {
-            continue;
-        }
-        if let Err(err) = store(&state.db, None, &events, Timestamp::now()).await {
-            tracing::warn!(%err, count = events.len(), "cannot store the hub's attacks");
+        flush(&state.db, &state.attacks).await;
+    }
+}
+
+/// Writes the hub's attempts recorded since the last write,
+/// `MAX_ATTACK_EVENTS` at a time: `store` keeps no more at once.
+async fn flush(db: &PgPool, attacks: &Attacks) {
+    let events = attacks.take();
+    for chunk in events.chunks(MAX_ATTACK_EVENTS) {
+        if let Err(err) = store(db, None, chunk, Timestamp::now()).await {
+            tracing::warn!(%err, count = chunk.len(), "cannot store the hub's attacks");
         }
     }
 }
@@ -963,6 +968,28 @@ mod tests {
             .unwrap();
         assert_eq!(report.total, 0);
         assert!(report.top_addresses.is_empty() && report.top_usernames.is_empty());
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn writes_every_attempt_of_the_hub_past_a_batch(db: PgPool) {
+        // A scan from more addresses than one batch, within one write.
+        let attacks = Attacks::default();
+        let many = MAX_ATTACK_EVENTS + 500;
+        for i in 0..many {
+            let [high, low] = u16::try_from(i).unwrap().to_be_bytes();
+            let address = IpAddr::from([198, 18, high, low]);
+            attacks.record(AttackKind::TunnelClosed, address, None);
+        }
+        flush(&db, &attacks).await;
+        let (rows, attempts): (i64, i64) = sqlx::query_as(
+            "SELECT count(*), sum(count)::int8 FROM attack_events WHERE server_id IS NULL",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert_eq!((rows, attempts), (many as i64, many as i64));
+        assert!(attacks.take().is_empty());
     }
 
     #[sqlx::test]
