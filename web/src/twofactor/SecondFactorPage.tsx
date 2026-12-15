@@ -52,7 +52,7 @@ function CodeStep({ onBack }: { onBack: () => void }) {
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
       <div>
-        <h1 className="text-[20px] font-semibold">{t('twoFactor.signIn.title')}</h1>
+        <h1 className="text-[20px] font-semibold">{t('twoFactor.title')}</h1>
         <p className="mt-1 text-[11px] text-muted">{recovery ? t('twoFactor.signIn.recoveryHint') : t('twoFactor.signIn.hint')}</p>
       </div>
       <label className="flex flex-col gap-1">

@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { HttpError } from '../api/auth'
 import { useMembers, useSettings, useUpdateSettings } from '../api/settings'
+import { DocsLink } from '../components/DocsLink'
 import { Outcome } from '../components/FormParts'
 import { Empty, ListSection } from '../components/ListSection'
 import { StatusPill } from '../components/StatusPill'
@@ -57,7 +58,7 @@ function Requirement() {
         <span>{t('twoFactor.require.label')}</span>
       </label>
       <p role="note" className="max-w-[64ch] pl-6 text-[12px] text-muted">
-        {t('twoFactor.require.effect')}
+        {t('twoFactor.require.effect')} <DocsLink section="twoFactor" />
       </p>
       <Outcome error={needFirst ? t('twoFactor.require.needFirst') : errorText(update.error)} />
     </div>

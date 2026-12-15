@@ -2,7 +2,7 @@
 
 use std::{collections::HashSet, net::Ipv4Addr};
 
-use chrono::{DateTime, Utc};
+use hinoko_protocol::Timestamp;
 use sqlx::PgPool;
 
 use super::{keys, net::Ipv4Net};
@@ -31,7 +31,7 @@ pub struct Peer {
     pub kind: String,
     pub address: String,
     pub public_key: String,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 impl Peer {

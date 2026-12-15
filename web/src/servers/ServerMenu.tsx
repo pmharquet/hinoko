@@ -15,7 +15,7 @@ export function ServerMenu({ server, onRemoved, className = '' }: { server: Serv
   const items = [
     { id: 'rename', label: t('servers.rename'), icon: <Pencil className={icon} strokeWidth={1.75} />, onSelect: () => setAction('rename') },
     { id: 'rotate', label: t('servers.rotate'), icon: <KeyRound className={icon} strokeWidth={1.75} />, onSelect: () => setAction('rotate') },
-    { id: 'remove', label: t('servers.remove'), icon: <Trash2 className={icon} strokeWidth={1.75} />, onSelect: () => setAction('remove') },
+    { id: 'remove', label: t('common.remove'), icon: <Trash2 className={icon} strokeWidth={1.75} />, onSelect: () => setAction('remove') },
   ]
   const close = () => setAction(null)
   return (

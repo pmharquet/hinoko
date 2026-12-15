@@ -7,11 +7,10 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use chrono::{DateTime, Utc};
 use futures_util::future::BoxFuture;
 use hinoko_protocol::{
     AgentError, AgentMessage, AgentReply, AgentRequest, FetchError, FetchFailure, FolderInfo,
-    ProjectReport, ProjectTrack, RepoInfo, WatchedProject,
+    ProjectReport, ProjectTrack, RepoInfo, Timestamp, WatchedProject,
 };
 use tokio::{
     sync::{Mutex, Notify, mpsc},
@@ -133,7 +132,8 @@ pub async fn answer(
             },
             Err(failure) => Err(failure),
         },
-        // Answered by `containers`, `deploy`, `proxy`, `security` and `backups`.
+        // Answered by `containers`, `deploy`, `proxy`, `firewall`, `security`,
+        // `backups` and `vulns`.
         AgentRequest::Containers
         | AgentRequest::Container { .. }
         | AgentRequest::ContainerStats
@@ -142,7 +142,10 @@ pub async fn answer(
         | AgentRequest::FollowLogs { .. }
         | AgentRequest::Deploy { .. }
         | AgentRequest::Proxy { .. }
+        | AgentRequest::Bans { .. }
         | AgentRequest::DumpHub { .. }
+        | AgentRequest::ScanVulnerabilities { .. }
+        | AgentRequest::ProxyTop { .. }
         | AgentRequest::Security => Err(Failure::new(
             hinoko_protocol::AgentError::Other,
             "not a project request",
@@ -188,7 +191,7 @@ fn plain_folder(dir: &Path) -> Option<FolderInfo> {
 struct FetchState {
     /// Last attempt, successful or not: the next one waits `fetch_every`.
     tried: Option<Instant>,
-    at: Option<DateTime<Utc>>,
+    at: Option<Timestamp>,
     error: Option<FetchError>,
     /// The last attempts in a row the remote refused access.
     refused: u32,
@@ -244,6 +247,8 @@ pub struct Watchlist {
     /// git, and reported again.
     touched: SyncMutex<HashSet<Uuid>>,
     fetch: Fetch,
+    /// The hub sent the list.
+    listed: tokio::sync::watch::Sender<bool>,
 }
 
 impl Default for Watchlist {
@@ -262,6 +267,7 @@ impl Watchlist {
             fetches: SyncMutex::default(),
             touched: SyncMutex::default(),
             fetch,
+            listed: tokio::sync::watch::Sender::new(false),
         }
     }
 
@@ -272,7 +278,7 @@ impl Watchlist {
         state.tried = Some(Instant::now());
         match error {
             None => {
-                state.at = Some(Utc::now());
+                state.at = Some(Timestamp::now());
                 state.error = None;
                 state.refused = 0;
             }
@@ -333,6 +339,22 @@ impl Watchlist {
     pub async fn replace(&self, projects: Vec<WatchedProject>) {
         *self.projects.lock().await = projects;
         self.changed.notify_one();
+        self.listed.send_replace(true);
+    }
+
+    /// The watched projects, once the hub sent them; none if it has not
+    /// within `wait`.
+    pub async fn listed(&self, wait: Duration) -> Option<Vec<WatchedProject>> {
+        let mut listed = self.listed.subscribe();
+        // The sender lives as long as `self`: only the wait can end it. Its
+        // answer, which holds the value's lock, goes before the next await.
+        let in_time = tokio::time::timeout(wait, listed.wait_for(|listed| *listed))
+            .await
+            .is_ok();
+        if !in_time {
+            return None;
+        }
+        Some(self.projects.lock().await.clone())
     }
 
     /// Scans the watched projects every `SCAN_EVERY`, as soon as the list
@@ -498,7 +520,7 @@ async fn read_repo(
     wall: SystemTime,
 ) -> Option<Scanned> {
     // Read before git runs: a change made meanwhile shows at the next scan.
-    let marks = git::Marks::read(dir);
+    let marks = git::Marks::read(fs, dir);
     let fresh = |last: &Scanned| {
         !last.stale
             && last
@@ -759,6 +781,29 @@ mod tests {
         assert!(due_after(10));
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn waits_a_while_for_the_hub_to_list_the_projects() {
+        let watchlist = Arc::new(Watchlist::default());
+        // Never listed (the hub could not read them): none after the wait.
+        assert_eq!(watchlist.listed(Duration::from_secs(60)).await, None);
+
+        let project = WatchedProject {
+            id: Uuid::new_v4(),
+            path: "/srv/shop".into(),
+            track: ProjectTrack::Branch,
+        };
+        let waiting = {
+            let watchlist = watchlist.clone();
+            tokio::spawn(async move { watchlist.listed(Duration::from_secs(60)).await })
+        };
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        watchlist.replace(vec![project.clone()]).await;
+        assert_eq!(waiting.await.unwrap(), Some(vec![project]));
+        // Listed, even empty: no wait.
+        watchlist.replace(Vec::new()).await;
+        assert_eq!(watchlist.listed(Duration::ZERO).await, Some(Vec::new()));
+    }
+
     /// git processes started on this thread since the last call.
     fn runs() -> usize {
         git::RUNS.with(|runs| runs.replace(0))
@@ -922,6 +967,101 @@ mod tests {
             scan_at(&watchlist, &fs, &projects, &mut scans, at(resend + 2)).await;
         assert_eq!((changed[0].repo.as_ref(), ran), (None, 0));
         assert!(scans.repos.is_empty());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn runs_git_only_for_what_changed_behind_a_git_file() {
+        let root = temp_root("gitfile");
+        let srv = root.join("srv");
+        let main = srv.join("main");
+        std::fs::create_dir_all(&main).unwrap();
+        git_init(&main);
+        sh(&main, &["commit", "--quiet", "--allow-empty", "-m", "one"]);
+        // A linked worktree, and a clone whose git folder is elsewhere: their
+        // `.git` is a file naming the folder that holds their state.
+        let (app, site) = (srv.join("app"), srv.join("site"));
+        let separate = root.join("git").join("site.git");
+        std::fs::create_dir_all(root.join("git")).unwrap();
+        let path = |dir: &Path| dir.to_str().unwrap().to_owned();
+        sh(
+            &main,
+            &["worktree", "add", "--quiet", "-b", "app", &path(&app)],
+        );
+        sh(
+            &root,
+            &[
+                "clone",
+                "--quiet",
+                "--separate-git-dir",
+                &path(&separate),
+                &path(&main),
+                &path(&site),
+            ],
+        );
+        // Relative, as git writes it for a submodule or with
+        // `--relative-paths`: an absolute one is a path on the server, which
+        // the agent's own git doesn't share in this test.
+        std::fs::write(app.join(".git"), "gitdir: ../main/.git/worktrees/app\n").unwrap();
+        std::fs::write(site.join(".git"), "gitdir: ../../git/site.git\n").unwrap();
+
+        let fs = HostFs::new(root.clone());
+        let watchlist = Watchlist::with_fetch(held_fetch(&Arc::new(Semaphore::new(0))));
+        let repo = |changed: Vec<ProjectReport>| {
+            assert_eq!(changed.len(), 1, "{changed:?}");
+            changed[0].repo.clone().expect("a repository")
+        };
+        // The worktree's branch has no upstream: `log`, then `rev-list`.
+        for (name, branch, refs) in [("app", "app", 2), ("site", "main", 1)] {
+            let dir = srv.join(name);
+            let projects = [WatchedProject {
+                id: Uuid::new_v4(),
+                path: format!("/srv/{name}"),
+                track: ProjectTrack::Branch,
+            }];
+            let mut scans = Scans::default();
+            let at = test_clock();
+
+            // First scan: `status`, the refs and the remote's address.
+            let (changed, _, ran) = scan_at(&watchlist, &fs, &projects, &mut scans, at(0)).await;
+            assert_eq!(ran, 1 + refs + 1, "{name}");
+            assert_eq!(repo(changed).branch.as_deref(), Some(branch), "{name}");
+
+            // Nothing changed: no git.
+            let (changed, _, ran) = scan_at(&watchlist, &fs, &projects, &mut scans, at(15)).await;
+            assert_eq!((changed.len(), ran), (0, 0), "{name}");
+
+            // A commit, a release tagged, a checkout: seen at the next scan.
+            sh(&dir, &["commit", "--quiet", "--allow-empty", "-m", "two"]);
+            let (changed, _, ran) = scan_at(&watchlist, &fs, &projects, &mut scans, at(30)).await;
+            assert_eq!(ran, 1 + refs, "{name}");
+            assert_eq!(repo(changed).head.unwrap().summary, "two", "{name}");
+            sh(&dir, &["tag", "v1.0.0"]);
+            let (changed, _, ran) = scan_at(&watchlist, &fs, &projects, &mut scans, at(45)).await;
+            assert_eq!(ran, 1 + refs, "{name}");
+            assert_eq!(repo(changed).tag.as_deref(), Some("v1.0.0"), "{name}");
+            sh(&dir, &["checkout", "--quiet", "-b", "next"]);
+            let (changed, _, ran) = scan_at(&watchlist, &fs, &projects, &mut scans, at(60)).await;
+            assert_eq!(ran, 1 + 2, "{name}: a branch without an upstream");
+            assert_eq!(repo(changed).branch.as_deref(), Some("next"), "{name}");
+            let (changed, _, ran) = scan_at(&watchlist, &fs, &projects, &mut scans, at(75)).await;
+            assert_eq!((changed.len(), ran), (0, 0), "{name}");
+        }
+
+        // Its git folder past the server's root: git runs at every scan.
+        let fs = HostFs::new(srv.clone());
+        let projects = [WatchedProject {
+            id: Uuid::new_v4(),
+            path: "/site".into(),
+            track: ProjectTrack::Branch,
+        }];
+        let mut scans = Scans::default();
+        let at = test_clock();
+        for secs in [0, 15] {
+            let (_, _, ran) = scan_at(&watchlist, &fs, &projects, &mut scans, at(secs)).await;
+            assert_eq!(ran, 4, "`status`, `log`, `rev-list` and `config`");
+        }
 
         let _ = std::fs::remove_dir_all(&root);
     }

@@ -1,4 +1,4 @@
-import { AppWindow, ArchiveRestore, BellRing, CheckCircle2, CircleAlert, Database, Download, FolderMinus, FolderPlus, GitBranch, Globe, KeyRound, Layers, ListPlus, Lock, LockOpen, LogIn, LogOut, Network, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCw, Route, ScrollText, ServerCog, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, Trash2, UserCog, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
+import { AppWindow, ArchiveRestore, Ban, BellRing, CheckCircle2, CircleAlert, Database, Download, FolderMinus, FolderPlus, GitBranch, Globe, KeyRound, Layers, ListPlus, Lock, LockOpen, LogIn, LogOut, Network, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCw, Route, ScrollText, ServerCog, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, Trash2, UserCog, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import { oomVictim } from '../alerts/kinds'
 import type { ActivityEntry, ActivityKind, AlertKind, BackupError, ProxyError, SecurityCheckId } from '../api/types'
@@ -53,7 +53,7 @@ const accountProjects = (entry: ActivityEntry, t: TFunction) => {
 /** The projects a new account signs in to, from its `given`. */
 const newAccountProjects = (entry: ActivityEntry, t: TFunction) => {
   const given = projectNames(entry.details.given)
-  return given && t('activity.detail.projectsAllowed', { projects: given })
+  return given && t('settings.members.projects', { projects: given })
 }
 
 /** What an alert was about: its title, and its domain, the security check that failed or what ran out of memory. */
@@ -216,6 +216,16 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
   alert_opened: { icon: BellRing, tone: 'attention', detail: alertDetail },
   alert_resolved: { icon: CheckCircle2, tone: 'ok', detail: alertDetail },
   tunnel_zones_changed: { icon: ShieldCheck, tone: 'attention', detail: (e, t) => e.details.zones ?? t('activity.detail.noZone') },
+  address_banned: { icon: Ban, tone: 'attention', detail: (e) => e.details.address },
+  address_unbanned: { icon: ShieldOff, tone: 'veille', detail: (e) => e.details.address },
+  ban_allowlist_changed: {
+    icon: ShieldCheck,
+    tone: 'attention',
+    detail: (e, t) =>
+      [e.details.entries ?? t('activity.detail.noAddress'), e.details.lifted && t('activity.detail.bansLifted', { addresses: e.details.lifted })]
+        .filter(Boolean)
+        .join(' · '),
+  },
 }
 
 /** Kinds in the order the filter lists them. */

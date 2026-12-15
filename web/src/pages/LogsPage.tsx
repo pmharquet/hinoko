@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { MAX_LOG_LINES, serverContainersKey, useContainerLogs, useServerContainers } from '../api/containers'
 import { useServers } from '../api/hub'
 import type { ContainerInfo, ServerSummary } from '../api/types'
-import { Empty } from '../containers/ContainerSections'
+import { Empty, NoDocker } from '../containers/ContainerSections'
 import { Dropdown } from '../components/Dropdown'
 import { HubError } from '../components/HubError'
 import { Panel } from '../components/Panel'
@@ -40,7 +40,7 @@ export function LogsPage({ server: serverParam, container }: { server?: string; 
           <Dropdown
             value={server?.id ?? ''}
             onChange={(id) => pick({ server: id })}
-            label={t('logs.server')}
+            label={t('common.server')}
             placeholder={t('logs.pickServer')}
             options={servers.map((s) => ({ value: s.id, label: s.name, icon: <PixelFlame color={TONE_HEX[s.online ? 'ok' : 'panne']} /> }))}
           />
@@ -70,7 +70,7 @@ export function LogsPage({ server: serverParam, container }: { server?: string; 
             <p className="text-muted">{t('common.loading')}</p>
           )
         ) : !list.docker ? (
-          <Empty title={t('containers.noDocker')} hint={t('containers.noDockerHint')} />
+          <NoDocker />
         ) : !container ? (
           containers.length ? (
             <Empty title={t('logs.pickContainer')} hint={t('logs.pickContainerHint', { count: containers.length })} />
@@ -140,7 +140,7 @@ function LogView({ server, name, container }: { server: ServerSummary; name: str
     : log.connecting
       ? { tone: 'encours' as const, label: t('logs.connecting') }
       : pausedAt !== null
-        ? { tone: 'veille' as const, label: t('logs.paused') }
+        ? { tone: 'veille' as const, label: t('containers.status.paused') }
         : { tone: 'ok' as const, label: t('logs.live') }
 
   return (

@@ -1,0 +1,92 @@
+{
+  "SchemaVersion": 2,
+  "Trivy": {
+    "Version": "0.77.0"
+  },
+  "CreatedAt": "2026-12-14T03:06:41.570382903Z",
+  "ArtifactName": "/host/srv/shop",
+  "ArtifactType": "filesystem",
+  "Results": [
+    {
+      "Target": "composer.lock",
+      "Class": "lang-pkgs",
+      "Type": "composer",
+      "Packages": [
+        {
+          "ID": "guzzlehttp/psr7@1.8.1",
+          "Name": "guzzlehttp/psr7",
+          "Identifier": {
+            "PURL": "pkg:composer/guzzlehttp/psr7@1.8.1",
+            "UID": "6b7e49f90cfc9d46"
+          },
+          "Version": "1.8.1",
+          "AnalyzedBy": "composer"
+        },
+        {
+          "ID": "symfony/http-kernel@v5.4.20",
+          "Name": "symfony/http-kernel",
+          "Version": "v5.4.20",
+          "AnalyzedBy": "composer"
+        }
+      ],
+      "Vulnerabilities": [
+        {
+          "VulnerabilityID": "CVE-2022-24775",
+          "PkgID": "guzzlehttp/psr7@1.8.1",
+          "PkgName": "guzzlehttp/psr7",
+          "InstalledVersion": "1.8.1",
+          "FixedVersion": "1.8.4, 2.1.1",
+          "Status": "fixed",
+          "Title": "guzzlehttp/psr7: Improper header validation",
+          "Severity": "HIGH"
+        }
+      ]
+    },
+    {
+      "Target": "web/package-lock.json",
+      "Class": "lang-pkgs",
+      "Type": "npm",
+      "Packages": [
+        {
+          "ID": "lodash@4.17.20",
+          "Name": "lodash",
+          "Version": "4.17.20",
+          "Relationship": "direct",
+          "AnalyzedBy": "npm"
+        }
+      ],
+      "Vulnerabilities": [
+        {
+          "VulnerabilityID": "CVE-2021-23337",
+          "PkgID": "lodash@4.17.20",
+          "PkgName": "lodash",
+          "InstalledVersion": "4.17.20",
+          "FixedVersion": "4.17.21",
+          "Status": "fixed",
+          "Title": "nodejs-lodash: command injection via template",
+          "Severity": "HIGH"
+        },
+        {
+          "VulnerabilityID": "GHSA-29mw-wpgm-hmr9",
+          "PkgID": "lodash@4.17.20",
+          "PkgName": "lodash",
+          "InstalledVersion": "4.17.20",
+          "FixedVersion": "4.17.21",
+          "Status": "fixed",
+          "Title": "Regular Expression Denial of Service (ReDoS) in lodash",
+          "Severity": "MEDIUM"
+        },
+        {
+          "VulnerabilityID": "CVE-2019-10744",
+          "PkgID": "lodash@4.17.20",
+          "PkgName": "lodash",
+          "InstalledVersion": "4.17.20",
+          "FixedVersion": "4.17.12",
+          "Status": "fixed",
+          "Title": "nodejs-lodash: prototype pollution in defaultsDeep function leading to modifying properties",
+          "Severity": "CRITICAL"
+        }
+      ]
+    }
+  ]
+}

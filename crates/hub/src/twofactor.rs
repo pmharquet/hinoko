@@ -38,11 +38,10 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     ActivityKind, CodeInput, PasswordAndCode, Preferences, RecoveryCodes, SecondFactorStep,
-    SignInChallenge, TwoFactorEnrollment, TwoFactorReset, TwoFactorSetup, TwoFactorStatus,
-    UserInfo,
+    SignInChallenge, Timestamp, TwoFactorEnrollment, TwoFactorReset, TwoFactorSetup,
+    TwoFactorStatus, UserInfo,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -58,19 +57,19 @@ use crate::{
 
 pub const PENDING_COOKIE: &str = "hinoko_2fa";
 /// How long a pending sign-in waits for the second factor.
-const PENDING_TTL: chrono::Duration = chrono::Duration::minutes(5);
+const PENDING_TTL: time::Duration = time::Duration::minutes(5);
 /// Once the second factor is set up during a sign-in: time to save the
 /// recovery codes before going on.
-const ENROLLED_TTL: chrono::Duration = chrono::Duration::minutes(10);
+const ENROLLED_TTL: time::Duration = time::Duration::minutes(10);
 /// Wrong codes after which a pending sign-in is deleted.
 const MAX_PENDING_ATTEMPTS: i32 = 5;
 /// Pending sign-ins kept per account: the oldest are dropped.
 const MAX_PENDING_PER_USER: i64 = 5;
 /// Wrong second factors allowed per account, per window.
 const MAX_ACCOUNT_FAILURES: i64 = 10;
-const ACCOUNT_FAILURE_WINDOW: chrono::Duration = chrono::Duration::minutes(15);
+const ACCOUNT_FAILURE_WINDOW: time::Duration = time::Duration::minutes(15);
 /// A secret set up but never confirmed is replaced after this long.
-const UNCONFIRMED_TTL: chrono::Duration = chrono::Duration::hours(1);
+const UNCONFIRMED_TTL: time::Duration = time::Duration::hours(1);
 
 /// The signed-in account's own second factor: members too.
 pub fn router() -> Router<AppState> {
@@ -114,7 +113,7 @@ pub async fn required(db: &PgPool) -> sqlx::Result<bool> {
         .await
 }
 
-pub async fn prune_pending(db: &PgPool, now: DateTime<Utc>) -> sqlx::Result<u64> {
+pub async fn prune_pending(db: &PgPool, now: Timestamp) -> sqlx::Result<u64> {
     Ok(
         sqlx::query("DELETE FROM two_factor_pending WHERE expires_at <= $1")
             .bind(now)
@@ -214,7 +213,7 @@ async fn recovery_codes_left(db: &PgPool, user: Uuid) -> sqlx::Result<i64> {
 /// The secret of an account whose setup is not confirmed yet, made now unless
 /// a recent one waits. `None` when two-factor authentication is already on.
 async fn start_setup(db: &PgPool, user: Uuid) -> sqlx::Result<Option<Vec<u8>>> {
-    type Row = (Vec<u8>, Option<DateTime<Utc>>, DateTime<Utc>);
+    type Row = (Vec<u8>, Option<Timestamp>, Timestamp);
     let existing: Option<Row> =
         sqlx::query_as("SELECT secret, enabled_at, created_at FROM user_totp WHERE user_id = $1")
             .bind(user)
@@ -222,7 +221,7 @@ async fn start_setup(db: &PgPool, user: Uuid) -> sqlx::Result<Option<Vec<u8>>> {
             .await?;
     match existing {
         Some((_, Some(_), _)) => return Ok(None),
-        Some((secret, None, created)) if Utc::now() - created < UNCONFIRMED_TTL => {
+        Some((secret, None, created)) if Timestamp::now() - created < UNCONFIRMED_TTL => {
             return Ok(Some(secrets::open(Column::TotpSecret, &secret)?));
         }
         _ => {}
@@ -405,7 +404,7 @@ pub async fn challenge(state: &AppState, user: Uuid) -> Result<Option<Response>,
         SecondFactorStep::Code => "code",
         SecondFactorStep::Setup => "setup",
     })
-    .bind(Utc::now() + PENDING_TTL)
+    .bind(Timestamp::now() + PENDING_TTL)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -414,7 +413,7 @@ pub async fn challenge(state: &AppState, user: Uuid) -> Result<Option<Response>,
             StatusCode::ACCEPTED,
             [(
                 header::SET_COOKIE,
-                pending_cookie(&token, state.secure_cookie, PENDING_TTL.num_seconds()),
+                pending_cookie(&token, state.secure_cookie, PENDING_TTL.whole_seconds()),
             )],
             Json(SignInChallenge { step }),
         )
@@ -505,7 +504,7 @@ async fn check_account(state: &AppState, username: &str) -> Result<(), ApiError>
          WHERE step = 'second_factor' AND NOT success AND username = $1 AND at > $2",
     )
     .bind(auth::truncate(username, auth::JOURNAL_USERNAME_LEN))
-    .bind(Utc::now() - ACCOUNT_FAILURE_WINDOW)
+    .bind(Timestamp::now() - ACCOUNT_FAILURE_WINDOW)
     .fetch_one(&state.db)
     .await?;
     if failures >= MAX_ACCOUNT_FAILURES {
@@ -603,8 +602,13 @@ async fn finish(
     .bind(pending.user_id)
     .fetch_one(&state.db)
     .await?;
-    let token =
-        auth::create_session(&state.db, pending.user_id, auth::device_from(headers)).await?;
+    let token = auth::create_session_from(
+        &state.db,
+        pending.user_id,
+        auth::device_from(headers),
+        Some(client),
+    )
+    .await?;
     let mut response = auth::signed_in(
         state,
         &token,
@@ -699,7 +703,7 @@ async fn pending_enable(
          WHERE token_hash = $1",
     )
     .bind(&pending.token_hash)
-    .bind(Utc::now() + ENROLLED_TTL)
+    .bind(Timestamp::now() + ENROLLED_TTL)
     .execute(&state.db)
     .await?;
     activity::record(
@@ -732,7 +736,7 @@ async fn status(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
 ) -> Result<Json<TwoFactorStatus>, ApiError> {
-    let enabled_at: Option<DateTime<Utc>> =
+    let enabled_at: Option<Timestamp> =
         sqlx::query_scalar("SELECT enabled_at FROM user_totp WHERE user_id = $1")
             .bind(user.id)
             .fetch_optional(&state.db)
@@ -1290,7 +1294,7 @@ mod tests {
         .await;
         assert_eq!(late.status, StatusCode::GONE);
         assert_eq!(sessions(&pool).await, 0);
-        assert_eq!(prune_pending(&pool, Utc::now()).await.unwrap(), 1);
+        assert_eq!(prune_pending(&pool, Timestamp::now()).await.unwrap(), 1);
     }
 
     #[sqlx::test]

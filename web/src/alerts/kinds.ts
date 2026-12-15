@@ -1,4 +1,4 @@
-import { CircleAlert, Cpu, DatabaseBackup, Globe, HardDrive, MemoryStick, PowerOff, ShieldAlert, ShieldX, Swords, TrendingUp, type LucideIcon } from 'lucide-react'
+import { Bug, CircleAlert, Cpu, DatabaseBackup, Globe, HardDrive, MemoryStick, PowerOff, ServerCrash, ShieldAlert, ShieldX, Swords, TrendingUp, type LucideIcon } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import type { Alert, AlertKind, SecurityCheckId } from '../api/types'
 import type { useFormat } from '../lib/format'
@@ -56,10 +56,24 @@ export const ALERT_KINDS: Record<AlertKind, KindView> = {
     icon: Cpu,
     detail: (a, t, format) => (a.details.percent ? t('alerts.detail.stolen', { percent: format.percent(Number(a.details.percent)) }) : undefined),
   },
+  domain_errors: {
+    icon: ServerCrash,
+    detail: (a, t, format) => (a.details.percent ? t('alerts.detail.serverErrors', { percent: format.percent(Number(a.details.percent), 1) }) : undefined),
+  },
+  vulnerability_exploited: { icon: Bug, detail: (a, t) => vulnerabilities(a.details, t) },
+  vulnerability_critical: { icon: Bug, detail: (a, t) => vulnerabilities(a.details, t) },
   attack_spike: {
     icon: Swords,
     detail: (a, t) => (a.details.count ? t('alerts.detail.attempts', { count: Number(a.details.count) }) : undefined),
   },
+}
+
+/** "image nginx:1.25 · 4 vulnerabilities": where they are, then the one or how many. The project is in the subject. */
+function vulnerabilities(details: Alert['details'], t: TFunction) {
+  const count = Number(details.count ?? 0)
+  const place = details.location === 'host' ? t('alerts.detail.systemPackages') : details.location === 'image' ? details.image : undefined
+  const which = count > 1 ? t('alerts.detail.vulnerabilities', { count }) : details.vulnerabilities
+  return [place, which].filter(Boolean).join(' · ') || undefined
 }
 
 /** "python3 in shop-web-1": what an out-of-memory kill took, as far as its agent knows. */

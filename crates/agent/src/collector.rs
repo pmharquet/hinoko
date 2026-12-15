@@ -7,8 +7,7 @@ use std::{
     time::Instant,
 };
 
-use chrono::Utc;
-use hinoko_protocol::{AgentHello, MetricSample};
+use hinoko_protocol::{AgentHello, MetricSample, Timestamp};
 use sysinfo::{Disks, Networks, System};
 
 use crate::procfs::{self, CpuTimes};
@@ -67,6 +66,10 @@ impl Collector {
             security: true,
             redirects: true,
             backup_files: true,
+            vulnerabilities: true,
+            traffic: true,
+            network_on_demand: true,
+            bans: true,
         }
     }
 
@@ -89,7 +92,7 @@ impl Collector {
         let pressure = self.pressure();
 
         MetricSample {
-            ts: Utc::now(),
+            ts: Timestamp::now(),
             cpu: self.system.global_cpu_usage(),
             mem_used: self.system.used_memory(),
             disk_used: disk_total.saturating_sub(disk_free),

@@ -17,10 +17,9 @@ use std::{
 };
 
 use axum::{Json, Router, extract::State, routing::get};
-use chrono::{DateTime, SecondsFormat, Utc};
 use hinoko_protocol::{
     ActivityKind, Alert, AlertKind, AlertSeverity, AlertThresholds, BackupFrequency, DomainProblem,
-    DomainStatus, DomainSummary, LiveEvent, ServerSummary,
+    DomainStatus, DomainSummary, LiveEvent, ServerSummary, Timestamp,
 };
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
@@ -28,10 +27,11 @@ use uuid::Uuid;
 use crate::{
     activity::{self, Entry},
     api::ApiError,
-    db, domains,
+    db, domain_history, domains,
     notify::{self, Change},
     resources, security_checks, settings,
     state::AppState,
+    vulnerabilities,
 };
 
 macro_rules! alert_columns {
@@ -48,6 +48,11 @@ const LATE_INTERVALS: i32 = 2;
 /// Percentage points a full disk must fall below the threshold for its alert
 /// to resolve: a disk hovering at the threshold keeps one alert open.
 const DISK_MARGIN: f64 = 2.0;
+/// The minutes a domain's share of server errors is measured over.
+const ERROR_WINDOW_MINUTES: i64 = 5;
+/// Requests a domain must serve over that window for its share of server
+/// errors to open an alert: a few requests say too little.
+const ERROR_MIN_REQUESTS: u64 = 20;
 
 pub fn router() -> Router<AppState> {
     Router::new().route("/alerts", get(list))
@@ -122,23 +127,23 @@ impl Condition {
 /// What the rules compare against.
 #[derive(Debug, Clone, Copy)]
 pub struct Inputs {
-    pub now: DateTime<Utc>,
+    pub now: Timestamp,
     /// When the hub started: a server has not been offline for longer than
     /// the hub has been up to see it.
-    pub started_at: DateTime<Utc>,
+    pub started_at: Timestamp,
     pub thresholds: AlertThresholds,
 }
 
 /// A time as alert details hold it: RFC 3339, UTC, to the second.
-pub(crate) fn timestamp(at: DateTime<Utc>) -> String {
-    at.to_rfc3339_opts(SecondsFormat::Secs, true)
+pub(crate) fn timestamp(at: Timestamp) -> String {
+    at.truncate(time::Duration::SECOND).to_string()
 }
 
 /// Servers whose agent has been disconnected for longer than the threshold.
 /// Until the hub has been up that long, an agent may just not have reconnected
 /// yet: an alert open before the restart stays, but none opens.
 fn servers_offline(servers: &[ServerSummary], inputs: &Inputs) -> Vec<Condition> {
-    let limit = chrono::Duration::minutes(i64::from(inputs.thresholds.offline_minutes));
+    let limit = time::Duration::minutes(i64::from(inputs.thresholds.offline_minutes));
     let seen_long_enough = inputs.now - inputs.started_at > limit;
     servers
         .iter()
@@ -230,6 +235,42 @@ fn certificates_expiring(
         .collect()
 }
 
+/// Domains that answered more than the threshold's share of their requests
+/// with a server error (5xx) over the last `ERROR_WINDOW_MINUTES`, from what
+/// their proxy counted (`errors`: domain, requests, errors). Below
+/// `ERROR_MIN_REQUESTS`, it only keeps an open alert.
+fn domains_erroring(
+    domains: &[DomainSummary],
+    projects: &HashMap<Uuid, ProjectNames>,
+    errors: &[(Uuid, u64, u64)],
+    inputs: &Inputs,
+) -> Vec<Condition> {
+    let threshold = u64::from(inputs.thresholds.error_percent);
+    let counted: HashMap<Uuid, (u64, u64)> = errors
+        .iter()
+        .map(|&(id, requests, errors)| (id, (requests, errors)))
+        .collect();
+    domains
+        .iter()
+        .filter_map(|d| {
+            let &(requests, errors) = counted.get(&d.id)?;
+            let above = requests > 0 && errors.saturating_mul(100) > threshold * requests;
+            above.then(|| Condition {
+                opens: requests >= ERROR_MIN_REQUESTS,
+                ..Condition::of_domain(AlertKind::DomainErrors, d, projects.get(&d.project_id))
+                    .detail("percent", percent_up(errors, requests))
+            })
+        })
+        .collect()
+}
+
+/// `part` of `total` in percent, to a tenth rounded up: a share above a
+/// threshold never reads as the threshold itself.
+fn percent_up(part: u64, total: u64) -> String {
+    let tenths = part.saturating_mul(1000).div_ceil(total.max(1));
+    format!("{}.{}", tenths / 10, tenths % 10)
+}
+
 /// Projects whose last deployment failed.
 async fn deployments_failed(db: &PgPool) -> sqlx::Result<Vec<Condition>> {
     #[derive(FromRow)]
@@ -269,12 +310,12 @@ async fn deployments_failed(db: &PgPool) -> sqlx::Result<Vec<Condition>> {
 /// Projects with a backup schedule and no backup succeeded for
 /// `LATE_INTERVALS` of its intervals, counted from the last success or, when
 /// later, from when the schedule was turned on.
-async fn backups_late(db: &PgPool, now: DateTime<Utc>) -> sqlx::Result<Vec<Condition>> {
+async fn backups_late(db: &PgPool, now: Timestamp) -> sqlx::Result<Vec<Condition>> {
     #[derive(FromRow)]
     struct Row {
         frequency: String,
-        on_since: Option<DateTime<Utc>>,
-        last_success: Option<DateTime<Utc>>,
+        on_since: Option<Timestamp>,
+        last_success: Option<Timestamp>,
         #[sqlx(flatten)]
         project: ProjectNames,
     }
@@ -297,8 +338,8 @@ async fn backups_late(db: &PgPool, now: DateTime<Utc>) -> sqlx::Result<Vec<Condi
             let frequency: BackupFrequency = crate::deployments::parse(&r.frequency)?;
             let interval = match frequency {
                 BackupFrequency::Off => return None,
-                BackupFrequency::Daily => chrono::Duration::days(1),
-                BackupFrequency::Weekly => chrono::Duration::days(7),
+                BackupFrequency::Daily => time::Duration::days(1),
+                BackupFrequency::Weekly => time::Duration::days(7),
             };
             let since = r.last_success.max(r.on_since)?;
             if now - since <= interval * LATE_INTERVALS {
@@ -331,6 +372,13 @@ async fn evaluate(state: &AppState, inputs: &Inputs) -> Vec<(AlertKind, Option<V
     let projects = logged(project_names(&state.db).await, "the projects");
     let domains = logged(domains::list_with_servers(&state.db).await, "the domains")
         .map(|all| all.into_iter().map(|(_, d)| d).collect::<Vec<_>>());
+    let (exploited, critical) = match logged(
+        vulnerabilities::alerts(&state.db).await,
+        "the vulnerabilities",
+    ) {
+        Some((exploited, critical)) => (Some(exploited), Some(critical)),
+        None => (None, None),
+    };
     let of_domains =
         |rule: fn(&[DomainSummary], &HashMap<Uuid, ProjectNames>) -> Vec<Condition>| {
             domains
@@ -338,6 +386,11 @@ async fn evaluate(state: &AppState, inputs: &Inputs) -> Vec<(AlertKind, Option<V
                 .zip(projects.as_ref())
                 .map(|(d, p)| rule(d, p))
         };
+    let since = inputs.now - time::Duration::minutes(ERROR_WINDOW_MINUTES);
+    let errors = logged(
+        domain_history::errors_since(&state.db, since).await,
+        "the domains' traffic",
+    );
     vec![
         (
             AlertKind::ServerOffline,
@@ -395,12 +448,22 @@ async fn evaluate(state: &AppState, inputs: &Inputs) -> Vec<(AlertKind, Option<V
                 "the attacks",
             ),
         ),
+        (
+            AlertKind::DomainErrors,
+            domains
+                .as_deref()
+                .zip(projects.as_ref())
+                .zip(errors.as_deref())
+                .map(|((d, p), e)| domains_erroring(d, p, e, inputs)),
+        ),
+        (AlertKind::VulnerabilityExploited, exploited),
+        (AlertKind::VulnerabilityCritical, critical),
     ]
 }
 
 /// Evaluates the rules every `EVALUATE_EVERY`, and opens or resolves alerts.
 pub async fn run(state: AppState) {
-    let started_at = Utc::now();
+    let started_at = Timestamp::now();
     let mut tick = tokio::time::interval(EVALUATE_EVERY);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
@@ -413,7 +476,7 @@ pub async fn run(state: AppState) {
             }
         };
         let inputs = Inputs {
-            now: Utc::now(),
+            now: Timestamp::now(),
             started_at,
             thresholds,
         };
@@ -573,7 +636,7 @@ fn journal_entry(alert: &Alert, kind: ActivityKind) -> Entry {
 }
 
 /// Deletes the alerts resolved before `before`, and what was sent about them.
-pub async fn prune(db: &PgPool, before: DateTime<Utc>) -> sqlx::Result<u64> {
+pub async fn prune(db: &PgPool, before: Timestamp) -> sqlx::Result<u64> {
     let done = sqlx::query("DELETE FROM alerts WHERE resolved_at < $1")
         .bind(before)
         .execute(db)
@@ -596,8 +659,8 @@ pub(crate) struct AlertRow {
     domain_id: Option<Uuid>,
     domain: Option<String>,
     details: sqlx::types::Json<BTreeMap<String, String>>,
-    opened_at: DateTime<Utc>,
-    resolved_at: Option<DateTime<Utc>>,
+    opened_at: Timestamp,
+    resolved_at: Option<Timestamp>,
 }
 
 impl AlertRow {
@@ -661,9 +724,9 @@ pub(crate) async fn get_alert(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Aler
 
 #[cfg(test)]
 mod tests {
-    use chrono::Duration as Span;
     use hinoko_protocol::{CertificateInfo, DomainCheck, MetricSample, OriginCheck};
     use serde_json::json;
+    use time::Duration as Span;
 
     use super::*;
     use crate::{
@@ -671,7 +734,7 @@ mod tests {
         secrets::{self, Column},
     };
 
-    fn at(text: &str) -> DateTime<Utc> {
+    fn at(text: &str) -> Timestamp {
         text.parse().unwrap()
     }
 
@@ -682,6 +745,7 @@ mod tests {
             thresholds: AlertThresholds {
                 offline_minutes: 5,
                 disk_percent: 90,
+                error_percent: 5,
             },
         }
     }
@@ -854,6 +918,55 @@ mod tests {
             expiring[1].details["expires_at"], "2026-12-18T00:00:00Z",
             "the first of the two to expire"
         );
+    }
+
+    #[test]
+    fn a_domain_answering_server_errors_above_the_threshold_opens_an_alert() {
+        let project = ProjectNames {
+            id: Uuid::new_v4(),
+            name: "shop".into(),
+            server_id: Uuid::new_v4(),
+            server: "web".into(),
+        };
+        let projects = HashMap::from([(project.id, project.clone())]);
+        let domains: Vec<DomainSummary> = (0..5)
+            .map(|_| domain(project.id, DomainStatus::Ok, vec![]))
+            .collect();
+        let errors = [
+            // 10 % of 100: above 5 %.
+            (domains[0].id, 100, 10),
+            // Exactly 5 %: not above.
+            (domains[1].id, 100, 5),
+            // Above, but too few requests to tell: only keeps an open alert.
+            (domains[2].id, 10, 5),
+            // No error.
+            (domains[3].id, 500, 0),
+            // domains[4] served nothing.
+        ];
+        let found = domains_erroring(
+            &domains,
+            &projects,
+            &errors,
+            &inputs("2026-12-14T10:00:00Z"),
+        );
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].kind, AlertKind::DomainErrors);
+        assert_eq!(found[0].subject_id, domains[0].id);
+        assert!(found[0].opens);
+        assert_eq!(found[0].details["percent"], "10.0");
+        assert_eq!(found[0].project.as_ref().unwrap().1, "shop");
+        assert_eq!(found[1].subject_id, domains[2].id);
+        assert!(!found[1].opens);
+        assert_eq!(found[1].details["percent"], "50.0");
+    }
+
+    #[test]
+    fn rounds_a_share_of_errors_up_to_a_tenth() {
+        // 5.4 % reads above a 5 % threshold, and so does 5.01 %.
+        assert_eq!(percent_up(54, 1000), "5.4");
+        assert_eq!(percent_up(501, 10_000), "5.1");
+        assert_eq!(percent_up(1, 3), "33.4");
+        assert_eq!(percent_up(20, 20), "100.0");
     }
 
     fn condition(kind: AlertKind, subject_id: Uuid) -> Condition {
@@ -1154,7 +1267,7 @@ mod tests {
     #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn a_backup_schedule_is_late_after_two_intervals_without_success(db: PgPool) {
         let project_id = project(&db).await;
-        let now = Utc::now();
+        let now = Timestamp::now();
         sqlx::query(
             "INSERT INTO backup_schedules (project_id, frequency, at_minute, keep, on_since) \
              VALUES ($1, 'daily', 180, 7, $2)",
@@ -1221,7 +1334,7 @@ mod tests {
             .execute(&db)
             .await
             .unwrap();
-        let now = Utc::now();
+        let now = Timestamp::now();
         let found = evaluate(
             &state,
             &Inputs {
@@ -1230,6 +1343,7 @@ mod tests {
                 thresholds: AlertThresholds {
                     offline_minutes: 5,
                     disk_percent: 90,
+                    error_percent: 5,
                 },
             },
         )
@@ -1258,7 +1372,10 @@ mod tests {
             .unwrap();
         let open = some_alert(AlertKind::DiskFull);
         crate::notify::tests::insert_alert(&db, &open).await;
-        assert_eq!(prune(&db, Utc::now() - Span::days(90)).await.unwrap(), 1);
+        assert_eq!(
+            prune(&db, Timestamp::now() - Span::days(90)).await.unwrap(),
+            1
+        );
         assert_eq!(rows(&db).await.len(), 1);
     }
 

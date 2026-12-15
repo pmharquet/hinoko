@@ -50,13 +50,13 @@ export function ActivityPage() {
             setServer(v)
             setProject(ALL)
           }}
-          label={t('activity.filters.server')}
+          label={t('common.server')}
           options={[{ value: ALL, label: t('activity.filters.allServers') }, ...servers.map((s) => ({ value: s.id, label: s.name }))]}
         />
         <Dropdown
           value={project}
           onChange={setProject}
-          label={t('activity.filters.project')}
+          label={t('common.project')}
           options={[{ value: ALL, label: t('activity.filters.allProjects') }, ...projectChoices.map((p) => ({ value: p.id, label: p.name }))]}
         />
         <Dropdown

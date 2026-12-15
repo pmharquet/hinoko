@@ -94,4 +94,30 @@ redirects: boolean,
  * and dumps the hub's database (`AgentRequest::DumpHub`): a hub asks
  * only an agent that says so.
  */
-backup_files: boolean, };
+backup_files: boolean, 
+/**
+ * The agent counts the requests its proxy serves for each route
+ * (`ProxyConfig::traffic`, `AgentMessage::ProxyTraffic`) and reads the
+ * most asked paths of the access log (`AgentRequest::ProxyTop`): a hub
+ * asks that only of an agent that says so.
+ */
+traffic: boolean, 
+/**
+ * The agent runs vulnerability scans in the server's scanner
+ * (`AgentRequest::ScanVulnerabilities`) and tells how the scanner is
+ * (`AgentMessage::Scanner`): a hub asks only an agent that says so.
+ */
+vulnerabilities: boolean, 
+/**
+ * The agent finds which program holds each socket only every few
+ * minutes, and at once when told the network is shown
+ * (`HubMessage::NetworkShown`): a hub sends that only to an agent that
+ * says so. An older one finds them every 30 seconds.
+ */
+network_on_demand: boolean, 
+/**
+ * The agent applies banned addresses at its server's firewall
+ * (`AgentRequest::Bans`) and proxy (`ProxyConfig::banned`): a hub sends
+ * them only to an agent that says so.
+ */
+bans: boolean, };

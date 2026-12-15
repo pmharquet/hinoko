@@ -7,10 +7,9 @@ use std::{
     time::Duration,
 };
 
-use chrono::Utc;
 use hinoko_protocol::{
     AgentReply, AgentRequest, HubMessage, LiveEvent, LogLine, LogsEnd, MAX_LOG_STREAMS,
-    NetworkFacts, ServerNetwork, ServerSummary,
+    NetworkFacts, ServerNetwork, ServerSummary, Timestamp,
 };
 use sqlx::PgPool;
 use tokio::sync::{
@@ -75,6 +74,13 @@ pub struct AppState {
     pub attacks: Arc<crate::attacks::Attacks>,
     /// The offline databases that place addresses.
     pub geoip: Arc<crate::geoip::GeoIp>,
+    /// What each connected agent says of its vulnerability scanner.
+    pub scanners: Arc<crate::vulnerabilities::Scanners>,
+    /// The sessions and agent tokens that ended, told to the connections
+    /// standing on them.
+    pub revocations: Arc<crate::revocations::Revocations>,
+    /// What each connected server's firewall holds of the bans.
+    pub bans: Arc<crate::bans::Bans>,
 }
 
 impl AppState {
@@ -106,6 +112,9 @@ impl AppState {
             downloads: Arc::default(),
             attacks: Arc::default(),
             geoip: Arc::new(crate::geoip::GeoIp::none()),
+            scanners: Arc::default(),
+            revocations: Arc::default(),
+            bans: Arc::default(),
         }
     }
 
@@ -231,7 +240,7 @@ impl AppState {
             server_id,
             ServerNetwork {
                 server_id,
-                updated_at: Utc::now(),
+                updated_at: Timestamp::now(),
                 facts,
             },
         );

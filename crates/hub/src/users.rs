@@ -17,8 +17,9 @@ use axum::{
     http::StatusCode,
     routing::{delete, get, put},
 };
-use chrono::{DateTime, Utc};
-use hinoko_protocol::{AccountRole, ActivityKind, Member, MemberAccess, MemberDeletion, NewMember};
+use hinoko_protocol::{
+    AccountRole, ActivityKind, Member, MemberAccess, MemberDeletion, NewMember, Timestamp,
+};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -91,8 +92,8 @@ async fn lock_as_admin(db: &mut PgConnection, caller: Uuid) -> Result<(), ApiErr
 struct Row {
     id: Uuid,
     username: String,
-    created_at: DateTime<Utc>,
-    last_active: Option<DateTime<Utc>>,
+    created_at: Timestamp,
+    last_active: Option<Timestamp>,
     two_factor: bool,
     role: String,
     projects: Vec<Uuid>,
@@ -618,6 +619,16 @@ mod tests {
         }
         let (_, settings) = call(&hub, "GET", "/api/settings", &token, None).await;
         assert_eq!(settings["metrics_retention_days"], 30);
+        assert_eq!(settings["alerts"]["error_percent"], 5);
+
+        let alerts =
+            json!({ "alerts": { "offline_minutes": 10, "disk_percent": 80, "error_percent": 20 } });
+        let (status, settings) = call(&hub, "PATCH", "/api/settings", &token, Some(alerts)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            settings["alerts"],
+            json!({ "offline_minutes": 10, "disk_percent": 80, "error_percent": 20 })
+        );
 
         let (status, about) = call(&hub, "GET", "/api/settings/about", &token, None).await;
         assert_eq!(status, StatusCode::OK);

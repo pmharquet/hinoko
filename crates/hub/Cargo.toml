@@ -9,12 +9,12 @@ anyhow = "1.0.105"
 argon2 = { version = "0.5", features = ["std"] }
 axum = { version = "0.8.9", features = ["ws"] }
 base64 = "0.23.1"
-chrono = { version = "0.4.46", features = ["serde"] }
 clap = { version = "4.6.10", features = ["derive", "env"] }
+# The EPSS scores come gzipped.
 flate2 = "1.1.11"
 futures-util = "0.3.34"
 getrandom = { version = "0.4.4", features = ["sys_rng"] }
-hinoko-protocol = { version = "0.3.0", path = "../protocol" }
+hinoko-protocol = { version = "0.3.0", path = "../protocol", features = ["sqlx"] }
 hmac = "0.13"
 http-body-util = "0.1.5"
 hyper = { version = "1.13.1", features = ["client", "server", "http1"] }
@@ -32,9 +32,9 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha1 = "0.11"
 sha2 = "0.11.3"
-sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "chrono", "migrate", "macros"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "time", "migrate", "macros"] }
 subtle = "2.6.1"
-time = { version = "0.3.55", default-features = false }
+time = { version = "0.3.55", default-features = false, features = ["std", "formatting", "parsing", "macros"] }
 tokio = { version = "1.54.1", features = ["full"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 tower = { version = "0.5", features = ["util"] }
@@ -49,4 +49,6 @@ x509-parser = "0.18.1"
 
 [dev-dependencies]
 openidconnect = { version = "4.1.0", default-features = false }
+# Paused time, to test when revocations are checked without waiting.
+tokio = { version = "1.54.1", features = ["full", "test-util"] }
 tokio-tungstenite = "0.30.0"

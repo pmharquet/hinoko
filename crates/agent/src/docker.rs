@@ -6,19 +6,18 @@
 //! mounted root).
 
 use std::{
-    collections::{BTreeSet, HashMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
     fmt::Write as _,
     path::PathBuf,
     time::Duration,
 };
 
 use bytes::Bytes;
-use chrono::{DateTime, Utc};
 use futures_util::{StreamExt, stream};
 use hinoko_protocol::{
-    AgentError, ContainerAction, ContainerHealth, ContainerInfo, ContainerPort, ContainerState,
-    DockerDiskShare, DockerDiskUsage, LogLine, LogSource, MAX_LOG_TAIL, PrunedImages,
-    is_container_name,
+    AgentError, ComposeDisk, ContainerAction, ContainerHealth, ContainerInfo, ContainerPort,
+    ContainerState, DockerDiskShare, DockerDiskUsage, LogLine, LogSource, MAX_LOG_TAIL,
+    PrunedImages, Timestamp, is_container_name,
 };
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::{Method, Request, Response, StatusCode, body::Incoming};
@@ -275,14 +274,44 @@ impl Docker {
         Ok(summaries
             .into_iter()
             .map(|s| {
-                let name = s
-                    .names
-                    .first()
-                    .map_or("", |n| n.trim_start_matches('/'))
-                    .to_owned();
+                let name = s.name();
                 (s.id, name)
             })
             .collect())
+    }
+
+    /// The running containers, with the Compose project they belong to.
+    pub async fn running_compose(&self) -> Result<Vec<Running>, Failure> {
+        let summaries: Vec<Summary> = self.json("/containers/json").await?;
+        Ok(summaries.into_iter().map(Running::from).collect())
+    }
+
+    /// The images running containers use, one per image id: named as the
+    /// first container names it, with the names of every container using it.
+    pub async fn images_in_use(&self) -> Result<Vec<(String, Vec<String>)>, Failure> {
+        let summaries: Vec<Summary> = self.json("/containers/json").await?;
+        let mut images: Vec<(String, String, Vec<String>)> = Vec::new();
+        for summary in summaries {
+            let name = summary.name();
+            let id = if summary.image_id.is_empty() {
+                summary.image.clone()
+            } else {
+                summary.image_id
+            };
+            match images.iter_mut().find(|(known, _, _)| *known == id) {
+                Some((_, _, containers)) => containers.push(name),
+                None => images.push((id, summary.image, vec![name])),
+            }
+        }
+        let mut images: Vec<_> = images
+            .into_iter()
+            .map(|(_, image, mut containers)| {
+                containers.sort();
+                (image, containers)
+            })
+            .collect();
+        images.sort();
+        Ok(images)
     }
 
     /// What a running container uses now (`GET /containers/{id}/stats`).
@@ -330,13 +359,13 @@ impl Docker {
         pruned(&body)
     }
 
-    /// What Docker's images, containers, volumes and build cache take on
-    /// disk, like `docker system df`.
-    pub async fn disk_usage(&self) -> Result<DockerDiskUsage, Failure> {
+    /// Docker's answer to `/system/df`, what its images, containers, volumes
+    /// and build cache take on disk: read with `disk_usage` and `compose_disk`.
+    pub async fn system_df(&self) -> Result<Bytes, Failure> {
         let (_, body) = self
             .call(Method::GET, "/system/df", DISK_USAGE_TIMEOUT)
             .await?;
-        disk_usage(&body)
+        Ok(body)
     }
 
     /// Creates a process to run in a running container (`POST
@@ -535,6 +564,7 @@ impl Docker {
             Ok(inspect) => Ok(Some(Details {
                 state: container_state(&inspect.state.status),
                 image: inspect.config.image,
+                image_id: inspect.image,
                 labels: inspect.config.labels.unwrap_or_default(),
                 mounts: inspect.mounts,
                 log: inspect.host_config.log_config,
@@ -591,6 +621,20 @@ impl Docker {
         self.call(Method::POST, &path, ACTION_TIMEOUT)
             .await
             .map(drop)
+    }
+
+    /// Waits up to `timeout` for a container to stop: its exit code.
+    pub async fn wait(&self, id: &str, timeout: Duration) -> Result<i64, Failure> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Waited {
+            status_code: i64,
+        }
+        let path = format!("/containers/{}/wait", escape(id));
+        let (_, body) = self.call(Method::POST, &path, timeout).await?;
+        serde_json::from_slice::<Waited>(&body)
+            .map(|w| w.status_code)
+            .map_err(|err| Failure::new(AgentError::Docker, format!("unexpected answer: {err}")))
     }
 
     /// Removes a container, stopping it first when it runs.
@@ -674,7 +718,7 @@ impl Docker {
         &self,
         container: &str,
         tail: u32,
-        since: Option<DateTime<Utc>>,
+        since: Option<Timestamp>,
     ) -> Result<LogReader, Failure> {
         let inspect = self.inspect(container).await?;
         let mut path = format!(
@@ -682,8 +726,15 @@ impl Docker {
             inspect.id,
             tail.min(MAX_LOG_TAIL)
         );
-        if let Some(since) = since {
-            let _ = write!(path, "&since={}", after(since));
+        // Docker counts a line written at `since` in; after it, a nanosecond
+        // later. Nothing is later than the last instant: then the whole tail.
+        if let Some(since) = since.and_then(|s| s.checked_add(time::Duration::NANOSECOND)) {
+            let _ = write!(
+                path,
+                "&since={}.{:09}",
+                since.unix_seconds(),
+                since.subsec_nanos()
+            );
         }
         self.log_reader(&path, inspect.config.tty).await
     }
@@ -922,7 +973,7 @@ fn pruned(body: &[u8]) -> Result<PrunedImages, Failure> {
 /// Docker's disk use from its answer to `/system/df`: the totals it works
 /// out since Engine 29 (API 1.52), else worked out from its lists as
 /// `docker system df` does.
-fn disk_usage(body: &[u8]) -> Result<DockerDiskUsage, Failure> {
+pub fn disk_usage(body: &[u8]) -> Result<DockerDiskUsage, Failure> {
     #[derive(Deserialize)]
     #[serde(rename_all = "PascalCase")]
     struct Totals {
@@ -981,17 +1032,6 @@ fn disk_usage(body: &[u8]) -> Result<DockerDiskUsage, Failure> {
         volumes: Vec<Volume>,
         #[serde(default, deserialize_with = "null_as_empty")]
         build_cache: Vec<Cache>,
-    }
-    fn null_as_empty<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-        T: Deserialize<'de>,
-    {
-        Ok(Option::<Vec<T>>::deserialize(deserializer)?.unwrap_or_default())
-    }
-    /// Docker says -1 for a size it did not measure.
-    fn bytes(size: i64) -> u64 {
-        u64::try_from(size).unwrap_or_default()
     }
     fn share(totals: &Totals) -> DockerDiskShare {
         DockerDiskShare {
@@ -1066,6 +1106,149 @@ fn disk_usage(body: &[u8]) -> Result<DockerDiskUsage, Failure> {
         volumes,
         build_cache,
     })
+}
+
+fn null_as_empty<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Ok(Option::<Vec<T>>::deserialize(deserializer)?.unwrap_or_default())
+}
+
+/// Docker says -1 for a size it did not measure.
+fn bytes(size: i64) -> u64 {
+    u64::try_from(size).unwrap_or_default()
+}
+
+/// The images and volumes the containers of each Compose project use, from
+/// Docker's answer to `/system/df` (see `ComposeDisk`). Docker 29 also lists
+/// them under `ImageUsage`, `ContainerUsage` and `VolumeUsage`.
+pub fn compose_disk(body: &[u8]) -> Result<Vec<ComposeDisk>, Failure> {
+    #[derive(Deserialize, Default)]
+    #[serde(rename_all = "PascalCase", default)]
+    struct Container {
+        #[serde(rename = "ImageID")]
+        image_id: String,
+        labels: Option<HashMap<String, String>>,
+        #[serde(deserialize_with = "null_as_empty")]
+        mounts: Vec<Mount>,
+    }
+    #[derive(Deserialize, Default)]
+    #[serde(rename_all = "PascalCase", default)]
+    struct Image {
+        id: String,
+        size: i64,
+    }
+    #[derive(Deserialize, Default)]
+    #[serde(rename_all = "PascalCase", default)]
+    struct Volume {
+        name: String,
+        labels: Option<HashMap<String, String>>,
+        usage_data: Option<VolumeUsage>,
+    }
+    #[derive(Deserialize, Default)]
+    #[serde(rename_all = "PascalCase", default)]
+    struct VolumeUsage {
+        size: i64,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "PascalCase", bound(deserialize = "T: Deserialize<'de>"))]
+    struct Usage<T> {
+        #[serde(default = "Vec::new", deserialize_with = "null_as_empty")]
+        items: Vec<T>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Df {
+        #[serde(default, deserialize_with = "null_as_empty")]
+        images: Vec<Image>,
+        #[serde(default, deserialize_with = "null_as_empty")]
+        containers: Vec<Container>,
+        #[serde(default, deserialize_with = "null_as_empty")]
+        volumes: Vec<Volume>,
+        image_usage: Option<Usage<Image>>,
+        container_usage: Option<Usage<Container>>,
+        volume_usage: Option<Usage<Volume>>,
+    }
+    /// A Compose project, as its containers' labels give it.
+    type Key = (Option<String>, Option<String>);
+    /// The list Docker filled: the old one, or its 29's.
+    fn either<T>(old: Vec<T>, new: Option<Usage<T>>) -> Vec<T> {
+        match new {
+            Some(usage) if old.is_empty() => usage.items,
+            _ => old,
+        }
+    }
+    /// Shares `size` evenly between its `users`.
+    fn split(size: u64, users: &BTreeSet<Key>, into: &mut BTreeMap<Key, (u64, u64)>, volume: bool) {
+        let count = u64::try_from(users.len()).unwrap_or(u64::MAX).max(1);
+        let (share, mut rest) = (size / count, size % count);
+        for key in users {
+            let extra = u64::from(rest > 0);
+            rest = rest.saturating_sub(1);
+            let sizes = into.entry(key.clone()).or_default();
+            let slot = if volume { &mut sizes.1 } else { &mut sizes.0 };
+            *slot = slot.saturating_add(share + extra);
+        }
+    }
+
+    let df: Df = serde_json::from_slice(body)
+        .map_err(|err| Failure::new(AgentError::Docker, format!("unexpected answer: {err}")))?;
+    let containers = either(df.containers, df.container_usage);
+    let images = either(df.images, df.image_usage);
+    let volumes = either(df.volumes, df.volume_usage);
+
+    let mut sizes: BTreeMap<Key, (u64, u64)> = BTreeMap::new();
+    let mut image_users: HashMap<&str, BTreeSet<Key>> = HashMap::new();
+    let mut volume_users: HashMap<&str, BTreeSet<Key>> = HashMap::new();
+    for container in &containers {
+        let label = |key: &str| container.labels.as_ref().and_then(|l| l.get(key)).cloned();
+        let key = (label(PROJECT_LABEL), label(WORKING_DIR_LABEL));
+        sizes.entry(key.clone()).or_default();
+        image_users
+            .entry(container.image_id.as_str())
+            .or_default()
+            .insert(key.clone());
+        for mount in &container.mounts {
+            if let (true, Some(name)) = (mount.kind == "volume", mount.name.as_deref()) {
+                volume_users.entry(name).or_default().insert(key.clone());
+            }
+        }
+    }
+    for image in &images {
+        if let Some(users) = image_users.get(image.id.as_str()) {
+            split(bytes(image.size), users, &mut sizes, false);
+        }
+    }
+    for volume in &volumes {
+        let size = volume.usage_data.as_ref().map_or(0, |u| bytes(u.size));
+        if let Some(users) = volume_users.get(volume.name.as_str()) {
+            split(size, users, &mut sizes, true);
+            continue;
+        }
+        // Not mounted: to the containers of its Compose project, if any left.
+        let Some(project) = volume.labels.as_ref().and_then(|l| l.get(PROJECT_LABEL)) else {
+            continue;
+        };
+        let key = sizes
+            .keys()
+            .find(|(name, _)| name.as_ref() == Some(project))
+            .cloned()
+            .unwrap_or_else(|| (Some(project.clone()), None));
+        split(size, &BTreeSet::from([key]), &mut sizes, true);
+    }
+    Ok(sizes
+        .into_iter()
+        .map(
+            |((compose_project, working_dir), (images, volumes))| ComposeDisk {
+                compose_project,
+                working_dir,
+                images,
+                volumes,
+            },
+        )
+        .collect())
 }
 
 /// A connection that failed after Docker accepted it.
@@ -1201,6 +1384,68 @@ struct Summary {
     /// With Docker's leading slash.
     #[serde(default)]
     names: Vec<String>,
+    /// The image, as the container was created with it.
+    #[serde(default)]
+    image: String,
+    #[serde(default, rename = "ImageID")]
+    image_id: String,
+    #[serde(default)]
+    labels: Option<HashMap<String, String>>,
+    #[serde(default)]
+    host_config: Option<SummaryHostConfig>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct SummaryHostConfig {
+    /// `bridge`, a network's name, `host`, `none` or `container:<id>`, which
+    /// Compose's `network_mode: service:<name>` becomes.
+    #[serde(default)]
+    network_mode: String,
+}
+
+impl Summary {
+    fn name(&self) -> String {
+        self.names
+            .first()
+            .map_or("", |n| n.trim_start_matches('/'))
+            .to_owned()
+    }
+
+    /// It has a network of its own: not the host's, another container's or
+    /// none.
+    fn own_network(&self) -> bool {
+        let mode = self
+            .host_config
+            .as_ref()
+            .map_or("", |h| h.network_mode.as_str());
+        !(mode == "host" || mode == "none" || mode.starts_with("container:"))
+    }
+}
+
+/// A running container, as `GET /containers/json` lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Running {
+    pub id: String,
+    pub name: String,
+    pub compose_project: Option<String>,
+    pub working_dir: Option<String>,
+    /// It has a network of its own. Docker gives a container on another
+    /// container's network that container's counters, so they are not its.
+    pub own_network: bool,
+}
+
+impl From<Summary> for Running {
+    fn from(s: Summary) -> Self {
+        let label = |key: &str| s.labels.as_ref().and_then(|l| l.get(key)).cloned();
+        Running {
+            name: s.name(),
+            compose_project: label(PROJECT_LABEL),
+            working_dir: label(WORKING_DIR_LABEL),
+            own_network: s.own_network(),
+            id: s.id,
+        }
+    }
 }
 
 /// `GET /containers/{id}/stats` of a Linux container, as far as hinoko reads it.
@@ -1211,6 +1456,34 @@ pub struct Stats {
     /// Docker's measure a second before `cpu_stats`; zero with `one-shot`.
     pub precpu_stats: CpuStats,
     pub memory_stats: MemoryStats,
+    /// Its network interfaces' counters, by name; none on the host's network
+    /// or none. On another container's network, that container's counters.
+    pub networks: Option<HashMap<String, NetworkStats>>,
+    pub blkio_stats: BlkioStats,
+}
+
+/// The counters of a network interface since the container started.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct NetworkStats {
+    pub rx_bytes: u64,
+    pub tx_bytes: u64,
+}
+
+/// The bytes read from and written to block devices since the container started.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct BlkioStats {
+    /// Null on some systems (Docker Desktop, cgroup v2 without io accounting).
+    pub io_service_bytes_recursive: Option<Vec<BlkioEntry>>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct BlkioEntry {
+    /// `read`, `write` (cgroup v2), `Read`, `Write`, `Sync`, `Total`… (v1).
+    pub op: String,
+    pub value: u64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -1268,6 +1541,29 @@ impl Stats {
         Some((used as f64 / elapsed as f64 * cpus as f64 * 100.0) as f32)
     }
 
+    /// The bytes received and sent on every interface since the container
+    /// started; none on the host's network or none.
+    pub fn network_total(&self) -> Option<(u64, u64)> {
+        let networks = self.networks.as_ref().filter(|n| !n.is_empty())?;
+        Some(networks.values().fold((0, 0), |(rx, tx), n| {
+            (rx.saturating_add(n.rx_bytes), tx.saturating_add(n.tx_bytes))
+        }))
+    }
+
+    /// The bytes read and written on block devices since the container started.
+    pub fn block_total(&self) -> (u64, u64) {
+        let entries = self.blkio_stats.io_service_bytes_recursive.iter().flatten();
+        entries.fold((0, 0), |(read, write), entry| {
+            if entry.op.eq_ignore_ascii_case("read") {
+                (read.saturating_add(entry.value), write)
+            } else if entry.op.eq_ignore_ascii_case("write") {
+                (read, write.saturating_add(entry.value))
+            } else {
+                (read, write)
+            }
+        })
+    }
+
     /// Memory used, in bytes, without the page cache the container could
     /// give back: what `docker stats` shows.
     pub fn memory_used(&self) -> u64 {
@@ -1287,6 +1583,9 @@ impl Stats {
 #[serde(rename_all = "PascalCase")]
 struct Inspect {
     id: String,
+    /// The id of its image (`sha256:…`).
+    #[serde(default)]
+    image: String,
     #[serde(default)]
     name: String,
     #[serde(default)]
@@ -1310,7 +1609,10 @@ struct Inspect {
 pub struct Details {
     pub id: String,
     pub state: ContainerState,
+    /// Its image as it was named to create it.
     pub image: String,
+    /// The id of that image: the one it runs, wherever the name points now.
+    pub image_id: String,
     pub labels: HashMap<String, String>,
     pub mounts: Vec<Mount>,
     /// How its output is kept.
@@ -1435,7 +1737,7 @@ fn container_info(inspect: Inspect) -> ContainerInfo {
         compose_service: labels.remove(SERVICE_LABEL),
         working_dir: labels.remove(WORKING_DIR_LABEL),
         restart_count: inspect.restart_count,
-        created_at: timestamp(&inspect.created).unwrap_or(DateTime::UNIX_EPOCH),
+        created_at: timestamp(&inspect.created).unwrap_or(Timestamp::UNIX_EPOCH),
         started_at: timestamp(&inspect.state.started_at),
         finished_at: timestamp(&inspect.state.finished_at),
     }
@@ -1454,11 +1756,11 @@ fn container_state(status: &str) -> ContainerState {
 }
 
 /// A time of Docker's; its zero value ("0001-01-01T00:00:00Z") means never.
-fn timestamp(value: &str) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(value)
+fn timestamp(value: &str) -> Option<Timestamp> {
+    value
+        .parse::<Timestamp>()
         .ok()
-        .map(|t| t.with_timezone(&Utc))
-        .filter(|t| t.timestamp() > 0)
+        .filter(|t| t.unix_seconds() > 0)
 }
 
 /// Ports by container port ("8080/tcp"), each with the server ports it is
@@ -1590,8 +1892,7 @@ impl LogDecoder {
 fn parse_line(raw: &[u8], source: LogSource) -> LogLine {
     let stamped = raw.iter().position(|b| *b == b' ').and_then(|space| {
         let ts = std::str::from_utf8(&raw[..space]).ok()?;
-        let ts = DateTime::parse_from_rfc3339(ts).ok()?;
-        Some((ts.with_timezone(&Utc), &raw[space + 1..]))
+        Some((ts.parse::<Timestamp>().ok()?, &raw[space + 1..]))
     });
     let (ts, text) = match stamped {
         Some((ts, text)) => (Some(ts), text),
@@ -1695,8 +1996,8 @@ mod tests {
             ]
         );
         assert_eq!(
-            lines[0].ts.unwrap().to_rfc3339(),
-            "2026-12-12T10:00:00.123456789+00:00"
+            lines[0].ts.unwrap().to_string(),
+            "2026-12-12T10:00:00.123456789Z"
         );
         assert!(decoder.finish().is_empty());
     }
@@ -1836,7 +2137,7 @@ mod tests {
         assert_eq!(info.state, ContainerState::Exited);
         assert_eq!(info.exit_code, Some(3));
         assert_eq!(info.compose_project, None);
-        assert_eq!(info.created_at, DateTime::UNIX_EPOCH);
+        assert_eq!(info.created_at, Timestamp::UNIX_EPOCH);
         // Where it would be published once started.
         assert_eq!(info.ports[0].public, Some(8000));
         assert_eq!(info.ports[0].ip.as_deref(), Some("127.0.0.1"));
@@ -1965,6 +2266,117 @@ mod tests {
             }
         );
         assert!(disk_usage(b"not json").is_err());
+    }
+
+    #[test]
+    fn splits_images_and_volumes_by_compose_project() {
+        let compose = |project: &str, dir: &str| {
+            format!(
+                r#"{{"com.docker.compose.project":"{project}","com.docker.compose.project.working_dir":"{dir}"}}"#
+            )
+        };
+        let body = format!(
+            r#"{{"Images":[{{"Id":"sha256:web","Size":1000}},{{"Id":"sha256:pg","Size":301}},
+                         {{"Id":"sha256:unused","Size":5000}}],
+                "Containers":[
+                  {{"ImageID":"sha256:web","Labels":{shop},"Mounts":[{{"Type":"volume","Name":"shop_data"}}]}},
+                  {{"ImageID":"sha256:pg","Labels":{shop},"Mounts":[{{"Type":"bind","Source":"/srv/shop/db"}}]}},
+                  {{"ImageID":"sha256:pg","Labels":{blog},"Mounts":[{{"Type":"volume","Name":"shared"}}]}},
+                  {{"ImageID":"sha256:pg","Labels":null,"Mounts":[{{"Type":"volume","Name":"shared"}}]}}],
+                "Volumes":[{{"Name":"shop_data","UsageData":{{"Size":200}}}},
+                           {{"Name":"shared","UsageData":{{"Size":11}}}},
+                           {{"Name":"blog_cache","Labels":{{"com.docker.compose.project":"blog"}},"UsageData":{{"Size":40}}}},
+                           {{"Name":"old_data","Labels":{{"com.docker.compose.project":"old"}},"UsageData":{{"Size":7}}}},
+                           {{"Name":"stray","UsageData":{{"Size":-1}}}}]}}"#,
+            shop = compose("shop", "/srv/shop"),
+            blog = compose("blog", "/srv/blog"),
+        );
+        let disk = |project: Option<&str>, dir: Option<&str>, images, volumes| ComposeDisk {
+            compose_project: project.map(Into::into),
+            working_dir: dir.map(Into::into),
+            images,
+            volumes,
+        };
+        assert_eq!(
+            compose_disk(body.as_bytes()).unwrap(),
+            vec![
+                // The containers Compose did not start. The postgres image,
+                // used by three groups, is split in three and the shared
+                // volume in two; the first group gets what is left over.
+                disk(None, None, 101, 6),
+                disk(Some("blog"), Some("/srv/blog"), 100, 45),
+                // A project gone but for its volume.
+                disk(Some("old"), None, 0, 7),
+                disk(Some("shop"), Some("/srv/shop"), 1100, 200),
+            ]
+        );
+
+        // As Docker 29 may answer: the lists under its totals only.
+        let body = br#"{"Images":null,"Containers":[],"Volumes":null,
+            "ImageUsage":{"Items":[{"Id":"sha256:a","Size":10}]},
+            "ContainerUsage":{"Items":[{"ImageID":"sha256:a","Labels":{},"Mounts":null}]},
+            "VolumeUsage":{"Items":null}}"#;
+        assert_eq!(compose_disk(body).unwrap(), vec![disk(None, None, 10, 0)]);
+        assert!(compose_disk(b"[]").is_err());
+    }
+
+    #[test]
+    fn tells_the_containers_without_a_network_of_their_own() {
+        // As Docker 29 lists them; `b` is Compose's `network_mode: service:a`.
+        let body = r#"[
+            {"Id":"a1","Names":["/shop-a-1"],"HostConfig":{"NetworkMode":"shop_default"},
+             "Labels":{"com.docker.compose.project":"shop","com.docker.compose.project.working_dir":"/srv/shop"}},
+            {"Id":"b1","Names":["/shop-b-1"],"HostConfig":{"NetworkMode":"container:a1"},
+             "Labels":{"com.docker.compose.project":"shop"}},
+            {"Id":"c1","Names":["/c"],"HostConfig":{"NetworkMode":"host"}},
+            {"Id":"d1","Names":["/d"],"HostConfig":{"NetworkMode":"none"}},
+            {"Id":"e1","Names":["/e"],"HostConfig":{"NetworkMode":"bridge"},"Labels":null},
+            {"Id":"f1","Names":["/f"]}
+        ]"#;
+        let summaries: Vec<Summary> = serde_json::from_str(body).unwrap();
+        let running: Vec<Running> = summaries.into_iter().map(Running::from).collect();
+        let own: Vec<_> = running
+            .iter()
+            .map(|r| (r.name.as_str(), r.own_network))
+            .collect();
+        assert_eq!(
+            own,
+            [
+                ("shop-a-1", true),
+                ("shop-b-1", false),
+                ("c", false),
+                ("d", false),
+                ("e", true),
+                ("f", true),
+            ]
+        );
+        assert_eq!(
+            running[0],
+            Running {
+                id: "a1".into(),
+                name: "shop-a-1".into(),
+                compose_project: Some("shop".into()),
+                working_dir: Some("/srv/shop".into()),
+                own_network: true,
+            }
+        );
+    }
+
+    #[test]
+    fn reads_the_traffic_and_disk_io_of_a_container() {
+        let stats: Stats = serde_json::from_str(
+            r#"{"networks":{"eth0":{"rx_bytes":100,"tx_bytes":10},"eth1":{"rx_bytes":5,"tx_bytes":1}},
+                "blkio_stats":{"io_service_bytes_recursive":[{"op":"read","value":7},{"op":"write","value":3},
+                                                            {"op":"Read","value":1},{"op":"Total","value":11}]}}"#,
+        )
+        .unwrap();
+        assert_eq!(stats.network_total(), Some((105, 11)));
+        assert_eq!(stats.block_total(), (8, 3));
+        // On the host's network, and without disk accounting.
+        let shared: Stats =
+            serde_json::from_str(r#"{"blkio_stats":{"io_service_bytes_recursive":null}}"#).unwrap();
+        assert_eq!(shared.network_total(), None);
+        assert_eq!(shared.block_total(), (0, 0));
     }
 
     #[test]

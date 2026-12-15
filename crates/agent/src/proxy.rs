@@ -41,6 +41,11 @@
 //! with a request size limit (`ProxyRoute::max_request_mb`) answers `413` to
 //! a larger body.
 //!
+//! A banned address (`ProxyConfig::banned`) gets no answer at all, on any
+//! name, ahead of every route; behind Cloudflare, the visitor its edge names.
+//! Until the ban's end: while the agent is away from the hub, it loads Caddy
+//! again without the bans that ended (`lift_ended_bans`).
+//!
 //! A route that redirects (`ProxyRoute::redirect`) answers every request with
 //! `308` or `307` to its destination, the path and query asked for after it
 //! when it keeps them; behind the gate when protected, without the route's
@@ -56,11 +61,13 @@ use std::{
 };
 
 mod access_log;
+mod traffic;
 
 use hinoko_protocol::{
-    AgentError, AgentMessage, AgentReply, ContainerState, DomainRedirect, GATE_CALLBACK,
-    GATE_COOKIE, GATE_TOKEN_HEADER, GATE_USER_HEADER, PortHolder, ProxyConfig, ProxyError,
-    ProxyRoute, ProxyState, ProxyStatus, ProxyTunnel, ResponseHeader, RouteGate, TransportProtocol,
+    AgentError, AgentMessage, AgentReply, BannedAddress, ContainerState, DomainRedirect,
+    GATE_CALLBACK, GATE_COOKIE, GATE_TOKEN_HEADER, GATE_USER_HEADER, PortHolder, ProxyConfig,
+    ProxyError, ProxyRoute, ProxyState, ProxyStatus, ProxyTunnel, ResponseHeader, RouteGate,
+    Timestamp, TransportProtocol,
 };
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -78,7 +85,9 @@ pub const NAME: &str = "hinoko-proxy";
 /// The label telling hinoko's own proxy container from another of that name.
 const ROLE_LABEL: &str = "hinoko.role";
 const ROLE: &str = "proxy";
-/// The image run unless `HINOKO_PROXY_IMAGE` says otherwise.
+/// The image run unless `HINOKO_PROXY_IMAGE` says otherwise. Read `traffic`'s
+/// comment before moving past Caddy 2.11: a later Caddy labels the requests
+/// it counts differently.
 pub const DEFAULT_IMAGE: &str =
     "caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7";
 /// Set to `true`, Caddy's own certificate authority issues the certificates.
@@ -109,13 +118,17 @@ const LOAD_TIMEOUT: Duration = Duration::from_secs(60);
 /// Docker keeps the container's output in files of this size, and this many.
 const LOG_MAX_SIZE: &str = "20m";
 const LOG_MAX_FILES: &str = "5";
-/// Interval between two looks at a container that should run.
-const WATCH_EVERY: Duration = Duration::from_secs(30);
+/// Interval between two looks at the container and at those of the routes,
+/// in case Docker's events missed a change: they tell each one at once.
+const WATCH_EVERY: Duration = Duration::from_secs(5 * 60);
 /// Lines of a stopped container's output told.
 const OUTPUT_LINES: u32 = 20;
 /// The header Cloudflare names the visitor in, which no visitor can set
 /// through it.
 const CDN_CLIENT_HEADER: &str = "CF-Connecting-IP";
+/// How often the proxy looks for bans that ended, and how long after its end
+/// a ban is left to the hub, which sends the list without it when connected.
+const ENDED_BANS_EVERY: Duration = Duration::from_secs(60);
 
 /// The ports of the proxy: `PORTS`, others in tests.
 #[derive(Debug, Clone, Copy)]
@@ -147,6 +160,9 @@ pub struct Proxy {
     /// Where Caddy was last loaded to send the routes to containers; none
     /// when unknown.
     loaded: Mutex<Option<Upstreams>>,
+    /// The configuration Caddy last accepted from the agent; none when
+    /// unknown.
+    running: Mutex<Option<Value>>,
 }
 
 impl Proxy {
@@ -175,13 +191,15 @@ impl Proxy {
             busy: tokio::sync::Mutex::new(()),
             gate,
             loaded: Mutex::new(None),
+            running: Mutex::new(None),
         }
     }
 
     /// Applies the hub's requests in the order they come, each answered once
     /// applied; requests that pile up meanwhile are applied as one, the last.
     /// Also looks at the container while it should run, and tells the hub
-    /// when it stops or comes back, or when a container of the routes moved.
+    /// when it stops or comes back, or when a container of the routes moved:
+    /// when Docker says a container changed, and every `WATCH_EVERY`.
     /// For one connection.
     pub async fn run(
         self: Arc<Self>,
@@ -216,9 +234,33 @@ impl Proxy {
                     tell(self.watch().await);
                     tell(self.refresh().await);
                 }
-                () = moves.next() => tell(self.refresh().await),
+                () = moves.next() => {
+                    tell(self.watch().await);
+                    tell(self.refresh().await);
+                }
                 else => return,
             }
+        }
+    }
+
+    /// Loads Caddy again without the bans that ended, every
+    /// `ENDED_BANS_EVERY`. Connected, the hub sends the list without them
+    /// first; this is for while the agent is away from it. Across connections.
+    pub async fn lift_ended_bans(self: Arc<Self>) {
+        let mut tick = tokio::time::interval(ENDED_BANS_EVERY);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            let _busy = self.busy.lock().await;
+            let wanted = self.wanted.lock().expect("proxy lock poisoned").clone();
+            let ended_by = Timestamp::now() - ENDED_BANS_EVERY;
+            let Some(config) = without_ended_bans(wanted, ended_by) else {
+                continue;
+            };
+            *self.wanted.lock().expect("proxy lock poisoned") = Some(config.clone());
+            tracing::info!("bans ended: the reverse proxy loads its routes again");
+            let status = self.make(&config).await;
+            self.said(status);
         }
     }
 
@@ -261,6 +303,7 @@ impl Proxy {
                     // look at the containers loads them again.
                     _ => {
                         *self.loaded.lock().expect("proxy lock poisoned") = None;
+                        *self.running.lock().expect("proxy lock poisoned") = None;
                         running(&container, None)
                     }
                 }
@@ -489,7 +532,9 @@ impl Proxy {
     /// Loads the whole configuration through the admin socket.
     async fn load(&self, caddy: &Value) -> Result<(), Load> {
         let socket = self.fs.root().join(DATA_DIR).join(ADMIN_SOCKET);
-        admin::post(&socket, "/load", caddy, LOAD_TIMEOUT).await
+        admin::post(&socket, "/load", caddy, LOAD_TIMEOUT, false).await?;
+        *self.running.lock().expect("proxy lock poisoned") = Some(caddy.clone());
+        Ok(())
     }
 
     /// Where the proxy's folder is on the Docker host, to mount it.
@@ -557,18 +602,38 @@ impl Proxy {
     }
 }
 
-/// How the proxy's folder is mounted into its container.
+/// How a folder of the server's is mounted into a container of hinoko's own:
+/// the proxy's, or the firewall's.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum DataMount {
+pub(crate) enum DataMount {
     /// A folder of the Docker host.
     Bind(String),
     /// A folder of a volume (the agent's root is a volume, in development).
     Volume { name: String, subpath: String },
 }
 
+impl DataMount {
+    /// The entry of `HostConfig.Mounts` mounting it at `target`.
+    pub(crate) fn spec(&self, target: &str) -> Value {
+        match self {
+            Self::Bind(source) => json!({
+                "Type": "bind",
+                "Source": source,
+                "Target": target,
+            }),
+            Self::Volume { name, subpath } => json!({
+                "Type": "volume",
+                "Source": name,
+                "Target": target,
+                "VolumeOptions": { "Subpath": subpath },
+            }),
+        }
+    }
+}
+
 /// How `data`, a path of the agent, is mounted from the Docker host, given
 /// the agent's own mounts: through the one that holds it closest.
-fn mount_for(data: &Path, mounts: &[Mount]) -> Option<DataMount> {
+pub(crate) fn mount_for(data: &Path, mounts: &[Mount]) -> Option<DataMount> {
     let (mount, rest) = mounts
         .iter()
         .filter(|m| m.kind == "bind" || m.kind == "volume")
@@ -648,19 +713,7 @@ fn docker_error(failure: Failure) -> ProxyError {
 
 /// What `docker create` gets: see the module's comment.
 fn container_spec(image: &str, mount: &DataMount) -> Value {
-    let mount = match mount {
-        DataMount::Bind(source) => json!({
-            "Type": "bind",
-            "Source": source,
-            "Target": MOUNTED_AT,
-        }),
-        DataMount::Volume { name, subpath } => json!({
-            "Type": "volume",
-            "Source": name,
-            "Target": MOUNTED_AT,
-            "VolumeOptions": { "Subpath": subpath },
-        }),
-    };
+    let mount = mount.spec(MOUNTED_AT);
     json!({
         "Image": image,
         "Cmd": ["caddy", "run", "--resume", "--config", format!("{MOUNTED_AT}/config/bootstrap.json")],
@@ -782,7 +835,8 @@ enum Load {
 /// `upstreams` says.
 /// Caddy's configuration for what the hub asked: `caddy_config` with the
 /// routes to containers sent to `upstreams`, the access log when it is on,
-/// and Caddy's own certificate authority with `local_ca`. Every load goes
+/// the requests counted by name when the hub asks for the traffic, and
+/// Caddy's own certificate authority with `local_ca`. Every load goes
 /// through it, those after a container moved included.
 fn caddy_for(config: &ProxyConfig, upstreams: &Upstreams, local_ca: bool) -> Value {
     let tunnel = config.tunnel.as_ref();
@@ -791,10 +845,50 @@ fn caddy_for(config: &ProxyConfig, upstreams: &Upstreams, local_ca: bool) -> Val
     if config.access_log {
         access_log::apply(&mut caddy, &config.routes, tunnel);
     }
+    if config.traffic {
+        // Counted by name: see `traffic`.
+        caddy["apps"]["http"]["metrics"] = json!({ "per_host": true });
+    }
     if local_ca {
         use_local_ca(&mut caddy);
     }
+    refuse_banned(&mut caddy, &config.banned, Timestamp::now());
     caddy
+}
+
+/// `wanted`, when the proxy runs, without the bans that ended by `ended_by`;
+/// none when no ban ended.
+fn without_ended_bans(wanted: Option<ProxyConfig>, ended_by: Timestamp) -> Option<ProxyConfig> {
+    let mut config = wanted.filter(|w| w.enabled)?;
+    let before = config.banned.len();
+    config.banned.retain(|b| b.until > ended_by);
+    (config.banned.len() < before).then_some(config)
+}
+
+/// Gives the banned addresses no answer until their end, as of `now`, on
+/// both servers and every name, ahead of any route. Behind Cloudflare
+/// (`trust_cdn`), the client is the visitor its edge names. Only addresses
+/// get into the matcher.
+fn refuse_banned(caddy: &mut Value, banned: &[BannedAddress], now: Timestamp) {
+    let ranges: Vec<String> = banned
+        .iter()
+        .filter(|b| b.until > now)
+        .filter_map(|b| b.address.parse::<std::net::IpAddr>().ok())
+        .map(|a| a.to_canonical().to_string())
+        .collect();
+    if ranges.is_empty() {
+        return;
+    }
+    let refused = json!({
+        "match": [{ "client_ip": { "ranges": ranges } }],
+        "handle": [{ "handler": "static_response", "abort": true }],
+        "terminal": true,
+    });
+    for server in ["https", "http"] {
+        if let Some(routes) = caddy["apps"]["http"]["servers"][server]["routes"].as_array_mut() {
+            routes.insert(0, refused.clone());
+        }
+    }
 }
 
 /// Makes both servers read the client of a request from `ranges` (a CDN's
@@ -832,6 +926,24 @@ fn use_local_ca(caddy: &mut Value) {
     policies.push(json!({ "issuers": internal }));
 }
 
+/// Spreads the requests of a `reverse_proxy` handler over its upstreams, round
+/// robin. A request that cannot connect to one tries another, for a short time.
+/// There is no passive health check on purpose: Caddy counts every round-trip
+/// error as a failure, including the ones a visitor causes (a body over the
+/// size limit), so one visitor could take a container out of its route.
+/// The application's own `5xx` answers pass through.
+fn spread_over_upstreams(handler: &mut Value) {
+    handler["load_balancing"] = json!({
+        "selection_policy": { "policy": "round_robin" },
+        "try_duration": UPSTREAM_RETRY,
+        "try_interval": "250ms",
+    });
+}
+
+/// How long a request may look for an upstream that answers: longer than
+/// Caddy's dial timeout (3s), so a silent address still leaves time to move on.
+const UPSTREAM_RETRY: &str = "7s";
+
 pub fn caddy_config(
     routes: &[ProxyRoute],
     tunnel: Option<&ProxyTunnel>,
@@ -868,11 +980,15 @@ pub fn caddy_config(
         let app = match &r.redirect {
             Some(redirect) => redirect_answer(redirect),
             None => {
+                let dials = upstreams.dials(r);
                 let mut app = json!({
                     "handler": "reverse_proxy",
-                    "upstreams": [{ "dial": upstreams.dial(r) }],
+                    "upstreams": dials.iter().map(|d| json!({ "dial": d })).collect::<Vec<_>>(),
                     "headers": to_app_headers(),
                 });
+                if dials.len() > 1 {
+                    spread_over_upstreams(&mut app);
+                }
                 with_response_headers(&mut app, &r.headers);
                 app
             }
@@ -1346,17 +1462,43 @@ mod admin {
 
     use super::Load;
 
+    /// Why an answer of Caddy's was not read.
+    #[derive(Debug)]
+    #[cfg_attr(not(unix), allow(dead_code))]
+    pub enum Unread {
+        /// It is longer than the limit.
+        TooLarge,
+        /// Caddy did not answer, or refused: why.
+        Failed(String),
+    }
+
+    impl From<Unread> for Load {
+        fn from(unread: Unread) -> Self {
+            match unread {
+                Unread::TooLarge => Load::Unreachable("Caddy's answer is too long".into()),
+                Unread::Failed(message) => Load::Unreachable(message),
+            }
+        }
+    }
+
+    /// Sends `body` to `path`. With `force`, Caddy loads a configuration
+    /// even when it runs the same one already (`Cache-Control:
+    /// must-revalidate`).
     #[cfg(unix)]
     pub async fn post(
         socket: &Path,
         path: &str,
         body: &serde_json::Value,
         timeout: Duration,
+        force: bool,
     ) -> Result<(), Load> {
         let body = bytes::Bytes::from(body.to_string());
-        let answer = tokio::time::timeout(timeout, send(socket, hyper::Method::POST, path, body))
-            .await
-            .map_err(|_| Load::Unreachable("Caddy did not answer in time".into()))??;
+        let answer = tokio::time::timeout(
+            timeout,
+            send_limited(socket, hyper::Method::POST, path, body, 1 << 20, force),
+        )
+        .await
+        .map_err(|_| Load::Unreachable("Caddy did not answer in time".into()))??;
         let (status, body) = answer;
         if status.is_success() {
             return Ok(());
@@ -1379,6 +1521,33 @@ mod admin {
         }
     }
 
+    /// The text Caddy answers to `GET path`, up to `limit` bytes.
+    #[cfg(unix)]
+    pub async fn read(
+        socket: &Path,
+        path: &str,
+        timeout: Duration,
+        limit: usize,
+    ) -> Result<String, Unread> {
+        let (status, body) = tokio::time::timeout(
+            timeout,
+            send_limited(
+                socket,
+                hyper::Method::GET,
+                path,
+                bytes::Bytes::new(),
+                limit,
+                false,
+            ),
+        )
+        .await
+        .map_err(|_| Unread::Failed("Caddy did not answer in time".into()))??;
+        if !status.is_success() {
+            return Err(Unread::Failed(refusal(&body)));
+        }
+        String::from_utf8(body.to_vec()).map_err(|e| Unread::Failed(e.to_string()))
+    }
+
     #[cfg(unix)]
     async fn send(
         socket: &Path,
@@ -1386,10 +1555,24 @@ mod admin {
         path: &str,
         body: bytes::Bytes,
     ) -> Result<(hyper::StatusCode, bytes::Bytes), Load> {
-        use http_body_util::{BodyExt, Full, Limited};
+        send_limited(socket, method, path, body, 1 << 20, false)
+            .await
+            .map_err(Load::from)
+    }
+
+    #[cfg(unix)]
+    async fn send_limited(
+        socket: &Path,
+        method: hyper::Method,
+        path: &str,
+        body: bytes::Bytes,
+        limit: usize,
+        force: bool,
+    ) -> Result<(hyper::StatusCode, bytes::Bytes), Unread> {
+        use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
         use hyper_util::rt::TokioIo;
 
-        let unreachable = |err: &dyn std::fmt::Display| Load::Unreachable(err.to_string());
+        let unreachable = |err: &dyn std::fmt::Display| Unread::Failed(err.to_string());
         let stream = tokio::net::UnixStream::connect(socket)
             .await
             .map_err(|e| unreachable(&e))?;
@@ -1400,23 +1583,31 @@ mod admin {
             let _ = connection.await;
         });
         // The socket checks no origin; an empty Host is still refused.
-        let request = hyper::Request::builder()
+        let mut request = hyper::Request::builder()
             .method(method)
             .uri(path)
             .header(hyper::header::HOST, "localhost")
-            .header(hyper::header::CONTENT_TYPE, "application/json")
-            .body(Full::new(body))
-            .map_err(|e| unreachable(&e))?;
+            .header(hyper::header::CONTENT_TYPE, "application/json");
+        if force {
+            request = request.header(hyper::header::CACHE_CONTROL, "must-revalidate");
+        }
+        let request = request.body(Full::new(body)).map_err(|e| unreachable(&e))?;
         let result = async {
             let response = sender
                 .send_request(request)
                 .await
                 .map_err(|e| unreachable(&e))?;
             let status = response.status();
-            let body = Limited::new(response.into_body(), 1 << 20)
+            let body = Limited::new(response.into_body(), limit)
                 .collect()
                 .await
-                .map_err(|e| unreachable(&e))?
+                .map_err(|e| {
+                    if e.is::<LengthLimitError>() {
+                        Unread::TooLarge
+                    } else {
+                        unreachable(&e)
+                    }
+                })?
                 .to_bytes();
             Ok((status, body))
         }
@@ -1431,6 +1622,7 @@ mod admin {
         _path: &str,
         _body: &serde_json::Value,
         _timeout: Duration,
+        _force: bool,
     ) -> Result<(), Load> {
         Err(Load::Unreachable(
             "Caddy is reached through a unix socket".into(),
@@ -1440,6 +1632,18 @@ mod admin {
     #[cfg(not(unix))]
     pub async fn get(_socket: &Path, _path: &str) -> Result<(), Load> {
         Err(Load::Unreachable(
+            "Caddy is reached through a unix socket".into(),
+        ))
+    }
+
+    #[cfg(not(unix))]
+    pub async fn read(
+        _socket: &Path,
+        _path: &str,
+        _timeout: Duration,
+        _limit: usize,
+    ) -> Result<String, Unread> {
+        Err(Unread::Failed(
             "Caddy is reached through a unix socket".into(),
         ))
     }
@@ -1486,6 +1690,77 @@ mod tests {
                 .get("logging")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn counts_requests_by_name_when_the_hub_asks() {
+        let config = ProxyConfig {
+            enabled: true,
+            routes: vec![route("app.example.com", 8080)],
+            traffic: true,
+            ..ProxyConfig::default()
+        };
+        let on = caddy_for(&config, &Upstreams::default(), false);
+        assert_eq!(on["apps"]["http"]["metrics"], json!({ "per_host": true }));
+        let off = ProxyConfig {
+            traffic: false,
+            ..config
+        };
+        assert!(
+            caddy_for(&off, &Upstreams::default(), false)["apps"]["http"]
+                .get("metrics")
+                .is_none()
+        );
+    }
+
+    /// Caddy counts a request under the first handler of each route it goes
+    /// through: every route that serves a name starts with the one the agent
+    /// reads (`traffic::COUNTED_HANDLER`); the others answer nothing, or only
+    /// mark the request without serving it.
+    #[test]
+    fn every_route_serving_a_name_starts_with_the_counted_handler() {
+        let mut capped = route("upload.example.com", 8083);
+        capped.max_request_mb = Some(5);
+        let mut redirected = route("old.example.com", 0);
+        redirected.redirect = Some(DomainRedirect {
+            to: "https://new.example.com/".into(),
+            permanent: true,
+            keep_path: true,
+        });
+        let config = ProxyConfig {
+            enabled: true,
+            routes: vec![
+                route("app.example.com", 8080),
+                protected("admin.example.com", 8081, &["/health"], false),
+                protected("closed.example.com", 8082, &[], true),
+                relayed("inside.example.com", 8084),
+                limited("office.example.com", 8085, &["10.0.0.0/8"]),
+                capped,
+                redirected,
+                route("*.example.org", 8086),
+            ],
+            gate_url: Some("https://hub.example.com/gate".into()),
+            tunnel: Some(tunnel()),
+            access_log: true,
+            traffic: true,
+            ..ProxyConfig::default()
+        };
+        let caddy = caddy_for(&config, &Upstreams::default(), false);
+        let routes = caddy["apps"]["http"]["servers"]["https"]["routes"]
+            .as_array()
+            .unwrap();
+        let mut counted = 0;
+        for r in routes {
+            let first = &r["handle"][0];
+            let aborts = first["handler"] == "static_response" && first["abort"] == true;
+            let marks = first["handler"] == "vars" && r.get("terminal").is_none();
+            if !aborts && !marks {
+                assert_eq!(first["handler"], traffic::COUNTED_HANDLER, "{r}");
+                counted += 1;
+            }
+        }
+        // Every route but the closed one.
+        assert_eq!(counted, 7);
     }
 
     #[test]
@@ -2312,6 +2587,102 @@ mod tests {
         );
     }
 
+    fn banned(address: &str, until: Timestamp) -> BannedAddress {
+        BannedAddress {
+            address: address.into(),
+            until,
+        }
+    }
+
+    #[test]
+    fn gives_banned_addresses_no_answer_ahead_of_every_route() {
+        let later = Timestamp::now() + time::Duration::hours(1);
+        let config = ProxyConfig {
+            enabled: true,
+            routes: vec![route("app.example.com", 8080), route("*.example.org", 8081)],
+            trusted_proxies: vec!["173.245.48.0/20".into()],
+            banned: vec![
+                banned("203.0.113.7", later),
+                banned("::ffff:198.51.100.9", later),
+                // Ended: no answer is refused any more.
+                banned("203.0.113.8", Timestamp::now() - time::Duration::seconds(1)),
+                // Never from the hub: only addresses reach the matcher.
+                banned("{env.HOME}", later),
+                banned("203.0.113.0/24", later),
+            ],
+            traffic: true,
+            ..ProxyConfig::default()
+        };
+        let caddy = caddy_for(&config, &Upstreams::default(), false);
+        let refused = json!({
+            "match": [{ "client_ip": { "ranges": ["203.0.113.7", "198.51.100.9"] } }],
+            "handle": [{ "handler": "static_response", "abort": true }],
+            "terminal": true,
+        });
+        for server in ["https", "http"] {
+            let server = &caddy["apps"]["http"]["servers"][server];
+            assert_eq!(server["routes"][0], refused, "{server}");
+            assert_eq!(
+                server["routes"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|r| **r == refused)
+                    .count(),
+                1
+            );
+            // The visitor Cloudflare names, not its edge.
+            assert_eq!(server["client_ip_headers"], json!(["CF-Connecting-IP"]));
+        }
+        // No ban, no route.
+        let none = caddy_for(
+            &ProxyConfig {
+                banned: Vec::new(),
+                ..config
+            },
+            &Upstreams::default(),
+            false,
+        );
+        let routes = none["apps"]["http"]["servers"]["https"]["routes"].to_string();
+        assert!(!routes.contains("client_ip"), "{routes}");
+    }
+
+    #[test]
+    fn loads_the_routes_again_without_the_bans_that_ended() {
+        let now: Timestamp = "2026-12-14T10:00:00Z".parse().unwrap();
+        let config = ProxyConfig {
+            enabled: true,
+            routes: vec![route("app.example.com", 8080)],
+            banned: vec![
+                banned("203.0.113.7", now - time::Duration::minutes(5)),
+                banned("203.0.113.8", now + time::Duration::minutes(5)),
+            ],
+            ..ProxyConfig::default()
+        };
+        let left = without_ended_bans(Some(config.clone()), now).unwrap();
+        assert_eq!(
+            left.banned,
+            [banned("203.0.113.8", now + time::Duration::minutes(5))]
+        );
+        assert_eq!(left.routes, config.routes);
+        // Nothing ended, nothing asked yet, or a stopped proxy: nothing to load.
+        assert_eq!(without_ended_bans(Some(left), now), None);
+        assert_eq!(without_ended_bans(None, now), None);
+        let stopped = ProxyConfig {
+            enabled: false,
+            ..config.clone()
+        };
+        assert_eq!(without_ended_bans(Some(stopped), now), None);
+        // What Caddy gets leaves them out as soon as they end.
+        let mut caddy = caddy_config(&config.routes, None, &PORTS);
+        refuse_banned(&mut caddy, &config.banned, now);
+        let routes = caddy["apps"]["http"]["servers"]["https"]["routes"].to_string();
+        assert!(
+            routes.contains("203.0.113.8") && !routes.contains("203.0.113.7"),
+            "{routes}"
+        );
+    }
+
     #[test]
     fn applies_the_allowed_addresses_inside_the_tunnel_too() {
         let mut inside = relayed("admin.example.com", 8080);
@@ -2395,9 +2766,12 @@ mod tests {
     #[test]
     fn sends_routes_to_a_container_to_its_address_behind_the_gate_too() {
         let web = to_container("app.example.com", "web", 80);
-        let upstreams: Upstreams = [(web.container.clone().unwrap(), "172.18.0.5".to_owned())]
-            .into_iter()
-            .collect();
+        let upstreams: Upstreams = [(
+            web.container.clone().unwrap(),
+            vec!["172.18.0.5".to_owned()],
+        )]
+        .into_iter()
+        .collect();
         let routes = [
             web,
             ProxyRoute {
@@ -2457,13 +2831,35 @@ mod tests {
     }
 
     #[test]
+    fn spreads_a_route_over_every_container_of_its_service() {
+        let web = to_container("app.example.com", "web", 80);
+        let upstreams: Upstreams = [(
+            web.container.clone().unwrap(),
+            vec!["172.18.0.5".to_owned(), "172.18.0.6".to_owned()],
+        )]
+        .into_iter()
+        .collect();
+        let config = super::caddy_config(&[web], None, &PORTS, &upstreams);
+        let handler = &config["apps"]["http"]["servers"]["https"]["routes"][0]["handle"][1];
+        assert_eq!(
+            handler["upstreams"],
+            json!([{ "dial": "172.18.0.5:80" }, { "dial": "172.18.0.6:80" }])
+        );
+        assert_eq!(
+            handler["load_balancing"]["selection_policy"],
+            json!({ "policy": "round_robin" })
+        );
+        assert!(handler.get("health_checks").is_none());
+    }
+
+    #[test]
     fn tells_where_the_containers_are_once_caddy_loaded_them() {
         let dir = std::env::temp_dir().join("hinoko-no-docker-here");
         let fs = HostFs::new(dir);
         let proxy = Proxy::new(Docker::new(fs.clone()), fs, Arc::default());
         let web = to_container("app.example.com", "web", 80);
         let lookup = Lookup {
-            upstreams: [(web.container.unwrap(), "172.18.0.5".to_owned())]
+            upstreams: [(web.container.unwrap(), vec!["172.18.0.5".to_owned()])]
                 .into_iter()
                 .collect(),
             reports: vec![hinoko_protocol::ContainerRoute {
@@ -2589,6 +2985,7 @@ mod tests {
             id: "abc".into(),
             state: ContainerState::Running,
             image: "caddy:2.11.9".into(),
+            image_id: "sha256:c4dd".into(),
             labels: Default::default(),
             mounts: Vec::new(),
             log,
@@ -2623,6 +3020,7 @@ mod tests {
             id: "abc".into(),
             state: ContainerState::Running,
             image: reference.into(),
+            image_id: "sha256:c4dd".into(),
             labels: Default::default(),
             mounts: Vec::new(),
             log: crate::docker::LogConfig {

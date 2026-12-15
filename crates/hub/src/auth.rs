@@ -29,10 +29,9 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     AccountRole, ActivityKind, AttackKind, AuthStatus, Credentials, DateFormat, Preferences,
-    SetupInput, ThrottledClient, TimeFormat, UserInfo,
+    SetupInput, ThrottledClient, TimeFormat, Timestamp, UserInfo,
 };
 use rand::RngCore;
 use sha2::{Digest, Sha256};
@@ -44,6 +43,7 @@ use crate::{
     activity::{self, Entry},
     api::ApiError,
     oidc::logout::{self, Ended},
+    revocations::{Credential, Standing},
     state::AppState,
 };
 
@@ -54,9 +54,9 @@ pub const COOKIE_NAME: &str = "hinoko_session";
 /// `Domain`, so a sibling subdomain cannot set one for the hub.
 pub const SECURE_COOKIE_NAME: &str = "__Host-hinoko_session";
 /// How long a session stays valid after login.
-const SESSION_TTL: chrono::Duration = chrono::Duration::days(30);
+const SESSION_TTL: time::Duration = time::Duration::days(30);
 /// A session's last-seen time is written at most this often.
-const LAST_SEEN_GRANULARITY: chrono::Duration = chrono::Duration::minutes(1);
+const LAST_SEEN_GRANULARITY: time::Duration = time::Duration::minutes(1);
 pub const MIN_PASSWORD_LEN: usize = 8;
 const MAX_FIELD_LEN: usize = 256;
 /// Wrong passwords allowed per user on sensitive account actions, per window.
@@ -75,7 +75,7 @@ const HASHING_WAIT: Duration = Duration::from_secs(2);
 pub(crate) const JOURNAL_USERNAME_LEN: usize = 64;
 pub(crate) const JOURNAL_USER_AGENT_LEN: usize = 200;
 /// How long the sign-in journal is kept.
-const JOURNAL_RETENTION: chrono::Duration = chrono::Duration::days(90);
+const JOURNAL_RETENTION: time::Duration = time::Duration::days(90);
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -310,19 +310,38 @@ pub async fn user_count(db: &PgPool) -> Result<i64, sqlx::Error> {
         .await
 }
 
+/// A session signed in from nowhere known, for tests.
+#[cfg(test)]
 pub async fn create_session(
     db: &PgPool,
     user_id: Uuid,
     device: Option<String>,
 ) -> Result<String, sqlx::Error> {
+    create_session_from(db, user_id, device, None).await
+}
+
+/// A session signed in from `client` (see [`client_address`]): an address
+/// that can't be banned while the session is valid (see `bans`).
+pub async fn create_session_from(
+    db: &PgPool,
+    user_id: Uuid,
+    device: Option<String>,
+    client: Option<IpAddr>,
+) -> Result<String, sqlx::Error> {
     let token = new_token();
     sqlx::query(
-        "INSERT INTO sessions (token_hash, user_id, expires_at, device) VALUES ($1, $2, $3, $4)",
+        "INSERT INTO sessions (token_hash, user_id, expires_at, device, client) \
+         VALUES ($1, $2, $3, $4, $5)",
     )
     .bind(hash_token(&token))
     .bind(user_id)
-    .bind(Utc::now() + SESSION_TTL)
+    .bind(Timestamp::now() + SESSION_TTL)
     .bind(device)
+    .bind(
+        client
+            .filter(|c| !c.is_unspecified())
+            .map(|c| c.to_string()),
+    )
     .execute(db)
     .await?;
     Ok(token)
@@ -332,7 +351,7 @@ pub async fn user_for_token(db: &PgPool, token: &str) -> Result<Option<CurrentUs
     #[derive(sqlx::FromRow)]
     struct Row {
         session_id: Uuid,
-        last_seen_at: DateTime<Utc>,
+        last_seen_at: Timestamp,
         user_id: Uuid,
         username: String,
         role: String,
@@ -351,7 +370,7 @@ pub async fn user_for_token(db: &PgPool, token: &str) -> Result<Option<CurrentUs
     let Some(row) = row else {
         return Ok(None);
     };
-    if Utc::now() - row.last_seen_at > LAST_SEEN_GRANULARITY {
+    if Timestamp::now() - row.last_seen_at > LAST_SEEN_GRANULARITY {
         sqlx::query("UPDATE sessions SET last_seen_at = now() WHERE id = $1")
             .bind(row.session_id)
             .execute(db)
@@ -366,19 +385,30 @@ pub async fn user_for_token(db: &PgPool, token: &str) -> Result<Option<CurrentUs
     }))
 }
 
-/// Whether the session `id` still holds: a sign-out, a revocation, the
-/// account's removal or its expiry ends it.
-pub async fn session_is_active(db: &PgPool, id: Uuid) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM sessions WHERE id = $1 AND expires_at > now())",
-    )
-    .bind(id)
-    .fetch_one(db)
-    .await
+/// Whether the session `id` still holds, and until when: a sign-out, a
+/// revocation, the account's removal or its expiry ends it.
+pub async fn session_standing(db: &PgPool, id: Uuid) -> Result<Standing, sqlx::Error> {
+    let until: Option<Timestamp> =
+        sqlx::query_scalar("SELECT expires_at FROM sessions WHERE id = $1 AND expires_at > now()")
+            .bind(id)
+            .fetch_optional(db)
+            .await?;
+    Ok(until.map_or(Standing::Ended, |until| Standing::Holds {
+        until: Some(until),
+    }))
+}
+
+/// Resolves once the session `id` no longer holds, within a second or so of
+/// its end (see `revocations`).
+pub async fn session_ended(state: &AppState, id: Uuid) {
+    state
+        .revocations
+        .ended(Credential::Session(id), || session_standing(&state.db, id))
+        .await;
 }
 
 /// Deletes the expired sessions, and tells the apps signed in from them.
-pub async fn prune_sessions(state: &AppState, now: DateTime<Utc>) -> Result<u64, sqlx::Error> {
+pub async fn prune_sessions(state: &AppState, now: Timestamp) -> Result<u64, sqlx::Error> {
     let mut tx = state.db.begin().await?;
     let apps = logout::collect(&mut *tx, &Ended::Expired(now)).await?;
     let pruned = sqlx::query("DELETE FROM sessions WHERE expires_at <= $1")
@@ -424,7 +454,7 @@ pub(crate) fn truncate(text: &str, max_chars: usize) -> String {
     text.chars().take(max_chars).collect()
 }
 
-pub async fn prune_sign_ins(db: &PgPool, now: DateTime<Utc>) -> Result<u64, sqlx::Error> {
+pub async fn prune_sign_ins(db: &PgPool, now: Timestamp) -> Result<u64, sqlx::Error> {
     Ok(sqlx::query("DELETE FROM sign_in_attempts WHERE at <= $1")
         .bind(now - JOURNAL_RETENTION)
         .execute(db)
@@ -819,8 +849,15 @@ pub struct ClientAddr(pub SocketAddr);
 /// The address a request comes from: the TCP peer or, behind a trusted
 /// reverse proxy (`HINOKO_TRUST_PROXY`), the last `X-Forwarded-For` entry,
 /// the one the proxy appended itself. IPv6 addresses are grouped by /64, the
-/// block a single host usually gets.
+/// block a single host usually gets (see [`grouped`]).
 pub fn client_address(trust_proxy: bool, headers: &HeaderMap, peer: Option<IpAddr>) -> IpAddr {
+    client_ip(trust_proxy, headers, peer).map_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED), grouped)
+}
+
+/// The address a request comes from, as [`client_address`] reads it but not
+/// grouped; an IPv4 address mapped in IPv6 is the IPv4 one. None when
+/// neither the peer nor a trusted proxy tells it.
+pub fn client_ip(trust_proxy: bool, headers: &HeaderMap, peer: Option<IpAddr>) -> Option<IpAddr> {
     let forwarded = trust_proxy
         .then(|| {
             headers
@@ -832,16 +869,18 @@ pub fn client_address(trust_proxy: bool, headers: &HeaderMap, peer: Option<IpAdd
         })
         .flatten()
         .and_then(|v| v.trim().parse::<IpAddr>().ok());
-    match forwarded.or(peer) {
-        Some(IpAddr::V6(v6)) => match v6.to_ipv4_mapped() {
-            Some(v4) => IpAddr::V4(v4),
-            None => {
-                let s = v6.segments();
-                IpAddr::V6(Ipv6Addr::new(s[0], s[1], s[2], s[3], 0, 0, 0, 0))
-            }
-        },
-        Some(v4) => v4,
-        None => IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+    forwarded.or(peer).map(|ip| ip.to_canonical())
+}
+
+/// An address as the throttles and the sign-in journal count it: an IPv6
+/// one as its /64, the block a single host usually gets.
+pub fn grouped(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(v6) => {
+            let s = v6.segments();
+            IpAddr::V6(Ipv6Addr::new(s[0], s[1], s[2], s[3], 0, 0, 0, 0))
+        }
+        v4 => v4,
     }
 }
 
@@ -1072,7 +1111,7 @@ pub(crate) fn signed_in(state: &AppState, token: &str, user: UserInfo) -> Respon
     (
         [(
             header::SET_COOKIE,
-            session_cookie(token, state.secure_cookie, SESSION_TTL.num_seconds()),
+            session_cookie(token, state.secure_cookie, SESSION_TTL.whole_seconds()),
         )],
         Json(user),
     )
@@ -1135,7 +1174,9 @@ async fn setup(
     state.setup_token.spend();
 
     tracing::info!(%username, "admin account created");
-    let token = create_session(&state.db, id, device_from(&headers)).await?;
+    let peer = peer.map(|Extension(ConnectInfo(ClientAddr(addr)))| addr.ip());
+    let client = client_address(state.trust_proxy, &headers, peer);
+    let token = create_session_from(&state.db, id, device_from(&headers), Some(client)).await?;
     Ok(signed_in(
         &state,
         &token,
@@ -1195,7 +1236,8 @@ async fn login(
         Some(_) if second_step.is_some() => Ok(second_step.expect("checked just above")),
         Some(row) if ok => {
             attempt.succeeded(username);
-            let token = create_session(&state.db, row.id, device_from(&headers)).await?;
+            let token =
+                create_session_from(&state.db, row.id, device_from(&headers), Some(client)).await?;
             let user = UserInfo {
                 username: row.username,
                 role: role_of(&row.role),

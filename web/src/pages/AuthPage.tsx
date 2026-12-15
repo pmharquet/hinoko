@@ -3,6 +3,7 @@ import { Trans, useTranslation } from 'react-i18next'
 import { HttpError, isChallenge, useLogin, useSetup } from '../api/auth'
 import { LanguageSelect } from '../components/LanguageSelect'
 import { PixelFlame } from '../components/PixelFlame'
+import { authError } from '../lib/authError'
 import { TONE_HEX } from '../lib/tones'
 import { SecondFactorPage } from '../twofactor/SecondFactorPage'
 
@@ -19,6 +20,9 @@ export function AuthPage({ setup }: { setup: boolean }) {
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
 
+  const failure = mutation.error
+    ? authError(setup, mutation.error instanceof HttpError ? mutation.error.status : 0, mutation.error.message)
+    : null
   const mismatch = setup && confirm !== '' && confirm !== password
   const tooShort = setup && password !== '' && password.length < MIN_PASSWORD
   const invalid =
@@ -104,13 +108,9 @@ export function AuthPage({ setup }: { setup: boolean }) {
           </label>
         )}
 
-        {mutation.isError && (
-          <p role="alert" className="text-[11px] text-panne">
-            {mutation.error instanceof HttpError && mutation.error.status === 429
-              ? t(mutation.error.message === 'busy' ? 'errors.busy' : 'auth.tooManyAttempts')
-              : mutation.error.message === 'invalid_setup_token'
-                ? t('auth.wrongSetupToken')
-                : t(setup ? 'auth.setupFailed' : 'auth.signInFailed', { message: mutation.error.message })}
+        {failure && (
+          <p role="alert" className="text-[11px] text-panne" title={failure.details ? mutation.error?.message : undefined}>
+            {t(failure.key)}
           </p>
         )}
 

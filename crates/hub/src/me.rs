@@ -13,8 +13,9 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{delete, get, post},
 };
-use chrono::{DateTime, Utc};
-use hinoko_protocol::{AccountDeletion, PasswordChange, Profile, ProfileUpdate, SessionInfo};
+use hinoko_protocol::{
+    AccountDeletion, PasswordChange, Profile, ProfileUpdate, SessionInfo, Timestamp,
+};
 use uuid::Uuid;
 
 use crate::{
@@ -49,7 +50,7 @@ async fn load_profile(state: &AppState, user_id: Uuid) -> Result<Profile, ApiErr
     struct Row {
         username: String,
         email: Option<String>,
-        created_at: DateTime<Utc>,
+        created_at: Timestamp,
         last_admin: bool,
         #[sqlx(flatten)]
         preferences: PreferenceRow,
@@ -212,13 +213,7 @@ async fn list_sessions(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
 ) -> Result<Json<Vec<SessionInfo>>, ApiError> {
-    type Row = (
-        Uuid,
-        DateTime<Utc>,
-        DateTime<Utc>,
-        DateTime<Utc>,
-        Option<String>,
-    );
+    type Row = (Uuid, Timestamp, Timestamp, Timestamp, Option<String>);
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT id, created_at, last_seen_at, expires_at, device FROM sessions \
          WHERE user_id = $1 AND expires_at > now() \

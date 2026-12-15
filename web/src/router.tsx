@@ -2,7 +2,6 @@ import { createRootRoute, createRoute, createRouter, lazyRouteComponent } from '
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AuthGate } from './components/AuthGate'
-import { ALL_NAV_ITEMS } from './components/nav'
 import { PlaceholderPage } from './pages/PlaceholderPage'
 
 // Each page is its own chunk, fetched when the route is first opened (or previewed on hover).
@@ -15,6 +14,7 @@ const NetworkPage = lazyRouteComponent(() => import('./pages/NetworkPage'), 'Net
 const OverviewPage = lazyRouteComponent(() => import('./pages/OverviewPage'), 'OverviewPage')
 const ProfilePage = lazyRouteComponent(() => import('./pages/ProfilePage'), 'ProfilePage')
 const SecurityPage = lazyRouteComponent(() => import('./pages/SecurityPage'), 'SecurityPage')
+const VulnerabilitiesPage = lazyRouteComponent(() => import('./pages/VulnerabilitiesPage'), 'VulnerabilitiesPage')
 const ProjectPage = lazyRouteComponent(() => import('./pages/ProjectPage'), 'ProjectPage')
 const ProjectsPage = lazyRouteComponent(() => import('./pages/ProjectsPage'), 'ProjectsPage')
 const ServerPage = lazyRouteComponent(() => import('./pages/ServerPage'), 'ServerPage')
@@ -40,6 +40,12 @@ const securityRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'securite',
   component: SecurityPage,
+})
+
+const vulnerabilitiesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'vulnerabilites',
+  component: VulnerabilitiesPage,
 })
 
 const signInRoute = createRoute({
@@ -153,11 +159,10 @@ const backupsRoute = createRoute({
 const sectionRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '$section',
-  component: function SectionPage() {
+  // Every section of the menu has its own route: anything else doesn't exist.
+  component: function NotFoundPage() {
     const { t } = useTranslation()
-    const { section } = sectionRoute.useParams()
-    const item = ALL_NAV_ITEMS.find((i) => i.section === section)
-    return <PlaceholderPage title={item ? t(`nav.${item.key}`) : t('shell.notFound')} />
+    return <PlaceholderPage title={t('shell.notFound')} />
   },
 })
 
@@ -166,6 +171,7 @@ export const router = createRouter({
     overviewRoute,
     profileRoute,
     securityRoute,
+    vulnerabilitiesRoute,
     signInRoute,
     serversRoute,
     serverRoute,

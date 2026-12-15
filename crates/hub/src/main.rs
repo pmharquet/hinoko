@@ -7,6 +7,7 @@ mod api;
 mod attacks;
 mod auth;
 mod backups;
+mod bans;
 mod cdn;
 mod cli;
 mod containers;
@@ -14,6 +15,7 @@ mod db;
 mod deployments;
 mod domain_check;
 mod domain_headers;
+mod domain_history;
 mod domain_limits;
 mod domain_redirect;
 mod domains;
@@ -31,6 +33,7 @@ mod outbound;
 mod projects;
 mod proxy;
 mod resources;
+mod revocations;
 mod secrets;
 mod security;
 mod security_checks;
@@ -42,8 +45,11 @@ mod terminal;
 mod tokens;
 mod totp;
 mod twofactor;
+mod usage;
 mod users;
 mod vpn;
+mod vuln_feeds;
+mod vulnerabilities;
 mod web;
 
 use std::{
@@ -57,6 +63,7 @@ use std::{
 use anyhow::{Context, bail};
 use axum::{Router, routing::get};
 use clap::Parser;
+use hinoko_protocol::Timestamp;
 use sqlx::postgres::PgPoolOptions;
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
@@ -170,6 +177,11 @@ async fn main() -> anyhow::Result<()> {
         );
     }
     tokio::spawn(prune_expired(state.clone()));
+    tokio::spawn(bans::expire(state.clone()));
+    tokio::spawn(revocations::listen(state.revocations.clone(), move || {
+        let url = database_url.clone();
+        async move { sqlx::postgres::PgListener::connect(&url).await }
+    }));
     if let Some(vpn) = &state.vpn {
         tokio::spawn(vpn::publish_tunnel_changes(vpn.clone(), state.clone()));
     }
@@ -182,6 +194,8 @@ async fn main() -> anyhow::Result<()> {
         tokio::spawn(proxy::refresh_tunnel(state.clone()));
     }
     tokio::spawn(alerts::run(state.clone()));
+    tokio::spawn(vulnerabilities::run_scheduler(state.clone()));
+    tokio::spawn(vuln_feeds::maintain(state.clone()));
     tokio::spawn(notify::run_sender(state.clone()));
     tokio::spawn(attacks::run(state.clone()));
     tokio::spawn(geoip::maintain(geoip));
@@ -287,18 +301,28 @@ async fn prune_expired(state: AppState) {
         // The period is a setting, read at each pass.
         match settings::load(&state.db).await {
             Ok(settings) => {
-                let keep = chrono::Duration::days(i64::from(settings.metrics_retention_days));
-                match db::prune_metrics(&state.db, chrono::Utc::now() - keep).await {
+                let keep = time::Duration::days(i64::from(settings.metrics_retention_days));
+                match db::prune_metrics(&state.db, Timestamp::now() - keep).await {
                     Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old metrics"),
                     Ok(_) => {}
                     Err(err) => tracing::warn!(%err, "metrics pruning failed"),
                 }
-                match resources::prune_kills(&state.db, chrono::Utc::now() - keep).await {
+                match resources::prune_kills(&state.db, Timestamp::now() - keep).await {
                     Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old out-of-memory kills"),
                     Ok(_) => {}
                     Err(err) => tracing::warn!(%err, "out-of-memory kills pruning failed"),
                 }
-                let now = chrono::Utc::now();
+                match usage::prune(&state.db, Timestamp::now() - keep).await {
+                    Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old container usage"),
+                    Ok(_) => {}
+                    Err(err) => tracing::warn!(%err, "container usage pruning failed"),
+                }
+                match domain_history::prune(&state.db, Timestamp::now() - keep).await {
+                    Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old domain history"),
+                    Ok(_) => {}
+                    Err(err) => tracing::warn!(%err, "domain history pruning failed"),
+                }
+                let now = Timestamp::now();
                 match attacks::prune(&state.db, now - attacks::RAW_KEPT, now - keep).await {
                     Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old attacks"),
                     Ok(_) => {}
@@ -307,27 +331,27 @@ async fn prune_expired(state: AppState) {
             }
             Err(err) => tracing::warn!(%err, "reading the settings failed"),
         }
-        match activity::prune(&state.db, chrono::Utc::now() - activity::RETENTION).await {
+        match activity::prune(&state.db, Timestamp::now() - activity::RETENTION).await {
             Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old activity"),
             Ok(_) => {}
             Err(err) => tracing::warn!(%err, "activity pruning failed"),
         }
-        match alerts::prune(&state.db, chrono::Utc::now() - activity::RETENTION).await {
+        match alerts::prune(&state.db, Timestamp::now() - activity::RETENTION).await {
             Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old alerts"),
             Ok(_) => {}
             Err(err) => tracing::warn!(%err, "alert pruning failed"),
         }
-        match auth::prune_sessions(&state, chrono::Utc::now()).await {
+        match auth::prune_sessions(&state, Timestamp::now()).await {
             Ok(n) if n > 0 => tracing::info!(rows = n, "pruned expired sessions"),
             Ok(_) => {}
             Err(err) => tracing::warn!(%err, "session pruning failed"),
         }
-        match twofactor::prune_pending(&state.db, chrono::Utc::now()).await {
+        match twofactor::prune_pending(&state.db, Timestamp::now()).await {
             Ok(n) if n > 0 => tracing::info!(rows = n, "pruned expired pending sign-ins"),
             Ok(_) => {}
             Err(err) => tracing::warn!(%err, "pending sign-in pruning failed"),
         }
-        match auth::prune_sign_ins(&state.db, chrono::Utc::now()).await {
+        match auth::prune_sign_ins(&state.db, Timestamp::now()).await {
             Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old sign-in attempts"),
             Ok(_) => {}
             Err(err) => tracing::warn!(%err, "sign-in journal pruning failed"),

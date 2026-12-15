@@ -24,10 +24,9 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     AgentError, CheckoutTarget, CommitInfo, FetchError, FetchFailure, ProjectTrack, RemoteRefs,
-    RepoInfo,
+    RepoInfo, Timestamp,
     paths::{is_clone_url, strip_credentials},
     refs,
 };
@@ -275,9 +274,93 @@ impl Runner {
 
 /// The server's root, seen from the agent, when git runs there: in a chroot,
 /// with the server's own git.
+/// A git older than [`MIN_GIT`] is not used: the agent's own git runs instead.
 fn server_git(fs: &HostFs) -> Option<&Path> {
     let root = fs.root();
-    (deploy::use_chroot(root) && has_git(root)).then_some(root)
+    (deploy::use_chroot(root) && has_git(root) && recent_git(root)).then_some(root)
+}
+
+/// The oldest server git hinoko runs: 2.15 added `--no-optional-locks`, which
+/// every command passes, and older git rejects it before running anything.
+const MIN_GIT: (u32, u32) = (2, 15);
+
+/// Whether the git of the server at `root` is new enough, see [`MIN_GIT`].
+/// Its version is read once per root, in the chroot; a git whose version
+/// cannot be read is kept, as before. Logs once when the git is too old.
+fn recent_git(root: &Path) -> bool {
+    static CACHE: std::sync::Mutex<Vec<(PathBuf, bool)>> = std::sync::Mutex::new(Vec::new());
+    let mut cache = CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some((_, recent)) = cache.iter().find(|(known, _)| known == root) {
+        return *recent;
+    }
+    let version = probe_git_version(root);
+    let recent = version_is_recent(version);
+    if let Some((major, minor)) = version.filter(|_| !recent) {
+        tracing::warn!(
+            "the server's git is {major}.{minor}, older than {}.{}: using the agent's own git \
+             until the agent restarts, so the owner's SSH keys do not apply",
+            MIN_GIT.0,
+            MIN_GIT.1
+        );
+    }
+    cache.push((root.to_owned(), recent));
+    recent
+}
+
+/// How long `git version` may take before its version counts as unknown.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Whether a server git of this version (`None` when unknown, which keeps the
+/// server's git) is new enough, see [`MIN_GIT`].
+fn version_is_recent(version: Option<(u32, u32)>) -> bool {
+    version.is_none_or(|version| version >= MIN_GIT)
+}
+
+/// The version of the git of the server at `root`, read in the chroot. `None`
+/// when it fails or takes longer than [`PROBE_TIMEOUT`] (the probe is killed).
+fn probe_git_version(root: &Path) -> Option<(u32, u32)> {
+    let mut child = std::process::Command::new("chroot")
+        .arg(root)
+        .args(["git", "version"])
+        .env_clear()
+        .env("PATH", deploy::PATH)
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let deadline = std::time::Instant::now() + PROBE_TIMEOUT;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    let mut output = String::new();
+    std::io::Read::read_to_string(&mut child.stdout.take()?, &mut output).ok()?;
+    status.success().then(|| parse_git_version(&output))?
+}
+
+/// The major and minor version in the output of `git version`
+/// (`git version 2.34.1`, `git version 2.39.3 (Apple Git-146)`).
+fn parse_git_version(output: &str) -> Option<(u32, u32)> {
+    let mut numbers = output
+        .trim()
+        .strip_prefix("git version ")?
+        .split(|c: char| !c.is_ascii_digit() && c != '.')
+        .next()?
+        .split('.');
+    Some((numbers.next()?.parse().ok()?, numbers.next()?.parse().ok()?))
 }
 
 /// The `/etc/passwd` of the system whose root is at `system`.
@@ -906,47 +989,133 @@ impl Marks {
         self
     }
 
-    /// The marks of the repository at `dir`. None when its `.git` is not a
-    /// folder (a worktree or a submodule keeps its state elsewhere).
-    pub fn read(dir: &Path) -> Option<Self> {
-        let git = dir.join(".git");
-        if !std::fs::metadata(&git).ok()?.is_dir() {
-            return None;
-        }
-        let mut refs = vec![
-            stamp(&git.join("packed-refs")),
-            stamp(&git.join("reftable")),
-        ];
-        // Links are not followed: a ref is never one.
-        let mut folders = vec![git.join("refs")];
-        while let Some(folder) = folders.pop() {
-            refs.push(stamp(&folder));
-            if refs.len() > MAX_REF_FOLDERS {
-                return None;
-            }
-            let Ok(entries) = std::fs::read_dir(&folder) else {
-                continue;
-            };
-            // In a set order, as `read_dir` has none.
-            let mut inside: Vec<PathBuf> = entries
-                .flatten()
-                .filter(|entry| entry.file_type().is_ok_and(|t| t.is_dir()))
-                .map(|entry| entry.path())
-                .collect();
-            inside.sort();
-            folders.extend(inside);
+    /// The marks of the repository at `dir`, on the server `fs` sees. None
+    /// when its state cannot be found, see [`StateDirs::find`].
+    pub fn read(fs: &HostFs, dir: &Path) -> Option<Self> {
+        let state = StateDirs::find(fs, dir)?;
+        let mut refs = Vec::new();
+        ref_stamps(&state.common, &mut refs)?;
+        // A linked worktree keeps its own refs (`HEAD` too with reftable).
+        if state.git != state.common {
+            ref_stamps(&state.git, &mut refs)?;
         }
         Some(Self {
-            head: Some([stamp(&git.join("HEAD")), stamp(&git.join("index"))]),
+            head: Some([
+                stamp(&state.git.join("HEAD")),
+                stamp(&state.git.join("index")),
+            ]),
             refs: Some(refs),
-            config: Some(stamp(&git.join("config"))),
+            config: Some(stamp(&state.common.join("config"))),
         })
     }
+}
+
+/// Adds to `refs` the stamps of the refs kept in the git folder `git`. None
+/// past [`MAX_REF_FOLDERS`].
+fn ref_stamps(git: &Path, refs: &mut Vec<Stamp>) -> Option<()> {
+    refs.push(stamp(&git.join("packed-refs")));
+    refs.push(stamp(&git.join("reftable")));
+    // Links are not followed: a ref is never one.
+    let mut folders = vec![git.join("refs")];
+    while let Some(folder) = folders.pop() {
+        refs.push(stamp(&folder));
+        if refs.len() > MAX_REF_FOLDERS {
+            return None;
+        }
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            continue;
+        };
+        // In a set order, as `read_dir` has none.
+        let mut inside: Vec<PathBuf> = entries
+            .flatten()
+            .filter(|entry| entry.file_type().is_ok_and(|t| t.is_dir()))
+            .map(|entry| entry.path())
+            .collect();
+        inside.sort();
+        folders.extend(inside);
+    }
+    Some(())
 }
 
 fn stamp(path: &Path) -> Stamp {
     let meta = std::fs::metadata(path).ok()?;
     Some((meta.modified().ok()?, meta.len()))
+}
+
+/// The folders holding a repository's state, seen from the agent: `HEAD` and
+/// the index in `git`, the refs and the config in `common`. Both are its
+/// `.git`, but for a linked worktree.
+#[derive(Debug, PartialEq, Eq)]
+struct StateDirs {
+    git: PathBuf,
+    common: PathBuf,
+}
+
+/// Longest `.git` or `commondir` file read, as git's own limit.
+const MAX_POINTER: u64 = 4 * 4096;
+
+impl StateDirs {
+    /// Where the repository at `dir` keeps its state: its `.git` folder, or
+    /// the folder its `.git` file names (`gitdir: <path>`, for a linked
+    /// worktree, a submodule or a `--separate-git-dir` clone), with the one
+    /// its `commondir` file names. None when a file cannot be read, or names
+    /// no folder inside the server's root once links are followed.
+    fn find(fs: &HostFs, dir: &Path) -> Option<Self> {
+        let dot_git = dir.join(".git");
+        let meta = std::fs::metadata(&dot_git).ok()?;
+        if meta.is_dir() {
+            return Some(Self {
+                git: dot_git.clone(),
+                common: dot_git,
+            });
+        }
+        let root = std::fs::canonicalize(fs.root()).ok()?;
+        let named = read_pointer(&dot_git).ok()?;
+        let git = state_dir(fs, &root, dir, named.strip_prefix("gitdir: ")?)?;
+        let common = match read_pointer(&git.join("commondir")) {
+            Ok(named) => state_dir(fs, &root, &git, &named)?,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => git.clone(),
+            Err(_) => return None,
+        };
+        Some(Self { git, common })
+    }
+}
+
+/// The folder `named` in a file of `base`: relative to `base`, or absolute
+/// on the server. None unless it is a folder inside `root`, the server's
+/// root, once every link is followed.
+fn state_dir(fs: &HostFs, root: &Path, base: &Path, named: &str) -> Option<PathBuf> {
+    let path = match named.strip_prefix('/') {
+        Some(on_server) => fs.root().join(on_server),
+        None => base.join(named),
+    };
+    let real = std::fs::canonicalize(path).ok()?;
+    (real.starts_with(root) && real.is_dir()).then_some(real)
+}
+
+/// The text of a small regular file, without its line end. Never waits on a
+/// pipe or a device put in its place.
+fn read_pointer(path: &Path) -> std::io::Result<String> {
+    use std::io::{Error, ErrorKind, Read};
+
+    let refused = || Error::new(ErrorKind::InvalidData, "not a small regular file");
+    if !std::fs::metadata(path)?.is_file() {
+        return Err(refused());
+    }
+    let mut open = std::fs::OpenOptions::new();
+    open.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut open, libc::O_NONBLOCK);
+    let file = open.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(refused());
+    }
+    let mut text = String::new();
+    file.take(MAX_POINTER + 1).read_to_string(&mut text)?;
+    if text.len() as u64 > MAX_POINTER {
+        return Err(refused());
+    }
+    Ok(text.trim_end_matches(['\n', '\r']).to_owned())
 }
 
 /// Updates the remote branches and tags from `origin`.
@@ -1206,7 +1375,6 @@ pub async fn clone(fs: &HostFs, url: &str, target: &Path) -> Result<RepoInfo, Fa
 
 /// Whether `git log` failed for want of `--decorate-refs`, from its stderr:
 /// git 2.15 does not know it ("unrecognized argument: --decorate-refs=…").
-/// Older git knows no `--no-optional-locks`, which every command passes.
 fn lacks_decorate_refs(stderr: &[u8]) -> bool {
     String::from_utf8_lossy(stderr).contains("unrecognized argument: --decorate-refs")
 }
@@ -1226,9 +1394,7 @@ fn parse_commit(line: &str) -> Option<CommitInfo> {
     let sha = fields.next()?.to_owned();
     let summary = fields.next()?.to_owned();
     let author = fields.next()?.to_owned();
-    let at = DateTime::parse_from_rfc3339(fields.next()?)
-        .ok()?
-        .with_timezone(&Utc);
+    let at = fields.next()?.parse::<Timestamp>().ok()?;
     Some(CommitInfo {
         sha,
         summary,
@@ -2030,6 +2196,28 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    #[test]
+    fn reads_the_git_version() {
+        assert_eq!(parse_git_version("git version 2.34.1\n"), Some((2, 34)));
+        assert_eq!(parse_git_version("git version 1.8.3.1"), Some((1, 8)));
+        assert_eq!(
+            parse_git_version("git version 2.39.3 (Apple Git-146)"),
+            Some((2, 39))
+        );
+        assert_eq!(parse_git_version("git version 2.15.0"), Some(MIN_GIT));
+        assert_eq!(parse_git_version("not git"), None);
+        assert_eq!(parse_git_version(""), None);
+    }
+
+    #[test]
+    fn keeps_a_git_of_2_15_or_newer_or_unknown() {
+        assert!(!version_is_recent(Some((2, 14))));
+        assert!(!version_is_recent(Some((1, 8))));
+        assert!(version_is_recent(Some((2, 15))));
+        assert!(version_is_recent(Some((3, 0))));
+        assert!(version_is_recent(None));
+    }
+
     #[cfg(unix)]
     #[test]
     fn tells_who_owns_a_file() {
@@ -2095,23 +2283,22 @@ mod tests {
     }
 
     #[test]
-    fn marks_only_a_repository_folder() {
+    fn marks_what_git_writes() {
         let repo = std::env::temp_dir().join(format!("hinoko-marks-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&repo).unwrap();
-        assert_eq!(Marks::read(&repo), None, "no .git");
-        // A worktree's `.git` is a file naming the folder its state is in.
+        let fs = HostFs::new(repo.clone());
+        let read = || Marks::read(&fs, &repo);
+        assert_eq!(read(), None, "no .git");
+        // A `.git` file naming a folder that is not there.
         std::fs::write(repo.join(".git"), "gitdir: /srv/app/.git/worktrees/x\n").unwrap();
-        assert_eq!(Marks::read(&repo), None);
+        assert_eq!(read(), None);
         std::fs::remove_file(repo.join(".git")).unwrap();
         sh(&repo, &["init", "--quiet"]);
         let later = SystemTime::now() + Duration::from_secs(60);
-        let marks = Marks::read(&repo).unwrap().settled(later);
-        assert!(
-            marks.same(&Marks::read(&repo).unwrap()),
-            "the same until git writes"
-        );
+        let marks = read().unwrap().settled(later);
+        assert!(marks.same(&read().unwrap()), "the same until git writes");
         sh(&repo, &["commit", "--quiet", "--allow-empty", "-m", "one"]);
-        let committed = Marks::read(&repo).unwrap();
+        let committed = read().unwrap();
         assert!(!marks.same(&committed));
         assert!(!marks.same_refs(&committed));
         assert!(marks.same_config(&committed));
@@ -2122,13 +2309,13 @@ mod tests {
             .unwrap()
             .modified()
             .unwrap();
-        let racy = Marks::read(&repo).unwrap().settled(written + RACY / 2);
+        let racy = read().unwrap().settled(written + RACY / 2);
         assert_eq!(
             (racy.head, racy.refs, racy.config),
             (None, None, None),
             "everything was written within `RACY`"
         );
-        let racy = Marks::read(&repo).unwrap();
+        let racy = read().unwrap();
         let settled = racy.clone().settled(later);
         assert!(settled.same(&racy));
         assert!(!racy.clone().settled(written).same(&racy));
@@ -2136,11 +2323,106 @@ mod tests {
     }
 
     #[test]
+    fn follows_a_git_file_inside_the_server_s_root() {
+        let base = std::env::temp_dir().join(format!("hinoko-gitfile-{}", uuid::Uuid::new_v4()));
+        // The server's root is `srv`; `outside` is past it.
+        let (srv, outside) = (base.join("srv"), base.join("outside"));
+        let (main, app) = (srv.join("main"), srv.join("app"));
+        std::fs::create_dir_all(&main).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        sh(&outside, &["init", "--quiet"]);
+        sh(&main, &["init", "--quiet"]);
+        sh(&main, &["commit", "--quiet", "--allow-empty", "-m", "one"]);
+        let app_path = app.to_str().unwrap();
+        sh(
+            &main,
+            &["worktree", "add", "--quiet", "-b", "app", app_path],
+        );
+        let fs = HostFs::new(srv.clone());
+        let real = |path: &Path| std::fs::canonicalize(path).unwrap();
+        let (git, common) = (
+            real(&main.join(".git/worktrees/app")),
+            real(&main.join(".git")),
+        );
+        let point = |named: &str| std::fs::write(app.join(".git"), named).unwrap();
+        let find = || StateDirs::find(&fs, &app);
+        let worktree = || {
+            Some(StateDirs {
+                git: git.clone(),
+                common: common.clone(),
+            })
+        };
+
+        // A linked worktree: absolute on the server, so under the root the
+        // agent sees it in, or relative to the project's folder.
+        point("gitdir: /main/.git/worktrees/app\n");
+        assert_eq!(find(), worktree());
+        point("gitdir: ../main/.git/worktrees/app\r\n");
+        assert_eq!(find(), worktree());
+        assert!(Marks::read(&fs, &app).is_some());
+        // A submodule or a `--separate-git-dir` clone: a whole git folder.
+        point("gitdir: ../main/.git");
+        let whole = Some(StateDirs {
+            git: common.clone(),
+            common: common.clone(),
+        });
+        assert_eq!(find(), whole);
+
+        // Nothing past the root, through `..`, absolute or not.
+        point("gitdir: ../../outside/.git");
+        assert_eq!(find(), None);
+        point("gitdir: /../outside/.git");
+        assert_eq!(find(), None);
+        // Nor through the worktree's `commondir`.
+        let commondir = git.join("commondir");
+        std::fs::write(&commondir, "../../../../../outside/.git\n").unwrap();
+        point("gitdir: /main/.git/worktrees/app");
+        assert_eq!(find(), None);
+        // An unreadable `commondir`, a folder missing, a file not naming one.
+        std::fs::remove_file(&commondir).unwrap();
+        std::fs::create_dir(&commondir).unwrap();
+        assert_eq!(find(), None);
+        std::fs::remove_dir(&commondir).unwrap();
+        std::fs::write(&commondir, "../..\n").unwrap();
+        assert_eq!(find(), worktree());
+        point("gitdir: /main/.git/worktrees/gone");
+        assert_eq!(find(), None);
+        point("/main/.git");
+        assert_eq!(find(), None);
+        point(&format!(
+            "gitdir: /main/.git{}",
+            "\n".repeat(MAX_POINTER as usize)
+        ));
+        assert_eq!(find(), None, "too long");
+
+        #[cfg(unix)]
+        {
+            // Nor through a link to an absolute path, which is the agent's.
+            std::os::unix::fs::symlink(&outside, srv.join("link")).unwrap();
+            point("gitdir: /link/.git");
+            assert_eq!(find(), None);
+            // A pipe in place of `.git` is not waited on.
+            std::fs::remove_file(app.join(".git")).unwrap();
+            let fifo = std::process::Command::new("mkfifo")
+                .arg(app.join(".git"))
+                .status()
+                .unwrap();
+            assert!(fifo.success());
+            assert_eq!(find(), None);
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn parses_log_lines() {
         let line = format!("abc{SEP}feat: x{SEP}Ada{SEP}2026-12-01T10:00:00+01:00");
         let commit = parse_commit(&line).unwrap();
         assert_eq!(commit.summary, "feat: x");
-        assert_eq!(commit.at.to_rfc3339(), "2026-12-01T09:00:00+00:00");
+        assert_eq!(commit.at.to_string(), "2026-12-01T09:00:00Z");
         assert!(parse_commit("garbage").is_none());
+        // A commit date past year 9999 in UTC, as `git log` writes it in the
+        // commit's own offset: the line is skipped, the scan goes on.
+        let line = format!("abc{SEP}feat: x{SEP}Ada{SEP}9999-12-31T23:10:00-01:00");
+        assert!(parse_commit(&line).is_none());
     }
 }

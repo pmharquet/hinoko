@@ -1,6 +1,7 @@
 import {
   Activity,
   Boxes,
+  Bug,
   FolderClosed,
   Globe,
   Layers,
@@ -46,6 +47,7 @@ export const NAV_SECTIONS: { title?: keyof typeof en.navGroups; items: NavItem[]
       { section: 'sauvegardes', key: 'backups', icon: Database },
       { section: 'securite', key: 'security', icon: Shield },
       { section: 'attaques', key: 'attacks', icon: Swords },
+      { section: 'vulnerabilites', key: 'vulnerabilities', icon: Bug },
       { section: 'connexion', key: 'signIn', icon: LogIn },
     ],
   },

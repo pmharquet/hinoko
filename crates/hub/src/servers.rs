@@ -9,7 +9,7 @@ use axum::{
 };
 use hinoko_protocol::{
     ActivityKind, LiveEvent, PendingServer, ServerCredentials, ServerName, ServerSummary,
-    VpnPeerConfig,
+    Timestamp, VpnPeerConfig,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -233,7 +233,7 @@ fn credentials(
 // ---------------------------------------------------------------- database
 
 pub async fn list_pending(db: &PgPool) -> sqlx::Result<Vec<PendingServer>> {
-    let rows: Vec<(String, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
+    let rows: Vec<(String, Timestamp)> = sqlx::query_as(
         "SELECT t.server_name, t.created_at FROM server_tokens t
          WHERE t.revoked_at IS NULL
            AND NOT EXISTS (SELECT 1 FROM servers s WHERE s.name = t.server_name)
@@ -436,6 +436,10 @@ mod tests {
             security: false,
             redirects: false,
             backup_files: false,
+            vulnerabilities: false,
+            traffic: false,
+            network_on_demand: false,
+            bans: false,
         };
         let id = db::upsert_server(&db, "web", &hello).await.unwrap();
         assert!(list_pending(&db).await.unwrap().is_empty());

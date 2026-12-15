@@ -15,7 +15,7 @@
 //! another folder than the install.
 //!
 //! A log is followed only from the hub's own pages (`Origin` checked), and
-//! ends within `REVALIDATE_EVERY` of its session being signed out or revoked.
+//! ends within a second or so of its session being signed out or revoked.
 //!
 //! What running containers use is measured by the agent only when asked:
 //! the web asks every few seconds while it shows them.
@@ -45,12 +45,11 @@ use axum::{
     response::Response,
     routing::{delete, get, post},
 };
-use chrono::{DateTime, Utc};
 use futures_util::future::join_all;
 use hinoko_protocol::{
     ActivityKind, AgentError, AgentReply, AgentRequest, AutoRestart, ContainerAction,
     ContainerInfo, ContainerList, ContainerLogEvent, ContainerState, ContainerStats, LogsEnd,
-    MAX_LOG_TAIL, PrunedImages, is_container_name, paths,
+    MAX_LOG_TAIL, PrunedImages, Timestamp, is_container_name, paths,
 };
 use serde::Deserialize;
 use sqlx::PgPool;
@@ -70,8 +69,6 @@ const ACTION_TIMEOUT: Duration = Duration::from_secs(200);
 const LOOKUP_TIMEOUT: Duration = Duration::from_secs(10);
 /// Lines of a log read back before following it, unless asked otherwise.
 const DEFAULT_TAIL: u32 = 200;
-/// How often a followed log checks that its session is still signed in.
-const REVALIDATE_EVERY: Duration = Duration::from_secs(3);
 /// Shortest time between two journal entries about a container's automatic
 /// restarts; those in between are counted in the next one.
 const QUIET: Duration = Duration::from_secs(60 * 60);
@@ -294,7 +291,7 @@ async fn restart_project(
 struct LogsQuery {
     tail: Option<u32>,
     /// Only lines written after this time (to resume after a gap).
-    since: Option<DateTime<Utc>>,
+    since: Option<Timestamp>,
 }
 
 /// Follows a container's log over a WebSocket (`ContainerLogEvent`s), until
@@ -315,24 +312,9 @@ async fn logs(
             tail,
             since: q.since,
         };
-        let signed_out = session_ended(&state.db, user.session_id);
+        let signed_out = auth::session_ended(&state, user.session_id);
         follow(socket, state.agent(server_id), request, signed_out).await;
     }))
-}
-
-/// Resolves once the session `id` no longer holds: a sign-out, a revocation,
-/// the account's removal or its expiry.
-async fn session_ended(db: &PgPool, id: Uuid) {
-    let mut revalidate = tokio::time::interval(REVALIDATE_EVERY);
-    revalidate.tick().await;
-    loop {
-        revalidate.tick().await;
-        match auth::session_is_active(db, id).await {
-            Ok(true) => {}
-            Ok(false) => return,
-            Err(err) => tracing::warn!(%err, "cannot revalidate a followed log's session"),
-        }
-    }
 }
 
 /// Records the restarts Docker did by itself, as the agent saw them.
@@ -712,7 +694,7 @@ mod tests {
             compose_service: None,
             working_dir: working_dir.map(Into::into),
             restart_count: 0,
-            created_at: DateTime::UNIX_EPOCH,
+            created_at: Timestamp::UNIX_EPOCH,
             started_at: None,
             finished_at: None,
         }
@@ -779,6 +761,21 @@ mod tests {
 
     fn status(err: ApiError) -> StatusCode {
         err.into_response().status()
+    }
+
+    #[test]
+    fn refuses_a_log_since_out_of_range_in_utc() {
+        let query = |since: &str| {
+            let uri = format!("/logs?since={since}").parse().unwrap();
+            Query::<LogsQuery>::try_from_uri(&uri).map(|Query(q)| q.since)
+        };
+        assert_eq!(
+            query("2026-12-14T22:15:00%2B01:00").unwrap(),
+            Some("2026-12-14T21:15:00Z".parse().unwrap())
+        );
+        // In year 9999 in its own offset, past it in UTC: a 400, not a panic.
+        let refused = query("9999-12-31T23:30:00-01:00").unwrap_err();
+        assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
     }
 
     #[test]
@@ -1319,17 +1316,20 @@ mod tests {
     #[sqlx::test]
     #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn a_followed_log_ends_with_its_session(db: PgPool) {
+        let state = AppState::new(db.clone(), false);
+        let _listener = crate::revocations::listen_through(&state.revocations, &db).await;
         let (session, _) = signed_in(&db).await;
-        let ended = session_ended(&db, session);
+        let ended = auth::session_ended(&state, session);
         tokio::pin!(ended);
-        let still = tokio::time::timeout(REVALIDATE_EVERY + Duration::from_millis(500), &mut ended);
+        let still = tokio::time::timeout(Duration::from_secs(4), &mut ended);
         assert!(still.await.is_err(), "a signed-in session keeps the log");
         sqlx::query("DELETE FROM sessions WHERE id = $1")
             .bind(session)
             .execute(&db)
             .await
             .unwrap();
-        let gone = tokio::time::timeout(REVALIDATE_EVERY * 2, &mut ended);
+        // Told at once, well before any check of the database.
+        let gone = tokio::time::timeout(Duration::from_secs(1), &mut ended);
         assert!(gone.await.is_ok(), "signing out ends the log");
     }
 }

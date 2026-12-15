@@ -22,11 +22,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use chrono::{SecondsFormat, Utc};
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
-use hinoko_protocol::{AgentError, AgentMessage, AgentReply, BackupStep, FolderOnly, paths};
+use hinoko_protocol::{
+    AgentError, AgentMessage, AgentReply, BackupStep, FolderOnly, Timestamp, paths,
+};
 use serde::{Deserialize, Serialize};
 use tar::{Archive, Builder, EntryType, Header, HeaderMode};
+use time::{format_description::BorrowedFormatItem, macros::format_description};
 use tokio::sync::mpsc::UnboundedSender;
 use uuid::Uuid;
 
@@ -52,6 +54,9 @@ const HUB_FOLDER: &str = "hub";
 /// How a project's archive ends, and a dump of the hub's database.
 const ARCHIVE_EXTENSION: &str = ".tar.gz";
 const DUMP_EXTENSION: &str = ".dump";
+/// When an archive or a dump was made, at the start of its name, in UTC.
+const FILE_STAMP: &[BorrowedFormatItem<'_>] =
+    format_description!("[year][month][day]-[hour][minute][second]");
 /// Longest a dump of the hub's database may take, and its check.
 const DUMP_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 /// Largest chunk of a backup's file sent at once, in bytes.
@@ -126,7 +131,7 @@ pub async fn backup(
     let root = backup_root();
     let name = format!(
         "{}-{}.tar.gz",
-        Utc::now().format("%Y%m%d-%H%M%S"),
+        Timestamp::now().format(FILE_STAMP),
         id.simple()
     );
     let archive = paths::join(&paths::join(&root, &project.to_string()), &name);
@@ -145,7 +150,9 @@ pub async fn backup(
     let mut manifest = Manifest {
         format: FORMAT,
         path: path.to_owned(),
-        created_at: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
+        created_at: Timestamp::now()
+            .truncate(time::Duration::SECOND)
+            .to_string(),
         bytes: 0,
         compose_project,
         volumes,
@@ -391,7 +398,7 @@ async fn dump(
         })?;
     let name = format!(
         "{}-{}{DUMP_EXTENSION}",
-        Utc::now().format("%Y%m%d-%H%M%S"),
+        Timestamp::now().format(FILE_STAMP),
         id.simple()
     );
     let archive = paths::join(&paths::join(&backup_root(), HUB_FOLDER), &name);
@@ -697,7 +704,7 @@ fn write_entries(
     header.set_entry_type(EntryType::Regular);
     header.set_size(json.len() as u64);
     header.set_mode(0o600);
-    header.set_mtime(u64::try_from(Utc::now().timestamp()).unwrap_or(0));
+    header.set_mtime(u64::try_from(Timestamp::now().unix_seconds()).unwrap_or(0));
     tar.append_data(&mut header, MANIFEST, json.as_slice())?;
     for (index, source) in sources.iter().enumerate() {
         progress.step(if index == 0 {

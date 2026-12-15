@@ -7,15 +7,20 @@
     "retry": "重试",
     "retrying": "正在重试…",
     "soon": "即将推出",
-    "comingSoon": "即将推出",
     "close": "关闭",
     "cancel": "取消",
+    "add": "添加",
+    "remove": "移除",
     "download": "下载",
     "copy": "复制",
     "copied": "已复制",
     "copyNamed": "复制 {{name}}",
     "save": "保存",
-    "learnMore": "了解更多"
+    "tokenOnce": "请立即复制此令牌。它不会再次显示。",
+    "learnMore": "了解更多",
+    "name": "名称",
+    "server": "服务器",
+    "project": "项目"
   },
   "language": {
     "label": "语言",
@@ -32,6 +37,7 @@
     "backups": "备份",
     "security": "安全",
     "attacks": "攻击",
+    "vulnerabilities": "漏洞",
     "signIn": "登录",
     "settings": "设置",
     "profile": "个人资料"
@@ -41,6 +47,7 @@
   },
   "shell": {
     "notFound": "页面不存在",
+    "notFoundHint": "此页面不存在。请从菜单中选择一个页面。",
     "workspace": "工作区",
     "mainNav": "主导航",
     "openMenu": "打开菜单",
@@ -52,7 +59,7 @@
   "status": {
     "hubUnreachable": "无法连接 Hub",
     "noServers": "暂无服务器",
-    "allGood": "炉火正旺",
+    "allGood": "所有服务器在线",
     "offline_other": "{{count}} 台离线",
     "lastSync": "上次同步：{{ago}}",
     "online": "在线",
@@ -64,16 +71,13 @@
     "hubAddress": "Hub 地址：{{address}}"
   },
   "hubError": {
-    "body": "无法连接 hinoko Hub。请确认它已启动且可以访问，然后重试。"
+    "body": "无法连接 Hub。请确认它正在运行，然后重试。"
   },
   "boot": {
-    "titleLit": "你的炉火已点燃",
-    "titleWaiting": "点燃你的炉火",
-    "searching": "hinoko 正在寻找它的代理…",
-    "online_other": "{{count}} 台服务器在线，hinoko 正在守护它们。",
-    "unreachable": "暂时无法连接 Hub。",
-    "noAgent": "暂无已连接的代理。",
-    "open": "查看我的炉火"
+    "searching": "正在连接 Hub…",
+    "online_other": "{{count}} 台服务器在线。",
+    "noAgent": "没有已连接的 Agent。",
+    "open": "继续"
   },
   "palette": {
     "label": "命令面板",
@@ -88,9 +92,7 @@
       "goTo": "跳转到"
     },
     "hints": {
-      "server": "服务器",
-      "page": "页面",
-      "project": "项目"
+      "page": "页面"
     },
     "actions": {
       "deploy": "部署项目",
@@ -104,7 +106,7 @@
       "noCommands": "没有部署命令",
       "running": "正在部署",
       "checking": "正在检查…",
-      "noContainers": "没有容器",
+      "noContainers": "$t(containers.empty)",
       "backupRunning": "正在备份"
     },
     "pick": {
@@ -112,13 +114,10 @@
       "server": "搜索服务器…"
     }
   },
-  "placeholder": {
-    "soon": "此功能即将推出。"
-  },
   "auth": {
     "setupTitle": "创建管理员账户",
-    "signInTitle": "登录",
-    "setupHint": "首次使用：请设置登录凭据。",
+    "signInTitle": "登录 hinoko",
+    "setupHint": "还没有任何账户。请设置管理员的用户名和密码。",
     "setupToken": "初始化令牌",
     "setupTokenHint": "Hub 启动时会将其输出到日志：<code>docker compose logs hub</code>",
     "username": "用户名",
@@ -126,18 +125,18 @@
     "confirm": "确认密码",
     "minLength_other": "至少 {{count}} 个字符。",
     "mismatch": "两次输入的密码不一致。",
-    "setupFailed": "无法创建账户（{{message}}）。",
+    "setupFailed": "无法创建账户。请重试。",
+    "setupDone": "已有账户。请刷新页面后登录。",
     "wrongSetupToken": "初始化令牌不正确。请从 Hub 最新的日志中复制。每次重启都会生成新的令牌。",
-    "signInFailed": "用户名或密码错误（{{message}}）。",
+    "signInFailed": "用户名或密码错误。",
+    "signInError": "无法登录。请重试。",
     "tooManyAttempts": "失败次数过多，请几分钟后再试。",
     "create": "创建账户",
     "signIn": "登录"
   },
   "overview": {
-    "greetingDay": "{{name}}，你好",
-    "greetingEvening": "{{name}}，晚上好",
-    "agentConnected": "代理 v{{version}} 已连接",
-    "agentDisconnected": "代理 v{{version}} 已断开",
+    "agentConnected": "Agent v{{version}} 已连接",
+    "agentDisconnected": "Agent v{{version}} 已断开",
     "refresh": "每 5 秒刷新一次",
     "serverCount_other": "{{count}} 台服务器",
     "backups": {
@@ -155,8 +154,6 @@
     "unread": "新",
     "bellUnread_other": "通知，{{count}} 条未读",
     "filters": {
-      "server": "服务器",
-      "project": "项目",
       "kind": "事件",
       "allServers": "所有服务器",
       "allProjects": "所有项目",
@@ -184,7 +181,7 @@
       "two_factor_enabled": "两步验证已开启",
       "two_factor_disabled": "两步验证已关闭",
       "two_factor_reset": "两步验证已重置",
-      "recovery_codes_regenerated": "已生成新的恢复码",
+      "recovery_codes_regenerated": "已更换恢复码",
       "recovery_code_used": "使用恢复码登录",
       "two_factor_requirement_changed": "两步验证要求已更改",
       "domain_down": "域名无法访问",
@@ -229,7 +226,10 @@
       "gate_token_revoked": "已吊销访问令牌",
       "alert_opened": "告警已触发",
       "alert_resolved": "告警已解除",
-      "tunnel_zones_changed": "隧道区域已更改"
+      "tunnel_zones_changed": "隧道区域已更改",
+      "address_banned": "地址已封禁",
+      "address_unbanned": "封禁已解除",
+      "ban_allowlist_changed": "永不封禁的地址已更改"
     },
     "detail": {
       "target": "切换到 {{target}}",
@@ -249,9 +249,10 @@
       "recoveryLeft_other": "剩余 {{count}} 个",
       "twoFactorRequired": "所有账户必须使用",
       "twoFactorOptional": "不再强制",
-      "projectsAllowed": "可登录：{{projects}}",
       "projectsGiven": "新增可登录：{{projects}}",
-      "projectsTaken": "不再可登录：{{projects}}"
+      "projectsTaken": "不再可登录：{{projects}}",
+      "noAddress": "无地址",
+      "bansLifted": "已解除：{{addresses}}"
     }
   },
   "attacks": {
@@ -337,6 +338,9 @@
       "disk_filling": "磁盘正在填满",
       "oom_kill": "因内存不足被终止",
       "cpu_steal": "CPU 时间被宿主机占用",
+      "domain_errors": "$t(domainTraffic.serverErrors)",
+      "vulnerability_exploited": "已被利用的漏洞",
+      "vulnerability_critical": "严重漏洞",
       "attack_spike": "攻击激增"
     },
     "severity": {
@@ -354,6 +358,9 @@
       "processIn": "{{container}} 中的 {{process}}",
       "kills_other": "过去 1 小时内 {{count}} 次",
       "stolen": "占 CPU 时间的 {{percent}}",
+      "serverErrors": "占请求的 {{percent}}",
+      "systemPackages": "系统软件包",
+      "vulnerabilities_other": "{{count}} 个漏洞",
       "attempts_other": "过去 1 小时内 {{count, number}} 次尝试"
     }
   },
@@ -386,9 +393,9 @@
   },
   "noServers": {
     "title": "暂无服务器",
-    "hint": "添加第一个代理，点燃你的炉火。",
+    "hint": "添加服务器后，这里会显示它的指标。",
     "exampleName": "my-server",
-    "cli": "也可以在 hub 所在的机器上用命令行签发令牌："
+    "cli": "也可以在 Hub 所在的机器上签发令牌："
   },
   "metrics": {
     "cpu": "CPU",
@@ -420,7 +427,7 @@
     "load": "负载 {{load}}",
     "loadScale": "最大高度表示负载等于核心数。",
     "noSwap": "此服务器没有交换空间。",
-    "notCollected": "它的 Agent 尚未采集此数据。请更新 Agent 以查看。"
+    "notCollected": "此服务器的 Agent 尚未采集此数据。请更新它以查看此图表。"
   },
   "server": {
     "selected": "当前服务器",
@@ -433,11 +440,11 @@
   },
   "terminal": {
     "open": "在 {{name}} 上打开终端",
-    "offline": "{{name}} 已离线，恢复上线前无法使用终端。",
+    "offline": "{{name}} 已离线。",
     "title": "终端 · {{name}}",
     "containerTitle": "Shell · {{name}} 上的 {{container}}",
-    "root": "服务器上的 root shell：所有命令都以 root 身份运行。",
-    "inContainer": "容器内的 Shell，以其默认用户运行。关闭后，它启动的进程也会结束。",
+    "root": "命令在服务器上以 root 身份运行。",
+    "inContainer": "命令在容器内以其默认用户运行。关闭终端会结束它们。",
     "connecting": "正在连接…",
     "close": "关闭终端并结束其 shell",
     "reconnect": "重新连接",
@@ -446,11 +453,11 @@
       "exited": "Shell 已退出。",
       "exitedWithCode": "Shell 已退出，退出码为 {{code}}。",
       "serverOffline": "$t(deploy.error.server_offline)",
-      "tooMany": "这台服务器打开的终端已达上限。请先关闭一个，再重新连接。",
-      "failed": "无法启动 shell。",
-      "signedOut": "你的会话已结束，请重新登录后再打开终端。",
+      "tooMany": "此服务器上打开的终端过多。请先关闭一个，再重新连接。",
+      "failed": "无法启动 shell。请重新连接再试一次。",
+      "signedOut": "你的会话已结束。请重新登录后再打开终端。",
       "agentOutdated": "$t(errors.agent_outdated)",
-      "disconnected": "与 Hub 的连接已断开。"
+      "disconnected": "与 Hub 的连接已断开。请重新连接以打开新的 shell。"
     }
   },
   "format": {
@@ -459,14 +466,12 @@
   },
   "settings": {
     "workspace": {
-      "title": "工作区",
       "hint": "名称会显示在侧边栏、顶部栏和浏览器标签页中。",
-      "name": "名称",
       "invalid": "请输入不超过 64 个字符的名称。"
     },
     "members": {
       "title": "账户",
-      "hint": "所有可以登录此 hub 的人。",
+      "hint": "所有可以登录此 Hub 的人。",
       "you": "你",
       "details": "创建于 {{created}} · 最近活动：{{active}}",
       "never": "从未",
@@ -474,7 +479,6 @@
       "noProjects": "没有可登录的项目。",
       "rights": "管理员可以在所有服务器上以 root 身份执行命令。成员只能登录你分配给他们的项目。",
       "add": "添加账户",
-      "addTitle": "添加账户",
       "addHint": "对方使用此密码登录，并可在个人资料中修改。",
       "initialPassword": "初始密码",
       "role": "角色",
@@ -487,13 +491,12 @@
         "member": "只能登录下方选择的项目。"
       },
       "projectsLabel": "可登录的项目",
-      "create": "创建账户",
       "access": "更改访问权限",
       "accessTitle": "更改 {{username}} 的访问权限",
       "signsOut": "保存后，{{username}} 将在所有设备上退出登录。",
       "unknownProject": "所选项目已不存在。请刷新页面后重试。",
       "remove": "移除",
-      "removeTitle": "移除 {{username}}",
+      "removeTitle": "移除 {{username}}？",
       "removeHint": "{{username}} 将在所有设备上退出登录并失去访问权限。请输入你的密码以确认。",
       "yourPassword": "你的密码",
       "gone": "此账户已不存在。",
@@ -501,9 +504,10 @@
     },
     "alerts": {
       "title": "告警",
-      "hint": "服务器超过以下任一阈值时，会触发告警。",
+      "hint": "服务器或域名超过以下任一阈值时，会触发告警。",
       "offline": "触发告警的离线时长（分钟）",
       "disk": "触发告警的磁盘使用率（%）",
+      "errors": "触发告警的域名服务器错误率（%）",
       "range": "请输入 {{min}} 到 {{max}} 之间的整数。"
     },
     "channels": {
@@ -512,7 +516,6 @@
       "empty": "还没有通知渠道。添加一个，即可在 hinoko 之外接收告警。",
       "add": "添加渠道",
       "addTitle": "添加通知渠道",
-      "name": "名称",
       "type": "类型",
       "minSeverity": "发送的告警",
       "min": {
@@ -536,52 +539,49 @@
       "botToken": "机器人令牌",
       "chatId": "聊天 ID",
       "secretNote": "URL 和令牌保存后无法再次查看。",
-      "create": "添加",
       "test": "测试",
       "testing": "正在发送…",
       "testSent": "测试消息已发送。",
       "testFailed": "测试消息未送达。请检查渠道的 URL 和令牌。",
-      "remove": "移除",
       "removeTitle": "移除渠道 {{name}}？",
       "removeHint": "告警将不再发送到此渠道。此操作无法撤销。"
     },
     "data": {
       "title": "数据",
       "hint_other": "指标会保留 {{count}} 天，之后删除。",
-      "retention": "指标保留时间（天，{{min}} 至 {{max}}）",
+      "retention": "指标保留天数（{{min}} 至 {{max}}）",
       "range": "请输入 {{min}} 到 {{max}} 之间的整数天数。"
     },
     "about": {
       "title": "关于",
-      "hint": "版本低于 hub 的 agent 应当更新。",
+      "hint": "请更新版本低于 Hub 的 Agent。",
       "hub": "Hub 版本",
-      "outdated": "低于 hub（{{version}}）"
+      "outdated": "低于 Hub（{{version}}）"
     }
   },
   "apps": {
     "title": "应用",
-    "hint": "通过 OpenID Connect 使用 hinoko 登录的其他应用，例如 Grafana 或 Gitea。",
-    "off": "使用 hinoko 登录尚未开启：请将 HINOKO_PUBLIC_URL 设为中心的公开地址，然后重启中心。",
+    "hint": "通过 OpenID Connect 使用 hinoko 账户登录的应用。",
+    "off": "使用 hinoko 登录尚未开启。请将 HINOKO_PUBLIC_URL 设为 Hub 的公网地址，然后重启 Hub。",
     "issuer": "签发者（Issuer）",
     "discovery": "发现地址",
-    "empty": "暂无应用。",
+    "empty": "暂无应用。添加应用后，其用户即可使用 hinoko 登录。",
     "add": "添加应用",
-    "addTitle": "添加应用",
     "editTitle": "编辑 {{name}}",
     "create": "添加应用",
     "name": "名称",
     "redirectUris": "重定向 URI",
-    "redirectHint": "每行一个，与应用发送的完全一致，例如 https://grafana.example.com/login/generic_oauth。",
+    "redirectHint": "每行一个，与应用发送的完全一致。",
     "logoutUris": "退出后的重定向 URI（可选）",
     "logoutHint": "退出 hinoko 后，应用可以将浏览器跳转到的地址。每行一个。",
     "backchannelUri": "后端通道退出 URI（可选）",
-    "backchannelHint": "hinoko 会话结束时，hinoko 会以服务器到服务器的方式通知该地址，让应用结束自己的会话。请填写完整的 http:// 或 https:// 地址。",
+    "backchannelHint": "hinoko 会话结束时，应用会在此地址收到通知。应用随后可结束自己的会话。",
     "backchannelSession": "应用要求会话 ID（sid）",
     "backchannelSessionHint": "如果应用要求退出令牌中包含 sid 声明，请勾选。",
     "public": "公开应用（无密钥）",
-    "publicHint": "适用于完全在浏览器中运行、无法保管密钥的应用：必须使用 PKCE。之后无法更改。",
+    "publicHint": "适用于只在浏览器中运行的应用。必须使用 PKCE。之后无法更改。",
     "refreshTokens": "刷新令牌",
-    "refreshHint": "在 hinoko 会话有效期间，应用无需将浏览器送回 hinoko 即可续期访问。",
+    "refreshHint": "在 hinoko 会话有效期间，应用无需重新登录即可续期访问。",
     "project": "项目",
     "noProject": "无",
     "noProjectHint": "没有项目的应用只有管理员可以登录。",
@@ -597,28 +597,26 @@
     "rotate": "更换密钥",
     "enable": "启用",
     "disable": "停用",
-    "remove": "删除",
+    "remove": "移除",
     "createdTitle": "已添加 {{name}}",
     "rotatedTitle": "{{name}} 的新密钥",
-    "secretOnce": "请立即复制密钥：它不会再次显示，仅存储其哈希值。",
-    "publicCreated": "公开应用没有密钥：它通过 PKCE 证明身份。",
+    "secretOnce": "请立即复制此密钥。它不会再次显示。",
+    "publicCreated": "公开应用没有密钥。它改用 PKCE。",
     "done": "完成",
     "rotateTitle": "更换 {{name}} 的密钥？",
-    "rotateBody": "当前密钥会立即失效：在你为应用配置新密钥之前，它无法让任何人登录。",
-    "rotateConfirm": "更换",
-    "removeTitle": "删除 {{name}}？",
-    "removeBody": "{{name}} 将无法再让任何人登录，其持有的一切都会被吊销。此操作无法撤销。",
+    "rotateBody": "当前密钥会立即失效。在应用获得新密钥之前，它无法让任何人登录。",
+    "removeTitle": "移除 {{name}}？",
+    "removeBody": "{{name}} 将无法再让任何人登录。其令牌会被吊销。此操作无法撤销。",
     "projectTitle": "使用 hinoko 登录",
     "projectHint": "此项目中通过 OpenID Connect 使用 hinoko 登录的应用。",
     "suggestions": "来自项目的域名："
   },
   "profile": {
-    "save": "保存",
     "saved": "已保存。",
     "account": {
       "title": "账户",
       "created": "创建于 {{date}}",
-      "taken": "该用户名已被占用。",
+      "taken": "该用户名已被占用。请换一个。",
       "invalid": "请输入 1–256 个字符的用户名。",
       "email": "电子邮件地址",
       "emailHint": "可选。会提供给使用 hinoko 登录的应用。",
@@ -627,7 +625,7 @@
     },
     "preferences": {
       "title": "显示偏好",
-      "hint": "在你的所有设备上生效。",
+      "hint": "在你登录的所有设备上生效。",
       "preview": "预览：{{value}}",
       "timeZone": "时区",
       "dateFormat": "日期格式",
@@ -638,13 +636,12 @@
       "h12": "12 小时制（{{example}}）"
     },
     "password": {
-      "title": "密码",
       "hint": "修改密码后，你的其他会话都会退出登录。",
       "current": "当前密码",
       "new": "新密码",
       "confirm": "确认新密码",
       "submit": "修改密码",
-      "changed": "密码已修改，你的其他会话已退出登录。"
+      "changed": "密码已修改。你的其他会话已退出登录。"
     },
     "sessions": {
       "title": "会话",
@@ -702,30 +699,26 @@
     "noProjectsOffline": "这台服务器上没有项目。它重新上线后即可添加。",
     "add": "添加服务器",
     "pending": "等待连接",
-    "pendingHint": "令牌已于{{ago}}签发，代理尚未连接",
+    "pendingHint": "令牌已于{{ago}}签发。Agent 尚未连接。",
     "cancelPending": "取消添加 {{name}}",
-    "cancelTitle": "取消添加此服务器？",
-    "cancelBody": "<b>{{name}}</b> 的令牌将被删除：已用它安装的代理将无法连接。",
+    "cancelTitle": "取消添加 {{name}}？",
+    "cancelBody": "删除 <b>{{name}}</b> 的令牌。用它安装的 Agent 将无法连接。",
     "cancelConfirm": "取消添加",
     "keep": "保留",
     "menu": "{{name}} 的操作",
-    "name": "名称",
     "namePlaceholder": "web-02",
     "rename": "重命名",
     "renameTitle": "重命名服务器",
-    "renameHint": "代理会保持连接和令牌不变，服务器上无需任何改动。",
-    "rotate": "新令牌",
+    "renameHint": "Agent 会用同一个令牌保持连接。",
+    "rotate": "替换令牌",
     "rotateTitle": "替换 {{name}} 的令牌？",
     "rotatedTitle": "{{name}} 的新令牌",
-    "rotateBody": "旧令牌将失效，代理会在几秒内断开连接。你需要用新令牌重启代理。",
-    "rotatePendingBody": "添加服务器时显示的令牌将失效。你会得到新的安装说明。",
-    "rotateVpn": "它的 VPN 密钥也会被替换。",
-    "rotateConfirm": "替换令牌",
-    "remove": "删除",
-    "removeTitle": "删除此服务器？",
-    "removeBody": "hinoko 将忘记 <b>{{name}}</b>、它的指标历史和项目。它的令牌会被删除，代理会断开连接。",
-    "removeHint": "服务器上的内容不会被删除。如需在服务器上停止代理：",
-    "removeConfirm": "删除服务器"
+    "rotateBody": "停用当前令牌并断开 Agent。请用新令牌重启 Agent。",
+    "rotatePendingBody": "停用添加服务器时签发的令牌。下一步会显示新的安装命令。",
+    "rotateVpn": "同时替换它的 VPN 密钥。",
+    "removeTitle": "移除服务器 {{name}}？",
+    "removeBody": "从 hinoko 移除 <b>{{name}}</b> 及其指标和项目，并断开其 Agent 的连接。",
+    "removeHint": "服务器上不会有任何改动。Agent 仍会继续运行。如需停止它："
   },
   "serverSecurity": {
     "title": "安全检查",
@@ -815,6 +808,26 @@
     "noOomKills": "过去 7 天内没有进程因内存不足被终止。",
     "unknownProcess": "未知进程"
   },
+  "usage": {
+    "title": "按项目的使用情况",
+    "hint": "各项目的容器所使用的量。系统是服务器在容器之外使用的量。",
+    "projectHint": "此项目每个容器所使用的量。",
+    "other": "其他容器",
+    "system": "系统",
+    "free": "空闲",
+    "group": "项目",
+    "diskIo": "磁盘 I/O",
+    "memoryNow": "按项目的内存",
+    "diskNow": "按项目的磁盘",
+    "empty": "尚未测量到使用情况。最新版 Agent 每分钟发送一次。",
+    "noCurrent": "最近没有测量数据。请检查服务器是否在线，Agent 是否为最新版本。",
+    "noDisk": "尚未测量。Agent 每小时测量一次。",
+    "noContainers": "此时间段内此项目没有容器运行。",
+    "ioDetail": "读取 {{read}} · 写入 {{write}}",
+    "diskDetail": "文件夹 {{folder}} · 镜像 {{images}} · 卷 {{volumes}}",
+    "notMeasured": "未测量",
+    "sharedNetwork_other": "{{containers}} 没有独立的网络。其流量不单独统计。"
+  },
   "addProject": {
     "title": "添加项目",
     "mode": "添加方式",
@@ -847,9 +860,90 @@
     "truncated": "文件夹太多，只显示了前面一部分。输入路径可以继续前往。",
     "showHidden_other": "显示隐藏文件夹（{{count}}）"
   },
+  "vulnerabilities": {
+    "exploitedCount_other": "{{count}} 个已被利用的漏洞",
+    "turnOn": "如何启用",
+    "off": {
+      "title": "尚无扫描器在运行",
+      "what": "扫描器会列出每台服务器的软件包、镜像和项目中的已知漏洞。",
+      "how": "它运行在 Agent 旁边的一个可选容器中。"
+    },
+    "filters": {
+      "severity": "严重程度",
+      "allSeverities": "所有严重程度",
+      "atLeast": {
+        "critical": "$t(vulnerabilities.severity.critical)",
+        "high": "高及以上",
+        "medium": "中及以上",
+        "low": "低及以上"
+      },
+      "location": "位置",
+      "allLocations": "所有位置",
+      "locations": {
+        "host": "系统",
+        "image": "镜像",
+        "project": "$t(nav.projects)"
+      },
+      "server": "$t(common.server)",
+      "allServers": "$t(activity.filters.allServers)",
+      "project": "$t(common.project)",
+      "allProjects": "$t(activity.filters.allProjects)",
+      "exploited": "$t(vulnerabilities.exploited)",
+      "fixable": "有修复"
+    },
+    "server": {
+      "scanning": "正在扫描…",
+      "scannedAgo": "{{ago}}扫描",
+      "never": "尚未扫描",
+      "scanNow": "立即扫描",
+      "agentTooOld": "请更新此服务器的 Agent 以进行扫描。",
+      "noScanner": "此服务器上没有运行扫描器。"
+    },
+    "location": {
+      "host": "系统软件包",
+      "removedProject": "已移除的项目",
+      "packages_other": "{{count}} 个软件包",
+      "usedBy": "由 {{containers}} 使用",
+      "endOfLife": "{{software}} 已停止支持。",
+      "endOfLifeSince": "{{software}} 已于 {{date}} 停止支持。",
+      "failed": "此次扫描失败。请检查扫描器的日志，然后重新扫描。",
+      "failedKept": "此次扫描失败。以下结果来自上一次扫描。请检查扫描器的日志，然后重新扫描。",
+      "details": "详情"
+    },
+    "fix": {
+      "host": "使用服务器的包管理器升级这些软件包。",
+      "image": "拉取更新的标签或重新构建镜像，然后重新创建其容器。",
+      "project": "将每个依赖升级到已修复的版本，然后部署项目。"
+    },
+    "none": "没有已知漏洞。",
+    "noneFiltered": "没有符合这些筛选条件的漏洞。",
+    "severity": {
+      "critical": "严重",
+      "high": "高",
+      "medium": "中",
+      "low": "低",
+      "unknown": "未知"
+    },
+    "exploited": "已被利用",
+    "exploitedSince": "自 {{date}} 起列入 CISA 已被利用漏洞目录",
+    "noFix": "暂无修复",
+    "epss": "EPSS {{percent}}",
+    "epssHint": "30 天内被利用的概率",
+    "showMore": "再显示 {{count}} 个",
+    "feeds": {
+      "kev": "已被利用漏洞目录",
+      "epss": "EPSS 评分",
+      "end_of_life": "停止支持日期",
+      "downloadedAgo": "{{ago}}下载",
+      "never": "尚未下载",
+      "failed": "上次下载失败"
+    }
+  },
   "errors": {
-    "server_offline": "服务器离线。",
+    "server_offline": "服务器离线。请启动它的 Agent，然后重试。",
     "security_unsupported": "此服务器的 Agent 版本太旧，无法检查安全性。请先更新它。",
+    "scanner_unsupported": "此服务器的 Agent 版本太旧，无法扫描漏洞。请先更新它。",
+    "scanner_missing": "此服务器上没有运行扫描器。请先启用它，然后重新扫描。",
     "not_found": "该文件夹不存在。",
     "not_a_directory": "这不是文件夹。",
     "permission_denied": "代理没有权限读取该文件夹。",
@@ -862,11 +956,11 @@
     "root_folder": "服务器根目录只能作为 git 仓库添加：请选择其中的某个文件夹。",
     "already_added": "该文件夹已经是一个项目。",
     "git_failed": "git 执行失败：{{detail}}",
-    "agent_failed": "代理无法完成该操作。",
-    "timeout": "服务器响应超时。",
+    "agent_failed": "Agent 无法完成该操作。请在服务器上查看它的日志。",
+    "timeout": "服务器响应超时。请重试。",
     "busy": "Hub 正忙，请稍后再试。",
-    "generic": "出错了（{{message}}）。",
-    "name_taken": "此名称已被另一台服务器使用。",
+    "generic": "请求失败。请重试。",
+    "name_taken": "此名称已被另一台服务器使用。请换一个。",
     "invalid_server_name": "请输入 1 到 64 个字符的名称。",
     "dirty": "文件夹有未提交的更改：请先在服务器上提交或撤销它们。",
     "unknown_ref": "远程仓库中不存在此分支或标签。",
@@ -893,33 +987,45 @@
     "too_many_headers": "一个域名最多可设置 20 个响应头。",
     "invalid_addresses": "既不是 IP 也不是 CIDR 网段：{{detail}}。",
     "too_many_addresses": "一个域名最多可允许 50 个地址。",
+    "invalid_ban_address": "请输入单个 IP 地址，例如 203.0.113.7。",
+    "invalid_ban_duration": "封禁时长为 1 分钟到 30 天。",
+    "ban_unknown_client": "Hub 无法确定你自己的地址。未封禁任何地址。",
+    "ban_reserved": "此地址不在互联网上。只能封禁公网地址。",
+    "ban_yours": "这是你自己的地址。",
+    "ban_signed_in": "一个已登录的会话正在使用此地址。请先将其登出。",
+    "ban_tunnel": "此地址属于隧道或隧道放行的网络。",
+    "ban_allowlisted": "此地址在永不封禁列表中。",
+    "ban_server": "此地址属于你的某台服务器。",
+    "ban_cdn": "此地址属于为你转发访客的 Cloudflare。",
+    "too_many_bans": "已封禁的地址过多。请先解除一些。",
+    "ban_allowlist_too_long": "永不封禁列表最多 100 项。",
     "invalid_request_size": "最大请求大小必须是 1 到 10240 MB 之间的整数。",
-    "no_docker": "此服务器上的 Docker 不可用。",
-    "docker_failed": "Docker 拒绝了请求：{{detail}}",
-    "container_not_found": "此容器不存在（或已被删除）。",
+    "no_docker": "$t(containers.noDockerHint)",
+    "docker_failed": "Docker 拒绝了该操作。请检查服务器上的 Docker，然后重试。",
+    "container_not_found": "此容器已不存在。",
     "container_running": "此容器正在运行。请先停止它，然后再删除。",
     "own_container": "无法在此删除 hinoko 自身的容器。",
     "agent_outdated": "此服务器的 Agent 版本过旧，无法执行此操作。请更新后重试。",
     "no_containers": "此项目没有可重启的容器。",
-    "too_many_logs": "此服务器上跟踪的日志过多：请关闭一个后重试。",
+    "too_many_logs": "此服务器上跟踪的日志过多。请关闭一个后重试。",
     "backup_running": "此项目已有备份或恢复正在进行。",
     "backup_unavailable": "此备份失败，或其文件已不存在。",
     "no_hub_agent": "Hub 自身的 Agent 未连接。请启动后重试。",
     "hub_backup_running": "Hub 数据库的备份已在进行中。",
     "confirmation_mismatch": "输入的名称与项目名称不符。",
-    "no_public_url": "请先设置 Hub 的公网地址（HINOKO_PUBLIC_URL）。",
-    "invalid_open_path": "“{{detail}}”不能作为开放路径：请输入 /health 这样的简单路径。",
+    "no_public_url": "Hub 没有公网地址。请设置 HINOKO_PUBLIC_URL 后重试。",
+    "invalid_open_path": "“{{detail}}”不能作为开放路径。请输入 /health 这样的路径。",
     "invalid_tunnel_zone": "“{{detail}}”不能作为隧道区域。请输入你拥有的域名，例如 example.com。",
     "too_many_tunnel_zones": "隧道最多支持 20 个区域。请先移除一个。",
-    "too_many_open_paths": "开放路径最多 20 个。",
+    "too_many_open_paths": "每个项目最多 20 个开放路径。请先移除一个。",
     "invalid_token_name": "$t(errors.invalid_server_name)",
-    "token_name_taken": "此项目的另一个令牌已使用该名称。",
+    "token_name_taken": "此项目的另一个令牌已使用该名称。请换一个。",
     "invalid_token_expiry": "请选择一个未来的过期日期。",
-    "too_many_tokens": "每个项目最多可以有 100 个访问令牌。",
+    "too_many_tokens": "每个项目最多 100 个访问令牌。请先吊销一个。",
     "invalid_schedule": "请选择时间和日期，并将保留数量设为 1 到 100 之间。",
     "restore_running": "此项目正在恢复：请等待其完成。",
     "invalid_app_name": "$t(errors.invalid_server_name)",
-    "invalid_redirect_uri": "请使用完整的 http:// 或 https:// 地址，不含 # 或空格，每个列表最多 10 个；应用至少需要一个重定向 URI。",
+    "invalid_redirect_uri": "请输入完整的 http:// 或 https:// 地址，不含 # 或空格。每个列表最多 10 个。",
     "invalid_backchannel_logout_uri": "后端通道退出 URI 请使用完整的 http:// 或 https:// 地址，不含 # 或空格。",
     "unknown_project": "该项目已不存在。",
     "public_app": "公开应用没有可更换的密钥。",
@@ -929,24 +1035,21 @@
     "invalid_chat_id": "请输入聊天的数字 ID，公开频道则输入 @名称。"
   },
   "addServer": {
-    "title": "添加服务器",
-    "nameHint": "在 hinoko 中显示的名称，例如 web-02。之后可以修改。",
-    "create": "创建服务器",
-    "setupTitle": "在 {{name}} 上安装代理",
+    "nameHint": "在 hinoko 中显示的名称。之后可以重命名服务器。",
+    "setupTitle": "在 {{name}} 上安装 Agent",
     "done": "完成"
   },
   "setup": {
-    "once": "请立即复制：这些信息不会再次显示，hinoko 不保存令牌。",
-    "onceVpn": "请立即复制：这些信息不会再次显示，hinoko 既不保存令牌，也不保存 VPN 私钥。",
-    "vpn": "将服务器接入 hub 的 VPN：把此配置保存为 {{path}}。",
-    "vpnStart": "然后启用隧道（需要先安装 wireguard-tools）：",
+    "onceVpn": "请立即复制令牌和 VPN 配置。它们不会再次显示。",
+    "vpn": "将此 WireGuard 配置保存到服务器上的 {{path}}。",
+    "vpnStart": "安装 wireguard-tools，然后启用隧道：",
     "vpnRestart": "然后重启隧道：",
-    "endpointMissing": "hub 未设置 HINOKO_VPN_ENDPOINT：请把 Endpoint 的值替换为 hub 的公网地址和 UDP 端口。",
-    "run": "在服务器上，用令牌启动代理：",
-    "replace": "在服务器上，用新令牌替换代理的容器，版本与 hub 一致：",
-    "files": "-v /:/host 让代理访问服务器的文件，用于项目。如果此服务器只需监控，请将它与 HINOKO_HOST_ROOT 一起去掉。",
-    "httpsFirst": "代理需要通过 HTTPS 连接 hub。请先配置 HTTPS，再用 https:// 地址打开 hinoko。",
-    "waiting": "正在等待代理连接…",
+    "endpointMissing": "Hub 未设置 HINOKO_VPN_ENDPOINT。请把 Endpoint 替换为 Hub 的公网地址和 UDP 端口。",
+    "run": "在服务器上，用令牌启动 Agent：",
+    "replace": "在服务器上，用新令牌重新创建 Agent 的容器：",
+    "files": "-v /:/host 让 Agent 访问服务器的文件，供项目使用。",
+    "httpsFirst": "Agent 需要通过 HTTPS 连接 Hub。请先配置 HTTPS，再用 https:// 地址打开 hinoko。",
+    "waiting": "正在等待 Agent 连接…",
     "connected": "{{name}} 已连接",
     "open": "查看服务器"
   },
@@ -1050,15 +1153,15 @@
       "refused": "当前被拒绝的地址",
       "failures_other": "{{count}} 次登录失败",
       "retryIn": "{{minutes}} 分钟后可重试",
-      "noUsername": "（用户名为空）",
+      "noUsername": "无用户名",
       "unknownAgent": "未知浏览器",
       "through": "在 {{host}}",
       "failureSecondFactor": "验证码错误"
     },
     "tokens": {
-      "title": "代理令牌",
-      "hint": "每台服务器一个令牌，仅存储其哈希值。更换令牌会断开代理。",
-      "empty": "暂无服务器令牌。",
+      "title": "Agent 令牌",
+      "hint": "每台服务器一个令牌。更换令牌会断开其 Agent。",
+      "empty": "暂无 Agent 令牌。添加服务器即可获得。",
       "issued": "签发于 {{date}}",
       "rotated": "更换于 {{date}}",
       "lastUsed": "最近使用：{{when}}",
@@ -1069,32 +1172,70 @@
     },
     "hardening": {
       "title": "安全加固",
-      "hint": "此中心的配置情况。这些设置来自环境变量，无法在此处修改。",
+      "hint": "这些设置来自 Hub 的环境变量。请在其 .env 文件中修改。",
       "on": "已开启",
       "off": "未开启",
       "vpn": {
         "title": "VPN",
-        "body": "代理和浏览器通过加密的 WireGuard 隧道访问中心。在仅限隧道模式下，其他请求都会被丢弃。"
+        "body": "Agent 和浏览器通过 WireGuard 隧道访问 Hub。仅限隧道模式会丢弃其他所有连接。"
       },
       "cookie": {
         "title": "安全会话 Cookie",
-        "body": "会话 Cookie 仅通过 HTTPS 发送。HINOKO_PUBLIC_URL 为 https 时自动开启。"
+        "body": "浏览器仅通过 HTTPS 发送会话 Cookie。HINOKO_PUBLIC_URL 为 https 时自动开启。"
       },
       "proxy": {
         "title": "受信任的反向代理",
-        "body": "从 X-Forwarded-For 读取客户端地址，以限制失败的登录次数（HINOKO_TRUST_PROXY）。仅适用于只能通过反向代理访问的中心。"
+        "body": "登录限制会从 X-Forwarded-For 读取每个客户端的地址。仅在反向代理之后使用。"
+      }
+    },
+    "bans": {
+      "title": "已封禁的地址",
+      "hint": "在封禁结束前，所有服务器都会在全部端口上丢弃其流量。",
+      "ban": "封禁地址",
+      "empty": "没有已封禁的地址。封禁一个地址后，所有服务器都会丢弃其流量。",
+      "bannedBy": "由 {{name}} 于{{when}}封禁",
+      "banned": "于{{when}}封禁",
+      "until": "至 {{date}}",
+      "lift": "解除",
+      "liftNamed": "解除对 {{address}} 的封禁",
+      "hours_other": "{{count}} 小时",
+      "days_other": "{{count}} 天",
+      "firewalls": "服务器防火墙",
+      "firewallsBody": "每台服务器的防火墙都会丢弃已封禁地址的流量。Docker 发布的端口也包括在内。",
+      "applied": "已应用",
+      "applying": "应用中",
+      "firewallOff": "防火墙已关闭",
+      "failed": "失败",
+      "noAnswer": "无响应",
+      "outdated": "Agent 版本过旧",
+      "allowlist": {
+        "title": "永不封禁",
+        "body": "隧道、你的服务器和已登录的账户也永远不会被封禁。",
+        "empty": "暂无地址。编辑列表即可添加。",
+        "edit": "编辑",
+        "dialogTitle": "永不封禁的地址",
+        "dialogBody": "保存后，列表中地址的封禁将被解除。",
+        "label": "地址和 CIDR 范围",
+        "hint": "每行一个，或用逗号、空格分隔。"
+      },
+      "dialog": {
+        "body": "在封禁结束前，所有服务器都会在全部端口上丢弃此地址的流量。",
+        "address": "IP 地址",
+        "yours": "你的地址：{{address}}",
+        "duration": "时长",
+        "confirm": "封禁"
       }
     }
   },
   "signIn": {
     "sessions": {
-      "title": "会话",
-      "hint": "所有账户中已登录的设备。注销某个会话后，其实时连接也会在几秒内关闭。"
+      "title": "所有会话",
+      "hint": "所有账户中已登录的设备。退出登录会在几秒内生效。"
     },
     "appTokens": {
       "title": "应用令牌",
-      "hint": "通过 hinoko 登录的应用所持有的令牌，按账户和会话列出。注销该会话也会吊销它们。",
-      "empty": "暂无已登录的应用。",
+      "hint": "通过 hinoko 登录的应用所持有的令牌。退出某个会话会吊销其令牌。",
+      "empty": "暂无应用令牌。账户登录某个应用时，该应用会获得令牌。",
       "details": "{{device}} · 登录于 {{created}} · 最近使用：{{used}}",
       "refresh": "刷新令牌",
       "revoke": "吊销"
@@ -1102,49 +1243,46 @@
   },
   "twoFactor": {
     "title": "两步验证",
-    "hint": "输入密码后，hinoko 会要求输入验证器应用生成的一次性验证码。",
+    "hint": "登录时，输入密码后还需输入验证器应用中的验证码。",
     "off": "两步验证已关闭。",
-    "on": "两步验证自 {{date}} 起已开启。",
+    "on": "自 {{date}} 起已开启。",
     "recoveryLeft_other": "剩余 {{count}} 个恢复码。",
     "start": "设置",
     "turnOff": "关闭",
-    "newCodes": "新的恢复码",
-    "requiredNote": "你的工作区要求使用两步验证，因此无法关闭。",
+    "newCodes": "更换恢复码",
+    "requiredNote": "你的工作区要求使用两步验证。无法关闭。",
     "setup": {
       "passwordHint": "请输入密码以设置两步验证。",
       "continue": "继续",
-      "scan": "用验证器应用（如 Aegis、2FAS、Google Authenticator）扫描此二维码。",
+      "scan": "用 Aegis、2FAS 等验证器应用扫描此二维码。",
       "qrAlt": "用验证器应用扫描的二维码",
       "secretHint": "无法扫描？请改为在应用中输入此密钥。",
       "secretLabel": "密钥",
-      "confirm": "应用显示的验证码，用于开启",
+      "confirm": "应用中的验证码",
       "submit": "开启"
     },
     "code": {
       "label": "验证码",
       "recoveryLabel": "恢复码",
-      "appOrRecovery": "应用中的验证码，或恢复码"
+      "appOrRecovery": "应用验证码或恢复码"
     },
-    "wrongCode": "验证码错误。请核对应用当前显示的验证码。",
+    "wrongCode": "验证码错误。请输入应用当前显示的验证码。",
     "codeUsed": "此验证码已使用过，请等待下一个。",
     "recoveryCodes": {
       "title": "你的恢复码",
-      "hint": "请妥善保存，不要与手机放在一起。若丢失验证器应用，每个恢复码可使用一次。它们不会再次显示。",
+      "hint": "丢失应用时，每个恢复码可使用一次。请勿与手机放在一起保存。它们不会再次显示。",
       "label": "恢复码",
       "done": "我已保存"
     },
     "disable": {
       "title": "关闭两步验证",
-      "hint": "你的账户将仅由密码保护。请输入密码和当前验证码。",
-      "submit": "关闭"
+      "hint": "之后登录只需输入密码。请输入密码和验证码以确认。"
     },
     "regenerate": {
-      "title": "新的恢复码",
-      "hint": "旧的恢复码将失效。请输入密码和当前验证码。",
-      "submit": "生成"
+      "hint": "当前的恢复码将失效。请输入密码和验证码以确认。",
+      "submit": "更换"
     },
     "signIn": {
-      "title": "两步验证",
       "hint": "请输入验证器应用显示的验证码。",
       "recoveryHint": "请输入一个恢复码，每个恢复码只能使用一次。",
       "useRecovery": "使用恢复码",
@@ -1158,14 +1296,14 @@
     "members": {
       "on": "已开启两步验证",
       "reset": "重置两步验证",
-      "resetTitle": "重置 {{username}} 的两步验证",
-      "resetHint": "{{username}} 将仅用密码登录，并可重新设置两步验证。验证器应用和恢复码都丢失时使用。请输入你自己的密码以确认。",
+      "resetTitle": "重置 {{username}} 的两步验证？",
+      "resetHint": "{{username}} 之后只需密码即可登录，并可重新设置两步验证。请输入你自己的密码以确认。",
       "resetSubmit": "重置"
     },
     "require": {
       "label": "要求所有账户使用两步验证",
-      "effect": "尚未设置的账户必须在下次登录时先完成设置，才能进行其他操作。已打开的会话不受影响。",
-      "needFirst": "请先在个人资料中设置你自己的两步验证。"
+      "effect": "尚未设置的账户会在下次登录时完成设置。已打开的会话保持登录。",
+      "needFirst": "你自己的账户还未启用两步验证。请先在个人资料中设置。"
     },
     "accounts": {
       "hint": "哪些账户在密码之后会要求验证码。",
@@ -1301,6 +1439,7 @@
   },
   "domainReach": {
     "reached": "通过 {{network}} 网络访问容器 {{container}}，地址为 {{address}}。",
+    "reachedSpread": "将请求分发到 {{replicas}} 个容器。",
     "missing": "项目中没有 {{service}} 服务的容器：在有容器运行之前，该域名会返回 502。",
     "stopped": "容器 {{container}} 未运行：在它启动之前，该域名会返回 502。",
     "unreachable": "容器 {{container}} 只连接了代理无法访问的网络（{{networks}}）：请将它连接到一个非 internal 的 bridge 网络。在此之前，该域名会返回 502。",
@@ -1363,27 +1502,27 @@
     "disabling": "正在取消…",
     "intro": "要求此项目域名的访客先登录 hinoko。管理员和此项目的成员可以访问。",
     "onIntro": "此项目域名的访客需先登录 hinoko。管理员和此项目的成员可以访问。",
-    "noPublicUrl": "要保护域名，请在 <b>HINOKO_PUBLIC_URL</b> 中设置 Hub 的公网地址：访客会在那里登录。",
-    "tunnelOnly": "Hub 只在 VPN 隧道内响应，受保护的域名也是如此：隧道内的设备信任<a>隧道根证书</a>后即可打开它们。",
-    "tunnelClosed": "Hub 无法通过 VPN 隧道访问此服务器：其受保护的域名对所有人保持关闭，包括隧道内。将该服务器接入隧道，即可在隧道内打开它们。",
+    "noPublicUrl": "访客在 Hub 的公网地址登录。在 <b>HINOKO_PUBLIC_URL</b> 中设置该地址即可保护域名。",
+    "tunnelOnly": "受保护的域名只在隧道内响应。请在每台设备上安装<a>隧道根证书</a>。",
+    "tunnelClosed": "Hub 无法通过隧道访问此服务器。在你将其接入之前，它的受保护域名保持关闭。",
     "outsideZones_other": "没有隧道区域涵盖 {{domains}}。它们即使在隧道内也保持关闭。请添加<a>隧道区域</a>。",
-    "agentOutdated": "此服务器的 Agent 版本太旧，不支持保护：更新之前，受保护的域名不会提供服务。",
-    "notRouted": "反向代理尚未提供这些域名中的任何一个：一旦提供，保护即会生效。",
+    "agentOutdated": "此服务器的 Agent 版本太旧，不支持登录保护。请更新 Agent 以开放受保护的域名。",
+    "notRouted": "反向代理尚未提供这些域名。一旦提供，保护即会生效。",
     "openPaths": "开放路径",
-    "openPathsHint": "无需登录即可访问，包括其下的所有内容，例如 /health 或 /webhooks。",
-    "openPathsNone": "无：每个页面都需要登录。",
+    "openPathsHint": "无需登录即可访问，包括其下的所有路径。",
+    "openPathsNone": "无开放路径。每个页面都需要登录。",
     "pathPlaceholder": "/health",
     "addPath": "添加",
     "removePath": "移除 {{path}}",
     "enableTitle": "要保护 {{name}} 的域名吗？",
-    "enableBody": "除开放路径外，需要登录 hinoko 才能打开 <b>{{name}}</b> 的域名。",
-    "enableUser": "应用仍会收到每个请求，用户名通过 <b>X-Hinoko-User</b> 请求头传递。",
+    "enableBody": "除开放路径外，访客需登录 hinoko 才能打开 <b>{{name}}</b> 的域名。",
+    "enableUser": "应用会通过 <b>X-Hinoko-User</b> 请求头收到用户名。",
     "disableTitle": "要取消 {{name}} 的保护吗？",
-    "disableBody": "<b>{{name}}</b> 的域名将重新对所有人开放，通过保护登录的访客将被退出登录。",
+    "disableBody": "<b>{{name}}</b> 的域名将重新对所有人开放。通过保护登录的访客将退出登录。",
     "protected": "受保护",
     "protectedHint": "访客需先登录 hinoko",
     "closed": "已关闭",
-    "closedHint": "受保护：在 VPN 隧道外关闭",
+    "closedHint": "受保护，在隧道外关闭",
     "tokens": {
       "title": "访问令牌",
       "hint": "脚本和其他服务器在 <c>{{header}}</c> 请求头中发送令牌，无需登录。",
@@ -1407,7 +1546,6 @@
       "expiryDays_other": "{{count}} 天",
       "createdTitle": "已创建令牌 {{name}}",
       "token": "访问令牌",
-      "once": "请立即复制此令牌。它不会再次显示。",
       "example": "示例",
       "revokeTitle": "要吊销 {{name}} 吗？",
       "revokeBody": "使用此令牌的请求将在几秒内被拒绝。此操作无法撤销。"
@@ -1447,13 +1585,12 @@
   "containers": {
     "title": "容器",
     "openLogs": "查看日志",
-    "logs": "日志",
     "restartAll": "全部重启",
     "empty": "没有容器",
     "emptyServer": "在此服务器上用 Docker 创建的容器会显示在这里。",
     "emptyProject": "Docker Compose 从 {{path}} 启动的容器会显示在这里。",
     "noDocker": "Docker 不可用",
-    "noDockerHint": "Agent 无法连接此服务器上的 Docker。请安装 Docker，或让 Agent 能访问它的套接字（/var/run/docker.sock）。",
+    "noDockerHint": "Agent 无法连接此服务器上的 Docker。请安装 Docker，或让 Agent 能访问它的套接字。",
     "serverOffline": "服务器重新上线后，容器会再次显示。",
     "busy": "进行中…",
     "menu": "{{name}} 的操作",
@@ -1490,10 +1627,10 @@
     },
     "confirm": {
       "stopTitle": "停止 {{name}}？",
-      "stopBody": "<b>{{name}}</b> 会一直停止，直到你再次启动它；在此期间，它提供的服务不可用。",
+      "stopBody": "<b>{{name}}</b> 会一直停止，直到你再次启动它。在此期间，它提供的服务不可用。",
       "restartTitle": "重启 {{name}}？",
-      "restartBody": "<b>{{name}}</b> 会先停止再启动；它提供的服务会短暂不可用。",
-      "restartAllBody_other": "<b>{{name}}</b> 的 {{count}} 个容器会同时停止再启动；项目会短暂不可用。",
+      "restartBody": "<b>{{name}}</b> 会先停止再启动。它提供的服务会短暂不可用。",
+      "restartAllBody_other": "<b>{{name}}</b> 的 {{count}} 个容器会同时重启。项目会短暂不可用。",
       "deleteTitle": "删除容器 {{name}}？",
       "deleteBody": "<b>{{name}}</b> 将连同其日志和文件一起被删除。它的卷会保留。此操作无法撤销。"
     },
@@ -1508,11 +1645,10 @@
     }
   },
   "logs": {
-    "server": "服务器",
     "container": "容器",
     "pickServer": "选择服务器",
     "pickContainer": "选择容器",
-    "pickContainerHint_other": "此服务器上有 {{count}} 个容器：选择一个以实时跟踪它的日志。",
+    "pickContainerHint_other": "此服务器上有 {{count}} 个容器。选择一个以实时跟踪它的日志。",
     "unknownServer": "找不到服务器",
     "noServers": "没有服务器",
     "noServersHint": "添加服务器后即可跟踪其容器的日志。",
@@ -1521,7 +1657,6 @@
     "of": "{{name}} 的日志",
     "live": "实时",
     "connecting": "正在连接…",
-    "paused": "已暂停",
     "pause": "暂停",
     "follow": "跟踪",
     "followWaiting_other": "跟踪（{{count}} 行新内容）",
@@ -1530,11 +1665,11 @@
     "empty": "暂无内容。",
     "noMatch": "没有符合筛选条件的行。",
     "stderr": "错误输出：",
-    "dropped_other": "跳过了 {{count}} 行：浏览器处理不过来。",
+    "dropped_other": "跳过了 {{count}} 行。浏览器处理不过来。",
     "capped": "仅保留最近 {{max, number}} 行。",
     "ended": {
       "stopped": "容器已停止",
-      "server_offline": "服务器已离线",
+      "server_offline": "$t(activity.kinds.server_offline)",
       "not_found": "找不到容器",
       "no_docker": "Docker 不可用",
       "busy": "跟踪的日志过多",
@@ -1720,6 +1855,35 @@
     "enableNone": "目前还没有域名被路由：你添加的带端口的域名会在添加后立即被路由。",
     "disableTitle": "要在 {{name}} 上停用反向代理吗？",
     "disableBody": "<b>hinoko-proxy</b> 容器会被停止并删除：它提供服务的域名将不再响应。证书会保留在服务器的 <b>/var/lib/hinoko/proxy</b> 中，供下次使用。"
+  },
+  "domainTraffic": {
+    "title": "流量与可用性",
+    "showNamed": "{{name}} 的流量与可用性",
+    "notProxied": "hinoko 的反向代理不服务此域名。其请求不会被统计。",
+    "agentOutdated": "此服务器的 Agent 版本过旧，无法统计请求。请更新后查看流量。",
+    "stopped": "自 {{date}} 起，请求未被统计。无法读取反向代理的计数器。",
+    "requests": "请求",
+    "serverErrors": "服务器错误",
+    "p95": "p95 响应时间",
+    "bandwidth": "带宽",
+    "uptimeDay": "24 小时可用性",
+    "uptimeWeek": "7 天可用性",
+    "uptimeMonth": "30 天可用性",
+    "responseTime": "响应时间",
+    "median": "中位数",
+    "p95th": "第 95 百分位",
+    "received": "接收",
+    "sent": "发送",
+    "checks": "检查",
+    "up": "可访问",
+    "downChecks_other": "{{count}} 次检查无法访问",
+    "noTraffic": "此时间段内没有请求。",
+    "noChecks": "此时间段内没有检查。",
+    "accessLogOff": "访问日志已关闭。在服务器的<a>反向代理</a>中开启后，可查看最常访问的路径和客户端。",
+    "topEmpty": "访问日志中暂无此域名的请求。",
+    "topPaths": "最常访问的路径",
+    "topClients": "最活跃的客户端",
+    "topFrom_other": "基于 {{date}} 以来访问日志中的 {{count}} 个请求。"
   },
   "domainProxy": {
     "published": "由服务器的<a>反向代理</a>路由到端口 {{port}}。",

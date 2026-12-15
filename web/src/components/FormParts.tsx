@@ -28,7 +28,7 @@ export function Field({ label, children, note }: { label: string; children: Reac
 export const Note = ({ children }: { children: ReactNode }) => <span className="text-[11px] text-attention">{children}</span>
 
 /** Result of the last submission: an error, or a confirmation. */
-export function Outcome({ error, success }: { error?: string | null; success?: string | null }) {
+export function Outcome({ error, success }: { error?: ReactNode; success?: string | null }) {
   if (error)
     return (
       <p role="alert" className="text-[12px] text-panne">

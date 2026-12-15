@@ -20,13 +20,13 @@ use axum::{
     http::StatusCode,
     routing::{get, patch, post},
 };
-use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     Alert, AlertKind, AlertSeverity, ChannelKind, NewNotificationChannel, NotificationChannel,
-    NotificationChannelUpdate, SecurityCheckId,
+    NotificationChannelUpdate, SecurityCheckId, Timestamp,
 };
 use serde_json::json;
 use sqlx::{FromRow, PgExecutor, PgPool};
+use time::macros::format_description;
 use url::Url;
 use uuid::Uuid;
 
@@ -82,7 +82,7 @@ struct ChannelRow {
     url: Option<String>,
     token: Option<String>,
     chat_id: Option<String>,
-    created_at: DateTime<Utc>,
+    created_at: Timestamp,
 }
 
 macro_rules! channel_columns {
@@ -428,14 +428,16 @@ struct Message {
 }
 
 /// A time in a message: "2026-12-14 02:31 UTC".
-fn when(at: DateTime<Utc>) -> String {
-    at.format("%Y-%m-%d %H:%M UTC").to_string()
+fn when(at: Timestamp) -> String {
+    at.format(format_description!(
+        "[year]-[month]-[day] [hour]:[minute] UTC"
+    ))
 }
 
 /// A time from an alert's details, as a date: "2026-12-14".
 fn day(details: &std::collections::BTreeMap<String, String>, key: &str) -> Option<String> {
-    let at = DateTime::parse_from_rfc3339(details.get(key)?).ok()?;
-    Some(at.with_timezone(&Utc).format("%Y-%m-%d").to_string())
+    let at: Timestamp = details.get(key)?.parse().ok()?;
+    Some(at.format(format_description!("[year]-[month]-[day]")))
 }
 
 /// What the alert says, in a short sentence without a final period.
@@ -458,6 +460,12 @@ pub fn summary(alert: &Alert) -> String {
         AlertKind::BackupStale => match day(&alert.details, "last_success") {
             Some(date) => format!("No backup of {project} succeeded since {date}"),
             None => format!("No backup of {project} succeeded yet"),
+        },
+        AlertKind::DomainErrors => match alert.details.get("percent") {
+            Some(percent) => {
+                format!("Domain {domain} answers {percent}% of requests with a server error")
+            }
+            None => format!("Domain {domain} answers many requests with a server error"),
         },
         AlertKind::SecurityCheckFailed => crate::security_checks::failure_summary(
             alert
@@ -488,6 +496,9 @@ pub fn summary(alert: &Alert) -> String {
             Some(count) => format!("{count} attempts to get into {server} in the last hour"),
             None => format!("Far more attempts than usual to get into {server}"),
         },
+        AlertKind::VulnerabilityExploited | AlertKind::VulnerabilityCritical => {
+            crate::vulnerabilities::summary(alert)
+        }
     }
 }
 
@@ -1455,7 +1466,7 @@ pub(crate) mod tests {
             .execute(db)
             .await
             .unwrap();
-        alert.resolved_at = Some(Utc::now());
+        alert.resolved_at = Some(Timestamp::now());
         queue(db, alert, Change::Resolved).await.unwrap();
     }
 
@@ -1471,7 +1482,7 @@ pub(crate) mod tests {
         // Both changes are due in the same pass, as when the alert resolves
         // while its opening is on its way: the opening goes alone.
         let mut resolved = offline.clone();
-        resolved.resolved_at = Some(Utc::now());
+        resolved.resolved_at = Some(Timestamp::now());
         queue(&db, &resolved, Change::Resolved).await.unwrap();
         assert_eq!(send_due(&state, TELEGRAM_API).await.unwrap(), 1);
         assert_eq!(events(&mock), ["alert_opened"]);
@@ -1608,7 +1619,7 @@ pub(crate) mod tests {
             )),
             token: Some(secrets::seal_text(Column::ChannelToken, "tk_1")),
             chat_id: None,
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
         };
         assert_eq!(row.summary().unwrap().target, "ntfy.example.com");
         assert_eq!(

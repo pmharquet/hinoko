@@ -27,12 +27,11 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post, put},
 };
-use chrono::{DateTime, Utc};
 use hinoko_protocol::{
     ActivityKind, DomainCheck, DomainContainer, DomainHeaders, DomainLimits, DomainOverlap,
     DomainPort, DomainProblem, DomainRedirect, DomainRefusal, DomainRefusalReason, DomainStatus,
-    DomainSummary, DomainsRefused, LiveEvent, NewDomains, OverlapKind, PortCheck, ProxyDomain,
-    ProxyPublication, ResponseHeader, ServerNetwork, is_container_name,
+    DomainSummary, DomainsRefused, HubMessage, LiveEvent, NewDomains, OverlapKind, PortCheck,
+    ProxyDomain, ProxyPublication, ResponseHeader, ServerNetwork, Timestamp, is_container_name,
 };
 use sqlx::{FromRow, PgPool};
 use tokio::sync::Semaphore;
@@ -44,7 +43,7 @@ use crate::{
     auth::CurrentUser,
     containers,
     domain_check::{self, covering_wildcard, evaluate, parse_list, validate, wildcard_base},
-    domain_headers, domain_limits, domain_redirect, gate, proxy,
+    domain_headers, domain_history, domain_limits, domain_redirect, gate, proxy,
     state::AppState,
 };
 
@@ -91,8 +90,29 @@ async fn list(State(state): State<AppState>) -> Result<Json<Vec<DomainSummary>>,
     Ok(Json(list_domains(&state.db).await?))
 }
 
+/// What the agents last said of their server's network. The page asks every
+/// 15 seconds while it is open: each request tells the agents that can find
+/// the programs of their sockets on demand to do so.
 async fn network(State(state): State<AppState>) -> Json<Vec<ServerNetwork>> {
+    network_shown(&state);
     Json(state.networks())
+}
+
+/// Tells the agents that find the programs of their sockets on demand that
+/// someone shows their network.
+fn network_shown(state: &AppState) {
+    let agents: Vec<_> = state
+        .agents
+        .read()
+        .expect("agents lock poisoned")
+        .iter()
+        .map(|(server_id, link)| (*server_id, link.clone()))
+        .collect();
+    for (server_id, link) in agents {
+        if state.proxies.capabilities(server_id).network_on_demand {
+            link.send(HubMessage::NetworkShown);
+        }
+    }
 }
 
 /// Adds every name of the list to a project, or none: when one is refused,
@@ -462,6 +482,12 @@ async fn run_check(state: &AppState, id: Uuid, target: &Target) -> Result<Domain
     let domain = save_check(&state.db, id, &result)
         .await?
         .ok_or_else(ApiError::not_found)?;
+    let latency = result.https.as_ref().and_then(|h| h.latency_ms);
+    if let Err(err) =
+        domain_history::record_check(&state.db, id, result.checked_at, domain.status, latency).await
+    {
+        tracing::warn!(%err, domain = %target.hostname, "cannot keep the check in the history");
+    }
     for kind in transitions(before.as_ref(), &domain) {
         let entry = Entry::new(kind)
             .server(target.server_id)
@@ -773,7 +799,7 @@ struct DomainRow {
     redirect_to: Option<String>,
     redirect_permanent: bool,
     redirect_keep_path: bool,
-    created_at: DateTime<Utc>,
+    created_at: Timestamp,
     last_check: Option<String>,
     /// Whether the server runs hinoko's reverse proxy.
     proxy_enabled: bool,
@@ -804,7 +830,7 @@ impl DomainRow {
         }
     }
 
-    fn into_summary(self, now: DateTime<Utc>, overlaps: Vec<DomainOverlap>) -> DomainSummary {
+    fn into_summary(self, now: Timestamp, overlaps: Vec<DomainOverlap>) -> DomainSummary {
         let lead = self.endpoint().lead();
         let (port, container, redirect) = (
             lead.port(),
@@ -862,7 +888,7 @@ pub(crate) async fn list_with_servers(db: &PgPool) -> sqlx::Result<Vec<(Uuid, Do
         .fetch_all(db)
         .await?;
     let mut overlaps = overlaps(&rows.iter().map(DomainRow::endpoint).collect::<Vec<_>>());
-    let now = Utc::now();
+    let now = Timestamp::now();
     Ok(rows
         .into_iter()
         .map(|r| {
@@ -915,7 +941,7 @@ pub(crate) async fn publish_server(state: &AppState, server_id: Uuid) -> sqlx::R
     Ok(())
 }
 
-async fn get_domain(db: &PgPool, id: Uuid) -> sqlx::Result<Option<DomainSummary>> {
+pub(crate) async fn get_domain(db: &PgPool, id: Uuid) -> sqlx::Result<Option<DomainSummary>> {
     let row: Option<DomainRow> = sqlx::query_as(select!("WHERE d.id = $1"))
         .bind(id)
         .fetch_optional(db)
@@ -926,7 +952,7 @@ async fn get_domain(db: &PgPool, id: Uuid) -> sqlx::Result<Option<DomainSummary>
     let found = overlaps(&endpoints(db).await?)
         .remove(&id)
         .unwrap_or_default();
-    Ok(Some(row.into_summary(Utc::now(), found)))
+    Ok(Some(row.into_summary(Timestamp::now(), found)))
 }
 
 async fn endpoints(db: &PgPool) -> sqlx::Result<Vec<Endpoint>> {
@@ -1957,6 +1983,30 @@ mod tests {
         assert_eq!(all[0].facts.interfaces[0].addresses, ["192.0.2.7"]);
     }
 
+    #[tokio::test]
+    async fn showing_the_network_tells_the_agents_that_scan_on_demand() {
+        let pool = PgPool::connect_lazy("postgres://invalid@127.0.0.1:1/none").unwrap();
+        let state = AppState::new(pool, false);
+        let agent = |on_demand: bool| {
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            let id = Uuid::new_v4();
+            state.attach_agent(id, std::sync::Arc::new(crate::state::AgentLink::new(tx)));
+            let can = proxy::Capabilities {
+                network_on_demand: on_demand,
+                ..proxy::Capabilities::default()
+            };
+            proxy::announced(&state, id, can);
+            rx
+        };
+        let (mut recent, mut older) = (agent(true), agent(false));
+        let _ = network(State(state.clone())).await;
+        assert!(matches!(recent.try_recv(), Ok(HubMessage::NetworkShown)));
+        assert!(recent.try_recv().is_err(), "once per request");
+        // An older agent finds them every 30 seconds anyway, and would not
+        // know the message.
+        assert!(older.try_recv().is_err());
+    }
+
     /// The server of the domains built by `endpoint`.
     const SERVER: Uuid = Uuid::from_u128(1);
 
@@ -2197,7 +2247,7 @@ mod tests {
 
     fn check() -> DomainCheck {
         DomainCheck {
-            checked_at: Utc::now(),
+            checked_at: Timestamp::now(),
             probe: None,
             addresses: vec!["203.0.113.5".into()],
             points_to_server: Some(true),
@@ -2485,6 +2535,10 @@ mod tests {
             security: false,
             redirects: false,
             backup_files: false,
+            vulnerabilities: false,
+            traffic: false,
+            network_on_demand: false,
+            bans: false,
         };
         crate::db::upsert_server(db, "db", &hello).await.unwrap()
     }
@@ -2577,7 +2631,7 @@ mod tests {
             compose_service: Some("hub".into()),
             working_dir: Some("/srv/hinoko".into()),
             restart_count: 0,
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
             started_at: None,
             finished_at: None,
         };
@@ -2753,7 +2807,7 @@ mod tests {
             primary: true,
             port: None,
             container: None,
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
             status,
             problems,
             check: None,

@@ -18,15 +18,17 @@ use crate::{
     activity::{self, Entry},
     agents, alerts, attacks,
     auth::{self, CurrentUser},
-    backups, containers, db, deployments, domains, downloads, gate, hub_backups, live, me, notify,
-    oidc, projects, proxy, resources, security, security_checks, servers, settings,
+    backups, bans, containers, db, deployments, domain_history, domains, downloads, gate,
+    hub_backups, live, me, notify, oidc, projects, proxy, resources, security, security_checks,
+    servers, settings,
     state::AppState,
-    terminal, twofactor, users,
+    terminal, twofactor, usage, users,
     vpn::{
         Vpn,
         ca::{self, NoZones},
         zones::{self, Zones, ZonesError},
     },
+    vulnerabilities,
 };
 
 /// Everything but `/auth/*`, `/gate/authorize` and `/agent` requires a session.
@@ -56,6 +58,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(attacks::router())
         .merge(notify::router())
         .merge(security::router())
+        .merge(bans::router())
         .merge(projects::router())
         .merge(deployments::router())
         .merge(backups::router())
@@ -63,9 +66,12 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(downloads::router())
         .merge(servers::router())
         .merge(security_checks::router())
+        .merge(vulnerabilities::router())
         .merge(resources::router())
+        .merge(usage::router())
         .merge(containers::router(state.clone()))
         .merge(domains::router())
+        .merge(domain_history::router())
         .merge(proxy::router())
         .merge(gate::router())
         .merge(settings::router())
