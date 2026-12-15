@@ -375,10 +375,10 @@ function VulnerabilityRow({ vulnerability: v }: { vulnerability: Vulnerability }
           <a href={advisoryUrl(v.id)} target="_blank" rel="noreferrer noopener" className="font-mono text-[12.5px] font-medium hover:text-braise">
             {v.id}
           </a>
-          <StatusPill tone={SEVERITY_TONE[v.severity]}>{t(`vulnerabilities.severity.${v.severity}`)}</StatusPill>
+          <StatusPill tone={SEVERITY_TONE[v.severity]} flame>{t(`vulnerabilities.severity.${v.severity}`)}</StatusPill>
           {v.exploited_since && (
             <span title={t('vulnerabilities.exploitedSince', { date: format.date(v.exploited_since) })}>
-              <StatusPill tone="panne">{t('vulnerabilities.exploited')}</StatusPill>
+              <StatusPill tone="panne" flame>{t('vulnerabilities.exploited')}</StatusPill>
             </span>
           )}
         </p>
