@@ -273,8 +273,7 @@
       "projectsTaken": "不再可登录：{{projects}}",
       "noAddress": "无地址",
       "bansLifted": "已解除：{{addresses}}",
-      "automaticBan_other": "{{count}} 次尝试后自动封禁",
-      "vulnerability": "{{package}} 中的 {{vulnerability}}"
+      "automaticBan_other": "{{count}} 次尝试后自动封禁"
     }
   },
   "attacks": {
@@ -931,7 +930,6 @@
     },
     "none": "没有已知漏洞。",
     "noneFiltered": "没有符合这些筛选条件的漏洞。",
-    "allDismissed": "这里的漏洞都已忽略。",
     "severity": {
       "critical": "严重",
       "high": "高",
@@ -945,24 +943,14 @@
     "epss": "EPSS {{percent}}",
     "epssHint": "30 天内被利用的概率",
     "showMore": "再显示 {{count}} 个",
-    "export": {
-      "action": "下载 JSON",
-      "hint": "下载这些筛选条件选中的漏洞，包括已忽略的。"
-    },
+    "downloadJson": "下载 JSON",
     "dismiss": {
       "action": "忽略",
       "title": "忽略 {{id}}？",
       "body": "它会离开列表，不再触发告警。你可以随时取消忽略。",
       "reason": "原因",
-      "hints": {
-        "false_positive": "扫描器误报。这个软件包没有漏洞。",
-        "not_affected": "这里无法触及该漏洞。代码未被使用，或功能已关闭。",
-        "accepted_risk": "已知晓并接受该风险。"
-      },
       "scope": "适用范围",
-      "here": "仅此处",
       "where": "{{server}} 上的{{location}}",
-      "everywhereHint": "所有服务器上含有 {{package}} 的所有位置。",
       "note": "备注"
     },
     "dismissal": {
@@ -970,8 +958,6 @@
       "not_affected": "不受影响",
       "accepted_risk": "接受风险",
       "everywhere": "所有服务器",
-      "byOn": "{{user}} 于 {{date}} 忽略",
-      "on": "于 {{date}} 忽略",
       "reopen": "取消忽略"
     },
     "feeds": {

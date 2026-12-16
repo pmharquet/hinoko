@@ -1,5 +1,5 @@
 import { Link, useLocation } from '@tanstack/react-router'
-import { Box, Download, EyeOff, FolderClosed, RotateCw, Server, Undo2 } from 'lucide-react'
+import { Box, Download, EyeOff, FolderClosed, RotateCcw, RotateCw, Server } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useServers } from '../api/hub'
@@ -153,14 +153,9 @@ export function VulnerabilitiesPage() {
               </button>
             )}
             {scanned && (
-              <button
-                type="button"
-                className={`${SECONDARY} ml-auto flex items-center gap-2`}
-                title={t('vulnerabilities.export.hint')}
-                onClick={() => downloadJson(vulnerabilityExport(data, filters, servers, projects))}
-              >
+              <button type="button" className={`${SECONDARY} ml-auto flex items-center gap-2`} onClick={() => downloadJson(vulnerabilityExport(data, filters, servers, projects))}>
                 <Download className="size-[12px]" aria-hidden />
-                {t('vulnerabilities.export.action')}
+                {t('vulnerabilities.downloadJson')}
               </button>
             )}
           </Rise>
@@ -278,7 +273,6 @@ function ServerSection({
             serverName={server?.name ?? ''}
             location={location}
             shown={shown}
-            filtered={vulnFilter}
             projects={projects}
           />
         ))
@@ -340,14 +334,12 @@ function LocationPanel({
   serverName,
   location,
   shown,
-  filtered,
   projects,
 }: {
   serverId: string
   serverName: string
   location: LocationVulnerabilities
   shown: Vulnerability[]
-  filtered: boolean
   projects: ProjectSummary[]
 }) {
   const { t } = useTranslation()
@@ -376,8 +368,6 @@ function LocationPanel({
     location: location.location.kind === 'host' ? t('vulnerabilities.location.host') : placeName(location.location, projects) || t('vulnerabilities.location.removedProject'),
     server: serverName,
   })
-  // Every one left out is dismissed, and no other filter is on.
-  const allDismissed = !filtered && location.vulnerabilities.length > 0 && location.vulnerabilities.every((v) => v.dismissal)
   const meta = [
     kind === 'host' ? location.os : null,
     t('vulnerabilities.location.packages', { count: location.packages }),
@@ -427,13 +417,7 @@ function LocationPanel({
       ) : (
         !location.error && (
           <p className="border-t border-line px-5 py-3 text-[12px] text-muted">
-            {t(
-              allDismissed
-                ? 'vulnerabilities.allDismissed'
-                : location.vulnerabilities.length > 0
-                  ? 'vulnerabilities.noneFiltered'
-                  : 'vulnerabilities.none',
-            )}
+            {t(location.vulnerabilities.length > 0 ? 'vulnerabilities.noneFiltered' : 'vulnerabilities.none')}
           </p>
         )
       )}
@@ -480,11 +464,7 @@ function VulnerabilityRow({
         </p>
         {d && (
           <p className="mt-[2px] text-[11.5px] break-words text-muted">
-            {[
-              d.by ? t('vulnerabilities.dismissal.byOn', { user: d.by, date: format.date(d.at) }) : t('vulnerabilities.dismissal.on', { date: format.date(d.at) }),
-              d.everywhere && t('vulnerabilities.dismissal.everywhere'),
-              d.note,
-            ]
+            {[d.by, format.date(d.at), d.everywhere && t('vulnerabilities.dismissal.everywhere'), d.note]
               .filter(Boolean)
               .join(' · ')}
           </p>
@@ -510,7 +490,7 @@ function VulnerabilityRow({
             disabled={reopen.isPending}
             onClick={() => reopen.mutate(d.id)}
           >
-            <Undo2 className="size-[13px]" aria-hidden />
+            <RotateCcw className="size-[13px]" aria-hidden />
           </button>
         ) : (
           <button

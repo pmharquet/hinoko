@@ -282,8 +282,7 @@
       "noAddress": "aucune adresse",
       "bansLifted": "bannissements levés : {{addresses}}",
       "automaticBan_one": "automatique après {{count}} tentative",
-      "automaticBan_other": "automatique après {{count}} tentatives",
-      "vulnerability": "{{vulnerability}} dans {{package}}"
+      "automaticBan_other": "automatique après {{count}} tentatives"
     }
   },
   "attacks": {
@@ -963,7 +962,6 @@
     },
     "none": "Aucune vulnérabilité connue.",
     "noneFiltered": "Aucune vulnérabilité ne correspond à ces filtres.",
-    "allDismissed": "Toutes les vulnérabilités ici sont ignorées.",
     "severity": {
       "critical": "Critique",
       "high": "Élevée",
@@ -977,24 +975,14 @@
     "epss": "EPSS {{percent}}",
     "epssHint": "Probabilité d’une exploitation dans les 30 jours",
     "showMore": "Afficher {{count}} de plus",
-    "export": {
-      "action": "Télécharger en JSON",
-      "hint": "Télécharge les vulnérabilités retenues par ces filtres, y compris celles ignorées."
-    },
+    "downloadJson": "Télécharger en JSON",
     "dismiss": {
       "action": "Ignorer",
       "title": "Ignorer {{id}}\u00a0?",
       "body": "Elle sort de la liste et n’ouvre plus d’alerte. Tu peux la rouvrir à tout moment.",
       "reason": "Raison",
-      "hints": {
-        "false_positive": "Le scanner se trompe. Ce paquet n’est pas vulnérable.",
-        "not_affected": "La faille n’est pas atteignable ici. Le code n’est pas utilisé, ou la fonction est désactivée.",
-        "accepted_risk": "Le risque est connu et accepté."
-      },
       "scope": "S’applique à",
-      "here": "Ici seulement",
       "where": "{{location}} sur {{server}}",
-      "everywhereHint": "Tous les emplacements de tous les serveurs qui ont {{package}}.",
       "note": "Note"
     },
     "dismissal": {
@@ -1002,8 +990,6 @@
       "not_affected": "Non concerné",
       "accepted_risk": "Risque accepté",
       "everywhere": "Sur tous les serveurs",
-      "byOn": "Ignorée par {{user}} le {{date}}",
-      "on": "Ignorée le {{date}}",
       "reopen": "Rouvrir"
     },
     "feeds": {

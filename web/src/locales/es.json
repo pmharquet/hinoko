@@ -282,8 +282,7 @@
       "noAddress": "ninguna dirección",
       "bansLifted": "bloqueos levantados: {{addresses}}",
       "automaticBan_one": "automático tras {{count}} intento",
-      "automaticBan_other": "automático tras {{count}} intentos",
-      "vulnerability": "{{vulnerability}} en {{package}}"
+      "automaticBan_other": "automático tras {{count}} intentos"
     }
   },
   "attacks": {
@@ -963,7 +962,6 @@
     },
     "none": "Ninguna vulnerabilidad conocida.",
     "noneFiltered": "Ninguna vulnerabilidad coincide con estos filtros.",
-    "allDismissed": "Todas las vulnerabilidades de aquí están descartadas.",
     "severity": {
       "critical": "Crítica",
       "high": "Alta",
@@ -977,24 +975,14 @@
     "epss": "EPSS {{percent}}",
     "epssHint": "Probabilidad de explotación en los próximos 30 días",
     "showMore": "Mostrar {{count}} más",
-    "export": {
-      "action": "Descargar JSON",
-      "hint": "Descarga las vulnerabilidades que seleccionan estos filtros, incluidas las descartadas."
-    },
+    "downloadJson": "Descargar JSON",
     "dismiss": {
       "action": "Descartar",
       "title": "¿Descartar {{id}}?",
       "body": "Sale de la lista y ya no abre alertas. Puedes reabrirla cuando quieras.",
       "reason": "Motivo",
-      "hints": {
-        "false_positive": "El escáner se equivoca. Este paquete no es vulnerable.",
-        "not_affected": "La falla no se puede alcanzar aquí. El código no se usa, o la función está desactivada.",
-        "accepted_risk": "El riesgo es conocido y aceptado."
-      },
       "scope": "Se aplica a",
-      "here": "Solo aquí",
       "where": "{{location}} en {{server}}",
-      "everywhereHint": "Todas las ubicaciones de todos los servidores con {{package}}.",
       "note": "Nota"
     },
     "dismissal": {
@@ -1002,8 +990,6 @@
       "not_affected": "No afectado",
       "accepted_risk": "Riesgo aceptado",
       "everywhere": "En todos los servidores",
-      "byOn": "Descartada por {{user}} el {{date}}",
-      "on": "Descartada el {{date}}",
       "reopen": "Reabrir"
     },
     "feeds": {

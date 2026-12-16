@@ -282,8 +282,7 @@
       "noAddress": "no address",
       "bansLifted": "lifted: {{addresses}}",
       "automaticBan_one": "automatic after {{count}} attempt",
-      "automaticBan_other": "automatic after {{count}} attempts",
-      "vulnerability": "{{vulnerability}} in {{package}}"
+      "automaticBan_other": "automatic after {{count}} attempts"
     }
   },
   "attacks": {
@@ -963,7 +962,6 @@
     },
     "none": "No known vulnerability.",
     "noneFiltered": "No vulnerability matches these filters.",
-    "allDismissed": "Every vulnerability here is dismissed.",
     "severity": {
       "critical": "Critical",
       "high": "High",
@@ -977,24 +975,14 @@
     "epss": "EPSS {{percent}}",
     "epssHint": "Probability of an exploitation within 30 days",
     "showMore": "Show {{count}} more",
-    "export": {
-      "action": "Download JSON",
-      "hint": "Downloads the vulnerabilities these filters select, dismissed ones included."
-    },
+    "downloadJson": "Download JSON",
     "dismiss": {
       "action": "Dismiss",
       "title": "Dismiss {{id}}?",
       "body": "It leaves the list and opens no alert. You can reopen it at any time.",
       "reason": "Reason",
-      "hints": {
-        "false_positive": "The scanner is wrong. This package isn’t vulnerable.",
-        "not_affected": "The flaw can’t be reached here. The code isn’t used, or the feature is off.",
-        "accepted_risk": "The risk is known and accepted."
-      },
       "scope": "Applies to",
-      "here": "Here only",
       "where": "{{location}} on {{server}}",
-      "everywhereHint": "Every location of every server that has {{package}}.",
       "note": "Note"
     },
     "dismissal": {
@@ -1002,8 +990,6 @@
       "not_affected": "Not affected",
       "accepted_risk": "Accepted risk",
       "everywhere": "On every server",
-      "byOn": "Dismissed by {{user}} on {{date}}",
-      "on": "Dismissed on {{date}}",
       "reopen": "Reopen"
     },
     "feeds": {

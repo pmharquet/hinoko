@@ -49,24 +49,11 @@ export function DismissDialog({
       { onSuccess: onClose },
     )
 
-  const radio = <T extends string>(name: string, value: T, checked: boolean, onChange: (value: T) => void, label: string, hint: string) => (
-    <div key={value} className="flex flex-col gap-[2px]">
-      <label htmlFor={`${id}-${value}`} className="flex items-center gap-2 text-fg">
-        <input
-          id={`${id}-${value}`}
-          type="radio"
-          name={`${id}-${name}`}
-          className="accent-braise"
-          checked={checked}
-          aria-describedby={`${id}-${value}-hint`}
-          onChange={() => onChange(value)}
-        />
-        {label}
-      </label>
-      <p id={`${id}-${value}-hint`} className="pl-6 text-[11px] text-muted">
-        {hint}
-      </p>
-    </div>
+  const radio = <T extends string>(name: string, value: T, checked: boolean, onChange: (value: T) => void, label: string) => (
+    <label key={value} className="flex items-center gap-2 text-fg">
+      <input type="radio" name={`${id}-${name}`} className="accent-braise" checked={checked} onChange={() => onChange(value)} />
+      {label}
+    </label>
   )
 
   return (
@@ -90,12 +77,12 @@ export function DismissDialog({
         </p>
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-2 font-medium">{t('vulnerabilities.dismiss.reason')}</legend>
-          {DISMISSAL_REASONS.map((r) => radio('reason', r, reason === r, setReason, t(`vulnerabilities.dismissal.${r}`), t(`vulnerabilities.dismiss.hints.${r}`)))}
+          {DISMISSAL_REASONS.map((r) => radio('reason', r, reason === r, setReason, t(`vulnerabilities.dismissal.${r}`)))}
         </fieldset>
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-2 font-medium">{t('vulnerabilities.dismiss.scope')}</legend>
-          {radio<Scope>('scope', 'here', scope === 'here', setScope, t('vulnerabilities.dismiss.here'), where)}
-          {radio<Scope>('scope', 'everywhere', scope === 'everywhere', setScope, t('vulnerabilities.dismissal.everywhere'), t('vulnerabilities.dismiss.everywhereHint', { package: v.package }))}
+          {radio<Scope>('scope', 'here', scope === 'here', setScope, where)}
+          {radio<Scope>('scope', 'everywhere', scope === 'everywhere', setScope, t('vulnerabilities.dismissal.everywhere'))}
         </fieldset>
         <label className="flex flex-col gap-1">
           <span className="font-medium">{t('vulnerabilities.dismiss.note')}</span>

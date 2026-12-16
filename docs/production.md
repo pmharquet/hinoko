@@ -1630,7 +1630,7 @@ A scanner reports false positives, and flaws that do not matter on a given serve
    - **False positive**: the scanner is wrong, the package is not vulnerable. A distribution that backported the fix without changing the version is a common case.
    - **Not affected**: the flaw cannot be reached there. The code is not used, or the feature is off.
    - **Accepted risk**: the risk is known and accepted.
-3. Pick where it applies: **Here only**, for this package at this location of this server, or **On every server**, for this package at every location of every server.
+3. Pick where it applies: this location of this server, or **On every server**, for this package at every location of every server.
 4. Add a note if you want, then click **Dismiss**.
 
 A dismissed vulnerability:
@@ -1640,7 +1640,7 @@ A dismissed vulnerability:
 - no longer counts as exploited at the top of the page;
 - stays dismissed at the next scans, whatever version is installed, until you reopen it.
 
-The **dismissed** filter shows them, with their reason, who dismissed them, when, and the note. **Reopen**, the undo button at the end of a row, puts one back. A mark of **Here only** takes precedence over one of **On every server**. Reopening a mark of **On every server** reopens it everywhere. Marks go with their server or project when it is removed.
+The **dismissed** filter shows them, with their reason, who dismissed them, when, and the note. **Reopen**, the undo button at the end of a row, puts one back. A mark for one location takes precedence over one of **On every server**. Reopening a mark of **On every server** reopens it everywhere. Marks go with their server or project when it is removed.
 
 Each dismissal and reopening is in the activity journal.
 

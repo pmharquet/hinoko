@@ -1,4 +1,4 @@
-import { AppWindow, ArchiveRestore, Ban, BellRing, CheckCircle2, CircleAlert, Database, Download, EyeOff, FolderMinus, FolderPlus, GitBranch, Globe, KeyRound, Layers, ListPlus, Lock, LockOpen, LogIn, LogOut, Network, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCw, Route, ScrollText, ServerCog, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, Trash2, Undo2, UserCog, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
+import { AppWindow, ArchiveRestore, Ban, BellRing, CheckCircle2, CircleAlert, Database, Download, EyeOff, FolderMinus, FolderPlus, GitBranch, Globe, KeyRound, Layers, ListPlus, Lock, LockOpen, LogIn, LogOut, Network, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCcw, RotateCw, Route, ScrollText, ServerCog, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, Trash2, UserCog, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import { oomVictim } from '../alerts/kinds'
 import type { ActivityEntry, ActivityKind, AlertKind, BackupError, DismissalReason, ProxyError, SecurityCheckId } from '../api/types'
@@ -71,12 +71,13 @@ const change = (entry: ActivityEntry) => {
 /** The app, and the account whose access to it ended. */
 const appAccount = (entry: ActivityEntry) => (entry.details.username ? `${entry.details.app} · ${entry.details.username}` : entry.details.app)
 
-/** "CVE-2024-3094 in xz-utils · image nginx:1.25 · False positive · note": the finding, where, why. The project is in the subject. */
+/** "CVE-2024-3094 · xz-utils · nginx:1.25 · False positive · note": the finding, where, why. The project is in the subject. */
 const vulnerabilityDetail = (entry: ActivityEntry, t: TFunction) => {
   const { vulnerability, package: pkg, location, image, everywhere, reason, note } = entry.details
   const where = everywhere ? t('vulnerabilities.dismissal.everywhere') : location === 'image' ? image : location === 'host' ? t('vulnerabilities.location.host') : undefined
   return [
-    t('activity.detail.vulnerability', { vulnerability, package: pkg }),
+    vulnerability,
+    pkg,
     where,
     reason && t(`vulnerabilities.dismissal.${reason as DismissalReason}`),
     note,
@@ -250,7 +251,7 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
         .join(' · '),
   },
   vulnerability_dismissed: { icon: EyeOff, tone: 'veille', detail: vulnerabilityDetail },
-  vulnerability_reopened: { icon: Undo2, tone: 'attention', detail: vulnerabilityDetail },
+  vulnerability_reopened: { icon: RotateCcw, tone: 'attention', detail: vulnerabilityDetail },
 }
 
 /** Kinds in the order the filter lists them. */

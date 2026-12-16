@@ -273,8 +273,7 @@
       "projectsTaken": "サインイン先を解除：{{projects}}",
       "noAddress": "アドレスなし",
       "bansLifted": "解除：{{addresses}}",
-      "automaticBan_other": "{{count}} 回の試行で自動ブロック",
-      "vulnerability": "{{package}} の {{vulnerability}}"
+      "automaticBan_other": "{{count}} 回の試行で自動ブロック"
     }
   },
   "attacks": {
@@ -931,7 +930,6 @@
     },
     "none": "既知の脆弱性はありません。",
     "noneFiltered": "このフィルターに一致する脆弱性はありません。",
-    "allDismissed": "ここの脆弱性はすべて無視されています。",
     "severity": {
       "critical": "重大",
       "high": "高",
@@ -945,24 +943,14 @@
     "epss": "EPSS {{percent}}",
     "epssHint": "30 日以内に悪用される確率",
     "showMore": "さらに {{count}} 件表示",
-    "export": {
-      "action": "JSON をダウンロード",
-      "hint": "これらのフィルターで選ばれた脆弱性を、無視したものも含めてダウンロードします。"
-    },
+    "downloadJson": "JSON をダウンロード",
     "dismiss": {
       "action": "無視",
       "title": "{{id}} を無視しますか？",
       "body": "一覧から外れ、アラートを開かなくなります。いつでも無視を解除できます。",
       "reason": "理由",
-      "hints": {
-        "false_positive": "スキャナーの誤検知です。このパッケージに脆弱性はありません。",
-        "not_affected": "ここでは脆弱性に到達できません。コードが使われていないか、機能がオフです。",
-        "accepted_risk": "リスクを把握したうえで受け入れています。"
-      },
       "scope": "適用範囲",
-      "here": "ここだけ",
       "where": "{{server}} の{{location}}",
-      "everywhereHint": "{{package}} を含む、すべてのサーバーのすべての場所。",
       "note": "メモ"
     },
     "dismissal": {
@@ -970,8 +958,6 @@
       "not_affected": "影響なし",
       "accepted_risk": "リスク受容",
       "everywhere": "すべてのサーバー",
-      "byOn": "{{user}} が {{date}} に無視",
-      "on": "{{date}} に無視",
       "reopen": "無視を解除"
     },
     "feeds": {
