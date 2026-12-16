@@ -253,7 +253,9 @@
       "tunnel_zones_changed": "Zones du tunnel modifiées",
       "address_banned": "Adresse bannie",
       "address_unbanned": "Bannissement levé",
-      "ban_allowlist_changed": "Adresses jamais bannies modifiées"
+      "ban_allowlist_changed": "Adresses jamais bannies modifiées",
+      "vulnerability_dismissed": "Vulnérabilité ignorée",
+      "vulnerability_reopened": "Vulnérabilité rouverte"
     },
     "detail": {
       "target": "vers {{target}}",
@@ -921,7 +923,9 @@
       "project": "$t(common.project)",
       "allProjects": "$t(activity.filters.allProjects)",
       "exploited": "$t(vulnerabilities.exploited)",
-      "fixable": "Correctif disponible"
+      "fixable": "Correctif disponible",
+      "dismissed_one": "{{count}} ignorée",
+      "dismissed_other": "{{count}} ignorées"
     },
     "server": {
       "scanning": "Analyse en cours…",
@@ -971,6 +975,23 @@
     "epss": "EPSS {{percent}}",
     "epssHint": "Probabilité d’une exploitation dans les 30 jours",
     "showMore": "Afficher {{count}} de plus",
+    "downloadJson": "Télécharger en JSON",
+    "dismiss": {
+      "action": "Ignorer",
+      "title": "Ignorer {{id}}\u00a0?",
+      "body": "Elle sort de la liste et n’ouvre plus d’alerte. Tu peux la rouvrir à tout moment.",
+      "reason": "Raison",
+      "scope": "S’applique à",
+      "where": "{{location}} sur {{server}}",
+      "note": "Note"
+    },
+    "dismissal": {
+      "false_positive": "Faux positif",
+      "not_affected": "Non concerné",
+      "accepted_risk": "Risque accepté",
+      "everywhere": "Sur tous les serveurs",
+      "reopen": "Rouvrir"
+    },
     "feeds": {
       "kev": "Catalogue des vulnérabilités exploitées",
       "epss": "Scores EPSS",

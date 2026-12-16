@@ -247,7 +247,9 @@
       "tunnel_zones_changed": "トンネルゾーンを変更",
       "address_banned": "アドレスをブロック",
       "address_unbanned": "ブロックを解除",
-      "ban_allowlist_changed": "ブロックしないアドレスを変更"
+      "ban_allowlist_changed": "ブロックしないアドレスを変更",
+      "vulnerability_dismissed": "脆弱性を無視",
+      "vulnerability_reopened": "脆弱性の無視を解除"
     },
     "detail": {
       "target": "{{target}} へ",
@@ -892,7 +894,8 @@
       "project": "$t(common.project)",
       "allProjects": "$t(activity.filters.allProjects)",
       "exploited": "$t(vulnerabilities.exploited)",
-      "fixable": "修正あり"
+      "fixable": "修正あり",
+      "dismissed_other": "無視 {{count}} 件"
     },
     "server": {
       "scanning": "スキャン中…",
@@ -940,6 +943,23 @@
     "epss": "EPSS {{percent}}",
     "epssHint": "30 日以内に悪用される確率",
     "showMore": "さらに {{count}} 件表示",
+    "downloadJson": "JSON をダウンロード",
+    "dismiss": {
+      "action": "無視",
+      "title": "{{id}} を無視しますか？",
+      "body": "一覧から外れ、アラートを開かなくなります。いつでも無視を解除できます。",
+      "reason": "理由",
+      "scope": "適用範囲",
+      "where": "{{server}} の{{location}}",
+      "note": "メモ"
+    },
+    "dismissal": {
+      "false_positive": "誤検知",
+      "not_affected": "影響なし",
+      "accepted_risk": "リスク受容",
+      "everywhere": "すべてのサーバー",
+      "reopen": "無視を解除"
+    },
     "feeds": {
       "kev": "悪用された脆弱性カタログ",
       "epss": "EPSS スコア",

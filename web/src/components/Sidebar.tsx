@@ -102,7 +102,7 @@ export function Sidebar({ servers, open, onSearch }: { servers: ServerSummary[] 
       </div>
 
       <div className="flex shrink-0 flex-col gap-[6px] px-[14px] pb-6 pt-3">
-        <div className="flex items-center gap-1 border-t border-line pt-3">
+        <div className="flex items-center gap-1">
           <Link
             to="/profil"
             className="flex min-w-0 flex-1 items-center gap-3 rounded-md px-[10px] py-1 transition-colors duration-400 hover:bg-[#23252c]"

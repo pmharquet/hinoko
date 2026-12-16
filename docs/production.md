@@ -1245,8 +1245,8 @@ Open alerts show at the top of the overview and in the bell, the most severe fir
 | Deployment failed | warning | The project's last deployment failed. | A deployment succeeds. |
 | Backup overdue | warning | Automatic backups are on, and none succeeded for twice their interval, 2 days for daily ones. | A backup succeeds, or automatic backups are turned off. |
 | Security check failed | warning | A check of the server's [security checklist](#security-checklist) fails. | The check passes. |
-| Exploited vulnerability | critical | The last [scan](#vulnerabilities) of a location, the system, an image or a project, found a vulnerability of CISA's catalog of exploited ones. | A scan that succeeds finds none there. |
-| Critical vulnerability | warning | The last scan of a location found a critical vulnerability with a fixed version, and no exploited one. | A scan that succeeds finds none there. |
+| Exploited vulnerability | critical | The last [scan](#vulnerabilities) of a location, the system, an image or a project, found a vulnerability of CISA's catalog of exploited ones. | A scan that succeeds finds none there, or each one there is [dismissed](#dismiss-a-vulnerability). |
+| Critical vulnerability | warning | The last scan of a location found a critical vulnerability with a fixed version, and no exploited one. | A scan that succeeds finds none there, or each one there is [dismissed](#dismiss-a-vulnerability). |
 | Disk filling up | warning | The server's [disk forecast](#server-resources) says it is full within 7 days. | The forecast says 8 days or more, or the disk stops filling up. |
 | Out-of-memory kill | warning | The kernel killed a process of the server for lack of memory in the last hour. | An hour passes without a kill. |
 | CPU taken by the host | warning | The server's CPU steal averaged more than 10 % over the last 15 minutes. | The steal averages 5 % or less. |
@@ -1620,6 +1620,41 @@ Runtimes are recognized in the system packages, and in official images by their 
 | System packages | Upgrade them with `apt update && apt upgrade`, `dnf upgrade` or `apk upgrade`. |
 | Image | Pull a newer tag, or rebuild the image on a newer base. Then recreate its containers. For a project's image, deploy the project. |
 | Project | Bump the dependency to the fixed version and update its lockfile. Then deploy. |
+
+### Dismiss a vulnerability
+
+A scanner reports false positives, and flaws that do not matter on a given server. To take one out of the list:
+
+1. Click **Dismiss**, the hidden-eye button at the end of its row.
+2. Pick a reason:
+   - **False positive**: the scanner is wrong, the package is not vulnerable. A distribution that backported the fix without changing the version is a common case.
+   - **Not affected**: the flaw cannot be reached there. The code is not used, or the feature is off.
+   - **Accepted risk**: the risk is known and accepted.
+3. Pick where it applies: this location of this server, or **On every server**, for this package at every location of every server.
+4. Add a note if you want, then click **Dismiss**.
+
+A dismissed vulnerability:
+
+- leaves the list, and the **dismissed** filter counts it;
+- opens no [alert](#alerts), and an open alert about it resolves within a minute;
+- no longer counts as exploited at the top of the page;
+- stays dismissed at the next scans, whatever version is installed, until you reopen it.
+
+The **dismissed** filter shows them, with their reason, who dismissed them, when, and the note. **Reopen**, the undo button at the end of a row, puts one back. A mark for one location takes precedence over one of **On every server**. Reopening a mark of **On every server** reopens it everywhere. Marks go with their server or project when it is removed.
+
+Each dismissal and reopening is in the activity journal.
+
+### Download the list
+
+**Download JSON** saves the vulnerabilities the filters select as `hinoko-vulnerabilities-<date>.json`. Dismissed ones are always in, with their mark. The file holds:
+
+| Key | What it lists |
+| --- | --- |
+| `exported_at`, `filters` | When it was saved, and the filters that were on. |
+| `servers` | Each server, with when its last scan started and Trivy's version. |
+| `vulnerabilities` | One entry per vulnerable package and location: the server, the location, its system, containers and lockfiles, the vulnerability's id, title and severity, the package, its installed and fixed versions, the file it was found in, since when it is exploited, its EPSS score, a link to its advisory, and its `dismissal`, or `null`. |
+| `end_of_life` | The software past its end of life, by location. |
+| `scan_errors` | The locations whose last scan failed, with the error. |
 
 ## Terminal
 

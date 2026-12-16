@@ -253,7 +253,9 @@
       "tunnel_zones_changed": "Tunnel zones changed",
       "address_banned": "Address banned",
       "address_unbanned": "Ban lifted",
-      "ban_allowlist_changed": "Never-banned addresses changed"
+      "ban_allowlist_changed": "Never-banned addresses changed",
+      "vulnerability_dismissed": "Vulnerability dismissed",
+      "vulnerability_reopened": "Vulnerability reopened"
     },
     "detail": {
       "target": "to {{target}}",
@@ -921,7 +923,9 @@
       "project": "$t(common.project)",
       "allProjects": "$t(activity.filters.allProjects)",
       "exploited": "$t(vulnerabilities.exploited)",
-      "fixable": "Fix available"
+      "fixable": "Fix available",
+      "dismissed_one": "{{count}} dismissed",
+      "dismissed_other": "{{count}} dismissed"
     },
     "server": {
       "scanning": "Scanning…",
@@ -971,6 +975,23 @@
     "epss": "EPSS {{percent}}",
     "epssHint": "Probability of an exploitation within 30 days",
     "showMore": "Show {{count}} more",
+    "downloadJson": "Download JSON",
+    "dismiss": {
+      "action": "Dismiss",
+      "title": "Dismiss {{id}}?",
+      "body": "It leaves the list and opens no alert. You can reopen it at any time.",
+      "reason": "Reason",
+      "scope": "Applies to",
+      "where": "{{location}} on {{server}}",
+      "note": "Note"
+    },
+    "dismissal": {
+      "false_positive": "False positive",
+      "not_affected": "Not affected",
+      "accepted_risk": "Accepted risk",
+      "everywhere": "On every server",
+      "reopen": "Reopen"
+    },
     "feeds": {
       "kev": "Catalog of exploited vulnerabilities",
       "epss": "EPSS scores",

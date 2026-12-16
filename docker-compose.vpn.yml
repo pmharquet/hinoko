@@ -11,7 +11,7 @@
 
 services:
   hub:
-    image: ghcr.io/pmharquet/hinoko-hub-vpn:v0.4.1
+    image: ghcr.io/pmharquet/hinoko-hub-vpn:v0.4.2
     # Only what is needed: managing the WireGuard interface, and listening on
     # ports 53 (the tunnel's resolver) and 443 (the relay of protected
     # domains) of its tunnel address.
