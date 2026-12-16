@@ -38,6 +38,8 @@ The agent maintains this list itself; it does not wait to be asked.
 
 - Add every environment variable hinoko reads (hub, agent, compose files, dev stack and tests) to the one table of `docs/configuration.md`, in alphabetical order, with where it is set on the hub's machine (`.env` only when a compose file names it), in the PR that adds the variable. Why: seven variables were missing from the docs, and the docs said `.env` set variables that no compose file passes to the containers. (#175)
 
+- Write the docs in `README.md` and `docs/*.md`, the only source of the docs site (`site/`): begin each file with its `# Title` line, and link to another page with a relative `page.md#anchor` link. Why: the site takes each page's title from that line, and turns only relative `.md` links into links of its own pages. (#300)
+
 ### UI and design
 
 - Show server and project statuses with the pixel flame in the status tone (red for offline), never a plain dot. Why: the flame is the status language of the UI. (#13)
@@ -132,7 +134,7 @@ How UI text and docs read. Write the English source by these rules; every transl
 **Hints and empty states**
 
 - One short sentence. `check:locales` warns about an English message over 110 characters.
-- Details (field lists, exceptions, setup steps) go to the docs, behind a "Learn more" link: `<DocsLink section="…" />`, with the section added to `DOCS` in `web/src/lib/docs.ts`. It opens the docs at the hub's release tag. Never cite a repository path.
+- Details (field lists, exceptions, setup steps) go to the docs, behind a "Learn more" link: `<DocsLink section="…" />`, with the section added to `DOCS` in `web/src/lib/docs.ts`. It opens the docs site, built from the latest release. Never cite a repository path.
 - An empty state says what is missing and how to add it.
 
 **Errors**: what failed, then what to do ("The server is offline. Start its agent, then try again."). The raw message of the hub goes to a details area (a `title`, a collapsible block), never into the sentence. No apology, no bare "Something went wrong".
