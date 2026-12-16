@@ -61,6 +61,8 @@ To serve hinoko over HTTPS and connect other servers, follow [Running hinoko in 
 
 ## Documentation
 
+The same pages, with search, are on the docs site: [pmharquet.github.io/hinoko](https://pmharquet.github.io/hinoko/).
+
 | Page | Covers |
 | --- | --- |
 | [Running hinoko in production](docs/production.md) | Install, HTTPS, firewall, servers, updates, backups, projects, domains and reverse proxy, alerts, security, accounts, troubleshooting |
