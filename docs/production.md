@@ -1605,6 +1605,7 @@ Filter by severity, by location, by server or by project. Keep only the exploite
 
 - Each location lists its vulnerabilities, the exploited ones first, then the most severe.
 - A scan too large to send at once leaves out its least severe findings.
+- A location keeps its 5,000 most severe findings. Of one severity, those with a fix come first.
 
 | Column | Meaning |
 | --- | --- |
