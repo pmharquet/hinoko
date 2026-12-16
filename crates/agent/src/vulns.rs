@@ -712,12 +712,18 @@ impl<'de> Deserialize<'de> for Vulnerabilities {
     }
 }
 
+/// Whether Trivy names a version that fixes the vulnerability.
+fn fixable(version: &Option<String>) -> bool {
+    version.as_deref().is_some_and(|v| !v.trim().is_empty())
+}
+
 /// Keeps the `MAX_FINDINGS` most severe vulnerabilities, in the order of a
 /// location's findings.
 fn keep_most_severe(vulns: &mut Vec<TrivyVulnerability>) {
     vulns.sort_by(|a, b| {
         severity(&b.severity)
             .cmp(&severity(&a.severity))
+            .then_with(|| fixable(&b.fixed_version).cmp(&fixable(&a.fixed_version)))
             .then_with(|| a.vulnerability_id.cmp(&b.vulnerability_id))
     });
     vulns.dedup();
@@ -798,7 +804,14 @@ fn parse(
             });
         }
     }
-    findings.sort_by(|a, b| b.severity.cmp(&a.severity).then_with(|| a.id.cmp(&b.id)));
+    // The most severe first and, of one severity, those with a fix: a
+    // location past `MAX_FINDINGS` leaves out what can't be fixed yet.
+    findings.sort_by(|a, b| {
+        b.severity
+            .cmp(&a.severity)
+            .then_with(|| b.fixed.is_some().cmp(&a.fixed.is_some()))
+            .then_with(|| a.id.cmp(&b.id))
+    });
     findings.dedup();
     findings.truncate(MAX_FINDINGS);
     let scanned = ScannedLocation {
@@ -1519,6 +1532,13 @@ mod tests {
             "FixedVersion": "5.40.1-7ubuntu0.6",
             "Severity": "CRITICAL",
         }));
+        vulns.push(serde_json::json!({
+            "VulnerabilityID": "CVE-2026-999998",
+            "PkgName": "wget",
+            "InstalledVersion": "1.25.0-2ubuntu4.4",
+            "FixedVersion": "1.25.0-2ubuntu4.5",
+            "Severity": "LOW",
+        }));
         serde_json::to_vec(&serde_json::json!({
             "Metadata": { "OS": { "Family": "ubuntu", "Name": "26.04" } },
             "Results": [{
@@ -1537,7 +1557,9 @@ mod tests {
         assert_eq!(host.findings.len(), MAX_FINDINGS);
         assert_eq!(host.findings[0].id, "CVE-2026-999999");
         assert_eq!(host.findings[0].severity, VulnSeverity::Critical);
-        assert_eq!(host.findings[1].id, "CVE-2026-000000");
+        // Of one severity, a fix comes before the rest.
+        assert_eq!(host.findings[1].id, "CVE-2026-999998");
+        assert_eq!(host.findings[2].id, "CVE-2026-000000");
         assert_eq!(host.os.as_deref(), Some("ubuntu 26.04"));
     }
 
@@ -1558,6 +1580,6 @@ mod tests {
             .unwrap();
         drop(writer);
         let (host, _) = parser.await.unwrap().unwrap();
-        assert_eq!(host.findings.len(), 11);
+        assert_eq!(host.findings.len(), 12);
     }
 }
