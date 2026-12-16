@@ -1838,6 +1838,11 @@ pub enum LiveCommand {
 ///   `BanAllowlistChanged`: `entries`, the new allowlist (comma-separated,
 ///   absent when empty), and `lifted`, the bans it lifted (comma-separated,
 ///   absent for none).
+/// - vulnerability kinds: `vulnerability`, `package`, and `location`
+///   (`host`, `image` or `project`, with the project in the entry) with
+///   `image` for an image, or `everywhere` (`true`) for every location;
+///   `VulnerabilityDismissed` adds `reason`, a `DismissalReason`, and
+///   `note`, when there is one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/api/types/")]
@@ -1938,6 +1943,9 @@ pub enum ActivityKind {
     /// A ban lifted by an account before its end.
     AddressUnbanned,
     BanAllowlistChanged,
+    /// A vulnerability marked as needing no action, or its mark removed.
+    VulnerabilityDismissed,
+    VulnerabilityReopened,
 }
 
 impl ActivityKind {
@@ -2015,6 +2023,8 @@ impl ActivityKind {
             Self::AddressBanned => "address_banned",
             Self::AddressUnbanned => "address_unbanned",
             Self::BanAllowlistChanged => "ban_allowlist_changed",
+            Self::VulnerabilityDismissed => "vulnerability_dismissed",
+            Self::VulnerabilityReopened => "vulnerability_reopened",
         }
     }
 }

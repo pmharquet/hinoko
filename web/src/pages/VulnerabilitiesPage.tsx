@@ -1,20 +1,12 @@
 import { Link, useLocation } from '@tanstack/react-router'
-import { Box, FolderClosed, RotateCw, Server } from 'lucide-react'
+import { Box, Download, EyeOff, FolderClosed, RotateCcw, RotateCw, Server } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useServers } from '../api/hub'
 import { useProjects } from '../api/projects'
 import { useSettings } from '../api/settings'
-import type {
-  LocationVulnerabilities,
-  ProjectSummary,
-  ServerSummary,
-  ServerVulnerabilities,
-  VulnFeedStatus,
-  Vulnerability,
-  VulnSeverity,
-} from '../api/types'
-import { serverAnchor, useScanVulnerabilities, useSetScanReminder, useVulnerabilities } from '../api/vulnerabilities'
+import type { LocationVulnerabilities, ProjectSummary, ServerSummary, ServerVulnerabilities, VulnFeedStatus, Vulnerability, VulnSeverity } from '../api/types'
+import { serverAnchor, useReopenVulnerability, useScanVulnerabilities, useSetScanReminder, useVulnerabilities } from '../api/vulnerabilities'
 import { Dialog } from '../components/Dialog'
 import { DocsLink } from '../components/DocsLink'
 import { Dropdown } from '../components/Dropdown'
@@ -24,15 +16,11 @@ import { Rise } from '../components/Rise'
 import { StatusPill, type Tone } from '../components/StatusPill'
 import { useApiError } from '../lib/apiError'
 import { useFormat } from '../lib/format'
-import { CHIP, CONFIRM, SECONDARY } from '../lib/styles'
+import { CHIP, CONFIRM, ICON_BUTTON, SECONDARY } from '../lib/styles'
 import { useNow } from '../lib/useNow'
-
-const ALL = 'all'
-type LocationKind = LocationVulnerabilities['location']['kind']
-
-/** From the least severe, like `VulnSeverity` on the hub. */
-const SEVERITIES: VulnSeverity[] = ['unknown', 'low', 'medium', 'high', 'critical']
-const rank = (severity: VulnSeverity) => SEVERITIES.indexOf(severity)
+import { DismissDialog } from '../vulnerabilities/DismissDialog'
+import { downloadJson, vulnerabilityExport } from '../vulnerabilities/export'
+import { advisoryUrl, ALL, type Filters, filtersVulnerabilities, NO_FILTER, placeKey, placeName, selectLocations } from '../vulnerabilities/filters'
 
 const SEVERITY_TONE: Record<VulnSeverity, Tone> = {
   critical: 'panne',
@@ -42,7 +30,6 @@ const SEVERITY_TONE: Record<VulnSeverity, Tone> = {
   unknown: 'veille',
 }
 
-const LOCATION_ORDER: Record<LocationKind, number> = { host: 0, project: 1, image: 2 }
 const LOCATION_ICON = { host: Server, image: Box, project: FolderClosed }
 
 /** The names of the software endoflife.date follows, as the agent reports them. */
@@ -75,25 +62,6 @@ const PRODUCTS: Record<string, string> = {
 const FIRST_ROWS = 20
 const MORE_ROWS = 100
 
-interface Filters {
-  severity: VulnSeverity | typeof ALL
-  location: LocationKind | typeof ALL
-  server: string
-  project: string
-  exploited: boolean
-  fixable: boolean
-}
-
-/** Where a vulnerability is described: NVD for a CVE, GitHub for its advisories, else OSV. */
-function advisoryUrl(id: string) {
-  if (id.startsWith('CVE-')) return `https://nvd.nist.gov/vuln/detail/${id}`
-  if (id.startsWith('GHSA-')) return `https://github.com/advisories/${id}`
-  return `https://osv.dev/vulnerability/${encodeURIComponent(id)}`
-}
-
-const matches = (v: Vulnerability, f: Filters) =>
-  (f.severity === ALL || rank(v.severity) >= rank(f.severity)) && (!f.exploited || !!v.exploited_since) && (!f.fixable || !!v.fixed)
-
 /** The vulnerabilities of every server's packages, images and projects, from each one's last scan. */
 export function VulnerabilitiesPage() {
   const { t } = useTranslation()
@@ -102,7 +70,7 @@ export function VulnerabilitiesPage() {
   const { data: projects = [] } = useProjects()
   const { data: settings } = useSettings()
   const { hash } = useLocation()
-  const [filters, setFilters] = useState<Filters>({ severity: ALL, location: ALL, server: ALL, project: ALL, exploited: false, fixable: false })
+  const [filters, setFilters] = useState<Filters>(NO_FILTER)
   const set = (change: Partial<Filters>) => setFilters((f) => ({ ...f, ...change }))
 
   // A link to a server's section scrolls to it once the page shows it.
@@ -116,7 +84,9 @@ export function VulnerabilitiesPage() {
   const scanned = data?.servers.some((s) => s.scanned_at) ?? false
   // A server can be scanned: its scanner runs, or its agent runs one-off scans.
   const scannerRuns = data?.servers.some((s) => s.scanner?.available || s.one_off) ?? false
-  const exploited = data?.servers.flatMap((s) => s.locations).reduce((n, l) => n + l.vulnerabilities.filter((v) => v.exploited_since).length, 0) ?? 0
+  const found = data?.servers.flatMap((s) => s.locations).flatMap((l) => l.vulnerabilities) ?? []
+  const exploited = found.filter((v) => v.exploited_since && !v.dismissal).length
+  const dismissed = found.filter((v) => v.dismissal).length
   const projectChoices = projects.filter((p) => filters.server === ALL || p.server_id === filters.server)
   const shown = data?.servers.filter((s) => filters.server === ALL || s.server_id === filters.server) ?? []
 
@@ -177,6 +147,17 @@ export function VulnerabilitiesPage() {
             <button type="button" className={CHIP} aria-pressed={filters.fixable} onClick={() => set({ fixable: !filters.fixable })}>
               {t('vulnerabilities.filters.fixable')}
             </button>
+            {dismissed > 0 && (
+              <button type="button" className={CHIP} aria-pressed={filters.dismissed} onClick={() => set({ dismissed: !filters.dismissed })}>
+                {t('vulnerabilities.filters.dismissed', { count: dismissed })}
+              </button>
+            )}
+            {scanned && (
+              <button type="button" className={`${SECONDARY} ml-auto flex items-center gap-2`} onClick={() => downloadJson(vulnerabilityExport(data, filters, servers, projects))}>
+                <Download className="size-[12px]" aria-hidden />
+                {t('vulnerabilities.downloadJson')}
+              </button>
+            )}
           </Rise>
           {shown.map((s, i) => (
             <Rise key={s.server_id} index={i + 2}>
@@ -219,15 +200,8 @@ function ServerSection({
   const scanning = vulns.scanner?.scanning ?? false
   const scannerRuns = !!vulns.scanner?.available
   const canScan = vulns.supported && (scannerRuns || vulns.one_off)
-  const vulnFilter = filters.severity !== ALL || filters.exploited || filters.fixable
-
-  const locations = vulns.locations
-    .filter((l) => filters.location === ALL || l.location.kind === filters.location)
-    .filter((l) => filters.project === ALL || (l.location.kind === 'project' && l.location.project_id === filters.project))
-    .map((l) => ({ location: l, shown: l.vulnerabilities.filter((v) => matches(v, filters)) }))
-    // Picking a severity, the exploited ones or those with a fix keeps the locations with one.
-    .filter(({ location, shown }) => !vulnFilter || shown.length > 0 || (location.end_of_life.length > 0 && filters.severity === ALL && !filters.exploited))
-    .sort((a, b) => LOCATION_ORDER[a.location.location.kind] - LOCATION_ORDER[b.location.location.kind] || placeName(a.location, projects).localeCompare(placeName(b.location, projects)))
+  const vulnFilter = filtersVulnerabilities(filters)
+  const locations = selectLocations(vulns, filters, projects)
 
   // A filter on one project shows only the server that runs it.
   if (filters.project !== ALL && locations.length === 0) return null
@@ -293,7 +267,14 @@ function ServerSection({
         vulns.scanned_at && <Panel className="px-5 py-4 text-muted">{t(vulnFilter ? 'vulnerabilities.noneFiltered' : 'vulnerabilities.none')}</Panel>
       ) : (
         locations.map(({ location, shown }) => (
-          <LocationPanel key={placeKey(location)} location={location} shown={shown} filtered={vulnFilter} projects={projects} />
+          <LocationPanel
+            key={placeKey(location.location)}
+            serverId={vulns.server_id}
+            serverName={server?.name ?? ''}
+            location={location}
+            shown={shown}
+            projects={projects}
+          />
         ))
       )}
     </section>
@@ -348,27 +329,17 @@ function OneOffDialog({ name, pending, onClose, onScan }: { name: string; pendin
   )
 }
 
-const placeKey = (l: LocationVulnerabilities) =>
-  l.location.kind === 'image' ? `image:${l.location.image}` : l.location.kind === 'project' ? `project:${l.location.project_id}` : 'host'
-
-function placeName(l: LocationVulnerabilities, projects: ProjectSummary[]) {
-  if (l.location.kind === 'image') return l.location.image
-  if (l.location.kind === 'project') {
-    const id = l.location.project_id
-    return projects.find((p) => p.id === id)?.name ?? ''
-  }
-  return ''
-}
-
 function LocationPanel({
+  serverId,
+  serverName,
   location,
   shown,
-  filtered,
   projects,
 }: {
+  serverId: string
+  serverName: string
   location: LocationVulnerabilities
   shown: Vulnerability[]
-  filtered: boolean
   projects: ProjectSummary[]
 }) {
   const { t } = useTranslation()
@@ -382,7 +353,7 @@ function LocationPanel({
     location.location.kind === 'project' ? (
       projects.some((p) => p.id === (location.location as { project_id: string }).project_id) ? (
         <Link to="/projets/$projectId" params={{ projectId: location.location.project_id }} className="hover:text-braise">
-          {placeName(location, projects)}
+          {placeName(location.location, projects)}
         </Link>
       ) : (
         t('vulnerabilities.location.removedProject')
@@ -392,6 +363,11 @@ function LocationPanel({
     ) : (
       t('vulnerabilities.location.host')
     )
+  // How the dismiss dialog names this location: "System packages on web".
+  const where = t('vulnerabilities.dismiss.where', {
+    location: location.location.kind === 'host' ? t('vulnerabilities.location.host') : placeName(location.location, projects) || t('vulnerabilities.location.removedProject'),
+    server: serverName,
+  })
   const meta = [
     kind === 'host' ? location.os : null,
     t('vulnerabilities.location.packages', { count: location.packages }),
@@ -428,7 +404,7 @@ function LocationPanel({
       {shown.length > 0 ? (
         <ul className="flex flex-col divide-y divide-line border-t border-line">
           {shown.slice(0, limit).map((v) => (
-            <VulnerabilityRow key={`${v.id}-${v.package}-${v.installed}-${v.file ?? ''}`} vulnerability={v} />
+            <VulnerabilityRow key={`${v.id}-${v.package}-${v.installed}-${v.file ?? ''}`} vulnerability={v} serverId={serverId} location={location} where={where} />
           ))}
           {shown.length > limit && (
             <li className="px-5 py-3">
@@ -441,7 +417,7 @@ function LocationPanel({
       ) : (
         !location.error && (
           <p className="border-t border-line px-5 py-3 text-[12px] text-muted">
-            {t(filtered && location.vulnerabilities.length > 0 ? 'vulnerabilities.noneFiltered' : 'vulnerabilities.none')}
+            {t(location.vulnerabilities.length > 0 ? 'vulnerabilities.noneFiltered' : 'vulnerabilities.none')}
           </p>
         )
       )}
@@ -449,12 +425,26 @@ function LocationPanel({
   )
 }
 
-function VulnerabilityRow({ vulnerability: v }: { vulnerability: Vulnerability }) {
+function VulnerabilityRow({
+  vulnerability: v,
+  serverId,
+  location,
+  where,
+}: {
+  vulnerability: Vulnerability
+  serverId: string
+  location: LocationVulnerabilities
+  where: string
+}) {
   const { t } = useTranslation()
   const format = useFormat()
+  const errorText = useApiError()
+  const reopen = useReopenVulnerability()
+  const [dismissing, setDismissing] = useState(false)
+  const d = v.dismissal
   return (
     <li className="flex flex-wrap items-start gap-x-4 gap-y-1 px-5 py-3">
-      <div className="min-w-0 flex-1">
+      <div className={`min-w-0 flex-1 ${d ? 'opacity-60' : ''}`}>
         <p className="flex flex-wrap items-center gap-2">
           <a href={advisoryUrl(v.id)} target="_blank" rel="noreferrer noopener" className="font-mono text-[12.5px] font-medium hover:text-braise">
             {v.id}
@@ -465,18 +455,56 @@ function VulnerabilityRow({ vulnerability: v }: { vulnerability: Vulnerability }
               <StatusPill tone="panne" flame>{t('vulnerabilities.exploited')}</StatusPill>
             </span>
           )}
+          {d && <StatusPill tone="veille" flame>{t(`vulnerabilities.dismissal.${d.reason}`)}</StatusPill>}
         </p>
         {v.title && <p className="mt-[2px] truncate text-[12px] text-muted">{v.title}</p>}
         <p className="mt-[2px] font-mono text-[11.5px] break-all text-muted">
           {v.package} {v.installed} → {v.fixed ?? t('vulnerabilities.noFix')}
           {v.file ? ` · ${v.file}` : ''}
         </p>
+        {d && (
+          <p className="mt-[2px] text-[11.5px] break-words text-muted">
+            {[d.by, format.date(d.at), d.everywhere && t('vulnerabilities.dismissal.everywhere'), d.note]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+        )}
+        {reopen.isError && (
+          <p role="alert" className="mt-[2px] text-[11.5px] text-panne">
+            {errorText(reopen.error)}
+          </p>
+        )}
       </div>
-      {v.epss != null && (
-        <span className="shrink-0 pt-[2px] text-[11px] whitespace-nowrap text-muted" title={t('vulnerabilities.epssHint')}>
-          {t('vulnerabilities.epss', { percent: format.percent(v.epss * 100, v.epss < 0.1 ? 1 : 0) })}
-        </span>
-      )}
+      <div className="flex shrink-0 items-center gap-3">
+        {v.epss != null && (
+          <span className="pt-[2px] text-[11px] whitespace-nowrap text-muted" title={t('vulnerabilities.epssHint')}>
+            {t('vulnerabilities.epss', { percent: format.percent(v.epss * 100, v.epss < 0.1 ? 1 : 0) })}
+          </span>
+        )}
+        {d ? (
+          <button
+            type="button"
+            className={ICON_BUTTON}
+            aria-label={t('vulnerabilities.dismissal.reopen')}
+            title={t('vulnerabilities.dismissal.reopen')}
+            disabled={reopen.isPending}
+            onClick={() => reopen.mutate(d.id)}
+          >
+            <RotateCcw className="size-[13px]" aria-hidden />
+          </button>
+        ) : (
+          <button
+            type="button"
+            className={ICON_BUTTON}
+            aria-label={t('vulnerabilities.dismiss.action')}
+            title={t('vulnerabilities.dismiss.action')}
+            onClick={() => setDismissing(true)}
+          >
+            <EyeOff className="size-[13px]" aria-hidden />
+          </button>
+        )}
+      </div>
+      {dismissing && <DismissDialog vulnerability={v} serverId={serverId} location={location.location} where={where} onClose={() => setDismissing(false)} />}
     </li>
   )
 }

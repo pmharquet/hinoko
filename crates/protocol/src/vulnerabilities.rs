@@ -230,6 +230,75 @@ pub struct Vulnerability {
     pub exploited_since: Option<Date>,
     /// EPSS: the probability of an exploitation within 30 days, 0 to 1.
     pub epss: Option<f32>,
+    /// An account marked it as needing no action: it opens no alert.
+    pub dismissal: Option<VulnDismissal>,
+}
+
+/// Why a finding needs no action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum DismissalReason {
+    /// The scanner is wrong: the package is not vulnerable.
+    FalsePositive,
+    /// The flaw cannot be reached there: the code is not used, the feature
+    /// is off.
+    NotAffected,
+    /// The risk is known and accepted.
+    AcceptedRisk,
+}
+
+impl DismissalReason {
+    pub const ALL: [Self; 3] = [Self::FalsePositive, Self::NotAffected, Self::AcceptedRisk];
+
+    /// The name stored in the database and sent over the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::FalsePositive => "false_positive",
+            Self::NotAffected => "not_affected",
+            Self::AcceptedRisk => "accepted_risk",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|r| r.as_str() == name)
+    }
+}
+
+/// A mark an account put on a vulnerability of a package: at one location
+/// of one server, or everywhere. It outlives the scans.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct VulnDismissal {
+    pub id: Uuid,
+    pub reason: DismissalReason,
+    pub note: Option<String>,
+    /// For every location of every server, not only this one.
+    pub everywhere: bool,
+    /// The account that marked it; none once it is gone.
+    pub by: Option<String>,
+    pub at: Timestamp,
+}
+
+/// A location of a server, which a dismissal is for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct FindingPlace {
+    pub server_id: Uuid,
+    pub location: VulnLocation,
+}
+
+/// `POST /api/vulnerabilities/dismissals`: marks a vulnerability of a
+/// package as needing no action, replacing the mark already there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct DismissalRequest {
+    pub vulnerability: String,
+    pub package: String,
+    /// The location it is for; none for every location of every server.
+    pub place: Option<FindingPlace>,
+    pub reason: DismissalReason,
+    pub note: Option<String>,
 }
 
 /// A source the hub downloads every day to rate vulnerabilities and software.
@@ -304,6 +373,13 @@ mod tests {
         }
         for feed in VulnFeed::ALL {
             assert_eq!(VulnFeed::parse(feed.as_str()), Some(feed));
+        }
+        for reason in DismissalReason::ALL {
+            assert_eq!(DismissalReason::parse(reason.as_str()), Some(reason));
+            assert_eq!(
+                serde_json::to_value(reason).unwrap(),
+                serde_json::json!(reason.as_str())
+            );
         }
     }
 

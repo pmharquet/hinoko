@@ -247,7 +247,9 @@
       "tunnel_zones_changed": "隧道区域已更改",
       "address_banned": "地址已封禁",
       "address_unbanned": "封禁已解除",
-      "ban_allowlist_changed": "永不封禁的地址已更改"
+      "ban_allowlist_changed": "永不封禁的地址已更改",
+      "vulnerability_dismissed": "漏洞已忽略",
+      "vulnerability_reopened": "已取消忽略漏洞"
     },
     "detail": {
       "target": "切换到 {{target}}",
@@ -892,7 +894,8 @@
       "project": "$t(common.project)",
       "allProjects": "$t(activity.filters.allProjects)",
       "exploited": "$t(vulnerabilities.exploited)",
-      "fixable": "有修复"
+      "fixable": "有修复",
+      "dismissed_other": "已忽略 {{count}} 个"
     },
     "server": {
       "scanning": "正在扫描…",
@@ -940,6 +943,23 @@
     "epss": "EPSS {{percent}}",
     "epssHint": "30 天内被利用的概率",
     "showMore": "再显示 {{count}} 个",
+    "downloadJson": "下载 JSON",
+    "dismiss": {
+      "action": "忽略",
+      "title": "忽略 {{id}}？",
+      "body": "它会离开列表，不再触发告警。你可以随时取消忽略。",
+      "reason": "原因",
+      "scope": "适用范围",
+      "where": "{{server}} 上的{{location}}",
+      "note": "备注"
+    },
+    "dismissal": {
+      "false_positive": "误报",
+      "not_affected": "不受影响",
+      "accepted_risk": "接受风险",
+      "everywhere": "所有服务器",
+      "reopen": "取消忽略"
+    },
     "feeds": {
       "kev": "已被利用漏洞目录",
       "epss": "EPSS 评分",

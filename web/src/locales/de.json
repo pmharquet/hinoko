@@ -253,7 +253,9 @@
       "tunnel_zones_changed": "Tunnel-Zonen geändert",
       "address_banned": "Adresse gesperrt",
       "address_unbanned": "Sperre aufgehoben",
-      "ban_allowlist_changed": "Nie gesperrte Adressen geändert"
+      "ban_allowlist_changed": "Nie gesperrte Adressen geändert",
+      "vulnerability_dismissed": "Schwachstelle ignoriert",
+      "vulnerability_reopened": "Schwachstelle wieder geöffnet"
     },
     "detail": {
       "target": "auf {{target}}",
@@ -921,7 +923,9 @@
       "project": "$t(common.project)",
       "allProjects": "$t(activity.filters.allProjects)",
       "exploited": "$t(vulnerabilities.exploited)",
-      "fixable": "Korrektur verfügbar"
+      "fixable": "Korrektur verfügbar",
+      "dismissed_one": "{{count}} ignoriert",
+      "dismissed_other": "{{count}} ignoriert"
     },
     "server": {
       "scanning": "Wird gescannt…",
@@ -971,6 +975,23 @@
     "epss": "EPSS {{percent}}",
     "epssHint": "Wahrscheinlichkeit einer Ausnutzung innerhalb von 30 Tagen",
     "showMore": "{{count}} weitere anzeigen",
+    "downloadJson": "Als JSON herunterladen",
+    "dismiss": {
+      "action": "Ignorieren",
+      "title": "{{id}} ignorieren?",
+      "body": "Sie verschwindet aus der Liste und löst keinen Alarm mehr aus. Du kannst sie jederzeit wieder öffnen.",
+      "reason": "Grund",
+      "scope": "Gilt für",
+      "where": "{{location}} auf {{server}}",
+      "note": "Notiz"
+    },
+    "dismissal": {
+      "false_positive": "Fehlalarm",
+      "not_affected": "Nicht betroffen",
+      "accepted_risk": "Akzeptiertes Risiko",
+      "everywhere": "Auf allen Servern",
+      "reopen": "Wieder öffnen"
+    },
     "feeds": {
       "kev": "Katalog ausgenutzter Schwachstellen",
       "epss": "EPSS-Werte",
