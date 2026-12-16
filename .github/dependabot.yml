@@ -37,6 +37,23 @@ updates:
       include: scope
     labels: [dependencies]
 
+  - package-ecosystem: npm
+    directory: /site
+    target-branch: dev
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      site:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    commit-message:
+      prefix: build
+      include: scope
+    labels: [dependencies]
+
   # The actions of .github/workflows, pinned by commit SHA with the version in
   # a comment: Dependabot updates both.
   - package-ecosystem: github-actions

@@ -1,0 +1,60 @@
+name: Docs
+
+# Publishes the docs site (site/, which reads README.md and docs/) to GitHub
+# Pages, at https://pmharquet.github.io/hinoko/: the docs of the latest release.
+#
+# Runs on a pushed release tag (`vX.Y.Z`, not a pre-release). Run it by hand
+# with a tag to publish the docs of that release again.
+on:
+  push:
+    tags: ["v*", "!v*-*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag whose docs to publish, e.g. v0.4.2
+        required: true
+        type: string
+
+# One publication at a time, the last one wins.
+concurrency:
+  group: docs
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site/dist
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
