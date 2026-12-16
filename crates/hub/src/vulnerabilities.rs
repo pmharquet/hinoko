@@ -14,6 +14,11 @@
 //! scans in a temporary scanner, removed afterwards. A server whose last
 //! successful scan is older than the threshold opens **Scan overdue**, unless
 //! that alert is off for the workspace or the server.
+//!
+//! An account can mark a vulnerability of a package as needing no action (a
+//! false positive, a flaw that cannot be reached, a risk accepted), at one
+//! location of a server or everywhere (`/vulnerabilities/dismissals`). The
+//! mark outlives the scans, and the findings it covers open no alert.
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
@@ -22,15 +27,16 @@ use std::{
 };
 
 use axum::{
-    Json, Router,
-    extract::State,
+    Extension, Json, Router,
+    extract::{Path, State},
     http::StatusCode,
-    routing::{get, post, put},
+    routing::{delete, get, post, put},
 };
 use hinoko_protocol::{
-    AgentError, AgentReply, AgentRequest, AlertKind, EndOfLife, InstalledSoftware, LiveEvent,
-    LocationVulnerabilities, ScanProject, ScanReminderUpdate, ScanRequest, ScannedLocation,
-    ScannerStatus, ServerVulnerabilities, Timestamp, VulnLocation, VulnSeverity, Vulnerability,
+    ActivityKind, AgentError, AgentReply, AgentRequest, AlertKind, DismissalReason,
+    DismissalRequest, EndOfLife, InstalledSoftware, LiveEvent, LocationVulnerabilities,
+    ScanProject, ScanReminderUpdate, ScanRequest, ScannedLocation, ScannerStatus,
+    ServerVulnerabilities, Timestamp, VulnDismissal, VulnLocation, VulnSeverity, Vulnerability,
     VulnerabilityOverview, VulnerabilityScan,
 };
 use sha2::{Digest, Sha256};
@@ -40,8 +46,10 @@ use tokio::sync::Notify;
 use uuid::Uuid;
 
 use crate::{
+    activity::{self, Entry},
     alerts::{self, Condition, Inputs},
     api::ApiError,
+    auth::CurrentUser,
     projects,
     state::AppState,
     vuln_feeds::{self, Cycle},
@@ -58,6 +66,8 @@ const MAX_LOCATIONS: usize = 1_000;
 const MAX_FINDINGS: usize = 5_000;
 /// Longest text kept from an agent.
 const MAX_TEXT: usize = 500;
+/// Longest note of a dismissal.
+const MAX_NOTE: usize = 1_000;
 /// Vulnerabilities an alert names; it counts the others.
 const NAMED_IN_ALERT: usize = 3;
 /// Products whose end of life is a distribution's.
@@ -79,6 +89,8 @@ pub fn router() -> Router<AppState> {
         .route("/vulnerabilities", get(overview))
         .route("/vulnerabilities/scan", post(scan_now))
         .route("/vulnerabilities/reminder", put(set_reminder))
+        .route("/vulnerabilities/dismissals", post(dismiss))
+        .route("/vulnerabilities/dismissals/{id}", delete(reopen))
 }
 
 // ---------------------------------------------------------------- scanners
@@ -343,6 +355,7 @@ pub async fn read_overview(state: &AppState, today: Date) -> sqlx::Result<Vulner
         .map(|(id, at, version)| (id, (at, version)))
         .collect();
     let cycles = vuln_feeds::cycles(db).await?;
+    let dismissals = Dismissals::read(db).await?;
     let mut findings = findings(db).await?;
     let mut locations: HashMap<Uuid, Vec<LocationVulnerabilities>> = HashMap::new();
     for row in location_rows(db).await? {
@@ -350,11 +363,21 @@ pub async fn read_overview(state: &AppState, today: Date) -> sqlx::Result<Vulner
             continue;
         };
         let software: Vec<InstalledSoftware> = row.software.0;
+        let key = location_key(&location);
         let mut vulnerabilities = findings.remove(&row.id).unwrap_or_default();
+        for v in &mut vulnerabilities {
+            v.dismissal = dismissals.of(&v.id, &v.package, row.server_id, &key);
+        }
+        // Dismissed ones last.
         vulnerabilities.sort_by(|a, b| {
-            b.exploited_since
+            a.dismissal
                 .is_some()
-                .cmp(&a.exploited_since.is_some())
+                .cmp(&b.dismissal.is_some())
+                .then_with(|| {
+                    b.exploited_since
+                        .is_some()
+                        .cmp(&a.exploited_since.is_some())
+                })
                 .then_with(|| b.severity.cmp(&a.severity))
                 .then_with(|| b.epss.unwrap_or(0.0).total_cmp(&a.epss.unwrap_or(0.0)))
                 .then_with(|| a.id.cmp(&b.id))
@@ -757,9 +780,251 @@ async fn findings(db: &PgPool) -> sqlx::Result<HashMap<i64, Vec<Vulnerability>>>
                 file,
                 exploited_since: kev,
                 epss,
+                dismissal: None,
             });
     }
     Ok(by_location)
+}
+
+// ---------------------------------------------------------------- dismissals
+
+#[derive(sqlx::FromRow)]
+struct DismissalRow {
+    id: Uuid,
+    vulnerability: String,
+    package: String,
+    server_id: Option<Uuid>,
+    kind: Option<String>,
+    image: Option<String>,
+    project_id: Option<Uuid>,
+    reason: String,
+    note: Option<String>,
+    by: Option<String>,
+    created_at: Timestamp,
+}
+
+impl DismissalRow {
+    /// The server and location it is for; none for every location.
+    fn place(&self) -> Option<(Uuid, VulnLocation)> {
+        let location = location_of(
+            self.kind.as_deref()?,
+            self.image.as_deref(),
+            self.project_id,
+        )?;
+        Some((self.server_id?, location))
+    }
+
+    fn view(&self) -> Option<VulnDismissal> {
+        Some(VulnDismissal {
+            id: self.id,
+            reason: DismissalReason::parse(&self.reason)?,
+            note: self.note.clone(),
+            everywhere: self.server_id.is_none(),
+            by: self.by.clone(),
+            at: self.created_at,
+        })
+    }
+}
+
+/// The columns of a `DismissalRow`, from `vulnerability_dismissals d` and
+/// `users u`.
+macro_rules! dismissal_columns {
+    () => {
+        "d.id, d.vulnerability, d.package, d.server_id, d.kind, d.image, d.project_id, \
+         d.reason, d.note, u.username AS by, d.created_at"
+    };
+}
+
+/// The dismissals, by the findings they cover.
+#[derive(Default)]
+struct Dismissals {
+    /// By vulnerability, package, server and location key.
+    at: HashMap<(String, String, Uuid, String), VulnDismissal>,
+    /// By vulnerability and package.
+    everywhere: HashMap<(String, String), VulnDismissal>,
+}
+
+impl Dismissals {
+    async fn read(db: &PgPool) -> sqlx::Result<Self> {
+        let rows: Vec<DismissalRow> = sqlx::query_as(concat!(
+            "SELECT ",
+            dismissal_columns!(),
+            " FROM vulnerability_dismissals d LEFT JOIN users u ON u.id = d.user_id"
+        ))
+        .fetch_all(db)
+        .await?;
+        let mut dismissals = Self::default();
+        for row in rows {
+            let Some(view) = row.view() else {
+                continue;
+            };
+            if row.server_id.is_none() {
+                dismissals
+                    .everywhere
+                    .insert((row.vulnerability, row.package), view);
+            } else if let Some((server_id, location)) = row.place() {
+                let key = location_key(&location);
+                dismissals
+                    .at
+                    .insert((row.vulnerability, row.package, server_id, key), view);
+            }
+        }
+        Ok(dismissals)
+    }
+
+    /// The dismissal of a finding: the one of its location, else the one of
+    /// every location.
+    fn of(&self, id: &str, package: &str, server_id: Uuid, key: &str) -> Option<VulnDismissal> {
+        let (id, package) = (id.to_owned(), package.to_owned());
+        self.at
+            .get(&(id.clone(), package.clone(), server_id, key.to_owned()))
+            .or_else(|| self.everywhere.get(&(id, package)))
+            .cloned()
+    }
+}
+
+/// Marks a vulnerability of a package as needing no action, at a location or
+/// everywhere, replacing the mark already there.
+async fn dismiss(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Json(body): Json<DismissalRequest>,
+) -> Result<StatusCode, ApiError> {
+    // As the findings and locations are stored.
+    let name = |text: &str| {
+        (!text.trim().is_empty() && text.chars().count() <= MAX_TEXT).then(|| text.to_owned())
+    };
+    let (Some(vulnerability), Some(package)) = (name(&body.vulnerability), name(&body.package))
+    else {
+        return Err(ApiError::bad_request("invalid finding"));
+    };
+    let note = body
+        .note
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .map(str::to_owned);
+    if note.as_ref().is_some_and(|n| n.chars().count() > MAX_NOTE) {
+        return Err(ApiError::bad_request("note too long"));
+    }
+    let (server_id, kind, image, project_id) = match &body.place {
+        None => (None, None, None, None),
+        Some(place) => {
+            let (kind, image, project_id) = match &place.location {
+                VulnLocation::Host => ("host", None, None),
+                VulnLocation::Image { image } => match name(image) {
+                    Some(image) => ("image", Some(image), None),
+                    None => return Err(ApiError::bad_request("invalid image")),
+                },
+                VulnLocation::Project { project_id } => ("project", None, Some(*project_id)),
+            };
+            let exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM servers WHERE id = $1) \
+                    AND ($2::uuid IS NULL \
+                         OR EXISTS (SELECT 1 FROM projects WHERE id = $2 AND server_id = $1))",
+            )
+            .bind(place.server_id)
+            .bind(project_id)
+            .fetch_one(&state.db)
+            .await?;
+            if !exists {
+                return Err(ApiError::not_found());
+            }
+            (Some(place.server_id), Some(kind), image, project_id)
+        }
+    };
+    sqlx::query(
+        "INSERT INTO vulnerability_dismissals \
+             (id, vulnerability, package, server_id, kind, image, project_id, reason, note, user_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) \
+         ON CONFLICT (vulnerability, package, server_id, kind, image, project_id) DO UPDATE \
+         SET reason = excluded.reason, note = excluded.note, user_id = excluded.user_id, \
+             created_at = now()",
+    )
+    .bind(Uuid::new_v4())
+    .bind(&vulnerability)
+    .bind(&package)
+    .bind(server_id)
+    .bind(kind)
+    .bind(&image)
+    .bind(project_id)
+    .bind(body.reason.as_str())
+    .bind(&note)
+    .bind(user.id)
+    .execute(&state.db)
+    .await?;
+    let place = body.place.map(|p| (p.server_id, p.location));
+    activity::record(
+        &state,
+        journal(
+            Entry::new(ActivityKind::VulnerabilityDismissed),
+            &vulnerability,
+            &package,
+            place,
+        )
+        .user(user.id)
+        .detail("reason", body.reason.as_str())
+        .detail_opt("note", note),
+    )
+    .await;
+    state.publish(LiveEvent::VulnerabilitiesChanged);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Removes a dismissal: its findings show and alert again.
+async fn reopen(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let row: Option<DismissalRow> = sqlx::query_as(concat!(
+        "WITH d AS (DELETE FROM vulnerability_dismissals WHERE id = $1 RETURNING *) SELECT ",
+        dismissal_columns!(),
+        " FROM d LEFT JOIN users u ON u.id = d.user_id"
+    ))
+    .bind(id)
+    .fetch_optional(&state.db)
+    .await?;
+    let Some(row) = row else {
+        return Err(ApiError::not_found());
+    };
+    activity::record(
+        &state,
+        journal(
+            Entry::new(ActivityKind::VulnerabilityReopened),
+            &row.vulnerability,
+            &row.package,
+            row.place(),
+        )
+        .user(user.id),
+    )
+    .await;
+    state.publish(LiveEvent::VulnerabilitiesChanged);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// What the journal says of a dismissal: the finding, and where.
+fn journal(
+    entry: Entry,
+    vulnerability: &str,
+    package: &str,
+    place: Option<(Uuid, VulnLocation)>,
+) -> Entry {
+    let entry = entry
+        .detail("vulnerability", vulnerability)
+        .detail("package", package);
+    match place {
+        None => entry.detail("everywhere", true),
+        Some((server_id, VulnLocation::Host)) => entry.server(server_id).detail("location", "host"),
+        Some((server_id, VulnLocation::Image { image })) => entry
+            .server(server_id)
+            .detail("location", "image")
+            .detail("image", image),
+        Some((server_id, VulnLocation::Project { project_id })) => entry
+            .server(server_id)
+            .project(project_id)
+            .detail("location", "project"),
+    }
 }
 
 // ---------------------------------------------------------------- alerts
@@ -787,7 +1052,13 @@ pub async fn alerts(db: &PgPool) -> sqlx::Result<(Vec<Condition>, Vec<Condition>
          JOIN servers s ON s.id = l.server_id \
          LEFT JOIN projects p ON p.id = l.project_id \
          LEFT JOIN kev_vulnerabilities k ON k.cve = f.vulnerability \
-         WHERE k.cve IS NOT NULL OR (f.severity = 'critical' AND f.fixed IS NOT NULL) \
+         WHERE (k.cve IS NOT NULL OR (f.severity = 'critical' AND f.fixed IS NOT NULL)) \
+           AND NOT EXISTS ( \
+               SELECT 1 FROM vulnerability_dismissals d \
+               WHERE d.vulnerability = f.vulnerability AND d.package = f.package \
+                 AND (d.server_id IS NULL OR (d.server_id = l.server_id AND d.kind = l.kind \
+                      AND d.image IS NOT DISTINCT FROM l.image \
+                      AND d.project_id IS NOT DISTINCT FROM l.project_id))) \
          ORDER BY f.vulnerability",
     )
     .fetch_all(db)
@@ -1831,5 +2102,193 @@ mod tests {
         // Off for the workspace: every one resolves.
         assert!(evaluate_overdue(&state, None).await.is_empty());
         assert!(alert_ids(&db, false).await.is_empty());
+    }
+
+    async fn send(
+        state: &AppState,
+        user: &CurrentUser,
+        method: &str,
+        uri: &str,
+        body: Option<serde_json::Value>,
+    ) -> StatusCode {
+        let app = router()
+            .with_state(state.clone())
+            .layer(axum::Extension(user.clone()));
+        let request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("content-type", "application/json")
+            .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
+            .unwrap();
+        app.oneshot(request).await.unwrap().status()
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn dismissed_findings_stay_marked_and_open_no_alert(db: PgPool) {
+        let state = AppState::new(db.clone(), false);
+        let ada = user();
+        sqlx::query(
+            "INSERT INTO users (id, username, password_hash, role) VALUES ($1, 'ada', '!', 'admin')",
+        )
+        .bind(ada.id)
+        .execute(&db)
+        .await
+        .unwrap();
+        let id = server(&db).await;
+        let nginx = VulnLocation::Image {
+            image: "nginx:1.25".into(),
+        };
+        let scan = VulnerabilityScan {
+            scanned_at: at("2026-12-14T03:00:00Z"),
+            scanner_version: None,
+            images_error: None,
+            locations: vec![
+                located(
+                    VulnLocation::Host,
+                    vec![
+                        finding("CVE-2023-0001", VulnSeverity::Critical, Some("1.1")),
+                        finding("CVE-2023-0002", VulnSeverity::Critical, Some("1.1")),
+                    ],
+                ),
+                located(
+                    nginx.clone(),
+                    vec![finding(
+                        "CVE-2023-0001",
+                        VulnSeverity::Critical,
+                        Some("1.1"),
+                    )],
+                ),
+            ],
+        };
+        assert!(store(&db, id, scan.clone()).await.unwrap());
+        let critical_ids = |critical: &[Condition]| -> Vec<String> {
+            critical
+                .iter()
+                .map(|c| c.details["vulnerabilities"].clone())
+                .collect()
+        };
+
+        // A false positive on the system only.
+        let dismissal = serde_json::json!({
+            "vulnerability": "CVE-2023-0001",
+            "package": "pkg",
+            "place": {"server_id": id, "location": {"kind": "host"}},
+            "reason": "false_positive",
+            "note": "  backported by Debian  ",
+        });
+        let post = |body| {
+            send(
+                &state,
+                &ada,
+                "POST",
+                "/vulnerabilities/dismissals",
+                Some(body),
+            )
+        };
+        assert_eq!(post(dismissal.clone()).await, StatusCode::NO_CONTENT);
+        let (_, critical) = alerts(&db).await.unwrap();
+        assert_eq!(critical_ids(&critical), ["CVE-2023-0002", "CVE-2023-0001"]);
+        let today = time::macros::date!(2026 - 12 - 14);
+        let overview = read_overview(&state, today).await.unwrap();
+        let host = &overview.servers[0].locations[0];
+        // Dismissed ones last.
+        assert_eq!(host.vulnerabilities[0].id, "CVE-2023-0002");
+        assert_eq!(host.vulnerabilities[0].dismissal, None);
+        let mark = host.vulnerabilities[1].dismissal.clone().unwrap();
+        assert_eq!(mark.reason, DismissalReason::FalsePositive);
+        assert_eq!(mark.note.as_deref(), Some("backported by Debian"));
+        assert_eq!(mark.by.as_deref(), Some("ada"));
+        assert!(!mark.everywhere);
+        assert_eq!(
+            overview.servers[0].locations[1].vulnerabilities[0].dismissal,
+            None
+        );
+
+        // Marked again: replaced, not added.
+        let mut again = dismissal.clone();
+        again["reason"] = "accepted_risk".into();
+        again["note"] = serde_json::Value::Null;
+        assert_eq!(post(again).await, StatusCode::NO_CONTENT);
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM vulnerability_dismissals")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(count, 1);
+
+        // Everywhere: the image's opens no alert either, and the mark
+        // outlives the next scan.
+        let everywhere = serde_json::json!({
+            "vulnerability": "CVE-2023-0001",
+            "package": "pkg",
+            "place": null,
+            "reason": "not_affected",
+        });
+        assert_eq!(post(everywhere).await, StatusCode::NO_CONTENT);
+        let mut next = scan;
+        next.scanned_at = at("2026-12-15T03:00:00Z");
+        assert!(store(&db, id, next).await.unwrap());
+        let (_, critical) = alerts(&db).await.unwrap();
+        assert_eq!(critical_ids(&critical), ["CVE-2023-0002"]);
+        let overview = read_overview(&state, today).await.unwrap();
+        let locations = &overview.servers[0].locations;
+        // The location's own mark comes before the one of every location.
+        let host_mark = locations[0].vulnerabilities[1].dismissal.clone().unwrap();
+        assert_eq!(host_mark.reason, DismissalReason::AcceptedRisk);
+        let image_mark = locations[1].vulnerabilities[0].dismissal.clone().unwrap();
+        assert!(image_mark.everywhere);
+
+        // Reopened: the image alerts again, and the journal tells both.
+        let uri = format!("/vulnerabilities/dismissals/{}", image_mark.id);
+        assert_eq!(
+            send(&state, &ada, "DELETE", &uri, None).await,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            send(&state, &ada, "DELETE", &uri, None).await,
+            StatusCode::NOT_FOUND
+        );
+        let (_, critical) = alerts(&db).await.unwrap();
+        assert_eq!(critical_ids(&critical), ["CVE-2023-0002", "CVE-2023-0001"]);
+        let journal: Vec<(String, Option<Uuid>, serde_json::Value)> =
+            sqlx::query_as("SELECT kind, server_id, details FROM activity ORDER BY id")
+                .fetch_all(&db)
+                .await
+                .unwrap();
+        let kinds: Vec<&str> = journal.iter().map(|j| j.0.as_str()).collect();
+        assert_eq!(
+            kinds,
+            [
+                "vulnerability_dismissed",
+                "vulnerability_dismissed",
+                "vulnerability_dismissed",
+                "vulnerability_reopened"
+            ]
+        );
+        assert_eq!(journal[0].1, Some(id));
+        assert_eq!(journal[0].2["location"], "host");
+        assert_eq!(journal[0].2["note"], "backported by Debian");
+        assert_eq!(journal[3].1, None);
+        assert_eq!(journal[3].2["everywhere"], "true");
+
+        // Refused: no package, a server that is not there.
+        let mut invalid = dismissal.clone();
+        invalid["package"] = " ".into();
+        assert_eq!(post(invalid).await, StatusCode::BAD_REQUEST);
+        let mut elsewhere = dismissal;
+        elsewhere["place"]["server_id"] = Uuid::new_v4().to_string().into();
+        assert_eq!(post(elsewhere).await, StatusCode::NOT_FOUND);
+
+        // Removing the server forgets its marks.
+        sqlx::query("DELETE FROM servers WHERE id = $1")
+            .bind(id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let left: i64 = sqlx::query_scalar("SELECT count(*) FROM vulnerability_dismissals")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(left, 0);
     }
 }
