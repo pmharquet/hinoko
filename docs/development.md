@@ -154,6 +154,8 @@ E2E_PASSWORD=$(openssl rand -hex 16) .github/smoke/smoke.sh run
 3. On the local agent, it adds a project, a domain that leads to a small app, and the sign-in protection. The agent's reverse proxy gets its certificates from its own authority, through `HINOKO_PROXY_LOCAL_CA`.
 4. It asks for the domain through the proxy. Without a sign-in, the visitor goes to the hub's sign-in. Signed in, the app answers with the user's name.
 
+When ports 80 or 443 are already taken before the proxy starts, steps 3 and 4 stop at the project. The job passes with a warning that names what holds them. Some GitHub runners run a service of their own on `127.0.0.2:443`.
+
 The stack stays up. `down` removes it with the proxy and its folder.
 
 Playwright then signs in and opens the main pages in German and Japanese, on the same stack. It fails on a console error, and on a page or a text wider than its box:
