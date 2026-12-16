@@ -84,6 +84,7 @@ The agent maintains this list itself; it does not wait to be asked.
 - Pin every GitHub Action by its full commit SHA with the release in a comment (`uses: owner/action@<sha> # vX.Y.Z`), and every Dockerfile base image by digest after its tag (`image:tag@sha256:…`); never by a tag or a branch alone. Why: tags can be moved, and the release jobs publish the images every server runs as root; Dependabot keeps the pins up to date. (#160)
 - Build the binaries of the release images with `cargo auditable build` (Dockerfile, `builder` stage), never a plain `cargo build`. Why: syft finds a binary's crates only in the list `cargo auditable` embeds, so the attested SBOMs listed the Debian packages alone. (#160)
 - When a check fails (size budget, lint, test), fix the change first: shrink its own code and messages to fit `web/size-budget.json`, and never raise a budget or loosen a check unless the user agrees. Compare the chunks with `dev`'s build to find what the change added. Why: the user wants optimization, and a budget raised at each feature stops limiting anything. (#297)
+- Before calling a CI failure random or retrying it, read everything the job printed about it (the whole `ss` line, the holder's process) and name the cause. Why: a port 443 taken on the runner was twice blamed on a passing holder, while the log named a runner service that never went away. (#303)
 
 ### Messages
 
