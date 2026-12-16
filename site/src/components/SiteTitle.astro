@@ -1,0 +1,32 @@
+---
+// The UI's logo: the pixel flame in the braise colour, then "hinoko" in Zen Maru Gothic.
+const { siteTitle, siteTitleHref } = Astro.locals.starlightRoute
+const base = import.meta.env.BASE_URL.replace(/\/$/, '')
+---
+
+<a href={siteTitleHref} class="site-title sl-flex">
+  <svg width="0" height="0" aria-hidden="true" focusable="false">
+    <filter id="braise" color-interpolation-filters="sRGB">
+      {/* The GIF is greyscale with its lightest grey at 196/255: tinted to #ff6a1f. */}
+      <feColorMatrix type="matrix" values="1.3010 0 0 0 0  0.5408 0 0 0 0  0.1582 0 0 0 0  0 0 0 1 0" />
+    </filter>
+  </svg>
+  <img src={`${base}/fire.gif`} alt="" width="20" height="26" />
+  <span translate="no">{siteTitle}</span>
+</a>
+
+<style>
+  .site-title {
+    align-items: center;
+    gap: 0.5rem;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  svg {
+    position: absolute;
+  }
+  img {
+    image-rendering: pixelated;
+    filter: url(#braise);
+  }
+</style>

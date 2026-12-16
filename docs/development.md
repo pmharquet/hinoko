@@ -77,6 +77,24 @@ Browsers use the issuer, `http://localhost:5173`. An app running in a container 
 
 [Protected domains](production.md#protected-domains) need a real server. The reverse proxy serves public names with Let's Encrypt certificates, and it refuses names such as `*.localhost`.
 
+## Docs site
+
+The docs site is built with [Starlight](https://starlight.astro.build) from `README.md` and `docs/*.md`, which stay its only source. It runs in the dev stack only with the `docs` profile:
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile docs up --watch
+```
+
+It serves http://localhost:4321/hinoko/, which reloads on a change of `docs/`, `README.md` or `site/`.
+
+- Each file's first line, `# Title`, is the page's title. `README.md` is the home page.
+- Link to another page with a relative link, `vpn.md#tunnel-zones`. The site turns it into a link of its own, and links to the repository's other files into links to GitHub.
+- The sidebar lists the sections of each page in `site/astro.config.mjs`. Add a section there when you add a `##` heading worth a link.
+- The theme takes the colours and fonts of the UI, in `site/src/styles/hinoko.css`.
+- The site is in English only. A language is one more entry of `locales` in `site/astro.config.mjs`, and its untranslated pages show the English text.
+
+Pushing a release tag publishes it to https://pmharquet.github.io/hinoko/ through `.github/workflows/docs.yml`. To publish the docs of a release again, run **Actions › Docs › Run workflow** from `dev`, with its tag.
+
 ## Checks
 
 These are the checks of the CI:
@@ -200,5 +218,7 @@ Good to know:
 | `web/src/locales` | UI messages, one file per locale. `en.json` types the keys. |
 | `web/e2e` | Playwright tests of the UI. See [Smoke test](#smoke-test). |
 | `.github/smoke` | The smoke test's script and its Compose file |
+| `docs` | The docs, in Markdown. See [Docs site](#docs-site). |
+| `site` | The docs site, built from `README.md` and `docs` |
 
 The contribution workflow and the project's rules are in [AGENTS.md](../AGENTS.md).

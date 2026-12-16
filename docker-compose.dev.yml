@@ -10,6 +10,8 @@
 # - the hub runs the protocol tests first: they regenerate the TypeScript types
 #   into web/src/api/types (bind mount), which the web container picks up.
 # - web runs Vite with hot module reload on http://localhost:5173.
+# - docs, the docs site, starts only with `--profile docs`, on
+#   http://localhost:4321/hinoko/. A change in docs/, README.md or site/ reloads it.
 # - the agent reports as server "dev" with a token rotated at each start. Its
 #   "server files" are a volume, holding a clone of hinoko (the built-in
 #   project); clone public repositories into /srv to try others. The checkout
@@ -102,6 +104,22 @@ services:
       watch:
         - { path: ./web/package-lock.json, action: rebuild }
         - { path: ./web, target: /web, action: sync, ignore: [node_modules/, dist/] }
+
+  docs:
+    profiles: [docs]
+    build:
+      context: .
+      target: docs-dev
+    image: hinoko-docs-dev
+    command: npm run dev -- --host 0.0.0.0 --port 4321
+    ports:
+      - "4321:4321"
+    develop:
+      watch:
+        - { path: ./site/package-lock.json, action: rebuild }
+        - { path: ./site, target: /src/site, action: sync, ignore: [node_modules/, dist/, .astro/] }
+        - { path: ./docs, target: /src/docs, action: sync }
+        - { path: ./README.md, target: /src/README.md, action: sync }
 
 volumes:
   hub-target:

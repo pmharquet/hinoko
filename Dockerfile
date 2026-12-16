@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Targets: `hub` (API + web UI) and `agent` (metrics collector);
 # `hub-vpn` (hub + WireGuard tools) for docker-compose.vpn.yml;
-# `rust-dev` and `web-dev` for docker-compose.dev.yml.
+# `rust-dev`, `web-dev` and `docs-dev` for docker-compose.dev.yml.
 # Base images are pinned by digest, which Dependabot moves weekly
 # (.github/dependabot.yml): a build always starts from the same images.
 
@@ -52,6 +52,15 @@ WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
+
+# The docs site (site/), which reads README.md and docs/ from the folder above.
+FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS docs-dev
+WORKDIR /src/site
+COPY site/package.json site/package-lock.json ./
+RUN npm ci
+COPY site/ ./
+COPY docs/ /src/docs/
+COPY README.md /src/
 
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS hub
 COPY --from=builder /src/target/release/hinoko-hub /usr/local/bin/hinoko-hub
