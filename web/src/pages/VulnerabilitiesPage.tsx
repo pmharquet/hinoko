@@ -1,9 +1,10 @@
-import { Link } from '@tanstack/react-router'
+import { Link, useLocation } from '@tanstack/react-router'
 import { Box, FolderClosed, RotateCw, Server } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useServers } from '../api/hub'
 import { useProjects } from '../api/projects'
+import { useSettings } from '../api/settings'
 import type {
   LocationVulnerabilities,
   ProjectSummary,
@@ -13,7 +14,8 @@ import type {
   Vulnerability,
   VulnSeverity,
 } from '../api/types'
-import { useScanVulnerabilities, useVulnerabilities } from '../api/vulnerabilities'
+import { serverAnchor, useScanVulnerabilities, useSetScanReminder, useVulnerabilities } from '../api/vulnerabilities'
+import { Dialog } from '../components/Dialog'
 import { DocsLink } from '../components/DocsLink'
 import { Dropdown } from '../components/Dropdown'
 import { HubError } from '../components/HubError'
@@ -22,7 +24,7 @@ import { Rise } from '../components/Rise'
 import { StatusPill, type Tone } from '../components/StatusPill'
 import { useApiError } from '../lib/apiError'
 import { useFormat } from '../lib/format'
-import { CHIP, SECONDARY } from '../lib/styles'
+import { CHIP, CONFIRM, SECONDARY } from '../lib/styles'
 import { useNow } from '../lib/useNow'
 
 const ALL = 'all'
@@ -98,13 +100,22 @@ export function VulnerabilitiesPage() {
   const { data, isError, isFetching, refetch } = useVulnerabilities()
   const { data: servers = [] } = useServers()
   const { data: projects = [] } = useProjects()
+  const { data: settings } = useSettings()
+  const { hash } = useLocation()
   const [filters, setFilters] = useState<Filters>({ severity: ALL, location: ALL, server: ALL, project: ALL, exploited: false, fixable: false })
   const set = (change: Partial<Filters>) => setFilters((f) => ({ ...f, ...change }))
+
+  // A link to a server's section scrolls to it once the page shows it.
+  const loaded = !!data
+  useEffect(() => {
+    if (loaded && hash) document.getElementById(hash)?.scrollIntoView({ block: 'start' })
+  }, [loaded, hash])
 
   if (isError && !data) return <HubError onRetry={() => void refetch()} retrying={isFetching} />
 
   const scanned = data?.servers.some((s) => s.scanned_at) ?? false
-  const scannerRuns = data?.servers.some((s) => s.scanner?.available) ?? false
+  // A server can be scanned: its scanner runs, or its agent runs one-off scans.
+  const scannerRuns = data?.servers.some((s) => s.scanner?.available || s.one_off) ?? false
   const exploited = data?.servers.flatMap((s) => s.locations).reduce((n, l) => n + l.vulnerabilities.filter((v) => v.exploited_since).length, 0) ?? 0
   const projectChoices = projects.filter((p) => filters.server === ALL || p.server_id === filters.server)
   const shown = data?.servers.filter((s) => filters.server === ALL || s.server_id === filters.server) ?? []
@@ -169,7 +180,13 @@ export function VulnerabilitiesPage() {
           </Rise>
           {shown.map((s, i) => (
             <Rise key={s.server_id} index={i + 2}>
-              <ServerSection vulns={s} server={servers.find((x) => x.id === s.server_id)} projects={projects} filters={filters} />
+              <ServerSection
+                vulns={s}
+                server={servers.find((x) => x.id === s.server_id)}
+                projects={projects}
+                filters={filters}
+                reminderDays={settings?.alerts.scan_overdue_days ?? null}
+              />
             </Rise>
           ))}
           <Feeds feeds={data.feeds} />
@@ -184,19 +201,24 @@ function ServerSection({
   server,
   projects,
   filters,
+  reminderDays,
 }: {
   vulns: ServerVulnerabilities
   server: ServerSummary | undefined
   projects: ProjectSummary[]
   filters: Filters
+  /** The days of the **Scan overdue** alert; none while it is off for the workspace. */
+  reminderDays: number | null
 }) {
   const { t } = useTranslation()
   const format = useFormat()
   const now = useNow(30_000)
   const errorText = useApiError()
   const scan = useScanVulnerabilities()
+  const [confirming, setConfirming] = useState(false)
   const scanning = vulns.scanner?.scanning ?? false
-  const canScan = vulns.supported && !!vulns.scanner?.available
+  const scannerRuns = !!vulns.scanner?.available
+  const canScan = vulns.supported && (scannerRuns || vulns.one_off)
   const vulnFilter = filters.severity !== ALL || filters.exploited || filters.fixable
 
   const locations = vulns.locations
@@ -214,12 +236,12 @@ function ServerSection({
     ? null
     : !vulns.supported
       ? t('vulnerabilities.server.agentTooOld')
-      : !vulns.scanner?.available
-        ? t('vulnerabilities.server.noScanner')
+      : !scannerRuns
+        ? t(vulns.one_off ? 'vulnerabilities.server.noScannerOneOff' : 'vulnerabilities.server.noScanner')
         : null
 
   return (
-    <section className="flex flex-col gap-3">
+    <section id={serverAnchor(vulns.server_id)} className="flex scroll-mt-6 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div className="flex min-w-0 flex-1 flex-col">
           {server ? (
@@ -236,13 +258,27 @@ function ServerSection({
               : t('vulnerabilities.server.never')}
           </span>
         </div>
+        {reminderDays !== null && <ReminderToggle vulns={vulns} days={reminderDays} />}
         {canScan && (
-          <button type="button" className={`${SECONDARY} flex items-center gap-2`} disabled={scanning || scan.isPending} onClick={() => scan.mutate(vulns.server_id)}>
+          <button
+            type="button"
+            className={`${SECONDARY} flex items-center gap-2`}
+            disabled={scanning || scan.isPending}
+            onClick={() => (scannerRuns ? scan.mutate({ serverId: vulns.server_id }) : setConfirming(true))}
+          >
             <RotateCw className={`size-[12px] ${scanning || scan.isPending ? 'animate-spin' : ''}`} />
             {scanning ? t('vulnerabilities.server.scanning') : t('vulnerabilities.server.scanNow')}
           </button>
         )}
       </div>
+      {confirming && (
+        <OneOffDialog
+          name={server?.name ?? ''}
+          pending={scan.isPending}
+          onClose={() => setConfirming(false)}
+          onScan={() => scan.mutate({ serverId: vulns.server_id, oneOff: true }, { onSettled: () => setConfirming(false) })}
+        />
+      )}
       {notice && (
         <p className="text-[12px] text-muted">
           {notice} {!vulns.scanner?.available && vulns.supported && <DocsLink section="vulnerabilities">{t('vulnerabilities.turnOn')}</DocsLink>}
@@ -261,6 +297,54 @@ function ServerSection({
         ))
       )}
     </section>
+  )
+}
+
+/** The switch of the **Scan overdue** alert for one server. */
+function ReminderToggle({ vulns, days }: { vulns: ServerVulnerabilities; days: number }) {
+  const { t } = useTranslation()
+  const errorText = useApiError()
+  const set = useSetScanReminder(vulns.server_id)
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <label className="flex items-center gap-2 text-[11.5px]">
+        <input type="checkbox" className="accent-braise" checked={vulns.reminder} disabled={set.isPending} onChange={(e) => set.mutate(e.target.checked)} />
+        {t('vulnerabilities.server.reminder', { count: days })}
+      </label>
+      {set.isError && (
+        <p role="alert" className="text-[11.5px] text-panne">
+          {errorText(set.error)}
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** Confirms a one-off scan, in a temporary scanner, on a server without one. */
+function OneOffDialog({ name, pending, onClose, onScan }: { name: string; pending: boolean; onClose: () => void; onScan: () => void }) {
+  const { t } = useTranslation()
+  return (
+    <Dialog
+      title={t('vulnerabilities.oneOff.title', { name })}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className={SECONDARY} onClick={onClose}>
+            {t('common.cancel')}
+          </button>
+          <button type="button" className={CONFIRM} disabled={pending} onClick={onScan}>
+            {t('vulnerabilities.server.scanNow')}
+          </button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-2 text-[12px] text-muted">
+        <p>{t('vulnerabilities.oneOff.body')}</p>
+        <p>
+          {t('vulnerabilities.oneOff.hint')} <DocsLink section="vulnerabilityOneOff" />
+        </p>
+      </div>
+    </Dialog>
   )
 }
 

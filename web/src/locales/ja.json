@@ -358,7 +358,8 @@
       "domain_errors": "$t(domainTraffic.serverErrors)",
       "vulnerability_exploited": "悪用されている脆弱性",
       "vulnerability_critical": "重大な脆弱性",
-      "attack_spike": "攻撃の急増"
+      "attack_spike": "攻撃の急増",
+      "scan_overdue": "スキャンの遅延"
     },
     "severity": {
       "critical": "重大",
@@ -378,7 +379,9 @@
       "serverErrors": "リクエストの {{percent}}",
       "systemPackages": "システムパッケージ",
       "vulnerabilities_other": "脆弱性 {{count}} 件",
-      "attempts_other": "直近 1 時間で {{count, number}} 回の試行"
+      "attempts_other": "直近 1 時間で {{count, number}} 回の試行",
+      "lastScan": "最後に成功したスキャン {{ago}}",
+      "neverScanned": "成功したスキャンなし"
     }
   },
   "projects": {
@@ -520,6 +523,8 @@
       "offline": "アラートまでのオフライン時間（分）",
       "disk": "アラートを出すディスク使用率（%）",
       "errors": "アラートを出すドメインのサーバーエラー率（%）",
+      "scan": "アラートまでの脆弱性スキャン未成功期間（日）",
+      "off": "$t(security.hardening.off)",
       "range": "{{min}}～{{max}} の整数を入力してください。"
     },
     "channels": {
@@ -895,7 +900,14 @@
       "never": "まだスキャンしていません",
       "scanNow": "今すぐスキャン",
       "agentTooOld": "スキャンするには、このサーバーのエージェントを更新してください。",
-      "noScanner": "このサーバーではスキャナーが動いていません。"
+      "noScanner": "このサーバーではスキャナーが動いていません。",
+      "noScannerOneOff": "このサーバーではスキャナーが動いていません。「今すぐスキャン」で一時的なスキャナーを起動します。",
+      "reminder_other": "{{count}} 日間スキャンが成功しなければアラート"
+    },
+    "oneOff": {
+      "title": "{{name}} で一回限りのスキャンを実行しますか？",
+      "body": "一時的なスキャナーが脆弱性データベースをダウンロードしてサーバーをスキャンし、その後削除されます。",
+      "hint": "スキャナーのイメージはサーバーに残ります。"
     },
     "location": {
       "host": "システムパッケージ",

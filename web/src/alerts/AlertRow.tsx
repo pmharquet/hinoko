@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import type { Alert, AlertSeverity } from '../api/types'
+import { serverAnchor } from '../api/vulnerabilities'
 import { useFormat } from '../lib/format'
 import { ALERT_KINDS, alertSubject } from './kinds'
 
@@ -15,6 +16,13 @@ function Title({ alert, onNavigate }: { alert: Alert; onNavigate?: () => void })
   const { t } = useTranslation()
   const title = t(`alerts.kinds.${alert.kind}`)
   const className = 'truncate font-medium hover:text-braise'
+  // Scan now is on the server's section of the Vulnerabilities page.
+  if (alert.kind === 'scan_overdue' && alert.server_id)
+    return (
+      <Link to="/vulnerabilites" hash={serverAnchor(alert.server_id)} onClick={onNavigate} className={className}>
+        {title}
+      </Link>
+    )
   if (alert.project_id)
     return (
       <Link to="/projets/$projectId" params={{ projectId: alert.project_id }} onClick={onNavigate} className={className}>

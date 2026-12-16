@@ -1,4 +1,20 @@
-import { Bug, CircleAlert, Cpu, DatabaseBackup, Globe, HardDrive, MemoryStick, PowerOff, ServerCrash, ShieldAlert, ShieldX, Swords, TrendingUp, type LucideIcon } from 'lucide-react'
+import {
+  Bug,
+  CircleAlert,
+  Cpu,
+  DatabaseBackup,
+  Globe,
+  HardDrive,
+  MemoryStick,
+  PowerOff,
+  ScanSearch,
+  ServerCrash,
+  ShieldAlert,
+  ShieldX,
+  Swords,
+  TrendingUp,
+  type LucideIcon,
+} from 'lucide-react'
 import type { TFunction } from 'i18next'
 import type { Alert, AlertKind, SecurityCheckId } from '../api/types'
 import type { useFormat } from '../lib/format'
@@ -65,6 +81,11 @@ export const ALERT_KINDS: Record<AlertKind, KindView> = {
   attack_spike: {
     icon: Swords,
     detail: (a, t) => (a.details.count ? t('alerts.detail.attempts', { count: Number(a.details.count) }) : undefined),
+  },
+  scan_overdue: {
+    icon: ScanSearch,
+    detail: (a, t, format, now) =>
+      a.details.last_success ? t('alerts.detail.lastScan', { ago: format.ago(a.details.last_success, now) }) : t('alerts.detail.neverScanned'),
   },
 }
 
