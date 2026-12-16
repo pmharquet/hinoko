@@ -1,0 +1,77 @@
+/* The web UI's design tokens (web/src/index.css), on Starlight's variables. Dark only, like the UI. */
+:root {
+  --sl-font: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --sl-font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+
+  --sl-color-white: #f3eae0; /* fg */
+  --sl-color-gray-1: #e4dad3;
+  --sl-color-gray-2: #c9bfc4;
+  --sl-color-gray-3: #9a8fa3; /* muted */
+  --sl-color-gray-4: #5e5466;
+  --sl-color-gray-5: #2a2430; /* line */
+  --sl-color-gray-6: #141117; /* panel */
+  --sl-color-black: #0d0b0f; /* bg */
+
+  --sl-color-accent-low: #3a1a0c;
+  --sl-color-accent: #ff6a1f; /* braise */
+  --sl-color-accent-high: #ffb48a;
+
+  /* Asides and badges, in the status tones. */
+  --sl-color-green: #5fd98a; /* ok */
+  --sl-color-blue: #7fb2ff; /* veille */
+  --sl-color-purple: #ae82ff; /* encours */
+  --sl-color-orange: #ff9a2e; /* attention */
+  --sl-color-red: #ff5a52; /* panne */
+
+  --sl-color-hairline: var(--sl-color-gray-5);
+  --sl-color-bg-inline-code: #1d1921;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+.site-title {
+  font-family: 'Zen Maru Gothic', var(--sl-font);
+  font-weight: 500;
+  font-size: 1.25rem;
+  color: var(--sl-color-white);
+}
+
+/* Code reads on the panel colour, like the UI's code blocks. */
+.expressive-code {
+  --ec-brdCol: var(--sl-color-gray-5);
+}
+.expressive-code .frame pre {
+  background: var(--sl-color-gray-6);
+}
+
+/* The UI's tables: thin lines, no stripes. */
+.sl-markdown-content table tr:nth-child(2n) {
+  background: none;
+}
+.sl-markdown-content :is(th, td) {
+  border-color: var(--sl-color-gray-5);
+}
+
+/* The UI's sidebar links: muted, a grey hover, and the current page on the line colour. */
+.sidebar-content a {
+  color: var(--sl-color-gray-3);
+  border-radius: 0.375rem;
+}
+.sidebar-content a:hover {
+  background: #23252c;
+  color: var(--sl-color-white);
+}
+.sidebar-content a[aria-current='page'],
+.sidebar-content a[aria-current='page']:hover {
+  background: rgb(42 36 48 / 0.6);
+  color: var(--sl-color-white);
+  font-weight: 500;
+}
+
+/* The home page's name, in the logo's font. */
+.hero h1 {
+  font-family: 'Zen Maru Gothic', var(--sl-font);
+  font-weight: 500;
+}

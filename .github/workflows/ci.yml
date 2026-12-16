@@ -147,6 +147,24 @@ jobs:
       # Also writes the sizes to the job's summary.
       - run: npm run check:size
 
+  # The docs site: every page of docs/ and README.md must build.
+  docs:
+    name: Docs
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
   # Builds every image the release publishes. The three targets share the
   # Dockerfile's Rust stage: built one after the other by the same builder, it
   # compiles once. Cache scopes are `<target>-<arch>`; .github/workflows/release.yml

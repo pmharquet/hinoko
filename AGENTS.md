@@ -38,6 +38,8 @@ The agent maintains this list itself; it does not wait to be asked.
 
 - Add every environment variable hinoko reads (hub, agent, compose files, dev stack and tests) to the one table of `docs/configuration.md`, in alphabetical order, with where it is set on the hub's machine (`.env` only when a compose file names it), in the PR that adds the variable. Why: seven variables were missing from the docs, and the docs said `.env` set variables that no compose file passes to the containers. (#175)
 
+- Write the docs in `README.md` and `docs/*.md`, the only source of the docs site (`site/`): begin each file with its `# Title` line, and link to another page with a relative `page.md#anchor` link. Why: the site takes each page's title from that line, and turns only relative `.md` links into links of its own pages. (#300)
+
 ### UI and design
 
 - Show server and project statuses with the pixel flame in the status tone (red for offline), never a plain dot. Why: the flame is the status language of the UI. (#13)
@@ -84,6 +86,7 @@ The agent maintains this list itself; it does not wait to be asked.
 - Pin every GitHub Action by its full commit SHA with the release in a comment (`uses: owner/action@<sha> # vX.Y.Z`), and every Dockerfile base image by digest after its tag (`image:tag@sha256:…`); never by a tag or a branch alone. Why: tags can be moved, and the release jobs publish the images every server runs as root; Dependabot keeps the pins up to date. (#160)
 - Build the binaries of the release images with `cargo auditable build` (Dockerfile, `builder` stage), never a plain `cargo build`. Why: syft finds a binary's crates only in the list `cargo auditable` embeds, so the attested SBOMs listed the Debian packages alone. (#160)
 - When a check fails (size budget, lint, test), fix the change first: shrink its own code and messages to fit `web/size-budget.json`, and never raise a budget or loosen a check unless the user agrees. Compare the chunks with `dev`'s build to find what the change added. Why: the user wants optimization, and a budget raised at each feature stops limiting anything. (#297)
+- Before calling a CI failure random or retrying it, read everything the job printed about it (the whole `ss` line, the holder's process) and name the cause. Why: a port 443 taken on the runner was twice blamed on a passing holder, while the log named a runner service that never went away. (#303)
 
 ### Messages
 
@@ -132,7 +135,7 @@ How UI text and docs read. Write the English source by these rules; every transl
 **Hints and empty states**
 
 - One short sentence. `check:locales` warns about an English message over 110 characters.
-- Details (field lists, exceptions, setup steps) go to the docs, behind a "Learn more" link: `<DocsLink section="…" />`, with the section added to `DOCS` in `web/src/lib/docs.ts`. It opens the docs at the hub's release tag. Never cite a repository path.
+- Details (field lists, exceptions, setup steps) go to the docs, behind a "Learn more" link: `<DocsLink section="…" />`, with the section added to `DOCS` in `web/src/lib/docs.ts`. It opens the docs site, built from the latest release. Never cite a repository path.
 - An empty state says what is missing and how to add it.
 
 **Errors**: what failed, then what to do ("The server is offline. Start its agent, then try again."). The raw message of the hub goes to a details area (a `title`, a collapsible block), never into the sentence. No apology, no bare "Something went wrong".
