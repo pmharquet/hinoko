@@ -31,6 +31,7 @@ mod compose;
 mod containers;
 mod deploy;
 mod disk;
+mod dns;
 mod docker;
 mod files;
 mod firewall;
@@ -174,6 +175,7 @@ async fn main() -> anyhow::Result<()> {
     ));
 
     tokio::spawn(config.proxy.clone().lift_ended_bans());
+    dns::relay(&config.fs).await;
 
     let mut collector = Collector::new().context("cannot read system information")?;
     let mut backoff = Duration::from_secs(1);
