@@ -1,7 +1,7 @@
-/** Where the docs live: `docs/` of the repository. */
-const REPOSITORY = 'https://github.com/pmharquet/hinoko'
+/** The docs site, built from `docs/` of the latest release. */
+const SITE = 'https://pmharquet.github.io/hinoko'
 
-/** A page of the docs, `docs/<page>.md`. */
+/** A page of the docs, `docs/<page>.md`, at `<SITE>/<page>/`. */
 export type DocsPage = 'configuration' | 'development' | 'oidc' | 'production' | 'vpn'
 
 /**
@@ -92,7 +92,7 @@ export const DOCS = {
 
 export type DocsSection = keyof typeof DOCS
 
-/** The anchor GitHub gives a heading: lowercase, punctuation dropped, spaces to dashes. */
+/** The anchor of a heading, the same on the site and on GitHub: lowercase, punctuation dropped, spaces to dashes. */
 export function anchor(heading: string): string {
   return heading
     .trim()
@@ -101,16 +101,8 @@ export function anchor(heading: string): string {
     .replace(/\s/g, '-')
 }
 
-/**
- * The git ref of the docs of a hub version: its release tag (`v0.3.0`), or
- * `main`, the latest release, for a version that isn't one or isn't known yet.
- */
-export function docsRef(version: string | undefined): string {
-  return version && /^\d+\.\d+\.\d+$/.test(version) ? `v${version}` : 'main'
-}
-
-/** A link to a part of the docs, as they are at the hub's version. */
-export function docsUrl(section: DocsSection, version: string | undefined): string {
+/** A link to a part of the docs site. */
+export function docsUrl(section: DocsSection): string {
   const docs: { page: DocsPage; heading?: string } = DOCS[section]
-  return `${REPOSITORY}/blob/${docsRef(version)}/docs/${docs.page}.md${docs.heading ? `#${anchor(docs.heading)}` : ''}`
+  return `${SITE}/${docs.page}/${docs.heading ? `#${anchor(docs.heading)}` : ''}`
 }
