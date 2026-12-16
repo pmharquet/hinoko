@@ -35,7 +35,10 @@ use hinoko_protocol::{
     VulnerabilityScan, paths,
 };
 use serde::Deserialize;
-use tokio::{io::AsyncWrite, sync::Notify};
+use tokio::{
+    io::{AsyncRead, AsyncReadExt, AsyncWrite},
+    sync::Notify,
+};
 
 use crate::{docker::Docker, files::Failure};
 
@@ -61,8 +64,12 @@ const ONE_OFF_MEMORY: i64 = 1 << 30;
 const PULL_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// Longest scan of one location: the first one downloads Trivy's database.
 const LOCATION_TIMEOUT: Duration = Duration::from_secs(30 * 60);
-/// Largest report Trivy may print for one location.
-const MAX_OUTPUT: usize = 64 << 20;
+/// Largest report Trivy may print for one location. The report is read as
+/// it comes, so this bounds the reading, not the memory it takes: a host's
+/// report passes 64 MiB with the kernel's findings alone.
+const MAX_OUTPUT: usize = 1 << 30;
+/// Bytes of the report in flight between Trivy and its reader.
+const PIPE_BUFFER: usize = 1 << 16;
 /// Most findings kept for one location, the most severe first.
 const MAX_FINDINGS: usize = 5_000;
 /// Longest vulnerability title kept, in characters.
@@ -380,7 +387,14 @@ impl Scanner {
             "--skip-version-check",
         ]);
         cmd.extend(target.iter().map(String::as_str));
-        let mut out = Capped::default();
+        // Read as Trivy prints it, keeping only what hinoko stores.
+        let (writer, reader) = tokio::io::duplex(PIPE_BUFFER);
+        let runtime = tokio::runtime::Handle::current();
+        let reading = location.clone();
+        let parser = tokio::task::spawn_blocking(move || {
+            parse(io::BufReader::new(Blocking { reader, runtime }), reading)
+        });
+        let mut out = Capped::new(writer, MAX_OUTPUT);
         let ran = self
             .docker
             .exec_piped(
@@ -391,9 +405,23 @@ impl Scanner {
                 LOCATION_TIMEOUT,
             )
             .await;
+        // The end of the report, for its reader.
+        drop(out);
+        let parsed = parser.await;
         let piped = match ran {
             Ok(piped) => piped,
-            Err(failure) => return failed(location, &failure.message),
+            // A reader that stopped on a broken report stops the command.
+            Err(failure) => {
+                return failed(
+                    location,
+                    &match parsed {
+                        Ok(Err(err)) if !err.is_eof() => {
+                            format!("cannot read the scanner's report: {err}")
+                        }
+                        _ => failure.message,
+                    },
+                );
+            }
         };
         if piped.exit_code != Some(0) {
             let error = clean_error(&piped.stderr);
@@ -406,13 +434,17 @@ impl Scanner {
                 },
             );
         }
-        match parse(&out.0, location.clone()) {
-            Ok((scanned, scanner_version)) => {
+        match parsed {
+            Ok(Ok((scanned, scanner_version))) => {
                 if version.is_none() {
                     *version = scanner_version;
                 }
                 scanned
             }
+            Ok(Err(err)) => failed(
+                location,
+                &format!("cannot read the scanner's report: {err}"),
+            ),
             Err(err) => failed(
                 location,
                 &format!("cannot read the scanner's report: {err}"),
@@ -548,30 +580,53 @@ fn clean_error(stderr: &str) -> String {
     text.chars().take(MAX_ERROR).collect()
 }
 
-/// What `trivy` prints, up to `MAX_OUTPUT` bytes.
-#[derive(Default)]
-struct Capped(Vec<u8>);
+/// What `trivy` prints, passed on up to a number of bytes.
+struct Capped<W> {
+    inner: W,
+    left: usize,
+}
 
-impl AsyncWrite for Capped {
+impl<W> Capped<W> {
+    fn new(inner: W, limit: usize) -> Self {
+        Self { inner, left: limit }
+    }
+}
+
+impl<W: AsyncWrite + Unpin> AsyncWrite for Capped<W> {
     fn poll_write(
         self: Pin<&mut Self>,
-        _: &mut Context<'_>,
+        cx: &mut Context<'_>,
         data: &[u8],
     ) -> Poll<io::Result<usize>> {
         let this = self.get_mut();
-        if this.0.len() + data.len() > MAX_OUTPUT {
+        if data.len() > this.left {
             return Poll::Ready(Err(io::Error::other("the scanner's report is too large")));
         }
-        this.0.extend_from_slice(data);
-        Poll::Ready(Ok(data.len()))
+        let written = Pin::new(&mut this.inner).poll_write(cx, data);
+        if let Poll::Ready(Ok(n)) = written {
+            this.left -= n;
+        }
+        written
     }
 
-    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Poll::Ready(Ok(()))
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.get_mut().inner).poll_flush(cx)
     }
 
-    fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Poll::Ready(Ok(()))
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.get_mut().inner).poll_shutdown(cx)
+    }
+}
+
+/// An async stream read from a blocking thread, for `serde_json`.
+struct Blocking<R> {
+    reader: R,
+    runtime: tokio::runtime::Handle,
+}
+
+impl<R: AsyncRead + Unpin> io::Read for Blocking<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.runtime.block_on(self.reader.read(buf))
     }
 }
 
@@ -616,7 +671,63 @@ struct TrivyResult {
     /// `os-pkgs` or `lang-pkgs`.
     class: String,
     packages: Option<Vec<Package>>,
-    vulnerabilities: Option<Vec<TrivyVulnerability>>,
+    vulnerabilities: Option<Vulnerabilities>,
+}
+
+/// A result's vulnerabilities, the most severe kept as they are read: a
+/// result holds no more than a location keeps, however many Trivy prints.
+#[derive(Debug, Default)]
+struct Vulnerabilities(Vec<TrivyVulnerability>);
+
+impl<'de> Deserialize<'de> for Vulnerabilities {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Kept;
+
+        impl<'de> serde::de::Visitor<'de> for Kept {
+            type Value = Vulnerabilities;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a list of vulnerabilities")
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut kept = Vec::new();
+                while let Some(vuln) = seq.next_element::<TrivyVulnerability>()? {
+                    if vuln.vulnerability_id.is_empty() {
+                        continue;
+                    }
+                    kept.push(vuln);
+                    if kept.len() >= 2 * MAX_FINDINGS {
+                        keep_most_severe(&mut kept);
+                    }
+                }
+                Ok(Vulnerabilities(kept))
+            }
+        }
+
+        deserializer.deserialize_seq(Kept)
+    }
+}
+
+/// Whether Trivy names a version that fixes the vulnerability.
+fn fixable(version: &Option<String>) -> bool {
+    version.as_deref().is_some_and(|v| !v.trim().is_empty())
+}
+
+/// Keeps the `MAX_FINDINGS` most severe vulnerabilities, in the order of a
+/// location's findings.
+fn keep_most_severe(vulns: &mut Vec<TrivyVulnerability>) {
+    vulns.sort_by(|a, b| {
+        severity(&b.severity)
+            .cmp(&severity(&a.severity))
+            .then_with(|| fixable(&b.fixed_version).cmp(&fixable(&a.fixed_version)))
+            .then_with(|| a.vulnerability_id.cmp(&b.vulnerability_id))
+    });
+    vulns.dedup();
+    vulns.truncate(MAX_FINDINGS);
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -626,7 +737,7 @@ struct Package {
     version: String,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 struct TrivyVulnerability {
     #[serde(rename = "VulnerabilityID")]
@@ -642,10 +753,10 @@ struct TrivyVulnerability {
 
 /// One location's report, and the scanner's version it names.
 fn parse(
-    json: &[u8],
+    json: impl io::Read,
     location: VulnLocation,
 ) -> Result<(ScannedLocation, Option<String>), serde_json::Error> {
-    let report: Report = serde_json::from_slice(json)?;
+    let report: Report = serde_json::from_reader(json)?;
     let mut packages = 0u32;
     let mut files = BTreeSet::new();
     let mut software = BTreeSet::new();
@@ -671,10 +782,7 @@ fn parse(
                 software.insert(found);
             }
         }
-        for vuln in result.vulnerabilities.unwrap_or_default() {
-            if vuln.vulnerability_id.is_empty() {
-                continue;
-            }
+        for vuln in result.vulnerabilities.unwrap_or_default().0 {
             let file = if system {
                 None
             } else {
@@ -696,7 +804,14 @@ fn parse(
             });
         }
     }
-    findings.sort_by(|a, b| b.severity.cmp(&a.severity).then_with(|| a.id.cmp(&b.id)));
+    // The most severe first and, of one severity, those with a fix: a
+    // location past `MAX_FINDINGS` leaves out what can't be fixed yet.
+    findings.sort_by(|a, b| {
+        b.severity
+            .cmp(&a.severity)
+            .then_with(|| b.fixed.is_some().cmp(&a.fixed.is_some()))
+            .then_with(|| a.id.cmp(&b.id))
+    });
     findings.dedup();
     findings.truncate(MAX_FINDINGS);
     let scanned = ScannedLocation {
@@ -992,14 +1107,14 @@ mod tests {
     #[test]
     fn reads_a_report_without_results() {
         let (scanned, version) = parse(
-            br#"{"SchemaVersion":2,"Trivy":{"Version":"0.77.0"},"ArtifactName":"/host/srv/empty","Results":null}"#,
+            &br#"{"SchemaVersion":2,"Trivy":{"Version":"0.77.0"},"ArtifactName":"/host/srv/empty","Results":null}"#[..],
             VulnLocation::Host,
         )
         .unwrap();
         assert_eq!(version.as_deref(), Some("0.77.0"));
         assert_eq!(scanned.packages, 0);
         assert!(scanned.findings.is_empty());
-        assert!(parse(b"not json", VulnLocation::Host).is_err());
+        assert!(parse(&b"not json"[..], VulnLocation::Host).is_err());
     }
 
     #[test]
@@ -1383,17 +1498,88 @@ mod tests {
 
     #[test]
     fn caps_the_report() {
-        let mut out = Capped::default();
+        let mut out = Capped::new(tokio::io::sink(), 4);
         let waker = std::task::Waker::noop();
         let mut cx = Context::from_waker(waker);
-        let big = vec![b'x'; MAX_OUTPUT];
         assert!(matches!(
-            Pin::new(&mut out).poll_write(&mut cx, &big),
-            Poll::Ready(Ok(_))
+            Pin::new(&mut out).poll_write(&mut cx, b"xxxx"),
+            Poll::Ready(Ok(4))
         ));
         assert!(matches!(
             Pin::new(&mut out).poll_write(&mut cx, b"y"),
             Poll::Ready(Err(_))
         ));
+    }
+
+    /// A host's report: the kernel's packages alone print tens of thousands
+    /// of findings with no fix, past what one location keeps.
+    fn many_findings(count: usize) -> Vec<u8> {
+        let mut vulns: Vec<serde_json::Value> = (0..count)
+            .map(|n| {
+                serde_json::json!({
+                    "VulnerabilityID": format!("CVE-2026-{n:06}"),
+                    "PkgName": "linux-libc-dev",
+                    "InstalledVersion": "7.0.0-48",
+                    "Severity": "LOW",
+                    "Description": "x".repeat(2_000),
+                })
+            })
+            .collect();
+        vulns.push(serde_json::json!({
+            "VulnerabilityID": "CVE-2026-999999",
+            "PkgName": "perl",
+            "InstalledVersion": "5.40.1-7ubuntu0.5",
+            "FixedVersion": "5.40.1-7ubuntu0.6",
+            "Severity": "CRITICAL",
+        }));
+        vulns.push(serde_json::json!({
+            "VulnerabilityID": "CVE-2026-999998",
+            "PkgName": "wget",
+            "InstalledVersion": "1.25.0-2ubuntu4.4",
+            "FixedVersion": "1.25.0-2ubuntu4.5",
+            "Severity": "LOW",
+        }));
+        serde_json::to_vec(&serde_json::json!({
+            "Metadata": { "OS": { "Family": "ubuntu", "Name": "26.04" } },
+            "Results": [{
+                "Target": "host (ubuntu 26.04)",
+                "Class": "os-pkgs",
+                "Vulnerabilities": vulns,
+            }],
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn keeps_the_most_severe_findings_of_a_large_report() {
+        let report = many_findings(3 * MAX_FINDINGS);
+        let (host, _) = parse(&report[..], VulnLocation::Host).unwrap();
+        assert_eq!(host.findings.len(), MAX_FINDINGS);
+        assert_eq!(host.findings[0].id, "CVE-2026-999999");
+        assert_eq!(host.findings[0].severity, VulnSeverity::Critical);
+        // Of one severity, a fix comes before the rest.
+        assert_eq!(host.findings[1].id, "CVE-2026-999998");
+        assert_eq!(host.findings[2].id, "CVE-2026-000000");
+        assert_eq!(host.os.as_deref(), Some("ubuntu 26.04"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn reads_a_report_as_it_comes() {
+        let report = many_findings(10);
+        let (mut writer, reader) = tokio::io::duplex(64);
+        let runtime = tokio::runtime::Handle::current();
+        let parser = tokio::task::spawn_blocking(move || {
+            parse(
+                io::BufReader::new(Blocking { reader, runtime }),
+                VulnLocation::Host,
+            )
+        });
+        let mut out = Capped::new(&mut writer, report.len());
+        tokio::io::AsyncWriteExt::write_all(&mut out, &report)
+            .await
+            .unwrap();
+        drop(writer);
+        let (host, _) = parser.await.unwrap().unwrap();
+        assert_eq!(host.findings.len(), 12);
     }
 }
