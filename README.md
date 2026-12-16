@@ -76,7 +76,7 @@ The same pages, with search, are on the docs site: [pmharquet.github.io/hinoko](
 ```
   hub machine                              servers B, C, …
 ┌──────────────────────────────┐         ┌──────────────┐
-│ hinoko-hub  (UI + API :8080) │ ◀─ ws ─ │    agent     │
+│ hinoko-hub  (UI + API :8080) │ <─ ws ─ │    agent     │
 │   ├─ Postgres                │         └──────────────┘
 │   └─ agent (this machine)    │
 └──────────────────────────────┘

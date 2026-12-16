@@ -33,7 +33,14 @@ export default defineConfig({
       },
       // Heading links and asides in the repository's Markdown, read from outside src/.
       markdown: { processedDirs: ['..'] },
-      expressiveCode: { themes: ['github-dark-default'] },
+      expressiveCode: {
+        themes: ['github-dark-default'],
+        // System fonts, like GitHub: JetBrains Mono's web subsets have no
+        // box-drawing characters, so the diagrams of the docs lost their alignment.
+        styleOverrides: {
+          codeFontFamily: "'Cascadia Mono', ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', Consolas, monospace",
+        },
+      },
       // The sidebar's links are sections of one page: no previous and next.
       pagination: false,
       // The groups of the production guide's table of tasks.
