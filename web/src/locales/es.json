@@ -58,7 +58,9 @@
     "profile": "Perfil"
   },
   "navGroups": {
-    "infrastructure": "Infraestructura"
+    "infrastructure": "Infraestructura",
+    "monitoring": "Monitorización",
+    "security": "$t(nav.security)"
   },
   "shell": {
     "notFound": "Página no encontrada",
@@ -369,7 +371,8 @@
       "domain_errors": "$t(domainTraffic.serverErrors)",
       "vulnerability_exploited": "Vulnerabilidad explotada",
       "vulnerability_critical": "Vulnerabilidad crítica",
-      "attack_spike": "Pico de ataques"
+      "attack_spike": "Pico de ataques",
+      "scan_overdue": "Análisis atrasado"
     },
     "severity": {
       "critical": "Crítica",
@@ -393,7 +396,9 @@
       "vulnerabilities_one": "{{count}} vulnerabilidad",
       "vulnerabilities_other": "{{count}} vulnerabilidades",
       "attempts_one": "{{count, number}} intento en la última hora",
-      "attempts_other": "{{count, number}} intentos en la última hora"
+      "attempts_other": "{{count, number}} intentos en la última hora",
+      "lastScan": "último análisis correcto {{ago}}",
+      "neverScanned": "ningún análisis correcto aún"
     }
   },
   "projects": {
@@ -536,6 +541,8 @@
       "offline": "Minutos sin conexión antes de una alerta",
       "disk": "Porcentaje de uso del disco antes de una alerta",
       "errors": "Porcentaje de solicitudes de un dominio con error del servidor antes de una alerta",
+      "scan": "Días sin un análisis de vulnerabilidades correcto antes de una alerta",
+      "off": "$t(security.hardening.off)",
       "range": "Introduce un número entero de {{min}} a {{max}}."
     },
     "channels": {
@@ -922,7 +929,15 @@
       "never": "Aún sin analizar",
       "scanNow": "Analizar ahora",
       "agentTooOld": "Actualiza el agente de este servidor para analizarlo.",
-      "noScanner": "No hay ningún escáner en marcha en este servidor."
+      "noScanner": "No hay ningún escáner en marcha en este servidor.",
+      "noScannerOneOff": "No hay ningún escáner en marcha en este servidor. Analizar ahora inicia uno temporal.",
+      "reminder_one": "Alerta tras {{count}} día sin un análisis correcto",
+      "reminder_other": "Alerta tras {{count}} días sin un análisis correcto"
+    },
+    "oneOff": {
+      "title": "¿Hacer un análisis puntual de {{name}}?",
+      "body": "Un escáner temporal descarga la base de datos de vulnerabilidades, analiza el servidor y luego se elimina.",
+      "hint": "La imagen del escáner se queda en el servidor."
     },
     "location": {
       "host": "Paquetes del sistema",

@@ -542,6 +542,7 @@ pub fn answer(result: Result<AgentReply, RequestError>) -> Result<AgentReply, Ap
 fn agent_error(code: AgentError, message: String) -> ApiError {
     let (status, code) = match code {
         AgentError::NotFound => (StatusCode::NOT_FOUND, "not_found"),
+        AgentError::NoScanner => (StatusCode::CONFLICT, "scanner_missing"),
         AgentError::NotADirectory => (StatusCode::BAD_REQUEST, "not_a_directory"),
         AgentError::PermissionDenied => (StatusCode::FORBIDDEN, "permission_denied"),
         AgentError::AlreadyExists => (StatusCode::CONFLICT, "path_exists"),
@@ -1113,6 +1114,7 @@ pub(crate) mod tests {
             redirects: false,
             backup_files: false,
             vulnerabilities: false,
+            one_off_scans: false,
             traffic: false,
             network_on_demand: false,
             bans: false,

@@ -16,6 +16,15 @@ supported: boolean,
  */
 scanner: ScannerStatus | null, 
 /**
+ * Its agent can scan in a temporary scanner when none runs
+ * (`ScanRequest::one_off`).
+ */
+one_off: boolean, 
+/**
+ * The **Scan overdue** alert watches it.
+ */
+reminder: boolean, 
+/**
  * When its last scan started; none before the first.
  */
 scanned_at: string | null, scanner_version: string | null, locations: Array<LocationVulnerabilities>, };

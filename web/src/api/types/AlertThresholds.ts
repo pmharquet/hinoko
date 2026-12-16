@@ -16,4 +16,9 @@ disk_percent: number,
  * More than this percentage of a domain's requests are answered with a
  * server error (5xx).
  */
-error_percent: number, };
+error_percent: number, 
+/**
+ * A server had no successful vulnerability scan for longer than this
+ * many days; none turns that alert off.
+ */
+scan_overdue_days: number | null, };

@@ -58,7 +58,9 @@
     "profile": "Profil"
   },
   "navGroups": {
-    "infrastructure": "Infrastructure"
+    "infrastructure": "Infrastructure",
+    "monitoring": "Supervision",
+    "security": "$t(nav.security)"
   },
   "shell": {
     "notFound": "Page introuvable",
@@ -369,7 +371,8 @@
       "domain_errors": "$t(domainTraffic.serverErrors)",
       "vulnerability_exploited": "Vulnérabilité exploitée",
       "vulnerability_critical": "Vulnérabilité critique",
-      "attack_spike": "Pic d’attaques"
+      "attack_spike": "Pic d’attaques",
+      "scan_overdue": "Analyse en retard"
     },
     "severity": {
       "critical": "Critique",
@@ -393,7 +396,9 @@
       "vulnerabilities_one": "{{count}} vulnérabilité",
       "vulnerabilities_other": "{{count}} vulnérabilités",
       "attempts_one": "{{count, number}} tentative dans la dernière heure",
-      "attempts_other": "{{count, number}} tentatives dans la dernière heure"
+      "attempts_other": "{{count, number}} tentatives dans la dernière heure",
+      "lastScan": "dernière analyse réussie {{ago}}",
+      "neverScanned": "aucune analyse réussie"
     }
   },
   "projects": {
@@ -536,6 +541,8 @@
       "offline": "Minutes hors ligne avant une alerte",
       "disk": "Pourcentage d’occupation du disque avant une alerte",
       "errors": "Pourcentage de requêtes d’un domaine en erreur serveur avant une alerte",
+      "scan": "Jours sans analyse de vulnérabilités réussie avant une alerte",
+      "off": "$t(security.hardening.off)",
       "range": "Saisis un nombre entier de {{min}} à {{max}}."
     },
     "channels": {
@@ -922,7 +929,15 @@
       "never": "Pas encore analysé",
       "scanNow": "Analyser maintenant",
       "agentTooOld": "Mets à jour l’agent de ce serveur pour l’analyser.",
-      "noScanner": "Aucun scanner ne tourne sur ce serveur."
+      "noScanner": "Aucun scanner ne tourne sur ce serveur.",
+      "noScannerOneOff": "Aucun scanner ne tourne sur ce serveur. Analyser maintenant en démarre un temporaire.",
+      "reminder_one": "Alerte après {{count}} jour sans analyse réussie",
+      "reminder_other": "Alerte après {{count}} jours sans analyse réussie"
+    },
+    "oneOff": {
+      "title": "Lancer une analyse ponctuelle sur {{name}}\u00a0?",
+      "body": "Un scanner temporaire télécharge la base de vulnérabilités, analyse le serveur, puis est supprimé.",
+      "hint": "L’image du scanner reste sur le serveur."
     },
     "location": {
       "host": "Paquets système",

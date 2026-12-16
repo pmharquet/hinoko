@@ -58,7 +58,9 @@
     "profile": "Profil"
   },
   "navGroups": {
-    "infrastructure": "Infrastruktur"
+    "infrastructure": "Infrastruktur",
+    "monitoring": "Monitoring",
+    "security": "$t(nav.security)"
   },
   "shell": {
     "notFound": "Seite nicht gefunden",
@@ -369,7 +371,8 @@
       "domain_errors": "$t(domainTraffic.serverErrors)",
       "vulnerability_exploited": "Ausgenutzte Schwachstelle",
       "vulnerability_critical": "Kritische Schwachstelle",
-      "attack_spike": "Angriffsspitze"
+      "attack_spike": "Angriffsspitze",
+      "scan_overdue": "Scan überfällig"
     },
     "severity": {
       "critical": "Kritisch",
@@ -393,7 +396,9 @@
       "vulnerabilities_one": "{{count}} Schwachstelle",
       "vulnerabilities_other": "{{count}} Schwachstellen",
       "attempts_one": "{{count, number}} Versuch in der letzten Stunde",
-      "attempts_other": "{{count, number}} Versuche in der letzten Stunde"
+      "attempts_other": "{{count, number}} Versuche in der letzten Stunde",
+      "lastScan": "letzter erfolgreicher Scan {{ago}}",
+      "neverScanned": "noch kein erfolgreicher Scan"
     }
   },
   "projects": {
@@ -536,6 +541,8 @@
       "offline": "Minuten offline bis zum Alarm",
       "disk": "Festplattenbelegung in Prozent bis zum Alarm",
       "errors": "Anteil der Anfragen einer Domain mit Serverfehler in Prozent bis zum Alarm",
+      "scan": "Tage ohne erfolgreichen Schwachstellen-Scan bis zum Alarm",
+      "off": "$t(security.hardening.off)",
       "range": "Gib eine ganze Zahl zwischen {{min}} und {{max}} ein."
     },
     "channels": {
@@ -922,7 +929,15 @@
       "never": "Noch nicht gescannt",
       "scanNow": "Jetzt scannen",
       "agentTooOld": "Aktualisiere den Agent dieses Servers, um ihn zu scannen.",
-      "noScanner": "Auf diesem Server läuft kein Scanner."
+      "noScanner": "Auf diesem Server läuft kein Scanner.",
+      "noScannerOneOff": "Auf diesem Server läuft kein Scanner. Jetzt scannen startet einen temporären.",
+      "reminder_one": "Alarm nach {{count}} Tag ohne erfolgreichen Scan",
+      "reminder_other": "Alarm nach {{count}} Tagen ohne erfolgreichen Scan"
+    },
+    "oneOff": {
+      "title": "Einmaligen Scan auf {{name}} ausführen?",
+      "body": "Ein temporärer Scanner lädt die Schwachstellendatenbank herunter, scannt den Server und wird dann entfernt.",
+      "hint": "Das Image des Scanners bleibt auf dem Server."
     },
     "location": {
       "host": "Systempakete",

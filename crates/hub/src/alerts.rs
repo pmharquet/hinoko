@@ -458,6 +458,13 @@ async fn evaluate(state: &AppState, inputs: &Inputs) -> Vec<(AlertKind, Option<V
                 "the attacks",
             ),
         ),
+        (
+            AlertKind::ScanOverdue,
+            logged(
+                vulnerabilities::overdue(&state.db, inputs).await,
+                "the vulnerability scans",
+            ),
+        ),
     ]
 }
 
@@ -746,6 +753,7 @@ mod tests {
                 offline_minutes: 5,
                 disk_percent: 90,
                 error_percent: 5,
+                scan_overdue_days: Some(30),
             },
         }
     }
@@ -1346,6 +1354,7 @@ mod tests {
                     offline_minutes: 5,
                     disk_percent: 90,
                     error_percent: 5,
+                    scan_overdue_days: Some(30),
                 },
             },
         )

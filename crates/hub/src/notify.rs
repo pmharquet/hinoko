@@ -499,6 +499,10 @@ pub fn summary(alert: &Alert) -> String {
         AlertKind::VulnerabilityExploited | AlertKind::VulnerabilityCritical => {
             crate::vulnerabilities::summary(alert)
         }
+        AlertKind::ScanOverdue => match day(&alert.details, "last_success") {
+            Some(date) => format!("No vulnerability scan of {server} succeeded since {date}"),
+            None => format!("No vulnerability scan of {server} succeeded yet"),
+        },
     }
 }
 

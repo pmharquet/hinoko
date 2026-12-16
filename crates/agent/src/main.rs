@@ -31,6 +31,7 @@ mod compose;
 mod containers;
 mod deploy;
 mod disk;
+mod dns;
 mod docker;
 mod files;
 mod firewall;
@@ -172,8 +173,13 @@ async fn main() -> anyhow::Result<()> {
         config.docker.clone(),
         config.compose_project.clone(),
     ));
+    {
+        let scanner = config.scanner.clone();
+        tokio::spawn(async move { scanner.clean_up().await });
+    }
 
     tokio::spawn(config.proxy.clone().lift_ended_bans());
+    dns::relay(&config.fs).await;
 
     let mut collector = Collector::new().context("cannot read system information")?;
     let mut backoff = Duration::from_secs(1);
@@ -402,7 +408,9 @@ async fn run(
                                 AgentRequest::ContainerStats => containers::stats(&docker, &watch, &measures).await,
                                 AgentRequest::RemoveContainer { container } => containers::delete(&docker, &container).await,
                                 AgentRequest::PruneImages => containers::prune_images(&docker).await,
-                                AgentRequest::ScanVulnerabilities { projects } => scanner.start(projects).await,
+                                AgentRequest::ScanVulnerabilities { projects, one_off } => {
+                                    scanner.start(projects, one_off).await
+                                }
                                 AgentRequest::DumpHub { backup, service, user, database } => {
                                     backups::dump_hub(&fs, &docker, own.as_deref(), backup, &service, &user, &database).await
                                 }

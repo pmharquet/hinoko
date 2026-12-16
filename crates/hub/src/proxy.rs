@@ -573,6 +573,8 @@ pub struct Capabilities {
     pub backup_files: bool,
     /// Vulnerability scans (`AgentHello::vulnerabilities`).
     pub vulnerabilities: bool,
+    /// One-off scans without a scanner (`AgentHello::one_off_scans`).
+    pub one_off_scans: bool,
     /// Traffic counted per route and the access log's top paths
     /// (`AgentHello::traffic`).
     pub traffic: bool,

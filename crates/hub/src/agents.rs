@@ -336,6 +336,7 @@ async fn wait_hello(
                 redirects: hello.redirects,
                 backup_files: hello.backup_files,
                 vulnerabilities: hello.vulnerabilities,
+                one_off_scans: hello.one_off_scans,
                 traffic: hello.traffic,
                 network_on_demand: hello.network_on_demand,
                 bans: hello.bans,

@@ -9,6 +9,11 @@
 //! a location it could not scan keeps what the last scan found there.
 //! A location with a vulnerability in CISA's catalog of exploited ones, or a
 //! critical one with a fix, opens an alert (`alerts`).
+//!
+//! On a server without a scanner, **Scan now** runs a one-off scan: its agent
+//! scans in a temporary scanner, removed afterwards. A server whose last
+//! successful scan is older than the threshold opens **Scan overdue**, unless
+//! that alert is off for the workspace or the server.
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
@@ -20,12 +25,12 @@ use axum::{
     Json, Router,
     extract::State,
     http::StatusCode,
-    routing::{get, post},
+    routing::{get, post, put},
 };
 use hinoko_protocol::{
     AgentError, AgentReply, AgentRequest, AlertKind, EndOfLife, InstalledSoftware, LiveEvent,
-    LocationVulnerabilities, ScanProject, ScanRequest, ScannedLocation, ScannerStatus,
-    ServerVulnerabilities, Timestamp, VulnLocation, VulnSeverity, Vulnerability,
+    LocationVulnerabilities, ScanProject, ScanReminderUpdate, ScanRequest, ScannedLocation,
+    ScannerStatus, ServerVulnerabilities, Timestamp, VulnLocation, VulnSeverity, Vulnerability,
     VulnerabilityOverview, VulnerabilityScan,
 };
 use sha2::{Digest, Sha256};
@@ -35,7 +40,7 @@ use tokio::sync::Notify;
 use uuid::Uuid;
 
 use crate::{
-    alerts::Condition,
+    alerts::{self, Condition, Inputs},
     api::ApiError,
     projects,
     state::AppState,
@@ -73,6 +78,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/vulnerabilities", get(overview))
         .route("/vulnerabilities/scan", post(scan_now))
+        .route("/vulnerabilities/reminder", put(set_reminder))
 }
 
 // ---------------------------------------------------------------- scanners
@@ -184,7 +190,7 @@ async fn scan_if_due(state: &AppState, server_id: Uuid) {
     if !due(last, Timestamp::now()) {
         return;
     }
-    match start_scan(state, server_id).await {
+    match start_scan(state, server_id, false).await {
         Ok(()) => tracing::info!(%server_id, "vulnerability scan asked"),
         Err(err) => tracing::debug!(%server_id, ?err, "vulnerability scan not asked"),
     }
@@ -201,12 +207,15 @@ fn due(last: Option<Timestamp>, now: Timestamp) -> bool {
     last.is_none_or(|last| last < night)
 }
 
-/// Asks the server's agent to scan its system, images and projects.
-async fn start_scan(state: &AppState, server_id: Uuid) -> Result<(), ApiError> {
+/// Asks the server's agent to scan its system, images and projects; in a
+/// temporary scanner when none runs and `one_off`, if its agent can.
+async fn start_scan(state: &AppState, server_id: Uuid, one_off: bool) -> Result<(), ApiError> {
     let link = projects::connected(state, server_id)?;
-    if !state.proxies.capabilities(server_id).vulnerabilities {
+    let capabilities = state.proxies.capabilities(server_id);
+    if !capabilities.vulnerabilities {
         return Err(ApiError::code(StatusCode::CONFLICT, "scanner_unsupported"));
     }
+    let one_off = one_off && capabilities.one_off_scans;
     let rows: Vec<(Uuid, String)> =
         sqlx::query_as("SELECT id, path FROM projects WHERE server_id = $1 ORDER BY name")
             .bind(server_id)
@@ -216,10 +225,11 @@ async fn start_scan(state: &AppState, server_id: Uuid) -> Result<(), ApiError> {
         .into_iter()
         .map(|(id, path)| ScanProject { id, path })
         .collect();
-    let request = AgentRequest::ScanVulnerabilities { projects };
+    let request = AgentRequest::ScanVulnerabilities { projects, one_off };
     match link.request(request, START_TIMEOUT).await {
+        // An older agent says `NotFound`.
         Ok(AgentReply::Error {
-            code: AgentError::NotFound,
+            code: AgentError::NoScanner | AgentError::NotFound,
             ..
         }) => {
             disconnected_scanner(state, server_id);
@@ -230,8 +240,14 @@ async fn start_scan(state: &AppState, server_id: Uuid) -> Result<(), ApiError> {
                 // Only a scan that started counts: a refused one leaves the
                 // next one due, as soon as the scanner runs.
                 state.scanners.requested(server_id, Timestamp::now());
+                // A one-off scan runs without the scanner, unless one runs.
+                let available = !one_off
+                    || state
+                        .scanners
+                        .status(server_id)
+                        .is_some_and(|s| s.available);
                 let status = ScannerStatus {
-                    available: true,
+                    available,
                     scanning: true,
                 };
                 if state.scanners.set(server_id, Some(status)) {
@@ -270,12 +286,43 @@ async fn scan_now(
     if !exists {
         return Err(ApiError::not_found());
     }
-    start_scan(&state, body.server_id).await?;
-    let overview = read_overview(&state, Timestamp::now().date()).await?;
+    start_scan(&state, body.server_id, body.one_off.unwrap_or(false)).await?;
+    server_overview(&state, body.server_id).await
+}
+
+/// Turns the **Scan overdue** alert on or off for a server; answers the
+/// server's state. Turned back on, it counts from now. Turned off, its open
+/// alert resolves at the next evaluation.
+async fn set_reminder(
+    State(state): State<AppState>,
+    Json(body): Json<ScanReminderUpdate>,
+) -> Result<Json<ServerVulnerabilities>, ApiError> {
+    let found = sqlx::query(
+        "UPDATE servers SET scan_reminder_since = CASE WHEN $2 \
+             THEN coalesce(scan_reminder_since, now()) END \
+         WHERE id = $1",
+    )
+    .bind(body.server_id)
+    .bind(body.enabled)
+    .execute(&state.db)
+    .await?
+    .rows_affected();
+    if found == 0 {
+        return Err(ApiError::not_found());
+    }
+    state.publish(LiveEvent::VulnerabilitiesChanged);
+    server_overview(&state, body.server_id).await
+}
+
+async fn server_overview(
+    state: &AppState,
+    server_id: Uuid,
+) -> Result<Json<ServerVulnerabilities>, ApiError> {
+    let overview = read_overview(state, Timestamp::now().date()).await?;
     overview
         .servers
         .into_iter()
-        .find(|s| s.server_id == body.server_id)
+        .find(|s| s.server_id == server_id)
         .map(Json)
         .ok_or_else(ApiError::not_found)
 }
@@ -283,9 +330,10 @@ async fn scan_now(
 /// Every server, with its scanner and what its last scan found.
 pub async fn read_overview(state: &AppState, today: Date) -> sqlx::Result<VulnerabilityOverview> {
     let db = &state.db;
-    let servers: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM servers ORDER BY name")
-        .fetch_all(db)
-        .await?;
+    let servers: Vec<(Uuid, bool)> =
+        sqlx::query_as("SELECT id, scan_reminder_since IS NOT NULL FROM servers ORDER BY name")
+            .fetch_all(db)
+            .await?;
     let scans: Vec<(Uuid, Timestamp, Option<String>)> =
         sqlx::query_as("SELECT server_id, scanned_at, scanner_version FROM vulnerability_scans")
             .fetch_all(db)
@@ -327,13 +375,16 @@ pub async fn read_overview(state: &AppState, today: Date) -> sqlx::Result<Vulner
     }
     let servers = servers
         .into_iter()
-        .map(|server_id| {
+        .map(|(server_id, reminder)| {
             let scan = scans.get(&server_id);
+            let capabilities = state.proxies.capabilities(server_id);
+            let supported = state.agent(server_id).is_some() && capabilities.vulnerabilities;
             ServerVulnerabilities {
                 server_id,
-                supported: state.agent(server_id).is_some()
-                    && state.proxies.capabilities(server_id).vulnerabilities,
+                supported,
                 scanner: state.scanners.status(server_id),
+                one_off: supported && capabilities.one_off_scans,
+                reminder,
                 scanned_at: scan.map(|s| s.0),
                 scanner_version: scan.and_then(|s| s.1.clone()),
                 locations: locations.remove(&server_id).unwrap_or_default(),
@@ -405,18 +456,28 @@ fn clip(text: &str) -> String {
     text.chars().take(MAX_TEXT).collect()
 }
 
+/// Whether a scan succeeded, for **Scan overdue**: its system scan did.
+fn succeeded(scan: &VulnerabilityScan) -> bool {
+    scan.locations
+        .iter()
+        .any(|l| l.location == VulnLocation::Host && l.error.is_none())
+}
+
 async fn store(db: &PgPool, server_id: Uuid, scan: VulnerabilityScan) -> sqlx::Result<bool> {
     let mut tx = db.begin().await?;
     let kept = sqlx::query(
-        "INSERT INTO vulnerability_scans (server_id, scanned_at, received_at, scanner_version) \
-         VALUES ($1, $2, now(), $3) \
+        "INSERT INTO vulnerability_scans \
+             (server_id, scanned_at, received_at, scanner_version, succeeded_at) \
+         VALUES ($1, $2, now(), $3, CASE WHEN $4 THEN now() END) \
          ON CONFLICT (server_id) DO UPDATE SET scanned_at = EXCLUDED.scanned_at, \
-             received_at = EXCLUDED.received_at, scanner_version = EXCLUDED.scanner_version \
+             received_at = EXCLUDED.received_at, scanner_version = EXCLUDED.scanner_version, \
+             succeeded_at = coalesce(EXCLUDED.succeeded_at, vulnerability_scans.succeeded_at) \
          WHERE vulnerability_scans.scanned_at < EXCLUDED.scanned_at",
     )
     .bind(server_id)
     .bind(scan.scanned_at)
     .bind(scan.scanner_version.as_deref().map(clip))
+    .bind(succeeded(&scan))
     .execute(&mut *tx)
     .await?
     .rows_affected()
@@ -806,6 +867,45 @@ pub async fn alerts(db: &PgPool) -> sqlx::Result<(Vec<Condition>, Vec<Condition>
         }
     }
     Ok((exploited, critical))
+}
+
+/// The servers watched by **Scan overdue** whose last successful scan, or
+/// when the alert started watching them, is older than the threshold. None
+/// while the alert is off for the workspace.
+pub async fn overdue(db: &PgPool, inputs: &Inputs) -> sqlx::Result<Vec<Condition>> {
+    let Some(days) = inputs.thresholds.scan_overdue_days else {
+        return Ok(Vec::new());
+    };
+    let rows: Vec<(Uuid, String, Timestamp, Option<Timestamp>)> = sqlx::query_as(
+        "SELECT s.id, s.name, s.scan_reminder_since, v.succeeded_at \
+         FROM servers s LEFT JOIN vulnerability_scans v ON v.server_id = s.id \
+         WHERE s.scan_reminder_since IS NOT NULL",
+    )
+    .fetch_all(db)
+    .await?;
+    let limit = time::Duration::days(i64::from(days));
+    Ok(rows
+        .into_iter()
+        // From the last success, or from when the alert started watching.
+        .filter(|&(_, _, since, succeeded)| {
+            inputs.now - succeeded.map_or(since, |at| at.max(since)) > limit
+        })
+        .map(|(id, name, _, succeeded)| {
+            let mut details = BTreeMap::from([("days".to_owned(), days.to_string())]);
+            if let Some(at) = succeeded {
+                details.insert("last_success".to_owned(), alerts::timestamp(at));
+            }
+            Condition {
+                kind: AlertKind::ScanOverdue,
+                subject_id: id,
+                server: Some((id, name)),
+                project: None,
+                domain: None,
+                details,
+                opens: true,
+            }
+        })
+        .collect())
 }
 
 fn location_key(location: &VulnLocation) -> String {
@@ -1497,16 +1597,17 @@ mod tests {
                 else {
                     panic!("no request");
                 };
-                let AgentRequest::ScanVulnerabilities { projects } = request else {
+                let AgentRequest::ScanVulnerabilities { projects, one_off } = request else {
                     panic!("not a scan: {request:?}");
                 };
+                assert!(!one_off);
                 link.resolve(id, AgentReply::ScanStarted);
-                projects
+                (projects, sent)
             })
         };
         let res = app.clone().oneshot(post(id)).await.unwrap();
         assert_eq!(res.status(), StatusCode::OK);
-        let projects = answering.await.unwrap();
+        let (projects, mut sent) = answering.await.unwrap();
         assert_eq!(
             projects,
             vec![ScanProject {
@@ -1522,5 +1623,213 @@ mod tests {
             })
         );
         assert!(state.scanners.requested_at(id).is_some());
+
+        // No scanner, and an agent that scans in a temporary one: a one-off
+        // scan runs, without the scanner.
+        state.scanners.set(id, Some(ScannerStatus::default()));
+        proxy::announced(
+            &state,
+            id,
+            proxy::Capabilities {
+                vulnerabilities: true,
+                one_off_scans: true,
+                ..proxy::Capabilities::default()
+            },
+        );
+        let (status, body) = call(&state).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["servers"][0]["one_off"], true);
+        let answering = {
+            let link = link.clone();
+            tokio::spawn(async move {
+                let Some(hinoko_protocol::HubMessage::Request { id, request }) = sent.recv().await
+                else {
+                    panic!("no request");
+                };
+                let AgentRequest::ScanVulnerabilities { one_off, .. } = request else {
+                    panic!("not a scan: {request:?}");
+                };
+                link.resolve(id, AgentReply::ScanStarted);
+                one_off
+            })
+        };
+        let one_off = Request::builder()
+            .method("POST")
+            .uri("/vulnerabilities/scan")
+            .header("content-type", "application/json")
+            .body(Body::from(format!(
+                r#"{{"server_id":"{id}","one_off":true}}"#
+            )))
+            .unwrap();
+        let res = app.clone().oneshot(one_off).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert!(answering.await.unwrap());
+        assert_eq!(
+            state.scanners.status(id),
+            Some(ScannerStatus {
+                available: false,
+                scanning: true
+            })
+        );
+    }
+
+    fn overdue_inputs(scan_overdue_days: Option<u32>) -> Inputs {
+        let now = Timestamp::now();
+        Inputs {
+            now,
+            started_at: now - time::Duration::days(1),
+            thresholds: hinoko_protocol::AlertThresholds {
+                offline_minutes: 5,
+                disk_percent: 90,
+                error_percent: 5,
+                scan_overdue_days,
+            },
+        }
+    }
+
+    /// Opens and resolves **Scan overdue**, as the alerts loop does.
+    async fn evaluate_overdue(state: &AppState, scan_overdue_days: Option<u32>) -> Vec<Condition> {
+        let found = overdue(&state.db, &overdue_inputs(scan_overdue_days))
+            .await
+            .unwrap();
+        reconcile(state, vec![(AlertKind::ScanOverdue, Some(found.clone()))])
+            .await
+            .unwrap();
+        found
+    }
+
+    async fn set_reminder_of(
+        state: &AppState,
+        server_id: Uuid,
+        enabled: bool,
+    ) -> serde_json::Value {
+        let app = router()
+            .with_state(state.clone())
+            .layer(axum::Extension(user()));
+        let res = app
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/vulnerabilities/reminder")
+                    .header("content-type", "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"server_id":"{server_id}","enabled":{enabled}}}"#
+                    )))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn a_scan_is_overdue_until_one_succeeds(db: PgPool) {
+        let state = AppState::new(db.clone(), false);
+        let id = server(&db).await;
+
+        // Watched from when it was added: not overdue yet, even with an old
+        // successful scan from before this alert shipped.
+        let old = VulnerabilityScan {
+            scanned_at: at("2026-01-01T03:00:00Z"),
+            scanner_version: None,
+            images_error: None,
+            locations: vec![located(VulnLocation::Host, Vec::new())],
+        };
+        assert!(store(&db, id, old).await.unwrap());
+        sqlx::query("UPDATE vulnerability_scans SET succeeded_at = now() - interval '300 days'")
+            .execute(&db)
+            .await
+            .unwrap();
+        assert!(evaluate_overdue(&state, Some(30)).await.is_empty());
+
+        // 40 days on: overdue, with the last success.
+        sqlx::query("UPDATE servers SET scan_reminder_since = now() - interval '40 days'")
+            .execute(&db)
+            .await
+            .unwrap();
+        let found = evaluate_overdue(&state, Some(30)).await;
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].subject_id, id);
+        assert_eq!(found[0].details["days"], "30");
+        assert!(found[0].details.contains_key("last_success"));
+        let opened = alert_ids(&db, false).await;
+        assert_eq!(opened.len(), 1);
+        // Not before the threshold.
+        assert!(evaluate_overdue(&state, Some(60)).await.is_empty());
+        assert_eq!(alert_ids(&db, true).await, opened);
+        assert_eq!(evaluate_overdue(&state, Some(30)).await.len(), 1);
+        let opened = alert_ids(&db, false).await;
+
+        // A failed scan does not resolve it.
+        let failing = VulnerabilityScan {
+            scanned_at: at("2026-12-15T03:00:00Z"),
+            scanner_version: None,
+            images_error: Some("cannot start the scanner".into()),
+            locations: vec![failed(VulnLocation::Host, "cannot start the scanner")],
+        };
+        assert!(store(&db, id, failing).await.unwrap());
+        assert_eq!(evaluate_overdue(&state, Some(30)).await.len(), 1);
+        assert_eq!(alert_ids(&db, false).await, opened);
+
+        // A successful one does.
+        let working = VulnerabilityScan {
+            scanned_at: at("2026-12-16T03:00:00Z"),
+            scanner_version: Some("0.77.0".into()),
+            images_error: None,
+            locations: vec![located(VulnLocation::Host, Vec::new())],
+        };
+        assert!(store(&db, id, working).await.unwrap());
+        assert!(evaluate_overdue(&state, Some(30)).await.is_empty());
+        assert!(alert_ids(&db, false).await.is_empty());
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn the_overdue_reminder_turns_off_for_a_server_or_the_workspace(db: PgPool) {
+        let state = AppState::new(db.clone(), false);
+        let id = server(&db).await;
+        let never: Uuid = sqlx::query_scalar(
+            "INSERT INTO servers (id, name, hostname, os, cpu_cores, memory_total, disk_total, \
+                 agent_version, last_seen) \
+             VALUES ($1, 'test', 'test', 'Linux', 1, 1, 1, '0.1.0', now()) RETURNING id",
+        )
+        .bind(Uuid::new_v4())
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE servers SET scan_reminder_since = now() - interval '40 days'")
+            .execute(&db)
+            .await
+            .unwrap();
+        assert_eq!(evaluate_overdue(&state, Some(30)).await.len(), 2);
+
+        // Off for one server: its alert resolves.
+        let answer = set_reminder_of(&state, never, false).await;
+        assert_eq!(answer["server_id"], never.to_string());
+        assert_eq!(answer["reminder"], false);
+        let found = evaluate_overdue(&state, Some(30)).await;
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].subject_id, id);
+        let open: Vec<Uuid> =
+            sqlx::query_scalar("SELECT subject_id FROM alerts WHERE resolved_at IS NULL")
+                .fetch_all(&db)
+                .await
+                .unwrap();
+        assert_eq!(open, [id]);
+        // Back on: counted from now.
+        assert_eq!(set_reminder_of(&state, never, true).await["reminder"], true);
+        assert_eq!(evaluate_overdue(&state, Some(30)).await.len(), 1);
+        // On again while on: it keeps counting from before.
+        set_reminder_of(&state, id, true).await;
+        assert_eq!(evaluate_overdue(&state, Some(30)).await.len(), 1);
+
+        // Off for the workspace: every one resolves.
+        assert!(evaluate_overdue(&state, None).await.is_empty());
+        assert!(alert_ids(&db, false).await.is_empty());
     }
 }

@@ -639,8 +639,18 @@ impl Docker {
 
     /// Removes a container, stopping it first when it runs.
     pub async fn remove(&self, id: &str) -> Result<(), Failure> {
-        let path = format!("/containers/{}?force=1", escape(id));
-        match self.call(Method::DELETE, &path, ACTION_TIMEOUT).await {
+        self.remove_at(&format!("/containers/{}?force=1", escape(id)))
+            .await
+    }
+
+    /// Removes a container like `remove`, with its anonymous volumes.
+    pub async fn remove_with_volumes(&self, id: &str) -> Result<(), Failure> {
+        self.remove_at(&format!("/containers/{}?force=1&v=1", escape(id)))
+            .await
+    }
+
+    async fn remove_at(&self, path: &str) -> Result<(), Failure> {
+        match self.call(Method::DELETE, path, ACTION_TIMEOUT).await {
             Ok(_)
             | Err(Failure {
                 code: AgentError::NotFound,

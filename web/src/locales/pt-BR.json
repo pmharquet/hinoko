@@ -58,7 +58,9 @@
     "profile": "Perfil"
   },
   "navGroups": {
-    "infrastructure": "Infraestrutura"
+    "infrastructure": "Infraestrutura",
+    "monitoring": "Monitoramento",
+    "security": "$t(nav.security)"
   },
   "shell": {
     "notFound": "Página não encontrada",
@@ -369,7 +371,8 @@
       "domain_errors": "$t(domainTraffic.serverErrors)",
       "vulnerability_exploited": "Vulnerabilidade explorada",
       "vulnerability_critical": "Vulnerabilidade crítica",
-      "attack_spike": "Pico de ataques"
+      "attack_spike": "Pico de ataques",
+      "scan_overdue": "Análise atrasada"
     },
     "severity": {
       "critical": "Crítico",
@@ -393,7 +396,9 @@
       "vulnerabilities_one": "{{count}} vulnerabilidade",
       "vulnerabilities_other": "{{count}} vulnerabilidades",
       "attempts_one": "{{count, number}} tentativa na última hora",
-      "attempts_other": "{{count, number}} tentativas na última hora"
+      "attempts_other": "{{count, number}} tentativas na última hora",
+      "lastScan": "última análise bem-sucedida {{ago}}",
+      "neverScanned": "nenhuma análise bem-sucedida ainda"
     }
   },
   "projects": {
@@ -536,6 +541,8 @@
       "offline": "Minutos offline antes de um alerta",
       "disk": "Porcentagem de uso do disco antes de um alerta",
       "errors": "Porcentagem de requisições de um domínio com erro do servidor antes de um alerta",
+      "scan": "Dias sem uma análise de vulnerabilidades bem-sucedida antes de um alerta",
+      "off": "$t(security.hardening.off)",
       "range": "Informe um número inteiro de {{min}} a {{max}}."
     },
     "channels": {
@@ -922,7 +929,15 @@
       "never": "Ainda não analisado",
       "scanNow": "Analisar agora",
       "agentTooOld": "Atualize o agente deste servidor para analisá-lo.",
-      "noScanner": "Nenhum scanner em execução neste servidor."
+      "noScanner": "Nenhum scanner em execução neste servidor.",
+      "noScannerOneOff": "Nenhum scanner em execução neste servidor. Analisar agora inicia um temporário.",
+      "reminder_one": "Alerta após {{count}} dia sem análise bem-sucedida",
+      "reminder_other": "Alerta após {{count}} dias sem análise bem-sucedida"
+    },
+    "oneOff": {
+      "title": "Fazer uma análise avulsa em {{name}}?",
+      "body": "Um scanner temporário baixa o banco de dados de vulnerabilidades, analisa o servidor e depois é removido.",
+      "hint": "A imagem do scanner fica no servidor."
     },
     "location": {
       "host": "Pacotes do sistema",

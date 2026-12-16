@@ -81,6 +81,8 @@ export const DOCS = {
   versions: { page: 'production', heading: 'Versions' },
   /** Turning on a server's vulnerability scanner, what it scans and what the results mean. */
   vulnerabilities: { page: 'production', heading: 'Vulnerabilities' },
+  /** What a one-off scan does on a server without a scanner, and what it leaves. */
+  vulnerabilityOneOff: { page: 'production', heading: 'One-off scan' },
   /** The zones the tunnel's root certificate vouches for, and installing it again. */
   tunnelZones: { page: 'vpn', heading: 'Tunnel zones' },
   vpn: { page: 'vpn' },

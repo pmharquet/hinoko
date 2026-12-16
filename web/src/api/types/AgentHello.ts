@@ -109,6 +109,12 @@ traffic: boolean,
  */
 vulnerabilities: boolean, 
 /**
+ * On a server without a scanner, the agent runs a scan in a temporary
+ * scanner when asked (`AgentRequest::ScanVulnerabilities::one_off`):
+ * the web offers that only for an agent that says so.
+ */
+one_off_scans: boolean, 
+/**
  * The agent finds which program holds each socket only every few
  * minutes, and at once when told the network is shown
  * (`HubMessage::NetworkShown`): a hub sends that only to an agent that
