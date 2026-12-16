@@ -24,6 +24,7 @@ const MAX_NAME_LEN: usize = 64;
 pub const OFFLINE_MINUTES: std::ops::RangeInclusive<u32> = 1..=1440;
 pub const DISK_PERCENT: std::ops::RangeInclusive<u32> = 50..=99;
 pub const ERROR_PERCENT: std::ops::RangeInclusive<u32> = 1..=99;
+pub const SCAN_OVERDUE_DAYS: std::ops::RangeInclusive<u32> = 1..=365;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -39,12 +40,14 @@ struct Row {
     alert_offline_minutes: i32,
     alert_disk_percent: i32,
     alert_error_percent: i32,
+    alert_scan_overdue_days: Option<i32>,
 }
 
 pub async fn load(db: &PgPool) -> sqlx::Result<Settings> {
     let row: Row = sqlx::query_as(
         "SELECT workspace_name, metrics_retention_days, require_two_factor, \
-         alert_offline_minutes, alert_disk_percent, alert_error_percent FROM settings",
+         alert_offline_minutes, alert_disk_percent, alert_error_percent, \
+         alert_scan_overdue_days FROM settings",
     )
     .fetch_one(db)
     .await?;
@@ -59,6 +62,9 @@ pub async fn load(db: &PgPool) -> sqlx::Result<Settings> {
             offline_minutes: u32::try_from(row.alert_offline_minutes).unwrap_or(5),
             disk_percent: u32::try_from(row.alert_disk_percent).unwrap_or(90),
             error_percent: u32::try_from(row.alert_error_percent).unwrap_or(5),
+            scan_overdue_days: row
+                .alert_scan_overdue_days
+                .map(|days| u32::try_from(days).unwrap_or(30)),
         },
     })
 }
@@ -81,15 +87,21 @@ fn validate_retention(days: u32) -> Result<i32, ApiError> {
     Ok(i32::try_from(days).unwrap_or(i32::MAX))
 }
 
-fn validate_thresholds(thresholds: AlertThresholds) -> Result<(i32, i32, i32), ApiError> {
+/// The thresholds as the database keeps them: offline minutes, disk and
+/// error percentages, and the days of the **Scan overdue** alert.
+type Thresholds = (i32, i32, i32, Option<i32>);
+
+fn validate_thresholds(thresholds: AlertThresholds) -> Result<Thresholds, ApiError> {
     let AlertThresholds {
         offline_minutes,
         disk_percent,
         error_percent,
+        scan_overdue_days,
     } = thresholds;
     if !OFFLINE_MINUTES.contains(&offline_minutes)
         || !DISK_PERCENT.contains(&disk_percent)
         || !ERROR_PERCENT.contains(&error_percent)
+        || scan_overdue_days.is_some_and(|days| !SCAN_OVERDUE_DAYS.contains(&days))
     {
         return Err(ApiError::bad_request("alert thresholds out of range"));
     }
@@ -98,6 +110,7 @@ fn validate_thresholds(thresholds: AlertThresholds) -> Result<(i32, i32, i32), A
         to_i32(offline_minutes),
         to_i32(disk_percent),
         to_i32(error_percent),
+        scan_overdue_days.map(to_i32),
     ))
 }
 
@@ -138,14 +151,15 @@ async fn update_settings(
             .execute(&mut *tx)
             .await?;
     }
-    if let Some((minutes, disk, errors)) = thresholds {
+    if let Some((minutes, disk, errors, scan_days)) = thresholds {
         sqlx::query(
             "UPDATE settings SET alert_offline_minutes = $1, alert_disk_percent = $2, \
-             alert_error_percent = $3",
+             alert_error_percent = $3, alert_scan_overdue_days = $4",
         )
         .bind(minutes)
         .bind(disk)
         .bind(errors)
+        .bind(scan_days)
         .execute(&mut *tx)
         .await?;
     }
@@ -234,17 +248,32 @@ mod tests {
                 offline_minutes,
                 disk_percent,
                 error_percent,
+                scan_overdue_days: Some(30),
             })
         };
-        assert_eq!(at(5, 90, 5).unwrap(), (5, 90, 5));
-        assert_eq!(at(1, 50, 1).unwrap(), (1, 50, 1));
-        assert_eq!(at(1440, 99, 99).unwrap(), (1440, 99, 99));
+        assert_eq!(at(5, 90, 5).unwrap(), (5, 90, 5, Some(30)));
+        assert_eq!(at(1, 50, 1).unwrap(), (1, 50, 1, Some(30)));
+        assert_eq!(at(1440, 99, 99).unwrap(), (1440, 99, 99, Some(30)));
         assert!(at(0, 90, 5).is_err());
         assert!(at(1441, 90, 5).is_err());
         assert!(at(5, 49, 5).is_err());
         assert!(at(5, 100, 5).is_err());
         assert!(at(5, 90, 0).is_err());
         assert!(at(5, 90, 100).is_err());
+        let scan = |scan_overdue_days| {
+            validate_thresholds(AlertThresholds {
+                offline_minutes: 5,
+                disk_percent: 90,
+                error_percent: 5,
+                scan_overdue_days,
+            })
+        };
+        // Off for the whole workspace.
+        assert_eq!(scan(None).unwrap().3, None);
+        assert_eq!(scan(Some(1)).unwrap().3, Some(1));
+        assert_eq!(scan(Some(365)).unwrap().3, Some(365));
+        assert!(scan(Some(0)).is_err());
+        assert!(scan(Some(366)).is_err());
     }
 
     #[test]

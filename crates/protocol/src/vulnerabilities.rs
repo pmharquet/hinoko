@@ -169,6 +169,11 @@ pub struct ServerVulnerabilities {
     pub supported: bool,
     /// What its agent says of its scanner; none while it is offline.
     pub scanner: Option<ScannerStatus>,
+    /// Its agent can scan in a temporary scanner when none runs
+    /// (`ScanRequest::one_off`).
+    pub one_off: bool,
+    /// The **Scan overdue** alert watches it.
+    pub reminder: bool,
     /// When its last scan started; none before the first.
     pub scanned_at: Option<Timestamp>,
     pub scanner_version: Option<String>,
@@ -271,6 +276,19 @@ pub struct VulnFeedStatus {
 #[ts(export, export_to = "../../../web/src/api/types/")]
 pub struct ScanRequest {
     pub server_id: Uuid,
+    /// When no scanner runs, scan in a temporary one, removed afterwards.
+    #[serde(default)]
+    #[ts(optional)]
+    pub one_off: Option<bool>,
+}
+
+/// `PUT /api/vulnerabilities/reminder`: whether the **Scan overdue** alert
+/// watches a server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct ScanReminderUpdate {
+    pub server_id: Uuid,
+    pub enabled: bool,
 }
 
 #[cfg(test)]
