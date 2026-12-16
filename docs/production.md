@@ -1250,14 +1250,18 @@ Open alerts show at the top of the overview and in the bell, the most severe fir
 | Out-of-memory kill | warning | The kernel killed a process of the server for lack of memory in the last hour. | An hour passes without a kill. |
 | CPU taken by the host | warning | The server's CPU steal averaged more than 10 % over the last 15 minutes. | The steal averages 5 % or less. |
 | Attack spike | warning | The server got at least 200 [attempts to get in](#attacks) in the last hour, and at least 5 times its hourly average of the 7 days before. | The attempts of the last hour fall below half of that. |
+| Scan overdue | warning | No [vulnerability scan](#vulnerabilities) of the server succeeded for longer than the threshold. A server never scanned counts from when it was added. | A scan succeeds, or the alert is turned off for the server or the workspace. |
 
 Set the thresholds under **Settings › Alerts**. By default:
 
 - a server alerts after 5 minutes offline;
 - a server alerts above 90 % disk use;
-- a domain alerts above 5 % of server errors.
+- a domain alerts above 5 % of server errors;
+- a server alerts after 30 days without a successful vulnerability scan. Check **Off** to turn that alert off for every server.
 
-The last four alerts of the table have fixed thresholds.
+Disk filling up, out-of-memory kills, CPU taken by the host and attack spikes have fixed thresholds.
+
+**Scan overdue** watches every server, those with a permanent scanner too: there it shows that the nightly scans stopped. A scan succeeds when its scan of the system packages does. Servers that were there before this alert existed count from when the hub was updated. To stop it for one server, uncheck its reminder on the **Vulnerabilities** page. Its open alert resolves. Checked again, it counts from then.
 
 - After a hub restart, offline alerts wait for the threshold again before opening. Alerts open before the restart stay open.
 - Removing a server, project or domain resolves its alerts at the next check.
@@ -1560,6 +1564,20 @@ The scanner's access:
 - Keep it on the pinned Trivy image.
 
 To turn it off, remove the container. The last scan stays on the page.
+
+### One-off scan
+
+On a server without a scanner, **Scan now** offers a one-off scan. After you confirm:
+
+1. The agent removes a temporary scanner an interrupted one-off scan left, if any.
+2. It pulls the pinned Trivy image when the server does not have it.
+3. It starts a temporary container, `hinoko-scanner-once`, with the scanner's mounts and its default limits: `1` CPU and `1g` of memory.
+4. Trivy downloads its vulnerability database into that container, and the agent scans like it does in the scanner.
+5. The agent removes the container and its database, whether the scan succeeded or not.
+
+The page shows the scan as running, then its results. The Trivy image stays on the server. **Delete unused images** on the server's page removes it. The database is not kept between one-off scans: it would be more than 6 hours old at the next one and downloaded again anyway. A container left by an agent stopped during a scan goes at the agent's next start.
+
+Servers with a scanner keep their nightly scans. A one-off scan never runs on its own: the [Scan overdue](#alerts) alert reminds you to run one.
 
 ```sh
 docker compose --profile scanner rm -sf scanner   # on the hub's machine

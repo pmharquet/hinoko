@@ -16,6 +16,9 @@ import { useErrorText } from '../lib/useErrorText'
 const OFFLINE_MINUTES = { min: 1, max: 1440 }
 const DISK_PERCENT = { min: 50, max: 99 }
 const ERROR_PERCENT = { min: 1, max: 99 }
+const SCAN_OVERDUE_DAYS = { min: 1, max: 365 }
+/** The days of **Scan overdue** shown while it is off. */
+const DEFAULT_SCAN_DAYS = 30
 
 const KINDS: ChannelKind[] = ['webhook', 'ntfy', 'discord', 'telegram']
 const SEVERITIES: AlertSeverity[] = ['info', 'warning', 'critical']
@@ -34,18 +37,29 @@ export function AlertThresholdsSection({ settings }: { settings: Settings }) {
   const [minutes, setMinutes] = useState(String(saved.offline_minutes))
   const [percent, setPercent] = useState(String(saved.disk_percent))
   const [errors, setErrors] = useState(String(saved.error_percent))
+  const [scanDays, setScanDays] = useState(String(saved.scan_overdue_days ?? DEFAULT_SCAN_DAYS))
+  const [scanOff, setScanOff] = useState(saved.scan_overdue_days === null)
   const minutesValid = inRange(minutes, OFFLINE_MINUTES)
   const percentValid = inRange(percent, DISK_PERCENT)
   const errorsValid = inRange(errors, ERROR_PERCENT)
+  const scanValid = scanOff || inRange(scanDays, SCAN_OVERDUE_DAYS)
+  const scanOverdueDays = scanOff ? null : Number(scanDays)
   const changed =
     minutesValid &&
     percentValid &&
     errorsValid &&
-    (Number(minutes) !== saved.offline_minutes || Number(percent) !== saved.disk_percent || Number(errors) !== saved.error_percent)
+    scanValid &&
+    (Number(minutes) !== saved.offline_minutes ||
+      Number(percent) !== saved.disk_percent ||
+      Number(errors) !== saved.error_percent ||
+      scanOverdueDays !== saved.scan_overdue_days)
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (changed) update.mutate({ alerts: { offline_minutes: Number(minutes), disk_percent: Number(percent), error_percent: Number(errors) } })
+    if (changed)
+      update.mutate({
+        alerts: { offline_minutes: Number(minutes), disk_percent: Number(percent), error_percent: Number(errors), scan_overdue_days: scanOverdueDays },
+      })
   }
   const edit = (set: (value: string) => void) => (e: React.ChangeEvent<HTMLInputElement>) => {
     set(e.target.value)
@@ -64,6 +78,33 @@ export function AlertThresholdsSection({ settings }: { settings: Settings }) {
           </Field>
           <Field label={t('settings.alerts.errors')} note={errors !== '' && !errorsValid && <Note>{t('settings.alerts.range', ERROR_PERCENT)}</Note>}>
             <input className={`${FIELD} w-32`} type="number" inputMode="numeric" step={1} {...ERROR_PERCENT} value={errors} onChange={edit(setErrors)} required />
+          </Field>
+          <Field label={t('settings.alerts.scan')} note={!scanOff && scanDays !== '' && !scanValid && <Note>{t('settings.alerts.range', SCAN_OVERDUE_DAYS)}</Note>}>
+            <div className="flex items-center gap-3">
+              <input
+                className={`${FIELD} w-32`}
+                type="number"
+                inputMode="numeric"
+                step={1}
+                {...SCAN_OVERDUE_DAYS}
+                value={scanDays}
+                onChange={edit(setScanDays)}
+                disabled={scanOff}
+                required={!scanOff}
+              />
+              <label className="flex items-center gap-2 text-[12px]">
+                <input
+                  type="checkbox"
+                  className="accent-braise"
+                  checked={scanOff}
+                  onChange={(e) => {
+                    setScanOff(e.target.checked)
+                    update.reset()
+                  }}
+                />
+                {t('settings.alerts.off')}
+              </label>
+            </div>
           </Field>
         </div>
         <Outcome error={errorText(update.error)} success={update.isSuccess && !changed ? t('profile.saved') : null} />

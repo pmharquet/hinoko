@@ -625,10 +625,18 @@ mod tests {
             json!({ "alerts": { "offline_minutes": 10, "disk_percent": 80, "error_percent": 20 } });
         let (status, settings) = call(&hub, "PATCH", "/api/settings", &token, Some(alerts)).await;
         assert_eq!(status, StatusCode::OK);
+        // A web that does not know Scan overdue leaves it at 30 days.
         assert_eq!(
             settings["alerts"],
-            json!({ "offline_minutes": 10, "disk_percent": 80, "error_percent": 20 })
+            json!({ "offline_minutes": 10, "disk_percent": 80, "error_percent": 20, "scan_overdue_days": 30 })
         );
+        let off = json!({ "alerts": { "offline_minutes": 10, "disk_percent": 80, "error_percent": 20, "scan_overdue_days": null } });
+        let (status, settings) = call(&hub, "PATCH", "/api/settings", &token, Some(off)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(settings["alerts"]["scan_overdue_days"].is_null());
+        let too_long = json!({ "alerts": { "offline_minutes": 10, "disk_percent": 80, "error_percent": 20, "scan_overdue_days": 366 } });
+        let (status, _) = call(&hub, "PATCH", "/api/settings", &token, Some(too_long)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
 
         let (status, about) = call(&hub, "GET", "/api/settings/about", &token, None).await;
         assert_eq!(status, StatusCode::OK);

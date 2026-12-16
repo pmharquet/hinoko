@@ -138,6 +138,11 @@ pub struct AgentHello {
     /// (`AgentMessage::Scanner`): a hub asks only an agent that says so.
     #[serde(default)]
     pub vulnerabilities: bool,
+    /// On a server without a scanner, the agent runs a scan in a temporary
+    /// scanner when asked (`AgentRequest::ScanVulnerabilities::one_off`):
+    /// the web offers that only for an agent that says so.
+    #[serde(default)]
+    pub one_off_scans: bool,
     /// The agent finds which program holds each socket only every few
     /// minutes, and at once when told the network is shown
     /// (`HubMessage::NetworkShown`): a hub sends that only to an agent that
@@ -654,10 +659,17 @@ pub enum AgentRequest {
     /// Starts a vulnerability scan of the server's system packages, the
     /// images its running containers use and these projects' folders, in its
     /// scanner; answered with `ScanStarted` (also when one runs already), its
-    /// findings sent as `AgentMessage::Vulnerabilities` once it ends. Refused
-    /// with `AgentError::NotFound` when no scanner runs. Only for an agent
-    /// that announces `AgentHello::vulnerabilities`.
-    ScanVulnerabilities { projects: Vec<ScanProject> },
+    /// findings sent as `AgentMessage::Vulnerabilities` once it ends. When
+    /// no scanner runs, refused with `AgentError::NoScanner`, unless
+    /// `one_off`: the agent then starts a temporary scanner, scans in it and
+    /// removes it. Only for an agent that announces
+    /// `AgentHello::vulnerabilities`, and `one_off` for one that announces
+    /// `AgentHello::one_off_scans`: an older agent ignores it.
+    ScanVulnerabilities {
+        projects: Vec<ScanProject>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        one_off: bool,
+    },
 }
 
 impl AgentMessage {
@@ -819,6 +831,8 @@ pub enum AgentError {
     /// above it, so the agent runs no git there. Older hubs get
     /// `NotARepository`.
     UnsafeRepository,
+    /// No vulnerability scanner runs on the server. Older hubs get `NotFound`.
+    NoScanner,
     Other,
 }
 
@@ -828,6 +842,7 @@ impl AgentError {
     pub fn fallback(self) -> Self {
         match self {
             Self::UnsafeRepository => Self::NotARepository,
+            Self::NoScanner => Self::NotFound,
             code => code,
         }
     }
@@ -3610,10 +3625,18 @@ pub struct AlertThresholds {
     /// server error (5xx).
     #[serde(default = "default_error_percent")]
     pub error_percent: u32,
+    /// A server had no successful vulnerability scan for longer than this
+    /// many days; none turns that alert off.
+    #[serde(default = "default_scan_overdue_days")]
+    pub scan_overdue_days: Option<u32>,
 }
 
 fn default_error_percent() -> u32 {
     5
+}
+
+fn default_scan_overdue_days() -> Option<u32> {
+    Some(30)
 }
 
 /// Body of `PATCH /api/settings`: only the fields present change.
@@ -3800,10 +3823,13 @@ pub enum AlertKind {
     /// About a server: far more attempts to get in within the last hour than
     /// usual.
     AttackSpike,
+    /// About a server: no vulnerability scan succeeded there for longer than
+    /// the threshold.
+    ScanOverdue,
 }
 
 impl AlertKind {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::ServerOffline,
         Self::DiskFull,
         Self::DomainDown,
@@ -3818,6 +3844,7 @@ impl AlertKind {
         Self::VulnerabilityExploited,
         Self::VulnerabilityCritical,
         Self::AttackSpike,
+        Self::ScanOverdue,
     ];
 
     /// The name stored in the database and sent over the wire.
@@ -3837,6 +3864,7 @@ impl AlertKind {
             Self::VulnerabilityExploited => "vulnerability_exploited",
             Self::VulnerabilityCritical => "vulnerability_critical",
             Self::AttackSpike => "attack_spike",
+            Self::ScanOverdue => "scan_overdue",
         }
     }
 
@@ -3859,7 +3887,8 @@ impl AlertKind {
             | Self::CpuSteal
             | Self::DomainErrors
             | Self::VulnerabilityCritical
-            | Self::AttackSpike => AlertSeverity::Warning,
+            | Self::AttackSpike
+            | Self::ScanOverdue => AlertSeverity::Warning,
         }
     }
 }
@@ -4233,6 +4262,36 @@ mod tests {
         );
         assert!(!serde_json_like(&known).contains(r#""error":"#));
         assert_eq!(read(&serde_json_like(&known)), AgentError::NotFound);
+        // No scanner: older hubs read `NotFound`, as before.
+        let missing = serde_json_like(&AgentMessage::reply(
+            5,
+            AgentReply::Error {
+                code: AgentError::NoScanner,
+                message: "x".into(),
+            },
+        ));
+        assert!(missing.contains(r#""code":"not_found""#));
+        assert_eq!(read(&missing), AgentError::NoScanner);
+    }
+
+    #[test]
+    fn a_scan_says_one_off_only_when_it_is() {
+        let scan = |one_off| {
+            serde_json::to_value(AgentRequest::ScanVulnerabilities {
+                projects: Vec::new(),
+                one_off,
+            })
+            .unwrap()
+        };
+        assert!(scan(false).get("one_off").is_none());
+        assert_eq!(scan(true)["one_off"], true);
+        // A request of an older hub scans in the scanner alone.
+        let mut older = scan(false);
+        older.as_object_mut().unwrap().remove("one_off");
+        assert!(matches!(
+            serde_json::from_value(older).unwrap(),
+            AgentRequest::ScanVulnerabilities { one_off: false, .. }
+        ));
     }
 
     #[test]

@@ -3,4 +3,8 @@
 /**
  * `POST /api/vulnerabilities/scan`: the server to scan now.
  */
-export type ScanRequest = { server_id: string, };
+export type ScanRequest = { server_id: string, 
+/**
+ * When no scanner runs, scan in a temporary one, removed afterwards.
+ */
+one_off?: boolean, };

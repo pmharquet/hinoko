@@ -437,6 +437,7 @@ mod tests {
             redirects: false,
             backup_files: false,
             vulnerabilities: false,
+            one_off_scans: false,
             traffic: false,
             network_on_demand: false,
             bans: false,

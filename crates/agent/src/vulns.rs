@@ -6,6 +6,14 @@
 //! project's folder for its lockfiles. The container's CPU and memory limits
 //! hold every scan, and nothing listens: the agent reads Trivy's JSON.
 //!
+//! On a server without a scanner, a one-off scan runs in a temporary one:
+//! a container of the same pinned image, mounts and limits, created for the
+//! scan and removed after it, whatever the outcome. One left over by an
+//! interrupted scan goes at the agent's start and before the next one-off
+//! scan. Trivy's database lives in that container and goes with it: a kept
+//! one would be over 6 hours old at the next one-off scan, and downloaded
+//! again anyway.
+//!
 //! A scan runs on its own, past the connection that asked for it; its
 //! findings wait for the next connection when the hub is gone meanwhile.
 
@@ -29,7 +37,7 @@ use hinoko_protocol::{
 use serde::Deserialize;
 use tokio::{io::AsyncWrite, sync::Notify};
 
-use crate::docker::Docker;
+use crate::{docker::Docker, files::Failure};
 
 /// The scanner's Compose service, in hinoko's own Compose project.
 const SCANNER_SERVICE: &str = "scanner";
@@ -37,6 +45,20 @@ const SCANNER_SERVICE: &str = "scanner";
 const SCANNER_CONTAINER: &str = "hinoko-scanner";
 /// Where the scanner's container sees the server's root.
 const SCANNER_ROOT: &str = "/host";
+/// The temporary scanner of a one-off scan.
+const ONE_OFF_CONTAINER: &str = "hinoko-scanner-once";
+/// The label telling the temporary scanner from another container of its name.
+const ROLE_LABEL: &str = "hinoko.role";
+const ONE_OFF_ROLE: &str = "scanner-once";
+/// The scanner's image, the same as the `scanner` service of
+/// `docker-compose.yml` (a test checks it).
+pub const SCANNER_IMAGE: &str =
+    "aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36";
+/// The temporary scanner's limits: those of the `scanner` service by default.
+const ONE_OFF_NANO_CPUS: i64 = 1_000_000_000;
+const ONE_OFF_MEMORY: i64 = 1 << 30;
+/// Longest pull of the scanner's image.
+const PULL_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// Longest scan of one location: the first one downloads Trivy's database.
 const LOCATION_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// Largest report Trivy may print for one location.
@@ -124,24 +146,29 @@ impl Scanner {
         }
     }
 
-    /// Starts a scan, unless one runs already.
-    pub async fn start(self: &Arc<Self>, projects: Vec<ScanProject>) -> AgentReply {
-        let Some(container) = self.container().await else {
+    /// Starts a scan, unless one runs already: in the scanner, or else in a
+    /// temporary one when `one_off`.
+    pub async fn start(self: &Arc<Self>, projects: Vec<ScanProject>, one_off: bool) -> AgentReply {
+        let container = self.container().await;
+        if container.is_none() && !one_off {
             return AgentReply::Error {
-                code: AgentError::NotFound,
+                code: AgentError::NoScanner,
                 message: format!(
                     "no scanner runs on this server: no {SCANNER_SERVICE} service in hinoko's \
                      Compose project, no container named {SCANNER_CONTAINER}"
                 ),
             };
-        };
+        }
         if self.scanning.swap(true, Ordering::SeqCst) {
             return AgentReply::ScanStarted;
         }
         self.changed.notify_one();
         let scanner = self.clone();
         tokio::spawn(async move {
-            let mut scan = scanner.scan(&container, &projects).await;
+            let mut scan = match container {
+                Some(container) => scanner.scan(&container, &projects).await,
+                None => scanner.scan_once(&projects).await,
+            };
             let dropped = fit(&mut scan, MAX_MESSAGE);
             if dropped > 0 {
                 tracing::warn!(dropped, "too many findings: the least severe are left out");
@@ -193,6 +220,63 @@ impl Scanner {
         }
     }
 
+    /// Removes the temporary scanner an interrupted one-off scan left.
+    pub async fn clean_up(&self) {
+        if let Err(failure) = self.remove_once().await {
+            tracing::warn!(message = %failure.message, "cannot remove the temporary scanner");
+        }
+    }
+
+    /// Scans in a temporary scanner, then removes it.
+    async fn scan_once(&self, projects: &[ScanProject]) -> VulnerabilityScan {
+        let scanned_at = Timestamp::now();
+        tracing::info!("one-off vulnerability scan: starting a temporary scanner");
+        let scan = match self.start_once().await {
+            Ok(id) => self.scan(&id, projects).await,
+            Err(failure) => {
+                tracing::warn!(message = %failure.message, "cannot start the temporary scanner");
+                not_scanned(scanned_at, projects, &failure.message)
+            }
+        };
+        if let Err(failure) = self.remove_once().await {
+            tracing::warn!(message = %failure.message, "cannot remove the temporary scanner");
+        }
+        scan
+    }
+
+    /// Creates and starts the temporary scanner, once the one an earlier
+    /// scan left is gone: its id.
+    async fn start_once(&self) -> Result<String, Failure> {
+        self.remove_once().await?;
+        if !self.docker.has_image(SCANNER_IMAGE).await? {
+            tracing::info!(image = SCANNER_IMAGE, "pulling the scanner's image");
+            self.docker.pull(SCANNER_IMAGE, PULL_TIMEOUT).await?;
+        }
+        let id = self
+            .docker
+            .create(ONE_OFF_CONTAINER, &one_off_spec())
+            .await?;
+        self.docker.start(&id).await?;
+        Ok(id)
+    }
+
+    /// Removes the temporary scanner, if there is one: never another
+    /// container of its name.
+    async fn remove_once(&self) -> Result<(), Failure> {
+        match self.docker.details(ONE_OFF_CONTAINER).await? {
+            Some(container)
+                if container.labels.get(ROLE_LABEL).map(String::as_str) == Some(ONE_OFF_ROLE) =>
+            {
+                self.docker.remove_with_volumes(&container.id).await
+            }
+            Some(_) => Err(Failure::new(
+                AgentError::AlreadyExists,
+                format!("another container is named {ONE_OFF_CONTAINER}"),
+            )),
+            None => Ok(()),
+        }
+    }
+
     /// Scans every location, one after the other.
     async fn scan(&self, container: &str, projects: &[ScanProject]) -> VulnerabilityScan {
         let scanned_at = Timestamp::now();
@@ -217,7 +301,7 @@ impl Scanner {
 
         match self.docker.images_in_use().await {
             Ok(images) => {
-                for (image, containers) in images {
+                for (image, containers) in without_one_off(images) {
                     let args = [
                         "image".to_owned(),
                         "--image-src".to_owned(),
@@ -334,6 +418,59 @@ impl Scanner {
                 &format!("cannot read the scanner's report: {err}"),
             ),
         }
+    }
+}
+
+/// The temporary scanner: the `scanner` service of `docker-compose.yml`,
+/// with the database in the container rather than a volume.
+fn one_off_spec() -> serde_json::Value {
+    serde_json::json!({
+        "Image": SCANNER_IMAGE,
+        "Entrypoint": ["sleep"],
+        "Cmd": ["infinity"],
+        // Nothing about the server leaves it but the database download.
+        "Env": ["TRIVY_DISABLE_TELEMETRY=true", "TRIVY_SKIP_VERSION_CHECK=true"],
+        "Labels": { ROLE_LABEL: ONE_OFF_ROLE },
+        "HostConfig": {
+            "Init": true,
+            "NanoCpus": ONE_OFF_NANO_CPUS,
+            "Memory": ONE_OFF_MEMORY,
+            "Binds": [
+                format!("/:{SCANNER_ROOT}:ro"),
+                "/var/run/docker.sock:/var/run/docker.sock:ro",
+            ],
+            "RestartPolicy": { "Name": "no" },
+        },
+    })
+}
+
+/// The images in use, but for the temporary scanner's: it is no workload of
+/// the server, and gone once the scan ends.
+fn without_one_off(images: Vec<(String, Vec<String>)>) -> Vec<(String, Vec<String>)> {
+    images
+        .into_iter()
+        .filter_map(|(image, mut containers)| {
+            containers.retain(|c| c != ONE_OFF_CONTAINER);
+            (!containers.is_empty()).then_some((image, containers))
+        })
+        .collect()
+}
+
+/// A scan whose scanner could not start: every location failed, so the hub
+/// keeps what the last scan found.
+fn not_scanned(scanned_at: Timestamp, projects: &[ScanProject], error: &str) -> VulnerabilityScan {
+    let error: String = error.chars().take(MAX_ERROR).collect();
+    let mut locations = vec![failed(VulnLocation::Host, &error)];
+    locations.extend(
+        projects
+            .iter()
+            .map(|p| failed(VulnLocation::Project { project_id: p.id }, &error)),
+    );
+    VulnerabilityScan {
+        scanned_at,
+        scanner_version: None,
+        locations,
+        images_error: Some(error),
     }
 }
 
@@ -992,6 +1129,256 @@ mod tests {
         ]);
         assert_eq!(fit(&mut whole, json_len(&fitted)), 5);
         assert_eq!(whole, fitted);
+    }
+
+    #[test]
+    fn runs_the_temporary_scanner_like_the_compose_service() {
+        let compose = include_str!("../../../docker-compose.yml");
+        assert!(
+            compose.contains(&format!("image: {SCANNER_IMAGE}\n")),
+            "the scanner's image differs from the `scanner` service of docker-compose.yml"
+        );
+        assert!(compose.contains("cpus: ${HINOKO_SCANNER_CPUS:-1}\n"));
+        assert!(compose.contains("mem_limit: ${HINOKO_SCANNER_MEMORY:-1g}\n"));
+        let spec = one_off_spec();
+        assert_eq!(spec["Image"], SCANNER_IMAGE);
+        assert_eq!(spec["HostConfig"]["NanoCpus"], 1_000_000_000);
+        assert_eq!(spec["HostConfig"]["Memory"], 1 << 30);
+        assert_eq!(
+            spec["HostConfig"]["Binds"],
+            serde_json::json!(["/:/host:ro", "/var/run/docker.sock:/var/run/docker.sock:ro"])
+        );
+        assert_eq!(spec["Labels"][ROLE_LABEL], ONE_OFF_ROLE);
+    }
+
+    #[test]
+    fn leaves_the_temporary_scanner_out_of_the_images() {
+        let images = vec![
+            (SCANNER_IMAGE.to_owned(), vec![ONE_OFF_CONTAINER.to_owned()]),
+            (
+                "nginx:1.25".to_owned(),
+                vec![ONE_OFF_CONTAINER.to_owned(), "web-1".to_owned()],
+            ),
+        ];
+        assert_eq!(
+            without_one_off(images),
+            [("nginx:1.25".to_owned(), vec!["web-1".to_owned()])]
+        );
+    }
+
+    #[test]
+    fn a_scanner_that_cannot_start_fails_every_location() {
+        let project = ScanProject {
+            id: uuid::Uuid::nil(),
+            path: "/srv/app".into(),
+        };
+        let scan = not_scanned(
+            "2026-12-14T03:00:00Z".parse().unwrap(),
+            std::slice::from_ref(&project),
+            "pull failed",
+        );
+        assert_eq!(scan.images_error.as_deref(), Some("pull failed"));
+        let locations: Vec<_> = scan.locations.iter().map(|l| &l.location).collect();
+        assert_eq!(
+            locations,
+            [
+                &VulnLocation::Host,
+                &VulnLocation::Project {
+                    project_id: project.id
+                }
+            ]
+        );
+        assert!(
+            scan.locations
+                .iter()
+                .all(|l| l.error.as_deref() == Some("pull failed"))
+        );
+    }
+
+    /// A Docker that records its calls and plays a temporary scanner.
+    #[cfg(unix)]
+    mod fake {
+        use std::{
+            convert::Infallible,
+            sync::{Arc, Mutex},
+        };
+
+        use bytes::Bytes;
+        use http_body_util::{BodyExt, Full};
+        use hyper::{Request, Response, body::Incoming, server::conn::http1, service::service_fn};
+        use hyper_util::rt::TokioIo;
+        use tokio::net::UnixListener;
+
+        use super::*;
+
+        #[derive(Default)]
+        pub struct Fake {
+            /// `METHOD /path?query`, in order.
+            pub calls: Mutex<Vec<String>>,
+            /// The container named `hinoko-scanner-once`, and its labels.
+            pub once: Mutex<Option<serde_json::Value>>,
+            /// Starting a container fails.
+            pub start_fails: bool,
+        }
+
+        pub fn docker(fake: Fake) -> (Docker, Arc<Fake>) {
+            let dir =
+                std::env::temp_dir().join(format!("hinoko-fake-scanner-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let socket = dir.join("docker.sock");
+            let listener = UnixListener::bind(&socket).unwrap();
+            let fake = Arc::new(fake);
+            let kept = fake.clone();
+            tokio::spawn(async move {
+                while let Ok((stream, _)) = listener.accept().await {
+                    let fake = kept.clone();
+                    let service = service_fn(move |request| answer(fake.clone(), request));
+                    tokio::spawn(
+                        http1::Builder::new().serve_connection(TokioIo::new(stream), service),
+                    );
+                }
+            });
+            (Docker::at(socket), fake)
+        }
+
+        fn json(status: u16, body: &str) -> Result<Response<Full<Bytes>>, Infallible> {
+            Ok(Response::builder()
+                .status(status)
+                .header("content-type", "application/json")
+                .body(Full::new(Bytes::from(body.to_owned())))
+                .unwrap())
+        }
+
+        async fn answer(
+            fake: Arc<Fake>,
+            request: Request<Incoming>,
+        ) -> Result<Response<Full<Bytes>>, Infallible> {
+            let path = request.uri().path().to_owned();
+            let call = match request.uri().query() {
+                Some(query) => format!("{} {path}?{query}", request.method()),
+                None => format!("{} {path}", request.method()),
+            };
+            fake.calls.lock().unwrap().push(call.clone());
+            let body = request.into_body().collect().await.unwrap().to_bytes();
+            let once = fake.once.lock().unwrap().clone();
+            match call.as_str() {
+                "GET /containers/hinoko-scanner-once/json" => match once {
+                    Some(labels) => json(
+                        200,
+                        &serde_json::json!({
+                            "Id": "once1",
+                            "State": {"Status": "running"},
+                            "Config": {"Labels": labels},
+                        })
+                        .to_string(),
+                    ),
+                    None => json(404, r#"{"message":"no such container"}"#),
+                },
+                "POST /containers/create?name=hinoko-scanner-once" => {
+                    let spec: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                    assert_eq!(spec, one_off_spec());
+                    *fake.once.lock().unwrap() = Some(spec["Labels"].clone());
+                    json(201, r#"{"Id":"once1"}"#)
+                }
+                "POST /containers/once1/start" if fake.start_fails => {
+                    json(500, r#"{"message":"cannot mount /"}"#)
+                }
+                "POST /containers/once1/start" => json(204, ""),
+                "DELETE /containers/once1?force=1&v=1" => {
+                    *fake.once.lock().unwrap() = None;
+                    json(204, "")
+                }
+                "GET /containers/json" => json(200, "[]"),
+                _ if call.starts_with("GET /images/") => json(200, "{}"),
+                _ => json(500, r#"{"message":"trivy is not there"}"#),
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_one_off_scan_removes_its_scanner_after_it() {
+        let (docker, fake) = fake::docker(fake::Fake::default());
+        let scanner = Scanner::new(docker, None);
+        let scan = scanner.scan_once(&[]).await;
+        // Trivy could not run: the location failed, the scanner is gone.
+        assert!(scan.locations[0].error.is_some());
+        assert!(fake.once.lock().unwrap().is_none());
+        let calls = fake.calls.lock().unwrap().clone();
+        let at = |call: &str| calls.iter().position(|c| c == call).unwrap();
+        assert!(
+            at("POST /containers/create?name=hinoko-scanner-once")
+                < at("POST /containers/once1/start")
+        );
+        assert!(at("POST /containers/once1/exec") < at("DELETE /containers/once1?force=1&v=1"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_scanner_that_failed_to_start_is_removed_too() {
+        let (docker, fake) = fake::docker(fake::Fake {
+            start_fails: true,
+            ..fake::Fake::default()
+        });
+        let scanner = Scanner::new(docker, None);
+        let project = ScanProject {
+            id: uuid::Uuid::nil(),
+            path: "/srv/app".into(),
+        };
+        let scan = scanner.scan_once(&[project]).await;
+        assert!(scan.images_error.is_some());
+        assert_eq!(scan.locations.len(), 2);
+        assert!(fake.once.lock().unwrap().is_none());
+        let calls = fake.calls.lock().unwrap().clone();
+        assert!(!calls.iter().any(|c| c.ends_with("/exec")));
+        assert!(calls.contains(&"DELETE /containers/once1?force=1&v=1".to_owned()));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn removes_a_left_over_scanner_and_no_other_container() {
+        let leftover = fake::Fake::default();
+        *leftover.once.lock().unwrap() = Some(serde_json::json!({ ROLE_LABEL: ONE_OFF_ROLE }));
+        let (docker, fake) = fake::docker(leftover);
+        Scanner::new(docker, None).clean_up().await;
+        assert!(fake.once.lock().unwrap().is_none());
+
+        let someone_else = fake::Fake::default();
+        *someone_else.once.lock().unwrap() = Some(serde_json::json!({}));
+        let (docker, fake) = fake::docker(someone_else);
+        let scanner = Scanner::new(docker, None);
+        scanner.clean_up().await;
+        let scan = scanner.scan_once(&[]).await;
+        assert!(scan.images_error.is_some());
+        assert!(
+            !fake
+                .calls
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|c| c.starts_with("DELETE") || c.starts_with("POST /containers/create"))
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn scans_without_a_scanner_only_when_one_off() {
+        let (docker, fake) = fake::docker(fake::Fake::default());
+        let scanner = Arc::new(Scanner::new(docker, None));
+        let refused = scanner.start(Vec::new(), false).await;
+        assert!(matches!(
+            refused,
+            AgentReply::Error {
+                code: AgentError::NoScanner,
+                ..
+            }
+        ));
+        assert!(fake.once.lock().unwrap().is_none());
+        assert!(matches!(
+            scanner.start(Vec::new(), true).await,
+            AgentReply::ScanStarted
+        ));
+        assert!(scanner.scanning.load(Ordering::SeqCst));
     }
 
     #[test]

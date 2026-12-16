@@ -371,7 +371,8 @@
       "domain_errors": "$t(domainTraffic.serverErrors)",
       "vulnerability_exploited": "Exploited vulnerability",
       "vulnerability_critical": "Critical vulnerability",
-      "attack_spike": "Attack spike"
+      "attack_spike": "Attack spike",
+      "scan_overdue": "Scan overdue"
     },
     "severity": {
       "critical": "Critical",
@@ -395,7 +396,9 @@
       "vulnerabilities_one": "{{count}} vulnerability",
       "vulnerabilities_other": "{{count}} vulnerabilities",
       "attempts_one": "{{count, number}} attempt in the last hour",
-      "attempts_other": "{{count, number}} attempts in the last hour"
+      "attempts_other": "{{count, number}} attempts in the last hour",
+      "lastScan": "last successful scan {{ago}}",
+      "neverScanned": "no successful scan yet"
     }
   },
   "projects": {
@@ -538,6 +541,8 @@
       "offline": "Minutes offline before an alert",
       "disk": "Percent of disk used before an alert",
       "errors": "Percent of a domain’s requests with a server error before an alert",
+      "scan": "Days without a successful vulnerability scan before an alert",
+      "off": "$t(security.hardening.off)",
       "range": "Enter a whole number from {{min}} to {{max}}."
     },
     "channels": {
@@ -924,7 +929,15 @@
       "never": "Not scanned yet",
       "scanNow": "Scan now",
       "agentTooOld": "Update this server’s agent to scan it.",
-      "noScanner": "No scanner runs on this server."
+      "noScanner": "No scanner runs on this server.",
+      "noScannerOneOff": "No scanner runs on this server. Scan now starts a temporary one.",
+      "reminder_one": "Alert after {{count}} day without a successful scan",
+      "reminder_other": "Alert after {{count}} days without a successful scan"
+    },
+    "oneOff": {
+      "title": "Run a one-off scan on {{name}}?",
+      "body": "A temporary scanner downloads the vulnerability database, scans the server, then is removed.",
+      "hint": "The scanner’s image stays on the server."
     },
     "location": {
       "host": "System packages",
