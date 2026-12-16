@@ -712,6 +712,7 @@ Each project has an ordered list of commands, in the **Deployment** section of i
 How they run:
 
 - One after the other, in the project folder, as root on the server. The agent `chroot`s into the server's root it has mounted, so `docker compose` and the rest are the server's own, with its paths.
+- Names resolve with the server's `/etc/resolv.conf`. When it names a resolver on loopback, such as systemd-resolved's `127.0.0.53`, the agent answers on that address inside its container and passes the queries to Docker's resolver. git and ssh get the same.
 - In a login shell, with root's usual environment. Its profile applies, such as the `~/.cargo/bin` rustup adds.
 - The first command that fails stops the deployment. A command fails with a non-zero exit code, or after 30 minutes without finishing.
 - One deployment runs at a time per project.
