@@ -247,7 +247,9 @@
       "tunnel_zones_changed": "トンネルゾーンを変更",
       "address_banned": "アドレスをブロック",
       "address_unbanned": "ブロックを解除",
-      "ban_allowlist_changed": "ブロックしないアドレスを変更"
+      "ban_allowlist_changed": "ブロックしないアドレスを変更",
+      "vulnerability_dismissed": "脆弱性を無視",
+      "vulnerability_reopened": "脆弱性の無視を解除"
     },
     "detail": {
       "target": "{{target}} へ",
@@ -271,7 +273,8 @@
       "projectsTaken": "サインイン先を解除：{{projects}}",
       "noAddress": "アドレスなし",
       "bansLifted": "解除：{{addresses}}",
-      "automaticBan_other": "{{count}} 回の試行で自動ブロック"
+      "automaticBan_other": "{{count}} 回の試行で自動ブロック",
+      "vulnerability": "{{package}} の {{vulnerability}}"
     }
   },
   "attacks": {
@@ -892,7 +895,8 @@
       "project": "$t(common.project)",
       "allProjects": "$t(activity.filters.allProjects)",
       "exploited": "$t(vulnerabilities.exploited)",
-      "fixable": "修正あり"
+      "fixable": "修正あり",
+      "dismissed_other": "無視 {{count}} 件"
     },
     "server": {
       "scanning": "スキャン中…",
@@ -927,6 +931,7 @@
     },
     "none": "既知の脆弱性はありません。",
     "noneFiltered": "このフィルターに一致する脆弱性はありません。",
+    "allDismissed": "ここの脆弱性はすべて無視されています。",
     "severity": {
       "critical": "重大",
       "high": "高",
@@ -940,6 +945,31 @@
     "epss": "EPSS {{percent}}",
     "epssHint": "30 日以内に悪用される確率",
     "showMore": "さらに {{count}} 件表示",
+    "dismiss": {
+      "action": "無視",
+      "title": "{{id}} を無視しますか？",
+      "body": "一覧から外れ、アラートを開かなくなります。いつでも無視を解除できます。",
+      "reason": "理由",
+      "hints": {
+        "false_positive": "スキャナーの誤検知です。このパッケージに脆弱性はありません。",
+        "not_affected": "ここでは脆弱性に到達できません。コードが使われていないか、機能がオフです。",
+        "accepted_risk": "リスクを把握したうえで受け入れています。"
+      },
+      "scope": "適用範囲",
+      "here": "ここだけ",
+      "where": "{{server}} の{{location}}",
+      "everywhereHint": "{{package}} を含む、すべてのサーバーのすべての場所。",
+      "note": "メモ"
+    },
+    "dismissal": {
+      "false_positive": "誤検知",
+      "not_affected": "影響なし",
+      "accepted_risk": "リスク受容",
+      "everywhere": "すべてのサーバー",
+      "byOn": "{{user}} が {{date}} に無視",
+      "on": "{{date}} に無視",
+      "reopen": "無視を解除"
+    },
     "feeds": {
       "kev": "悪用された脆弱性カタログ",
       "epss": "EPSS スコア",

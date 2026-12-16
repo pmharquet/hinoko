@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { request } from './auth'
-import type { ScanReminderUpdate, ScanRequest, ServerVulnerabilities, VulnerabilityOverview } from './types'
+import type { DismissalRequest, ScanReminderUpdate, ScanRequest, ServerVulnerabilities, VulnerabilityOverview } from './types'
 
 export const vulnerabilitiesKey = ['vulnerabilities'] as const
 
@@ -50,5 +50,24 @@ export function useSetScanReminder(serverId: string) {
         body: JSON.stringify({ server_id: serverId, enabled } satisfies ScanReminderUpdate),
       }),
     onSuccess: keep,
+  })
+}
+
+/** Marks a vulnerability of a package as needing no action, at a location or everywhere; replaces the mark already there. */
+export function useDismissVulnerability() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (dismissal: DismissalRequest) =>
+      request<void>('/api/vulnerabilities/dismissals', { method: 'POST', body: JSON.stringify(dismissal) }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: vulnerabilitiesKey }),
+  })
+}
+
+/** Removes a mark: its findings show and alert again. */
+export function useReopenVulnerability() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (dismissalId: string) => request<void>(`/api/vulnerabilities/dismissals/${dismissalId}`, { method: 'DELETE' }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: vulnerabilitiesKey }),
   })
 }

@@ -253,7 +253,9 @@
       "tunnel_zones_changed": "Zonas del túnel modificadas",
       "address_banned": "Dirección bloqueada",
       "address_unbanned": "Bloqueo levantado",
-      "ban_allowlist_changed": "Direcciones nunca bloqueadas modificadas"
+      "ban_allowlist_changed": "Direcciones nunca bloqueadas modificadas",
+      "vulnerability_dismissed": "Vulnerabilidad descartada",
+      "vulnerability_reopened": "Vulnerabilidad reabierta"
     },
     "detail": {
       "target": "a {{target}}",
@@ -280,7 +282,8 @@
       "noAddress": "ninguna dirección",
       "bansLifted": "bloqueos levantados: {{addresses}}",
       "automaticBan_one": "automático tras {{count}} intento",
-      "automaticBan_other": "automático tras {{count}} intentos"
+      "automaticBan_other": "automático tras {{count}} intentos",
+      "vulnerability": "{{vulnerability}} en {{package}}"
     }
   },
   "attacks": {
@@ -921,7 +924,9 @@
       "project": "$t(common.project)",
       "allProjects": "$t(activity.filters.allProjects)",
       "exploited": "$t(vulnerabilities.exploited)",
-      "fixable": "Corrección disponible"
+      "fixable": "Corrección disponible",
+      "dismissed_one": "{{count}} descartada",
+      "dismissed_other": "{{count}} descartadas"
     },
     "server": {
       "scanning": "Analizando…",
@@ -958,6 +963,7 @@
     },
     "none": "Ninguna vulnerabilidad conocida.",
     "noneFiltered": "Ninguna vulnerabilidad coincide con estos filtros.",
+    "allDismissed": "Todas las vulnerabilidades de aquí están descartadas.",
     "severity": {
       "critical": "Crítica",
       "high": "Alta",
@@ -971,6 +977,31 @@
     "epss": "EPSS {{percent}}",
     "epssHint": "Probabilidad de explotación en los próximos 30 días",
     "showMore": "Mostrar {{count}} más",
+    "dismiss": {
+      "action": "Descartar",
+      "title": "¿Descartar {{id}}?",
+      "body": "Sale de la lista y ya no abre alertas. Puedes reabrirla cuando quieras.",
+      "reason": "Motivo",
+      "hints": {
+        "false_positive": "El escáner se equivoca. Este paquete no es vulnerable.",
+        "not_affected": "La falla no se puede alcanzar aquí. El código no se usa, o la función está desactivada.",
+        "accepted_risk": "El riesgo es conocido y aceptado."
+      },
+      "scope": "Se aplica a",
+      "here": "Solo aquí",
+      "where": "{{location}} en {{server}}",
+      "everywhereHint": "Todas las ubicaciones de todos los servidores con {{package}}.",
+      "note": "Nota"
+    },
+    "dismissal": {
+      "false_positive": "Falso positivo",
+      "not_affected": "No afectado",
+      "accepted_risk": "Riesgo aceptado",
+      "everywhere": "En todos los servidores",
+      "byOn": "Descartada por {{user}} el {{date}}",
+      "on": "Descartada el {{date}}",
+      "reopen": "Reabrir"
+    },
     "feeds": {
       "kev": "Catálogo de vulnerabilidades explotadas",
       "epss": "Puntuaciones EPSS",

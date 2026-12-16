@@ -253,7 +253,9 @@
       "tunnel_zones_changed": "Zones du tunnel modifiées",
       "address_banned": "Adresse bannie",
       "address_unbanned": "Bannissement levé",
-      "ban_allowlist_changed": "Adresses jamais bannies modifiées"
+      "ban_allowlist_changed": "Adresses jamais bannies modifiées",
+      "vulnerability_dismissed": "Vulnérabilité ignorée",
+      "vulnerability_reopened": "Vulnérabilité rouverte"
     },
     "detail": {
       "target": "vers {{target}}",
@@ -280,7 +282,8 @@
       "noAddress": "aucune adresse",
       "bansLifted": "bannissements levés : {{addresses}}",
       "automaticBan_one": "automatique après {{count}} tentative",
-      "automaticBan_other": "automatique après {{count}} tentatives"
+      "automaticBan_other": "automatique après {{count}} tentatives",
+      "vulnerability": "{{vulnerability}} dans {{package}}"
     }
   },
   "attacks": {
@@ -921,7 +924,9 @@
       "project": "$t(common.project)",
       "allProjects": "$t(activity.filters.allProjects)",
       "exploited": "$t(vulnerabilities.exploited)",
-      "fixable": "Correctif disponible"
+      "fixable": "Correctif disponible",
+      "dismissed_one": "{{count}} ignorée",
+      "dismissed_other": "{{count}} ignorées"
     },
     "server": {
       "scanning": "Analyse en cours…",
@@ -958,6 +963,7 @@
     },
     "none": "Aucune vulnérabilité connue.",
     "noneFiltered": "Aucune vulnérabilité ne correspond à ces filtres.",
+    "allDismissed": "Toutes les vulnérabilités ici sont ignorées.",
     "severity": {
       "critical": "Critique",
       "high": "Élevée",
@@ -971,6 +977,31 @@
     "epss": "EPSS {{percent}}",
     "epssHint": "Probabilité d’une exploitation dans les 30 jours",
     "showMore": "Afficher {{count}} de plus",
+    "dismiss": {
+      "action": "Ignorer",
+      "title": "Ignorer {{id}}\u00a0?",
+      "body": "Elle sort de la liste et n’ouvre plus d’alerte. Tu peux la rouvrir à tout moment.",
+      "reason": "Raison",
+      "hints": {
+        "false_positive": "Le scanner se trompe. Ce paquet n’est pas vulnérable.",
+        "not_affected": "La faille n’est pas atteignable ici. Le code n’est pas utilisé, ou la fonction est désactivée.",
+        "accepted_risk": "Le risque est connu et accepté."
+      },
+      "scope": "S’applique à",
+      "here": "Ici seulement",
+      "where": "{{location}} sur {{server}}",
+      "everywhereHint": "Tous les emplacements de tous les serveurs qui ont {{package}}.",
+      "note": "Note"
+    },
+    "dismissal": {
+      "false_positive": "Faux positif",
+      "not_affected": "Non concerné",
+      "accepted_risk": "Risque accepté",
+      "everywhere": "Sur tous les serveurs",
+      "byOn": "Ignorée par {{user}} le {{date}}",
+      "on": "Ignorée le {{date}}",
+      "reopen": "Rouvrir"
+    },
     "feeds": {
       "kev": "Catalogue des vulnérabilités exploitées",
       "epss": "Scores EPSS",

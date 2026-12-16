@@ -83,6 +83,8 @@ export const DOCS = {
   vulnerabilities: { page: 'production', heading: 'Vulnerabilities' },
   /** What a one-off scan does on a server without a scanner, and what it leaves. */
   vulnerabilityOneOff: { page: 'production', heading: 'One-off scan' },
+  /** Marking a vulnerability as needing no action, and reopening it. */
+  vulnerabilityDismiss: { page: 'production', heading: 'Dismiss a vulnerability' },
   /** The zones the tunnel's root certificate vouches for, and installing it again. */
   tunnelZones: { page: 'vpn', heading: 'Tunnel zones' },
   vpn: { page: 'vpn' },
