@@ -945,6 +945,10 @@
     "epss": "EPSS {{percent}}",
     "epssHint": "30 天内被利用的概率",
     "showMore": "再显示 {{count}} 个",
+    "export": {
+      "action": "下载 JSON",
+      "hint": "下载这些筛选条件选中的漏洞，包括已忽略的。"
+    },
     "dismiss": {
       "action": "忽略",
       "title": "忽略 {{id}}？",

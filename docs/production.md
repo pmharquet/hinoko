@@ -1644,6 +1644,18 @@ The **dismissed** filter shows them, with their reason, who dismissed them, when
 
 Each dismissal and reopening is in the activity journal.
 
+### Download the list
+
+**Download JSON** saves the vulnerabilities the filters select as `hinoko-vulnerabilities-<date>.json`. Dismissed ones are always in, with their mark. The file holds:
+
+| Key | What it lists |
+| --- | --- |
+| `exported_at`, `filters` | When it was saved, and the filters that were on. |
+| `servers` | Each server, with when its last scan started and Trivy's version. |
+| `vulnerabilities` | One entry per vulnerable package and location: the server, the location, its system, containers and lockfiles, the vulnerability's id, title and severity, the package, its installed and fixed versions, the file it was found in, since when it is exploited, its EPSS score, a link to its advisory, and its `dismissal`, or `null`. |
+| `end_of_life` | The software past its end of life, by location. |
+| `scan_errors` | The locations whose last scan failed, with the error. |
+
 ## Terminal
 
 The **Terminal** button of a server, on its card and on its page, opens a shell on that server in the browser. So does the palette's **Open a terminal**. It goes through the agent's own connection to the hub. There is no SSH port to open and no key to hand out.

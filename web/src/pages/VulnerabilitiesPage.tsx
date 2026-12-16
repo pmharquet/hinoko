@@ -1,5 +1,5 @@
 import { Link, useLocation } from '@tanstack/react-router'
-import { Box, EyeOff, FolderClosed, RotateCw, Server, Undo2 } from 'lucide-react'
+import { Box, Download, EyeOff, FolderClosed, RotateCw, Server, Undo2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useServers } from '../api/hub'
@@ -19,6 +19,7 @@ import { useFormat } from '../lib/format'
 import { CHIP, CONFIRM, ICON_BUTTON, SECONDARY } from '../lib/styles'
 import { useNow } from '../lib/useNow'
 import { DismissDialog } from '../vulnerabilities/DismissDialog'
+import { downloadJson, vulnerabilityExport } from '../vulnerabilities/export'
 import { advisoryUrl, ALL, type Filters, filtersVulnerabilities, NO_FILTER, placeKey, placeName, selectLocations } from '../vulnerabilities/filters'
 
 const SEVERITY_TONE: Record<VulnSeverity, Tone> = {
@@ -149,6 +150,17 @@ export function VulnerabilitiesPage() {
             {dismissed > 0 && (
               <button type="button" className={CHIP} aria-pressed={filters.dismissed} onClick={() => set({ dismissed: !filters.dismissed })}>
                 {t('vulnerabilities.filters.dismissed', { count: dismissed })}
+              </button>
+            )}
+            {scanned && (
+              <button
+                type="button"
+                className={`${SECONDARY} ml-auto flex items-center gap-2`}
+                title={t('vulnerabilities.export.hint')}
+                onClick={() => downloadJson(vulnerabilityExport(data, filters, servers, projects))}
+              >
+                <Download className="size-[12px]" aria-hidden />
+                {t('vulnerabilities.export.action')}
               </button>
             )}
           </Rise>

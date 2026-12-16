@@ -977,6 +977,10 @@
     "epss": "EPSS {{percent}}",
     "epssHint": "Wahrscheinlichkeit einer Ausnutzung innerhalb von 30 Tagen",
     "showMore": "{{count}} weitere anzeigen",
+    "export": {
+      "action": "Als JSON herunterladen",
+      "hint": "Lädt die Schwachstellen dieser Filter herunter, ignorierte eingeschlossen."
+    },
     "dismiss": {
       "action": "Ignorieren",
       "title": "{{id}} ignorieren?",

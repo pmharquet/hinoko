@@ -977,6 +977,10 @@
     "epss": "EPSS {{percent}}",
     "epssHint": "Probability of an exploitation within 30 days",
     "showMore": "Show {{count}} more",
+    "export": {
+      "action": "Download JSON",
+      "hint": "Downloads the vulnerabilities these filters select, dismissed ones included."
+    },
     "dismiss": {
       "action": "Dismiss",
       "title": "Dismiss {{id}}?",

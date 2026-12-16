@@ -945,6 +945,10 @@
     "epss": "EPSS {{percent}}",
     "epssHint": "30 日以内に悪用される確率",
     "showMore": "さらに {{count}} 件表示",
+    "export": {
+      "action": "JSON をダウンロード",
+      "hint": "これらのフィルターで選ばれた脆弱性を、無視したものも含めてダウンロードします。"
+    },
     "dismiss": {
       "action": "無視",
       "title": "{{id}} を無視しますか？",

@@ -977,6 +977,10 @@
     "epss": "EPSS {{percent}}",
     "epssHint": "Probabilité d’une exploitation dans les 30 jours",
     "showMore": "Afficher {{count}} de plus",
+    "export": {
+      "action": "Télécharger en JSON",
+      "hint": "Télécharge les vulnérabilités retenues par ces filtres, y compris celles ignorées."
+    },
     "dismiss": {
       "action": "Ignorer",
       "title": "Ignorer {{id}}\u00a0?",
