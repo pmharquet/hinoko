@@ -760,6 +760,35 @@ async fn browses_mysql() {
     browse(&started, DatabaseEngine::Mysql, None).await;
 }
 
+/// MySQL 5.7 has no roles, nor `CURRENT_ROLE()`: it reads like 8.4, as safely.
+#[tokio::test]
+#[ignore = "needs Docker and HINOKO_TEST_DATABASES"]
+async fn browses_mysql_5_7() {
+    let Some(started) = start(
+        "mysql57",
+        "mysql:5.7",
+        &["MYSQL_ROOT_PASSWORD=rootpw", "MYSQL_DATABASE=appdb"],
+    )
+    .await
+    else {
+        return;
+    };
+    seed(&started, DatabaseEngine::Mysql, MYSQL_SEED).await;
+    let source = server::source(&started.docker, container(&started.name, None))
+        .await
+        .unwrap();
+    assert!(
+        source
+            .version
+            .as_deref()
+            .is_some_and(|v| v.starts_with("5.7.")),
+        "{source:?}"
+    );
+    stays_read_only(&started, DatabaseEngine::Mysql).await;
+    reads_as_a_reading_login(&started, DatabaseEngine::Mysql).await;
+    browse(&started, DatabaseEngine::Mysql, None).await;
+}
+
 #[tokio::test]
 #[ignore = "needs Docker and HINOKO_TEST_DATABASES"]
 async fn browses_mariadb() {

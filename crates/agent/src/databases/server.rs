@@ -84,7 +84,9 @@ const PG_DBLINK: &str = "EXISTS (SELECT FROM pg_catalog.pg_proc WHERE probin LIK
 /// Sets `@hinoko_grantee` to the MySQL or MariaDB account as
 /// `USER_PRIVILEGES` writes it, `'user'@'host'`, then tells whether it can
 /// do more than read: a global right other than reading, an active role, or
-/// rights that can't be found.
+/// rights that can't be found. MySQL 5.7 has no roles, nor `CURRENT_ROLE()`:
+/// the role check runs in MySQL 8.0 and later (`/*!80000`, which MariaDB
+/// skips) and in MariaDB (`/*M!`, which MySQL skips).
 const MYSQL_PRIVILEGED: &str = "SET @hinoko_grantee = CONCAT('''', LEFT(CURRENT_USER(), \
      LENGTH(CURRENT_USER()) - LENGTH(SUBSTRING_INDEX(CURRENT_USER(), '@', -1)) - 1), '''@''', \
      SUBSTRING_INDEX(CURRENT_USER(), '@', -1), '''');\n\
@@ -92,7 +94,8 @@ const MYSQL_PRIVILEGED: &str = "SET @hinoko_grantee = CONCAT('''', LEFT(CURRENT_
      WHERE p.GRANTEE = @hinoko_grantee) OR EXISTS (SELECT 1 \
      FROM information_schema.USER_PRIVILEGES p WHERE p.GRANTEE = @hinoko_grantee \
      AND p.PRIVILEGE_TYPE NOT IN ('USAGE', 'SELECT', 'SHOW VIEW', 'SHOW DATABASES')) \
-     OR COALESCE(CURRENT_ROLE(), 'NONE') NOT IN ('NONE', '') AS privileged;\n";
+     /*!80000 OR COALESCE(CURRENT_ROLE(), 'NONE') NOT IN ('NONE', '') */ \
+     /*M! OR COALESCE(CURRENT_ROLE(), 'NONE') NOT IN ('NONE', '') */ AS privileged;\n";
 
 /// The reader of a container and login: its password, none until it is set
 /// up. Locked while it is, so reads at once share one password.
@@ -1110,7 +1113,11 @@ fn mysql_failure(exit: Option<i32>, said: &str, has_password: bool) -> Refusal {
         .strip_prefix("ERROR ")
         .and_then(|rest| rest.split(|c: char| !c.is_ascii_digit()).next())
         .and_then(|digits| digits.parse::<u32>().ok());
+    // A statement of the script failed (`at line`): MySQL 5.7 says 1045
+    // for a right missing, `INTO OUTFILE` without `FILE`, once signed in.
+    let signed_in = line.contains(" at line ");
     let failure = match code {
+        Some(1045) if signed_in => DatabaseFailure::Refused,
         Some(1045) if has_password => DatabaseFailure::LoginRefused,
         Some(1045) => DatabaseFailure::LoginMissing,
         Some(1049) => DatabaseFailure::NotFound,
@@ -1519,6 +1526,10 @@ mod tests {
             (
                 "ERROR 1045 (28000): Access denied for user 'root'@'localhost'",
                 DatabaseFailure::LoginRefused,
+            ),
+            (
+                "ERROR 1045 (28000) at line 7: Access denied for user 'hinoko_reader'@'localhost' (using password: YES)",
+                DatabaseFailure::Refused,
             ),
             (
                 "ERROR 3024 (HY000) at line 5: Query execution was interrupted",
