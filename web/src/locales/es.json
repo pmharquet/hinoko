@@ -1101,6 +1101,7 @@
     "query_timed_out": "La consulta duró más de 15 segundos y se detuvo.",
     "query_failed": "La base de datos rechazó la consulta.",
     "database_unavailable": "No se puede acceder a la base de datos. Revisa su contenedor y vuelve a intentarlo.",
+    "database_reader_failed": "Falló la cuenta de solo lectura hinoko_reader. Introduce un usuario que solo lea y vuelve a intentarlo.",
     "server_offline": "El servidor está sin conexión. Inicia su agente y vuelve a intentarlo.",
     "security_unsupported": "El agente de este servidor es demasiado antiguo para comprobar su seguridad. Actualízalo primero.",
     "scanner_unsupported": "El agente de este servidor es demasiado antiguo para buscar vulnerabilidades. Actualízalo primero.",
@@ -1861,7 +1862,8 @@
     "status": {
       "stopped": "$t(containers.status.exited)",
       "login": "Falta inicio de sesión",
-      "failed": "No disponible"
+      "failed": "No disponible",
+      "reader": "Falló la cuenta de solo lectura"
     },
     "database": "Base de datos",
     "tables": "Tablas",

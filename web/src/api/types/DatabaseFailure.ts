@@ -3,4 +3,4 @@
 /**
  * Why a read of a database failed.
  */
-export type DatabaseFailure = "stopped" | "login_missing" | "login_refused" | "not_found" | "timed_out" | "refused" | "unavailable";
+export type DatabaseFailure = "stopped" | "login_missing" | "login_refused" | "not_found" | "timed_out" | "refused" | "unavailable" | "reader";

@@ -64,7 +64,9 @@ function Source({ project, source, open, onToggle }: { project: ProjectSummary; 
   const place = location.kind === 'file' ? location.path.slice(project.path.replace(/\/$/, '').length + 1) : location.container
   const facts = [ENGINES[source.engine], source.version, source.size !== null && format.bytes(source.size)].filter(Boolean).join(' · ')
   const ready = source.status === 'ready'
-  const asksLogin = source.status === 'login_missing' || source.status === 'login_refused'
+  // A login that reads only also replaces one whose read-only account failed.
+  const asksLogin = source.status === 'login_missing' || source.status === 'login_refused' || source.reader_failed
+  const status = source.reader_failed ? 'reader' : source.status.startsWith('login') ? 'login' : (source.status as 'stopped' | 'failed')
   return (
     <li className="border-t border-line first:border-t-0">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-[11px]">
@@ -86,7 +88,7 @@ function Source({ project, source, open, onToggle }: { project: ProjectSummary; 
           </button>
         ) : (
           <span className="text-[11.5px] text-attention" title={source.error ?? undefined}>
-            {t(`databases.status.${source.status.startsWith('login') ? 'login' : (source.status as 'stopped' | 'failed')}`)}
+            {t(`databases.status.${status}`)}
           </span>
         )}
       </div>

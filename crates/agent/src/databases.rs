@@ -143,6 +143,7 @@ impl Databases {
             error: None,
             user: None,
             saved_login: false,
+            reader_failed: false,
         }));
         AgentReply::Databases { sources, truncated }
     }
@@ -171,7 +172,7 @@ impl Databases {
         AgentReply::Database {
             answer: answer.unwrap_or_else(|(failure, mut message)| {
                 cut(&mut message, MAX_MESSAGE);
-                DatabaseAnswer::Failed { failure, message }
+                DatabaseAnswer::failed(failure, message)
             }),
         }
     }
