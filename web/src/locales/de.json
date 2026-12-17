@@ -370,20 +370,12 @@
     },
     "evidence": "Belege",
     "steps": "Nächste Schritte",
-    "unchecked": "Nicht geprüft",
     "sent": "Gesendete Daten ansehen",
     "up": "Hilfreich",
     "down": "Nicht hilfreich",
     "context": "Kontext",
-    "commits": "Letzte Commits",
     "commitsSince": "Commits seit der letzten erfolgreichen Bereitstellung",
-    "metrics": "Servermetriken",
-    "gap": {
-      "server_offline": "Der Server war offline. Von seinem Agent wurde nichts gelesen.",
-      "containers": "Die Container konnten nicht aufgelistet werden.",
-      "logs": "Die Logs konnten nicht gelesen werden.",
-      "commits": "Die Commits konnten nicht gelesen werden."
-    }
+    "metrics": "Servermetriken"
   },
   "alerts": {
     "title": "Offene Alarme",

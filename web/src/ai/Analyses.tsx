@@ -78,16 +78,16 @@ function Analysis({ analysis: a, queryKey, linked }: { analysis: AiAnalysis; que
         </div>
       )}
       {!!f?.evidence.length && (
-        <Part title={t('analysis.evidence')}>
+        <Block title={t('analysis.evidence')}>
           <ul className={LIST}>
             {f.evidence.map((e) => (
               <Evidence key={contextAnchor(e.part, e.index, e.line)} evidence={e} linked={linked} />
             ))}
           </ul>
-        </Part>
+        </Block>
       )}
       {!!f?.next_steps.length && (
-        <Part title={t('analysis.steps')}>
+        <Block title={t('analysis.steps')}>
           <ol className={`${LIST} list-decimal`}>
             {f.next_steps.map((s, i) => (
               <li key={i} className="whitespace-pre-wrap">
@@ -95,28 +95,29 @@ function Analysis({ analysis: a, queryKey, linked }: { analysis: AiAnalysis; que
               </li>
             ))}
           </ol>
-        </Part>
+        </Block>
       )}
       {!!f?.unchecked.length && (
-        <Part title={t('analysis.unchecked')}>
+        <Block title={t('serverSecurity.status.not_checked')}>
           <ul className={`${LIST} list-disc`}>
             {f.unchecked.map((s, i) => (
               <li key={i}>{s}</li>
             ))}
           </ul>
-        </Part>
+        </Block>
       )}
       {a.status !== 'running' && <Footer analysis={a} queryKey={queryKey} />}
     </article>
   )
 }
 
-function Part({ title, children }: { title: string; children: ReactNode }) {
+/** A titled part of an analysis or of an alert's context. */
+export function Block({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-1">
-      <h4 className="text-[11px] text-muted uppercase">{title}</h4>
+    <section className="flex flex-col gap-2">
+      <h3 className="text-[12px] text-muted uppercase">{title}</h3>
       {children}
-    </div>
+    </section>
   )
 }
 
@@ -157,19 +158,17 @@ function Footer({ analysis: a, queryKey }: { analysis: AiAnalysis; queryKey: rea
     </button>
   )
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-2">
-        {a.status === 'done' && thumb('up', ThumbsUp)}
-        {a.status === 'done' && thumb('down', ThumbsDown)}
-        <details className="min-w-0 flex-1" onToggle={(e) => setOpen(e.currentTarget.open)}>
-          <summary className="cursor-pointer text-[12px] text-muted hover:text-fg">{t('analysis.sent')}</summary>
-          {sent.data ? (
-            <pre className="mt-2 max-h-[420px] overflow-auto rounded-md border border-line bg-bg px-3 py-2 font-mono text-[11.5px] whitespace-pre-wrap text-fg">{`${sent.data.system}\n\n${sent.data.user}`}</pre>
-          ) : (
-            <p className="mt-2 text-[12px] text-muted">{sent.error ? errorText(sent.error) : t('common.loading')}</p>
-          )}
-        </details>
-      </div>
+    <div className="flex items-center gap-2">
+      {a.status === 'done' && thumb('up', ThumbsUp)}
+      {a.status === 'done' && thumb('down', ThumbsDown)}
+      <details className="min-w-0 flex-1" onToggle={(e) => setOpen(e.currentTarget.open)}>
+        <summary className="cursor-pointer text-[12px] text-muted hover:text-fg">{t('analysis.sent')}</summary>
+        {sent.data ? (
+          <pre className="mt-2 max-h-[420px] overflow-auto rounded-md border border-line bg-bg px-3 py-2 font-mono text-[11.5px] whitespace-pre-wrap text-fg">{`${sent.data.system}\n\n${sent.data.user}`}</pre>
+        ) : (
+          <p className="mt-2 text-[12px] text-muted">{sent.error ? errorText(sent.error) : t('common.loading')}</p>
+        )}
+      </details>
     </div>
   )
 }

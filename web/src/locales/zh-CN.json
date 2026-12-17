@@ -357,20 +357,12 @@
     },
     "evidence": "依据",
     "steps": "后续步骤",
-    "unchecked": "未检查",
     "sent": "查看发送的内容",
     "up": "有帮助",
     "down": "没有帮助",
     "context": "上下文",
-    "commits": "最近的提交",
     "commitsSince": "自上次成功部署以来的提交",
-    "metrics": "服务器指标",
-    "gap": {
-      "server_offline": "服务器当时离线。未从其 Agent 读取任何内容。",
-      "containers": "无法列出容器。",
-      "logs": "无法读取日志。",
-      "commits": "无法读取提交。"
-    }
+    "metrics": "服务器指标"
   },
   "alerts": {
     "title": "未解决的告警",

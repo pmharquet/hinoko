@@ -3,7 +3,7 @@ import type { TFunction } from 'i18next'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ActivityRow } from '../activity/ActivityRow'
-import { Analyses } from '../ai/Analyses'
+import { Analyses, Block } from '../ai/Analyses'
 import { ALERT_KINDS, INVESTIGATED, contextAnchor, oomVictim } from '../alerts/kinds'
 import { HttpError } from '../api/auth'
 import { alertDetailKey, useAlertDetail } from '../api/ai'
@@ -17,6 +17,8 @@ import { useNow } from '../lib/useNow'
 const ITEM = 'scroll-mt-20 rounded-sm target:bg-braise/15'
 const LOG = 'flex flex-col overflow-x-auto rounded-md border border-line bg-bg px-3 py-2 font-mono text-[11.5px] leading-[1.5]'
 const CELL = 'px-2 py-1 text-right font-mono first:text-left'
+/** What could not be read, by the label of its part. */
+const GAP = { containers: 'containers.title', logs: 'nav.logs', commits: 'project.commits' } as const
 
 /** An alert, open or resolved: what it is about, its analyses, and what was kept when it opened. */
 export function AlertPage({ id }: { id: string }) {
@@ -26,9 +28,9 @@ export function AlertPage({ id }: { id: string }) {
   const { data, error, isFetching, refetch } = useAlertDetail(id)
 
   if (!data) {
-    if (error instanceof HttpError && error.status === 404) return <p className="px-9 pt-9 text-muted">{t('shell.notFound')}</p>
-    if (error) return <HubError onRetry={() => void refetch()} retrying={isFetching} />
-    return <p className="px-9 pt-9 text-muted">{t('common.loading')}</p>
+    const missing = error instanceof HttpError && error.status === 404
+    if (error && !missing) return <HubError onRetry={() => void refetch()} retrying={isFetching} />
+    return <p className="px-9 pt-9 text-muted">{t(missing ? 'shell.notFound' : 'common.loading')}</p>
   }
   const { alert, context, analyses } = data
   const detail = ALERT_KINDS[alert.kind].detail?.(alert, t, format, now)
@@ -74,15 +76,6 @@ function Subject({ alert }: { alert: Alert }) {
   )
 }
 
-function Block({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="flex flex-col gap-2">
-      <h3 className="text-[12px] text-muted uppercase">{title}</h3>
-      {children}
-    </section>
-  )
-}
-
 function containerState(c: ContextContainer, t: TFunction) {
   const state = c.exit_code ? t('containers.status.failed', { code: c.exit_code }) : t(`containers.status.${c.health === 'unhealthy' ? 'unhealthy' : c.state}`)
   return c.restart_count ? `${state} · ${t('containers.restarts', { count: c.restart_count })}` : state
@@ -115,7 +108,7 @@ function Context({ context: c, now }: { context: IncidentContext; now: number })
         </Block>
       )}
       {!!c.commits.length && (
-        <Block title={c.commits_since_success ? t('analysis.commitsSince') : t('analysis.commits')}>
+        <Block title={c.commits_since_success ? t('analysis.commitsSince') : t('project.commits')}>
           <ul className="flex flex-col gap-1">
             {c.commits.map((commit, i) => (
               <li key={commit.sha} id={contextAnchor('commit', i)} className={ITEM}>
@@ -208,7 +201,7 @@ function Context({ context: c, now }: { context: IncidentContext; now: number })
       {!!c.gaps.length && (
         <ul className="flex flex-col gap-1 text-[12px] text-muted">
           {c.gaps.map((gap) => (
-            <li key={gap}>{t(`analysis.gap.${gap}`)}</li>
+            <li key={gap}>{gap === 'server_offline' ? t('deploy.error.server_offline') : `${t(GAP[gap])} · ${t('attacks.sources.unreadable')}`}</li>
           ))}
         </ul>
       )}

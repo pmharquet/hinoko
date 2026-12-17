@@ -370,20 +370,12 @@
     },
     "evidence": "Preuves",
     "steps": "Prochaines étapes",
-    "unchecked": "Non vérifié",
     "sent": "Voir ce qui a été envoyé",
     "up": "Utile",
     "down": "Pas utile",
     "context": "Contexte",
-    "commits": "Derniers commits",
     "commitsSince": "Commits depuis le dernier déploiement réussi",
-    "metrics": "Métriques du serveur",
-    "gap": {
-      "server_offline": "Le serveur était hors ligne. Rien n’a été lu depuis son agent.",
-      "containers": "Les conteneurs n’ont pas pu être listés.",
-      "logs": "Les logs n’ont pas pu être lus.",
-      "commits": "Les commits n’ont pas pu être lus."
-    }
+    "metrics": "Métriques du serveur"
   },
   "alerts": {
     "title": "Alertes ouvertes",

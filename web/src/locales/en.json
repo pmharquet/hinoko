@@ -370,20 +370,12 @@
     },
     "evidence": "Evidence",
     "steps": "Next steps",
-    "unchecked": "Not checked",
     "sent": "See what was sent",
     "up": "Helpful",
     "down": "Not helpful",
     "context": "Context",
-    "commits": "Latest commits",
     "commitsSince": "Commits since the last successful deployment",
-    "metrics": "Server metrics",
-    "gap": {
-      "server_offline": "The server was offline. Nothing was read from its agent.",
-      "containers": "The containers couldn’t be listed.",
-      "logs": "The logs couldn’t be read.",
-      "commits": "The commits couldn’t be read."
-    }
+    "metrics": "Server metrics"
   },
   "alerts": {
     "title": "Open alerts",
