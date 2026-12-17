@@ -6,7 +6,7 @@ This guide installs hinoko on a Linux server, such as a VPS, and puts it behind 
 | --- | --- |
 | Set up | [Requirements](#requirements), [Install](#install), [HTTPS with a reverse proxy](#https-with-a-reverse-proxy), [Firewall](#firewall), [Add a server](#add-a-server), [VPN mode](#vpn-mode) |
 | Keep it running | [Update](#update), [Verify the images](#verify-the-images), [Build from source](#build-from-source), [Back up and restore](#back-up-and-restore) |
-| Manage access | [Accounts](#accounts), [Two-factor authentication](#two-factor-authentication), [Terminal](#terminal) |
+| Manage access | [Accounts](#accounts), [Two-factor authentication](#two-factor-authentication), [Hub security](#hub-security), [Terminal](#terminal) |
 | Watch servers and projects | [Server resources](#server-resources), [Projects](#projects), [Network and domains](#network-and-domains), [Reverse proxy](#reverse-proxy), [Alerts](#alerts), [AI analysis](#ai-analysis) |
 | Secure the servers | [Security checklist](#security-checklist), [Attacks](#attacks), [Banned addresses](#banned-addresses), [Vulnerabilities](#vulnerabilities) |
 | Fix a problem | [Troubleshooting](#troubleshooting) |
@@ -529,6 +529,23 @@ docker compose run --rm hub user reset-2fa <username>
 ```
 
 See [Command line](configuration.md#accounts).
+
+## Hub security
+
+- The UI and the API need a sign-in. Passwords are hashed with Argon2id. The session cookie is HTTP-only and `SameSite=Strict`. The hub stores only the hashes of its tokens.
+- With an `https` public URL, the session cookie is also `Secure` and named `__Host-hinoko_session`. No other subdomain can set it.
+- An account can ask for a one-time code after the password. See [Two-factor authentication](#two-factor-authentication).
+- The API refuses a change sent from a page of another origin, sibling subdomains included.
+- Changing the password or the username, and setting up two-factor authentication, ask for the password.
+- Only the operator can create the first account. It needs a one-time setup token from the hub's logs. The hub's port is published on `127.0.0.1` only.
+- With `HINOKO_PUBLIC_URL` set, the hub closes requests for any other host without an answer.
+- Failed sign-ins are limited to 10 per address in 15 minutes. Sign-ins still being checked count too.
+- The hub checks at most 4 passwords at once. A password that waits more than 2 seconds for its turn gets `429`. A burst of sign-ins cannot use up the hub's memory.
+- Each agent authenticates with its own token. You can revoke it at any time.
+- The hub encrypts its secrets in Postgres with a key kept outside the database. They are the two-factor secrets, the keys that sign ID tokens, the WireGuard private key, the tunnel's certificate authority and the credentials of the notification channels. [Back up the key](#back-up-and-restore) apart from the database dumps.
+- The release images are signed and come with their SBOM. See [Verify the images](#verify-the-images).
+
+Expose the hub behind a reverse proxy with [HTTPS](#https-with-a-reverse-proxy), or only through the [VPN](#vpn-mode).
 
 ## Server resources
 
