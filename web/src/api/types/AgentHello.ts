@@ -132,4 +132,11 @@ bans: boolean,
  * when it says not, it refuses every one. An older agent does not say
  * and counts as enabled.
  */
-terminal: boolean, };
+terminal: boolean, 
+/**
+ * The agent browses its projects' databases (`AgentRequest::Databases`,
+ * `AgentRequest::Database`): false when `HINOKO_AGENT_DATABASES` turns
+ * that off, and it refuses every such request; none from an older
+ * agent, which knows none of them.
+ */
+databases: boolean | null, };

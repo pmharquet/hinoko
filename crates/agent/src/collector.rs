@@ -72,6 +72,7 @@ impl Collector {
             network_on_demand: true,
             bans: true,
             terminal: true,
+            databases: Some(true),
         }
     }
 
