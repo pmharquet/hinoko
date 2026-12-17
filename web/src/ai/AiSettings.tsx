@@ -190,8 +190,8 @@ function AiForm({ saved }: { saved: AiSettings }) {
       )}
       <p className={`text-[12px] ${over ? 'text-attention' : 'text-muted'}`}>
         {t('settings.ai.used', { today: format.integer(saved.used_today), month: format.integer(saved.used_this_month) })}
-        {over && ` ${t('analysis.budget')}`}
       </p>
+      {over && <p className="text-[12px] text-attention">{t('analysis.budget')}</p>}
       <Outcome
         error={errorText(update.error)}
         success={
