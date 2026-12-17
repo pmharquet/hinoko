@@ -250,7 +250,17 @@
       "ban_allowlist_changed": "永不封禁的地址已更改",
       "vulnerability_dismissed": "漏洞已忽略",
       "vulnerability_reopened": "已取消忽略漏洞",
-      "database_queried": "查询了数据库"
+      "database_queried": "查询了数据库",
+      "ai_workspace_created": "AI 工作区已创建",
+      "ai_workspace_started": "AI 工作区已启动",
+      "ai_workspace_stopped": "AI 工作区已停止",
+      "ai_workspace_removed": "AI 工作区已删除",
+      "ai_workspace_committed": "已在 AI 工作区中提交",
+      "ai_workspace_pushed": "已推送 AI 工作区的分支",
+      "ai_preset_added": "AI 预设已添加",
+      "ai_preset_changed": "AI 预设已更改",
+      "ai_preset_deleted": "AI 预设已删除",
+      "ai_credential_changed": "AI 凭据已更改"
     },
     "detail": {
       "target": "切换到 {{target}}",

@@ -256,7 +256,17 @@
       "ban_allowlist_changed": "Never-banned addresses changed",
       "vulnerability_dismissed": "Vulnerability dismissed",
       "vulnerability_reopened": "Vulnerability reopened",
-      "database_queried": "Database queried"
+      "database_queried": "Database queried",
+      "ai_workspace_created": "AI workspace created",
+      "ai_workspace_started": "AI workspace started",
+      "ai_workspace_stopped": "AI workspace stopped",
+      "ai_workspace_removed": "AI workspace deleted",
+      "ai_workspace_committed": "Commit made in an AI workspace",
+      "ai_workspace_pushed": "AI workspace branch pushed",
+      "ai_preset_added": "AI preset added",
+      "ai_preset_changed": "AI preset changed",
+      "ai_preset_deleted": "AI preset deleted",
+      "ai_credential_changed": "AI credentials changed"
     },
     "detail": {
       "target": "to {{target}}",

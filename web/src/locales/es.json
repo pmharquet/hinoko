@@ -256,7 +256,17 @@
       "ban_allowlist_changed": "Direcciones nunca bloqueadas modificadas",
       "vulnerability_dismissed": "Vulnerabilidad descartada",
       "vulnerability_reopened": "Vulnerabilidad reabierta",
-      "database_queried": "Base de datos consultada"
+      "database_queried": "Base de datos consultada",
+      "ai_workspace_created": "Espacio de trabajo de IA creado",
+      "ai_workspace_started": "Espacio de trabajo de IA iniciado",
+      "ai_workspace_stopped": "Espacio de trabajo de IA detenido",
+      "ai_workspace_removed": "Espacio de trabajo de IA eliminado",
+      "ai_workspace_committed": "Commit creado en un espacio de trabajo de IA",
+      "ai_workspace_pushed": "Rama de un espacio de trabajo de IA enviada",
+      "ai_preset_added": "Preajuste de IA añadido",
+      "ai_preset_changed": "Preajuste de IA cambiado",
+      "ai_preset_deleted": "Preajuste de IA eliminado",
+      "ai_credential_changed": "Credenciales de IA cambiadas"
     },
     "detail": {
       "target": "a {{target}}",
