@@ -841,7 +841,33 @@ Read-only and bounded:
 - A result holds at most 1,000 rows and 4 MB. Values longer than 16 KB are cut. The UI says when a result is cut.
 - Each server runs at most 4 reads at once.
 - The activity journal records each query run from the SQL editor, with its account, project, database and first 500 characters. Browsing tables is not recorded.
-- Read-only covers the data. A statement that changes no table still runs with the rights of the user it signs in as, often an administrator: MySQL's `SET GLOBAL` or `KILL`, PostgreSQL's `pg_terminate_backend()`.
+
+The reader account:
+
+A read-only transaction covers the data of its own session only. A superuser could still write files, open another connection or change the server. So a login that can do more than read never runs a query itself. The agent signs in as `hinoko_reader` instead.
+
+- The agent creates `hinoko_reader` with the login the first time it reads the server. It sets a new random password at each agent start and keeps it in memory only.
+- PostgreSQL: a role with `LOGIN` and `BYPASSRLS`, a member of `pg_read_all_data` only, with read-only transactions by default. It is no superuser and can't create roles or replicate. It reads every table, view and sequence of every database.
+- MySQL and MariaDB: `'hinoko_reader'@'localhost'` with `SELECT` and `SHOW VIEW` on `*.*` and no other right.
+- A login counts as privileged when it can do more than read. In PostgreSQL that is a superuser, a role with `CREATEROLE` or `REPLICATION`, or a member of `pg_write_server_files`, `pg_execute_server_program`, `pg_read_server_files` or `pg_signal_backend`. In MySQL and MariaDB it is an account with a global right other than `SELECT`, `SHOW VIEW` or `SHOW DATABASES`, or with an active role. The images' default logins, `postgres`, `POSTGRES_USER` and `root`, are privileged.
+- When the agent can't create the account, the read fails with the engine's message. It never falls back to the privileged login. A login that may create neither roles nor users but has one of these rights fails the same way. Enter a login that reads only.
+- A login that already reads only, such as an app user, is used as it is.
+- PostgreSQL 13 and older have no `pg_read_all_data`. The reader lists the tables and their structure, but reading rows fails with `permission denied`. Enter a login that reads only, granted `SELECT` on the tables.
+- Remove the account with `DROP ROLE hinoko_reader;` or `DROP USER 'hinoko_reader'@'localhost';`. The agent creates it again at its next read.
+
+What a query can't do, signed in as the reader:
+
+- MySQL and MariaDB: `SELECT … INTO OUTFILE` or `INTO DUMPFILE` and `LOAD_FILE()` need the `FILE` right, so they fail or read `NULL`. `SET GLOBAL`, `KILL` on another account's session and `CREATE TEMPORARY TABLE` are refused.
+- PostgreSQL: `COPY … TO` a file or `PROGRAM`, `lo_export()`, `pg_read_file()`, `pg_reload_conf()` and `pg_terminate_backend()` on another role's session are refused. `set_config('role', …)` can't switch to another role, and `nextval()` can't move a sequence. `dblink` and `postgres_fdw` can't sign in without a password, and with a trusted local sign-in they can't sign in at all.
+
+The SQL editor also refuses, before the query reaches the server, the names of functions and statements that act beyond the transaction. In MySQL and MariaDB a query must begin with `SELECT`, `WITH`, `TABLE`, `VALUES`, `SHOW`, `DESCRIBE` or `EXPLAIN`, and may not name `INTO OUTFILE`, `INTO DUMPFILE`, `LOAD_FILE`, locks or sequences. In PostgreSQL it may not name `dblink`, `postgres_fdw`, the large object functions, `set_config`, `nextval`, `setval`, `pg_terminate_backend`, `pg_cancel_backend`, the server file functions, or `query_to_xml` and other functions that run a query given as text. A table or column with one of these names, even in a string, is refused too. This list is a second layer. It reads names, so it can be fooled.
+
+What still works:
+
+- A query that knows the password of another account can sign in through `dblink`, or a foreign server that holds that password, when the server asks for a password. It then writes with that account's rights. The editor refuses `dblink`, but other extensions may connect the same way.
+- A login used as it is keeps its own rights outside the data. In PostgreSQL, a query that hides a function's name from the editor can end or cancel the login's other sessions, such as the app's.
+- A query can lock rows with `SELECT … FOR UPDATE` in MySQL and MariaDB, and keep other writers waiting for 15 seconds.
+- A heavy query uses the server's CPU and memory for 15 seconds.
 
 `HINOKO_AGENT_DATABASES=false` on an agent refuses every read of its server's databases, even if the hub is compromised. Set it as described in [Configuration](configuration.md). An older agent does not report databases, and the section says to update it.
 
