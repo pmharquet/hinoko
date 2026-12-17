@@ -226,20 +226,8 @@ impl Writer<'_> {
         self.text.push('\n');
     }
 
-    /// Text that anyone may have written, made safe to send: secrets masked,
-    /// addresses pseudonymized when asked, on one line, without the marker.
     fn clean(&mut self, text: &str) -> String {
-        let text = redact(text);
-        let text = if self.options.pseudonymize {
-            self.names.apply(&text)
-        } else {
-            text
-        };
-        let text: String = text
-            .chars()
-            .map(|c| if c.is_control() { ' ' } else { c })
-            .collect();
-        text.replace(&self.options.nonce, "")
+        clean(text, self.options, &mut self.names)
     }
 
     /// A line of data, outside any reference.
@@ -303,6 +291,22 @@ impl Writer<'_> {
             self.open = false;
         }
     }
+}
+
+/// Text that anyone may have written, made safe to send: secrets masked,
+/// addresses pseudonymized when asked, on one line, without the marker.
+pub(super) fn clean(text: &str, options: &Options, names: &mut Pseudonyms) -> String {
+    let text = redact(text);
+    let text = if options.pseudonymize {
+        names.apply(&text)
+    } else {
+        text
+    };
+    let text: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    text.replace(&options.nonce, "")
 }
 
 fn at(time: Timestamp) -> String {
