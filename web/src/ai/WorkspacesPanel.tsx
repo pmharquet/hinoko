@@ -27,7 +27,7 @@ import { Panel } from '../components/Panel'
 import { StatusPill } from '../components/StatusPill'
 import { useFormat } from '../lib/format'
 import { CHIP, CODE, CONFIRM, DANGER, FIELD, SECONDARY } from '../lib/styles'
-import { CHANGE_MARK, STATE_TONE, diffLine, hasUnpushed, isBaseBranch, isWorkspaceName, keyVars, MAX_NAME, ownerOnly } from '../lib/workspaces'
+import { CHANGE_MARK, STATE_LABEL, STATE_TONE, diffLine, hasUnpushed, isBaseBranch, isWorkspaceName, keyVars, MAX_NAME, ownerOnly } from '../lib/workspaces'
 import { openWorkspaceTerminal } from '../terminal/openTerminal'
 import { useAiError } from './useAiError'
 
@@ -136,7 +136,7 @@ function WorkspaceRow({
   const username = useUsername()
   const terminal = useServerTerminal(server?.id ?? '')
   // Started and opened by its owner alone: it uses their subscription.
-  const notYours = ownerOnly(w, username) ? t('aiWorkspaces.ownerOnly', { owner: w.owner }) : undefined
+  const notYours = ownerOnly(w, username) ? t('errors.workspace_not_yours') : undefined
   const blocked = offline ?? notYours
   const running = w.state === 'running'
   const open = (session: 'agent' | 'shell') => server && openWorkspaceTerminal(server.id, { id: w.id, name: w.name, session })
@@ -153,12 +153,11 @@ function WorkspaceRow({
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="truncate font-medium">{w.name}</span>
           <StatusPill tone={STATE_TONE[w.state]} flame>
-            {t(`aiWorkspaces.state.${w.state}`)}
+            {t(STATE_LABEL[w.state])}
           </StatusPill>
         </p>
         <p className="mt-[2px] truncate text-[11.5px] text-muted">
           <code className="font-mono">{w.branch}</code> · {w.preset_name}
-          {w.base && ` · ${t('aiWorkspaces.from', { base: w.base })}`}
           {w.use_tokens && w.owner && ` · ${t('aiWorkspaces.subscription', { owner: w.owner })}`}
         </p>
         {w.state === 'failed' && (
@@ -304,7 +303,6 @@ function CreateDialog({ project, onClose }: { project: ProjectSummary; onClose: 
             />
           </Field>
         ))}
-        {!!preset?.key_vars.length && <p className="text-[11.5px] text-muted">{t('aiWorkspaces.keysHint')}</p>}
         <div className="flex flex-col gap-1">
           <label className="flex items-center gap-2">
             <input type="checkbox" className="accent-braise" checked={docker} onChange={(e) => setDocker(e.target.checked)} />
@@ -330,17 +328,12 @@ function ChangesDialog({ workspace: w, onClose }: { workspace: AiWorkspace; onCl
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (message.trim())
-      commit.mutate(message.trim(), {
-        onSuccess: () => {
-          setMessage('')
-          push.reset()
-        },
-      })
+      commit.mutate(message.trim(), { onSuccess: () => setMessage('') })
   }
   const changed = !!status?.files.length
 
   return (
-    <Dialog title={t('aiWorkspaces.changesTitle', { name: w.name })} onClose={onClose} className="max-w-[960px]">
+    <Dialog title={`${t('aiWorkspaces.changes')} · ${w.name}`} onClose={onClose} className="max-w-[960px]">
       {!status ? (
         <p className={error ? 'text-panne' : 'text-muted'}>{error ? aiError(error) : t('common.loading')}</p>
       ) : (
@@ -398,10 +391,7 @@ function ChangesDialog({ workspace: w, onClose }: { workspace: AiWorkspace; onCl
             <button type="button" className={SECONDARY} disabled={!hasUnpushed(status) || push.isPending} onClick={() => push.mutate(undefined)}>
               {t('aiWorkspaces.push', { branch: w.branch })}
             </button>
-            <Outcome
-              error={aiError(commit.error ?? push.error)}
-              success={push.isSuccess ? t('aiWorkspaces.pushed', { branch: w.branch }) : commit.isSuccess ? t('aiWorkspaces.committed') : null}
-            />
+            <Outcome error={aiError(commit.error ?? push.error)} />
           </div>
         </div>
       )}
@@ -434,7 +424,7 @@ function KeysDialog({ workspace: w, onClose }: { workspace: AiWorkspace; onClose
     save.mutate({ name, value }, { onSuccess: () => setValues((all) => ({ ...all, [name]: '' })) })
 
   return (
-    <Dialog title={t('aiWorkspaces.keysTitle', { name: w.name })} onClose={onClose}>
+    <Dialog title={`${t('aiWorkspaces.keys')} · ${w.name}`} onClose={onClose}>
       <div className="flex flex-col gap-3">
         <p className="text-[12px] text-muted">{t('aiWorkspaces.keysApply')}</p>
         {keyVars(w, presets).map((v) => (
@@ -563,7 +553,7 @@ function PushAccessDialog({ project, onClose }: { project: ProjectSummary; onClo
               ? aiError(error)
               : t('common.loading')
             : saved
-              ? t('aiWorkspaces.pushSaved', { kind: t(`aiWorkspaces.kind.${saved.kind}`), date: format.date(saved.updated_at) })
+              ? `${t(`aiWorkspaces.kind.${saved.kind}`)} · ${t('aiWorkspaces.saved', { date: format.date(saved.updated_at) })}`
               : t('aiWorkspaces.pushNone')}
           {saved?.username && <code className="ml-2 font-mono text-[11.5px] text-muted">{saved.username}</code>}
         </p>
@@ -585,7 +575,7 @@ function PushAccessDialog({ project, onClose }: { project: ProjectSummary; onClo
           </>
         ) : (
           <label className="flex flex-col gap-1">
-            <span className="text-[11px] text-muted">{t('aiWorkspaces.privateKey')}</span>
+            <span className="text-[11px] text-muted">{t('aiWorkspaces.kind.ssh_key')}</span>
             <textarea
               className={`${FIELD} min-h-[120px] font-mono text-[11.5px]`}
               value={secret}

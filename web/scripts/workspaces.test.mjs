@@ -64,10 +64,22 @@ test('pushes a branch never pushed or ahead of its remote, never one without a c
 
 /**
  * Codes of the hub's workspace routes the UI tells with a message of its own
- * (`useAiError`), or never gets: it sends no limits and no empty message, and
- * offers no workspace on a folder without git.
+ * (`useAiError`), or never gets: it sends no limits and no empty message,
+ * offers no workspace on a folder without git, no change of a built-in preset,
+ * no action on a workspace being created and only removal on a failed one.
  */
-const NOT_IN_ERRORS = ['invalid_name', 'invalid_url', 'too_many_tokens', 'invalid_limits', 'invalid_message', 'invalid_author', 'not_a_repository']
+const NOT_IN_ERRORS = [
+  'invalid_name',
+  'invalid_url',
+  'too_many_tokens',
+  'invalid_limits',
+  'invalid_message',
+  'invalid_author',
+  'not_a_repository',
+  'builtin_preset',
+  'workspace_creating',
+  'workspace_failed',
+]
 
 test('has a message for each error code of the hub’s AI workspace routes', () => {
   const codes = new Set()

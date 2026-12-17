@@ -4,6 +4,14 @@ import type { Tone } from './tones'
 /** The tone of each state of an AI workspace, for its flame. */
 export const STATE_TONE: Record<AiWorkspaceState, Tone> = { creating: 'encours', running: 'ok', stopped: 'veille', failed: 'panne' }
 
+/** The label of each state: a container's, but for its creation. */
+export const STATE_LABEL = {
+  creating: 'aiWorkspaces.creating',
+  running: 'containers.status.running',
+  stopped: 'containers.status.exited',
+  failed: 'proxy.state.failed',
+} as const satisfies Record<AiWorkspaceState, string>
+
 /** Longest workspace name, as the hub checks it. */
 export const MAX_NAME = 64
 

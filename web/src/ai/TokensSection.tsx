@@ -45,7 +45,7 @@ export function TokensSection() {
           {tokens.map((token) => (
             <li key={token.name} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
               <code className="min-w-0 flex-1 truncate font-mono text-[12px]">{token.name}</code>
-              <span className="text-[11px] text-muted">{t('aiWorkspaces.tokens.saved', { date: format.date(token.updated_at) })}</span>
+              <span className="text-[11px] text-muted">{t('aiWorkspaces.saved', { date: format.date(token.updated_at) })}</span>
               <button type="button" className={SECONDARY} disabled={set.isPending} onClick={() => set.mutate({ name: token.name, value: null })}>
                 {t('common.remove')}
               </button>

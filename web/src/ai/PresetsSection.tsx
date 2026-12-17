@@ -91,9 +91,10 @@ function PresetDialog({ preset, onClose }: { preset: AiPreset | null; onClose: (
     save.mutate({ id: preset?.id, input }, { onSuccess: onClose })
   }
   const lists = [
-    [t('aiWorkspaces.presets.keyVars'), keyVars, setKeyVars, 'ANTHROPIC_API_KEY'],
+    // Two entries each: the example shows how to separate them.
+    [t('aiWorkspaces.presets.keyVars'), keyVars, setKeyVars, 'GEMINI_API_KEY, GOOGLE_API_KEY'],
     [t('aiWorkspaces.presets.tokenVars'), tokenVars, setTokenVars, 'CLAUDE_CODE_OAUTH_TOKEN'],
-    [t('aiWorkspaces.presets.stateDirs'), stateDirs, setStateDirs, '.claude'],
+    [t('aiWorkspaces.presets.stateDirs'), stateDirs, setStateDirs, '.gemini, .config/gh'],
   ] as const
 
   return (
@@ -126,8 +127,7 @@ function PresetDialog({ preset, onClose }: { preset: AiPreset | null; onClose: (
             <input className={`${FIELD} font-mono`} value={value} onChange={(e) => setValue(e.target.value)} placeholder={example} autoComplete="off" spellCheck={false} />
           </Field>
         ))}
-        <p className="text-[11.5px] text-muted">{t('aiWorkspaces.presets.listHint')}</p>
-        <Outcome error={aiError(save.error, { invalid_name: t('aiWorkspaces.presets.nameInvalid') })} />
+        <Outcome error={aiError(save.error)} />
       </form>
     </Dialog>
   )
