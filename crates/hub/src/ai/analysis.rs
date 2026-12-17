@@ -428,9 +428,11 @@ pub fn findings(content: &str, items: &HashMap<String, Item>) -> Result<AiFindin
     // A cause the items back, beyond repeating the alert.
     let backed = cause.is_some() && telling;
     // Retrying is worth saying only after a failure that may pass by itself.
+    // Without a backed cause, a step that says to retry, however long, only
+    // dresses up the alert.
     let next_steps: Vec<String> = strings(object.get("next_steps"), STEPS)
         .into_iter()
-        .filter(|step| transient || !obvious(step))
+        .filter(|step| transient || !obvious(step, backed))
         .collect();
     let unchecked = strings(object.get("unchecked"), UNCHECKED);
     if !said_relevant || (!backed && next_steps.is_empty()) {
@@ -555,16 +557,18 @@ const OBVIOUS: [&str; 52] = [
     "再次部署",
 ];
 
-/// Whether a step only repeats the obvious: short, and saying to retry,
-/// redeploy, restart or read the logs.
-fn obvious(step: &str) -> bool {
+/// Whether a step only repeats the obvious: saying to retry, redeploy,
+/// restart or read the logs. Next to a backed cause, only a short one does,
+/// since a longer one may act on that cause (`Restart db once its volume is
+/// freed`).
+fn obvious(step: &str, backed: bool) -> bool {
     let step = step.to_lowercase();
     let short = if step.contains(' ') {
         step.split_whitespace().count() <= 6
     } else {
         step.chars().count() <= 24
     };
-    short && OBVIOUS.iter().any(|word| step.contains(word))
+    (short || !backed) && OBVIOUS.iter().any(|word| step.contains(word))
 }
 
 // ---------------------------------------------------------------- database

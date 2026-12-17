@@ -143,6 +143,17 @@ fn a_failed_deployment_whose_log_only_says_it_failed_gets_no_retry() {
             "evidence": [{"ref": "log-0-4", "note": "Migration error."}],
             "next_steps": ["Re-run the deployment."],
         }),
+        // Retry, said at length so it doesn't look short.
+        json!({
+            "relevant": true,
+            "cause": "The deployment failed.",
+            "evidence": [{"ref": "deployment-0-3", "note": "It failed."}],
+            "next_steps": [
+                "Retry the deployment, and if it fails again, read the output above for the first error.",
+                "Relance le déploiement depuis la page du projet puis surveille sa sortie jusqu'à la fin.",
+                "プロジェクトのページからもう一度デプロイを再試行し、失敗が続く場合はログを確認してください。",
+            ],
+        }),
         // Plainly nothing.
         json!({"relevant": false, "cause": null, "evidence": [], "next_steps": [], "unchecked": ["What deploy.sh runs."]}),
     ] {
