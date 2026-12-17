@@ -124,6 +124,10 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # The harness's Python stays on 3.12, the last one Aider supports
+      # (harness/requirements.in): only its digest moves.
+      - dependency-name: python
+        update-types: ["version-update:semver-minor"]
     commit-message:
       prefix: build
       include: scope
