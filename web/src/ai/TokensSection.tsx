@@ -20,11 +20,23 @@ export function TokensSection() {
   const names = [...new Set([...(presets?.flatMap((p) => p.token_vars) ?? []), ...(tokens?.map((token) => token.name) ?? [])])]
   const [name, setName] = useState<string | null>(null)
   const [value, setValue] = useState('')
+  const [done, setDone] = useState(false)
   const chosen = name ?? names[0]
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (chosen && value.trim()) set.mutate({ name: chosen, value: value.trim() }, { onSuccess: () => setValue('') })
+    if (!chosen || !value.trim()) return
+    // Nothing of the token kept once saved.
+    set.mutate(
+      { name: chosen, value: value.trim() },
+      {
+        onSuccess: () => {
+          setValue('')
+          setDone(true)
+          set.reset()
+        },
+      },
+    )
   }
 
   return (
@@ -66,6 +78,7 @@ export function TokensSection() {
               value={value}
               onChange={(e) => {
                 setValue(e.target.value)
+                setDone(false)
                 set.reset()
               }}
               autoComplete="off"
@@ -74,7 +87,7 @@ export function TokensSection() {
           </Field>
           <Outcome
             error={aiError(set.error, { too_many_tokens: t('aiWorkspaces.tokens.tooMany') })}
-            success={set.isSuccess && set.variables.value ? t('profile.saved') : null}
+            success={done ? t('profile.saved') : null}
           />
           <button type="submit" className={BUTTON} disabled={!value.trim() || set.isPending}>
             {t('common.save')}

@@ -16,6 +16,8 @@ const json = (method: string, body: unknown): RequestInit => ({ method, body: JS
 const workspacesKey = (projectId: string) => ['workspaces', projectId] as const
 const presetsKey = ['aiPresets'] as const
 const tokensKey = ['aiTokens'] as const
+// A mutation that sends a secret: dropped from the cache once its form is gone, so the secret goes with it.
+const SECRET = { gcTime: 0 }
 
 /** A project's AI workspaces; read again every few seconds while one is being created. */
 export function useWorkspaces(projectId: string) {
@@ -40,6 +42,7 @@ function useSetWorkspace(projectId: string) {
 export function useCreateWorkspace(projectId: string) {
   const set = useSetWorkspace(projectId)
   return useMutation({
+    ...SECRET,
     mutationFn: (body: NewAiWorkspace) => request<AiWorkspace>(`/api/projects/${projectId}/workspaces`, json('POST', body)),
     onSuccess: (workspace) => set(workspace.id, workspace),
   })
@@ -93,6 +96,7 @@ export function useWorkspaceGit(id: string, action: 'commit' | 'push') {
 export function useWorkspaceKey(projectId: string, id: string) {
   const queryClient = useQueryClient()
   return useMutation({
+    ...SECRET,
     mutationFn: ({ name, value }: { name: string; value: string | null }) =>
       request<void>(`/api/workspaces/${id}/keys/${encodeURIComponent(name)}`, value === null ? { method: 'DELETE' } : json('PUT', { value })),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: workspacesKey(projectId) }),
@@ -123,6 +127,7 @@ export function useAiTokens() {
 export function useSetAiToken() {
   const queryClient = useQueryClient()
   return useMutation({
+    ...SECRET,
     mutationFn: ({ name, value }: { name: string; value: string | null }) =>
       request<void>(`/api/ai/tokens/${encodeURIComponent(name)}`, value === null ? { method: 'DELETE' } : json('PUT', { value })),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: tokensKey }),
@@ -140,6 +145,7 @@ export function usePushCredential(projectId: string) {
 export function useSetPushCredential(projectId: string) {
   const queryClient = useQueryClient()
   return useMutation({
+    ...SECRET,
     mutationFn: (input: PushCredentialInput | null) =>
       request<void>(`/api/projects/${projectId}/push-credential`, input === null ? { method: 'DELETE' } : json('PUT', input)),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: pushKey(projectId) }),

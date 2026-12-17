@@ -421,7 +421,15 @@ function KeysDialog({ workspace: w, onClose }: { workspace: AiWorkspace; onClose
   const save = useWorkspaceKey(w.project_id, w.id)
   const [values, setValues] = useState<Record<string, string>>({})
   const set = (name: string, value: string | null) =>
-    save.mutate({ name, value }, { onSuccess: () => setValues((all) => ({ ...all, [name]: '' })) })
+    save.mutate(
+      { name, value },
+      {
+        onSuccess: () => {
+          setValues((all) => ({ ...all, [name]: '' }))
+          save.reset()
+        },
+      },
+    )
 
   return (
     <Dialog title={`${t('aiWorkspaces.keys')} · ${w.name}`} onClose={onClose}>
@@ -514,14 +522,18 @@ function PushAccessDialog({ project, onClose }: { project: ProjectSummary; onClo
   const [kind, setKind] = useState<'token' | 'ssh_key'>('token')
   const [username, setUsername] = useState('')
   const [secret, setSecret] = useState('')
+  const [done, setDone] = useState(false)
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (!secret.trim()) return
+    setDone(false)
     set.mutate(kind === 'token' ? { kind, username: username.trim() || undefined, token: secret.trim() } : { kind, key: secret.trim() }, {
       onSuccess: () => {
         setSecret('')
         setUsername('')
+        setDone(true)
+        set.reset()
       },
     })
   }
@@ -533,7 +545,15 @@ function PushAccessDialog({ project, onClose }: { project: ProjectSummary; onClo
       footer={
         <>
           {saved && (
-            <button type="button" className={SECONDARY} disabled={set.isPending} onClick={() => set.mutate(null)}>
+            <button
+              type="button"
+              className={SECONDARY}
+              disabled={set.isPending}
+              onClick={() => {
+                setDone(false)
+                set.mutate(null)
+              }}
+            >
               {t('common.remove')}
             </button>
           )}
@@ -586,7 +606,7 @@ function PushAccessDialog({ project, onClose }: { project: ProjectSummary; onClo
             />
           </label>
         )}
-        <Outcome error={aiError(set.error)} success={set.isSuccess && set.variables ? t('profile.saved') : null} />
+        <Outcome error={aiError(set.error)} success={done ? t('profile.saved') : null} />
       </form>
     </Dialog>
   )
