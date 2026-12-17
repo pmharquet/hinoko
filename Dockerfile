@@ -173,12 +173,15 @@ COPY harness/tmux.conf /etc/tmux.conf
 COPY --chmod=0755 harness/git-credential harness/git-ssh /usr/local/libexec/hinoko/
 COPY --chmod=0755 harness/entrypoint.sh /usr/local/bin/hinoko-harness
 # The user, and the folders it writes before a workspace's own are mounted
-# over some of them.
+# over some of them. No program keeps a setuid or setgid bit (su, mount,
+# ssh-keysign…): the user can't become root or another user, even in a
+# container started without `no-new-privileges`.
 RUN groupadd --gid 60317 hinoko \
     && useradd --uid 60317 --gid 60317 --create-home --home-dir /home/hinoko --shell /bin/bash hinoko \
     && install -d -o hinoko -g hinoko -m 0700 /workspace \
         /home/hinoko/.cache /home/hinoko/.config /home/hinoko/.local /home/hinoko/.local/share \
-        /home/hinoko/.local/state
+        /home/hinoko/.local/state \
+    && find / -xdev -type f -perm /6000 -exec chmod a-s {} +
 # Self-updates and update notices off, for every CLI that has them.
 ENV HOME=/home/hinoko \
     LANG=C.UTF-8 \

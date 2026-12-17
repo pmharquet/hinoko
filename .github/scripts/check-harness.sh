@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks an image of the harness of AI workspaces (Dockerfile, `harness`):
-# it runs as its own user, every CLI starts, a tmux session outlives the
+# it runs as its own user with no setuid program, every CLI starts, a tmux session outlives the
 # terminal that opened it, and the git token goes to the workspace's host
 # alone.
 #
@@ -27,6 +27,8 @@ sleep 2
 run_in() { docker exec "$@"; }
 
 [ "$(run_in "$name" id -u)" = 60317 ] || fail "the harness does not run as uid 60317"
+setuid=$(run_in "$name" find / -xdev -type f -perm /6000 2>/dev/null || true)
+[ -z "$setuid" ] || fail "programs with a setuid or setgid bit: $(echo $setuid)"
 
 for cli in claude codex opencode aider goose gh git node python3 'tmux -V'; do
   set -- $cli
