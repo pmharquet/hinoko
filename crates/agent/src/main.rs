@@ -22,7 +22,13 @@
 //! - `HINOKO_FIREWALL`: `false` to leave the server's firewall alone; banned
 //!   addresses are then refused by the reverse proxy only (see `firewall`)
 //! - `HINOKO_AGENT_TERMINAL`: `false` to refuse every terminal; deployment
-//!   commands and cloning still run (see `terminal`)
+//!   commands and cloning still run (see `terminal`). AI workspaces, driven
+//!   from the terminal, are then refused too
+//! - `HINOKO_WORKSPACE_DIR`: where AI workspaces are made, a path on the
+//!   server; `/var/lib/hinoko/workspaces` by default (see `workspaces`)
+//! - `HINOKO_WORKSPACE_FIREWALL`: `false` to run AI workspaces without the
+//!   firewall rules that keep them from the cloud's metadata address, which
+//!   they need otherwise; for a dev stack, where `HINOKO_FIREWALL` is `false`
 
 mod attacks;
 mod backups;
@@ -52,13 +58,15 @@ mod terminal;
 mod upstreams;
 mod usage;
 mod vulns;
+mod workspaces;
 
 use std::{env, net::IpAddr, path::PathBuf, sync::Arc, time::Duration};
 
 use anyhow::Context;
 use futures_util::{SinkExt, StreamExt};
 use hinoko_protocol::{
-    AgentMessage, AgentReply, AgentRequest, HubMessage, SAMPLE_INTERVAL_SECS, USAGE_INTERVAL_SECS,
+    AgentError, AgentMessage, AgentReply, AgentRequest, HubMessage, SAMPLE_INTERVAL_SECS,
+    USAGE_INTERVAL_SECS,
 };
 use tokio::{
     net::TcpStream,
@@ -81,6 +89,7 @@ use crate::{
     proxy::Proxy,
     terminal::Terminals,
     vulns::Scanner,
+    workspaces::Workspaces,
 };
 
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
@@ -122,6 +131,9 @@ struct Config {
     scanner: Arc<Scanner>,
     /// Terminals may be opened (`HINOKO_AGENT_TERMINAL`).
     terminal: bool,
+    /// The AI workspaces, across connections: none without terminals, nor
+    /// elsewhere than on Linux.
+    workspaces: Option<Arc<Workspaces>>,
 }
 
 #[tokio::main]
@@ -160,7 +172,32 @@ async fn main() -> anyhow::Result<()> {
         // Once the Compose project is known, below.
         scanner: Arc::new(Scanner::new(Docker::new(fs.clone()), None)),
         terminal: terminal::enabled(),
+        workspaces: None,
     };
+    if config.terminal && cfg!(unix) {
+        let firewall = config.firewall.clone();
+        let unguarded = env::var("HINOKO_WORKSPACE_FIREWALL")
+            .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false" | "no"));
+        if unguarded {
+            tracing::warn!(
+                "HINOKO_WORKSPACE_FIREWALL is false: AI workspaces can reach the cloud's metadata address"
+            );
+        }
+        let guard: workspaces::Guard = Arc::new(move || {
+            let firewall = firewall.clone();
+            Box::pin(async move {
+                if unguarded {
+                    return Ok(());
+                }
+                firewall.guard_workspaces(workspaces::BRIDGE).await
+            })
+        });
+        config.workspaces = Some(Arc::new(Workspaces::new(
+            config.docker.clone(),
+            config.fs.clone(),
+            guard,
+        )));
+    }
     config.install_dir = install::detect(&config.fs, &config.docker).await;
     if let Some(dir) = &config.install_dir {
         tracing::info!(%dir, "hinoko installed here");
@@ -236,6 +273,7 @@ async fn run(
     hello.compose_project.clone_from(&config.compose_project);
     hello.local_key.clone_from(&config.local_key);
     hello.terminal = config.terminal;
+    hello.workspaces = config.workspaces.is_some();
     tracing::info!(name = %hello.name, url = %config.hub_url, "connected to hub");
     tx.send(Message::text(serde_json::to_string(&AgentMessage::Hello(
         hello,
@@ -395,6 +433,7 @@ async fn run(
                         let measures = config.measures.clone();
                         let scanner = config.scanner.clone();
                         let proxy = config.proxy.clone();
+                        let workspaces = config.workspaces.clone();
                         tokio::spawn(async move {
                             let reply = match request {
                                 AgentRequest::Security => AgentReply::Security {
@@ -418,6 +457,21 @@ async fn run(
                                     logs.start(&docker, stream, &container, tail, since).await
                                 }
                                 AgentRequest::ProxyTop { hostname } => proxy.top(&hostname).await,
+                                request @ (AgentRequest::CreateWorkspace { .. }
+                                | AgentRequest::StartWorkspace { .. }
+                                | AgentRequest::StopWorkspace { .. }
+                                | AgentRequest::RemoveWorkspace { .. }
+                                | AgentRequest::Workspaces { .. }
+                                | AgentRequest::WorkspaceStatus { .. }
+                                | AgentRequest::WorkspaceDiff { .. }
+                                | AgentRequest::WorkspaceCommit { .. }
+                                | AgentRequest::WorkspacePush { .. }) => match &workspaces {
+                                    Some(workspaces) => workspaces.answer(request).await,
+                                    None => AgentReply::Error {
+                                        code: AgentError::NoWorkspace,
+                                        message: "this agent runs no AI workspace".into(),
+                                    },
+                                },
                                 request => projects::answer(&fs, &watchlist, &out, request).await,
                             };
                             let _ = out.send(AgentMessage::reply(id, reply));
@@ -426,7 +480,7 @@ async fn run(
                     Ok(HubMessage::Gate { id, answer }) => config.gate.answered(id, answer),
                     Ok(HubMessage::NetworkShown) => network_shown.notify_one(),
                     Ok(HubMessage::StopLogs { stream }) => logs.stop(stream),
-                    Ok(HubMessage::TerminalOpen { session, cols, rows, container }) => terminals.open(session, cols, rows, container),
+                    Ok(HubMessage::TerminalOpen { session, cols, rows, container, attach }) => terminals.open(session, cols, rows, container, attach),
                     Ok(HubMessage::TerminalInput { session, data }) => terminals.input(session, data),
                     Ok(HubMessage::TerminalResize { session, cols, rows }) => terminals.resize(session, cols, rows),
                     Ok(HubMessage::TerminalAck { session }) => terminals.ack(session),

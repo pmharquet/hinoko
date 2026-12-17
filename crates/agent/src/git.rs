@@ -63,7 +63,7 @@ const SSH_COMMAND: &str =
 const USAGE_ERROR: i32 = 129;
 /// Field separator in `git log` output.
 const SEP: char = '\u{1f}';
-const LOG_FORMAT: &str = "--format=%H%x1f%s%x1f%an%x1f%cI";
+pub(crate) const LOG_FORMAT: &str = "--format=%H%x1f%s%x1f%an%x1f%cI";
 /// [`LOG_FORMAT`], then the commit's refs (`tag: v1.0, tag: v1.0-rc.1`).
 const LOG_DECORATED: &str = "--format=%H%x1f%s%x1f%an%x1f%cI%x1f%D";
 
@@ -114,6 +114,7 @@ impl Runner {
     /// can't be read (`NotFound`), or another user can change it
     /// (`PermissionDenied`), see [`Hold::clone_user`].
     fn new(fs: &HostFs, folder: &Path) -> Result<Self, Failure> {
+        crate::workspaces::refuse_inside(fs, folder)?;
         let server = server_git(fs);
         let system = server.unwrap_or(Path::new("/"));
         let hold = Pinned::open(folder, system);
@@ -138,6 +139,7 @@ impl Runner {
     /// Fails when the agent runs as root and has no owner to run git as, see
     /// [`Hold::git_user`].
     fn in_repo(fs: &HostFs, dir: &Path) -> Result<Self, Failure> {
+        crate::workspaces::refuse_inside(fs, dir)?;
         let server = server_git(fs);
         let system = server.unwrap_or(Path::new("/"));
         let hold = Pinned::open(dir, system);
@@ -1266,7 +1268,7 @@ fn checked(output: Output) -> Result<String, Failure> {
 /// git's error message: the last lines of `stderr`, which carry the reason
 /// ("fatal: …"). The advice git adds when it cannot read a remote is left out,
 /// as it would push out the reason ssh gave ("Permission denied (publickey)").
-fn error_message(stderr: &str) -> String {
+pub(crate) fn error_message(stderr: &str) -> String {
     const ADVICE: [&str; 2] = [
         "Please make sure you have the correct access rights",
         "and the repository exists.",
@@ -1990,7 +1992,7 @@ fn parse_decorated(line: &str) -> Option<(CommitInfo, Vec<&str>)> {
     Some((parse_commit(commit)?, tags))
 }
 
-fn parse_commit(line: &str) -> Option<CommitInfo> {
+pub(crate) fn parse_commit(line: &str) -> Option<CommitInfo> {
     let mut fields = line.trim().splitn(4, SEP);
     let sha = fields.next()?.to_owned();
     let summary = fields.next()?.to_owned();
@@ -2869,6 +2871,44 @@ mod tests {
         // than as root on a folder another user may have put there.
         assert_eq!(Runner::plan(true, Some(host), None, never), None);
         assert_eq!(Runner::plan(true, None, None, never), None);
+    }
+
+    /// An AI agent writes anything in its workspace's clone, a
+    /// `core.fsmonitor` included: no git runs there on the server, nor a
+    /// clone into it, its path through a link included.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn runs_no_git_in_an_ai_workspace() {
+        let root = std::env::temp_dir().join(format!("hinoko-git-ws-{}", uuid::Uuid::new_v4()));
+        let fs = HostFs::new(root.clone());
+        let clone = root.join("var/lib/hinoko/workspaces/0b7c/repo");
+        repo_with_origin(&clone, "https://example.com/app.git");
+        sh(
+            &clone,
+            &["commit", "--quiet", "--allow-empty", "-m", "first"],
+        );
+        let witness = root.join("ran");
+        let command = format!("touch {}; false", witness.display());
+        sh(&clone, &["config", "core.fsmonitor", &command]);
+        let linked = root.join("srv-app");
+        std::os::unix::fs::symlink(&clone, &linked).unwrap();
+
+        for dir in [&clone, &linked] {
+            assert!(Repo::open(&fs, dir).is_none());
+            assert!(inspect(&fs, dir, &ProjectTrack::Branch).await.is_none());
+            let refused = Repo::refusal(&fs, dir).unwrap();
+            assert_eq!(refused.code, AgentError::PermissionDenied);
+        }
+        let refused = super::clone(&fs, "https://example.com/app.git", &clone.join("sub"))
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code, AgentError::PermissionDenied);
+        assert!(!witness.exists(), "git ran the clone's core.fsmonitor");
+        // Next to it, git runs.
+        let beside = root.join("srv/app");
+        repo_with_origin(&beside, "https://example.com/app.git");
+        assert!(Repo::refusal(&fs, &beside).is_none_or(|f| !f.message.contains("AI workspaces")));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A repository at `dir` whose `origin` is `url`, that only its owner

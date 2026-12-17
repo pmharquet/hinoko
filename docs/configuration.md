@@ -90,6 +90,8 @@ The **Set in** column says where to set it on the hub's machine:
 | `HINOKO_VPN_LOCAL_SUBNET` | `docker-compose.vpn.yml` | `.env` | `10.199.73.0/29` | The network between the hub and its bundled agent. Change it if it collides with another network of the host. |
 | `HINOKO_VPN_ONLY` | hub | `.env` | `false` | `true` closes every connection from outside the tunnel without an answer. [Protected domains](vpn.md#protected-domains-in-the-tunnel) then open inside the tunnel only. |
 | `HINOKO_WEB_DIR` | hub | `.env` | `/app/web` in the images, else `web/dist` | The folder of the built web UI. |
+| `HINOKO_WORKSPACE_DIR` | agent | `.env` | `/var/lib/hinoko/workspaces` | The folder of the server where the agent makes AI workspaces, a clone each. The agent runs no git, deployment or scan in it. Set it on each agent. |
+| `HINOKO_WORKSPACE_FIREWALL` | agent | fixed | `true` | `false` runs AI workspaces without the firewall rules that keep them from the cloud's metadata address. With `HINOKO_FIREWALL=false` the agent otherwise refuses them. Only `docker-compose.dev.yml` sets it, for Docker Desktop. |
 | `POSTGRES_PASSWORD` | compose file | `.env` | `hinoko` | The database password. Set a long random one before the first start. The database is created with it. |
 | `RUST_LOG` | hub, agent | `.env` | `info` | The log level, such as `debug`, or a filter per module. |
 | `SMOKE_PORT` | dev | shell | `8080` | The smoke test's hub port, on `127.0.0.1`. |

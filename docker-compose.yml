@@ -84,6 +84,7 @@ services:
       HINOKO_INSTALL_DIR: ${HINOKO_INSTALL_DIR:-}
       HINOKO_DEPLOY_CHROOT: ${HINOKO_DEPLOY_CHROOT:-}
       HINOKO_AGENT_TERMINAL: ${HINOKO_AGENT_TERMINAL:-}
+      HINOKO_WORKSPACE_DIR: ${HINOKO_WORKSPACE_DIR:-}
       RUST_LOG: ${RUST_LOG:-info}
     # See the host's processes and uptime rather than the container's.
     pid: host

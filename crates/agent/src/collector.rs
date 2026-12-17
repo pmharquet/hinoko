@@ -72,6 +72,8 @@ impl Collector {
             network_on_demand: true,
             bans: true,
             terminal: true,
+            // Told by `main` once it knows.
+            workspaces: false,
         }
     }
 

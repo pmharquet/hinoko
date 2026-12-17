@@ -22,6 +22,11 @@
 //! (`HINOKO_TERMINAL`), and closing the terminal hangs them up, then kills
 //! what is left of them `HANGUP_GRACE` later, from another exec.
 //!
+//! In an AI workspace's container (see `workspaces`), a terminal can attach to
+//! one of its tmux sessions instead, `agent` running the AI agent or `shell`,
+//! started when missing: closing the terminal ends the tmux client, not the
+//! session. tmux's server is started without the marker, so it stays.
+//!
 //! `HINOKO_AGENT_TERMINAL=false` refuses every terminal, on the server and in
 //! containers: the agent answers each opening with an error and starts nothing.
 //! The hub learns it from the agent's hello. Deployment commands and cloning
@@ -32,7 +37,7 @@
 
 use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
-use hinoko_protocol::{AgentMessage, TERMINAL_WINDOW};
+use hinoko_protocol::{AgentMessage, TERMINAL_WINDOW, WorkspaceSession};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
     sync::{Semaphore, mpsc, oneshot},
@@ -69,6 +74,14 @@ const MARKER: &str = "HINOKO_TERMINAL";
 /// kills those still there two seconds (`HANGUP_GRACE`) later.
 const HANG_UP: &str = r#"pids() { for p in /proc/[0-9]*; do grep -qsF "HINOKO_TERMINAL=$1" "$p/environ" && echo "${p#/proc/}"; done; }
 kill -HUP $(pids "$1") 2>/dev/null; sleep 2; kill -KILL $(pids "$1") 2>/dev/null; exit 0"#;
+/// Attaches to the tmux session `$1` of an AI workspace, made running `$2`
+/// when missing. Its server starts without the marker, so hanging up the
+/// terminal ends the client alone.
+const ATTACH: &str = r#"env -u HINOKO_TERMINAL tmux start-server \; set-option -g exit-empty off
+exec tmux new-session -A -s "$1" -c /workspace "$2""#;
+/// What each session of a workspace runs, then a shell once it ends.
+const AGENT_SESSION: &str = r#"eval "$HINOKO_AGENT_COMMAND"; exec bash -l"#;
+const SHELL_SESSION: &str = "exec bash -l";
 /// How long the exit code of a container's shell may take to be known once
 /// its output ended.
 const EXIT_GRACE: Duration = Duration::from_secs(2);
@@ -124,10 +137,17 @@ impl Terminals {
         }
     }
 
-    /// Starts a shell for the terminal `id`, on the server or in `container`;
-    /// tells the hub `TerminalOpened`, or `TerminalExit` with the reason it
-    /// could not.
-    pub fn open(&mut self, id: Uuid, cols: u16, rows: u16, container: Option<String>) {
+    /// Starts a shell for the terminal `id`, on the server or in `container`,
+    /// or attaches to the workspace session `attach` there; tells the hub
+    /// `TerminalOpened`, or `TerminalExit` with the reason it could not.
+    pub fn open(
+        &mut self,
+        id: Uuid,
+        cols: u16,
+        rows: u16,
+        container: Option<String>,
+        attach: Option<WorkspaceSession>,
+    ) {
         if !self.enabled {
             tracing::warn!(%id, "terminal refused: HINOKO_AGENT_TERMINAL is false");
             let _ = self.out.send(AgentMessage::TerminalExit {
@@ -147,12 +167,19 @@ impl Terminals {
             Err(format!(
                 "this server already runs {MAX_TERMINALS} terminals"
             ))
+        } else if attach.is_some()
+            && !container
+                .as_deref()
+                .is_some_and(|c| c.starts_with(WORKSPACE_PREFIX))
+        {
+            Err("only an AI workspace's container has its sessions".into())
         } else if let Some(container) = container {
             Ok(start_in_container(
                 &self.docker,
                 id,
                 (cols, rows),
                 container,
+                attach,
                 &self.out,
             ))
         } else {
@@ -440,6 +467,7 @@ fn start_in_container(
     id: Uuid,
     size: (u16, u16),
     container: String,
+    attach: Option<WorkspaceSession>,
     out: &mpsc::UnboundedSender<AgentMessage>,
 ) -> Session {
     let (input, input_rx) = mpsc::channel(INPUT_QUEUE);
@@ -449,6 +477,7 @@ fn start_in_container(
         docker: docker.clone(),
         id,
         container,
+        attach,
     };
     let task = tokio::spawn(shell.run(size, input_rx, window.clone(), closed, out.clone()));
     Session {
@@ -464,6 +493,8 @@ struct ContainerShell {
     docker: Docker,
     id: Uuid,
     container: String,
+    /// The workspace session it attaches to, instead of a shell.
+    attach: Option<WorkspaceSession>,
 }
 
 impl ContainerShell {
@@ -549,7 +580,7 @@ impl ContainerShell {
                 "COLORTERM=truecolor",
                 format!("{MARKER}={}", self.id),
             ],
-            "Cmd": ["/bin/sh", "-c", CONTAINER_SHELL],
+            "Cmd": command(self.attach),
         });
         let exec = self.docker.create_exec(&self.container, &config).await?;
         let terminal = self.docker.attach_exec(&exec, cols, rows).await?;
@@ -590,6 +621,20 @@ impl ContainerShell {
             tracing::warn!(id = %self.id, container = %self.container, message = %failure.message, "cannot end a container terminal's processes");
         }
     }
+}
+
+/// The names of AI workspaces' containers start with it.
+const WORKSPACE_PREFIX: &str = "hinoko-workspace-";
+
+/// What a container's terminal runs: a shell, or tmux attached to a
+/// workspace's session.
+fn command(attach: Option<WorkspaceSession>) -> serde_json::Value {
+    let (name, run) = match attach {
+        None => return serde_json::json!(["/bin/sh", "-c", CONTAINER_SHELL]),
+        Some(WorkspaceSession::Agent) => ("agent", AGENT_SESSION),
+        Some(WorkspaceSession::Shell) => ("shell", SHELL_SESSION),
+    };
+    serde_json::json!(["/bin/sh", "-c", ATTACH, "sh", name, run])
 }
 
 /// Writes keystrokes to a container shell's terminal, and resizes it.
@@ -636,7 +681,7 @@ mod tests {
         let mut terminals = Terminals::new(fs.clone(), Docker::new(fs), out, false);
         for container in [None, Some("web".to_owned())] {
             let id = Uuid::new_v4();
-            terminals.open(id, 80, 24, container);
+            terminals.open(id, 80, 24, container, None);
             assert!(matches!(
                 rx.try_recv(),
                 Ok(AgentMessage::TerminalExit { session, error: Some(_), .. }) if session == id
@@ -724,7 +769,7 @@ mod tests {
         async fn runs_a_shell_in_a_terminal() {
             let (mut terminals, mut rx) = terminals();
             let id = Uuid::new_v4();
-            terminals.open(id, 100, 30, None);
+            terminals.open(id, 100, 30, None, None);
             assert!(matches!(
                 rx.recv().await,
                 Some(AgentMessage::TerminalOpened { session }) if session == id
@@ -748,7 +793,7 @@ mod tests {
         async fn closing_a_terminal_ends_its_shell() {
             let (mut terminals, mut rx) = terminals();
             let id = Uuid::new_v4();
-            terminals.open(id, 80, 24, None);
+            terminals.open(id, 80, 24, None, None);
             // A foreground program, as a user would run. The quotes keep the
             // echoed command line from matching.
             terminals.input(id, b"echo \"p\"\"id=$$ re\"\"ady\"; sleep 600\n".to_vec());
@@ -925,7 +970,7 @@ mod tests {
         async fn runs_a_shell_in_a_container() {
             let (mut terminals, mut rx, asked) = in_containers();
             let id = Uuid::new_v4();
-            terminals.open(id, 100, 30, Some("web".into()));
+            terminals.open(id, 100, 30, Some("web".into()), None);
             assert!(matches!(
                 rx.recv().await,
                 Some(AgentMessage::TerminalOpened { session }) if session == id
@@ -968,7 +1013,7 @@ mod tests {
         async fn closing_a_container_terminal_ends_its_processes() {
             let (mut terminals, mut rx, asked) = in_containers();
             let id = Uuid::new_v4();
-            terminals.open(id, 80, 24, Some("web".into()));
+            terminals.open(id, 80, 24, Some("web".into()), None);
             read_until(&terminals, &mut rx, id, "$ ").await.unwrap();
             terminals.close(id);
             let deadline = std::time::Instant::now() + Duration::from_secs(5);
@@ -1003,7 +1048,7 @@ mod tests {
         async fn a_container_shell_whose_hub_is_gone_is_hung_up() {
             let (mut terminals, mut rx, asked) = in_containers();
             let id = Uuid::new_v4();
-            terminals.open(id, 80, 24, Some("chatty".into()));
+            terminals.open(id, 80, 24, Some("chatty".into()), None);
             read_until(&terminals, &mut rx, id, "tick").await.unwrap();
             // The hub is gone while the shell prints: its output can no
             // longer be sent, and the shell still runs.
@@ -1040,7 +1085,7 @@ mod tests {
         async fn says_why_a_container_shell_cannot_open() {
             let (mut terminals, mut rx, _) = in_containers();
             let id = Uuid::new_v4();
-            terminals.open(id, 80, 24, Some("stopped".into()));
+            terminals.open(id, 80, 24, Some("stopped".into()), None);
             match rx.recv().await {
                 Some(AgentMessage::TerminalExit {
                     session,
@@ -1055,7 +1100,7 @@ mod tests {
         async fn output_waits_for_acks() {
             let (mut terminals, mut rx) = terminals();
             let id = Uuid::new_v4();
-            terminals.open(id, 80, 24, None);
+            terminals.open(id, 80, 24, None, None);
             assert!(matches!(
                 rx.recv().await,
                 Some(AgentMessage::TerminalOpened { .. })
