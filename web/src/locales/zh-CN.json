@@ -1061,6 +1061,7 @@
     "ai_action_applied": "此操作已应用过。",
     "ai_action_stale": "此操作的目标已变化。请重新分析该告警。",
     "ai_failed": "无法读取已保存的 API 密钥。请重新保存。",
+    "too_many_mcp_tokens": "此账户已有 20 个令牌。吊销一个后再试。",
     "databases_off": "此服务器的 Agent 已关闭数据库功能。",
     "databases_busy": "此服务器正在读取多个数据库。请稍后重试。",
     "database_not_found": "此数据库或表已不存在。",
@@ -1404,6 +1405,12 @@
       "refresh": "刷新令牌",
       "revoke": "吊销"
     }
+  },
+  "mcp": {
+    "title": "AI 客户端",
+    "hint": "AI 客户端通过 MCP 使用这些令牌读取 hinoko，权限与你的账户相同。",
+    "allHint": "所有账户的 AI 客户端令牌。每个账户在自己的个人资料中创建。",
+    "empty": "没有令牌。为每个 AI 客户端创建一个。"
   },
   "twoFactor": {
     "title": "两步验证",

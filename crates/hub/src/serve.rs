@@ -2,7 +2,8 @@
 //! rule: once the hub has a public URL (`HINOKO_PUBLIC_URL`), a request for
 //! another host gets no answer at all, its connection is closed. A page of
 //! another site whose name was pointed at the hub (DNS rebinding) cannot talk
-//! to it, and the hub does not tell what it is.
+//! to it, and the hub does not tell what it is. A route may refuse a request
+//! the same way with [`unanswered`].
 
 use std::{
     convert::Infallible,
@@ -15,8 +16,10 @@ use std::{
 
 use axum::{
     Router,
+    body::Body,
     extract::ConnectInfo,
     http::{HeaderMap, Request, Uri},
+    response::Response,
     serve::Listener,
 };
 use hyper::body::Incoming;
@@ -100,11 +103,24 @@ struct Refused;
 
 impl fmt::Display for Refused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("request for another host")
+        f.write_str("request refused")
     }
 }
 
 impl std::error::Error for Refused {}
+
+/// Marks a response never to be sent: its connection is closed instead.
+#[derive(Debug, Clone, Copy)]
+pub struct Unanswered;
+
+/// What a route answers to refuse a request without a word: [`serve`]
+/// closes the connection, and sends neither this empty response nor
+/// anything else.
+pub fn unanswered() -> Response {
+    let mut response = Response::new(Body::empty());
+    response.extensions_mut().insert(Unanswered);
+    response
+}
 
 /// Serves `app` on the connections of `listener` until `signal`, then waits
 /// for the requests in progress. Each request carries its TCP peer
@@ -144,10 +160,15 @@ pub async fn serve<L>(
                 if refused {
                     return Err(Refused);
                 }
-                Ok(app
+                let response = app
                     .oneshot(req)
                     .await
-                    .unwrap_or_else(|err: Infallible| match err {}))
+                    .unwrap_or_else(|err: Infallible| match err {});
+                if response.extensions().get::<Unanswered>().is_some() {
+                    tracing::debug!(%addr, "connection closed: request refused");
+                    return Err(Refused);
+                }
+                Ok(response)
             }
         });
         let stop_tx = stop_tx.clone();
@@ -320,6 +341,28 @@ mod tests {
             .await
             .expect("the server did not stop")
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn closes_a_refused_request_unanswered() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = Router::new()
+            .route("/refused", get(|| async { unanswered() }))
+            .route("/", get(|| async { "ok" }));
+        tokio::spawn(serve(listener, app, None, std::future::pending()));
+        let answer = exchange(
+            addr,
+            "GET /refused HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(answer, "");
+        let answer = exchange(
+            addr,
+            "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
     }
 
     #[tokio::test]

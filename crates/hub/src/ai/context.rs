@@ -40,7 +40,7 @@ use crate::{
 pub const LOG_LINES: u32 = 80;
 const LOGS: usize = 3;
 /// Longest line kept, in characters.
-const LINE_CHARS: usize = 500;
+pub const LINE_CHARS: usize = 500;
 /// Lines kept of a deployment's output.
 pub const DEPLOYMENT_LINES: usize = 150;
 /// Commits read to find the last successful deployment's, and kept when it
@@ -472,7 +472,7 @@ fn address_char(c: char) -> bool {
 /// `text` within `LINE_CHARS` characters. An address is pseudonymized when
 /// the prompt is written, long after this: one the cut falls inside is left
 /// out whole, or its first parts would go out unchanged.
-fn clip(text: &str) -> String {
+pub fn clip(text: &str) -> String {
     let Some((mut end, _)) = text.char_indices().nth(LINE_CHARS) else {
         return text.to_owned();
     };

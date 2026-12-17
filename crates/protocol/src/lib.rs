@@ -3771,6 +3771,36 @@ pub struct AppToken {
     pub refresh: bool,
 }
 
+/// A token an MCP client reads the hub with, as its account would (`/mcp`):
+/// in `GET /api/me/mcp-tokens`, and every account's in
+/// `GET /api/security/mcp-tokens`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct McpToken {
+    pub id: Uuid,
+    pub name: String,
+    pub username: String,
+    pub created_at: Timestamp,
+    pub last_used_at: Option<Timestamp>,
+}
+
+/// Body of `POST /api/me/mcp-tokens`: the account's password confirms it.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct NewMcpToken {
+    pub name: String,
+    pub password: String,
+}
+
+/// Answer of creating an MCP token: the token is shown this once, only its
+/// hash is kept.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct McpTokenSecret {
+    pub token: McpToken,
+    pub secret: String,
+}
+
 /// Answer of `GET /api/settings`: hub-wide settings.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
