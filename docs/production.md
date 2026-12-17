@@ -1843,7 +1843,7 @@ The hub places each address in its country, its approximate city and its network
 - The hub downloads them into its volume, over 100 MB in all, at start and when DB-IP publishes the month's release.
 - It needs to reach `download.db-ip.com` over HTTPS.
 - Set `HINOKO_GEOIP=false` in `.env` to never download them. The page then lists addresses without their place.
-- To use a mirror or databases copied by hand, set `HINOKO_GEOIP_URL` or `HINOKO_GEOIP_DIR` in an [override file](configuration.md#in-an-override-file).
+- To use a mirror or databases copied by hand, set `HINOKO_GEOIP_URL` or `HINOKO_GEOIP_DIR` in [`.env`](configuration.md#in-env).
 
 **From hosting networks** is the share of attempts from the networks of hosting and cloud providers, known by their number or their name. Bots run there, rather than people.
 
