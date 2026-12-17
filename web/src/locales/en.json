@@ -547,6 +547,21 @@
       "off": "$t(security.hardening.off)",
       "range": "Enter a whole number from {{min}} to {{max}}."
     },
+    "ai": {
+      "title": "AI analysis",
+      "hint": "Explains alerts with a model you choose. Nothing is sent while it’s off.",
+      "url": "Base URL",
+      "model": "Model",
+      "key": "API key",
+      "auto": "Analyzed automatically",
+      "day": "Tokens per day",
+      "month": "Tokens per month",
+      "input": "Tokens sent per analysis",
+      "output": "Tokens received per analysis",
+      "used": "Used: {{today}} tokens today, {{month}} this month.",
+      "tested": "{{model}} answered in {{seconds}} s.",
+      "testFailed": "The test failed. Check the URL, the model and the key."
+    },
     "channels": {
       "title": "Notification channels",
       "hint": "Where alerts are sent when they open and when they resolve.",
@@ -1097,7 +1112,9 @@
     "invalid_channel_name": "$t(errors.invalid_server_name)",
     "invalid_channel_url": "Enter a full http:// or https:// URL. For ntfy, end it with the topic.",
     "invalid_channel_token": "Enter the token as given, without spaces.",
-    "invalid_chat_id": "Enter the chat’s numeric ID, or @name for a public channel."
+    "invalid_chat_id": "Enter the chat’s numeric ID, or @name for a public channel.",
+    "invalid_ai_url": "Enter a full http:// or https:// URL without a user name or #.",
+    "invalid_ai_key": "Enter the API key as given, without spaces."
   },
   "addServer": {
     "nameHint": "The name shown in hinoko. You can rename the server later.",

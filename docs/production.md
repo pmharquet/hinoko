@@ -7,7 +7,7 @@ This guide installs hinoko on a Linux server, such as a VPS, and puts it behind 
 | Set up | [Requirements](#requirements), [Install](#install), [HTTPS with a reverse proxy](#https-with-a-reverse-proxy), [Firewall](#firewall), [Add a server](#add-a-server), [VPN mode](#vpn-mode) |
 | Keep it running | [Update](#update), [Verify the images](#verify-the-images), [Build from source](#build-from-source), [Back up and restore](#back-up-and-restore) |
 | Manage access | [Accounts](#accounts), [Two-factor authentication](#two-factor-authentication), [Terminal](#terminal) |
-| Watch servers and projects | [Server resources](#server-resources), [Projects](#projects), [Network and domains](#network-and-domains), [Reverse proxy](#reverse-proxy), [Alerts](#alerts) |
+| Watch servers and projects | [Server resources](#server-resources), [Projects](#projects), [Network and domains](#network-and-domains), [Reverse proxy](#reverse-proxy), [Alerts](#alerts), [AI analysis](#ai-analysis) |
 | Secure the servers | [Security checklist](#security-checklist), [Attacks](#attacks), [Banned addresses](#banned-addresses), [Vulnerabilities](#vulnerabilities) |
 | Fix a problem | [Troubleshooting](#troubleshooting) |
 
@@ -1313,6 +1313,40 @@ Delivery:
 - A channel gets an alert's resolution only after its opening. When an alert resolves before its opening is delivered, the channel gets neither.
 
 A channel's URL and token can't be read back once saved. To change them, remove the channel and add it again. The hub stores them encrypted with its [secret key](#the-secret-key).
+
+### AI analysis
+
+1. Under **Settings › AI analysis**, enter the provider's base URL and the model. Add an API key if the provider needs one.
+2. Turn it **On** and save.
+3. Choose **Test**. The hub asks the model for a short JSON answer, and shows what went wrong when it fails.
+
+The hub calls any API compatible with OpenAI's chat completions: it posts to `<base URL>/chat/completions`. Agents never call the provider.
+
+| Provider | Base URL | API key |
+| --- | --- | --- |
+| OpenAI | `https://api.openai.com/v1` | Required |
+| Ollama | `http://<host>:11434/v1` | None |
+| LM Studio | `http://<host>:1234/v1` | None |
+| vLLM | `http://<host>:8000/v1` | Optional |
+| llama.cpp (`llama-server`) | `http://<host>:8080/v1` | Optional |
+
+A local model keeps every alert's context on your own machines. The hub must reach the model's host. Over `http://`, the key crosses the network in clear: keep such a provider on a private network or in the [VPN tunnel](vpn.md).
+
+Settings:
+
+- **Analyzed automatically**: alerts of this severity and above are analyzed when they open. **Off** analyzes on demand only.
+- **Language**: the language of automatic analyses.
+- **Tokens per day** and **Tokens per month**: the budget of the analyses, in UTC. Once one is used up, automatic analyses stop until the next day or month, and on-demand ones still run.
+- **Tokens sent per analysis**: a larger request isn't sent. The hub estimates a request's size before sending it.
+- **Tokens received per analysis**: sent to the provider as `max_tokens`, or `max_completion_tokens` when it refuses the first.
+
+What the hub keeps to:
+
+- Nothing is sent while it is off, the test included.
+- The API key can't be read back once saved. The hub stores it encrypted with its [secret key](#the-secret-key). Type a new key to replace it. A base URL with another scheme, host or port drops the saved key. Enter the key again with it.
+- The hub counts the tokens the provider reports. When it reports none, the hub estimates them. The test counts too.
+- A request gets up to 10 seconds to connect and 3 minutes for the whole answer. An answer over 2 MiB is dropped. Redirects aren't followed.
+- The hub asks for a JSON object. It also reads one wrapped in a code fence, surrounded by text or after a reasoning block. A provider that refuses JSON mode gets the request again without it.
 
 ## Security checklist
 

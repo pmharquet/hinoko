@@ -529,6 +529,21 @@
       "off": "$t(security.hardening.off)",
       "range": "请输入 {{min}} 到 {{max}} 之间的整数。"
     },
+    "ai": {
+      "title": "AI 分析",
+      "hint": "用你选择的模型解释告警。关闭时不发送任何内容。",
+      "url": "基础 URL",
+      "model": "模型",
+      "key": "API 密钥",
+      "auto": "自动分析",
+      "day": "每日令牌数",
+      "month": "每月令牌数",
+      "input": "每次分析发送的令牌数",
+      "output": "每次分析接收的令牌数",
+      "used": "已用：今天 {{today}} 个令牌，本月 {{month}} 个。",
+      "tested": "{{model}} 在 {{seconds}} 秒内响应。",
+      "testFailed": "测试失败。请检查 URL、模型和密钥。"
+    },
     "channels": {
       "title": "通知渠道",
       "hint": "告警触发和解除时，通知会发送到这些渠道。",
@@ -1065,7 +1080,9 @@
     "invalid_channel_name": "$t(errors.invalid_server_name)",
     "invalid_channel_url": "请输入以 http:// 或 https:// 开头的完整 URL。ntfy 需以主题结尾。",
     "invalid_channel_token": "请按原样输入令牌，不含空格。",
-    "invalid_chat_id": "请输入聊天的数字 ID，公开频道则输入 @名称。"
+    "invalid_chat_id": "请输入聊天的数字 ID，公开频道则输入 @名称。",
+    "invalid_ai_url": "请输入以 http:// 或 https:// 开头的完整 URL，不含用户名或 #。",
+    "invalid_ai_key": "请按原样输入 API 密钥，不含空格。"
   },
   "addServer": {
     "nameHint": "在 hinoko 中显示的名称。之后可以重命名服务器。",
