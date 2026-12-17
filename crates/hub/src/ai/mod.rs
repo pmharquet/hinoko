@@ -432,7 +432,7 @@ pub async fn record_usage(db: &PgPool, input: u64, output: u64) -> sqlx::Result<
 }
 
 /// The tokens used today and this month, in UTC.
-async fn usage(db: &PgPool) -> sqlx::Result<(u64, u64)> {
+async fn usage<'e>(db: impl PgExecutor<'e>) -> sqlx::Result<(u64, u64)> {
     let (today, month): (i64, i64) = sqlx::query_as(
         r"
         WITH today AS (SELECT (now() AT TIME ZONE 'UTC')::date AS day)

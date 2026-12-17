@@ -8,6 +8,8 @@
 //! nothing and shows nothing. An alert of the same kind and subject is
 //! analyzed once per `WINDOW`, so a flapping alert costs one analysis. Once
 //! the tokens of the day or the month are used up, automatic analyses stop.
+//! Analyses still running count at their caps, so alerts opening at once
+//! don't all start past the budget.
 
 use std::time::Duration;
 
@@ -71,7 +73,7 @@ pub async fn analyze(state: &AppState, alert: &Alert, context: &IncidentContext)
     .await;
     let (id, prompt) = match prepared {
         Ok(Some(prepared)) => prepared,
-        // Analyzed lately.
+        // Analyzed lately, or no budget left for it.
         Ok(None) => return,
         Err(err) => {
             tracing::warn!(?err, "cannot start an automatic analysis");
@@ -126,6 +128,35 @@ pub(super) async fn analyzed_lately(conn: &mut PgConnection, alert_id: Uuid) -> 
     .bind(WINDOW.as_secs_f64())
     .fetch_one(&mut *conn)
     .await
+}
+
+/// Whether the day's or the month's tokens are used up, counting every
+/// analysis still running at its caps. Holds the budget until the
+/// transaction ends, so alerts opening at once never all pass it.
+pub(super) async fn over_budget(
+    conn: &mut PgConnection,
+    settings: &AiSettings,
+) -> sqlx::Result<bool> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('ai_auto budget', 0))")
+        .execute(&mut *conn)
+        .await?;
+    let (used_today, used_this_month) = super::usage(&mut *conn).await?;
+    // One left running by a task that never ended counts no longer than an
+    // answer may take.
+    let running: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ai_analyses WHERE status = 'running' \
+         AND created_at > now() - make_interval(secs => $1)",
+    )
+    .bind((super::client::ANSWER_TIMEOUT + Duration::from_secs(60)).as_secs_f64())
+    .fetch_one(&mut *conn)
+    .await?;
+    let caps = u64::from(settings.max_input_tokens) + u64::from(settings.max_output_tokens);
+    let reserved = u64::try_from(running).unwrap_or(0).saturating_mul(caps);
+    Ok(super::budget_reached(&AiSettings {
+        used_today: used_today.saturating_add(reserved),
+        used_this_month: used_this_month.saturating_add(reserved),
+        ..settings.clone()
+    }))
 }
 
 #[cfg(test)]

@@ -272,7 +272,8 @@ async fn start(
 /// Stores an analysis as running, with the request it sends: `409
 /// ai_running` while another one of its alert or deployment runs. An
 /// automatic one is not stored, and none is returned, when an alert of the
-/// same kind and subject was analyzed automatically lately.
+/// same kind and subject was analyzed automatically lately, or when the
+/// budget is used up, analyses still running included.
 pub(super) async fn prepare(
     db: &PgPool,
     origin: Origin,
@@ -305,7 +306,8 @@ pub(super) async fn prepare(
     );
     let mut tx = db.begin().await?;
     if let (true, Some(alert_id)) = (automatic, alert_id)
-        && super::auto::analyzed_lately(&mut tx, alert_id).await?
+        && (super::auto::analyzed_lately(&mut tx, alert_id).await?
+            || super::auto::over_budget(&mut tx, &analyst.settings).await?)
     {
         return Ok(None);
     }

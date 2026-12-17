@@ -417,8 +417,48 @@ async fn stops_automatic_analyses_once_the_budget_is_used_up(db: PgPool) {
 
 #[sqlx::test]
 #[ignore = "needs Postgres (DATABASE_URL)"]
-async fn never_delays_an_alert_or_its_notification(db: PgPool) {
-    // A provider that never answers.
+async fn counts_running_analyses_in_the_budget(db: PgPool) {
+    // The budget holds one analysis at its caps, and none ends.
+    let setup = setup(&db, &never_answers().await).await;
+    patch(
+        &setup.state,
+        json!({"daily_tokens": 1000, "max_input_tokens": 1000, "max_output_tokens": 100}),
+    )
+    .await;
+    let other = project(&db, setup.server_id, "blog").await;
+    let shop = failed_deployment(&db, setup.project_id, "Building shop").await;
+    let blog = failed_deployment(&db, other, "Building blog").await;
+    // Both open at once.
+    let conditions = [(setup.project_id, "shop", shop), (other, "blog", blog)]
+        .map(|(project_id, name, id)| Condition {
+            kind: AlertKind::DeploymentFailed,
+            subject_id: project_id,
+            server: Some((setup.server_id, "web".into())),
+            project: Some((project_id, name.into())),
+            domain: None,
+            details: BTreeMap::from([
+                ("deployment_id".into(), id.to_string()),
+                ("error".into(), "command_failed".into()),
+            ]),
+            opens: true,
+        })
+        .to_vec();
+    crate::alerts::reconcile(
+        &setup.state,
+        vec![(AlertKind::DeploymentFailed, Some(conditions))],
+    )
+    .await
+    .unwrap();
+    let shop = setup.open_alert(setup.project_id).await;
+    let blog = setup.open_alert(other).await;
+    settled(&db, shop).await;
+    settled(&db, blog).await;
+    let started = automatic(&db, shop).await.len() + automatic(&db, blog).await.len();
+    assert_eq!(started, 1, "one analysis fits the budget");
+}
+
+/// A provider that never answers.
+async fn never_answers() -> String {
     let app = Router::new().route(
         "/v1/chat/completions",
         post(std::future::pending::<StatusCode>),
@@ -426,7 +466,13 @@ async fn never_delays_an_alert_or_its_notification(db: PgPool) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let slow = format!("http://{}/v1", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    let setup = setup(&db, &slow).await;
+    slow
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn never_delays_an_alert_or_its_notification(db: PgPool) {
+    let setup = setup(&db, &never_answers().await).await;
     let hook = Mock::start().await;
     channel(&db, &format!("{}/hook", hook.base)).await;
     let send = || crate::notify::send_due(&setup.state, crate::notify::TELEGRAM_API);
