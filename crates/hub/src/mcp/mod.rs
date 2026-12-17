@@ -82,8 +82,10 @@ async fn endpoint(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    // A web page can't talk to it (DNS rebinding included): clients send no
-    // `Origin`.
+    // A page of another site can't talk to it: clients send no `Origin`. A
+    // page whose name was pointed at the hub (DNS rebinding) names the host
+    // it sent to, so it passes here, but it has no token; with a public URL,
+    // `serve` closes its requests before they get here.
     if headers.contains_key(header::ORIGIN) && !auth::same_origin(&headers, state.trust_proxy) {
         return unanswered();
     }
