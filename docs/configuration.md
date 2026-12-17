@@ -101,7 +101,7 @@ The **Set in** column says where to set it on the hub's machine:
 | `HINOKO_WEB_DIR` | hub | `.env` | `/app/web` in the images, else `web/dist` | The folder of the built web UI. |
 | `HINOKO_WORKSPACE_DIR` | agent | `.env` | `/var/lib/hinoko/workspaces` | The folder of the server where the agent makes AI workspaces, a clone each. The agent runs no git, deployment or scan in it. Set it on each agent. |
 | `HINOKO_WORKSPACE_FIREWALL` | agent | fixed | `true` | `false` runs AI workspaces without the firewall rules that keep them from the cloud's metadata address. With `HINOKO_FIREWALL=false` the agent otherwise refuses them. Only `docker-compose.dev.yml` sets it, for Docker Desktop. |
-| `HINOKO_WORKSPACE_IDLE_MINUTES` | hub | `.env` | `120` | The hub stops an AI workspace unused for this many minutes, with no terminal open on it. `0` never stops one. |
+| `HINOKO_WORKSPACE_IDLE_MINUTES` | hub | `.env` | `120` | The hub stops an AI workspace unused for this many minutes, with no terminal open on it, up to 10,080 (a week). `0` never stops one. See [AI workspace limits](production.md#ai-workspace-limits). |
 | `HINOKO_WORKSPACE_IMAGE` | hub | `.env` | `ghcr.io/pmharquet/hinoko-harness:v<hub version>` | The image of the built-in AI agents' workspaces. Set it to a mirror of that image. |
 | `HINOKO_WORKSPACE_MAX_ACTIVE` | hub | `.env` | `4` | The most AI workspaces running at once on each server, from `1` to `100`. |
 | `POSTGRES_PASSWORD` | compose file | `.env` | `hinoko` | The database password. Set a long random one before the first start. The database is created with it. |
