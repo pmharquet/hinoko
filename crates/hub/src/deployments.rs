@@ -32,7 +32,7 @@ const KEPT: i64 = 20;
 pub(crate) const LATEST: i64 = 50;
 /// Stored once after the output that fits, when more came: it takes the log
 /// past `MAX_DEPLOYMENT_LOG`, which output alone never is, and so marks it cut.
-const TRUNCATED: &str = "\n[output truncated]\n";
+pub(crate) const TRUNCATED: &str = "\n[output truncated]\n";
 // Output is cut at most 3 bytes (part of a character) short of the cap.
 const _: () = assert!(TRUNCATED.len() > 3);
 /// Longest wait for a switch of version (fetch included).
