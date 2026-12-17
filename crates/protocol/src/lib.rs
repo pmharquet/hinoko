@@ -1708,6 +1708,10 @@ pub struct ServerSummary {
     /// true while it is offline, since nothing says otherwise.
     #[serde(default = "enabled")]
     pub terminal: bool,
+    /// Whether the server's agent runs AI workspaces
+    /// (`AgentHello::workspaces`); false while it is offline.
+    #[serde(default)]
+    pub workspaces: bool,
 }
 
 /// A server whose token is issued but whose agent never connected yet.
