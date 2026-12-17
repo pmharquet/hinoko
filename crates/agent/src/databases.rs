@@ -42,6 +42,11 @@ const MAX_CONTAINERS: usize = 16;
 /// Most bytes of a client's output read: twice the result's own bound, for
 /// what the output adds around the values.
 const MAX_OUTPUT: usize = 2 * MAX_RESULT_BYTES;
+/// Longest column name kept, in bytes: a SQLite file's 2,000 columns stay
+/// far below the hub's frame.
+const MAX_COLUMN_NAME: usize = 1 << 10;
+/// Longest message of an engine or Docker kept, in bytes.
+const MAX_MESSAGE: usize = 4 << 10;
 
 /// Whether this agent browses databases: on unless `HINOKO_AGENT_DATABASES`
 /// is `false`.
@@ -158,8 +163,10 @@ impl Databases {
             }
         };
         AgentReply::Database {
-            answer: answer
-                .unwrap_or_else(|(failure, message)| DatabaseAnswer::Failed { failure, message }),
+            answer: answer.unwrap_or_else(|(failure, mut message)| {
+                cut(&mut message, MAX_MESSAGE);
+                DatabaseAnswer::Failed { failure, message }
+            }),
         }
     }
 }
@@ -191,7 +198,10 @@ impl Shaper {
         }
     }
 
-    fn columns(&mut self, columns: Vec<String>) {
+    fn columns(&mut self, mut columns: Vec<String>) {
+        for column in &mut columns {
+            cut(column, MAX_COLUMN_NAME);
+        }
         self.bytes += columns.iter().map(|c| json_size(c)).sum::<usize>();
         self.result.columns = columns;
     }
@@ -209,15 +219,7 @@ impl Shaper {
             .into_iter()
             .map(|cell| {
                 cell.map(|mut value| {
-                    if value.len() > MAX_CELL {
-                        let mut end = MAX_CELL;
-                        while !value.is_char_boundary(end) {
-                            end -= 1;
-                        }
-                        value.truncate(end);
-                        value.push('…');
-                        self.result.cells_cut = true;
-                    }
+                    self.result.cells_cut |= cut(&mut value, MAX_CELL);
                     value
                 })
             })
@@ -243,6 +245,20 @@ impl Shaper {
         }
         self.result
     }
+}
+
+/// Cuts `value` to at most `max` bytes, then `…`; true when it was longer.
+fn cut(value: &mut String, max: usize) -> bool {
+    if value.len() <= max {
+        return false;
+    }
+    let mut end = max;
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    value.truncate(end);
+    value.push('…');
+    true
 }
 
 /// A cell as a number, when it is one.
@@ -343,6 +359,11 @@ mod tests {
         assert!(result.rows[0][0].as_ref().unwrap().len() <= MAX_CELL + '…'.len_utf8());
         let size: usize = serde_json::to_string(&result).unwrap().len();
         assert!(size <= MAX_RESULT_BYTES + 1024, "{size}");
+
+        let mut named = Shaper::new(1);
+        named.columns(vec!["é".repeat(MAX_COLUMN_NAME)]);
+        let result = named.finish(false);
+        assert!(result.columns[0].len() <= MAX_COLUMN_NAME + '…'.len_utf8());
 
         let short = Shaper::new(10).finish(true);
         assert_eq!(short.cut, Some(ResultCut::Bytes));

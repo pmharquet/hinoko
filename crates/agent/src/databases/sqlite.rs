@@ -21,7 +21,7 @@ use hinoko_protocol::{
 };
 use rusqlite::{Connection, OpenFlags, config::DbConfig, limits::Limit, types::ValueRef};
 
-use super::{Refusal, Shaper, server::query_text};
+use super::{Refusal, Shaper, boolean, server::query_text, text};
 use crate::files::HostFs;
 
 /// The first bytes of every SQLite database.
@@ -232,24 +232,28 @@ fn answer(db: &Connection, ask: DatabaseAsk) -> rusqlite::Result<DatabaseAnswer>
     match ask {
         DatabaseAsk::Tables => {
             let started = Instant::now();
-            let mut listed = db.prepare(
+            // Through the result's bounds, like what a server answers.
+            let listed = rows(
+                db,
                 "SELECT name, type = 'view' FROM sqlite_schema WHERE type IN ('table', 'view') \
                  AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name",
+                [],
+                MAX_TABLES as u32,
             )?;
+            let truncated = listed.cut.is_some();
             let mut tables: Vec<DatabaseTable> = listed
-                .query_map([], |row| {
-                    Ok(DatabaseTable {
+                .rows
+                .iter()
+                .filter_map(|row| {
+                    Some(DatabaseTable {
                         schema: None,
-                        name: row.get(0)?,
-                        view: row.get(1)?,
+                        name: text(row.first())?,
+                        view: boolean(row.get(1)),
                         rows: None,
                         size: None,
                     })
-                })?
-                .take(MAX_TABLES + 1)
-                .collect::<rusqlite::Result<_>>()?;
-            let truncated = tables.len() > MAX_TABLES;
-            tables.truncate(MAX_TABLES);
+                })
+                .collect();
             for table in tables.iter_mut().filter(|t| !t.view) {
                 if started.elapsed() > COUNT_BUDGET {
                     break;
@@ -263,64 +267,54 @@ fn answer(db: &Connection, ask: DatabaseAsk) -> rusqlite::Result<DatabaseAnswer>
             Ok(DatabaseAnswer::Tables { tables, truncated })
         }
         DatabaseAsk::Table { table, .. } => {
-            let mut references = std::collections::HashMap::new();
-            let mut keys =
-                db.prepare("SELECT \"from\", \"table\", \"to\" FROM pragma_foreign_key_list(?1)")?;
-            let mut rows = keys.query([&table])?;
-            while let Some(row) = rows.next()? {
-                let from: String = row.get(0)?;
-                let to: Option<String> = row.get(2)?;
-                let target: String = row.get(1)?;
-                let text = match to {
-                    Some(to) => format!("{target}({to})"),
-                    None => target,
-                };
-                references
-                    .entry(from)
-                    .and_modify(|all: &mut String| {
-                        all.push_str(", ");
-                        all.push_str(&text);
-                    })
-                    .or_insert(text);
-            }
-            let mut info = db.prepare(
-                "SELECT name, type, NOT \"notnull\", dflt_value, pk > 0 FROM pragma_table_info(?1) ORDER BY cid",
+            // Through the result's bounds: a file may hold any schema.
+            let columns = rows(
+                db,
+                "SELECT c.name, c.type, NOT c.\"notnull\", c.dflt_value, c.pk > 0, \
+                 (SELECT group_concat(f.\"table\" || coalesce('(' || f.\"to\" || ')', ''), ', ') \
+                 FROM pragma_foreign_key_list(?1) f WHERE f.\"from\" = c.name) \
+                 FROM pragma_table_info(?1) c ORDER BY c.cid",
+                [&table],
+                MAX_TABLES as u32,
             )?;
-            let columns: Vec<TableColumn> = info
-                .query_map([&table], |row| {
-                    let name: String = row.get(0)?;
-                    Ok(TableColumn {
-                        references: references.get(&name).cloned(),
-                        name,
-                        data_type: row.get(1)?,
-                        nullable: row.get(2)?,
-                        default: row.get(3)?,
-                        primary_key: row.get(4)?,
-                    })
-                })?
-                .collect::<rusqlite::Result<_>>()?;
-            if columns.is_empty() {
+            if columns.rows.is_empty() {
                 return Err(rusqlite::Error::SqliteFailure(
                     rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_ERROR),
                     Some(format!("no such table: {table}")),
                 ));
             }
-            let mut list = db.prepare(
+            let indexes = rows(
+                db,
                 "SELECT il.name, (SELECT group_concat(coalesce(ii.name, '?'), ', ') \
                  FROM pragma_index_info(il.name) ii), il.\"unique\", il.origin = 'pk' \
                  FROM pragma_index_list(?1) il ORDER BY il.origin <> 'pk', il.name",
+                [&table],
+                MAX_TABLES as u32,
             )?;
-            let indexes = list
-                .query_map([&table], |row| {
-                    Ok(TableIndex {
-                        name: row.get(0)?,
-                        columns: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
-                        unique: row.get(2)?,
-                        primary: row.get(3)?,
+            Ok(DatabaseAnswer::Table {
+                columns: columns
+                    .rows
+                    .iter()
+                    .map(|row| TableColumn {
+                        name: text(row.first()).unwrap_or_default(),
+                        data_type: text(row.get(1)).unwrap_or_default(),
+                        nullable: boolean(row.get(2)),
+                        default: text(row.get(3)),
+                        primary_key: boolean(row.get(4)),
+                        references: text(row.get(5)),
                     })
-                })?
-                .collect::<rusqlite::Result<_>>()?;
-            Ok(DatabaseAnswer::Table { columns, indexes })
+                    .collect(),
+                indexes: indexes
+                    .rows
+                    .iter()
+                    .map(|row| TableIndex {
+                        name: text(row.first()).unwrap_or_default(),
+                        columns: text(row.get(1)).unwrap_or_default(),
+                        unique: boolean(row.get(2)),
+                        primary: boolean(row.get(3)),
+                    })
+                    .collect(),
+            })
         }
         DatabaseAsk::Rows {
             table,
@@ -343,13 +337,13 @@ fn answer(db: &Connection, ask: DatabaseAsk) -> rusqlite::Result<DatabaseAnswer>
                 TABLE_PAGE + 1
             );
             Ok(DatabaseAnswer::Rows {
-                result: rows(db, &sql, TABLE_PAGE)?,
+                result: rows(db, &sql, [], TABLE_PAGE)?,
             })
         }
         DatabaseAsk::Query { sql } => {
             let sql = query_text(&sql).unwrap_or_default();
             Ok(DatabaseAnswer::Rows {
-                result: rows(db, sql, MAX_QUERY_ROWS)?,
+                result: rows(db, sql, [], MAX_QUERY_ROWS)?,
             })
         }
     }
@@ -359,15 +353,20 @@ fn ident(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
-/// Runs one statement: at most `limit` rows of it.
-fn rows(db: &Connection, sql: &str, limit: u32) -> rusqlite::Result<QueryResult> {
+/// Runs one statement: at most `limit` rows of it, within a result's bounds.
+fn rows(
+    db: &Connection,
+    sql: &str,
+    params: impl rusqlite::Params,
+    limit: u32,
+) -> rusqlite::Result<QueryResult> {
     let started = Instant::now();
     let mut statement = db.prepare(sql)?;
     let columns: Vec<String> = statement.column_names().map(String::from).collect();
     let width = columns.len();
     let mut shaper = Shaper::new(limit);
     shaper.columns(columns);
-    let mut rows = statement.query([])?;
+    let mut rows = statement.query(params)?;
     while let Some(row) = rows.next()? {
         let values = (0..width)
             .map(|i| row.get_ref(i).map(value))
@@ -623,6 +622,46 @@ mod tests {
             "{answer:?}"
         );
         assert!(started.elapsed() < Duration::from_secs(QUERY_TIMEOUT_SECS + 5));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn bounds_what_a_schema_holds() {
+        let (root, fs, path) = project("schema");
+        let dir = fs.resolve(&path).unwrap();
+        let long = "n".repeat(MAX_CELL * 2);
+        let db = Connection::open(dir.join("data/app.db")).unwrap();
+        db.execute_batch(&format!(
+            "CREATE TABLE \"{long}\" (\"{long}\" TEXT DEFAULT '{long}');"
+        ))
+        .unwrap();
+        drop(db);
+        let file = "/srv/app/data/app.db";
+        let Ok(DatabaseAnswer::Tables { tables, .. }) =
+            read(&fs, &path, file, DatabaseAsk::Tables).await
+        else {
+            panic!("tables");
+        };
+        assert!(tables.iter().all(|t| t.name.len() <= MAX_CELL + 3));
+        assert!(tables.iter().any(|t| t.name.starts_with("nnn")));
+        let Ok(DatabaseAnswer::Table { columns, .. }) = read(
+            &fs,
+            &path,
+            file,
+            DatabaseAsk::Table {
+                schema: None,
+                table: "users".into(),
+            },
+        )
+        .await
+        else {
+            panic!("table");
+        };
+        assert_eq!(columns.len(), 4);
+        let shown =
+            serde_json::to_string(&read(&fs, &path, file, DatabaseAsk::Tables).await.unwrap())
+                .unwrap();
+        assert!(shown.len() < 4 * MAX_CELL, "{}", shown.len());
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -262,7 +262,8 @@ pub async fn source(docker: &Docker, container: DatabaseContainer) -> Option<Dat
     };
     let server = match connect(docker, &container.container, container.login).await {
         Ok(server) => server,
-        Err((Some(engine), failure, message)) => {
+        Err((Some(engine), failure, mut message)) => {
+            super::cut(&mut message, super::MAX_MESSAGE);
             return Some(blank(engine, status_of(failure), Some(message)));
         }
         Err(_) => return None,
@@ -327,7 +328,8 @@ pub async fn source(docker: &Docker, container: DatabaseContainer) -> Option<Dat
                 source.database = source.databases.first().map(|d| d.name.clone());
             }
         }
-        Err((failure, message)) => {
+        Err((failure, mut message)) => {
+            super::cut(&mut message, super::MAX_MESSAGE);
             source.status = status_of(failure);
             source.error = Some(message);
         }
