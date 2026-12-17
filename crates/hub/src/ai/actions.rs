@@ -509,10 +509,13 @@ async fn apply(
         return Err(ApiError::code(StatusCode::CONFLICT, "ai_action_expired"));
     }
     check(&state, &alert, &proposal).await?;
-    // Reserved before it runs: a second click does not run it again.
+    // Reserved before it runs, while the alert is still open: a second click
+    // does not run it again, and the alert may have resolved during the check.
     let reserved = sqlx::query(
         "INSERT INTO ai_action_runs (analysis_id, position, alert_id, action, target, applied_by) \
-         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING",
+         SELECT $1, $2, $3, $4, $5, $6 \
+         WHERE EXISTS (SELECT 1 FROM alerts WHERE id = $3 AND resolved_at IS NULL) \
+         ON CONFLICT DO NOTHING",
     )
     .bind(id)
     .bind(i32::try_from(index).unwrap_or(i32::MAX))
@@ -523,7 +526,19 @@ async fn apply(
     .execute(&state.db)
     .await?;
     if reserved.rows_affected() == 0 {
-        return Err(ApiError::code(StatusCode::CONFLICT, "ai_action_applied"));
+        let applied: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ai_action_runs WHERE analysis_id = $1 AND position = $2)",
+        )
+        .bind(id)
+        .bind(i32::try_from(index).unwrap_or(i32::MAX))
+        .fetch_one(&state.db)
+        .await?;
+        let code = if applied {
+            "ai_action_applied"
+        } else {
+            "ai_action_expired"
+        };
+        return Err(ApiError::code(StatusCode::CONFLICT, code));
     }
     if let Err(err) = run(&state, &user, peer, headers, &alert, &proposal).await {
         sqlx::query("DELETE FROM ai_action_runs WHERE analysis_id = $1 AND position = $2")
