@@ -91,11 +91,25 @@ fn container(name: &str, login: Option<DatabaseLogin>) -> DatabaseContainer {
 async fn seed(started: &Started, engine: DatabaseEngine, script: &str) {
     let (cmd, env): (Vec<&str>, Vec<String>) = match engine {
         DatabaseEngine::Postgres => (
-            vec!["psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-U", "app", "-d", "appdb"],
+            vec![
+                "psql",
+                "-X",
+                "-q",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-U",
+                "app",
+                "-d",
+                "appdb",
+            ],
             vec!["PGPASSWORD=secret".into()],
         ),
         _ => (
-            vec!["sh", "-c", r#"exec "$(command -v mariadb || command -v mysql)" -uroot appdb"#],
+            vec![
+                "sh",
+                "-c",
+                r#"exec "$(command -v mariadb || command -v mysql)" -uroot appdb"#,
+            ],
             vec!["MYSQL_PWD=rootpw".into()],
         ),
     };
@@ -125,7 +139,10 @@ async fn read(started: &Started, ask: DatabaseAsk) -> Result<DatabaseAnswer, sup
     server::read(&started.docker, &started.name, None, Some("appdb"), ask).await
 }
 
-async fn rows(started: &Started, sql: &str) -> Result<hinoko_protocol::QueryResult, super::Refusal> {
+async fn rows(
+    started: &Started,
+    sql: &str,
+) -> Result<hinoko_protocol::QueryResult, super::Refusal> {
     match read(started, DatabaseAsk::Query { sql: sql.into() }).await? {
         DatabaseAnswer::Rows { result } => Ok(result),
         other => panic!("{other:?}"),
@@ -141,18 +158,25 @@ async fn browse(started: &Started, engine: DatabaseEngine, schema: Option<&str>)
     assert_eq!(source.engine, engine);
     assert_eq!(source.status, DatabaseStatus::Ready, "{source:?}");
     assert!(source.version.is_some());
-    assert!(source.databases.iter().any(|d| d.name == "appdb"), "{source:?}");
+    assert!(
+        source.databases.iter().any(|d| d.name == "appdb"),
+        "{source:?}"
+    );
     assert_eq!(source.database.as_deref(), Some("appdb"));
     assert!(source.user.is_some() && !source.saved_login);
 
-    let Ok(DatabaseAnswer::Tables { tables, truncated }) = read(started, DatabaseAsk::Tables).await else {
+    let Ok(DatabaseAnswer::Tables { tables, truncated }) = read(started, DatabaseAsk::Tables).await
+    else {
         panic!("tables");
     };
     assert!(!truncated);
     let posts = tables.iter().find(|t| t.name == "posts").expect("posts");
     assert_eq!(posts.schema, schema);
     assert!(!posts.view);
-    assert!(tables.iter().any(|t| t.name == "names" && t.view), "{tables:?}");
+    assert!(
+        tables.iter().any(|t| t.name == "names" && t.view),
+        "{tables:?}"
+    );
 
     let Ok(DatabaseAnswer::Table { columns, indexes }) = read(
         started,
@@ -170,12 +194,17 @@ async fn browse(started: &Started, engine: DatabaseEngine, schema: Option<&str>)
     assert!(columns[0].primary_key && !columns[0].nullable);
     assert!(columns[2].nullable);
     assert!(
-        columns[1].references.as_deref().is_some_and(|r| r.contains("users(id)")),
+        columns[1]
+            .references
+            .as_deref()
+            .is_some_and(|r| r.contains("users(id)")),
         "{columns:?}"
     );
     assert!(indexes.iter().any(|i| i.primary), "{indexes:?}");
     assert!(
-        indexes.iter().any(|i| i.unique && !i.primary && i.columns.contains("title")),
+        indexes
+            .iter()
+            .any(|i| i.unique && !i.primary && i.columns.contains("title")),
         "{indexes:?}"
     );
     assert!(matches!(
@@ -212,7 +241,9 @@ async fn browse(started: &Started, engine: DatabaseEngine, schema: Option<&str>)
     assert_eq!(result.cut, None);
 
     // NULL apart from empty text, and from the text NULL; quotes and line ends.
-    let result = rows(started, "SELECT name, note FROM users ORDER BY id;").await.unwrap();
+    let result = rows(started, "SELECT name, note FROM users ORDER BY id;")
+        .await
+        .unwrap();
     assert_eq!(
         result.rows,
         [
@@ -246,7 +277,9 @@ async fn browse(started: &Started, engine: DatabaseEngine, schema: Option<&str>)
     assert_eq!(count.rows, [vec![Some("4".into())]]);
 
     // More rows than a query returns.
-    let many = rows(started, "SELECT a.id, b.id FROM posts a, posts b").await.unwrap();
+    let many = rows(started, "SELECT a.id, b.id FROM posts a, posts b")
+        .await
+        .unwrap();
     assert_eq!(many.rows.len(), MAX_QUERY_ROWS as usize);
     assert_eq!(many.cut, Some(ResultCut::Rows));
 
@@ -257,7 +290,10 @@ async fn browse(started: &Started, engine: DatabaseEngine, schema: Option<&str>)
     };
     let started_at = Instant::now();
     let failed = rows(started, slow).await;
-    assert!(matches!(failed, Err((DatabaseFailure::TimedOut, _))), "{failed:?}");
+    assert!(
+        matches!(failed, Err((DatabaseFailure::TimedOut, _))),
+        "{failed:?}"
+    );
     assert!(started_at.elapsed() < Duration::from_secs(40));
 
     // A login entered in hinoko that the engine does not know is refused.
@@ -265,7 +301,9 @@ async fn browse(started: &Started, engine: DatabaseEngine, schema: Option<&str>)
         user: "nobody".into(),
         password: "wrong".into(),
     };
-    let refused = server::source(&started.docker, container(&started.name, Some(wrong))).await.unwrap();
+    let refused = server::source(&started.docker, container(&started.name, Some(wrong)))
+        .await
+        .unwrap();
     assert_eq!(refused.status, DatabaseStatus::LoginRefused, "{refused:?}");
     assert!(refused.saved_login);
 
@@ -275,10 +313,15 @@ async fn browse(started: &Started, engine: DatabaseEngine, schema: Option<&str>)
         .act(&started.name, ContainerAction::Stop)
         .await
         .unwrap();
-    let stopped = server::source(&started.docker, container(&started.name, None)).await.unwrap();
+    let stopped = server::source(&started.docker, container(&started.name, None))
+        .await
+        .unwrap();
     assert_eq!(stopped.status, DatabaseStatus::Stopped);
     let failed = read(started, DatabaseAsk::Tables).await;
-    assert!(matches!(failed, Err((DatabaseFailure::Stopped, _))), "{failed:?}");
+    assert!(
+        matches!(failed, Err((DatabaseFailure::Stopped, _))),
+        "{failed:?}"
+    );
     assert_eq!(
         server::source(&started.docker, container("hinoko-surely-missing", None)).await,
         None
@@ -316,7 +359,11 @@ async fn browses_postgres() {
     let Some(started) = start(
         "postgres",
         "postgres:17-alpine",
-        &["POSTGRES_USER=app", "POSTGRES_PASSWORD=secret", "POSTGRES_DB=appdb"],
+        &[
+            "POSTGRES_USER=app",
+            "POSTGRES_PASSWORD=secret",
+            "POSTGRES_DB=appdb",
+        ],
     )
     .await
     else {
