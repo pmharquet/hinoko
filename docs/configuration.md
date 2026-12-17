@@ -34,15 +34,18 @@ The **Read by** column names what reads the variable:
 - **compose file** is `docker-compose.yml`, which turns the variable into a container setting.
 - **Docker Compose** is the `docker compose` command itself.
 - **dev** is the development stack and its tests. See [Development](development.md).
+- **harness** is the container of an AI workspace, from the `hinoko-harness` image.
 
 The **Set in** column says where to set it on the hub's machine:
 
 - **`.env`**: see [In `.env`](#in-env).
 - **fixed**: a compose file sets it. Leave it as it is.
+- **workspace**: the agent sets it on an AI workspace's container. Leave it as it is.
 - **shell**: the environment of the command that reads it.
 
 | Variable | Read by | Set in | Default | Effect |
 | --- | --- | --- | --- | --- |
+| `CODEX_AUTH_JSON` | harness | workspace | none | Codex's ChatGPT sign-in, as the content of its `auth.json`. The harness writes it to `~/.codex/auth.json` only when that file doesn't exist, so a sign-in Codex refreshed stays. |
 | `COMPOSE_FILE` | Docker Compose | `.env` | `docker-compose.yml`, and `docker-compose.override.yml` when it exists | The compose files every `docker compose` command uses, separated by `:`. VPN mode needs `docker-compose.yml:docker-compose.vpn.yml`. To build from source, add `docker-compose.build.yml` after them. |
 | `COMPOSE_PROFILES` | Docker Compose | `.env` | empty | `scanner` starts the [vulnerability scanner](production.md#turn-on-the-scanner) with every `docker compose up`. |
 | `DATABASE_URL` | hub | fixed | set by `docker-compose.yml` | The hub's Postgres database. Required. The compose file builds it from `POSTGRES_PASSWORD`. |
@@ -62,6 +65,10 @@ The **Set in** column says where to set it on the hub's machine:
 | `HINOKO_GEOIP` | hub | `.env` | `true` | `true` downloads the [DB-IP Lite](https://db-ip.com) databases once a month. They place the addresses of the [attacks page](production.md#attacks) on the map and in their network. `false` downloads nothing, and the page lists addresses without their place. The development stack sets `false`. |
 | `HINOKO_GEOIP_DIR` | hub | `.env` | `/var/lib/hinoko/geoip`, in the `hub` volume | Where the databases are kept, as `dbip-city-lite.mmdb` and `dbip-asn-lite.mmdb`. The hub reads databases copied there by hand when it starts. Every user may write to a folder the hub makes there, so that both hub images can. To mount a host folder in place of the `hub` volume, put it in a folder only root can open, such as `/srv/hinoko` with mode `700`. |
 | `HINOKO_GEOIP_URL` | hub | `.env` | `https://download.db-ip.com/free` | A mirror that serves the same file names, such as `dbip-city-lite-2026-12.mmdb.gz`. |
+| `HINOKO_GIT_HOST` | harness | workspace | none | The host of the workspace's remote. git gets `HINOKO_GIT_TOKEN` for this host alone, over HTTPS. |
+| `HINOKO_GIT_SSH_KEY` | harness | workspace | none | The private deploy key git uses over SSH. It replaces every other key. |
+| `HINOKO_GIT_TOKEN` | harness | workspace | none | The token git sends to `HINOKO_GIT_HOST` over HTTPS. Use a token scoped to one repository. |
+| `HINOKO_GIT_USERNAME` | harness | workspace | `x-access-token` | The username sent with `HINOKO_GIT_TOKEN`. |
 | `HINOKO_HOST_ROOT` | agent | fixed | `/` | Where the server's root is mounted in the agent's container. The compose file and the agent command set `/host`. Projects, containers, the reverse proxy and the security checklist need it. |
 | `HINOKO_HUB_PROXY` | dev | shell | `http://127.0.0.1:8080` | Where the Vite dev server sends `/api`, `/oidc` and `/.well-known`. The development stack sets `http://hub:8080`. |
 | `HINOKO_HUB_TARGET` | `docker-compose.build.yml` | `.env` | `hub` | `hub-vpn` builds the VPN hub image from source. See [Build from source](production.md#build-from-source). |
