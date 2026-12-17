@@ -1339,13 +1339,14 @@ The webhook's body:
     "details": { "last_seen": "2026-05-01T09:06:41Z" },
     "opened_at": "2026-05-01T09:12:00Z", "resolved_at": null
   },
+  "analysis": null,
   "url": "https://hinoko.example.com"
 }
 ```
 
 - `event` is `alert_opened`, `alert_resolved`, `alert_analyzed` or `test`.
 - A test has `alert` set to `null`.
-- `analysis` is set for `alert_analyzed` only, and `null` otherwise. It holds `cause`, `confidence`, `evidence` and `next_steps`, in the language of the AI settings.
+- `analysis` is set for `alert_analyzed` only, and `null` otherwise. It holds `relevant`, `cause`, `confidence`, `evidence`, `next_steps` and `unchecked`, in the language of the AI settings.
 - `url` is the hub's `HINOKO_PUBLIC_URL`, when set. For `alert_analyzed`, it is the alert's page.
 
 Delivery:
@@ -1437,6 +1438,7 @@ When an alert of that severity or above opens, and it has a page of its own, the
 - An analysis that fails shows on the alert's page only.
 - Alerts of one kind on one server, project or domain are analyzed once every 6 hours. An alert that resolves and opens again and again costs one analysis.
 - Once the tokens of the day or of the month are used up, automatic analyses stop. The alert's page and the settings say so, and **Analyze** still runs.
+- An analysis still running counts toward the budget at its input and output caps. Alerts that open at once start only the analyses the budget has room for.
 - Projects left out of analyses are never analyzed automatically.
 
 ## Security checklist
