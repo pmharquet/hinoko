@@ -29,10 +29,13 @@ export function Proposals({ id, proposals, scope, queryKey }: { id: string; prop
 function Proposal({ id, index, proposal: p, scope, queryKey }: { id: string; index: number; proposal: AiProposal; scope: ActionScope; queryKey: readonly unknown[] }) {
   const { t } = useTranslation()
   const format = useFormat()
+  const errorText = useErrorText()
   const now = useNow(30_000)
   const [confirming, setConfirming] = useState(false)
+  const apply = useApplyAction(id, index, queryKey)
   const run = scope.applied.find((r) => r.analysis_id === id && r.index === index)
   const label = actionLabel(p, t)
+  const close = () => setConfirming(false)
   return (
     <li className="flex flex-wrap items-start gap-x-3 gap-y-1">
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -46,41 +49,33 @@ function Proposal({ id, index, proposal: p, scope, queryKey }: { id: string; ind
           {t('analysis.actions.apply')}
         </button>
       )}
-      {confirming && <Confirm id={id} index={index} proposal={p} label={label} queryKey={queryKey} onClose={() => setConfirming(false)} />}
-    </li>
-  )
-}
-
-/** The usual confirmation: what will happen, and whether it can be undone. */
-function Confirm({ id, index, proposal: p, label, queryKey, onClose }: { id: string; index: number; proposal: AiProposal; label: string; queryKey: readonly unknown[]; onClose: () => void }) {
-  const { t } = useTranslation()
-  const errorText = useErrorText()
-  const apply = useApplyAction(id, index, queryKey)
-  const danger = p.action === 'prune_images' || p.action === 'ban_address'
-  return (
-    <Dialog
-      title={t('analysis.actions.confirm', { action: label })}
-      onClose={onClose}
-      className="max-w-[480px]"
-      footer={
-        <>
-          <button type="button" className={SECONDARY} onClick={onClose}>
-            {t('common.cancel')}
-          </button>
-          <button type="button" className={danger ? DANGER : CONFIRM} disabled={apply.isPending} onClick={() => apply.mutate(undefined, { onSuccess: onClose })}>
-            {t('analysis.actions.apply')}
-          </button>
-        </>
-      }
-    >
-      <p>
-        <Trans i18nKey={`analysis.actions.body.${p.action}`} values={{ target: p.target, name: p.target }} components={{ b: <b className="break-all" /> }} />
-      </p>
-      {apply.isError && (
-        <p role="alert" className="mt-3 text-panne">
-          {errorText(apply.error)}
-        </p>
+      {/* The usual confirmation: what will happen, and whether it can be undone. */}
+      {confirming && (
+        <Dialog
+          title={t('analysis.actions.confirm', { action: label })}
+          onClose={close}
+          className="max-w-[480px]"
+          footer={
+            <>
+              <button type="button" className={SECONDARY} onClick={close}>
+                {t('common.cancel')}
+              </button>
+              <button type="button" className={p.action === 'prune_images' || p.action === 'ban_address' ? DANGER : CONFIRM} disabled={apply.isPending} onClick={() => apply.mutate(undefined, { onSuccess: close })}>
+                {t('analysis.actions.apply')}
+              </button>
+            </>
+          }
+        >
+          <p>
+            <Trans i18nKey={`analysis.actions.body.${p.action}`} values={{ target: p.target, name: p.target }} components={{ b: <b className="break-all" /> }} />
+          </p>
+          {apply.isError && (
+            <p role="alert" className="mt-3 text-panne">
+              {errorText(apply.error)}
+            </p>
+          )}
+        </Dialog>
       )}
-    </Dialog>
+    </li>
   )
 }
