@@ -24,6 +24,8 @@
 //! - `HINOKO_AGENT_TERMINAL`: `false` to refuse every terminal; deployment
 //!   commands and cloning still run (see `terminal`). AI workspaces, driven
 //!   from the terminal, are then refused too
+//! - `HINOKO_AGENT_DATABASES`: `false` to refuse every read of a project's
+//!   databases (see `databases`)
 //! - `HINOKO_WORKSPACE_DIR`: where AI workspaces are made, a path on the
 //!   server; `/var/lib/hinoko/workspaces` by default (see `workspaces`)
 //! - `HINOKO_WORKSPACE_FIREWALL`: `false` to run AI workspaces without the
@@ -35,6 +37,7 @@ mod backups;
 mod collector;
 mod compose;
 mod containers;
+mod databases;
 mod deploy;
 mod disk;
 mod dns;
@@ -81,6 +84,7 @@ use tracing_subscriber::EnvFilter;
 use crate::{
     collector::Collector,
     containers::{ContainerWatch, LogStreams, Measures},
+    databases::Databases,
     docker::Docker,
     files::HostFs,
     firewall::Firewall,
@@ -134,6 +138,10 @@ struct Config {
     /// The AI workspaces, across connections: none without terminals, nor
     /// elsewhere than on Linux.
     workspaces: Option<Arc<Workspaces>>,
+    /// The projects' databases may be read (`HINOKO_AGENT_DATABASES`).
+    databases_on: bool,
+    /// The reads of databases running, across connections.
+    databases: Arc<Databases>,
 }
 
 #[tokio::main]
@@ -173,6 +181,8 @@ async fn main() -> anyhow::Result<()> {
         scanner: Arc::new(Scanner::new(Docker::new(fs.clone()), None)),
         terminal: terminal::enabled(),
         workspaces: None,
+        databases_on: databases::enabled(),
+        databases: Arc::new(Databases::new(databases::enabled())),
     };
     if config.terminal && cfg!(unix) {
         let firewall = config.firewall.clone();
@@ -274,6 +284,7 @@ async fn run(
     hello.local_key.clone_from(&config.local_key);
     hello.terminal = config.terminal;
     hello.workspaces = config.workspaces.is_some();
+    hello.databases = Some(config.databases_on);
     tracing::info!(name = %hello.name, url = %config.hub_url, "connected to hub");
     tx.send(Message::text(serde_json::to_string(&AgentMessage::Hello(
         hello,
@@ -434,6 +445,7 @@ async fn run(
                         let scanner = config.scanner.clone();
                         let proxy = config.proxy.clone();
                         let workspaces = config.workspaces.clone();
+                        let databases = config.databases.clone();
                         tokio::spawn(async move {
                             let reply = match request {
                                 AgentRequest::Security => AgentReply::Security {
@@ -472,6 +484,13 @@ async fn run(
                                         message: "this agent runs no AI workspace".into(),
                                     },
                                 },
+                                AgentRequest::Databases { path, containers } => {
+                                    databases.list(&fs, &docker, &path, containers).await
+                                }
+                                AgentRequest::Database { path, location, login, database, ask } => {
+                                    let read = databases::Read { path, location, login, database, ask };
+                                    databases.read(&fs, &docker, read).await
+                                }
                                 request => projects::answer(&fs, &watchlist, &out, request).await,
                             };
                             let _ = out.send(AgentMessage::reply(id, reply));

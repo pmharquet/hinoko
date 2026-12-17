@@ -74,6 +74,7 @@ impl Collector {
             terminal: true,
             // Told by `main` once it knows.
             workspaces: false,
+            databases: Some(true),
         }
     }
 

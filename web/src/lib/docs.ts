@@ -9,6 +9,8 @@ export type DocsPage = 'configuration' | 'development' | 'oidc' | 'production' |
  * Each heading is a stable anchor. Rename a heading and its entry together: `npm test` fails when one is missing.
  */
 export const DOCS = {
+  /** The AI analysis of alerts: providers, local models, limits and what is sent. */
+  aiAnalysis: { page: 'production', heading: 'AI analysis' },
   /** Administrators and members, and what a member can reach. */
   accounts: { page: 'production', heading: 'Accounts' },
   /** What the attacks page collects, where from, and the location databases. */
@@ -31,6 +33,8 @@ export const DOCS = {
   backchannelLogout: { page: 'oidc', heading: 'Back-channel logout' },
   /** How the agent reaches Docker, and what the container lists and the logs page show. */
   containers: { page: 'production', heading: 'Containers and logs' },
+  /** What the databases section reads, how it signs in, and its read-only bounds. */
+  databases: { page: 'production', heading: 'Databases' },
   /** What a deployment runs, how, and how the built-in hinoko project updates itself. */
   deployment: { page: 'production', heading: 'Deployment' },
   /** Who may reach a domain and how large a request may be: behind a CDN, and the hub's checks. */

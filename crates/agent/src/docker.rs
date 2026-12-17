@@ -647,6 +647,23 @@ impl Docker {
         }
     }
 
+    /// A container's state, image and environment, to reach the database it
+    /// runs; none when there is no such container.
+    pub async fn environment(&self, container: &str) -> Result<Option<Environment>, Failure> {
+        match self.inspect(container).await {
+            Ok(inspect) => Ok(Some(Environment {
+                state: container_state(&inspect.state.status),
+                image: inspect.config.image,
+                env: inspect.config.env.unwrap_or_default(),
+            })),
+            Err(Failure {
+                code: AgentError::NotFound,
+                ..
+            }) => Ok(None),
+            Err(failure) => Err(failure),
+        }
+    }
+
     /// Whether the image is on the server.
     pub async fn has_image(&self, image: &str) -> Result<bool, Failure> {
         let path = format!("/images/{}/json", escape(image));
@@ -1710,6 +1727,16 @@ pub struct Details {
     pub log: LogConfig,
 }
 
+/// A container, as far as reaching the database it runs needs. Its
+/// environment holds secrets: never logged.
+pub struct Environment {
+    pub state: ContainerState,
+    /// Its image as it was named to create it.
+    pub image: String,
+    /// `NAME=value`.
+    pub env: Vec<String>,
+}
+
 /// How Docker keeps a container's output (`HostConfig.LogConfig`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
@@ -1770,6 +1797,7 @@ struct Health {
 struct InspectConfig {
     image: String,
     tty: bool,
+    env: Option<Vec<String>>,
     labels: Option<HashMap<String, String>>,
     exposed_ports: Option<HashMap<String, serde_json::Value>>,
 }

@@ -249,7 +249,8 @@
       "address_unbanned": "封禁已解除",
       "ban_allowlist_changed": "永不封禁的地址已更改",
       "vulnerability_dismissed": "漏洞已忽略",
-      "vulnerability_reopened": "已取消忽略漏洞"
+      "vulnerability_reopened": "已取消忽略漏洞",
+      "database_queried": "查询了数据库"
     },
     "detail": {
       "target": "切换到 {{target}}",
@@ -528,6 +529,21 @@
       "scan": "触发告警的漏洞扫描未成功天数",
       "off": "$t(security.hardening.off)",
       "range": "请输入 {{min}} 到 {{max}} 之间的整数。"
+    },
+    "ai": {
+      "title": "AI 分析",
+      "hint": "用你选择的模型解释告警。关闭时不发送任何内容。",
+      "url": "基础 URL",
+      "model": "模型",
+      "key": "API 密钥",
+      "auto": "自动分析",
+      "day": "每日令牌数",
+      "month": "每月令牌数",
+      "input": "每次分析发送的令牌数",
+      "output": "每次分析接收的令牌数",
+      "used": "已用：今天 {{today}} 个令牌，本月 {{month}} 个。",
+      "tested": "{{model}} 在 {{seconds}} 秒内响应。",
+      "testFailed": "测试失败。请检查 URL、模型和密钥。"
     },
     "channels": {
       "title": "通知渠道",
@@ -970,6 +986,12 @@
     }
   },
   "errors": {
+    "databases_off": "此服务器的 Agent 已关闭数据库功能。",
+    "databases_busy": "此服务器正在读取多个数据库。请稍后重试。",
+    "database_not_found": "此数据库或表已不存在。",
+    "query_timed_out": "查询运行超过 15 秒，已被停止。",
+    "query_failed": "数据库拒绝了该查询。",
+    "database_unavailable": "无法连接数据库。请检查它的容器，然后重试。",
     "server_offline": "服务器离线。请启动它的 Agent，然后重试。",
     "security_unsupported": "此服务器的 Agent 版本太旧，无法检查安全性。请先更新它。",
     "scanner_unsupported": "此服务器的 Agent 版本太旧，无法扫描漏洞。请先更新它。",
@@ -1065,7 +1087,9 @@
     "invalid_channel_name": "$t(errors.invalid_server_name)",
     "invalid_channel_url": "请输入以 http:// 或 https:// 开头的完整 URL。ntfy 需以主题结尾。",
     "invalid_channel_token": "请按原样输入令牌，不含空格。",
-    "invalid_chat_id": "请输入聊天的数字 ID，公开频道则输入 @名称。"
+    "invalid_chat_id": "请输入聊天的数字 ID，公开频道则输入 @名称。",
+    "invalid_ai_url": "请输入以 http:// 或 https:// 开头的完整 URL，不含用户名或 #。",
+    "invalid_ai_key": "请按原样输入 API 密钥，不含空格。"
   },
   "addServer": {
     "nameHint": "在 hinoko 中显示的名称。之后可以重命名服务器。",
@@ -1677,6 +1701,27 @@
       "freed": "已删除未使用的镜像，释放了 {{size}} 磁盘空间。",
       "nothing": "没有未使用的镜像，未释放任何空间。"
     }
+  },
+  "databases": {
+    "title": "数据库",
+    "empty": "此项目的容器和文件夹中没有找到数据库。",
+    "browse": "浏览",
+    "forgetLogin": "删除登录信息",
+    "status": {
+      "stopped": "$t(containers.status.exited)",
+      "login": "需要登录",
+      "failed": "不可用"
+    },
+    "database": "数据库名",
+    "tables": "表",
+    "rows": "行",
+    "structure": "结构",
+    "query": "查询",
+    "run": "运行",
+    "noRows": "没有行。",
+    "previous": "上一页",
+    "next": "下一页",
+    "cut": "结果已按大小上限截断。"
   },
   "logs": {
     "pickServer": "选择服务器",

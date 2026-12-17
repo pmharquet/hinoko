@@ -585,6 +585,9 @@ pub struct Capabilities {
     pub bans: bool,
     /// The agent refuses terminals (`AgentHello::terminal`).
     pub terminal_off: bool,
+    /// Its projects' databases (`AgentHello::databases`): none from an older
+    /// agent, false when it turns them off.
+    pub databases: Option<bool>,
 }
 
 #[derive(Debug, Default)]

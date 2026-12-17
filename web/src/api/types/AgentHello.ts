@@ -138,4 +138,11 @@ terminal: boolean,
  * other workspace requests, `HubMessage::TerminalOpen::attach`): a hub
  * asks that only of an agent that says so.
  */
-workspaces: boolean, };
+workspaces: boolean, 
+/**
+ * The agent browses its projects' databases (`AgentRequest::Databases`,
+ * `AgentRequest::Database`): false when `HINOKO_AGENT_DATABASES` turns
+ * that off, and it refuses every such request; none from an older
+ * agent, which knows none of them.
+ */
+databases: boolean | null, };

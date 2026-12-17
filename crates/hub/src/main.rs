@@ -2,6 +2,7 @@
 
 mod activity;
 mod agents;
+mod ai;
 mod alerts;
 mod api;
 mod attacks;
@@ -11,6 +12,7 @@ mod bans;
 mod cdn;
 mod cli;
 mod containers;
+mod databases;
 mod db;
 mod deployments;
 mod domain_check;

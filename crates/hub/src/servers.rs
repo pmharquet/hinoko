@@ -443,6 +443,7 @@ mod tests {
             bans: false,
             terminal: true,
             workspaces: false,
+            databases: None,
         };
         let id = db::upsert_server(&db, "web", &hello).await.unwrap();
         assert!(list_pending(&db).await.unwrap().is_empty());

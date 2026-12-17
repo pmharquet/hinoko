@@ -255,7 +255,8 @@
       "address_unbanned": "Bannissement levé",
       "ban_allowlist_changed": "Adresses jamais bannies modifiées",
       "vulnerability_dismissed": "Vulnérabilité ignorée",
-      "vulnerability_reopened": "Vulnérabilité rouverte"
+      "vulnerability_reopened": "Vulnérabilité rouverte",
+      "database_queried": "Base de données interrogée"
     },
     "detail": {
       "target": "vers {{target}}",
@@ -546,6 +547,21 @@
       "scan": "Jours sans analyse de vulnérabilités réussie avant une alerte",
       "off": "$t(security.hardening.off)",
       "range": "Saisis un nombre entier de {{min}} à {{max}}."
+    },
+    "ai": {
+      "title": "Analyse par IA",
+      "hint": "Explique les alertes avec un modèle de ton choix. Rien n’est envoyé tant que c’est désactivé.",
+      "url": "URL de base",
+      "model": "Modèle",
+      "key": "Clé d’API",
+      "auto": "Analyse automatique",
+      "day": "Jetons par jour",
+      "month": "Jetons par mois",
+      "input": "Jetons envoyés par analyse",
+      "output": "Jetons reçus par analyse",
+      "used": "Utilisés\u00a0: {{today}} jetons aujourd’hui, {{month}} ce mois-ci.",
+      "tested": "{{model}} a répondu en {{seconds}}\u00a0s.",
+      "testFailed": "Le test a échoué. Vérifie l’URL, le modèle et la clé."
     },
     "channels": {
       "title": "Canaux de notification",
@@ -1002,6 +1018,12 @@
     }
   },
   "errors": {
+    "databases_off": "Les bases de données sont désactivées sur l’agent de ce serveur.",
+    "databases_busy": "Ce serveur lit déjà plusieurs bases de données. Réessaie dans un instant.",
+    "database_not_found": "Cette base de données ou cette table n’existe plus.",
+    "query_timed_out": "La requête a duré plus de 15\u00a0secondes et a été arrêtée.",
+    "query_failed": "La base de données a refusé la requête.",
+    "database_unavailable": "La base de données est injoignable. Vérifie son conteneur, puis réessaie.",
     "server_offline": "Le serveur est hors ligne. Démarre son agent, puis réessaie.",
     "security_unsupported": "L’agent de ce serveur est trop ancien pour vérifier sa sécurité. Mets-le d’abord à jour.",
     "scanner_unsupported": "L’agent de ce serveur est trop ancien pour rechercher des vulnérabilités. Mets-le d’abord à jour.",
@@ -1097,7 +1119,9 @@
     "invalid_channel_name": "$t(errors.invalid_server_name)",
     "invalid_channel_url": "Saisis une URL complète en http:// ou https://. Pour ntfy, termine-la par le sujet.",
     "invalid_channel_token": "Saisis le jeton tel quel, sans espaces.",
-    "invalid_chat_id": "Saisis l’ID numérique de la discussion, ou @nom pour une chaîne publique."
+    "invalid_chat_id": "Saisis l’ID numérique de la discussion, ou @nom pour une chaîne publique.",
+    "invalid_ai_url": "Saisis une URL complète en http:// ou https://, sans identifiant ni #.",
+    "invalid_ai_key": "Saisis la clé d’API telle quelle, sans espaces."
   },
   "addServer": {
     "nameHint": "Le nom affiché dans hinoko. Tu pourras renommer le serveur plus tard.",
@@ -1725,6 +1749,27 @@
       "freed": "Images inutilisées supprimées. {{size}} d’espace disque libérés.",
       "nothing": "Il n’y avait aucune image inutilisée. Aucun espace n’a été libéré."
     }
+  },
+  "databases": {
+    "title": "Bases de données",
+    "empty": "Aucune base de données trouvée dans les conteneurs ou le dossier de ce projet.",
+    "browse": "Parcourir",
+    "forgetLogin": "Oublier la connexion",
+    "status": {
+      "stopped": "$t(containers.status.exited)",
+      "login": "Connexion requise",
+      "failed": "Indisponible"
+    },
+    "database": "Base de données",
+    "tables": "Tables",
+    "rows": "Lignes",
+    "structure": "Structure",
+    "query": "Requête",
+    "run": "Exécuter",
+    "noRows": "Aucune ligne.",
+    "previous": "Page précédente",
+    "next": "Page suivante",
+    "cut": "Le résultat est coupé à la limite de taille."
   },
   "logs": {
     "pickServer": "Choisis un serveur",

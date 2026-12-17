@@ -179,6 +179,8 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
       return track === 'branch' ? t('activity.detail.trackBranch') : track ? t('activity.detail.trackRelease', { pattern: track }) : undefined
     },
   },
+  // The query run, in a container or a SQLite file.
+  database_queried: { icon: Database, tone: 'veille', detail: (e) => e.details.query },
   // In a container: its name.
   terminal_opened: { icon: SquareTerminal, tone: 'attention', detail: (e) => e.details.container },
   container_started: { icon: Play, tone: 'ok', detail: (e) => e.details.container },

@@ -7,8 +7,10 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+pub mod ai;
 pub mod attacks;
 pub mod bans;
+pub mod databases;
 pub mod paths;
 pub mod refs;
 pub mod resources;
@@ -19,8 +21,10 @@ pub mod usage;
 pub mod vulnerabilities;
 pub mod workspaces;
 
+pub use ai::*;
 pub use attacks::*;
 pub use bans::*;
+pub use databases::*;
 pub use resources::*;
 pub use security::*;
 pub use timestamp::*;
@@ -166,6 +170,12 @@ pub struct AgentHello {
     /// asks that only of an agent that says so.
     #[serde(default)]
     pub workspaces: bool,
+    /// The agent browses its projects' databases (`AgentRequest::Databases`,
+    /// `AgentRequest::Database`): false when `HINOKO_AGENT_DATABASES` turns
+    /// that off, and it refuses every such request; none from an older
+    /// agent, which knows none of them.
+    #[serde(default)]
+    pub databases: Option<bool>,
 }
 
 /// The default of the settings that are on unless a message says otherwise.
@@ -722,6 +732,26 @@ pub enum AgentRequest {
     /// Pushes the workspace's `branch` to the same name on `origin`, never
     /// forced; answered with `WorkspaceStatus`.
     WorkspacePush { workspace: Uuid, branch: String },
+    /// The databases of the project at `path`: the servers of `containers`,
+    /// its containers whose image is a database's, and the SQLite files of
+    /// its folder; answered with `Databases`. Only for an agent that
+    /// announces `AgentHello::databases`, like the next one; refused with
+    /// `AgentError::DatabasesOff` when it is off.
+    Databases {
+        path: String,
+        containers: Vec<DatabaseContainer>,
+    },
+    /// Reads a database of the project at `path`, read-only: `login`, when
+    /// given, signs in to a server in place of its container's environment;
+    /// `database` is the server's database to connect to. Answered with
+    /// `Database`.
+    Database {
+        path: String,
+        location: DatabaseLocation,
+        login: Option<DatabaseLogin>,
+        database: Option<String>,
+        ask: DatabaseAsk,
+    },
 }
 
 impl AgentMessage {
@@ -852,6 +882,14 @@ pub enum AgentReply {
     WorkspaceDiff {
         diff: WorkspaceDiff,
     },
+    /// The databases of a project; `truncated` as in `ProjectDatabases`.
+    Databases {
+        sources: Vec<DatabaseSource>,
+        truncated: bool,
+    },
+    Database {
+        answer: DatabaseAnswer,
+    },
     Error {
         code: AgentError,
         message: String,
@@ -908,6 +946,9 @@ pub enum AgentError {
     /// The remote refused the push: it has commits the branch lacks. Older
     /// hubs get `Git`.
     PushRejected,
+    /// `HINOKO_AGENT_DATABASES` turns databases off on the server. Older hubs
+    /// get `PermissionDenied`.
+    DatabasesOff,
     Other,
 }
 
@@ -920,6 +961,7 @@ impl AgentError {
             Self::NoScanner | Self::NoWorkspace => Self::NotFound,
             Self::WorkspaceStopped => Self::Docker,
             Self::NothingToCommit | Self::PushRejected => Self::Git,
+            Self::DatabasesOff => Self::PermissionDenied,
             code => code,
         }
     }
@@ -1920,6 +1962,9 @@ pub enum LiveCommand {
 ///   `image` for an image, or `everywhere` (`true`) for every location;
 ///   `VulnerabilityDismissed` adds `reason`, a `DismissalReason`, and
 ///   `note`, when there is one.
+/// - `DatabaseQueried`: `container` or `file`, where the database is,
+///   `database` for a server's, and `query`, its first `MAX_LOGGED_QUERY`
+///   characters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/api/types/")]
@@ -2023,6 +2068,8 @@ pub enum ActivityKind {
     /// A vulnerability marked as needing no action, or its mark removed.
     VulnerabilityDismissed,
     VulnerabilityReopened,
+    /// A query run from the database browser.
+    DatabaseQueried,
 }
 
 impl ActivityKind {
@@ -2102,6 +2149,7 @@ impl ActivityKind {
             Self::BanAllowlistChanged => "ban_allowlist_changed",
             Self::VulnerabilityDismissed => "vulnerability_dismissed",
             Self::VulnerabilityReopened => "vulnerability_reopened",
+            Self::DatabaseQueried => "database_queried",
         }
     }
 }

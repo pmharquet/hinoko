@@ -255,7 +255,8 @@
       "address_unbanned": "Sperre aufgehoben",
       "ban_allowlist_changed": "Nie gesperrte Adressen geändert",
       "vulnerability_dismissed": "Schwachstelle ignoriert",
-      "vulnerability_reopened": "Schwachstelle wieder geöffnet"
+      "vulnerability_reopened": "Schwachstelle wieder geöffnet",
+      "database_queried": "Datenbank abgefragt"
     },
     "detail": {
       "target": "auf {{target}}",
@@ -546,6 +547,21 @@
       "scan": "Tage ohne erfolgreichen Schwachstellen-Scan bis zum Alarm",
       "off": "$t(security.hardening.off)",
       "range": "Gib eine ganze Zahl zwischen {{min}} und {{max}} ein."
+    },
+    "ai": {
+      "title": "KI-Analyse",
+      "hint": "Erklärt Alarme mit einem Modell deiner Wahl. Solange sie aus ist, wird nichts gesendet.",
+      "url": "Basis-URL",
+      "model": "Modell",
+      "key": "API-Schlüssel",
+      "auto": "Automatisch analysiert",
+      "day": "Tokens pro Tag",
+      "month": "Tokens pro Monat",
+      "input": "Gesendete Tokens pro Analyse",
+      "output": "Empfangene Tokens pro Analyse",
+      "used": "Verbraucht: heute {{today}} Tokens, diesen Monat {{month}}.",
+      "tested": "{{model}} hat in {{seconds}} s geantwortet.",
+      "testFailed": "Der Test ist fehlgeschlagen. Prüfe URL, Modell und Schlüssel."
     },
     "channels": {
       "title": "Benachrichtigungskanäle",
@@ -1002,6 +1018,12 @@
     }
   },
   "errors": {
+    "databases_off": "Datenbanken sind im Agent dieses Servers ausgeschaltet.",
+    "databases_busy": "Dieser Server liest bereits mehrere Datenbanken. Versuche es gleich noch einmal.",
+    "database_not_found": "Diese Datenbank oder Tabelle existiert nicht mehr.",
+    "query_timed_out": "Die Abfrage lief länger als 15 Sekunden und wurde abgebrochen.",
+    "query_failed": "Die Datenbank hat die Abfrage abgelehnt.",
+    "database_unavailable": "Die Datenbank ist nicht erreichbar. Prüfe ihren Container und versuche es dann erneut.",
     "server_offline": "Der Server ist offline. Starte seinen Agent und versuche es dann erneut.",
     "security_unsupported": "Der Agent dieses Servers ist zu alt, um die Sicherheit zu prüfen. Aktualisiere ihn zuerst.",
     "scanner_unsupported": "Der Agent dieses Servers ist zu alt, um nach Schwachstellen zu suchen. Aktualisiere ihn zuerst.",
@@ -1097,7 +1119,9 @@
     "invalid_channel_name": "$t(errors.invalid_server_name)",
     "invalid_channel_url": "Gib eine vollständige http://- oder https://-URL ein. Bei ntfy endet sie mit dem Topic.",
     "invalid_channel_token": "Gib das Token unverändert ein, ohne Leerzeichen.",
-    "invalid_chat_id": "Gib die numerische Chat-ID ein, oder @name für einen öffentlichen Kanal."
+    "invalid_chat_id": "Gib die numerische Chat-ID ein, oder @name für einen öffentlichen Kanal.",
+    "invalid_ai_url": "Gib eine vollständige http://- oder https://-URL ohne Benutzernamen und ohne # ein.",
+    "invalid_ai_key": "Gib den API-Schlüssel unverändert ein, ohne Leerzeichen."
   },
   "addServer": {
     "nameHint": "Der in hinoko angezeigte Name. Du kannst den Server später umbenennen.",
@@ -1725,6 +1749,27 @@
       "freed": "Unbenutzte Images gelöscht. {{size}} Speicherplatz freigegeben.",
       "nothing": "Es gab keine unbenutzten Images. Es wurde kein Speicherplatz freigegeben."
     }
+  },
+  "databases": {
+    "title": "Datenbanken",
+    "empty": "In den Containern und im Ordner dieses Projekts wurde keine Datenbank gefunden.",
+    "browse": "Durchsuchen",
+    "forgetLogin": "Anmeldung vergessen",
+    "status": {
+      "stopped": "$t(containers.status.exited)",
+      "login": "Anmeldung nötig",
+      "failed": "Nicht verfügbar"
+    },
+    "database": "Datenbank",
+    "tables": "Tabellen",
+    "rows": "Zeilen",
+    "structure": "Struktur",
+    "query": "Abfrage",
+    "run": "Ausführen",
+    "noRows": "Keine Zeilen.",
+    "previous": "Vorherige Seite",
+    "next": "Nächste Seite",
+    "cut": "Das Ergebnis ist an der Größenbegrenzung abgeschnitten."
   },
   "logs": {
     "pickServer": "Server wählen",

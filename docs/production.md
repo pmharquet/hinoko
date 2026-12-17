@@ -7,7 +7,7 @@ This guide installs hinoko on a Linux server, such as a VPS, and puts it behind 
 | Set up | [Requirements](#requirements), [Install](#install), [HTTPS with a reverse proxy](#https-with-a-reverse-proxy), [Firewall](#firewall), [Add a server](#add-a-server), [VPN mode](#vpn-mode) |
 | Keep it running | [Update](#update), [Verify the images](#verify-the-images), [Build from source](#build-from-source), [Back up and restore](#back-up-and-restore) |
 | Manage access | [Accounts](#accounts), [Two-factor authentication](#two-factor-authentication), [Terminal](#terminal) |
-| Watch servers and projects | [Server resources](#server-resources), [Projects](#projects), [Network and domains](#network-and-domains), [Reverse proxy](#reverse-proxy), [Alerts](#alerts) |
+| Watch servers and projects | [Server resources](#server-resources), [Projects](#projects), [Network and domains](#network-and-domains), [Reverse proxy](#reverse-proxy), [Alerts](#alerts), [AI analysis](#ai-analysis) |
 | Secure the servers | [Security checklist](#security-checklist), [Attacks](#attacks), [Banned addresses](#banned-addresses), [Vulnerabilities](#vulnerabilities) |
 | Fix a problem | [Troubleshooting](#troubleshooting) |
 
@@ -348,14 +348,14 @@ gh attestation verify "oci://$image" --repo pmharquet/hinoko --cert-identity-reg
 ```
 
 - Add `--format json` to the last command to print the SBOMs.
-- The same commands check `hinoko-hub-vpn` and `hinoko-agent`.
+- The same commands check `hinoko-hub-vpn`, `hinoko-agent` and `hinoko-harness`, the image of AI workspaces.
 - If one fails, the image was not published by hinoko's release workflow. Don't run it.
 
 What they check:
 
 - The release workflow signs every image without a stored key. Sigstore certifies the workflow's GitHub identity and records the signature in its public transparency log.
 - Each image has a build provenance attestation. It names the repository, commit and workflow run the image comes from.
-- Each image has one SPDX SBOM per architecture. It lists the system packages of the image and the crates built into its binaries. It doesn't list the npm packages bundled into the web UI.
+- Each image has one SPDX SBOM per architecture. It lists the system packages of the image and the crates built into its binaries. It doesn't list the npm packages bundled into the web UI. The harness's SBOMs also list the npm and Python packages of its CLIs.
 - The registry stores them next to the image. They point to the image but are not part of its list of architectures. `docker buildx imagetools inspect ghcr.io/pmharquet/hinoko-hub:vX.Y.Z` shows only `linux/amd64` and `linux/arm64`.
 
 Images of 0.3.0 and earlier releases are not signed.
@@ -802,6 +802,31 @@ The **Logs** page follows a container's output live. `/logs?server=…&container
 - Up to 16 logs are followed at once per server.
 
 The activity journal records the starts, stops, restarts, deletions and image cleanups done from hinoko. It also records the restarts Docker does by itself through a restart policy, as Docker reports them. It writes one entry per container and per hour at most, with the count of restarts in between, so a container crashing in a loop does not flood the journal.
+
+### Databases
+
+A project's page lists its databases and lets you browse them read-only:
+
+- PostgreSQL, MySQL and MariaDB servers among the project's containers. The image says which: `postgres`, `postgis/*`, `mysql`, `mariadb` and their `bitnami/*` variants, whatever the tag or registry.
+- SQLite files in the project's folder, found by their header. The search goes 6 folders deep, reads at most 20,000 entries and lists 32 files. It skips `node_modules`, `.git`, `vendor`, virtual environments and build caches, and follows no link. A search that reaches a limit leaves out the files it did not get to, and the UI does not say so.
+
+For each one it shows the engine, version, container or file, and size. **Browse** opens its tables with their estimated rows, a table's columns, keys and indexes, its rows 100 at a time sorted by any column, and a SQL editor.
+
+How the agent reads them:
+
+- A server runs its own client, `psql`, `mariadb` or `mysql`, through `docker exec`, like a container shell. No port is published, and the agent joins no network.
+- It signs in with what the container's environment holds: `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB`; `MARIADB_ROOT_PASSWORD` or `MYSQL_ROOT_PASSWORD`, else `MARIADB_USER` or `MYSQL_USER` with its password; their `_FILE` variants and Bitnami's names. When none works, the section asks for a user and password. The hub stores the password encrypted with its [secret key](#the-secret-key) and never sends it back to a browser. **Forget sign-in** deletes it.
+- The agent opens a SQLite file read-only and immutable. It takes no lock and writes nothing next to it. Changes still in a write-ahead log (`-wal`) show once the app checkpoints them.
+
+Read-only and bounded:
+
+- A query runs in a read-only transaction, one statement at a time, and stops after 15 seconds. The engine refuses writes: `INSERT`, `UPDATE`, `DELETE`, `CREATE`, `DROP`, a second statement or a `COMMIT`. A SQLite file can attach no other file.
+- A result holds at most 1,000 rows and 4 MB. Values longer than 16 KB are cut. The UI says when a result is cut.
+- Each server runs at most 4 reads at once.
+- The activity journal records each query run from the SQL editor, with its account, project, database and first 500 characters. Browsing tables is not recorded.
+- Read-only covers the data. A statement that changes no table still runs with the rights of the user it signs in as, often an administrator: MySQL's `SET GLOBAL` or `KILL`, PostgreSQL's `pg_terminate_backend()`.
+
+`HINOKO_AGENT_DATABASES=false` on an agent refuses every read of its server's databases, even if the hub is compromised. Set it as described in [Configuration](configuration.md). An older agent does not report databases, and the section says to update it.
 
 ## Network and domains
 
@@ -1313,6 +1338,40 @@ Delivery:
 - A channel gets an alert's resolution only after its opening. When an alert resolves before its opening is delivered, the channel gets neither.
 
 A channel's URL and token can't be read back once saved. To change them, remove the channel and add it again. The hub stores them encrypted with its [secret key](#the-secret-key).
+
+### AI analysis
+
+1. Under **Settings › AI analysis**, enter the provider's base URL and the model. Add an API key if the provider needs one.
+2. Turn it **On** and save.
+3. Choose **Test**. The hub asks the model for a short JSON answer, and shows what went wrong when it fails.
+
+The hub calls any API compatible with OpenAI's chat completions: it posts to `<base URL>/chat/completions`. Agents never call the provider.
+
+| Provider | Base URL | API key |
+| --- | --- | --- |
+| OpenAI | `https://api.openai.com/v1` | Required |
+| Ollama | `http://<host>:11434/v1` | None |
+| LM Studio | `http://<host>:1234/v1` | None |
+| vLLM | `http://<host>:8000/v1` | Optional |
+| llama.cpp (`llama-server`) | `http://<host>:8080/v1` | Optional |
+
+A local model keeps every alert's context on your own machines. The hub must reach the model's host. Over `http://`, the key crosses the network in clear: keep such a provider on a private network or in the [VPN tunnel](vpn.md).
+
+Settings:
+
+- **Analyzed automatically**: alerts of this severity and above are analyzed when they open. **Off** analyzes on demand only.
+- **Language**: the language of automatic analyses.
+- **Tokens per day** and **Tokens per month**: the budget of the analyses, in UTC. Once one is used up, automatic analyses stop until the next day or month, and on-demand ones still run.
+- **Tokens sent per analysis**: a larger request isn't sent. The hub estimates a request's size before sending it.
+- **Tokens received per analysis**: sent to the provider as `max_tokens`, or `max_completion_tokens` when it refuses the first.
+
+What the hub keeps to:
+
+- Nothing is sent while it is off, the test included.
+- The API key can't be read back once saved. The hub stores it encrypted with its [secret key](#the-secret-key). Type a new key to replace it. A base URL with another scheme, host or port drops the saved key. Enter the key again with it.
+- The hub counts the tokens the provider reports. When it reports none, the hub estimates them. The test counts too.
+- A request gets up to 10 seconds to connect and 3 minutes for the whole answer. An answer over 2 MiB is dropped. Redirects aren't followed.
+- The hub asks for a JSON object. It also reads one wrapped in a code fence, surrounded by text or after a reasoning block. A provider that refuses JSON mode gets the request again without it.
 
 ## Security checklist
 

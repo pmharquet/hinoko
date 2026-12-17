@@ -249,7 +249,8 @@
       "address_unbanned": "ブロックを解除",
       "ban_allowlist_changed": "ブロックしないアドレスを変更",
       "vulnerability_dismissed": "脆弱性を無視",
-      "vulnerability_reopened": "脆弱性の無視を解除"
+      "vulnerability_reopened": "脆弱性の無視を解除",
+      "database_queried": "データベースをクエリ"
     },
     "detail": {
       "target": "{{target}} へ",
@@ -528,6 +529,21 @@
       "scan": "アラートまでの脆弱性スキャン未成功期間（日）",
       "off": "$t(security.hardening.off)",
       "range": "{{min}}～{{max}} の整数を入力してください。"
+    },
+    "ai": {
+      "title": "AI 分析",
+      "hint": "選んだモデルでアラートを説明します。オフの間は何も送信しません。",
+      "url": "ベース URL",
+      "model": "モデル",
+      "key": "API キー",
+      "auto": "自動分析",
+      "day": "1 日あたりのトークン",
+      "month": "1 か月あたりのトークン",
+      "input": "分析ごとの送信トークン",
+      "output": "分析ごとの受信トークン",
+      "used": "使用量：今日 {{today}} トークン、今月 {{month}} トークン。",
+      "tested": "{{model}} が {{seconds}} 秒で応答しました。",
+      "testFailed": "テストに失敗しました。URL、モデル、キーを確認してください。"
     },
     "channels": {
       "title": "通知チャネル",
@@ -970,6 +986,12 @@
     }
   },
   "errors": {
+    "databases_off": "このサーバーのエージェントでデータベースがオフになっています。",
+    "databases_busy": "このサーバーはすでに複数のデータベースを読み込んでいます。しばらくしてから、もう一度お試しください。",
+    "database_not_found": "このデータベースまたはテーブルはもう存在しません。",
+    "query_timed_out": "クエリが 15 秒を超えたため停止しました。",
+    "query_failed": "データベースがクエリを拒否しました。",
+    "database_unavailable": "データベースに接続できません。コンテナを確認してから、もう一度お試しください。",
     "server_offline": "サーバーがオフラインです。エージェントを起動してから、もう一度お試しください。",
     "security_unsupported": "このサーバーのエージェントは古く、セキュリティを確認できません。先に更新してください。",
     "scanner_unsupported": "このサーバーのエージェントは古く、脆弱性をスキャンできません。先に更新してください。",
@@ -1065,7 +1087,9 @@
     "invalid_channel_name": "$t(errors.invalid_server_name)",
     "invalid_channel_url": "http:// または https:// で始まる完全な URL を入力してください。ntfy の場合は、末尾をトピックにします。",
     "invalid_channel_token": "トークンを空白なしでそのまま入力してください。",
-    "invalid_chat_id": "チャットの数値 ID、または公開チャンネルの @名前 を入力してください。"
+    "invalid_chat_id": "チャットの数値 ID、または公開チャンネルの @名前 を入力してください。",
+    "invalid_ai_url": "ユーザー名や # を含まない、http:// または https:// で始まる完全な URL を入力してください。",
+    "invalid_ai_key": "API キーを空白なしでそのまま入力してください。"
   },
   "addServer": {
     "nameHint": "hinoko に表示される名前です。サーバー名はあとから変更できます。",
@@ -1677,6 +1701,27 @@
       "freed": "未使用のイメージを削除し、{{size}} のディスク容量を解放しました。",
       "nothing": "未使用のイメージはありませんでした。解放された容量はありません。"
     }
+  },
+  "databases": {
+    "title": "データベース",
+    "empty": "このプロジェクトのコンテナとフォルダにデータベースが見つかりません。",
+    "browse": "閲覧",
+    "forgetLogin": "サインイン情報を削除",
+    "status": {
+      "stopped": "$t(containers.status.exited)",
+      "login": "サインインが必要",
+      "failed": "利用不可"
+    },
+    "database": "データベース名",
+    "tables": "テーブル",
+    "rows": "行",
+    "structure": "構造",
+    "query": "クエリ",
+    "run": "実行",
+    "noRows": "行がありません。",
+    "previous": "前のページ",
+    "next": "次のページ",
+    "cut": "結果はサイズ上限で切り詰められています。"
   },
   "logs": {
     "pickServer": "サーバーを選択",
