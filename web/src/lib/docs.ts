@@ -33,6 +33,8 @@ export const DOCS = {
   backchannelLogout: { page: 'oidc', heading: 'Back-channel logout' },
   /** How the agent reaches Docker, and what the container lists and the logs page show. */
   containers: { page: 'production', heading: 'Containers and logs' },
+  /** What the databases section reads, how it signs in, and its read-only bounds. */
+  databases: { page: 'production', heading: 'Databases' },
   /** What a deployment runs, how, and how the built-in hinoko project updates itself. */
   deployment: { page: 'production', heading: 'Deployment' },
   /** Who may reach a domain and how large a request may be: behind a CDN, and the hub's checks. */

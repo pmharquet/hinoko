@@ -255,7 +255,8 @@
       "address_unbanned": "Ban lifted",
       "ban_allowlist_changed": "Never-banned addresses changed",
       "vulnerability_dismissed": "Vulnerability dismissed",
-      "vulnerability_reopened": "Vulnerability reopened"
+      "vulnerability_reopened": "Vulnerability reopened",
+      "database_queried": "Database queried"
     },
     "detail": {
       "target": "to {{target}}",
@@ -1017,6 +1018,12 @@
     }
   },
   "errors": {
+    "databases_off": "Databases are turned off on this server’s agent.",
+    "databases_busy": "This server is already reading several databases. Try again in a moment.",
+    "database_not_found": "This database or table no longer exists.",
+    "query_timed_out": "The query ran for more than 15 seconds and was stopped.",
+    "query_failed": "The database refused the query.",
+    "database_unavailable": "The database can’t be reached. Check its container, then try again.",
     "server_offline": "The server is offline. Start its agent, then try again.",
     "security_unsupported": "This server’s agent is too old to check its security. Update it first.",
     "scanner_unsupported": "This server’s agent is too old to scan for vulnerabilities. Update it first.",
@@ -1742,6 +1749,27 @@
       "freed": "Unused images deleted. {{size}} of disk space freed.",
       "nothing": "There were no unused images. No space was freed."
     }
+  },
+  "databases": {
+    "title": "Databases",
+    "empty": "No database found in this project’s containers or folder.",
+    "browse": "Browse",
+    "forgetLogin": "Forget sign-in",
+    "status": {
+      "stopped": "$t(containers.status.exited)",
+      "login": "Sign-in needed",
+      "failed": "Unavailable"
+    },
+    "database": "Database",
+    "tables": "Tables",
+    "rows": "Rows",
+    "structure": "Structure",
+    "query": "Query",
+    "run": "Run",
+    "noRows": "No rows.",
+    "previous": "Previous page",
+    "next": "Next page",
+    "cut": "The result is cut at the size limit."
   },
   "logs": {
     "pickServer": "Pick a server",

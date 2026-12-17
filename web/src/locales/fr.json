@@ -255,7 +255,8 @@
       "address_unbanned": "Bannissement levé",
       "ban_allowlist_changed": "Adresses jamais bannies modifiées",
       "vulnerability_dismissed": "Vulnérabilité ignorée",
-      "vulnerability_reopened": "Vulnérabilité rouverte"
+      "vulnerability_reopened": "Vulnérabilité rouverte",
+      "database_queried": "Base de données interrogée"
     },
     "detail": {
       "target": "vers {{target}}",
@@ -1017,6 +1018,12 @@
     }
   },
   "errors": {
+    "databases_off": "Les bases de données sont désactivées sur l’agent de ce serveur.",
+    "databases_busy": "Ce serveur lit déjà plusieurs bases de données. Réessaie dans un instant.",
+    "database_not_found": "Cette base de données ou cette table n’existe plus.",
+    "query_timed_out": "La requête a duré plus de 15\u00a0secondes et a été arrêtée.",
+    "query_failed": "La base de données a refusé la requête.",
+    "database_unavailable": "La base de données est injoignable. Vérifie son conteneur, puis réessaie.",
     "server_offline": "Le serveur est hors ligne. Démarre son agent, puis réessaie.",
     "security_unsupported": "L’agent de ce serveur est trop ancien pour vérifier sa sécurité. Mets-le d’abord à jour.",
     "scanner_unsupported": "L’agent de ce serveur est trop ancien pour rechercher des vulnérabilités. Mets-le d’abord à jour.",
@@ -1742,6 +1749,27 @@
       "freed": "Images inutilisées supprimées. {{size}} d’espace disque libérés.",
       "nothing": "Il n’y avait aucune image inutilisée. Aucun espace n’a été libéré."
     }
+  },
+  "databases": {
+    "title": "Bases de données",
+    "empty": "Aucune base de données trouvée dans les conteneurs ou le dossier de ce projet.",
+    "browse": "Parcourir",
+    "forgetLogin": "Oublier la connexion",
+    "status": {
+      "stopped": "$t(containers.status.exited)",
+      "login": "Connexion requise",
+      "failed": "Indisponible"
+    },
+    "database": "Base de données",
+    "tables": "Tables",
+    "rows": "Lignes",
+    "structure": "Structure",
+    "query": "Requête",
+    "run": "Exécuter",
+    "noRows": "Aucune ligne.",
+    "previous": "Page précédente",
+    "next": "Page suivante",
+    "cut": "Le résultat est coupé à la limite de taille."
   },
   "logs": {
     "pickServer": "Choisis un serveur",

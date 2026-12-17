@@ -803,6 +803,31 @@ The **Logs** page follows a container's output live. `/logs?server=…&container
 
 The activity journal records the starts, stops, restarts, deletions and image cleanups done from hinoko. It also records the restarts Docker does by itself through a restart policy, as Docker reports them. It writes one entry per container and per hour at most, with the count of restarts in between, so a container crashing in a loop does not flood the journal.
 
+### Databases
+
+A project's page lists its databases and lets you browse them read-only:
+
+- PostgreSQL, MySQL and MariaDB servers among the project's containers. The image says which: `postgres`, `postgis/*`, `mysql`, `mariadb` and their `bitnami/*` variants, whatever the tag or registry.
+- SQLite files in the project's folder, found by their header. The search goes 6 folders deep, reads at most 20,000 entries and lists 32 files. It skips `node_modules`, `.git`, `vendor`, virtual environments and build caches, and follows no link. A search that reaches a limit leaves out the files it did not get to, and the UI does not say so.
+
+For each one it shows the engine, version, container or file, and size. **Browse** opens its tables with their estimated rows, a table's columns, keys and indexes, its rows 100 at a time sorted by any column, and a SQL editor.
+
+How the agent reads them:
+
+- A server runs its own client, `psql`, `mariadb` or `mysql`, through `docker exec`, like a container shell. No port is published, and the agent joins no network.
+- It signs in with what the container's environment holds: `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB`; `MARIADB_ROOT_PASSWORD` or `MYSQL_ROOT_PASSWORD`, else `MARIADB_USER` or `MYSQL_USER` with its password; their `_FILE` variants and Bitnami's names. When none works, the section asks for a user and password. The hub stores the password encrypted with its [secret key](#the-secret-key) and never sends it back to a browser. **Forget sign-in** deletes it.
+- The agent opens a SQLite file read-only and immutable. It takes no lock and writes nothing next to it. Changes still in a write-ahead log (`-wal`) show once the app checkpoints them.
+
+Read-only and bounded:
+
+- A query runs in a read-only transaction, one statement at a time, and stops after 15 seconds. The engine refuses writes: `INSERT`, `UPDATE`, `DELETE`, `CREATE`, `DROP`, a second statement or a `COMMIT`. A SQLite file can attach no other file.
+- A result holds at most 1,000 rows and 4 MB. Values longer than 16 KB are cut. The UI says when a result is cut.
+- Each server runs at most 4 reads at once.
+- The activity journal records each query run from the SQL editor, with its account, project, database and first 500 characters. Browsing tables is not recorded.
+- Read-only covers the data. A statement that changes no table still runs with the rights of the user it signs in as, often an administrator: MySQL's `SET GLOBAL` or `KILL`, PostgreSQL's `pg_terminate_backend()`.
+
+`HINOKO_AGENT_DATABASES=false` on an agent refuses every read of its server's databases, even if the hub is compromised. Set it as described in [Configuration](configuration.md). An older agent does not report databases, and the section says to update it.
+
 ## Network and domains
 
 A project's domains are listed on its page, and every project's on **Network & domains**.

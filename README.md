@@ -5,7 +5,7 @@ hinoko is a self-hosted control panel for developers who run their apps on their
 ## Features
 
 - **Servers**: CPU, memory, disk, network and load of every server, live every 5 seconds, with 8 days of history. A disk forecast, the out-of-memory kills and the usage of each project.
-- **Projects**: the folders on your servers, git repositories or not. A branch or the releases to follow, deployment commands, containers, logs and backups.
+- **Projects**: the folders on your servers, git repositories or not. A branch or the releases to follow, deployment commands, containers, logs, backups, and their databases browsed read-only.
 - **Domains**: a Caddy reverse proxy on each server, driven by the projects' domains, with Let's Encrypt certificates. Uptime and traffic, redirects, access limits and response headers.
 - **Sign-in for your apps**: a hinoko sign-in in front of a project's domains, or your apps signing in with hinoko accounts through OpenID Connect.
 - **Terminal**: a root shell on any server, or a shell in any container, in the browser. No SSH port to open.

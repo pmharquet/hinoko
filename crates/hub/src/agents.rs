@@ -341,6 +341,7 @@ async fn wait_hello(
                 network_on_demand: hello.network_on_demand,
                 bans: hello.bans,
                 terminal_off: !hello.terminal,
+                databases: hello.databases,
             };
             Ok((server_id, install_dir, compose_project, can))
         }

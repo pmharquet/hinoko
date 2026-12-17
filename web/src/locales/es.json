@@ -255,7 +255,8 @@
       "address_unbanned": "Bloqueo levantado",
       "ban_allowlist_changed": "Direcciones nunca bloqueadas modificadas",
       "vulnerability_dismissed": "Vulnerabilidad descartada",
-      "vulnerability_reopened": "Vulnerabilidad reabierta"
+      "vulnerability_reopened": "Vulnerabilidad reabierta",
+      "database_queried": "Base de datos consultada"
     },
     "detail": {
       "target": "a {{target}}",
@@ -1017,6 +1018,12 @@
     }
   },
   "errors": {
+    "databases_off": "Las bases de datos están desactivadas en el agente de este servidor.",
+    "databases_busy": "Este servidor ya está leyendo varias bases de datos. Vuelve a intentarlo en un momento.",
+    "database_not_found": "Esta base de datos o tabla ya no existe.",
+    "query_timed_out": "La consulta duró más de 15 segundos y se detuvo.",
+    "query_failed": "La base de datos rechazó la consulta.",
+    "database_unavailable": "No se puede acceder a la base de datos. Revisa su contenedor y vuelve a intentarlo.",
     "server_offline": "El servidor está sin conexión. Inicia su agente y vuelve a intentarlo.",
     "security_unsupported": "El agente de este servidor es demasiado antiguo para comprobar su seguridad. Actualízalo primero.",
     "scanner_unsupported": "El agente de este servidor es demasiado antiguo para buscar vulnerabilidades. Actualízalo primero.",
@@ -1742,6 +1749,27 @@
       "freed": "Imágenes sin usar eliminadas. Se liberaron {{size}} de espacio en disco.",
       "nothing": "No había imágenes sin usar. No se liberó espacio."
     }
+  },
+  "databases": {
+    "title": "Bases de datos",
+    "empty": "No se encontró ninguna base de datos en los contenedores ni en la carpeta de este proyecto.",
+    "browse": "Explorar",
+    "forgetLogin": "Olvidar inicio de sesión",
+    "status": {
+      "stopped": "$t(containers.status.exited)",
+      "login": "Falta inicio de sesión",
+      "failed": "No disponible"
+    },
+    "database": "Base de datos",
+    "tables": "Tablas",
+    "rows": "Filas",
+    "structure": "Estructura",
+    "query": "Consulta",
+    "run": "Ejecutar",
+    "noRows": "Sin filas.",
+    "previous": "Página anterior",
+    "next": "Página siguiente",
+    "cut": "El resultado se corta en el límite de tamaño."
   },
   "logs": {
     "pickServer": "Elige un servidor",

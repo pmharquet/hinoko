@@ -52,6 +52,7 @@ The **Set in** column says where to set it on the hub's machine:
 | `E2E_PASSWORD` | dev | shell | random in the smoke test | The password of `E2E_USERNAME`. Playwright needs it. |
 | `E2E_URL` | dev | shell | `http://localhost:5173` | The UI Playwright opens, such as the [smoke test](development.md#smoke-test)'s hub. |
 | `E2E_USERNAME` | dev | shell | `smoke` in the smoke test | The account the smoke test creates. Playwright signs in with it and needs it. |
+| `HINOKO_AGENT_DATABASES` | agent | `.env` | `true` | `false` makes the agent refuse every read of its projects' [databases](production.md#databases), even if the hub is compromised. Set it on each agent. |
 | `HINOKO_AGENT_TERMINAL` | agent | `.env` | `true` | `false` makes the agent refuse every [terminal](production.md#terminal), on the server and in containers, even if the hub is compromised. Deployment commands and cloning still run commands on the server. Set it on each agent. |
 | `HINOKO_AGENT_TOKEN` | agent | `.env` | none | The server's own token. Required. In `.env`, it is the token of the hub machine's agent. See [Tokens](#tokens). |
 | `HINOKO_ALLOW_INSECURE_HUB` | agent | `.env` | `false` | `true` lets the agent connect to a public hub over clear-text `ws://`. The token and every request then cross the network unencrypted. Prefer HTTPS. |
@@ -88,6 +89,7 @@ The **Set in** column says where to set it on the hub's machine:
 | `HINOKO_SERVER_NAME` | agent | `.env` | `local` in `docker-compose.yml` | The name the agent reports. Only informational. The token names the server. |
 | `HINOKO_TERMINAL` | hub | `.env` | `true` | `false` hides the [terminal](production.md#terminal) in the UI and makes the API refuse it. The agents are not told. To close the terminal at the server, set `HINOKO_AGENT_TERMINAL` too. |
 | `HINOKO_TEST_CONTAINER` | dev | shell | empty | A running container for the agent's test against a real Docker. |
+| `HINOKO_TEST_DATABASES` | dev | shell | empty | Set, the agent's tests of [databases](production.md#databases) start PostgreSQL, MySQL and MariaDB containers through Docker and read them. The CI sets it. |
 | `HINOKO_TRUST_PROXY` | hub | `.env` | `false` | `true` reads the client's address from the last `X-Forwarded-For` entry, and the host from `X-Forwarded-Host`. Set it only when a reverse proxy is the only way to reach the hub. Otherwise anyone could send those headers. |
 | `HINOKO_VPN` | hub | fixed | `false` | Turns on [VPN mode](vpn.md). `docker-compose.vpn.yml` sets it to `true`. |
 | `HINOKO_VPN_ADDRESS` | hub | `.env` | `10.73.0.1/24` | The hub's tunnel address and the peers' subnet. Keep it once peers are enrolled. |

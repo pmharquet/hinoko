@@ -83,6 +83,7 @@ services:
       HINOKO_PROXY_LOCAL_CA: ${HINOKO_PROXY_LOCAL_CA:-}
       HINOKO_INSTALL_DIR: ${HINOKO_INSTALL_DIR:-}
       HINOKO_DEPLOY_CHROOT: ${HINOKO_DEPLOY_CHROOT:-}
+      HINOKO_AGENT_DATABASES: ${HINOKO_AGENT_DATABASES:-}
       HINOKO_AGENT_TERMINAL: ${HINOKO_AGENT_TERMINAL:-}
       RUST_LOG: ${RUST_LOG:-info}
     # See the host's processes and uptime rather than the container's.
