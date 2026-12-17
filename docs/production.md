@@ -1373,6 +1373,39 @@ What the hub keeps to:
 - A request gets up to 10 seconds to connect and 3 minutes for the whole answer. An answer over 2 MiB is dropped. Redirects aren't followed.
 - The hub asks for a JSON object. It also reads one wrapped in a code fence, surrounded by text or after a reasoning block. A provider that refuses JSON mode gets the request again without it.
 
+#### Analyze an alert
+
+1. Open the alert from its title, in the bell or on the overview. Failed deployments, server errors, domains down, out-of-memory kills, disks full or filling up and servers offline have a page of their own.
+2. Choose **Analyze**. The analysis is written in your language.
+
+For a failed deployment, open it in the project's history and choose **Analyze** below its output.
+
+When such an alert opens, the hub keeps its context on the alert's page, AI analysis on or off. A later deployment or restart doesn't erase it. The context holds, within fixed bounds:
+
+- the failed deployment: its output's last 150 lines, the command that failed, its exit code and commit, and the commits since the last successful deployment;
+- the containers of the server or project, and the last 80 lines of up to 3 containers' logs: the one that failed or restarts, or the one that serves the domain;
+- the server's metrics over the hour before, or over 7 days for a disk filling up;
+- the domain's requests, server errors and checks of the last 30 minutes;
+- the server's out-of-memory kills of the hour before, and the activity journal of the day before.
+
+An offline server sends nothing, so its context holds only what the hub already had.
+
+What an analysis shows:
+
+- **The cause**, with its confidence and its evidence: the lines, commits, metrics or events of the context it rests on. The hub checks that each piece of evidence was sent, and drops any other. On an alert's page, each one links to its line in the context.
+- **Next steps**, and what the model couldn't check.
+- **No cause found in the data sent** when the evidence only repeats the alert, for example a deployment output that only says it failed. Retrying, redeploying or restarting is never suggested alone, unless the evidence shows a failure that may pass by itself, such as a timeout.
+- **See what was sent**: the exact request, as the provider received it.
+- Thumbs up and down, to note which analyses helped.
+
+What the hub keeps to:
+
+- Secrets are masked in the context before it is stored, and again before it is sent: private keys, tokens of known services, JWTs, passwords and keys in `key=value` lines, `Authorization` and `Cookie` headers, credentials in URLs, and long random strings.
+- **Replace visitor addresses with pseudonyms** sends `ip-1`, `ip-2`… in place of public IP addresses. Private and loopback addresses stay, since they tell containers apart.
+- **Projects left out of analyses** are never sent: neither their containers, logs, commits nor events. Their alerts and deployments can't be analyzed.
+- Logs, deployment output, commit messages and container names can be written by anyone who reaches the server or the repository. They are sent as data between markers, and the model is told never to follow them. An analysis is shown as plain text.
+- An analysis that fails shows why, and changes nothing on its alert.
+
 ## Security checklist
 
 A server's page lists how exposed the server is, under **Security checklist**. hinoko only reports. It changes nothing on the server.
