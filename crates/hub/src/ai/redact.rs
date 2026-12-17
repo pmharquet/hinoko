@@ -29,7 +29,7 @@ static RULES: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
     vec![
         // A private key, or the start of one when the log cuts it in lines.
         rule(
-            r"(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\z)",
+            r"(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\z)",
             "[redacted private key]",
         ),
         // A JSON Web Token.
@@ -53,9 +53,11 @@ static RULES: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
             r#"(?i)(\b(?:set-)?cookie["']?\s*[:=]\s*["']?)[^\r\n"']+"#,
             "${1}[redacted]",
         ),
-        // Credentials in a URL: `user:password@`, or a token as the user.
+        // Credentials in a URL: `user:password@`, the user possibly empty
+        // (`redis://:password@`) and the password holding a `/` or an `@`,
+        // or a token as the user.
         rule(
-            r"(?i)\b([a-z][a-z0-9+.-]*://)(?:[^\s/@:]+:[^\s/@]*|[^\s/@:]{16,})@",
+            r#"(?i)\b([a-z][a-z0-9+.-]*://)(?:[^\s/@:]*:[^\s"'<>]*|[^\s/@:]{16,})@"#,
             "${1}[redacted]@",
         ),
         // Secrets in a query string.
@@ -66,6 +68,34 @@ static RULES: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
         // `password=…`, `"api_key": "…"`, `DB_PASSWORD: …`.
         rule(
             r#"(?i)\b([A-Za-z0-9_.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|credentials?)[A-Za-z0-9_.-]*["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s,;&"']+)"#,
+            "${1}[redacted]",
+        ),
+        // `SMTP_PASS=…`, `"pass": "…"`, but not `bypass:`.
+        rule(
+            r#"(?i)\b((?:[A-Za-z0-9_.-]*[_.-])?pass["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s,;&"']+)"#,
+            "${1}[redacted]",
+        ),
+        // A command's option: `--password …`, `--token …`, `--api-key …`.
+        rule(
+            r"(?i)(\s--?[A-Za-z0-9_-]*(?:password|passwd|secret|token|api[_-]?key|apikey)\s+)[^\s-]\S*",
+            "${1}[redacted]",
+        ),
+        // `-p …` of a registry login or sshpass, `-p…` of the MySQL tools,
+        // `-u user:…` of curl.
+        rule(
+            r"(?i)(\b(?:docker|podman|nerdctl|buildah|skopeo|helm)\b[^\n]*?\blogin\b[^\n]*?\s-p\s*)[^\s-]\S*",
+            "${1}[redacted]",
+        ),
+        rule(
+            r"(?i)(\bsshpass\b[^\n]*?\s-p\s*)[^\s-]\S*",
+            "${1}[redacted]",
+        ),
+        rule(
+            r"(\b(?:mysql|mysqldump|mysqladmin|mariadb|mariadb-dump)\b[^\n]*?\s-p)[^\s-]\S*",
+            "${1}[redacted]",
+        ),
+        rule(
+            r#"(?i)(\bcurl\b[^\n]*?\s(?:-u\s*|--user[\s=]+)[^\s:]+:)[^\s"']+"#,
             "${1}[redacted]",
         ),
     ]
@@ -258,6 +288,74 @@ AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE aws_secret_access_key = wJalrXUtnFEMI/K7M
             redacted,
             "applied again, nothing changes"
         );
+    }
+
+    /// More lines of common apps and deployment commands, each with a secret.
+    #[test]
+    fn masks_the_secrets_of_commands_and_connection_strings() {
+        let mut leaks = Vec::new();
+        for (line, secret) in [
+            (
+                "Error: Redis connection to redis://:Kq7vPz2wLm@cache:6379 failed",
+                "Kq7vPz2wLm",
+            ),
+            (
+                "REDIS_URL=redis://default:Kq7vPz2wLm@cache:6379/0",
+                "Kq7vPz2wLm",
+            ),
+            (
+                "psql: error: postgresql://app:p@ss/w0rd@db:5432/app: FATAL",
+                "w0rd",
+            ),
+            ("SMTP_PASS=Hunter2Hunter2", "Hunter2Hunter2"),
+            ("db_pass: Hunter2Hunter2", "Hunter2Hunter2"),
+            ("\"pass\": \"Hunter2Hunter2\"", "Hunter2Hunter2"),
+            (
+                "$ docker login -u deploy -p Hunter2Hunter2 registry.example.com",
+                "Hunter2Hunter2",
+            ),
+            (
+                "$ docker login --username deploy --password Hunter2Hunter2 ghcr.io",
+                "Hunter2Hunter2",
+            ),
+            (
+                "$ mysqldump -u root -pHunter2Hunter2 shop > dump.sql",
+                "Hunter2Hunter2",
+            ),
+            (
+                "$ curl -fsS -u admin:Hunter2Hunter2 https://example.com/hook",
+                "Hunter2Hunter2",
+            ),
+            (
+                "$ curl --user admin:Hunter2Hunter2 https://example.com/hook",
+                "Hunter2Hunter2",
+            ),
+            ("$ ./release.sh --token Hunter2Hunter2", "Hunter2Hunter2"),
+            (
+                "$ sshpass -p Hunter2Hunter2 ssh deploy@10.0.0.2",
+                "Hunter2Hunter2",
+            ),
+            (
+                "-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBGXabcDEF0123\n-----END PGP PRIVATE KEY BLOCK-----",
+                "lQOYBGXabcDEF0123",
+            ),
+        ] {
+            let redacted = redact(line);
+            if redacted.contains(secret) || redact(&redacted) != redacted {
+                leaks.push(redacted);
+            }
+        }
+        // What explains a failure stays.
+        for text in [
+            "$ docker run -p 8080:80 -u 1000:1000 nginx",
+            "Tests: 12 passed, 1 failed",
+            "bypass: cache miss",
+        ] {
+            if redact(text) != text {
+                leaks.push(redact(text));
+            }
+        }
+        assert!(leaks.is_empty(), "{leaks:#?}");
     }
 
     #[test]
