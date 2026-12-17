@@ -167,6 +167,9 @@ fn uri(path: &Path) -> String {
     uri
 }
 
+/// The most bytes SQLite builds for a value, a statement or a row.
+const MAX_VALUE_BYTES: i32 = 4 << 20;
+
 /// Opens the database read-only, for reading only.
 fn open(path: &Path) -> rusqlite::Result<Connection> {
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
@@ -178,6 +181,9 @@ fn open(path: &Path) -> rusqlite::Result<Connection> {
     db.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)?;
     // No other file: `ATTACH` and `VACUUM INTO` fail.
     db.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0)?;
+    // The agent holds every value in memory: `hex(randomblob(499999999))`
+    // would make 1 GB of text, and the default limit allows it.
+    db.set_limit(Limit::SQLITE_LIMIT_LENGTH, MAX_VALUE_BYTES)?;
     db.pragma_update(None, "query_only", true)?;
     Ok(db)
 }
@@ -386,7 +392,11 @@ fn value(value: ValueRef<'_>) -> Option<String> {
         ValueRef::Null => None,
         ValueRef::Integer(n) => Some(n.to_string()),
         ValueRef::Real(x) => Some(x.to_string()),
-        ValueRef::Text(text) => Some(String::from_utf8_lossy(text).into_owned()),
+        ValueRef::Text(text) => {
+            // No more than a cell keeps, and a few bytes more to tell it is cut.
+            let shown = &text[..text.len().min(hinoko_protocol::MAX_CELL + 4)];
+            Some(String::from_utf8_lossy(shown).into_owned())
+        }
         ValueRef::Blob(bytes) => {
             use std::fmt::Write as _;
             // No more than a cell keeps.
@@ -526,6 +536,28 @@ mod tests {
         };
         assert_eq!(result.rows.len(), 50);
         assert_eq!(result.cut, None);
+
+        // A value larger than SQLite may build is refused, not held in memory.
+        for sql in [
+            "SELECT hex(randomblob(499999999))",
+            "SELECT length(randomblob(499999999))",
+        ] {
+            let answer = read(DatabaseAsk::Query { sql: sql.into() }).await;
+            assert!(
+                matches!(&answer, Err((DatabaseFailure::Refused, message)) if message.contains("too big")),
+                "{sql}: {answer:?}"
+            );
+        }
+        // A value under the limit is cut to a cell.
+        let Ok(DatabaseAnswer::Rows { result }) = read(DatabaseAsk::Query {
+            sql: "SELECT hex(randomblob(1000000))".into(),
+        })
+        .await
+        else {
+            panic!("large");
+        };
+        assert!(result.cells_cut);
+        assert!(result.rows[0][0].as_ref().unwrap().len() <= MAX_CELL + 3);
 
         // NULL, empty text and blobs.
         let Ok(DatabaseAnswer::Rows { result }) = read(DatabaseAsk::Query {
