@@ -254,7 +254,7 @@
       "ai_workspace_created": "AI ワークスペースを作成",
       "ai_workspace_started": "AI ワークスペースを起動",
       "ai_workspace_stopped": "AI ワークスペースを停止",
-      "ai_workspace_removed": "AI ワークスペースを削除",
+      "ai_workspace_removed": "AI ワークスペースを hinoko から削除",
       "ai_workspace_committed": "AI ワークスペースでコミット",
       "ai_workspace_pushed": "AI ワークスペースのブランチをプッシュ",
       "ai_preset_added": "AI プリセットを追加",

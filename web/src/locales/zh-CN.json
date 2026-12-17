@@ -254,7 +254,7 @@
       "ai_workspace_created": "AI 工作区已创建",
       "ai_workspace_started": "AI 工作区已启动",
       "ai_workspace_stopped": "AI 工作区已停止",
-      "ai_workspace_removed": "AI 工作区已删除",
+      "ai_workspace_removed": "AI 工作区已移除",
       "ai_workspace_committed": "已在 AI 工作区中提交",
       "ai_workspace_pushed": "已推送 AI 工作区的分支",
       "ai_preset_added": "AI 预设已添加",

@@ -260,7 +260,7 @@
       "ai_workspace_created": "KI-Arbeitsbereich erstellt",
       "ai_workspace_started": "KI-Arbeitsbereich gestartet",
       "ai_workspace_stopped": "KI-Arbeitsbereich gestoppt",
-      "ai_workspace_removed": "KI-Arbeitsbereich gelöscht",
+      "ai_workspace_removed": "KI-Arbeitsbereich entfernt",
       "ai_workspace_committed": "Commit in einem KI-Arbeitsbereich erstellt",
       "ai_workspace_pushed": "Branch eines KI-Arbeitsbereichs gepusht",
       "ai_preset_added": "KI-Vorlage hinzugefügt",
