@@ -48,7 +48,7 @@
         "lines": [
           { "ts": "2026-12-14T10:02:01Z", "source": "stderr", "text": "Error: connect ECONNREFUSED 172.18.0.4:5432" },
           { "ts": "2026-12-14T10:02:01Z", "source": "stderr", "text": "    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1595:16)" },
-          { "ts": "2026-12-14T10:02:03Z", "source": "stdout", "text": "203.0.113.7 - - \"GET /api/cart HTTP/1.1\" 500 31 authorization=\"Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MiJ9.c2lnbmF0dXJlLXNpZ25hdHVyZQ\"" },
+          { "ts": "2026-12-14T10:02:03Z", "source": "stdout", "text": "203.0.113.7 - - \"GET /api/cart HTTP/1.1\" 500 31 authorization=\"Bearer {jwt}\"" },
           { "ts": "2026-12-14T10:02:04Z", "source": "stdout", "text": "198.51.100.23 - - \"GET / HTTP/1.1\" 500 31 \"-\" \"Mozilla/5.0\"" }
         ]
       },

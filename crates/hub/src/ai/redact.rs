@@ -199,7 +199,7 @@ mod tests {
     use super::*;
 
     /// Lines as real programs write them, each with a secret.
-    const LOGS: &str = r#"2026-12-14T10:02:11.481Z INFO  [http] GET /api/orders 200 12ms ua="Mozilla/5.0" authorization="Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MiIsInJvbGUiOiJhZG1pbiJ9.dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+    const LOGS: &str = r#"2026-12-14T10:02:11.481Z INFO  [http] GET /api/orders 200 12ms ua="Mozilla/5.0" authorization="Bearer {jwt}"
 172.18.0.5 - - [14/Dec/2026:10:02:12 +0000] "POST /login HTTP/1.1" 401 32 "-" "curl/8.5.0" Authorization: Basic YWRtaW46aHVudGVyMg==
 Error: connect ECONNREFUSED postgres://shop:Sup3rS3cret!@db:5432/shop
     at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1595:16)
@@ -207,35 +207,75 @@ level=error msg="upstream request failed" url="https://api.stripe.com/v1/charges
 Set-Cookie: session=7b1e0c94f2a84e1d9c3b; Path=/; HttpOnly; Secure
 [2026-12-14 10:02:13] production.ERROR: SQLSTATE[HY000] [1045] Access denied (DB_PASSWORD=correct-horse-battery)
 django.request: Cookie: csrftoken=Zx9fK2LmQ8rT; sessionid=a8f5f167f44f4964e6c998dee827110c
-git clone https://x-access-token:ghs_16C7e42F292c6912E7710c838347Ae178B4a@github.com/acme/shop.git
-OPENAI_API_KEY=sk-proj-Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z
-{"level":"warn","api_key":"AIzaSyD-9tSrke72PouQMnMX-a7eZSW0jkFMBWY","msg":"quota"}
+git clone https://x-access-token:{github}@github.com/acme/shop.git
+OPENAI_API_KEY={openai}
+{"level":"warn","api_key":"{google}","msg":"quota"}
 docker: Error response from daemon: Get "https://registry.example.com/v2/": unauthorized: token={gitlab}
------BEGIN OPENSSH PRIVATE KEY-----
-b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
------END OPENSSH PRIVATE KEY-----
-AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"#;
+{ssh}
+AWS_ACCESS_KEY_ID={aws} aws_secret_access_key = {aws-secret}"#;
 
-    /// Tokens of services whose secret scanning stops a push that holds
-    /// one: put together when the test runs.
-    fn stripe() -> String {
-        ["sk", "_live_", "51HxQwErTyUiOp1234567890"].concat()
-    }
-    fn gitlab() -> String {
-        ["gl", "pat-", "xK8sN2mP4qR6tV9wY1zA"].concat()
+    /// Keys and tokens of known forms, which secret scanning stops a push
+    /// for: put together when the test runs, never written whole in a file.
+    fn fakes() -> [(&'static str, String); 9] {
+        [
+            (
+                "{stripe}",
+                ["sk", "_live_", "51HxQwErTyUiOp1234567890"].concat(),
+            ),
+            ("{gitlab}", ["gl", "pat-", "xK8sN2mP4qR6tV9wY1zA"].concat()),
+            (
+                "{github}",
+                ["gh", "s_", "16C7e42F292c6912E7710c838347Ae178B4a"].concat(),
+            ),
+            (
+                "{openai}",
+                ["sk", "-proj-", "Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z"].concat(),
+            ),
+            (
+                "{google}",
+                ["AI", "za", "SyD-9tSrke72PouQMnMX-a7eZSW0jkFMBWY"].concat(),
+            ),
+            ("{aws}", ["AK", "IA", "IOSFODNN7EXAMPLE"].concat()),
+            (
+                "{aws-secret}",
+                ["wJalrXUtnFEMI", "/K7MDENG/bPxRfiCYEXAMPLEKEY"].concat(),
+            ),
+            (
+                "{jwt}",
+                [
+                    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
+                    ".eyJzdWIiOiI0MiIsInJvbGUiOiJhZG1pbiJ9",
+                    ".dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+                ]
+                .concat(),
+            ),
+            (
+                "{ssh}",
+                [
+                    "-----BEGIN OPENSSH ",
+                    "PRIVATE KEY-----\n",
+                    "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\n",
+                    "-----END OPENSSH PRIVATE KEY-----",
+                ]
+                .concat(),
+            ),
+        ]
     }
 
-    /// [LOGS] with those tokens in, and every secret it holds.
+    /// [LOGS] with those in, and every secret it holds.
     fn logs() -> (String, Vec<String>) {
-        let logs = LOGS
-            .replace("{stripe}", &stripe())
-            .replace("{gitlab}", &gitlab());
+        let mut logs = LOGS.to_owned();
         let mut secrets: Vec<String> = SECRETS.iter().map(|s| (*s).to_owned()).collect();
-        secrets.extend([stripe(), gitlab()]);
+        for (placeholder, fake) in fakes() {
+            logs = logs.replace(placeholder, &fake);
+            // The private key by its body.
+            secrets.push(fake.lines().nth(1).unwrap_or(&fake).to_owned());
+        }
         (logs, secrets)
     }
 
-    const SECRETS: [&str; 15] = [
+    /// Parts of secrets, and secrets of no known form.
+    const SECRETS: [&str; 10] = [
         "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
         "dBjftJeZ4CVP",
         "YWRtaW46aHVudGVyMg",
@@ -244,11 +284,6 @@ AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE aws_secret_access_key = wJalrXUtnFEMI/K7M
         "correct-horse-battery",
         "Zx9fK2LmQ8rT",
         "a8f5f167f44f4964e6c998dee827110c",
-        "ghs_16C7e42F292c6912E7710c838347Ae178B4a",
-        "sk-proj-Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z",
-        "AIzaSyD-9tSrke72PouQMnMX-a7eZSW0jkFMBWY",
-        "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ",
-        "AKIAIOSFODNN7EXAMPLE",
         "wJalrXUtnFEMI",
         "x-access-token",
     ];

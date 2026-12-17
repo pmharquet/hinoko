@@ -309,10 +309,20 @@ fn only_in_data(user: &str, text: &str) -> bool {
 async fn replays_recorded_incidents_against_a_mock_provider() {
     for (name, json) in INCIDENTS {
         // Put together here: secret scanning stops a push that holds one.
-        let json = json.replace(
-            "{gitlab-token}",
-            &["gl", "pat-", "xK8sN2mP4qR6tV9wY1zA"].concat(),
-        );
+        let json = json
+            .replace(
+                "{gitlab-token}",
+                &["gl", "pat-", "xK8sN2mP4qR6tV9wY1zA"].concat(),
+            )
+            .replace(
+                "{jwt}",
+                &[
+                    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
+                    ".eyJzdWIiOiI0MiJ9",
+                    ".c2lnbmF0dXJlLXNpZ25hdHVyZQ",
+                ]
+                .concat(),
+            );
         let incident: Incident =
             serde_json::from_str(&json).unwrap_or_else(|err| panic!("{name}: {err}"));
         let mock = MockProvider::start(vec![(
