@@ -340,7 +340,10 @@ mod tests {
             ("bitnami/postgresql:latest", DatabaseEngine::Postgres),
             ("postgres@sha256:abcd", DatabaseEngine::Postgres),
             ("mysql:8.4", DatabaseEngine::Mysql),
-            ("registry.example.com:5000/bitnami/mysql:8", DatabaseEngine::Mysql),
+            (
+                "registry.example.com:5000/bitnami/mysql:8",
+                DatabaseEngine::Mysql,
+            ),
             ("mariadb:11", DatabaseEngine::Mariadb),
             ("bitnami/mariadb", DatabaseEngine::Mariadb),
         ] {
@@ -365,7 +368,10 @@ mod tests {
             password: "s3cret".into(),
         };
         let shown = format!("{login:?}");
-        assert!(shown.contains("app") && !shown.contains("s3cret"), "{shown}");
+        assert!(
+            shown.contains("app") && !shown.contains("s3cret"),
+            "{shown}"
+        );
     }
 
     #[test]

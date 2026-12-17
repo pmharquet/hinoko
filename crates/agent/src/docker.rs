@@ -503,12 +503,32 @@ impl Docker {
         R: AsyncRead + Unpin + Send,
         W: AsyncWrite + Unpin + Send,
     {
+        self.exec_piped_with(container, cmd, &[], stdin, stdout, timeout)
+            .await
+    }
+
+    /// `exec_piped`, the process given `env` (`NAME=value`) on top of the
+    /// container's environment: what it must not show on its command line.
+    pub async fn exec_piped_with<R, W>(
+        &self,
+        container: &str,
+        cmd: &[&str],
+        env: &[String],
+        stdin: Option<R>,
+        stdout: &mut W,
+        timeout: Duration,
+    ) -> Result<Piped, Failure>
+    where
+        R: AsyncRead + Unpin + Send,
+        W: AsyncWrite + Unpin + Send,
+    {
         let config = serde_json::json!({
             "AttachStdin": stdin.is_some(),
             "AttachStdout": true,
             "AttachStderr": true,
             "Tty": false,
             "Cmd": cmd,
+            "Env": env,
         });
         let exec = self.create_exec(container, &config).await?;
         let io = self
@@ -569,6 +589,23 @@ impl Docker {
                 mounts: inspect.mounts,
                 log: inspect.host_config.log_config,
                 id: inspect.id,
+            })),
+            Err(Failure {
+                code: AgentError::NotFound,
+                ..
+            }) => Ok(None),
+            Err(failure) => Err(failure),
+        }
+    }
+
+    /// A container's state, image and environment, to reach the database it
+    /// runs; none when there is no such container.
+    pub async fn environment(&self, container: &str) -> Result<Option<Environment>, Failure> {
+        match self.inspect(container).await {
+            Ok(inspect) => Ok(Some(Environment {
+                state: container_state(&inspect.state.status),
+                image: inspect.config.image,
+                env: inspect.config.env.unwrap_or_default(),
             })),
             Err(Failure {
                 code: AgentError::NotFound,
@@ -1630,6 +1667,16 @@ pub struct Details {
     pub log: LogConfig,
 }
 
+/// A container, as far as reaching the database it runs needs. Its
+/// environment holds secrets: never logged.
+pub struct Environment {
+    pub state: ContainerState,
+    /// Its image as it was named to create it.
+    pub image: String,
+    /// `NAME=value`.
+    pub env: Vec<String>,
+}
+
 /// How Docker keeps a container's output (`HostConfig.LogConfig`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
@@ -1690,6 +1737,7 @@ struct Health {
 struct InspectConfig {
     image: String,
     tty: bool,
+    env: Option<Vec<String>>,
     labels: Option<HashMap<String, String>>,
     exposed_ports: Option<HashMap<String, serde_json::Value>>,
 }

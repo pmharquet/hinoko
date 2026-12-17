@@ -23,12 +23,15 @@
 //!   addresses are then refused by the reverse proxy only (see `firewall`)
 //! - `HINOKO_AGENT_TERMINAL`: `false` to refuse every terminal; deployment
 //!   commands and cloning still run (see `terminal`)
+//! - `HINOKO_AGENT_DATABASES`: `false` to refuse every read of a project's
+//!   databases (see `databases`)
 
 mod attacks;
 mod backups;
 mod collector;
 mod compose;
 mod containers;
+mod databases;
 mod deploy;
 mod disk;
 mod dns;
@@ -73,6 +76,7 @@ use tracing_subscriber::EnvFilter;
 use crate::{
     collector::Collector,
     containers::{ContainerWatch, LogStreams, Measures},
+    databases::Databases,
     docker::Docker,
     files::HostFs,
     firewall::Firewall,
@@ -122,6 +126,10 @@ struct Config {
     scanner: Arc<Scanner>,
     /// Terminals may be opened (`HINOKO_AGENT_TERMINAL`).
     terminal: bool,
+    /// The projects' databases may be read (`HINOKO_AGENT_DATABASES`).
+    databases_on: bool,
+    /// The reads of databases running, across connections.
+    databases: Arc<Databases>,
 }
 
 #[tokio::main]
@@ -160,6 +168,8 @@ async fn main() -> anyhow::Result<()> {
         // Once the Compose project is known, below.
         scanner: Arc::new(Scanner::new(Docker::new(fs.clone()), None)),
         terminal: terminal::enabled(),
+        databases_on: databases::enabled(),
+        databases: Arc::new(Databases::new(databases::enabled())),
     };
     config.install_dir = install::detect(&config.fs, &config.docker).await;
     if let Some(dir) = &config.install_dir {
@@ -236,6 +246,7 @@ async fn run(
     hello.compose_project.clone_from(&config.compose_project);
     hello.local_key.clone_from(&config.local_key);
     hello.terminal = config.terminal;
+    hello.databases = Some(config.databases_on);
     tracing::info!(name = %hello.name, url = %config.hub_url, "connected to hub");
     tx.send(Message::text(serde_json::to_string(&AgentMessage::Hello(
         hello,
@@ -395,6 +406,7 @@ async fn run(
                         let measures = config.measures.clone();
                         let scanner = config.scanner.clone();
                         let proxy = config.proxy.clone();
+                        let databases = config.databases.clone();
                         tokio::spawn(async move {
                             let reply = match request {
                                 AgentRequest::Security => AgentReply::Security {
@@ -418,6 +430,13 @@ async fn run(
                                     logs.start(&docker, stream, &container, tail, since).await
                                 }
                                 AgentRequest::ProxyTop { hostname } => proxy.top(&hostname).await,
+                                AgentRequest::Databases { path, containers } => {
+                                    databases.list(&fs, &docker, &path, containers).await
+                                }
+                                AgentRequest::Database { path, location, login, database, ask } => {
+                                    let read = databases::Read { path, location, login, database, ask };
+                                    databases.read(&fs, &docker, read).await
+                                }
                                 request => projects::answer(&fs, &watchlist, &out, request).await,
                             };
                             let _ = out.send(AgentMessage::reply(id, reply));
