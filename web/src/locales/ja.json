@@ -260,7 +260,8 @@
       "ai_preset_added": "AI プリセットを追加",
       "ai_preset_changed": "AI プリセットを変更",
       "ai_preset_deleted": "AI プリセットを削除",
-      "ai_credential_changed": "AI の認証情報を変更"
+      "ai_credential_changed": "AI の認証情報を変更",
+      "ai_action_applied": "提案されたアクションを適用"
     },
     "detail": {
       "target": "{{target}} へ",
@@ -372,7 +373,39 @@
     "down": "役に立たなかった",
     "context": "コンテキスト",
     "commitsSince": "最後に成功したデプロイ以降のコミット",
-    "metrics": "サーバーのメトリクス"
+    "metrics": "サーバーのメトリクス",
+    "actions": {
+      "title": "提案されたアクション",
+      "apply": "適用",
+      "confirm": "{{action}}？",
+      "kind": {
+        "start_container": "{{target}} を起動",
+        "restart_container": "{{target}} を再起動",
+        "redeploy": "現在のバージョンを再デプロイ",
+        "rollback": "{{target}} に戻す",
+        "prune_images": "$t(containers.prune.open)",
+        "backup": "$t(backups.backUpNow)",
+        "vulnerability_scan": "サーバーの脆弱性をスキャン",
+        "security_check": "セキュリティチェックを実行",
+        "ban_address": "$t(security.bans.banNamed)"
+      },
+      "body": {
+        "start_container": "<b>{{target}}</b> を起動します。元に戻すには、サーバーのページで停止してください。",
+        "restart_container": "$t(containers.confirm.restartBody)",
+        "redeploy": "プロジェクトのデプロイコマンドを現在のバージョンでもう一度実行します。",
+        "rollback": "プロジェクトを <b>{{target}}</b> に切り替えてデプロイします。元に戻すには、新しいリリースをデプロイしてください。",
+        "prune_images": "$t(containers.prune.body)",
+        "backup": "プロジェクトのフォルダーとボリュームを今すぐバックアップします。",
+        "vulnerability_scan": "サーバーのシステム、イメージ、プロジェクトの既知の脆弱性をスキャンします。",
+        "security_check": "サーバーのファイアウォール、SSH、開いているポート、アップデートを今すぐ確認します。",
+        "ban_address": "すべてのサーバーが <b>{{target}}</b> の通信を破棄します。元に戻すには、セキュリティページでブロックを解除してください。"
+      },
+      "outcome": {
+        "checking": "適用済み。アラートの終了を待っています。",
+        "ended": "適用済み。その後アラートは終了しました。",
+        "open": "適用済み。アラートはまだ続いています。"
+      }
+    }
   },
   "alerts": {
     "title": "未解決のアラート",
@@ -1021,6 +1054,9 @@
     "ai_off": "AI 分析はオフです。設定でオンにしてから、もう一度お試しください。",
     "ai_excluded": "このプロジェクトは分析から除外されています。",
     "ai_running": "分析はすでに実行中です。終わるまでお待ちください。",
+    "ai_action_expired": "アラートは終了しました。このアクションはもう適用できません。",
+    "ai_action_applied": "このアクションはすでに適用されています。",
+    "ai_action_stale": "このアクションの対象が変わりました。アラートをもう一度分析してください。",
     "ai_failed": "保存された API キーを読み取れません。もう一度保存してください。",
     "databases_off": "このサーバーのエージェントでデータベースがオフになっています。",
     "databases_busy": "このサーバーはすでに複数のデータベースを読み込んでいます。しばらくしてから、もう一度お試しください。",

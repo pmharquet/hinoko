@@ -266,7 +266,8 @@
       "ai_preset_added": "Préréglage IA ajouté",
       "ai_preset_changed": "Préréglage IA modifié",
       "ai_preset_deleted": "Préréglage IA supprimé",
-      "ai_credential_changed": "Identifiants IA modifiés"
+      "ai_credential_changed": "Identifiants IA modifiés",
+      "ai_action_applied": "Action proposée appliquée"
     },
     "detail": {
       "target": "vers {{target}}",
@@ -385,7 +386,39 @@
     "down": "Pas utile",
     "context": "Contexte",
     "commitsSince": "Commits depuis le dernier déploiement réussi",
-    "metrics": "Métriques du serveur"
+    "metrics": "Métriques du serveur",
+    "actions": {
+      "title": "Actions proposées",
+      "apply": "Appliquer",
+      "confirm": "{{action}}\u00a0?",
+      "kind": {
+        "start_container": "Démarrer {{target}}",
+        "restart_container": "Redémarrer {{target}}",
+        "redeploy": "Redéployer la version actuelle",
+        "rollback": "Revenir à {{target}}",
+        "prune_images": "$t(containers.prune.open)",
+        "backup": "$t(backups.backUpNow)",
+        "vulnerability_scan": "Analyser les vulnérabilités du serveur",
+        "security_check": "Lancer les contrôles de sécurité",
+        "ban_address": "$t(security.bans.banNamed)"
+      },
+      "body": {
+        "start_container": "<b>{{target}}</b> démarre. Arrête-le depuis la page du serveur pour annuler.",
+        "restart_container": "$t(containers.confirm.restartBody)",
+        "redeploy": "Relance les commandes de déploiement du projet sur sa version actuelle.",
+        "rollback": "Passe le projet sur <b>{{target}}</b> et le déploie. Redéploie la version plus récente pour annuler.",
+        "prune_images": "$t(containers.prune.body)",
+        "backup": "Sauvegarde maintenant le dossier et les volumes du projet.",
+        "vulnerability_scan": "Recherche les vulnérabilités connues du système, des images et des projets du serveur.",
+        "security_check": "Vérifie maintenant le pare-feu, SSH, les ports ouverts et les mises à jour du serveur.",
+        "ban_address": "Chaque serveur rejette le trafic de <b>{{target}}</b>. Lève le bannissement depuis la page Sécurité pour annuler."
+      },
+      "outcome": {
+        "checking": "Appliquée. En attente de la fin de l’alerte.",
+        "ended": "Appliquée. L’alerte a pris fin ensuite.",
+        "open": "Appliquée. L’alerte est toujours ouverte."
+      }
+    }
   },
   "alerts": {
     "title": "Alertes ouvertes",
@@ -1054,6 +1087,9 @@
     "ai_off": "L’analyse par IA est désactivée. Active-la dans les paramètres, puis réessaie.",
     "ai_excluded": "Ce projet est exclu des analyses.",
     "ai_running": "Une analyse est déjà en cours. Attends qu’elle se termine.",
+    "ai_action_expired": "L’alerte a pris fin. Cette action ne peut plus être appliquée.",
+    "ai_action_applied": "Cette action a déjà été appliquée.",
+    "ai_action_stale": "La cible de cette action a changé. Analyse l’alerte à nouveau.",
     "ai_failed": "La clé d’API enregistrée est illisible. Enregistre-la de nouveau.",
     "databases_off": "Les bases de données sont désactivées sur l’agent de ce serveur.",
     "databases_busy": "Ce serveur lit déjà plusieurs bases de données. Réessaie dans un instant.",

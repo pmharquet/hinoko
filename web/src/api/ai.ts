@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { request } from './auth'
-import type { AiAnalysis, AiFeedback, AiSent, AiSettings, AiSettingsUpdate, AiTest, AlertDetail } from './types'
+import type { AiActionRun, AiAnalysis, AiFeedback, AiSent, AiSettings, AiSettingsUpdate, AiTest, AlertDetail } from './types'
 
 const aiKey = ['ai'] as const
 
@@ -30,12 +30,12 @@ const running = (analyses?: AiAnalysis[]) => (analyses?.some((a) => a.status ===
 
 export const alertDetailKey = (id: string) => ['alerts', id] as const
 
-/** An alert with its context and analyses; polled while one runs. */
+/** An alert with its context and analyses; polled while one runs, and while the hub waits for it to end after an action. */
 export function useAlertDetail(id: string) {
   return useQuery({
     queryKey: alertDetailKey(id),
     queryFn: () => request<AlertDetail>(`/api/alerts/${id}`),
-    refetchInterval: (q) => running(q.state.data?.analyses),
+    refetchInterval: (q) => running(q.state.data?.analyses) || (q.state.data?.applied.some((r) => r.outcome === 'checking') ? 30_000 : false),
   })
 }
 
@@ -70,4 +70,14 @@ export function useFeedback(id: string, queryKey: readonly unknown[]) {
 /** Exactly what an analysis sent to the provider. */
 export function useSent(id: string, enabled: boolean) {
   return useQuery({ queryKey: ['ai', 'sent', id], queryFn: () => request<AiSent>(`/api/ai/analyses/${id}/sent`), enabled, staleTime: Infinity })
+}
+
+/** Applies proposal `index` of analysis `id`, once, while its alert is open. */
+export function useApplyAction(id: string, index: number, queryKey: readonly unknown[]) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => request<AiActionRun>(`/api/ai/analyses/${id}/actions/${index}`, { method: 'POST' }),
+    // A refusal may mean the alert ended or the proposal was applied elsewhere: show the alert as it is now.
+    onSettled: () => queryClient.invalidateQueries({ queryKey }),
+  })
 }

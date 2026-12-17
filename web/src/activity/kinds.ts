@@ -1,7 +1,8 @@
 import { AppWindow, ArchiveRestore, Ban, BellRing, CheckCircle2, CircleAlert, Database, Download, EyeOff, FolderMinus, FolderPlus, GitBranch, Globe, KeyRound, Layers, ListPlus, Lock, LockOpen, LogIn, LogOut, Network, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCcw, RotateCw, Route, ScrollText, ServerCog, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, Trash2, UserCog, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
 import type { TFunction } from 'i18next'
+import { actionLabel } from '../ai/actions'
 import { oomVictim } from '../alerts/kinds'
-import type { ActivityEntry, ActivityKind, AlertKind, BackupError, DismissalReason, ProxyError, SecurityCheckId } from '../api/types'
+import type { ActivityEntry, ActivityKind, AiAction, AlertKind, BackupError, DismissalReason, ProxyError, SecurityCheckId } from '../api/types'
 import i18n from '../i18n'
 import { redirectTarget } from '../lib/domains'
 import { formatBytes } from '../lib/format'
@@ -191,6 +192,12 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
   ai_preset_added: { icon: ListPlus, tone: 'veille', detail: (e) => e.details.preset },
   ai_preset_changed: { icon: Pencil, tone: 'veille', detail: (e) => e.details.preset },
   ai_preset_deleted: { icon: Trash2, tone: 'veille', detail: (e) => e.details.preset },
+  // What an AI analysis proposed, applied by an administrator.
+  ai_action_applied: {
+    icon: Play,
+    tone: 'encours',
+    detail: (e, t) => (e.details.action ? actionLabel({ action: e.details.action as AiAction, target: e.details.target ?? null }, t) : undefined),
+  },
   // The variable or push credential, never its value.
   ai_credential_changed: { icon: KeyRound, tone: 'attention', detail: (e) => e.details.variable ?? e.details.credential },
   // In a container: its name.

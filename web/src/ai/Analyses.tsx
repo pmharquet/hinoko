@@ -9,12 +9,13 @@ import { useFormat } from '../lib/format'
 import { ICON_BUTTON, SECONDARY } from '../lib/styles'
 import { useErrorText } from '../lib/useErrorText'
 import { useNow } from '../lib/useNow'
+import { type ActionScope, Proposals } from './Proposals'
 
 const LIST = 'ml-4 flex list-outside flex-col gap-1'
 
 /**
  * The analyses of an alert or a failed deployment (`path`, its API path), newest first, and the button that starts one.
- * `linked`: evidence links to the context shown on the page.
+ * `linked`: evidence links to the context shown on the page. `scope`: an alert's, whose proposed actions can be applied.
  */
 export function Analyses({
   path,
@@ -22,12 +23,14 @@ export function Analyses({
   analyses,
   projectId,
   linked,
+  scope,
 }: {
   path: string
   queryKey: readonly unknown[]
   analyses: AiAnalysis[] | undefined
   projectId: string | null
   linked?: boolean
+  scope?: ActionScope
 }) {
   const { t, i18n } = useTranslation()
   const errorText = useErrorText()
@@ -49,13 +52,13 @@ export function Analyses({
       </div>
       <Outcome error={errorText(analyze.error)} />
       {analyses?.map((a) => (
-        <Analysis key={a.id} analysis={a} queryKey={queryKey} linked={linked} />
+        <Analysis key={a.id} analysis={a} queryKey={queryKey} linked={linked} scope={scope} />
       ))}
     </section>
   )
 }
 
-function Analysis({ analysis: a, queryKey, linked }: { analysis: AiAnalysis; queryKey: readonly unknown[]; linked?: boolean }) {
+function Analysis({ analysis: a, queryKey, linked, scope }: { analysis: AiAnalysis; queryKey: readonly unknown[]; linked?: boolean; scope?: ActionScope }) {
   const { t } = useTranslation()
   const format = useFormat()
   const now = useNow(30_000)
@@ -95,6 +98,11 @@ function Analysis({ analysis: a, queryKey, linked }: { analysis: AiAnalysis; que
               </li>
             ))}
           </ol>
+        </Block>
+      )}
+      {scope && !!f?.actions.length && (
+        <Block title={t('analysis.actions.title')}>
+          <Proposals id={a.id} proposals={f.actions} scope={scope} queryKey={queryKey} />
         </Block>
       )}
       {!!f?.unchecked.length && (
