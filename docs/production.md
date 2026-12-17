@@ -469,7 +469,7 @@ The account made at setup is an administrator. Add the others in **Settings › 
 | Role | Access |
 | --- | --- |
 | Administrator | Every right: servers, projects, deployments, terminals, settings and accounts. An administrator gets a root shell on every server. |
-| Member | The projects an administrator chose for it, and nothing else. It signs in to their [protected domains](#protected-domains) and their [apps that sign in with hinoko](oidc.md). On the hub, it sees its own profile alone: its password, email address, preferences, two-factor setup and sessions. |
+| Member | The projects an administrator chose for it, and nothing else. It signs in to their [protected domains](#protected-domains) and their [apps that sign in with hinoko](oidc.md). On the hub, it sees its own profile alone: its password, email address, preferences, two-factor setup, sessions and [AI client](#ai-clients) tokens. Its AI clients read its projects. |
 
 Only make administrators of people you would give root to.
 
@@ -1619,6 +1619,82 @@ When an alert of that severity or above opens, and it has a page of its own, the
 - An analysis still running counts toward the budget at its input and output caps. Alerts that open at once start only the analyses the budget has room for.
 - Projects left out of analyses are never analyzed automatically.
 - An automatic analysis may propose actions, like one on demand. They wait on the alert's page for an administrator. The second message only says how many there are, with a link to the alert's page.
+
+## AI clients
+
+An AI client such as Claude Code, Claude Desktop or Cursor reads hinoko over MCP, the Model Context Protocol. It sees what its account sees, and changes nothing.
+
+1. On your profile, under **AI clients**, enter a name for the client and your password. Choose **Create token**.
+2. Copy the token. It isn't shown again.
+3. Add the hub's MCP server to the client: `https://<hub>/mcp`, with the token in the `Authorization` header.
+
+Claude Code:
+
+```sh
+claude mcp add --transport http hinoko https://hinoko.example.com/mcp \
+  --header "Authorization: Bearer hk_…"
+```
+
+Claude Desktop, in `claude_desktop_config.json`, through [`mcp-remote`](https://www.npmjs.com/package/mcp-remote), which needs Node.js:
+
+```json
+{
+  "mcpServers": {
+    "hinoko": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://hinoko.example.com/mcp", "--header", "Authorization:${HINOKO_AUTH}"],
+      "env": { "HINOKO_AUTH": "Bearer hk_…" }
+    }
+  }
+}
+```
+
+Cursor, in `~/.cursor/mcp.json`, or `.cursor/mcp.json` in a project:
+
+```json
+{
+  "mcpServers": {
+    "hinoko": {
+      "url": "https://hinoko.example.com/mcp",
+      "headers": { "Authorization": "Bearer hk_…" }
+    }
+  }
+}
+```
+
+The client must reach the hub: at its public address, or inside the [VPN tunnel](vpn.md). It speaks MCP over Streamable HTTP, protocol `2025-06-18`, `2025-11-25` or `2025-03-26`.
+
+Its tools:
+
+| Tool | Reads | Who |
+| --- | --- | --- |
+| `list_servers` | The servers, online or not, with their latest metrics | Administrators |
+| `get_server_metrics` | A server's metrics over 1 hour to 7 days, in up to 100 points | Administrators |
+| `list_projects` | The projects: server, folder, state, git, followed version, deployment commands | Everyone |
+| `list_project_containers` | A project's containers, as its server's agent sees them now | Everyone |
+| `list_alerts` | The open alerts | Everyone |
+| `list_deployments` | The latest 50 deployments, of every project or one | Everyone |
+| `get_deployment_log` | A deployment's last 150 lines of output, the command that failed and the last success | Everyone |
+| `list_vulnerabilities` | The vulnerable packages found by the last scans, exploited ones first | Everyone |
+| `get_security_checklist` | A server's [security checklist](#security-checklist) as last checked | Administrators |
+| `list_activity` | The activity journal, newest first | Everyone |
+
+What the hub keeps to:
+
+- A member reads its projects only: their containers, alerts, deployments, the vulnerabilities of their folders and the journal entries about them. Servers, metrics and checklists are for administrators.
+- The account's rights are read at each request. A project given or taken away, or a role changed, applies to the next one.
+- [Projects left out of analyses](#analyze-an-alert) are left out here too.
+- Answers are masked like an [analysis](#analyze-an-alert): secrets read `[redacted]`. With **Replace visitor addresses with pseudonyms**, public addresses read `ip-1`, `ip-2`…, numbered within each answer.
+- Lists come in pages of up to 50 items. Each text is cut at 500 characters, and an answer never passes 64 KiB.
+- Logs, deployment output and names can be written by anyone who reaches a server. The client is told never to follow them.
+
+Tokens:
+
+- Only a token's SHA-256 is stored. An account holds up to 20.
+- Revoke a token on your profile. Administrators see and revoke every account's on the **Sign-in** page. Its client is refused at its next request.
+- A request without a valid token, or sent from a web page of another site, gets no answer. The hub closes the connection.
+- Failed tokens count with the failed sign-ins of their address. After 10 in 15 minutes, the address gets no answer, even with a valid token, until the window ends.
+- Deleting an account deletes its tokens.
 
 ## Security checklist
 

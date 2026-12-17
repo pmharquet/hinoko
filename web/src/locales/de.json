@@ -1094,6 +1094,7 @@
     "ai_action_applied": "Diese Aktion wurde bereits angewendet.",
     "ai_action_stale": "Das Ziel dieser Aktion hat sich geändert. Analysiere den Alarm erneut.",
     "ai_failed": "Der gespeicherte API-Schlüssel kann nicht gelesen werden. Speichere ihn erneut.",
+    "too_many_mcp_tokens": "Dieses Konto hat 20 Token. Widerrufe eines und versuche es dann erneut.",
     "databases_off": "Datenbanken sind im Agent dieses Servers ausgeschaltet.",
     "databases_busy": "Dieser Server liest bereits mehrere Datenbanken. Versuche es gleich noch einmal.",
     "database_not_found": "Diese Datenbank oder Tabelle existiert nicht mehr.",
@@ -1447,6 +1448,12 @@
       "refresh": "Refresh-Token",
       "revoke": "Widerrufen"
     }
+  },
+  "mcp": {
+    "title": "KI-Clients",
+    "hint": "KI-Clients lesen hinoko über MCP mit diesen Token und den Rechten deines Kontos.",
+    "allHint": "Die KI-Client-Token aller Konten. Jedes Konto erstellt seine eigenen in seinem Profil.",
+    "empty": "Kein Token. Erstelle eines für jeden KI-Client."
   },
   "twoFactor": {
     "title": "Zwei-Faktor-Authentifizierung",
