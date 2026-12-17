@@ -1,21 +1,82 @@
+<p align="center">
+  <a href="https://pmharquet.github.io/hinoko/"><img src=".github/assets/banner.svg" alt="hinoko" width="100%"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/pmharquet/hinoko/releases/latest"><img src="https://img.shields.io/github/v/release/pmharquet/hinoko?style=flat&colorA=0d0b0f&colorB=ff6a1f&label=release" alt="Latest release"></a>
+  <a href="https://github.com/pmharquet/hinoko/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/pmharquet/hinoko/ci.yml?branch=dev&style=flat&colorA=0d0b0f&label=CI" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/pmharquet/hinoko?style=flat&colorA=0d0b0f&colorB=ff6a1f" alt="License"></a>
+  <a href="https://pmharquet.github.io/hinoko/"><img src="https://img.shields.io/badge/docs-pmharquet.github.io%2Fhinoko-ff6a1f?style=flat&colorA=0d0b0f" alt="Docs"></a>
+</p>
+
+<p align="center">
+  <a href="https://pmharquet.github.io/hinoko/"><b>Docs</b></a> ·
+  <a href="#quick-start"><b>Quick start</b></a> ·
+  <a href="docs/production.md"><b>Production</b></a> ·
+  <a href="https://github.com/pmharquet/hinoko/releases"><b>Releases</b></a>
+</p>
+
 # hinoko
 
-hinoko is a self-hosted control panel for developers who run their apps on their own Linux servers. One hub watches every server through a small agent, deploys the projects from git and serves their domains over HTTPS.
+hinoko is a self-hosted control panel for the apps you run on your own Linux servers. One hub watches every server through a small agent, deploys your projects from git and serves their domains over HTTPS.
+
+## Why hinoko
+
+- **One place for every server.** Metrics, deployments, domains, alerts and a terminal share one UI.
+- **No inbound port.** Agents connect out to the hub. The hub itself can hide behind a WireGuard VPN.
+- **Any git host.** Projects follow a branch or release tags, private hosts included.
+- **Your machines, your data.** The hub runs on your own server from signed images you can verify.
 
 ## Features
 
-- **Servers**: CPU, memory, disk, network and load of every server, live every 5 seconds, with 8 days of history. A disk forecast, the out-of-memory kills and the usage of each project.
-- **Projects**: the folders on your servers, git repositories or not. A branch or the releases to follow, deployment commands, containers, logs, backups, and their databases browsed read-only.
-- **Domains**: a Caddy reverse proxy on each server, driven by the projects' domains, with Let's Encrypt certificates. Uptime and traffic, redirects, access limits and response headers.
-- **Sign-in for your apps**: a hinoko sign-in in front of a project's domains, or your apps signing in with hinoko accounts through OpenID Connect.
-- **Terminal**: a root shell on any server, or a shell in any container, in the browser. No SSH port to open.
-- **Alerts**: offline servers, full disks, domains down, failed deployments and backups, vulnerabilities. Sent to a webhook, ntfy, Discord or Telegram.
-- **Security**: a checklist per server, addresses banned on every server's firewall, and a vulnerability scanner.
-- **Access**: administrator and member accounts, two-factor authentication, one revocable token per server, and an optional WireGuard VPN that hides the hub from the internet.
-- **Agents** connect out to the hub. A monitored server needs no inbound port.
-- **7 languages**: English, French, German, Spanish, Brazilian Portuguese, Japanese and Simplified Chinese.
+### Watch every server
+
+- CPU, memory, disk, network and load, live every 5 seconds, with 8 days of history.
+- A disk forecast, the out-of-memory kills and the usage of each project.
+- Alerts for offline servers, full disks, domains down, failed deployments and backups, and vulnerabilities.
+- Notifications to a webhook, ntfy, Discord or Telegram, with an optional AI analysis of alerts by the model of your choice.
+
+### Deploy from git
+
+- Every folder on your servers is a project, git repository or not.
+- Follow a branch, or the newest release tag that matches a pattern. Roll back to an older tag in one click.
+- Deployment commands kept in hinoko, prefilled from the project's stack.
+- Containers, logs, backups, and the project's databases browsed read-only.
+
+### Serve your domains
+
+- A Caddy reverse proxy on each server, driven by the projects' domains.
+- Let's Encrypt certificates, uptime and traffic, redirects, access limits and response headers.
+- A hinoko sign-in in front of a project's domains.
+- Your own apps sign in with hinoko accounts through OpenID Connect.
+
+### Work from the browser
+
+- A root shell on any server, or a shell in any container. No SSH port to open.
+- Administrator and member accounts, with two-factor authentication.
+- 7 languages: English, French, German, Spanish, Brazilian Portuguese, Japanese and Simplified Chinese.
+
+### Keep the servers closed
+
+- A security checklist per server: firewall, SSH sign-in, open ports and system updates.
+- A map of the attacks, and addresses banned on every server's firewall.
+- A vulnerability scanner for each server's packages, its containers' images and its projects' lockfiles.
+- One revocable token per server, and an optional tunnel-only mode for the hub.
 
 AI agents that work on your projects come next.
+
+## How it works
+
+```
+  hub machine                              servers B, C, …
+┌──────────────────────────────┐         ┌──────────────┐
+│ hinoko-hub  (UI + API :8080) │ <─ ws ─ │    agent     │
+│   ├─ Postgres                │         └──────────────┘
+│   └─ agent (this machine)    │
+└──────────────────────────────┘
+```
+
+The hub serves the UI and keeps the history in Postgres. Each server runs one agent container, which opens a WebSocket to the hub and does the work on the server. The hub's machine runs an agent too.
 
 ## Quick start
 
@@ -71,24 +132,6 @@ The same pages, with search, are on the docs site: [pmharquet.github.io/hinoko](
 | [Sign in to other apps](docs/oidc.md) | hinoko as the OpenID Connect provider of your apps |
 | [Development](docs/development.md) | The dev stack with live reload, the checks, the releases, the code layout |
 
-## Architecture
-
-```
-  hub machine                              servers B, C, …
-┌──────────────────────────────┐         ┌──────────────┐
-│ hinoko-hub  (UI + API :8080) │ <─ ws ─ │    agent     │
-│   ├─ Postgres                │         └──────────────┘
-│   └─ agent (this machine)    │
-└──────────────────────────────┘
-```
-
-| Part | Path | Stack |
-| --- | --- | --- |
-| Hub | `crates/hub` | Rust, Axum, SQLx, Postgres |
-| Agent | `crates/agent` | Rust, sysinfo, tokio-tungstenite, git |
-| Protocol | `crates/protocol` | Shared types, exported to TypeScript with ts-rs |
-| Web | `web` | React, Vite, TanStack Router and Query, Tailwind |
-
 ## Security
 
 - The UI and the API need a sign-in. Passwords are hashed with Argon2id. The session cookie is HTTP-only and `SameSite=Strict`. The hub stores only the hashes of its tokens.
@@ -102,8 +145,20 @@ The same pages, with search, are on the docs site: [pmharquet.github.io/hinoko](
 - The hub checks at most 4 passwords at once. A password that waits more than 2 seconds for its turn gets `429`. A burst of sign-ins cannot use up the hub's memory.
 - Each agent authenticates with its own token. You can revoke it at any time.
 - The hub encrypts its secrets in Postgres with a key kept outside the database. They are the two-factor secrets, the keys that sign ID tokens, the WireGuard private key, the tunnel's certificate authority and the credentials of the notification channels. [Back up the key](docs/production.md#back-up-and-restore) apart from the database dumps.
+- The release images are signed and come with their SBOM. See [Verify the images](docs/production.md#verify-the-images).
 
 Expose the hub behind a reverse proxy with HTTPS, or only through the [VPN](docs/vpn.md).
+
+## Contributing
+
+The dev stack runs in Docker with live reload. Start with [Development](docs/development.md).
+
+| Part | Path | Stack |
+| --- | --- | --- |
+| Hub | `crates/hub` | Rust, Axum, SQLx, Postgres |
+| Agent | `crates/agent` | Rust, sysinfo, tokio-tungstenite, git |
+| Protocol | `crates/protocol` | Shared types, exported to TypeScript with ts-rs |
+| Web | `web` | React, Vite, TanStack Router and Query, Tailwind |
 
 ## License
 
