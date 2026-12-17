@@ -1094,6 +1094,7 @@
     "ai_action_applied": "This action was applied already.",
     "ai_action_stale": "The target of this action changed. Analyze the alert again.",
     "ai_failed": "The saved API key can’t be read. Save it again.",
+    "too_many_mcp_tokens": "This account has 20 tokens. Revoke one, then try again.",
     "databases_off": "Databases are turned off on this server’s agent.",
     "databases_busy": "This server is already reading several databases. Try again in a moment.",
     "database_not_found": "This database or table no longer exists.",
@@ -1446,6 +1447,12 @@
       "refresh": "refresh token",
       "revoke": "Revoke"
     }
+  },
+  "mcp": {
+    "title": "AI clients",
+    "hint": "AI clients read hinoko over MCP with these tokens and your account’s rights.",
+    "allHint": "Every account’s AI client tokens. Each account creates its own on its profile.",
+    "empty": "No token. Create one for each AI client."
   },
   "twoFactor": {
     "title": "Two-factor authentication",

@@ -17,6 +17,8 @@ export const DOCS = {
   aiPresets: { page: 'production', heading: 'AI agent presets' },
   /** API keys, subscription tokens and push access: who gets them, and where they go. */
   aiCredentials: { page: 'production', heading: 'AI workspace credentials' },
+  /** Connecting an AI client over MCP: its token, the config of each client, and what it reads. */
+  mcp: { page: 'production', heading: 'AI clients' },
   /** Administrators and members, and what a member can reach. */
   accounts: { page: 'production', heading: 'Accounts' },
   /** What the attacks page collects, where from, and the location databases. */

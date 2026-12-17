@@ -40,7 +40,7 @@ use crate::{
 pub const LOG_LINES: u32 = 80;
 const LOGS: usize = 3;
 /// Longest line kept, in characters.
-const LINE_CHARS: usize = 500;
+pub const LINE_CHARS: usize = 500;
 /// Lines kept of a deployment's output.
 pub const DEPLOYMENT_LINES: usize = 150;
 /// Commits read to find the last successful deployment's, and kept when it
@@ -456,7 +456,7 @@ fn since_success(commits: Vec<CommitInfo>, last_success: Option<&str>) -> (Vec<C
 }
 
 /// `text` within `LINE_CHARS` characters.
-fn clip(text: &str) -> String {
+pub fn clip(text: &str) -> String {
     match text.char_indices().nth(LINE_CHARS) {
         Some((end, _)) => format!("{}…", &text[..end]),
         None => text.to_owned(),

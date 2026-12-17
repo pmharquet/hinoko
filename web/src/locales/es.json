@@ -1094,6 +1094,7 @@
     "ai_action_applied": "Esta acción ya se aplicó.",
     "ai_action_stale": "El objetivo de esta acción cambió. Analiza la alerta de nuevo.",
     "ai_failed": "No se puede leer la clave de API guardada. Vuelve a guardarla.",
+    "too_many_mcp_tokens": "Esta cuenta tiene 20 tokens. Revoca uno y vuelve a intentarlo.",
     "databases_off": "Las bases de datos están desactivadas en el agente de este servidor.",
     "databases_busy": "Este servidor ya está leyendo varias bases de datos. Vuelve a intentarlo en un momento.",
     "database_not_found": "Esta base de datos o tabla ya no existe.",
@@ -1446,6 +1447,12 @@
       "refresh": "token de actualización",
       "revoke": "Revocar"
     }
+  },
+  "mcp": {
+    "title": "Clientes de IA",
+    "hint": "Los clientes de IA leen hinoko por MCP con estos tokens y los permisos de tu cuenta.",
+    "allHint": "Los tokens de clientes de IA de todas las cuentas. Cada cuenta crea los suyos en su perfil.",
+    "empty": "Ningún token. Crea uno para cada cliente de IA."
   },
   "twoFactor": {
     "title": "Autenticación en dos pasos",

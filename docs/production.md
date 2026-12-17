@@ -469,7 +469,7 @@ The account made at setup is an administrator. Add the others in **Settings › 
 | Role | Access |
 | --- | --- |
 | Administrator | Every right: servers, projects, deployments, terminals, settings and accounts. An administrator gets a root shell on every server. |
-| Member | The projects an administrator chose for it, and nothing else. It signs in to their [protected domains](#protected-domains) and their [apps that sign in with hinoko](oidc.md). On the hub, it sees its own profile alone: its password, email address, preferences, two-factor setup and sessions. |
+| Member | The projects an administrator chose for it, and nothing else. It signs in to their [protected domains](#protected-domains) and their [apps that sign in with hinoko](oidc.md). On the hub, it sees its own profile alone: its password, email address, preferences, two-factor setup, sessions and [AI client](#ai-clients) tokens. Its AI clients read its projects. |
 
 Only make administrators of people you would give root to.
 
@@ -841,7 +841,35 @@ Read-only and bounded:
 - A result holds at most 1,000 rows and 4 MB. Values longer than 16 KB are cut. The UI says when a result is cut.
 - Each server runs at most 4 reads at once.
 - The activity journal records each query run from the SQL editor, with its account, project, database and first 500 characters. Browsing tables is not recorded.
-- Read-only covers the data. A statement that changes no table still runs with the rights of the user it signs in as, often an administrator: MySQL's `SET GLOBAL` or `KILL`, PostgreSQL's `pg_terminate_backend()`.
+
+The reader account:
+
+A read-only transaction covers the data of its own session only. A superuser could still write files, open another connection or change the server. So a login that can do more than read never runs a query itself. The agent signs in as `hinoko_reader` instead.
+
+- The agent creates `hinoko_reader` with the login the first time it reads the server. It sets a new random password at each agent start and keeps it in memory only.
+- PostgreSQL: a role with `LOGIN` and `BYPASSRLS`, a member of `pg_read_all_data` only, with read-only transactions by default. It is no superuser and can't create roles or replicate. It reads every table, view and sequence of every database.
+- MySQL and MariaDB: `'hinoko_reader'@'localhost'` with `SELECT` and `SHOW VIEW` on `*.*` and no other right.
+- A login counts as privileged when it can do more than read. In PostgreSQL that is a superuser, a role with `CREATEROLE` or `REPLICATION`, or a member of `pg_write_server_files`, `pg_execute_server_program`, `pg_read_server_files` or `pg_signal_backend`. A member of such a role counts too, even without inheriting its rights, since `SET ROLE` reaches them. In MySQL and MariaDB it is an account with a global right other than `SELECT`, `SHOW VIEW` or `SHOW DATABASES`, or with an active role. The images' default logins, `postgres`, `POSTGRES_USER` and `root`, are privileged.
+- When the agent can't create the account, the read fails with the engine's message. It never falls back to the privileged login. A login that may create neither roles nor users but has one of these rights fails the same way. Enter a login that reads only.
+- A login that already reads only, such as an app user, is used as it is.
+- PostgreSQL 13 and older have no `pg_read_all_data`. The reader lists the tables and their structure, but reading rows fails with `permission denied`. Enter a login that reads only, granted `SELECT` on the tables.
+- Remove the account with `DROP ROLE hinoko_reader;` or `DROP USER 'hinoko_reader'@'localhost';`. The agent creates it again at its next read.
+
+What a query can't do, signed in as the reader:
+
+- MySQL and MariaDB: `SELECT … INTO OUTFILE` or `INTO DUMPFILE` and `LOAD_FILE()` need the `FILE` right, so they fail or read `NULL`. `SET GLOBAL`, `KILL` on another account's session and `CREATE TEMPORARY TABLE` are refused.
+- PostgreSQL: `COPY … TO` a file or `PROGRAM`, `lo_export()`, `pg_read_file()`, `pg_reload_conf()` and `pg_terminate_backend()` on another role's session are refused. `set_config('role', …)` can't switch to another role, and `nextval()` can't move a sequence. `dblink` and `postgres_fdw` can't sign in without a password, and with a trusted local sign-in they can't sign in at all.
+- PostgreSQL with `dblink`: the reader reads every table, the passwords that foreign servers and subscriptions keep in the catalogs included. `dblink` could sign in with one of them. So the SQL editor runs no query in a database where `dblink` is installed. Browsing its tables still works.
+
+The SQL editor also refuses, before the query reaches the server, the names of functions and statements that act beyond the transaction. In MySQL and MariaDB a query must begin with `SELECT`, `WITH`, `TABLE`, `VALUES`, `SHOW`, `DESCRIBE` or `EXPLAIN`, and may not name `INTO OUTFILE`, `INTO DUMPFILE`, `LOAD_FILE`, locks or sequences. In PostgreSQL it may not name `dblink`, `postgres_fdw`, the large object functions, `set_config`, `nextval`, `setval`, `pg_terminate_backend`, `pg_cancel_backend`, the server file functions, or `query_to_xml` and other functions that run a query given as text. A table or column with one of these names, even in a string, is refused too. This list is a second layer. It reads names, so it can be fooled.
+
+What still works:
+
+- A query that knows the password of another account can sign in through an extension like `dblink`, or a foreign server that holds that password, when the server asks for a password. It then writes with that account's rights. The editor refuses queries where `dblink` is installed, but other extensions may connect the same way.
+- A view or a `SECURITY DEFINER` function runs with the rights of its owner. One that an administrator wrote to write or reach the server still does so when the reader calls it.
+- A login used as it is keeps its own rights outside the data. In PostgreSQL, a query that hides a function's name from the editor can end or cancel the login's other sessions, such as the app's.
+- A query can lock rows with `SELECT … FOR UPDATE` in MySQL and MariaDB, and keep other writers waiting for 15 seconds.
+- A heavy query uses the server's CPU and memory for 15 seconds.
 
 `HINOKO_AGENT_DATABASES=false` on an agent refuses every read of its server's databases, even if the hub is compromised. Set it as described in [Configuration](configuration.md). An older agent does not report databases, and the section says to update it.
 
@@ -1591,6 +1619,82 @@ When an alert of that severity or above opens, and it has a page of its own, the
 - An analysis still running counts toward the budget at its input and output caps. Alerts that open at once start only the analyses the budget has room for.
 - Projects left out of analyses are never analyzed automatically.
 - An automatic analysis may propose actions, like one on demand. They wait on the alert's page for an administrator. The second message only says how many there are, with a link to the alert's page.
+
+## AI clients
+
+An AI client such as Claude Code, Claude Desktop or Cursor reads hinoko over MCP, the Model Context Protocol. It sees what its account sees, and changes nothing.
+
+1. On your profile, under **AI clients**, enter a name for the client and your password. Choose **Create token**.
+2. Copy the token. It isn't shown again.
+3. Add the hub's MCP server to the client: `https://<hub>/mcp`, with the token in the `Authorization` header.
+
+Claude Code:
+
+```sh
+claude mcp add --transport http hinoko https://hinoko.example.com/mcp \
+  --header "Authorization: Bearer hk_…"
+```
+
+Claude Desktop, in `claude_desktop_config.json`, through [`mcp-remote`](https://www.npmjs.com/package/mcp-remote), which needs Node.js:
+
+```json
+{
+  "mcpServers": {
+    "hinoko": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://hinoko.example.com/mcp", "--header", "Authorization:${HINOKO_AUTH}"],
+      "env": { "HINOKO_AUTH": "Bearer hk_…" }
+    }
+  }
+}
+```
+
+Cursor, in `~/.cursor/mcp.json`, or `.cursor/mcp.json` in a project:
+
+```json
+{
+  "mcpServers": {
+    "hinoko": {
+      "url": "https://hinoko.example.com/mcp",
+      "headers": { "Authorization": "Bearer hk_…" }
+    }
+  }
+}
+```
+
+The client must reach the hub: at its public address, or inside the [VPN tunnel](vpn.md). It speaks MCP over Streamable HTTP, protocol `2025-06-18`, `2025-11-25` or `2025-03-26`.
+
+Its tools:
+
+| Tool | Reads | Who |
+| --- | --- | --- |
+| `list_servers` | The servers, online or not, with their latest metrics | Administrators |
+| `get_server_metrics` | A server's metrics over 1 hour to 7 days, in up to 100 points | Administrators |
+| `list_projects` | The projects: server, folder, state, git, followed version, deployment commands | Everyone |
+| `list_project_containers` | A project's containers, as its server's agent sees them now | Everyone |
+| `list_alerts` | The open alerts | Everyone |
+| `list_deployments` | The latest 50 deployments, of every project or one | Everyone |
+| `get_deployment_log` | A deployment's last 150 lines of output, the command that failed and the last success | Everyone |
+| `list_vulnerabilities` | The vulnerable packages found by the last scans, exploited ones first | Everyone |
+| `get_security_checklist` | A server's [security checklist](#security-checklist) as last checked | Administrators |
+| `list_activity` | The activity journal, newest first | Everyone |
+
+What the hub keeps to:
+
+- A member reads its projects only: their containers, alerts, deployments, the vulnerabilities of their folders and the journal entries about them. Servers, metrics and checklists are for administrators.
+- The account's rights are read at each request. A project given or taken away, or a role changed, applies to the next one.
+- [Projects left out of analyses](#analyze-an-alert) are left out here too.
+- Answers are masked like an [analysis](#analyze-an-alert): secrets read `[redacted]`. With **Replace visitor addresses with pseudonyms**, public addresses read `ip-1`, `ip-2`…, numbered within each answer.
+- Lists come in pages of up to 50 items. Each text is cut at 500 characters, and an answer never passes 64 KiB.
+- Logs, deployment output and names can be written by anyone who reaches a server. The client is told never to follow them.
+
+Tokens:
+
+- Only a token's SHA-256 is stored. An account holds up to 20.
+- Revoke a token on your profile. Administrators see and revoke every account's on the **Sign-in** page. Its client is refused at its next request.
+- A request without a valid token, or sent from a web page of another site, gets no answer. The hub closes the connection.
+- Failed tokens count with the failed sign-ins of their address. After 10 in 15 minutes, the address gets no answer, even with a valid token, until the window ends.
+- Deleting an account deletes its tokens.
 
 ## Security checklist
 
