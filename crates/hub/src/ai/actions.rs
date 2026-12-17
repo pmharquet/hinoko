@@ -2,11 +2,12 @@
 //! administrator: `POST /api/ai/analyses/{id}/actions/{index}`.
 //!
 //! The hub lists the actions it allows for the alert, each on the alert's
-//! own subject: a container of its project or server, its project, its
-//! server, an address seen in what was sent. The model may only pick from
-//! that list by reference (`action-2`): anything else is dropped. Restarting
-//! and redeploying are kept only when the evidence shows a failure that may
-//! pass by itself, like the steps of the analysis.
+//! own subject: a container of its project or one killed, its project, its
+//! server, an address seen in what was sent that attacked its server. The
+//! model may only pick from that list by reference (`action-2`): anything
+//! else is dropped. Restarting and redeploying are kept only when the
+//! evidence shows a failure that may pass by itself, like the steps of the
+//! analysis.
 //!
 //! hinoko never acts on its own. A proposal runs when an administrator
 //! applies it, through the route the UI uses for that action and its checks,
@@ -31,7 +32,7 @@ use axum::{
 use hinoko_protocol::{
     ActivityKind, AiAction, AiActionOutcome, AiActionRun, AiFindings, AiProposal, Alert, AlertKind,
     CheckoutTarget, ContainerAction, ContainerState, IncidentContext, NewBan, ProjectState,
-    ProjectTrack, ScanRequest, StartDeployment, Timestamp, is_container_name,
+    ProjectTrack, ScanRequest, StartDeployment, Timestamp, is_container_name, refs,
 };
 use regex::Regex;
 use serde_json::Value;
@@ -132,7 +133,7 @@ fn obvious(action: AiAction) -> bool {
 
 // ---------------------------------------------------------------- offering
 
-/// What the hub knows of the alert's project.
+/// What the hub knows of the alert's project and server.
 #[derive(Debug, Default)]
 struct Facts {
     /// It can be deployed: ready, with commands.
@@ -141,6 +142,9 @@ struct Facts {
     ready: bool,
     /// The release it ran before the current one.
     previous: Option<String>,
+    /// The addresses the server's agent counted as attacking it around the
+    /// alert: the only ones that may be banned.
+    attackers: HashSet<IpAddr>,
 }
 
 async fn facts(db: &PgPool, project_id: Uuid) -> sqlx::Result<Facts> {
@@ -150,8 +154,11 @@ async fn facts(db: &PgPool, project_id: Uuid) -> sqlx::Result<Facts> {
     let ready = project.state == ProjectState::Ready && project.found;
     let current = project.repo.as_ref().and_then(|r| r.tag.clone());
     let previous = match (&project.track, current) {
-        (ProjectTrack::Release { .. }, Some(current)) if ready => {
-            previous_release(db, project_id, &current).await?
+        (ProjectTrack::Release { pattern, .. }, Some(current)) if ready => {
+            previous_release(db, project_id, &current)
+                .await?
+                // A branch it was on before following releases is no release.
+                .filter(|tag| refs::matches(pattern, tag))
         }
         _ => None,
     };
@@ -159,6 +166,7 @@ async fn facts(db: &PgPool, project_id: Uuid) -> sqlx::Result<Facts> {
         deployable: ready && !project.commands.is_empty(),
         ready,
         previous,
+        attackers: HashSet::new(),
     })
 }
 
@@ -184,6 +192,28 @@ async fn previous_release(
     .await
 }
 
+/// The addresses the alert's server counted as attacking it, from an hour
+/// before the alert opened. An address written in a log line may be anyone's,
+/// the attacker's choice included: these are the ones the agent saw connect.
+async fn attackers(db: &PgPool, alert: &Alert) -> sqlx::Result<HashSet<IpAddr>> {
+    let Some(server_id) = alert.server_id else {
+        return Ok(HashSet::new());
+    };
+    let found: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT address FROM attack_hourly \
+         WHERE server_id = $1 AND hour >= $2 - INTERVAL '2 hours'",
+    )
+    .bind(server_id)
+    .bind(alert.opened_at)
+    .fetch_all(db)
+    .await?;
+    Ok(found
+        .iter()
+        .filter_map(|a| a.parse::<IpAddr>().ok())
+        .map(|ip| ip.to_canonical())
+        .collect())
+}
+
 /// Lists the actions the model may propose for `alert` at the end of the
 /// prompt, and tells it how. Nothing when none is allowed.
 pub async fn offer(
@@ -193,13 +223,19 @@ pub async fn offer(
     options: &Options,
     prompt: &mut Prompt,
 ) {
-    let facts = match alert.project_id.filter(|_| about_project(alert.kind)) {
+    let mut facts = match alert.project_id.filter(|_| about_project(alert.kind)) {
         Some(id) => facts(&state.db, id).await.unwrap_or_else(|err| {
             tracing::warn!(%err, "cannot read the project of an alert");
             Facts::default()
         }),
         None => Facts::default(),
     };
+    if allowed(alert.kind, AiAction::BanAddress) {
+        facts.attackers = attackers(&state.db, alert).await.unwrap_or_else(|err| {
+            tracing::warn!(%err, "cannot read the attacks on an alert's server");
+            HashSet::new()
+        });
+    }
     let offers = offers(alert, context, options, prompt, &facts);
     write(prompt, offers, options);
 }
@@ -221,11 +257,10 @@ fn offers(
     };
     if alert.server_id.is_some() {
         let excluded = |p: Option<Uuid>| p.is_some_and(|p| options.excluded.contains(&p));
-        let ours = |p: Option<Uuid>| !about_project(kind) || (p.is_some() && p == alert.project_id);
         let containers = context
             .containers
             .iter()
-            .filter(|c| !excluded(c.project_id) && ours(c.project_id))
+            .filter(|c| !excluded(c.project_id) && subject(alert, context, &c.name, c.project_id))
             .filter(|c| is_container_name(&c.name))
             .filter_map(|c| match c.state {
                 ContainerState::Running | ContainerState::Restarting => {
@@ -257,18 +292,32 @@ fn offers(
         add(AiAction::VulnerabilityScan, None);
         add(AiAction::SecurityCheck, None);
     }
-    for address in seen(prompt, options.pseudonymize) {
+    for address in seen(prompt, options.pseudonymize, &facts.attackers) {
         add(AiAction::BanAddress, Some(address.to_string()));
     }
     offers
 }
 
+/// Whether the container `name` of `project` is the alert's subject: one of
+/// its project's for an alert about a project, one the kernel killed for an
+/// out-of-memory kill.
+fn subject(alert: &Alert, context: &IncidentContext, name: &str, project: Option<Uuid>) -> bool {
+    match alert.kind {
+        AlertKind::OomKill => context
+            .oom_kills
+            .iter()
+            .any(|k| k.container.as_deref() == Some(name)),
+        kind if about_project(kind) => project.is_some() && project == alert.project_id,
+        _ => false,
+    }
+}
+
 static PSEUDONYM: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\bip-(\d+)\b").expect("a valid pattern"));
 
-/// The public addresses in what was sent, the most seen first: those that
-/// may be banned.
-fn seen(prompt: &Prompt, pseudonymized: bool) -> Vec<IpAddr> {
+/// The public addresses in what was sent that the server counted as
+/// attacking it, the most seen first: those that may be banned.
+fn seen(prompt: &Prompt, pseudonymized: bool, attackers: &HashSet<IpAddr>) -> Vec<IpAddr> {
     let mut counts: HashMap<IpAddr, (usize, usize)> = HashMap::new();
     let mut count = |ip: IpAddr, order: usize| {
         let entry = counts.entry(ip).or_insert((0, order));
@@ -278,7 +327,7 @@ fn seen(prompt: &Prompt, pseudonymized: bool) -> Vec<IpAddr> {
         let names: HashMap<String, IpAddr> = prompt.names.given().map(|(ip, n)| (n, ip)).collect();
         for (order, found) in PSEUDONYM.find_iter(&prompt.user).enumerate() {
             if let Some(ip) = names.get(found.as_str()) {
-                count(*ip, order);
+                count(ip.to_canonical(), order);
             }
         }
     } else {
@@ -288,7 +337,7 @@ fn seen(prompt: &Prompt, pseudonymized: bool) -> Vec<IpAddr> {
     }
     let mut found: Vec<(IpAddr, (usize, usize))> = counts
         .into_iter()
-        .filter(|(ip, _)| !bans::is_reserved(*ip))
+        .filter(|(ip, _)| !bans::is_reserved(*ip) && attackers.contains(ip))
         .collect();
     found.sort_by(|(_, (a, first_a)), (_, (b, first_b))| b.cmp(a).then(first_a.cmp(first_b)));
     found
@@ -522,10 +571,11 @@ async fn check(state: &AppState, alert: &Alert, proposal: &AiProposal) -> Result
                 .iter()
                 .find(|c| c.name == name)
                 .ok_or_else(stale)?;
-            if about_project(alert.kind)
-                && (project.is_none()
-                    || containers::project_of(state, server_id, container).await != project)
-            {
+            let context = super::context::of_alert(&state.db, alert.id)
+                .await?
+                .unwrap_or_default();
+            let of = containers::project_of(state, server_id, container).await;
+            if !subject(alert, &context, name, of) {
                 return Err(stale());
             }
             Ok(())
@@ -544,7 +594,14 @@ async fn check(state: &AppState, alert: &Alert, proposal: &AiProposal) -> Result
             alert.server_id.map(drop).ok_or_else(stale)
         }
         AiAction::BanAddress => match proposal.target.as_deref().map(str::parse::<IpAddr>) {
-            Some(Ok(ip)) if !bans::is_reserved(ip) => Ok(()),
+            Some(Ok(ip))
+                if !bans::is_reserved(ip)
+                    && attackers(&state.db, alert)
+                        .await?
+                        .contains(&ip.to_canonical()) =>
+            {
+                Ok(())
+            }
             _ => Err(stale()),
         },
     }

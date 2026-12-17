@@ -104,17 +104,24 @@ fn domain_errors() -> (Alert, IncidentContext, Uuid) {
             "198.51.100.7 GET / 200",
             "10.0.0.5 GET /health 200",
             "203.0.113.9 GET /login 500",
+            "198.51.100.7 GET /?x=192.0.2.44&y=192.0.2.44&z=192.0.2.44 404",
         ])],
         ..IncidentContext::default()
     };
     (alert, context, excluded)
 }
 
+/// The addresses that attacked the server: those of the logs but the one
+/// written in a request.
 fn facts() -> Facts {
     Facts {
         deployable: true,
         ready: true,
         previous: Some("v1.4.0".into()),
+        attackers: ["203.0.113.9", "198.51.100.7"]
+            .iter()
+            .map(|a| a.parse().unwrap())
+            .collect(),
     }
 }
 
@@ -139,10 +146,19 @@ fn offers_only_actions_on_the_alerts_subject() {
             on(AiAction::Backup, None),
             on(AiAction::VulnerabilityScan, None),
             on(AiAction::SecurityCheck, None),
-            // The most seen first; a private address is never offered.
+            // The most seen first; a private address is never offered, nor
+            // one a request wrote that never attacked the server.
             on(AiAction::BanAddress, Some("203.0.113.9")),
             on(AiAction::BanAddress, Some("198.51.100.7")),
         ]
+    );
+    assert!(
+        !prompt
+            .user
+            .split("## Actions the tool may run")
+            .nth(1)
+            .unwrap()
+            .contains("192.0.2.44")
     );
     // Another project's container, an excluded one, a restore, a deletion,
     // a shell command: never offered.
@@ -161,6 +177,31 @@ fn offers_only_actions_on_the_alerts_subject() {
         prompt
             .system
             .contains("\"actions\": [{\"ref\": string, \"why\": string}]")
+    );
+
+    // An out-of-memory kill: the containers killed, whatever their project.
+    let mut oom = new_alert(AlertKind::OomKill, None);
+    oom.project_id = None;
+    let mut killed = context.clone();
+    killed.oom_kills = vec![hinoko_protocol::ContextOomKill {
+        at: alert.opened_at,
+        process: Some("node".into()),
+        container: Some("blog-web-1".into()),
+    }];
+    let prompt = offered(&oom, &killed, &options(false, &[]), &facts());
+    let containers: Vec<&Offer> = prompt
+        .actions
+        .iter()
+        .filter(|o| {
+            matches!(
+                o.action,
+                AiAction::RestartContainer | AiAction::StartContainer
+            )
+        })
+        .collect();
+    assert_eq!(
+        containers,
+        [&on(AiAction::RestartContainer, Some("blog-web-1"))]
     );
 
     // A disk filling up: only its server's unused images.
@@ -298,7 +339,7 @@ fn drops_a_retry_unless_the_failure_was_transient() {
             .is_empty()
     );
     // A timeout: retrying is worth proposing.
-    let kept = answered(&prompt, "log-0-5", retries);
+    let kept = answered(&prompt, "log-0-6", retries);
     let kept: Vec<AiAction> = kept.actions.iter().map(|a| a.action).collect();
     assert_eq!(kept, [AiAction::RestartContainer, AiAction::Redeploy]);
 }
@@ -470,9 +511,20 @@ async fn applies_a_proposal_once_on_an_administrators_click(db: PgPool) {
             proposal(AiAction::Redeploy, None),
             proposal(AiAction::BanAddress, Some("10.0.0.5")),
             proposal(AiAction::PruneImages, None),
+            proposal(AiAction::BanAddress, Some("192.0.2.44")),
         ],
     )
     .await;
+    // The server counted 203.0.113.9 attacking it: 192.0.2.44 was only
+    // written in a log.
+    sqlx::query(
+        "INSERT INTO attack_hourly (hour, server_id, kind, address, count, last_seen) \
+         VALUES (date_trunc('hour', now()), $1, 'web_probe', '203.0.113.9', 40, now())",
+    )
+    .bind(alert.server_id)
+    .execute(&db)
+    .await
+    .unwrap();
     let click = |index: u32| {
         let state = state.clone();
         async move {
@@ -517,6 +569,7 @@ async fn applies_a_proposal_once_on_an_administrators_click(db: PgPool) {
     // Not the alert's subject, or not an action for this alert: refused.
     assert!(code(click(2).await).contains("ai_action_stale"));
     assert!(code(click(3).await).contains("ai_action_stale"));
+    assert!(code(click(4).await).contains("ai_action_stale"));
     // No such proposal.
     assert!(code(click(9).await).contains("not found"));
 
@@ -677,4 +730,40 @@ async fn an_analysis_proposes_but_never_acts(db: PgPool) {
         .unwrap();
     assert_eq!(deployments, 2);
     assert!(applied(&db).await.is_empty());
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn goes_back_only_to_a_release(db: PgPool) {
+    let alert = stored_alert(&db, AlertKind::DeploymentFailed).await;
+    let project_id = alert.project_id.unwrap();
+    // The project ran the branch main, then followed releases from v1.4.0.
+    for (target, status, minutes) in [("main", "succeeded", 60), ("v1.4.0", "failed", 5)] {
+        sqlx::query(
+            "INSERT INTO deployments (id, project_id, status, target, started_at) \
+             VALUES ($1, $2, $3, $4, now() - make_interval(mins => $5))",
+        )
+        .bind(Uuid::new_v4())
+        .bind(project_id)
+        .bind(status)
+        .bind(target)
+        .bind(minutes)
+        .execute(&db)
+        .await
+        .unwrap();
+    }
+    let track = ProjectTrack::Release {
+        pattern: "v*".into(),
+        stable_only: true,
+    };
+    let repo = json!({"branch": null, "head": null, "remote_url": null, "dirty": false,
+                      "stack": null, "tag": "v1.4.0"});
+    sqlx::query("UPDATE projects SET track = $2, repo = $3 WHERE id = $1")
+        .bind(project_id)
+        .bind(sqlx::types::Json(track))
+        .bind(repo)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(super::facts(&db, project_id).await.unwrap().previous, None);
 }

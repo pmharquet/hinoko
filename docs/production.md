@@ -1435,15 +1435,15 @@ The hub offers the model a fixed list of actions, each on the alert's own server
 | Alert | Actions |
 | --- | --- |
 | Failed deployment | start or restart a container of the project, redeploy the current version, go back to the previous release, delete the server's unused images, back up the project |
-| Server errors, domain down | start or restart a container of the project, redeploy, go back to the previous release, back up the project, scan for vulnerabilities, run the security checklist, ban an address seen in the logs |
-| Out-of-memory kill | start or restart a container of the server, scan for vulnerabilities, run the security checklist, ban an address seen in the logs |
+| Server errors, domain down | start or restart a container of the project, redeploy, go back to the previous release, back up the project, scan for vulnerabilities, run the security checklist, ban an attacking address seen in the logs |
+| Out-of-memory kill | start or restart a container that was killed, scan for vulnerabilities, run the security checklist, ban an attacking address seen in the logs |
 | Disk full or filling up | delete the server's unused images |
 | Server offline | none |
 
 - A proposal outside that list, or on another target, is dropped. Shell commands only appear in the next steps, to copy.
 - Restarting or redeploying is proposed only when the evidence shows a failure that may pass by itself, such as a timeout.
 - Going back is offered for a project that follows releases, to the release it ran before the current one.
-- A ban goes through the same protections as on the security page, for as long as the automatic ban rule sets.
+- An address is offered for a ban only when the server counted it among its attackers since an hour before the alert. An address that only appears in a log line may be anyone's. A ban goes through the same protections as on the security page, for as long as the automatic ban rule sets.
 - When applied, the hub checks again that the target is the alert's subject, runs the action once, and records it in the activity journal. The proposal then shows whether the alert ended after it.
 - A proposal expires when its alert resolves. A deployment analyzed on its own proposes no action.
 
