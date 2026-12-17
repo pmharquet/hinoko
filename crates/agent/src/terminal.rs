@@ -674,6 +674,50 @@ mod tests {
         assert!(!parse_enabled(Some("0")));
     }
 
+    /// Each attach starts tmux's server without the marker before the
+    /// client, which carries it: a server killed in the container comes back
+    /// without it, and its sessions outlive the next terminal.
+    #[cfg(unix)]
+    #[test]
+    fn attaches_to_a_server_started_without_the_marker() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("hinoko-attach-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("calls");
+        let tmux = dir.join("tmux");
+        std::fs::write(
+            &tmux,
+            format!(
+                "#!/bin/sh\necho \"marker=${{HINOKO_TERMINAL-}} $*\" >> {}\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&tmux, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let cmd = command(Some(WorkspaceSession::Agent));
+        let args: Vec<&str> = cmd
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a.as_str().unwrap())
+            .collect();
+        for _ in 0..2 {
+            let status = std::process::Command::new(args[0])
+                .args(&args[1..])
+                .env("PATH", format!("{}:/usr/bin:/bin", dir.display()))
+                .env(MARKER, "t1")
+                .status()
+                .unwrap();
+            assert!(status.success());
+        }
+        let calls = std::fs::read_to_string(&log).unwrap();
+        let calls: Vec<&str> = calls.lines().collect();
+        let start = "marker= start-server ; set-option -g exit-empty off";
+        let attach = format!("marker=t1 new-session -A -s agent -c /workspace {AGENT_SESSION}");
+        assert_eq!(calls, [start, &attach, start, &attach]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_disabled_agent_refuses_every_terminal() {
         let (out, mut rx) = mpsc::unbounded_channel();
