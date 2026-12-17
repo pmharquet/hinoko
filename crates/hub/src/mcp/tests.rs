@@ -354,6 +354,10 @@ async fn a_client_initializes_lists_and_calls_tools(pool: PgPool) {
         ))
         .unwrap();
     assert_eq!(send(&hub, req).await.status, StatusCode::BAD_REQUEST);
+    // A body past the bound isn't read.
+    let big = json!({ "jsonrpc": "2.0", "id": 1, "method": "ping", "params": { "pad": "x".repeat(super::MAX_REQUEST) } });
+    let answer = post(&hub, Some(&format!("Bearer {token}")), &big).await;
+    assert_eq!(answer.status, StatusCode::PAYLOAD_TOO_LARGE);
     // `arguments: null` reads as none.
     let projects = rpc(
         &hub,
