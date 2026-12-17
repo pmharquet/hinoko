@@ -52,6 +52,15 @@ pub async fn may_sign_in_to(db: &PgPool, user: Uuid, project: Option<Uuid>) -> s
     .await
 }
 
+/// The projects a member was given ([`may_sign_in_to`] passes them): none
+/// for an administrator, who has every one.
+pub async fn member_projects(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar("SELECT project_id FROM user_projects WHERE user_id = $1")
+        .bind(user)
+        .fetch_all(db)
+        .await
+}
+
 /// The administrators left. Checked under the setup lock, before committing
 /// a change that may take the last one away.
 pub async fn admin_count(db: &mut PgConnection) -> sqlx::Result<i64> {

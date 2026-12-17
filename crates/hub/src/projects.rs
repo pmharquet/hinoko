@@ -762,7 +762,7 @@ fn folder_json(folder: Option<&FolderInfo>) -> Option<String> {
     folder.and_then(|f| serde_json::to_string(f).ok())
 }
 
-async fn list_projects(db: &PgPool) -> sqlx::Result<Vec<ProjectSummary>> {
+pub(crate) async fn list_projects(db: &PgPool) -> sqlx::Result<Vec<ProjectSummary>> {
     let rows: Vec<ProjectRow> = sqlx::query_as(select!("ORDER BY lower(name), id"))
         .fetch_all(db)
         .await?;
