@@ -81,11 +81,15 @@ const CLONE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// Longest git command on the clone, and longest push.
 const GIT_TIMEOUT: Duration = Duration::from_secs(60);
 const PUSH_TIMEOUT: Duration = Duration::from_secs(5 * 60);
-/// Most of a patch sent: the hub reads frames of up to 16 MiB.
+/// Most of a patch sent, in JSON, escapes included: the hub reads frames of
+/// up to 16 MiB, and a control character takes six bytes there.
 const MAX_DIFF: usize = 4 << 20;
-/// Most of `git status` read, and most files listed.
+/// Most of `git status` read, and most of it sent in JSON; most files listed.
 const MAX_STATUS: usize = 4 << 20;
 const MAX_FILES: usize = 1_000;
+/// What a listed file adds to the JSON besides its paths: keys, quotes and
+/// its change.
+const FILE_OVERHEAD: usize = 64;
 /// What a workspace may ask of the server, at most and at least.
 const CPUS: (u32, u32) = (100, 64_000);
 const MEMORY_MB: (u32, u32) = (256, 256 << 10);
@@ -565,9 +569,11 @@ impl Workspaces {
         if !ran.ok() && !ran.truncated {
             return Err(ran.failure());
         }
+        let mut patch = String::from_utf8_lossy(&ran.stdout).into_owned();
+        let cut = cut_for_json(&mut patch, MAX_DIFF);
         Ok(WorkspaceDiff {
-            patch: String::from_utf8_lossy(&ran.stdout).into_owned(),
-            truncated: ran.truncated,
+            patch,
+            truncated: ran.truncated || cut,
         })
     }
 
@@ -880,17 +886,21 @@ fn parse_head(out: &[u8]) -> Option<CommitInfo> {
     git::parse_commit(String::from_utf8_lossy(out).trim())
 }
 
-/// `git status --porcelain=v2 --branch -z`, the files cut at `MAX_FILES`.
+/// `git status --porcelain=v2 --branch -z`, the files cut at `MAX_FILES`,
+/// and everything at `MAX_STATUS` bytes of JSON: the AI agent names the
+/// files, control characters included.
 fn parse_status(out: &[u8]) -> WorkspaceStatus {
     let mut status = WorkspaceStatus::default();
+    let mut room = MAX_STATUS;
     let text = String::from_utf8_lossy(out);
     let mut entries = text.split('\0');
     while let Some(entry) = entries.next() {
         if let Some(header) = entry.strip_prefix("# ") {
             if let Some(head) = header.strip_prefix("branch.head ") {
-                status.branch = (head != "(detached)").then(|| head.to_owned());
+                status.branch =
+                    (head != "(detached)" && take(&mut room, head)).then(|| head.to_owned());
             } else if let Some(upstream) = header.strip_prefix("branch.upstream ") {
-                status.upstream = Some(upstream.to_owned());
+                status.upstream = take(&mut room, upstream).then(|| upstream.to_owned());
             } else if let Some(ab) = header.strip_prefix("branch.ab ") {
                 let count = |sign: char| {
                     ab.split_whitespace()
@@ -929,14 +939,55 @@ fn parse_status(out: &[u8]) -> WorkspaceStatus {
             _ => None,
         };
         if let Some(file) = file {
-            if status.files.len() == MAX_FILES {
+            let size =
+                json_size(&file.path) + file.from.as_deref().map_or(0, json_size) + FILE_OVERHEAD;
+            if status.files.len() == MAX_FILES || size > room {
                 status.truncated = true;
                 break;
             }
+            room -= size;
             status.files.push(file);
         }
     }
     status
+}
+
+/// Whether `text` fits in the `room` left in JSON, which it then takes.
+fn take(room: &mut usize, text: &str) -> bool {
+    let size = json_size(text);
+    let fits = size <= *room;
+    if fits {
+        *room -= size;
+    }
+    fits
+}
+
+/// The bytes `c` takes in JSON, as serde_json writes it: two for `"`, `\`
+/// and the control characters with a short escape, six for the others.
+fn json_len(c: char) -> usize {
+    match c {
+        '"' | '\\' | '\n' | '\r' | '\t' | '\u{8}' | '\u{c}' => 2,
+        c if c < ' ' => 6,
+        c => c.len_utf8(),
+    }
+}
+
+/// The bytes `text` takes in JSON, quotes aside.
+fn json_size(text: &str) -> usize {
+    text.chars().map(json_len).sum()
+}
+
+/// Cuts `text` to what takes at most `max` bytes in JSON; whether it cut.
+fn cut_for_json(text: &mut String, max: usize) -> bool {
+    let mut size = 0;
+    let end = text.char_indices().find_map(|(at, c)| {
+        size += json_len(c);
+        (size > max).then_some(at)
+    });
+    if let Some(end) = end {
+        text.truncate(end);
+    }
+    end.is_some()
 }
 
 /// The change of an ordinary entry from its `XY` (index, then work tree).
@@ -1189,6 +1240,43 @@ u UU N... 100644 100644 100644 100644 e f g both.rs\0\
         let cut = parse_status(&many);
         assert_eq!(cut.files.len(), MAX_FILES);
         assert!(cut.truncated);
+    }
+
+    /// The AI agent names the files and writes them: control characters
+    /// take six bytes each in JSON, and the reply must stay well under the
+    /// hub's 16 MiB frame.
+    #[test]
+    fn keeps_replies_within_the_hub_s_frame() {
+        let name = "\u{1}".repeat(4000);
+        let mut out = format!("# branch.head ai/{}\0", "\"".repeat(1000)).into_bytes();
+        while out.len() < MAX_STATUS {
+            out.extend_from_slice(format!("? {name}\0").as_bytes());
+        }
+        out.truncate(MAX_STATUS);
+        let status = parse_status(&out);
+        assert!(status.truncated);
+        assert!(status.branch.is_some());
+        let sent = serde_json::to_string(&status).unwrap();
+        assert!(sent.len() <= MAX_STATUS + 1024, "{}", sent.len());
+
+        let mut patch = "\u{1b}[31mred\n".repeat(MAX_DIFF / 4);
+        assert!(cut_for_json(&mut patch, MAX_DIFF));
+        let sent = serde_json::to_string(&WorkspaceDiff {
+            patch,
+            truncated: true,
+        })
+        .unwrap();
+        assert!(sent.len() <= MAX_DIFF + 64, "{}", sent.len());
+        let mut plain = "é\"\\\n\u{7f}".to_owned();
+        assert!(!cut_for_json(&mut plain, 64));
+        assert_eq!(
+            json_size(&plain) + 2,
+            serde_json::to_string(&plain).unwrap().len()
+        );
+        assert_eq!(
+            json_size("\u{1}\u{8}"),
+            serde_json::to_string("\u{1}\u{8}").unwrap().len() - 2
+        );
     }
 
     #[test]
