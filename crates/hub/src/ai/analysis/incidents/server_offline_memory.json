@@ -1,0 +1,47 @@
+{
+  "about": "A server offline after its memory ran out, with nothing from its agent: the metrics until it went tell.",
+  "alert": {
+    "id": "00000000-0000-4000-8000-000000000107",
+    "kind": "server_offline",
+    "severity": "critical",
+    "server_id": "00000000-0000-4000-8000-0000000000a2",
+    "server": "jobs-01",
+    "project_id": null,
+    "project": null,
+    "domain_id": null,
+    "domain": null,
+    "details": { "last_seen": "2026-12-14T02:31:00Z" },
+    "opened_at": "2026-12-14T02:36:30Z",
+    "resolved_at": null
+  },
+  "context": {
+    "captured_at": "2026-12-14T02:36:31Z",
+    "metrics": [
+      { "at": "2026-12-14T02:20:00Z", "cpu": 40.0, "memory": 88.0, "disk": 40.0, "swap": 60.0, "load1": 3.0, "iowait": 10.0 },
+      { "at": "2026-12-14T02:25:00Z", "cpu": 72.0, "memory": 98.9, "disk": 40.0, "swap": 100.0, "load1": 24.5, "iowait": 61.0 },
+      { "at": "2026-12-14T02:30:00Z", "cpu": 95.0, "memory": 99.6, "disk": 40.0, "swap": 100.0, "load1": 41.2, "iowait": 78.0 }
+    ],
+    "events": [
+      {
+        "id": 90,
+        "at": "2026-12-14T02:31:30Z",
+        "kind": "server_offline",
+        "server_id": "00000000-0000-4000-8000-0000000000a2",
+        "server": "jobs-01",
+        "project_id": null,
+        "project": null,
+        "user": null,
+        "details": {}
+      }
+    ],
+    "gaps": ["server_offline"]
+  },
+  "answer": "{\"relevant\": true, \"cause\": \"jobs-01 ran out of memory and swap just before its agent went silent: the system was likely thrashing or hung.\", \"confidence\": \"medium\", \"evidence\": [{\"ref\": \"metric-1\", \"note\": \"Memory and swap full, I/O wait at 61 %.\"}, {\"ref\": \"metric-2\", \"note\": \"Load at 41.\"}, {\"ref\": \"event-0\", \"note\": \"Offline right after.\"}], \"next_steps\": [\"Open the provider's console to see whether jobs-01 still runs, and read its kernel log for out-of-memory kills once it is back.\", \"Reboot the server.\"], \"unchecked\": [\"The processes that used the memory: the agent was offline.\"]}",
+  "expect": {
+    "relevant": true,
+    "cause": true,
+    "evidence": ["metric-1", "metric-2", "event-0"],
+    "steps": 1,
+    "unchecked": 1
+  }
+}

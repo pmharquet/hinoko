@@ -496,7 +496,8 @@ async fn finish(
     sqlx::query(
         r"
         UPDATE deployments
-        SET status = $2, error = $3, failed_command = $4, exit_code = $5, finished_at = now()
+        SET status = $2, error = $3, failed_command = $4, exit_code = $5, finished_at = now(),
+            commit_sha = (SELECT repo->'head'->>'sha' FROM projects WHERE id = project_id)
         WHERE id = $1 AND status = 'running'",
     )
     .bind(id)

@@ -354,6 +354,26 @@
       "none": "过去 24 小时内没有入侵尝试。"
     }
   },
+  "analysis": {
+    "analyze": "开始分析",
+    "running": "正在分析…",
+    "failed": "分析失败。请重试。",
+    "noCause": "在发送的数据中未找到原因。",
+    "tokens_other": "{{count, number}} 个令牌",
+    "confidence": {
+      "low": "置信度：低",
+      "medium": "置信度：中",
+      "high": "置信度：高"
+    },
+    "evidence": "依据",
+    "steps": "后续步骤",
+    "sent": "查看发送的内容",
+    "up": "有帮助",
+    "down": "没有帮助",
+    "context": "上下文",
+    "commitsSince": "自上次成功部署以来的提交",
+    "metrics": "服务器指标"
+  },
   "alerts": {
     "title": "未解决的告警",
     "openCount_other": "{{count}} 条未解决的告警",
@@ -555,7 +575,9 @@
       "output": "每次分析接收的令牌数",
       "used": "已用：今天 {{today}} 个令牌，本月 {{month}} 个。",
       "tested": "{{model}} 在 {{seconds}} 秒内响应。",
-      "testFailed": "测试失败。请检查 URL、模型和密钥。"
+      "testFailed": "测试失败。请检查 URL、模型和密钥。",
+      "pseudonymize": "用假名替换访客地址",
+      "excluded": "不参与分析的项目"
     },
     "channels": {
       "title": "通知渠道",
@@ -998,6 +1020,10 @@
     }
   },
   "errors": {
+    "ai_off": "AI 分析已关闭。请在设置中开启后重试。",
+    "ai_excluded": "此项目不参与分析。",
+    "ai_running": "已有分析正在运行。请等待其结束。",
+    "ai_failed": "无法读取已保存的 API 密钥。请重新保存。",
     "databases_off": "此服务器的 Agent 已关闭数据库功能。",
     "databases_busy": "此服务器正在读取多个数据库。请稍后重试。",
     "database_not_found": "此数据库或表已不存在。",
