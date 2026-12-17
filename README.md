@@ -20,6 +20,29 @@
 
 hinoko is a self-hosted control panel for the apps you run on your own Linux servers. One hub watches every server through a small agent, deploys your projects from git and serves their domains over HTTPS.
 
+![The overview of hinoko: a server's resources, recent activity and projects](.github/assets/overview.png)
+
+## One UI instead of ten tools
+
+A few servers usually take a stack of separate tools, each with its own UI, accounts and updates. hinoko does their job in one place.
+
+| Instead of | hinoko gives you |
+| --- | --- |
+| Grafana, Prometheus, Netdata | Live metrics of every server, with history and a disk forecast |
+| Uptime Kuma | Uptime, traffic, response times and certificate checks of every domain |
+| Alertmanager | Alerts to a webhook, ntfy, Discord or Telegram |
+| Deploy scripts over SSH | Deployments from a branch or a release tag, with their logs |
+| Portainer, Dozzle | Containers, their logs and a shell in each one |
+| Traefik, Nginx Proxy Manager | A Caddy reverse proxy driven by the projects' domains, with Let's Encrypt |
+| Authelia, oauth2-proxy | A sign-in in front of any project's domains |
+| Keycloak, Authentik | An OpenID Connect provider for your own apps |
+| phpMyAdmin, Adminer | PostgreSQL, MySQL, MariaDB and SQLite browsed read-only, with a SQL editor |
+| Cron jobs and backup scripts | Scheduled backups of each project, restored from the UI |
+| Fail2ban | Addresses banned on every server's firewall at once |
+| Lynis, Trivy by hand | A security checklist and a nightly vulnerability scan per server |
+| An open SSH port | A root shell on any server, in the browser |
+| wg-easy | A WireGuard tunnel that can hide the hub from the internet |
+
 ## Why hinoko
 
 - **One place for every server.** Metrics, deployments, domains, alerts and a terminal share one UI.
