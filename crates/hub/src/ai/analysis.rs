@@ -28,7 +28,7 @@ use hinoko_protocol::{
     AiFindings, AiSent, AlertDetail, AnalyzeRequest, IncidentContext, Timestamp,
 };
 use serde_json::Value;
-use sqlx::{FromRow, PgPool};
+use sqlx::{FromRow, PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::{
@@ -258,7 +258,11 @@ async fn start(
     let db = state.db.clone();
     tokio::spawn(async move {
         let asked = ask(&analyst, &prompt).await;
-        if let Err(err) = finish(&db, id, &asked).await {
+        let stored = async {
+            let mut conn = db.acquire().await?;
+            finish(&mut conn, id, &asked).await
+        };
+        if let Err(err) = stored.await {
             tracing::warn!(%err, "cannot store an analysis");
         }
     });
@@ -388,9 +392,11 @@ pub async fn ask(analyst: &Analyst, prompt: &Prompt) -> Asked {
     }
 }
 
-pub(super) async fn finish(db: &PgPool, id: Uuid, asked: &Asked) -> sqlx::Result<()> {
+/// Ends the analysis and counts its tokens. Takes a connection so a caller can
+/// do more in the same transaction.
+pub(super) async fn finish(conn: &mut PgConnection, id: Uuid, asked: &Asked) -> sqlx::Result<()> {
     if asked.input_tokens + asked.output_tokens > 0 {
-        super::record_usage(db, asked.input_tokens, asked.output_tokens).await?;
+        super::record_usage(&mut *conn, asked.input_tokens, asked.output_tokens).await?;
     }
     let tokens = |n: u64| i64::try_from(n).unwrap_or(i64::MAX);
     let (status, findings, error) = match &asked.findings {
@@ -410,7 +416,7 @@ pub(super) async fn finish(db: &PgPool, id: Uuid, asked: &Asked) -> sqlx::Result
     .bind(error)
     .bind(tokens(asked.input_tokens))
     .bind(tokens(asked.output_tokens))
-    .execute(db)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }

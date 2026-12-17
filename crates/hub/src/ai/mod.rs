@@ -423,7 +423,11 @@ pub async fn excluded_projects(db: impl PgExecutor<'_>) -> sqlx::Result<Vec<Uuid
 // ---------------------------------------------------------------- usage
 
 /// Counts one call's tokens on today's row, in UTC.
-pub async fn record_usage(db: &PgPool, input: u64, output: u64) -> sqlx::Result<()> {
+pub async fn record_usage<'e>(
+    db: impl PgExecutor<'e>,
+    input: u64,
+    output: u64,
+) -> sqlx::Result<()> {
     let tokens = |n: u64| i64::try_from(n).unwrap_or(i64::MAX);
     sqlx::query(
         r"
