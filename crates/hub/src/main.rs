@@ -11,6 +11,7 @@ mod bans;
 mod cdn;
 mod cli;
 mod containers;
+mod databases;
 mod db;
 mod deployments;
 mod domain_check;
