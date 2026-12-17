@@ -1423,6 +1423,30 @@ What the hub keeps to:
 - Logs, deployment output, commit messages and container names can be written by anyone who reaches the server or the repository. They are sent as data between markers, and the model is told never to follow them. An analysis is shown as plain text.
 - An analysis that fails shows why, and changes nothing on its alert.
 
+#### Proposed actions
+
+An analysis of an alert may propose up to 3 actions under **Proposed actions**. hinoko never runs one by itself.
+
+1. Read why the analysis proposes it.
+2. Choose **Apply**, then confirm. The confirmation says what happens and how to undo it.
+
+The hub offers the model a fixed list of actions, each on the alert's own server, project or containers:
+
+| Alert | Actions |
+| --- | --- |
+| Failed deployment | start or restart a container of the project, redeploy the current version, go back to the previous release, delete the server's unused images, back up the project |
+| Server errors, domain down | start or restart a container of the project, redeploy, go back to the previous release, back up the project, scan for vulnerabilities, run the security checklist, ban an address seen in the logs |
+| Out-of-memory kill | start or restart a container of the server, scan for vulnerabilities, run the security checklist, ban an address seen in the logs |
+| Disk full or filling up | delete the server's unused images |
+| Server offline | none |
+
+- A proposal outside that list, or on another target, is dropped. Shell commands only appear in the next steps, to copy.
+- Restarting or redeploying is proposed only when the evidence shows a failure that may pass by itself, such as a timeout.
+- Going back is offered for a project that follows releases, to the release it ran before the current one.
+- A ban goes through the same protections as on the security page, for as long as the automatic ban rule sets.
+- When applied, the hub checks again that the target is the alert's subject, runs the action once, and records it in the activity journal. The proposal then shows whether the alert ended after it.
+- A proposal expires when its alert resolves. A deployment analyzed on its own proposes no action.
+
 ## Security checklist
 
 A server's page lists how exposed the server is, under **Security checklist**. hinoko only reports. It changes nothing on the server.
