@@ -1005,9 +1005,6 @@
   "errors": {
     "databases_off": "Os bancos de dados estão desativados no agente deste servidor.",
     "databases_busy": "Este servidor já está lendo vários bancos de dados. Tente novamente em instantes.",
-    "database_stopped": "O contêiner do banco de dados está parado. Inicie-o e tente novamente.",
-    "database_login_missing": "Nenhum usuário e senha encontrados para este banco de dados. Informe-os e tente novamente.",
-    "database_login_refused": "O banco de dados recusou o login. Informe outro usuário e tente novamente.",
     "database_not_found": "Este banco de dados ou tabela não existe mais.",
     "query_timed_out": "A consulta durou mais de 15 segundos e foi interrompida.",
     "query_failed": "O banco de dados recusou a consulta.",
@@ -1739,36 +1736,23 @@
   "databases": {
     "title": "Bancos de dados",
     "empty": "Nenhum banco de dados encontrado nos contêineres ou na pasta deste projeto.",
-    "truncated": "A busca na pasta parou antes do fim. Alguns arquivos SQLite podem estar faltando.",
     "browse": "Explorar",
     "forgetLogin": "Esquecer login",
-    "loginHint": "Informe um usuário e uma senha que o banco de dados aceite. A senha fica criptografada no hinoko.",
     "status": {
       "stopped": "$t(containers.status.exited)",
-      "login_missing": "Login necessário",
-      "login_refused": "Login recusado",
+      "login": "Login necessário",
       "failed": "Indisponível"
     },
     "database": "Banco de dados",
     "tables": "Tabelas",
-    "noTables": "Este banco de dados não tem tabelas.",
-    "view": "visão",
     "rows": "Linhas",
     "structure": "Estrutura",
     "query": "Consulta",
     "run": "Executar",
-    "readOnly": "Somente leitura, uma instrução por vez.",
     "noRows": "Nenhuma linha.",
-    "range": "Linhas {{from}}–{{to}}",
     "previous": "Página anterior",
     "next": "Próxima página",
-    "default": "Padrão",
-    "key": "Chave",
-    "indexes": "Índices",
-    "indexColumns": "Colunas",
-    "cutRows": "Só as primeiras {{limit}} linhas são exibidas.",
-    "cutBytes": "Só as linhas dentro do limite de tamanho são exibidas.",
-    "cellsCut": "Valores com mais de 16 KB são cortados."
+    "cut": "O resultado foi cortado no limite de tamanho."
   },
   "logs": {
     "pickServer": "Escolha um servidor",

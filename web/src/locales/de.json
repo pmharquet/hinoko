@@ -1005,9 +1005,6 @@
   "errors": {
     "databases_off": "Datenbanken sind im Agent dieses Servers ausgeschaltet.",
     "databases_busy": "Dieser Server liest bereits mehrere Datenbanken. Versuche es gleich noch einmal.",
-    "database_stopped": "Der Container der Datenbank ist gestoppt. Starte ihn und versuche es dann erneut.",
-    "database_login_missing": "Für diese Datenbank wurden kein Benutzer und kein Passwort gefunden. Gib sie ein und versuche es dann erneut.",
-    "database_login_refused": "Die Datenbank hat die Anmeldung abgelehnt. Gib einen anderen Benutzer ein und versuche es dann erneut.",
     "database_not_found": "Diese Datenbank oder Tabelle existiert nicht mehr.",
     "query_timed_out": "Die Abfrage lief länger als 15 Sekunden und wurde abgebrochen.",
     "query_failed": "Die Datenbank hat die Abfrage abgelehnt.",
@@ -1739,36 +1736,23 @@
   "databases": {
     "title": "Datenbanken",
     "empty": "In den Containern und im Ordner dieses Projekts wurde keine Datenbank gefunden.",
-    "truncated": "Die Suche im Ordner wurde vorzeitig beendet. Einige SQLite-Dateien fehlen eventuell.",
     "browse": "Durchsuchen",
     "forgetLogin": "Anmeldung vergessen",
-    "loginHint": "Gib einen Benutzer und ein Passwort ein, die die Datenbank akzeptiert. Das Passwort wird in hinoko verschlüsselt gespeichert.",
     "status": {
       "stopped": "$t(containers.status.exited)",
-      "login_missing": "Anmeldung nötig",
-      "login_refused": "Anmeldung abgelehnt",
+      "login": "Anmeldung nötig",
       "failed": "Nicht verfügbar"
     },
     "database": "Datenbank",
     "tables": "Tabellen",
-    "noTables": "Diese Datenbank hat keine Tabellen.",
-    "view": "Ansicht",
     "rows": "Zeilen",
     "structure": "Struktur",
     "query": "Abfrage",
     "run": "Ausführen",
-    "readOnly": "Nur lesend, eine Anweisung auf einmal.",
     "noRows": "Keine Zeilen.",
-    "range": "Zeilen {{from}}–{{to}}",
     "previous": "Vorherige Seite",
     "next": "Nächste Seite",
-    "default": "Standardwert",
-    "key": "Schlüssel",
-    "indexes": "Indizes",
-    "indexColumns": "Spalten",
-    "cutRows": "Nur die ersten {{limit}} Zeilen werden angezeigt.",
-    "cutBytes": "Nur die Zeilen innerhalb der Größengrenze werden angezeigt.",
-    "cellsCut": "Werte über 16 KB werden gekürzt."
+    "cut": "Das Ergebnis ist an der Größenbegrenzung abgeschnitten."
   },
   "logs": {
     "pickServer": "Server wählen",

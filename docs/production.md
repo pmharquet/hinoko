@@ -808,7 +808,7 @@ The activity journal records the starts, stops, restarts, deletions and image cl
 A project's page lists its databases and lets you browse them read-only:
 
 - PostgreSQL, MySQL and MariaDB servers among the project's containers. The image says which: `postgres`, `postgis/*`, `mysql`, `mariadb` and their `bitnami/*` variants, whatever the tag or registry.
-- SQLite files in the project's folder, found by their header. The search goes 6 folders deep, reads at most 20,000 entries and lists 32 files. It skips `node_modules`, `.git`, `vendor`, virtual environments and build caches, and follows no link.
+- SQLite files in the project's folder, found by their header. The search goes 6 folders deep, reads at most 20,000 entries and lists 32 files. It skips `node_modules`, `.git`, `vendor`, virtual environments and build caches, and follows no link. A search that reaches a limit leaves out the files it did not get to, and the UI does not say so.
 
 For each one it shows the engine, version, container or file, and size. **Browse** opens its tables with their estimated rows, a table's columns, keys and indexes, its rows 100 at a time sorted by any column, and a SQL editor.
 

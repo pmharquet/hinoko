@@ -973,9 +973,6 @@
   "errors": {
     "databases_off": "このサーバーのエージェントでデータベースがオフになっています。",
     "databases_busy": "このサーバーはすでに複数のデータベースを読み込んでいます。しばらくしてから、もう一度お試しください。",
-    "database_stopped": "データベースのコンテナが停止しています。起動してから、もう一度お試しください。",
-    "database_login_missing": "このデータベースのユーザーとパスワードが見つかりません。入力してから、もう一度お試しください。",
-    "database_login_refused": "データベースがサインインを拒否しました。別のユーザーを入力してから、もう一度お試しください。",
     "database_not_found": "このデータベースまたはテーブルはもう存在しません。",
     "query_timed_out": "クエリが 15 秒を超えたため停止しました。",
     "query_failed": "データベースがクエリを拒否しました。",
@@ -1691,36 +1688,23 @@
   "databases": {
     "title": "データベース",
     "empty": "このプロジェクトのコンテナとフォルダにデータベースが見つかりません。",
-    "truncated": "フォルダの検索を途中で打ち切りました。一部の SQLite ファイルが表示されていない可能性があります。",
     "browse": "閲覧",
     "forgetLogin": "サインイン情報を削除",
-    "loginHint": "データベースが受け付けるユーザーとパスワードを入力してください。パスワードは hinoko に暗号化して保存されます。",
     "status": {
       "stopped": "$t(containers.status.exited)",
-      "login_missing": "サインインが必要",
-      "login_refused": "サインイン拒否",
+      "login": "サインインが必要",
       "failed": "利用不可"
     },
     "database": "データベース名",
     "tables": "テーブル",
-    "noTables": "このデータベースにはテーブルがありません。",
-    "view": "ビュー",
     "rows": "行",
     "structure": "構造",
     "query": "クエリ",
     "run": "実行",
-    "readOnly": "読み取り専用で、一度に 1 文だけ実行します。",
     "noRows": "行がありません。",
-    "range": "{{from}}–{{to}} 行目",
     "previous": "前のページ",
     "next": "次のページ",
-    "default": "デフォルト",
-    "key": "キー",
-    "indexes": "インデックス",
-    "indexColumns": "列",
-    "cutRows": "最初の {{limit}} 行だけを表示しています。",
-    "cutBytes": "サイズ上限に収まる行だけを表示しています。",
-    "cellsCut": "16 KB を超える値は切り詰められます。"
+    "cut": "結果はサイズ上限で切り詰められています。"
   },
   "logs": {
     "pickServer": "サーバーを選択",

@@ -41,7 +41,6 @@ export function DatabasesPanel({ project, server }: { project: ProjectSummary; s
         {data.sources.map((s) => (
           <Source key={where(s)} project={project} source={s} open={open === where(s)} onToggle={() => setOpen(open === where(s) ? undefined : where(s))} />
         ))}
-        {data.truncated && <li className="border-t border-line px-5 py-3 text-[11.5px] text-muted">{t('databases.truncated')}</li>}
       </ul>
     )
 
@@ -87,7 +86,7 @@ function Source({ project, source, open, onToggle }: { project: ProjectSummary; 
           </button>
         ) : (
           <span className="text-[11.5px] text-attention" title={source.error ?? undefined}>
-            {t(`databases.status.${source.status as Exclude<typeof source.status, 'ready'>}`)}
+            {t(`databases.status.${source.status.startsWith('login') ? 'login' : (source.status as 'stopped' | 'failed')}`)}
           </span>
         )}
       </div>
@@ -109,7 +108,6 @@ function LoginForm({ projectId, container, user }: { projectId: string; containe
   }
   return (
     <form onSubmit={submit} className="flex flex-wrap items-end gap-2 px-5 pb-4">
-      <p className="w-full text-[11.5px] text-muted">{t('databases.loginHint')}</p>
       <input name="user" required maxLength={256} defaultValue={user ?? ''} aria-label={t('auth.username')} placeholder={t('auth.username')} autoComplete="off" className={`${FIELD} w-40`} />
       <input name="password" type="password" maxLength={1024} aria-label={t('auth.password')} placeholder={t('auth.password')} autoComplete="new-password" className={`${FIELD} w-40`} />
       <button type="submit" className={BUTTON} disabled={login.isPending}>
@@ -169,8 +167,6 @@ function Browser({ project, source }: { project: ProjectSummary; source: Databas
           </p>
         ) : !list ? (
           <p className="text-muted">{t('common.loading')}</p>
-        ) : list.tables.length === 0 ? (
-          <p className="text-muted">{t('databases.noTables')}</p>
         ) : (
           <ul className="flex max-h-[420px] flex-col overflow-y-auto">
             {list.tables.map((tb) => (
@@ -182,7 +178,7 @@ function Browser({ project, source }: { project: ProjectSummary; source: Databas
                   onClick={() => pick(tb)}
                 >
                   <span className="min-w-0 flex-1 truncate font-mono text-[11.5px]">{tb.schema && tb.schema !== 'public' ? `${tb.schema}.${tb.name}` : tb.name}</span>
-                  <span className="shrink-0 text-[10.5px] text-muted">{tb.view ? t('databases.view') : tb.rows !== null && `~${format.compact(tb.rows)}`}</span>
+                  <span className="shrink-0 text-[10.5px] text-muted">{tb.rows !== null && `~${format.compact(tb.rows)}`}</span>
                 </button>
               </li>
             ))}
@@ -243,7 +239,7 @@ function Rows({ project, source, database, table }: ReadProps & { table: Databas
         <button type="button" className={ICON_BUTTON} aria-label={t('databases.next')} disabled={result.cut !== 'rows'} onClick={() => setOffset(offset + PAGE)}>
           <ChevronRight className="size-[14px]" />
         </button>
-        {result.rows.length > 0 && t('databases.range', { from: offset + 1, to: offset + result.rows.length })}
+        {result.rows.length > 0 && `${offset + 1}–${offset + result.rows.length}`}
       </div>
     </>
   )
@@ -261,32 +257,18 @@ function Structure({ project, source, database, table }: ReadProps & { table: Da
       </p>
     )
   if (data?.kind !== 'table') return <p className="text-muted">{t('common.loading')}</p>
-  const columns: QueryResult = {
-    columns: [t('common.name'), t('common.type'), t('databases.default'), t('databases.key')],
-    rows: data.columns.map((c) => [
-      c.name,
-      `${c.data_type}${c.nullable ? '' : ' NOT NULL'}`,
-      c.default ?? '',
-      [c.primary_key && 'PRIMARY KEY', c.references && `→ ${c.references}`].filter(Boolean).join(' '),
-    ]),
+  const sql = (...words: (string | false | null)[]) => words.filter(Boolean).join(' ')
+  const structure: QueryResult = {
+    columns: [t('common.name'), t('common.type')],
+    rows: [
+      ...data.columns.map((c) => [c.name, sql(c.data_type, !c.nullable && 'NOT NULL', c.default && `DEFAULT ${c.default}`, c.primary_key && 'PRIMARY KEY', c.references && `→ ${c.references}`)]),
+      ...data.indexes.map((i) => [i.name, sql(i.primary ? 'PRIMARY KEY' : i.unique ? 'UNIQUE' : 'INDEX', `(${i.columns})`)]),
+    ],
     cut: null,
     cells_cut: false,
     elapsed_ms: 0,
   }
-  const indexes: QueryResult = {
-    columns: [t('common.name'), t('databases.indexColumns')],
-    rows: data.indexes.map((i) => [i.name, `${i.columns}${i.primary ? ' · PRIMARY KEY' : i.unique ? ' · UNIQUE' : ''}`]),
-    cut: null,
-    cells_cut: false,
-    elapsed_ms: 0,
-  }
-  return (
-    <>
-      <Result result={columns} />
-      <h3 className="text-[11px] text-muted uppercase">{t('databases.indexes')}</h3>
-      <Result result={indexes} />
-    </>
-  )
+  return <Result result={structure} />
 }
 
 /** A read-only SQL editor and what its query returned. */
@@ -320,7 +302,6 @@ function Query({ project, source, database }: ReadProps) {
           <button type="submit" className={BUTTON} disabled={!sql.trim() || run.isPending}>
             {t('databases.run')}
           </button>
-          <span className="text-[11.5px] text-muted">{t('databases.readOnly')}</span>
         </div>
       </form>
       {run.isError && (
@@ -391,13 +372,7 @@ function Result({
           </table>
         </div>
       )}
-      {((result.cut && !(paged && result.cut === 'rows')) || result.cells_cut) && (
-        <p className="text-[11.5px] text-attention">
-          {[result.cut === 'rows' && !paged && t('databases.cutRows', { limit: result.rows.length }), result.cut === 'bytes' && t('databases.cutBytes'), result.cells_cut && t('databases.cellsCut')]
-            .filter(Boolean)
-            .join(' ')}
-        </p>
-      )}
+      {(result.cells_cut || result.cut === 'bytes' || (result.cut === 'rows' && !paged)) && <p className="text-[11.5px] text-attention">{t('databases.cut')}</p>}
     </>
   )
 }

@@ -1005,9 +1005,6 @@
   "errors": {
     "databases_off": "Las bases de datos están desactivadas en el agente de este servidor.",
     "databases_busy": "Este servidor ya está leyendo varias bases de datos. Vuelve a intentarlo en un momento.",
-    "database_stopped": "El contenedor de la base de datos está detenido. Inícialo y vuelve a intentarlo.",
-    "database_login_missing": "No se encontró usuario ni contraseña para esta base de datos. Introdúcelos y vuelve a intentarlo.",
-    "database_login_refused": "La base de datos rechazó el inicio de sesión. Introduce otro usuario y vuelve a intentarlo.",
     "database_not_found": "Esta base de datos o tabla ya no existe.",
     "query_timed_out": "La consulta duró más de 15 segundos y se detuvo.",
     "query_failed": "La base de datos rechazó la consulta.",
@@ -1739,36 +1736,23 @@
   "databases": {
     "title": "Bases de datos",
     "empty": "No se encontró ninguna base de datos en los contenedores ni en la carpeta de este proyecto.",
-    "truncated": "La búsqueda en la carpeta se detuvo antes de tiempo. Pueden faltar archivos SQLite.",
     "browse": "Explorar",
     "forgetLogin": "Olvidar inicio de sesión",
-    "loginHint": "Introduce un usuario y una contraseña que la base de datos acepte. La contraseña se guarda cifrada en hinoko.",
     "status": {
       "stopped": "$t(containers.status.exited)",
-      "login_missing": "Falta inicio de sesión",
-      "login_refused": "Inicio de sesión rechazado",
+      "login": "Falta inicio de sesión",
       "failed": "No disponible"
     },
     "database": "Base de datos",
     "tables": "Tablas",
-    "noTables": "Esta base de datos no tiene tablas.",
-    "view": "vista",
     "rows": "Filas",
     "structure": "Estructura",
     "query": "Consulta",
     "run": "Ejecutar",
-    "readOnly": "Solo lectura, una instrucción a la vez.",
     "noRows": "Sin filas.",
-    "range": "Filas {{from}}–{{to}}",
     "previous": "Página anterior",
     "next": "Página siguiente",
-    "default": "Predeterminado",
-    "key": "Clave",
-    "indexes": "Índices",
-    "indexColumns": "Columnas",
-    "cutRows": "Solo se muestran las primeras {{limit}} filas.",
-    "cutBytes": "Solo se muestran las filas dentro del límite de tamaño.",
-    "cellsCut": "Los valores de más de 16 KB se recortan."
+    "cut": "El resultado se corta en el límite de tamaño."
   },
   "logs": {
     "pickServer": "Elige un servidor",
