@@ -371,6 +371,7 @@
     "running": "Analyzing…",
     "failed": "The analysis failed. Try again.",
     "noCause": "No cause found in the data sent.",
+    "budget": "The token budget is used up. Automatic analyses are paused.",
     "tokens_one": "{{count, number}} token",
     "tokens_other": "{{count, number}} tokens",
     "confidence": {

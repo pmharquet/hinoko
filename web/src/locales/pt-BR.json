@@ -371,6 +371,7 @@
     "running": "Analisando…",
     "failed": "A análise falhou. Tente novamente.",
     "noCause": "Nenhuma causa encontrada nos dados enviados.",
+    "budget": "O orçamento de tokens acabou. As análises automáticas estão pausadas.",
     "tokens_one": "{{count, number}} token",
     "tokens_other": "{{count, number}} tokens",
     "confidence": {
