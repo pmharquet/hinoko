@@ -1316,7 +1316,7 @@ Disk filling up, out-of-memory kills, CPU taken by the host and attack spikes ha
 2. Pick the alerts it gets: all, warning and critical, or critical only.
 3. Choose **Test**. It sends a test message at once, and shows the answer when it fails.
 
-A channel gets a message when an alert opens and when it resolves.
+A channel gets a message when an alert opens and when it resolves. It also gets a relevant [automatic analysis](#automatic-analysis) of an alert, as a second message.
 
 | Type | What it needs |
 | --- | --- |
@@ -1343,16 +1343,18 @@ The webhook's body:
 }
 ```
 
-- `event` is `alert_opened`, `alert_resolved` or `test`.
+- `event` is `alert_opened`, `alert_resolved`, `alert_analyzed` or `test`.
 - A test has `alert` set to `null`.
-- `url` is the hub's `HINOKO_PUBLIC_URL`, when set.
+- `analysis` is set for `alert_analyzed` only, and `null` otherwise. It holds `cause`, `confidence`, `evidence` and `next_steps`, in the language of the AI settings.
+- `url` is the hub's `HINOKO_PUBLIC_URL`, when set. For `alert_analyzed`, it is the alert's page.
 
 Delivery:
 
 - Messages are in English.
 - A failed delivery is tried again after 30 seconds, then after 2, 10 and 30 minutes. That makes 5 attempts in all.
 - A `4xx` answer other than `408` and `429` refuses the message and ends the attempts.
-- A channel gets an alert's resolution only after its opening. When an alert resolves before its opening is delivered, the channel gets neither.
+- A channel gets an alert's resolution and analysis only after its opening. When an alert resolves before its opening is delivered, the channel gets neither.
+- An analysis still undelivered when its alert resolves is dropped.
 
 A channel's URL and token can't be read back once saved. To change them, remove the channel and add it again. The hub stores them encrypted with its [secret key](#the-secret-key).
 
@@ -1422,6 +1424,20 @@ What the hub keeps to:
 - **Projects left out of analyses** are never sent: neither their containers, logs, commits nor events. Their alerts and deployments can't be analyzed.
 - Logs, deployment output, commit messages and container names can be written by anyone who reaches the server or the repository. They are sent as data between markers, and the model is told never to follow them. An analysis is shown as plain text.
 - An analysis that fails shows why, and changes nothing on its alert.
+
+#### Automatic analysis
+
+1. Under **Settings › AI analysis**, pick a severity in **Analyzed automatically**, and the **Language** of these analyses.
+2. Save.
+
+When an alert of that severity or above opens, and it has a page of its own, the hub analyzes it once its context is kept. The alert and its notifications never wait for the analysis.
+
+- A relevant analysis shows on the alert's page, marked **Analyzed automatically**. Every [notification channel](#notification-channels) that got the alert's opening gets the probable cause and the next steps as a second message. A webhook gets them in `analysis`.
+- An analysis that brings nothing beyond the alert is neither shown nor sent.
+- An analysis that fails shows on the alert's page only.
+- Alerts of one kind on one server, project or domain are analyzed once every 6 hours. An alert that resolves and opens again and again costs one analysis.
+- Once the tokens of the day or of the month are used up, automatic analyses stop. The alert's page and the settings say so, and **Analyze** still runs.
+- Projects left out of analyses are never analyzed automatically.
 
 ## Security checklist
 
