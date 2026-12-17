@@ -201,12 +201,29 @@ fn valid_limit(value: u32, bounds: &RangeInclusive<u32>) -> Result<i32, ApiError
     Ok(stored(value))
 }
 
-/// The row once `update` applies to it, validated; the key is sealed.
+/// Whether a key saved with the base URL `from` may go to `to`: the same
+/// scheme, host and port. A key saved before any base URL goes to the first.
+fn same_origin(from: Option<&str>, to: Option<&str>) -> bool {
+    let origin = |url: &str| Url::parse(url).ok().map(|u| u.origin());
+    match (from, to) {
+        (None, _) => true,
+        (Some(from), Some(to)) => origin(from).is_some_and(|from| Some(from) == origin(to)),
+        (Some(_), None) => false,
+    }
+}
+
+/// The row once `update` applies to it, validated; the key is sealed. A key
+/// saved for one host is not sent to another: moving the base URL to another
+/// origin, or clearing it, drops the key unless the update brings a new one.
 fn apply(mut row: Row, update: &AiSettingsUpdate) -> Result<Row, ApiError> {
     if let Some(base_url) = &update.base_url {
-        row.base_url = cleared(base_url.as_deref())
+        let base_url = cleared(base_url.as_deref())
             .map(valid_base_url)
             .transpose()?;
+        if !same_origin(row.base_url.as_deref(), base_url.as_deref()) {
+            row.api_key = None;
+        }
+        row.base_url = base_url;
     }
     if let Some(model) = &update.model {
         row.model = cleared(model.as_deref()).map(valid_model).transpose()?;
@@ -495,6 +512,59 @@ mod tests {
         )
         .unwrap();
         assert_eq!(removed.api_key, None);
+    }
+
+    #[test]
+    fn sends_a_saved_key_to_its_own_host_only() {
+        let saved = apply(
+            default_row(),
+            &serde_json::from_value(json!({
+                "base_url": "https://api.openai.com/v1",
+                "api_key": "sk-proj-s3cr3t",
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let moved = |base_url: &str| {
+            apply(
+                saved.clone(),
+                &serde_json::from_value(json!({ "base_url": base_url })).unwrap(),
+            )
+            .unwrap()
+            .api_key
+        };
+        // Same scheme, host and port: the key stays.
+        assert_eq!(moved("https://api.openai.com/v1/"), saved.api_key);
+        assert_eq!(moved("https://api.openai.com:443/v2"), saved.api_key);
+        // Another one: it is dropped.
+        for elsewhere in [
+            "https://attacker.example.com/v1",
+            "http://api.openai.com/v1",
+            "https://api.openai.com:8443/v1",
+        ] {
+            assert_eq!(moved(elsewhere), None, "{elsewhere}");
+        }
+        // Cleared and set again: dropped too.
+        let cleared = apply(
+            saved.clone(),
+            &serde_json::from_value(json!({ "base_url": null })).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(cleared.api_key, None);
+        // Unless a new key comes with the new URL.
+        let replaced = apply(
+            saved,
+            &serde_json::from_value(json!({
+                "base_url": "https://llm.example.com/v1",
+                "api_key": "sk-other-key",
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            secrets::open_text(Column::AiApiKey, &replaced.api_key.unwrap()).unwrap(),
+            "sk-other-key"
+        );
     }
 
     #[test]

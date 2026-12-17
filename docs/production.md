@@ -1343,7 +1343,7 @@ Settings:
 What the hub keeps to:
 
 - Nothing is sent while it is off, the test included.
-- The API key can't be read back once saved. The hub stores it encrypted with its [secret key](#the-secret-key). Type a new key to replace it.
+- The API key can't be read back once saved. The hub stores it encrypted with its [secret key](#the-secret-key). Type a new key to replace it. A base URL with another scheme, host or port drops the saved key. Enter the key again with it.
 - The hub counts the tokens the provider reports. When it reports none, the hub estimates them. The test counts too.
 - A request gets up to 10 seconds to connect and 3 minutes for the whole answer. An answer over 2 MiB is dropped. Redirects aren't followed.
 - The hub asks for a JSON object. It also reads one wrapped in a code fence, surrounded by text or after a reasoning block. A provider that refuses JSON mode gets the request again without it.
