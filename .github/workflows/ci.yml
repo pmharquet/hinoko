@@ -54,7 +54,8 @@ jobs:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
-            echo "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+            echo "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin \
+              || echo "::warning::Docker Hub sign-in failed, pulling without it"
           fi
           for image in mariadb:11 mysql:8.4 postgres:17-alpine; do
             pulled=
@@ -66,8 +67,8 @@ jobs:
                   break 2
                 fi
               done
-              echo "::warning::$image: attempt $attempt failed, retrying"
-              sleep $((attempt * 20))
+              echo "::warning::$image: attempt $attempt failed"
+              if [ "$attempt" -lt 4 ]; then sleep $((attempt * 20)); fi
             done
             [ -n "$pulled" ] || { echo "::error::$image: the registries refused every pull, see the messages above"; exit 1; }
           done
