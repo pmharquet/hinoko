@@ -48,6 +48,8 @@ jobs:
       - run: cargo test --workspace -- --include-ignored
         env:
           DATABASE_URL: postgres://postgres:test@localhost:5432/postgres
+          # The agent reads PostgreSQL, MySQL and MariaDB containers it starts.
+          HINOKO_TEST_DATABASES: "1"
       # The agent's tests of git as root check nothing as another user: run
       # them again as root (the runner has passwordless sudo).
       - name: Run the agent's root tests as root

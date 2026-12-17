@@ -82,6 +82,7 @@ The **Set in** column says where to set it on the hub's machine:
 | `HINOKO_SERVER_NAME` | agent | `.env` | `local` in `docker-compose.yml` | The name the agent reports. Only informational. The token names the server. |
 | `HINOKO_TERMINAL` | hub | `.env` | `true` | `false` hides the [terminal](production.md#terminal) in the UI and makes the API refuse it. The agents are not told. To close the terminal at the server, set `HINOKO_AGENT_TERMINAL` too. |
 | `HINOKO_TEST_CONTAINER` | dev | shell | empty | A running container for the agent's test against a real Docker. |
+| `HINOKO_TEST_DATABASES` | dev | shell | empty | Set, the agent's tests of [databases](production.md#databases) start PostgreSQL, MySQL and MariaDB containers through Docker and read them. The CI sets it. |
 | `HINOKO_TRUST_PROXY` | hub | `.env` | `false` | `true` reads the client's address from the last `X-Forwarded-For` entry, and the host from `X-Forwarded-Host`. Set it only when a reverse proxy is the only way to reach the hub. Otherwise anyone could send those headers. |
 | `HINOKO_VPN` | hub | fixed | `false` | Turns on [VPN mode](vpn.md). `docker-compose.vpn.yml` sets it to `true`. |
 | `HINOKO_VPN_ADDRESS` | hub | `.env` | `10.73.0.1/24` | The hub's tunnel address and the peers' subnet. Keep it once peers are enrolled. |
