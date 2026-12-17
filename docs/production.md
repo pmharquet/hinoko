@@ -849,7 +849,14 @@ A read-only transaction covers the data of its own session only. A superuser cou
 - The agent creates `hinoko_reader` with the login the first time it reads the server. It makes one random password per container at each agent start and keeps it in memory only. Every privileged login of the container sets that same password, so two logins reading at once don't lock each other out. In MySQL 8.0.3 and later the account keeps no password history, so a history policy doesn't refuse that password.
 - PostgreSQL: a role with `LOGIN` and `BYPASSRLS`, a member of `pg_read_all_data` only, with read-only transactions by default. It is no superuser and can't create roles or replicate. It reads every table, view and sequence of every database.
 - MySQL and MariaDB: `'hinoko_reader'@'localhost'` with `SELECT` and `SHOW VIEW` on `*.*` and no other right.
-- A login counts as privileged when it can do more than read. In PostgreSQL that is a superuser, a role with `CREATEROLE` or `REPLICATION`, or a member of `pg_write_server_files`, `pg_execute_server_program`, `pg_read_server_files` or `pg_signal_backend`. A member of such a role counts too, even without inheriting its rights, since `SET ROLE` reaches them. In MySQL and MariaDB it is an account with a global right other than `SELECT`, `SHOW VIEW` or `SHOW DATABASES`, or with an active role. MySQL 5.7 has no roles, so only its rights count. The images' default logins, `postgres`, `POSTGRES_USER` and `root`, are privileged.
+- A login counts as privileged when it can do more than read. In PostgreSQL that is a superuser, a role with `CREATEROLE` or `REPLICATION`, or a member of `pg_write_server_files`, `pg_execute_server_program`, `pg_read_server_files` or `pg_signal_backend`. A member of such a role counts too, even without inheriting its rights, since `SET ROLE` reaches them. In MySQL and MariaDB it is an account with a global right other than `SELECT`, `SHOW VIEW` or `SHOW DATABASES`, also through a role:
+  - Every role the account may set counts, active or not, and the roles granted to those roles, since a query may run `SET ROLE`. MySQL's mandatory roles and the rights MariaDB grants to `PUBLIC` count too.
+  - The agent reads them as the login itself, with `SHOW GRANTS` after `SET ROLE ALL` in MySQL 8, and after setting each role in turn in MariaDB. A role that only reads keeps the login usable as it is. Rights the agent can't read count as privileged.
+  - A routine the account may call that runs with another account's rights, `SQL SECURITY DEFINER`, counts too. A query could run it with `CALL`.
+  - MySQL 5.7 has no roles, so only its rights count.
+  - A proxy user, `GRANT PROXY`, gets the proxied account's rights at sign-in only, and the agent reads those. A query can't switch to another account.
+
+  The images' default logins, `postgres`, `POSTGRES_USER` and `root`, are privileged.
 - When the agent can't create the account, or the server refuses its sign-in, the section shows **Read-only account failed** with the engine's message on hover. It never falls back to the privileged login. A login that may create neither roles nor users but has one of these rights fails the same way, and so does a `pg_hba.conf` line that rejects `hinoko_reader`. Enter a login that reads only in the form below it.
 - A login that already reads only, such as an app user, is used as it is. The agent checks it again at every read, since its rights may grow.
 - PostgreSQL 13 and older have no `pg_read_all_data`. The reader lists the tables and their structure, but reading rows fails with `permission denied`. Enter a login that reads only, granted `SELECT` on the tables.
@@ -866,7 +873,7 @@ The SQL editor also refuses, before the query reaches the server, the names of f
 What still works:
 
 - A query that knows the password of another account can sign in through an extension like `dblink`, or a foreign server that holds that password, when the server asks for a password. It then writes with that account's rights. The editor refuses queries where `dblink` is installed, but other extensions may connect the same way.
-- A view or a `SECURITY DEFINER` function runs with the rights of its owner. One that an administrator wrote to write or reach the server still does so when the reader calls it.
+- A view or a `SECURITY DEFINER` function runs with the rights of its owner. One that an administrator wrote to write or reach the server still does so when the reader calls it. In MySQL and MariaDB the reader may call no routine, but a view can still call one.
 - A login used as it is keeps its own rights outside the data. In PostgreSQL, a query that hides a function's name from the editor can end or cancel the login's other sessions, such as the app's.
 - A query can lock rows with `SELECT … FOR UPDATE` in MySQL and MariaDB, and keep other writers waiting for 15 seconds.
 - A heavy query uses the server's CPU and memory for 15 seconds.
