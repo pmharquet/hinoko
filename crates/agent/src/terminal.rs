@@ -86,10 +86,55 @@ const SHELL_SESSION: &str = "exec bash -l";
 /// its output ended.
 const EXIT_GRACE: Duration = Duration::from_secs(2);
 
+/// The first wait before a resize comes again (see `Inputs`).
+const RESIZE_AGAIN: Duration = Duration::from_millis(10);
+/// The last wait, doubled from `RESIZE_AGAIN`: a resize comes again for about
+/// five seconds.
+const RESIZE_AGAIN_MAX: Duration = Duration::from_millis(2560);
+
 /// What goes to a shell's terminal, in order.
 enum Input {
     Keys(Vec<u8>),
     Resize { cols: u16, rows: u16 },
+}
+
+/// A terminal's input, in which the last resize comes again after
+/// `RESIZE_AGAIN`, then after twice as long each time. Readline reads the
+/// terminal's size and writes it back whenever it gets ready to read a line,
+/// so a resize that lands between the two is undone. A terminal ignores a
+/// size it already has.
+struct Inputs {
+    rx: mpsc::Receiver<Input>,
+    /// The last size, when it comes again, and the wait before that.
+    again: Option<((u16, u16), tokio::time::Instant, Duration)>,
+}
+
+impl Inputs {
+    fn new(rx: mpsc::Receiver<Input>) -> Self {
+        Self { rx, again: None }
+    }
+
+    async fn next(&mut self) -> Option<Input> {
+        let item = match self.again {
+            None => self.rx.recv().await,
+            Some(((cols, rows), at, wait)) => {
+                match tokio::time::timeout_at(at, self.rx.recv()).await {
+                    Ok(item) => item,
+                    Err(_) => {
+                        let wait = wait * 2;
+                        self.again =
+                            (wait <= RESIZE_AGAIN_MAX).then_some(((cols, rows), at + wait, wait));
+                        return Some(Input::Resize { cols, rows });
+                    }
+                }
+            }
+        };
+        if let Some(Input::Resize { cols, rows }) = &item {
+            let at = tokio::time::Instant::now() + RESIZE_AGAIN;
+            self.again = Some(((*cols, *rows), at, RESIZE_AGAIN));
+        }
+        item
+    }
 }
 
 struct Session {
@@ -443,10 +488,11 @@ async fn read_output(
 }
 
 #[cfg(unix)]
-async fn write_input(mut pty: pty_process::OwnedWritePty, mut input: mpsc::Receiver<Input>) {
+async fn write_input(mut pty: pty_process::OwnedWritePty, input: mpsc::Receiver<Input>) {
     use tokio::io::AsyncWriteExt;
 
-    while let Some(item) = input.recv().await {
+    let mut input = Inputs::new(input);
+    while let Some(item) = input.next().await {
         match item {
             Input::Keys(keys) => {
                 if pty.write_all(&keys).await.is_err() {
@@ -642,11 +688,12 @@ async fn write_to_exec(
     docker: Docker,
     exec: String,
     mut terminal: impl AsyncWrite + Unpin,
-    mut input: mpsc::Receiver<Input>,
+    input: mpsc::Receiver<Input>,
 ) {
     use tokio::io::AsyncWriteExt;
 
-    while let Some(item) = input.recv().await {
+    let mut input = Inputs::new(input);
+    while let Some(item) = input.next().await {
         match item {
             Input::Keys(keys) => {
                 if terminal.write_all(&keys).await.is_err() || terminal.flush().await.is_err() {
@@ -824,9 +871,10 @@ mod tests {
                 .unwrap();
             assert!(text.contains("30 100"), "{text}");
 
-            // A resize sent while the shell is between two commands does not
-            // stick, so wait until it shows its new prompt, which the quotes
-            // keep the echoed command line from matching.
+            // Before its prompt, readline reads the size and writes it back: a
+            // resize in between is undone until it comes again, which a
+            // `stty size` sent right after it may not wait for. So wait for
+            // the prompt, which the quotes keep the echoed line from matching.
             terminals.input(id, b"PS1='r''dy> '\n".to_vec());
             read_until(&terminals, &mut rx, id, "rdy> ").await.unwrap();
 
@@ -837,6 +885,32 @@ mod tests {
             terminals.input(id, b"exit 3\n".to_vec());
             let exit = read_until(&terminals, &mut rx, id, "never printed").await;
             assert_eq!(exit, Err(Some(3)));
+        }
+
+        #[tokio::test]
+        async fn a_resize_undone_by_the_shell_comes_again() {
+            let (mut terminals, mut rx) = terminals();
+            let id = Uuid::new_v4();
+            terminals.open(id, 100, 30, None, None);
+            assert!(matches!(
+                rx.recv().await,
+                Some(AgentMessage::TerminalOpened { session }) if session == id
+            ));
+            // Like readline, puts the old size back once after the resize,
+            // then prints "restored" once the new size is back. The octal
+            // escapes keep the echoed line from matching.
+            terminals.input(
+                id,
+                br#"sh -c 'back() { trap check WINCH; stty rows 30 cols 100; }; check() { [ "$(stty size)" = "40 120" ] && printf "res\164ored\n"; }; trap back WINCH; printf "arm\145d\n"; while :; do sleep 0.05; done'
+"#
+                .to_vec(),
+            );
+            read_until(&terminals, &mut rx, id, "armed").await.unwrap();
+
+            terminals.resize(id, 120, 40);
+            read_until(&terminals, &mut rx, id, "restored")
+                .await
+                .unwrap();
         }
 
         #[tokio::test]
