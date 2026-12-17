@@ -405,6 +405,14 @@ async fn test(State(state): State<AppState>) -> Result<Json<AiTest>, ApiError> {
     }))
 }
 
+/// Whether visitor addresses get pseudonyms in what leaves the hub for an AI
+/// (`redact::Pseudonyms`).
+pub async fn pseudonymizes_ips(db: &PgPool) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT pseudonymize_ips FROM ai_settings")
+        .fetch_one(db)
+        .await
+}
+
 /// The projects nothing is sent about.
 pub async fn excluded_projects(db: impl PgExecutor<'_>) -> sqlx::Result<Vec<Uuid>> {
     sqlx::query_scalar("SELECT project_id FROM ai_excluded_projects ORDER BY project_id")

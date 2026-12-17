@@ -28,6 +28,7 @@ mod geoip;
 mod headers;
 mod hub_backups;
 mod live;
+mod mcp;
 mod me;
 mod notify;
 mod oidc;
@@ -238,6 +239,7 @@ fn app(state: AppState, web_dir: &Path) -> Router {
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .nest("/api", api::router(state.clone()))
+        .merge(mcp::router())
         .merge(oidc::router(&state))
         .fallback_service(web::router(web_dir))
         .layer(axum::middleware::from_fn_with_state(

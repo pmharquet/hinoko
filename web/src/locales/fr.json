@@ -1094,6 +1094,7 @@
     "ai_action_applied": "Cette action a déjà été appliquée.",
     "ai_action_stale": "La cible de cette action a changé. Analyse l’alerte à nouveau.",
     "ai_failed": "La clé d’API enregistrée est illisible. Enregistre-la de nouveau.",
+    "too_many_mcp_tokens": "Ce compte a 20 jetons. Révoque-en un, puis réessaie.",
     "databases_off": "Les bases de données sont désactivées sur l’agent de ce serveur.",
     "databases_busy": "Ce serveur lit déjà plusieurs bases de données. Réessaie dans un instant.",
     "database_not_found": "Cette base de données ou cette table n’existe plus.",
@@ -1446,6 +1447,12 @@
       "refresh": "jeton de rafraîchissement",
       "revoke": "Révoquer"
     }
+  },
+  "mcp": {
+    "title": "Clients IA",
+    "hint": "Les clients IA lisent hinoko en MCP avec ces jetons et les droits de ton compte.",
+    "allHint": "Les jetons de clients IA de chaque compte. Chaque compte crée les siens sur son profil.",
+    "empty": "Aucun jeton. Crée-en un pour chaque client IA."
   },
   "twoFactor": {
     "title": "Authentification à deux facteurs",
