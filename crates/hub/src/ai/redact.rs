@@ -61,13 +61,13 @@ static RULES: LazyLock<Vec<(Regex, Replace)>> = LazyLock::new(|| {
         // `Authorization: Bearer …`, keeping a known scheme. The value may be
         // quoted, or an array as Go, Java and Caddy write headers.
         rule_with(
-            r#"(?i)(\b(?:proxy-)?authorization["']?\s*[:=]\s*)(\[(?:\[redacted\]|[^\]\r\n])*\]?|"[^"\r\n]*"?|'[^'\r\n]*'?|[^\s"',;\[]+(?:[ \t]+[^\s"',;]+)?)"#,
+            r#"(?i)(\b(?:proxy-)?authorization\\?["']?\s*[:=]\s*)(\[(?:\[redacted\]|[^\]\r\n])*\]?|\\?"[^"\r\n]*"?|'[^'\r\n]*'?|digest[ \t]+[^\r\n]+|[^\s"',;\[\\]+(?:[ \t]+[^\s"',;\\]+)?)"#,
             |caps| format!("{}{}", &caps[1], mask_header(&caps[2], credentials)),
         ),
         rule(r"(?i)(\bbearer\s+)[A-Za-z0-9._~+/=-]{8,}", "${1}[redacted]"),
         // Every cookie of a `Cookie` or `Set-Cookie` header.
         rule_with(
-            r#"(?i)(\b(?:set-)?cookie["']?\s*[:=]\s*)(\[(?:\[redacted\]|[^\]\r\n])*\]?|"[^"\r\n]*"?|'[^'\r\n]*'?|[^\r\n"']+)"#,
+            r#"(?i)(\b(?:set-)?cookie\\?["']?\s*[:=]\s*)(\[(?:\[redacted\]|[^\]\r\n])*\]?|\\?"[^"\r\n]*"?|'[^'\r\n]*'?|[^\r\n"']+)"#,
             |caps| format!("{}{}", &caps[1], mask_header(&caps[2], |_| MASK.to_owned())),
         ),
         // Credentials in a URL: `user:password@`, the user possibly empty
@@ -165,11 +165,12 @@ fn mask_header(raw: &str, mask: fn(&str) -> String) -> String {
         };
         return format!("[{masked}{close}");
     }
-    for quote in ['"', '\''] {
+    // A quote may come escaped (`\"x\"`) when the log holds JSON as a string.
+    for quote in ["\\\"", "\"", "'"] {
         if let Some(inner) = raw.strip_prefix(quote) {
             let (inner, close) = inner
                 .strip_suffix(quote)
-                .map_or((inner, ""), |inner| (inner, &raw[raw.len() - 1..]));
+                .map_or((inner, ""), |inner| (inner, quote));
             return format!("{quote}{}{close}", mask(inner));
         }
     }
@@ -545,6 +546,15 @@ AWS_ACCESS_KEY_ID={aws} aws_secret_access_key = {aws-secret}"#;
             (r#"{"X-Api-Key":["k3y"]}"#, "k3y"),
             (r#"{"x-auth-token":["abc"],"Host":["a"]}"#, "abc"),
             ("X-Api-Key: k3y", "k3y"),
+            (
+                r#"{\"Authorization\":[\"Basic dXNlcjpwYXNzd29yZA==\"]}"#,
+                "dXNlcjpwYXNzd29yZA",
+            ),
+            (r#"{\"Cookie\":[\"sid=a1b2c3d4\"]}"#, "a1b2c3d4"),
+            (
+                r#"Authorization: Digest username="bob", response="0123abcd""#,
+                "0123abcd",
+            ),
         ] {
             let redacted = redact(line);
             if redacted.contains(secret) || redact(&redacted) != redacted {
