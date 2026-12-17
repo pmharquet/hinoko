@@ -26,7 +26,7 @@ hinoko is a self-hosted control panel for the apps you run on your own Linux ser
 
 A few servers usually take a stack of separate tools, each with its own UI, accounts and updates. hinoko does their job in one place.
 
-![hinoko in the centre, joined to the tools it replaces: Grafana, Prometheus, Netdata, Uptime Kuma, Portainer, Bash scripts, cron jobs, Coder, phpMyAdmin, Adminer, Traefik, Nginx Proxy Manager, Keycloak, Authentik, Authelia, Fail2ban, Trivy, WireGuard and SSH](.github/assets/tools.svg)
+![hinoko in the centre, joined to the tools it replaces: Grafana, Prometheus, Netdata, Uptime Kuma, Portainer, Bash scripts, cron jobs, GitHub Copilot, phpMyAdmin, Adminer, Traefik, Nginx Proxy Manager, Keycloak, Authentik, Authelia, Fail2ban, Trivy, WireGuard and SSH](.github/assets/tools.svg)
 
 | Instead of | hinoko gives you |
 | --- | --- |
@@ -44,7 +44,7 @@ A few servers usually take a stack of separate tools, each with its own UI, acco
 | Lynis, Trivy by hand | A security checklist and a nightly vulnerability scan per server |
 | An open SSH port | A root shell on any server, in the browser |
 | wg-easy | A WireGuard tunnel that can hide the hub from the internet |
-| Coder | Next: Claude Code, Codex, opencode, Aider or Goose in an isolated workspace of each project |
+| GitHub Copilot's cloud agent | Claude Code, Codex, opencode, Aider or Goose in an isolated workspace of each project, on your own servers |
 
 ## Why hinoko
 
@@ -89,7 +89,11 @@ A few servers usually take a stack of separate tools, each with its own UI, acco
 - A vulnerability scanner for each server's packages, its containers' images and its projects' lockfiles.
 - One revocable token per server, and an optional tunnel-only mode for the hub.
 
-AI agents that work on your projects come next.
+### Hand work to AI agents
+
+- Claude Code, Codex, opencode, Aider or Goose in a workspace of each project, isolated in its own container.
+- Drive the agent from the browser's terminal. Its session keeps running when you close the tab.
+- Review the diff, then commit and push its branch, and deploy it like any other.
 
 ## How it works
 
