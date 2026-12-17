@@ -181,6 +181,18 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
   },
   // The query run, in a container or a SQLite file.
   database_queried: { icon: Database, tone: 'veille', detail: (e) => e.details.query },
+  // An AI workspace: its name, and what a commit holds or where a push went.
+  ai_workspace_created: { icon: FolderPlus, tone: 'ok', detail: (e) => e.details.name },
+  ai_workspace_started: { icon: Play, tone: 'ok', detail: (e) => e.details.name },
+  ai_workspace_stopped: { icon: Square, tone: 'veille', detail: (e) => e.details.name },
+  ai_workspace_removed: { icon: Trash2, tone: 'attention', detail: (e) => e.details.name },
+  ai_workspace_committed: { icon: GitBranch, tone: 'ok', detail: (e) => e.details.summary ?? e.details.name },
+  ai_workspace_pushed: { icon: GitBranch, tone: 'ok', detail: (e) => e.details.branch },
+  ai_preset_added: { icon: ListPlus, tone: 'veille', detail: (e) => e.details.preset },
+  ai_preset_changed: { icon: Pencil, tone: 'veille', detail: (e) => e.details.preset },
+  ai_preset_deleted: { icon: Trash2, tone: 'veille', detail: (e) => e.details.preset },
+  // The variable or push credential, never its value.
+  ai_credential_changed: { icon: KeyRound, tone: 'attention', detail: (e) => e.details.variable ?? e.details.credential },
   // In a container: its name.
   terminal_opened: { icon: SquareTerminal, tone: 'attention', detail: (e) => e.details.container },
   container_started: { icon: Play, tone: 'ok', detail: (e) => e.details.container },

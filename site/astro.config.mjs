@@ -71,6 +71,7 @@ export default defineConfig({
           items: [
             production('Accounts', 'accounts'),
             production('Two-factor authentication', 'two-factor-authentication'),
+            production('Hub security', 'hub-security'),
             production('Terminal', 'terminal'),
             { label: 'Sign in to other apps', link: '/oidc/' },
           ],

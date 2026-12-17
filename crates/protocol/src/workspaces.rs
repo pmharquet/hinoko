@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::CommitInfo;
+use crate::{CommitInfo, Timestamp};
 
 /// The branches an AI workspace works on start with it: `ai/<name>`.
 pub const WORKSPACE_BRANCH_PREFIX: &str = "ai/";
@@ -201,6 +201,229 @@ pub struct WorkspaceDiff {
     pub patch: String,
     /// The patch was cut at the agent's limit.
     pub truncated: bool,
+}
+
+// ---------------------------------------------------------------- hub API
+
+/// An AI agent a workspace runs: its image, its interactive command, the
+/// variables of its credentials and the folders of the home it keeps.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct AiPreset {
+    pub id: Uuid,
+    /// The key of a built-in preset (`claude_code`, `codex`, `opencode`,
+    /// `aider`, `goose`), which can't be changed; none for a custom one.
+    pub builtin: Option<String>,
+    pub name: String,
+    /// None: the harness image of the hub's version.
+    pub image: Option<String>,
+    pub command: String,
+    /// Variables of the API keys the AI agent reads, set per workspace.
+    pub key_vars: Vec<String>,
+    /// Variables of subscription tokens, set per account.
+    pub token_vars: Vec<String>,
+    /// Folders of the home kept with each workspace (`.claude`).
+    pub state_dirs: Vec<String>,
+}
+
+/// Body of `POST /api/ai/presets` and `PUT /api/ai/presets/{id}`: a custom
+/// preset.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct AiPresetInput {
+    pub name: String,
+    #[serde(default)]
+    #[ts(optional)]
+    pub image: Option<String>,
+    pub command: String,
+    #[serde(default)]
+    pub key_vars: Vec<String>,
+    #[serde(default)]
+    pub token_vars: Vec<String>,
+    #[serde(default)]
+    pub state_dirs: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum AiWorkspaceState {
+    /// Its clone and container are being made.
+    Creating,
+    Running,
+    Stopped,
+    /// Its creation failed (`AiWorkspace::error`): it can only be removed.
+    Failed,
+}
+
+impl AiWorkspaceState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Creating => "creating",
+            Self::Running => "running",
+            Self::Stopped => "stopped",
+            Self::Failed => "failed",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        [Self::Creating, Self::Running, Self::Stopped, Self::Failed]
+            .into_iter()
+            .find(|state| state.as_str() == value)
+    }
+}
+
+/// An AI workspace of a project, in `GET /api/projects/{id}/workspaces`.
+/// Its keys are named, never shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct AiWorkspace {
+    pub id: Uuid,
+    pub project_id: Uuid,
+    pub name: String,
+    /// `ai/<name>`, where the work goes.
+    pub branch: String,
+    /// The branch it started from; the remote's default when none.
+    pub base: Option<String>,
+    /// None once the preset is deleted: the workspace keeps what it had.
+    pub preset_id: Option<Uuid>,
+    pub preset_name: String,
+    /// The account that created it, whose subscription tokens it uses.
+    pub owner_id: Option<Uuid>,
+    pub owner: Option<String>,
+    /// It gets its owner's subscription tokens, and only its owner starts
+    /// it and opens its terminals.
+    pub use_tokens: bool,
+    pub state: AiWorkspaceState,
+    /// Why its creation failed.
+    pub error: Option<String>,
+    /// The variables of its API keys.
+    pub keys: Vec<String>,
+    pub limits: WorkspaceLimits,
+    /// Its container has the server's Docker socket: root access.
+    pub docker_socket: bool,
+    pub author_name: String,
+    pub author_email: String,
+    pub created_at: Timestamp,
+    /// Its last start, or the last terminal opened or closed on it.
+    pub used_at: Timestamp,
+}
+
+/// A variable and its secret value, sent by the browser and never back.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct AiKeyInput {
+    pub name: String,
+    pub value: String,
+}
+
+impl std::fmt::Debug for AiKeyInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}=…", self.name)
+    }
+}
+
+/// Body of `POST /api/projects/{id}/workspaces`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct NewAiWorkspace {
+    /// The branch is `ai/<name>`.
+    pub name: String,
+    pub preset_id: Uuid,
+    #[serde(default)]
+    #[ts(optional)]
+    pub base: Option<String>,
+    /// API keys, sealed with the workspace.
+    #[serde(default)]
+    pub keys: Vec<AiKeyInput>,
+    /// Gives the workspace the creator's subscription tokens.
+    #[serde(default)]
+    pub use_tokens: bool,
+    #[serde(default)]
+    #[ts(optional)]
+    pub limits: Option<WorkspaceLimits>,
+    #[serde(default)]
+    pub docker_socket: bool,
+    /// The commits' author; the account's name and email when none.
+    #[serde(default)]
+    #[ts(optional)]
+    pub author_name: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub author_email: Option<String>,
+}
+
+/// Body of the routes that set a secret: an API key, a subscription token.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct SecretInput {
+    pub value: String,
+}
+
+impl std::fmt::Debug for SecretInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SecretInput(…)")
+    }
+}
+
+/// A subscription token of the signed-in account, in `GET /api/ai/tokens`:
+/// its variable, never its value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct AiToken {
+    pub name: String,
+    pub updated_at: Timestamp,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum PushCredentialKind {
+    /// A token that reaches the project's repository alone, for HTTPS.
+    Token,
+    /// A deploy key, for SSH.
+    SshKey,
+}
+
+/// What a project's workspaces push with, in
+/// `GET /api/projects/{id}/push-credential`: never the secret.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct PushCredential {
+    pub kind: PushCredentialKind,
+    pub username: Option<String>,
+    pub updated_at: Timestamp,
+}
+
+/// Body of `PUT /api/projects/{id}/push-credential`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum PushCredentialInput {
+    Token {
+        #[serde(default)]
+        #[ts(optional)]
+        username: Option<String>,
+        token: String,
+    },
+    /// A private key, OpenSSH or PEM.
+    SshKey { key: String },
+}
+
+impl std::fmt::Debug for PushCredentialInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Token { .. } => "Token(…)",
+            Self::SshKey { .. } => "SshKey(…)",
+        })
+    }
+}
+
+/// Body of `POST /api/workspaces/{id}/commit`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct WorkspaceCommitInput {
+    pub message: String,
 }
 
 /// A workspace's container from its id: `hinoko-workspace-<id>`.

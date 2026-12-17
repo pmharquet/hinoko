@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Smoke test of the images: the stack of docker-compose.yml started like the
-# README's quick start, the setup, a sign-in, and a project domain protected
+# install guide (docs/production.md), the setup, a sign-in, and a project domain protected
 # by the hinoko sign-in, asked for through the server's reverse proxy with and
 # without signing in. CI runs it on every pull request, then Playwright on the
 # same stack (.github/workflows/ci.yml, "End-to-end").
@@ -183,7 +183,7 @@ run() {
   wait_for 120 "the hub" curl -fsS "$hub/healthz"
   ok "the hub answers on $hub"
 
-  step "Add the local agent, as the README's quick start does"
+  step "Add the local agent, as the install guide does"
   local token
   token=$(compose run --rm -T hub token create local | grep -oE 'hk_[0-9a-f]{64}' | head -n 1) || true
   [ -n "$token" ] || fail "the hub issued no agent token"
