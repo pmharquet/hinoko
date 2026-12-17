@@ -17,6 +17,7 @@ mod timestamp;
 pub mod two_factor;
 pub mod usage;
 pub mod vulnerabilities;
+pub mod workspaces;
 
 pub use attacks::*;
 pub use bans::*;
@@ -26,6 +27,7 @@ pub use timestamp::*;
 pub use two_factor::*;
 pub use usage::*;
 pub use vulnerabilities::*;
+pub use workspaces::*;
 
 /// Interval between two metric samples sent by an agent, in seconds.
 pub const SAMPLE_INTERVAL_SECS: u64 = 5;
@@ -159,6 +161,11 @@ pub struct AgentHello {
     /// and counts as enabled.
     #[serde(default = "enabled")]
     pub terminal: bool,
+    /// The agent runs AI workspaces (`AgentRequest::CreateWorkspace` and the
+    /// other workspace requests, `HubMessage::TerminalOpen::attach`): a hub
+    /// asks that only of an agent that says so.
+    #[serde(default)]
+    pub workspaces: bool,
 }
 
 /// The default of the settings that are on unless a message says otherwise.
@@ -434,6 +441,11 @@ pub enum HubMessage {
         /// that announces `AgentHello::container_tools`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         container: Option<String>,
+        /// With `container`, the AI workspace's tmux session to attach to,
+        /// started when missing, instead of a shell. Only for an agent that
+        /// announces `AgentHello::workspaces`: an older one would open a shell.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        attach: Option<WorkspaceSession>,
     },
     /// Keystrokes for a terminal's shell, as raw bytes.
     TerminalInput {
@@ -670,6 +682,46 @@ pub enum AgentRequest {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         one_off: bool,
     },
+    /// Makes the AI workspace `workspace`: its folder, its container, and the
+    /// clone of `spec.url` on a new branch `spec.branch`, made in the
+    /// container. Answered with `Workspace`; a failure leaves nothing. Only
+    /// for an agent that announces `AgentHello::workspaces`, like every
+    /// workspace request.
+    CreateWorkspace {
+        workspace: Uuid,
+        spec: Box<WorkspaceSpec>,
+    },
+    /// Starts the workspace's container, made again from `spec` when it was
+    /// removed. Answered with `Workspace`.
+    StartWorkspace {
+        workspace: Uuid,
+        spec: Box<WorkspaceSpec>,
+    },
+    /// Stops the workspace's container, its tmux sessions with it. Answered
+    /// with `Workspace`.
+    StopWorkspace { workspace: Uuid },
+    /// Removes the workspace's container, and its folder when `delete_files`.
+    /// Answered with `Deleted`.
+    RemoveWorkspace {
+        workspace: Uuid,
+        #[serde(default)]
+        delete_files: bool,
+    },
+    /// The workspaces of the server, after removing the containers of those
+    /// not in `keep`, the hub's whole list. Their folders stay. Answered with
+    /// `Workspaces`.
+    Workspaces { keep: Vec<Uuid> },
+    /// `git status` of the workspace's clone; answered with `WorkspaceStatus`.
+    WorkspaceStatus { workspace: Uuid },
+    /// The changes of the workspace's clone since its last commit; answered
+    /// with `WorkspaceDiff`.
+    WorkspaceDiff { workspace: Uuid },
+    /// Commits every change of the workspace's clone with `message`, as the
+    /// container's author; answered with `WorkspaceStatus`.
+    WorkspaceCommit { workspace: Uuid, message: String },
+    /// Pushes the workspace's `branch` to the same name on `origin`, never
+    /// forced; answered with `WorkspaceStatus`.
+    WorkspacePush { workspace: Uuid, branch: String },
 }
 
 impl AgentMessage {
@@ -787,6 +839,19 @@ pub enum AgentReply {
     },
     /// A vulnerability scan runs.
     ScanStarted,
+    /// A workspace, after `CreateWorkspace`, `StartWorkspace` or `StopWorkspace`.
+    Workspace {
+        workspace: WorkspaceInfo,
+    },
+    Workspaces {
+        workspaces: Vec<WorkspaceInfo>,
+    },
+    WorkspaceStatus {
+        status: WorkspaceStatus,
+    },
+    WorkspaceDiff {
+        diff: WorkspaceDiff,
+    },
     Error {
         code: AgentError,
         message: String,
@@ -833,6 +898,16 @@ pub enum AgentError {
     UnsafeRepository,
     /// No vulnerability scanner runs on the server. Older hubs get `NotFound`.
     NoScanner,
+    /// No such AI workspace on the server. Older hubs get `NotFound`.
+    NoWorkspace,
+    /// The workspace's container is stopped: start it first. Older hubs get
+    /// `Docker`.
+    WorkspaceStopped,
+    /// The workspace's clone has no change to commit. Older hubs get `Git`.
+    NothingToCommit,
+    /// The remote refused the push: it has commits the branch lacks. Older
+    /// hubs get `Git`.
+    PushRejected,
     Other,
 }
 
@@ -842,7 +917,9 @@ impl AgentError {
     pub fn fallback(self) -> Self {
         match self {
             Self::UnsafeRepository => Self::NotARepository,
-            Self::NoScanner => Self::NotFound,
+            Self::NoScanner | Self::NoWorkspace => Self::NotFound,
+            Self::WorkspaceStopped => Self::Docker,
+            Self::NothingToCommit | Self::PushRejected => Self::Git,
             code => code,
         }
     }
@@ -4282,6 +4359,65 @@ mod tests {
         ));
         assert!(missing.contains(r#""code":"not_found""#));
         assert_eq!(read(&missing), AgentError::NoScanner);
+        // The codes of AI workspaces.
+        for (code, older) in [
+            (AgentError::NoWorkspace, "not_found"),
+            (AgentError::WorkspaceStopped, "docker"),
+            (AgentError::NothingToCommit, "git"),
+            (AgentError::PushRejected, "git"),
+        ] {
+            let json = serde_json_like(&AgentMessage::reply(
+                6,
+                AgentReply::Error {
+                    code,
+                    message: "x".into(),
+                },
+            ));
+            assert!(json.contains(&format!(r#""code":"{older}""#)), "{json}");
+            assert_eq!(read(&json), code);
+        }
+    }
+
+    #[test]
+    fn workspaces_travel_only_to_agents_that_run_them() {
+        let hello = r#"{"name":"n","hostname":"h","os":"Linux","ip":null,"cpu_cores":1,"memory_total":1,"disk_total":1,"agent_version":"0.4.3"}"#;
+        assert!(
+            !serde_json::from_str::<AgentHello>(hello)
+                .unwrap()
+                .workspaces
+        );
+        let open = |attach| HubMessage::TerminalOpen {
+            session: Uuid::nil(),
+            cols: 80,
+            rows: 24,
+            container: Some("hinoko-workspace-1".into()),
+            attach,
+        };
+        // A plain container terminal reads as before.
+        assert!(!serde_json_like(&open(None)).contains("attach"));
+        let json = serde_json_like(&open(Some(WorkspaceSession::Agent)));
+        assert!(
+            json.ends_with(r#""container":"hinoko-workspace-1","attach":"agent"}"#),
+            "{json}"
+        );
+        assert!(matches!(
+            serde_json::from_str(&json).unwrap(),
+            HubMessage::TerminalOpen {
+                attach: Some(WorkspaceSession::Agent),
+                ..
+            }
+        ));
+        let request = HubMessage::Request {
+            id: 7,
+            request: AgentRequest::RemoveWorkspace {
+                workspace: Uuid::nil(),
+                delete_files: true,
+            },
+        };
+        assert_eq!(
+            serde_json_like(&request),
+            r#"{"type":"request","id":7,"request":{"kind":"remove_workspace","workspace":"00000000-0000-0000-0000-000000000000","delete_files":true}}"#
+        );
     }
 
     #[test]
@@ -4368,6 +4504,7 @@ mod tests {
             cols: 80,
             rows: 24,
             container: None,
+            attach: None,
         };
         assert_eq!(
             serde_json_like(&server),
@@ -4378,6 +4515,7 @@ mod tests {
             cols: 80,
             rows: 24,
             container: Some("web".into()),
+            attach: None,
         };
         assert!(serde_json_like(&shell).ends_with(r#""rows":24,"container":"web"}"#));
         for (request, json) in [

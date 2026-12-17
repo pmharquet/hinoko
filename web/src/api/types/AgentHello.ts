@@ -132,4 +132,10 @@ bans: boolean,
  * when it says not, it refuses every one. An older agent does not say
  * and counts as enabled.
  */
-terminal: boolean, };
+terminal: boolean, 
+/**
+ * The agent runs AI workspaces (`AgentRequest::CreateWorkspace` and the
+ * other workspace requests, `HubMessage::TerminalOpen::attach`): a hub
+ * asks that only of an agent that says so.
+ */
+workspaces: boolean, };
