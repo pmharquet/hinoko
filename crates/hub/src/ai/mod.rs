@@ -8,6 +8,7 @@
 //! daily and monthly budgets.
 
 pub mod analysis;
+pub mod auto;
 pub mod client;
 pub mod context;
 pub mod json;
@@ -154,16 +155,24 @@ pub struct Analyst {
     pub settings: AiSettings,
 }
 
-/// The provider and settings of an analysis: `409 ai_off` while the analysis
-/// is off, `502 ai_failed` when the key cannot be opened.
+/// The provider and settings of an analysis, with the tokens used: `409
+/// ai_off` while the analysis is off, `502 ai_failed` when the key cannot be
+/// opened.
 pub async fn analyst(db: &PgPool) -> Result<Analyst, ApiError> {
     let row = load_row(db, false).await?;
     let provider = row
         .provider()
         .map_err(|detail| ApiError::code(StatusCode::BAD_GATEWAY, "ai_failed").with_detail(detail))?
         .ok_or_else(|| ApiError::code(StatusCode::CONFLICT, "ai_off"))?;
-    let settings = row.settings((0, 0), excluded_projects(db).await?);
+    let settings = row.settings(usage(db).await?, excluded_projects(db).await?);
     Ok(Analyst { provider, settings })
+}
+
+/// Whether the tokens of the day or of the month are used up: automatic
+/// analyses stop, on-demand ones still run.
+pub fn budget_reached(settings: &AiSettings) -> bool {
+    settings.used_today >= u64::from(settings.daily_tokens)
+        || settings.used_this_month >= u64::from(settings.monthly_tokens)
 }
 
 async fn get_settings(State(state): State<AppState>) -> Result<Json<AiSettings>, ApiError> {
