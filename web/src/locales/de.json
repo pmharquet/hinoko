@@ -2089,7 +2089,7 @@
     "title": "KI-Agent",
     "shell": "Shell",
     "new": "Neuer Arbeitsbereich",
-    "empty": "Keine KI-Arbeitsbereiche. Erstelle einen, um einen KI-Agent auf einem Klon des Projekts auszuführen.",
+    "empty": "Keine KI-Arbeitsbereiche. Erstelle einen, um einen KI-Agenten auf einem Klon des Projekts auszuführen.",
     "noRemote": "KI-Arbeitsbereiche klonen das Remote-Repository des Projekts. Dieses Projekt hat keins.",
     "unavailable": "Der Agent dieses Servers unterstützt keine KI-Arbeitsbereiche. Aktualisiere ihn und lass seine Terminals aktiviert.",
     "state": {
@@ -2145,7 +2145,7 @@
     "privateKey": "Privater Schlüssel",
     "presets": {
       "title": "KI-Agent-Vorlagen",
-      "hint": "Die KI-Agents, die ein Arbeitsbereich ausführen kann.",
+      "hint": "Die KI-Agenten, die ein Arbeitsbereich ausführen kann.",
       "builtin": "Integriert",
       "add": "Vorlage hinzufügen",
       "editTitle": "Vorlage {{name}} bearbeiten",
