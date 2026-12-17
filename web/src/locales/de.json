@@ -267,7 +267,9 @@
       "ai_preset_changed": "KI-Vorlage geändert",
       "ai_preset_deleted": "KI-Vorlage gelöscht",
       "ai_credential_changed": "KI-Zugangsdaten geändert",
-      "ai_action_applied": "Vorgeschlagene Aktion angewendet"
+      "ai_action_applied": "Vorgeschlagene Aktion angewendet",
+      "mcp_token_created": "MCP-Token erstellt",
+      "mcp_token_revoked": "MCP-Token widerrufen"
     },
     "detail": {
       "target": "auf {{target}}",

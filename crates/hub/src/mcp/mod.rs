@@ -48,6 +48,7 @@ use crate::{
 };
 use tokens::Account;
 pub use tokens::{admin_router, own_router};
+pub(crate) use tokens::{end_all, journal_ended};
 
 /// The protocol versions spoken, the one offered first.
 const VERSIONS: [&str; 3] = ["2025-06-18", "2025-11-25", "2025-03-26"];

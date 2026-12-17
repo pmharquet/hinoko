@@ -1695,6 +1695,8 @@ Tokens:
 - A request without a valid token, or sent from a web page of another site, gets no answer. The hub closes the connection.
 - Failed tokens count with the failed sign-ins of their address. After 10 in 15 minutes, the address gets no answer, even with a valid token, until the window ends.
 - Deleting an account deletes its tokens.
+- Changing your password, signing out your other sessions, or an administrator demoting an account or taking a project from it revokes the account's tokens, like its sessions and app tokens.
+- Creating or revoking a token appears in the activity journal, with the token's name and its account.
 
 ## Security checklist
 

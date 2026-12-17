@@ -267,7 +267,9 @@
       "ai_preset_changed": "Préréglage IA modifié",
       "ai_preset_deleted": "Préréglage IA supprimé",
       "ai_credential_changed": "Identifiants IA modifiés",
-      "ai_action_applied": "Action proposée appliquée"
+      "ai_action_applied": "Action proposée appliquée",
+      "mcp_token_created": "Jeton MCP créé",
+      "mcp_token_revoked": "Jeton MCP révoqué"
     },
     "detail": {
       "target": "vers {{target}}",

@@ -21,6 +21,7 @@ use uuid::Uuid;
 use crate::{
     api::ApiError,
     auth::{self, CurrentUser, PreferenceRow},
+    mcp,
     oidc::logout::{self, Ended},
     state::AppState,
     users,
@@ -176,7 +177,8 @@ async fn update_profile(
     Ok(Json(load_profile(&state, user.id).await?))
 }
 
-/// Changes the password and signs out every other session of the user.
+/// Changes the password, signs out every other session of the user and
+/// revokes its MCP tokens.
 async fn change_password(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
@@ -202,8 +204,10 @@ async fn change_password(
         .bind(user.session_id)
         .execute(&mut *tx)
         .await?;
+    let tokens = mcp::end_all(&mut tx, user.id).await?;
     tx.commit().await?;
     logout::notify(&state, apps);
+    mcp::journal_ended(&state, user.id, &user.username, tokens).await;
     tracing::info!(username = %user.username, "password changed");
     Ok(StatusCode::NO_CONTENT)
 }
@@ -282,8 +286,10 @@ async fn revoke_other_sessions(
         .bind(user.session_id)
         .execute(&mut *tx)
         .await?;
+    let tokens = mcp::end_all(&mut tx, user.id).await?;
     tx.commit().await?;
     logout::notify(&state, apps);
+    mcp::journal_ended(&state, user.id, &user.username, tokens).await;
     Ok(StatusCode::NO_CONTENT)
 }
 

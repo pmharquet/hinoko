@@ -267,7 +267,9 @@
       "ai_preset_changed": "Predefinição de IA alterada",
       "ai_preset_deleted": "Predefinição de IA excluída",
       "ai_credential_changed": "Credenciais de IA alteradas",
-      "ai_action_applied": "Ação proposta aplicada"
+      "ai_action_applied": "Ação proposta aplicada",
+      "mcp_token_created": "Token MCP criado",
+      "mcp_token_revoked": "Token MCP revogado"
     },
     "detail": {
       "target": "para {{target}}",
