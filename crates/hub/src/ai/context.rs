@@ -66,6 +66,8 @@ const OOM_SPAN: time::Duration = time::Duration::hours(1);
 const OOM_KILLS: i64 = 10;
 /// What happened just after the alert opened still counts.
 const AFTER: time::Duration = time::Duration::minutes(5);
+/// Contexts kept per alert kind and subject, the newest alerts'.
+const KEPT_PER_SUBJECT: i64 = 10;
 /// Longest wait for an answer of the agent.
 const AGENT_TIMEOUT: Duration = Duration::from_secs(10);
 /// A log is read until no line came for this long, or at most `LOG_WAIT`.
@@ -128,7 +130,9 @@ pub fn keep(state: &AppState, alert: &Alert) {
     });
 }
 
-/// Stores the context of an alert, unless one is kept already.
+/// Stores the context of an alert, unless one is kept already, and forgets
+/// those of the older alerts of its kind and subject past `KEPT_PER_SUBJECT`:
+/// a flapping alert would keep one per opening.
 pub async fn store(db: &PgPool, alert_id: Uuid, context: &IncidentContext) -> sqlx::Result<()> {
     sqlx::query(
         "INSERT INTO alert_contexts (alert_id, context) \
@@ -137,6 +141,18 @@ pub async fn store(db: &PgPool, alert_id: Uuid, context: &IncidentContext) -> sq
     )
     .bind(alert_id)
     .bind(sqlx::types::Json(context))
+    .execute(db)
+    .await?;
+    sqlx::query(
+        r"
+        DELETE FROM alert_contexts WHERE alert_id IN (
+            SELECT c.alert_id FROM alert_contexts c
+            JOIN alerts o ON o.id = c.alert_id
+            JOIN alerts a ON a.id = $1 AND o.kind = a.kind AND o.subject_id = a.subject_id
+            ORDER BY o.opened_at DESC OFFSET $2)",
+    )
+    .bind(alert_id)
+    .bind(KEPT_PER_SUBJECT)
     .execute(db)
     .await?;
     Ok(())
@@ -421,6 +437,7 @@ async fn commits(
     let (mut commits, since) = since_success(commits, last_success);
     for commit in &mut commits {
         commit.summary = redact(&clip(&commit.summary));
+        commit.author = redact(&clip(&commit.author));
     }
     Some((commits, since))
 }
@@ -680,6 +697,51 @@ mod tests {
         assert_eq!(latest.len(), 5);
         let many: Vec<_> = (0..30).map(|i| commit(&i.to_string())).collect();
         assert_eq!(since_success(many, None).0.len(), LATEST_COMMITS);
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn keeps_the_contexts_of_the_newest_alerts_of_a_subject(db: PgPool) {
+        let (subject, other) = (Uuid::new_v4(), Uuid::new_v4());
+        let mut ids = Vec::new();
+        // A flapping alert, opened again every minute, and another subject's.
+        for (i, about) in (0..13).map(|i| (i, subject)).chain([(0, other)]) {
+            let id = Uuid::new_v4();
+            sqlx::query(
+                "INSERT INTO alerts (id, kind, severity, subject_id, opened_at, resolved_at) \
+                 VALUES ($1, 'domain_down', 'critical', $2, now() - make_interval(mins => $3), \
+                         now() - make_interval(mins => $3) + interval '30 seconds')",
+            )
+            .bind(id)
+            .bind(about)
+            .bind(20 - i)
+            .execute(&db)
+            .await
+            .unwrap();
+            store(&db, id, &IncidentContext::default()).await.unwrap();
+            if about == subject {
+                ids.push(id);
+            }
+        }
+        let kept: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT c.alert_id FROM alert_contexts c JOIN alerts a ON a.id = c.alert_id \
+             WHERE a.subject_id = $1 ORDER BY a.opened_at",
+        )
+        .bind(subject)
+        .fetch_all(&db)
+        .await
+        .unwrap();
+        assert_eq!(kept, ids[3..]);
+        assert!(of_alert(&db, ids[0]).await.unwrap().is_none());
+        let others: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM alert_contexts c JOIN alerts a ON a.id = c.alert_id \
+             WHERE a.subject_id = $1",
+        )
+        .bind(other)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert_eq!(others, 1);
     }
 
     #[test]

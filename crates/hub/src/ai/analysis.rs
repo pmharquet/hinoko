@@ -44,6 +44,8 @@ const ITEM_CHARS: usize = 400;
 const EVIDENCE: usize = 8;
 const STEPS: usize = 5;
 const UNCHECKED: usize = 5;
+/// Analyses kept per alert or deployment, the newest; the pages show them all.
+const KEPT: i64 = 20;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -242,27 +244,10 @@ async fn start(
         Target::Alert(id) => (Some(id), None),
         Target::Deployment(id) => (None, Some(id)),
     };
-    let inserted = sqlx::query(
-        "INSERT INTO ai_analyses (id, alert_id, deployment_id, requested_by, status, language) \
-         VALUES ($1, $2, $3, $4, 'running', $5)",
-    )
-    .bind(id)
-    .bind(alert_id)
-    .bind(deployment_id)
-    .bind(user.id)
-    .bind(&language)
-    .execute(&state.db)
-    .await;
-    match inserted {
-        Err(sqlx::Error::Database(err)) if err.is_unique_violation() => {
-            return Err(ApiError::code(StatusCode::CONFLICT, "ai_running"));
-        }
-        other => other?,
-    };
     let options = Options {
         excluded: analyst.settings.excluded_projects.iter().copied().collect(),
         pseudonymize: analyst.settings.pseudonymize_ips,
-        language,
+        language: language.clone(),
         nonce: prompt::nonce(),
     };
     let prompt = prompt::build(
@@ -271,12 +256,37 @@ async fn start(
         &options,
         analyst.settings.max_input_tokens,
     );
-    sqlx::query("UPDATE ai_analyses SET sent_system = $2, sent_user = $3 WHERE id = $1")
-        .bind(id)
-        .bind(&prompt.system)
-        .bind(&prompt.user)
-        .execute(&state.db)
-        .await?;
+    // Stored with what it sends, so none is left running without it.
+    let inserted = sqlx::query(
+        "INSERT INTO ai_analyses (id, alert_id, deployment_id, requested_by, status, language, \
+         sent_system, sent_user) VALUES ($1, $2, $3, $4, 'running', $5, $6, $7)",
+    )
+    .bind(id)
+    .bind(alert_id)
+    .bind(deployment_id)
+    .bind(user.id)
+    .bind(&language)
+    .bind(&prompt.system)
+    .bind(&prompt.user)
+    .execute(&state.db)
+    .await;
+    match inserted {
+        Err(sqlx::Error::Database(err)) if err.is_unique_violation() => {
+            return Err(ApiError::code(StatusCode::CONFLICT, "ai_running"));
+        }
+        other => other?,
+    };
+    // The newest analyses of an alert or a deployment only: each keeps a
+    // whole request.
+    sqlx::query(
+        "DELETE FROM ai_analyses WHERE id IN (SELECT id FROM ai_analyses \
+         WHERE alert_id = $1 OR deployment_id = $2 ORDER BY created_at DESC OFFSET $3)",
+    )
+    .bind(alert_id)
+    .bind(deployment_id)
+    .bind(KEPT)
+    .execute(&state.db)
+    .await?;
     let db = state.db.clone();
     tokio::spawn(async move {
         let asked = ask(&analyst, &prompt).await;
