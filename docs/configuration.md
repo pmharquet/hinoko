@@ -49,6 +49,7 @@ The **Set in** column says where to set it on the hub's machine:
 | `E2E_PASSWORD` | dev | shell | random in the smoke test | The password of `E2E_USERNAME`. Playwright needs it. |
 | `E2E_URL` | dev | shell | `http://localhost:5173` | The UI Playwright opens, such as the [smoke test](development.md#smoke-test)'s hub. |
 | `E2E_USERNAME` | dev | shell | `smoke` in the smoke test | The account the smoke test creates. Playwright signs in with it and needs it. |
+| `HINOKO_AGENT_DATABASES` | agent | `.env` | `true` | `false` makes the agent refuse every read of its projects' [databases](production.md#databases), even if the hub is compromised. Set it on each agent. |
 | `HINOKO_AGENT_TERMINAL` | agent | `.env` | `true` | `false` makes the agent refuse every [terminal](production.md#terminal), on the server and in containers, even if the hub is compromised. Deployment commands and cloning still run commands on the server. Set it on each agent. |
 | `HINOKO_AGENT_TOKEN` | agent | `.env` | none | The server's own token. Required. In `.env`, it is the token of the hub machine's agent. See [Tokens](#tokens). |
 | `HINOKO_ALLOW_INSECURE_HUB` | agent | `.env` | `false` | `true` lets the agent connect to a public hub over clear-text `ws://`. The token and every request then cross the network unencrypted. Prefer HTTPS. |
