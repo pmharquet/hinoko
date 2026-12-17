@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1
 # Targets: `hub` (API + web UI) and `agent` (metrics collector);
 # `hub-vpn` (hub + WireGuard tools) for docker-compose.vpn.yml;
+# `harness`, the container of AI workspaces, which the agent runs;
 # `rust-dev`, `web-dev` and `docs-dev` for docker-compose.dev.yml.
 # Base images are pinned by digest, which Dependabot moves weekly
 # (.github/dependabot.yml): a build always starts from the same images.
@@ -99,3 +100,100 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=builder /src/target/release/hinoko-agent /usr/local/bin/hinoko-agent
 ENTRYPOINT ["/usr/local/bin/hinoko-agent"]
+
+# The harness of AI workspaces: the container an AI agent works in, on a clone
+# of a project, driven from hinoko's terminal. It runs as `hinoko` (uid
+# 60317, above the users of a server and below systemd's dynamic ones), which
+# owns the clone. The entrypoint starts tmux, whose sessions outlive their
+# terminal. Every CLI is pinned (harness/package-lock.json,
+# harness/requirements.txt, the versions and checksums below) and none
+# updates itself: a new version comes with a new image.
+FROM node:22-trixie-slim@sha256:8aab0e10f343ab58893adc2250a47ec2bd1d3bf0d255e2d971a3045abbaea4e1 AS harness-node
+
+FROM python:3.12-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS harness
+ARG TARGETARCH
+# GitHub's CLI, and Goose, from their releases, checked against the digests
+# GitHub lists for them.
+ARG GH_VERSION=2.108.0
+ARG GH_SHA256_AMD64=09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e
+ARG GH_SHA256_ARM64=46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b73ed8a2f4466df02
+ARG GOOSE_VERSION=1.63.0
+ARG GOOSE_SHA256_AMD64=0d05907fc27413e74c9b1cde6d53a3756aeffac6f2ceca17eb161e7030a4ea6e
+ARG GOOSE_SHA256_ARM64=d60d2370e79d35cc60232c83f35f30a6e80798a9ba19a9f9f64f4c231225464c
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends bzip2 ca-certificates curl docker-cli git jq less \
+        nano openssh-client procps ripgrep tmux unzip \
+    && rm -rf /var/lib/apt/lists/*
+RUN set -eu; \
+    case "$TARGETARCH" in \
+        amd64) gh_sha="$GH_SHA256_AMD64"; goose_arch=x86_64; goose_sha="$GOOSE_SHA256_AMD64" ;; \
+        arm64) gh_sha="$GH_SHA256_ARM64"; goose_arch=aarch64; goose_sha="$GOOSE_SHA256_ARM64" ;; \
+        *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    cd /tmp; \
+    curl -fsSLo gh.tar.gz "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_${TARGETARCH}.tar.gz"; \
+    echo "$gh_sha  gh.tar.gz" | sha256sum -c -; \
+    tar -xzf gh.tar.gz; \
+    install -m 0755 "gh_${GH_VERSION}_linux_${TARGETARCH}/bin/gh" /usr/local/bin/gh; \
+    curl -fsSLo goose.tar.bz2 "https://github.com/block/goose/releases/download/v${GOOSE_VERSION}/goose-${goose_arch}-unknown-linux-gnu.tar.bz2"; \
+    echo "$goose_sha  goose.tar.bz2" | sha256sum -c -; \
+    mkdir goose; \
+    tar -xjf goose.tar.bz2 -C goose; \
+    install -m 0755 "$(find goose -type f -name goose | head -n 1)" /usr/local/bin/goose; \
+    rm -rf /tmp/*
+# Node, for the CLIs published on npm.
+COPY --from=harness-node /usr/local/bin/node /usr/local/bin/node
+COPY --from=harness-node /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+    && node --version && npm --version
+COPY harness/package.json harness/package-lock.json /opt/hinoko/cli/
+# npm installs the musl builds next to the glibc ones. opencode copies the
+# build it picks into its own folder, the one for the builder's CPU: on
+# amd64 it gets the baseline one instead, which runs on CPUs without AVX2.
+RUN cd /opt/hinoko/cli \
+    && npm ci --omit=dev --no-audit --no-fund \
+    && npm cache clean --force \
+    && if [ "$TARGETARCH" = amd64 ]; then \
+        cp node_modules/opencode-linux-x64-baseline/bin/opencode node_modules/opencode-ai/bin/opencode.exe.new \
+        && mv -f node_modules/opencode-ai/bin/opencode.exe.new node_modules/opencode-ai/bin/opencode.exe; \
+    fi \
+    && rm -rf node_modules/opencode-linux-* node_modules/@anthropic-ai/claude-code-linux-*-musl \
+    && opencode_version="$(node_modules/opencode-ai/bin/opencode.exe --version)" \
+    && echo "opencode $opencode_version" \
+    && for bin in claude codex opencode; do ln -s "/opt/hinoko/cli/node_modules/.bin/$bin" "/usr/local/bin/$bin"; done
+# Aider, in a virtual environment of its own, every package checked against
+# its hash.
+COPY harness/requirements.txt /opt/hinoko/aider/requirements.txt
+RUN python -m venv /opt/hinoko/aider \
+    && /opt/hinoko/aider/bin/pip install --no-cache-dir --require-hashes --no-deps -r /opt/hinoko/aider/requirements.txt \
+    && ln -s /opt/hinoko/aider/bin/aider /usr/local/bin/aider
+COPY harness/gitconfig /etc/gitconfig
+COPY harness/tmux.conf /etc/tmux.conf
+COPY --chmod=0755 harness/git-credential harness/git-ssh /usr/local/libexec/hinoko/
+COPY --chmod=0755 harness/entrypoint.sh /usr/local/bin/hinoko-harness
+# The user, and the folders it writes before a workspace's own are mounted
+# over some of them. No program keeps a setuid or setgid bit (su, mount,
+# ssh-keysign…): the user can't become root or another user, even in a
+# container started without `no-new-privileges`.
+RUN groupadd --gid 60317 hinoko \
+    && useradd --uid 60317 --gid 60317 --create-home --home-dir /home/hinoko --shell /bin/bash hinoko \
+    && install -d -o hinoko -g hinoko -m 0700 /workspace \
+        /home/hinoko/.cache /home/hinoko/.config /home/hinoko/.local /home/hinoko/.local/share \
+        /home/hinoko/.local/state \
+    && find / -xdev -type f -perm /6000 -exec chmod a-s {} +
+# Self-updates and update notices off, for every CLI that has them.
+ENV HOME=/home/hinoko \
+    LANG=C.UTF-8 \
+    EDITOR=nano \
+    CLAUDE_CONFIG_DIR=/home/hinoko/.claude \
+    DISABLE_AUTOUPDATER=1 \
+    OPENCODE_DISABLE_AUTOUPDATE=true \
+    AIDER_CHECK_UPDATE=false \
+    GOOSE_DISABLE_KEYRING=1 \
+    GH_NO_UPDATE_NOTIFIER=1 \
+    NPM_CONFIG_UPDATE_NOTIFIER=false \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+USER 60317:60317
+WORKDIR /workspace
+ENTRYPOINT ["/usr/local/bin/hinoko-harness"]
