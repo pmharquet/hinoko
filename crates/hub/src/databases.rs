@@ -19,8 +19,7 @@ use axum::{
 use hinoko_protocol::{
     ActivityKind, AgentError, AgentReply, AgentRequest, DatabaseAnswer, DatabaseAsk,
     DatabaseContainer, DatabaseEngine, DatabaseFailure, DatabaseLocation, DatabaseLogin,
-    DatabaseLoginInput, DatabaseRequest, MAX_LOGGED_QUERY, MAX_SQL, ProjectDatabases,
-    ProjectSummary, paths,
+    DatabaseLoginInput, DatabaseRequest, MAX_SQL, ProjectDatabases, ProjectSummary, paths,
 };
 use serde::Deserialize;
 use sqlx::PgPool;
@@ -28,6 +27,7 @@ use uuid::Uuid;
 
 use crate::{
     activity::{self, Entry},
+    ai::{context::clip, redact::redact},
     api::ApiError,
     auth::CurrentUser,
     containers,
@@ -204,13 +204,10 @@ fn failed(failure: DatabaseFailure, message: String) -> ApiError {
     ApiError::code(status, code).with_detail(message)
 }
 
-/// The first characters of a query, for the activity log.
+/// The first characters of a query, for the activity log. Redacted before it
+/// is clipped, so a token the cut crosses is masked whole, not left in part.
 fn logged(sql: &str) -> String {
-    let sql = sql.trim();
-    match sql.char_indices().nth(MAX_LOGGED_QUERY) {
-        Some((at, _)) => format!("{}…", &sql[..at]),
-        None => sql.to_owned(),
-    }
+    clip(&redact(sql.trim()))
 }
 
 async fn read(
@@ -332,6 +329,7 @@ async fn remove_login(
 mod tests {
     use super::*;
     use axum::response::IntoResponse;
+    use hinoko_protocol::MAX_LOGGED_QUERY;
     use hinoko_protocol::{
         ContainerInfo, ContainerState, DatabaseSource, DatabaseStatus, QueryResult, Timestamp,
     };
@@ -378,6 +376,20 @@ mod tests {
         let shown = logged(&long);
         assert_eq!(shown.chars().count(), MAX_LOGGED_QUERY + 1);
         assert!(shown.ends_with('…'));
+    }
+
+    #[test]
+    fn masks_a_token_the_clip_crosses_before_logging_the_query() {
+        let token = format!("ghp_{}", "a1B2".repeat(9));
+        let sql = format!(
+            "SELECT '{}{token}' FROM t",
+            " ".repeat(MAX_LOGGED_QUERY - 15)
+        );
+        // The clip keeps only the first characters of the token.
+        assert!(sql.find(&token).unwrap() < MAX_LOGGED_QUERY - 5);
+        assert!(sql.find(&token).unwrap() + token.len() > MAX_LOGGED_QUERY);
+        let shown = logged(&sql);
+        assert!(!shown.contains("ghp_"), "the token leaks in part: {shown}");
     }
 
     fn container(name: &str, image: &str) -> ContainerInfo {
