@@ -824,6 +824,12 @@ mod tests {
                 .unwrap();
             assert!(text.contains("30 100"), "{text}");
 
+            // A resize sent while the shell is between two commands does not
+            // stick, so wait until it shows its new prompt, which the quotes
+            // keep the echoed command line from matching.
+            terminals.input(id, b"PS1='r''dy> '\n".to_vec());
+            read_until(&terminals, &mut rx, id, "rdy> ").await.unwrap();
+
             terminals.resize(id, 120, 40);
             terminals.input(id, b"stty size\n".to_vec());
             read_until(&terminals, &mut rx, id, "40 120").await.unwrap();
