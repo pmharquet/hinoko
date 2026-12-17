@@ -11,6 +11,8 @@ use hinoko_protocol::{
     TABLE_PAGE,
 };
 
+use futures_util::future::join_all;
+
 use super::server;
 use crate::{docker::Docker, files::HostFs};
 
@@ -497,6 +499,61 @@ async fn closes_postgres_detours(started: &Started) {
     held.abort();
 }
 
+/// The query that tells who a session signs in as.
+fn whoami(engine: DatabaseEngine) -> &'static str {
+    if engine == DatabaseEngine::Postgres {
+        "SELECT current_user"
+    } else {
+        "SELECT CURRENT_USER()"
+    }
+}
+
+/// A superuser the seeds create.
+fn admin_login() -> Option<DatabaseLogin> {
+    Some(DatabaseLogin {
+        user: "admin".into(),
+        password: "adminpw".into(),
+    })
+}
+
+/// Two privileged logins of one container, its own and `admin`, read at
+/// once, some rounds with a reader the agent sets up anew: every read runs
+/// as the reader, and no login undoes the setup of the other.
+async fn reads_at_once_as_two_privileged_logins(started: &Started, engine: DatabaseEngine) {
+    for round in 0..6 {
+        if round % 3 == 0 {
+            server::forget_reader(&started.name);
+        }
+        let reads = (0..16).map(|i| {
+            rows_as(
+                started,
+                (i % 2 == 1).then(admin_login).flatten(),
+                whoami(engine),
+            )
+        });
+        for (i, read) in join_all(reads).await.into_iter().enumerate() {
+            assert!(
+                read.as_ref()
+                    .is_ok_and(|me| first(me).is_some_and(|user| user.starts_with("hinoko_reader"))),
+                "round {round}, read {i}: {read:?}"
+            );
+        }
+    }
+    // Both logins have set the reader up: reading with each in turn leaves
+    // its password as it is.
+    let password = if engine == DatabaseEngine::Postgres {
+        "SELECT rolpassword FROM pg_authid WHERE rolname = 'hinoko_reader';"
+    } else {
+        "SELECT authentication_string FROM mysql.user WHERE User = 'hinoko_reader';"
+    };
+    let before = admin(started, engine, password).await;
+    for i in 0..4 {
+        let login = (i % 2 == 1).then(admin_login).flatten();
+        rows_as(started, login, whoami(engine)).await.unwrap();
+    }
+    assert_eq!(admin(started, engine, password).await, before);
+}
+
 /// What every engine must do, on a database seeded with `users` and `posts`.
 async fn browse(started: &Started, engine: DatabaseEngine, schema: Option<&str>) {
     let schema = schema.map(String::from);
@@ -695,6 +752,7 @@ CREATE FOREIGN TABLE remote_posts (id int, title text) SERVER here OPTIONS (tabl
 CREATE ROLE viewer LOGIN PASSWORD 'viewerpw';
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO viewer;
 CREATE ROLE member LOGIN PASSWORD 'memberpw' NOINHERIT;
+CREATE ROLE admin LOGIN SUPERUSER PASSWORD 'adminpw';
 GRANT app TO member;
 CREATE DATABASE linkdb;
 \\c linkdb
@@ -717,6 +775,8 @@ INSERT INTO posts (user_id, title) SELECT 1, CONCAT('post ', a.d * 100 + b.d * 1
 DROP TABLE digits;
 CREATE USER 'viewer'@'%' IDENTIFIED BY 'viewerpw';
 GRANT SELECT ON appdb.* TO 'viewer'@'%';
+CREATE USER 'admin'@'%' IDENTIFIED BY 'adminpw';
+GRANT ALL PRIVILEGES ON *.* TO 'admin'@'%' WITH GRANT OPTION;
 ";
 
 #[tokio::test]
@@ -739,6 +799,7 @@ async fn browses_postgres() {
     stays_read_only(&started, DatabaseEngine::Postgres).await;
     reads_as_a_reading_login(&started, DatabaseEngine::Postgres).await;
     closes_postgres_detours(&started).await;
+    reads_at_once_as_two_privileged_logins(&started, DatabaseEngine::Postgres).await;
     browse(&started, DatabaseEngine::Postgres, Some("public")).await;
 }
 
@@ -755,8 +816,12 @@ async fn browses_mysql() {
         return;
     };
     seed(&started, DatabaseEngine::Mysql, MYSQL_SEED).await;
+    // A password history refuses to set the reader's password again.
+    let history = "SET GLOBAL password_history = 3;\nSET GLOBAL password_reuse_interval = 30;";
+    seed(&started, DatabaseEngine::Mysql, history).await;
     stays_read_only(&started, DatabaseEngine::Mysql).await;
     reads_as_a_reading_login(&started, DatabaseEngine::Mysql).await;
+    reads_at_once_as_two_privileged_logins(&started, DatabaseEngine::Mysql).await;
     browse(&started, DatabaseEngine::Mysql, None).await;
 }
 
@@ -786,6 +851,7 @@ async fn browses_mysql_5_7() {
     );
     stays_read_only(&started, DatabaseEngine::Mysql).await;
     reads_as_a_reading_login(&started, DatabaseEngine::Mysql).await;
+    reads_at_once_as_two_privileged_logins(&started, DatabaseEngine::Mysql).await;
     browse(&started, DatabaseEngine::Mysql, None).await;
 }
 
@@ -804,5 +870,6 @@ async fn browses_mariadb() {
     seed(&started, DatabaseEngine::Mariadb, MYSQL_SEED).await;
     stays_read_only(&started, DatabaseEngine::Mariadb).await;
     reads_as_a_reading_login(&started, DatabaseEngine::Mariadb).await;
+    reads_at_once_as_two_privileged_logins(&started, DatabaseEngine::Mariadb).await;
     browse(&started, DatabaseEngine::Mariadb, None).await;
 }
