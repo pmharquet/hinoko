@@ -404,6 +404,27 @@ async fn reads_as_a_reading_login(started: &Started, engine: DatabaseEngine) {
         "{failed:?}"
     );
     assert!(!exists(started, "/tmp/hinoko-viewer").await);
+
+    // Its rights grow: it no longer runs a query itself, and it can't set
+    // up the reader.
+    let (grant, revoke) = if postgres {
+        (
+            "GRANT pg_read_server_files TO viewer;",
+            "REVOKE pg_read_server_files FROM viewer;",
+        )
+    } else {
+        (
+            "GRANT FILE ON *.* TO 'viewer'@'%';",
+            "REVOKE FILE ON *.* FROM 'viewer'@'%';",
+        )
+    };
+    admin(started, engine, grant).await;
+    let grown = rows_as(started, viewer(), whoami(engine)).await;
+    admin(started, engine, revoke).await;
+    assert!(
+        matches!(&grown, Err((DatabaseFailure::Reader, _))),
+        "{grown:?}"
+    );
 }
 
 /// PostgreSQL: a login that may switch to a superuser role counts as
@@ -536,6 +557,25 @@ async fn reads_at_once_as_two_privileged_logins(started: &Started, engine: Datab
                 read.as_ref()
                     .is_ok_and(|me| first(me).is_some_and(|user| user.starts_with("hinoko_reader"))),
                 "round {round}, read {i}: {read:?}"
+            );
+        }
+    }
+    // `admin` sets the reader up again while the container's login reads
+    // through it: no read signs in between the setup's revoke and grant.
+    for round in 0..6 {
+        server::forget_login(&started.name, "admin").await;
+        let reads = (0..16).map(|i| {
+            rows_as(
+                started,
+                (i == 15).then(admin_login).flatten(),
+                whoami(engine),
+            )
+        });
+        for (i, read) in join_all(reads).await.into_iter().enumerate() {
+            assert!(
+                read.as_ref()
+                    .is_ok_and(|me| first(me).is_some_and(|user| user.starts_with("hinoko_reader"))),
+                "setup round {round}, read {i}: {read:?}"
             );
         }
     }
