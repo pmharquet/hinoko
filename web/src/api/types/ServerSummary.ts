@@ -14,4 +14,9 @@ tunnel_up?: boolean,
  * Whether the server's agent opens terminals (`AgentHello::terminal`);
  * true while it is offline, since nothing says otherwise.
  */
-terminal: boolean, };
+terminal: boolean, 
+/**
+ * Whether the server's agent runs AI workspaces
+ * (`AgentHello::workspaces`); false while it is offline.
+ */
+workspaces: boolean, };
