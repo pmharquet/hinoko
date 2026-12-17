@@ -356,6 +356,35 @@
       "none": "Keine Einbruchsversuche in den letzten 24 Stunden."
     }
   },
+  "analysis": {
+    "analyze": "Analysieren",
+    "running": "Wird analysiert…",
+    "failed": "Die Analyse ist fehlgeschlagen. Versuche es erneut.",
+    "noCause": "In den gesendeten Daten wurde keine Ursache gefunden.",
+    "tokens_one": "{{count, number}} Token",
+    "tokens_other": "{{count, number}} Tokens",
+    "confidence": {
+      "low": "Geringe Sicherheit",
+      "medium": "Mittlere Sicherheit",
+      "high": "Hohe Sicherheit"
+    },
+    "evidence": "Belege",
+    "steps": "Nächste Schritte",
+    "unchecked": "Nicht geprüft",
+    "sent": "Gesendete Daten ansehen",
+    "up": "Hilfreich",
+    "down": "Nicht hilfreich",
+    "context": "Kontext",
+    "commits": "Letzte Commits",
+    "commitsSince": "Commits seit der letzten erfolgreichen Bereitstellung",
+    "metrics": "Servermetriken",
+    "gap": {
+      "server_offline": "Der Server war offline. Von seinem Agent wurde nichts gelesen.",
+      "containers": "Die Container konnten nicht aufgelistet werden.",
+      "logs": "Die Logs konnten nicht gelesen werden.",
+      "commits": "Die Commits konnten nicht gelesen werden."
+    }
+  },
   "alerts": {
     "title": "Offene Alarme",
     "openCount_one": "{{count}} offener Alarm",
@@ -561,7 +590,9 @@
       "output": "Empfangene Tokens pro Analyse",
       "used": "Verbraucht: heute {{today}} Tokens, diesen Monat {{month}}.",
       "tested": "{{model}} hat in {{seconds}} s geantwortet.",
-      "testFailed": "Der Test ist fehlgeschlagen. Prüfe URL, Modell und Schlüssel."
+      "testFailed": "Der Test ist fehlgeschlagen. Prüfe URL, Modell und Schlüssel.",
+      "pseudonymize": "Besucheradressen durch Pseudonyme ersetzen",
+      "excluded": "Von Analysen ausgenommene Projekte"
     },
     "channels": {
       "title": "Benachrichtigungskanäle",
@@ -1018,6 +1049,10 @@
     }
   },
   "errors": {
+    "ai_off": "Die KI-Analyse ist aus. Schalte sie in den Einstellungen ein und versuche es dann erneut.",
+    "ai_excluded": "Dieses Projekt ist von Analysen ausgenommen.",
+    "ai_running": "Es läuft bereits eine Analyse. Warte, bis sie fertig ist.",
+    "ai_failed": "Der gespeicherte API-Schlüssel kann nicht gelesen werden. Speichere ihn erneut.",
     "databases_off": "Datenbanken sind im Agent dieses Servers ausgeschaltet.",
     "databases_busy": "Dieser Server liest bereits mehrere Datenbanken. Versuche es gleich noch einmal.",
     "database_not_found": "Diese Datenbank oder Tabelle existiert nicht mehr.",

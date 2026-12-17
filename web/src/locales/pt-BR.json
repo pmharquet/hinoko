@@ -356,6 +356,35 @@
       "none": "Nenhuma tentativa de invasão nas últimas 24 horas."
     }
   },
+  "analysis": {
+    "analyze": "Analisar",
+    "running": "Analisando…",
+    "failed": "A análise falhou. Tente novamente.",
+    "noCause": "Nenhuma causa encontrada nos dados enviados.",
+    "tokens_one": "{{count, number}} token",
+    "tokens_other": "{{count, number}} tokens",
+    "confidence": {
+      "low": "Confiança baixa",
+      "medium": "Confiança média",
+      "high": "Confiança alta"
+    },
+    "evidence": "Evidências",
+    "steps": "Próximos passos",
+    "unchecked": "Não verificado",
+    "sent": "Ver o que foi enviado",
+    "up": "Útil",
+    "down": "Não foi útil",
+    "context": "Contexto",
+    "commits": "Últimos commits",
+    "commitsSince": "Commits desde a última implantação bem-sucedida",
+    "metrics": "Métricas do servidor",
+    "gap": {
+      "server_offline": "O servidor estava offline. Nada foi lido do agente.",
+      "containers": "Não foi possível listar os contêineres.",
+      "logs": "Não foi possível ler os logs.",
+      "commits": "Não foi possível ler os commits."
+    }
+  },
   "alerts": {
     "title": "Alertas abertos",
     "openCount_one": "{{count}} alerta aberto",
@@ -561,7 +590,9 @@
       "output": "Tokens recebidos por análise",
       "used": "Usados: {{today}} tokens hoje, {{month}} neste mês.",
       "tested": "{{model}} respondeu em {{seconds}} s.",
-      "testFailed": "O teste falhou. Verifique a URL, o modelo e a chave."
+      "testFailed": "O teste falhou. Verifique a URL, o modelo e a chave.",
+      "pseudonymize": "Substituir os endereços dos visitantes por pseudônimos",
+      "excluded": "Projetos excluídos das análises"
     },
     "channels": {
       "title": "Canais de notificação",
@@ -1018,6 +1049,10 @@
     }
   },
   "errors": {
+    "ai_off": "A análise com IA está desligada. Ligue-a em Configurações e tente novamente.",
+    "ai_excluded": "Este projeto está excluído das análises.",
+    "ai_running": "Já há uma análise em andamento. Aguarde até que ela termine.",
+    "ai_failed": "Não é possível ler a chave de API salva. Salve-a novamente.",
     "databases_off": "Os bancos de dados estão desativados no agente deste servidor.",
     "databases_busy": "Este servidor já está lendo vários bancos de dados. Tente novamente em instantes.",
     "database_not_found": "Este banco de dados ou tabela não existe mais.",

@@ -3,6 +3,8 @@ import { ChevronRight, GripVertical, Plus, Rocket, Tag, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Trans, useTranslation } from 'react-i18next'
+import { Analyses } from '../ai/Analyses'
+import { deploymentAnalysesKey, useDeploymentAnalyses } from '../api/ai'
 import { MAX_DEPLOYMENT_LOG, useDeploymentLog, useDeployments, useStartDeployment } from '../api/deployments'
 import { useSetCommands } from '../api/projects'
 import type { DeploymentSummary, ProjectSummary, ServerSummary } from '../api/types'
@@ -368,7 +370,18 @@ export function DeploymentRow({
         </Link>
       )}
       {open && <LogView id={d.id} running={d.status === 'running'} />}
+      {open && d.status === 'failed' && <DeploymentAnalyses id={d.id} projectId={d.project_id} />}
     </li>
+  )
+}
+
+/** The analyses of a failed deployment, and the button that starts one. */
+function DeploymentAnalyses({ id, projectId }: { id: string; projectId: string }) {
+  const { data } = useDeploymentAnalyses(id)
+  return (
+    <div className="mx-5 mb-4">
+      <Analyses path={`/api/deployments/${id}`} queryKey={deploymentAnalysesKey(id)} analyses={data} projectId={projectId} />
+    </div>
   )
 }
 

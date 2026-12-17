@@ -356,6 +356,35 @@
       "none": "No attempt to get in during the last 24 hours."
     }
   },
+  "analysis": {
+    "analyze": "Analyze",
+    "running": "Analyzing…",
+    "failed": "The analysis failed. Try again.",
+    "noCause": "No cause found in the data sent.",
+    "tokens_one": "{{count, number}} token",
+    "tokens_other": "{{count, number}} tokens",
+    "confidence": {
+      "low": "Low confidence",
+      "medium": "Medium confidence",
+      "high": "High confidence"
+    },
+    "evidence": "Evidence",
+    "steps": "Next steps",
+    "unchecked": "Not checked",
+    "sent": "See what was sent",
+    "up": "Helpful",
+    "down": "Not helpful",
+    "context": "Context",
+    "commits": "Latest commits",
+    "commitsSince": "Commits since the last successful deployment",
+    "metrics": "Server metrics",
+    "gap": {
+      "server_offline": "The server was offline. Nothing was read from its agent.",
+      "containers": "The containers couldn’t be listed.",
+      "logs": "The logs couldn’t be read.",
+      "commits": "The commits couldn’t be read."
+    }
+  },
   "alerts": {
     "title": "Open alerts",
     "openCount_one": "{{count}} open alert",
@@ -561,7 +590,9 @@
       "output": "Tokens received per analysis",
       "used": "Used: {{today}} tokens today, {{month}} this month.",
       "tested": "{{model}} answered in {{seconds}} s.",
-      "testFailed": "The test failed. Check the URL, the model and the key."
+      "testFailed": "The test failed. Check the URL, the model and the key.",
+      "pseudonymize": "Replace visitor addresses with pseudonyms",
+      "excluded": "Projects left out of analyses"
     },
     "channels": {
       "title": "Notification channels",
@@ -1018,6 +1049,10 @@
     }
   },
   "errors": {
+    "ai_off": "The AI analysis is off. Turn it on in Settings, then try again.",
+    "ai_excluded": "This project is left out of analyses.",
+    "ai_running": "An analysis is already running. Wait for it to end.",
+    "ai_failed": "The saved API key can’t be read. Save it again.",
     "databases_off": "Databases are turned off on this server’s agent.",
     "databases_busy": "This server is already reading several databases. Try again in a moment.",
     "database_not_found": "This database or table no longer exists.",
