@@ -1695,7 +1695,8 @@ u UU N... 100644 100644 100644 100644 e f g both.rs\0\
     async fn keeps_the_folder_of_a_workspace_removed_on_purpose() {
         let root = std::env::temp_dir().join(format!("hinoko-ws-{}", Uuid::new_v4()));
         let base = root.join("var/lib/hinoko/workspaces");
-        let id = Uuid::new_v4();
+        // The fake docker knows the container of this id only.
+        let id = Uuid::nil();
         std::fs::create_dir_all(base.join(id.to_string()).join("repo")).unwrap();
         let (docker, _fake) = fake::docker(fake::Fake::default());
         let workspaces = Workspaces::new(
