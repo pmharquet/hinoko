@@ -847,47 +847,129 @@ Read-only and bounded:
 
 ### AI workspaces
 
-The **AI agent** section of a git project runs a coding agent, such as Claude Code or Codex, on a clone of the project. The AI agent works on a branch of its own, `ai/<name>`. You review its changes in hinoko, then commit and push the branch. Deploy it afterwards like any branch, from [Versions](#versions).
+The **AI agent** section of a git project runs a coding agent, such as Claude Code or Codex, on a clone of the project. The AI agent works on a branch of its own, `ai/<name>`. You review its changes in hinoko, then commit and push the branch. Deploy it afterwards like any branch, from [Versions](#versions). Read [the security model](#ai-workspace-security) first. Code the AI agent writes runs as root when you deploy it.
+
+#### Set up AI workspaces
+
+A workspace needs, on the project's server:
+
+- **Linux.** Agents on other systems report no workspaces.
+- **Terminals on.** The agent drives each workspace through its terminal, so `HINOKO_AGENT_TERMINAL=false` turns workspaces off too. See [Turn terminals off](#turn-terminals-off).
+- **The firewall guard.** Before the first workspace starts, the agent loads the nftables rules that drop what goes to the cloud's metadata address. With `HINOKO_FIREWALL=false` it refuses to start a workspace. Only `HINOKO_WORKSPACE_FIREWALL=false` lets one start without the guard. Set it for a machine that has no cloud metadata, such as Docker Desktop.
+- **An agent of the hub's version.** An older agent does not report workspaces. The section then asks you to update it.
+- **Docker access.** The agent makes the containers, like it does for the scanner.
+
+The agent pulls the harness image on its own when the server lacks it. It is large, so pull it first to skip the wait of the first workspace:
+
+```sh
+docker pull ghcr.io/pmharquet/hinoko-harness:vX.Y.Z
+```
+
+Use the hub's version for `vX.Y.Z`. Check the image like the others, see [Verify the images](#verify-the-images). `HINOKO_WORKSPACE_IMAGE` on the hub names another image, such as a mirror. Set `HINOKO_WORKSPACE_DIR` on an agent to keep the workspaces' files elsewhere than `/var/lib/hinoko/workspaces`, and `HINOKO_WORKSPACE_MAX_ACTIVE` and `HINOKO_WORKSPACE_IDLE_MINUTES` on the hub to change the [limits](#ai-workspace-limits). They are listed in [Configuration](configuration.md).
+
+Workspaces are for administrators, like terminals.
+
+#### Create a workspace
 
 1. Save the project's **Push access**: a token or a deploy key scoped to the repository. A public repository clones without one, but pushing needs it. See [AI workspace credentials](#ai-workspace-credentials).
-2. **New workspace**: a name, an [AI agent preset](#ai-agent-presets), the branch to start from, and the API keys of that AI agent. With a subscription token saved in your profile, tick **Use my subscription tokens** instead.
-3. Wait for the workspace to show **Running**. The agent pulls the image and clones the repository, which can take a few minutes the first time.
-4. **AI agent** opens the AI agent in the terminal. **Shell** opens a shell in the same container. Both are tmux sessions: closing the terminal leaves them running, and opening it again finds them as they were.
-5. **Changes** shows the files changed since the last commit and their diff. Enter a message, then **Commit**. **Push** sends the branch to the project's remote, never forced. When the remote branch has commits the workspace lacks, the push is refused: pull them in the shell, then push again.
+2. **New workspace**. Enter:
+   - a name, up to 64 letters, digits, dots, dashes or underscores, not starting with a dot or a dash. The branch is `ai/<name>`, and a project holds one workspace per name;
+   - a [preset](#ai-agent-presets): Claude Code, Codex, opencode, Aider, Goose, or one you added;
+   - the base branch, which is the remote's default branch when empty;
+   - the API keys of that AI agent, or **Use my subscription tokens** when you saved yours in your profile;
+   - **Give it the Docker socket**, which you leave off. See [the security model](#ai-workspace-security).
+3. **Create**. The workspace shows **Creating** while the agent pulls the image if needed and clones the project's remote. That can take a few minutes the first time. It then shows **Running**, or **Failed** with the error in a tooltip. Remove a failed workspace, fix the cause, then create it again.
 
-Each workspace is a container on the project's server:
+The project needs a git remote that the server can clone. A folder project, and a remote URL that holds credentials, are refused. Put credentials in **Push access**, never in the URL.
 
-- It runs the preset's image, the `hinoko-harness` image of the hub's version by default, as an unprivileged user (uid 60317). It has no capability, no Docker socket, none of the server's files and none of hinoko's settings.
-- It mounts only its clone and the folders of the AI agent's home that its preset keeps, such as `.claude` for a sign-in. They are in `HINOKO_WORKSPACE_DIR` on the server, `/var/lib/hinoko/workspaces` by default.
-- It runs on the `hinoko-workspaces` network, with no published port. Workspaces can't reach each other, and the firewall drops what goes to the cloud's metadata address.
-- It gets 2 CPUs, 4 GiB of memory and 1,024 processes at most.
-- Every git command on the clone runs inside the container: the clone itself, status, diff, commit and push. A hook or a `core.fsmonitor` the AI agent writes runs nowhere else.
-- **Give it the Docker socket** mounts the server's Docker socket. The AI agent then has root access on the server. Tick it only for an AI agent you trust as much as an administrator.
+The commits are by your account: its username as the name, and the email of your profile. Add an email to your profile first, or the workspace is refused with "Your account has no email for the commits". Every commit of a workspace has that author, whoever commits.
 
-Running and stopping:
+#### Work in a workspace
 
-- **Stop** stops the container and its sessions. Its clone and the kept folders of its home stay. **Start** starts it again, with the keys, tokens and push access saved since.
-- A workspace with no terminal open for `HINOKO_WORKSPACE_IDLE_MINUTES` stops by itself, 120 minutes by default.
-- A server runs `HINOKO_WORKSPACE_MAX_ACTIVE` workspaces at once, 4 by default. Stop one to start another.
-- **Remove** takes the workspace and its container out of hinoko. Its files stay on the server. Tick **Delete its files on the server too** to delete them as well. Work that was not pushed is then lost for good.
-
-Workspaces need an agent of the hub's version with terminals on. Without them, the section says to update the agent. They are for administrators, like terminals. The activity journal records each workspace created, started, stopped, committed, pushed and removed, and each change of their credentials, by variable name only.
+- **AI agent** opens the preset's command in the terminal, in `/workspace`. **Shell** opens a shell in the same container.
+- Both are tmux sessions. Closing the terminal leaves them running, and opening it again finds them as they were. A **Stop** or an [idle stop](#ai-workspace-limits) ends them.
+- **Changes** shows the files changed since the last commit and their diff. A list or a diff over its size limit is cut, and the panel says so.
+- Enter a message, then **Commit**. It commits every change, new files included, with hooks off.
+- **Push** sends `ai/<name>` to the project's remote, never forced. When the remote branch has commits the workspace lacks, the push is refused. Pull them in the shell, then push again.
+- Open the project's **Versions**, fetch, then deploy the branch with the project's deployment commands. Review the diff first.
 
 #### AI agent presets
 
 A preset says which AI agent a workspace runs. **Settings** lists them.
 
-- The built-in presets run Claude Code, Codex, opencode, Aider and Goose from the harness image. They can't be changed.
+- The built-in presets run Claude Code (`claude`), Codex (`codex`), opencode (`opencode`), Aider (`aider`) and Goose (`goose session`) from the harness image. They can't be changed.
 - **Add a preset** adds a custom one: its name, its command, an image built from the harness or left empty for the harness itself, the variables of its API keys and subscription tokens, and the folders of its home to keep, such as `.gemini`.
+- Build a custom image `FROM` the harness image. The workspace runs it as uid 60317 and needs tmux and git in it.
 - A workspace keeps the preset it was made from. Changing or deleting a preset changes nothing for existing workspaces.
+
+Variables per built-in preset:
+
+| Preset | API keys | Subscription token |
+| --- | --- | --- |
+| Claude Code | `ANTHROPIC_API_KEY` | `CLAUDE_CODE_OAUTH_TOKEN` |
+| Codex | `OPENAI_API_KEY` | `CODEX_AUTH_JSON` |
+| opencode, Aider, Goose | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY` | none |
 
 #### AI workspace credentials
 
 hinoko stores every credential encrypted with its [secret key](#the-secret-key) and never shows it again. A workspace's container gets them as environment variables, so anything the AI agent runs can read them. Give it credentials scoped to the work.
 
 - **API keys** belong to one workspace. Set them when creating it, or later from its menu. A change applies at its next start.
-- **Subscription tokens** belong to your account, under **Profile**: `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`, or the content of Codex's `auth.json`. Only the workspaces you create with **Use my subscription tokens** get them, and only you can start such a workspace or open its terminals. Other administrators can still stop it, review, commit, push and remove it. hinoko never shares a subscription between accounts.
+- **Subscription tokens** belong to your account, under **Profile**. Only the workspaces you create with **Use my subscription tokens** get them, and only you can start such a workspace or open its terminals. Other administrators can still stop it, review, commit, push and remove it. hinoko never shares a subscription between accounts, and runs only the official CLIs with your own token. An account holds 8 tokens at most.
 - **Push access** belongs to the project. A token goes to the remote's host over HTTPS, with `x-access-token` as the username unless you set another. A deploy key is used over SSH and replaces every other key. Use a token or deploy key limited to this repository, never your own SSH key.
+
+Get a subscription token:
+
+- **Claude Code.** On your own machine, run `claude setup-token` and sign in with your Claude subscription. It prints a long-lived token. Save it under **Profile** as `CLAUDE_CODE_OAUTH_TOKEN`.
+- **Codex.** On your own machine, run `codex login` and sign in with ChatGPT. Save the content of `~/.codex/auth.json` under **Profile** as `CODEX_AUTH_JSON`. The harness writes it to `~/.codex/auth.json` of the workspace once, and keeps the file Codex refreshed afterwards.
+
+Get push access:
+
+- **A deploy key.** Generate one with `ssh-keygen -t ed25519 -N "" -f deploy_key`, add `deploy_key.pub` to the repository's deploy keys with write access, and save `deploy_key` as the project's push access. Delete both files from your machine afterwards.
+- **A token.** On GitHub, a fine-grained token limited to this repository, with the **Contents** permission set to read and write. Another host has an equivalent. The remote must be an HTTPS URL.
+
+#### AI workspace security
+
+Each workspace is a container on the project's server:
+
+- It runs the preset's image, the `hinoko-harness` image of the hub's version by default, as an unprivileged user (uid 60317). It has no capability, can't gain privileges, and has no Docker socket, none of the server's files and none of hinoko's settings or tokens.
+- It mounts only its clone and the folders of the AI agent's home that its preset keeps, such as `.claude` for a sign-in. They are in `HINOKO_WORKSPACE_DIR` on the server, `/var/lib/hinoko/workspaces` by default.
+- It runs on the `hinoko-workspaces` network, with no published port. Workspaces can't reach each other, and the firewall drops what goes to the cloud's metadata address (`169.254.0.0/16`, `100.100.100.200` and `fd00:ec2::254`). Outbound internet access stays open, because the AI agent needs its provider and the remote.
+- It gets 2 CPUs, 4 GiB of memory and 1,024 processes at most.
+- Every git command on the clone runs inside the container: the clone itself, status, diff, commit and push. A hook or a `core.fsmonitor` the AI agent writes runs nowhere else. The agent refuses to run git, a scan or a deployment on a folder of `HINOKO_WORKSPACE_DIR`.
+- **Give it the Docker socket** mounts the server's Docker socket. The AI agent then has root access on the server. Tick it only for an AI agent you trust as much as an administrator.
+
+What stays yours to check:
+
+- Credentials are readable by the AI agent, as said in [AI workspace credentials](#ai-workspace-credentials).
+- A deployment runs the project's commands as root on the server, and builds the code of the branch. Code the AI agent wrote therefore runs as root when you deploy it. Read the diff and the project's deployment files, such as the `Dockerfile` and compose files, before you deploy an `ai/` branch.
+- Deploy an `ai/` branch to a server you can lose, or merge it through your usual review first.
+
+#### AI workspace limits
+
+- A server runs `HINOKO_WORKSPACE_MAX_ACTIVE` workspaces at once, 4 by default, from 1 to 100. Creating or starting another is refused with "This server runs as many AI workspaces as it allows". Stop one first.
+- A workspace with no terminal open for `HINOKO_WORKSPACE_IDLE_MINUTES` stops by itself, 120 minutes by default. `0` never stops one. It stops even while an AI agent works in its session, so keep a terminal open for a long task.
+- **Stop** stops the container and its sessions. Its clone and the kept folders of its home stay. **Start** starts it again, with the keys, tokens and push access saved since.
+
+#### Remove or delete a workspace
+
+- **Remove** takes the workspace and its container out of hinoko. Its files stay in `HINOKO_WORKSPACE_DIR` on the server, and hinoko no longer lists them. Delete them by hand when you don't need them.
+- **Delete its files on the server too** removes the clone and the kept folders as well. Work that was not pushed is then lost for good. The server must be online. The workspace's own `ai/<name>` branch on the remote is never touched.
+- When the server is offline, **Remove** alone works. Its container goes when the agent connects again.
+
+The activity journal records each workspace created, started, stopped, committed, pushed and removed, and each change of their credentials, by variable name only.
+
+#### AI workspace troubleshooting
+
+- **"This server's agent doesn't run AI workspaces" (`workspaces_unavailable`).** The agent is older than the hub, or runs on something other than Linux, or has terminals off. Update the agent, then set `HINOKO_AGENT_TERMINAL` to `true`. See [Update](#update).
+- **A workspace stays on "Creating", then shows "Failed".** Hover the error. For an image pull, check that the server reaches `ghcr.io`, or run `docker pull ghcr.io/pmharquet/hinoko-harness:vX.Y.Z` on it and read the error. Behind a mirror, set `HINOKO_WORKSPACE_IMAGE`. For a clone, check that the project's remote is reachable and that the repository is public or has a [push access](#ai-workspace-credentials) that can read it.
+- **The agent refuses to start a workspace without the firewall.** `HINOKO_FIREWALL=false` is set. Turn it back on, or set `HINOKO_WORKSPACE_FIREWALL=false` on a machine with no cloud metadata.
+- **"The remote branch has new commits" (`push_rejected`).** Open the shell, run `git pull --rebase`, then push again. A push is never forced.
+- **A push asks for credentials, or fails with "authentication failed".** Check the project's push access: the token's repository and write permission, or the deploy key's write access. A token only works over an HTTPS remote, a deploy key over SSH.
+- **"There's nothing to commit".** The workspace has no change since its last commit.
+- **"This workspace uses another account's subscription" (`workspace_not_yours`).** Only the account that created it can start it or open its terminals.
+- **"The workspace is gone from the server" (`workspace_missing`).** The agent doesn't know the workspace any more, for instance after its folder was deleted by hand. **Remove** it, then create it again.
+- **"This server runs as many AI workspaces as it allows".** See [limits](#ai-workspace-limits).
 
 ## Network and domains
 
