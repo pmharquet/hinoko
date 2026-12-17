@@ -462,28 +462,26 @@ fn scrub(text: &str) -> String {
     clip(&redact(text))
 }
 
-/// The longest address written out: what the clipping backs off over.
-const ADDRESS_CHARS: usize = 45;
-
 fn address_char(c: char) -> bool {
     c.is_ascii_hexdigit() || matches!(c, '.' | ':')
 }
 
 /// `text` within `LINE_CHARS` characters. An address is pseudonymized when
 /// the prompt is written, long after this: one the cut falls inside is left
-/// out whole, or its first parts would go out unchanged.
+/// out whole, or its first parts would go out unchanged. So is the run of
+/// address characters it ends, however long: an address may follow other
+/// hex digits (`<trace id>:<address>`), and still be recognized whole.
 pub fn clip(text: &str) -> String {
-    let Some((mut end, _)) = text.char_indices().nth(LINE_CHARS) else {
+    let Some((end, _)) = text.char_indices().nth(LINE_CHARS) else {
         return text.to_owned();
     };
     let (kept, rest) = text.split_at(end);
-    if rest.chars().next().is_some_and(address_char) {
-        let run = kept.len() - kept.trim_end_matches(address_char).len();
-        if run <= ADDRESS_CHARS {
-            end -= run;
-        }
-    }
-    format!("{}…", &text[..end])
+    let kept = if rest.chars().next().is_some_and(address_char) {
+        kept.trim_end_matches(address_char)
+    } else {
+        kept
+    };
+    format!("{kept}…")
 }
 
 /// The lines of a deployment's log. A log cut at its cap ends with a line
@@ -813,9 +811,39 @@ mod tests {
         let out = scrub(&line);
         assert!(!out.contains("203"), "{out}");
         assert!(out.ends_with('…'));
-        // Whole, it stays for the pseudonyms.
-        let line = format!("{} 203.0.113.77", "x".repeat(LINE_CHARS - 20));
-        assert!(scrub(&line).ends_with("203.0.113.77"));
+        // So is an IPv6 address.
+        let line = format!(
+            "{} 2001:db8:85a3::8a2e:370:7334",
+            "x".repeat(LINE_CHARS - 10)
+        );
+        let out = scrub(&line);
+        assert!(!out.contains("2001"), "{out}");
+        // Followed by its port, it is left out with it.
+        let line = format!("{} 203.0.113.77:443", "x".repeat(LINE_CHARS - 15));
+        assert!(!scrub(&line).contains("203"));
+        // Whole, ending right at the cut, it stays for the pseudonyms.
+        let line = format!("{} 203.0.113.77 done", "x".repeat(LINE_CHARS - 13));
+        assert!(scrub(&line).ends_with("203.0.113.77…"));
+    }
+
+    #[test]
+    fn leaves_out_an_address_after_other_hex_digits() {
+        // A trace and a span id, then the address: recognized whole, it
+        // must not go out in part however long the run before it.
+        let head = format!(
+            "{} trace={}:{}:",
+            "x".repeat(LINE_CHARS - 65),
+            "4bf92f3577b34da6a3ce929d0e0e4736",
+            "00f067aa0ba902b7"
+        );
+        let line = format!("{head}203.0.113.77 done");
+        assert_eq!(
+            crate::ai::redact::addresses(&line),
+            ["203.0.113.77".parse::<std::net::IpAddr>().unwrap()]
+        );
+        let out = scrub(&line);
+        assert!(!out.contains("203.0"), "{out}");
+        assert!(out.ends_with("trace=…"), "{out}");
     }
 
     #[test]
