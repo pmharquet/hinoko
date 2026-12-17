@@ -65,6 +65,11 @@ const DEFAULT_DIR: &str = "/var/lib/hinoko/workspaces";
 pub const UID: u32 = 60317;
 pub const GID: u32 = 60317;
 /// Labels telling a workspace's container from any other.
+/// Left in the folder of a workspace removed with its files kept, so the
+/// sweep of unknown folders leaves it for its owner to delete. Starting the
+/// workspace again takes it away.
+const KEPT_MARK: &str = ".hinoko-removed";
+
 const ROLE_LABEL: &str = "hinoko.role";
 const ROLE: &str = "workspace";
 const ID_LABEL: &str = "hinoko.workspace";
@@ -344,6 +349,7 @@ impl Workspaces {
         if !folder.join("repo").is_dir() {
             return Err(no_workspace(id));
         }
+        let _ = std::fs::remove_file(folder.join(KEPT_MARK));
         match self.container(id).await? {
             Some(container) => {
                 (self.guard)()
@@ -374,7 +380,22 @@ impl Workspaces {
     async fn remove(&self, id: Uuid, delete_files: bool) -> Result<(), Failure> {
         let lock = self.lock(id);
         let _held = lock.lock().await;
-        self.take_down(id, delete_files).await
+        self.take_down(id, delete_files).await?;
+        if !delete_files {
+            // A folder the hub no longer lists is deleted by the next sync,
+            // unless it is marked as kept on purpose. A container removed
+            // for a newer spec is made again, which clears the mark.
+            let folder = self.folder(id)?;
+            if folder
+                .symlink_metadata()
+                .is_ok_and(|m| m.file_type().is_dir())
+            {
+                let mark = folder.join(KEPT_MARK);
+                std::fs::write(&mark, b"")
+                    .map_err(|err| Failure::io(&err, &mark.display().to_string()))?;
+            }
+        }
+        Ok(())
     }
 
     /// Removes the workspace's container, then its folder when `files`.
@@ -462,6 +483,10 @@ impl Workspaces {
                 continue;
             }
             let folder = base.join(&name);
+            // A folder kept on purpose is left for its owner to delete.
+            if folder.join(KEPT_MARK).symlink_metadata().is_ok() {
+                continue;
+            }
             // A link, or anything but a folder, is not a workspace's.
             if !folder
                 .symlink_metadata()
@@ -1664,6 +1689,32 @@ u UU N... 100644 100644 100644 100644 e f g both.rs\0\
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// A workspace removed with its files kept keeps them past a sweep.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn keeps_the_folder_of_a_workspace_removed_on_purpose() {
+        let root = std::env::temp_dir().join(format!("hinoko-ws-{}", Uuid::new_v4()));
+        let base = root.join("var/lib/hinoko/workspaces");
+        let id = Uuid::new_v4();
+        std::fs::create_dir_all(base.join(id.to_string()).join("repo")).unwrap();
+        let (docker, _fake) = fake::docker(fake::Fake::default());
+        let workspaces = Workspaces::new(
+            docker,
+            HostFs::new(root.clone()),
+            Arc::new(|| Box::pin(async { Ok(()) })),
+        );
+        let reply = workspaces
+            .answer(AgentRequest::RemoveWorkspace {
+                workspace: id,
+                delete_files: false,
+            })
+            .await;
+        assert!(matches!(reply, AgentReply::Deleted), "{reply:?}");
+        workspaces.list(&[]).await.unwrap();
+        assert!(base.join(id.to_string()).join("repo").is_dir(), "kept");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// The containers of workspaces the hub no longer knows go.
     #[cfg(unix)]
     #[tokio::test]
@@ -1882,7 +1933,7 @@ u UU N... 100644 100644 100644 100644 e f g both.rs\0\
             })
             .await;
         assert_eq!(info(reply), WorkspaceInfo { id, running: true });
-        // Unknown to the hub: its container goes, its folder stays.
+        // Unknown to the hub: its container and its folder go.
         assert_eq!(workspaces.list(&[]).await.unwrap(), []);
         assert!(
             docker
@@ -1891,7 +1942,7 @@ u UU N... 100644 100644 100644 100644 e f g both.rs\0\
                 .unwrap()
                 .is_none()
         );
-        assert!(folder.is_dir());
+        assert!(!folder.exists());
         let reply = workspaces
             .answer(AgentRequest::RemoveWorkspace {
                 workspace: id,
@@ -1899,6 +1950,5 @@ u UU N... 100644 100644 100644 100644 e f g both.rs\0\
             })
             .await;
         assert!(matches!(reply, AgentReply::Deleted), "{reply:?}");
-        assert!(!folder.exists());
     }
 }

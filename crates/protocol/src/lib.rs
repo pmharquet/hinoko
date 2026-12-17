@@ -718,8 +718,8 @@ pub enum AgentRequest {
         delete_files: bool,
     },
     /// The workspaces of the server, after removing the containers of those
-    /// not in `keep`, the hub's whole list. Their folders stay. Answered with
-    /// `Workspaces`.
+    /// not in `keep`, the hub's whole list, and their folders unless kept on
+    /// purpose. Answered with `Workspaces`.
     Workspaces { keep: Vec<Uuid> },
     /// `git status` of the workspace's clone; answered with `WorkspaceStatus`.
     WorkspaceStatus { workspace: Uuid },

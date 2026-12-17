@@ -981,7 +981,7 @@ What stays yours to check:
 
 #### Remove or delete a workspace
 
-- **Remove** takes the workspace and its container out of hinoko. Its files stay in `HINOKO_WORKSPACE_DIR` on the server, and hinoko no longer lists them. Delete them by hand when you don't need them.
+- **Remove** takes the workspace and its container out of hinoko. Its files stay in `HINOKO_WORKSPACE_DIR` on the server, and hinoko no longer lists them. Delete them by hand when you don't need them. Removing a project or a server deletes the files of its workspaces, unless you removed them first.
 - **Delete its files on the server too** removes the clone and the kept folders as well. Work that was not pushed is then lost for good. The server must be online. The workspace's own `ai/<name>` branch on the remote is never touched.
 - When the server is offline, **Remove** alone works. Its container goes when the agent connects again.
 
