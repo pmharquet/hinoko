@@ -49,7 +49,13 @@ async fn start(engine: &str, image: &str, env: &[&str]) -> Option<Started> {
         docker
             .pull(image, Duration::from_secs(600))
             .await
-            .unwrap_or_else(|failure| panic!("cannot pull {image}: {}", failure.message));
+            .unwrap_or_else(|failure| {
+                panic!(
+                    "the registry refused the pull of {image}, not a failure of the test \
+                     (a 429 means Docker Hub limits this address): {}",
+                    failure.message
+                )
+            });
     }
     let name = format!("hinoko-test-{engine}-{}", std::process::id());
     let _ = docker.remove_with_volumes(&name).await;
