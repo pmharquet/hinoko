@@ -1,5 +1,7 @@
 import { type FormEvent, type ReactNode, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TokensSection } from '../ai/TokensSection'
+import { useAuth } from '../api/auth'
 import { useChangePassword, useDeleteAccount, useProfile, useRevokeSessions, useSessions, useUpdateProfile } from '../api/me'
 import type { DateFormat, Preferences, Profile, TimeFormat } from '../api/types'
 import { Dropdown } from '../components/Dropdown'
@@ -19,6 +21,7 @@ const MIN_PASSWORD = 8
 export function ProfilePage({ note }: { note?: string }) {
   const { t } = useTranslation()
   const { data: profile, isError, isFetching, refetch } = useProfile()
+  const { data: auth } = useAuth()
 
   if (isError && !profile) return <HubError onRetry={() => void refetch()} retrying={isFetching} />
   if (!profile) return <p className="px-4 py-10 text-muted sm:px-6 lg:px-9">{t('common.loading')}</p>
@@ -34,6 +37,8 @@ export function ProfilePage({ note }: { note?: string }) {
       <PasswordSection />
       <TwoFactorSection />
       <SessionsSection />
+      {/* AI workspaces are for administrators. */}
+      {auth?.kind === 'user' && auth.role === 'admin' && <TokensSection />}
       <DeleteSection profile={profile} />
     </div>
   )
