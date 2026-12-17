@@ -135,7 +135,8 @@ function Browser({ project, source }: { project: ProjectSummary; source: Databas
   const [table, setTable] = useState<DatabaseTable>()
   const [view, setView] = useState<View>('query')
   const tables = useDatabaseRead(project.id, source.location, database, { kind: 'tables' })
-  const list = tables.data?.kind === 'tables' ? tables.data : undefined
+  // The tables of the database left are no placeholder for those of this one.
+  const list = tables.data?.kind === 'tables' && !tables.isPlaceholderData ? tables.data : undefined
 
   const pick = (next: DatabaseTable) => {
     setTable(next)
@@ -194,7 +195,7 @@ function Browser({ project, source }: { project: ProjectSummary; source: Databas
           {chip('query', t('databases.query'))}
         </div>
         {view === 'query' || !table ? (
-          <Query project={project} source={source} database={database} />
+          <Query key={database ?? ''} project={project} source={source} database={database} />
         ) : view === 'rows' ? (
           <Rows key={`${database}.${table.schema}.${table.name}`} project={project} source={source} database={database} table={table} />
         ) : (
