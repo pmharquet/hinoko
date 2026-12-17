@@ -260,7 +260,8 @@
       "ai_preset_added": "AI 预设已添加",
       "ai_preset_changed": "AI 预设已更改",
       "ai_preset_deleted": "AI 预设已删除",
-      "ai_credential_changed": "AI 凭据已更改"
+      "ai_credential_changed": "AI 凭据已更改",
+      "ai_action_applied": "已应用建议的操作"
     },
     "detail": {
       "target": "切换到 {{target}}",
@@ -373,7 +374,39 @@
     "down": "没有帮助",
     "context": "上下文",
     "commitsSince": "自上次成功部署以来的提交",
-    "metrics": "服务器指标"
+    "metrics": "服务器指标",
+    "actions": {
+      "title": "建议的操作",
+      "apply": "应用",
+      "confirm": "{{action}}？",
+      "kind": {
+        "start_container": "启动 {{target}}",
+        "restart_container": "重启 {{target}}",
+        "redeploy": "重新部署当前版本",
+        "rollback": "回退到 {{target}}",
+        "prune_images": "$t(containers.prune.open)",
+        "backup": "$t(backups.backUpNow)",
+        "vulnerability_scan": "扫描服务器漏洞",
+        "security_check": "运行安全检查",
+        "ban_address": "$t(security.bans.banNamed)"
+      },
+      "body": {
+        "start_container": "<b>{{target}}</b> 将启动。如需撤销，请在服务器页面将其停止。",
+        "restart_container": "$t(containers.confirm.restartBody)",
+        "redeploy": "在当前版本上再次运行项目的部署命令。",
+        "rollback": "将项目切换到 <b>{{target}}</b> 并部署。如需撤销，请部署较新的版本。",
+        "prune_images": "$t(containers.prune.body)",
+        "backup": "立即备份项目的文件夹和卷。",
+        "vulnerability_scan": "扫描服务器的系统、镜像和项目中的已知漏洞。",
+        "security_check": "立即检查服务器的防火墙、SSH、开放端口和更新。",
+        "ban_address": "所有服务器都会丢弃 <b>{{target}}</b> 的流量。如需撤销，请在安全页面解除封禁。"
+      },
+      "outcome": {
+        "checking": "已应用。正在等待告警结束。",
+        "ended": "已应用。告警随后已结束。",
+        "open": "已应用。告警仍未结束。"
+      }
+    }
   },
   "alerts": {
     "title": "未解决的告警",
@@ -1024,6 +1057,9 @@
     "ai_off": "AI 分析已关闭。请在设置中开启后重试。",
     "ai_excluded": "此项目不参与分析。",
     "ai_running": "已有分析正在运行。请等待其结束。",
+    "ai_action_expired": "告警已结束。此操作已无法应用。",
+    "ai_action_applied": "此操作已应用过。",
+    "ai_action_stale": "此操作的目标已变化。请重新分析该告警。",
     "ai_failed": "无法读取已保存的 API 密钥。请重新保存。",
     "databases_off": "此服务器的 Agent 已关闭数据库功能。",
     "databases_busy": "此服务器正在读取多个数据库。请稍后重试。",

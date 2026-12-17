@@ -2,8 +2,8 @@ use std::{collections::BTreeMap, time::Duration};
 
 use axum::{Extension, Json, Router, extract::State, http::StatusCode, routing::post};
 use hinoko_protocol::{
-    AccountRole, AiAnalysis, AiAnalysisStatus, AlertKind, AlertSeverity, AnalyzeRequest,
-    Preferences,
+    AccountRole, AiAction, AiAnalysis, AiAnalysisStatus, AiProposal, AlertKind, AlertSeverity,
+    AnalyzeRequest, Preferences,
 };
 use serde_json::json;
 use sqlx::PgPool;
@@ -358,6 +358,117 @@ async fn notifies_a_relevant_analysis_once_per_alert_kind_and_subject(db: PgPool
             .starts_with("Analysis: ")
     );
     assert_eq!(provider.received().len(), 2);
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn proposes_actions_like_on_demand_but_applies_none(db: PgPool) {
+    // The model asks for every reference and one of its own.
+    let refs: Vec<_> = (1..=9)
+        .map(|n| json!({"ref": format!("action-{n}"), "why": format!("Reason {n}.")}))
+        .chain([json!({"ref": "rm -rf /srv/shop", "why": "Clean up."})])
+        .collect();
+    let answer = json!({
+        "relevant": true,
+        "cause": "npm cannot resolve the peer dependency of react 19.",
+        "confidence": "high",
+        "evidence": [{"ref": "deployment-0-2"}],
+        "next_steps": ["Pin react to 18 in package.json."],
+        "actions": refs,
+    });
+    let provider = MockProvider::start(vec![(
+        200,
+        completion(&answer.to_string(), Some((1000, 60))),
+    )])
+    .await;
+    let setup = setup(&db, &provider.base_url).await;
+    let hook = Mock::start().await;
+    channel(&db, &format!("{}/hook", hook.base)).await;
+    let deployment = failed_deployment(
+        &db,
+        setup.project_id,
+        "npm ERR! ERESOLVE could not resolve peer dependency react@19",
+    )
+    .await;
+    setup
+        .deployment_alert(setup.project_id, Some(deployment))
+        .await;
+    let alert_id = setup.open_alert(setup.project_id).await;
+    ended(&db, alert_id).await;
+
+    // Offered the fixed list of a failed deployment, on its own project and
+    // server, like an analysis on demand.
+    let sent = provider.received()[0].body["messages"][1]["content"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        sent.contains("## Actions the tool may run, by reference"),
+        "{sent}"
+    );
+    assert!(sent.contains("[action-1] run the project's deployment commands again"));
+    assert!(sent.contains("[action-2] delete the server's images that no container uses"));
+    assert!(sent.contains("[action-3] back up the project now"));
+    assert!(!sent.contains("[action-4]"), "{sent}");
+    // Kept: those of the list only, and no retry without a transient failure.
+    let shown = shown(&db, alert_id).await;
+    let findings = shown[0].findings.clone().unwrap();
+    assert!(shown[0].automatic);
+    assert_eq!(
+        findings.actions,
+        [
+            AiProposal {
+                action: AiAction::PruneImages,
+                target: None,
+                why: "Reason 2.".into(),
+            },
+            AiProposal {
+                action: AiAction::Backup,
+                target: None,
+                why: "Reason 3.".into(),
+            },
+        ]
+    );
+
+    // Nothing applied without an administrator's click.
+    flush(&setup.state).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let runs: i64 = sqlx::query_scalar("SELECT count(*) FROM ai_action_runs")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(runs, 0);
+    let journaled: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM activity WHERE kind = 'ai_action_applied'")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(journaled, 0);
+    let deployments: i64 = sqlx::query_scalar("SELECT count(*) FROM deployments")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(deployments, 1);
+    let alert = crate::alerts::get_alert(&db, alert_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(alert.resolved_at.is_none());
+
+    // The second message counts them and points to the alert's page only.
+    assert_eq!(got(&hook, alert_id), ["alert_opened", "alert_analyzed"]);
+    let analyzed = bodies(&hook).pop().unwrap();
+    let text = analyzed["text"].as_str().unwrap();
+    assert!(
+        text.ends_with("2 proposed actions to review on the alert's page."),
+        "{text}"
+    );
+    assert_eq!(analyzed["analysis"]["actions"], json!([]));
+    let raw = analyzed.to_string();
+    assert!(
+        !raw.contains("/actions/") && !raw.contains("Reason"),
+        "{raw}"
+    );
 }
 
 #[sqlx::test]

@@ -32,7 +32,7 @@ export function AlertPage({ id }: { id: string }) {
     if (error && !missing) return <HubError onRetry={() => void refetch()} retrying={isFetching} />
     return <p className="px-9 pt-9 text-muted">{t(missing ? 'shell.notFound' : 'common.loading')}</p>
   }
-  const { alert, context, analyses } = data
+  const { alert, context, analyses, applied } = data
   const detail = ALERT_KINDS[alert.kind].detail?.(alert, t, format, now)
   return (
     <div className="flex max-w-[1100px] flex-col gap-6 px-4 pt-7 pb-10 sm:px-6 lg:px-9 lg:pt-9">
@@ -49,7 +49,14 @@ export function AlertPage({ id }: { id: string }) {
         </p>
       </header>
       {INVESTIGATED.has(alert.kind) && (
-        <Analyses path={`/api/alerts/${id}`} queryKey={alertDetailKey(id)} analyses={analyses} projectId={alert.project_id} linked />
+        <Analyses
+          path={`/api/alerts/${id}`}
+          queryKey={alertDetailKey(id)}
+          analyses={analyses}
+          projectId={alert.project_id}
+          linked
+          scope={{ resolved: !!alert.resolved_at, applied }}
+        />
       )}
       {context && <Context context={context} now={now} />}
     </div>

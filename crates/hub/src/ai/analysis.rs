@@ -32,7 +32,7 @@ use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
 use super::{
-    Analyst, LANGUAGES,
+    Analyst, LANGUAGES, actions,
     client::{self, Ask},
     context::{self, Scope},
     json,
@@ -72,6 +72,7 @@ async fn alert_detail(
     Ok(Json(AlertDetail {
         context: context::of_alert(&state.db, id).await?,
         analyses: analyses(&state.db, "a.alert_id", id).await?,
+        applied: actions::runs(&state.db, &alert).await?,
         alert,
     }))
 }
@@ -249,10 +250,8 @@ async fn start(
         .filter(|l| LANGUAGES.contains(&l.as_str()))
         .unwrap_or_else(|| analyst.settings.language.clone());
     let origin = Origin::Asked(user.id);
-    let Some((id, prompt)) = prepare(
-        &state.db, origin, target, subject, context, &analyst, language,
-    )
-    .await?
+    let Some((id, prompt)) =
+        prepare(state, origin, target, subject, context, &analyst, language).await?
     else {
         return Err(ApiError::code(StatusCode::CONFLICT, "ai_running"));
     };
@@ -275,7 +274,7 @@ async fn start(
 /// same kind and subject was analyzed automatically lately, or when the
 /// budget is used up, analyses still running included.
 pub(super) async fn prepare(
-    db: &PgPool,
+    state: &AppState,
     origin: Origin,
     target: Target,
     subject: &Subject,
@@ -283,6 +282,7 @@ pub(super) async fn prepare(
     analyst: &Analyst,
     language: String,
 ) -> Result<Option<(Uuid, Prompt)>, ApiError> {
+    let db = &state.db;
     let id = Uuid::new_v4();
     let (alert_id, deployment_id) = match target {
         Target::Alert(id) => (Some(id), None),
@@ -298,12 +298,16 @@ pub(super) async fn prepare(
         language: language.clone(),
         nonce: prompt::nonce(),
     };
-    let prompt = prompt::build(
+    let mut prompt = prompt::build(
         subject,
         context,
         &options,
         analyst.settings.max_input_tokens,
     );
+    // Asked or automatic alike: the model may only pick from this list.
+    if let Subject::Alert(alert) = subject {
+        actions::offer(state, alert, context, &options, &mut prompt).await;
+    }
     let mut tx = db.begin().await?;
     if let (true, Some(alert_id)) = (automatic, alert_id)
         && (super::auto::analyzed_lately(&mut tx, alert_id).await?
@@ -366,7 +370,8 @@ pub async fn ask(analyst: &Analyst, prompt: &Prompt) -> Asked {
     };
     match client::complete(&analyst.provider, &ask).await {
         Ok(answer) => Asked {
-            findings: findings(&answer.content, &prompt.items),
+            findings: findings(&answer.content, &prompt.items)
+                .map(|found| actions::chosen(found, &answer.content, prompt)),
             model: answer.model,
             input_tokens: answer.input_tokens,
             output_tokens: answer.output_tokens,
@@ -506,11 +511,12 @@ pub fn findings(content: &str, items: &HashMap<String, Item>) -> Result<AiFindin
         evidence: if backed { evidence } else { Vec::new() },
         next_steps,
         unchecked,
+        actions: Vec::new(),
     })
 }
 
 /// A reference as the prompt writes it, whatever the model wrapped it in.
-fn normalize(reference: &str) -> String {
+pub(super) fn normalize(reference: &str) -> String {
     reference
         .trim()
         .trim_matches(|c: char| matches!(c, '[' | ']' | '#' | '`' | '"') || c.is_whitespace())
@@ -519,7 +525,7 @@ fn normalize(reference: &str) -> String {
 
 /// Plain text within `max` characters: no control characters but line
 /// breaks; none when blank.
-fn text(value: &Value, max: usize) -> Option<String> {
+pub(super) fn text(value: &Value, max: usize) -> Option<String> {
     let text: String = value
         .as_str()?
         .chars()
@@ -535,7 +541,7 @@ fn text(value: &Value, max: usize) -> Option<String> {
     })
 }
 
-fn list(value: Option<&Value>) -> &[Value] {
+pub(super) fn list(value: Option<&Value>) -> &[Value] {
     match value {
         Some(Value::Array(items)) => items,
         Some(value) => std::slice::from_ref(value),

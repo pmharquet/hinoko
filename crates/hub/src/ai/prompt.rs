@@ -79,6 +79,10 @@ pub struct Prompt {
     pub system: String,
     pub user: String,
     pub items: HashMap<String, Item>,
+    /// The pseudonyms given to the addresses sent, when asked.
+    pub names: Pseudonyms,
+    /// The actions offered, `action-1` first (see `actions::offer`).
+    pub actions: Vec<super::actions::Offer>,
 }
 
 /// How much of the longest parts goes in.
@@ -131,7 +135,7 @@ pub fn build(
     let system = system(options);
     let mut limits = Limits::FULL;
     loop {
-        let (user, items) = user(subject, context, options, limits);
+        let (user, items, names) = user(subject, context, options, limits);
         let tokens = estimate_tokens(&system) + estimate_tokens(&user) + OVERHEAD;
         match limits.halved() {
             Some(less) if tokens > u64::from(max_input_tokens) => limits = less,
@@ -140,13 +144,15 @@ pub fn build(
                     system,
                     user,
                     items,
+                    names,
+                    actions: Vec::new(),
                 };
             }
         }
     }
 }
 
-fn language_name(locale: &str) -> &'static str {
+pub(super) fn language_name(locale: &str) -> &'static str {
     match locale {
         "fr" => "French",
         "de" => "German",
@@ -308,7 +314,7 @@ fn user(
     context: &IncidentContext,
     options: &Options,
     limits: Limits,
-) -> (String, HashMap<String, Item>) {
+) -> (String, HashMap<String, Item>, Pseudonyms) {
     let names: Vec<&str> = match subject {
         Subject::Alert(alert) => [&alert.server, &alert.project, &alert.domain]
             .into_iter()
@@ -634,7 +640,7 @@ fn user(
         }
     }
     w.close();
-    (w.text, w.items)
+    (w.text, w.items, w.names)
 }
 
 /// An item written by the hub alone, outside any data block.

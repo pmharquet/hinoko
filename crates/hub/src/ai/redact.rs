@@ -143,10 +143,15 @@ static IPV6: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// The pseudonyms given so far: the same address gets the same one.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Pseudonyms(HashMap<IpAddr, usize>);
 
 impl Pseudonyms {
+    /// The addresses given a pseudonym, with it.
+    pub fn given(&self) -> impl Iterator<Item = (IpAddr, String)> + '_ {
+        self.0.iter().map(|(ip, n)| (*ip, format!("ip-{n}")))
+    }
+
     fn of(&mut self, address: IpAddr) -> String {
         let next = self.0.len() + 1;
         format!("ip-{}", self.0.entry(address).or_insert(next))
@@ -169,6 +174,20 @@ impl Pseudonyms {
         })
         .into_owned()
     }
+}
+
+/// The addresses written in `text`, in order, repeats included.
+pub fn addresses(text: &str) -> Vec<IpAddr> {
+    let mut found: Vec<(usize, IpAddr)> = IPV4
+        .find_iter(text)
+        .filter_map(|m| Some((m.start(), IpAddr::V4(m.as_str().parse().ok()?))))
+        .chain(
+            IPV6.find_iter(text)
+                .filter_map(|m| Some((m.start(), IpAddr::V6(m.as_str().parse().ok()?)))),
+        )
+        .collect();
+    found.sort_by_key(|(at, _)| *at);
+    found.into_iter().map(|(_, ip)| ip).collect()
 }
 
 fn public_v4(ip: Ipv4Addr) -> bool {

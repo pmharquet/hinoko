@@ -62,7 +62,7 @@ pub async fn analyze(state: &AppState, alert: &Alert, context: &IncidentContext)
     let subject = Subject::Alert(alert.clone());
     let target = Target::Alert(alert.id);
     let prepared = analysis::prepare(
-        &state.db,
+        state,
         Origin::Automatic,
         target,
         &subject,

@@ -41,7 +41,7 @@ async fn get_one(
 }
 
 /// Has the server's agent check now, and answers the new checklist.
-async fn check_now(
+pub(crate) async fn check_now(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ServerSecurity>, ApiError> {

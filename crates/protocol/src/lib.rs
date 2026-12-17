@@ -2094,6 +2094,10 @@ pub enum ActivityKind {
     /// `variable`) or `project` (the push credential, with `credential`,
     /// a `PushCredentialKind`).
     AiCredentialChanged,
+    /// An action an AI analysis proposed, applied by an administrator:
+    /// `action` (an `AiAction`), `target` when it has one (a container, a
+    /// version, an address), and `alert`, the kind of the alert it was for.
+    AiActionApplied,
 }
 
 impl ActivityKind {
@@ -2184,6 +2188,7 @@ impl ActivityKind {
             Self::AiPresetChanged => "ai_preset_changed",
             Self::AiPresetDeleted => "ai_preset_deleted",
             Self::AiCredentialChanged => "ai_credential_changed",
+            Self::AiActionApplied => "ai_action_applied",
         }
     }
 }

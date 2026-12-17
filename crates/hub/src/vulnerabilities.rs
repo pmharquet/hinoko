@@ -287,7 +287,7 @@ async fn overview(State(state): State<AppState>) -> Result<Json<VulnerabilityOve
 }
 
 /// Has the server's agent scan now; answers the server's state.
-async fn scan_now(
+pub(crate) async fn scan_now(
     State(state): State<AppState>,
     Json(body): Json<ScanRequest>,
 ) -> Result<Json<ServerVulnerabilities>, ApiError> {

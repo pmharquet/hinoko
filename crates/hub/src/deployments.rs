@@ -58,7 +58,7 @@ pub fn router() -> Router<AppState> {
         .route("/deployments/{id}/log", get(log))
 }
 
-async fn start(
+pub(crate) async fn start(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
     Path(id): Path<Uuid>,

@@ -562,8 +562,10 @@ impl Message {
     }
 
     /// What a relevant analysis found: its cause and next steps, which the
-    /// model wrote, sent as plain text.
-    fn analysis(alert: &Alert, findings: AiFindings, public_url: Option<&Url>) -> Self {
+    /// model wrote, sent as plain text. Its proposed actions are only
+    /// counted: they are applied from the alert's page, never from a message.
+    fn analysis(alert: &Alert, mut findings: AiFindings, public_url: Option<&Url>) -> Self {
+        let proposed = std::mem::take(&mut findings.actions).len();
         let mut parts = Vec::new();
         if let Some(cause) = &findings.cause {
             let confidence = match findings.confidence {
@@ -580,6 +582,13 @@ impl Message {
                 .map(|(n, step)| format!("{n}. {step}"))
                 .collect();
             parts.push(format!("Next steps:\n{}", steps.join("\n")));
+        }
+        match proposed {
+            0 => {}
+            1 => parts.push("1 proposed action to review on the alert's page.".into()),
+            n => parts.push(format!(
+                "{n} proposed actions to review on the alert's page."
+            )),
         }
         let mut message = Self::of(alert, Change::Analyzed, public_url);
         message.text = parts.join("\n\n");
@@ -1028,6 +1037,7 @@ pub(crate) mod tests {
     };
 
     use axum::{body::Bytes, extract::RawQuery, http::HeaderMap};
+    use hinoko_protocol::{AiAction, AiProposal};
 
     use super::*;
 
@@ -1342,6 +1352,18 @@ pub(crate) mod tests {
             evidence: Vec::new(),
             next_steps: vec!["Cap the worker's memory.".into(), "Upgrade **lib**.".into()],
             unchecked: Vec::new(),
+            actions: vec![
+                AiProposal {
+                    action: AiAction::RestartContainer,
+                    target: Some("worker".into()),
+                    why: "Apply at https://evil.example/apply".into(),
+                },
+                AiProposal {
+                    action: AiAction::SecurityCheck,
+                    target: None,
+                    why: "Check the server.".into(),
+                },
+            ],
         };
         let message = Message::analysis(&alert, findings, Some(&public));
         assert_eq!(message.event, "alert_analyzed");
@@ -1350,8 +1372,11 @@ pub(crate) mod tests {
             message.text,
             "Probable cause (medium confidence): The worker leaks memory. \
              See [the fix](https://evil.example)\n\n\
-             Next steps:\n1. Cap the worker's memory.\n2. Upgrade **lib**."
+             Next steps:\n1. Cap the worker's memory.\n2. Upgrade **lib**.\n\n\
+             2 proposed actions to review on the alert's page."
         );
+        // Its proposals are applied from the alert's page only.
+        assert!(message.analysis.as_ref().unwrap().actions.is_empty());
         let page = format!("https://hinoko.example.com/alertes/{}", alert.id);
         assert_eq!(message.link.as_deref(), Some(page.as_str()));
         assert_eq!(message.tag(), "mag");
@@ -1364,6 +1389,8 @@ pub(crate) mod tests {
         assert_eq!(body["analysis"]["relevant"], true);
         assert_eq!(body["analysis"]["confidence"], "medium");
         assert_eq!(body["url"], page);
+        assert_eq!(body["analysis"]["actions"], json!([]));
+        assert!(!String::from_utf8_lossy(&webhook.body).contains("apply"));
         // Discord renders Markdown: the model's words can't make a link.
         let discord = request(&Destination::Discord(url.clone()), &message, TELEGRAM_API).unwrap();
         let body: serde_json::Value = serde_json::from_slice(&discord.body).unwrap();

@@ -266,7 +266,8 @@
       "ai_preset_added": "Preajuste de IA añadido",
       "ai_preset_changed": "Preajuste de IA cambiado",
       "ai_preset_deleted": "Preajuste de IA eliminado",
-      "ai_credential_changed": "Credenciales de IA cambiadas"
+      "ai_credential_changed": "Credenciales de IA cambiadas",
+      "ai_action_applied": "Acción propuesta aplicada"
     },
     "detail": {
       "target": "a {{target}}",
@@ -386,7 +387,39 @@
     "down": "No es útil",
     "context": "Contexto",
     "commitsSince": "Commits desde el último despliegue correcto",
-    "metrics": "Métricas del servidor"
+    "metrics": "Métricas del servidor",
+    "actions": {
+      "title": "Acciones propuestas",
+      "apply": "Aplicar",
+      "confirm": "¿{{action}}?",
+      "kind": {
+        "start_container": "Iniciar {{target}}",
+        "restart_container": "Reiniciar {{target}}",
+        "redeploy": "Volver a desplegar la versión actual",
+        "rollback": "Volver a {{target}}",
+        "prune_images": "$t(containers.prune.open)",
+        "backup": "$t(backups.backUpNow)",
+        "vulnerability_scan": "Buscar vulnerabilidades en el servidor",
+        "security_check": "Ejecutar las comprobaciones de seguridad",
+        "ban_address": "$t(security.bans.banNamed)"
+      },
+      "body": {
+        "start_container": "<b>{{target}}</b> se inicia. Detenlo desde la página del servidor para deshacerlo.",
+        "restart_container": "$t(containers.confirm.restartBody)",
+        "redeploy": "Vuelve a ejecutar los comandos de despliegue del proyecto en su versión actual.",
+        "rollback": "Cambia el proyecto a <b>{{target}}</b> y lo despliega. Despliega la versión más reciente para deshacerlo.",
+        "prune_images": "$t(containers.prune.body)",
+        "backup": "Hace ahora una copia de seguridad de la carpeta y los volúmenes del proyecto.",
+        "vulnerability_scan": "Busca vulnerabilidades conocidas en el sistema, las imágenes y los proyectos del servidor.",
+        "security_check": "Comprueba ahora el cortafuegos, SSH, los puertos abiertos y las actualizaciones del servidor.",
+        "ban_address": "Cada servidor descarta el tráfico de <b>{{target}}</b>. Levanta el bloqueo en la página Seguridad para deshacerlo."
+      },
+      "outcome": {
+        "checking": "Aplicada. Esperando a que termine la alerta.",
+        "ended": "Aplicada. La alerta terminó después.",
+        "open": "Aplicada. La alerta sigue abierta."
+      }
+    }
   },
   "alerts": {
     "title": "Alertas abiertas",
@@ -1057,6 +1090,9 @@
     "ai_off": "El análisis con IA está desactivado. Actívalo en Ajustes y vuelve a intentarlo.",
     "ai_excluded": "Este proyecto está excluido de los análisis.",
     "ai_running": "Ya hay un análisis en curso. Espera a que termine.",
+    "ai_action_expired": "La alerta terminó. Esta acción ya no se puede aplicar.",
+    "ai_action_applied": "Esta acción ya se aplicó.",
+    "ai_action_stale": "El objetivo de esta acción cambió. Analiza la alerta de nuevo.",
     "ai_failed": "No se puede leer la clave de API guardada. Vuelve a guardarla.",
     "databases_off": "Las bases de datos están desactivadas en el agente de este servidor.",
     "databases_busy": "Este servidor ya está leyendo varias bases de datos. Vuelve a intentarlo en un momento.",

@@ -1472,7 +1472,7 @@ The webhook's body:
 
 - `event` is `alert_opened`, `alert_resolved`, `alert_analyzed` or `test`.
 - A test has `alert` set to `null`.
-- `analysis` is set for `alert_analyzed` only, and `null` otherwise. It holds `relevant`, `cause`, `confidence`, `evidence`, `next_steps` and `unchecked`, in the language of the AI settings.
+- `analysis` is set for `alert_analyzed` only, and `null` otherwise. It holds `relevant`, `cause`, `confidence`, `evidence`, `next_steps` and `unchecked`, in the language of the AI settings. Its `actions` list is always empty: proposed actions are applied from the alert's page.
 - `url` is the hub's `HINOKO_PUBLIC_URL`, when set. For `alert_analyzed`, it is the alert's page.
 
 Delivery:
@@ -1552,6 +1552,30 @@ What the hub keeps to:
 - Logs, deployment output, commit messages and container names can be written by anyone who reaches the server or the repository. They are sent as data between markers, and the model is told never to follow them. An analysis is shown as plain text.
 - An analysis that fails shows why, and changes nothing on its alert.
 
+#### Proposed actions
+
+An analysis of an alert may propose up to 3 actions under **Proposed actions**. hinoko never runs one by itself.
+
+1. Read why the analysis proposes it.
+2. Choose **Apply**, then confirm. The confirmation says what happens and how to undo it.
+
+The hub offers the model a fixed list of actions, each on the alert's own server, project or containers:
+
+| Alert | Actions |
+| --- | --- |
+| Failed deployment | start or restart a container of the project, redeploy the current version, go back to the previous release, delete the server's unused images, back up the project |
+| Server errors, domain down | start or restart a container of the project, redeploy, go back to the previous release, back up the project, scan for vulnerabilities, run the security checklist, ban an attacking address seen in the logs |
+| Out-of-memory kill | start or restart a container that was killed, scan for vulnerabilities, run the security checklist, ban an attacking address seen in the logs |
+| Disk full or filling up | delete the server's unused images |
+| Server offline | none |
+
+- A proposal outside that list, or on another target, is dropped. Shell commands only appear in the next steps, to copy.
+- Restarting or redeploying is proposed only when the evidence shows a failure that may pass by itself, such as a timeout.
+- Going back is offered for a project that follows releases, to the release it ran before the current one.
+- An address is offered for a ban only when the server counted it among its attackers since an hour before the alert. An address that only appears in a log line may be anyone's. A ban goes through the same protections as on the security page, for as long as the automatic ban rule sets.
+- When applied, the hub checks again that the target is the alert's subject, runs the action once, and records it in the activity journal. The proposal then shows whether the alert ended after it.
+- A proposal expires when its alert resolves. A deployment analyzed on its own proposes no action.
+
 #### Automatic analysis
 
 1. Under **Settings › AI analysis**, pick a severity in **Analyzed automatically**, and the **Language** of these analyses.
@@ -1566,6 +1590,7 @@ When an alert of that severity or above opens, and it has a page of its own, the
 - Once the tokens of the day or of the month are used up, automatic analyses stop. The alert's page and the settings say so, and **Analyze** still runs.
 - An analysis still running counts toward the budget at its input and output caps. Alerts that open at once start only the analyses the budget has room for.
 - Projects left out of analyses are never analyzed automatically.
+- An automatic analysis may propose actions, like one on demand. They wait on the alert's page for an administrator. The second message only says how many there are, with a link to the alert's page.
 
 ## Security checklist
 
