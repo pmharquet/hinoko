@@ -798,13 +798,15 @@ async fn start(
     let was_stopped = row.state() == AiWorkspaceState::Stopped;
     if was_stopped {
         // Counted as running from now: two starts at once can't pass the cap.
+        // Used from now too, or the idle stop could stop it while it starts.
         let mut tx = state.db.begin().await?;
         lock_server(&mut tx, row.server_id).await?;
         if active_on(&mut tx, row.server_id).await? >= state.workspaces.max_active {
             return Err(too_many());
         }
         sqlx::query(
-            "UPDATE ai_workspaces SET state = 'running' WHERE id = $1 AND state = 'stopped'",
+            "UPDATE ai_workspaces SET state = 'running', used_at = now() \
+             WHERE id = $1 AND state = 'stopped'",
         )
         .bind(id)
         .execute(&mut *tx)
