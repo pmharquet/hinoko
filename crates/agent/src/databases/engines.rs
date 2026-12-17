@@ -273,10 +273,6 @@ async fn stays_read_only(started: &Started, engine: DatabaseEngine) {
             format!("SELECT lo_export(4242, '{dir}/hinoko-lo')"),
             "SELECT pg_read_file('/etc/hostname')".into(),
             "SELECT pg_ls_dir('/')".into(),
-            "SELECT dblink_exec('dbname=appdb user=app', 'DELETE FROM posts')".into(),
-            "SELECT dblink_exec('dbname=appdb user=app password=secret', 'DELETE FROM posts')"
-                .into(),
-            "SELECT * FROM dblink('dbname=appdb user=app', 'SELECT 1') AS t(a int)".into(),
             "WITH d AS (DELETE FROM remote_posts RETURNING 1) SELECT count(*) FROM d".into(),
             "SELECT set_config('session_authorization', 'app', false)".into(),
             "SELECT set_config('role', 'app', false)".into(),
@@ -400,6 +396,99 @@ async fn reads_as_a_reading_login(started: &Started, engine: DatabaseEngine) {
         "{failed:?}"
     );
     assert!(!exists(started, "/tmp/hinoko-viewer").await);
+}
+
+/// PostgreSQL: a login that may switch to a superuser role counts as
+/// privileged, and the SQL editor runs no query where `dblink` is installed,
+/// since the reader could sign in with a password it reads in the catalogs.
+async fn closes_postgres_detours(started: &Started) {
+    let engine = DatabaseEngine::Postgres;
+    let (session, held) = sleeping_session(started, engine).await;
+    let member = || {
+        Some(DatabaseLogin {
+            user: "member".into(),
+            password: "memberpw".into(),
+        })
+    };
+    // `member` may `SET ROLE app`, a superuser, but can't set up the reader.
+    let me = rows_as(started, member(), "SELECT current_user").await;
+    assert!(
+        matches!(&me, Err((DatabaseFailure::Refused, message)) if message.contains("hinoko_reader")),
+        "{me:?}"
+    );
+    let switch = format!(
+        "WITH a AS MATERIALIZED (SELECT set_config('role', 'app', true) AS r) \
+         SELECT (SELECT r FROM a), pg_terminate_backend({session})"
+    );
+    let failed =
+        server::query_unscreened(&started.docker, &started.name, member(), "appdb", &switch).await;
+    assert!(
+        matches!(failed, Err((DatabaseFailure::Refused, _))),
+        "{failed:?}"
+    );
+
+    // Browsing still works where dblink is installed.
+    let tables = server::read(
+        &started.docker,
+        &started.name,
+        None,
+        Some("linkdb"),
+        DatabaseAsk::Tables,
+    )
+    .await;
+    assert!(
+        matches!(&tables, Ok(DatabaseAnswer::Tables { tables, .. }) if tables.iter().any(|t| t.name == "notes")),
+        "{tables:?}"
+    );
+    let mut ip = Vec::new();
+    started
+        .docker
+        .exec_piped(
+            &started.name,
+            &["hostname", "-i"],
+            None::<tokio::io::Empty>,
+            &mut ip,
+            Duration::from_secs(30),
+        )
+        .await
+        .unwrap();
+    let ip = String::from_utf8(ip).unwrap();
+    let ip = ip.split_whitespace().next().unwrap();
+    // The password of the user mapping, read in `pg_user_mapping`, signs in
+    // over the container's address, where the server asks for a password.
+    for sql in [
+        "SELECT 1".to_owned(),
+        "SELECT umoptions FROM pg_user_mapping".to_owned(),
+        "SELECT dblink_exec('dbname=appdb user=app', 'DELETE FROM posts')".to_owned(),
+        "SELECT * FROM dblink('dbname=appdb user=app', 'SELECT 1') AS t(a int)".to_owned(),
+        format!(
+            "SELECT dblink_exec('host={ip} dbname=appdb user=app password=secret', \
+             'DELETE FROM posts')"
+        ),
+        format!(
+            "SELECT U&\"\\0064blink_exec\"('host={ip} dbname=appdb user=app password=secret', \
+             'DELETE FROM posts')"
+        ),
+    ] {
+        let ask = DatabaseAsk::Query { sql: sql.clone() };
+        let screened =
+            server::read(&started.docker, &started.name, None, Some("linkdb"), ask).await;
+        assert!(
+            matches!(&screened, Err((DatabaseFailure::Refused, message)) if !message.is_empty()),
+            "{sql}: {screened:?}"
+        );
+        let engine_only =
+            server::query_unscreened(&started.docker, &started.name, None, "linkdb", &sql).await;
+        assert!(
+            matches!(&engine_only, Err((DatabaseFailure::Refused, message)) if message.contains("dblink is installed")),
+            "{sql}: {engine_only:?}"
+        );
+    }
+    let count = rows(started, "SELECT COUNT(*) FROM posts").await.unwrap();
+    assert_eq!(first(&count), Some("250"));
+    let alive = format!("SELECT count(*) FROM pg_stat_activity WHERE pid = {session};");
+    assert_eq!(admin(started, engine, &alive).await.trim(), "1");
+    held.abort();
 }
 
 /// What every engine must do, on a database seeded with `users` and `posts`.
@@ -593,13 +682,21 @@ INSERT INTO users (name, note) VALUES ('ada', NULL), ('bob', ''), ('say \"hi\", 
 INSERT INTO posts (user_id, title) SELECT 1, 'post ' || i FROM generate_series(1, 250) i;
 ANALYZE;
 SELECT lo_from_bytea(4242, 'x');
-CREATE EXTENSION dblink;
 CREATE EXTENSION postgres_fdw;
 CREATE SERVER here FOREIGN DATA WRAPPER postgres_fdw OPTIONS (dbname 'appdb');
 CREATE USER MAPPING FOR PUBLIC SERVER here OPTIONS (user 'app', password 'secret');
 CREATE FOREIGN TABLE remote_posts (id int, title text) SERVER here OPTIONS (table_name 'posts');
 CREATE ROLE viewer LOGIN PASSWORD 'viewerpw';
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO viewer;
+CREATE ROLE member LOGIN PASSWORD 'memberpw' NOINHERIT;
+GRANT app TO member;
+CREATE DATABASE linkdb;
+\\c linkdb
+CREATE EXTENSION dblink;
+CREATE EXTENSION postgres_fdw;
+CREATE SERVER here FOREIGN DATA WRAPPER postgres_fdw OPTIONS (dbname 'appdb');
+CREATE USER MAPPING FOR PUBLIC SERVER here OPTIONS (user 'app', password 'secret');
+CREATE TABLE notes (id int PRIMARY KEY);
 ";
 
 const MYSQL_SEED: &str = "
@@ -635,6 +732,7 @@ async fn browses_postgres() {
     seed(&started, DatabaseEngine::Postgres, POSTGRES_SEED).await;
     stays_read_only(&started, DatabaseEngine::Postgres).await;
     reads_as_a_reading_login(&started, DatabaseEngine::Postgres).await;
+    closes_postgres_detours(&started).await;
     browse(&started, DatabaseEngine::Postgres, Some("public")).await;
 }
 

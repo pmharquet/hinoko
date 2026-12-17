@@ -12,13 +12,19 @@
 //! superuser can still write files, reach other connections or change the
 //! server. So when the login can do more than read (a superuser, an account
 //! that creates roles or users, or one with rights on the server's files,
-//! processes or settings), the agent signs in as `hinoko_reader` instead. It
+//! processes or settings, in PostgreSQL also through a role it may switch
+//! to), the agent signs in as `hinoko_reader` instead. It
 //! creates that account with the login, gives it the right to read every
 //! table and nothing more, and sets a new random password once per agent
 //! start, kept in memory only. A login that already reads only is used as it
 //! is. A privileged login never runs a query itself: when the reader can't
 //! be set up, the read fails. PostgreSQL checks it again in the session that
 //! runs the query. The SQL editor's queries are also screened (`screen`).
+//!
+//! The reader reads every table of PostgreSQL, the catalogs that hold the
+//! passwords of foreign servers and subscriptions included, and `dblink`
+//! signs in to any account with a password. So the SQL editor runs no query
+//! in a database that has `dblink`.
 //!
 //! `psql` prints the rows as CSV, `NULL` as `\x01`; `mysql --xml` marks
 //! `NULL` with `xsi:nil`.
@@ -61,14 +67,20 @@ const MAX_NAME: usize = 256;
 const READER: &str = "hinoko_reader";
 /// Most readers remembered; past it, they are set up again.
 const MAX_READERS: usize = 256;
-/// Whether the PostgreSQL session's user can do more than read: a
-/// superuser, an account that creates roles or replicates, or a member of a
+/// Whether the PostgreSQL session's user can do more than read: it is, or
+/// is a member of, even without inheriting its rights (`SET ROLE` reaches
+/// them), a superuser, an account that creates roles or replicates, or a
 /// role that reaches the server's files, programs or processes.
-const PG_PRIVILEGED: &str = "(COALESCE((SELECT rolsuper OR rolcreaterole OR rolreplication \
-     FROM pg_roles WHERE rolname = session_user), true) OR EXISTS (SELECT FROM pg_roles r \
-     WHERE r.rolname IN ('pg_write_server_files', 'pg_execute_server_program', \
-     'pg_read_server_files', 'pg_signal_backend') \
-     AND pg_has_role(session_user, r.oid, 'MEMBER')))";
+const PG_PRIVILEGED: &str = "(NOT EXISTS (SELECT FROM pg_catalog.pg_roles \
+     WHERE rolname = session_user) OR EXISTS (SELECT FROM pg_catalog.pg_roles r \
+     WHERE pg_catalog.pg_has_role(session_user, r.oid, 'MEMBER') \
+     AND (r.rolsuper OR r.rolcreaterole OR r.rolreplication \
+     OR r.rolname IN ('pg_write_server_files', 'pg_execute_server_program', \
+     'pg_read_server_files', 'pg_signal_backend'))))";
+/// Whether the PostgreSQL database has `dblink`, which signs in to any
+/// account with a password: the reader reads every table, the catalogs
+/// that hold passwords included (`pg_user_mapping`, `pg_subscription`).
+const PG_DBLINK: &str = "EXISTS (SELECT FROM pg_catalog.pg_proc WHERE probin LIKE '%dblink%')";
 /// Sets `@hinoko_grantee` to the MySQL or MariaDB account as
 /// `USER_PRIVILEGES` writes it, `'user'@'host'`, then tells whether it can
 /// do more than read: a global right other than reading, an active role, or
@@ -339,7 +351,7 @@ pub async fn source(docker: &Docker, container: DatabaseContainer) -> Option<Dat
     // server's own when that one is gone.
     let postgres = server.engine == DatabaseEngine::Postgres;
     let database = server.database.as_deref().filter(|_| postgres);
-    let mut listed = run(docker, &server, database, catalog, MAX_TABLES as u32).await;
+    let mut listed = run(docker, &server, database, catalog, MAX_TABLES as u32, false).await;
     if postgres && matches!(listed, Err((DatabaseFailure::NotFound, _))) {
         listed = run(
             docker,
@@ -347,6 +359,7 @@ pub async fn source(docker: &Docker, container: DatabaseContainer) -> Option<Dat
             Some("postgres"),
             catalog,
             MAX_TABLES as u32,
+            false,
         )
         .await;
     }
@@ -446,7 +459,7 @@ pub async fn read(
                  DATA_LENGTH + INDEX_LENGTH FROM information_schema.TABLES \
                  WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME"
             };
-            let result = run(docker, &server, database, sql, MAX_TABLES as u32).await?;
+            let result = run(docker, &server, database, sql, MAX_TABLES as u32, false).await?;
             let truncated = result.cut.is_some();
             let tables = result
                 .rows
@@ -518,11 +531,27 @@ pub async fn read(
                     ),
                 )
             };
-            let columns = run(docker, &server, database, &columns, MAX_TABLES as u32).await?;
+            let columns = run(
+                docker,
+                &server,
+                database,
+                &columns,
+                MAX_TABLES as u32,
+                false,
+            )
+            .await?;
             if columns.rows.is_empty() {
                 return Err((DatabaseFailure::NotFound, format!("no such table: {table}")));
             }
-            let indexes = run(docker, &server, database, &indexes, MAX_TABLES as u32).await?;
+            let indexes = run(
+                docker,
+                &server,
+                database,
+                &indexes,
+                MAX_TABLES as u32,
+                false,
+            )
+            .await?;
             Ok(DatabaseAnswer::Table {
                 columns: columns
                     .rows
@@ -576,13 +605,13 @@ pub async fn read(
                 "SELECT * FROM {from}{order} LIMIT {} OFFSET {offset}",
                 TABLE_PAGE + 1
             );
-            let result = run(docker, &server, database, &sql, TABLE_PAGE).await?;
+            let result = run(docker, &server, database, &sql, TABLE_PAGE, false).await?;
             Ok(DatabaseAnswer::Rows { result })
         }
         DatabaseAsk::Query { sql } => {
             let sql = query_text(&sql)?;
             screen::check(server.engine, sql)?;
-            let result = run(docker, &server, database, sql, MAX_QUERY_ROWS).await?;
+            let result = run(docker, &server, database, sql, MAX_QUERY_ROWS, true).await?;
             Ok(DatabaseAnswer::Rows { result })
         }
     }
@@ -601,7 +630,7 @@ pub(super) async fn query_unscreened(
     let server = connect(docker, container, login)
         .await
         .map_err(|(_, failure, message)| (failure, message))?;
-    run(docker, &server, Some(database), sql, MAX_QUERY_ROWS).await
+    run(docker, &server, Some(database), sql, MAX_QUERY_ROWS, true).await
 }
 
 /// The query to run: without the semicolons and blanks that end it.
@@ -665,8 +694,18 @@ fn mysql_ident(name: &str) -> String {
 }
 
 /// The script `psql` runs for `sql`: at most `limit` + 1 rows, refused
-/// when the session's user can do more than read.
-fn pg_script(sql: &str, limit: u32) -> String {
+/// when the session's user can do more than read, and for a query of the
+/// SQL editor (`editor`), in a database that has `dblink`.
+fn pg_script(sql: &str, limit: u32, editor: bool) -> String {
+    let dblink = if editor {
+        format!(
+            "DO $hinoko$ BEGIN IF {PG_DBLINK} THEN \
+             RAISE EXCEPTION 'hinoko: the SQL editor runs no query where dblink is installed'; \
+             END IF; END $hinoko$;\n"
+        )
+    } else {
+        String::new()
+    };
     format!(
         "\\set ON_ERROR_STOP 1\n\
          \\set VERBOSITY verbose\n\
@@ -676,6 +715,7 @@ fn pg_script(sql: &str, limit: u32) -> String {
          SET LOCAL statement_timeout = '{QUERY_TIMEOUT_SECS}s';\n\
          DO $hinoko$ BEGIN IF {PG_PRIVILEGED} THEN \
          RAISE EXCEPTION 'hinoko: % can do more than read', session_user; END IF; END $hinoko$;\n\
+         {dblink}\
          SELECT set_config('hinoko.query', {}, true) \\g /dev/null\n\
          DO $hinoko$ DECLARE c refcursor := 'hinoko'; BEGIN \
          OPEN c NO SCROLL FOR EXECUTE current_setting('hinoko.query'); END $hinoko$;\n\
@@ -774,13 +814,14 @@ fn reader_of(container: &str, user: &str) -> Reader {
 
 /// Runs `sql` on the server, in `database` (its default one when none): at
 /// most `limit` rows. A login that can do more than read runs it as the
-/// reader.
+/// reader. A query of the SQL editor (`editor`) has more checks.
 async fn run(
     docker: &Docker,
     server: &Server,
     database: Option<&str>,
     sql: &str,
     limit: u32,
+    editor: bool,
 ) -> Result<QueryResult, Refusal> {
     let Some(login) = &server.login else {
         return Err((
@@ -789,7 +830,7 @@ async fn run(
         ));
     };
     let script = if server.engine == DatabaseEngine::Postgres {
-        pg_script(sql, limit)
+        pg_script(sql, limit, editor)
     } else {
         mysql_script(server.engine, sql, limit)
     };
@@ -1410,10 +1451,12 @@ mod tests {
 
     #[test]
     fn runs_the_query_as_one_value_in_a_read_only_transaction() {
-        let pg = pg_script("SELECT 1'); DROP TABLE t; --", 5);
+        let pg = pg_script("SELECT 1'); DROP TABLE t; --", 5, true);
         assert!(pg.contains("BEGIN TRANSACTION READ ONLY;"));
         assert!(pg.contains("E'SELECT 1''); DROP TABLE t; --'"), "{pg}");
         assert!(pg.contains("FETCH 6 FROM hinoko;"));
+        assert!(pg.contains("dblink is installed"));
+        assert!(!pg_script("SELECT 1", 5, false).contains("dblink"));
         let my = mysql_script(DatabaseEngine::Mysql, "SELECT 1; DROP TABLE t", 5);
         assert!(my.contains("START TRANSACTION READ ONLY;"));
         assert!(!my.contains("DROP"), "{my}");
