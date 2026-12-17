@@ -1112,7 +1112,9 @@
     "invalid_channel_name": "$t(errors.invalid_server_name)",
     "invalid_channel_url": "Gib eine vollständige http://- oder https://-URL ein. Bei ntfy endet sie mit dem Topic.",
     "invalid_channel_token": "Gib das Token unverändert ein, ohne Leerzeichen.",
-    "invalid_chat_id": "Gib die numerische Chat-ID ein, oder @name für einen öffentlichen Kanal."
+    "invalid_chat_id": "Gib die numerische Chat-ID ein, oder @name für einen öffentlichen Kanal.",
+    "invalid_ai_url": "Gib eine vollständige http://- oder https://-URL ohne Benutzernamen und ohne # ein.",
+    "invalid_ai_key": "Gib den API-Schlüssel unverändert ein, ohne Leerzeichen."
   },
   "addServer": {
     "nameHint": "Der in hinoko angezeigte Name. Du kannst den Server später umbenennen.",

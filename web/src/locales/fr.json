@@ -1112,7 +1112,9 @@
     "invalid_channel_name": "$t(errors.invalid_server_name)",
     "invalid_channel_url": "Saisis une URL complète en http:// ou https://. Pour ntfy, termine-la par le sujet.",
     "invalid_channel_token": "Saisis le jeton tel quel, sans espaces.",
-    "invalid_chat_id": "Saisis l’ID numérique de la discussion, ou @nom pour une chaîne publique."
+    "invalid_chat_id": "Saisis l’ID numérique de la discussion, ou @nom pour une chaîne publique.",
+    "invalid_ai_url": "Saisis une URL complète en http:// ou https://, sans identifiant ni #.",
+    "invalid_ai_key": "Saisis la clé d’API telle quelle, sans espaces."
   },
   "addServer": {
     "nameHint": "Le nom affiché dans hinoko. Tu pourras renommer le serveur plus tard.",

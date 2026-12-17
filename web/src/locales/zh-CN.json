@@ -1080,7 +1080,9 @@
     "invalid_channel_name": "$t(errors.invalid_server_name)",
     "invalid_channel_url": "请输入以 http:// 或 https:// 开头的完整 URL。ntfy 需以主题结尾。",
     "invalid_channel_token": "请按原样输入令牌，不含空格。",
-    "invalid_chat_id": "请输入聊天的数字 ID，公开频道则输入 @名称。"
+    "invalid_chat_id": "请输入聊天的数字 ID，公开频道则输入 @名称。",
+    "invalid_ai_url": "请输入以 http:// 或 https:// 开头的完整 URL，不含用户名或 #。",
+    "invalid_ai_key": "请按原样输入 API 密钥，不含空格。"
   },
   "addServer": {
     "nameHint": "在 hinoko 中显示的名称。之后可以重命名服务器。",

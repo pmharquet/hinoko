@@ -1080,7 +1080,9 @@
     "invalid_channel_name": "$t(errors.invalid_server_name)",
     "invalid_channel_url": "http:// または https:// で始まる完全な URL を入力してください。ntfy の場合は、末尾をトピックにします。",
     "invalid_channel_token": "トークンを空白なしでそのまま入力してください。",
-    "invalid_chat_id": "チャットの数値 ID、または公開チャンネルの @名前 を入力してください。"
+    "invalid_chat_id": "チャットの数値 ID、または公開チャンネルの @名前 を入力してください。",
+    "invalid_ai_url": "ユーザー名や # を含まない、http:// または https:// で始まる完全な URL を入力してください。",
+    "invalid_ai_key": "API キーを空白なしでそのまま入力してください。"
   },
   "addServer": {
     "nameHint": "hinoko に表示される名前です。サーバー名はあとから変更できます。",
