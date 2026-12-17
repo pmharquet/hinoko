@@ -12,8 +12,10 @@
 //! superuser can still write files, reach other connections or change the
 //! server. So when the login can do more than read (a superuser, an account
 //! that creates roles or users, or one with rights on the server's files,
-//! processes or settings, in PostgreSQL also through a role it may switch
-//! to), the agent signs in as `hinoko_reader` instead. It
+//! processes or settings, also through a role it may switch to, active or
+//! not, or, in MySQL and MariaDB, a routine it may call that runs with
+//! another account's rights), the agent signs in as `hinoko_reader`
+//! instead. It
 //! creates that account with the login, gives it the right to read every
 //! table and nothing more, and gives it a random password made once per
 //! container and agent start, kept in memory only: every privileged login
@@ -89,21 +91,18 @@ const PG_PRIVILEGED: &str = "(NOT EXISTS (SELECT FROM pg_catalog.pg_roles \
 /// account with a password: the reader reads every table, the catalogs
 /// that hold passwords included (`pg_user_mapping`, `pg_subscription`).
 const PG_DBLINK: &str = "EXISTS (SELECT FROM pg_catalog.pg_proc WHERE probin LIKE '%dblink%')";
+/// The global rights of a MySQL or MariaDB account that only read.
+const MYSQL_READ_RIGHTS: [&str; 4] = ["USAGE", "SELECT", "SHOW VIEW", "SHOW DATABASES"];
 /// Sets `@hinoko_grantee` to the MySQL or MariaDB account as
-/// `USER_PRIVILEGES` writes it, `'user'@'host'`, then tells whether it can
-/// do more than read: a global right other than reading, an active role, or
-/// rights that can't be found. MySQL 5.7 has no roles, nor `CURRENT_ROLE()`:
-/// the role check runs in MySQL 8.0 and later (`/*!80000`, which MariaDB
-/// skips) and in MariaDB (`/*M!`, which MySQL skips).
-const MYSQL_PRIVILEGED: &str = "SET @hinoko_grantee = CONCAT('''', LEFT(CURRENT_USER(), \
+/// `USER_PRIVILEGES` writes it, `'user'@'host'`.
+const MYSQL_GRANTEE: &str = "SET @hinoko_grantee = CONCAT('''', LEFT(CURRENT_USER(), \
      LENGTH(CURRENT_USER()) - LENGTH(SUBSTRING_INDEX(CURRENT_USER(), '@', -1)) - 1), '''@''', \
-     SUBSTRING_INDEX(CURRENT_USER(), '@', -1), '''');\n\
-     SELECT NOT EXISTS (SELECT 1 FROM information_schema.USER_PRIVILEGES p \
-     WHERE p.GRANTEE = @hinoko_grantee) OR EXISTS (SELECT 1 \
-     FROM information_schema.USER_PRIVILEGES p WHERE p.GRANTEE = @hinoko_grantee \
-     AND p.PRIVILEGE_TYPE NOT IN ('USAGE', 'SELECT', 'SHOW VIEW', 'SHOW DATABASES')) \
-     /*!80000 OR COALESCE(CURRENT_ROLE(), 'NONE') NOT IN ('NONE', '') */ \
-     /*M! OR COALESCE(CURRENT_ROLE(), 'NONE') NOT IN ('NONE', '') */ AS privileged;\n";
+     SUBSTRING_INDEX(CURRENT_USER(), '@', -1), '''');\n";
+/// Most roles of a MariaDB login the check sets in turn; past it, the login
+/// counts as privileged.
+const MAX_ROLES: usize = 64;
+/// Most lines of `SHOW GRANTS` read; past it, the login counts as privileged.
+const MAX_GRANTS: u32 = 10_000;
 
 /// The reader of a container. Each read through the reader holds it shared,
 /// and a login that sets the reader up holds it alone: the setup revokes the
@@ -946,13 +945,297 @@ async fn can_do_more(
     login: &Login,
     database: Option<&str>,
 ) -> Result<bool, Refusal> {
-    let check = if server.engine == DatabaseEngine::Postgres {
-        format!("SELECT {PG_PRIVILEGED};")
-    } else {
-        MYSQL_PRIVILEGED.to_owned()
+    if server.engine == DatabaseEngine::Postgres {
+        let check = format!("SELECT {PG_PRIVILEGED};");
+        let told = exec(docker, server, login, database, &check, None, 1).await?;
+        return privileged(&told);
+    }
+    let script = mysql_check_script();
+    let (out, _) = exec_output(docker, server, login, database, &script, None).await?;
+    let rights = mysql_rights(&out.data, out.full);
+    if rights.can_do_more() || rights.roles.is_empty() {
+        return Ok(rights.can_do_more());
+    }
+    // MariaDB sets one role at a time: each of the login's in turn.
+    let script = mysql_roles_script(&rights.roles);
+    match exec_output(docker, server, login, database, &script, None).await {
+        Ok((out, _)) => Ok(mysql_rights(&out.data, out.full).can_do_more()),
+        // A role it can't set, or rights it can't read, count as privileged.
+        Err((DatabaseFailure::Refused, _)) => Ok(true),
+        Err(failure) => Err(failure),
+    }
+}
+
+/// What a MySQL or MariaDB login sees of its rights, in one row, then the
+/// lines of `SHOW GRANTS`, which also show the rights of its active roles
+/// and those MariaDB grants everyone (`PUBLIC`): `privileged`, a global
+/// right other than reading or no rights found; `definers`, a routine
+/// visible to it that runs with another account's rights
+/// (`SQL SECURITY DEFINER`); `roles` and `role_count`, in MariaDB, the
+/// roles granted to the login itself, in hexadecimal (`/*M!`, which MySQL
+/// skips).
+fn mysql_check_select() -> String {
+    let read = MYSQL_READ_RIGHTS
+        .map(|right| format!("'{right}'"))
+        .join(", ");
+    format!(
+        "SELECT NOT EXISTS (SELECT 1 FROM information_schema.USER_PRIVILEGES p \
+         WHERE p.GRANTEE = @hinoko_grantee) OR EXISTS (SELECT 1 \
+         FROM information_schema.USER_PRIVILEGES p WHERE p.GRANTEE = @hinoko_grantee \
+         AND p.PRIVILEGE_TYPE NOT IN ({read})) AS privileged, \
+         EXISTS (SELECT 1 FROM information_schema.ROUTINES r \
+         WHERE r.SECURITY_TYPE = 'DEFINER' AND r.DEFINER <> CURRENT_USER()) AS definers, \
+         CONCAT('' /*M! , IFNULL((SELECT GROUP_CONCAT(HEX(a.ROLE_NAME)) \
+         FROM information_schema.APPLICABLE_ROLES a WHERE a.GRANTEE = CURRENT_USER()), '') */) \
+         AS roles, (0 /*M! + (SELECT COUNT(*) FROM information_schema.APPLICABLE_ROLES a \
+         WHERE a.GRANTEE = CURRENT_USER()) */) AS role_count;\n\
+         SHOW GRANTS;\n"
+    )
+}
+
+/// The script `mysql` runs to tell whether a login can do more than read
+/// (`mysql_rights`). A role granted but not active still counts, since a
+/// query may set it (`SET ROLE`): MySQL 8.0 and later first activate every
+/// role the login may set, mandatory ones included (`SET ROLE ALL`, which
+/// only `/*!80000` names, since MySQL 5.7 has no roles and MariaDB skips
+/// it). MariaDB sets one role at a time: `mysql_roles_script` sets the
+/// roles this script lists.
+fn mysql_check_script() -> String {
+    format!(
+        "SET SESSION group_concat_max_len = 1048576;\n\
+         {MYSQL_GRANTEE}\
+         SET @hinoko_roles = 'DO 0' /*!80000 , @hinoko_roles = 'SET ROLE ALL' */;\n\
+         PREPARE hinoko_roles FROM @hinoko_roles;\n\
+         EXECUTE hinoko_roles;\n\
+         DEALLOCATE PREPARE hinoko_roles;\n\
+         {}",
+        mysql_check_select()
+    )
+}
+
+/// The script that sets each of a MariaDB login's `roles` in turn, with
+/// the roles granted to it, and checks the login again with each.
+fn mysql_roles_script(roles: &[String]) -> String {
+    use std::fmt::Write as _;
+    let check = mysql_check_select();
+    let mut script = MYSQL_GRANTEE.to_owned();
+    for role in roles {
+        let _ = write!(script, "SET ROLE {};\n{check}", mysql_ident(role));
+    }
+    script
+}
+
+/// What a MySQL or MariaDB login's check told.
+#[derive(Debug, Default, PartialEq)]
+struct Rights {
+    /// A right beyond reading, or rights the check could not read.
+    beyond_reading: bool,
+    /// It sees a routine that runs with another account's rights.
+    definer_routines: bool,
+    /// It may run routines somewhere (`EXECUTE`).
+    execute: bool,
+    /// MariaDB: the roles granted to the login itself.
+    roles: Vec<String>,
+}
+
+impl Rights {
+    /// Whether the login can do more than read: a right beyond reading, or
+    /// a routine it may call that runs with another account's rights.
+    fn can_do_more(&self) -> bool {
+        self.beyond_reading || (self.definer_routines && self.execute)
+    }
+}
+
+/// What the output of `mysql_check_script` or `mysql_roles_script` tells,
+/// `cut` when it was cut off. Whatever it can't read counts as a right
+/// beyond reading, never as reading only.
+fn mysql_rights(output: &[u8], cut: bool) -> Rights {
+    let mut rights = Rights {
+        beyond_reading: cut,
+        ..Rights::default()
     };
-    let told = exec(docker, server, login, database, &check, None, 1).await?;
-    privileged(&told)
+    let Some(results) = read_xml_results(output) else {
+        rights.beyond_reading = true;
+        return rights;
+    };
+    let (mut checked, mut granted) = (false, false);
+    for result in results {
+        rights.beyond_reading |= result.cut.is_some() || result.cells_cut;
+        let Some(column) = result.columns.first() else {
+            continue;
+        };
+        if column == "privileged" {
+            for row in &result.rows {
+                checked = true;
+                let cell = |at: usize| row.get(at).cloned().flatten();
+                rights.beyond_reading |= cell(0).as_deref() != Some("0");
+                rights.definer_routines |= cell(1).as_deref() != Some("0");
+                match mariadb_roles(cell(2).as_deref(), cell(3).as_deref()) {
+                    Some(roles) => rights.roles = roles,
+                    None => rights.beyond_reading = true,
+                }
+            }
+        } else if column.starts_with("Grants for ") {
+            for row in &result.rows {
+                granted = true;
+                let line = row.first().cloned().flatten().unwrap_or_default();
+                let grant = grant(&line);
+                rights.beyond_reading |= grant.beyond_reading;
+                rights.execute |= grant.execute;
+            }
+        } else {
+            rights.beyond_reading = true;
+        }
+    }
+    rights.beyond_reading |= !checked || !granted;
+    rights
+}
+
+/// The roles of a MariaDB login, from their names in hexadecimal and their
+/// number: None when they don't match, or are too many to set in turn.
+fn mariadb_roles(names: Option<&str>, count: Option<&str>) -> Option<Vec<String>> {
+    let count: usize = count?.trim().parse().ok()?;
+    let names = names?;
+    let roles = if names.is_empty() {
+        Vec::new()
+    } else {
+        names
+            .split(',')
+            .map(|hex| String::from_utf8(unhex(hex)?).ok())
+            .collect::<Option<Vec<_>>>()?
+    };
+    (roles.len() == count && count <= MAX_ROLES).then_some(roles)
+}
+
+/// The bytes `hex` writes, two digits each.
+fn unhex(hex: &str) -> Option<Vec<u8>> {
+    if !hex.is_ascii() || !hex.len().is_multiple_of(2) {
+        return None;
+    }
+    (0..hex.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).ok())
+        .collect()
+}
+
+/// What a line of `SHOW GRANTS` gives.
+#[derive(Debug, Default, PartialEq)]
+struct Grant {
+    /// A global right other than reading, or a line that can't be read.
+    beyond_reading: bool,
+    /// A right to run routines (`EXECUTE`), at any level.
+    execute: bool,
+}
+
+/// What a line of `SHOW GRANTS` gives: a right other than reading on
+/// `*.*`, and whether it lets the account run routines. A role granted
+/// gives nothing here, since the check sets it and its rights show on lines
+/// of their own. Rights on a database, table or routine only reach its
+/// data, which the read-only transaction covers. A line it can't read
+/// counts as a right beyond reading.
+fn grant(line: &str) -> Grant {
+    let unknown = Grant {
+        beyond_reading: true,
+        execute: true,
+    };
+    let Some(words) = split_unquoted(line, char::is_whitespace) else {
+        return unknown;
+    };
+    let words: Vec<&str> = words.into_iter().filter(|w| !w.is_empty()).collect();
+    let is = |at: usize, word: &str| words.get(at).is_some_and(|w| w.eq_ignore_ascii_case(word));
+    // Partial revokes take rights away; MariaDB tells the default role.
+    if is(0, "REVOKE") || (is(0, "SET") && is(1, "DEFAULT") && is(2, "ROLE")) {
+        return Grant::default();
+    }
+    let find = |word: &str| words.iter().position(|w| w.eq_ignore_ascii_case(word));
+    let (true, Some(to)) = (is(0, "GRANT"), find("TO")) else {
+        return unknown;
+    };
+    // `GRANT role TO account`: no `ON`.
+    let Some(on) = find("ON").filter(|&on| on < to) else {
+        return Grant::default();
+    };
+    let rights = words[1..on].join(" ");
+    let Some(rights) = split_unquoted(&rights, |c| c == ',') else {
+        return unknown;
+    };
+    // `SELECT (a, b)` names columns.
+    let rights: Vec<String> = rights
+        .iter()
+        .map(|right| {
+            let right = right.split('(').next().unwrap_or_default();
+            right
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .to_ascii_uppercase()
+        })
+        .collect();
+    let global = words[on + 1..to] == ["*.*"];
+    Grant {
+        beyond_reading: global
+            && rights
+                .iter()
+                .any(|r| !MYSQL_READ_RIGHTS.contains(&r.as_str())),
+        execute: rights
+            .iter()
+            .any(|r| matches!(r.as_str(), "EXECUTE" | "ALL" | "ALL PRIVILEGES")),
+    }
+}
+
+/// `text` split at each character `split` matches outside quotes (`` ` ``,
+/// `'`, `"`) and parentheses; None when one is left open.
+fn split_unquoted(text: &str, split: impl Fn(char) -> bool) -> Option<Vec<&str>> {
+    let mut parts = Vec::new();
+    let mut quote = None;
+    let mut depth = 0usize;
+    let mut start = 0;
+    let mut chars = text.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        if let Some(open) = quote {
+            if c == '\\' && open == '\'' {
+                chars.next();
+            } else if c == open {
+                // A quote doubled stands for itself.
+                if chars.next_if(|&(_, next)| next == open).is_none() {
+                    quote = None;
+                }
+            }
+            continue;
+        }
+        match c {
+            '`' | '\'' | '"' => quote = Some(c),
+            '(' => depth += 1,
+            ')' => depth = depth.checked_sub(1)?,
+            c if depth == 0 && split(c) => {
+                parts.push(&text[start..at]);
+                start = at + c.len_utf8();
+            }
+            _ => {}
+        }
+    }
+    (quote.is_none() && depth == 0).then(|| {
+        parts.push(&text[start..]);
+        parts
+    })
+}
+
+/// Every result `mysql --xml` printed, each of at most `MAX_GRANTS` rows;
+/// None when one is not closed.
+fn read_xml_results(output: &[u8]) -> Option<Vec<QueryResult>> {
+    const END: &str = "</resultset>";
+    let text = String::from_utf8_lossy(output);
+    let mut results = Vec::new();
+    let mut rest = &*text;
+    while let Some(start) = rest.find("<resultset") {
+        rest = &rest[start..];
+        let end = rest.find(END)? + END.len();
+        let mut shaper = Shaper::new(MAX_GRANTS);
+        let complete = read_xml(&rest.as_bytes()[..end], &mut shaper);
+        results.push(shaper.finish(!complete));
+        rest = &rest[end..];
+    }
+    Some(results)
 }
 
 /// Signs in with `login`, found privileged, and sets up the reader with
@@ -1032,6 +1315,28 @@ async fn exec(
     options: Option<&str>,
     limit: u32,
 ) -> Result<QueryResult, Refusal> {
+    let (out, elapsed) = exec_output(docker, server, login, database, script, options).await?;
+    let mut shaper = Shaper::new(limit);
+    let complete = if server.engine == DatabaseEngine::Postgres {
+        read_csv(&out.data, out.full, &mut shaper)
+    } else {
+        read_xml(&out.data, &mut shaper)
+    };
+    let mut result = shaper.finish(out.full || !complete);
+    result.elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
+    Ok(result)
+}
+
+/// Runs `script` like `exec`, and returns what the client printed, `full`
+/// when it went past its bound, and how long it took.
+async fn exec_output(
+    docker: &Docker,
+    server: &Server,
+    login: &Login,
+    database: Option<&str>,
+    script: &str,
+    options: Option<&str>,
+) -> Result<(Capped, Duration), Refusal> {
     let postgres = server.engine == DatabaseEngine::Postgres;
     let mut env = Vec::new();
     let mut cmd: Vec<String>;
@@ -1098,17 +1403,15 @@ async fn exec(
         )
         .await;
     let elapsed = started.elapsed();
-    let output = match piped {
+    match piped {
         // The output went past its bound: the client was cut off.
-        Err(_) if out.full => &out.data[..],
-        Err(failure) if failure.message.contains("took too long") => {
-            return Err((
-                DatabaseFailure::TimedOut,
-                format!("no answer within {} seconds", CLIENT_TIMEOUT.as_secs()),
-            ));
-        }
-        Err(failure) => return Err((DatabaseFailure::Unavailable, failure.message)),
-        Ok(piped) if piped.exit_code == Some(0) => &out.data[..],
+        Err(_) if out.full => Ok((out, elapsed)),
+        Err(failure) if failure.message.contains("took too long") => Err((
+            DatabaseFailure::TimedOut,
+            format!("no answer within {} seconds", CLIENT_TIMEOUT.as_secs()),
+        )),
+        Err(failure) => Err((DatabaseFailure::Unavailable, failure.message)),
+        Ok(piped) if piped.exit_code == Some(0) => Ok((out, elapsed)),
         Ok(piped) => {
             let said = if piped.stderr.is_empty() {
                 String::from_utf8_lossy(&out.data).trim().to_owned()
@@ -1116,22 +1419,13 @@ async fn exec(
                 piped.stderr
             };
             let has_password = login.password.is_some() || server.saved;
-            return Err(if postgres {
+            Err(if postgres {
                 pg_failure(piped.exit_code, &said, has_password)
             } else {
                 mysql_failure(piped.exit_code, &said, has_password)
-            });
+            })
         }
-    };
-    let mut shaper = Shaper::new(limit);
-    let complete = if postgres {
-        read_csv(output, out.full, &mut shaper)
-    } else {
-        read_xml(output, &mut shaper)
-    };
-    let mut result = shaper.finish(out.full || !complete);
-    result.elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
-    Ok(result)
+    }
 }
 
 /// Why `psql` failed, from its exit code and what it printed.
@@ -1631,6 +1925,146 @@ mod tests {
         ] {
             assert_eq!(mysql_failure(Some(1), said, true).0, failure, "{said}");
         }
+    }
+
+    #[test]
+    fn reads_the_global_rights_of_show_grants() {
+        let reads = Grant::default();
+        let beyond = Grant {
+            beyond_reading: true,
+            execute: false,
+        };
+        for (line, want) in [
+            ("GRANT USAGE ON *.* TO `u`@`%`", &reads),
+            (
+                "GRANT USAGE ON *.* TO `u`@`%` IDENTIFIED BY PASSWORD '*D821809F'",
+                &reads,
+            ),
+            ("GRANT SELECT, SHOW VIEW ON *.* TO 'u'@'%'", &reads),
+            ("GRANT SELECT ON `appdb`.* TO `u`@`%`", &reads),
+            ("GRANT INSERT, DELETE ON `appdb`.`t` TO `u`@`%`", &reads),
+            ("GRANT SELECT (`a`, `b`) ON `appdb`.`t` TO `u`@`%`", &reads),
+            ("GRANT `filer`@`%`,`mid`@`%` TO `u`@`%`", &reads),
+            ("GRANT `filer` TO `u`@`%` WITH ADMIN OPTION", &reads),
+            (
+                "GRANT PROXY ON ''@'' TO 'root'@'localhost' WITH GRANT OPTION",
+                &reads,
+            ),
+            ("REVOKE INSERT ON `mysql`.* FROM `u`@`%`", &reads),
+            ("SET DEFAULT ROLE `filer` FOR `u`@`%`", &reads),
+            ("GRANT FILE ON *.* TO `u`@`%`", &beyond),
+            ("GRANT FILE ON *.* TO PUBLIC", &beyond),
+            ("GRANT PROCESS ON *.* TO `pubr`", &beyond),
+            ("GRANT SELECT, FILE ON *.* TO `u`@`%`", &beyond),
+            ("GRANT BINLOG ADMIN ON *.* TO `u`@`%`", &beyond),
+            ("GRANT SHOW_ROUTINE,SYSTEM_USER ON *.* TO `u`@`%`", &beyond),
+            ("grant file on *.* to `u`@`%`", &beyond),
+            // Names that look like keywords stay names.
+            ("GRANT SELECT ON `on *.* to`.* TO `u`@`%`", &reads),
+            ("GRANT `on`@`%` TO `u`@`%`", &reads),
+        ] {
+            assert_eq!(&grant(line), want, "{line}");
+        }
+        for line in [
+            "GRANT EXECUTE ON PROCEDURE `appdb`.`p` TO `u`@`%`",
+            "GRANT ALL PRIVILEGES ON `appdb`.* TO `u`@`%`",
+            "GRANT SELECT, EXECUTE ON `appdb`.* TO `u`@`%`",
+        ] {
+            assert_eq!(
+                grant(line),
+                Grant {
+                    beyond_reading: false,
+                    execute: true
+                },
+                "{line}"
+            );
+        }
+        // What it can't read counts as a right beyond reading.
+        for line in [
+            "",
+            "SHOW ME",
+            "GRANT SELECT ON *.*",
+            "GRANT SELECT ON `appdb.* TO `u`@`%`",
+            "GRANT SELECT (`a` ON *.* TO `u`@`%`",
+        ] {
+            assert!(grant(line).beyond_reading, "{line}");
+        }
+    }
+
+    fn grants_xml(
+        privileged: &str,
+        definers: &str,
+        roles: &str,
+        count: &str,
+        lines: &[&str],
+    ) -> String {
+        let mut xml = format!(
+            "<?xml version=\"1.0\"?>\n<resultset statement=\"SELECT 1\">\n  <row>\n\
+             \t<field name=\"privileged\">{privileged}</field>\n\
+             \t<field name=\"definers\">{definers}</field>\n\
+             \t<field name=\"roles\">{roles}</field>\n\
+             \t<field name=\"role_count\">{count}</field>\n  </row>\n</resultset>\n\
+             <?xml version=\"1.0\"?>\n<resultset statement=\"SHOW GRANTS\">\n"
+        );
+        for line in lines {
+            xml.push_str(&format!(
+                "  <row>\n\t<field name=\"Grants for u@%\">{line}</field>\n  </row>\n"
+            ));
+        }
+        xml.push_str("</resultset>\n");
+        xml
+    }
+
+    #[test]
+    fn tells_what_a_mysql_login_may_do() {
+        let usage = "GRANT USAGE ON *.* TO `u`@`%`";
+        let reads = mysql_rights(grants_xml("0", "0", "", "0", &[usage]).as_bytes(), false);
+        assert_eq!(reads, Rights::default());
+        assert!(!reads.can_do_more());
+        // Its own rights, a role's, or a cut output.
+        for (xml, cut) in [
+            (grants_xml("1", "0", "", "0", &[usage]), false),
+            (
+                grants_xml("0", "0", "", "0", &["GRANT FILE ON *.* TO `u`@`%`"]),
+                false,
+            ),
+            (grants_xml("0", "0", "", "0", &[usage]), true),
+            (grants_xml("0", "0", "", "0", &[]), false),
+            (grants_xml("0", "0", "", "1", &[usage]), false),
+            (grants_xml("0", "0", "zz", "1", &[usage]), false),
+            (
+                grants_xml("0", "0", "", "0", &[usage])[..120].to_owned(),
+                false,
+            ),
+            (String::new(), false),
+        ] {
+            let rights = mysql_rights(xml.as_bytes(), cut);
+            assert!(rights.can_do_more(), "{xml}: {rights:?}");
+        }
+        // A routine that runs as another account counts once it may be run.
+        let definer = mysql_rights(grants_xml("0", "1", "", "0", &[usage]).as_bytes(), false);
+        assert!(definer.definer_routines && !definer.can_do_more());
+        let lines = [usage, "GRANT EXECUTE ON PROCEDURE `appdb`.`p` TO `u`@`%`"];
+        let callable = mysql_rights(grants_xml("0", "1", "", "0", &lines).as_bytes(), false);
+        assert!(callable.can_do_more());
+        // MariaDB's roles, to set in turn.
+        let roles = mysql_rights(
+            grants_xml("0", "0", "66696C6572,6D6964", "2", &[usage]).as_bytes(),
+            false,
+        );
+        assert_eq!(roles.roles, ["filer", "mid"]);
+        assert!(!roles.can_do_more());
+        assert_eq!(
+            mysql_roles_script(&roles.roles)
+                .lines()
+                .filter(|l| l.starts_with("SET ROLE"))
+                .collect::<Vec<_>>(),
+            ["SET ROLE `filer`;", "SET ROLE `mid`;"]
+        );
+        assert_eq!(
+            mysql_roles_script(&["a`b".into()]).lines().nth(1),
+            Some("SET ROLE `a``b`;")
+        );
     }
 
     #[test]
