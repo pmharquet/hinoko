@@ -190,7 +190,7 @@ export function ProjectPage({
         </Rise>
       )}
 
-      {project.state !== 'cloning' && (
+      {project.state === 'ready' && (
         <Rise index={11}>
           <DatabasesPanel project={project} server={server} />
         </Rise>
