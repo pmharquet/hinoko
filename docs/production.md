@@ -847,7 +847,7 @@ Read-only and bounded:
 
 ### AI workspaces
 
-The **AI agent** section of a git project runs a coding agent, such as Claude Code or Codex, on a clone of the project. The AI agent works on a branch of its own, `ai/<name>`. You review its changes in hinoko, then commit and push the branch. Deploy it afterwards like any branch, from [Versions](#versions). Read [the security model](#ai-workspace-security) first: code the AI agent writes runs as root when you deploy it.
+The **AI agent** section of a git project runs a coding agent, such as Claude Code or Codex, on a clone of the project. The AI agent works on a branch of its own, `ai/<name>`. You review its changes in hinoko, then commit and push the branch. Deploy it afterwards like any branch, from [Versions](#versions). Read [the security model](#ai-workspace-security) first. Code the AI agent writes runs as root when you deploy it.
 
 #### Set up AI workspaces
 
@@ -859,7 +859,7 @@ A workspace needs, on the project's server:
 - **An agent of the hub's version.** An older agent does not report workspaces. The section then asks you to update it.
 - **Docker access.** The agent makes the containers, like it does for the scanner.
 
-The agent pulls the harness image on its own when the server lacks it. It is about 1 GB compressed, so pull it first to skip the wait of the first workspace:
+The agent pulls the harness image on its own when the server lacks it. It is large, so pull it first to skip the wait of the first workspace:
 
 ```sh
 docker pull ghcr.io/pmharquet/hinoko-harness:vX.Y.Z
@@ -873,7 +873,7 @@ Workspaces are for administrators, like terminals.
 
 1. Save the project's **Push access**: a token or a deploy key scoped to the repository. A public repository clones without one, but pushing needs it. See [AI workspace credentials](#ai-workspace-credentials).
 2. **New workspace**. Enter:
-   - a name, up to 64 letters, digits, dots, dashes or underscores. The branch is `ai/<name>`, and a project holds one workspace per name;
+   - a name, up to 64 letters, digits, dots, dashes or underscores, not starting with a dot or a dash. The branch is `ai/<name>`, and a project holds one workspace per name;
    - a [preset](#ai-agent-presets): Claude Code, Codex, opencode, Aider, Goose, or one you added;
    - the base branch, which is the remote's default branch when empty;
    - the API keys of that AI agent, or **Use my subscription tokens** when you saved yours in your profile;
@@ -934,7 +934,7 @@ Each workspace is a container on the project's server:
 
 - It runs the preset's image, the `hinoko-harness` image of the hub's version by default, as an unprivileged user (uid 60317). It has no capability, can't gain privileges, and has no Docker socket, none of the server's files and none of hinoko's settings or tokens.
 - It mounts only its clone and the folders of the AI agent's home that its preset keeps, such as `.claude` for a sign-in. They are in `HINOKO_WORKSPACE_DIR` on the server, `/var/lib/hinoko/workspaces` by default.
-- It runs on the `hinoko-workspaces` network, with no published port. Workspaces can't reach each other, and the firewall drops what goes to the cloud's metadata address (`169.254.0.0/16`, `100.100.100.200` and `fd00:ec2::254`). Outbound internet access is open: the AI agent needs its provider and the remote.
+- It runs on the `hinoko-workspaces` network, with no published port. Workspaces can't reach each other, and the firewall drops what goes to the cloud's metadata address (`169.254.0.0/16`, `100.100.100.200` and `fd00:ec2::254`). Outbound internet access stays open, because the AI agent needs its provider and the remote.
 - It gets 2 CPUs, 4 GiB of memory and 1,024 processes at most.
 - Every git command on the clone runs inside the container: the clone itself, status, diff, commit and push. A hook or a `core.fsmonitor` the AI agent writes runs nowhere else. The agent refuses to run git, a scan or a deployment on a folder of `HINOKO_WORKSPACE_DIR`.
 - **Give it the Docker socket** mounts the server's Docker socket. The AI agent then has root access on the server. Tick it only for an AI agent you trust as much as an administrator.
