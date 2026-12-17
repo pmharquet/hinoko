@@ -11,6 +11,8 @@ use hinoko_protocol::{
     TABLE_PAGE,
 };
 
+use futures_util::future::join_all;
+
 use super::server;
 use crate::{docker::Docker, files::HostFs};
 
@@ -402,6 +404,27 @@ async fn reads_as_a_reading_login(started: &Started, engine: DatabaseEngine) {
         "{failed:?}"
     );
     assert!(!exists(started, "/tmp/hinoko-viewer").await);
+
+    // Its rights grow: it no longer runs a query itself, and it can't set
+    // up the reader.
+    let (grant, revoke) = if postgres {
+        (
+            "GRANT pg_read_server_files TO viewer;",
+            "REVOKE pg_read_server_files FROM viewer;",
+        )
+    } else {
+        (
+            "GRANT FILE ON *.* TO 'viewer'@'%';",
+            "REVOKE FILE ON *.* FROM 'viewer'@'%';",
+        )
+    };
+    admin(started, engine, grant).await;
+    let grown = rows_as(started, viewer(), whoami(engine)).await;
+    admin(started, engine, revoke).await;
+    assert!(
+        matches!(&grown, Err((DatabaseFailure::Reader, _))),
+        "{grown:?}"
+    );
 }
 
 /// PostgreSQL: a login that may switch to a superuser role counts as
@@ -419,7 +442,7 @@ async fn closes_postgres_detours(started: &Started) {
     // `member` may `SET ROLE app`, a superuser, but can't set up the reader.
     let me = rows_as(started, member(), "SELECT current_user").await;
     assert!(
-        matches!(&me, Err((DatabaseFailure::Refused, message)) if message.contains("hinoko_reader")),
+        matches!(&me, Err((DatabaseFailure::Reader, message)) if message.contains("hinoko_reader")),
         "{me:?}"
     );
     let switch = format!(
@@ -429,7 +452,7 @@ async fn closes_postgres_detours(started: &Started) {
     let failed =
         server::query_unscreened(&started.docker, &started.name, member(), "appdb", &switch).await;
     assert!(
-        matches!(failed, Err((DatabaseFailure::Refused, _))),
+        matches!(failed, Err((DatabaseFailure::Reader, _))),
         "{failed:?}"
     );
 
@@ -495,6 +518,136 @@ async fn closes_postgres_detours(started: &Started) {
     let alive = format!("SELECT count(*) FROM pg_stat_activity WHERE pid = {session};");
     assert_eq!(admin(started, engine, &alive).await.trim(), "1");
     held.abort();
+}
+
+/// The query that tells who a session signs in as.
+fn whoami(engine: DatabaseEngine) -> &'static str {
+    if engine == DatabaseEngine::Postgres {
+        "SELECT current_user"
+    } else {
+        "SELECT CURRENT_USER()"
+    }
+}
+
+/// A superuser the seeds create.
+fn admin_login() -> Option<DatabaseLogin> {
+    Some(DatabaseLogin {
+        user: "admin".into(),
+        password: "adminpw".into(),
+    })
+}
+
+/// Two privileged logins of one container, its own and `admin`, read at
+/// once, some rounds with a reader the agent sets up anew: every read runs
+/// as the reader, and no login undoes the setup of the other.
+async fn reads_at_once_as_two_privileged_logins(started: &Started, engine: DatabaseEngine) {
+    for round in 0..6 {
+        if round % 3 == 0 {
+            server::forget_reader(&started.name);
+        }
+        let reads = (0..16).map(|i| {
+            rows_as(
+                started,
+                (i % 2 == 1).then(admin_login).flatten(),
+                whoami(engine),
+            )
+        });
+        for (i, read) in join_all(reads).await.into_iter().enumerate() {
+            assert!(
+                read.as_ref()
+                    .is_ok_and(|me| first(me).is_some_and(|user| user.starts_with("hinoko_reader"))),
+                "round {round}, read {i}: {read:?}"
+            );
+        }
+    }
+    // `admin` sets the reader up again while the container's login reads
+    // through it: no read signs in between the setup's revoke and grant.
+    for round in 0..6 {
+        server::forget_login(&started.name, "admin").await;
+        let reads = (0..16).map(|i| {
+            rows_as(
+                started,
+                (i == 15).then(admin_login).flatten(),
+                whoami(engine),
+            )
+        });
+        for (i, read) in join_all(reads).await.into_iter().enumerate() {
+            assert!(
+                read.as_ref()
+                    .is_ok_and(|me| first(me).is_some_and(|user| user.starts_with("hinoko_reader"))),
+                "setup round {round}, read {i}: {read:?}"
+            );
+        }
+    }
+    // Both logins have set the reader up: reading with each in turn leaves
+    // its password as it is.
+    let password = if engine == DatabaseEngine::Postgres {
+        "SELECT rolpassword FROM pg_authid WHERE rolname = 'hinoko_reader';"
+    } else {
+        "SELECT authentication_string FROM mysql.user WHERE User = 'hinoko_reader';"
+    };
+    let before = admin(started, engine, password).await;
+    for i in 0..4 {
+        let login = (i % 2 == 1).then(admin_login).flatten();
+        rows_as(started, login, whoami(engine)).await.unwrap();
+    }
+    assert_eq!(admin(started, engine, password).await, before);
+}
+
+/// A privileged login that can't set up the reader, or a reader that can't
+/// sign in, fails as the reader's own failure, in a read and in the list.
+async fn tells_a_failure_of_the_reader(
+    started: &Started,
+    engine: DatabaseEngine,
+    login: DatabaseLogin,
+) {
+    let failed = rows_as(started, Some(login.clone()), whoami(engine)).await;
+    assert!(
+        matches!(&failed, Err((DatabaseFailure::Reader, message)) if message.contains("hinoko_reader")),
+        "{failed:?}"
+    );
+    let listed = server::source(&started.docker, container(&started.name, Some(login)))
+        .await
+        .unwrap();
+    assert_eq!(listed.status, DatabaseStatus::Failed, "{listed:?}");
+    assert!(listed.reader_failed, "{listed:?}");
+}
+
+/// PostgreSQL: when the server turns the reader away, reads say so.
+async fn tells_when_the_reader_cannot_sign_in(started: &Started) {
+    let engine = DatabaseEngine::Postgres;
+    let hba = admin(started, engine, "SHOW hba_file;").await;
+    let hba = hba.trim();
+    let edit = |script: String| async move {
+        let piped = started
+            .docker
+            .exec_piped(
+                &started.name,
+                &["sh", "-c", &script],
+                None::<tokio::io::Empty>,
+                &mut tokio::io::sink(),
+                Duration::from_secs(30),
+            )
+            .await
+            .unwrap();
+        assert_eq!(piped.exit_code, Some(0), "{}", piped.stderr);
+        admin(started, engine, "SELECT pg_reload_conf();").await;
+    };
+    edit(format!(
+        "cp -p {hba} {hba}.hinoko && sed -i '1i local all hinoko_reader reject' {hba}"
+    ))
+    .await;
+    let app = DatabaseLogin {
+        user: "app".into(),
+        password: "secret".into(),
+    };
+    tells_a_failure_of_the_reader(started, engine, app).await;
+    edit(format!("mv {hba}.hinoko {hba}")).await;
+    let me = rows(started, whoami(engine)).await.unwrap();
+    assert!(
+        first(&me).is_some_and(|user| user == "hinoko_reader"),
+        "{me:?}"
+    );
 }
 
 /// What every engine must do, on a database seeded with `users` and `posts`.
@@ -695,6 +848,7 @@ CREATE FOREIGN TABLE remote_posts (id int, title text) SERVER here OPTIONS (tabl
 CREATE ROLE viewer LOGIN PASSWORD 'viewerpw';
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO viewer;
 CREATE ROLE member LOGIN PASSWORD 'memberpw' NOINHERIT;
+CREATE ROLE admin LOGIN SUPERUSER PASSWORD 'adminpw';
 GRANT app TO member;
 CREATE DATABASE linkdb;
 \\c linkdb
@@ -717,7 +871,27 @@ INSERT INTO posts (user_id, title) SELECT 1, CONCAT('post ', a.d * 100 + b.d * 1
 DROP TABLE digits;
 CREATE USER 'viewer'@'%' IDENTIFIED BY 'viewerpw';
 GRANT SELECT ON appdb.* TO 'viewer'@'%';
+CREATE USER 'admin'@'%' IDENTIFIED BY 'adminpw';
+GRANT ALL PRIVILEGES ON *.* TO 'admin'@'%' WITH GRANT OPTION;
 ";
+
+/// A login whose only right beyond reading comes from its default role.
+const MYSQL_ROLE_SEED: &str = "
+CREATE ROLE filer;
+GRANT FILE ON *.* TO filer;
+CREATE USER 'roleuser'@'%' IDENTIFIED BY 'rolepw';
+GRANT SELECT ON appdb.* TO 'roleuser'@'%';
+GRANT filer TO 'roleuser'@'%';
+";
+
+/// A login with a role, as `MYSQL_ROLE_SEED` creates it: privileged, so it
+/// sets up the reader, which it can't.
+fn role_user() -> DatabaseLogin {
+    DatabaseLogin {
+        user: "roleuser".into(),
+        password: "rolepw".into(),
+    }
+}
 
 #[tokio::test]
 #[ignore = "needs Docker and HINOKO_TEST_DATABASES"]
@@ -739,6 +913,8 @@ async fn browses_postgres() {
     stays_read_only(&started, DatabaseEngine::Postgres).await;
     reads_as_a_reading_login(&started, DatabaseEngine::Postgres).await;
     closes_postgres_detours(&started).await;
+    reads_at_once_as_two_privileged_logins(&started, DatabaseEngine::Postgres).await;
+    tells_when_the_reader_cannot_sign_in(&started).await;
     browse(&started, DatabaseEngine::Postgres, Some("public")).await;
 }
 
@@ -755,8 +931,45 @@ async fn browses_mysql() {
         return;
     };
     seed(&started, DatabaseEngine::Mysql, MYSQL_SEED).await;
+    // A password history refuses to set the reader's password again.
+    let history = "SET GLOBAL password_history = 3;\nSET GLOBAL password_reuse_interval = 30;";
+    seed(&started, DatabaseEngine::Mysql, history).await;
+    let roles = format!("{MYSQL_ROLE_SEED}SET DEFAULT ROLE filer TO 'roleuser'@'%';");
+    seed(&started, DatabaseEngine::Mysql, &roles).await;
     stays_read_only(&started, DatabaseEngine::Mysql).await;
     reads_as_a_reading_login(&started, DatabaseEngine::Mysql).await;
+    reads_at_once_as_two_privileged_logins(&started, DatabaseEngine::Mysql).await;
+    tells_a_failure_of_the_reader(&started, DatabaseEngine::Mysql, role_user()).await;
+    browse(&started, DatabaseEngine::Mysql, None).await;
+}
+
+/// MySQL 5.7 has no roles, nor `CURRENT_ROLE()`: it reads like 8.4, as safely.
+#[tokio::test]
+#[ignore = "needs Docker and HINOKO_TEST_DATABASES"]
+async fn browses_mysql_5_7() {
+    let Some(started) = start(
+        "mysql57",
+        "mysql:5.7",
+        &["MYSQL_ROOT_PASSWORD=rootpw", "MYSQL_DATABASE=appdb"],
+    )
+    .await
+    else {
+        return;
+    };
+    seed(&started, DatabaseEngine::Mysql, MYSQL_SEED).await;
+    let source = server::source(&started.docker, container(&started.name, None))
+        .await
+        .unwrap();
+    assert!(
+        source
+            .version
+            .as_deref()
+            .is_some_and(|v| v.starts_with("5.7.")),
+        "{source:?}"
+    );
+    stays_read_only(&started, DatabaseEngine::Mysql).await;
+    reads_as_a_reading_login(&started, DatabaseEngine::Mysql).await;
+    reads_at_once_as_two_privileged_logins(&started, DatabaseEngine::Mysql).await;
     browse(&started, DatabaseEngine::Mysql, None).await;
 }
 
@@ -773,7 +986,11 @@ async fn browses_mariadb() {
         return;
     };
     seed(&started, DatabaseEngine::Mariadb, MYSQL_SEED).await;
+    let roles = format!("{MYSQL_ROLE_SEED}SET DEFAULT ROLE filer FOR 'roleuser'@'%';");
+    seed(&started, DatabaseEngine::Mariadb, &roles).await;
     stays_read_only(&started, DatabaseEngine::Mariadb).await;
     reads_as_a_reading_login(&started, DatabaseEngine::Mariadb).await;
+    reads_at_once_as_two_privileged_logins(&started, DatabaseEngine::Mariadb).await;
+    tells_a_failure_of_the_reader(&started, DatabaseEngine::Mariadb, role_user()).await;
     browse(&started, DatabaseEngine::Mariadb, None).await;
 }

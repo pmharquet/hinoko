@@ -42,7 +42,7 @@ use uuid::Uuid;
 use super::{
     analysis::{list, normalize, text},
     json,
-    prompt::{Options, Prompt, language_name},
+    prompt::{Options, Prompt, clean, language_name},
     redact,
 };
 use crate::{
@@ -374,18 +374,14 @@ fn write(prompt: &mut Prompt, offers: Vec<Offer>, options: &Options) {
         };
         let _ = writeln!(menu, "[action-{}] {what}", i + 1);
         if let Some(target) = &offer.target {
-            // Names anyone may have chosen: data, like the rest.
+            // Names anyone may have chosen: data, cleaned like the rest.
             let shown = match offer.action {
                 AiAction::BanAddress if options.pseudonymize => target
                     .parse::<IpAddr>()
                     .ok()
                     .and_then(|ip| names.get(&ip).cloned())
                     .unwrap_or_default(),
-                _ => target
-                    .chars()
-                    .map(|c| if c.is_control() { ' ' } else { c })
-                    .collect::<String>()
-                    .replace(nonce.as_str(), ""),
+                _ => clean(target, options, &mut prompt.names),
             };
             let _ = writeln!(menu, "<data-{nonce}>\n{shown}\n</data-{nonce}>");
         }

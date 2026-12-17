@@ -200,6 +200,7 @@ fn failed(failure: DatabaseFailure, message: String) -> ApiError {
         DatabaseFailure::TimedOut => (StatusCode::GATEWAY_TIMEOUT, "query_timed_out"),
         DatabaseFailure::Refused => (StatusCode::UNPROCESSABLE_ENTITY, "query_failed"),
         DatabaseFailure::Unavailable => (StatusCode::BAD_GATEWAY, "database_unavailable"),
+        DatabaseFailure::Reader => (StatusCode::BAD_GATEWAY, "database_reader_failed"),
     };
     ApiError::code(status, code).with_detail(message)
 }
@@ -271,8 +272,13 @@ async fn read(
     };
     match ask(&state, &project, request, READ_TIMEOUT).await? {
         AgentReply::Database {
-            answer: DatabaseAnswer::Failed { failure, message },
-        } => Err(failed(failure, message)),
+            answer:
+                DatabaseAnswer::Failed {
+                    failure,
+                    message,
+                    exact,
+                },
+        } => Err(failed(exact.unwrap_or(failure), message)),
         AgentReply::Database { answer } => Ok(Json(answer)),
         other => Err(unexpected(other)),
     }
@@ -367,6 +373,8 @@ mod tests {
             status(failed(DatabaseFailure::NotFound, String::new())),
             StatusCode::NOT_FOUND
         );
+        let reader = format!("{:?}", failed(DatabaseFailure::Reader, String::new()));
+        assert!(reader.contains("database_reader_failed"), "{reader}");
     }
 
     #[test]
@@ -440,6 +448,7 @@ mod tests {
                             error: None,
                             user: c.login.as_ref().map(|l| l.user.clone()),
                             saved_login: c.login.is_some(),
+                            reader_failed: false,
                         })
                         .collect(),
                     truncated: false,
@@ -447,10 +456,10 @@ mod tests {
                 AgentRequest::Database { ask, .. } => AgentReply::Database {
                     answer: match ask {
                         DatabaseAsk::Query { sql } if sql.contains("INSERT") => {
-                            DatabaseAnswer::Failed {
-                                failure: DatabaseFailure::Refused,
-                                message: "cannot execute INSERT in a read-only transaction".into(),
-                            }
+                            DatabaseAnswer::failed(
+                                DatabaseFailure::Refused,
+                                "cannot execute INSERT in a read-only transaction".into(),
+                            )
                         }
                         _ => DatabaseAnswer::Rows {
                             result: QueryResult::default(),

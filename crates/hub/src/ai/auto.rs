@@ -81,14 +81,17 @@ pub async fn analyze(state: &AppState, alert: &Alert, context: &IncidentContext)
         }
     };
     let asked = analysis::ask(&analyst, &prompt).await;
-    if let Err(err) = analysis::finish(&state.db, id, &asked).await {
-        tracing::warn!(%err, "cannot store an analysis");
-        return;
-    }
-    if asked.findings.as_ref().is_ok_and(|f| f.relevant)
-        && let Err(err) = notify::queue(&state.db, alert, Change::Analyzed).await
-    {
-        tracing::warn!(%err, "cannot queue the notification of an analysis");
+    // One transaction: the analysis never ends without its notification.
+    let stored = async {
+        let mut tx = state.db.begin().await?;
+        analysis::finish(&mut tx, id, &asked).await?;
+        if asked.findings.as_ref().is_ok_and(|f| f.relevant) {
+            notify::queue(&mut *tx, alert, Change::Analyzed).await?;
+        }
+        tx.commit().await
+    };
+    if let Err(err) = stored.await {
+        tracing::warn!(%err, "cannot store an analysis or queue its notification");
     }
 }
 
