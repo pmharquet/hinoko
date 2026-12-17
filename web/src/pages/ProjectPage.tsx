@@ -205,7 +205,7 @@ export function ProjectPage({
         </Rise>
       )}
 
-      {project.state !== 'cloning' && (
+      {git && project.state !== 'cloning' && (
         <Rise index={13}>
           <Suspense fallback={null}>
             <WorkspacesPanel project={project} server={server} />
