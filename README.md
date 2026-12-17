@@ -26,6 +26,8 @@ hinoko is a self-hosted control panel for the apps you run on your own Linux ser
 
 A few servers usually take a stack of separate tools, each with its own UI, accounts and updates. hinoko does their job in one place.
 
+![hinoko in the centre, with the tools it replaces around it: Grafana, Prometheus, Netdata, Uptime Kuma, Portainer, Traefik, Nginx Proxy Manager, Authelia, Keycloak, Authentik, phpMyAdmin, Adminer, Fail2ban, Trivy, WireGuard, SSH, cron jobs and Bash scripts](.github/assets/tools.svg)
+
 | Instead of | hinoko gives you |
 | --- | --- |
 | Grafana, Prometheus, Netdata | Live metrics of every server, with history and a disk forecast |
@@ -186,3 +188,5 @@ The dev stack runs in Docker with live reload. Start with [Development](docs/dev
 ## License
 
 [Apache 2.0](LICENSE)
+
+The logos of other tools come from [Simple Icons](https://simpleicons.org) and [Lucide](https://lucide.dev). They belong to their owners.
