@@ -547,6 +547,21 @@
       "off": "$t(security.hardening.off)",
       "range": "Gib eine ganze Zahl zwischen {{min}} und {{max}} ein."
     },
+    "ai": {
+      "title": "KI-Analyse",
+      "hint": "Erklärt Alarme mit einem Modell deiner Wahl. Solange sie aus ist, wird nichts gesendet.",
+      "url": "Basis-URL",
+      "model": "Modell",
+      "key": "API-Schlüssel",
+      "auto": "Automatisch analysiert",
+      "day": "Tokens pro Tag",
+      "month": "Tokens pro Monat",
+      "input": "Gesendete Tokens pro Analyse",
+      "output": "Empfangene Tokens pro Analyse",
+      "used": "Verbraucht: heute {{today}} Tokens, diesen Monat {{month}}.",
+      "tested": "{{model}} hat in {{seconds}} s geantwortet.",
+      "testFailed": "Der Test ist fehlgeschlagen. Prüfe URL, Modell und Schlüssel."
+    },
     "channels": {
       "title": "Benachrichtigungskanäle",
       "hint": "Wohin Alarme gesendet werden, wenn sie ausgelöst und wenn sie behoben werden.",

@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { AiSection } from '../ai/AiSettings'
 import { AlertThresholdsSection, ChannelsSection } from '../alerts/AlertSettings'
 import { HttpError } from '../api/auth'
 import { useAbout, useCreateMember, useDeleteMember, useMembers, useSettings, useUpdateSettings } from '../api/settings'
@@ -31,6 +32,7 @@ export function SettingsPage() {
       <MembersSection />
       <AlertThresholdsSection settings={settings} />
       <ChannelsSection />
+      <AiSection />
       <DataSection settings={settings} />
       <AboutSection />
     </div>

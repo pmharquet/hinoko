@@ -547,6 +547,21 @@
       "off": "$t(security.hardening.off)",
       "range": "Informe um número inteiro de {{min}} a {{max}}."
     },
+    "ai": {
+      "title": "Análise com IA",
+      "hint": "Explica os alertas com um modelo à sua escolha. Nada é enviado enquanto estiver desligada.",
+      "url": "URL base",
+      "model": "Modelo",
+      "key": "Chave de API",
+      "auto": "Análise automática",
+      "day": "Tokens por dia",
+      "month": "Tokens por mês",
+      "input": "Tokens enviados por análise",
+      "output": "Tokens recebidos por análise",
+      "used": "Usados: {{today}} tokens hoje, {{month}} neste mês.",
+      "tested": "{{model}} respondeu em {{seconds}} s.",
+      "testFailed": "O teste falhou. Verifique a URL, o modelo e a chave."
+    },
     "channels": {
       "title": "Canais de notificação",
       "hint": "Para onde os alertas são enviados quando abrem e quando são resolvidos.",
