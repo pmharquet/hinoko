@@ -35,7 +35,7 @@ use crate::{
     state::{AgentLink, AppState},
     terminal::FromAgent,
     tokens::{self, Grant},
-    usage, vulnerabilities,
+    usage, vulnerabilities, workspaces,
 };
 
 /// How long a connection may stay silent before the agent is taken offline.
@@ -104,6 +104,9 @@ async fn handle(
     }
     proxy::connected(&state, server_id, can).await;
     bans::connected(&state, server_id, address).await;
+    if can.workspaces {
+        tokio::spawn(workspaces::sync(state.clone(), server_id));
+    }
 
     // A revocation or rotation, done from the CLI too, cuts this connection
     // within a second or so.
@@ -341,6 +344,7 @@ async fn wait_hello(
                 network_on_demand: hello.network_on_demand,
                 bans: hello.bans,
                 terminal_off: !hello.terminal,
+                workspaces: hello.workspaces,
                 databases: hello.databases,
             };
             Ok((server_id, install_dir, compose_project, can))

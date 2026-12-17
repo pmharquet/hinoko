@@ -53,6 +53,7 @@ mod vpn;
 mod vuln_feeds;
 mod vulnerabilities;
 mod web;
+mod workspaces;
 
 use std::{
     env,
@@ -98,6 +99,7 @@ async fn main() -> anyhow::Result<()> {
         public_url.as_ref(),
     )?;
     let vpn_config = vpn::Config::from_env(bind.port())?;
+    let workspaces = workspaces::Live::from_env()?;
 
     let pool = PgPoolOptions::new()
         .max_connections(10)
@@ -166,6 +168,7 @@ async fn main() -> anyhow::Result<()> {
         .with_vpn(vpn)
         .with_trust_proxy(trust_proxy)
         .with_terminal(terminal)
+        .with_workspaces(workspaces)
         .with_public_url(public_url)
         .with_local_key_file(
             std::env::var_os("HINOKO_LOCAL_KEY_FILE")
@@ -203,6 +206,7 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(notify::run_sender(state.clone()));
     tokio::spawn(attacks::run(state.clone()));
     tokio::spawn(geoip::maintain(geoip));
+    tokio::spawn(workspaces::run(state.clone()));
 
     let attacks = state.attacks.clone();
     let app = app(state, &web_dir);

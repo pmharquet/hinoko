@@ -84,6 +84,8 @@ pub struct AppState {
     /// The hub offers terminals (`HINOKO_TERMINAL`): the API refuses them
     /// otherwise.
     pub terminal: bool,
+    /// The AI workspaces being made or with a terminal open, and their limits.
+    pub workspaces: Arc<crate::workspaces::Live>,
 }
 
 impl AppState {
@@ -119,6 +121,7 @@ impl AppState {
             revocations: Arc::default(),
             bans: Arc::default(),
             terminal: true,
+            workspaces: Arc::default(),
         }
     }
 
@@ -148,6 +151,11 @@ impl AppState {
 
     pub fn with_terminal(mut self, terminal: bool) -> Self {
         self.terminal = terminal;
+        self
+    }
+
+    pub fn with_workspaces(mut self, workspaces: crate::workspaces::Live) -> Self {
+        self.workspaces = Arc::new(workspaces);
         self
     }
 
