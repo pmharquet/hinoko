@@ -216,7 +216,7 @@ Good to know:
 | `crates/hub/migrations` | SQLx migrations, applied at start. Never edit one that is applied. |
 | `crates/agent` | Collects facts and metrics with sysinfo and streams them to the hub. Browses folders and runs git for projects. |
 | `crates/protocol` | Types shared by the hub and the agent, exported to TypeScript with ts-rs |
-| `web/src` | React app: the `api/` client and generated types, `pages/`, `overview/`, `components/`, the `i18n/` setup |
+| `web/src` | React app built with Vite, TanStack Router and Query, and Tailwind: the `api/` client and generated types, `pages/`, `overview/`, `components/`, the `i18n/` setup |
 | `web/src/locales` | UI messages, one file per locale. `en.json` types the keys. |
 | `web/e2e` | Playwright tests of the UI. See [Smoke test](#smoke-test). |
 | `.github/smoke` | The smoke test's script and its Compose file |
