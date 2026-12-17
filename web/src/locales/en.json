@@ -255,7 +255,8 @@
       "address_unbanned": "Ban lifted",
       "ban_allowlist_changed": "Never-banned addresses changed",
       "vulnerability_dismissed": "Vulnerability dismissed",
-      "vulnerability_reopened": "Vulnerability reopened"
+      "vulnerability_reopened": "Vulnerability reopened",
+      "database_queried": "Database queried"
     },
     "detail": {
       "target": "to {{target}}",
@@ -1002,6 +1003,15 @@
     }
   },
   "errors": {
+    "databases_off": "Databases are turned off on this server’s agent.",
+    "databases_busy": "This server is already reading several databases. Try again in a moment.",
+    "database_stopped": "The database’s container is stopped. Start it, then try again.",
+    "database_login_missing": "No user and password found for this database. Enter them, then try again.",
+    "database_login_refused": "The database refused the sign-in. Enter another user, then try again.",
+    "database_not_found": "This database or table no longer exists.",
+    "query_timed_out": "The query ran for more than 15 seconds and was stopped.",
+    "query_failed": "The database refused the query.",
+    "database_unavailable": "The database can’t be reached. Check its container, then try again.",
     "server_offline": "The server is offline. Start its agent, then try again.",
     "security_unsupported": "This server’s agent is too old to check its security. Update it first.",
     "scanner_unsupported": "This server’s agent is too old to scan for vulnerabilities. Update it first.",
@@ -1725,6 +1735,40 @@
       "freed": "Unused images deleted. {{size}} of disk space freed.",
       "nothing": "There were no unused images. No space was freed."
     }
+  },
+  "databases": {
+    "title": "Databases",
+    "empty": "No database found in this project’s containers or folder.",
+    "truncated": "The search of the folder stopped early. Some SQLite files may be missing.",
+    "browse": "Browse",
+    "forgetLogin": "Forget sign-in",
+    "loginHint": "Enter a user and password the database accepts. The password is stored encrypted in hinoko.",
+    "status": {
+      "stopped": "$t(containers.status.exited)",
+      "login_missing": "Sign-in needed",
+      "login_refused": "Sign-in refused",
+      "failed": "Unavailable"
+    },
+    "database": "Database",
+    "tables": "Tables",
+    "noTables": "This database has no tables.",
+    "view": "view",
+    "rows": "Rows",
+    "structure": "Structure",
+    "query": "Query",
+    "run": "Run",
+    "readOnly": "Runs read-only, one statement at a time.",
+    "noRows": "No rows.",
+    "range": "Rows {{from}}–{{to}}",
+    "previous": "Previous page",
+    "next": "Next page",
+    "default": "Default",
+    "key": "Key",
+    "indexes": "Indexes",
+    "indexColumns": "Columns",
+    "cutRows": "Only the first {{limit}} rows are shown.",
+    "cutBytes": "Only the rows within the size limit are shown.",
+    "cellsCut": "Values longer than 16 KB are cut."
   },
   "logs": {
     "pickServer": "Pick a server",

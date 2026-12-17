@@ -249,7 +249,8 @@
       "address_unbanned": "封禁已解除",
       "ban_allowlist_changed": "永不封禁的地址已更改",
       "vulnerability_dismissed": "漏洞已忽略",
-      "vulnerability_reopened": "已取消忽略漏洞"
+      "vulnerability_reopened": "已取消忽略漏洞",
+      "database_queried": "查询了数据库"
     },
     "detail": {
       "target": "切换到 {{target}}",
@@ -970,6 +971,15 @@
     }
   },
   "errors": {
+    "databases_off": "此服务器的 Agent 已关闭数据库功能。",
+    "databases_busy": "此服务器正在读取多个数据库。请稍后重试。",
+    "database_stopped": "数据库的容器已停止。请启动它，然后重试。",
+    "database_login_missing": "未找到此数据库的用户名和密码。请输入，然后重试。",
+    "database_login_refused": "数据库拒绝了登录。请输入其他用户，然后重试。",
+    "database_not_found": "此数据库或表已不存在。",
+    "query_timed_out": "查询运行超过 15 秒，已被停止。",
+    "query_failed": "数据库拒绝了该查询。",
+    "database_unavailable": "无法连接数据库。请检查它的容器，然后重试。",
     "server_offline": "服务器离线。请启动它的 Agent，然后重试。",
     "security_unsupported": "此服务器的 Agent 版本太旧，无法检查安全性。请先更新它。",
     "scanner_unsupported": "此服务器的 Agent 版本太旧，无法扫描漏洞。请先更新它。",
@@ -1677,6 +1687,40 @@
       "freed": "已删除未使用的镜像，释放了 {{size}} 磁盘空间。",
       "nothing": "没有未使用的镜像，未释放任何空间。"
     }
+  },
+  "databases": {
+    "title": "数据库",
+    "empty": "此项目的容器和文件夹中没有找到数据库。",
+    "truncated": "文件夹搜索提前结束。可能遗漏了部分 SQLite 文件。",
+    "browse": "浏览",
+    "forgetLogin": "删除登录信息",
+    "loginHint": "输入数据库接受的用户名和密码。密码会加密保存在 hinoko 中。",
+    "status": {
+      "stopped": "$t(containers.status.exited)",
+      "login_missing": "需要登录",
+      "login_refused": "登录被拒绝",
+      "failed": "不可用"
+    },
+    "database": "数据库名",
+    "tables": "表",
+    "noTables": "此数据库没有表。",
+    "view": "视图",
+    "rows": "行",
+    "structure": "结构",
+    "query": "查询",
+    "run": "运行",
+    "readOnly": "只读，一次执行一条语句。",
+    "noRows": "没有行。",
+    "range": "第 {{from}}–{{to}} 行",
+    "previous": "上一页",
+    "next": "下一页",
+    "default": "默认值",
+    "key": "键",
+    "indexes": "索引",
+    "indexColumns": "列",
+    "cutRows": "仅显示前 {{limit}} 行。",
+    "cutBytes": "仅显示大小限制内的行。",
+    "cellsCut": "超过 16 KB 的值会被截断。"
   },
   "logs": {
     "pickServer": "选择服务器",

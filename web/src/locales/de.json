@@ -255,7 +255,8 @@
       "address_unbanned": "Sperre aufgehoben",
       "ban_allowlist_changed": "Nie gesperrte Adressen geändert",
       "vulnerability_dismissed": "Schwachstelle ignoriert",
-      "vulnerability_reopened": "Schwachstelle wieder geöffnet"
+      "vulnerability_reopened": "Schwachstelle wieder geöffnet",
+      "database_queried": "Datenbank abgefragt"
     },
     "detail": {
       "target": "auf {{target}}",
@@ -1002,6 +1003,15 @@
     }
   },
   "errors": {
+    "databases_off": "Datenbanken sind im Agent dieses Servers ausgeschaltet.",
+    "databases_busy": "Dieser Server liest bereits mehrere Datenbanken. Versuche es gleich noch einmal.",
+    "database_stopped": "Der Container der Datenbank ist gestoppt. Starte ihn und versuche es dann erneut.",
+    "database_login_missing": "Für diese Datenbank wurden kein Benutzer und kein Passwort gefunden. Gib sie ein und versuche es dann erneut.",
+    "database_login_refused": "Die Datenbank hat die Anmeldung abgelehnt. Gib einen anderen Benutzer ein und versuche es dann erneut.",
+    "database_not_found": "Diese Datenbank oder Tabelle existiert nicht mehr.",
+    "query_timed_out": "Die Abfrage lief länger als 15 Sekunden und wurde abgebrochen.",
+    "query_failed": "Die Datenbank hat die Abfrage abgelehnt.",
+    "database_unavailable": "Die Datenbank ist nicht erreichbar. Prüfe ihren Container und versuche es dann erneut.",
     "server_offline": "Der Server ist offline. Starte seinen Agent und versuche es dann erneut.",
     "security_unsupported": "Der Agent dieses Servers ist zu alt, um die Sicherheit zu prüfen. Aktualisiere ihn zuerst.",
     "scanner_unsupported": "Der Agent dieses Servers ist zu alt, um nach Schwachstellen zu suchen. Aktualisiere ihn zuerst.",
@@ -1725,6 +1735,40 @@
       "freed": "Unbenutzte Images gelöscht. {{size}} Speicherplatz freigegeben.",
       "nothing": "Es gab keine unbenutzten Images. Es wurde kein Speicherplatz freigegeben."
     }
+  },
+  "databases": {
+    "title": "Datenbanken",
+    "empty": "In den Containern und im Ordner dieses Projekts wurde keine Datenbank gefunden.",
+    "truncated": "Die Suche im Ordner wurde vorzeitig beendet. Einige SQLite-Dateien fehlen eventuell.",
+    "browse": "Durchsuchen",
+    "forgetLogin": "Anmeldung vergessen",
+    "loginHint": "Gib einen Benutzer und ein Passwort ein, die die Datenbank akzeptiert. Das Passwort wird in hinoko verschlüsselt gespeichert.",
+    "status": {
+      "stopped": "$t(containers.status.exited)",
+      "login_missing": "Anmeldung nötig",
+      "login_refused": "Anmeldung abgelehnt",
+      "failed": "Nicht verfügbar"
+    },
+    "database": "Datenbank",
+    "tables": "Tabellen",
+    "noTables": "Diese Datenbank hat keine Tabellen.",
+    "view": "Ansicht",
+    "rows": "Zeilen",
+    "structure": "Struktur",
+    "query": "Abfrage",
+    "run": "Ausführen",
+    "readOnly": "Nur lesend, eine Anweisung auf einmal.",
+    "noRows": "Keine Zeilen.",
+    "range": "Zeilen {{from}}–{{to}}",
+    "previous": "Vorherige Seite",
+    "next": "Nächste Seite",
+    "default": "Standardwert",
+    "key": "Schlüssel",
+    "indexes": "Indizes",
+    "indexColumns": "Spalten",
+    "cutRows": "Nur die ersten {{limit}} Zeilen werden angezeigt.",
+    "cutBytes": "Nur die Zeilen innerhalb der Größengrenze werden angezeigt.",
+    "cellsCut": "Werte über 16 KB werden gekürzt."
   },
   "logs": {
     "pickServer": "Server wählen",

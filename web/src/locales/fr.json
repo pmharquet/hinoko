@@ -255,7 +255,8 @@
       "address_unbanned": "Bannissement levé",
       "ban_allowlist_changed": "Adresses jamais bannies modifiées",
       "vulnerability_dismissed": "Vulnérabilité ignorée",
-      "vulnerability_reopened": "Vulnérabilité rouverte"
+      "vulnerability_reopened": "Vulnérabilité rouverte",
+      "database_queried": "Base de données interrogée"
     },
     "detail": {
       "target": "vers {{target}}",
@@ -1002,6 +1003,15 @@
     }
   },
   "errors": {
+    "databases_off": "Les bases de données sont désactivées sur l’agent de ce serveur.",
+    "databases_busy": "Ce serveur lit déjà plusieurs bases de données. Réessaie dans un instant.",
+    "database_stopped": "Le conteneur de la base de données est arrêté. Démarre-le, puis réessaie.",
+    "database_login_missing": "Aucun utilisateur ni mot de passe trouvé pour cette base de données. Saisis-les, puis réessaie.",
+    "database_login_refused": "La base de données a refusé la connexion. Saisis un autre utilisateur, puis réessaie.",
+    "database_not_found": "Cette base de données ou cette table n’existe plus.",
+    "query_timed_out": "La requête a duré plus de 15\u00a0secondes et a été arrêtée.",
+    "query_failed": "La base de données a refusé la requête.",
+    "database_unavailable": "La base de données est injoignable. Vérifie son conteneur, puis réessaie.",
     "server_offline": "Le serveur est hors ligne. Démarre son agent, puis réessaie.",
     "security_unsupported": "L’agent de ce serveur est trop ancien pour vérifier sa sécurité. Mets-le d’abord à jour.",
     "scanner_unsupported": "L’agent de ce serveur est trop ancien pour rechercher des vulnérabilités. Mets-le d’abord à jour.",
@@ -1725,6 +1735,40 @@
       "freed": "Images inutilisées supprimées. {{size}} d’espace disque libérés.",
       "nothing": "Il n’y avait aucune image inutilisée. Aucun espace n’a été libéré."
     }
+  },
+  "databases": {
+    "title": "Bases de données",
+    "empty": "Aucune base de données trouvée dans les conteneurs ou le dossier de ce projet.",
+    "truncated": "La recherche dans le dossier s’est arrêtée tôt. Des fichiers SQLite peuvent manquer.",
+    "browse": "Parcourir",
+    "forgetLogin": "Oublier la connexion",
+    "loginHint": "Saisis un utilisateur et un mot de passe que la base accepte. Le mot de passe est chiffré dans hinoko.",
+    "status": {
+      "stopped": "$t(containers.status.exited)",
+      "login_missing": "Connexion requise",
+      "login_refused": "Connexion refusée",
+      "failed": "Indisponible"
+    },
+    "database": "Base de données",
+    "tables": "Tables",
+    "noTables": "Cette base de données n’a aucune table.",
+    "view": "vue",
+    "rows": "Lignes",
+    "structure": "Structure",
+    "query": "Requête",
+    "run": "Exécuter",
+    "readOnly": "Lecture seule, une instruction à la fois.",
+    "noRows": "Aucune ligne.",
+    "range": "Lignes {{from}}–{{to}}",
+    "previous": "Page précédente",
+    "next": "Page suivante",
+    "default": "Par défaut",
+    "key": "Clé",
+    "indexes": "Index",
+    "indexColumns": "Colonnes",
+    "cutRows": "Seules les {{limit}} premières lignes sont affichées.",
+    "cutBytes": "Seules les lignes sous la limite de taille sont affichées.",
+    "cellsCut": "Les valeurs de plus de 16\u00a0Ko sont tronquées."
   },
   "logs": {
     "pickServer": "Choisis un serveur",

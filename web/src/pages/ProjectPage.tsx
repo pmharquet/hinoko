@@ -10,6 +10,7 @@ import { DocsLink } from '../components/DocsLink'
 import { HubError } from '../components/HubError'
 import { Panel } from '../components/Panel'
 import { ProjectContainers } from '../containers/ContainerSections'
+import { DatabasesPanel } from '../databases/DatabasesPanel'
 import { Rise } from '../components/Rise'
 import { StatusPill } from '../components/StatusPill'
 import { BackupPanel } from '../backups/BackupPanel'
@@ -189,8 +190,14 @@ export function ProjectPage({
         </Rise>
       )}
 
-      {git && (
+      {project.state !== 'cloning' && (
         <Rise index={11}>
+          <DatabasesPanel project={project} server={server} />
+        </Rise>
+      )}
+
+      {git && (
+        <Rise index={12}>
           <Commits project={project} server={server} />
         </Rise>
       )}

@@ -255,7 +255,8 @@
       "address_unbanned": "Bloqueo levantado",
       "ban_allowlist_changed": "Direcciones nunca bloqueadas modificadas",
       "vulnerability_dismissed": "Vulnerabilidad descartada",
-      "vulnerability_reopened": "Vulnerabilidad reabierta"
+      "vulnerability_reopened": "Vulnerabilidad reabierta",
+      "database_queried": "Base de datos consultada"
     },
     "detail": {
       "target": "a {{target}}",
@@ -1002,6 +1003,15 @@
     }
   },
   "errors": {
+    "databases_off": "Las bases de datos están desactivadas en el agente de este servidor.",
+    "databases_busy": "Este servidor ya está leyendo varias bases de datos. Vuelve a intentarlo en un momento.",
+    "database_stopped": "El contenedor de la base de datos está detenido. Inícialo y vuelve a intentarlo.",
+    "database_login_missing": "No se encontró usuario ni contraseña para esta base de datos. Introdúcelos y vuelve a intentarlo.",
+    "database_login_refused": "La base de datos rechazó el inicio de sesión. Introduce otro usuario y vuelve a intentarlo.",
+    "database_not_found": "Esta base de datos o tabla ya no existe.",
+    "query_timed_out": "La consulta duró más de 15 segundos y se detuvo.",
+    "query_failed": "La base de datos rechazó la consulta.",
+    "database_unavailable": "No se puede acceder a la base de datos. Revisa su contenedor y vuelve a intentarlo.",
     "server_offline": "El servidor está sin conexión. Inicia su agente y vuelve a intentarlo.",
     "security_unsupported": "El agente de este servidor es demasiado antiguo para comprobar su seguridad. Actualízalo primero.",
     "scanner_unsupported": "El agente de este servidor es demasiado antiguo para buscar vulnerabilidades. Actualízalo primero.",
@@ -1725,6 +1735,40 @@
       "freed": "Imágenes sin usar eliminadas. Se liberaron {{size}} de espacio en disco.",
       "nothing": "No había imágenes sin usar. No se liberó espacio."
     }
+  },
+  "databases": {
+    "title": "Bases de datos",
+    "empty": "No se encontró ninguna base de datos en los contenedores ni en la carpeta de este proyecto.",
+    "truncated": "La búsqueda en la carpeta se detuvo antes de tiempo. Pueden faltar archivos SQLite.",
+    "browse": "Explorar",
+    "forgetLogin": "Olvidar inicio de sesión",
+    "loginHint": "Introduce un usuario y una contraseña que la base de datos acepte. La contraseña se guarda cifrada en hinoko.",
+    "status": {
+      "stopped": "$t(containers.status.exited)",
+      "login_missing": "Falta inicio de sesión",
+      "login_refused": "Inicio de sesión rechazado",
+      "failed": "No disponible"
+    },
+    "database": "Base de datos",
+    "tables": "Tablas",
+    "noTables": "Esta base de datos no tiene tablas.",
+    "view": "vista",
+    "rows": "Filas",
+    "structure": "Estructura",
+    "query": "Consulta",
+    "run": "Ejecutar",
+    "readOnly": "Solo lectura, una instrucción a la vez.",
+    "noRows": "Sin filas.",
+    "range": "Filas {{from}}–{{to}}",
+    "previous": "Página anterior",
+    "next": "Página siguiente",
+    "default": "Predeterminado",
+    "key": "Clave",
+    "indexes": "Índices",
+    "indexColumns": "Columnas",
+    "cutRows": "Solo se muestran las primeras {{limit}} filas.",
+    "cutBytes": "Solo se muestran las filas dentro del límite de tamaño.",
+    "cellsCut": "Los valores de más de 16 KB se recortan."
   },
   "logs": {
     "pickServer": "Elige un servidor",
