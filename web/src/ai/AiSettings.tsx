@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useAiSettings, useTestAi, useUpdateAiSettings } from '../api/ai'
+import { budgetReached, useAiSettings, useTestAi, useUpdateAiSettings } from '../api/ai'
 import { useProjects } from '../api/projects'
 import type { AiSettings, AiSettingsUpdate, AlertSeverity } from '../api/types'
 import { Labeled, TestFailure } from '../alerts/AlertSettings'
@@ -80,7 +80,7 @@ function AiForm({ saved }: { saved: AiSettings }) {
   const valid = LIMIT_KEYS.every((k) => inRange(limits[k], LIMITS[k])) && !(enabled && (!next.base_url || !next.model))
   const excludedChanged = excluded.length !== saved.excluded_projects.length || excluded.some((id) => !saved.excluded_projects.includes(id))
   const changed = !!key.trim() || excludedChanged || Object.entries(next).some(([k, v]) => v !== saved[k as keyof AiSettings])
-  const over = saved.used_today >= saved.daily_tokens || saved.used_this_month >= saved.monthly_tokens
+  const over = budgetReached(saved)
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -190,6 +190,7 @@ function AiForm({ saved }: { saved: AiSettings }) {
       )}
       <p className={`text-[12px] ${over ? 'text-attention' : 'text-muted'}`}>
         {t('settings.ai.used', { today: format.integer(saved.used_today), month: format.integer(saved.used_this_month) })}
+        {over && ` ${t('analysis.budget')}`}
       </p>
       <Outcome
         error={errorText(update.error)}
