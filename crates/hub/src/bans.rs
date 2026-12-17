@@ -807,7 +807,7 @@ fn address(text: &str) -> Option<IpAddr> {
         .map(|ip| ip.to_canonical())
 }
 
-async fn ban(
+pub(crate) async fn ban(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
     peer: Option<Extension<ConnectInfo<ClientAddr>>>,

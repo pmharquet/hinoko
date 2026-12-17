@@ -286,6 +286,9 @@ pub struct AlertDetail {
     pub context: Option<IncidentContext>,
     /// The analyses asked for, newest first.
     pub analyses: Vec<AiAnalysis>,
+    /// The actions applied from its analyses' proposals.
+    #[serde(default)]
+    pub applied: Vec<AiActionRun>,
 }
 
 /// Body of `POST /api/alerts/{id}/analyze` and
@@ -351,6 +354,111 @@ pub struct AiFindings {
     pub next_steps: Vec<String>,
     /// What the model could not check from what was sent.
     pub unchecked: Vec<String>,
+    /// Actions an administrator may apply with a click: only from the fixed
+    /// list the hub offered, on the alert's subject. None for a deployment
+    /// analyzed on its own.
+    #[serde(default)]
+    pub actions: Vec<AiProposal>,
+}
+
+/// What an analysis may propose: nothing else. Never a restore, a deletion
+/// of data, a change of domains or settings, a terminal or a shell command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum AiAction {
+    /// A stopped container of the alert's project or server.
+    StartContainer,
+    /// A running container of the alert's project or server.
+    RestartContainer,
+    /// The project's deployment commands again, on its current version.
+    Redeploy,
+    /// The project back to the release it ran before the current one.
+    Rollback,
+    /// The server's images that no container uses.
+    PruneImages,
+    /// A backup of the project now.
+    Backup,
+    VulnerabilityScan,
+    SecurityCheck,
+    /// An address seen in what was sent, banned on every server.
+    BanAddress,
+}
+
+impl AiAction {
+    pub const ALL: [Self; 9] = [
+        Self::StartContainer,
+        Self::RestartContainer,
+        Self::Redeploy,
+        Self::Rollback,
+        Self::PruneImages,
+        Self::Backup,
+        Self::VulnerabilityScan,
+        Self::SecurityCheck,
+        Self::BanAddress,
+    ];
+
+    /// The name stored in the database and sent over the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::StartContainer => "start_container",
+            Self::RestartContainer => "restart_container",
+            Self::Redeploy => "redeploy",
+            Self::Rollback => "rollback",
+            Self::PruneImages => "prune_images",
+            Self::Backup => "backup",
+            Self::VulnerabilityScan => "vulnerability_scan",
+            Self::SecurityCheck => "security_check",
+            Self::BanAddress => "ban_address",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|a| a.as_str() == name)
+    }
+}
+
+/// An action an analysis proposes, as the hub resolved it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct AiProposal {
+    pub action: AiAction,
+    /// What it acts on, from the hub's own list: a container's name, the
+    /// release to go back to, an address. None when it is the alert's server
+    /// or project.
+    pub target: Option<String>,
+    /// Why, in the model's words: plain text.
+    pub why: String,
+}
+
+/// An action applied from a proposal, with `POST
+/// /api/ai/analyses/{id}/actions/{index}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct AiActionRun {
+    pub analysis_id: Uuid,
+    /// The proposal's position in the analysis' `actions`.
+    pub index: u32,
+    pub action: AiAction,
+    pub target: Option<String>,
+    /// Who applied it; none once their account is gone.
+    pub applied_by: Option<String>,
+    pub applied_at: Timestamp,
+    pub outcome: AiActionOutcome,
+}
+
+/// Whether the alert's condition ended after an action, as the alert rules
+/// found it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub enum AiActionOutcome {
+    /// The alert is still open, and the hub still watches it.
+    Checking,
+    /// The alert resolved after the action.
+    Ended,
+    /// The alert was still open a while after the action.
+    Open,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

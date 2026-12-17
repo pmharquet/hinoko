@@ -94,7 +94,7 @@ async fn list(State(state): State<AppState>) -> Result<Json<Vec<BackupSummary>>,
 }
 
 /// Backs the project up now.
-async fn start(
+pub(crate) async fn start(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
     Path(id): Path<Uuid>,

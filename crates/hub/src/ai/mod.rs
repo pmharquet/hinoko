@@ -7,6 +7,7 @@
 //! Every call's tokens are counted per day in UTC (`ai_usage`), for the
 //! daily and monthly budgets.
 
+pub mod actions;
 pub mod analysis;
 pub mod client;
 pub mod context;
@@ -55,6 +56,7 @@ pub fn router() -> Router<AppState> {
         .route("/ai", get(get_settings).patch(update_settings))
         .route("/ai/test", post(test))
         .merge(analysis::router())
+        .merge(actions::router())
 }
 
 /// The settings as stored: the key is sealed.
