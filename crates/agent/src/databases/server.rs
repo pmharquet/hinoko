@@ -15,11 +15,15 @@
 //! processes or settings, in PostgreSQL also through a role it may switch
 //! to), the agent signs in as `hinoko_reader` instead. It
 //! creates that account with the login, gives it the right to read every
-//! table and nothing more, and sets a new random password once per agent
-//! start, kept in memory only. A login that already reads only is used as it
-//! is. A privileged login never runs a query itself: when the reader can't
-//! be set up, the read fails. PostgreSQL checks it again in the session that
-//! runs the query. The SQL editor's queries are also screened (`screen`).
+//! table and nothing more, and gives it a random password made once per
+//! container and agent start, kept in memory only: every privileged login
+//! of the container sets that same password, so two of them reading at once
+//! don't undo each other. No read runs as the reader while a login sets it
+//! up. A login that already reads only is used as it is, and checked again
+//! at every read, since its rights may grow. A privileged login never runs a
+//! query itself: when the reader can't be set up, the read fails.
+//! PostgreSQL checks it again in the session that runs the query. The SQL
+//! editor's queries are also screened (`screen`).
 //!
 //! The reader reads every table of PostgreSQL, the catalogs that hold the
 //! passwords of foreign servers and subscriptions included, and `dblink`
@@ -30,7 +34,7 @@
 //! `NULL` with `xsi:nil`.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io,
     pin::Pin,
     sync::{Arc, LazyLock, Mutex, PoisonError},
@@ -65,8 +69,12 @@ const MYSQL_CLIENT: &str =
 const MAX_NAME: usize = 256;
 /// The account the reads of a privileged login run as.
 const READER: &str = "hinoko_reader";
-/// Most readers remembered; past it, they are set up again.
+/// Most containers whose reader is remembered; past it, they are set up
+/// again.
 const MAX_READERS: usize = 256;
+/// Most privileged logins of a container remembered; past it, they set the
+/// reader up again.
+const MAX_LOGINS: usize = 16;
 /// Whether the PostgreSQL session's user can do more than read: it is, or
 /// is a member of, even without inheriting its rights (`SET ROLE` reaches
 /// them), a superuser, an account that creates roles or replicates, or a
@@ -84,7 +92,9 @@ const PG_DBLINK: &str = "EXISTS (SELECT FROM pg_catalog.pg_proc WHERE probin LIK
 /// Sets `@hinoko_grantee` to the MySQL or MariaDB account as
 /// `USER_PRIVILEGES` writes it, `'user'@'host'`, then tells whether it can
 /// do more than read: a global right other than reading, an active role, or
-/// rights that can't be found.
+/// rights that can't be found. MySQL 5.7 has no roles, nor `CURRENT_ROLE()`:
+/// the role check runs in MySQL 8.0 and later (`/*!80000`, which MariaDB
+/// skips) and in MariaDB (`/*M!`, which MySQL skips).
 const MYSQL_PRIVILEGED: &str = "SET @hinoko_grantee = CONCAT('''', LEFT(CURRENT_USER(), \
      LENGTH(CURRENT_USER()) - LENGTH(SUBSTRING_INDEX(CURRENT_USER(), '@', -1)) - 1), '''@''', \
      SUBSTRING_INDEX(CURRENT_USER(), '@', -1), '''');\n\
@@ -92,15 +102,25 @@ const MYSQL_PRIVILEGED: &str = "SET @hinoko_grantee = CONCAT('''', LEFT(CURRENT_
      WHERE p.GRANTEE = @hinoko_grantee) OR EXISTS (SELECT 1 \
      FROM information_schema.USER_PRIVILEGES p WHERE p.GRANTEE = @hinoko_grantee \
      AND p.PRIVILEGE_TYPE NOT IN ('USAGE', 'SELECT', 'SHOW VIEW', 'SHOW DATABASES')) \
-     OR COALESCE(CURRENT_ROLE(), 'NONE') NOT IN ('NONE', '') AS privileged;\n";
+     /*!80000 OR COALESCE(CURRENT_ROLE(), 'NONE') NOT IN ('NONE', '') */ \
+     /*M! OR COALESCE(CURRENT_ROLE(), 'NONE') NOT IN ('NONE', '') */ AS privileged;\n";
 
-/// The reader of a container and login: its password, none until it is set
-/// up. Locked while it is, so reads at once share one password.
-type Reader = Arc<tokio::sync::Mutex<Option<String>>>;
+/// The reader of a container. Each read through the reader holds it shared,
+/// and a login that sets the reader up holds it alone: the setup revokes the
+/// reader's rights before it grants them again, which would fail a read
+/// signing in meanwhile.
+type Reader = Arc<tokio::sync::RwLock<ReaderState>>;
 
-/// The readers set up since the agent started, by container and login.
-static READERS: LazyLock<Mutex<HashMap<(String, String), Reader>>> =
-    LazyLock::new(Default::default);
+/// What the agent knows of a container's reader.
+struct ReaderState {
+    /// The reader's password: made once, set by every privileged login.
+    password: String,
+    /// The users of the privileged logins that have set the reader up.
+    set_up: HashSet<String>,
+}
+
+/// The readers of the containers read since the agent started.
+static READERS: LazyLock<Mutex<HashMap<String, Reader>>> = LazyLock::new(Default::default);
 
 /// How to sign in to a server.
 struct Login {
@@ -316,6 +336,7 @@ pub async fn source(docker: &Docker, container: DatabaseContainer) -> Option<Dat
         error,
         user: None,
         saved_login,
+        reader_failed: false,
     };
     let server = match connect(docker, &container.container, container.login).await {
         Ok(server) => server,
@@ -389,6 +410,7 @@ pub async fn source(docker: &Docker, container: DatabaseContainer) -> Option<Dat
         Err((failure, mut message)) => {
             super::cut(&mut message, super::MAX_MESSAGE);
             source.status = status_of(failure);
+            source.reader_failed = failure == DatabaseFailure::Reader;
             source.error = Some(message);
         }
     }
@@ -781,12 +803,15 @@ fn pg_setup_script() -> String {
 }
 
 /// The script `mysql` runs to set up the reader: created if missing, with
-/// `password`, and no right but reading every table and view.
+/// `password`, and no right but reading every table and view. Every
+/// privileged login sets the same password, which a password history would
+/// refuse: MySQL 8.0.3 and later keep none for the reader.
 fn mysql_setup_script(password: &str) -> String {
     let account = format!("'{READER}'@'localhost'");
+    let no_history = "/*!80003 PASSWORD HISTORY 0 PASSWORD REUSE INTERVAL 0 DAY */";
     format!(
-        "CREATE USER IF NOT EXISTS {account} IDENTIFIED BY '{password}';\n\
-         ALTER USER {account} IDENTIFIED BY '{password}';\n\
+        "CREATE USER IF NOT EXISTS {account} IDENTIFIED BY '{password}' {no_history};\n\
+         ALTER USER {account} IDENTIFIED BY '{password}' {no_history};\n\
          REVOKE ALL PRIVILEGES, GRANT OPTION FROM {account};\n\
          GRANT SELECT, SHOW VIEW ON *.* TO {account};\n"
     )
@@ -802,14 +827,44 @@ fn new_password() -> String {
     )
 }
 
-/// The reader of `container` signed in to with `user`.
-fn reader_of(container: &str, user: &str) -> Reader {
+/// The reader of `container`.
+fn reader_of(container: &str) -> Reader {
     let mut readers = READERS.lock().unwrap_or_else(PoisonError::into_inner);
-    let key = (container.to_owned(), user.to_owned());
-    if readers.len() >= MAX_READERS && !readers.contains_key(&key) {
+    if readers.len() >= MAX_READERS && !readers.contains_key(container) {
         readers.clear();
     }
-    readers.entry(key).or_default().clone()
+    readers
+        .entry(container.to_owned())
+        .or_insert_with(|| {
+            Arc::new(tokio::sync::RwLock::new(ReaderState {
+                password: new_password(),
+                set_up: HashSet::new(),
+            }))
+        })
+        .clone()
+}
+
+/// Forgets the reader of `container`, as if the agent had just started.
+#[cfg(all(test, unix))]
+pub(super) fn forget_reader(container: &str) {
+    READERS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(container);
+}
+
+/// Forgets that `user` set up the reader of `container`: its next read sets
+/// it up again.
+#[cfg(all(test, unix))]
+pub(super) async fn forget_login(container: &str, user: &str) {
+    let reader = READERS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(container)
+        .cloned();
+    if let Some(reader) = reader {
+        reader.write().await.set_up.remove(user);
+    }
 }
 
 /// Runs `sql` on the server, in `database` (its default one when none): at
@@ -834,37 +889,49 @@ async fn run(
     } else {
         mysql_script(server.engine, sql, limit)
     };
-    let reader = reader_of(&server.container, &login.user);
+    let reader = reader_of(&server.container);
     let mut again = false;
     loop {
-        let password = {
-            let mut held = reader.lock().await;
-            if held.is_none() {
-                *held = set_up(docker, server, login, database).await?;
+        let known = reader.read().await;
+        let held = if known.set_up.contains(&login.user) {
+            known
+        } else {
+            drop(known);
+            // A login that reads only runs the query itself. It is checked
+            // at every read, since its rights may grow.
+            if !can_do_more(docker, server, login, database).await? {
+                return exec(docker, server, login, database, &script, None, limit).await;
             }
-            held.clone()
-        };
-        // The login reads only: it runs the query itself.
-        let Some(password) = password else {
-            return exec(docker, server, login, database, &script, None, limit).await;
+            let mut held = reader.write().await;
+            if !held.set_up.contains(&login.user) {
+                if !set_up(docker, server, login, database, &held.password).await? {
+                    drop(held);
+                    return exec(docker, server, login, database, &script, None, limit).await;
+                }
+                if held.set_up.len() >= MAX_LOGINS {
+                    held.set_up.clear();
+                }
+                held.set_up.insert(login.user.clone());
+            }
+            held.downgrade()
         };
         let as_reader = Login {
             user: READER.into(),
-            password: Some(password.clone()),
+            password: Some(held.password.clone()),
         };
-        match exec(docker, server, &as_reader, database, &script, None, limit).await {
-            // Its password changed, or the server was set up anew.
+        let done = exec(docker, server, &as_reader, database, &script, None, limit).await;
+        drop(held);
+        match done {
+            // The server was set up anew, or another client changed the
+            // reader: every privileged login sets it up again.
             Err((DatabaseFailure::LoginRefused | DatabaseFailure::LoginMissing, message)) => {
-                let mut held = reader.lock().await;
-                if held.as_deref() == Some(password.as_str()) {
-                    *held = None;
-                }
                 if again {
                     return Err((
-                        DatabaseFailure::Unavailable,
+                        DatabaseFailure::Reader,
                         format!("{READER} cannot sign in: {message}"),
                     ));
                 }
+                reader.write().await.set_up.clear();
                 again = true;
             }
             done => return done,
@@ -872,17 +939,32 @@ async fn run(
     }
 }
 
-/// Signs in with `login` and, when it can do more than read, sets up the
-/// reader with a new password: that password, or none when the login reads
-/// only.
+/// Signs in with `login` and tells whether it can do more than read.
+async fn can_do_more(
+    docker: &Docker,
+    server: &Server,
+    login: &Login,
+    database: Option<&str>,
+) -> Result<bool, Refusal> {
+    let check = if server.engine == DatabaseEngine::Postgres {
+        format!("SELECT {PG_PRIVILEGED};")
+    } else {
+        MYSQL_PRIVILEGED.to_owned()
+    };
+    let told = exec(docker, server, login, database, &check, None, 1).await?;
+    privileged(&told)
+}
+
+/// Signs in with `login`, found privileged, and sets up the reader with
+/// `password`: false when the login reads only after all.
 async fn set_up(
     docker: &Docker,
     server: &Server,
     login: &Login,
     database: Option<&str>,
-) -> Result<Option<String>, Refusal> {
-    let password = new_password();
-    let privileged = if server.engine == DatabaseEngine::Postgres {
+    password: &str,
+) -> Result<bool, Refusal> {
+    if server.engine == DatabaseEngine::Postgres {
         // The password goes in a setting of the session, not in a statement
         // the server may log.
         let options = format!("-c hinoko.reader_password={password}");
@@ -897,19 +979,14 @@ async fn set_up(
         )
         .await
         .map_err(setup_failed)?;
-        privileged(&told)?
+        privileged(&told)
     } else {
-        let told = exec(docker, server, login, database, MYSQL_PRIVILEGED, None, 1).await?;
-        let privileged = privileged(&told)?;
-        if privileged {
-            let script = mysql_setup_script(&password);
-            exec(docker, server, login, database, &script, None, 1)
-                .await
-                .map_err(setup_failed)?;
-        }
-        privileged
-    };
-    Ok(privileged.then_some(password))
+        let script = mysql_setup_script(password);
+        exec(docker, server, login, database, &script, None, 1)
+            .await
+            .map_err(setup_failed)?;
+        Ok(true)
+    }
 }
 
 /// What the check of a login told; a failure when it told nothing clear, so
@@ -936,7 +1013,7 @@ fn privileged(told: &QueryResult) -> Result<bool, Refusal> {
 fn setup_failed((failure, message): Refusal) -> Refusal {
     match failure {
         DatabaseFailure::Refused => (
-            DatabaseFailure::Refused,
+            DatabaseFailure::Reader,
             format!("cannot set up the read-only account {READER}: {message}"),
         ),
         _ => (failure, message),
@@ -1070,6 +1147,7 @@ fn pg_failure(exit: Option<i32>, said: &str, has_password: bool) -> Refusal {
         if lower.contains("password authentication failed")
             || lower.contains("no password supplied")
             || lower.contains("authentication failed")
+            || lower.contains("pg_hba.conf")
             || (lower.contains("role \"") && lower.contains("does not exist"))
         {
             if has_password {
@@ -1110,7 +1188,11 @@ fn mysql_failure(exit: Option<i32>, said: &str, has_password: bool) -> Refusal {
         .strip_prefix("ERROR ")
         .and_then(|rest| rest.split(|c: char| !c.is_ascii_digit()).next())
         .and_then(|digits| digits.parse::<u32>().ok());
+    // A statement of the script failed (`at line`): MySQL 5.7 says 1045
+    // for a right missing, `INTO OUTFILE` without `FILE`, once signed in.
+    let signed_in = line.contains(" at line ");
     let failure = match code {
+        Some(1045) if signed_in => DatabaseFailure::Refused,
         Some(1045) if has_password => DatabaseFailure::LoginRefused,
         Some(1045) => DatabaseFailure::LoginMissing,
         Some(1049) => DatabaseFailure::NotFound,
@@ -1487,6 +1569,11 @@ mod tests {
             pg_failure(Some(2), refused, false).0,
             DatabaseFailure::LoginMissing
         );
+        let rejected = "psql: error: connection to server on socket \"/var/run/postgresql/.s.PGSQL.5432\" failed: FATAL:  pg_hba.conf rejects connection for host \"[local]\", user \"hinoko_reader\", database \"appdb\", no encryption";
+        assert_eq!(
+            pg_failure(Some(2), rejected, true).0,
+            DatabaseFailure::LoginRefused
+        );
         let timeout = "ERROR:  57014: canceling statement due to statement timeout\nLOCATION:  ProcessInterrupts, postgres.c:3388";
         assert_eq!(
             pg_failure(Some(3), timeout, true),
@@ -1519,6 +1606,10 @@ mod tests {
             (
                 "ERROR 1045 (28000): Access denied for user 'root'@'localhost'",
                 DatabaseFailure::LoginRefused,
+            ),
+            (
+                "ERROR 1045 (28000) at line 7: Access denied for user 'hinoko_reader'@'localhost' (using password: YES)",
+                DatabaseFailure::Refused,
             ),
             (
                 "ERROR 3024 (HY000) at line 5: Query execution was interrupted",

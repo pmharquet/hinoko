@@ -1101,6 +1101,7 @@
     "query_timed_out": "Die Abfrage lief länger als 15 Sekunden und wurde abgebrochen.",
     "query_failed": "Die Datenbank hat die Abfrage abgelehnt.",
     "database_unavailable": "Die Datenbank ist nicht erreichbar. Prüfe ihren Container und versuche es dann erneut.",
+    "database_reader_failed": "Das Nur-Lese-Konto hinoko_reader ist fehlgeschlagen. Gib einen Benutzer ein, der nur liest, und versuche es dann erneut.",
     "server_offline": "Der Server ist offline. Starte seinen Agent und versuche es dann erneut.",
     "security_unsupported": "Der Agent dieses Servers ist zu alt, um die Sicherheit zu prüfen. Aktualisiere ihn zuerst.",
     "scanner_unsupported": "Der Agent dieses Servers ist zu alt, um nach Schwachstellen zu suchen. Aktualisiere ihn zuerst.",
@@ -1861,7 +1862,8 @@
     "status": {
       "stopped": "$t(containers.status.exited)",
       "login": "Anmeldung nötig",
-      "failed": "Nicht verfügbar"
+      "failed": "Nicht verfügbar",
+      "reader": "Nur-Lese-Konto fehlgeschlagen"
     },
     "database": "Datenbank",
     "tables": "Tabellen",

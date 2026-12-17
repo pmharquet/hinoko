@@ -1101,6 +1101,7 @@
     "query_timed_out": "La requête a duré plus de 15\u00a0secondes et a été arrêtée.",
     "query_failed": "La base de données a refusé la requête.",
     "database_unavailable": "La base de données est injoignable. Vérifie son conteneur, puis réessaie.",
+    "database_reader_failed": "Le compte en lecture seule hinoko_reader a échoué. Saisis un utilisateur qui lit seulement, puis réessaie.",
     "server_offline": "Le serveur est hors ligne. Démarre son agent, puis réessaie.",
     "security_unsupported": "L’agent de ce serveur est trop ancien pour vérifier sa sécurité. Mets-le d’abord à jour.",
     "scanner_unsupported": "L’agent de ce serveur est trop ancien pour rechercher des vulnérabilités. Mets-le d’abord à jour.",
@@ -1861,7 +1862,8 @@
     "status": {
       "stopped": "$t(containers.status.exited)",
       "login": "Connexion requise",
-      "failed": "Indisponible"
+      "failed": "Indisponible",
+      "reader": "Échec du compte en lecture seule"
     },
     "database": "Base de données",
     "tables": "Tables",
