@@ -303,7 +303,7 @@ impl Workspaces {
                 format!("workspace {id} already exists"),
             ));
         }
-        make_folder(&folder, spec.state_dirs.len())?;
+        make_folder(&folder)?;
         let made = async {
             self.run_container(id, spec, &folder).await?;
             self.clone_into(id, spec).await
@@ -431,6 +431,7 @@ impl Workspaces {
             tracing::info!(image = %spec.image, "pulling a workspace's image");
             self.docker.pull(&spec.image, PULL_TIMEOUT).await?;
         }
+        make_state_folders(folder, spec.state_dirs.len())?;
         self.docker.ensure_network(NETWORK, network_spec()).await?;
         (self.guard)()
             .await
@@ -714,10 +715,11 @@ fn validate(spec: &WorkspaceSpec) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Makes the workspace's folder: root's, with the clone's folder and one per
-/// kept folder of the home, the harness user's alone.
+/// Makes the workspace's folder, root's, with `state` and the clone's
+/// folder, the harness user's alone. Leaves nothing when it fails, unless the
+/// folder was already there.
 #[cfg(unix)]
-fn make_folder(folder: &Path, state_dirs: usize) -> Result<(), Failure> {
+fn make_folder(folder: &Path) -> Result<(), Failure> {
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 
     let failed = |err: std::io::Error, path: &Path| Failure::io(&err, &path.display().to_string());
@@ -730,29 +732,59 @@ fn make_folder(folder: &Path, state_dirs: usize) -> Result<(), Failure> {
     builder.mode(0o711);
     // Fails when it is there: nothing else made it.
     builder.create(folder).map_err(|err| failed(err, folder))?;
-    builder
+    let inside = builder
         .create(folder.join("state"))
-        .map_err(|err| failed(err, folder))?;
-    let mut theirs = vec![folder.join("repo")];
-    theirs.extend((0..state_dirs).map(|n| folder.join("state").join(n.to_string())));
-    builder.mode(0o700);
-    for dir in theirs {
-        builder.create(&dir).map_err(|err| failed(err, &dir))?;
-        // Just made in a folder of root's: nobody swapped it meanwhile.
-        if git::is_root() {
-            std::os::unix::fs::lchown(&dir, Some(UID), Some(GID))
-                .map_err(|err| failed(err, &dir))?;
+        .map_err(|err| failed(err, folder))
+        .and_then(|()| make_theirs(&folder.join("repo")));
+    if inside.is_err() {
+        let _ = std::fs::remove_dir_all(folder);
+    }
+    inside
+}
+
+/// Makes the folders of `state` the container mounts for `count` kept
+/// folders of the home, those missing: a workspace made again with a preset
+/// that keeps more folders gets them.
+#[cfg(unix)]
+fn make_state_folders(folder: &Path, count: usize) -> Result<(), Failure> {
+    for n in 0..count {
+        let dir = folder.join("state").join(n.to_string());
+        // Only root writes in `state`: what is there is ours.
+        if std::fs::symlink_metadata(&dir).is_err() {
+            make_theirs(&dir)?;
         }
     }
     Ok(())
 }
 
+/// Makes the folder `dir`, the harness user's alone, in a folder of root's.
+#[cfg(unix)]
+fn make_theirs(dir: &Path) -> Result<(), Failure> {
+    use std::os::unix::fs::DirBuilderExt;
+
+    let failed = |err: std::io::Error| Failure::io(&err, &dir.display().to_string());
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(dir)
+        .map_err(failed)?;
+    // Just made in a folder of root's: nobody swapped it meanwhile.
+    if git::is_root() {
+        std::os::unix::fs::lchown(dir, Some(UID), Some(GID)).map_err(failed)?;
+    }
+    Ok(())
+}
+
 #[cfg(not(unix))]
-fn make_folder(_folder: &Path, _state_dirs: usize) -> Result<(), Failure> {
+fn make_folder(_folder: &Path) -> Result<(), Failure> {
     Err(Failure::new(
         AgentError::Other,
         "AI workspaces need a Linux server",
     ))
+}
+
+#[cfg(not(unix))]
+fn make_state_folders(folder: &Path, _count: usize) -> Result<(), Failure> {
+    make_folder(folder)
 }
 
 #[cfg(unix)]
