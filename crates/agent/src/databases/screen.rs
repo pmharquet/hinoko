@@ -119,12 +119,27 @@ pub(super) fn check(engine: DatabaseEngine, sql: &str) -> Result<(), Refusal> {
     } else {
         (PG_NAMES, PG_PREFIXES)
     };
+    // `U&"pg\005fterminate\005fbackend"` names a function by escapes the
+    // words below never decode.
+    if !mysql && has_unicode_escape(&lower) {
+        return Err(refused("a Unicode escape (U&\"…\")"));
+    }
     for word in words(&lower) {
         if names.contains(&word) || prefixes.iter().any(|p| word.starts_with(p)) {
             return Err(refused(word));
         }
     }
     Ok(())
+}
+
+/// Whether `sql` holds `u&` and then a quote, blanks between aside: the start
+/// of a PostgreSQL Unicode escape string or identifier.
+fn has_unicode_escape(sql: &str) -> bool {
+    sql.match_indices("u&").any(|(at, _)| {
+        // `flu&'x'` is not one: the `u` ends a name.
+        let alone = !sql[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_' || c == '$');
+        alone && sql[at + 2..].trim_start().starts_with(['"', '\''])
+    })
 }
 
 fn refused(what: &str) -> Refusal {
@@ -184,6 +199,9 @@ mod tests {
             "SELECT query_to_xml('select db' || 'link_exec(1)', true, false, '')",
             "SELECT * FROM x WHERE y = 'pg_terminate_backend'",
             "SELECT pg_advisory_lock(1)",
+            "SELECT U&\"pg\\005fterminate\\005fbackend\"(pid) FROM pg_stat_activity",
+            "SELECT u& \"pg\\005fadvisory\\005flock\"(1)",
+            "SELECT U&'x'",
         ] {
             assert!(refused(pg, sql), "{sql}");
         }
@@ -194,6 +212,8 @@ mod tests {
             "WITH a AS (SELECT 1) SELECT * FROM a",
             "SELECT pg_sleep(1)",
             "SELECT nextvalue FROM t",
+            "SELECT a&b FROM t WHERE c = 'x'",
+            "SELECT 1 WHERE flu&'1' = 'x'",
         ] {
             assert!(!refused(pg, sql), "{sql}");
         }
