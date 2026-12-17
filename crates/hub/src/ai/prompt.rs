@@ -554,9 +554,22 @@ fn user(
         }
     }
 
-    if !context.oom_kills.is_empty() {
+    // A kill in an excluded project's container is left out with it.
+    let hidden: HashSet<&str> = context
+        .containers
+        .iter()
+        .filter(|c| excluded(c.project_id))
+        .map(|c| c.name.as_str())
+        .collect();
+    let kills: Vec<_> = context
+        .oom_kills
+        .iter()
+        .enumerate()
+        .filter(|(_, k)| !k.container.as_deref().is_some_and(|c| hidden.contains(c)))
+        .collect();
+    if !kills.is_empty() {
         w.heading("Processes the kernel killed for lack of memory, oldest first");
-        for (i, k) in context.oom_kills.iter().enumerate() {
+        for (i, k) in kills {
             let what = match (&k.process, &k.container) {
                 (Some(p), Some(c)) => format!("process {p} in container {c}"),
                 (Some(p), None) => format!("process {p}"),
@@ -879,11 +892,28 @@ mod tests {
     #[test]
     fn leaves_excluded_projects_out_and_hides_addresses() {
         let excluded = Uuid::new_v4();
+        let hidden = hinoko_protocol::ContextContainer {
+            name: "secret-worker-1".into(),
+            image: "secret/worker".into(),
+            state: hinoko_protocol::ContainerState::Running,
+            health: None,
+            exit_code: None,
+            restart_count: 0,
+            started_at: None,
+            finished_at: None,
+            project_id: Some(excluded),
+        };
         let context = IncidentContext {
             logs: vec![
                 log(&["GET / from 203.0.113.9 token=abc123"], None),
                 log(&["secret project line"], Some(excluded)),
             ],
+            containers: vec![hidden],
+            oom_kills: vec![hinoko_protocol::ContextOomKill {
+                at: "2026-12-14T10:04:00Z".parse().unwrap(),
+                process: Some("node".into()),
+                container: Some("secret-worker-1".into()),
+            }],
             ..IncidentContext::default()
         };
         let mut options = options();
@@ -891,6 +921,7 @@ mod tests {
         options.pseudonymize = true;
         let prompt = build(&Subject::Alert(alert()), &context, &options, 16_000);
         assert!(!prompt.user.contains("secret project line"));
+        assert!(!prompt.user.contains("secret-worker"), "{}", prompt.user);
         assert!(!prompt.items.contains_key("log-1-0"));
         assert!(!prompt.user.contains("203.0.113.9"), "{}", prompt.user);
         assert!(prompt.user.contains("ip-1"));
