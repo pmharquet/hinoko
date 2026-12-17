@@ -359,6 +359,7 @@
     "running": "正在分析…",
     "failed": "分析失败。请重试。",
     "noCause": "在发送的数据中未找到原因。",
+    "budget": "令牌预算已用完。自动分析已暂停。",
     "tokens_other": "{{count, number}} 个令牌",
     "confidence": {
       "low": "置信度：低",

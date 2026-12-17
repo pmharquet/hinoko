@@ -10,7 +10,11 @@ export type AiAnalysis = { id: string, alert_id: string | null, deployment_id: s
 /**
  * Who asked; none once their account is gone.
  */
-requested_by: string | null, language: string, 
+requested_by: string | null, 
+/**
+ * Started by the hub when the alert opened, not by an account.
+ */
+automatic: boolean, language: string, 
 /**
  * The model that answered, as the provider names it.
  */

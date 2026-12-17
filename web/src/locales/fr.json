@@ -371,6 +371,7 @@
     "running": "Analyse en cours…",
     "failed": "L’analyse a échoué. Réessaie.",
     "noCause": "Aucune cause trouvée dans les données envoyées.",
+    "budget": "Le budget de jetons est épuisé. Les analyses automatiques sont en pause.",
     "tokens_one": "{{count, number}} jeton",
     "tokens_other": "{{count, number}} jetons",
     "confidence": {
