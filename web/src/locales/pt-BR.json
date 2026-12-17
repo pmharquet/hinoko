@@ -1100,6 +1100,7 @@
     "query_timed_out": "A consulta durou mais de 15 segundos e foi interrompida.",
     "query_failed": "O banco de dados recusou a consulta.",
     "database_unavailable": "Não é possível acessar o banco de dados. Verifique o contêiner dele e tente novamente.",
+    "database_reader_failed": "A conta somente leitura hinoko_reader falhou. Informe um usuário que só leia e tente novamente.",
     "server_offline": "O servidor está offline. Inicie o agente dele e tente novamente.",
     "security_unsupported": "O agente deste servidor é antigo demais para verificar a segurança. Atualize-o primeiro.",
     "scanner_unsupported": "O agente deste servidor é antigo demais para buscar vulnerabilidades. Atualize-o primeiro.",
@@ -1854,7 +1855,8 @@
     "status": {
       "stopped": "$t(containers.status.exited)",
       "login": "Login necessário",
-      "failed": "Indisponível"
+      "failed": "Indisponível",
+      "reader": "Falha na conta somente leitura"
     },
     "database": "Banco de dados",
     "tables": "Tabelas",

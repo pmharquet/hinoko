@@ -1100,6 +1100,7 @@
     "query_timed_out": "The query ran for more than 15 seconds and was stopped.",
     "query_failed": "The database refused the query.",
     "database_unavailable": "The database can’t be reached. Check its container, then try again.",
+    "database_reader_failed": "The read-only account hinoko_reader failed. Enter a user that only reads, then try again.",
     "server_offline": "The server is offline. Start its agent, then try again.",
     "security_unsupported": "This server’s agent is too old to check its security. Update it first.",
     "scanner_unsupported": "This server’s agent is too old to scan for vulnerabilities. Update it first.",
@@ -1854,7 +1855,8 @@
     "status": {
       "stopped": "$t(containers.status.exited)",
       "login": "Sign-in needed",
-      "failed": "Unavailable"
+      "failed": "Unavailable",
+      "reader": "Read-only account failed"
     },
     "database": "Database",
     "tables": "Tables",

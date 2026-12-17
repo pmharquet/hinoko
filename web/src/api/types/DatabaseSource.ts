@@ -35,4 +35,9 @@ user: string | null,
 /**
  * The sign-in was entered in hinoko rather than read from the container.
  */
-saved_login: boolean, };
+saved_login: boolean, 
+/**
+ * `status` is `Failed` because the read-only account a privileged login
+ * reads through (`hinoko_reader`) failed, not the server.
+ */
+reader_failed: boolean, };

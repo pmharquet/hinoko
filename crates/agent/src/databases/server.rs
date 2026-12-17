@@ -332,6 +332,7 @@ pub async fn source(docker: &Docker, container: DatabaseContainer) -> Option<Dat
         error,
         user: None,
         saved_login,
+        reader_failed: false,
     };
     let server = match connect(docker, &container.container, container.login).await {
         Ok(server) => server,
@@ -405,6 +406,7 @@ pub async fn source(docker: &Docker, container: DatabaseContainer) -> Option<Dat
         Err((failure, mut message)) => {
             super::cut(&mut message, super::MAX_MESSAGE);
             source.status = status_of(failure);
+            source.reader_failed = failure == DatabaseFailure::Reader;
             source.error = Some(message);
         }
     }
@@ -902,7 +904,7 @@ async fn run(
             Err((DatabaseFailure::LoginRefused | DatabaseFailure::LoginMissing, message)) => {
                 if again {
                     return Err((
-                        DatabaseFailure::Unavailable,
+                        DatabaseFailure::Reader,
                         format!("{READER} cannot sign in: {message}"),
                     ));
                 }
@@ -981,7 +983,7 @@ fn privileged(told: &QueryResult) -> Result<bool, Refusal> {
 fn setup_failed((failure, message): Refusal) -> Refusal {
     match failure {
         DatabaseFailure::Refused => (
-            DatabaseFailure::Refused,
+            DatabaseFailure::Reader,
             format!("cannot set up the read-only account {READER}: {message}"),
         ),
         _ => (failure, message),
@@ -1115,6 +1117,7 @@ fn pg_failure(exit: Option<i32>, said: &str, has_password: bool) -> Refusal {
         if lower.contains("password authentication failed")
             || lower.contains("no password supplied")
             || lower.contains("authentication failed")
+            || lower.contains("pg_hba.conf")
             || (lower.contains("role \"") && lower.contains("does not exist"))
         {
             if has_password {
@@ -1535,6 +1538,11 @@ mod tests {
         assert_eq!(
             pg_failure(Some(2), refused, false).0,
             DatabaseFailure::LoginMissing
+        );
+        let rejected = "psql: error: connection to server on socket \"/var/run/postgresql/.s.PGSQL.5432\" failed: FATAL:  pg_hba.conf rejects connection for host \"[local]\", user \"hinoko_reader\", database \"appdb\", no encryption";
+        assert_eq!(
+            pg_failure(Some(2), rejected, true).0,
+            DatabaseFailure::LoginRefused
         );
         let timeout = "ERROR:  57014: canceling statement due to statement timeout\nLOCATION:  ProcessInterrupts, postgres.c:3388";
         assert_eq!(

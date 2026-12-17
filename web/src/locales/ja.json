@@ -1067,6 +1067,7 @@
     "query_timed_out": "クエリが 15 秒を超えたため停止しました。",
     "query_failed": "データベースがクエリを拒否しました。",
     "database_unavailable": "データベースに接続できません。コンテナを確認してから、もう一度お試しください。",
+    "database_reader_failed": "読み取り専用アカウント hinoko_reader が失敗しました。読み取りだけのユーザーを入力してから、もう一度お試しください。",
     "server_offline": "サーバーがオフラインです。エージェントを起動してから、もう一度お試しください。",
     "security_unsupported": "このサーバーのエージェントは古く、セキュリティを確認できません。先に更新してください。",
     "scanner_unsupported": "このサーバーのエージェントは古く、脆弱性をスキャンできません。先に更新してください。",
@@ -1805,7 +1806,8 @@
     "status": {
       "stopped": "$t(containers.status.exited)",
       "login": "サインインが必要",
-      "failed": "利用不可"
+      "failed": "利用不可",
+      "reader": "読み取り専用アカウントのエラー"
     },
     "database": "データベース名",
     "tables": "テーブル",
