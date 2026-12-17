@@ -409,6 +409,39 @@ async fn page(
     })
 }
 
+/// The newest `limit` entries about the server or the project between
+/// `from` and `until`, oldest first.
+pub(crate) async fn around(
+    db: &PgPool,
+    server: Option<Uuid>,
+    project: Option<Uuid>,
+    from: Timestamp,
+    until: Timestamp,
+    limit: usize,
+) -> sqlx::Result<Vec<ActivityEntry>> {
+    if server.is_none() && project.is_none() {
+        return Ok(Vec::new());
+    }
+    let mut rows: Vec<Row> = sqlx::query_as(concat!(
+        "SELECT ",
+        columns!(),
+        r"
+        FROM activity
+        WHERE (server_id = $1 OR project_id = $2) AND at >= $3 AND at < $4
+        ORDER BY id DESC
+        LIMIT $5"
+    ))
+    .bind(server)
+    .bind(project)
+    .bind(from)
+    .bind(until)
+    .bind(i64::try_from(limit).unwrap_or(i64::MAX))
+    .fetch_all(db)
+    .await?;
+    rows.reverse();
+    Ok(rows.into_iter().filter_map(Row::into_entry).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

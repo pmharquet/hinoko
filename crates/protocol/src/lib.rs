@@ -4026,6 +4026,21 @@ impl AlertKind {
             | Self::ScanOverdue => AlertSeverity::Warning,
         }
     }
+
+    /// Whether the hub keeps a context when it opens (`IncidentContext`),
+    /// and it may be analyzed: the hub knows where to look for its cause.
+    pub fn investigated(self) -> bool {
+        matches!(
+            self,
+            Self::DeploymentFailed
+                | Self::DomainErrors
+                | Self::DomainDown
+                | Self::OomKill
+                | Self::DiskFull
+                | Self::DiskFilling
+                | Self::ServerOffline
+        )
+    }
 }
 
 /// An alert, in `GET /api/alerts` and the live event stream. Names are kept

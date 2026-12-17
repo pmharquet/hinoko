@@ -1,0 +1,60 @@
+{
+  "about": "Out-of-memory kills the model cannot explain from what was sent: it says so, and the analysis says no cause was found.",
+  "alert": {
+    "id": "00000000-0000-4000-8000-000000000105",
+    "kind": "oom_kill",
+    "severity": "warning",
+    "server_id": "00000000-0000-4000-8000-0000000000a2",
+    "server": "jobs-01",
+    "project_id": null,
+    "project": null,
+    "domain_id": null,
+    "domain": null,
+    "details": { "count": "3", "at": "2026-12-14T08:40:12Z", "process": "java", "container": "billing-api-1" },
+    "opened_at": "2026-12-14T08:40:30Z",
+    "resolved_at": null
+  },
+  "context": {
+    "captured_at": "2026-12-14T08:40:35Z",
+    "containers": [
+      {
+        "name": "billing-api-1",
+        "image": "billing-api:2.4.1",
+        "state": "running",
+        "health": "healthy",
+        "exit_code": null,
+        "restart_count": 3,
+        "started_at": "2026-12-14T08:40:14Z",
+        "finished_at": null,
+        "project_id": null
+      }
+    ],
+    "logs": [
+      {
+        "container": "billing-api-1",
+        "project_id": null,
+        "lines": [
+          { "ts": "2026-12-14T08:40:20Z", "source": "stdout", "text": "Started BillingApplication in 5.312 seconds (process running for 6.02)" }
+        ]
+      }
+    ],
+    "metrics": [
+      { "at": "2026-12-14T08:35:00Z", "cpu": 35.0, "memory": 97.0, "disk": 40.0, "swap": 100.0, "load1": 2.0, "iowait": 4.0 }
+    ],
+    "oom_kills": [
+      { "at": "2026-12-14T08:20:02Z", "process": "java", "container": "billing-api-1" },
+      { "at": "2026-12-14T08:31:44Z", "process": "java", "container": "billing-api-1" },
+      { "at": "2026-12-14T08:40:12Z", "process": "java", "container": "billing-api-1" }
+    ],
+    "events": [],
+    "gaps": []
+  },
+  "answer": "{\"relevant\": false, \"cause\": null, \"confidence\": null, \"evidence\": [], \"next_steps\": [], \"unchecked\": [\"The memory limit of billing-api-1 and its JVM heap settings.\", \"What other processes use memory on jobs-01.\"]}",
+  "expect": {
+    "relevant": false,
+    "cause": false,
+    "evidence": [],
+    "steps": 0,
+    "unchecked": 2
+  }
+}

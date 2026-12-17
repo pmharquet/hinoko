@@ -135,6 +135,9 @@ async fn main() -> anyhow::Result<()> {
     hub_backups::interrupt_running(&pool)
         .await
         .context("cannot close interrupted hub backups")?;
+    ai::analysis::interrupt_running(&pool)
+        .await
+        .context("cannot close interrupted analyses")?;
     match projects::fail_interrupted_clones(&pool).await {
         Ok(n) if n > 0 => tracing::warn!(
             projects = n,

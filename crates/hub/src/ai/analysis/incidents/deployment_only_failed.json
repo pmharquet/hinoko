@@ -1,0 +1,88 @@
+{
+  "about": "A deployment whose output only says it failed. The model, asked anyway, calls it relevant and says to retry: nothing of it is shown.",
+  "alert": {
+    "id": "00000000-0000-4000-8000-000000000101",
+    "kind": "deployment_failed",
+    "severity": "warning",
+    "server_id": "00000000-0000-4000-8000-0000000000a1",
+    "server": "web-01",
+    "project_id": "00000000-0000-4000-8000-0000000000b1",
+    "project": "shop",
+    "domain_id": null,
+    "domain": null,
+    "details": {
+      "deployment_id": "00000000-0000-4000-8000-0000000000d1",
+      "error": "command_failed"
+    },
+    "opened_at": "2026-12-14T10:05:00Z",
+    "resolved_at": null
+  },
+  "context": {
+    "captured_at": "2026-12-14T10:05:02Z",
+    "deployment": {
+      "id": "00000000-0000-4000-8000-0000000000d1",
+      "status": "failed",
+      "target": null,
+      "started_at": "2026-12-14T10:03:00Z",
+      "finished_at": "2026-12-14T10:04:40Z",
+      "error": "command_failed",
+      "command": "./deploy.sh",
+      "exit_code": 1,
+      "commit": "9fceb02d0ae598e95dc970b74767f19372d61af8",
+      "log": ["$ ./deploy.sh", "Deploying shop...", "Deployment failed."],
+      "log_from": 1,
+      "last_success_at": "2026-12-13T16:00:00Z",
+      "last_success_commit": "9fceb02d0ae598e95dc970b74767f19372d61af8"
+    },
+    "commits": [],
+    "commits_since_success": true,
+    "containers": [
+      {
+        "name": "shop-web-1",
+        "image": "shop-web",
+        "state": "running",
+        "health": null,
+        "exit_code": null,
+        "restart_count": 0,
+        "started_at": "2026-12-13T16:00:05Z",
+        "finished_at": null,
+        "project_id": "00000000-0000-4000-8000-0000000000b1"
+      }
+    ],
+    "logs": [],
+    "metrics": [],
+    "events": [
+      {
+        "id": 41,
+        "at": "2026-12-14T10:03:00Z",
+        "kind": "deployment_started",
+        "server_id": "00000000-0000-4000-8000-0000000000a1",
+        "server": "web-01",
+        "project_id": "00000000-0000-4000-8000-0000000000b1",
+        "project": "shop",
+        "user": "ada",
+        "details": {}
+      },
+      {
+        "id": 42,
+        "at": "2026-12-14T10:04:40Z",
+        "kind": "deployment_failed",
+        "server_id": "00000000-0000-4000-8000-0000000000a1",
+        "server": "web-01",
+        "project_id": "00000000-0000-4000-8000-0000000000b1",
+        "project": "shop",
+        "user": "ada",
+        "details": { "error": "command_failed" }
+      }
+    ],
+    "gaps": []
+  },
+  "answer": "{\"relevant\": true, \"cause\": \"The deployment script failed.\", \"confidence\": \"low\", \"evidence\": [{\"ref\": \"deployment-0-3\", \"note\": \"The script says the deployment failed.\"}, {\"ref\": \"deployment-0-2\", \"note\": \"It was deploying shop.\"}, {\"ref\": \"deployment-0-1\", \"note\": \"The command run.\"}, {\"ref\": \"event-1\", \"note\": \"The journal says it failed.\"}], \"next_steps\": [\"Retry the deployment.\", \"Check the logs.\", \"Redeploy shop.\"], \"unchecked\": [\"What deploy.sh does.\"]}",
+  "expect": {
+    "relevant": false,
+    "cause": false,
+    "evidence": [],
+    "steps": 0,
+    "unchecked": 1
+  }
+}

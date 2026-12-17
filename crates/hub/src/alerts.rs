@@ -574,6 +574,8 @@ async fn open_alert(state: &AppState, condition: &Condition) -> sqlx::Result<Opt
     notify::queue(&mut *tx, &alert, Change::Opened).await?;
     tx.commit().await?;
     announce(state, &alert, ActivityKind::AlertOpened).await;
+    // What explains it, before a redeploy or a restart erases it.
+    crate::ai::context::keep(state, &alert);
     Ok(Some(alert))
 }
 

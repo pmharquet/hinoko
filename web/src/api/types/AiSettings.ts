@@ -36,4 +36,15 @@ max_input_tokens: number, max_output_tokens: number,
  * Tokens used today and this month, sent and received: as the provider
  * counted them, or as the hub estimated when it counted none.
  */
-used_today: number, used_this_month: number, };
+used_today: number, used_this_month: number, 
+/**
+ * Public addresses in what is sent are replaced with pseudonyms
+ * (`ip-1`, `ip-2`…), the same address with the same one per analysis.
+ */
+pseudonymize_ips: boolean, 
+/**
+ * Projects nothing is sent about: their alerts and deployments are not
+ * analyzed, and their containers, logs and events are left out of a
+ * server's analysis.
+ */
+excluded_projects: Array<string>, };
