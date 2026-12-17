@@ -1167,7 +1167,7 @@ pub async fn sync(state: AppState, server_id: Uuid) {
     }
 }
 
-async fn sync_with(state: &AppState, link: &AgentLink, server_id: Uuid) -> anyhow::Result<()> {
+async fn sync_with(state: &AppState, link: &Arc<AgentLink>, server_id: Uuid) -> anyhow::Result<()> {
     let known: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT w.id, w.state FROM ai_workspaces w JOIN projects p ON p.id = w.project_id \
          WHERE p.server_id = $1",
@@ -1175,7 +1175,28 @@ async fn sync_with(state: &AppState, link: &AgentLink, server_id: Uuid) -> anyho
     .bind(server_id)
     .fetch_all(&state.db)
     .await?;
-    let keep = known.iter().map(|(id, _)| *id).collect();
+    // A failed workspace keeps no container. One whose agent dropped while
+    // making it may get one still: the agent goes on, then the removal,
+    // which waits for it, takes the container away. Its files stay until
+    // it is removed.
+    let failed = |stored: &str| AiWorkspaceState::parse(stored) == Some(AiWorkspaceState::Failed);
+    for (id, _) in known.iter().filter(|(_, stored)| failed(stored)) {
+        let link = link.clone();
+        let request = AgentRequest::RemoveWorkspace {
+            workspace: *id,
+            delete_files: false,
+        };
+        tokio::spawn(async move {
+            if let Err(err) = link.request(request, CREATE_TIMEOUT).await {
+                tracing::warn!(?err, "cannot remove a failed workspace's container");
+            }
+        });
+    }
+    let keep = known
+        .iter()
+        .filter(|(_, stored)| !failed(stored))
+        .map(|(id, _)| *id)
+        .collect();
     let found = match link
         .request(AgentRequest::Workspaces { keep }, QUICK_TIMEOUT)
         .await

@@ -881,6 +881,16 @@ async fn syncs_with_the_agent_and_stops_idle_workspaces(db: PgPool) {
         .execute(&hub.db)
         .await
         .unwrap();
+    // Failed when its agent dropped mid-create: the agent made it all the same.
+    let failed = hub
+        .create(json!({ "name": "d", "preset_id": claude }))
+        .await;
+    let failed = Uuid::parse_str(failed["id"].as_str().unwrap()).unwrap();
+    sqlx::query("UPDATE ai_workspaces SET state = 'failed', error = 'offline' WHERE id = $1")
+        .bind(failed)
+        .execute(&hub.db)
+        .await
+        .unwrap();
     hub.requests();
 
     // Idle for an hour; the one with a terminal open stays.
@@ -922,18 +932,31 @@ async fn syncs_with_the_agent_and_stops_idle_workspaces(db: PgPool) {
     assert_eq!(idle, [json!({ "name": "a", "idle": "true" })]);
     drop(open);
 
-    // The agent keeps what the hub knows, and says none runs.
+    // The agent keeps what the hub knows, and says none runs. The failed
+    // one keeps no container: it is removed, its files left.
     sync(hub.state.clone(), hub.server_id).await;
-    let keep = hub
-        .requests()
-        .into_iter()
-        .find_map(|r| match r {
-            AgentRequest::Workspaces { keep } => Some(keep),
-            _ => None,
-        })
-        .unwrap();
+    let (mut keep, mut removed) = (None, None);
+    for _ in 0..100 {
+        for request in hub.requests() {
+            match request {
+                AgentRequest::Workspaces { keep: k } => keep = Some(k),
+                AgentRequest::RemoveWorkspace {
+                    workspace,
+                    delete_files,
+                } => removed = Some((workspace, delete_files)),
+                _ => {}
+            }
+        }
+        if keep.is_some() && removed.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let keep = keep.unwrap();
     assert_eq!(keep.len(), 3);
     assert!([running, busy, orphan].iter().all(|id| keep.contains(id)));
+    assert_eq!(removed, Some((failed, false)));
+    assert_eq!(state(failed).await, "failed");
     assert_eq!(state(busy).await, "stopped");
     // The fake agent lists every kept one: the orphan was made after all.
     assert_eq!(state(orphan).await, "stopped");
