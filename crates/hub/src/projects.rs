@@ -562,6 +562,12 @@ fn agent_error(code: AgentError, message: String) -> ApiError {
         }
         AgentError::Busy => (StatusCode::TOO_MANY_REQUESTS, "too_many_logs"),
         AgentError::ContainerRunning => (StatusCode::CONFLICT, "container_running"),
+        AgentError::NoWorkspace => (StatusCode::NOT_FOUND, "workspace_missing"),
+        AgentError::WorkspaceStopped => (StatusCode::CONFLICT, "workspace_stopped"),
+        AgentError::NothingToCommit => (StatusCode::CONFLICT, "nothing_to_commit"),
+        AgentError::PushRejected => {
+            return ApiError::code(StatusCode::CONFLICT, "push_rejected").with_detail(message);
+        }
         AgentError::Other => {
             tracing::warn!(%message, "agent request failed");
             (StatusCode::BAD_GATEWAY, "agent_failed")
@@ -1120,6 +1126,7 @@ pub(crate) mod tests {
             network_on_demand: false,
             bans: false,
             terminal: true,
+            workspaces: false,
             databases: None,
         };
         crate::db::upsert_server(db, "web", &hello).await.unwrap()

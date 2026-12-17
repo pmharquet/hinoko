@@ -119,8 +119,7 @@ async fn seed(started: &Started, engine: DatabaseEngine, script: &str) {
             .docker
             .exec_piped_with(
                 &started.name,
-                &cmd,
-                &env,
+                serde_json::json!({ "Cmd": cmd, "Env": env }),
                 Some(script.as_bytes()),
                 &mut tokio::io::sink(),
                 Duration::from_secs(60),

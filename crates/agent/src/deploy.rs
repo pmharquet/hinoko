@@ -62,6 +62,8 @@ async fn run(
             format!("{path} does not exist"),
         ));
     }
+    // An AI agent writes there: nothing runs there as root.
+    crate::workspaces::refuse_inside(fs, &dir)?;
     let mut output = Output {
         deployment,
         out,

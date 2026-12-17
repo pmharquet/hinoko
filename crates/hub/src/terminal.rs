@@ -230,6 +230,7 @@ pub async fn relay(
                     cols,
                     rows,
                     container: shell.container.clone(),
+                    attach: None,
                 });
                 let end = pump(&mut socket, &state, &link, terminal, &user, &shell).await;
                 link.send(HubMessage::TerminalClose { session: id });
@@ -539,6 +540,7 @@ mod tests {
                     cols: 100,
                     rows: 30,
                     container: None,
+                    attach: None,
                 } => session,
                 other => panic!("{other:?}"),
             }

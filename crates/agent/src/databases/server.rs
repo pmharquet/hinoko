@@ -718,8 +718,7 @@ async fn run(
     let piped = docker
         .exec_piped_with(
             &server.container,
-            &cmd,
-            &env,
+            serde_json::json!({ "Cmd": cmd, "Env": env }),
             Some(script.as_bytes()),
             &mut out,
             CLIENT_TIMEOUT,

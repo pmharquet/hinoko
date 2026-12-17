@@ -150,6 +150,15 @@ pub async fn answer(
         | AgentRequest::DumpHub { .. }
         | AgentRequest::ScanVulnerabilities { .. }
         | AgentRequest::ProxyTop { .. }
+        | AgentRequest::CreateWorkspace { .. }
+        | AgentRequest::StartWorkspace { .. }
+        | AgentRequest::StopWorkspace { .. }
+        | AgentRequest::RemoveWorkspace { .. }
+        | AgentRequest::Workspaces { .. }
+        | AgentRequest::WorkspaceStatus { .. }
+        | AgentRequest::WorkspaceDiff { .. }
+        | AgentRequest::WorkspaceCommit { .. }
+        | AgentRequest::WorkspacePush { .. }
         | AgentRequest::Databases { .. }
         | AgentRequest::Database { .. }
         | AgentRequest::Security => Err(Failure::new(
@@ -162,6 +171,8 @@ pub async fn answer(
 
 /// The repository at `dir` (`path` on the server), or else the plain folder.
 async fn inspect_folder(fs: &HostFs, dir: &Path, path: &str) -> Result<AgentReply, Failure> {
+    // Neither a project nor its stack: an AI agent writes there.
+    crate::workspaces::refuse_inside(fs, dir)?;
     let meta = std::fs::metadata(dir).map_err(|e| Failure::io(&e, path))?;
     if !meta.is_dir() {
         return Err(Failure::new(

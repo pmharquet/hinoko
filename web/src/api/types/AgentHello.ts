@@ -134,6 +134,12 @@ bans: boolean,
  */
 terminal: boolean, 
 /**
+ * The agent runs AI workspaces (`AgentRequest::CreateWorkspace` and the
+ * other workspace requests, `HubMessage::TerminalOpen::attach`): a hub
+ * asks that only of an agent that says so.
+ */
+workspaces: boolean, 
+/**
  * The agent browses its projects' databases (`AgentRequest::Databases`,
  * `AgentRequest::Database`): false when `HINOKO_AGENT_DATABASES` turns
  * that off, and it refuses every such request; none from an older
