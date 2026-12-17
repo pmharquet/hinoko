@@ -250,7 +250,17 @@
       "ban_allowlist_changed": "ブロックしないアドレスを変更",
       "vulnerability_dismissed": "脆弱性を無視",
       "vulnerability_reopened": "脆弱性の無視を解除",
-      "database_queried": "データベースをクエリ"
+      "database_queried": "データベースをクエリ",
+      "ai_workspace_created": "AI ワークスペースを作成",
+      "ai_workspace_started": "AI ワークスペースを起動",
+      "ai_workspace_stopped": "AI ワークスペースを停止",
+      "ai_workspace_removed": "AI ワークスペースを hinoko から削除",
+      "ai_workspace_committed": "AI ワークスペースでコミット",
+      "ai_workspace_pushed": "AI ワークスペースのブランチをプッシュ",
+      "ai_preset_added": "AI プリセットを追加",
+      "ai_preset_changed": "AI プリセットを変更",
+      "ai_preset_deleted": "AI プリセットを削除",
+      "ai_credential_changed": "AI の認証情報を変更"
     },
     "detail": {
       "target": "{{target}} へ",

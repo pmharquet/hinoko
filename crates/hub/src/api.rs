@@ -28,7 +28,7 @@ use crate::{
         ca::{self, NoZones},
         zones::{self, Zones, ZonesError},
     },
-    vulnerabilities,
+    vulnerabilities, workspaces,
 };
 
 /// Everything but `/auth/*`, `/gate/authorize` and `/agent` requires a session.
@@ -81,6 +81,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(users::router())
         .merge(oidc::api_router())
         .merge(terminal::router(state.clone()))
+        .merge(workspaces::router(state.clone()))
         .route_layer(middleware::from_fn(auth::require_admin));
     let own = Router::new().merge(me::router()).merge(twofactor::router());
     let protected = admin

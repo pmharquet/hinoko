@@ -256,7 +256,17 @@
       "ban_allowlist_changed": "Nie gesperrte Adressen geändert",
       "vulnerability_dismissed": "Schwachstelle ignoriert",
       "vulnerability_reopened": "Schwachstelle wieder geöffnet",
-      "database_queried": "Datenbank abgefragt"
+      "database_queried": "Datenbank abgefragt",
+      "ai_workspace_created": "KI-Arbeitsbereich erstellt",
+      "ai_workspace_started": "KI-Arbeitsbereich gestartet",
+      "ai_workspace_stopped": "KI-Arbeitsbereich gestoppt",
+      "ai_workspace_removed": "KI-Arbeitsbereich entfernt",
+      "ai_workspace_committed": "Commit in einem KI-Arbeitsbereich erstellt",
+      "ai_workspace_pushed": "Branch eines KI-Arbeitsbereichs gepusht",
+      "ai_preset_added": "KI-Vorlage hinzugefügt",
+      "ai_preset_changed": "KI-Vorlage geändert",
+      "ai_preset_deleted": "KI-Vorlage gelöscht",
+      "ai_credential_changed": "KI-Zugangsdaten geändert"
     },
     "detail": {
       "target": "auf {{target}}",

@@ -300,8 +300,10 @@ async fn remove(
         .user(user.id);
     activity::record(&state, entry).await;
     refresh_watch(&state, server_id).await;
-    // Its domains went with it, and their routes.
+    // Its domains went with it, and their routes; its AI workspaces too,
+    // whose containers the agent removes.
     crate::proxy::sync(&state, server_id, false).await;
+    tokio::spawn(crate::workspaces::sync(state.clone(), server_id));
     Ok(StatusCode::NO_CONTENT)
 }
 

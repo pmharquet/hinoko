@@ -2070,6 +2070,26 @@ pub enum ActivityKind {
     VulnerabilityReopened,
     /// A query run from the database browser.
     DatabaseQueried,
+    /// AI workspaces (`name`): created (`preset`, `branch`), started,
+    /// stopped (`idle`: `true` when stopped for want of a terminal),
+    /// removed (`files_deleted`: `true` when its folder went with it), its
+    /// changes committed (`commit`, `summary`) and its branch pushed
+    /// (`branch`).
+    AiWorkspaceCreated,
+    AiWorkspaceStarted,
+    AiWorkspaceStopped,
+    AiWorkspaceRemoved,
+    AiWorkspaceCommitted,
+    AiWorkspacePushed,
+    /// A custom AI agent preset (`preset`).
+    AiPresetAdded,
+    AiPresetChanged,
+    AiPresetDeleted,
+    /// An AI credential set, or removed (`removed`: `true`): `scope` is
+    /// `workspace` (with `workspace` and `variable`), `account` (with
+    /// `variable`) or `project` (the push credential, with `credential`,
+    /// a `PushCredentialKind`).
+    AiCredentialChanged,
 }
 
 impl ActivityKind {
@@ -2150,6 +2170,16 @@ impl ActivityKind {
             Self::VulnerabilityDismissed => "vulnerability_dismissed",
             Self::VulnerabilityReopened => "vulnerability_reopened",
             Self::DatabaseQueried => "database_queried",
+            Self::AiWorkspaceCreated => "ai_workspace_created",
+            Self::AiWorkspaceStarted => "ai_workspace_started",
+            Self::AiWorkspaceStopped => "ai_workspace_stopped",
+            Self::AiWorkspaceRemoved => "ai_workspace_removed",
+            Self::AiWorkspaceCommitted => "ai_workspace_committed",
+            Self::AiWorkspacePushed => "ai_workspace_pushed",
+            Self::AiPresetAdded => "ai_preset_added",
+            Self::AiPresetChanged => "ai_preset_changed",
+            Self::AiPresetDeleted => "ai_preset_deleted",
+            Self::AiCredentialChanged => "ai_credential_changed",
         }
     }
 }

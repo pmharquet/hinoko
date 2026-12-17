@@ -256,7 +256,17 @@
       "ban_allowlist_changed": "Adresses jamais bannies modifiées",
       "vulnerability_dismissed": "Vulnérabilité ignorée",
       "vulnerability_reopened": "Vulnérabilité rouverte",
-      "database_queried": "Base de données interrogée"
+      "database_queried": "Base de données interrogée",
+      "ai_workspace_created": "Espace de travail IA créé",
+      "ai_workspace_started": "Espace de travail IA démarré",
+      "ai_workspace_stopped": "Espace de travail IA arrêté",
+      "ai_workspace_removed": "Espace de travail IA retiré",
+      "ai_workspace_committed": "Commit créé dans un espace de travail IA",
+      "ai_workspace_pushed": "Branche d’un espace de travail IA poussée",
+      "ai_preset_added": "Préréglage IA ajouté",
+      "ai_preset_changed": "Préréglage IA modifié",
+      "ai_preset_deleted": "Préréglage IA supprimé",
+      "ai_credential_changed": "Identifiants IA modifiés"
     },
     "detail": {
       "target": "vers {{target}}",
