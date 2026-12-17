@@ -1,7 +1,8 @@
 //! The hub's secrets in Postgres are encrypted (AES-256-GCM) with a key kept
 //! outside the database: its WireGuard private key, the tunnel's authority
 //! and certificate keys, the keys that sign ID tokens, the TOTP secrets, the
-//! notification channels' secrets and the passwords of projects' databases.
+//! passwords of projects' databases and the credentials of other services
+//! (notification channels, the AI provider).
 //! A database dump alone gives none of them away.
 //!
 //! The key is `HINOKO_SECRET_KEY` when set, else the file
@@ -55,6 +56,8 @@ pub enum Column {
     ChannelToken,
     /// `database_logins.password`: a password to a project's database server.
     DatabasePassword,
+    /// `ai_settings.api_key`: the key of the AI analysis' provider.
+    AiApiKey,
     /// `secret_key_check.sealed`.
     Check,
 }
@@ -70,6 +73,7 @@ impl Column {
             Self::ChannelUrl => "notification_channels.url",
             Self::ChannelToken => "notification_channels.token",
             Self::DatabasePassword => "database_logins.password",
+            Self::AiApiKey => "ai_settings.api_key",
             Self::Check => "secret_key_check.sealed",
         }
     }

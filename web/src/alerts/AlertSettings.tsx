@@ -10,6 +10,7 @@ import { Dropdown } from '../components/Dropdown'
 import { Field, Note, Outcome, Section } from '../components/FormParts'
 import { useApiError } from '../lib/apiError'
 import { BUTTON, CONFIRM, DANGER, FIELD, SECONDARY } from '../lib/styles'
+import { inRange } from '../lib/range'
 import { useErrorText } from '../lib/useErrorText'
 
 /** The bounds of the thresholds, as the hub checks them. */
@@ -22,11 +23,6 @@ const DEFAULT_SCAN_DAYS = 30
 
 const KINDS: ChannelKind[] = ['webhook', 'ntfy', 'discord', 'telegram']
 const SEVERITIES: AlertSeverity[] = ['info', 'warning', 'critical']
-
-const inRange = (value: string, { min, max }: { min: number; max: number }) => {
-  const n = Number(value)
-  return value.trim() !== '' && Number.isInteger(n) && n >= min && n <= max
-}
 
 /** The thresholds of the alerts that have one. */
 export function AlertThresholdsSection({ settings }: { settings: Settings }) {
@@ -116,8 +112,20 @@ export function AlertThresholdsSection({ settings }: { settings: Settings }) {
   )
 }
 
+/** A failed test: what to check, then the words of the hub. */
+export function TestFailure({ error, text }: { error: Error | null; text: string }) {
+  if (!error) return null
+  const words = error instanceof HttpError ? error.detail : error.message
+  return (
+    <div role="alert">
+      <p className="text-[12px] text-panne">{text}</p>
+      {words && <p className="mt-[2px] font-mono text-[11px] break-words text-muted">{words}</p>}
+    </div>
+  )
+}
+
 /** A label above a control that is not a form field (a dropdown). */
-function Labeled({ label, children }: { label: string; children: ReactNode }) {
+export function Labeled({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-1">
       <span aria-hidden="true" className="text-[11px] text-muted">
@@ -185,7 +193,6 @@ function ChannelRow({ channel, onDelete }: { channel: NotificationChannel; onDel
   const errorText = useErrorText()
   const update = useUpdateChannel(channel.id)
   const test = useTestChannel(channel.id)
-  const failure = test.error instanceof HttpError ? test.error.detail : test.error?.message
 
   return (
     <li className="flex flex-col gap-2 px-4 py-3">
@@ -207,12 +214,7 @@ function ChannelRow({ channel, onDelete }: { channel: NotificationChannel; onDel
           {t('settings.channels.testSent')}
         </p>
       )}
-      {test.isError && (
-        <div role="alert">
-          <p className="text-[12px] text-panne">{t('settings.channels.testFailed')}</p>
-          {failure && <p className="mt-[2px] font-mono text-[11px] break-words text-muted">{failure}</p>}
-        </div>
-      )}
+      <TestFailure error={test.error} text={t('settings.channels.testFailed')} />
       <Outcome error={errorText(update.error)} />
     </li>
   )

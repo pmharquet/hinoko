@@ -54,6 +54,43 @@ updates:
       include: scope
     labels: [dependencies]
 
+  # The CLIs of the harness image (Dockerfile, `harness`): Claude Code, Codex
+  # and opencode from npm, Aider from PyPI, each with its lockfile. gh and
+  # Goose are pinned in the Dockerfile with their checksums, bumped by hand.
+  - package-ecosystem: npm
+    directory: /harness
+    target-branch: dev
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      harness-npm:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    commit-message:
+      prefix: build
+      include: scope
+    labels: [dependencies]
+
+  - package-ecosystem: pip
+    directory: /harness
+    target-branch: dev
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      harness-pip:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    commit-message:
+      prefix: build
+      include: scope
+    labels: [dependencies]
+
   # The actions of .github/workflows, pinned by commit SHA with the version in
   # a comment: Dependabot updates both.
   - package-ecosystem: github-actions
@@ -87,6 +124,10 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # The harness's Python stays on 3.12, the last one Aider supports
+      # (harness/requirements.in): only its digest moves.
+      - dependency-name: python
+        update-types: ["version-update:semver-minor"]
     commit-message:
       prefix: build
       include: scope

@@ -2,6 +2,7 @@
 
 mod activity;
 mod agents;
+mod ai;
 mod alerts;
 mod api;
 mod attacks;

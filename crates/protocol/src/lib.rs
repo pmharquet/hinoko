@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+pub mod ai;
 pub mod attacks;
 pub mod bans;
 pub mod databases;
@@ -19,6 +20,7 @@ pub mod two_factor;
 pub mod usage;
 pub mod vulnerabilities;
 
+pub use ai::*;
 pub use attacks::*;
 pub use bans::*;
 pub use databases::*;

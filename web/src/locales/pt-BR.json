@@ -548,6 +548,21 @@
       "off": "$t(security.hardening.off)",
       "range": "Informe um número inteiro de {{min}} a {{max}}."
     },
+    "ai": {
+      "title": "Análise com IA",
+      "hint": "Explica os alertas com um modelo à sua escolha. Nada é enviado enquanto estiver desligada.",
+      "url": "URL base",
+      "model": "Modelo",
+      "key": "Chave de API",
+      "auto": "Análise automática",
+      "day": "Tokens por dia",
+      "month": "Tokens por mês",
+      "input": "Tokens enviados por análise",
+      "output": "Tokens recebidos por análise",
+      "used": "Usados: {{today}} tokens hoje, {{month}} neste mês.",
+      "tested": "{{model}} respondeu em {{seconds}} s.",
+      "testFailed": "O teste falhou. Verifique a URL, o modelo e a chave."
+    },
     "channels": {
       "title": "Canais de notificação",
       "hint": "Para onde os alertas são enviados quando abrem e quando são resolvidos.",
@@ -1104,7 +1119,9 @@
     "invalid_channel_name": "$t(errors.invalid_server_name)",
     "invalid_channel_url": "Informe uma URL completa com http:// ou https://. No ntfy, termine com o tópico.",
     "invalid_channel_token": "Informe o token como recebido, sem espaços.",
-    "invalid_chat_id": "Informe o ID numérico do chat, ou @nome para um canal público."
+    "invalid_chat_id": "Informe o ID numérico do chat, ou @nome para um canal público.",
+    "invalid_ai_url": "Informe uma URL completa com http:// ou https://, sem usuário nem #.",
+    "invalid_ai_key": "Informe a chave de API como recebida, sem espaços."
   },
   "addServer": {
     "nameHint": "O nome exibido no hinoko. Você pode renomear o servidor depois.",

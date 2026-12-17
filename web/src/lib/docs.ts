@@ -9,6 +9,8 @@ export type DocsPage = 'configuration' | 'development' | 'oidc' | 'production' |
  * Each heading is a stable anchor. Rename a heading and its entry together: `npm test` fails when one is missing.
  */
 export const DOCS = {
+  /** The AI analysis of alerts: providers, local models, limits and what is sent. */
+  aiAnalysis: { page: 'production', heading: 'AI analysis' },
   /** Administrators and members, and what a member can reach. */
   accounts: { page: 'production', heading: 'Accounts' },
   /** What the attacks page collects, where from, and the location databases. */
