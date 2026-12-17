@@ -32,7 +32,7 @@ use uuid::Uuid;
 use super::redact::redact;
 use crate::{
     activity,
-    deployments::parse,
+    deployments::{TRUNCATED, parse},
     state::{AgentLink, AppState, LogFeed},
 };
 
@@ -410,7 +410,7 @@ async fn read_log(link: &Arc<AgentLink>, container: &str) -> Option<Vec<LogLine>
             .into_iter()
             .skip(skip)
             .map(|line| LogLine {
-                text: redact(&clip(&line.text)),
+                text: scrub(&line.text),
                 ..line
             })
             .collect(),
@@ -439,8 +439,8 @@ async fn commits(
     };
     let (mut commits, since) = since_success(commits, last_success);
     for commit in &mut commits {
-        commit.summary = redact(&clip(&commit.summary));
-        commit.author = redact(&clip(&commit.author));
+        commit.summary = scrub(&commit.summary);
+        commit.author = scrub(&commit.author);
     }
     Some((commits, since))
 }
@@ -455,17 +455,53 @@ fn since_success(commits: Vec<CommitInfo>, last_success: Option<&str>) -> (Vec<C
     }
 }
 
-/// `text` within `LINE_CHARS` characters.
+/// `text` with its secrets masked, then within `LINE_CHARS` characters.
+/// Masked whole: a secret cut by the clipping would no longer match its
+/// rule, and part of it would go out.
+fn scrub(text: &str) -> String {
+    clip(&redact(text))
+}
+
+/// The longest address written out: what the clipping backs off over.
+const ADDRESS_CHARS: usize = 45;
+
+fn address_char(c: char) -> bool {
+    c.is_ascii_hexdigit() || matches!(c, '.' | ':')
+}
+
+/// `text` within `LINE_CHARS` characters. An address is pseudonymized when
+/// the prompt is written, long after this: one the cut falls inside is left
+/// out whole, or its first parts would go out unchanged.
 fn clip(text: &str) -> String {
-    match text.char_indices().nth(LINE_CHARS) {
-        Some((end, _)) => format!("{}…", &text[..end]),
-        None => text.to_owned(),
+    let Some((mut end, _)) = text.char_indices().nth(LINE_CHARS) else {
+        return text.to_owned();
+    };
+    let (kept, rest) = text.split_at(end);
+    if rest.chars().next().is_some_and(address_char) {
+        let run = kept.len() - kept.trim_end_matches(address_char).len();
+        if run <= ADDRESS_CHARS {
+            end -= run;
+        }
     }
+    format!("{}…", &text[..end])
+}
+
+/// The lines of a deployment's log. A log cut at its cap ends with a line
+/// cut short, which a secret may straddle: it is left out, the notice that
+/// follows it kept.
+fn whole_lines(log: &str) -> Vec<&str> {
+    let Some(output) = log.strip_suffix(TRUNCATED) else {
+        return log.lines().collect();
+    };
+    let whole = output.rfind('\n').map_or("", |at| &output[..at]);
+    let mut lines: Vec<&str> = whole.lines().collect();
+    lines.push(TRUNCATED.trim());
+    lines
 }
 
 fn redacted_entry(mut entry: ActivityEntry) -> ActivityEntry {
     for value in entry.details.values_mut() {
-        *value = redact(&clip(value));
+        *value = scrub(value);
     }
     entry
 }
@@ -515,7 +551,7 @@ pub async fn deployment(db: &PgPool, id: Uuid) -> sqlx::Result<Option<ContextDep
     .fetch_optional(db)
     .await?;
     Ok(row.map(|r| {
-        let lines: Vec<&str> = r.log.lines().collect();
+        let lines = whole_lines(&r.log);
         let skip = lines.len().saturating_sub(DEPLOYMENT_LINES);
         ContextDeployment {
             id,
@@ -524,10 +560,10 @@ pub async fn deployment(db: &PgPool, id: Uuid) -> sqlx::Result<Option<ContextDep
             started_at: r.started_at,
             finished_at: r.finished_at,
             error: r.error.as_deref().and_then(parse),
-            command: r.command.map(|c| redact(&clip(&c))),
+            command: r.command.map(|c| scrub(&c)),
             exit_code: r.exit_code,
             commit: r.commit_sha,
-            log: lines[skip..].iter().map(|l| redact(&clip(l))).collect(),
+            log: lines[skip..].iter().map(|l| scrub(l)).collect(),
             log_from: u32::try_from(skip + 1).unwrap_or(u32::MAX),
             last_success_at: r.last_success_at,
             last_success_commit: r.last_success_commit,
@@ -747,10 +783,50 @@ mod tests {
         assert_eq!(others, 1);
     }
 
+    /// A made-up GitHub token, put together here and never written whole.
+    fn token() -> String {
+        ["gh", "p_", &"A1b2".repeat(9)].concat()
+    }
+
     #[test]
     fn clips_long_lines() {
-        let long = "x".repeat(LINE_CHARS + 10);
+        let long = "x ".repeat(LINE_CHARS);
         assert_eq!(clip(&long).chars().count(), LINE_CHARS + 1);
         assert_eq!(clip("short"), "short");
+    }
+
+    #[test]
+    fn masks_a_secret_at_the_clip_before_clipping() {
+        // The token starts at character 481: 15 of its characters would
+        // remain after the cut, too few for any rule.
+        let line = format!("{} {}", "x".repeat(480), token());
+        let out = scrub(&line);
+        assert!(!out.contains(&token()[..8]), "{out}");
+        assert!(out.chars().count() <= LINE_CHARS + 1);
+    }
+
+    #[test]
+    fn leaves_out_an_address_cut_by_the_clip() {
+        // The cut falls inside 203.0.113.77: the first octets, which the
+        // pseudonyms could no longer recognize, are left out.
+        let line = format!("{} 203.0.113.77 done", "x".repeat(LINE_CHARS - 8));
+        let out = scrub(&line);
+        assert!(!out.contains("203"), "{out}");
+        assert!(out.ends_with('…'));
+        // Whole, it stays for the pseudonyms.
+        let line = format!("{} 203.0.113.77", "x".repeat(LINE_CHARS - 20));
+        assert!(scrub(&line).ends_with("203.0.113.77"));
+    }
+
+    #[test]
+    fn drops_the_line_a_deployment_log_was_cut_in() {
+        let cut = format!("first\nsecond\n{}{TRUNCATED}", &token()[..20]);
+        let lines = whole_lines(&cut);
+        assert_eq!(lines, ["first", "second", "[output truncated]"]);
+        assert_eq!(whole_lines("a\nb\n"), ["a", "b"]);
+        assert_eq!(
+            whole_lines(&format!("part{TRUNCATED}")),
+            ["[output truncated]"]
+        );
     }
 }
