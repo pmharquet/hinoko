@@ -95,12 +95,46 @@ fn container(name: &str, login: Option<DatabaseLogin>) -> DatabaseContainer {
 
 /// Runs `script` with the engine's own client, as its administrator.
 async fn seed(started: &Started, engine: DatabaseEngine, script: &str) {
-    let (cmd, env): (Vec<&str>, Vec<String>) = match engine {
+    admin(started, engine, script).await;
+}
+
+/// Runs `script` with the engine's own client, as its administrator, and
+/// returns what it printed: values only, one row a line.
+async fn admin(started: &Started, engine: DatabaseEngine, script: &str) -> String {
+    let (cmd, env) = admin_client(engine);
+    // MySQL's entrypoint may still restart its server: try again a while.
+    for attempt in 0.. {
+        let mut out = Vec::new();
+        let piped = started
+            .docker
+            .exec_piped_with(
+                &started.name,
+                serde_json::json!({ "Cmd": cmd, "Env": env }),
+                Some(script.as_bytes()),
+                &mut out,
+                Duration::from_secs(60),
+            )
+            .await
+            .unwrap();
+        if piped.exit_code == Some(0) {
+            return String::from_utf8(out).unwrap();
+        }
+        assert!(attempt < 10, "{}", piped.stderr);
+        tokio::time::sleep(Duration::from_secs(3)).await;
+    }
+    unreachable!()
+}
+
+/// The administrator's client of `engine`, and its environment.
+fn admin_client(engine: DatabaseEngine) -> (Vec<&'static str>, Vec<String>) {
+    match engine {
         DatabaseEngine::Postgres => (
             vec![
                 "psql",
                 "-X",
                 "-q",
+                "-t",
+                "-A",
                 "-v",
                 "ON_ERROR_STOP=1",
                 "-U",
@@ -114,29 +148,10 @@ async fn seed(started: &Started, engine: DatabaseEngine, script: &str) {
             vec![
                 "sh",
                 "-c",
-                r#"exec "$(command -v mariadb || command -v mysql)" -uroot appdb"#,
+                r#"exec "$(command -v mariadb || command -v mysql)" -N -B -uroot appdb"#,
             ],
             vec!["MYSQL_PWD=rootpw".into()],
         ),
-    };
-    // MySQL's entrypoint may still restart its server: try again a while.
-    for attempt in 0.. {
-        let piped = started
-            .docker
-            .exec_piped_with(
-                &started.name,
-                serde_json::json!({ "Cmd": cmd, "Env": env }),
-                Some(script.as_bytes()),
-                &mut tokio::io::sink(),
-                Duration::from_secs(60),
-            )
-            .await
-            .unwrap();
-        if piped.exit_code == Some(0) {
-            return;
-        }
-        assert!(attempt < 10, "{}", piped.stderr);
-        tokio::time::sleep(Duration::from_secs(3)).await;
     }
 }
 
@@ -148,10 +163,338 @@ async fn rows(
     started: &Started,
     sql: &str,
 ) -> Result<hinoko_protocol::QueryResult, super::Refusal> {
-    match read(started, DatabaseAsk::Query { sql: sql.into() }).await? {
+    rows_as(started, None, sql).await
+}
+
+/// Runs `sql` from the SQL editor, signed in with `login` when given.
+async fn rows_as(
+    started: &Started,
+    login: Option<DatabaseLogin>,
+    sql: &str,
+) -> Result<hinoko_protocol::QueryResult, super::Refusal> {
+    let ask = DatabaseAsk::Query { sql: sql.into() };
+    match server::read(&started.docker, &started.name, login, Some("appdb"), ask).await? {
         DatabaseAnswer::Rows { result } => Ok(result),
         other => panic!("{other:?}"),
     }
+}
+
+/// The first value of a result.
+fn first(result: &hinoko_protocol::QueryResult) -> Option<&str> {
+    result.rows.first()?.first()?.as_deref()
+}
+
+/// Whether `path` is a file in the container.
+async fn exists(started: &Started, path: &str) -> bool {
+    let piped = started
+        .docker
+        .exec_piped(
+            &started.name,
+            &["test", "-e", path],
+            None::<tokio::io::Empty>,
+            &mut tokio::io::sink(),
+            Duration::from_secs(30),
+        )
+        .await
+        .unwrap();
+    piped.exit_code == Some(0)
+}
+
+/// Opens a session of the administrator that sleeps, and returns its
+/// process, with the task that holds it.
+async fn sleeping_session(
+    started: &Started,
+    engine: DatabaseEngine,
+) -> (String, tokio::task::JoinHandle<()>) {
+    let postgres = engine == DatabaseEngine::Postgres;
+    let (cmd, env) = admin_client(engine);
+    let (docker, name) = (started.docker.clone(), started.name.clone());
+    let sleep = if postgres {
+        "SELECT pg_sleep(120);"
+    } else {
+        "SELECT SLEEP(120);"
+    };
+    let held = tokio::spawn(async move {
+        let _ = docker
+            .exec_piped_with(
+                &name,
+                serde_json::json!({ "Cmd": cmd, "Env": env }),
+                Some(sleep.as_bytes()),
+                &mut tokio::io::sink(),
+                Duration::from_secs(150),
+            )
+            .await;
+    });
+    let find = if postgres {
+        "SELECT pid FROM pg_stat_activity WHERE query LIKE 'SELECT pg_sleep(120)%';"
+    } else {
+        "SELECT ID FROM information_schema.PROCESSLIST WHERE INFO LIKE 'SELECT SLEEP(120)%';"
+    };
+    for _ in 0..30 {
+        let found = admin(started, engine, find).await;
+        if let Some(id) = found.lines().map(str::trim).find(|l| !l.is_empty()) {
+            return (id.to_owned(), held);
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    panic!("no sleeping session");
+}
+
+/// What a query can't do beyond its read-only transaction, while the
+/// container signs in as its administrator: the SQL editor refuses it, the
+/// engine alone refuses it too, and nothing changed afterwards.
+async fn stays_read_only(started: &Started, engine: DatabaseEngine) {
+    let postgres = engine == DatabaseEngine::Postgres;
+    let me = rows(
+        started,
+        if postgres {
+            "SELECT current_user"
+        } else {
+            "SELECT CURRENT_USER()"
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        first(&me).is_some_and(|user| user.starts_with("hinoko_reader")),
+        "{me:?}"
+    );
+    let (session, held) = sleeping_session(started, engine).await;
+    // MySQL writes files only in `secure_file_priv`; MariaDB anywhere.
+    let dir = match engine {
+        DatabaseEngine::Mysql => "/var/lib/mysql-files",
+        _ => "/tmp",
+    };
+    let files = [
+        format!("{dir}/hinoko-out"),
+        format!("{dir}/hinoko-dump"),
+        format!("{dir}/hinoko-lo"),
+        format!("{dir}/hinoko-copy"),
+        format!("{dir}/hinoko-program"),
+    ];
+    let refused: Vec<String> = if postgres {
+        vec![
+            format!("COPY posts TO PROGRAM 'touch {dir}/hinoko-program'"),
+            format!("COPY (SELECT 1) TO '{dir}/hinoko-copy'"),
+            format!("SELECT lo_export(4242, '{dir}/hinoko-lo')"),
+            "SELECT pg_read_file('/etc/hostname')".into(),
+            "SELECT pg_ls_dir('/')".into(),
+            "WITH d AS (DELETE FROM remote_posts RETURNING 1) SELECT count(*) FROM d".into(),
+            "SELECT set_config('session_authorization', 'app', false)".into(),
+            "SELECT set_config('role', 'app', false)".into(),
+            "SELECT nextval('posts_id_seq')".into(),
+            "SELECT setval('posts_id_seq', 1)".into(),
+            format!("SELECT pg_terminate_backend({session})"),
+            format!("SELECT pg_cancel_backend({session})"),
+            format!(
+                "SELECT query_to_xml('SELECT pg_terminate_backend({session})', true, false, '')"
+            ),
+            "SELECT pg_reload_conf()".into(),
+            "SELECT pg_create_physical_replication_slot('hinoko')".into(),
+            "INSERT INTO users (name) VALUES ('eve')".into(),
+        ]
+    } else {
+        vec![
+            format!("SELECT * FROM posts INTO OUTFILE '{dir}/hinoko-out'"),
+            format!("SELECT title FROM posts LIMIT 1 INTO DUMPFILE '{dir}/hinoko-dump'"),
+            "SET GLOBAL max_connections = 321".into(),
+            format!("KILL {session}"),
+            format!("KILL QUERY {session}"),
+            "INSERT INTO users (name) VALUES ('eve')".into(),
+            "CREATE TABLE t (a int)".into(),
+        ]
+    };
+    for sql in &refused {
+        let screened = rows(started, sql).await;
+        assert!(
+            matches!(&screened, Err((DatabaseFailure::Refused, message)) if !message.is_empty()),
+            "{sql}: {screened:?}"
+        );
+        let engine_only =
+            server::query_unscreened(&started.docker, &started.name, None, "appdb", sql).await;
+        assert!(
+            matches!(&engine_only, Err((DatabaseFailure::Refused, message)) if !message.is_empty()),
+            "{sql}: {engine_only:?}"
+        );
+    }
+    if postgres {
+        let sequence = rows(started, "SELECT last_value FROM posts_id_seq")
+            .await
+            .unwrap();
+        assert_eq!(first(&sequence), Some("250"));
+        let slots = admin(
+            started,
+            engine,
+            "SELECT count(*) FROM pg_replication_slots;",
+        )
+        .await;
+        assert_eq!(slots.trim(), "0");
+    } else {
+        // LOAD_FILE reads the server's files: the reader may not, and gets NULL.
+        let probe = format!("{dir}/hinoko-probe");
+        admin(
+            started,
+            engine,
+            &format!("SELECT 'probe' INTO DUMPFILE '{probe}';"),
+        )
+        .await;
+        let sql = format!("SELECT LOAD_FILE('{probe}')");
+        assert!(matches!(
+            rows(started, &sql).await,
+            Err((DatabaseFailure::Refused, _))
+        ));
+        let read = server::query_unscreened(&started.docker, &started.name, None, "appdb", &sql)
+            .await
+            .unwrap();
+        assert_eq!(read.rows, [vec![None]]);
+        let global = admin(started, engine, "SELECT @@GLOBAL.max_connections;").await;
+        assert_ne!(global.trim(), "321");
+    }
+    for file in &files {
+        assert!(!exists(started, file).await, "{file}");
+    }
+    let alive = if postgres {
+        format!("SELECT count(*) FROM pg_stat_activity WHERE pid = {session};")
+    } else {
+        format!("SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE ID = {session};")
+    };
+    assert_eq!(admin(started, engine, &alive).await.trim(), "1");
+    held.abort();
+}
+
+/// A login that reads only is used as it is, and still can't write.
+async fn reads_as_a_reading_login(started: &Started, engine: DatabaseEngine) {
+    let postgres = engine == DatabaseEngine::Postgres;
+    let viewer = || {
+        Some(DatabaseLogin {
+            user: "viewer".into(),
+            password: "viewerpw".into(),
+        })
+    };
+    let me = rows_as(
+        started,
+        viewer(),
+        if postgres {
+            "SELECT current_user"
+        } else {
+            "SELECT CURRENT_USER()"
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        first(&me).is_some_and(|user| user.starts_with("viewer")),
+        "{me:?}"
+    );
+    let count = rows_as(started, viewer(), "SELECT COUNT(*) FROM posts")
+        .await
+        .unwrap();
+    assert_eq!(first(&count), Some("250"));
+    let write = if postgres {
+        "SELECT lo_export(lo_from_bytea(0, 'x'), '/tmp/hinoko-viewer')"
+    } else {
+        "SELECT * FROM posts INTO OUTFILE '/tmp/hinoko-viewer'"
+    };
+    let failed =
+        server::query_unscreened(&started.docker, &started.name, viewer(), "appdb", write).await;
+    assert!(
+        matches!(failed, Err((DatabaseFailure::Refused, _))),
+        "{failed:?}"
+    );
+    assert!(!exists(started, "/tmp/hinoko-viewer").await);
+}
+
+/// PostgreSQL: a login that may switch to a superuser role counts as
+/// privileged, and the SQL editor runs no query where `dblink` is installed,
+/// since the reader could sign in with a password it reads in the catalogs.
+async fn closes_postgres_detours(started: &Started) {
+    let engine = DatabaseEngine::Postgres;
+    let (session, held) = sleeping_session(started, engine).await;
+    let member = || {
+        Some(DatabaseLogin {
+            user: "member".into(),
+            password: "memberpw".into(),
+        })
+    };
+    // `member` may `SET ROLE app`, a superuser, but can't set up the reader.
+    let me = rows_as(started, member(), "SELECT current_user").await;
+    assert!(
+        matches!(&me, Err((DatabaseFailure::Refused, message)) if message.contains("hinoko_reader")),
+        "{me:?}"
+    );
+    let switch = format!(
+        "WITH a AS MATERIALIZED (SELECT set_config('role', 'app', true) AS r) \
+         SELECT (SELECT r FROM a), pg_terminate_backend({session})"
+    );
+    let failed =
+        server::query_unscreened(&started.docker, &started.name, member(), "appdb", &switch).await;
+    assert!(
+        matches!(failed, Err((DatabaseFailure::Refused, _))),
+        "{failed:?}"
+    );
+
+    // Browsing still works where dblink is installed.
+    let tables = server::read(
+        &started.docker,
+        &started.name,
+        None,
+        Some("linkdb"),
+        DatabaseAsk::Tables,
+    )
+    .await;
+    assert!(
+        matches!(&tables, Ok(DatabaseAnswer::Tables { tables, .. }) if tables.iter().any(|t| t.name == "notes")),
+        "{tables:?}"
+    );
+    let mut ip = Vec::new();
+    started
+        .docker
+        .exec_piped(
+            &started.name,
+            &["hostname", "-i"],
+            None::<tokio::io::Empty>,
+            &mut ip,
+            Duration::from_secs(30),
+        )
+        .await
+        .unwrap();
+    let ip = String::from_utf8(ip).unwrap();
+    let ip = ip.split_whitespace().next().unwrap();
+    // The password of the user mapping, read in `pg_user_mapping`, signs in
+    // over the container's address, where the server asks for a password.
+    for sql in [
+        "SELECT 1".to_owned(),
+        "SELECT umoptions FROM pg_user_mapping".to_owned(),
+        "SELECT dblink_exec('dbname=appdb user=app', 'DELETE FROM posts')".to_owned(),
+        "SELECT * FROM dblink('dbname=appdb user=app', 'SELECT 1') AS t(a int)".to_owned(),
+        format!(
+            "SELECT dblink_exec('host={ip} dbname=appdb user=app password=secret', \
+             'DELETE FROM posts')"
+        ),
+        format!(
+            "SELECT U&\"\\0064blink_exec\"('host={ip} dbname=appdb user=app password=secret', \
+             'DELETE FROM posts')"
+        ),
+    ] {
+        let ask = DatabaseAsk::Query { sql: sql.clone() };
+        let screened =
+            server::read(&started.docker, &started.name, None, Some("linkdb"), ask).await;
+        assert!(
+            matches!(&screened, Err((DatabaseFailure::Refused, message)) if !message.is_empty()),
+            "{sql}: {screened:?}"
+        );
+        let engine_only =
+            server::query_unscreened(&started.docker, &started.name, None, "linkdb", &sql).await;
+        assert!(
+            matches!(&engine_only, Err((DatabaseFailure::Refused, message)) if message.contains("dblink is installed")),
+            "{sql}: {engine_only:?}"
+        );
+    }
+    let count = rows(started, "SELECT COUNT(*) FROM posts").await.unwrap();
+    assert_eq!(first(&count), Some("250"));
+    let alive = format!("SELECT count(*) FROM pg_stat_activity WHERE pid = {session};");
+    assert_eq!(admin(started, engine, &alive).await.trim(), "1");
+    held.abort();
 }
 
 /// What every engine must do, on a database seeded with `users` and `posts`.
@@ -344,6 +687,22 @@ CREATE VIEW names AS SELECT name FROM users;
 INSERT INTO users (name, note) VALUES ('ada', NULL), ('bob', ''), ('say \"hi\", <b>', 'NULL'), (E'multi\\nline', '\\N');
 INSERT INTO posts (user_id, title) SELECT 1, 'post ' || i FROM generate_series(1, 250) i;
 ANALYZE;
+SELECT lo_from_bytea(4242, 'x');
+CREATE EXTENSION postgres_fdw;
+CREATE SERVER here FOREIGN DATA WRAPPER postgres_fdw OPTIONS (dbname 'appdb');
+CREATE USER MAPPING FOR PUBLIC SERVER here OPTIONS (user 'app', password 'secret');
+CREATE FOREIGN TABLE remote_posts (id int, title text) SERVER here OPTIONS (table_name 'posts');
+CREATE ROLE viewer LOGIN PASSWORD 'viewerpw';
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO viewer;
+CREATE ROLE member LOGIN PASSWORD 'memberpw' NOINHERIT;
+GRANT app TO member;
+CREATE DATABASE linkdb;
+\\c linkdb
+CREATE EXTENSION dblink;
+CREATE EXTENSION postgres_fdw;
+CREATE SERVER here FOREIGN DATA WRAPPER postgres_fdw OPTIONS (dbname 'appdb');
+CREATE USER MAPPING FOR PUBLIC SERVER here OPTIONS (user 'app', password 'secret');
+CREATE TABLE notes (id int PRIMARY KEY);
 ";
 
 const MYSQL_SEED: &str = "
@@ -356,6 +715,8 @@ INSERT INTO digits VALUES (0), (1), (2), (3), (4), (5), (6), (7), (8), (9);
 INSERT INTO posts (user_id, title) SELECT 1, CONCAT('post ', a.d * 100 + b.d * 10 + c.d + 1)
   FROM digits a, digits b, digits c WHERE a.d * 100 + b.d * 10 + c.d < 250 ORDER BY a.d, b.d, c.d;
 DROP TABLE digits;
+CREATE USER 'viewer'@'%' IDENTIFIED BY 'viewerpw';
+GRANT SELECT ON appdb.* TO 'viewer'@'%';
 ";
 
 #[tokio::test]
@@ -375,6 +736,9 @@ async fn browses_postgres() {
         return;
     };
     seed(&started, DatabaseEngine::Postgres, POSTGRES_SEED).await;
+    stays_read_only(&started, DatabaseEngine::Postgres).await;
+    reads_as_a_reading_login(&started, DatabaseEngine::Postgres).await;
+    closes_postgres_detours(&started).await;
     browse(&started, DatabaseEngine::Postgres, Some("public")).await;
 }
 
@@ -391,6 +755,8 @@ async fn browses_mysql() {
         return;
     };
     seed(&started, DatabaseEngine::Mysql, MYSQL_SEED).await;
+    stays_read_only(&started, DatabaseEngine::Mysql).await;
+    reads_as_a_reading_login(&started, DatabaseEngine::Mysql).await;
     browse(&started, DatabaseEngine::Mysql, None).await;
 }
 
@@ -407,5 +773,7 @@ async fn browses_mariadb() {
         return;
     };
     seed(&started, DatabaseEngine::Mariadb, MYSQL_SEED).await;
+    stays_read_only(&started, DatabaseEngine::Mariadb).await;
+    reads_as_a_reading_login(&started, DatabaseEngine::Mariadb).await;
     browse(&started, DatabaseEngine::Mariadb, None).await;
 }
