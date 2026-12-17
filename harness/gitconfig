@@ -1,0 +1,8 @@
+# git's system config in the harness image: the workspace's repository
+# credential (see git-credential and git-ssh).
+[credential]
+	helper = /usr/local/libexec/hinoko/git-credential
+[core]
+	sshCommand = /usr/local/libexec/hinoko/git-ssh
+[init]
+	defaultBranch = main

@@ -348,14 +348,14 @@ gh attestation verify "oci://$image" --repo pmharquet/hinoko --cert-identity-reg
 ```
 
 - Add `--format json` to the last command to print the SBOMs.
-- The same commands check `hinoko-hub-vpn` and `hinoko-agent`.
+- The same commands check `hinoko-hub-vpn`, `hinoko-agent` and `hinoko-harness`, the image of AI workspaces.
 - If one fails, the image was not published by hinoko's release workflow. Don't run it.
 
 What they check:
 
 - The release workflow signs every image without a stored key. Sigstore certifies the workflow's GitHub identity and records the signature in its public transparency log.
 - Each image has a build provenance attestation. It names the repository, commit and workflow run the image comes from.
-- Each image has one SPDX SBOM per architecture. It lists the system packages of the image and the crates built into its binaries. It doesn't list the npm packages bundled into the web UI.
+- Each image has one SPDX SBOM per architecture. It lists the system packages of the image and the crates built into its binaries. It doesn't list the npm packages bundled into the web UI. The harness's SBOMs also list the npm and Python packages of its CLIs.
 - The registry stores them next to the image. They point to the image but are not part of its list of architectures. `docker buildx imagetools inspect ghcr.io/pmharquet/hinoko-hub:vX.Y.Z` shows only `linux/amd64` and `linux/arm64`.
 
 Images of 0.3.0 and earlier releases are not signed.

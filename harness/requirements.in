@@ -1,0 +1,4 @@
+# Aider, for the harness image. requirements.txt pins it and its
+# dependencies with their hashes:
+#   uv pip compile --universal --python-version 3.12 --generate-hashes requirements.in -o requirements.txt
+aider-chat==0.86.2
