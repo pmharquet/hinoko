@@ -11,7 +11,9 @@
 //! says plainly that no cause was found.
 //!
 //! An analysis runs on the side and never touches its alert: a failure, a
-//! timeout or a request over the input cap shows on the analysis only.
+//! timeout or a request over the input cap shows on the analysis only. The
+//! hub also starts one when an alert opens (`super::auto`); such an analysis
+//! is shown only when it is relevant.
 
 use std::collections::{HashMap, HashSet};
 
@@ -85,7 +87,7 @@ async fn deployment_analyses(
 /// Starts an analysis of the alert: `409 ai_off` while the analysis is off,
 /// `ai_unsupported` for a kind without context, `ai_excluded` for an
 /// excluded project, `ai_running` while one runs.
-async fn analyze_alert(
+pub(super) async fn analyze_alert(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
     Path(id): Path<Uuid>,
@@ -113,8 +115,8 @@ async fn analyze_alert(
         &state,
         &user,
         target,
-        Subject::Alert(alert),
-        context,
+        &Subject::Alert(alert),
+        &context,
         analyst,
         body,
     )
@@ -173,7 +175,7 @@ async fn analyze_deployment(
         server: row.server,
     };
     let target = Target::Deployment(id);
-    start(&state, &user, target, subject, context, analyst, body).await
+    start(&state, &user, target, &subject, &context, analyst, body).await
 }
 
 fn refuse_excluded(analyst: &Analyst, project: Option<Uuid>) -> Result<(), ApiError> {
@@ -222,17 +224,24 @@ async fn sent(
 
 /// What an analysis is attached to.
 #[derive(Debug, Clone, Copy)]
-enum Target {
+pub(super) enum Target {
     Alert(Uuid),
     Deployment(Uuid),
+}
+
+/// Who starts an analysis: an account, or the hub when an alert opens.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Origin {
+    Asked(Uuid),
+    Automatic,
 }
 
 async fn start(
     state: &AppState,
     user: &CurrentUser,
     target: Target,
-    subject: Subject,
-    context: IncidentContext,
+    subject: &Subject,
+    context: &IncidentContext,
     analyst: Analyst,
     body: AnalyzeRequest,
 ) -> Result<(StatusCode, Json<AiAnalysis>), ApiError> {
@@ -240,10 +249,48 @@ async fn start(
         .language
         .filter(|l| LANGUAGES.contains(&l.as_str()))
         .unwrap_or_else(|| analyst.settings.language.clone());
+    let origin = Origin::Asked(user.id);
+    let Some((id, prompt)) =
+        prepare(state, origin, target, subject, context, &analyst, language).await?
+    else {
+        return Err(ApiError::code(StatusCode::CONFLICT, "ai_running"));
+    };
+    let db = state.db.clone();
+    tokio::spawn(async move {
+        let asked = ask(&analyst, &prompt).await;
+        if let Err(err) = finish(&db, id, &asked).await {
+            tracing::warn!(%err, "cannot store an analysis");
+        }
+    });
+    let analysis = analysis(&state.db, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    Ok((StatusCode::ACCEPTED, Json(analysis)))
+}
+
+/// Stores an analysis as running, with the request it sends: `409
+/// ai_running` while another one of its alert or deployment runs. An
+/// automatic one is not stored, and none is returned, when an alert of the
+/// same kind and subject was analyzed automatically lately, or when the
+/// budget is used up, analyses still running included.
+pub(super) async fn prepare(
+    state: &AppState,
+    origin: Origin,
+    target: Target,
+    subject: &Subject,
+    context: &IncidentContext,
+    analyst: &Analyst,
+    language: String,
+) -> Result<Option<(Uuid, Prompt)>, ApiError> {
+    let db = &state.db;
     let id = Uuid::new_v4();
     let (alert_id, deployment_id) = match target {
         Target::Alert(id) => (Some(id), None),
         Target::Deployment(id) => (None, Some(id)),
+    };
+    let (requested_by, automatic) = match origin {
+        Origin::Asked(user) => (Some(user), false),
+        Origin::Automatic => (None, true),
     };
     let options = Options {
         excluded: analyst.settings.excluded_projects.iter().copied().collect(),
@@ -252,27 +299,36 @@ async fn start(
         nonce: prompt::nonce(),
     };
     let mut prompt = prompt::build(
-        &subject,
-        &context,
+        subject,
+        context,
         &options,
         analyst.settings.max_input_tokens,
     );
-    if let Subject::Alert(alert) = &subject {
-        actions::offer(state, alert, &context, &options, &mut prompt).await;
+    // Asked or automatic alike: the model may only pick from this list.
+    if let Subject::Alert(alert) = subject {
+        actions::offer(state, alert, context, &options, &mut prompt).await;
+    }
+    let mut tx = db.begin().await?;
+    if let (true, Some(alert_id)) = (automatic, alert_id)
+        && (super::auto::analyzed_lately(&mut tx, alert_id).await?
+            || super::auto::over_budget(&mut tx, &analyst.settings).await?)
+    {
+        return Ok(None);
     }
     // Stored with what it sends, so none is left running without it.
     let inserted = sqlx::query(
-        "INSERT INTO ai_analyses (id, alert_id, deployment_id, requested_by, status, language, \
-         sent_system, sent_user) VALUES ($1, $2, $3, $4, 'running', $5, $6, $7)",
+        "INSERT INTO ai_analyses (id, alert_id, deployment_id, requested_by, automatic, status, \
+         language, sent_system, sent_user) VALUES ($1, $2, $3, $4, $5, 'running', $6, $7, $8)",
     )
     .bind(id)
     .bind(alert_id)
     .bind(deployment_id)
-    .bind(user.id)
+    .bind(requested_by)
+    .bind(automatic)
     .bind(&language)
     .bind(&prompt.system)
     .bind(&prompt.user)
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await;
     match inserted {
         Err(sqlx::Error::Database(err)) if err.is_unique_violation() => {
@@ -289,19 +345,10 @@ async fn start(
     .bind(alert_id)
     .bind(deployment_id)
     .bind(KEPT)
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await?;
-    let db = state.db.clone();
-    tokio::spawn(async move {
-        let asked = ask(&analyst, &prompt).await;
-        if let Err(err) = finish(&db, id, &asked).await {
-            tracing::warn!(%err, "cannot store an analysis");
-        }
-    });
-    let analysis = analysis(&state.db, id)
-        .await?
-        .ok_or_else(ApiError::not_found)?;
-    Ok((StatusCode::ACCEPTED, Json(analysis)))
+    tx.commit().await?;
+    Ok(Some((id, prompt)))
 }
 
 /// What came of asking.
@@ -341,7 +388,7 @@ pub async fn ask(analyst: &Analyst, prompt: &Prompt) -> Asked {
     }
 }
 
-async fn finish(db: &PgPool, id: Uuid, asked: &Asked) -> sqlx::Result<()> {
+pub(super) async fn finish(db: &PgPool, id: Uuid, asked: &Asked) -> sqlx::Result<()> {
     if asked.input_tokens + asked.output_tokens > 0 {
         super::record_usage(db, asked.input_tokens, asked.output_tokens).await?;
     }
@@ -596,6 +643,7 @@ struct AnalysisRow {
     deployment_id: Option<Uuid>,
     status: String,
     requested_by: Option<String>,
+    automatic: bool,
     language: String,
     model: Option<String>,
     created_at: Timestamp,
@@ -621,6 +669,7 @@ impl AnalysisRow {
             deployment_id: self.deployment_id,
             status: parse(&self.status).unwrap_or(AiAnalysisStatus::Failed),
             requested_by: self.requested_by,
+            automatic: self.automatic,
             language: self.language,
             model: self.model,
             created_at: self.created_at,
@@ -638,7 +687,7 @@ macro_rules! select {
         concat!(
             r"
             SELECT a.id, a.alert_id, a.deployment_id, a.status, u.username AS requested_by,
-                   a.language, a.model, a.created_at, a.finished_at, a.input_tokens,
+                   a.automatic, a.language, a.model, a.created_at, a.finished_at, a.input_tokens,
                    a.output_tokens, a.findings, a.error, a.feedback
             FROM ai_analyses a LEFT JOIN users u ON u.id = a.requested_by ",
             $where
@@ -646,17 +695,23 @@ macro_rules! select {
     };
 }
 
-/// The analyses of an alert or a deployment (`column`), newest first.
-async fn analyses(db: &PgPool, column: &str, id: Uuid) -> sqlx::Result<Vec<AiAnalysis>> {
+/// The analyses of an alert or a deployment (`column`), newest first. An
+/// automatic analysis that found nothing relevant is left out: it shows
+/// nothing.
+pub(super) async fn analyses(db: &PgPool, column: &str, id: Uuid) -> sqlx::Result<Vec<AiAnalysis>> {
     let query = match column {
-        "a.alert_id" => select!("WHERE a.alert_id = $1 ORDER BY a.created_at DESC LIMIT 20"),
+        "a.alert_id" => select!(
+            "WHERE a.alert_id = $1 AND NOT (a.automatic AND a.status = 'done' \
+             AND (a.findings ->> 'relevant') IS DISTINCT FROM 'true') \
+             ORDER BY a.created_at DESC LIMIT 20"
+        ),
         _ => select!("WHERE a.deployment_id = $1 ORDER BY a.created_at DESC LIMIT 20"),
     };
     let rows: Vec<AnalysisRow> = sqlx::query_as(query).bind(id).fetch_all(db).await?;
     Ok(rows.into_iter().map(AnalysisRow::into_analysis).collect())
 }
 
-async fn analysis(db: &PgPool, id: Uuid) -> sqlx::Result<Option<AiAnalysis>> {
+pub(super) async fn analysis(db: &PgPool, id: Uuid) -> sqlx::Result<Option<AiAnalysis>> {
     let row: Option<AnalysisRow> = sqlx::query_as(select!("WHERE a.id = $1"))
         .bind(id)
         .fetch_optional(db)

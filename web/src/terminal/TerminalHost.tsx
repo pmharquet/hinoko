@@ -13,9 +13,16 @@ export function TerminalHost({ servers }: { servers: ServerSummary[] | undefined
   const server = servers?.find((s) => s.id === target?.serverId)
   if (!server) return null
   const container = target?.container
+  const workspace = target?.workspace
   return (
     <Suspense fallback={null}>
-      <TerminalPanel key={`${server.id}/${container ?? ''}`} server={server} container={container} onClose={closeTerminal} />
+      <TerminalPanel
+        key={`${server.id}/${container ?? ''}/${workspace ? `${workspace.id}/${workspace.session}` : ''}`}
+        server={server}
+        container={container}
+        workspace={workspace}
+        onClose={closeTerminal}
+      />
     </Suspense>
   )
 }

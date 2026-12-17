@@ -323,6 +323,8 @@ pub struct AiAnalysis {
     pub status: AiAnalysisStatus,
     /// Who asked; none once their account is gone.
     pub requested_by: Option<String>,
+    /// Started by the hub when the alert opened, not by an account.
+    pub automatic: bool,
     pub language: String,
     /// The model that answered, as the provider names it.
     pub model: Option<String>,

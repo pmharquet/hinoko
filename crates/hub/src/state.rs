@@ -170,10 +170,12 @@ impl AppState {
     }
 
     /// Adds what the database does not know: the state of the server's tunnel,
-    /// and whether its agent opens terminals.
+    /// and whether its agent opens terminals and runs AI workspaces.
     pub fn with_tunnel(&self, mut server: ServerSummary) -> ServerSummary {
         server.tunnel_up = self.vpn.as_ref().and_then(|v| v.tunnel_up(&server.name));
-        server.terminal = !self.proxies.capabilities(server.id).terminal_off;
+        let can = self.proxies.capabilities(server.id);
+        server.terminal = !can.terminal_off;
+        server.workspaces = can.workspaces;
         server
     }
 

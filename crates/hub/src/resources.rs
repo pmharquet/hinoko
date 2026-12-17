@@ -414,6 +414,7 @@ mod tests {
             }),
             tunnel_up: None,
             terminal: true,
+            workspaces: false,
         }
     }
 

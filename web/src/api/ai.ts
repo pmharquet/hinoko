@@ -9,6 +9,9 @@ export function useAiSettings() {
   return useQuery({ queryKey: aiKey, queryFn: () => request<AiSettings>('/api/ai') })
 }
 
+/** Whether the tokens of the day or the month are used up: automatic analyses stop, on-demand ones still run. */
+export const budgetReached = (ai: AiSettings) => ai.used_today >= ai.daily_tokens || ai.used_this_month >= ai.monthly_tokens
+
 export function useUpdateAiSettings() {
   const queryClient = useQueryClient()
   return useMutation({

@@ -2,7 +2,7 @@ import { ThumbsDown, ThumbsUp } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { contextAnchor } from '../alerts/kinds'
-import { useAiSettings, useAnalyze, useFeedback, useSent } from '../api/ai'
+import { budgetReached, useAiSettings, useAnalyze, useFeedback, useSent } from '../api/ai'
 import type { AiAnalysis, AiEvidence, AiFeedback } from '../api/types'
 import { Outcome } from '../components/FormParts'
 import { useFormat } from '../lib/format'
@@ -49,6 +49,7 @@ export function Analyses({
           </button>
         )}
         {excluded && <span className="text-[12px] text-muted">{t('errors.ai_excluded')}</span>}
+        {ai?.enabled && !excluded && budgetReached(ai) && <span className="text-[12px] text-attention">{t('analysis.budget')}</span>}
       </div>
       <Outcome error={errorText(analyze.error)} />
       {analyses?.map((a) => (
@@ -63,7 +64,7 @@ function Analysis({ analysis: a, queryKey, linked, scope }: { analysis: AiAnalys
   const format = useFormat()
   const now = useNow(30_000)
   const f = a.findings
-  const by = [a.requested_by, format.ago(a.created_at, now), a.model, !!a.tokens && t('analysis.tokens', { count: a.tokens })]
+  const by = [a.automatic ? t('settings.ai.auto') : a.requested_by, format.ago(a.created_at, now), a.model, !!a.tokens && t('analysis.tokens', { count: a.tokens })]
   return (
     <article className="flex flex-col gap-3 rounded-md border border-line px-4 py-3">
       <p className="text-[11px] text-muted">{by.filter(Boolean).join(' · ')}</p>

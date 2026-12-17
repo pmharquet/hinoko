@@ -1,6 +1,6 @@
 import { Link, useNavigate } from '@tanstack/react-router'
 import { ArrowLeft, GitCommitHorizontal } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { lazy, type ReactNode, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useServers } from '../api/hub'
 import { useCommits, useProjects } from '../api/projects'
@@ -26,6 +26,9 @@ import { DeployPanel } from '../projects/DeployPanel'
 import { ProjectUsagePanel } from '../projects/ProjectUsagePanel'
 import { VersionLabel } from '../projects/VersionLabel'
 import { VersionPanel } from '../projects/VersionPanel'
+
+// Out of the page's chunk: AI workspaces are for few projects.
+const WorkspacesPanel = lazy(() => import('../ai/WorkspacesPanel'))
 
 /** `confirmDeploy`, `confirmRestart`, `confirmBackup`: open the deployment, restart or backup confirmation on arrival; `onConfirmed` is called once it did. */
 export function ProjectPage({
@@ -199,6 +202,14 @@ export function ProjectPage({
       {git && (
         <Rise index={12}>
           <Commits project={project} server={server} />
+        </Rise>
+      )}
+
+      {git && project.state !== 'cloning' && (
+        <Rise index={13}>
+          <Suspense fallback={null}>
+            <WorkspacesPanel project={project} server={server} />
+          </Suspense>
         </Rise>
       )}
     </div>

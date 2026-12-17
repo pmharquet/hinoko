@@ -845,6 +845,50 @@ Read-only and bounded:
 
 `HINOKO_AGENT_DATABASES=false` on an agent refuses every read of its server's databases, even if the hub is compromised. Set it as described in [Configuration](configuration.md). An older agent does not report databases, and the section says to update it.
 
+### AI workspaces
+
+The **AI agent** section of a git project runs a coding agent, such as Claude Code or Codex, on a clone of the project. The AI agent works on a branch of its own, `ai/<name>`. You review its changes in hinoko, then commit and push the branch. Deploy it afterwards like any branch, from [Versions](#versions).
+
+1. Save the project's **Push access**: a token or a deploy key scoped to the repository. A public repository clones without one, but pushing needs it. See [AI workspace credentials](#ai-workspace-credentials).
+2. **New workspace**: a name, an [AI agent preset](#ai-agent-presets), the branch to start from, and the API keys of that AI agent. With a subscription token saved in your profile, tick **Use my subscription tokens** instead.
+3. Wait for the workspace to show **Running**. The agent pulls the image and clones the repository, which can take a few minutes the first time.
+4. **AI agent** opens the AI agent in the terminal. **Shell** opens a shell in the same container. Both are tmux sessions: closing the terminal leaves them running, and opening it again finds them as they were.
+5. **Changes** shows the files changed since the last commit and their diff. Enter a message, then **Commit**. **Push** sends the branch to the project's remote, never forced. When the remote branch has commits the workspace lacks, the push is refused: pull them in the shell, then push again.
+
+Each workspace is a container on the project's server:
+
+- It runs the preset's image, the `hinoko-harness` image of the hub's version by default, as an unprivileged user (uid 60317). It has no capability, no Docker socket, none of the server's files and none of hinoko's settings.
+- It mounts only its clone and the folders of the AI agent's home that its preset keeps, such as `.claude` for a sign-in. They are in `HINOKO_WORKSPACE_DIR` on the server, `/var/lib/hinoko/workspaces` by default.
+- It runs on the `hinoko-workspaces` network, with no published port. Workspaces can't reach each other, and the firewall drops what goes to the cloud's metadata address.
+- It gets 2 CPUs, 4 GiB of memory and 1,024 processes at most.
+- Every git command on the clone runs inside the container: the clone itself, status, diff, commit and push. A hook or a `core.fsmonitor` the AI agent writes runs nowhere else.
+- **Give it the Docker socket** mounts the server's Docker socket. The AI agent then has root access on the server. Tick it only for an AI agent you trust as much as an administrator.
+
+Running and stopping:
+
+- **Stop** stops the container and its sessions. Its clone and the kept folders of its home stay. **Start** starts it again, with the keys, tokens and push access saved since.
+- A workspace with no terminal open for `HINOKO_WORKSPACE_IDLE_MINUTES` stops by itself, 120 minutes by default.
+- A server runs `HINOKO_WORKSPACE_MAX_ACTIVE` workspaces at once, 4 by default. Stop one to start another.
+- **Remove** takes the workspace and its container out of hinoko. Its files stay on the server. Tick **Delete its files on the server too** to delete them as well. Work that was not pushed is then lost for good.
+
+Workspaces need an agent of the hub's version with terminals on. Without them, the section says to update the agent. They are for administrators, like terminals. The activity journal records each workspace created, started, stopped, committed, pushed and removed, and each change of their credentials, by variable name only.
+
+#### AI agent presets
+
+A preset says which AI agent a workspace runs. **Settings** lists them.
+
+- The built-in presets run Claude Code, Codex, opencode, Aider and Goose from the harness image. They can't be changed.
+- **Add a preset** adds a custom one: its name, its command, an image built from the harness or left empty for the harness itself, the variables of its API keys and subscription tokens, and the folders of its home to keep, such as `.gemini`.
+- A workspace keeps the preset it was made from. Changing or deleting a preset changes nothing for existing workspaces.
+
+#### AI workspace credentials
+
+hinoko stores every credential encrypted with its [secret key](#the-secret-key) and never shows it again. A workspace's container gets them as environment variables, so anything the AI agent runs can read them. Give it credentials scoped to the work.
+
+- **API keys** belong to one workspace. Set them when creating it, or later from its menu. A change applies at its next start.
+- **Subscription tokens** belong to your account, under **Profile**: `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`, or the content of Codex's `auth.json`. Only the workspaces you create with **Use my subscription tokens** get them, and only you can start such a workspace or open its terminals. Other administrators can still stop it, review, commit, push and remove it. hinoko never shares a subscription between accounts.
+- **Push access** belongs to the project. A token goes to the remote's host over HTTPS, with `x-access-token` as the username unless you set another. A deploy key is used over SSH and replaces every other key. Use a token or deploy key limited to this repository, never your own SSH key.
+
 ## Network and domains
 
 A project's domains are listed on its page, and every project's on **Network & domains**.
@@ -1316,7 +1360,7 @@ Disk filling up, out-of-memory kills, CPU taken by the host and attack spikes ha
 2. Pick the alerts it gets: all, warning and critical, or critical only.
 3. Choose **Test**. It sends a test message at once, and shows the answer when it fails.
 
-A channel gets a message when an alert opens and when it resolves.
+A channel gets a message when an alert opens and when it resolves. It also gets a relevant [automatic analysis](#automatic-analysis) of an alert, as a second message.
 
 | Type | What it needs |
 | --- | --- |
@@ -1339,20 +1383,23 @@ The webhook's body:
     "details": { "last_seen": "2026-05-01T09:06:41Z" },
     "opened_at": "2026-05-01T09:12:00Z", "resolved_at": null
   },
+  "analysis": null,
   "url": "https://hinoko.example.com"
 }
 ```
 
-- `event` is `alert_opened`, `alert_resolved` or `test`.
+- `event` is `alert_opened`, `alert_resolved`, `alert_analyzed` or `test`.
 - A test has `alert` set to `null`.
-- `url` is the hub's `HINOKO_PUBLIC_URL`, when set.
+- `analysis` is set for `alert_analyzed` only, and `null` otherwise. It holds `relevant`, `cause`, `confidence`, `evidence`, `next_steps` and `unchecked`, in the language of the AI settings. Its `actions` list is always empty: proposed actions are applied from the alert's page.
+- `url` is the hub's `HINOKO_PUBLIC_URL`, when set. For `alert_analyzed`, it is the alert's page.
 
 Delivery:
 
 - Messages are in English.
 - A failed delivery is tried again after 30 seconds, then after 2, 10 and 30 minutes. That makes 5 attempts in all.
 - A `4xx` answer other than `408` and `429` refuses the message and ends the attempts.
-- A channel gets an alert's resolution only after its opening. When an alert resolves before its opening is delivered, the channel gets neither.
+- A channel gets an alert's resolution and analysis only after its opening. When an alert resolves before its opening is delivered, the channel gets neither.
+- An analysis still undelivered when its alert resolves is dropped.
 
 A channel's URL and token can't be read back once saved. To change them, remove the channel and add it again. The hub stores them encrypted with its [secret key](#the-secret-key).
 
@@ -1446,6 +1493,22 @@ The hub offers the model a fixed list of actions, each on the alert's own server
 - An address is offered for a ban only when the server counted it among its attackers since an hour before the alert. An address that only appears in a log line may be anyone's. A ban goes through the same protections as on the security page, for as long as the automatic ban rule sets.
 - When applied, the hub checks again that the target is the alert's subject, runs the action once, and records it in the activity journal. The proposal then shows whether the alert ended after it.
 - A proposal expires when its alert resolves. A deployment analyzed on its own proposes no action.
+
+#### Automatic analysis
+
+1. Under **Settings › AI analysis**, pick a severity in **Analyzed automatically**, and the **Language** of these analyses.
+2. Save.
+
+When an alert of that severity or above opens, and it has a page of its own, the hub analyzes it once its context is kept. The alert and its notifications never wait for the analysis.
+
+- A relevant analysis shows on the alert's page, marked **Analyzed automatically**. Every [notification channel](#notification-channels) that got the alert's opening gets the probable cause and the next steps as a second message. A webhook gets them in `analysis`.
+- An analysis that brings nothing beyond the alert is neither shown nor sent.
+- An analysis that fails shows on the alert's page only.
+- Alerts of one kind on one server, project or domain are analyzed once every 6 hours. An alert that resolves and opens again and again costs one analysis.
+- Once the tokens of the day or of the month are used up, automatic analyses stop. The alert's page and the settings say so, and **Analyze** still runs.
+- An analysis still running counts toward the budget at its input and output caps. Alerts that open at once start only the analyses the budget has room for.
+- Projects left out of analyses are never analyzed automatically.
+- An automatic analysis may propose actions, like one on demand. They wait on the alert's page for an administrator. The second message only says how many there are, with a link to the alert's page.
 
 ## Security checklist
 

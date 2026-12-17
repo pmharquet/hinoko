@@ -116,7 +116,8 @@ impl Scope {
     }
 }
 
-/// Keeps the context of an alert that just opened, on the side.
+/// Keeps the context of an alert that just opened, on the side, then
+/// analyzes it when the settings ask for it (`super::auto`).
 pub fn keep(state: &AppState, alert: &Alert) {
     if !alert.kind.investigated() {
         return;
@@ -126,7 +127,9 @@ pub fn keep(state: &AppState, alert: &Alert) {
         let context = capture(&state, &Scope::of_alert(&alert)).await;
         if let Err(err) = store(&state.db, alert.id, &context).await {
             tracing::warn!(%err, "cannot keep the context of an alert");
+            return;
         }
+        super::auto::analyze(&state, &alert, &context).await;
     });
 }
 
