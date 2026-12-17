@@ -13,6 +13,7 @@ import { dateTimeFormats, useFormat } from '../lib/format'
 import { BUTTON, FIELD, SECONDARY } from '../lib/styles'
 import { useErrorText } from '../lib/useErrorText'
 import { useNow } from '../lib/useNow'
+import { McpTokens } from '../mcp/McpTokens'
 import { TwoFactorSection } from '../twofactor/TwoFactorSection'
 
 const MIN_PASSWORD = 8
@@ -37,6 +38,7 @@ export function ProfilePage({ note }: { note?: string }) {
       <PasswordSection />
       <TwoFactorSection />
       <SessionsSection />
+      <McpTokens />
       {/* AI workspaces are for administrators. */}
       {auth?.kind === 'user' && auth.role === 'admin' && <TokensSection />}
       <DeleteSection profile={profile} />
