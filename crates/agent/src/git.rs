@@ -125,6 +125,9 @@ impl Runner {
             // Not root: git runs as the agent, whoever owns the folder.
             Err(_) => None,
         };
+        if let Some((uid, _)) = owner {
+            crate::workspaces::refuse_owner(uid)?;
+        }
         let mut git = Self::plan(root, server, owner, read_passwd).ok_or_else(|| {
             Failure::new(AgentError::NotFound, "the parent folder does not exist")
         })?;
@@ -150,6 +153,9 @@ impl Runner {
             // Not root: git runs as the agent, whoever owns the repository.
             Err(_) => None,
         };
+        if let Some((uid, _)) = user {
+            crate::workspaces::refuse_owner(uid)?;
+        }
         // Never fails: as root the owner is known by now, and as another
         // user git runs as the agent.
         let mut git = Self::plan(root, server, user, read_passwd)
@@ -2908,6 +2914,47 @@ mod tests {
         let beside = root.join("srv/app");
         repo_with_origin(&beside, "https://example.com/app.git");
         assert!(Repo::refusal(&fs, &beside).is_none_or(|f| !f.message.contains("AI workspaces")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A clone of AI workspaces' user reached by a path outside their folder,
+    /// as one swapped for a link after `refuse_inside` read it: the owner of
+    /// the folder held open refuses it all the same. Root only, like
+    /// `runs_git_as_root_only_on_root_s_repositories`.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn runs_no_git_as_ai_workspaces_user() {
+        if !is_root() {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("hinoko-git-wsu-{}", uuid::Uuid::new_v4()));
+        let fs = HostFs::new("/".into());
+        let clone = root.join("elsewhere");
+        repo_with_origin(&clone, "https://example.com/app.git");
+        let witness = clone.join("ran");
+        let command = format!("touch {}; false", witness.display());
+        sh(&clone, &["config", "core.fsmonitor", &command]);
+        let uid = crate::workspaces::UID.to_string();
+        let walk = std::process::Command::new("chown")
+            .args(["-R", &format!("{uid}:{uid}")])
+            .arg(&clone)
+            .status()
+            .unwrap();
+        assert!(walk.success());
+        std::fs::set_permissions(
+            &root,
+            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755),
+        )
+        .unwrap();
+
+        let refused = Repo::refusal(&fs, &clone).unwrap();
+        assert_eq!(refused.code, AgentError::PermissionDenied, "{refused:?}");
+        assert!(inspect(&fs, &clone, &ProjectTrack::Branch).await.is_none());
+        let refused = super::clone(&fs, "https://example.com/app.git", &clone.join("sub"))
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code, AgentError::PermissionDenied, "{refused:?}");
+        assert!(!witness.exists(), "git ran the clone's core.fsmonitor");
         let _ = std::fs::remove_dir_all(&root);
     }
 

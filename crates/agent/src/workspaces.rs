@@ -148,6 +148,20 @@ pub fn refuse_inside(fs: &HostFs, dir: &Path) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Refuses git as `uid` when it is the harness's user, whose files only an
+/// AI workspace has. Read from the folder git works in, held open, it catches
+/// what [`refuse_inside`] can't: a path swapped for a link into the
+/// workspaces' folder after it was read.
+pub fn refuse_owner(uid: u32) -> Result<(), Failure> {
+    if uid == UID {
+        return Err(Failure::new(
+            AgentError::PermissionDenied,
+            "the folder belongs to AI workspaces' user: hinoko runs nothing there",
+        ));
+    }
+    Ok(())
+}
+
 fn is_inside(base: &Path, dir: &Path) -> bool {
     dir.starts_with(base)
 }
