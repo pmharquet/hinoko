@@ -18,12 +18,26 @@ use regex::{Captures, Regex};
 /// What a secret becomes.
 pub const MASK: &str = "[redacted]";
 
+/// What a rule puts in place of a match.
+enum Replace {
+    /// A replacement template.
+    Text(&'static str),
+    /// A function of the match, for values whose shape varies.
+    With(fn(&Captures<'_>) -> String),
+}
+
 /// The rules, in order: a secret's form first, then its place.
-static RULES: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
+static RULES: LazyLock<Vec<(Regex, Replace)>> = LazyLock::new(|| {
     let rule = |pattern: &str, replace: &'static str| {
         (
             Regex::new(pattern).expect("a valid redaction rule"),
-            replace,
+            Replace::Text(replace),
+        )
+    };
+    let rule_with = |pattern: &str, replace: fn(&Captures<'_>) -> String| {
+        (
+            Regex::new(pattern).expect("a valid redaction rule"),
+            Replace::With(replace),
         )
     };
     vec![
@@ -42,16 +56,19 @@ static RULES: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
             r"\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|glpat-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}|hk_[0-9a-f]{64}|npm_[A-Za-z0-9]{36})\b",
             MASK,
         ),
-        // `Authorization: Bearer …`, keeping the scheme.
-        rule(
-            r#"(?i)(\b(?:proxy-)?authorization["']?\s*[:=]\s*["']?(?:(?:basic|bearer|digest|token|negotiate)\s+)?)[^\s"',;]+"#,
-            "${1}[redacted]",
+        // The credentials of an AWS signature, whatever the header holds them.
+        rule(r#"(?i)(\bAWS4-HMAC-SHA256\s+)[^\r\n"']+"#, "${1}[redacted]"),
+        // `Authorization: Bearer …`, keeping a known scheme. The value may be
+        // quoted, or an array as Go, Java and Caddy write headers.
+        rule_with(
+            r#"(?i)(\b(?:proxy-)?authorization["']?\s*[:=]\s*)(\[(?:\[redacted\]|[^\]\r\n])*\]?|"[^"\r\n]*"?|'[^'\r\n]*'?|[^\s"',;\[]+(?:[ \t]+[^\s"',;]+)?)"#,
+            |caps| format!("{}{}", &caps[1], mask_header(&caps[2], credentials)),
         ),
         rule(r"(?i)(\bbearer\s+)[A-Za-z0-9._~+/=-]{8,}", "${1}[redacted]"),
         // Every cookie of a `Cookie` or `Set-Cookie` header.
-        rule(
-            r#"(?i)(\b(?:set-)?cookie["']?\s*[:=]\s*["']?)[^\r\n"']+"#,
-            "${1}[redacted]",
+        rule_with(
+            r#"(?i)(\b(?:set-)?cookie["']?\s*[:=]\s*)(\[(?:\[redacted\]|[^\]\r\n])*\]?|"[^"\r\n]*"?|'[^'\r\n]*'?|[^\r\n"']+)"#,
+            |caps| format!("{}{}", &caps[1], mask_header(&caps[2], |_| MASK.to_owned())),
         ),
         // Credentials in a URL: `user:password@`, the user possibly empty
         // (`redis://:password@`) and the password holding a `/` or an `@`,
@@ -67,7 +84,7 @@ static RULES: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
         ),
         // `password=…`, `"api_key": "…"`, `DB_PASSWORD: …`.
         rule(
-            r#"(?i)\b([A-Za-z0-9_.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|credentials?)[A-Za-z0-9_.-]*["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s,;&"']+)"#,
+            r#"(?i)\b([A-Za-z0-9_.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|credentials?)[A-Za-z0-9_.-]*["']?\s*[=:]\s*)("[^"]*"|'[^']*'|\[(?:\[redacted\]|[^\]\r\n])*\]?|[^\s,;&"']+)"#,
             "${1}[redacted]",
         ),
         // `SMTP_PASS=…`, `"pass": "…"`, but not `bypass:`.
@@ -101,6 +118,64 @@ static RULES: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
     ]
 });
 
+/// Authentication schemes whose name tells nothing, kept before the masked
+/// credentials. Any other first word may itself be the secret (`ApiKey …`).
+const SCHEMES: [&str; 6] = ["basic", "bearer", "digest", "token", "negotiate", "ntlm"];
+
+/// `value` of an `Authorization` header with its credentials masked.
+fn credentials(value: &str) -> String {
+    let value = value.trim();
+    match value.split_once(char::is_whitespace) {
+        Some((scheme, rest))
+            if SCHEMES.iter().any(|s| scheme.eq_ignore_ascii_case(s))
+                && !rest.trim().is_empty() =>
+        {
+            format!("{scheme} {MASK}")
+        }
+        _ if value.eq_ignore_ascii_case("aws4-hmac-sha256") => value.to_owned(),
+        _ => MASK.to_owned(),
+    }
+}
+
+/// A header value as written (`x`, `"x"`, `["x", "y"]`, Go's `[x y]`), with
+/// each value in it masked by `mask` and its quotes and brackets kept.
+fn mask_header(raw: &str, mask: fn(&str) -> String) -> String {
+    static ELEMENT: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#""([^"]*)"|'([^']*)'"#).expect("a valid pattern"));
+    if raw == MASK {
+        return raw.to_owned();
+    }
+    if let Some(inner) = raw.strip_prefix('[') {
+        let (inner, close) = inner
+            .strip_suffix(']')
+            .map_or((inner, ""), |inner| (inner, "]"));
+        let masked = if ELEMENT.is_match(inner) {
+            ELEMENT
+                .replace_all(inner, |caps: &Captures<'_>| {
+                    let quote = &caps[0][..1];
+                    let value = caps
+                        .get(1)
+                        .or_else(|| caps.get(2))
+                        .map_or("", |m| m.as_str());
+                    format!("{quote}{}{quote}", mask(value))
+                })
+                .into_owned()
+        } else {
+            mask(inner)
+        };
+        return format!("[{masked}{close}");
+    }
+    for quote in ['"', '\''] {
+        if let Some(inner) = raw.strip_prefix(quote) {
+            let (inner, close) = inner
+                .strip_suffix(quote)
+                .map_or((inner, ""), |inner| (inner, &raw[raw.len() - 1..]));
+            return format!("{quote}{}{close}", mask(inner));
+        }
+    }
+    mask(raw)
+}
+
 /// A run of base64 or base64url characters long enough to be a key.
 static RANDOM: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[A-Za-z0-9+/_-]{32,}={0,2}").expect("a valid pattern"));
@@ -109,7 +184,11 @@ static RANDOM: LazyLock<Regex> =
 pub fn redact(text: &str) -> String {
     let mut text = text.to_owned();
     for (pattern, replace) in RULES.iter() {
-        if let std::borrow::Cow::Owned(changed) = pattern.replace_all(&text, *replace) {
+        let changed = match replace {
+            Replace::Text(template) => pattern.replace_all(&text, *template),
+            Replace::With(f) => pattern.replace_all(&text, |caps: &Captures<'_>| f(caps)),
+        };
+        if let std::borrow::Cow::Owned(changed) = changed {
             text = changed;
         }
     }
@@ -404,6 +483,89 @@ AWS_ACCESS_KEY_ID={aws} aws_secret_access_key = {aws-secret}"#;
             "$ docker run -p 8080:80 -u 1000:1000 nginx",
             "Tests: 12 passed, 1 failed",
             "bypass: cache miss",
+        ] {
+            if redact(text) != text {
+                leaks.push(redact(text));
+            }
+        }
+        assert!(leaks.is_empty(), "{leaks:#?}");
+    }
+
+    /// Headers as Go, Java and Caddy log them (values in arrays), and schemes
+    /// no list of names covers.
+    #[test]
+    fn masks_headers_in_array_form_and_of_any_scheme() {
+        let mut leaks = Vec::new();
+        for (line, secret) in [
+            (
+                r#"{"Authorization":["Basic dXNlcjpwYXNzd29yZA=="]}"#,
+                "dXNlcjpwYXNzd29yZA",
+            ),
+            (r#"{"Authorization": ["Bearer abc123"]}"#, "abc123"),
+            (
+                r#"{"Proxy-Authorization":["Basic cHJveHk6cHc="]}"#,
+                "cHJveHk6cHc",
+            ),
+            (
+                r#"{"Authorization":["ApiKey s3cr3tvalue99", "Bot t0pS3cr3t"]}"#,
+                "s3cr3tvalue99",
+            ),
+            (
+                r#"{"Authorization":["ApiKey s3cr3tvalue99", "Bot t0pS3cr3t"]}"#,
+                "t0pS3cr3t",
+            ),
+            (
+                "map[Authorization:[Basic dXNlcjpwYXNzd29yZA==]]",
+                "dXNlcjpwYXNzd29yZA",
+            ),
+            ("Authorization: ApiKey s3cr3tvalue99", "s3cr3tvalue99"),
+            ("Authorization: Bot t0pS3cr3t", "t0pS3cr3t"),
+            ("authorization=\"Hawk id=abc, mac=zzz\"", "mac=zzz"),
+            (
+                "Authorization: AWS4-HMAC-SHA256 Credential=ex/20261214/eu/s3/aws4_request, SignedHeaders=host, Signature=0a1b2c3d4e5f",
+                "0a1b2c3d4e5f",
+            ),
+            (
+                r#"{"Cookie":["sessionid=abc123def; csrftoken=xyz"]}"#,
+                "abc123def",
+            ),
+            (
+                r#"{"Cookie":["sessionid=abc123def; csrftoken=xyz"]}"#,
+                "xyz",
+            ),
+            (
+                r#"{"Set-Cookie":["sid=a1b2c3d4; Path=/", "pref=dark"]}"#,
+                "a1b2c3d4",
+            ),
+            (
+                r#"{"Set-Cookie":["sid=a1b2c3d4; Path=/", "pref=dark"]}"#,
+                "dark",
+            ),
+            ("map[Cookie:[sid=a1b2c3d4]]", "a1b2c3d4"),
+            (r#"{"X-Api-Key":["k3y"]}"#, "k3y"),
+            (r#"{"x-auth-token":["abc"],"Host":["a"]}"#, "abc"),
+            ("X-Api-Key: k3y", "k3y"),
+        ] {
+            let redacted = redact(line);
+            if redacted.contains(secret) || redact(&redacted) != redacted {
+                leaks.push(redacted);
+            }
+        }
+        // The shape and the neighbours stay.
+        assert_eq!(
+            redact(
+                r#"{"Authorization":["Basic dXNlcjpwYXNzd29yZA=="],"Host":["shop.example.com"]}"#
+            ),
+            r#"{"Authorization":["Basic [redacted]"],"Host":["shop.example.com"]}"#
+        );
+        assert_eq!(
+            redact(r#"{"Cookie":["a=b"],"Accept":["*/*"]}"#),
+            r#"{"Cookie":["[redacted]"],"Accept":["*/*"]}"#
+        );
+        for text in [
+            "authorization failed for user admin",
+            "Authorization header missing",
+            r#"{"Accept":["application/json"],"User-Agent":["curl/8.5.0"]}"#,
         ] {
             if redact(text) != text {
                 leaks.push(redact(text));
