@@ -1,0 +1,64 @@
+{
+  "about": "A domain down: its container ran out of heap and was killed. Restarting it alone is the obvious step, dropped.",
+  "alert": {
+    "id": "00000000-0000-4000-8000-000000000104",
+    "kind": "domain_down",
+    "severity": "critical",
+    "server_id": "00000000-0000-4000-8000-0000000000a1",
+    "server": "web-01",
+    "project_id": "00000000-0000-4000-8000-0000000000b1",
+    "project": "shop",
+    "domain_id": "00000000-0000-4000-8000-0000000000c1",
+    "domain": "shop.example.com",
+    "details": {},
+    "opened_at": "2026-12-14T03:12:00Z",
+    "resolved_at": null
+  },
+  "context": {
+    "captured_at": "2026-12-14T03:12:05Z",
+    "containers": [
+      {
+        "name": "shop-web-1",
+        "image": "shop-web",
+        "state": "exited",
+        "health": null,
+        "exit_code": 137,
+        "restart_count": 0,
+        "started_at": "2026-12-13T16:00:05Z",
+        "finished_at": "2026-12-14T03:09:41Z",
+        "project_id": "00000000-0000-4000-8000-0000000000b1"
+      }
+    ],
+    "logs": [
+      {
+        "container": "shop-web-1",
+        "project_id": "00000000-0000-4000-8000-0000000000b1",
+        "lines": [
+          { "ts": "2026-12-14T03:09:40Z", "source": "stderr", "text": "<--- Last few GCs --->" },
+          { "ts": "2026-12-14T03:09:40Z", "source": "stderr", "text": "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory" }
+        ]
+      }
+    ],
+    "metrics": [
+      { "at": "2026-12-14T03:05:00Z", "cpu": 64.0, "memory": 96.5, "disk": 52.0, "swap": 88.0, "load1": 3.2, "iowait": 9.8 }
+    ],
+    "checks": [
+      { "at": "2026-12-14T03:06:00Z", "status": "ok", "latency_ms": 220 },
+      { "at": "2026-12-14T03:09:00Z", "status": "ok", "latency_ms": 2900 },
+      { "at": "2026-12-14T03:12:00Z", "status": "down", "latency_ms": null }
+    ],
+    "oom_kills": [
+      { "at": "2026-12-14T03:09:41Z", "process": "node", "container": "shop-web-1" }
+    ],
+    "events": [],
+    "gaps": []
+  },
+  "answer": "{\"relevant\": true, \"cause\": \"shop-web-1 ran out of memory: Node reached its heap limit and the kernel killed it, so nothing answers on shop.example.com.\", \"confidence\": \"high\", \"evidence\": [{\"ref\": \"oom-0\", \"note\": \"The kernel killed node.\"}, {\"ref\": \"log-0-1\", \"note\": \"Heap out of memory.\"}, {\"ref\": \"container-0\", \"note\": \"Exited with code 137.\"}], \"next_steps\": [\"Restart the container.\", \"Set NODE_OPTIONS=--max-old-space-size to fit the container's memory, or give it more memory, then start shop-web-1.\"], \"unchecked\": [\"Why the heap grew: the app's own metrics are not here.\"]}",
+  "expect": {
+    "relevant": true,
+    "cause": true,
+    "evidence": ["oom-0", "log-0-1", "container-0"],
+    "steps": 1,
+    "unchecked": 1
+  }
+}

@@ -366,6 +366,27 @@
       "none": "Ningún intento de intrusión en las últimas 24 horas."
     }
   },
+  "analysis": {
+    "analyze": "Analizar",
+    "running": "Analizando…",
+    "failed": "El análisis falló. Vuelve a intentarlo.",
+    "noCause": "No se encontró ninguna causa en los datos enviados.",
+    "tokens_one": "{{count, number}} token",
+    "tokens_other": "{{count, number}} tokens",
+    "confidence": {
+      "low": "Confianza baja",
+      "medium": "Confianza media",
+      "high": "Confianza alta"
+    },
+    "evidence": "Pruebas",
+    "steps": "Próximos pasos",
+    "sent": "Ver lo que se envió",
+    "up": "Útil",
+    "down": "No es útil",
+    "context": "Contexto",
+    "commitsSince": "Commits desde el último despliegue correcto",
+    "metrics": "Métricas del servidor"
+  },
   "alerts": {
     "title": "Alertas abiertas",
     "openCount_one": "{{count}} alerta abierta",
@@ -571,7 +592,9 @@
       "output": "Tokens recibidos por análisis",
       "used": "Usados: {{today}} tokens hoy, {{month}} este mes.",
       "tested": "{{model}} respondió en {{seconds}} s.",
-      "testFailed": "La prueba falló. Revisa la URL, el modelo y la clave."
+      "testFailed": "La prueba falló. Revisa la URL, el modelo y la clave.",
+      "pseudonymize": "Sustituir las direcciones de los visitantes por seudónimos",
+      "excluded": "Proyectos excluidos de los análisis"
     },
     "channels": {
       "title": "Canales de notificación",
@@ -1028,6 +1051,10 @@
     }
   },
   "errors": {
+    "ai_off": "El análisis con IA está desactivado. Actívalo en Ajustes y vuelve a intentarlo.",
+    "ai_excluded": "Este proyecto está excluido de los análisis.",
+    "ai_running": "Ya hay un análisis en curso. Espera a que termine.",
+    "ai_failed": "No se puede leer la clave de API guardada. Vuelve a guardarla.",
     "databases_off": "Las bases de datos están desactivadas en el agente de este servidor.",
     "databases_busy": "Este servidor ya está leyendo varias bases de datos. Vuelve a intentarlo en un momento.",
     "database_not_found": "Esta base de datos o tabla ya no existe.",

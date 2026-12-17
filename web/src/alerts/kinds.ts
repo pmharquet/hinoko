@@ -106,3 +106,9 @@ export const oomVictim = (details: { process?: string; container?: string }, t: 
 /** Where the alert is: "server / project · domain". */
 export const alertSubject = (alert: Alert) =>
   [[alert.server, alert.project].filter(Boolean).join(' / '), alert.domain].filter(Boolean).join(' · ')
+
+/** The kinds whose context is kept and that can be analyzed (`AlertKind::investigated`). */
+export const INVESTIGATED: ReadonlySet<AlertKind> = new Set(['deployment_failed', 'domain_errors', 'domain_down', 'oom_kill', 'disk_full', 'disk_filling', 'server_offline'])
+
+/** The anchor of an item of an alert's context, which evidence links to. */
+export const contextAnchor = (part: string, index: number, line?: number | null) => `ctx-${part}-${index}${line == null ? '' : `-${line}`}`

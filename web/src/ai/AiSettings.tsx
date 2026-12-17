@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAiSettings, useTestAi, useUpdateAiSettings } from '../api/ai'
+import { useProjects } from '../api/projects'
 import type { AiSettings, AiSettingsUpdate, AlertSeverity } from '../api/types'
 import { Labeled, TestFailure } from '../alerts/AlertSettings'
 import { DocsLink } from '../components/DocsLink'
@@ -9,7 +10,7 @@ import { Field, Note, Outcome, Section } from '../components/FormParts'
 import { LOCALES, LOCALE_NAMES, type Locale } from '../i18n'
 import { useFormat } from '../lib/format'
 import { inRange } from '../lib/range'
-import { BUTTON, FIELD, SECONDARY } from '../lib/styles'
+import { BUTTON, CHIP, FIELD, SECONDARY } from '../lib/styles'
 import { useErrorText } from '../lib/useErrorText'
 
 /** The limits and their bounds, as the hub checks them. */
@@ -55,6 +56,9 @@ function AiForm({ saved }: { saved: AiSettings }) {
   const [key, setKey] = useState('')
   const [auto, setAuto] = useState<AlertSeverity | 'off'>(saved.auto_min_severity ?? 'off')
   const [language, setLanguage] = useState(saved.language)
+  const [pseudonymize, setPseudonymize] = useState(saved.pseudonymize_ips)
+  const [excluded, setExcluded] = useState(saved.excluded_projects)
+  const { data: projects = [] } = useProjects()
   const [limits, setLimits] = useState(() => Object.fromEntries(LIMIT_KEYS.map((k) => [k, String(saved[k])])) as Record<Limit, string>)
   const set =
     <V,>(setter: (value: V) => void) =>
@@ -70,15 +74,18 @@ function AiForm({ saved }: { saved: AiSettings }) {
     model: model.trim() || null,
     auto_min_severity: auto === 'off' ? null : auto,
     language,
+    pseudonymize_ips: pseudonymize,
     ...Object.fromEntries(LIMIT_KEYS.map((k) => [k, Number(limits[k])])),
   }
   const valid = LIMIT_KEYS.every((k) => inRange(limits[k], LIMITS[k])) && !(enabled && (!next.base_url || !next.model))
-  const changed = !!key.trim() || Object.entries(next).some(([k, v]) => v !== saved[k as keyof AiSettings])
+  const excludedChanged = excluded.length !== saved.excluded_projects.length || excluded.some((id) => !saved.excluded_projects.includes(id))
+  const changed = !!key.trim() || excludedChanged || Object.entries(next).some(([k, v]) => v !== saved[k as keyof AiSettings])
   const over = saved.used_today >= saved.daily_tokens || saved.used_this_month >= saved.monthly_tokens
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (valid && changed) update.mutate(key.trim() ? { ...next, api_key: key.trim() } : next, { onSuccess: () => setKey('') })
+    if (valid && changed)
+      update.mutate({ ...next, ...(key.trim() && { api_key: key.trim() }), ...(excludedChanged && { excluded_projects: excluded }) }, { onSuccess: () => setKey('') })
   }
 
   return (
@@ -159,6 +166,28 @@ function AiForm({ saved }: { saved: AiSettings }) {
           </Field>
         ))}
       </div>
+      <label className="flex items-center gap-2">
+        <input type="checkbox" className="accent-braise" checked={pseudonymize} onChange={(e) => set(setPseudonymize)(e.target.checked)} />
+        {t('settings.ai.pseudonymize')}
+      </label>
+      {!!projects.length && (
+        <div className="flex flex-col gap-1">
+          <span className="text-[11px] text-muted">{t('settings.ai.excluded')}</span>
+          <div className="flex flex-wrap gap-2">
+            {projects.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className={CHIP}
+                aria-pressed={excluded.includes(p.id)}
+                onClick={() => set(setExcluded)(excluded.includes(p.id) ? excluded.filter((id) => id !== p.id) : [...excluded, p.id])}
+              >
+                {p.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <p className={`text-[12px] ${over ? 'text-attention' : 'text-muted'}`}>
         {t('settings.ai.used', { today: format.integer(saved.used_today), month: format.integer(saved.used_this_month) })}
       </p>

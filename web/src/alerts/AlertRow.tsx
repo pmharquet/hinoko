@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import type { Alert, AlertSeverity } from '../api/types'
 import { serverAnchor } from '../api/vulnerabilities'
 import { useFormat } from '../lib/format'
-import { ALERT_KINDS, alertSubject } from './kinds'
+import { ALERT_KINDS, INVESTIGATED, alertSubject } from './kinds'
 
 const SEVERITY_ICON: Record<AlertSeverity, string> = {
   critical: 'bg-panne/12 text-panne',
@@ -11,11 +11,17 @@ const SEVERITY_ICON: Record<AlertSeverity, string> = {
   info: 'bg-veille/12 text-veille',
 }
 
-/** The alert's title, a link to the page of what it is about when there is one. */
+/** The alert's title: a link to its own page when it has a context, else to the page of what it is about when there is one. */
 function Title({ alert, onNavigate }: { alert: Alert; onNavigate?: () => void }) {
   const { t } = useTranslation()
   const title = t(`alerts.kinds.${alert.kind}`)
   const className = 'truncate font-medium hover:text-braise'
+  if (INVESTIGATED.has(alert.kind))
+    return (
+      <Link to="/alertes/$alertId" params={{ alertId: alert.id }} onClick={onNavigate} className={className}>
+        {title}
+      </Link>
+    )
   // Scan now is on the server's section of the Vulnerabilities page.
   if (alert.kind === 'scan_overdue' && alert.server_id)
     return (

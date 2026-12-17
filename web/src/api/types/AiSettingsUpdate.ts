@@ -6,4 +6,8 @@ import type { AlertSeverity } from "./AlertSeverity";
  * blank text) clears `base_url`, `model`, `api_key` and `auto_min_severity`.
  * Turning it on needs a base URL and a model.
  */
-export type AiSettingsUpdate = { enabled?: boolean, base_url?: string | null, model?: string | null, api_key?: string | null, auto_min_severity?: AlertSeverity | null, language?: string, daily_tokens?: number, monthly_tokens?: number, max_input_tokens?: number, max_output_tokens?: number, };
+export type AiSettingsUpdate = { enabled?: boolean, base_url?: string | null, model?: string | null, api_key?: string | null, auto_min_severity?: AlertSeverity | null, language?: string, daily_tokens?: number, monthly_tokens?: number, max_input_tokens?: number, max_output_tokens?: number, pseudonymize_ips?: boolean, 
+/**
+ * Replaces the whole list.
+ */
+excluded_projects?: Array<string>, };

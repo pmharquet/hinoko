@@ -25,6 +25,8 @@ psl = "2.1"
 qrcode = { version = "0.15", default-features = false, features = ["svg", "std"] }
 rand = "0.9"
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+# Redacts secrets from what is sent to an AI provider.
+regex = { version = "1.13.2", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl"] }
 ring = { version = "0.17.14", features = ["alloc"] }
 rsa = { version = "0.10.0", default-features = false, features = ["std", "encoding"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

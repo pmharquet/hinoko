@@ -366,6 +366,27 @@
       "none": "Aucune tentative d’intrusion ces dernières 24 heures."
     }
   },
+  "analysis": {
+    "analyze": "Analyser",
+    "running": "Analyse en cours…",
+    "failed": "L’analyse a échoué. Réessaie.",
+    "noCause": "Aucune cause trouvée dans les données envoyées.",
+    "tokens_one": "{{count, number}} jeton",
+    "tokens_other": "{{count, number}} jetons",
+    "confidence": {
+      "low": "Confiance faible",
+      "medium": "Confiance moyenne",
+      "high": "Confiance élevée"
+    },
+    "evidence": "Preuves",
+    "steps": "Prochaines étapes",
+    "sent": "Voir ce qui a été envoyé",
+    "up": "Utile",
+    "down": "Pas utile",
+    "context": "Contexte",
+    "commitsSince": "Commits depuis le dernier déploiement réussi",
+    "metrics": "Métriques du serveur"
+  },
   "alerts": {
     "title": "Alertes ouvertes",
     "openCount_one": "{{count}} alerte ouverte",
@@ -571,7 +592,9 @@
       "output": "Jetons reçus par analyse",
       "used": "Utilisés\u00a0: {{today}} jetons aujourd’hui, {{month}} ce mois-ci.",
       "tested": "{{model}} a répondu en {{seconds}}\u00a0s.",
-      "testFailed": "Le test a échoué. Vérifie l’URL, le modèle et la clé."
+      "testFailed": "Le test a échoué. Vérifie l’URL, le modèle et la clé.",
+      "pseudonymize": "Remplacer les adresses des visiteurs par des pseudonymes",
+      "excluded": "Projets exclus des analyses"
     },
     "channels": {
       "title": "Canaux de notification",
@@ -1028,6 +1051,10 @@
     }
   },
   "errors": {
+    "ai_off": "L’analyse par IA est désactivée. Active-la dans les paramètres, puis réessaie.",
+    "ai_excluded": "Ce projet est exclu des analyses.",
+    "ai_running": "Une analyse est déjà en cours. Attends qu’elle se termine.",
+    "ai_failed": "La clé d’API enregistrée est illisible. Enregistre-la de nouveau.",
     "databases_off": "Les bases de données sont désactivées sur l’agent de ce serveur.",
     "databases_busy": "Ce serveur lit déjà plusieurs bases de données. Réessaie dans un instant.",
     "database_not_found": "Cette base de données ou cette table n’existe plus.",
