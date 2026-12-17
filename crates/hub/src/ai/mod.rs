@@ -322,9 +322,15 @@ async fn test(State(state): State<AppState>) -> Result<Json<AiTest>, ApiError> {
         max_output_tokens: settings.max_output_tokens,
     };
     let started = Instant::now();
-    let answer = client::complete(&provider, &ask)
-        .await
-        .map_err(|failure| failed(failure.to_string()))?;
+    let answer = match client::complete(&provider, &ask).await {
+        Ok(answer) => answer,
+        Err(failure) => {
+            if let Some((input, output)) = failure.spent() {
+                record_usage(&state.db, input, output).await?;
+            }
+            return Err(failed(failure.to_string()));
+        }
+    };
     let millis = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
     record_usage(&state.db, answer.input_tokens, answer.output_tokens).await?;
     if json::object(&answer.content).is_none() {
@@ -604,6 +610,7 @@ mod tests {
                 completion("```json\n{\"ok\": true}\n```", Some((30, 6))),
             ),
             (200, completion("I am fine, thanks.", Some((30, 5)))),
+            (200, completion("", Some((30, 2000)))),
             (401, json!({ "error": { "message": "invalid key" } })),
         ])
         .await;
@@ -639,11 +646,18 @@ mod tests {
             err.contains("ai_failed") && err.contains("without a JSON object"),
             "{err}"
         );
+        // No text at all: its tokens counted too.
+        let err = code(test(State(state.clone())).await);
+        assert!(
+            err.contains("ai_failed") && err.contains("no text"),
+            "{err}"
+        );
+        // Refused: nothing spent.
         let err = code(test(State(state.clone())).await);
         assert!(err.contains("ai_failed") && err.contains("401"), "{err}");
 
         let Json(shown) = get_settings(State(state.clone())).await.unwrap();
-        assert_eq!((shown.used_today, shown.used_this_month), (71, 71));
+        assert_eq!((shown.used_today, shown.used_this_month), (2101, 2101));
         let text = serde_json::to_string(&shown).unwrap();
         assert!(!text.contains("s3cr3t"), "{text}");
         let stored: String = sqlx::query_scalar("SELECT api_key FROM ai_settings")
@@ -656,7 +670,7 @@ mod tests {
         let off = patch(&state, json!({"enabled": false})).await.unwrap();
         assert!(!off.enabled && off.has_api_key);
         assert!(code(test(State(state)).await).contains("ai_off"));
-        assert_eq!(mock.received().len(), 3);
+        assert_eq!(mock.received().len(), 4);
     }
 
     #[sqlx::test]

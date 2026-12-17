@@ -78,6 +78,25 @@ pub enum Failure {
     Refused { status: u16, message: String },
     /// The answer is not one of a chat API.
     Unreadable(String),
+    /// The provider answered without text, a reasoning model's whole output
+    /// cap spent thinking for one: its tokens still count.
+    Empty {
+        input_tokens: u64,
+        output_tokens: u64,
+    },
+}
+
+impl Failure {
+    /// The tokens the provider spent on a call that failed, to count.
+    pub fn spent(&self) -> Option<(u64, u64)> {
+        match self {
+            Self::Empty {
+                input_tokens,
+                output_tokens,
+            } => Some((*input_tokens, *output_tokens)),
+            _ => None,
+        }
+    }
 }
 
 impl std::fmt::Display for Failure {
@@ -96,6 +115,9 @@ impl std::fmt::Display for Failure {
                 write!(f, "the provider answered {status}: {message}")
             }
             Self::Unreadable(error) => write!(f, "unreadable answer: {error}"),
+            Self::Empty { output_tokens, .. } => {
+                write!(f, "no text in the answer after {output_tokens} tokens")
+            }
         }
     }
 }
@@ -224,14 +246,17 @@ fn read_answer(body: &[u8], estimated: u64) -> Result<Answer, Failure> {
             .join(""),
         _ => String::new(),
     };
-    if content.trim().is_empty() {
-        return Err(unreadable("no text in the answer"));
-    }
     let usage = &value["usage"];
     let input_tokens = usage["prompt_tokens"].as_u64().unwrap_or(estimated);
     let output_tokens = usage["completion_tokens"]
         .as_u64()
         .unwrap_or_else(|| estimate_tokens(&content));
+    if content.trim().is_empty() {
+        return Err(Failure::Empty {
+            input_tokens,
+            output_tokens,
+        });
+    }
     Ok(Answer {
         model: value["model"].as_str().map(str::to_owned),
         content,
@@ -502,12 +527,27 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn refuses_an_answer_without_text() {
-        let mock = MockProvider::start(vec![(200, json!({ "choices": [] }))]).await;
-        let err = complete(&provider(&mock.base_url, None), &ASK)
-            .await
-            .unwrap_err();
-        assert_eq!(err, Failure::Unreadable("no text in the answer".into()));
+    async fn refuses_an_answer_without_text_and_counts_its_tokens() {
+        let mock = MockProvider::start(vec![
+            (200, json!({ "choices": [] })),
+            (200, completion("", Some((40, 200)))),
+        ])
+        .await;
+        let ask = |mock: &MockProvider| {
+            let provider = provider(&mock.base_url, None);
+            async move { complete(&provider, &ASK).await.unwrap_err() }
+        };
+        // Estimated when the provider counts none.
+        let err = ask(&mock).await;
+        assert_eq!(err.spent(), Some((7 + 1 + 8, 0)));
+        // A reasoning model that spent its output cap thinking.
+        let err = ask(&mock).await;
+        assert_eq!(err.spent(), Some((40, 200)));
+        assert!(err.to_string().contains("200 tokens"), "{err}");
+        // Not JSON, a proxy's page: nothing to count.
+        let err = read_answer(b"<html>Bad Gateway</html>", 5).unwrap_err();
+        assert_eq!(err, Failure::Unreadable("not JSON".into()));
+        assert_eq!(err.spent(), None);
     }
 
     #[tokio::test]
