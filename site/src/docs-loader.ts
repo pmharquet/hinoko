@@ -10,6 +10,8 @@ const README = join(ROOT, 'README.md')
 
 /** Where links to the repository's other files go: `main`, the latest release. */
 const SOURCE = 'https://github.com/pmharquet/hinoko/blob/main'
+/** Where its images are read from: the same files, served as they are. */
+const RAW = 'https://raw.githubusercontent.com/pmharquet/hinoko/main'
 
 /**
  * The docs collection, read from the Markdown files of the repository as they
@@ -74,8 +76,8 @@ const HERO_ACTIONS = (base: string) => [
 
 /**
  * Turns the relative links of a Markdown file of folder `dir` into links of the
- * site: a page of `docs/` to its page, any other file of the repository to
- * GitHub. Code blocks are left as they are.
+ * site: a page of `docs/` to its page, an image to the file itself, any other
+ * file of the repository to GitHub. Code blocks are left as they are.
  */
 export function siteLinks(markdown: string, dir: string, pages: string[], base: string): string {
   return markdown
@@ -83,9 +85,10 @@ export function siteLinks(markdown: string, dir: string, pages: string[], base: 
     .map((part, i) =>
       i % 2 === 1
         ? part
-        : part.replace(/\]\(([^)\s#][^)\s]*?)(#[^)\s]*)?\)/g, (link, target: string, hash = '') => {
+        : part.replace(/(!\[[^\]]*)?\]\(([^)\s#][^)\s]*?)(#[^)\s]*)?\)/g, (link, image = '', target: string, hash = '') => {
             if (/^[a-z][a-z+.-]*:/i.test(target)) return link
             const path = posix.normalize(posix.join(dir, target))
+            if (image) return `${image}](${RAW}/${path})`
             const page = /^docs\/([^/]+)\.md$/.exec(path)?.[1]
             if (page && pages.includes(page)) return `](${base}/${page}/${hash})`
             return `](${SOURCE}/${path}${hash})`
