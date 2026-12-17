@@ -613,20 +613,24 @@ impl Message {
         }
     }
 
-    /// The body for Discord, which renders Markdown: the model's text of an
-    /// analysis is escaped, so it can't hide a link behind other words.
-    fn discord_body(&self) -> String {
-        if self.analysis.is_none() {
-            return self.body();
-        }
+    /// What Discord gets, within `DISCORD_MAX`: the title in bold, the text,
+    /// then the link, which a long text never cuts. Discord renders Markdown:
+    /// the model's text of an analysis is escaped, so it can't hide a link
+    /// behind other words.
+    fn discord_content(&self) -> String {
         let mut text = String::with_capacity(self.text.len());
         for c in self.text.chars() {
-            if "\\*_~`|>[]()#-<:".contains(c) {
+            if self.analysis.is_some() && "\\*_~`|>[]()#-<:".contains(c) {
                 text.push('\\');
             }
             text.push(c);
         }
-        self.body_of(&text)
+        let link = self.body_of("");
+        let room = DISCORD_MAX.saturating_sub(link.chars().count());
+        format!(
+            "{}{link}",
+            clip(&format!("**{}**\n{text}", self.title), room)
+        )
     }
 
     /// ntfy's priority: 5 for a critical alert opening, 4 for a warning, the
@@ -714,7 +718,7 @@ fn request(
             content_type: JSON,
             headers: Vec::new(),
             body: json!({
-                "content": clip(&format!("**{}**\n{}", message.title, message.discord_body()), DISCORD_MAX),
+                "content": message.discord_content(),
                 "username": "hinoko",
                 // Names in a message never ping anyone.
                 "allowed_mentions": { "parse": [] },
@@ -1369,6 +1373,16 @@ pub(crate) mod tests {
             "{content}"
         );
         assert!(content.contains(r"Upgrade \*\*lib\*\*."), "{content}");
+        assert!(content.ends_with(&format!("\n{page}")), "{content}");
+        // A long one is cut before its link.
+        let long = AiFindings {
+            relevant: true,
+            cause: Some("c".repeat(1_000)),
+            next_steps: vec!["*".repeat(400); 5],
+            ..AiFindings::default()
+        };
+        let content = Message::analysis(&alert, long, Some(&public)).discord_content();
+        assert_eq!(content.chars().count(), DISCORD_MAX);
         assert!(content.ends_with(&format!("\n{page}")), "{content}");
         // Other messages have none.
         let opened = Message::of(&alert, Change::Opened, None);
