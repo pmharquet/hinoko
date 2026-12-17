@@ -148,7 +148,8 @@ async fn rotate_pending(
 }
 
 /// Forgets the server: token, VPN peer, metrics and projects. Its agent is
-/// cut off within seconds; nothing is touched on the server itself.
+/// cut off within seconds. Its AI workspaces are deleted first when it is
+/// online; nothing else is touched on the server.
 async fn remove(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
@@ -157,6 +158,7 @@ async fn remove(
     let Some(name) = server_name(&state.db, id).await? else {
         return Err(ApiError::not_found());
     };
+    crate::workspaces::clear(&state, id).await;
     forget(&state.db, &name, Some(id)).await?;
     state.publish(LiveEvent::ServerRemoved { server_id: id });
     let removed = Entry::new(ActivityKind::ServerRemoved)

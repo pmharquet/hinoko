@@ -814,6 +814,9 @@ async fn start(
         tx.commit().await?;
     }
     let outdated = row.spec_hash.as_deref().is_some_and(|made| made != hash);
+    // Whether the agent may have started the container without the hub
+    // hearing: a request lost or timed out says nothing about it.
+    let mut unsure = false;
     let started = async {
         if was_stopped && outdated {
             // Its container only: the clone and the kept folders stay.
@@ -827,7 +830,10 @@ async fn start(
             workspace: id,
             spec: Box::new(spec),
         };
-        match ask(&link, request, START_TIMEOUT).await? {
+        let reply = link.request(request, START_TIMEOUT).await;
+        // The agent's own answer is final: it did not start it.
+        unsure = !matches!(reply, Ok(AgentReply::Error { .. }));
+        match projects::answer(reply)? {
             AgentReply::Workspace { workspace } => Ok(workspace.running),
             other => Err(unexpected(other)),
         }
@@ -845,7 +851,9 @@ async fn start(
             set_state(&state.db, id, now, made_from).await?;
         }
         Err(err) => {
-            if was_stopped {
+            // It stays counted and idle-stopped when it may be running: the
+            // next sync with the agent, or the idle stop, settles it.
+            if was_stopped && !unsure {
                 set_state(&state.db, id, AiWorkspaceState::Stopped, None).await?;
             }
             return Err(err);
@@ -1152,8 +1160,23 @@ async fn stop_idle(state: &AppState, idle: Duration) -> sqlx::Result<()> {
     Ok(())
 }
 
+/// Removes every workspace of a server about to be forgotten, containers and
+/// folders, while its agent is online. An offline one keeps its folders.
+pub async fn clear(state: &AppState, server_id: Uuid) {
+    if !state.proxies.capabilities(server_id).workspaces {
+        return;
+    }
+    let Some(link) = state.agent(server_id) else {
+        return;
+    };
+    let request = AgentRequest::Workspaces { keep: Vec::new() };
+    if let Err(err) = projects::answer(link.request(request, REMOVE_TIMEOUT).await) {
+        tracing::warn!(?err, %server_id, "cannot clear the server's workspaces");
+    }
+}
+
 /// Tells the server's agent which workspaces the hub knows, so it removes
-/// the containers of the others, and takes in which of them run. Run when
+/// the containers and folders of the others, and takes in which of them run. Run when
 /// the agent connects, and when a project's workspaces went with it.
 pub async fn sync(state: AppState, server_id: Uuid) {
     if !state.proxies.capabilities(server_id).workspaces {
@@ -1192,11 +1215,9 @@ async fn sync_with(state: &AppState, link: &Arc<AgentLink>, server_id: Uuid) -> 
             }
         });
     }
-    let keep = known
-        .iter()
-        .filter(|(_, stored)| !failed(stored))
-        .map(|(id, _)| *id)
-        .collect();
+    // A failed workspace's files stay until it is removed: the agent deletes
+    // the folders of the workspaces it isn't told about.
+    let keep = known.iter().map(|(id, _)| *id).collect();
     let found = match link
         .request(AgentRequest::Workspaces { keep }, QUICK_TIMEOUT)
         .await

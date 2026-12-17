@@ -932,8 +932,9 @@ async fn syncs_with_the_agent_and_stops_idle_workspaces(db: PgPool) {
     assert_eq!(idle, [json!({ "name": "a", "idle": "true" })]);
     drop(open);
 
-    // The agent keeps what the hub knows, and says none runs. The failed
-    // one keeps no container: it is removed, its files left.
+    // The agent keeps what the hub knows, failed ones included, and says
+    // none runs. The failed one keeps no container: it is removed, its files
+    // left.
     sync(hub.state.clone(), hub.server_id).await;
     let (mut keep, mut removed) = (None, None);
     for _ in 0..100 {
@@ -953,8 +954,12 @@ async fn syncs_with_the_agent_and_stops_idle_workspaces(db: PgPool) {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let keep = keep.unwrap();
-    assert_eq!(keep.len(), 3);
-    assert!([running, busy, orphan].iter().all(|id| keep.contains(id)));
+    assert_eq!(keep.len(), 4);
+    assert!(
+        [running, busy, orphan, failed]
+            .iter()
+            .all(|id| keep.contains(id))
+    );
     assert_eq!(removed, Some((failed, false)));
     assert_eq!(state(failed).await, "failed");
     assert_eq!(state(busy).await, "stopped");
@@ -984,6 +989,80 @@ async fn syncs_with_the_agent_and_stops_idle_workspaces(db: PgPool) {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert_eq!(told, Some(Vec::new()));
+}
+
+/// Replaces the agent by one that answers a start as `start` says and
+/// every other request as usual.
+fn agent_starting(hub: &Hub, start: fn(&AgentLink, u64) -> bool) {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let link = Arc::new(AgentLink::new(tx));
+    hub.state.attach_agent(hub.server_id, link.clone());
+    tokio::spawn(async move {
+        while let Some(message) = rx.recv().await {
+            if let hinoko_protocol::HubMessage::Request { id, request } = message {
+                if matches!(request, AgentRequest::StartWorkspace { .. }) && start(&link, id) {
+                    continue;
+                }
+                link.resolve(id, answer(&request));
+            }
+        }
+    });
+}
+
+async fn state_of(hub: &Hub, id: &str) -> String {
+    let (_, workspace) = hub.ada("GET", &format!("/api/workspaces/{id}"), None).await;
+    workspace["state"].as_str().unwrap().to_owned()
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_start_that_may_have_worked_keeps_the_workspace_running(db: PgPool) {
+    let mut hub = hub(db, 1).await;
+    let claude = hub.preset("claude_code").await;
+    let made = hub
+        .create(json!({ "name": "a", "preset_id": claude }))
+        .await;
+    let id = made["id"].as_str().unwrap().to_owned();
+    let base = format!("/api/workspaces/{id}");
+    hub.ada("POST", &format!("{base}/stop"), None).await;
+    assert_eq!(state_of(&hub, &id).await, "stopped");
+
+    // The agent says no: it did not start, so the workspace stays stopped.
+    agent_starting(&hub, |link, id| {
+        link.resolve(
+            id,
+            AgentReply::Error {
+                code: AgentError::Docker,
+                message: "no".into(),
+            },
+        );
+        true
+    });
+    let (status, _) = hub.ada("POST", &format!("{base}/start"), None).await;
+    assert_ne!(status, StatusCode::OK);
+    assert_eq!(state_of(&hub, &id).await, "stopped");
+
+    // The connection drops with the start in flight: the container may run,
+    // so the workspace stays counted and idle-stopped.
+    agent_starting(&hub, |link, _| {
+        link.close();
+        true
+    });
+    let (status, _) = hub.ada("POST", &format!("{base}/start"), None).await;
+    assert_ne!(status, StatusCode::OK);
+    assert_eq!(state_of(&hub, &id).await, "running");
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn removing_a_server_clears_its_workspaces_first(db: PgPool) {
+    let mut hub = hub(db, 1).await;
+    clear(&hub.state, hub.server_id).await;
+    let requests = hub.requests();
+    assert!(
+        matches!(requests.as_slice(), [AgentRequest::Workspaces { keep }] if keep.is_empty()),
+        "{requests:?}"
+    );
 }
 
 #[test]
