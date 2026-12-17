@@ -307,12 +307,14 @@ impl Scrub {
         }
     }
 
+    /// Masked whole, then clipped: a secret or an address cut at the end
+    /// would no longer match its rule, and part of it would go out.
     fn text(&mut self, text: &str) -> String {
-        let text = redact(&clip(text));
-        match &mut self.0 {
+        let text = redact(text);
+        clip(&match &mut self.0 {
             Some(names) => names.apply(&text),
             None => text,
-        }
+        })
     }
 
     fn of(&mut self, value: impl Serialize) -> Value {

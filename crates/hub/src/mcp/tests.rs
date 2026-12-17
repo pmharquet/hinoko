@@ -671,6 +671,21 @@ async fn answers_are_bounded_and_redacted(pool: PgPool) {
     assert!(text.contains("203.0.113.7"));
     let alerts = call(&hub, &token, "list_alerts", json!({})).await.unwrap();
     assert!(!alerts.to_string().contains(&jwt));
+    // A secret cut by the clipping is masked all the same: none of it goes
+    // out. The fake token is put together here, never written whole.
+    let github = ["gh", "p_", &"A1b2".repeat(9)].concat();
+    alert(
+        &pool,
+        None,
+        json!({ "error": format!("{} {github}", "x".repeat(480)) }),
+    )
+    .await;
+    let alerts = call(&hub, &token, "list_alerts", json!({})).await.unwrap();
+    assert!(!alerts.to_string().contains(&github[..12]), "{alerts}");
+    sqlx::query("DELETE FROM alerts WHERE project_id IS NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
 
     // Addresses get pseudonyms when the AI settings ask for them, and
     // projects left out of analyses are left out here.
