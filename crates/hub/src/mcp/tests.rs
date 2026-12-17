@@ -354,6 +354,15 @@ async fn a_client_initializes_lists_and_calls_tools(pool: PgPool) {
         ))
         .unwrap();
     assert_eq!(send(&hub, req).await.status, StatusCode::BAD_REQUEST);
+    // `arguments: null` reads as none.
+    let projects = rpc(
+        &hub,
+        &token,
+        "tools/call",
+        json!({ "name": "list_projects", "arguments": null }),
+    )
+    .await;
+    assert_eq!(projects["isError"], false, "{projects}");
 }
 
 #[sqlx::test]

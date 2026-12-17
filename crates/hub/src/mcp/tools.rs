@@ -235,8 +235,10 @@ pub(super) async fn call(
     else {
         return Err((INVALID_PARAMS, format!("unknown tool: {name}")));
     };
+    // Left out or `null`: none.
     let args = params
         .get("arguments")
+        .filter(|a| !a.is_null())
         .cloned()
         .unwrap_or_else(|| json!({}));
     let answer = run(state, account, tool.name, args).await;
