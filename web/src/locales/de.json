@@ -478,7 +478,7 @@
     "open": "Öffnen",
     "removeTitle": "Projekt {{name}} entfernen?",
     "removeBody": "Entfernt <b>{{name}}</b> mit seinen Domains, Bereitstellungen und dem Backup-Verlauf aus hinoko.",
-    "removeHint": "Seine Dateien und Backup-Archive bleiben auf dem Server.",
+    "removeHint": "Seine Dateien und Backup-Archive bleiben auf dem Server. Seine KI-Arbeitsbereiche werden samt ihren Dateien gelöscht.",
     "noCommit": "Noch keine Commits",
     "detached": "Losgelöster HEAD",
     "plainFolder": "Ordner ohne Git",
@@ -833,7 +833,7 @@
     "rotateVpn": "Ersetzt auch seine VPN-Schlüssel.",
     "removeTitle": "Server {{name}} entfernen?",
     "removeBody": "Entfernt <b>{{name}}</b> mit seinen Metriken und Projekten aus hinoko und trennt die Verbindung zum Agent.",
-    "removeHint": "Auf dem Server ändert sich nichts. Der Agent läuft dort weiter. So stoppst du ihn:"
+    "removeHint": "Seine KI-Arbeitsbereiche werden samt ihren Dateien gelöscht. Der Agent läuft dort weiter. So stoppst du ihn:"
   },
   "serverSecurity": {
     "title": "Sicherheitsprüfungen",

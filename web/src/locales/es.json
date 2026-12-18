@@ -478,7 +478,7 @@
     "open": "Abrir",
     "removeTitle": "¿Quitar el proyecto {{name}}?",
     "removeBody": "Quita <b>{{name}}</b> de hinoko con sus dominios, sus despliegues y el historial de sus copias de seguridad.",
-    "removeHint": "Sus archivos y las copias de seguridad archivadas se quedan en el servidor.",
+    "removeHint": "Sus archivos y las copias de seguridad archivadas se quedan en el servidor. Sus espacios de trabajo de IA se eliminan con sus archivos.",
     "noCommit": "Aún no hay commits",
     "detached": "HEAD separado",
     "plainFolder": "Carpeta sin git",
@@ -833,7 +833,7 @@
     "rotateVpn": "También reemplaza sus claves VPN.",
     "removeTitle": "¿Quitar el servidor {{name}}?",
     "removeBody": "Quita <b>{{name}}</b> de hinoko con sus métricas y proyectos, y desconecta su agente.",
-    "removeHint": "Nada cambia en el servidor. El agente sigue en marcha allí. Para detenerlo:"
+    "removeHint": "Sus espacios de trabajo de IA se eliminan con sus archivos. El agente sigue en marcha allí. Para detenerlo:"
   },
   "serverSecurity": {
     "title": "Comprobaciones de seguridad",
