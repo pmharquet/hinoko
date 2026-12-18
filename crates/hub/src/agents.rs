@@ -105,7 +105,7 @@ async fn handle(
     proxy::connected(&state, server_id, can).await;
     bans::connected(&state, server_id, address).await;
     if can.workspaces {
-        tokio::spawn(workspaces::sync(state.clone(), server_id));
+        workspaces::sync_in_background(&state, server_id);
     }
 
     // A revocation or rotation, done from the CLI too, cuts this connection

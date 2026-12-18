@@ -1080,7 +1080,7 @@
     "empty_query": "查询为空。请输入查询，然后运行。",
     "query_too_long": "查询超过 64 KiB。请缩短它，然后再次运行。",
     "invalid_password": "密码超过 1024 字节。请输入更短的密码。",
-    "database_reader_required": "在 MariaDB 上，查询只以 hinoko_reader 身份运行。请输入可以创建用户的用户，例如 root。",
+    "database_reader_required": "对该用户，查询只以 hinoko_reader 身份运行。请输入可以创建用户的用户，例如 root。",
     "server_offline": "服务器离线。请启动它的 Agent，然后重试。",
     "security_unsupported": "此服务器的 Agent 版本太旧，无法检查安全性。请先更新它。",
     "scanner_unsupported": "此服务器的 Agent 版本太旧，无法扫描漏洞。请先更新它。",

@@ -1080,7 +1080,7 @@
     "empty_query": "クエリが空です。クエリを入力してから実行してください。",
     "query_too_long": "クエリが 64 KiB を超えています。短くしてから、もう一度実行してください。",
     "invalid_password": "パスワードが 1024 バイトを超えています。もっと短いものを入力してください。",
-    "database_reader_required": "MariaDB では、クエリは hinoko_reader としてのみ実行されます。root など、ユーザーを作成できるユーザーを入力してください。",
+    "database_reader_required": "このユーザーでは、クエリは hinoko_reader としてのみ実行されます。root など、ユーザーを作成できるユーザーを入力してください。",
     "server_offline": "サーバーがオフラインです。エージェントを起動してから、もう一度お試しください。",
     "security_unsupported": "このサーバーのエージェントは古く、セキュリティを確認できません。先に更新してください。",
     "scanner_unsupported": "このサーバーのエージェントは古く、脆弱性をスキャンできません。先に更新してください。",

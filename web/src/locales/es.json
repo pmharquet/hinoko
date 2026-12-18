@@ -1113,7 +1113,7 @@
     "empty_query": "La consulta está vacía. Escribe una consulta y ejecútala.",
     "query_too_long": "La consulta supera los 64 KiB. Acórtala y ejecútala de nuevo.",
     "invalid_password": "La contraseña supera los 1024 bytes. Introduce una más corta.",
-    "database_reader_required": "En MariaDB, las consultas solo se ejecutan como hinoko_reader. Introduce un usuario que pueda crear usuarios, como root.",
+    "database_reader_required": "Para este usuario, las consultas solo se ejecutan como hinoko_reader. Introduce un usuario que pueda crear usuarios, como root.",
     "server_offline": "El servidor está sin conexión. Inicia su agente y vuelve a intentarlo.",
     "security_unsupported": "El agente de este servidor es demasiado antiguo para comprobar su seguridad. Actualízalo primero.",
     "scanner_unsupported": "El agente de este servidor es demasiado antiguo para buscar vulnerabilidades. Actualízalo primero.",

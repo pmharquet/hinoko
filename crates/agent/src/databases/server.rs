@@ -6,8 +6,8 @@
 //! script: PostgreSQL gets it in a setting a `DO` block opens a cursor on
 //! (`OPEN … FOR EXECUTE` takes one query and nothing else), MySQL in a
 //! variable it prepares (`PREPARE` takes one statement, or on MariaDB one
-//! compound statement, see below). Both run in a
-//! read-only transaction, with a statement timeout, then roll back.
+//! compound statement, see below). Both run in a read-only transaction,
+//! with a statement timeout, then roll back.
 //!
 //! A read-only transaction only covers the data of its session: a
 //! superuser can still write files, reach other connections or change the
@@ -28,10 +28,14 @@
 //! PostgreSQL checks it again in the session that runs the query. On
 //! MariaDB, `PREPARE` also takes a compound statement, which can end the
 //! read-only transaction: the SQL editor's queries run only as the reader
-//! there, and fail when the login can't set it up, or when the reader may
-//! do more than read on anything (`PUBLIC`, a role). Browsing runs only
-//! statements the agent writes, with quoted names. The SQL editor's queries
-//! are also screened (`screen`).
+//! there. A stored procedure can end it too, on MySQL as well (`COMMIT;
+//! SET SESSION TRANSACTION READ WRITE`), and write with the rights of the
+//! login that calls it: on MySQL the SQL editor's queries run as the reader
+//! for a login with `EXECUTE` anywhere, which the reader has not. They fail
+//! when the login can't set it up, or when the reader may do more than read
+//! on anything (`PUBLIC`, a role, `EXECUTE`). Browsing runs only statements
+//! the agent writes, with quoted names. The SQL editor's queries are also
+//! screened (`screen`).
 //!
 //! The reader reads every table of PostgreSQL, the catalogs that hold the
 //! passwords of foreign servers and subscriptions included, and `dblink`
@@ -878,7 +882,9 @@ pub(super) async fn forget_login(container: &str, user: &str) {
 /// it runs as the reader whatever the login, since a compound statement
 /// (`BEGIN NOT ATOMIC COMMIT; SET SESSION TRANSACTION READ WRITE; …`) ends
 /// the read-only transaction and writes with the rights of whoever signed
-/// in. The reader is checked to have nothing to write.
+/// in. On MySQL it does for a login that may run a routine (`EXECUTE`),
+/// since a procedure does the same (#370). The reader is checked to have
+/// nothing to write.
 async fn run(
     docker: &Docker,
     server: &Server,
@@ -899,6 +905,9 @@ async fn run(
         mysql_script(server.engine, sql, limit)
     };
     let reader_only = editor && server.engine == DatabaseEngine::Mariadb;
+    // MySQL and MariaDB: a query of the SQL editor that runs as the reader
+    // has a reader that must read only.
+    let editor_reader = editor && server.engine != DatabaseEngine::Postgres;
     let reader = reader_of(&server.container);
     let mut again = false;
     loop {
@@ -909,7 +918,7 @@ async fn run(
             drop(known);
             // A login that reads only runs the query itself. It is checked
             // at every read, since its rights may grow.
-            if !reader_only && !can_do_more(docker, server, login, database).await? {
+            if !reader_only && !can_do_more(docker, server, login, database, editor).await? {
                 return exec(docker, server, login, database, &script, None, limit).await;
             }
             let mut held = reader.write().await;
@@ -917,10 +926,10 @@ async fn run(
                 let ready = set_up(docker, server, login, database, &held.password)
                     .await
                     .map_err(|failure| match failure {
-                        (DatabaseFailure::Reader, message) if reader_only => (
+                        (DatabaseFailure::Reader, message) if editor_reader => (
                             DatabaseFailure::ReaderRequired,
                             format!(
-                                "the SQL editor of MariaDB runs queries only as {READER}: {message}"
+                                "the SQL editor runs this login's queries as {READER}: {message}"
                             ),
                         ),
                         failure => failure,
@@ -942,7 +951,7 @@ async fn run(
             password: Some(held.password.clone()),
         };
         let done = async {
-            if reader_only {
+            if editor_reader {
                 reader_reads_only(docker, server, &as_reader, database).await?;
             }
             exec(docker, server, &as_reader, database, &script, None, limit).await
@@ -967,12 +976,14 @@ async fn run(
     }
 }
 
-/// Signs in with `login` and tells whether it can do more than read.
+/// Signs in with `login` and tells whether it can do more than read, or,
+/// for a query of the SQL editor (`editor`) on MySQL, may run a routine.
 async fn can_do_more(
     docker: &Docker,
     server: &Server,
     login: &Login,
     database: Option<&str>,
+    editor: bool,
 ) -> Result<bool, Refusal> {
     if server.engine == DatabaseEngine::Postgres {
         let check = format!("SELECT {PG_PRIVILEGED};");
@@ -982,24 +993,25 @@ async fn can_do_more(
     let script = mysql_check_script();
     let (out, _) = exec_output(docker, server, login, database, &script, None).await?;
     let rights = mysql_rights(&out.data, out.full);
-    if rights.can_do_more() || rights.roles.is_empty() {
-        return Ok(rights.can_do_more());
+    if rights.runs_beyond_reading(editor) || rights.roles.is_empty() {
+        return Ok(rights.runs_beyond_reading(editor));
     }
     // MariaDB sets one role at a time: each of the login's in turn.
     let script = mysql_roles_script(&rights.roles);
     match exec_output(docker, server, login, database, &script, None).await {
-        Ok((out, _)) => Ok(mysql_rights(&out.data, out.full).can_do_more()),
+        Ok((out, _)) => Ok(mysql_rights(&out.data, out.full).runs_beyond_reading(editor)),
         // A role it can't set, or rights it can't read, count as privileged.
         Err((DatabaseFailure::Refused, _)) => Ok(true),
         Err(failure) => Err(failure),
     }
 }
 
-/// Signs in as MariaDB's reader and fails unless it may only read, on
-/// anything, with no role. A compound statement ends its read-only
-/// transaction, so a right on one database would write: one granted to
-/// `PUBLIC`, or a role granted since the reader was set up (#368). Checked
-/// at every query of the SQL editor, since those rights may grow.
+/// Signs in as the reader of MySQL or MariaDB and fails unless it may only
+/// read, on anything, with no role. A compound statement or a procedure
+/// ends its read-only transaction, so a right on one database would write:
+/// one granted to `PUBLIC`, a role granted since the reader was set up, or
+/// the right to run a routine (#368, #370). Checked at every query of the
+/// SQL editor that runs as the reader, since those rights may grow.
 async fn reader_reads_only(
     docker: &Docker,
     server: &Server,
@@ -1015,7 +1027,7 @@ async fn reader_reads_only(
             DatabaseFailure::Reader,
             format!(
                 "{READER} can do more than read, through a right granted to it or to PUBLIC, \
-                 or a role: the SQL editor of MariaDB runs no query"
+                 or a role: the SQL editor runs no query"
             ),
         ))
     }
@@ -1104,9 +1116,17 @@ impl Rights {
         self.beyond_reading || (self.definer_routines && self.execute)
     }
 
+    /// Whether the login, for a query of the SQL editor (`editor`), may do
+    /// more than read: also when it may run a routine, since a procedure
+    /// ends the read-only transaction and writes with the rights of its
+    /// caller (#370).
+    fn runs_beyond_reading(&self, editor: bool) -> bool {
+        self.can_do_more() || (editor && self.execute)
+    }
+
     /// Whether the account may only read, on anything, with no role: what
-    /// MariaDB's reader must be, since a compound statement ends its
-    /// read-only transaction (#368).
+    /// the reader must be for the SQL editor, since a compound statement or
+    /// a procedure ends its read-only transaction (#368, #370).
     fn reads_only_everywhere(&self) -> bool {
         !self.can_do_more() && !self.execute && !self.beyond_reading_below && self.roles.is_empty()
     }
@@ -2212,6 +2232,11 @@ mod tests {
         assert!(callable.can_do_more());
         let hidden = mysql_rights(grants_xml("0", "0", "", "0", &lines).as_bytes(), false);
         assert!(!hidden.can_do_more());
+        // A query of the SQL editor also counts the right to run a routine
+        // that runs as its caller, which a procedure may use to end the
+        // read-only transaction (#370).
+        assert!(hidden.runs_beyond_reading(true) && !hidden.runs_beyond_reading(false));
+        assert!(!reads.runs_beyond_reading(true));
         // A grant on one routine counts, even when `ROUTINES` hides it.
         let lines = [usage, "GRANT EXECUTE ON PROCEDURE `appdb`.`p` TO `u`@`%`"];
         let one = mysql_rights(grants_xml("0", "0", "", "0", &lines).as_bytes(), false);
