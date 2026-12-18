@@ -611,8 +611,9 @@ async fn closes_mysql_role_detours(started: &Started, engine: DatabaseEngine) {
 
 /// A routine that runs with its owner's rights (`SQL SECURITY DEFINER`)
 /// counts as a right of a login that may call it, not of one that may only
-/// see it.
-async fn closes_definer_routines(started: &Started, engine: DatabaseEngine) {
+/// see it. So does a grant on it that `ROUTINES` hides: through a role in
+/// MySQL 8 (`roles`), to `PUBLIC` in MariaDB.
+async fn closes_definer_routines(started: &Started, engine: DatabaseEngine, roles: bool) {
     let out = format!("{}/hinoko-definer", file_dir(engine));
     seed(
         started,
@@ -643,6 +644,47 @@ async fn closes_definer_routines(started: &Started, engine: DatabaseEngine) {
     assert!(!exists(started, &out).await);
     counts_as_privileged(started, engine, "caller").await;
     reads_as_itself(started, engine, "globalviewer").await;
+    let hidden = if engine == DatabaseEngine::Mariadb {
+        Some("GRANT EXECUTE ON PROCEDURE appdb.hinoko_out TO PUBLIC;")
+    } else if roles {
+        Some(
+            "CREATE ROLE runner;\n\
+             GRANT EXECUTE ON PROCEDURE appdb.hinoko_out TO runner;\n\
+             GRANT runner TO 'hidden'@'%';\n\
+             SET DEFAULT ROLE runner TO 'hidden'@'%';",
+        )
+    } else {
+        None
+    };
+    if let Some(grant) = hidden {
+        seed(
+            started,
+            engine,
+            &format!(
+                "CREATE USER 'hidden'@'%' IDENTIFIED BY 'hiddenpw';\n\
+                 GRANT SELECT ON appdb.* TO 'hidden'@'%';\n{grant}\n"
+            ),
+        )
+        .await;
+        let called = server::query_unscreened(
+            &started.docker,
+            &started.name,
+            seeded("hidden"),
+            "appdb",
+            "CALL hinoko_out()",
+        )
+        .await;
+        assert!(
+            matches!(&called, Err((DatabaseFailure::Reader, _))),
+            "{called:?}"
+        );
+        assert!(!exists(started, &out).await);
+        counts_as_privileged(started, engine, "hidden").await;
+        if engine == DatabaseEngine::Mariadb {
+            let revoke = "REVOKE EXECUTE ON PROCEDURE appdb.hinoko_out FROM PUBLIC;";
+            admin(started, engine, revoke).await;
+        }
+    }
     admin(started, engine, "DROP PROCEDURE hinoko_out;").await;
     reads_as_itself(started, engine, "caller").await;
 }
@@ -1085,7 +1127,7 @@ async fn browses_mysql() {
     stays_read_only(&started, DatabaseEngine::Mysql).await;
     reads_as_a_reading_login(&started, DatabaseEngine::Mysql).await;
     closes_mysql_role_detours(&started, DatabaseEngine::Mysql).await;
-    closes_definer_routines(&started, DatabaseEngine::Mysql).await;
+    closes_definer_routines(&started, DatabaseEngine::Mysql, true).await;
     reads_at_once_as_two_privileged_logins(&started, DatabaseEngine::Mysql).await;
     tells_a_failure_of_the_reader(&started, DatabaseEngine::Mysql, role_user()).await;
     browse(&started, DatabaseEngine::Mysql, None).await;
@@ -1117,7 +1159,7 @@ async fn browses_mysql_5_7() {
     );
     stays_read_only(&started, DatabaseEngine::Mysql).await;
     reads_as_a_reading_login(&started, DatabaseEngine::Mysql).await;
-    closes_definer_routines(&started, DatabaseEngine::Mysql).await;
+    closes_definer_routines(&started, DatabaseEngine::Mysql, false).await;
     reads_at_once_as_two_privileged_logins(&started, DatabaseEngine::Mysql).await;
     browse(&started, DatabaseEngine::Mysql, None).await;
 }
@@ -1140,7 +1182,7 @@ async fn browses_mariadb() {
     stays_read_only(&started, DatabaseEngine::Mariadb).await;
     reads_as_a_reading_login(&started, DatabaseEngine::Mariadb).await;
     closes_mysql_role_detours(&started, DatabaseEngine::Mariadb).await;
-    closes_definer_routines(&started, DatabaseEngine::Mariadb).await;
+    closes_definer_routines(&started, DatabaseEngine::Mariadb, true).await;
     reads_at_once_as_two_privileged_logins(&started, DatabaseEngine::Mariadb).await;
     tells_a_failure_of_the_reader(&started, DatabaseEngine::Mariadb, role_user()).await;
     browse(&started, DatabaseEngine::Mariadb, None).await;

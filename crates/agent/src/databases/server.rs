@@ -1030,7 +1030,8 @@ fn mysql_roles_script(roles: &[String]) -> String {
 struct Rights {
     /// A right beyond reading, or rights the check could not read.
     beyond_reading: bool,
-    /// It sees a routine that runs with another account's rights.
+    /// It sees a routine that runs with another account's rights, or may
+    /// run one routine it may not see.
     definer_routines: bool,
     /// It may run routines somewhere (`EXECUTE`).
     execute: bool,
@@ -1082,6 +1083,7 @@ fn mysql_rights(output: &[u8], cut: bool) -> Rights {
                 let grant = grant(&line);
                 rights.beyond_reading |= grant.beyond_reading;
                 rights.execute |= grant.execute;
+                rights.definer_routines |= grant.routine;
             }
         } else {
             rights.beyond_reading = true;
@@ -1125,10 +1127,15 @@ struct Grant {
     beyond_reading: bool,
     /// A right to run routines (`EXECUTE`), at any level.
     execute: bool,
+    /// A right to run one routine: it counts as one that may run with
+    /// another account's rights, since `information_schema.ROUTINES` may not
+    /// show it (MySQL's grants through a role, MariaDB's to `PUBLIC`).
+    routine: bool,
 }
 
 /// What a line of `SHOW GRANTS` gives: a right other than reading on
-/// `*.*`, and whether it lets the account run routines. A role granted
+/// `*.*`, and whether it lets the account run routines, or one routine. A
+/// role granted
 /// gives nothing here, since the check sets it and its rights show on lines
 /// of their own. Rights on a database, table or routine only reach its
 /// data, which the read-only transaction covers. A line it can't read
@@ -1137,6 +1144,7 @@ fn grant(line: &str) -> Grant {
     let unknown = Grant {
         beyond_reading: true,
         execute: true,
+        routine: true,
     };
     let Some(words) = split_unquoted(line, char::is_whitespace) else {
         return unknown;
@@ -1172,14 +1180,19 @@ fn grant(line: &str) -> Grant {
         })
         .collect();
     let global = words[on + 1..to] == ["*.*"];
+    let execute = rights
+        .iter()
+        .any(|r| matches!(r.as_str(), "EXECUTE" | "ALL" | "ALL PRIVILEGES"));
+    let routine = ["FUNCTION", "PROCEDURE", "PACKAGE"]
+        .iter()
+        .any(|kind| is(on + 1, kind));
     Grant {
         beyond_reading: global
             && rights
                 .iter()
                 .any(|r| !MYSQL_READ_RIGHTS.contains(&r.as_str())),
-        execute: rights
-            .iter()
-            .any(|r| matches!(r.as_str(), "EXECUTE" | "ALL" | "ALL PRIVILEGES")),
+        execute,
+        routine: execute && routine,
     }
 }
 
@@ -1932,7 +1945,7 @@ mod tests {
         let reads = Grant::default();
         let beyond = Grant {
             beyond_reading: true,
-            execute: false,
+            ..Grant::default()
         };
         for (line, want) in [
             ("GRANT USAGE ON *.* TO `u`@`%`", &reads),
@@ -1962,23 +1975,61 @@ mod tests {
             // Names that look like keywords stay names.
             ("GRANT SELECT ON `on *.* to`.* TO `u`@`%`", &reads),
             ("GRANT `on`@`%` TO `u`@`%`", &reads),
+            ("GRANT `FILE`@`%` TO `u`@`%`", &reads),
+            (
+                "GRANT SELECT ON *.* TO `od'd,ON *.* TO`@`%` WITH GRANT OPTION",
+                &reads,
+            ),
+            (
+                "GRANT DROP, ALTER ON `we``ird, ON *.* TO (x`.* TO `od'd,ON *.* TO`@`%` \
+                 WITH GRANT OPTION",
+                &reads,
+            ),
+            (
+                "GRANT SELECT (`c, ON *.*`, `d`), INSERT (`d`), UPDATE (`c, ON *.*`) \
+                 ON `we``ird, ON *.* TO (x`.`t (y), ON` TO `od'd,ON *.* TO`@`%`",
+                &reads,
+            ),
+            // MySQL 5.7 quotes neither columns nor accounts with backticks.
+            (
+                "GRANT SELECT (c, ON *.*, d) ON `w`.`t` TO 'od\\'d,ON *.* TO'@'%'",
+                &reads,
+            ),
+            (
+                "GRANT FILE ON *.* TO 'od\\'d,ON `x`.* TO'@'%' WITH GRANT OPTION",
+                &beyond,
+            ),
         ] {
             assert_eq!(&grant(line), want, "{line}");
         }
         for line in [
-            "GRANT EXECUTE ON PROCEDURE `appdb`.`p` TO `u`@`%`",
             "GRANT ALL PRIVILEGES ON `appdb`.* TO `u`@`%`",
             "GRANT SELECT, EXECUTE ON `appdb`.* TO `u`@`%`",
+            "GRANT EXECUTE ON `procedure`.* TO `u`@`%`",
         ] {
-            assert_eq!(
-                grant(line),
-                Grant {
-                    beyond_reading: false,
-                    execute: true
-                },
-                "{line}"
-            );
+            let execute = Grant {
+                execute: true,
+                ..Grant::default()
+            };
+            assert_eq!(grant(line), execute, "{line}");
         }
+        // A grant on one routine, which `ROUTINES` may hide.
+        for line in [
+            "GRANT EXECUTE ON PROCEDURE `appdb`.`p` TO `u`@`%`",
+            "GRANT EXECUTE, ALTER ROUTINE ON FUNCTION `appdb`.`f` TO PUBLIC",
+            "GRANT EXECUTE ON PACKAGE BODY `appdb`.`k` TO `r`",
+        ] {
+            let routine = Grant {
+                execute: true,
+                routine: true,
+                ..Grant::default()
+            };
+            assert_eq!(grant(line), routine, "{line}");
+        }
+        assert_eq!(
+            grant("GRANT ALTER ROUTINE ON PROCEDURE `appdb`.`p` TO `u`@`%`"),
+            Grant::default()
+        );
         // What it can't read counts as a right beyond reading.
         for line in [
             "",
@@ -2044,9 +2095,15 @@ mod tests {
         // A routine that runs as another account counts once it may be run.
         let definer = mysql_rights(grants_xml("0", "1", "", "0", &[usage]).as_bytes(), false);
         assert!(definer.definer_routines && !definer.can_do_more());
-        let lines = [usage, "GRANT EXECUTE ON PROCEDURE `appdb`.`p` TO `u`@`%`"];
+        let lines = [usage, "GRANT EXECUTE ON `appdb`.* TO `u`@`%`"];
         let callable = mysql_rights(grants_xml("0", "1", "", "0", &lines).as_bytes(), false);
         assert!(callable.can_do_more());
+        let hidden = mysql_rights(grants_xml("0", "0", "", "0", &lines).as_bytes(), false);
+        assert!(!hidden.can_do_more());
+        // A grant on one routine counts, even when `ROUTINES` hides it.
+        let lines = [usage, "GRANT EXECUTE ON PROCEDURE `appdb`.`p` TO `u`@`%`"];
+        let one = mysql_rights(grants_xml("0", "0", "", "0", &lines).as_bytes(), false);
+        assert!(one.can_do_more());
         // MariaDB's roles, to set in turn.
         let roles = mysql_rights(
             grants_xml("0", "0", "66696C6572,6D6964", "2", &[usage]).as_bytes(),
