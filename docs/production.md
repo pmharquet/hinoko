@@ -853,6 +853,7 @@ A read-only transaction covers the data of its own session only. A superuser cou
   - Every role the account may set counts, active or not, and the roles granted to those roles, since a query may run `SET ROLE`. MySQL's mandatory roles and the rights MariaDB grants to `PUBLIC` count too.
   - The agent reads them as the login itself, with `SHOW GRANTS` after `SET ROLE ALL` in MySQL 8, and after setting each role in turn in MariaDB. A role that only reads keeps the login usable as it is. Rights the agent can't read count as privileged.
   - A routine the account may call that runs with another account's rights, `SQL SECURITY DEFINER`, counts too. A query could run it with `CALL`.
+  - A right to run one routine counts whatever the routine, since the account may not see it. MySQL hides a routine granted through a role, and MariaDB one granted to `PUBLIC`.
   - MySQL 5.7 has no roles, so only its rights count.
   - A proxy user, `GRANT PROXY`, gets the proxied account's rights at sign-in only, and the agent reads those. A query can't switch to another account.
 
