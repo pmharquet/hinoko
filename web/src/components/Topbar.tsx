@@ -29,7 +29,7 @@ export function Topbar({
   // Detail pages (`/serveurs/<id>`) belong to their section.
   const section = path.split('/')[1] ?? ''
   const item = ALL_NAV_ITEMS.find((i) => (i.section ?? '') === section)
-  const page = item ? t(`nav.${item.key}`) : t('shell.notFound')
+  const page = item ? t(`nav.${item.key}`) : section === 'alertes' ? t('settings.alerts.title') : t('shell.notFound')
   const scrolled = useScrolled()
   const username = useUsername()
   const workspace = useWorkspaceName()

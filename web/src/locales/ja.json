@@ -249,7 +249,21 @@
       "address_unbanned": "ブロックを解除",
       "ban_allowlist_changed": "ブロックしないアドレスを変更",
       "vulnerability_dismissed": "脆弱性を無視",
-      "vulnerability_reopened": "脆弱性の無視を解除"
+      "vulnerability_reopened": "脆弱性の無視を解除",
+      "database_queried": "データベースをクエリ",
+      "ai_workspace_created": "AI ワークスペースを作成",
+      "ai_workspace_started": "AI ワークスペースを起動",
+      "ai_workspace_stopped": "AI ワークスペースを停止",
+      "ai_workspace_removed": "AI ワークスペースを hinoko から削除",
+      "ai_workspace_committed": "AI ワークスペースでコミット",
+      "ai_workspace_pushed": "AI ワークスペースのブランチをプッシュ",
+      "ai_preset_added": "AI プリセットを追加",
+      "ai_preset_changed": "AI プリセットを変更",
+      "ai_preset_deleted": "AI プリセットを削除",
+      "ai_credential_changed": "AI の認証情報を変更",
+      "ai_action_applied": "提案されたアクションを適用",
+      "mcp_token_created": "MCP トークンを作成",
+      "mcp_token_revoked": "MCP トークンを失効"
     },
     "detail": {
       "target": "{{target}} へ",
@@ -343,6 +357,59 @@
       "none": "直近 24 時間に侵入の試みはありません。"
     }
   },
+  "analysis": {
+    "analyze": "分析する",
+    "running": "分析中…",
+    "failed": "分析に失敗しました。もう一度お試しください。",
+    "noCause": "送信したデータから原因は見つかりませんでした。",
+    "budget": "トークンの予算を使い切りました。自動分析は停止しています。",
+    "tokens_other": "{{count, number}} トークン",
+    "confidence": {
+      "low": "確信度：低",
+      "medium": "確信度：中",
+      "high": "確信度：高"
+    },
+    "evidence": "根拠",
+    "steps": "次の手順",
+    "sent": "送信内容を見る",
+    "up": "役に立った",
+    "down": "役に立たなかった",
+    "context": "コンテキスト",
+    "commitsSince": "最後に成功したデプロイ以降のコミット",
+    "metrics": "サーバーのメトリクス",
+    "actions": {
+      "title": "提案されたアクション",
+      "apply": "適用",
+      "confirm": "{{action}}？",
+      "kind": {
+        "start_container": "{{target}} を起動",
+        "restart_container": "{{target}} を再起動",
+        "redeploy": "現在のバージョンを再デプロイ",
+        "rollback": "{{target}} に戻す",
+        "prune_images": "$t(containers.prune.open)",
+        "backup": "$t(backups.backUpNow)",
+        "vulnerability_scan": "サーバーの脆弱性をスキャン",
+        "security_check": "セキュリティチェックを実行",
+        "ban_address": "$t(security.bans.banNamed)"
+      },
+      "body": {
+        "start_container": "<b>{{target}}</b> を起動します。元に戻すには、サーバーのページで停止してください。",
+        "restart_container": "$t(containers.confirm.restartBody)",
+        "redeploy": "プロジェクトのデプロイコマンドを現在のバージョンでもう一度実行します。",
+        "rollback": "プロジェクトを <b>{{target}}</b> に切り替えてデプロイします。元に戻すには、新しいリリースをデプロイしてください。",
+        "prune_images": "$t(containers.prune.body)",
+        "backup": "プロジェクトのフォルダーとボリュームを今すぐバックアップします。",
+        "vulnerability_scan": "サーバーのシステム、イメージ、プロジェクトの既知の脆弱性をスキャンします。",
+        "security_check": "サーバーのファイアウォール、SSH、開いているポート、アップデートを今すぐ確認します。",
+        "ban_address": "すべてのサーバーが <b>{{target}}</b> の通信を破棄します。元に戻すには、セキュリティページでブロックを解除してください。"
+      },
+      "outcome": {
+        "checking": "適用済み。アラートの終了を待っています。",
+        "ended": "適用済み。その後アラートは終了しました。",
+        "open": "適用済み。アラートはまだ続いています。"
+      }
+    }
+  },
   "alerts": {
     "title": "未解決のアラート",
     "openCount_other": "未解決のアラート {{count}} 件",
@@ -395,7 +462,7 @@
     "open": "開く",
     "removeTitle": "プロジェクト {{name}} を hinoko から削除しますか？",
     "removeBody": "<b>{{name}}</b> をドメイン、デプロイ、バックアップの履歴とともに hinoko から削除します。",
-    "removeHint": "ファイルとバックアップのアーカイブはサーバーに残ります。",
+    "removeHint": "ファイルとバックアップのアーカイブはサーバーに残ります。AI ワークスペースはファイルごと削除されます。",
     "noCommit": "コミットはまだありません",
     "detached": "デタッチされた HEAD",
     "plainFolder": "git なしのフォルダー",
@@ -465,6 +532,8 @@
     "close": "ターミナルを閉じてシェルを終了",
     "reconnect": "再接続",
     "shortcuts": "テキストを選択して {{copy}} でコピー · {{paste}} で貼り付け",
+    "workspaceTitle": "{{session}} · {{name}} の {{workspace}}",
+    "inWorkspace": "ターミナルを閉じてもセッションは続きます。",
     "ended": {
       "exited": "シェルが終了しました。",
       "exitedWithCode": "シェルがコード {{code}} で終了しました。",
@@ -528,6 +597,23 @@
       "scan": "アラートまでの脆弱性スキャン未成功期間（日）",
       "off": "$t(security.hardening.off)",
       "range": "{{min}}～{{max}} の整数を入力してください。"
+    },
+    "ai": {
+      "title": "AI 分析",
+      "hint": "選んだモデルでアラートを説明します。オフの間は何も送信しません。",
+      "url": "ベース URL",
+      "model": "モデル",
+      "key": "API キー",
+      "auto": "自動分析",
+      "day": "1 日あたりのトークン",
+      "month": "1 か月あたりのトークン",
+      "input": "分析ごとの送信トークン",
+      "output": "分析ごとの受信トークン",
+      "used": "使用量：今日 {{today}} トークン、今月 {{month}} トークン。",
+      "tested": "{{model}} が {{seconds}} 秒で応答しました。",
+      "testFailed": "テストに失敗しました。URL、モデル、キーを確認してください。",
+      "pseudonymize": "訪問者のアドレスを仮名に置き換える",
+      "excluded": "分析から除外するプロジェクト"
     },
     "channels": {
       "title": "通知チャネル",
@@ -729,7 +815,7 @@
     "rotateVpn": "VPN の鍵も置き換えます。",
     "removeTitle": "サーバー {{name}} を hinoko から削除しますか？",
     "removeBody": "<b>{{name}}</b> をメトリクスとプロジェクトごと hinoko から削除し、エージェントとの接続を切断します。",
-    "removeHint": "サーバー上では何も変わりません。エージェントも動き続けます。停止するには："
+    "removeHint": "AI ワークスペースはファイルごと削除されます。エージェントは動き続けます。停止するには："
   },
   "serverSecurity": {
     "title": "セキュリティチェック",
@@ -970,6 +1056,31 @@
     }
   },
   "errors": {
+    "ai_off": "AI 分析はオフです。設定でオンにしてから、もう一度お試しください。",
+    "ai_excluded": "このプロジェクトは分析から除外されています。",
+    "ai_running": "分析はすでに実行中です。終わるまでお待ちください。",
+    "ai_action_expired": "アラートは終了しました。このアクションはもう適用できません。",
+    "ai_action_applied": "このアクションはすでに適用されています。",
+    "ai_action_stale": "このアクションの対象が変わりました。アラートをもう一度分析してください。",
+    "ai_failed": "保存された API キーを読み取れません。もう一度保存してください。",
+    "ai_unsupported": "この種類のアラートは分析できません。別のアラートを選んでください。",
+    "ai_not_configured": "AI 分析には URL とモデルが必要です。保存してから、オンにしてください。",
+    "deployment_not_failed": "このデプロイは失敗していません。失敗したデプロイを選んでください。",
+    "too_many_mcp_tokens": "このアカウントのトークンは 20 個です。1 つ失効させてから、もう一度お試しください。",
+    "databases_off": "このサーバーのエージェントでデータベースがオフになっています。",
+    "databases_busy": "このサーバーはすでに複数のデータベースを読み込んでいます。しばらくしてから、もう一度お試しください。",
+    "database_not_found": "このデータベースまたはテーブルはもう存在しません。",
+    "query_timed_out": "クエリが 15 秒を超えたため停止しました。",
+    "query_failed": "データベースがクエリを拒否しました。",
+    "database_unavailable": "データベースに接続できません。コンテナを確認してから、もう一度お試しください。",
+    "database_reader_failed": "読み取り専用アカウント hinoko_reader が失敗しました。読み取りだけのユーザーを入力してから、もう一度お試しください。",
+    "database_stopped": "データベースのコンテナが停止しています。起動してから、もう一度お試しください。",
+    "database_login_missing": "このデータベースにはサインイン情報が保存されていません。ユーザーとパスワードを入力してから、もう一度お試しください。",
+    "database_login_refused": "データベースが保存済みのサインイン情報を拒否しました。ユーザーとパスワードをもう一度入力してください。",
+    "empty_query": "クエリが空です。クエリを入力してから実行してください。",
+    "query_too_long": "クエリが 64 KiB を超えています。短くしてから、もう一度実行してください。",
+    "invalid_password": "パスワードが 1024 バイトを超えています。もっと短いものを入力してください。",
+    "database_reader_required": "このユーザーでは、クエリは hinoko_reader としてのみ実行されます。root など、ユーザーを作成できるユーザーを入力してください。",
     "server_offline": "サーバーがオフラインです。エージェントを起動してから、もう一度お試しください。",
     "security_unsupported": "このサーバーのエージェントは古く、セキュリティを確認できません。先に更新してください。",
     "scanner_unsupported": "このサーバーのエージェントは古く、脆弱性をスキャンできません。先に更新してください。",
@@ -1065,7 +1176,38 @@
     "invalid_channel_name": "$t(errors.invalid_server_name)",
     "invalid_channel_url": "http:// または https:// で始まる完全な URL を入力してください。ntfy の場合は、末尾をトピックにします。",
     "invalid_channel_token": "トークンを空白なしでそのまま入力してください。",
-    "invalid_chat_id": "チャットの数値 ID、または公開チャンネルの @名前 を入力してください。"
+    "invalid_chat_id": "チャットの数値 ID、または公開チャンネルの @名前 を入力してください。",
+    "invalid_ai_url": "ユーザー名や # を含まない、http:// または https:// で始まる完全な URL を入力してください。",
+    "invalid_ai_key": "API キーを空白なしでそのまま入力してください。",
+    "invalid_ai_model": "制御文字を含まない 200 文字以内のモデル名を入力してください。",
+    "invalid_ai_limits": "上限が範囲外です。許可された範囲内の値を入力してください。",
+    "invalid_ai_language": "この言語は分析では使えません。別の言語を選んでください。",
+    "invalid_limits": "$t(errors.invalid_ai_limits)",
+    "invalid_author": "< と > を含まない 200 文字以内の作成者名とメールアドレスを入力してください。",
+    "invalid_message": "ヌル文字を含まない 10,000 バイト以内のコミットメッセージを入力してください。",
+    "too_many_workspaces": "このサーバーで同時に実行できる AI ワークスペースの上限に達しています。先に 1 つ停止してください。",
+    "workspaces_unavailable": "$t(aiWorkspaces.unavailable)",
+    "workspace_exists": "このプロジェクトには同じ名前のワークスペースがすでにあります。別の名前を選んでください。",
+    "workspace_not_yours": "このワークスペースは別のアカウントのサブスクリプションを使います。",
+    "workspace_stopped": "ワークスペースは停止しています。起動してから、もう一度お試しください。",
+    "workspace_creating": "ワークスペースを作成中です。完了を待ってから、もう一度お試しください。",
+    "workspace_failed": "ワークスペースを作成できませんでした。削除してから、もう一度作成してください。",
+    "workspace_missing": "ワークスペースがサーバーにありません。hinoko から削除してください。",
+    "nothing_to_commit": "コミットする変更はありません。",
+    "push_rejected": "リモートのブランチに新しいコミットがあります。先にシェルで取り込んでください。",
+    "preset_not_found": "このプリセットはもう存在しません。別のものを選んでください。",
+    "builtin_preset": "組み込みのプリセットは変更できません。自分用のプリセットを追加してください。",
+    "invalid_image": "ghcr.io/org/image:tag のように、スペースを含まないイメージを入力してください。",
+    "invalid_command": "コマンドは 1 行、1,000 文字以内で入力してください。",
+    "invalid_variable": "OPENAI_API_KEY のような変数名を、HINOKO_ で始めずに入力してください。",
+    "invalid_state_dir": ".claude のようなホーム内のフォルダーを 16 個まで入力してください。",
+    "invalid_secret": "シークレットをスペースなしでそのまま貼り付けてください。",
+    "invalid_key": "秘密鍵を BEGIN と END の行を含めて丸ごと貼り付けてください。",
+    "invalid_username": "スペース、「:」、「@」を含まないユーザー名を入力してください。",
+    "too_many_keys": "1 つのワークスペースに設定できる API キーは 24 個までです。先に 1 つ削除してください。",
+    "author_required": "アカウントにコミット用のメールアドレスがありません。先にプロフィールで追加してください。",
+    "invalid_base": "スペースを含まないブランチ名を入力してください。",
+    "no_remote": "$t(aiWorkspaces.noRemote)"
   },
   "addServer": {
     "nameHint": "hinoko に表示される名前です。サーバー名はあとから変更できます。",
@@ -1285,6 +1427,12 @@
       "refresh": "リフレッシュトークン",
       "revoke": "失効させる"
     }
+  },
+  "mcp": {
+    "title": "AI クライアント",
+    "hint": "AI クライアントはこれらのトークンで MCP 経由で hinoko を読み取ります。権限はあなたのアカウントと同じです。",
+    "allHint": "全アカウントの AI クライアント用トークンです。各アカウントが自分のプロフィールで作成します。",
+    "empty": "トークンはありません。AI クライアントごとに作成してください。"
   },
   "twoFactor": {
     "title": "2 段階認証",
@@ -1678,6 +1826,29 @@
       "nothing": "未使用のイメージはありませんでした。解放された容量はありません。"
     }
   },
+  "databases": {
+    "title": "データベース",
+    "empty": "このプロジェクトのコンテナとフォルダにデータベースが見つかりません。",
+    "browse": "閲覧",
+    "forgetLogin": "サインイン情報を削除",
+    "userInvalid": "1〜256 バイトのユーザー名を入力してください。",
+    "status": {
+      "stopped": "$t(containers.status.exited)",
+      "login": "サインインが必要",
+      "failed": "利用不可",
+      "reader": "読み取り専用アカウントのエラー"
+    },
+    "database": "データベース名",
+    "tables": "テーブル",
+    "rows": "行",
+    "structure": "構造",
+    "query": "クエリ",
+    "run": "実行",
+    "noRows": "行がありません。",
+    "previous": "前のページ",
+    "next": "次のページ",
+    "cut": "結果はサイズ上限で切り詰められています。"
+  },
   "logs": {
     "pickServer": "サーバーを選択",
     "pickContainer": "コンテナを選択",
@@ -1914,5 +2085,72 @@
     "publishedContainer": "サーバーの<a>リバースプロキシ</a>が <b>{{service}}</b> のポート {{port}} にルーティングしています。",
     "publishedRedirect": "サーバーの<a>リバースプロキシ</a>が <b>{{to}}</b> にリダイレクトしています。",
     "notPublished": "サーバーの<a>リバースプロキシ</a>ではルーティングされていません。{{reason}}"
+  },
+  "aiWorkspaces": {
+    "title": "AI エージェント",
+    "shell": "シェル",
+    "new": "新しいワークスペース",
+    "empty": "AI ワークスペースはありません。作成すると、プロジェクトのクローンで AI エージェントを実行できます。",
+    "noRemote": "このプロジェクトにはクローンするリモートがありません。",
+    "unavailable": "このサーバーのエージェントは AI ワークスペースに対応していません。エージェントを更新し、ターミナルを有効のままにしてください。",
+    "creating": "作成中",
+    "subscription": "{{owner}} のサブスクリプション",
+    "createFailed": "ワークスペースを作成できませんでした。hinoko から削除してから、もう一度お試しください。",
+    "changes": "変更",
+    "keys": "API キー",
+    "pushAccess": "プッシュ用アクセス",
+    "create": "作成",
+    "nameHint": "ブランチは ai/{{name}} です。",
+    "nameInvalid": "英数字、ドット、ハイフン、アンダースコアを 64 文字まで使えます。",
+    "badRemote": "プロジェクトのリモート URL に認証情報が含まれているか、git の URL ではありません。先にサーバー上で修正してください。",
+    "base": "元のブランチ",
+    "basePlaceholder": "リモートの既定のブランチ",
+    "useTokens": "自分のサブスクリプションのトークンを使う",
+    "noTokens": "先に<a>プロフィール</a>でサブスクリプションのトークンを追加してください。",
+    "dockerSocket": "Docker ソケットを渡す",
+    "dockerSocketHint": "AI エージェントがサーバーの root 権限を持つことになります。",
+    "notPushed": "未プッシュ",
+    "ahead_other": "{{count}} 件のコミットが未プッシュ",
+    "upToDate": "{{upstream}} と同期済み",
+    "noChanges": "最後のコミット以降、変更はありません。",
+    "truncated": "一覧または差分はサイズ上限で切り詰められています。",
+    "message": "コミットメッセージ",
+    "commit": "コミット",
+    "push": "{{branch}} をプッシュ",
+    "keysApply": "変更はワークスペースの次回起動時に反映されます。",
+    "removeTitle": "ワークスペース {{name}} を hinoko から削除しますか？",
+    "removeBody": "<b>{{name}}</b> とそのコンテナを hinoko から削除します。ファイルはサーバーに残ります。",
+    "deleteTitle": "ワークスペース {{name}} を削除しますか？",
+    "deleteBody": "<b>{{name}}</b> をコンテナとファイルごと削除します。プッシュしていない作業は完全に失われます。",
+    "deleteFiles": "サーバー上のファイルも削除する",
+    "pushHint": "このリポジトリ専用にしてください。",
+    "pushNone": "プッシュ用アクセスは保存されていません。",
+    "saved": "{{date}} に保存",
+    "kind": {
+      "token": "トークン",
+      "ssh_key": "デプロイキー"
+    },
+    "presets": {
+      "title": "AI エージェントのプリセット",
+      "hint": "ワークスペースで実行できる AI エージェントです。",
+      "builtin": "組み込み",
+      "add": "プリセットを追加",
+      "editTitle": "プリセット {{name}} を編集",
+      "command": "コマンド",
+      "image": "イメージ",
+      "imageHint": "空欄なら hinoko のハーネスイメージを使います。",
+      "keyVars": "API キーの変数",
+      "tokenVars": "サブスクリプションのトークンの変数",
+      "stateDirs": "保持するホームのフォルダー",
+      "deleteTitle": "プリセット {{name}} を削除しますか？",
+      "deleteBody": "<b>{{name}}</b> を完全に削除します。このプリセットで作成したワークスペースは設定をそのまま保ちます。"
+    },
+    "tokens": {
+      "title": "AI サブスクリプションのトークン",
+      "hint": "受け取るのは、あなたがサブスクリプションで作成したワークスペースだけです。",
+      "empty": "トークンは保存されていません。",
+      "variable": "変数",
+      "tooMany": "1 つのアカウントに保存できるサブスクリプションのトークンは 8 個までです。先に 1 つ削除してください。"
+    }
   }
 }

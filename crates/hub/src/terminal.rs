@@ -34,7 +34,7 @@ use axum::{
 };
 use hinoko_protocol::{
     ActivityKind, HubMessage, TERMINAL_WINDOW, TerminalCommand, TerminalEnd, TerminalEvent,
-    is_container_name,
+    WorkspaceSession, is_container_name,
 };
 use serde::Deserialize;
 use tokio::sync::mpsc;
@@ -52,7 +52,7 @@ pub const MAX_PER_SERVER: usize = 8;
 /// How long the agent may take to start the shell.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
 /// Largest message from the browser: keystrokes, a paste is cut in pieces.
-const MAX_MESSAGE: usize = 64 * 1024;
+pub(crate) const MAX_MESSAGE: usize = 64 * 1024;
 /// Largest terminal, in characters.
 const MAX_COLS: u16 = 1_000;
 const MAX_ROWS: u16 = 500;
@@ -73,7 +73,7 @@ pub fn router(state: AppState) -> Router<AppState> {
 
 /// Refuses every terminal when the hub has them turned off
 /// (`HINOKO_TERMINAL=false`).
-async fn require_enabled(
+pub(crate) async fn require_enabled(
     State(state): State<AppState>,
     req: axum::extract::Request,
     next: middleware::Next,
@@ -182,6 +182,8 @@ async fn connect(
     let shell = Shell {
         server_id,
         container: opening.container,
+        attach: None,
+        project: None,
     };
     ws.max_message_size(MAX_MESSAGE)
         .max_frame_size(MAX_MESSAGE)
@@ -194,9 +196,13 @@ pub struct Shell {
     pub server_id: Uuid,
     /// A valid container name (`is_container_name`).
     pub container: Option<String>,
+    /// In an AI workspace's container: the tmux session to attach to.
+    pub attach: Option<WorkspaceSession>,
+    /// The project the container belongs to, when known beforehand.
+    pub project: Option<Uuid>,
 }
 
-fn clamp(cols: u16, rows: u16) -> (u16, u16) {
+pub(crate) fn clamp(cols: u16, rows: u16) -> (u16, u16) {
     (cols.clamp(1, MAX_COLS), rows.clamp(1, MAX_ROWS))
 }
 
@@ -221,6 +227,10 @@ pub async fn relay(
         {
             Some(ended(TerminalEnd::AgentOutdated))
         }
+        // An older agent would open a shell instead of the session.
+        Some(_) if shell.attach.is_some() && !state.proxies.capabilities(server_id).workspaces => {
+            Some(ended(TerminalEnd::AgentOutdated))
+        }
         Some(link) => match state.terminals.register(server_id) {
             None => Some(ended(TerminalEnd::TooMany)),
             Some(terminal) => {
@@ -230,6 +240,7 @@ pub async fn relay(
                     cols,
                     rows,
                     container: shell.container.clone(),
+                    attach: shell.attach,
                 });
                 let end = pump(&mut socket, &state, &link, terminal, &user, &shell).await;
                 link.send(HubMessage::TerminalClose { session: id });
@@ -334,6 +345,16 @@ async fn opened_entry(state: &AppState, shell: &Shell, user_id: Uuid) -> Activit
     let Some(name) = &shell.container else {
         return entry;
     };
+    if let Some(project) = shell.project {
+        let session = shell.attach.map(|session| match session {
+            WorkspaceSession::Agent => "agent",
+            WorkspaceSession::Shell => "shell",
+        });
+        return entry
+            .project(project)
+            .detail("container", name)
+            .detail_opt("session", session);
+    }
     let containers = crate::containers::of_server_or_none(state, shell.server_id).await;
     let project = match containers.iter().find(|c| &c.name == name || &c.id == name) {
         Some(container) => crate::containers::project_of(state, shell.server_id, container).await,
@@ -446,6 +467,14 @@ mod tests {
 
         type Client = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
+        /// Where the test's terminal runs: what the routes pick.
+        #[derive(Deserialize)]
+        struct TestOpening {
+            container: Option<String>,
+            attach: Option<WorkspaceSession>,
+            project: Option<Uuid>,
+        }
+
         struct Hub {
             state: AppState,
             server_id: Uuid,
@@ -479,12 +508,14 @@ mod tests {
                     "/terminal",
                     get(
                         move |State(state): State<AppState>,
-                              Query(opening): Query<Opening>,
+                              Query(opening): Query<TestOpening>,
                               ws: WebSocketUpgrade| {
                             let user = user.clone();
                             let shell = Shell {
                                 server_id,
                                 container: opening.container,
+                                attach: opening.attach,
+                                project: opening.project,
                             };
                             async move {
                                 ws.on_upgrade(move |socket| {
@@ -539,6 +570,7 @@ mod tests {
                     cols: 100,
                     rows: 30,
                     container: None,
+                    attach: None,
                 } => session,
                 other => panic!("{other:?}"),
             }
@@ -683,6 +715,60 @@ mod tests {
             assert!(
                 matches!(next(hub.agent.recv()).await, HubMessage::TerminalClose { session: s } if s == session)
             );
+        }
+
+        #[tokio::test]
+        async fn attaches_to_a_workspace_s_session_only_on_an_agent_that_runs_them() {
+            let mut hub = hub().await;
+            let tools = crate::proxy::Capabilities {
+                container_tools: true,
+                ..Default::default()
+            };
+            crate::proxy::announced(&hub.state, hub.server_id, tools);
+            let path = "/terminal?container=hinoko-workspace-1&attach=agent";
+            // An older agent would open a shell in the container instead.
+            let mut client = browser_at(&hub, path).await;
+            assert_eq!(end_of(&mut client).await, ended(TerminalEnd::AgentOutdated));
+            assert!(hub.agent.try_recv().is_err(), "nothing sent to the agent");
+
+            let can = crate::proxy::Capabilities {
+                workspaces: true,
+                ..tools
+            };
+            crate::proxy::announced(&hub.state, hub.server_id, can);
+            let mut client = browser_at(&hub, path).await;
+            let session = match next(hub.agent.recv()).await {
+                HubMessage::TerminalOpen {
+                    session,
+                    container: Some(container),
+                    attach: Some(WorkspaceSession::Agent),
+                    ..
+                } if container == "hinoko-workspace-1" => session,
+                other => panic!("{other:?}"),
+            };
+            client.close(None).await.unwrap();
+            assert!(
+                matches!(next(hub.agent.recv()).await, HubMessage::TerminalClose { session: s } if s == session)
+            );
+        }
+
+        #[tokio::test]
+        async fn journals_a_workspace_s_terminal_with_its_project_and_session() {
+            let project = Uuid::new_v4();
+            let shell = Shell {
+                server_id: Uuid::new_v4(),
+                container: Some("hinoko-workspace-1".into()),
+                attach: Some(WorkspaceSession::Shell),
+                project: Some(project),
+            };
+            let pool = PgPoolOptions::new()
+                .connect_lazy("postgres://invalid@127.0.0.1:1/none")
+                .unwrap();
+            let state = AppState::new(pool, false);
+            let entry = opened_entry(&state, &shell, Uuid::new_v4()).await;
+            assert_eq!(entry.project.and_then(|p| p.id), Some(project));
+            assert_eq!(entry.details["container"], "hinoko-workspace-1");
+            assert_eq!(entry.details["session"], "shell");
         }
 
         #[tokio::test]

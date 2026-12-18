@@ -2632,6 +2632,8 @@ mod tests {
             network_on_demand: false,
             bans: false,
             terminal: true,
+            workspaces: false,
+            databases: None,
         };
         crate::db::upsert_server(db, "db", &hello).await.unwrap()
     }

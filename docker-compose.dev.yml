@@ -68,6 +68,9 @@ services:
       # Bans never reach the firewall of the machine running Docker; the
       # reverse proxy still refuses banned addresses.
       HINOKO_FIREWALL: "false"
+      # So AI workspaces run without the firewall's rules too: Docker
+      # Desktop has no cloud metadata address to keep them from.
+      HINOKO_WORKSPACE_FIREWALL: "false"
       # The hub's command above reads the hub's secret key from its volume.
       HINOKO_SECRET_KEY_FILE: /var/lib/hinoko/secret.key
       HINOKO_SECRET_KEY: ${HINOKO_SECRET_KEY:-}

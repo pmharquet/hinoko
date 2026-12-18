@@ -1,7 +1,8 @@
 import { AppWindow, ArchiveRestore, Ban, BellRing, CheckCircle2, CircleAlert, Database, Download, EyeOff, FolderMinus, FolderPlus, GitBranch, Globe, KeyRound, Layers, ListPlus, Lock, LockOpen, LogIn, LogOut, Network, Pencil, Play, Plug, Power, PowerOff, Rocket, RotateCcw, RotateCw, Route, ScrollText, ServerCog, ShieldAlert, ShieldCheck, ShieldOff, Square, SquareTerminal, Trash2, UserCog, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
 import type { TFunction } from 'i18next'
+import { actionLabel } from '../ai/actions'
 import { oomVictim } from '../alerts/kinds'
-import type { ActivityEntry, ActivityKind, AlertKind, BackupError, DismissalReason, ProxyError, SecurityCheckId } from '../api/types'
+import type { ActivityEntry, ActivityKind, AiAction, AlertKind, BackupError, DismissalReason, ProxyError, SecurityCheckId } from '../api/types'
 import i18n from '../i18n'
 import { redirectTarget } from '../lib/domains'
 import { formatBytes } from '../lib/format'
@@ -179,6 +180,26 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
       return track === 'branch' ? t('activity.detail.trackBranch') : track ? t('activity.detail.trackRelease', { pattern: track }) : undefined
     },
   },
+  // The query run, in a container or a SQLite file.
+  database_queried: { icon: Database, tone: 'veille', detail: (e) => e.details.query },
+  // An AI workspace: its name, and what a commit holds or where a push went.
+  ai_workspace_created: { icon: FolderPlus, tone: 'ok', detail: (e) => e.details.name },
+  ai_workspace_started: { icon: Play, tone: 'ok', detail: (e) => e.details.name },
+  ai_workspace_stopped: { icon: Square, tone: 'veille', detail: (e) => e.details.name },
+  ai_workspace_removed: { icon: Trash2, tone: 'attention', detail: (e) => e.details.name },
+  ai_workspace_committed: { icon: GitBranch, tone: 'ok', detail: (e) => e.details.summary ?? e.details.name },
+  ai_workspace_pushed: { icon: GitBranch, tone: 'ok', detail: (e) => e.details.branch },
+  ai_preset_added: { icon: ListPlus, tone: 'veille', detail: (e) => e.details.preset },
+  ai_preset_changed: { icon: Pencil, tone: 'veille', detail: (e) => e.details.preset },
+  ai_preset_deleted: { icon: Trash2, tone: 'veille', detail: (e) => e.details.preset },
+  // What an AI analysis proposed, applied by an administrator.
+  ai_action_applied: {
+    icon: Play,
+    tone: 'encours',
+    detail: (e, t) => (e.details.action ? actionLabel({ action: e.details.action as AiAction, target: e.details.target ?? null }, t) : undefined),
+  },
+  // The variable or push credential, never its value.
+  ai_credential_changed: { icon: KeyRound, tone: 'attention', detail: (e) => e.details.variable ?? e.details.credential },
   // In a container: its name.
   terminal_opened: { icon: SquareTerminal, tone: 'attention', detail: (e) => e.details.container },
   container_started: { icon: Play, tone: 'ok', detail: (e) => e.details.container },
@@ -233,6 +254,8 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
   gate_open_paths_changed: { icon: Lock, tone: 'veille', detail: (e, t) => openPaths(e, t) ?? t('activity.detail.noOpenPath') },
   gate_token_created: { icon: KeyRound, tone: 'veille', detail: (e) => e.details.token },
   gate_token_revoked: { icon: KeyRound, tone: 'attention', detail: (e) => e.details.token },
+  mcp_token_created: { icon: KeyRound, tone: 'veille', detail: (e) => e.details.token },
+  mcp_token_revoked: { icon: KeyRound, tone: 'attention', detail: (e) => e.details.token },
   alert_opened: { icon: BellRing, tone: 'attention', detail: alertDetail },
   alert_resolved: { icon: CheckCircle2, tone: 'ok', detail: alertDetail },
   tunnel_zones_changed: { icon: ShieldCheck, tone: 'attention', detail: (e, t) => e.details.zones ?? t('activity.detail.noZone') },

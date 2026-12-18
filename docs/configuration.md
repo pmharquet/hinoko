@@ -52,6 +52,7 @@ The **Set in** column says where to set it on the hub's machine:
 | `E2E_PASSWORD` | dev | shell | random in the smoke test | The password of `E2E_USERNAME`. Playwright needs it. |
 | `E2E_URL` | dev | shell | `http://localhost:5173` | The UI Playwright opens, such as the [smoke test](development.md#smoke-test)'s hub. |
 | `E2E_USERNAME` | dev | shell | `smoke` in the smoke test | The account the smoke test creates. Playwright signs in with it and needs it. |
+| `HINOKO_AGENT_DATABASES` | agent | `.env` | `true` | `false` makes the agent refuse every read of its projects' [databases](production.md#databases), even if the hub is compromised. Set it on each agent. |
 | `HINOKO_AGENT_TERMINAL` | agent | `.env` | `true` | `false` makes the agent refuse every [terminal](production.md#terminal), on the server and in containers, even if the hub is compromised. Deployment commands and cloning still run commands on the server. Set it on each agent. |
 | `HINOKO_AGENT_TOKEN` | agent | `.env` | none | The server's own token. Required. In `.env`, it is the token of the hub machine's agent. See [Tokens](#tokens). |
 | `HINOKO_ALLOW_INSECURE_HUB` | agent | `.env` | `false` | `true` lets the agent connect to a public hub over clear-text `ws://`. The token and every request then cross the network unencrypted. Prefer HTTPS. |
@@ -88,6 +89,8 @@ The **Set in** column says where to set it on the hub's machine:
 | `HINOKO_SERVER_NAME` | agent | `.env` | `local` in `docker-compose.yml` | The name the agent reports. Only informational. The token names the server. |
 | `HINOKO_TERMINAL` | hub | `.env` | `true` | `false` hides the [terminal](production.md#terminal) in the UI and makes the API refuse it. The agents are not told. To close the terminal at the server, set `HINOKO_AGENT_TERMINAL` too. |
 | `HINOKO_TEST_CONTAINER` | dev | shell | empty | A running container for the agent's test against a real Docker. |
+| `HINOKO_TEST_DATABASES` | dev | shell | empty | Set, the agent's tests of [databases](production.md#databases) start PostgreSQL, MySQL and MariaDB containers through Docker and read them. The CI sets it. |
+| `HINOKO_TEST_WORKSPACE_IMAGE` | dev | shell | empty | The image of the workspace harness. Set, the agent's ignored test of [workspaces](production.md#ai-workspaces) runs a workspace on a real Docker with it. Unset, the test prints "skipped" and passes. |
 | `HINOKO_TRUST_PROXY` | hub | `.env` | `false` | `true` reads the client's address from the last `X-Forwarded-For` entry, and the host from `X-Forwarded-Host`. Set it only when a reverse proxy is the only way to reach the hub. Otherwise anyone could send those headers. |
 | `HINOKO_VPN` | hub | fixed | `false` | Turns on [VPN mode](vpn.md). `docker-compose.vpn.yml` sets it to `true`. |
 | `HINOKO_VPN_ADDRESS` | hub | `.env` | `10.73.0.1/24` | The hub's tunnel address and the peers' subnet. Keep it once peers are enrolled. |
@@ -97,6 +100,11 @@ The **Set in** column says where to set it on the hub's machine:
 | `HINOKO_VPN_LOCAL_SUBNET` | `docker-compose.vpn.yml` | `.env` | `10.199.73.0/29` | The network between the hub and its bundled agent. Change it if it collides with another network of the host. |
 | `HINOKO_VPN_ONLY` | hub | `.env` | `false` | `true` closes every connection from outside the tunnel without an answer. [Protected domains](vpn.md#protected-domains-in-the-tunnel) then open inside the tunnel only. |
 | `HINOKO_WEB_DIR` | hub | `.env` | `/app/web` in the images, else `web/dist` | The folder of the built web UI. |
+| `HINOKO_WORKSPACE_DIR` | agent | `.env` | `/var/lib/hinoko/workspaces` | The folder of the server where the agent makes AI workspaces, a clone each. The agent runs no git, deployment or scan in it. Set it on each agent. |
+| `HINOKO_WORKSPACE_FIREWALL` | agent | fixed | `true` | `false` runs AI workspaces without the firewall rules that keep them from the cloud's metadata address. With `HINOKO_FIREWALL=false` the agent otherwise refuses them. Only `docker-compose.dev.yml` sets it, for Docker Desktop. |
+| `HINOKO_WORKSPACE_IDLE_MINUTES` | hub | `.env` | `120` | The hub stops an AI workspace unused for this many minutes, with no terminal open on it, up to 10,080 (a week). `0` never stops one. See [AI workspace limits](production.md#ai-workspace-limits). |
+| `HINOKO_WORKSPACE_IMAGE` | hub | `.env` | `ghcr.io/pmharquet/hinoko-harness:v<hub version>` | The image of the built-in AI agents' workspaces. Set it to a mirror of that image. |
+| `HINOKO_WORKSPACE_MAX_ACTIVE` | hub | `.env` | `4` | The most AI workspaces running at once on each server, from `1` to `100`. |
 | `POSTGRES_PASSWORD` | compose file | `.env` | `hinoko` | The database password. Set a long random one before the first start. The database is created with it. |
 | `RUST_LOG` | hub, agent | `.env` | `info` | The log level, such as `debug`, or a filter per module. |
 | `SMOKE_PORT` | dev | shell | `8080` | The smoke test's hub port, on `127.0.0.1`. |

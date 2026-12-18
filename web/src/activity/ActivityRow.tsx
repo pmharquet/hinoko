@@ -15,13 +15,13 @@ const TONE_ICON: Record<Tone, string> = {
 }
 
 /** One journal entry: tone icon, title, "server / project · detail", and how long ago. */
-export function ActivityRow({ entry, now, unread }: { entry: ActivityEntry; now: number; unread?: boolean }) {
+export function ActivityRow({ entry, now, unread, id }: { entry: ActivityEntry; now: number; unread?: boolean; id?: string }) {
   const { t } = useTranslation()
   const format = useFormat()
   const { icon: Icon, tone, detail } = ACTIVITY_KINDS[entry.kind]
   const line = [subject(entry), detail?.(entry, t)].filter(Boolean).join(' · ')
   return (
-    <li className="flex items-start gap-3">
+    <li id={id} className="flex scroll-mt-20 items-start gap-3 rounded-sm target:bg-braise/15">
       <span className={`mt-[1px] grid size-7 shrink-0 place-items-center rounded-md ${TONE_ICON[tone]}`}>
         <Icon className="size-[14px]" strokeWidth={1.75} />
       </span>

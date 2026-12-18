@@ -11,9 +11,10 @@ import { useApiError } from '../lib/apiError'
 import { useFormat } from '../lib/format'
 import { SECONDARY } from '../lib/styles'
 import { useNow } from '../lib/useNow'
+import { McpTokens } from '../mcp/McpTokens'
 import { WorkspaceTwoFactor } from '../twofactor/WorkspaceTwoFactor'
 
-/** How people sign in across the workspace: two-factor, the apps that sign in with hinoko, sessions and app tokens. A project's own apps are also on its page. */
+/** How people sign in across the workspace: two-factor, the apps that sign in with hinoko, sessions, app tokens and AI clients' tokens. A project's own apps are also on its page. */
 export function SignInPage() {
   const { t } = useTranslation()
 
@@ -33,6 +34,9 @@ export function SignInPage() {
       </Rise>
       <Rise index={4}>
         <AppTokensSection />
+      </Rise>
+      <Rise index={5}>
+        <McpTokens all />
       </Rise>
     </div>
   )

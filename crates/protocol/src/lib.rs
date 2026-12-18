@@ -7,8 +7,10 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+pub mod ai;
 pub mod attacks;
 pub mod bans;
+pub mod databases;
 pub mod paths;
 pub mod refs;
 pub mod resources;
@@ -17,15 +19,19 @@ mod timestamp;
 pub mod two_factor;
 pub mod usage;
 pub mod vulnerabilities;
+pub mod workspaces;
 
+pub use ai::*;
 pub use attacks::*;
 pub use bans::*;
+pub use databases::*;
 pub use resources::*;
 pub use security::*;
 pub use timestamp::*;
 pub use two_factor::*;
 pub use usage::*;
 pub use vulnerabilities::*;
+pub use workspaces::*;
 
 /// Interval between two metric samples sent by an agent, in seconds.
 pub const SAMPLE_INTERVAL_SECS: u64 = 5;
@@ -159,6 +165,17 @@ pub struct AgentHello {
     /// and counts as enabled.
     #[serde(default = "enabled")]
     pub terminal: bool,
+    /// The agent runs AI workspaces (`AgentRequest::CreateWorkspace` and the
+    /// other workspace requests, `HubMessage::TerminalOpen::attach`): a hub
+    /// asks that only of an agent that says so.
+    #[serde(default)]
+    pub workspaces: bool,
+    /// The agent browses its projects' databases (`AgentRequest::Databases`,
+    /// `AgentRequest::Database`): false when `HINOKO_AGENT_DATABASES` turns
+    /// that off, and it refuses every such request; none from an older
+    /// agent, which knows none of them.
+    #[serde(default)]
+    pub databases: Option<bool>,
 }
 
 /// The default of the settings that are on unless a message says otherwise.
@@ -434,6 +451,11 @@ pub enum HubMessage {
         /// that announces `AgentHello::container_tools`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         container: Option<String>,
+        /// With `container`, the AI workspace's tmux session to attach to,
+        /// started when missing, instead of a shell. Only for an agent that
+        /// announces `AgentHello::workspaces`: an older one would open a shell.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        attach: Option<WorkspaceSession>,
     },
     /// Keystrokes for a terminal's shell, as raw bytes.
     TerminalInput {
@@ -670,6 +692,68 @@ pub enum AgentRequest {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         one_off: bool,
     },
+    /// Makes the AI workspace `workspace`: its folder, its container, and the
+    /// clone of `spec.url` on a new branch `spec.branch`, made in the
+    /// container. Answered with `Workspace`; a failure leaves nothing. Only
+    /// for an agent that announces `AgentHello::workspaces`, like every
+    /// workspace request.
+    CreateWorkspace {
+        workspace: Uuid,
+        spec: Box<WorkspaceSpec>,
+    },
+    /// Starts the workspace's container, made again from `spec` when it was
+    /// removed. Answered with `Workspace`.
+    StartWorkspace {
+        workspace: Uuid,
+        spec: Box<WorkspaceSpec>,
+    },
+    /// Stops the workspace's container, its tmux sessions with it. Answered
+    /// with `Workspace`.
+    StopWorkspace { workspace: Uuid },
+    /// Removes the workspace's container, and its folder when `delete_files`.
+    /// Answered with `Deleted`, also when there was nothing left. The only
+    /// request that deletes a workspace's folder: the hub sends one for each
+    /// workspace it deleted, when the agent connects if it was offline.
+    RemoveWorkspace {
+        workspace: Uuid,
+        #[serde(default)]
+        delete_files: bool,
+    },
+    /// The workspaces of the server, after removing the containers of those
+    /// not in `keep`, the hub's whole list. Their folders stay, whatever the
+    /// list leaves out. Answered with `Workspaces`.
+    Workspaces { keep: Vec<Uuid> },
+    /// `git status` of the workspace's clone; answered with `WorkspaceStatus`.
+    WorkspaceStatus { workspace: Uuid },
+    /// The changes of the workspace's clone since its last commit; answered
+    /// with `WorkspaceDiff`.
+    WorkspaceDiff { workspace: Uuid },
+    /// Commits every change of the workspace's clone with `message`, as the
+    /// container's author; answered with `WorkspaceStatus`.
+    WorkspaceCommit { workspace: Uuid, message: String },
+    /// Pushes the workspace's `branch` to the same name on `origin`, never
+    /// forced; answered with `WorkspaceStatus`.
+    WorkspacePush { workspace: Uuid, branch: String },
+    /// The databases of the project at `path`: the servers of `containers`,
+    /// its containers whose image is a database's, and the SQLite files of
+    /// its folder; answered with `Databases`. Only for an agent that
+    /// announces `AgentHello::databases`, like the next one; refused with
+    /// `AgentError::DatabasesOff` when it is off.
+    Databases {
+        path: String,
+        containers: Vec<DatabaseContainer>,
+    },
+    /// Reads a database of the project at `path`, read-only: `login`, when
+    /// given, signs in to a server in place of its container's environment;
+    /// `database` is the server's database to connect to. Answered with
+    /// `Database`.
+    Database {
+        path: String,
+        location: DatabaseLocation,
+        login: Option<DatabaseLogin>,
+        database: Option<String>,
+        ask: DatabaseAsk,
+    },
 }
 
 impl AgentMessage {
@@ -787,6 +871,27 @@ pub enum AgentReply {
     },
     /// A vulnerability scan runs.
     ScanStarted,
+    /// A workspace, after `CreateWorkspace`, `StartWorkspace` or `StopWorkspace`.
+    Workspace {
+        workspace: WorkspaceInfo,
+    },
+    Workspaces {
+        workspaces: Vec<WorkspaceInfo>,
+    },
+    WorkspaceStatus {
+        status: WorkspaceStatus,
+    },
+    WorkspaceDiff {
+        diff: WorkspaceDiff,
+    },
+    /// The databases of a project; `truncated` as in `ProjectDatabases`.
+    Databases {
+        sources: Vec<DatabaseSource>,
+        truncated: bool,
+    },
+    Database {
+        answer: DatabaseAnswer,
+    },
     Error {
         code: AgentError,
         message: String,
@@ -833,6 +938,19 @@ pub enum AgentError {
     UnsafeRepository,
     /// No vulnerability scanner runs on the server. Older hubs get `NotFound`.
     NoScanner,
+    /// No such AI workspace on the server. Older hubs get `NotFound`.
+    NoWorkspace,
+    /// The workspace's container is stopped: start it first. Older hubs get
+    /// `Docker`.
+    WorkspaceStopped,
+    /// The workspace's clone has no change to commit. Older hubs get `Git`.
+    NothingToCommit,
+    /// The remote refused the push: it has commits the branch lacks. Older
+    /// hubs get `Git`.
+    PushRejected,
+    /// `HINOKO_AGENT_DATABASES` turns databases off on the server. Older hubs
+    /// get `PermissionDenied`.
+    DatabasesOff,
     Other,
 }
 
@@ -842,7 +960,10 @@ impl AgentError {
     pub fn fallback(self) -> Self {
         match self {
             Self::UnsafeRepository => Self::NotARepository,
-            Self::NoScanner => Self::NotFound,
+            Self::NoScanner | Self::NoWorkspace => Self::NotFound,
+            Self::WorkspaceStopped => Self::Docker,
+            Self::NothingToCommit | Self::PushRejected => Self::Git,
+            Self::DatabasesOff => Self::PermissionDenied,
             code => code,
         }
     }
@@ -1589,6 +1710,10 @@ pub struct ServerSummary {
     /// true while it is offline, since nothing says otherwise.
     #[serde(default = "enabled")]
     pub terminal: bool,
+    /// Whether the server's agent runs AI workspaces
+    /// (`AgentHello::workspaces`); false while it is offline.
+    #[serde(default)]
+    pub workspaces: bool,
 }
 
 /// A server whose token is issued but whose agent never connected yet.
@@ -1843,6 +1968,9 @@ pub enum LiveCommand {
 ///   `image` for an image, or `everywhere` (`true`) for every location;
 ///   `VulnerabilityDismissed` adds `reason`, a `DismissalReason`, and
 ///   `note`, when there is one.
+/// - `DatabaseQueried`: `container` or `file`, where the database is,
+///   `database` for a server's, and `query`, its first `MAX_LOGGED_QUERY`
+///   characters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/api/types/")]
@@ -1946,6 +2074,38 @@ pub enum ActivityKind {
     /// A vulnerability marked as needing no action, or its mark removed.
     VulnerabilityDismissed,
     VulnerabilityReopened,
+    /// A query run from the database browser.
+    DatabaseQueried,
+    /// AI workspaces (`name`): created (`preset`, `branch`), started,
+    /// stopped (`idle`: `true` when stopped for want of a terminal),
+    /// removed (`files_deleted`: `true` when its folder went with it), its
+    /// changes committed (`commit`, `summary`) and its branch pushed
+    /// (`branch`).
+    AiWorkspaceCreated,
+    AiWorkspaceStarted,
+    AiWorkspaceStopped,
+    AiWorkspaceRemoved,
+    AiWorkspaceCommitted,
+    AiWorkspacePushed,
+    /// A custom AI agent preset (`preset`).
+    AiPresetAdded,
+    AiPresetChanged,
+    AiPresetDeleted,
+    /// An AI credential set, or removed (`removed`: `true`): `scope` is
+    /// `workspace` (with `workspace` and `variable`), `account` (with
+    /// `variable`) or `project` (the push credential, with `credential`,
+    /// a `PushCredentialKind`).
+    AiCredentialChanged,
+    /// An action an AI analysis proposed, applied by an administrator:
+    /// `action` (an `AiAction`), `target` when it has one (a container, a
+    /// version, an address), and `alert`, the kind of the alert it was for.
+    AiActionApplied,
+    /// An MCP token of an account was created, or revoked (`token`: its name;
+    /// `owner`: its account; `ended`: `true` when revoked with the account's
+    /// sessions, by a password change, a sign-out of the others or rights
+    /// taken away).
+    McpTokenCreated,
+    McpTokenRevoked,
 }
 
 impl ActivityKind {
@@ -2025,6 +2185,20 @@ impl ActivityKind {
             Self::BanAllowlistChanged => "ban_allowlist_changed",
             Self::VulnerabilityDismissed => "vulnerability_dismissed",
             Self::VulnerabilityReopened => "vulnerability_reopened",
+            Self::DatabaseQueried => "database_queried",
+            Self::AiWorkspaceCreated => "ai_workspace_created",
+            Self::AiWorkspaceStarted => "ai_workspace_started",
+            Self::AiWorkspaceStopped => "ai_workspace_stopped",
+            Self::AiWorkspaceRemoved => "ai_workspace_removed",
+            Self::AiWorkspaceCommitted => "ai_workspace_committed",
+            Self::AiWorkspacePushed => "ai_workspace_pushed",
+            Self::AiPresetAdded => "ai_preset_added",
+            Self::AiPresetChanged => "ai_preset_changed",
+            Self::AiPresetDeleted => "ai_preset_deleted",
+            Self::AiCredentialChanged => "ai_credential_changed",
+            Self::AiActionApplied => "ai_action_applied",
+            Self::McpTokenCreated => "mcp_token_created",
+            Self::McpTokenRevoked => "mcp_token_revoked",
         }
     }
 }
@@ -3607,6 +3781,36 @@ pub struct AppToken {
     pub refresh: bool,
 }
 
+/// A token an MCP client reads the hub with, as its account would (`/mcp`):
+/// in `GET /api/me/mcp-tokens`, and every account's in
+/// `GET /api/security/mcp-tokens`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct McpToken {
+    pub id: Uuid,
+    pub name: String,
+    pub username: String,
+    pub created_at: Timestamp,
+    pub last_used_at: Option<Timestamp>,
+}
+
+/// Body of `POST /api/me/mcp-tokens`: the account's password confirms it.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct NewMcpToken {
+    pub name: String,
+    pub password: String,
+}
+
+/// Answer of creating an MCP token: the token is shown this once, only its
+/// hash is kept.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct McpTokenSecret {
+    pub token: McpToken,
+    pub secret: String,
+}
+
 /// Answer of `GET /api/settings`: hub-wide settings.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
@@ -3900,6 +4104,21 @@ impl AlertKind {
             | Self::AttackSpike
             | Self::ScanOverdue => AlertSeverity::Warning,
         }
+    }
+
+    /// Whether the hub keeps a context when it opens (`IncidentContext`),
+    /// and it may be analyzed: the hub knows where to look for its cause.
+    pub fn investigated(self) -> bool {
+        matches!(
+            self,
+            Self::DeploymentFailed
+                | Self::DomainErrors
+                | Self::DomainDown
+                | Self::OomKill
+                | Self::DiskFull
+                | Self::DiskFilling
+                | Self::ServerOffline
+        )
     }
 }
 
@@ -4282,6 +4501,65 @@ mod tests {
         ));
         assert!(missing.contains(r#""code":"not_found""#));
         assert_eq!(read(&missing), AgentError::NoScanner);
+        // The codes of AI workspaces.
+        for (code, older) in [
+            (AgentError::NoWorkspace, "not_found"),
+            (AgentError::WorkspaceStopped, "docker"),
+            (AgentError::NothingToCommit, "git"),
+            (AgentError::PushRejected, "git"),
+        ] {
+            let json = serde_json_like(&AgentMessage::reply(
+                6,
+                AgentReply::Error {
+                    code,
+                    message: "x".into(),
+                },
+            ));
+            assert!(json.contains(&format!(r#""code":"{older}""#)), "{json}");
+            assert_eq!(read(&json), code);
+        }
+    }
+
+    #[test]
+    fn workspaces_travel_only_to_agents_that_run_them() {
+        let hello = r#"{"name":"n","hostname":"h","os":"Linux","ip":null,"cpu_cores":1,"memory_total":1,"disk_total":1,"agent_version":"0.4.3"}"#;
+        assert!(
+            !serde_json::from_str::<AgentHello>(hello)
+                .unwrap()
+                .workspaces
+        );
+        let open = |attach| HubMessage::TerminalOpen {
+            session: Uuid::nil(),
+            cols: 80,
+            rows: 24,
+            container: Some("hinoko-workspace-1".into()),
+            attach,
+        };
+        // A plain container terminal reads as before.
+        assert!(!serde_json_like(&open(None)).contains("attach"));
+        let json = serde_json_like(&open(Some(WorkspaceSession::Agent)));
+        assert!(
+            json.ends_with(r#""container":"hinoko-workspace-1","attach":"agent"}"#),
+            "{json}"
+        );
+        assert!(matches!(
+            serde_json::from_str(&json).unwrap(),
+            HubMessage::TerminalOpen {
+                attach: Some(WorkspaceSession::Agent),
+                ..
+            }
+        ));
+        let request = HubMessage::Request {
+            id: 7,
+            request: AgentRequest::RemoveWorkspace {
+                workspace: Uuid::nil(),
+                delete_files: true,
+            },
+        };
+        assert_eq!(
+            serde_json_like(&request),
+            r#"{"type":"request","id":7,"request":{"kind":"remove_workspace","workspace":"00000000-0000-0000-0000-000000000000","delete_files":true}}"#
+        );
     }
 
     #[test]
@@ -4368,6 +4646,7 @@ mod tests {
             cols: 80,
             rows: 24,
             container: None,
+            attach: None,
         };
         assert_eq!(
             serde_json_like(&server),
@@ -4378,6 +4657,7 @@ mod tests {
             cols: 80,
             rows: 24,
             container: Some("web".into()),
+            attach: None,
         };
         assert!(serde_json_like(&shell).ends_with(r#""rows":24,"container":"web"}"#));
         for (request, json) in [

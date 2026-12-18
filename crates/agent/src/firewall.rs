@@ -51,6 +51,14 @@ const ROLE: &str = "firewall";
 const DATA_DIR: &str = "var/lib/hinoko/firewall";
 /// The rules' file in that folder.
 const RULES: &str = "bans.nft";
+/// The rules of AI workspaces' network, in that folder.
+const WORKSPACE_RULES: &str = "workspaces.nft";
+/// Their table.
+const WORKSPACE_TABLE: &str = "hinoko_workspaces";
+/// The cloud's metadata addresses: the link-local range most clouds answer
+/// on (169.254.169.254), Alibaba's, and AWS's IPv6 one.
+const METADATA_V4: &str = "169.254.0.0/16, 100.100.100.200";
+const METADATA_V6: &str = "fd00:ec2::254";
 /// Where that folder is in the container.
 const MOUNTED_AT: &str = "/hinoko";
 /// Longest wait for `nft` to apply the rules.
@@ -130,7 +138,7 @@ impl Firewall {
         if let Err(err) = write_rules(&dir, &file, &rules) {
             return failed(format!("{}: {err}", file.display()));
         }
-        match self.run_nft().await {
+        match self.run_nft(RULES).await {
             Ok(()) => {
                 tracing::info!(bans = bans.len(), "firewall applied");
                 if bans.is_empty() {
@@ -154,8 +162,26 @@ impl Firewall {
         }
     }
 
-    /// Runs `nft -f` on the rules' file, on the server's network.
-    async fn run_nft(&self) -> Result<(), String> {
+    /// Keeps the containers of AI workspaces, on the bridge `bridge`, from
+    /// the cloud's metadata addresses, which hand out the server's
+    /// credentials: a table of its own, `inet hinoko_workspaces`, replaced
+    /// whole. Refused when the firewall is left alone (`HINOKO_FIREWALL`).
+    pub async fn guard_workspaces(&self, bridge: &str) -> Result<(), String> {
+        if !self.enabled {
+            return Err(format!(
+                "{ENABLED_VAR} is false: the agent cannot keep AI workspaces from the cloud's metadata address"
+            ));
+        }
+        let _busy = self.busy.lock().await;
+        let dir = self.fs.root().join(DATA_DIR);
+        let file = dir.join(WORKSPACE_RULES);
+        write_rules(&dir, &file, &workspace_ruleset(bridge))
+            .map_err(|err| format!("{}: {err}", file.display()))?;
+        self.run_nft(WORKSPACE_RULES).await
+    }
+
+    /// Runs `nft -f` on the rules' file `rules`, on the server's network.
+    async fn run_nft(&self, rules: &str) -> Result<(), String> {
         let own = match install::own_id() {
             Some(id) => self.docker.details(&id).await.ok().flatten(),
             None => None,
@@ -163,7 +189,7 @@ impl Firewall {
         let Some(own) = own else {
             // On the server itself, outside a container.
             if self.fs.root() == Path::new("/") && !Path::new("/.dockerenv").exists() {
-                return run_here().await;
+                return run_here(rules).await;
             }
             return Err("the agent cannot find its own container in Docker".into());
         };
@@ -177,7 +203,7 @@ impl Firewall {
             }
             self.docker.remove(&old.id).await.map_err(docker_error)?;
         }
-        let spec = container_spec(&own.image_id, &mount);
+        let spec = container_spec(&own.image_id, &mount, rules);
         let id = self
             .docker
             .create(NAME, &spec)
@@ -218,11 +244,11 @@ impl Firewall {
     }
 }
 
-/// `nft -f` on the rules' file of this server's root.
-async fn run_here() -> Result<(), String> {
+/// `nft -f` on the rules' file `rules` of this server's root.
+async fn run_here(rules: &str) -> Result<(), String> {
     let output = tokio::process::Command::new("nft")
         .arg("-f")
-        .arg(Path::new("/").join(DATA_DIR).join(RULES))
+        .arg(Path::new("/").join(DATA_DIR).join(rules))
         .kill_on_drop(true)
         .output();
     let output = tokio::time::timeout(RUN_TIMEOUT, output)
@@ -258,13 +284,13 @@ fn write_rules(dir: &Path, file: &Path, rules: &str) -> std::io::Result<()> {
 }
 
 /// What `docker create` gets: see the module's comment.
-fn container_spec(image: &str, mount: &DataMount) -> Value {
+fn container_spec(image: &str, mount: &DataMount, rules: &str) -> Value {
     let mut mount = mount.spec(MOUNTED_AT);
     mount["ReadOnly"] = json!(true);
     json!({
         "Image": image,
         "Entrypoint": ["nft"],
-        "Cmd": ["-f", format!("{MOUNTED_AT}/{RULES}")],
+        "Cmd": ["-f", format!("{MOUNTED_AT}/{rules}")],
         "Labels": { ROLE_LABEL: ROLE },
         "HostConfig": {
             "NetworkMode": "host",
@@ -343,6 +369,22 @@ pub fn ruleset(bans: &[BannedAddress], now: Timestamp) -> String {
         let _ = writeln!(
             rules,
             "\tchain {chain} {{\n\t\ttype filter hook {hook} priority {PRIORITY}; policy accept;\n\t\tip saddr @banned_ipv4 drop\n\t\tip6 saddr @banned_ipv6 drop\n\t}}"
+        );
+    }
+    rules.push_str("}\n");
+    rules
+}
+
+/// The rules dropping what comes in on `bridge`, AI workspaces' network, for
+/// the cloud's metadata addresses, routed or to the server itself.
+fn workspace_ruleset(bridge: &str) -> String {
+    let mut rules = format!(
+        "table inet {WORKSPACE_TABLE} {{}}\ndelete table inet {WORKSPACE_TABLE}\ntable inet {WORKSPACE_TABLE} {{\n"
+    );
+    for (chain, hook) in [("input", "input"), ("forward", "forward")] {
+        let _ = writeln!(
+            rules,
+            "\tchain {chain} {{\n\t\ttype filter hook {hook} priority {PRIORITY}; policy accept;\n\t\tiifname \"{bridge}\" ip daddr {{ {METADATA_V4} }} drop\n\t\tiifname \"{bridge}\" ip6 daddr {{ {METADATA_V6} }} drop\n\t}}"
         );
     }
     rules.push_str("}\n");
@@ -464,6 +506,7 @@ mod tests {
         let spec = container_spec(
             "sha256:a9e1",
             &DataMount::Bind("/var/lib/hinoko/firewall".into()),
+            RULES,
         );
         assert_eq!(spec["Image"], "sha256:a9e1");
         assert_eq!(spec["Entrypoint"], json!(["nft"]));
@@ -485,6 +528,46 @@ mod tests {
                 "ReadOnly": true,
             }])
         );
+    }
+
+    #[test]
+    fn keeps_workspaces_from_the_cloud_s_metadata() {
+        assert_eq!(
+            workspace_ruleset("hinoko-ws"),
+            "table inet hinoko_workspaces {}\n\
+             delete table inet hinoko_workspaces\n\
+             table inet hinoko_workspaces {\n\
+             \tchain input {\n\
+             \t\ttype filter hook input priority -10; policy accept;\n\
+             \t\tiifname \"hinoko-ws\" ip daddr { 169.254.0.0/16, 100.100.100.200 } drop\n\
+             \t\tiifname \"hinoko-ws\" ip6 daddr { fd00:ec2::254 } drop\n\
+             \t}\n\
+             \tchain forward {\n\
+             \t\ttype filter hook forward priority -10; policy accept;\n\
+             \t\tiifname \"hinoko-ws\" ip daddr { 169.254.0.0/16, 100.100.100.200 } drop\n\
+             \t\tiifname \"hinoko-ws\" ip6 daddr { fd00:ec2::254 } drop\n\
+             \t}\n\
+             }\n"
+        );
+        let spec = container_spec(
+            "sha256:a9e1",
+            &DataMount::Bind("/var/lib/hinoko/firewall".into()),
+            WORKSPACE_RULES,
+        );
+        assert_eq!(spec["Cmd"], json!(["-f", "/hinoko/workspaces.nft"]));
+    }
+
+    #[tokio::test]
+    async fn a_firewall_left_alone_guards_no_workspace() {
+        let fs = HostFs::new(std::env::temp_dir());
+        let firewall = Firewall {
+            docker: Docker::new(fs.clone()),
+            fs,
+            enabled: false,
+            busy: tokio::sync::Mutex::new(()),
+        };
+        let refused = firewall.guard_workspaces("hinoko-ws").await.unwrap_err();
+        assert!(refused.contains("HINOKO_FIREWALL"), "{refused}");
     }
 
     #[test]

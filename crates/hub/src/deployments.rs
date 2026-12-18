@@ -29,10 +29,10 @@ use crate::{
 /// Deployments kept per project, newest first.
 const KEPT: i64 = 20;
 /// Deployments listed across all projects.
-const LATEST: i64 = 50;
+pub(crate) const LATEST: i64 = 50;
 /// Stored once after the output that fits, when more came: it takes the log
 /// past `MAX_DEPLOYMENT_LOG`, which output alone never is, and so marks it cut.
-const TRUNCATED: &str = "\n[output truncated]\n";
+pub(crate) const TRUNCATED: &str = "\n[output truncated]\n";
 // Output is cut at most 3 bytes (part of a character) short of the cap.
 const _: () = assert!(TRUNCATED.len() > 3);
 /// Longest wait for a switch of version (fetch included).
@@ -58,7 +58,7 @@ pub fn router() -> Router<AppState> {
         .route("/deployments/{id}/log", get(log))
 }
 
-async fn start(
+pub(crate) async fn start(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
     Path(id): Path<Uuid>,
@@ -106,27 +106,30 @@ async fn list(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Vec<DeploymentSummary>>, ApiError> {
-    let rows: Vec<DeploymentRow> = sqlx::query_as(select!(
-        "WHERE d.project_id = $1 ORDER BY d.started_at DESC LIMIT $2"
-    ))
-    .bind(id)
-    .bind(KEPT)
-    .fetch_all(&state.db)
-    .await?;
-    Ok(Json(
-        rows.into_iter().map(DeploymentRow::into_summary).collect(),
-    ))
+    Ok(Json(recent(&state.db, Some(&[id]), KEPT).await?))
 }
 
 /// The latest deployments of every project, newest first.
 async fn latest(State(state): State<AppState>) -> Result<Json<Vec<DeploymentSummary>>, ApiError> {
-    let rows: Vec<DeploymentRow> = sqlx::query_as(select!("ORDER BY d.started_at DESC LIMIT $1"))
-        .bind(LATEST)
-        .fetch_all(&state.db)
-        .await?;
-    Ok(Json(
-        rows.into_iter().map(DeploymentRow::into_summary).collect(),
+    Ok(Json(recent(&state.db, None, LATEST).await?))
+}
+
+/// The `limit` latest deployments of `projects`, or of every project with
+/// `None`, newest first; at most `LATEST`.
+pub(crate) async fn recent(
+    db: &PgPool,
+    projects: Option<&[Uuid]>,
+    limit: i64,
+) -> sqlx::Result<Vec<DeploymentSummary>> {
+    let rows: Vec<DeploymentRow> = sqlx::query_as(select!(
+        "WHERE ($1::uuid[] IS NULL OR d.project_id = ANY($1))
+         ORDER BY d.started_at DESC LIMIT $2"
     ))
+    .bind(projects)
+    .bind(limit.min(LATEST))
+    .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().map(DeploymentRow::into_summary).collect())
 }
 
 async fn log(
@@ -475,7 +478,10 @@ async fn insert(
     get_deployment(db, id).await
 }
 
-async fn get_deployment(db: &PgPool, id: Uuid) -> sqlx::Result<Option<DeploymentSummary>> {
+pub(crate) async fn get_deployment(
+    db: &PgPool,
+    id: Uuid,
+) -> sqlx::Result<Option<DeploymentSummary>> {
     let row: Option<DeploymentRow> = sqlx::query_as(select!("WHERE d.id = $1"))
         .bind(id)
         .fetch_optional(db)
@@ -496,7 +502,8 @@ async fn finish(
     sqlx::query(
         r"
         UPDATE deployments
-        SET status = $2, error = $3, failed_command = $4, exit_code = $5, finished_at = now()
+        SET status = $2, error = $3, failed_command = $4, exit_code = $5, finished_at = now(),
+            commit_sha = (SELECT repo->'head'->>'sha' FROM projects WHERE id = project_id)
         WHERE id = $1 AND status = 'running'",
     )
     .bind(id)

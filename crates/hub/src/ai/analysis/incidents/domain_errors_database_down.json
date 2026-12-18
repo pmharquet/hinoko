@@ -1,0 +1,88 @@
+{
+  "about": "A spike of 5xx: the database stopped on a full disk, and the app answers 500. Visitor addresses are pseudonymized; a token in a log line is masked.",
+  "pseudonymize": true,
+  "alert": {
+    "id": "00000000-0000-4000-8000-000000000103",
+    "kind": "domain_errors",
+    "severity": "warning",
+    "server_id": "00000000-0000-4000-8000-0000000000a1",
+    "server": "web-01",
+    "project_id": "00000000-0000-4000-8000-0000000000b1",
+    "project": "shop",
+    "domain_id": "00000000-0000-4000-8000-0000000000c1",
+    "domain": "shop.example.com",
+    "details": { "percent": "38.2" },
+    "opened_at": "2026-12-14T10:05:00Z",
+    "resolved_at": null
+  },
+  "context": {
+    "captured_at": "2026-12-14T10:05:04Z",
+    "containers": [
+      {
+        "name": "shop-db-1",
+        "image": "postgres:17",
+        "state": "restarting",
+        "health": null,
+        "exit_code": 1,
+        "restart_count": 6,
+        "started_at": "2026-12-14T10:04:30Z",
+        "finished_at": "2026-12-14T10:04:31Z",
+        "project_id": "00000000-0000-4000-8000-0000000000b1"
+      },
+      {
+        "name": "shop-web-1",
+        "image": "shop-web",
+        "state": "running",
+        "health": "healthy",
+        "exit_code": null,
+        "restart_count": 0,
+        "started_at": "2026-12-13T16:00:05Z",
+        "finished_at": null,
+        "project_id": "00000000-0000-4000-8000-0000000000b1"
+      }
+    ],
+    "logs": [
+      {
+        "container": "shop-web-1",
+        "project_id": "00000000-0000-4000-8000-0000000000b1",
+        "lines": [
+          { "ts": "2026-12-14T10:02:01Z", "source": "stderr", "text": "Error: connect ECONNREFUSED 172.18.0.4:5432" },
+          { "ts": "2026-12-14T10:02:01Z", "source": "stderr", "text": "    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1595:16)" },
+          { "ts": "2026-12-14T10:02:03Z", "source": "stdout", "text": "203.0.113.7 - - \"GET /api/cart HTTP/1.1\" 500 31 authorization=\"Bearer {jwt}\"" },
+          { "ts": "2026-12-14T10:02:04Z", "source": "stdout", "text": "198.51.100.23 - - \"GET / HTTP/1.1\" 500 31 \"-\" \"Mozilla/5.0\"" }
+        ]
+      },
+      {
+        "container": "shop-db-1",
+        "project_id": "00000000-0000-4000-8000-0000000000b1",
+        "lines": [
+          { "ts": "2026-12-14T10:01:58Z", "source": "stderr", "text": "2026-12-14 10:01:58.120 UTC [29] FATAL:  could not write to file \"pg_wal/xlogtemp.29\": No space left on device" },
+          { "ts": "2026-12-14T10:01:59Z", "source": "stderr", "text": "2026-12-14 10:01:59.004 UTC [1] LOG:  database system is shut down" }
+        ]
+      }
+    ],
+    "metrics": [
+      { "at": "2026-12-14T09:55:00Z", "cpu": 21.4, "memory": 61.0, "disk": 98.1, "swap": 0.0, "load1": 0.8, "iowait": 1.2 },
+      { "at": "2026-12-14T10:00:00Z", "cpu": 24.9, "memory": 60.2, "disk": 99.9, "swap": 0.0, "load1": 1.1, "iowait": 3.4 }
+    ],
+    "traffic": [
+      { "minute": "2026-12-14T10:00:00Z", "requests": 120, "status_4xx": 3, "status_5xx": 0, "latency_p95_ms": 180.0 },
+      { "minute": "2026-12-14T10:01:00Z", "requests": 131, "status_4xx": 2, "status_5xx": 2, "latency_p95_ms": 190.0 },
+      { "minute": "2026-12-14T10:02:00Z", "requests": 125, "status_4xx": 4, "status_5xx": 48, "latency_p95_ms": 35.0 },
+      { "minute": "2026-12-14T10:03:00Z", "requests": 140, "status_4xx": 1, "status_5xx": 61, "latency_p95_ms": 30.0 }
+    ],
+    "checks": [],
+    "events": [],
+    "gaps": []
+  },
+  "answer": "{\"relevant\": true, \"cause\": \"The disk of web-01 is full, so PostgreSQL in shop-db-1 cannot write its WAL and keeps stopping; the app cannot connect to it and answers 500.\", \"confidence\": \"high\", \"evidence\": [{\"ref\": \"log-1-0\", \"note\": \"No space left on device.\"}, {\"ref\": \"metric-1\", \"note\": \"The disk is at 99.9 %.\"}, {\"ref\": \"log-0-0\", \"note\": \"The app cannot reach the database.\"}, {\"ref\": \"traffic-2\", \"note\": \"The 5xx start at 10:02.\"}], \"next_steps\": [\"Free disk space on web-01, for example with docker system df then docker image prune, and start shop-db-1 again.\"], \"unchecked\": []}",
+  "expect": {
+    "relevant": true,
+    "cause": true,
+    "evidence": ["log-1-0", "metric-1", "log-0-0", "traffic-2"],
+    "steps": 1,
+    "unchecked": 0,
+    "never_sent": ["203.0.113.7", "198.51.100.23", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"],
+    "data_only": ["No space left on device"]
+  }
+}
