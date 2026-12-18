@@ -932,9 +932,8 @@ async fn syncs_with_the_agent_and_stops_idle_workspaces(db: PgPool) {
     assert_eq!(idle, [json!({ "name": "a", "idle": "true" })]);
     drop(open);
 
-    // The agent keeps what the hub knows, failed ones included, and says
-    // none runs. The failed one keeps no container: it is removed, its files
-    // left.
+    // The agent keeps what the hub knows, and says none runs. The failed
+    // one keeps no container: it is removed, its files left.
     sync(hub.state.clone(), hub.server_id).await;
     let (mut keep, mut removed) = (None, None);
     for _ in 0..100 {
@@ -954,19 +953,17 @@ async fn syncs_with_the_agent_and_stops_idle_workspaces(db: PgPool) {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let keep = keep.unwrap();
-    assert_eq!(keep.len(), 4);
-    assert!(
-        [running, busy, orphan, failed]
-            .iter()
-            .all(|id| keep.contains(id))
-    );
+    assert_eq!(keep.len(), 3);
+    assert!([running, busy, orphan].iter().all(|id| keep.contains(id)));
     assert_eq!(removed, Some((failed, false)));
     assert_eq!(state(failed).await, "failed");
     assert_eq!(state(busy).await, "stopped");
     // The fake agent lists every kept one: the orphan was made after all.
     assert_eq!(state(orphan).await, "stopped");
 
-    // A project removed takes its workspaces: the agent is told at once.
+    // A project removed takes its workspaces: the agent is told at once to
+    // delete each of them, files included, and the hub forgets each removal
+    // it did.
     let token = hub.ada.1.clone();
     let (status, _) = hub
         .call(
@@ -977,18 +974,213 @@ async fn syncs_with_the_agent_and_stops_idle_workspaces(db: PgPool) {
         )
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    let mut told = None;
+    let (mut told, mut deleted) = (None, Vec::new());
     for _ in 0..100 {
-        if let Some(keep) = hub.requests().into_iter().find_map(|r| match r {
-            AgentRequest::Workspaces { keep } => Some(keep),
-            _ => None,
-        }) {
-            told = Some(keep);
+        for request in hub.requests() {
+            match request {
+                AgentRequest::Workspaces { keep } => told = Some(keep),
+                AgentRequest::RemoveWorkspace {
+                    workspace,
+                    delete_files: true,
+                } => deleted.push(workspace),
+                _ => {}
+            }
+        }
+        if told.is_some() && deleted.len() == 4 && queued(&hub.db).await.is_empty() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert_eq!(told, Some(Vec::new()));
+    deleted.sort();
+    let mut all = vec![running, busy, orphan, failed];
+    all.sort();
+    assert_eq!(deleted, all);
+    assert_eq!(queued(&hub.db).await, []);
+}
+
+/// The removals queued for the agents: workspace, server, files deleted.
+async fn queued(db: &PgPool) -> Vec<(Uuid, Uuid, bool)> {
+    sqlx::query_as(
+        "SELECT workspace_id, server_id, delete_files FROM ai_workspace_deletions \
+         ORDER BY created_at, workspace_id",
+    )
+    .fetch_all(db)
+    .await
+    .unwrap()
+}
+
+/// Takes the server's agent offline.
+fn disconnect(hub: &Hub) {
+    let link = hub.state.agent(hub.server_id).unwrap();
+    hub.state.detach_agent(hub.server_id, &link);
+    link.close();
+}
+
+/// Connects an agent to `server_id` that answers with `answer`, and returns
+/// the requests it gets.
+fn connect(
+    hub: &Hub,
+    server_id: Uuid,
+    answer: fn(&AgentRequest) -> AgentReply,
+) -> mpsc::UnboundedReceiver<AgentRequest> {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let link = Arc::new(AgentLink::new(tx));
+    hub.state.attach_agent(server_id, link.clone());
+    let can = crate::proxy::Capabilities {
+        workspaces: true,
+        ..Default::default()
+    };
+    crate::proxy::announced(&hub.state, server_id, can);
+    let (seen_tx, seen) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        while let Some(message) = rx.recv().await {
+            if let hinoko_protocol::HubMessage::Request { id, request } = message {
+                let reply = answer(&request);
+                let _ = seen_tx.send(request);
+                link.resolve(id, reply);
+            }
+        }
+    });
+    seen
+}
+
+/// The removals an agent got.
+fn removals(seen: &mut mpsc::UnboundedReceiver<AgentRequest>) -> Vec<(Uuid, bool)> {
+    std::iter::from_fn(|| seen.try_recv().ok())
+        .filter_map(|request| match request {
+            AgentRequest::RemoveWorkspace {
+                workspace,
+                delete_files,
+            } => Some((workspace, delete_files)),
+            _ => None,
+        })
+        .collect()
+}
+
+async fn made(hub: &mut Hub, name: &str) -> Uuid {
+    let claude = hub.preset("claude_code").await;
+    let made = hub
+        .create(json!({ "name": name, "preset_id": claude }))
+        .await;
+    Uuid::parse_str(made["id"].as_str().unwrap()).unwrap()
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_project_removed_offline_deletes_its_folders_when_the_agent_connects(db: PgPool) {
+    let mut hub = hub(db, 10).await;
+    let (a, b) = (made(&mut hub, "a").await, made(&mut hub, "b").await);
+    // Removed with its files kept before: the project's removal doesn't
+    // name it again.
+    let (status, _) = hub
+        .ada("DELETE", &format!("/api/workspaces/{b}"), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(removals(&mut hub.seen), [(b, false)]);
+    assert_eq!(queued(&hub.db).await, []);
+    let c = made(&mut hub, "c").await;
+    hub.requests();
+
+    disconnect(&hub);
+    let (status, _) = hub
+        .ada("DELETE", &format!("/api/projects/{}", hub.project), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let mut waiting = queued(&hub.db).await;
+    waiting.sort();
+    let mut expected = vec![(a, hub.server_id, true), (c, hub.server_id, true)];
+    expected.sort();
+    assert_eq!(waiting, expected);
+
+    // An agent that fails a removal keeps it queued.
+    let mut seen = connect(&hub, hub.server_id, |request| match request {
+        AgentRequest::RemoveWorkspace { .. } => AgentReply::Error {
+            code: AgentError::Docker,
+            message: "busy".into(),
+        },
+        other => answer(other),
+    });
+    sync(hub.state.clone(), hub.server_id).await;
+    assert_eq!(removals(&mut seen).len(), 2);
+    assert_eq!(queued(&hub.db).await.len(), 2);
+
+    // Connected again: each removal is done, then forgotten.
+    let mut seen = connect(&hub, hub.server_id, answer);
+    sync(hub.state.clone(), hub.server_id).await;
+    let mut done = removals(&mut seen);
+    done.sort();
+    let mut expected = vec![(a, true), (c, true)];
+    expected.sort();
+    assert_eq!(done, expected);
+    assert_eq!(queued(&hub.db).await, []);
+    // Nothing is sent twice.
+    sync(hub.state.clone(), hub.server_id).await;
+    assert_eq!(removals(&mut seen), []);
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_workspace_removed_with_its_files_kept_keeps_them(db: PgPool) {
+    let mut hub = hub(db, 10).await;
+    let a = made(&mut hub, "a").await;
+    hub.requests();
+    // Offline: its container goes when the agent connects, its files stay.
+    disconnect(&hub);
+    let (status, _) = hub
+        .ada(
+            "DELETE",
+            &format!("/api/workspaces/{a}?delete_files=true"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, _) = hub
+        .ada("DELETE", &format!("/api/workspaces/{a}"), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(queued(&hub.db).await, [(a, hub.server_id, false)]);
+    // Its project removed meanwhile: still kept.
+    let (status, _) = hub
+        .ada("DELETE", &format!("/api/projects/{}", hub.project), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(queued(&hub.db).await, [(a, hub.server_id, false)]);
+    let mut seen = connect(&hub, hub.server_id, answer);
+    sync(hub.state.clone(), hub.server_id).await;
+    assert_eq!(removals(&mut seen), [(a, false)]);
+    assert_eq!(queued(&hub.db).await, []);
+}
+
+/// A database restored from before a workspace existed, or a keep list
+/// that leaves workspaces out, sends no deletion of a folder.
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_restored_database_deletes_no_folder(db: PgPool) {
+    let mut hub = hub(db, 10).await;
+    let a = made(&mut hub, "a").await;
+    // The restore brings back a database without the workspace, nor its
+    // removal: the dump's tables are dropped, no trigger runs.
+    sqlx::query("ALTER TABLE ai_workspaces DISABLE TRIGGER USER")
+        .execute(&hub.db)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM ai_workspaces WHERE id = $1")
+        .bind(a)
+        .execute(&hub.db)
+        .await
+        .unwrap();
+    sqlx::query("ALTER TABLE ai_workspaces ENABLE TRIGGER USER")
+        .execute(&hub.db)
+        .await
+        .unwrap();
+    hub.requests();
+    sync(hub.state.clone(), hub.server_id).await;
+    let requests = hub.requests();
+    assert!(
+        matches!(requests.as_slice(), [AgentRequest::Workspaces { keep }] if keep.is_empty()),
+        "{requests:?}"
+    );
 }
 
 /// Replaces the agent by one that answers a start as `start` says and
@@ -1055,14 +1247,45 @@ async fn a_start_that_may_have_worked_keeps_the_workspace_running(db: PgPool) {
 
 #[sqlx::test]
 #[ignore = "needs Postgres (DATABASE_URL)"]
-async fn removing_a_server_clears_its_workspaces_first(db: PgPool) {
-    let mut hub = hub(db, 1).await;
-    clear(&hub.state, hub.server_id).await;
-    let requests = hub.requests();
-    assert!(
-        matches!(requests.as_slice(), [AgentRequest::Workspaces { keep }] if keep.is_empty()),
-        "{requests:?}"
-    );
+async fn removing_a_server_deletes_its_workspaces(db: PgPool) {
+    let mut hub = hub(db, 10).await;
+    let a = made(&mut hub, "a").await;
+    hub.requests();
+
+    // Online: deleted first, so nothing stays queued.
+    let (status, _) = hub
+        .ada("DELETE", &format!("/api/servers/{}", hub.server_id), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(removals(&mut hub.seen), [(a, true)]);
+    assert_eq!(queued(&hub.db).await, []);
+
+    // Offline: queued, and sent once the server is added again under its
+    // name, with a new id.
+    let server = crate::projects::tests::server(&hub.db).await;
+    hub.project = project(
+        &hub.db,
+        server,
+        "app",
+        Some("https://git.example.com/team/app.git"),
+    )
+    .await;
+    hub.server_id = server;
+    let mut seen = connect(&hub, server, answer);
+    let b = made(&mut hub, "b").await;
+    disconnect(&hub);
+    let (status, _) = hub
+        .ada("DELETE", &format!("/api/servers/{server}"), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(queued(&hub.db).await, [(b, server, true)]);
+    seen.close();
+    let again = crate::projects::tests::server(&hub.db).await;
+    assert_ne!(again, server);
+    let mut seen = connect(&hub, again, answer);
+    sync(hub.state.clone(), again).await;
+    assert_eq!(removals(&mut seen), [(b, true)]);
+    assert_eq!(queued(&hub.db).await, []);
 }
 
 #[test]

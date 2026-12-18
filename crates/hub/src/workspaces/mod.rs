@@ -12,6 +12,12 @@
 //! A workspace with no terminal open for `HINOKO_WORKSPACE_IDLE_MINUTES`
 //! stops. When an agent connects, it removes the containers of the
 //! workspaces the hub doesn't know, and says which of the others run.
+//!
+//! A workspace's folder goes only on a removal naming it. Deleting a
+//! workspace, its project or its server queues its removal in the same
+//! transaction (`ai_workspace_deletions`, by trigger), with whether its
+//! folder goes; the agent gets it at once or when it connects, and the row
+//! goes once it says it is done.
 
 pub mod credentials;
 pub mod presets;
@@ -906,8 +912,8 @@ struct RemoveQuery {
 }
 
 /// Removes the workspace and its container; its folder too when asked. An
-/// offline server's container goes when its agent connects again; its
-/// folder can only be deleted while it is online.
+/// offline server's container goes when its agent connects again, its
+/// folder kept; its folder can only be deleted while it is online.
 async fn remove(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
@@ -918,7 +924,7 @@ async fn remove(
     if row.state() == AiWorkspaceState::Creating {
         return Err(ApiError::code(StatusCode::CONFLICT, "workspace_creating"));
     }
-    match state.agent(row.server_id) {
+    let done = match state.agent(row.server_id) {
         Some(link) if state.proxies.capabilities(row.server_id).workspaces => {
             let request = AgentRequest::RemoveWorkspace {
                 workspace: id,
@@ -936,18 +942,33 @@ async fn remove(
                     projects::answer(other)?;
                 }
             }
+            true
         }
         // An agent without workspaces has none of them.
-        Some(_) => {}
+        Some(_) => true,
         None if query.delete_files => {
             return Err(ApiError::code(StatusCode::CONFLICT, "server_offline"));
         }
-        None => {}
-    }
+        None => false,
+    };
+    let mut tx = state.db.begin().await?;
     sqlx::query("DELETE FROM ai_workspaces WHERE id = $1")
         .bind(id)
-        .execute(&state.db)
+        .execute(&mut *tx)
         .await?;
+    // The deletion queued its removal on the server, files included. Done
+    // already, or its container alone when the agent connects again.
+    if done {
+        forget_done(&mut *tx, &[id]).await?;
+    } else {
+        sqlx::query(
+            "UPDATE ai_workspace_deletions SET delete_files = false WHERE workspace_id = $1",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
     let removed = entry(ActivityKind::AiWorkspaceRemoved, &row)
         .user(user.id)
         .detail("files_deleted", query.delete_files);
@@ -1160,24 +1181,105 @@ async fn stop_idle(state: &AppState, idle: Duration) -> sqlx::Result<()> {
     Ok(())
 }
 
-/// Removes every workspace of a server about to be forgotten, containers and
-/// folders, while its agent is online. An offline one keeps its folders.
-pub async fn clear(state: &AppState, server_id: Uuid) {
-    if !state.proxies.capabilities(server_id).workspaces {
-        return;
-    }
-    let Some(link) = state.agent(server_id) else {
-        return;
-    };
-    let request = AgentRequest::Workspaces { keep: Vec::new() };
-    if let Err(err) = projects::answer(link.request(request, REMOVE_TIMEOUT).await) {
-        tracing::warn!(?err, %server_id, "cannot clear the server's workspaces");
-    }
+/// Has the agent remove each workspace of `removals`, its folder too when
+/// asked, and returns those it removed. A few at a time.
+async fn take_down(link: &AgentLink, removals: Vec<(Uuid, bool)>) -> Vec<Uuid> {
+    use futures_util::StreamExt;
+
+    futures_util::stream::iter(removals)
+        .map(|(id, delete_files)| async move {
+            let request = AgentRequest::RemoveWorkspace {
+                workspace: id,
+                delete_files,
+            };
+            match link.request(request, REMOVE_TIMEOUT).await {
+                Ok(
+                    AgentReply::Deleted
+                    | AgentReply::Error {
+                        code: AgentError::NoWorkspace,
+                        ..
+                    },
+                ) => Some(id),
+                other => {
+                    tracing::warn!(workspace = %id, ?other, "cannot remove a workspace on its server");
+                    None
+                }
+            }
+        })
+        .buffer_unordered(4)
+        .filter_map(std::future::ready)
+        .collect()
+        .await
 }
 
-/// Tells the server's agent which workspaces the hub knows, so it removes
-/// the containers and folders of the others, and takes in which of them run. Run when
-/// the agent connects, and when a project's workspaces went with it.
+/// Forgets the deletions the agent did (`ai_workspace_deletions`): those
+/// `clear` did too, once the server's own deletion queued them.
+pub async fn forget_done(db: impl sqlx::PgExecutor<'_>, done: &[Uuid]) -> sqlx::Result<()> {
+    if !done.is_empty() {
+        sqlx::query("DELETE FROM ai_workspace_deletions WHERE workspace_id = ANY($1)")
+            .bind(done)
+            .execute(db)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Sends the agent the removals of the workspaces the hub deleted, queued
+/// in `ai_workspace_deletions` with whether their folders go, and forgets
+/// those it did. The others are sent again at its next connection. A server
+/// removed while offline and added again under its name gets its own.
+async fn deliver(state: &AppState, link: &AgentLink, server_id: Uuid) -> sqlx::Result<()> {
+    let queued: Vec<(Uuid, bool)> = sqlx::query_as(
+        "SELECT d.workspace_id, d.delete_files FROM ai_workspace_deletions d \
+         WHERE d.server_id = $1 \
+            OR (d.server_name = (SELECT name FROM servers WHERE id = $1) \
+                AND NOT EXISTS (SELECT 1 FROM servers s WHERE s.id = d.server_id)) \
+         ORDER BY d.created_at",
+    )
+    .bind(server_id)
+    .fetch_all(&state.db)
+    .await?;
+    if queued.is_empty() {
+        return Ok(());
+    }
+    let done = take_down(link, queued).await;
+    forget_done(&state.db, &done).await
+}
+
+/// Removes the workspaces of a server about to be forgotten, folders
+/// included, while its agent is online, and returns those it removed. The
+/// server's deletion queues the others, sent if the server is added again.
+pub async fn clear(state: &AppState, server_id: Uuid) -> Vec<Uuid> {
+    if !state.proxies.capabilities(server_id).workspaces {
+        return Vec::new();
+    }
+    let Some(link) = state.agent(server_id) else {
+        return Vec::new();
+    };
+    if let Err(err) = deliver(state, &link, server_id).await {
+        tracing::warn!(%err, %server_id, "cannot remove the server's deleted workspaces");
+    }
+    let known: Vec<Uuid> = match sqlx::query_scalar(
+        "SELECT w.id FROM ai_workspaces w JOIN projects p ON p.id = w.project_id \
+         WHERE p.server_id = $1",
+    )
+    .bind(server_id)
+    .fetch_all(&state.db)
+    .await
+    {
+        Ok(known) => known,
+        Err(err) => {
+            tracing::warn!(%err, %server_id, "cannot list the server's workspaces");
+            return Vec::new();
+        }
+    };
+    take_down(&link, known.into_iter().map(|id| (id, true)).collect()).await
+}
+
+/// Sends the server's agent the removals of the workspaces the hub deleted,
+/// and tells it which workspaces the hub knows, so it removes the containers
+/// of the others, and takes in which of them run. Run when the agent
+/// connects, and when a project's workspaces went with it.
 pub async fn sync(state: AppState, server_id: Uuid) {
     if !state.proxies.capabilities(server_id).workspaces {
         return;
@@ -1185,7 +1287,14 @@ pub async fn sync(state: AppState, server_id: Uuid) {
     let Some(link) = state.agent(server_id) else {
         return;
     };
-    if let Err(err) = sync_with(&state, &link, server_id).await {
+    let (delivered, synced) = tokio::join!(
+        deliver(&state, &link, server_id),
+        sync_with(&state, &link, server_id)
+    );
+    if let Err(err) = delivered {
+        tracing::warn!(%err, %server_id, "cannot remove the server's deleted workspaces");
+    }
+    if let Err(err) = synced {
         tracing::warn!(%err, %server_id, "cannot sync the server's workspaces");
     }
 }
@@ -1215,9 +1324,11 @@ async fn sync_with(state: &AppState, link: &Arc<AgentLink>, server_id: Uuid) -> 
             }
         });
     }
-    // A failed workspace's files stay until it is removed: the agent deletes
-    // the folders of the workspaces it isn't told about.
-    let keep = known.iter().map(|(id, _)| *id).collect();
+    let keep = known
+        .iter()
+        .filter(|(_, stored)| !failed(stored))
+        .map(|(id, _)| *id)
+        .collect();
     let found = match link
         .request(AgentRequest::Workspaces { keep }, QUICK_TIMEOUT)
         .await
