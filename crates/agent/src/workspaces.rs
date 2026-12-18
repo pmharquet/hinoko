@@ -65,11 +65,6 @@ const DEFAULT_DIR: &str = "/var/lib/hinoko/workspaces";
 pub const UID: u32 = 60317;
 pub const GID: u32 = 60317;
 /// Labels telling a workspace's container from any other.
-/// Left in the folder of a workspace removed with its files kept, so the
-/// sweep of unknown folders leaves it for its owner to delete. Starting the
-/// workspace again takes it away.
-const KEPT_MARK: &str = ".hinoko-removed";
-
 const ROLE_LABEL: &str = "hinoko.role";
 const ROLE: &str = "workspace";
 const ID_LABEL: &str = "hinoko.workspace";
@@ -349,7 +344,6 @@ impl Workspaces {
         if !folder.join("repo").is_dir() {
             return Err(no_workspace(id));
         }
-        let _ = std::fs::remove_file(folder.join(KEPT_MARK));
         match self.container(id).await? {
             Some(container) => {
                 (self.guard)()
@@ -377,25 +371,14 @@ impl Workspaces {
         Ok(WorkspaceInfo { id, running: false })
     }
 
+    /// Removes the workspace's container, and its folder when
+    /// `delete_files`. The hub names every workspace whose folder goes: a
+    /// folder is never deleted for missing from a list. A workspace being
+    /// made holds its lock: its removal waits for it.
     async fn remove(&self, id: Uuid, delete_files: bool) -> Result<(), Failure> {
         let lock = self.lock(id);
         let _held = lock.lock().await;
-        self.take_down(id, delete_files).await?;
-        if !delete_files {
-            // A folder the hub no longer lists is deleted by the next sync,
-            // unless it is marked as kept on purpose. A container removed
-            // for a newer spec is made again, which clears the mark.
-            let folder = self.folder(id)?;
-            if folder
-                .symlink_metadata()
-                .is_ok_and(|m| m.file_type().is_dir())
-            {
-                let mark = folder.join(KEPT_MARK);
-                std::fs::write(&mark, b"")
-                    .map_err(|err| Failure::io(&err, &mark.display().to_string()))?;
-            }
-        }
-        Ok(())
+        self.take_down(id, delete_files).await
     }
 
     /// Removes the workspace's container, then its folder when `files`.
@@ -405,27 +388,22 @@ impl Workspaces {
         }
         if files {
             let folder = self.folder(id)?;
-            // Links inside are removed, never followed.
-            match std::fs::remove_dir_all(&folder) {
-                Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
-                    return Err(Failure::io(&err, &folder.display().to_string()));
-                }
-                _ => tracing::info!(%id, "workspace's files deleted"),
-            }
+            delete_folder(&folder)
+                .map_err(|err| Failure::io(&err, &folder.display().to_string()))?;
+            tracing::info!(%id, "workspace's files deleted");
         }
         Ok(())
     }
 
     /// The workspaces in `keep` the server has, after removing the
-    /// containers and the folders of every other one.
+    /// containers of every other one. Their folders stay: a hub restored from
+    /// an older database, or a list cut short, must not lose anyone's work.
     async fn list(&self, keep: &[Uuid]) -> Result<Vec<WorkspaceInfo>, Failure> {
         let containers = self
             .docker
             .labelled(&format!("{ROLE_LABEL}={ROLE}"))
             .await?;
         let mut running = HashMap::new();
-        // Containers that could not be removed: their folders stay mounted.
-        let mut stuck = Vec::new();
         for container in containers {
             let id = container
                 .labels
@@ -439,12 +417,10 @@ impl Workspaces {
                     tracing::info!(container = %container.id, "removing the container of an unknown workspace");
                     if let Err(failure) = self.docker.remove(&container.id).await {
                         tracing::warn!(message = %failure.message, "cannot remove a workspace's container");
-                        stuck.extend(id);
                     }
                 }
             }
         }
-        self.sweep(keep, &stuck);
         let mut found = Vec::new();
         for &id in keep {
             match running.get(&id) {
@@ -456,57 +432,6 @@ impl Workspaces {
             }
         }
         Ok(found)
-    }
-
-    /// Deletes the folder of every workspace the hub doesn't know (its
-    /// project or server was removed): the clone and the kept folders, with
-    /// the sign-ins the AI agent saved there. A folder named after nothing
-    /// but an id is the only one touched, and never through a link. One being
-    /// made or removed holds its lock and is left alone.
-    fn sweep(&self, keep: &[Uuid], stuck: &[Uuid]) {
-        let Ok(base) = self.fs.resolve(&root()) else {
-            return;
-        };
-        let Ok(entries) = std::fs::read_dir(&base) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let Some(id) = name
-                .to_str()
-                .and_then(|name| name.parse::<Uuid>().ok())
-                .filter(|id| id.to_string() == name.to_string_lossy())
-            else {
-                continue;
-            };
-            if keep.contains(&id) || stuck.contains(&id) {
-                continue;
-            }
-            let folder = base.join(&name);
-            // A folder kept on purpose is left for its owner to delete.
-            if folder.join(KEPT_MARK).symlink_metadata().is_ok() {
-                continue;
-            }
-            // A link, or anything but a folder, is not a workspace's.
-            if !folder
-                .symlink_metadata()
-                .is_ok_and(|meta| meta.file_type().is_dir())
-            {
-                continue;
-            }
-            let lock = self.lock(id);
-            let Ok(_held) = lock.try_lock() else {
-                continue;
-            };
-            // Links inside are removed, never followed.
-            match std::fs::remove_dir_all(&folder) {
-                Ok(()) => tracing::info!(%id, "deleted the files of an unknown workspace"),
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-                Err(err) => {
-                    tracing::warn!(%id, %err, "cannot delete the files of an unknown workspace");
-                }
-            }
-        }
     }
 
     /// Creates and starts the workspace's container from `spec`, its image
@@ -803,6 +728,26 @@ fn validate(spec: &WorkspaceSpec) -> Result<(), Failure> {
         return invalid("limits out of range".into());
     }
     Ok(())
+}
+
+/// Deletes a workspace's folder, where the harness's user writes, never
+/// through a link. Only a folder is deleted: a link or a file in its place
+/// is no workspace's and stays. Inside it, `remove_dir_all` opens each folder
+/// without following a link (`O_NOFOLLOW`) and deletes from the folder it
+/// holds open, so a link, even one swapped in meanwhile, goes as a link.
+fn delete_folder(folder: &Path) -> std::io::Result<()> {
+    match folder.symlink_metadata() {
+        Ok(meta) if meta.file_type().is_dir() => match std::fs::remove_dir_all(folder) {
+            Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err),
+            _ => Ok(()),
+        },
+        Ok(_) => {
+            tracing::warn!(folder = %folder.display(), "not a folder: left in place");
+            Ok(())
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err),
+    }
 }
 
 /// Makes the workspace's folder, root's, with `state` and the clone's
@@ -1524,6 +1469,10 @@ u UU N... 100644 100644 100644 100644 e f g both.rs\0\
                     ),
                     None => json(404, r#"{"message":"no such container"}"#),
                 },
+                // Any other workspace has no container.
+                c if c.starts_with("GET /containers/hinoko-workspace-") && c.ends_with("/json") => {
+                    json(404, r#"{"message":"no such container"}"#)
+                }
                 c if c.starts_with("POST /containers/create?name=") => {
                     *fake.created.lock().unwrap() = Some(serde_json::from_slice(&body).unwrap());
                     json(201, r#"{"Id":"ws1"}"#)
@@ -1640,83 +1589,7 @@ u UU N... 100644 100644 100644 100644 e f g both.rs\0\
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// The containers of workspaces the hub no longer knows go, and their
-    /// folders with them, unless one is being made; links are never followed.
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn deletes_the_folders_of_unknown_workspaces() {
-        let root = std::env::temp_dir().join(format!("hinoko-ws-{}", Uuid::new_v4()));
-        let base = root.join("var/lib/hinoko/workspaces");
-        let (kept, gone, making, linked) = (
-            Uuid::new_v4(),
-            Uuid::new_v4(),
-            Uuid::new_v4(),
-            Uuid::new_v4(),
-        );
-        for id in [kept, gone, making] {
-            std::fs::create_dir_all(base.join(id.to_string()).join("state/0")).unwrap();
-            std::fs::write(base.join(id.to_string()).join("state/0/auth.json"), "{}").unwrap();
-        }
-        // Outside the workspaces, reachable through a link in a folder and
-        // through a folder's own name.
-        let outside = root.join("outside");
-        std::fs::create_dir_all(&outside).unwrap();
-        std::fs::write(outside.join("precious"), "x").unwrap();
-        std::os::unix::fs::symlink(&outside, base.join(gone.to_string()).join("link")).unwrap();
-        std::os::unix::fs::symlink(&outside, base.join(linked.to_string())).unwrap();
-        std::fs::create_dir_all(base.join("not-an-id")).unwrap();
-        let (docker, _fake) = fake::docker(fake::Fake::default());
-        let workspaces = Workspaces::new(
-            docker,
-            HostFs::new(root.clone()),
-            Arc::new(|| Box::pin(async { Ok(()) })),
-        );
-        // `making` is being created: its lock is held.
-        let lock = workspaces.lock(making);
-        let held = lock.lock().await;
-        let found = workspaces.list(&[kept]).await.unwrap();
-        assert_eq!(found.len(), 1);
-        assert!(base.join(kept.to_string()).is_dir());
-        assert!(!base.join(gone.to_string()).exists(), "deleted");
-        assert!(base.join(making.to_string()).is_dir(), "being made");
-        assert!(base.join("not-an-id").is_dir(), "not a workspace's");
-        assert!(base.join(linked.to_string()).symlink_metadata().is_ok());
-        assert!(outside.join("precious").is_file(), "a link was followed");
-        // Done making, and unknown: gone.
-        drop(held);
-        workspaces.list(&[kept]).await.unwrap();
-        assert!(!base.join(making.to_string()).exists());
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    /// A workspace removed with its files kept keeps them past a sweep.
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn keeps_the_folder_of_a_workspace_removed_on_purpose() {
-        let root = std::env::temp_dir().join(format!("hinoko-ws-{}", Uuid::new_v4()));
-        let base = root.join("var/lib/hinoko/workspaces");
-        // The fake docker knows the container of this id only.
-        let id = Uuid::nil();
-        std::fs::create_dir_all(base.join(id.to_string()).join("repo")).unwrap();
-        let (docker, _fake) = fake::docker(fake::Fake::default());
-        let workspaces = Workspaces::new(
-            docker,
-            HostFs::new(root.clone()),
-            Arc::new(|| Box::pin(async { Ok(()) })),
-        );
-        let reply = workspaces
-            .answer(AgentRequest::RemoveWorkspace {
-                workspace: id,
-                delete_files: false,
-            })
-            .await;
-        assert!(matches!(reply, AgentReply::Deleted), "{reply:?}");
-        workspaces.list(&[]).await.unwrap();
-        assert!(base.join(id.to_string()).join("repo").is_dir(), "kept");
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    /// The containers of workspaces the hub no longer knows go.
+    /// The containers of workspaces the hub no longer knows go; folders stay.
     #[cfg(unix)]
     #[tokio::test]
     async fn removes_the_containers_of_unknown_workspaces() {
@@ -1757,6 +1630,135 @@ u UU N... 100644 100644 100644 100644 e f g both.rs\0\
                 .iter()
                 .any(|c| c.starts_with("DELETE /containers/ws1"))
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Workspace folders with a sign-in each, on a fake server under `root`.
+    #[cfg(unix)]
+    fn folders(root: &Path, ids: &[Uuid]) -> PathBuf {
+        let base = root.join("var/lib/hinoko/workspaces");
+        for id in ids {
+            let state = base.join(id.to_string()).join("state/0");
+            std::fs::create_dir_all(&state).unwrap();
+            std::fs::create_dir_all(base.join(id.to_string()).join("repo")).unwrap();
+            std::fs::write(state.join("auth.json"), "{}").unwrap();
+        }
+        base
+    }
+
+    #[cfg(unix)]
+    async fn removal(workspaces: &Workspaces, id: Uuid, delete_files: bool) -> AgentReply {
+        workspaces
+            .answer(AgentRequest::RemoveWorkspace {
+                workspace: id,
+                delete_files,
+            })
+            .await
+    }
+
+    /// A list of the workspaces to keep deletes no folder, whatever it
+    /// leaves out: one from a hub restored from an older database, an empty
+    /// one, an older hub's.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_keep_list_deletes_no_folder() {
+        let root = std::env::temp_dir().join(format!("hinoko-ws-{}", Uuid::new_v4()));
+        let (kept, unknown) = (Uuid::new_v4(), Uuid::new_v4());
+        let base = folders(&root, &[kept, unknown]);
+        let (docker, fake) = fake::docker(fake::Fake::default());
+        let workspaces = Workspaces::new(
+            docker,
+            HostFs::new(root.clone()),
+            Arc::new(|| Box::pin(async { Ok(()) })),
+        );
+        workspaces.list(&[kept]).await.unwrap();
+        workspaces.list(&[]).await.unwrap();
+        for id in [kept, unknown] {
+            assert!(base.join(format!("{id}/state/0/auth.json")).is_file());
+        }
+        // Only the container of the workspace it doesn't know went.
+        let calls = fake.calls.lock().unwrap().clone();
+        assert!(
+            calls
+                .iter()
+                .all(|c| !c.starts_with("DELETE ") || c == "DELETE /containers/old1?force=1")
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A removal deletes the folder it names, only when asked, never through
+    /// a link, and never while the workspace is being made.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn deletes_only_the_folder_named() {
+        let root = std::env::temp_dir().join(format!("hinoko-ws-{}", Uuid::new_v4()));
+        let (gone, other, kept, making, linked) = (
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+        );
+        let base = folders(&root, &[gone, other, kept, making]);
+        // Outside the workspaces, reachable through a link in a folder and
+        // through a link named like a workspace.
+        let outside = root.join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("precious"), "x").unwrap();
+        std::os::unix::fs::symlink(&outside, base.join(format!("{gone}/repo/link"))).unwrap();
+        std::os::unix::fs::symlink(&outside, base.join(linked.to_string())).unwrap();
+        let (docker, _fake) = fake::docker(fake::Fake::default());
+        let workspaces = Arc::new(Workspaces::new(
+            docker,
+            HostFs::new(root.clone()),
+            Arc::new(|| Box::pin(async { Ok(()) })),
+        ));
+
+        assert!(matches!(
+            removal(&workspaces, gone, true).await,
+            AgentReply::Deleted
+        ));
+        assert!(!base.join(gone.to_string()).exists());
+        assert!(base.join(format!("{other}/state/0/auth.json")).is_file());
+        assert!(outside.join("precious").is_file(), "a link was followed");
+
+        // Removed with its files kept.
+        assert!(matches!(
+            removal(&workspaces, kept, false).await,
+            AgentReply::Deleted
+        ));
+        assert!(base.join(format!("{kept}/state/0/auth.json")).is_file());
+
+        // A link named like a workspace stays, and so does what it leads to.
+        assert!(matches!(
+            removal(&workspaces, linked, true).await,
+            AgentReply::Deleted
+        ));
+        assert!(base.join(linked.to_string()).symlink_metadata().is_ok());
+        assert!(outside.join("precious").is_file());
+
+        // Gone already: done all the same.
+        assert!(matches!(
+            removal(&workspaces, gone, true).await,
+            AgentReply::Deleted
+        ));
+
+        // Being made: the removal waits for it.
+        let lock = workspaces.lock(making);
+        let held = lock.lock().await;
+        let removing = tokio::spawn({
+            let workspaces = workspaces.clone();
+            async move { removal(&workspaces, making, true).await }
+        });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!removing.is_finished());
+        assert!(
+            base.join(making.to_string()).is_dir(),
+            "deleted while being made"
+        );
+        drop(held);
+        assert!(matches!(removing.await.unwrap(), AgentReply::Deleted));
+        assert!(!base.join(making.to_string()).exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1934,7 +1936,7 @@ u UU N... 100644 100644 100644 100644 e f g both.rs\0\
             })
             .await;
         assert_eq!(info(reply), WorkspaceInfo { id, running: true });
-        // Unknown to the hub: its container and its folder go.
+        // Unknown to the hub: its container goes, its folder stays.
         assert_eq!(workspaces.list(&[]).await.unwrap(), []);
         assert!(
             docker
@@ -1943,7 +1945,7 @@ u UU N... 100644 100644 100644 100644 e f g both.rs\0\
                 .unwrap()
                 .is_none()
         );
-        assert!(!folder.exists());
+        assert!(folder.is_dir());
         let reply = workspaces
             .answer(AgentRequest::RemoveWorkspace {
                 workspace: id,
@@ -1951,5 +1953,6 @@ u UU N... 100644 100644 100644 100644 e f g both.rs\0\
             })
             .await;
         assert!(matches!(reply, AgentReply::Deleted), "{reply:?}");
+        assert!(!folder.exists());
     }
 }
