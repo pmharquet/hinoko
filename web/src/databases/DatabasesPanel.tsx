@@ -117,7 +117,7 @@ function LoginForm({ projectId, container, user }: { projectId: string; containe
       </button>
       {login.isError && (
         <p role="alert" className="w-full text-panne">
-          {errorText(login.error)}
+          {login.error instanceof HttpError && login.error.message === 'invalid_name' ? t('databases.userInvalid') : errorText(login.error)}
         </p>
       )}
     </form>

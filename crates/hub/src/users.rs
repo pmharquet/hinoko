@@ -27,6 +27,7 @@ use crate::{
     activity::{self, Entry},
     api::ApiError,
     auth::{self, CurrentUser},
+    mcp,
     oidc::logout::{self, Ended},
     state::AppState,
 };
@@ -284,13 +285,13 @@ async fn set_access(
     let lost_project =
         access.role == AccountRole::Member && had.iter().any(|p| !projects.contains(p));
     let signed_out = if demoted || lost_project {
-        // Sessions go, and with them the gate sessions and app tokens.
+        // Sessions go, and with them the gate sessions, app tokens and MCP tokens.
         let apps = logout::collect(&mut *tx, &Ended::User(id)).await?;
         sqlx::query("DELETE FROM sessions WHERE user_id = $1")
             .bind(id)
             .execute(&mut *tx)
             .await?;
-        Some(apps)
+        Some((apps, mcp::end_all(&mut tx, id).await?))
     } else {
         None
     };
@@ -317,8 +318,9 @@ async fn set_access(
         (None, None)
     };
     tx.commit().await?;
-    if let Some(apps) = signed_out {
+    if let Some((apps, tokens)) = signed_out {
         logout::notify(&state, apps);
+        mcp::journal_ended(&state, user.id, &username, tokens).await;
     }
     if changed {
         tracing::info!(%username, role = access.role.as_str(), by = %user.username, "account access changed");

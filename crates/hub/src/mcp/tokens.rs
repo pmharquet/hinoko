@@ -12,11 +12,12 @@ use axum::{
     http::StatusCode,
     routing::{delete, get},
 };
-use hinoko_protocol::{McpToken, McpTokenSecret, NewMcpToken, Timestamp};
-use sqlx::PgPool;
+use hinoko_protocol::{ActivityKind, McpToken, McpTokenSecret, NewMcpToken, Timestamp};
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
+    activity::{self, Entry},
     api::ApiError,
     auth::{self, CurrentUser},
     state::AppState,
@@ -156,6 +157,10 @@ async fn create(
     .await?;
     tx.commit().await?;
     tracing::info!(user = %user.username, %name, "MCP token created");
+    let entry = Entry::new(ActivityKind::McpTokenCreated)
+        .user(user.id)
+        .detail("token", name);
+    activity::record(&state, entry).await;
     let token = McpToken {
         id,
         name: name.to_owned(),
@@ -167,19 +172,18 @@ async fn create(
 }
 
 /// Revokes a token of `user`, or of any account; its client is refused from
-/// its next request.
-async fn revoke(db: &PgPool, id: Uuid, user: Option<Uuid>) -> Result<StatusCode, ApiError> {
-    let gone =
-        sqlx::query("DELETE FROM mcp_tokens WHERE id = $1 AND ($2::uuid IS NULL OR user_id = $2)")
-            .bind(id)
-            .bind(user)
-            .execute(db)
-            .await?
-            .rows_affected();
-    if gone == 0 {
-        return Err(ApiError::not_found());
-    }
-    Ok(StatusCode::NO_CONTENT)
+/// its next request. Returns its name and the account it belonged to.
+async fn revoke(db: &PgPool, id: Uuid, user: Option<Uuid>) -> Result<(String, String), ApiError> {
+    let gone: Option<(String, String)> = sqlx::query_as(
+        "DELETE FROM mcp_tokens t USING users u \
+         WHERE t.id = $1 AND ($2::uuid IS NULL OR t.user_id = $2) AND u.id = t.user_id \
+         RETURNING t.name, u.username",
+    )
+    .bind(id)
+    .bind(user)
+    .fetch_optional(db)
+    .await?;
+    gone.ok_or_else(ApiError::not_found)
 }
 
 async fn revoke_own(
@@ -187,7 +191,14 @@ async fn revoke_own(
     Extension(user): Extension<CurrentUser>,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
-    revoke(&state.db, id, Some(user.id)).await
+    let (name, _) = revoke(&state.db, id, Some(user.id)).await?;
+    tracing::info!(user = %user.username, %name, "MCP token revoked");
+    let entry = Entry::new(ActivityKind::McpTokenRevoked)
+        .user(user.id)
+        .detail("token", name)
+        .detail("owner", &user.username);
+    activity::record(&state, entry).await;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn revoke_any(
@@ -195,7 +206,36 @@ async fn revoke_any(
     Extension(user): Extension<CurrentUser>,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
-    let status = revoke(&state.db, id, None).await?;
+    let (name, owner) = revoke(&state.db, id, None).await?;
     tracing::info!(token = %id, by = %user.username, "MCP token revoked");
-    Ok(status)
+    let entry = Entry::new(ActivityKind::McpTokenRevoked)
+        .user(user.id)
+        .detail("token", name)
+        .detail("owner", owner);
+    activity::record(&state, entry).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Revokes every token of `user`, for the moments its sessions and app tokens
+/// end for security (password change, sign-out of the other sessions, rights
+/// taken away). Run it in the transaction that ends them, and journal the
+/// names it returns with [`journal_ended`] once that commits.
+pub(crate) async fn end_all(conn: &mut PgConnection, user: Uuid) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar("DELETE FROM mcp_tokens WHERE user_id = $1 RETURNING name")
+        .bind(user)
+        .fetch_all(conn)
+        .await
+}
+
+/// Records the tokens [`end_all`] revoked: `by` made the change, `owner` is
+/// the account they belonged to.
+pub(crate) async fn journal_ended(state: &AppState, by: Uuid, owner: &str, names: Vec<String>) {
+    for name in names {
+        let entry = Entry::new(ActivityKind::McpTokenRevoked)
+            .user(by)
+            .detail("token", name)
+            .detail("owner", owner)
+            .detail("ended", "true");
+        activity::record(state, entry).await;
+    }
 }

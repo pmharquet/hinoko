@@ -254,6 +254,8 @@ export const ACTIVITY_KINDS: Record<ActivityKind, KindView> = {
   gate_open_paths_changed: { icon: Lock, tone: 'veille', detail: (e, t) => openPaths(e, t) ?? t('activity.detail.noOpenPath') },
   gate_token_created: { icon: KeyRound, tone: 'veille', detail: (e) => e.details.token },
   gate_token_revoked: { icon: KeyRound, tone: 'attention', detail: (e) => e.details.token },
+  mcp_token_created: { icon: KeyRound, tone: 'veille', detail: (e) => e.details.token },
+  mcp_token_revoked: { icon: KeyRound, tone: 'attention', detail: (e) => e.details.token },
   alert_opened: { icon: BellRing, tone: 'attention', detail: alertDetail },
   alert_resolved: { icon: CheckCircle2, tone: 'ok', detail: alertDetail },
   tunnel_zones_changed: { icon: ShieldCheck, tone: 'attention', detail: (e, t) => e.details.zones ?? t('activity.detail.noZone') },
