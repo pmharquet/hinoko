@@ -12,6 +12,10 @@ use std::{
     collections::VecDeque,
     io::Read,
     path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -167,8 +171,14 @@ fn uri(path: &Path) -> String {
     uri
 }
 
-/// The most bytes SQLite builds for a value, a statement or a row.
-const MAX_VALUE_BYTES: i32 = 4 << 20;
+/// The most bytes SQLite builds for a value, a statement or a row. Stored values
+/// rarely reach it: a larger one is a computed value, like `randomblob(5e8)`.
+const MAX_VALUE_BYTES: i32 = 64 << 20;
+
+/// The most memory SQLite may hold at once, past which a statement stops. A row
+/// of many columns holds one value of up to `MAX_VALUE_BYTES` per column. SQLite
+/// counts it for the whole process, which the agent uses it for only here.
+const MAX_MEMORY_BYTES: i64 = 512 << 20;
 
 /// Opens the database read-only, for reading only.
 fn open(path: &Path) -> rusqlite::Result<Connection> {
@@ -181,8 +191,9 @@ fn open(path: &Path) -> rusqlite::Result<Connection> {
     db.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)?;
     // No other file: `ATTACH` and `VACUUM INTO` fail.
     db.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0)?;
-    // The agent holds every value in memory: `hex(randomblob(499999999))`
-    // would make 1 GB of text, and the default limit allows it.
+    // `hex(randomblob(499999999))` would make 1 GB of text, and the default
+    // limit allows it. Only the first bytes of a stored value reach the result,
+    // so the limit may sit well above what a table holds.
     db.set_limit(Limit::SQLITE_LIMIT_LENGTH, MAX_VALUE_BYTES)?;
     db.pragma_update(None, "query_only", true)?;
     Ok(db)
@@ -199,10 +210,25 @@ pub async fn read(
         query_text(sql)?;
     }
     let local = checked(fs, project, file)?;
-    let db = tokio::task::spawn_blocking(move || open(&local))
+    let mut db = tokio::task::spawn_blocking(move || open(&local))
         .await
         .map_err(|err| (DatabaseFailure::Unavailable, err.to_string()))?
         .map_err(refusal)?;
+    // Stops a statement that holds too much, whatever its columns: the length
+    // limit bounds each value, not their sum.
+    let too_much = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&too_much);
+    let _ = db.progress_handler(
+        1,
+        Some(move || {
+            // SAFETY: reads a counter of SQLite, which has no precondition.
+            let over = unsafe { rusqlite::ffi::sqlite3_memory_used() } > MAX_MEMORY_BYTES;
+            if over {
+                flag.store(true, Ordering::Relaxed);
+            }
+            over
+        }),
+    );
     let interrupt = db.get_interrupt_handle();
     let mut task = tokio::task::spawn_blocking(move || answer(&db, ask));
     let done = match tokio::time::timeout(Duration::from_secs(QUERY_TIMEOUT_SECS), &mut task).await
@@ -214,8 +240,14 @@ pub async fn read(
             task.await
         }
     };
-    done.map_err(|err| (DatabaseFailure::Unavailable, err.to_string()))?
-        .map_err(refusal)
+    let done = done.map_err(|err| (DatabaseFailure::Unavailable, err.to_string()))?;
+    if too_much.load(Ordering::Relaxed) {
+        return Err((
+            DatabaseFailure::Refused,
+            "the statement holds too much data".to_owned(),
+        ));
+    }
+    done.map_err(refusal)
 }
 
 /// Why SQLite failed.
@@ -415,6 +447,9 @@ fn value(value: ValueRef<'_>) -> Option<String> {
 mod tests {
     use super::*;
     use hinoko_protocol::{MAX_CELL, ResultCut};
+
+    /// SQLite counts its memory for the whole process: tests that fill it run alone.
+    static MEMORY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     /// A project folder with an app's database, written by SQLite itself.
     fn project(name: &str) -> (PathBuf, HostFs, String) {
@@ -635,7 +670,83 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn browses_large_stored_values_and_bounds_wide_rows() {
+        let _alone = MEMORY.lock().await;
+        let (root, fs, path) = project("large");
+        let dir = fs.resolve(&path).unwrap();
+        let db = Connection::open(dir.join("data/app.db")).unwrap();
+        db.execute_batch(
+            "CREATE TABLE photos (id INTEGER PRIMARY KEY, data BLOB, caption TEXT);
+             INSERT INTO photos (data, caption) VALUES (zeroblob(10485760), 'a'), (x'ff', 'b');",
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO photos (data, caption) VALUES (NULL, ?1)",
+            [&"c".repeat(10 << 20)],
+        )
+        .unwrap();
+        drop(db);
+        let file = "/srv/app/data/app.db";
+
+        // A stored value of 10 MiB shows, cut to a cell, in a table and a query.
+        for ask in [
+            DatabaseAsk::Rows {
+                schema: None,
+                table: "photos".into(),
+                sort: None,
+                descending: false,
+                offset: 0,
+            },
+            DatabaseAsk::Query {
+                sql: "SELECT * FROM photos".into(),
+            },
+        ] {
+            let Ok(DatabaseAnswer::Rows { result }) = read(&fs, &path, file, ask).await else {
+                panic!("photos");
+            };
+            assert_eq!(result.rows.len(), 3);
+            assert!(result.cells_cut);
+            assert!(result.rows[0][1].as_ref().unwrap().len() <= MAX_CELL + 3);
+            assert_eq!(result.rows[1][1].as_deref(), Some("\\xff"));
+            assert!(result.rows[2][2].as_ref().unwrap().len() <= MAX_CELL + 3);
+        }
+
+        // A computed value past the limit fails cleanly.
+        let answer = read(
+            &fs,
+            &path,
+            file,
+            DatabaseAsk::Query {
+                sql: "SELECT hex(randomblob(499999999))".into(),
+            },
+        )
+        .await;
+        assert!(
+            matches!(&answer, Err((DatabaseFailure::Refused, message)) if message.contains("too big")),
+            "{answer:?}"
+        );
+
+        // A wide row of values under the limit stops once it holds too much.
+        let columns = vec!["randomblob(30000000)"; 40].join(", ");
+        let answer = read(
+            &fs,
+            &path,
+            file,
+            DatabaseAsk::Query {
+                sql: format!("SELECT {columns}"),
+            },
+        )
+        .await;
+        assert!(
+            matches!(&answer, Err((DatabaseFailure::Refused, message)) if message.contains("too much")),
+            "{answer:?}"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
     async fn stops_a_query_past_its_time() {
+        let _alone = MEMORY.lock().await;
         let (root, fs, path) = project("slow");
         let started = Instant::now();
         let answer = read(
