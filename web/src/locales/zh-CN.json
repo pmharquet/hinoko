@@ -250,7 +250,20 @@
       "ban_allowlist_changed": "永不封禁的地址已更改",
       "vulnerability_dismissed": "漏洞已忽略",
       "vulnerability_reopened": "已取消忽略漏洞",
-      "database_queried": "查询了数据库"
+      "database_queried": "查询了数据库",
+      "ai_workspace_created": "AI 工作区已创建",
+      "ai_workspace_started": "AI 工作区已启动",
+      "ai_workspace_stopped": "AI 工作区已停止",
+      "ai_workspace_removed": "AI 工作区已移除",
+      "ai_workspace_committed": "已在 AI 工作区中提交",
+      "ai_workspace_pushed": "已推送 AI 工作区的分支",
+      "ai_preset_added": "AI 预设已添加",
+      "ai_preset_changed": "AI 预设已更改",
+      "ai_preset_deleted": "AI 预设已删除",
+      "ai_credential_changed": "AI 凭据已更改",
+      "ai_action_applied": "已应用建议的操作",
+      "mcp_token_created": "已创建 MCP 令牌",
+      "mcp_token_revoked": "已吊销 MCP 令牌"
     },
     "detail": {
       "target": "切换到 {{target}}",
@@ -344,6 +357,59 @@
       "none": "过去 24 小时内没有入侵尝试。"
     }
   },
+  "analysis": {
+    "analyze": "开始分析",
+    "running": "正在分析…",
+    "failed": "分析失败。请重试。",
+    "noCause": "在发送的数据中未找到原因。",
+    "budget": "令牌预算已用完。自动分析已暂停。",
+    "tokens_other": "{{count, number}} 个令牌",
+    "confidence": {
+      "low": "置信度：低",
+      "medium": "置信度：中",
+      "high": "置信度：高"
+    },
+    "evidence": "依据",
+    "steps": "后续步骤",
+    "sent": "查看发送的内容",
+    "up": "有帮助",
+    "down": "没有帮助",
+    "context": "上下文",
+    "commitsSince": "自上次成功部署以来的提交",
+    "metrics": "服务器指标",
+    "actions": {
+      "title": "建议的操作",
+      "apply": "应用",
+      "confirm": "{{action}}？",
+      "kind": {
+        "start_container": "启动 {{target}}",
+        "restart_container": "重启 {{target}}",
+        "redeploy": "重新部署当前版本",
+        "rollback": "回退到 {{target}}",
+        "prune_images": "$t(containers.prune.open)",
+        "backup": "$t(backups.backUpNow)",
+        "vulnerability_scan": "扫描服务器漏洞",
+        "security_check": "运行安全检查",
+        "ban_address": "$t(security.bans.banNamed)"
+      },
+      "body": {
+        "start_container": "<b>{{target}}</b> 将启动。如需撤销，请在服务器页面将其停止。",
+        "restart_container": "$t(containers.confirm.restartBody)",
+        "redeploy": "在当前版本上再次运行项目的部署命令。",
+        "rollback": "将项目切换到 <b>{{target}}</b> 并部署。如需撤销，请部署较新的版本。",
+        "prune_images": "$t(containers.prune.body)",
+        "backup": "立即备份项目的文件夹和卷。",
+        "vulnerability_scan": "扫描服务器的系统、镜像和项目中的已知漏洞。",
+        "security_check": "立即检查服务器的防火墙、SSH、开放端口和更新。",
+        "ban_address": "所有服务器都会丢弃 <b>{{target}}</b> 的流量。如需撤销，请在安全页面解除封禁。"
+      },
+      "outcome": {
+        "checking": "已应用。正在等待告警结束。",
+        "ended": "已应用。告警随后已结束。",
+        "open": "已应用。告警仍未结束。"
+      }
+    }
+  },
   "alerts": {
     "title": "未解决的告警",
     "openCount_other": "{{count}} 条未解决的告警",
@@ -396,7 +462,7 @@
     "open": "打开",
     "removeTitle": "移除项目 {{name}}？",
     "removeBody": "将 <b>{{name}}</b> 连同其域名、部署和备份记录从 hinoko 移除。",
-    "removeHint": "其文件和备份归档仍保留在服务器上。",
+    "removeHint": "其文件和备份归档仍保留在服务器上。其 AI 工作区会连同文件一起删除。",
     "noCommit": "还没有提交",
     "detached": "分离的 HEAD",
     "plainFolder": "无 git 的文件夹",
@@ -466,6 +532,8 @@
     "close": "关闭终端并结束其 shell",
     "reconnect": "重新连接",
     "shortcuts": "选中文本后按 {{copy}} 复制 · 按 {{paste}} 粘贴",
+    "workspaceTitle": "{{session}} · {{name}} 上的 {{workspace}}",
+    "inWorkspace": "关闭终端后会话仍会继续运行。",
     "ended": {
       "exited": "Shell 已退出。",
       "exitedWithCode": "Shell 已退出，退出码为 {{code}}。",
@@ -543,7 +611,9 @@
       "output": "每次分析接收的令牌数",
       "used": "已用：今天 {{today}} 个令牌，本月 {{month}} 个。",
       "tested": "{{model}} 在 {{seconds}} 秒内响应。",
-      "testFailed": "测试失败。请检查 URL、模型和密钥。"
+      "testFailed": "测试失败。请检查 URL、模型和密钥。",
+      "pseudonymize": "用假名替换访客地址",
+      "excluded": "不参与分析的项目"
     },
     "channels": {
       "title": "通知渠道",
@@ -745,7 +815,7 @@
     "rotateVpn": "同时替换它的 VPN 密钥。",
     "removeTitle": "移除服务器 {{name}}？",
     "removeBody": "从 hinoko 移除 <b>{{name}}</b> 及其指标和项目，并断开其 Agent 的连接。",
-    "removeHint": "服务器上不会有任何改动。Agent 仍会继续运行。如需停止它："
+    "removeHint": "其 AI 工作区会连同文件一起删除。Agent 仍会继续运行。如需停止它："
   },
   "serverSecurity": {
     "title": "安全检查",
@@ -986,12 +1056,31 @@
     }
   },
   "errors": {
+    "ai_off": "AI 分析已关闭。请在设置中开启后重试。",
+    "ai_excluded": "此项目不参与分析。",
+    "ai_running": "已有分析正在运行。请等待其结束。",
+    "ai_action_expired": "告警已结束。此操作已无法应用。",
+    "ai_action_applied": "此操作已应用过。",
+    "ai_action_stale": "此操作的目标已变化。请重新分析该告警。",
+    "ai_failed": "无法读取已保存的 API 密钥。请重新保存。",
+    "ai_unsupported": "此类告警无法分析。请选择其他告警。",
+    "ai_not_configured": "AI 分析需要 URL 和模型。请保存它们，然后开启。",
+    "deployment_not_failed": "此部署没有失败。请选择失败的部署。",
+    "too_many_mcp_tokens": "此账户已有 20 个令牌。吊销一个后再试。",
     "databases_off": "此服务器的 Agent 已关闭数据库功能。",
     "databases_busy": "此服务器正在读取多个数据库。请稍后重试。",
     "database_not_found": "此数据库或表已不存在。",
     "query_timed_out": "查询运行超过 15 秒，已被停止。",
     "query_failed": "数据库拒绝了该查询。",
     "database_unavailable": "无法连接数据库。请检查它的容器，然后重试。",
+    "database_reader_failed": "只读账户 hinoko_reader 失败。请输入只读用户，然后重试。",
+    "database_stopped": "数据库容器已停止。请启动它，然后重试。",
+    "database_login_missing": "此数据库没有保存的登录信息。请输入用户和密码，然后重试。",
+    "database_login_refused": "数据库拒绝了已保存的登录信息。请重新输入用户和密码。",
+    "empty_query": "查询为空。请输入查询，然后运行。",
+    "query_too_long": "查询超过 64 KiB。请缩短它，然后再次运行。",
+    "invalid_password": "密码超过 1024 字节。请输入更短的密码。",
+    "database_reader_required": "对该用户，查询只以 hinoko_reader 身份运行。请输入可以创建用户的用户，例如 root。",
     "server_offline": "服务器离线。请启动它的 Agent，然后重试。",
     "security_unsupported": "此服务器的 Agent 版本太旧，无法检查安全性。请先更新它。",
     "scanner_unsupported": "此服务器的 Agent 版本太旧，无法扫描漏洞。请先更新它。",
@@ -1089,7 +1178,36 @@
     "invalid_channel_token": "请按原样输入令牌，不含空格。",
     "invalid_chat_id": "请输入聊天的数字 ID，公开频道则输入 @名称。",
     "invalid_ai_url": "请输入以 http:// 或 https:// 开头的完整 URL，不含用户名或 #。",
-    "invalid_ai_key": "请按原样输入 API 密钥，不含空格。"
+    "invalid_ai_key": "请按原样输入 API 密钥，不含空格。",
+    "invalid_ai_model": "请输入不超过 200 个字符、不含控制字符的模型名称。",
+    "invalid_ai_limits": "某项限制超出范围。请输入允许范围内的值。",
+    "invalid_ai_language": "分析不提供此语言。请选择其他语言。",
+    "invalid_limits": "$t(errors.invalid_ai_limits)",
+    "invalid_author": "请输入不超过 200 个字符、不含 < 或 > 的作者名和邮箱。",
+    "invalid_message": "请输入不超过 10,000 字节、不含空字符的提交信息。",
+    "too_many_workspaces": "此服务器运行的 AI 工作区已达上限。请先停止一个。",
+    "workspaces_unavailable": "$t(aiWorkspaces.unavailable)",
+    "workspace_exists": "此项目已有同名工作区。请换一个名称。",
+    "workspace_not_yours": "此工作区使用的是另一个账户的订阅。",
+    "workspace_stopped": "工作区已停止。请启动它，然后重试。",
+    "workspace_creating": "工作区仍在创建中。请等待，然后重试。",
+    "workspace_failed": "无法创建工作区。请移除它，然后重新创建。",
+    "workspace_missing": "服务器上已没有此工作区。请将其移除。",
+    "nothing_to_commit": "没有可提交的内容。",
+    "push_rejected": "远程分支有新的提交。请先在 Shell 中拉取。",
+    "preset_not_found": "此预设已不存在。请选择其他预设。",
+    "builtin_preset": "内置预设无法更改。请添加你自己的预设。",
+    "invalid_image": "请输入不含空格的镜像，例如 ghcr.io/org/image:tag。",
+    "invalid_command": "请在一行内输入命令，最多 1,000 个字符。",
+    "invalid_variable": "请输入 OPENAI_API_KEY 这样的变量名，不能以 HINOKO_ 开头。",
+    "invalid_state_dir": "请输入最多 16 个主目录中的文件夹，例如 .claude。",
+    "invalid_secret": "请按原样粘贴密钥，不含空格。",
+    "invalid_key": "请完整粘贴私钥，包括 BEGIN 和 END 行。",
+    "invalid_username": "请输入不含空格、“:”或“@”的用户名。",
+    "too_many_keys": "每个工作区最多 24 个 API 密钥。请先移除一个。",
+    "author_required": "你的账户没有用于提交的邮箱。请先在个人资料中添加。",
+    "invalid_base": "请输入不含空格的分支名。",
+    "no_remote": "$t(aiWorkspaces.noRemote)"
   },
   "addServer": {
     "nameHint": "在 hinoko 中显示的名称。之后可以重命名服务器。",
@@ -1309,6 +1427,12 @@
       "refresh": "刷新令牌",
       "revoke": "吊销"
     }
+  },
+  "mcp": {
+    "title": "AI 客户端",
+    "hint": "AI 客户端通过 MCP 使用这些令牌读取 hinoko，权限与你的账户相同。",
+    "allHint": "所有账户的 AI 客户端令牌。每个账户在自己的个人资料中创建。",
+    "empty": "没有令牌。为每个 AI 客户端创建一个。"
   },
   "twoFactor": {
     "title": "两步验证",
@@ -1707,10 +1831,12 @@
     "empty": "此项目的容器和文件夹中没有找到数据库。",
     "browse": "浏览",
     "forgetLogin": "删除登录信息",
+    "userInvalid": "请输入 1 到 256 字节的用户名。",
     "status": {
       "stopped": "$t(containers.status.exited)",
       "login": "需要登录",
-      "failed": "不可用"
+      "failed": "不可用",
+      "reader": "只读账户出错"
     },
     "database": "数据库名",
     "tables": "表",
@@ -1959,5 +2085,72 @@
     "publishedContainer": "由服务器的<a>反向代理</a>路由到 <b>{{service}}</b> 的端口 {{port}}。",
     "publishedRedirect": "由服务器的<a>反向代理</a>重定向到 <b>{{to}}</b>。",
     "notPublished": "未由服务器的<a>反向代理</a>路由。{{reason}}"
+  },
+  "aiWorkspaces": {
+    "title": "AI 智能体",
+    "shell": "Shell",
+    "new": "新建工作区",
+    "empty": "还没有 AI 工作区。创建一个即可在项目的克隆中运行 AI 智能体。",
+    "noRemote": "此项目没有可克隆的远程仓库。",
+    "unavailable": "此服务器的 Agent 不支持 AI 工作区。请更新它，并保持其终端开启。",
+    "creating": "创建中",
+    "subscription": "{{owner}} 的订阅",
+    "createFailed": "无法创建工作区。请将其移除，然后重试。",
+    "changes": "更改",
+    "keys": "API 密钥",
+    "pushAccess": "推送凭据",
+    "create": "创建",
+    "nameHint": "它的分支是 ai/{{name}}。",
+    "nameInvalid": "最多使用 64 个字母、数字、点、短横线或下划线。",
+    "badRemote": "项目的远程 URL 包含凭据，或不是 git URL。请先在服务器上修正。",
+    "base": "基础分支",
+    "basePlaceholder": "远程仓库的默认分支",
+    "useTokens": "使用我的订阅令牌",
+    "noTokens": "请先在<a>个人资料</a>中添加订阅令牌。",
+    "dockerSocket": "提供 Docker 套接字",
+    "dockerSocketHint": "AI 智能体将因此获得服务器的 root 权限。",
+    "notPushed": "尚未推送",
+    "ahead_other": "{{count}} 个提交待推送",
+    "upToDate": "已与 {{upstream}} 同步",
+    "noChanges": "自上次提交以来没有更改。",
+    "truncated": "列表或差异已在大小上限处截断。",
+    "message": "提交信息",
+    "commit": "提交",
+    "push": "推送 {{branch}}",
+    "keysApply": "更改会在工作区下次启动时生效。",
+    "removeTitle": "移除工作区 {{name}}？",
+    "removeBody": "从 hinoko 中移除 <b>{{name}}</b> 及其容器。其文件保留在服务器上。",
+    "deleteTitle": "删除工作区 {{name}}？",
+    "deleteBody": "删除 <b>{{name}}</b> 及其容器和文件。未推送的工作将永久丢失。",
+    "deleteFiles": "同时删除服务器上的文件",
+    "pushHint": "请仅限此仓库使用。",
+    "pushNone": "未保存推送凭据。",
+    "saved": "保存于 {{date}}",
+    "kind": {
+      "token": "令牌",
+      "ssh_key": "部署密钥"
+    },
+    "presets": {
+      "title": "AI 智能体预设",
+      "hint": "工作区可运行的 AI 智能体。",
+      "builtin": "内置",
+      "add": "添加预设",
+      "editTitle": "编辑预设 {{name}}",
+      "command": "命令",
+      "image": "镜像",
+      "imageHint": "留空则使用 hinoko 的 harness 镜像。",
+      "keyVars": "API 密钥变量",
+      "tokenVars": "订阅令牌变量",
+      "stateDirs": "要保留的主目录文件夹",
+      "deleteTitle": "删除预设 {{name}}？",
+      "deleteBody": "永久删除 <b>{{name}}</b>。用它创建的工作区会保留其设置。"
+    },
+    "tokens": {
+      "title": "AI 订阅令牌",
+      "hint": "只有你用自己的订阅创建的工作区才会获得它们。",
+      "empty": "未保存令牌。",
+      "variable": "变量",
+      "tooMany": "每个账户最多保存 8 个订阅令牌。请先移除一个。"
+    }
   }
 }

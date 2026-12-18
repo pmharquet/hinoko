@@ -138,6 +138,10 @@ pub struct DatabaseSource {
     /// The sign-in was entered in hinoko rather than read from the container.
     #[serde(default)]
     pub saved_login: bool,
+    /// `status` is `Failed` because the read-only account a privileged login
+    /// reads through (`hinoko_reader`) failed, not the server.
+    #[serde(default)]
+    pub reader_failed: bool,
 }
 
 /// A database of a server.
@@ -223,10 +227,47 @@ pub enum DatabaseAnswer {
     /// A page of a table, or a query's result.
     Rows { result: QueryResult },
     /// The engine, or the way to it, failed; `message` is what it said.
+    /// Built with `DatabaseAnswer::failed`.
     Failed {
         failure: DatabaseFailure,
         message: String,
+        /// The failure when older hubs don't know it: `failure` then holds
+        /// its fallback (`DatabaseFailure::fallback`), which they read
+        /// instead. A failure this hub doesn't know is ignored.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "known_failure"
+        )]
+        #[ts(skip)]
+        exact: Option<DatabaseFailure>,
     },
+}
+
+impl DatabaseAnswer {
+    /// A failed read: a failure older hubs don't know goes with its
+    /// fallback, see `DatabaseAnswer::Failed::exact`.
+    pub fn failed(failure: DatabaseFailure, message: String) -> Self {
+        let fallback = failure.fallback();
+        Self::Failed {
+            failure: fallback,
+            message,
+            exact: (fallback != failure).then_some(failure),
+        }
+    }
+}
+
+/// A `DatabaseFailure` from its name, none when this version doesn't know it.
+fn known_failure<'de, D: serde::Deserializer<'de>>(
+    de: D,
+) -> Result<Option<DatabaseFailure>, D::Error> {
+    use serde::de::IntoDeserializer;
+    let name = Option::<String>::deserialize(de)?;
+    Ok(name.and_then(|name| {
+        let name: serde::de::value::StringDeserializer<serde::de::value::Error> =
+            name.into_deserializer();
+        DatabaseFailure::deserialize(name).ok()
+    }))
 }
 
 /// Why a read of a database failed.
@@ -247,6 +288,24 @@ pub enum DatabaseFailure {
     Refused,
     /// The engine could not be reached, or its client failed.
     Unavailable,
+    /// The read-only account a privileged login reads through
+    /// (`hinoko_reader`) could not be set up, or could not sign in.
+    Reader,
+    /// A query of the SQL editor on MariaDB runs only as `hinoko_reader`,
+    /// which the login could not set up.
+    ReaderRequired,
+}
+
+impl DatabaseFailure {
+    /// The failure sent in its place to hubs that don't know it, see
+    /// `DatabaseAnswer::failed`.
+    pub fn fallback(self) -> Self {
+        match self {
+            Self::Reader => Self::Unavailable,
+            Self::ReaderRequired => Self::Refused,
+            failure => failure,
+        }
+    }
 }
 
 /// A table or view of a database.
@@ -372,6 +431,43 @@ mod tests {
             shown.contains("app") && !shown.contains("s3cret"),
             "{shown}"
         );
+    }
+
+    #[test]
+    fn new_failures_reach_older_hubs_as_their_fallback() {
+        let answer = DatabaseAnswer::failed(DatabaseFailure::Reader, "x".into());
+        let json = serde_json::to_string(&answer).unwrap();
+        assert_eq!(
+            json,
+            r#"{"kind":"failed","failure":"unavailable","message":"x","exact":"reader"}"#
+        );
+        let failure = |json: &str| match serde_json::from_str(json).unwrap() {
+            DatabaseAnswer::Failed { failure, exact, .. } => exact.unwrap_or(failure),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(failure(&json), DatabaseFailure::Reader);
+        // A failure this hub doesn't know leaves the fallback.
+        let newer = json.replace(r#""reader""#, r#""from_the_future""#);
+        assert_eq!(failure(&newer), DatabaseFailure::Unavailable);
+        // The editor's refusal reaches older hubs as a refused query.
+        let required = serde_json::to_string(&DatabaseAnswer::failed(
+            DatabaseFailure::ReaderRequired,
+            "x".into(),
+        ))
+        .unwrap();
+        assert_eq!(
+            required,
+            r#"{"kind":"failed","failure":"refused","message":"x","exact":"reader_required"}"#
+        );
+        assert_eq!(failure(&required), DatabaseFailure::ReaderRequired);
+        // A failure every hub knows goes as is, with nothing apart.
+        let known = serde_json::to_string(&DatabaseAnswer::failed(
+            DatabaseFailure::Refused,
+            "x".into(),
+        ))
+        .unwrap();
+        assert!(!known.contains("exact"), "{known}");
+        assert_eq!(failure(&known), DatabaseFailure::Refused);
     }
 
     #[test]

@@ -1,5 +1,7 @@
 import { type FormEvent, type ReactNode, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TokensSection } from '../ai/TokensSection'
+import { useAuth } from '../api/auth'
 import { useChangePassword, useDeleteAccount, useProfile, useRevokeSessions, useSessions, useUpdateProfile } from '../api/me'
 import type { DateFormat, Preferences, Profile, TimeFormat } from '../api/types'
 import { Dropdown } from '../components/Dropdown'
@@ -11,6 +13,7 @@ import { dateTimeFormats, useFormat } from '../lib/format'
 import { BUTTON, FIELD, SECONDARY } from '../lib/styles'
 import { useErrorText } from '../lib/useErrorText'
 import { useNow } from '../lib/useNow'
+import { McpTokens } from '../mcp/McpTokens'
 import { TwoFactorSection } from '../twofactor/TwoFactorSection'
 
 const MIN_PASSWORD = 8
@@ -19,6 +22,7 @@ const MIN_PASSWORD = 8
 export function ProfilePage({ note }: { note?: string }) {
   const { t } = useTranslation()
   const { data: profile, isError, isFetching, refetch } = useProfile()
+  const { data: auth } = useAuth()
 
   if (isError && !profile) return <HubError onRetry={() => void refetch()} retrying={isFetching} />
   if (!profile) return <p className="px-4 py-10 text-muted sm:px-6 lg:px-9">{t('common.loading')}</p>
@@ -34,6 +38,9 @@ export function ProfilePage({ note }: { note?: string }) {
       <PasswordSection />
       <TwoFactorSection />
       <SessionsSection />
+      <McpTokens />
+      {/* AI workspaces are for administrators. */}
+      {auth?.kind === 'user' && auth.role === 'admin' && <TokensSection />}
       <DeleteSection profile={profile} />
     </div>
   )

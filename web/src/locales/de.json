@@ -256,7 +256,20 @@
       "ban_allowlist_changed": "Nie gesperrte Adressen geändert",
       "vulnerability_dismissed": "Schwachstelle ignoriert",
       "vulnerability_reopened": "Schwachstelle wieder geöffnet",
-      "database_queried": "Datenbank abgefragt"
+      "database_queried": "Datenbank abgefragt",
+      "ai_workspace_created": "KI-Arbeitsbereich erstellt",
+      "ai_workspace_started": "KI-Arbeitsbereich gestartet",
+      "ai_workspace_stopped": "KI-Arbeitsbereich gestoppt",
+      "ai_workspace_removed": "KI-Arbeitsbereich entfernt",
+      "ai_workspace_committed": "Commit in einem KI-Arbeitsbereich erstellt",
+      "ai_workspace_pushed": "Branch eines KI-Arbeitsbereichs gepusht",
+      "ai_preset_added": "KI-Vorlage hinzugefügt",
+      "ai_preset_changed": "KI-Vorlage geändert",
+      "ai_preset_deleted": "KI-Vorlage gelöscht",
+      "ai_credential_changed": "KI-Zugangsdaten geändert",
+      "ai_action_applied": "Vorgeschlagene Aktion angewendet",
+      "mcp_token_created": "MCP-Token erstellt",
+      "mcp_token_revoked": "MCP-Token widerrufen"
     },
     "detail": {
       "target": "auf {{target}}",
@@ -356,6 +369,60 @@
       "none": "Keine Einbruchsversuche in den letzten 24 Stunden."
     }
   },
+  "analysis": {
+    "analyze": "Analysieren",
+    "running": "Wird analysiert…",
+    "failed": "Die Analyse ist fehlgeschlagen. Versuche es erneut.",
+    "noCause": "In den gesendeten Daten wurde keine Ursache gefunden.",
+    "budget": "Das Token-Budget ist aufgebraucht. Automatische Analysen pausieren.",
+    "tokens_one": "{{count, number}} Token",
+    "tokens_other": "{{count, number}} Tokens",
+    "confidence": {
+      "low": "Geringe Sicherheit",
+      "medium": "Mittlere Sicherheit",
+      "high": "Hohe Sicherheit"
+    },
+    "evidence": "Belege",
+    "steps": "Nächste Schritte",
+    "sent": "Gesendete Daten ansehen",
+    "up": "Hilfreich",
+    "down": "Nicht hilfreich",
+    "context": "Kontext",
+    "commitsSince": "Commits seit der letzten erfolgreichen Bereitstellung",
+    "metrics": "Servermetriken",
+    "actions": {
+      "title": "Vorgeschlagene Aktionen",
+      "apply": "Anwenden",
+      "confirm": "{{action}}?",
+      "kind": {
+        "start_container": "{{target}} starten",
+        "restart_container": "{{target}} neu starten",
+        "redeploy": "Aktuelle Version erneut bereitstellen",
+        "rollback": "Zurück zu {{target}}",
+        "prune_images": "$t(containers.prune.open)",
+        "backup": "$t(backups.backUpNow)",
+        "vulnerability_scan": "Server auf Schwachstellen scannen",
+        "security_check": "Sicherheitsprüfungen ausführen",
+        "ban_address": "$t(security.bans.banNamed)"
+      },
+      "body": {
+        "start_container": "<b>{{target}}</b> startet. Stoppe ihn auf der Seite des Servers, um das rückgängig zu machen.",
+        "restart_container": "$t(containers.confirm.restartBody)",
+        "redeploy": "Führt die Bereitstellungsbefehle des Projekts erneut auf seiner aktuellen Version aus.",
+        "rollback": "Wechselt das Projekt zu <b>{{target}}</b> und stellt es bereit. Stelle das neuere Release bereit, um das rückgängig zu machen.",
+        "prune_images": "$t(containers.prune.body)",
+        "backup": "Sichert jetzt den Ordner und die Volumes des Projekts.",
+        "vulnerability_scan": "Scannt System, Images und Projekte des Servers auf bekannte Schwachstellen.",
+        "security_check": "Prüft jetzt Firewall, SSH, offene Ports und Updates des Servers.",
+        "ban_address": "Jeder Server verwirft den Datenverkehr von <b>{{target}}</b>. Hebe die Sperre auf der Seite Sicherheit auf, um das rückgängig zu machen."
+      },
+      "outcome": {
+        "checking": "Angewendet. Warte auf das Ende des Alarms.",
+        "ended": "Angewendet. Der Alarm endete danach.",
+        "open": "Angewendet. Der Alarm ist noch offen."
+      }
+    }
+  },
   "alerts": {
     "title": "Offene Alarme",
     "openCount_one": "{{count}} offener Alarm",
@@ -413,7 +480,7 @@
     "open": "Öffnen",
     "removeTitle": "Projekt {{name}} entfernen?",
     "removeBody": "Entfernt <b>{{name}}</b> mit seinen Domains, Bereitstellungen und dem Backup-Verlauf aus hinoko.",
-    "removeHint": "Seine Dateien und Backup-Archive bleiben auf dem Server.",
+    "removeHint": "Seine Dateien und Backup-Archive bleiben auf dem Server. Seine KI-Arbeitsbereiche werden samt ihren Dateien gelöscht.",
     "noCommit": "Noch keine Commits",
     "detached": "Losgelöster HEAD",
     "plainFolder": "Ordner ohne Git",
@@ -484,6 +551,8 @@
     "close": "Terminal schließen und seine Shell beenden",
     "reconnect": "Neu verbinden",
     "shortcuts": "Text markieren, dann {{copy}} zum Kopieren · {{paste}} zum Einfügen",
+    "workspaceTitle": "{{session}} · {{workspace}} auf {{name}}",
+    "inWorkspace": "Die Sitzung läuft weiter, wenn du das Terminal schließt.",
     "ended": {
       "exited": "Die Shell wurde beendet.",
       "exitedWithCode": "Die Shell wurde mit Code {{code}} beendet.",
@@ -561,7 +630,9 @@
       "output": "Empfangene Tokens pro Analyse",
       "used": "Verbraucht: heute {{today}} Tokens, diesen Monat {{month}}.",
       "tested": "{{model}} hat in {{seconds}} s geantwortet.",
-      "testFailed": "Der Test ist fehlgeschlagen. Prüfe URL, Modell und Schlüssel."
+      "testFailed": "Der Test ist fehlgeschlagen. Prüfe URL, Modell und Schlüssel.",
+      "pseudonymize": "Besucheradressen durch Pseudonyme ersetzen",
+      "excluded": "Von Analysen ausgenommene Projekte"
     },
     "channels": {
       "title": "Benachrichtigungskanäle",
@@ -764,7 +835,7 @@
     "rotateVpn": "Ersetzt auch seine VPN-Schlüssel.",
     "removeTitle": "Server {{name}} entfernen?",
     "removeBody": "Entfernt <b>{{name}}</b> mit seinen Metriken und Projekten aus hinoko und trennt die Verbindung zum Agent.",
-    "removeHint": "Auf dem Server ändert sich nichts. Der Agent läuft dort weiter. So stoppst du ihn:"
+    "removeHint": "Seine KI-Arbeitsbereiche werden samt ihren Dateien gelöscht. Der Agent läuft dort weiter. So stoppst du ihn:"
   },
   "serverSecurity": {
     "title": "Sicherheitsprüfungen",
@@ -1018,12 +1089,31 @@
     }
   },
   "errors": {
+    "ai_off": "Die KI-Analyse ist aus. Schalte sie in den Einstellungen ein und versuche es dann erneut.",
+    "ai_excluded": "Dieses Projekt ist von Analysen ausgenommen.",
+    "ai_running": "Es läuft bereits eine Analyse. Warte, bis sie fertig ist.",
+    "ai_action_expired": "Der Alarm ist beendet. Diese Aktion kann nicht mehr angewendet werden.",
+    "ai_action_applied": "Diese Aktion wurde bereits angewendet.",
+    "ai_action_stale": "Das Ziel dieser Aktion hat sich geändert. Analysiere den Alarm erneut.",
+    "ai_failed": "Der gespeicherte API-Schlüssel kann nicht gelesen werden. Speichere ihn erneut.",
+    "ai_unsupported": "Diese Art von Warnung kann nicht analysiert werden. Wähle eine andere Warnung.",
+    "ai_not_configured": "Die KI-Analyse braucht eine URL und ein Modell. Speichere sie und schalte die Analyse dann ein.",
+    "deployment_not_failed": "Diese Bereitstellung ist nicht fehlgeschlagen. Wähle eine fehlgeschlagene Bereitstellung.",
+    "too_many_mcp_tokens": "Dieses Konto hat 20 Token. Widerrufe eines und versuche es dann erneut.",
     "databases_off": "Datenbanken sind im Agent dieses Servers ausgeschaltet.",
     "databases_busy": "Dieser Server liest bereits mehrere Datenbanken. Versuche es gleich noch einmal.",
     "database_not_found": "Diese Datenbank oder Tabelle existiert nicht mehr.",
     "query_timed_out": "Die Abfrage lief länger als 15 Sekunden und wurde abgebrochen.",
     "query_failed": "Die Datenbank hat die Abfrage abgelehnt.",
     "database_unavailable": "Die Datenbank ist nicht erreichbar. Prüfe ihren Container und versuche es dann erneut.",
+    "database_reader_failed": "Das Nur-Lese-Konto hinoko_reader ist fehlgeschlagen. Gib einen Benutzer ein, der nur liest, und versuche es dann erneut.",
+    "database_stopped": "Der Container der Datenbank ist gestoppt. Starte ihn und versuche es dann erneut.",
+    "database_login_missing": "Für diese Datenbank ist keine Anmeldung gespeichert. Gib einen Benutzer und ein Passwort ein und versuche es dann erneut.",
+    "database_login_refused": "Die Datenbank hat die gespeicherte Anmeldung abgelehnt. Gib Benutzer und Passwort erneut ein.",
+    "empty_query": "Die Abfrage ist leer. Gib eine Abfrage ein und führe sie aus.",
+    "query_too_long": "Die Abfrage ist größer als 64 KiB. Kürze sie und führe sie erneut aus.",
+    "invalid_password": "Das Passwort ist länger als 1024 Bytes. Gib ein kürzeres ein.",
+    "database_reader_required": "Für diesen Benutzer laufen Abfragen nur als hinoko_reader. Gib einen Benutzer ein, der Benutzer anlegen darf, etwa root.",
     "server_offline": "Der Server ist offline. Starte seinen Agent und versuche es dann erneut.",
     "security_unsupported": "Der Agent dieses Servers ist zu alt, um die Sicherheit zu prüfen. Aktualisiere ihn zuerst.",
     "scanner_unsupported": "Der Agent dieses Servers ist zu alt, um nach Schwachstellen zu suchen. Aktualisiere ihn zuerst.",
@@ -1121,7 +1211,36 @@
     "invalid_channel_token": "Gib das Token unverändert ein, ohne Leerzeichen.",
     "invalid_chat_id": "Gib die numerische Chat-ID ein, oder @name für einen öffentlichen Kanal.",
     "invalid_ai_url": "Gib eine vollständige http://- oder https://-URL ohne Benutzernamen und ohne # ein.",
-    "invalid_ai_key": "Gib den API-Schlüssel unverändert ein, ohne Leerzeichen."
+    "invalid_ai_key": "Gib den API-Schlüssel unverändert ein, ohne Leerzeichen.",
+    "invalid_ai_model": "Gib einen Modellnamen mit höchstens 200 Zeichen ohne Steuerzeichen ein.",
+    "invalid_ai_limits": "Ein Limit liegt außerhalb des Bereichs. Gib einen Wert im erlaubten Bereich ein.",
+    "invalid_ai_language": "Diese Sprache wird für Analysen nicht angeboten. Wähle eine andere.",
+    "invalid_limits": "$t(errors.invalid_ai_limits)",
+    "invalid_author": "Gib einen Autorennamen und eine E-Mail mit höchstens 200 Zeichen ohne < oder > ein.",
+    "invalid_message": "Gib eine Commit-Nachricht mit höchstens 10.000 Bytes ohne Nullzeichen ein.",
+    "too_many_workspaces": "Auf diesem Server laufen bereits so viele KI-Arbeitsbereiche wie erlaubt. Stoppe zuerst einen.",
+    "workspaces_unavailable": "$t(aiWorkspaces.unavailable)",
+    "workspace_exists": "Dieses Projekt hat bereits einen Arbeitsbereich mit diesem Namen. Wähle einen anderen.",
+    "workspace_not_yours": "Dieser Arbeitsbereich nutzt das Abo eines anderen Kontos.",
+    "workspace_stopped": "Der Arbeitsbereich ist gestoppt. Starte ihn und versuche es dann erneut.",
+    "workspace_creating": "Der Arbeitsbereich wird noch erstellt. Warte und versuche es dann erneut.",
+    "workspace_failed": "Der Arbeitsbereich konnte nicht erstellt werden. Entferne ihn und erstelle ihn erneut.",
+    "workspace_missing": "Der Arbeitsbereich ist nicht mehr auf dem Server. Entferne ihn.",
+    "nothing_to_commit": "Es gibt nichts zu committen.",
+    "push_rejected": "Der Remote-Branch hat neue Commits. Hole sie zuerst in der Shell.",
+    "preset_not_found": "Diese Vorlage gibt es nicht mehr. Wähle eine andere.",
+    "builtin_preset": "Eine integrierte Vorlage kann nicht geändert werden. Füge eine eigene Vorlage hinzu.",
+    "invalid_image": "Gib ein Image ohne Leerzeichen ein, etwa ghcr.io/org/image:tag.",
+    "invalid_command": "Gib den Befehl in einer Zeile ein, höchstens 1.000 Zeichen.",
+    "invalid_variable": "Gib Variablennamen wie OPENAI_API_KEY ein, ohne das Präfix HINOKO_.",
+    "invalid_state_dir": "Gib bis zu 16 Ordner im Home-Ordner ein, etwa .claude.",
+    "invalid_secret": "Füge das Geheimnis unverändert ein, ohne Leerzeichen.",
+    "invalid_key": "Füge den ganzen privaten Schlüssel ein, mit BEGIN- und END-Zeile.",
+    "invalid_username": "Gib einen Benutzernamen ohne Leerzeichen, : oder @ ein.",
+    "too_many_keys": "Ein Arbeitsbereich hat höchstens 24 API-Schlüssel. Entferne zuerst einen.",
+    "author_required": "Dein Konto hat keine E-Mail-Adresse für die Commits. Füge zuerst eine in deinem Profil hinzu.",
+    "invalid_base": "Gib einen Branch-Namen ohne Leerzeichen ein.",
+    "no_remote": "$t(aiWorkspaces.noRemote)"
   },
   "addServer": {
     "nameHint": "Der in hinoko angezeigte Name. Du kannst den Server später umbenennen.",
@@ -1350,6 +1469,12 @@
       "refresh": "Refresh-Token",
       "revoke": "Widerrufen"
     }
+  },
+  "mcp": {
+    "title": "KI-Clients",
+    "hint": "KI-Clients lesen hinoko über MCP mit diesen Token und den Rechten deines Kontos.",
+    "allHint": "Die KI-Client-Token aller Konten. Jedes Konto erstellt seine eigenen in seinem Profil.",
+    "empty": "Kein Token. Erstelle eines für jeden KI-Client."
   },
   "twoFactor": {
     "title": "Zwei-Faktor-Authentifizierung",
@@ -1755,10 +1880,12 @@
     "empty": "In den Containern und im Ordner dieses Projekts wurde keine Datenbank gefunden.",
     "browse": "Durchsuchen",
     "forgetLogin": "Anmeldung vergessen",
+    "userInvalid": "Gib einen Benutzernamen mit 1 bis 256 Bytes ein.",
     "status": {
       "stopped": "$t(containers.status.exited)",
       "login": "Anmeldung nötig",
-      "failed": "Nicht verfügbar"
+      "failed": "Nicht verfügbar",
+      "reader": "Nur-Lese-Konto fehlgeschlagen"
     },
     "database": "Datenbank",
     "tables": "Tabellen",
@@ -2022,5 +2149,73 @@
     "publishedContainer": "Vom <a>Reverse-Proxy</a> des Servers an Port {{port}} von <b>{{service}}</b> weitergeleitet.",
     "publishedRedirect": "Vom <a>Reverse-Proxy</a> des Servers zu <b>{{to}}</b> weitergeleitet.",
     "notPublished": "Nicht vom <a>Reverse-Proxy</a> des Servers weitergeleitet. {{reason}}"
+  },
+  "aiWorkspaces": {
+    "title": "KI-Agent",
+    "shell": "Shell",
+    "new": "Neuer Arbeitsbereich",
+    "empty": "Keine KI-Arbeitsbereiche. Erstelle einen, um einen KI-Agenten auf einem Klon des Projekts auszuführen.",
+    "noRemote": "Dieses Projekt hat kein Remote-Repository zum Klonen.",
+    "unavailable": "Der Agent dieses Servers unterstützt keine KI-Arbeitsbereiche. Aktualisiere ihn und lass seine Terminals aktiviert.",
+    "creating": "Wird erstellt",
+    "subscription": "Abo von {{owner}}",
+    "createFailed": "Der Arbeitsbereich konnte nicht erstellt werden. Entferne ihn und versuche es dann erneut.",
+    "changes": "Änderungen",
+    "keys": "API-Schlüssel",
+    "pushAccess": "Push-Zugang",
+    "create": "Erstellen",
+    "nameHint": "Sein Branch ist ai/{{name}}.",
+    "nameInvalid": "Verwende bis zu 64 Buchstaben, Ziffern, Punkte, Binde- oder Unterstriche.",
+    "badRemote": "Die Remote-URL des Projekts enthält Zugangsdaten oder ist keine git-URL. Korrigiere sie zuerst auf dem Server.",
+    "base": "Ausgangs-Branch",
+    "basePlaceholder": "Der Standard-Branch des Remote-Repositorys",
+    "useTokens": "Meine Abo-Tokens verwenden",
+    "noTokens": "Füge zuerst deine Abo-Tokens in <a>deinem Profil</a> hinzu.",
+    "dockerSocket": "Docker-Socket bereitstellen",
+    "dockerSocketHint": "Der KI-Agent hat dann Root-Zugriff auf den Server.",
+    "notPushed": "Noch nicht gepusht",
+    "ahead_one": "{{count}} Commit zum Pushen",
+    "ahead_other": "{{count}} Commits zum Pushen",
+    "upToDate": "Auf dem Stand von {{upstream}}",
+    "noChanges": "Keine Änderungen seit dem letzten Commit.",
+    "truncated": "Die Liste oder der Diff ist an der Größengrenze abgeschnitten.",
+    "message": "Commit-Nachricht",
+    "commit": "Committen",
+    "push": "{{branch}} pushen",
+    "keysApply": "Eine Änderung gilt ab dem nächsten Start des Arbeitsbereichs.",
+    "removeTitle": "Arbeitsbereich {{name}} entfernen?",
+    "removeBody": "Entfernt <b>{{name}}</b> und seinen Container aus hinoko. Seine Dateien bleiben auf dem Server.",
+    "deleteTitle": "Arbeitsbereich {{name}} löschen?",
+    "deleteBody": "Löscht <b>{{name}}</b> mit Container und Dateien. Nicht gepushte Arbeit ist endgültig verloren.",
+    "deleteFiles": "Auch seine Dateien auf dem Server löschen",
+    "pushHint": "Beschränke ihn auf dieses Repository.",
+    "pushNone": "Kein Push-Zugang gespeichert.",
+    "saved": "Gespeichert am {{date}}",
+    "kind": {
+      "token": "Token",
+      "ssh_key": "Deploy-Key"
+    },
+    "presets": {
+      "title": "KI-Agent-Vorlagen",
+      "hint": "Die KI-Agenten, die ein Arbeitsbereich ausführen kann.",
+      "builtin": "Integriert",
+      "add": "Vorlage hinzufügen",
+      "editTitle": "Vorlage {{name}} bearbeiten",
+      "command": "Befehl",
+      "image": "Image",
+      "imageHint": "Leer lassen für das Harness-Image von hinoko.",
+      "keyVars": "Variablen der API-Schlüssel",
+      "tokenVars": "Variablen der Abo-Tokens",
+      "stateDirs": "Zu behaltende Home-Ordner",
+      "deleteTitle": "Vorlage {{name}} löschen?",
+      "deleteBody": "Löscht <b>{{name}}</b> endgültig. Damit erstellte Arbeitsbereiche behalten ihre Einstellungen."
+    },
+    "tokens": {
+      "title": "KI-Abo-Tokens",
+      "hint": "Nur die Arbeitsbereiche, die du mit deinem Abo erstellst, erhalten sie.",
+      "empty": "Keine Tokens gespeichert.",
+      "variable": "Variable",
+      "tooMany": "Ein Konto hat höchstens 8 Abo-Tokens. Entferne zuerst eins."
+    }
   }
 }

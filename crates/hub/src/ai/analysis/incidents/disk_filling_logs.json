@@ -1,0 +1,62 @@
+{
+  "about": "A disk filling up since a deployment, answered in French by a model that thinks aloud first.",
+  "language": "fr",
+  "alert": {
+    "id": "00000000-0000-4000-8000-000000000106",
+    "kind": "disk_filling",
+    "severity": "warning",
+    "server_id": "00000000-0000-4000-8000-0000000000a1",
+    "server": "web-01",
+    "project_id": null,
+    "project": null,
+    "domain_id": null,
+    "domain": null,
+    "details": { "days": "3" },
+    "opened_at": "2026-12-14T12:00:00Z",
+    "resolved_at": null
+  },
+  "context": {
+    "captured_at": "2026-12-14T12:00:04Z",
+    "containers": [
+      {
+        "name": "shop-worker-1",
+        "image": "shop-worker",
+        "state": "running",
+        "health": null,
+        "exit_code": null,
+        "restart_count": 0,
+        "started_at": "2026-12-09T09:30:10Z",
+        "finished_at": null,
+        "project_id": "00000000-0000-4000-8000-0000000000b1"
+      }
+    ],
+    "logs": [],
+    "metrics": [
+      { "at": "2026-12-07T12:00:00Z", "cpu": 10.0, "memory": 50.0, "disk": 58.0, "swap": null, "load1": 0.3, "iowait": 0.5 },
+      { "at": "2026-12-09T12:00:00Z", "cpu": 12.0, "memory": 51.0, "disk": 60.0, "swap": null, "load1": 0.4, "iowait": 0.6 },
+      { "at": "2026-12-14T06:00:00Z", "cpu": 14.0, "memory": 52.0, "disk": 81.0, "swap": null, "load1": 0.5, "iowait": 2.1 }
+    ],
+    "events": [
+      {
+        "id": 77,
+        "at": "2026-12-09T09:30:00Z",
+        "kind": "deployment_succeeded",
+        "server_id": "00000000-0000-4000-8000-0000000000a1",
+        "server": "web-01",
+        "project_id": "00000000-0000-4000-8000-0000000000b1",
+        "project": "shop",
+        "user": "ada",
+        "details": { "target": "v2.3.0" }
+      }
+    ],
+    "gaps": []
+  },
+  "answer": "<think>The disk grew from 60 to 81 % since the deployment of v2.3.0.</think>{\"relevant\": \"true\", \"cause\": \"Le disque se remplit d'environ 4 points par jour depuis le déploiement de shop v2.3.0 le 9 décembre, qui a démarré shop-worker-1.\", \"confidence\": \"Medium\", \"evidence\": [{\"reference\": \"metric-1\", \"why\": \"60 % le 9 décembre.\"}, {\"ref\": \"metric-2\", \"note\": \"81 % aujourd'hui.\"}, {\"ref\": \"event-0\", \"note\": \"Le déploiement de v2.3.0.\"}], \"next_steps\": [{\"step\": \"Regarder ce qui grossit avec docker system df -v et du -sh /var/lib/docker/containers/*.\"}], \"unchecked\": \"Les logs de shop-worker-1.\"}",
+  "expect": {
+    "relevant": true,
+    "cause": true,
+    "evidence": ["metric-1", "metric-2", "event-0"],
+    "steps": 1,
+    "unchecked": 1
+  }
+}

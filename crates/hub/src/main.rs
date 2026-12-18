@@ -28,6 +28,7 @@ mod geoip;
 mod headers;
 mod hub_backups;
 mod live;
+mod mcp;
 mod me;
 mod notify;
 mod oidc;
@@ -53,6 +54,7 @@ mod vpn;
 mod vuln_feeds;
 mod vulnerabilities;
 mod web;
+mod workspaces;
 
 use std::{
     env,
@@ -98,6 +100,7 @@ async fn main() -> anyhow::Result<()> {
         public_url.as_ref(),
     )?;
     let vpn_config = vpn::Config::from_env(bind.port())?;
+    let workspaces = workspaces::Live::from_env()?;
 
     let pool = PgPoolOptions::new()
         .max_connections(10)
@@ -135,6 +138,9 @@ async fn main() -> anyhow::Result<()> {
     hub_backups::interrupt_running(&pool)
         .await
         .context("cannot close interrupted hub backups")?;
+    ai::analysis::interrupt_running(&pool)
+        .await
+        .context("cannot close interrupted analyses")?;
     match projects::fail_interrupted_clones(&pool).await {
         Ok(n) if n > 0 => tracing::warn!(
             projects = n,
@@ -166,6 +172,7 @@ async fn main() -> anyhow::Result<()> {
         .with_vpn(vpn)
         .with_trust_proxy(trust_proxy)
         .with_terminal(terminal)
+        .with_workspaces(workspaces)
         .with_public_url(public_url)
         .with_local_key_file(
             std::env::var_os("HINOKO_LOCAL_KEY_FILE")
@@ -203,6 +210,7 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(notify::run_sender(state.clone()));
     tokio::spawn(attacks::run(state.clone()));
     tokio::spawn(geoip::maintain(geoip));
+    tokio::spawn(workspaces::run(state.clone()));
 
     let attacks = state.attacks.clone();
     let app = app(state, &web_dir);
@@ -231,6 +239,7 @@ fn app(state: AppState, web_dir: &Path) -> Router {
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .nest("/api", api::router(state.clone()))
+        .merge(mcp::router())
         .merge(oidc::router(&state))
         .fallback_service(web::router(web_dir))
         .layer(axum::middleware::from_fn_with_state(

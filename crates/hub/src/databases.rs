@@ -19,8 +19,7 @@ use axum::{
 use hinoko_protocol::{
     ActivityKind, AgentError, AgentReply, AgentRequest, DatabaseAnswer, DatabaseAsk,
     DatabaseContainer, DatabaseEngine, DatabaseFailure, DatabaseLocation, DatabaseLogin,
-    DatabaseLoginInput, DatabaseRequest, MAX_LOGGED_QUERY, MAX_SQL, ProjectDatabases,
-    ProjectSummary, paths,
+    DatabaseLoginInput, DatabaseRequest, MAX_SQL, ProjectDatabases, ProjectSummary, paths,
 };
 use serde::Deserialize;
 use sqlx::PgPool;
@@ -28,6 +27,7 @@ use uuid::Uuid;
 
 use crate::{
     activity::{self, Entry},
+    ai::{context::clip, redact::redact},
     api::ApiError,
     auth::CurrentUser,
     containers,
@@ -200,17 +200,16 @@ fn failed(failure: DatabaseFailure, message: String) -> ApiError {
         DatabaseFailure::TimedOut => (StatusCode::GATEWAY_TIMEOUT, "query_timed_out"),
         DatabaseFailure::Refused => (StatusCode::UNPROCESSABLE_ENTITY, "query_failed"),
         DatabaseFailure::Unavailable => (StatusCode::BAD_GATEWAY, "database_unavailable"),
+        DatabaseFailure::Reader => (StatusCode::BAD_GATEWAY, "database_reader_failed"),
+        DatabaseFailure::ReaderRequired => (StatusCode::CONFLICT, "database_reader_required"),
     };
     ApiError::code(status, code).with_detail(message)
 }
 
-/// The first characters of a query, for the activity log.
+/// The first characters of a query, for the activity log. Redacted before it
+/// is clipped, so a token the cut crosses is masked whole, not left in part.
 fn logged(sql: &str) -> String {
-    let sql = sql.trim();
-    match sql.char_indices().nth(MAX_LOGGED_QUERY) {
-        Some((at, _)) => format!("{}…", &sql[..at]),
-        None => sql.to_owned(),
-    }
+    clip(&redact(sql.trim()))
 }
 
 async fn read(
@@ -274,8 +273,13 @@ async fn read(
     };
     match ask(&state, &project, request, READ_TIMEOUT).await? {
         AgentReply::Database {
-            answer: DatabaseAnswer::Failed { failure, message },
-        } => Err(failed(failure, message)),
+            answer:
+                DatabaseAnswer::Failed {
+                    failure,
+                    message,
+                    exact,
+                },
+        } => Err(failed(exact.unwrap_or(failure), message)),
         AgentReply::Database { answer } => Ok(Json(answer)),
         other => Err(unexpected(other)),
     }
@@ -332,6 +336,7 @@ async fn remove_login(
 mod tests {
     use super::*;
     use axum::response::IntoResponse;
+    use hinoko_protocol::MAX_LOGGED_QUERY;
     use hinoko_protocol::{
         ContainerInfo, ContainerState, DatabaseSource, DatabaseStatus, QueryResult, Timestamp,
     };
@@ -369,6 +374,11 @@ mod tests {
             status(failed(DatabaseFailure::NotFound, String::new())),
             StatusCode::NOT_FOUND
         );
+        let reader = format!("{:?}", failed(DatabaseFailure::Reader, String::new()));
+        assert!(reader.contains("database_reader_failed"), "{reader}");
+        let required = failed(DatabaseFailure::ReaderRequired, String::new());
+        assert!(format!("{required:?}").contains("database_reader_required"));
+        assert_eq!(status(required), StatusCode::CONFLICT);
     }
 
     #[test]
@@ -378,6 +388,20 @@ mod tests {
         let shown = logged(&long);
         assert_eq!(shown.chars().count(), MAX_LOGGED_QUERY + 1);
         assert!(shown.ends_with('…'));
+    }
+
+    #[test]
+    fn masks_a_token_the_clip_crosses_before_logging_the_query() {
+        let token = format!("ghp_{}", "a1B2".repeat(9));
+        let sql = format!(
+            "SELECT '{}{token}' FROM t",
+            " ".repeat(MAX_LOGGED_QUERY - 15)
+        );
+        // The clip keeps only the first characters of the token.
+        assert!(sql.find(&token).unwrap() < MAX_LOGGED_QUERY - 5);
+        assert!(sql.find(&token).unwrap() + token.len() > MAX_LOGGED_QUERY);
+        let shown = logged(&sql);
+        assert!(!shown.contains("ghp_"), "the token leaks in part: {shown}");
     }
 
     fn container(name: &str, image: &str) -> ContainerInfo {
@@ -428,6 +452,7 @@ mod tests {
                             error: None,
                             user: c.login.as_ref().map(|l| l.user.clone()),
                             saved_login: c.login.is_some(),
+                            reader_failed: false,
                         })
                         .collect(),
                     truncated: false,
@@ -435,10 +460,10 @@ mod tests {
                 AgentRequest::Database { ask, .. } => AgentReply::Database {
                     answer: match ask {
                         DatabaseAsk::Query { sql } if sql.contains("INSERT") => {
-                            DatabaseAnswer::Failed {
-                                failure: DatabaseFailure::Refused,
-                                message: "cannot execute INSERT in a read-only transaction".into(),
-                            }
+                            DatabaseAnswer::failed(
+                                DatabaseFailure::Refused,
+                                "cannot execute INSERT in a read-only transaction".into(),
+                            )
                         }
                         _ => DatabaseAnswer::Rows {
                             result: QueryResult::default(),

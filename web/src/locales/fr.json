@@ -256,7 +256,20 @@
       "ban_allowlist_changed": "Adresses jamais bannies modifiées",
       "vulnerability_dismissed": "Vulnérabilité ignorée",
       "vulnerability_reopened": "Vulnérabilité rouverte",
-      "database_queried": "Base de données interrogée"
+      "database_queried": "Base de données interrogée",
+      "ai_workspace_created": "Espace de travail IA créé",
+      "ai_workspace_started": "Espace de travail IA démarré",
+      "ai_workspace_stopped": "Espace de travail IA arrêté",
+      "ai_workspace_removed": "Espace de travail IA retiré",
+      "ai_workspace_committed": "Commit créé dans un espace de travail IA",
+      "ai_workspace_pushed": "Branche d’un espace de travail IA poussée",
+      "ai_preset_added": "Préréglage IA ajouté",
+      "ai_preset_changed": "Préréglage IA modifié",
+      "ai_preset_deleted": "Préréglage IA supprimé",
+      "ai_credential_changed": "Identifiants IA modifiés",
+      "ai_action_applied": "Action proposée appliquée",
+      "mcp_token_created": "Jeton MCP créé",
+      "mcp_token_revoked": "Jeton MCP révoqué"
     },
     "detail": {
       "target": "vers {{target}}",
@@ -356,6 +369,60 @@
       "none": "Aucune tentative d’intrusion ces dernières 24 heures."
     }
   },
+  "analysis": {
+    "analyze": "Analyser",
+    "running": "Analyse en cours…",
+    "failed": "L’analyse a échoué. Réessaie.",
+    "noCause": "Aucune cause trouvée dans les données envoyées.",
+    "budget": "Le budget de jetons est épuisé. Les analyses automatiques sont en pause.",
+    "tokens_one": "{{count, number}} jeton",
+    "tokens_other": "{{count, number}} jetons",
+    "confidence": {
+      "low": "Confiance faible",
+      "medium": "Confiance moyenne",
+      "high": "Confiance élevée"
+    },
+    "evidence": "Preuves",
+    "steps": "Prochaines étapes",
+    "sent": "Voir ce qui a été envoyé",
+    "up": "Utile",
+    "down": "Pas utile",
+    "context": "Contexte",
+    "commitsSince": "Commits depuis le dernier déploiement réussi",
+    "metrics": "Métriques du serveur",
+    "actions": {
+      "title": "Actions proposées",
+      "apply": "Appliquer",
+      "confirm": "{{action}}\u00a0?",
+      "kind": {
+        "start_container": "Démarrer {{target}}",
+        "restart_container": "Redémarrer {{target}}",
+        "redeploy": "Redéployer la version actuelle",
+        "rollback": "Revenir à {{target}}",
+        "prune_images": "$t(containers.prune.open)",
+        "backup": "$t(backups.backUpNow)",
+        "vulnerability_scan": "Analyser les vulnérabilités du serveur",
+        "security_check": "Lancer les contrôles de sécurité",
+        "ban_address": "$t(security.bans.banNamed)"
+      },
+      "body": {
+        "start_container": "<b>{{target}}</b> démarre. Arrête-le depuis la page du serveur pour annuler.",
+        "restart_container": "$t(containers.confirm.restartBody)",
+        "redeploy": "Relance les commandes de déploiement du projet sur sa version actuelle.",
+        "rollback": "Passe le projet sur <b>{{target}}</b> et le déploie. Redéploie la version plus récente pour annuler.",
+        "prune_images": "$t(containers.prune.body)",
+        "backup": "Sauvegarde maintenant le dossier et les volumes du projet.",
+        "vulnerability_scan": "Recherche les vulnérabilités connues du système, des images et des projets du serveur.",
+        "security_check": "Vérifie maintenant le pare-feu, SSH, les ports ouverts et les mises à jour du serveur.",
+        "ban_address": "Chaque serveur rejette le trafic de <b>{{target}}</b>. Lève le bannissement depuis la page Sécurité pour annuler."
+      },
+      "outcome": {
+        "checking": "Appliquée. En attente de la fin de l’alerte.",
+        "ended": "Appliquée. L’alerte a pris fin ensuite.",
+        "open": "Appliquée. L’alerte est toujours ouverte."
+      }
+    }
+  },
   "alerts": {
     "title": "Alertes ouvertes",
     "openCount_one": "{{count}} alerte ouverte",
@@ -413,7 +480,7 @@
     "open": "Ouvrir",
     "removeTitle": "Retirer le projet {{name}}\u00a0?",
     "removeBody": "Retire <b>{{name}}</b> de hinoko avec ses domaines, ses déploiements et l’historique de ses sauvegardes.",
-    "removeHint": "Ses fichiers et les archives de ses sauvegardes restent sur le serveur.",
+    "removeHint": "Ses fichiers et les archives de ses sauvegardes restent sur le serveur. Ses espaces de travail IA sont supprimés avec leurs fichiers.",
     "noCommit": "Aucun commit pour l’instant",
     "detached": "HEAD détachée",
     "plainFolder": "Dossier sans git",
@@ -484,6 +551,8 @@
     "close": "Fermer le terminal et arrêter son shell",
     "reconnect": "Reconnecter",
     "shortcuts": "Sélectionne du texte, puis {{copy}} pour copier · {{paste}} pour coller",
+    "workspaceTitle": "{{session}} · {{workspace}} sur {{name}}",
+    "inWorkspace": "La session continue après la fermeture du terminal.",
     "ended": {
       "exited": "Le shell s’est terminé.",
       "exitedWithCode": "Le shell s’est terminé avec le code {{code}}.",
@@ -561,7 +630,9 @@
       "output": "Jetons reçus par analyse",
       "used": "Utilisés\u00a0: {{today}} jetons aujourd’hui, {{month}} ce mois-ci.",
       "tested": "{{model}} a répondu en {{seconds}}\u00a0s.",
-      "testFailed": "Le test a échoué. Vérifie l’URL, le modèle et la clé."
+      "testFailed": "Le test a échoué. Vérifie l’URL, le modèle et la clé.",
+      "pseudonymize": "Remplacer les adresses des visiteurs par des pseudonymes",
+      "excluded": "Projets exclus des analyses"
     },
     "channels": {
       "title": "Canaux de notification",
@@ -764,7 +835,7 @@
     "rotateVpn": "Remplace aussi ses clés VPN.",
     "removeTitle": "Retirer le serveur {{name}}\u00a0?",
     "removeBody": "Retire <b>{{name}}</b> de hinoko avec ses métriques et ses projets, et déconnecte son agent.",
-    "removeHint": "Rien ne change sur le serveur. L’agent continue d’y tourner. Pour l’arrêter\u00a0:"
+    "removeHint": "Ses espaces de travail IA sont supprimés avec leurs fichiers. L’agent continue d’y tourner. Pour l’arrêter\u00a0:"
   },
   "serverSecurity": {
     "title": "Contrôles de sécurité",
@@ -1018,12 +1089,31 @@
     }
   },
   "errors": {
+    "ai_off": "L’analyse par IA est désactivée. Active-la dans les paramètres, puis réessaie.",
+    "ai_excluded": "Ce projet est exclu des analyses.",
+    "ai_running": "Une analyse est déjà en cours. Attends qu’elle se termine.",
+    "ai_action_expired": "L’alerte a pris fin. Cette action ne peut plus être appliquée.",
+    "ai_action_applied": "Cette action a déjà été appliquée.",
+    "ai_action_stale": "La cible de cette action a changé. Analyse l’alerte à nouveau.",
+    "ai_failed": "La clé d’API enregistrée est illisible. Enregistre-la de nouveau.",
+    "ai_unsupported": "Ce type d’alerte ne peut pas être analysé. Choisis une autre alerte.",
+    "ai_not_configured": "L’analyse par IA a besoin d’une URL et d’un modèle. Enregistre-les, puis active-la.",
+    "deployment_not_failed": "Ce déploiement n’a pas échoué. Choisis un déploiement échoué.",
+    "too_many_mcp_tokens": "Ce compte a 20 jetons. Révoque-en un, puis réessaie.",
     "databases_off": "Les bases de données sont désactivées sur l’agent de ce serveur.",
     "databases_busy": "Ce serveur lit déjà plusieurs bases de données. Réessaie dans un instant.",
     "database_not_found": "Cette base de données ou cette table n’existe plus.",
     "query_timed_out": "La requête a duré plus de 15\u00a0secondes et a été arrêtée.",
     "query_failed": "La base de données a refusé la requête.",
     "database_unavailable": "La base de données est injoignable. Vérifie son conteneur, puis réessaie.",
+    "database_reader_failed": "Le compte en lecture seule hinoko_reader a échoué. Saisis un utilisateur qui lit seulement, puis réessaie.",
+    "database_stopped": "Le conteneur de la base de données est arrêté. Démarre-le, puis réessaie.",
+    "database_login_missing": "Aucune connexion n’est enregistrée pour cette base de données. Saisis un utilisateur et un mot de passe, puis réessaie.",
+    "database_login_refused": "La base de données a refusé la connexion enregistrée. Saisis de nouveau l’utilisateur et le mot de passe.",
+    "empty_query": "La requête est vide. Saisis une requête, puis exécute-la.",
+    "query_too_long": "La requête dépasse 64\u00a0Kio. Raccourcis-la, puis exécute-la de nouveau.",
+    "invalid_password": "Le mot de passe dépasse 1024 octets. Saisis-en un plus court.",
+    "database_reader_required": "Pour cet utilisateur, les requêtes s’exécutent seulement en tant que hinoko_reader. Saisis un utilisateur qui peut créer des utilisateurs, comme root.",
     "server_offline": "Le serveur est hors ligne. Démarre son agent, puis réessaie.",
     "security_unsupported": "L’agent de ce serveur est trop ancien pour vérifier sa sécurité. Mets-le d’abord à jour.",
     "scanner_unsupported": "L’agent de ce serveur est trop ancien pour rechercher des vulnérabilités. Mets-le d’abord à jour.",
@@ -1121,7 +1211,36 @@
     "invalid_channel_token": "Saisis le jeton tel quel, sans espaces.",
     "invalid_chat_id": "Saisis l’ID numérique de la discussion, ou @nom pour une chaîne publique.",
     "invalid_ai_url": "Saisis une URL complète en http:// ou https://, sans identifiant ni #.",
-    "invalid_ai_key": "Saisis la clé d’API telle quelle, sans espaces."
+    "invalid_ai_key": "Saisis la clé d’API telle quelle, sans espaces.",
+    "invalid_ai_model": "Saisis un nom de modèle de 200 caractères au plus, sans caractère de contrôle.",
+    "invalid_ai_limits": "Une limite est hors plage. Saisis une valeur dans la plage autorisée.",
+    "invalid_ai_language": "Cette langue n’est pas proposée pour les analyses. Choisis-en une autre.",
+    "invalid_limits": "$t(errors.invalid_ai_limits)",
+    "invalid_author": "Saisis un nom d’auteur et un e-mail de 200 caractères au plus, sans < ni >.",
+    "invalid_message": "Saisis un message de commit de 10\u00a0000 octets au plus, sans caractère nul.",
+    "too_many_workspaces": "Ce serveur fait déjà tourner autant d’espaces de travail IA qu’il en accepte. Arrêtes-en un d’abord.",
+    "workspaces_unavailable": "$t(aiWorkspaces.unavailable)",
+    "workspace_exists": "Ce projet a déjà un espace de travail de ce nom. Choisis-en un autre.",
+    "workspace_not_yours": "Cet espace de travail utilise l’abonnement d’un autre compte.",
+    "workspace_stopped": "L’espace de travail est arrêté. Démarre-le, puis réessaie.",
+    "workspace_creating": "L’espace de travail est en cours de création. Attends, puis réessaie.",
+    "workspace_failed": "L’espace de travail n’a pas pu être créé. Retire-le, puis crée-le de nouveau.",
+    "workspace_missing": "L’espace de travail n’existe plus sur le serveur. Retire-le.",
+    "nothing_to_commit": "Il n’y a rien à commiter.",
+    "push_rejected": "La branche distante a de nouveaux commits. Récupère-les d’abord dans le shell.",
+    "preset_not_found": "Ce préréglage n’existe plus. Choisis-en un autre.",
+    "builtin_preset": "Un préréglage intégré ne peut pas être modifié. Ajoute un préréglage à toi.",
+    "invalid_image": "Saisis une image sans espaces, comme ghcr.io/org/image:tag.",
+    "invalid_command": "Saisis la commande sur une seule ligne, en 1\u00a0000 caractères au plus.",
+    "invalid_variable": "Saisis des noms de variables comme OPENAI_API_KEY, sans le préfixe HINOKO_.",
+    "invalid_state_dir": "Saisis jusqu’à 16 dossiers du home, comme .claude.",
+    "invalid_secret": "Colle le secret tel quel, sans espaces.",
+    "invalid_key": "Colle la clé privée entière, lignes BEGIN et END comprises.",
+    "invalid_username": "Saisis un nom d’utilisateur sans espaces, deux-points ni arobase.",
+    "too_many_keys": "Un espace de travail a 24 clés d’API au plus. Retires-en une d’abord.",
+    "author_required": "Ton compte n’a pas d’adresse e-mail pour les commits. Ajoutes-en une dans ton profil d’abord.",
+    "invalid_base": "Saisis un nom de branche sans espaces.",
+    "no_remote": "$t(aiWorkspaces.noRemote)"
   },
   "addServer": {
     "nameHint": "Le nom affiché dans hinoko. Tu pourras renommer le serveur plus tard.",
@@ -1350,6 +1469,12 @@
       "refresh": "jeton de rafraîchissement",
       "revoke": "Révoquer"
     }
+  },
+  "mcp": {
+    "title": "Clients IA",
+    "hint": "Les clients IA lisent hinoko en MCP avec ces jetons et les droits de ton compte.",
+    "allHint": "Les jetons de clients IA de chaque compte. Chaque compte crée les siens sur son profil.",
+    "empty": "Aucun jeton. Crée-en un pour chaque client IA."
   },
   "twoFactor": {
     "title": "Authentification à deux facteurs",
@@ -1755,10 +1880,12 @@
     "empty": "Aucune base de données trouvée dans les conteneurs ou le dossier de ce projet.",
     "browse": "Parcourir",
     "forgetLogin": "Oublier la connexion",
+    "userInvalid": "Saisis un nom d’utilisateur de 1 à 256 octets.",
     "status": {
       "stopped": "$t(containers.status.exited)",
       "login": "Connexion requise",
-      "failed": "Indisponible"
+      "failed": "Indisponible",
+      "reader": "Échec du compte en lecture seule"
     },
     "database": "Base de données",
     "tables": "Tables",
@@ -2022,5 +2149,73 @@
     "publishedContainer": "Routé vers le port {{port}} de <b>{{service}}</b> par le <a>proxy inverse</a> du serveur.",
     "publishedRedirect": "Redirigé vers <b>{{to}}</b> par le <a>proxy inverse</a> du serveur.",
     "notPublished": "Non routé par le <a>proxy inverse</a> du serveur. {{reason}}"
+  },
+  "aiWorkspaces": {
+    "title": "Agent IA",
+    "shell": "Shell",
+    "new": "Nouvel espace de travail",
+    "empty": "Aucun espace de travail IA. Crées-en un pour lancer un agent IA sur un clone du projet.",
+    "noRemote": "Ce projet n’a pas de dépôt distant à cloner.",
+    "unavailable": "L’agent de ce serveur ne gère pas les espaces de travail IA. Mets-le à jour et laisse ses terminaux activés.",
+    "creating": "En création",
+    "subscription": "abonnement de {{owner}}",
+    "createFailed": "L’espace de travail n’a pas pu être créé. Retire-le, puis réessaie.",
+    "changes": "Modifications",
+    "keys": "Clés d’API",
+    "pushAccess": "Accès en push",
+    "create": "Créer",
+    "nameHint": "Sa branche est ai/{{name}}.",
+    "nameInvalid": "Utilise jusqu’à 64 lettres, chiffres, points, tirets ou tirets bas.",
+    "badRemote": "L’URL du dépôt distant contient des identifiants ou n’est pas une URL git. Corrige-la d’abord sur le serveur.",
+    "base": "Branche de départ",
+    "basePlaceholder": "La branche par défaut du dépôt distant",
+    "useTokens": "Utiliser mes jetons d’abonnement",
+    "noTokens": "Ajoute d’abord tes jetons d’abonnement dans <a>ton profil</a>.",
+    "dockerSocket": "Lui donner le socket Docker",
+    "dockerSocketHint": "L’agent IA a alors un accès root au serveur.",
+    "notPushed": "Pas encore poussée",
+    "ahead_one": "{{count}} commit à pousser",
+    "ahead_other": "{{count}} commits à pousser",
+    "upToDate": "À jour avec {{upstream}}",
+    "noChanges": "Aucune modification depuis le dernier commit.",
+    "truncated": "La liste ou le diff est coupé à sa taille maximale.",
+    "message": "Message de commit",
+    "commit": "Commiter",
+    "push": "Pousser {{branch}}",
+    "keysApply": "Un changement s’applique au prochain démarrage de l’espace de travail.",
+    "removeTitle": "Retirer l’espace de travail {{name}}\u00a0?",
+    "removeBody": "Retire <b>{{name}}</b> et son conteneur de hinoko. Ses fichiers restent sur le serveur.",
+    "deleteTitle": "Supprimer l’espace de travail {{name}}\u00a0?",
+    "deleteBody": "Supprime <b>{{name}}</b> avec son conteneur et ses fichiers. Le travail non poussé est perdu définitivement.",
+    "deleteFiles": "Supprimer aussi ses fichiers sur le serveur",
+    "pushHint": "Limite-le à ce dépôt.",
+    "pushNone": "Aucun accès en push enregistré.",
+    "saved": "Enregistré le {{date}}",
+    "kind": {
+      "token": "Jeton",
+      "ssh_key": "Clé de déploiement"
+    },
+    "presets": {
+      "title": "Préréglages d’agent IA",
+      "hint": "Les agents IA qu’un espace de travail peut lancer.",
+      "builtin": "Intégré",
+      "add": "Ajouter un préréglage",
+      "editTitle": "Modifier le préréglage {{name}}",
+      "command": "Commande",
+      "image": "Image",
+      "imageHint": "Laisse vide pour l’image harnais de hinoko.",
+      "keyVars": "Variables des clés d’API",
+      "tokenVars": "Variables des jetons d’abonnement",
+      "stateDirs": "Dossiers du home à conserver",
+      "deleteTitle": "Supprimer le préréglage {{name}}\u00a0?",
+      "deleteBody": "Supprime <b>{{name}}</b> définitivement. Les espaces de travail créés avec lui gardent ses réglages."
+    },
+    "tokens": {
+      "title": "Jetons d’abonnement IA",
+      "hint": "Seuls les espaces de travail que tu crées avec ton abonnement les reçoivent.",
+      "empty": "Aucun jeton enregistré.",
+      "variable": "Variable",
+      "tooMany": "Un compte a 8 jetons d’abonnement au plus. Retires-en un d’abord."
+    }
   }
 }

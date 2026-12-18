@@ -8,6 +8,11 @@
 //!   refused by the engine, not by reading the SQL. The query goes to the
 //!   engine as one value it runs as one statement, so it cannot end that
 //!   transaction and run more.
+//! - A server's login that can do more than read (a superuser, root) never
+//!   runs a query itself: the agent signs in as an account it creates with
+//!   it, `hinoko_reader`, that may only read (see `server`). The SQL
+//!   editor's queries that name what acts beyond the transaction are also
+//!   refused (see `screen`), as a second layer.
 //! - A server signs in with what its container's environment says, or with
 //!   the login the hub sends, entered in hinoko. Neither shows on a command
 //!   line: the password goes in the client's environment.
@@ -18,6 +23,7 @@
 
 #[cfg(all(test, unix))]
 mod engines;
+mod screen;
 mod server;
 mod sqlite;
 
@@ -137,6 +143,7 @@ impl Databases {
             error: None,
             user: None,
             saved_login: false,
+            reader_failed: false,
         }));
         AgentReply::Databases { sources, truncated }
     }
@@ -165,7 +172,7 @@ impl Databases {
         AgentReply::Database {
             answer: answer.unwrap_or_else(|(failure, mut message)| {
                 cut(&mut message, MAX_MESSAGE);
-                DatabaseAnswer::Failed { failure, message }
+                DatabaseAnswer::failed(failure, message)
             }),
         }
     }

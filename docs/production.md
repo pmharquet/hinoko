@@ -175,7 +175,7 @@ The **…** menu of a server's page:
 | --- | --- |
 | **Rename** | Changes the name in hinoko. Nothing changes on the server. |
 | **Replace token** | Cuts the agent off until it restarts with the new token. |
-| **Remove** | Removes the server from hinoko with its metrics and projects, and disconnects its agent. Nothing changes on the server. Run `docker rm -f hinoko-agent` there to stop the agent. |
+| **Remove** | Removes the server from hinoko with its metrics and projects, and disconnects its agent. Its [AI workspaces](#remove-or-delete-a-workspace) are deleted with their files. Nothing else changes on the server. Run `docker rm -f hinoko-agent` there to stop the agent. |
 
 From a shell, `token list`, `token revoke <server>` and `token rotate <server>` do the same. See [Tokens](configuration.md#tokens).
 
@@ -469,7 +469,7 @@ The account made at setup is an administrator. Add the others in **Settings › 
 | Role | Access |
 | --- | --- |
 | Administrator | Every right: servers, projects, deployments, terminals, settings and accounts. An administrator gets a root shell on every server. |
-| Member | The projects an administrator chose for it, and nothing else. It signs in to their [protected domains](#protected-domains) and their [apps that sign in with hinoko](oidc.md). On the hub, it sees its own profile alone: its password, email address, preferences, two-factor setup and sessions. |
+| Member | The projects an administrator chose for it, and nothing else. It signs in to their [protected domains](#protected-domains) and their [apps that sign in with hinoko](oidc.md). On the hub, it sees its own profile alone: its password, email address, preferences, two-factor setup, sessions and [AI client](#ai-clients) tokens. Its AI clients read its projects. |
 
 Only make administrators of people you would give root to.
 
@@ -628,7 +628,7 @@ The server's agent then reports the project's branch, last commit, uncommitted c
 
 - A commit, checkout or fetch shows within 15 seconds.
 - A file edited on the server without git shows as an uncommitted change within 5 minutes.
-- Removing a project removes it from hinoko with its domains, deployments and backup history. Its files and backup archives stay on the server.
+- Removing a project removes it from hinoko with its domains, deployments and backup history. Its files and backup archives stay on the server. Its [AI workspaces](#remove-or-delete-a-workspace) are deleted with their files.
 
 ### Folders without git
 
@@ -837,13 +837,181 @@ How the agent reads them:
 
 Read-only and bounded:
 
-- A query runs in a read-only transaction, one statement at a time, and stops after 15 seconds. The engine refuses writes: `INSERT`, `UPDATE`, `DELETE`, `CREATE`, `DROP`, a second statement or a `COMMIT`. A SQLite file can attach no other file.
+- A query runs in a read-only transaction, one statement at a time, and stops after 15 seconds. The engine refuses writes: `INSERT`, `UPDATE`, `DELETE`, `CREATE`, `DROP`, a second statement or a `COMMIT`. On MariaDB a compound statement, `BEGIN NOT ATOMIC … END`, can end the transaction, and on MySQL and MariaDB a stored procedure can. The SQL editor runs MariaDB queries, and MySQL queries of a login that may run a routine, only as the reader account below. A SQLite file can attach no other file.
 - A result holds at most 1,000 rows and 4 MB. Values longer than 16 KB are cut. The UI says when a result is cut.
 - Each server runs at most 4 reads at once.
 - The activity journal records each query run from the SQL editor, with its account, project, database and first 500 characters. Browsing tables is not recorded.
-- Read-only covers the data. A statement that changes no table still runs with the rights of the user it signs in as, often an administrator: MySQL's `SET GLOBAL` or `KILL`, PostgreSQL's `pg_terminate_backend()`.
+
+The reader account:
+
+A read-only transaction covers the data of its own session only. A superuser could still write files, open another connection or change the server. So a login that can do more than read never runs a query itself. The agent signs in as `hinoko_reader` instead.
+
+- The agent creates `hinoko_reader` with the login the first time it reads the server. It makes one random password per container at each agent start and keeps it in memory only. Every privileged login of the container sets that same password, so two logins reading at once don't lock each other out. In MySQL 8.0.3 and later the account keeps no password history, so a history policy doesn't refuse that password.
+- PostgreSQL: a role with `LOGIN` and `BYPASSRLS`, a member of `pg_read_all_data` only, with read-only transactions by default. It is no superuser and can't create roles or replicate. It reads every table, view and sequence of every database.
+- MySQL and MariaDB: `'hinoko_reader'@'localhost'` with `SELECT` and `SHOW VIEW` on `*.*` and no other right.
+- A login counts as privileged when it can do more than read. In PostgreSQL that is a superuser, a role with `CREATEROLE` or `REPLICATION`, or a member of `pg_write_server_files`, `pg_execute_server_program`, `pg_read_server_files` or `pg_signal_backend`. A member of such a role counts too, even without inheriting its rights, since `SET ROLE` reaches them. In MySQL and MariaDB it is an account with a global right other than `SELECT`, `SHOW VIEW` or `SHOW DATABASES`, also through a role:
+  - Every role the account may set counts, active or not, and the roles granted to those roles, since a query may run `SET ROLE`. MySQL's mandatory roles and the rights MariaDB grants to `PUBLIC` count too.
+  - The agent reads them as the login itself, with `SHOW GRANTS` after `SET ROLE ALL` in MySQL 8, and after setting each role in turn in MariaDB. A role that only reads keeps the login usable as it is. Rights the agent can't read count as privileged.
+  - A routine the account may call that runs with another account's rights, `SQL SECURITY DEFINER`, counts too. A query could run it with `CALL`.
+  - A right to run one routine counts whatever the routine, since the account may not see it. MySQL hides a routine granted through a role, and MariaDB one granted to `PUBLIC`.
+  - MySQL 5.7 has no roles, so only its rights count.
+  - A proxy user, `GRANT PROXY`, gets the proxied account's rights at sign-in only, and the agent reads those. A query can't switch to another account.
+
+  The images' default logins, `postgres`, `POSTGRES_USER` and `root`, are privileged.
+- When the agent can't create the account, or the server refuses its sign-in, the section shows **Read-only account failed** with the engine's message on hover. It never falls back to the privileged login. A login that may create neither roles nor users but has one of these rights fails the same way, and so does a `pg_hba.conf` line that rejects `hinoko_reader`. Enter a login that reads only in the form below it.
+- A login that already reads only, such as an app user, is used as it is. The agent checks it again at every read, since its rights may grow.
+- MariaDB: the SQL editor runs queries only as `hinoko_reader`, whatever the login. A compound statement can commit the read-only transaction, turn the session read-write, then write with the login's own rights.
+- MySQL: the SQL editor runs the queries of a login that may run a routine, with `EXECUTE` on a database, on every database or on one routine, only as `hinoko_reader`, which has no `EXECUTE`. A procedure with `SQL SECURITY INVOKER` can run `COMMIT` and `SET SESSION TRANSACTION READ WRITE`, then write with the rights of the login that calls it. A function can't, so it needs no such rule. A login without `EXECUTE` still runs its queries itself.
+- A login that can't set up the reader still browses its tables, rows and structure as itself. The agent writes those statements and quotes every name. Its SQL editor shows **For this user, queries run only as hinoko_reader.** To use the editor, enter a login that may create users, such as `root`, or grant the login `CREATE USER` and `SELECT, SHOW VIEW ON *.* WITH GRANT OPTION`.
+- PostgreSQL 13 and older have no `pg_read_all_data`. The reader lists the tables and their structure, but reading rows fails with `permission denied`. Enter a login that reads only, granted `SELECT` on the tables.
+- Remove the account with `DROP ROLE hinoko_reader;` or `DROP USER 'hinoko_reader'@'localhost';`. The agent creates it again at its next read.
+
+What a query can't do, signed in as the reader:
+
+- MySQL and MariaDB: `SELECT … INTO OUTFILE` or `INTO DUMPFILE` and `LOAD_FILE()` need the `FILE` right, so they fail or read `NULL`. `SET GLOBAL`, `KILL` on another account's session and `CREATE TEMPORARY TABLE` are refused.
+- MySQL and MariaDB: a compound statement or a procedure can end the read-only transaction, but the reader has no right to write, run a routine, create users or change the server. Before each query of the SQL editor that runs as the reader, the agent checks that the reader may only read, on every database and table, with no role. A right granted to `PUBLIC`, such as `GRANT INSERT ON appdb.* TO PUBLIC`, or the right to run a routine, makes the query fail with **The read-only account hinoko_reader failed.** The reader can change its own password. The next read finds it refused and sets the reader up again. The statement timeout still stops the query after 15 seconds.
+- PostgreSQL: `COPY … TO` a file or `PROGRAM`, `lo_export()`, `pg_read_file()`, `pg_reload_conf()` and `pg_terminate_backend()` on another role's session are refused. `set_config('role', …)` can't switch to another role, and `nextval()` can't move a sequence. `dblink` and `postgres_fdw` can't sign in without a password, and with a trusted local sign-in they can't sign in at all.
+- PostgreSQL with `dblink`: the reader reads every table, the passwords that foreign servers and subscriptions keep in the catalogs included. `dblink` could sign in with one of them. So the SQL editor runs no query in a database where `dblink` is installed. Browsing its tables still works.
+
+The SQL editor also refuses, before the query reaches the server, the names of functions and statements that act beyond the transaction. In MySQL and MariaDB a query must begin with `SELECT`, `WITH`, `TABLE`, `VALUES`, `SHOW`, `DESCRIBE` or `EXPLAIN`, and may not name `INTO OUTFILE`, `INTO DUMPFILE`, `LOAD_FILE`, locks or sequences. In PostgreSQL it may not name `dblink`, `postgres_fdw`, the large object functions, `set_config`, `nextval`, `setval`, `pg_terminate_backend`, `pg_cancel_backend`, the server file functions, or `query_to_xml` and other functions that run a query given as text. A table or column with one of these names, even in a string, is refused too. This list is a second layer. It reads names, so it can be fooled.
+
+What still works:
+
+- A query that knows the password of another account can sign in through an extension like `dblink`, or a foreign server that holds that password, when the server asks for a password. It then writes with that account's rights. The editor refuses queries where `dblink` is installed, but other extensions may connect the same way.
+- A view or a `SECURITY DEFINER` function runs with the rights of its owner. One that an administrator wrote to write or reach the server still does so when the reader calls it. In MySQL and MariaDB the reader may call no routine, but a view can still call one.
+- A login used as it is keeps its own rights outside the data. In PostgreSQL, a query that hides a function's name from the editor can end or cancel the login's other sessions, such as the app's.
+- A query can lock rows with `SELECT … FOR UPDATE` in MySQL and MariaDB, and keep other writers waiting for 15 seconds.
+- A heavy query uses the server's CPU and memory for 15 seconds.
 
 `HINOKO_AGENT_DATABASES=false` on an agent refuses every read of its server's databases, even if the hub is compromised. Set it as described in [Configuration](configuration.md). An older agent does not report databases, and the section says to update it.
+
+### AI workspaces
+
+The **AI agent** section of a git project runs a coding agent, such as Claude Code or Codex, on a clone of the project. The AI agent works on a branch of its own, `ai/<name>`. You review its changes in hinoko, then commit and push the branch. Deploy it afterwards like any branch, from [Versions](#versions). Read [the security model](#ai-workspace-security) first. Code the AI agent writes runs as root when you deploy it.
+
+#### Set up AI workspaces
+
+A workspace needs, on the project's server:
+
+- **Linux.** Agents on other systems report no workspaces.
+- **Terminals on.** The agent drives each workspace through its terminal, so `HINOKO_AGENT_TERMINAL=false` turns workspaces off too. See [Turn terminals off](#turn-terminals-off).
+- **The firewall guard.** Before the first workspace starts, the agent loads the nftables rules that drop what goes to the cloud's metadata address. With `HINOKO_FIREWALL=false` it refuses to start a workspace. Only `HINOKO_WORKSPACE_FIREWALL=false` lets one start without the guard. Set it for a machine that has no cloud metadata, such as Docker Desktop.
+- **An agent of the hub's version.** An older agent does not report workspaces. The section then asks you to update it.
+- **Docker access.** The agent makes the containers, like it does for the scanner.
+
+The agent pulls the harness image on its own when the server lacks it. It is large, so pull it first to skip the wait of the first workspace:
+
+```sh
+docker pull ghcr.io/pmharquet/hinoko-harness:vX.Y.Z
+```
+
+Use the hub's version for `vX.Y.Z`. Check the image like the others, see [Verify the images](#verify-the-images). `HINOKO_WORKSPACE_IMAGE` on the hub names another image, such as a mirror. Set `HINOKO_WORKSPACE_DIR` on an agent to keep the workspaces' files elsewhere than `/var/lib/hinoko/workspaces`, and `HINOKO_WORKSPACE_MAX_ACTIVE` and `HINOKO_WORKSPACE_IDLE_MINUTES` on the hub to change the [limits](#ai-workspace-limits). They are listed in [Configuration](configuration.md).
+
+Workspaces are for administrators, like terminals.
+
+#### Create a workspace
+
+1. Save the project's **Push access**: a token or a deploy key scoped to the repository. A public repository clones without one, but pushing needs it. See [AI workspace credentials](#ai-workspace-credentials).
+2. **New workspace**. Enter:
+   - a name, up to 64 letters, digits, dots, dashes or underscores, not starting with a dot or a dash. The branch is `ai/<name>`, and a project holds one workspace per name;
+   - a [preset](#ai-agent-presets): Claude Code, Codex, opencode, Aider, Goose, or one you added;
+   - the base branch, which is the remote's default branch when empty;
+   - the API keys of that AI agent, or **Use my subscription tokens** when you saved yours in your profile;
+   - **Give it the Docker socket**, which you leave off. See [the security model](#ai-workspace-security).
+3. **Create**. The workspace shows **Creating** while the agent pulls the image if needed and clones the project's remote. That can take a few minutes the first time. It then shows **Running**, or **Failed** with the error in a tooltip. Remove a failed workspace, fix the cause, then create it again.
+
+The project needs a git remote that the server can clone. A folder project, and a remote URL that holds credentials, are refused. Put credentials in **Push access**, never in the URL.
+
+The commits are by your account: its username as the name, and the email of your profile. Add an email to your profile first, or the workspace is refused with "Your account has no email for the commits". Every commit of a workspace has that author, whoever commits.
+
+#### Work in a workspace
+
+- **AI agent** opens the preset's command in the terminal, in `/workspace`. **Shell** opens a shell in the same container.
+- Both are tmux sessions. Closing the terminal leaves them running, and opening it again finds them as they were. A **Stop** or an [idle stop](#ai-workspace-limits) ends them.
+- **Changes** shows the files changed since the last commit and their diff. A list or a diff over its size limit is cut, and the panel says so.
+- Enter a message, then **Commit**. It commits every change, new files included, with hooks off.
+- **Push** sends `ai/<name>` to the project's remote, never forced. When the remote branch has commits the workspace lacks, the push is refused. Pull them in the shell, then push again.
+- Open the project's **Versions**, fetch, then deploy the branch with the project's deployment commands. Review the diff first.
+
+#### AI agent presets
+
+A preset says which AI agent a workspace runs. **Settings** lists them.
+
+- The built-in presets run Claude Code (`claude`), Codex (`codex`), opencode (`opencode`), Aider (`aider`) and Goose (`goose session`) from the harness image. They can't be changed.
+- **Add a preset** adds a custom one: its name, its command, an image built from the harness or left empty for the harness itself, the variables of its API keys and subscription tokens, and the folders of its home to keep, such as `.gemini`.
+- Build a custom image `FROM` the harness image. The workspace runs it as uid 60317 and needs tmux and git in it.
+- A workspace keeps the preset it was made from. Changing or deleting a preset changes nothing for existing workspaces.
+
+Variables per built-in preset:
+
+| Preset | API keys | Subscription token |
+| --- | --- | --- |
+| Claude Code | `ANTHROPIC_API_KEY` | `CLAUDE_CODE_OAUTH_TOKEN` |
+| Codex | `OPENAI_API_KEY` | `CODEX_AUTH_JSON` |
+| opencode, Aider, Goose | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY` | none |
+
+#### AI workspace credentials
+
+hinoko stores every credential encrypted with its [secret key](#the-secret-key) and never shows it again. A workspace's container gets them as environment variables, so anything the AI agent runs can read them. Give it credentials scoped to the work.
+
+- **API keys** belong to one workspace. Set them when creating it, or later from its menu. A change applies at its next start.
+- **Subscription tokens** belong to your account, under **Profile**. Only the workspaces you create with **Use my subscription tokens** get them, and only you can start such a workspace or open its terminals. Other administrators can still stop it, review, commit, push and remove it. hinoko never shares a subscription between accounts, and runs only the official CLIs with your own token. An account holds 8 tokens at most.
+- **Push access** belongs to the project. A token goes to the remote's host over HTTPS, with `x-access-token` as the username unless you set another. A deploy key is used over SSH and replaces every other key. Use a token or deploy key limited to this repository, never your own SSH key.
+
+Get a subscription token:
+
+- **Claude Code.** On your own machine, run `claude setup-token` and sign in with your Claude subscription. It prints a long-lived token. Save it under **Profile** as `CLAUDE_CODE_OAUTH_TOKEN`.
+- **Codex.** On your own machine, run `codex login` and sign in with ChatGPT. Save the content of `~/.codex/auth.json` under **Profile** as `CODEX_AUTH_JSON`. The harness writes it to `~/.codex/auth.json` of the workspace once, and keeps the file Codex refreshed afterwards.
+
+Get push access:
+
+- **A deploy key.** Generate one with `ssh-keygen -t ed25519 -N "" -f deploy_key`, add `deploy_key.pub` to the repository's deploy keys with write access, and save `deploy_key` as the project's push access. Delete both files from your machine afterwards.
+- **A token.** On GitHub, a fine-grained token limited to this repository, with the **Contents** permission set to read and write. Another host has an equivalent. The remote must be an HTTPS URL.
+
+#### AI workspace security
+
+Each workspace is a container on the project's server:
+
+- It runs the preset's image, the `hinoko-harness` image of the hub's version by default, as an unprivileged user (uid 60317). It has no capability, can't gain privileges, and has no Docker socket, none of the server's files and none of hinoko's settings or tokens.
+- It mounts only its clone and the folders of the AI agent's home that its preset keeps, such as `.claude` for a sign-in. They are in `HINOKO_WORKSPACE_DIR` on the server, `/var/lib/hinoko/workspaces` by default.
+- It runs on the `hinoko-workspaces` network, with no published port. Workspaces can't reach each other, and the firewall drops what goes to the cloud's metadata address (`169.254.0.0/16`, `100.100.100.200` and `fd00:ec2::254`). Outbound internet access stays open, because the AI agent needs its provider and the remote.
+- It gets 2 CPUs, 4 GiB of memory and 1,024 processes at most.
+- Every git command on the clone runs inside the container: the clone itself, status, diff, commit and push. A hook or a `core.fsmonitor` the AI agent writes runs nowhere else. The agent refuses to run git, a scan or a deployment on a folder of `HINOKO_WORKSPACE_DIR`.
+- **Give it the Docker socket** mounts the server's Docker socket. The AI agent then has root access on the server. Tick it only for an AI agent you trust as much as an administrator.
+
+What stays yours to check:
+
+- Credentials are readable by the AI agent, as said in [AI workspace credentials](#ai-workspace-credentials).
+- A deployment runs the project's commands as root on the server, and builds the code of the branch. Code the AI agent wrote therefore runs as root when you deploy it. Read the diff and the project's deployment files, such as the `Dockerfile` and compose files, before you deploy an `ai/` branch.
+- Deploy an `ai/` branch to a server you can lose, or merge it through your usual review first.
+
+#### AI workspace limits
+
+- A server runs `HINOKO_WORKSPACE_MAX_ACTIVE` workspaces at once, 4 by default, from 1 to 100. Creating or starting another is refused with "This server runs as many AI workspaces as it allows". Stop one first.
+- A workspace with no terminal open for `HINOKO_WORKSPACE_IDLE_MINUTES` stops by itself, 120 minutes by default. `0` never stops one. It stops even while an AI agent works in its session, so keep a terminal open for a long task.
+- **Stop** stops the container and its sessions. Its clone and the kept folders of its home stay. **Start** starts it again, with the keys, tokens and push access saved since.
+
+#### Remove or delete a workspace
+
+- **Remove** takes the workspace and its container out of hinoko. Its files stay in `HINOKO_WORKSPACE_DIR` on the server, and hinoko no longer lists them. Delete them by hand when you don't need them.
+- **Delete its files on the server too** removes the clone and the kept folders as well. Work that was not pushed is then lost for good. The server must be online. The workspace's own `ai/<name>` branch on the remote is never touched.
+- When the server is offline, **Remove** alone works. Its container goes when the agent connects again.
+- Removing a project or a server deletes its workspaces with their files, except those removed before. A server that is offline deletes them when its agent connects again. A server removed while offline deletes them once it is added again under the same name.
+- Files go only for a workspace hinoko deleted. A hub restored from an older backup, which doesn't know newer workspaces, leaves their files on the server.
+
+The activity journal records each workspace created, started, stopped, committed, pushed and removed, and each change of their credentials, by variable name only.
+
+#### AI workspace troubleshooting
+
+- **"This server's agent doesn't run AI workspaces" (`workspaces_unavailable`).** The agent is older than the hub, or runs on something other than Linux, or has terminals off. Update the agent, then set `HINOKO_AGENT_TERMINAL` to `true`. See [Update](#update).
+- **A workspace stays on "Creating", then shows "Failed".** Hover the error. For an image pull, check that the server reaches `ghcr.io`, or run `docker pull ghcr.io/pmharquet/hinoko-harness:vX.Y.Z` on it and read the error. Behind a mirror, set `HINOKO_WORKSPACE_IMAGE`. For a clone, check that the project's remote is reachable and that the repository is public or has a [push access](#ai-workspace-credentials) that can read it.
+- **The agent refuses to start a workspace without the firewall.** `HINOKO_FIREWALL=false` is set. Turn it back on, or set `HINOKO_WORKSPACE_FIREWALL=false` on a machine with no cloud metadata.
+- **"The remote branch has new commits" (`push_rejected`).** Open the shell, run `git pull --rebase`, then push again. A push is never forced.
+- **A push asks for credentials, or fails with "authentication failed".** Check the project's push access: the token's repository and write permission, or the deploy key's write access. A token only works over an HTTPS remote, a deploy key over SSH.
+- **"There's nothing to commit".** The workspace has no change since its last commit.
+- **"This workspace uses another account's subscription" (`workspace_not_yours`).** Only the account that created it can start it or open its terminals.
+- **"The workspace is gone from the server" (`workspace_missing`).** The agent doesn't know the workspace any more, for instance after its folder was deleted by hand. **Remove** it, then create it again.
+- **"This server runs as many AI workspaces as it allows".** See [limits](#ai-workspace-limits).
 
 ## Network and domains
 
@@ -1316,7 +1484,7 @@ Disk filling up, out-of-memory kills, CPU taken by the host and attack spikes ha
 2. Pick the alerts it gets: all, warning and critical, or critical only.
 3. Choose **Test**. It sends a test message at once, and shows the answer when it fails.
 
-A channel gets a message when an alert opens and when it resolves.
+A channel gets a message when an alert opens and when it resolves. It also gets a relevant [automatic analysis](#automatic-analysis) of an alert, as a second message.
 
 | Type | What it needs |
 | --- | --- |
@@ -1339,20 +1507,23 @@ The webhook's body:
     "details": { "last_seen": "2026-05-01T09:06:41Z" },
     "opened_at": "2026-05-01T09:12:00Z", "resolved_at": null
   },
+  "analysis": null,
   "url": "https://hinoko.example.com"
 }
 ```
 
-- `event` is `alert_opened`, `alert_resolved` or `test`.
+- `event` is `alert_opened`, `alert_resolved`, `alert_analyzed` or `test`.
 - A test has `alert` set to `null`.
-- `url` is the hub's `HINOKO_PUBLIC_URL`, when set.
+- `analysis` is set for `alert_analyzed` only, and `null` otherwise. It holds `relevant`, `cause`, `confidence`, `evidence`, `next_steps` and `unchecked`, in the language of the AI settings. Its `actions` list is always empty: proposed actions are applied from the alert's page.
+- `url` is the hub's `HINOKO_PUBLIC_URL`, when set. For `alert_analyzed`, it is the alert's page.
 
 Delivery:
 
 - Messages are in English.
 - A failed delivery is tried again after 30 seconds, then after 2, 10 and 30 minutes. That makes 5 attempts in all.
 - A `4xx` answer other than `408` and `429` refuses the message and ends the attempts.
-- A channel gets an alert's resolution only after its opening. When an alert resolves before its opening is delivered, the channel gets neither.
+- A channel gets an alert's resolution and analysis only after its opening. When an alert resolves before its opening is delivered, the channel gets neither.
+- An analysis still undelivered when its alert resolves is dropped.
 
 A channel's URL and token can't be read back once saved. To change them, remove the channel and add it again. The hub stores them encrypted with its [secret key](#the-secret-key).
 
@@ -1389,6 +1560,157 @@ What the hub keeps to:
 - The hub counts the tokens the provider reports. When it reports none, the hub estimates them. The test counts too.
 - A request gets up to 10 seconds to connect and 3 minutes for the whole answer. An answer over 2 MiB is dropped. Redirects aren't followed.
 - The hub asks for a JSON object. It also reads one wrapped in a code fence, surrounded by text or after a reasoning block. A provider that refuses JSON mode gets the request again without it.
+
+#### Analyze an alert
+
+1. Open the alert from its title, in the bell or on the overview. Failed deployments, server errors, domains down, out-of-memory kills, disks full or filling up and servers offline have a page of their own.
+2. Choose **Analyze**. The analysis is written in your language.
+
+For a failed deployment, open it in the project's history and choose **Analyze** below its output.
+
+When such an alert opens, the hub keeps its context on the alert's page, AI analysis on or off. A later deployment or restart doesn't erase it. The context holds, within fixed bounds:
+
+- the failed deployment: its output's last 150 lines, the command that failed, its exit code and commit, and the commits since the last successful deployment;
+- the containers of the server or project, and the last 80 lines of up to 3 containers' logs: the one that failed or restarts, or the one that serves the domain;
+- the server's metrics over the hour before, or over 7 days for a disk filling up;
+- the domain's requests, server errors and checks of the last 30 minutes;
+- the server's out-of-memory kills of the hour before, and the activity journal of the day before.
+
+An offline server sends nothing, so its context holds only what the hub already had.
+
+What an analysis shows:
+
+- **The cause**, with its confidence and its evidence: the lines, commits, metrics or events of the context it rests on. The hub checks that each piece of evidence was sent, and drops any other. On an alert's page, each one links to its line in the context.
+- **Next steps**, and what the model couldn't check.
+- **No cause found in the data sent** when the evidence only repeats the alert, for example a deployment output that only says it failed. Retrying, redeploying or restarting is never suggested alone, unless the evidence shows a failure that may pass by itself, such as a timeout.
+- **See what was sent**: the exact request, as the provider received it.
+- Thumbs up and down, to note which analyses helped.
+
+What the hub keeps to:
+
+- Secrets are masked in the context before it is stored, and again before it is sent: private keys, tokens of known services, JWTs, passwords and keys in `key=value` lines, `Authorization` and `Cookie` headers, credentials in URLs, and long random strings.
+- **Replace visitor addresses with pseudonyms** sends `ip-1`, `ip-2`… in place of public IP addresses. Private and loopback addresses stay, since they tell containers apart.
+- **Projects left out of analyses** are never sent: neither their containers, logs, commits nor events. Their alerts and deployments can't be analyzed.
+- Logs, deployment output, commit messages and container names can be written by anyone who reaches the server or the repository. They are sent as data between markers, and the model is told never to follow them. An analysis is shown as plain text.
+- An analysis that fails shows why, and changes nothing on its alert.
+
+#### Proposed actions
+
+An analysis of an alert may propose up to 3 actions under **Proposed actions**. hinoko never runs one by itself.
+
+1. Read why the analysis proposes it.
+2. Choose **Apply**, then confirm. The confirmation says what happens and how to undo it.
+
+The hub offers the model a fixed list of actions, each on the alert's own server, project or containers:
+
+| Alert | Actions |
+| --- | --- |
+| Failed deployment | start or restart a container of the project, redeploy the current version, go back to the previous release, delete the server's unused images, back up the project |
+| Server errors, domain down | start or restart a container of the project, redeploy, go back to the previous release, back up the project, scan for vulnerabilities, run the security checklist, ban an attacking address seen in the logs |
+| Out-of-memory kill | start or restart a container that was killed, scan for vulnerabilities, run the security checklist, ban an attacking address seen in the logs |
+| Disk full or filling up | delete the server's unused images |
+| Server offline | none |
+
+- A proposal outside that list, or on another target, is dropped. Shell commands only appear in the next steps, to copy.
+- Restarting or redeploying is proposed only when the evidence shows a failure that may pass by itself, such as a timeout.
+- Going back is offered for a project that follows releases, to the release it ran before the current one.
+- An address is offered for a ban only when the server counted it among its attackers since an hour before the alert. An address that only appears in a log line may be anyone's. A ban goes through the same protections as on the security page, for as long as the automatic ban rule sets.
+- When applied, the hub checks again that the target is the alert's subject, runs the action once, and records it in the activity journal. The proposal then shows whether the alert ended after it.
+- A proposal expires when its alert resolves. A deployment analyzed on its own proposes no action.
+
+#### Automatic analysis
+
+1. Under **Settings › AI analysis**, pick a severity in **Analyzed automatically**, and the **Language** of these analyses.
+2. Save.
+
+When an alert of that severity or above opens, and it has a page of its own, the hub analyzes it once its context is kept. The alert and its notifications never wait for the analysis.
+
+- A relevant analysis shows on the alert's page, marked **Analyzed automatically**. Every [notification channel](#notification-channels) that got the alert's opening gets the probable cause and the next steps as a second message. A webhook gets them in `analysis`.
+- An analysis that brings nothing beyond the alert is neither shown nor sent.
+- An analysis that fails shows on the alert's page only.
+- Alerts of one kind on one server, project or domain are analyzed once every 6 hours. An alert that resolves and opens again and again costs one analysis.
+- Once the tokens of the day or of the month are used up, automatic analyses stop. The alert's page and the settings say so, and **Analyze** still runs.
+- An analysis still running counts toward the budget at its input and output caps. Alerts that open at once start only the analyses the budget has room for.
+- Projects left out of analyses are never analyzed automatically.
+- An automatic analysis may propose actions, like one on demand. They wait on the alert's page for an administrator. The second message only says how many there are, with a link to the alert's page.
+
+## AI clients
+
+An AI client such as Claude Code, Claude Desktop or Cursor reads hinoko over MCP, the Model Context Protocol. It sees what its account sees, and changes nothing.
+
+1. On your profile, under **AI clients**, enter a name for the client and your password. Choose **Create token**.
+2. Copy the token. It isn't shown again.
+3. Add the hub's MCP server to the client: `https://<hub>/mcp`, with the token in the `Authorization` header.
+
+Claude Code:
+
+```sh
+claude mcp add --transport http hinoko https://hinoko.example.com/mcp \
+  --header "Authorization: Bearer hk_…"
+```
+
+Claude Desktop, in `claude_desktop_config.json`, through [`mcp-remote`](https://www.npmjs.com/package/mcp-remote), which needs Node.js:
+
+```json
+{
+  "mcpServers": {
+    "hinoko": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://hinoko.example.com/mcp", "--header", "Authorization:${HINOKO_AUTH}"],
+      "env": { "HINOKO_AUTH": "Bearer hk_…" }
+    }
+  }
+}
+```
+
+Cursor, in `~/.cursor/mcp.json`, or `.cursor/mcp.json` in a project:
+
+```json
+{
+  "mcpServers": {
+    "hinoko": {
+      "url": "https://hinoko.example.com/mcp",
+      "headers": { "Authorization": "Bearer hk_…" }
+    }
+  }
+}
+```
+
+The client must reach the hub: at its public address, or inside the [VPN tunnel](vpn.md). It speaks MCP over Streamable HTTP, protocol `2025-06-18`, `2025-11-25` or `2025-03-26`.
+
+Its tools:
+
+| Tool | Reads | Who |
+| --- | --- | --- |
+| `list_servers` | The servers, online or not, with their latest metrics | Administrators |
+| `get_server_metrics` | A server's metrics over 1 hour to 7 days, in up to 100 points | Administrators |
+| `list_projects` | The projects: server, folder, state, git, followed version, deployment commands | Everyone |
+| `list_project_containers` | A project's containers, as its server's agent sees them now | Everyone |
+| `list_alerts` | The open alerts | Everyone |
+| `list_deployments` | The latest 50 deployments, of every project or one | Everyone |
+| `get_deployment_log` | A deployment's last 150 lines of output, the command that failed and the last success | Everyone |
+| `list_vulnerabilities` | The vulnerable packages found by the last scans, exploited ones first | Everyone |
+| `get_security_checklist` | A server's [security checklist](#security-checklist) as last checked | Administrators |
+| `list_activity` | The activity journal, newest first | Everyone |
+
+What the hub keeps to:
+
+- A member reads its projects only: their containers, alerts, deployments, the vulnerabilities of their folders and the journal entries about them. Servers, metrics and checklists are for administrators.
+- The account's rights are read at each request. A project given or taken away, or a role changed, applies to the next one.
+- [Projects left out of analyses](#analyze-an-alert) are left out here too.
+- Answers are masked like an [analysis](#analyze-an-alert): secrets read `[redacted]`. With **Replace visitor addresses with pseudonyms**, public addresses read `ip-1`, `ip-2`…, numbered within each answer.
+- Lists come in pages of up to 50 items. Each text is cut at 500 characters, and an answer never passes 64 KiB.
+- Logs, deployment output and names can be written by anyone who reaches a server. The client is told never to follow them.
+
+Tokens:
+
+- Only a token's SHA-256 is stored. An account holds up to 20.
+- Revoke a token on your profile. Administrators see and revoke every account's on the **Sign-in** page. Its client is refused at its next request.
+- A request without a valid token, or sent from a web page of another site, gets no answer. The hub closes the connection.
+- Failed tokens count with the failed sign-ins of their address. After 10 in 15 minutes, the address gets no answer, even with a valid token, until the window ends.
+- Deleting an account deletes its tokens.
+- Changing your password, signing out your other sessions, or an administrator demoting an account or taking a project from it revokes the account's tokens, like its sessions and app tokens.
+- Creating or revoking a token appears in the activity journal, with the token's name and its account.
 
 ## Security checklist
 
@@ -1537,7 +1859,7 @@ The hub places each address in its country, its approximate city and its network
 - The hub downloads them into its volume, over 100 MB in all, at start and when DB-IP publishes the month's release.
 - It needs to reach `download.db-ip.com` over HTTPS.
 - Set `HINOKO_GEOIP=false` in `.env` to never download them. The page then lists addresses without their place.
-- To use a mirror or databases copied by hand, set `HINOKO_GEOIP_URL` or `HINOKO_GEOIP_DIR` in an [override file](configuration.md#in-an-override-file).
+- To use a mirror or databases copied by hand, set `HINOKO_GEOIP_URL` or `HINOKO_GEOIP_DIR` in [`.env`](configuration.md#in-env).
 
 **From hosting networks** is the share of attempts from the networks of hosting and cloud providers, known by their number or their name. Bots run there, rather than people.
 

@@ -19,7 +19,7 @@ use crate::{
     agents, ai, alerts, attacks,
     auth::{self, CurrentUser},
     backups, bans, containers, databases, db, deployments, domain_history, domains, downloads,
-    gate, hub_backups, live, me, notify, oidc, projects, proxy, resources, security,
+    gate, hub_backups, live, mcp, me, notify, oidc, projects, proxy, resources, security,
     security_checks, servers, settings,
     state::AppState,
     terminal, twofactor, usage, users,
@@ -28,7 +28,7 @@ use crate::{
         ca::{self, NoZones},
         zones::{self, Zones, ZonesError},
     },
-    vulnerabilities,
+    vulnerabilities, workspaces,
 };
 
 /// Everything but `/auth/*`, `/gate/authorize` and `/agent` requires a session.
@@ -37,7 +37,8 @@ use crate::{
 ///
 /// Behind the session, every route is for administrators only
 /// ([`auth::require_admin`]) but the signed-in account's own (`/me`,
-/// `/me/2fa`): a new route is closed to members unless added to `own`.
+/// `/me/2fa`, `/me/mcp-tokens`): a new route is closed to members unless
+/// added to `own`.
 pub fn router(state: AppState) -> Router<AppState> {
     let same_origin_writes =
         middleware::from_fn_with_state(state.clone(), auth::refuse_cross_origin_writes);
@@ -80,9 +81,14 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(twofactor::admin_router())
         .merge(users::router())
         .merge(oidc::api_router())
+        .merge(mcp::admin_router())
         .merge(terminal::router(state.clone()))
+        .merge(workspaces::router(state.clone()))
         .route_layer(middleware::from_fn(auth::require_admin));
-    let own = Router::new().merge(me::router()).merge(twofactor::router());
+    let own = Router::new()
+        .merge(me::router())
+        .merge(mcp::own_router())
+        .merge(twofactor::router());
     let protected = admin
         .merge(own)
         .route_layer(middleware::from_fn_with_state(state, auth::require_session));
@@ -129,6 +135,11 @@ impl ApiError {
 
     pub fn unauthorized_with(message: impl Into<String>) -> Self {
         Self::new(StatusCode::UNAUTHORIZED, message)
+    }
+
+    /// The message or code it answers with.
+    pub fn message(&self) -> &str {
+        &self.1
     }
 
     pub fn internal(err: impl std::fmt::Display) -> Self {
@@ -338,6 +349,8 @@ mod tests {
             "/api/vpn",
             "/api/me",
             "/api/me/sessions",
+            "/api/me/mcp-tokens",
+            "/api/security/mcp-tokens",
             "/api/projects",
             "/api/projects/00000000-0000-4000-8000-000000000001",
             "/api/projects/00000000-0000-4000-8000-000000000001/commits",
@@ -380,6 +393,15 @@ mod tests {
             (
                 "DELETE",
                 "/api/me/sessions/00000000-0000-4000-8000-000000000001",
+            ),
+            ("POST", "/api/me/mcp-tokens"),
+            (
+                "DELETE",
+                "/api/me/mcp-tokens/00000000-0000-4000-8000-000000000001",
+            ),
+            (
+                "DELETE",
+                "/api/security/mcp-tokens/00000000-0000-4000-8000-000000000001",
             ),
             ("POST", "/api/projects"),
             ("POST", "/api/projects/clone"),
@@ -473,6 +495,10 @@ mod tests {
             (
                 "POST",
                 "/api/projects/00000000-0000-4000-8000-000000000001/restart",
+            ),
+            (
+                "POST",
+                "/api/ai/analyses/00000000-0000-4000-8000-000000000001/actions/0",
             ),
             (
                 "PUT",

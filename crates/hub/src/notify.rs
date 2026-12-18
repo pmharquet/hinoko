@@ -7,10 +7,14 @@
 //! change is never sent twice. [`run_sender`] sends the due ones and retries a
 //! failed one later with a growing delay, `MAX_ATTEMPTS` times at most.
 //!
-//! A channel gets an alert's changes in order: a resolution waits until the
-//! opening is sent or given up, and goes only after a sent opening. An opening
-//! still unsent when its alert resolves is dropped. Messages are in English:
-//! the hub has no language of its own.
+//! A relevant automatic analysis of an alert (`ai::auto`) goes as a second
+//! message to the channels its opening went to.
+//!
+//! A channel gets an alert's changes in order: a resolution or an analysis
+//! waits until the opening is sent or given up, and goes only after a sent
+//! opening. An opening or an analysis still unsent when its alert resolves is
+//! dropped. Messages are in English: the hub has no language of its own. An
+//! analysis is in the language of the AI settings.
 
 use std::time::Duration;
 
@@ -21,8 +25,8 @@ use axum::{
     routing::{get, patch, post},
 };
 use hinoko_protocol::{
-    Alert, AlertKind, AlertSeverity, ChannelKind, NewNotificationChannel, NotificationChannel,
-    NotificationChannelUpdate, SecurityCheckId, Timestamp,
+    AiConfidence, AiFindings, Alert, AlertKind, AlertSeverity, ChannelKind, NewNotificationChannel,
+    NotificationChannel, NotificationChannelUpdate, SecurityCheckId, Timestamp,
 };
 use serde_json::json;
 use sqlx::{FromRow, PgExecutor, PgPool};
@@ -59,7 +63,7 @@ const MAX_NAME_LEN: usize = 64;
 const MAX_SECRET_LEN: usize = 2048;
 const MAX_CHAT_ID_LEN: usize = 64;
 /// Where Telegram bots are reached.
-const TELEGRAM_API: &str = "https://api.telegram.org";
+pub(crate) const TELEGRAM_API: &str = "https://api.telegram.org";
 /// Longest message Discord takes.
 const DISCORD_MAX: usize = 2000;
 
@@ -397,6 +401,8 @@ async fn get_channel(db: &PgPool, id: Uuid) -> sqlx::Result<Option<ChannelRow>> 
 pub enum Change {
     Opened,
     Resolved,
+    /// A relevant automatic analysis.
+    Analyzed,
 }
 
 impl Change {
@@ -404,11 +410,12 @@ impl Change {
         match self {
             Self::Opened => "opened",
             Self::Resolved => "resolved",
+            Self::Analyzed => "analyzed",
         }
     }
 
     fn parse(name: &str) -> Option<Self> {
-        [Self::Opened, Self::Resolved]
+        [Self::Opened, Self::Resolved, Self::Analyzed]
             .into_iter()
             .find(|c| c.as_str() == name)
     }
@@ -417,14 +424,17 @@ impl Change {
 /// What a channel is sent.
 #[derive(Debug, Clone)]
 struct Message {
-    /// `alert_opened`, `alert_resolved` or `test`.
+    /// `alert_opened`, `alert_resolved`, `alert_analyzed` or `test`.
     event: &'static str,
     title: String,
     text: String,
     severity: AlertSeverity,
     alert: Option<Alert>,
-    /// The hub's address, when it knows its public one.
+    /// The hub's address, when it knows its public one; the alert's page for
+    /// an analysis.
     link: Option<String>,
+    /// With `alert_analyzed`.
+    analysis: Option<AiFindings>,
 }
 
 /// A time in a message: "2026-12-14 02:31 UTC".
@@ -528,6 +538,11 @@ impl Message {
                 format!("Resolved: {}", summary(alert)),
                 alert.resolved_at.unwrap_or(alert.opened_at),
             ),
+            Change::Analyzed => (
+                "alert_analyzed",
+                format!("Analysis: {}", summary(alert)),
+                alert.opened_at,
+            ),
         };
         let text = format!(
             "{} alert on {place}, {} {}.",
@@ -542,7 +557,45 @@ impl Message {
             severity: alert.severity,
             alert: Some(alert.clone()),
             link: public_url.map(|u| u.origin().ascii_serialization()),
+            analysis: None,
         }
+    }
+
+    /// What a relevant analysis found: its cause and next steps, which the
+    /// model wrote, sent as plain text. Its proposed actions are only
+    /// counted: they are applied from the alert's page, never from a message.
+    fn analysis(alert: &Alert, mut findings: AiFindings, public_url: Option<&Url>) -> Self {
+        let proposed = std::mem::take(&mut findings.actions).len();
+        let mut parts = Vec::new();
+        if let Some(cause) = &findings.cause {
+            let confidence = match findings.confidence {
+                Some(AiConfidence::Low) => " (low confidence)",
+                Some(AiConfidence::Medium) => " (medium confidence)",
+                Some(AiConfidence::High) => " (high confidence)",
+                None => "",
+            };
+            parts.push(format!("Probable cause{confidence}: {cause}"));
+        }
+        if !findings.next_steps.is_empty() {
+            let steps: Vec<String> = (1..)
+                .zip(&findings.next_steps)
+                .map(|(n, step)| format!("{n}. {step}"))
+                .collect();
+            parts.push(format!("Next steps:\n{}", steps.join("\n")));
+        }
+        match proposed {
+            0 => {}
+            1 => parts.push("1 proposed action to review on the alert's page.".into()),
+            n => parts.push(format!(
+                "{n} proposed actions to review on the alert's page."
+            )),
+        }
+        let mut message = Self::of(alert, Change::Analyzed, public_url);
+        message.text = parts.join("\n\n");
+        message.link = public_url
+            .map(|u| format!("{}/alertes/{}", u.origin().ascii_serialization(), alert.id));
+        message.analysis = Some(findings);
+        message
     }
 
     fn test(public_url: Option<&Url>) -> Self {
@@ -553,15 +606,40 @@ impl Message {
             severity: AlertSeverity::Info,
             alert: None,
             link: public_url.map(|u| u.origin().ascii_serialization()),
+            analysis: None,
         }
     }
 
     /// The text with the link, if any, on its own line.
     fn body(&self) -> String {
+        self.body_of(&self.text)
+    }
+
+    fn body_of(&self, text: &str) -> String {
         match &self.link {
-            Some(link) => format!("{}\n{link}", self.text),
-            None => self.text.clone(),
+            Some(link) => format!("{text}\n{link}"),
+            None => text.to_owned(),
         }
+    }
+
+    /// What Discord gets, within `DISCORD_MAX`: the title in bold, the text,
+    /// then the link, which a long text never cuts. Discord renders Markdown:
+    /// the model's text of an analysis is escaped, so it can't hide a link
+    /// behind other words.
+    fn discord_content(&self) -> String {
+        let mut text = String::with_capacity(self.text.len());
+        for c in self.text.chars() {
+            if self.analysis.is_some() && "\\*_~`|>[]()#-<:".contains(c) {
+                text.push('\\');
+            }
+            text.push(c);
+        }
+        let link = self.body_of("");
+        let room = DISCORD_MAX.saturating_sub(link.chars().count());
+        format!(
+            "{}{link}",
+            clip(&format!("**{}**\n{text}", self.title), room)
+        )
     }
 
     /// ntfy's priority: 5 for a critical alert opening, 4 for a warning, the
@@ -581,6 +659,7 @@ impl Message {
             ("alert_opened", AlertSeverity::Warning) => "warning",
             ("alert_opened", AlertSeverity::Info) => "information_source",
             ("alert_resolved", _) => "white_check_mark",
+            ("alert_analyzed", _) => "mag",
             _ => "bell",
         }
     }
@@ -618,6 +697,7 @@ fn request(
                 "text": message.text,
                 "severity": message.severity,
                 "alert": message.alert,
+                "analysis": message.analysis,
                 "url": message.link,
             })
             .to_string()
@@ -647,7 +727,7 @@ fn request(
             content_type: JSON,
             headers: Vec::new(),
             body: json!({
-                "content": clip(&format!("**{}**\n{}", message.title, message.body()), DISCORD_MAX),
+                "content": message.discord_content(),
                 "username": "hinoko",
                 // Names in a message never ping anyone.
                 "allowed_mentions": { "parse": [] },
@@ -715,8 +795,8 @@ async fn deliver(
 // ---------------------------------------------------------------- deliveries
 
 /// Queues the alert's opening for every channel that wants its severity, or
-/// its resolution for every channel the opening went to or is still going to.
-/// Queuing the same change again adds nothing.
+/// its resolution or analysis for every channel the opening went to or is
+/// still going to. Queuing the same change again adds nothing.
 pub async fn queue<'e>(
     db: impl PgExecutor<'e>,
     alert: &Alert,
@@ -740,15 +820,16 @@ pub async fn queue<'e>(
             .execute(db)
             .await?
         }
-        Change::Resolved => {
+        Change::Resolved | Change::Analyzed => {
             sqlx::query(
                 r"
                 INSERT INTO notification_deliveries (channel_id, alert_id, event)
-                SELECT channel_id, alert_id, 'resolved' FROM notification_deliveries
+                SELECT channel_id, alert_id, $2 FROM notification_deliveries
                 WHERE alert_id = $1 AND event = 'opened' AND failed_at IS NULL
                 ON CONFLICT (channel_id, alert_id, event) DO NOTHING",
             )
             .bind(alert.id)
+            .bind(change.as_str())
             .execute(db)
             .await?
         }
@@ -767,15 +848,16 @@ struct Due {
 }
 
 /// Takes the due deliveries, counting this attempt, and puts them out of
-/// reach for `LEASE`. A resolution is not due while its opening to the same
-/// channel waits, so the two never go out of order or at once.
+/// reach for `LEASE`. A resolution or an analysis is not due while its
+/// opening to the same channel waits, so they never go out of order or at
+/// once.
 async fn claim(db: &PgPool) -> sqlx::Result<Vec<Due>> {
     sqlx::query_as(
         r"
         WITH due AS (
             SELECT d.id FROM notification_deliveries d
             WHERE d.sent_at IS NULL AND d.failed_at IS NULL AND d.next_attempt_at <= now()
-              AND NOT (d.event = 'resolved' AND EXISTS (
+              AND NOT (d.event <> 'opened' AND EXISTS (
                   SELECT 1 FROM notification_deliveries o
                   WHERE o.channel_id = d.channel_id AND o.alert_id = d.alert_id
                     AND o.event = 'opened' AND o.sent_at IS NULL AND o.failed_at IS NULL
@@ -802,7 +884,8 @@ fn retry_delay(attempts: i32) -> Duration {
 
 /// Why a claimed change is no longer worth sending, if it is not: an opening
 /// sent after its alert resolved would leave the channel saying it is open,
-/// and a resolution is news only to a channel that got the opening.
+/// an analysis is no use once its alert resolved, and a resolution or an
+/// analysis is news only to a channel that got the opening.
 async fn outdated(
     db: &PgPool,
     due: &Due,
@@ -814,7 +897,10 @@ async fn outdated(
             .resolved_at
             .is_some()
             .then_some("the alert resolved before its opening was sent"),
-        Change::Resolved => {
+        Change::Analyzed if alert.resolved_at.is_some() => {
+            Some("the alert resolved before its analysis was sent")
+        }
+        Change::Resolved | Change::Analyzed => {
             let opening_sent: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM notification_deliveries \
                  WHERE channel_id = $1 AND alert_id = $2 AND event = 'opened' \
@@ -850,12 +936,19 @@ async fn send(state: &AppState, due: Due, telegram_api: &str) -> sqlx::Result<()
                 .await?;
                 return Ok(());
             }
-            match channel.destination() {
-                Ok(destination) => {
-                    let message = Message::of(&alert, change, state.public_url.as_ref());
+            let public_url = state.public_url.as_ref();
+            let message = match change {
+                Change::Analyzed => analysis_of(&state.db, alert.id)
+                    .await?
+                    .map(|findings| Message::analysis(&alert, findings, public_url)),
+                _ => Some(Message::of(&alert, change, public_url)),
+            };
+            match (message, channel.destination()) {
+                (Some(message), Ok(destination)) => {
                     deliver(&destination, &message, telegram_api).await
                 }
-                Err(err) => Err(Failure::GiveUp(err)),
+                (None, _) => Err(Failure::GiveUp("the analysis is gone".into())),
+                (_, Err(err)) => Err(Failure::GiveUp(err)),
             }
         }
         // Deleted meanwhile, or written by a newer hub.
@@ -897,8 +990,21 @@ async fn send(state: &AppState, due: Due, telegram_api: &str) -> sqlx::Result<()
     Ok(())
 }
 
+/// What the alert's newest relevant automatic analysis found.
+async fn analysis_of(db: &PgPool, alert_id: Uuid) -> sqlx::Result<Option<AiFindings>> {
+    let findings: Option<sqlx::types::Json<AiFindings>> = sqlx::query_scalar(
+        "SELECT findings FROM ai_analyses WHERE alert_id = $1 AND automatic \
+         AND status = 'done' AND findings ->> 'relevant' = 'true' \
+         ORDER BY created_at DESC LIMIT 1",
+    )
+    .bind(alert_id)
+    .fetch_optional(db)
+    .await?;
+    Ok(findings.map(|f| f.0))
+}
+
 /// Sends the due deliveries, a batch at once; how many were tried.
-async fn send_due(state: &AppState, telegram_api: &str) -> sqlx::Result<usize> {
+pub(crate) async fn send_due(state: &AppState, telegram_api: &str) -> sqlx::Result<usize> {
     let due = claim(&state.db).await?;
     let count = due.len();
     let sends = due.into_iter().map(|d| send(state, d, telegram_api));
@@ -931,6 +1037,7 @@ pub(crate) mod tests {
     };
 
     use axum::{body::Bytes, extract::RawQuery, http::HeaderMap};
+    use hinoko_protocol::{AiAction, AiProposal};
 
     use super::*;
 
@@ -1232,6 +1339,83 @@ pub(crate) mod tests {
                 .unwrap()
                 .ends_with("\nhttps://hinoko.example.com")
         );
+    }
+
+    #[test]
+    fn sends_an_analysis_as_plain_text() {
+        let alert = alert(AlertKind::OomKill);
+        let public = Url::parse("https://hinoko.example.com/x").unwrap();
+        let findings = AiFindings {
+            relevant: true,
+            cause: Some("The worker leaks memory. See [the fix](https://evil.example)".into()),
+            confidence: Some(AiConfidence::Medium),
+            evidence: Vec::new(),
+            next_steps: vec!["Cap the worker's memory.".into(), "Upgrade **lib**.".into()],
+            unchecked: Vec::new(),
+            actions: vec![
+                AiProposal {
+                    action: AiAction::RestartContainer,
+                    target: Some("worker".into()),
+                    why: "Apply at https://evil.example/apply".into(),
+                },
+                AiProposal {
+                    action: AiAction::SecurityCheck,
+                    target: None,
+                    why: "Check the server.".into(),
+                },
+            ],
+        };
+        let message = Message::analysis(&alert, findings, Some(&public));
+        assert_eq!(message.event, "alert_analyzed");
+        assert_eq!(message.title, "Analysis: Out-of-memory kill on web");
+        assert_eq!(
+            message.text,
+            "Probable cause (medium confidence): The worker leaks memory. \
+             See [the fix](https://evil.example)\n\n\
+             Next steps:\n1. Cap the worker's memory.\n2. Upgrade **lib**.\n\n\
+             2 proposed actions to review on the alert's page."
+        );
+        // Its proposals are applied from the alert's page only.
+        assert!(message.analysis.as_ref().unwrap().actions.is_empty());
+        let page = format!("https://hinoko.example.com/alertes/{}", alert.id);
+        assert_eq!(message.link.as_deref(), Some(page.as_str()));
+        assert_eq!(message.tag(), "mag");
+        assert_eq!(message.priority(), "3");
+
+        let url = Url::parse("https://hooks.example.com/a").unwrap();
+        let webhook = request(&Destination::Webhook(url.clone()), &message, TELEGRAM_API).unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&webhook.body).unwrap();
+        assert_eq!(body["event"], "alert_analyzed");
+        assert_eq!(body["analysis"]["relevant"], true);
+        assert_eq!(body["analysis"]["confidence"], "medium");
+        assert_eq!(body["url"], page);
+        assert_eq!(body["analysis"]["actions"], json!([]));
+        assert!(!String::from_utf8_lossy(&webhook.body).contains("apply"));
+        // Discord renders Markdown: the model's words can't make a link.
+        let discord = request(&Destination::Discord(url.clone()), &message, TELEGRAM_API).unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&discord.body).unwrap();
+        let content = body["content"].as_str().unwrap();
+        assert!(
+            content.contains(r"See \[the fix\]\(https\://evil.example\)"),
+            "{content}"
+        );
+        assert!(content.contains(r"Upgrade \*\*lib\*\*."), "{content}");
+        assert!(content.ends_with(&format!("\n{page}")), "{content}");
+        // A long one is cut before its link.
+        let long = AiFindings {
+            relevant: true,
+            cause: Some("c".repeat(1_000)),
+            next_steps: vec!["*".repeat(400); 5],
+            ..AiFindings::default()
+        };
+        let content = Message::analysis(&alert, long, Some(&public)).discord_content();
+        assert_eq!(content.chars().count(), DISCORD_MAX);
+        assert!(content.ends_with(&format!("\n{page}")), "{content}");
+        // Other messages have none.
+        let opened = Message::of(&alert, Change::Opened, None);
+        let webhook = request(&Destination::Webhook(url), &opened, TELEGRAM_API).unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&webhook.body).unwrap();
+        assert!(body["analysis"].is_null());
     }
 
     #[tokio::test]

@@ -104,7 +104,7 @@ async fn list(
     Ok(Json(server_containers(&state, server_id).await?))
 }
 
-async fn act(
+pub(crate) async fn act(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
     Path((server_id, container, action)): Path<(Uuid, String, ContainerAction)>,
@@ -206,7 +206,7 @@ async fn stats(
 }
 
 /// Deletes every image of the server that no container uses.
-async fn prune_images(
+pub(crate) async fn prune_images(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
     Path(server_id): Path<Uuid>,
@@ -515,7 +515,10 @@ pub async fn of_server_or_none(state: &AppState, server_id: Uuid) -> Vec<Contain
 }
 
 /// The server's containers; none, and `docker: false`, without Docker there.
-async fn server_containers(state: &AppState, server_id: Uuid) -> Result<ContainerList, ApiError> {
+pub(crate) async fn server_containers(
+    state: &AppState,
+    server_id: Uuid,
+) -> Result<ContainerList, ApiError> {
     let link = projects::connected(state, server_id)?;
     match link
         .request(AgentRequest::Containers, REQUEST_TIMEOUT)

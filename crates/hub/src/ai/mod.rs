@@ -7,8 +7,14 @@
 //! Every call's tokens are counted per day in UTC (`ai_usage`), for the
 //! daily and monthly budgets.
 
+pub mod actions;
+pub mod analysis;
+pub mod auto;
 pub mod client;
+pub mod context;
 pub mod json;
+pub mod prompt;
+pub mod redact;
 
 use std::{ops::RangeInclusive, time::Instant};
 
@@ -21,6 +27,7 @@ use axum::{
 use hinoko_protocol::{AiSettings, AiSettingsUpdate, AiTest, AlertSeverity};
 use sqlx::{FromRow, PgExecutor, PgPool};
 use url::Url;
+use uuid::Uuid;
 
 use crate::{
     api::ApiError,
@@ -49,6 +56,8 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/ai", get(get_settings).patch(update_settings))
         .route("/ai/test", post(test))
+        .merge(analysis::router())
+        .merge(actions::router())
 }
 
 /// The settings as stored: the key is sealed.
@@ -64,15 +73,16 @@ struct Row {
     monthly_tokens: i32,
     max_input_tokens: i32,
     max_output_tokens: i32,
+    pseudonymize_ips: bool,
 }
 
 async fn load_row(db: impl PgExecutor<'_>, lock: bool) -> sqlx::Result<Row> {
     let query = if lock {
         "SELECT enabled, base_url, model, api_key, auto_min_severity, language, daily_tokens, \
-         monthly_tokens, max_input_tokens, max_output_tokens FROM ai_settings FOR UPDATE"
+         monthly_tokens, max_input_tokens, max_output_tokens, pseudonymize_ips FROM ai_settings FOR UPDATE"
     } else {
         "SELECT enabled, base_url, model, api_key, auto_min_severity, language, daily_tokens, \
-         monthly_tokens, max_input_tokens, max_output_tokens FROM ai_settings"
+         monthly_tokens, max_input_tokens, max_output_tokens, pseudonymize_ips FROM ai_settings"
     };
     sqlx::query_as(query).fetch_one(db).await
 }
@@ -89,7 +99,11 @@ fn stored(value: u32) -> i32 {
 }
 
 impl Row {
-    fn settings(&self, (used_today, used_this_month): (u64, u64)) -> AiSettings {
+    fn settings(
+        &self,
+        (used_today, used_this_month): (u64, u64),
+        excluded: Vec<Uuid>,
+    ) -> AiSettings {
         AiSettings {
             enabled: self.enabled,
             base_url: self.base_url.clone(),
@@ -106,6 +120,8 @@ impl Row {
             max_output_tokens: limit(self.max_output_tokens, &OUTPUT_TOKENS),
             used_today,
             used_this_month,
+            pseudonymize_ips: self.pseudonymize_ips,
+            excluded_projects: excluded,
         }
     }
 
@@ -132,7 +148,33 @@ impl Row {
 
 async fn settings(db: &PgPool) -> sqlx::Result<AiSettings> {
     let row = load_row(db, false).await?;
-    Ok(row.settings(usage(db).await?))
+    Ok(row.settings(usage(db).await?, excluded_projects(db).await?))
+}
+
+/// What an analysis goes by: where to send, and the limits.
+pub struct Analyst {
+    pub provider: Provider,
+    pub settings: AiSettings,
+}
+
+/// The provider and settings of an analysis, with the tokens used: `409
+/// ai_off` while the analysis is off, `502 ai_failed` when the key cannot be
+/// opened.
+pub async fn analyst(db: &PgPool) -> Result<Analyst, ApiError> {
+    let row = load_row(db, false).await?;
+    let provider = row
+        .provider()
+        .map_err(|detail| ApiError::code(StatusCode::BAD_GATEWAY, "ai_failed").with_detail(detail))?
+        .ok_or_else(|| ApiError::code(StatusCode::CONFLICT, "ai_off"))?;
+    let settings = row.settings(usage(db).await?, excluded_projects(db).await?);
+    Ok(Analyst { provider, settings })
+}
+
+/// Whether the tokens of the day or of the month are used up: automatic
+/// analyses stop, on-demand ones still run.
+pub fn budget_reached(settings: &AiSettings) -> bool {
+    settings.used_today >= u64::from(settings.daily_tokens)
+        || settings.used_this_month >= u64::from(settings.monthly_tokens)
 }
 
 async fn get_settings(State(state): State<AppState>) -> Result<Json<AiSettings>, ApiError> {
@@ -266,6 +308,9 @@ fn apply(mut row: Row, update: &AiSettingsUpdate) -> Result<Row, ApiError> {
             *field = valid_limit(value, bounds)?;
         }
     }
+    if let Some(pseudonymize) = update.pseudonymize_ips {
+        row.pseudonymize_ips = pseudonymize;
+    }
     if let Some(enabled) = update.enabled {
         row.enabled = enabled;
     }
@@ -285,7 +330,7 @@ async fn update_settings(
         r"
         UPDATE ai_settings SET enabled = $1, base_url = $2, model = $3, api_key = $4,
             auto_min_severity = $5, language = $6, daily_tokens = $7, monthly_tokens = $8,
-            max_input_tokens = $9, max_output_tokens = $10",
+            max_input_tokens = $9, max_output_tokens = $10, pseudonymize_ips = $11",
     )
     .bind(row.enabled)
     .bind(&row.base_url)
@@ -297,8 +342,22 @@ async fn update_settings(
     .bind(row.monthly_tokens)
     .bind(row.max_input_tokens)
     .bind(row.max_output_tokens)
+    .bind(row.pseudonymize_ips)
     .execute(&mut *tx)
     .await?;
+    if let Some(projects) = &update.excluded_projects {
+        sqlx::query("DELETE FROM ai_excluded_projects")
+            .execute(&mut *tx)
+            .await?;
+        // Projects that are gone are left out.
+        sqlx::query(
+            "INSERT INTO ai_excluded_projects (project_id) \
+             SELECT id FROM projects WHERE id = ANY($1)",
+        )
+        .bind(projects)
+        .execute(&mut *tx)
+        .await?;
+    }
     tx.commit().await?;
     Ok(Json(settings(&state.db).await?))
 }
@@ -314,7 +373,7 @@ async fn test(State(state): State<AppState>) -> Result<Json<AiTest>, ApiError> {
         .provider()
         .map_err(failed)?
         .ok_or_else(|| ApiError::code(StatusCode::CONFLICT, "ai_off"))?;
-    let settings = row.settings((0, 0));
+    let settings = row.settings((0, 0), Vec::new());
     let ask = Ask {
         system: TEST_SYSTEM,
         user: TEST_USER,
@@ -346,10 +405,29 @@ async fn test(State(state): State<AppState>) -> Result<Json<AiTest>, ApiError> {
     }))
 }
 
+/// Whether visitor addresses get pseudonyms in what leaves the hub for an AI
+/// (`redact::Pseudonyms`).
+pub async fn pseudonymizes_ips(db: &PgPool) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT pseudonymize_ips FROM ai_settings")
+        .fetch_one(db)
+        .await
+}
+
+/// The projects nothing is sent about.
+pub async fn excluded_projects(db: impl PgExecutor<'_>) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar("SELECT project_id FROM ai_excluded_projects ORDER BY project_id")
+        .fetch_all(db)
+        .await
+}
+
 // ---------------------------------------------------------------- usage
 
 /// Counts one call's tokens on today's row, in UTC.
-pub async fn record_usage(db: &PgPool, input: u64, output: u64) -> sqlx::Result<()> {
+pub async fn record_usage<'e>(
+    db: impl PgExecutor<'e>,
+    input: u64,
+    output: u64,
+) -> sqlx::Result<()> {
     let tokens = |n: u64| i64::try_from(n).unwrap_or(i64::MAX);
     sqlx::query(
         r"
@@ -368,7 +446,7 @@ pub async fn record_usage(db: &PgPool, input: u64, output: u64) -> sqlx::Result<
 }
 
 /// The tokens used today and this month, in UTC.
-async fn usage(db: &PgPool) -> sqlx::Result<(u64, u64)> {
+async fn usage<'e>(db: impl PgExecutor<'e>) -> sqlx::Result<(u64, u64)> {
     let (today, month): (i64, i64) = sqlx::query_as(
         r"
         WITH today AS (SELECT (now() AT TIME ZONE 'UTC')::date AS day)
@@ -405,6 +483,7 @@ mod tests {
             monthly_tokens: 2_000_000,
             max_input_tokens: 16_000,
             max_output_tokens: 2_000,
+            pseudonymize_ips: false,
         }
     }
 
@@ -503,12 +582,12 @@ mod tests {
             secrets::open_text(Column::AiApiKey, &sealed).unwrap(),
             "sk-proj-s3cr3t"
         );
-        let shown = serde_json::to_string(&row.settings((0, 0))).unwrap();
+        let shown = serde_json::to_string(&row.settings((0, 0), Vec::new())).unwrap();
         assert!(
             !shown.contains("s3cr3t") && !shown.contains(&sealed),
             "{shown}"
         );
-        assert!(row.settings((0, 0)).has_api_key);
+        assert!(row.settings((0, 0), Vec::new()).has_api_key);
         // A blank key removes it; an absent one keeps it.
         let kept = apply(row.clone(), &AiSettingsUpdate::default()).unwrap();
         assert_eq!(kept.api_key, row.api_key);

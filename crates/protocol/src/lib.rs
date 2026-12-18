@@ -711,15 +711,17 @@ pub enum AgentRequest {
     /// with `Workspace`.
     StopWorkspace { workspace: Uuid },
     /// Removes the workspace's container, and its folder when `delete_files`.
-    /// Answered with `Deleted`.
+    /// Answered with `Deleted`, also when there was nothing left. The only
+    /// request that deletes a workspace's folder: the hub sends one for each
+    /// workspace it deleted, when the agent connects if it was offline.
     RemoveWorkspace {
         workspace: Uuid,
         #[serde(default)]
         delete_files: bool,
     },
     /// The workspaces of the server, after removing the containers of those
-    /// not in `keep`, the hub's whole list. Their folders stay. Answered with
-    /// `Workspaces`.
+    /// not in `keep`, the hub's whole list. Their folders stay, whatever the
+    /// list leaves out. Answered with `Workspaces`.
     Workspaces { keep: Vec<Uuid> },
     /// `git status` of the workspace's clone; answered with `WorkspaceStatus`.
     WorkspaceStatus { workspace: Uuid },
@@ -1708,6 +1710,10 @@ pub struct ServerSummary {
     /// true while it is offline, since nothing says otherwise.
     #[serde(default = "enabled")]
     pub terminal: bool,
+    /// Whether the server's agent runs AI workspaces
+    /// (`AgentHello::workspaces`); false while it is offline.
+    #[serde(default)]
+    pub workspaces: bool,
 }
 
 /// A server whose token is issued but whose agent never connected yet.
@@ -2070,6 +2076,36 @@ pub enum ActivityKind {
     VulnerabilityReopened,
     /// A query run from the database browser.
     DatabaseQueried,
+    /// AI workspaces (`name`): created (`preset`, `branch`), started,
+    /// stopped (`idle`: `true` when stopped for want of a terminal),
+    /// removed (`files_deleted`: `true` when its folder went with it), its
+    /// changes committed (`commit`, `summary`) and its branch pushed
+    /// (`branch`).
+    AiWorkspaceCreated,
+    AiWorkspaceStarted,
+    AiWorkspaceStopped,
+    AiWorkspaceRemoved,
+    AiWorkspaceCommitted,
+    AiWorkspacePushed,
+    /// A custom AI agent preset (`preset`).
+    AiPresetAdded,
+    AiPresetChanged,
+    AiPresetDeleted,
+    /// An AI credential set, or removed (`removed`: `true`): `scope` is
+    /// `workspace` (with `workspace` and `variable`), `account` (with
+    /// `variable`) or `project` (the push credential, with `credential`,
+    /// a `PushCredentialKind`).
+    AiCredentialChanged,
+    /// An action an AI analysis proposed, applied by an administrator:
+    /// `action` (an `AiAction`), `target` when it has one (a container, a
+    /// version, an address), and `alert`, the kind of the alert it was for.
+    AiActionApplied,
+    /// An MCP token of an account was created, or revoked (`token`: its name;
+    /// `owner`: its account; `ended`: `true` when revoked with the account's
+    /// sessions, by a password change, a sign-out of the others or rights
+    /// taken away).
+    McpTokenCreated,
+    McpTokenRevoked,
 }
 
 impl ActivityKind {
@@ -2150,6 +2186,19 @@ impl ActivityKind {
             Self::VulnerabilityDismissed => "vulnerability_dismissed",
             Self::VulnerabilityReopened => "vulnerability_reopened",
             Self::DatabaseQueried => "database_queried",
+            Self::AiWorkspaceCreated => "ai_workspace_created",
+            Self::AiWorkspaceStarted => "ai_workspace_started",
+            Self::AiWorkspaceStopped => "ai_workspace_stopped",
+            Self::AiWorkspaceRemoved => "ai_workspace_removed",
+            Self::AiWorkspaceCommitted => "ai_workspace_committed",
+            Self::AiWorkspacePushed => "ai_workspace_pushed",
+            Self::AiPresetAdded => "ai_preset_added",
+            Self::AiPresetChanged => "ai_preset_changed",
+            Self::AiPresetDeleted => "ai_preset_deleted",
+            Self::AiCredentialChanged => "ai_credential_changed",
+            Self::AiActionApplied => "ai_action_applied",
+            Self::McpTokenCreated => "mcp_token_created",
+            Self::McpTokenRevoked => "mcp_token_revoked",
         }
     }
 }
@@ -3732,6 +3781,36 @@ pub struct AppToken {
     pub refresh: bool,
 }
 
+/// A token an MCP client reads the hub with, as its account would (`/mcp`):
+/// in `GET /api/me/mcp-tokens`, and every account's in
+/// `GET /api/security/mcp-tokens`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct McpToken {
+    pub id: Uuid,
+    pub name: String,
+    pub username: String,
+    pub created_at: Timestamp,
+    pub last_used_at: Option<Timestamp>,
+}
+
+/// Body of `POST /api/me/mcp-tokens`: the account's password confirms it.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct NewMcpToken {
+    pub name: String,
+    pub password: String,
+}
+
+/// Answer of creating an MCP token: the token is shown this once, only its
+/// hash is kept.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct McpTokenSecret {
+    pub token: McpToken,
+    pub secret: String,
+}
+
 /// Answer of `GET /api/settings`: hub-wide settings.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]
@@ -4025,6 +4104,21 @@ impl AlertKind {
             | Self::AttackSpike
             | Self::ScanOverdue => AlertSeverity::Warning,
         }
+    }
+
+    /// Whether the hub keeps a context when it opens (`IncidentContext`),
+    /// and it may be analyzed: the hub knows where to look for its cause.
+    pub fn investigated(self) -> bool {
+        matches!(
+            self,
+            Self::DeploymentFailed
+                | Self::DomainErrors
+                | Self::DomainDown
+                | Self::OomKill
+                | Self::DiskFull
+                | Self::DiskFilling
+                | Self::ServerOffline
+        )
     }
 }
 

@@ -300,8 +300,10 @@ async fn remove(
         .user(user.id);
     activity::record(&state, entry).await;
     refresh_watch(&state, server_id).await;
-    // Its domains went with it, and their routes.
+    // Its domains went with it, and their routes; its AI workspaces too,
+    // whose containers and folders the agent removes.
     crate::proxy::sync(&state, server_id, false).await;
+    crate::workspaces::sync_in_background(&state, server_id);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -760,7 +762,7 @@ fn folder_json(folder: Option<&FolderInfo>) -> Option<String> {
     folder.and_then(|f| serde_json::to_string(f).ok())
 }
 
-async fn list_projects(db: &PgPool) -> sqlx::Result<Vec<ProjectSummary>> {
+pub(crate) async fn list_projects(db: &PgPool) -> sqlx::Result<Vec<ProjectSummary>> {
     let rows: Vec<ProjectRow> = sqlx::query_as(select!("ORDER BY lower(name), id"))
         .fetch_all(db)
         .await?;

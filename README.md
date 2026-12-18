@@ -33,7 +33,7 @@ A few servers usually take a stack of separate tools, each with its own UI, acco
 - **Projects.** Deployments from a branch or a release tag, with containers, logs, backups and databases. [Projects](docs/production.md#projects)
 - **Domains.** A Caddy reverse proxy with Let's Encrypt, uptime and traffic. [Reverse proxy](docs/production.md#reverse-proxy)
 - **Sign-in.** A sign-in in front of any domain, and an OpenID Connect provider for your apps. [Sign in to other apps](docs/oidc.md)
-- **AI agents.** Claude Code, Codex, opencode, Aider or Goose in an isolated workspace of each project.
+- **AI agents.** Claude Code, Codex, opencode, Aider or Goose in an isolated workspace of each project. [AI workspaces](docs/production.md#ai-workspaces)
 - **Alerts.** To a webhook, ntfy, Discord or Telegram, with an optional AI analysis. [Alerts](docs/production.md#alerts)
 - **Security.** A checklist per server, bans on every firewall and a vulnerability scanner. [Security checklist](docs/production.md#security-checklist)
 - **Terminal.** A root shell on any server, or a shell in any container, in the browser. [Terminal](docs/production.md#terminal)

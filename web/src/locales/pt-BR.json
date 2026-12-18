@@ -256,7 +256,20 @@
       "ban_allowlist_changed": "Endereços nunca banidos alterados",
       "vulnerability_dismissed": "Vulnerabilidade descartada",
       "vulnerability_reopened": "Vulnerabilidade reaberta",
-      "database_queried": "Banco de dados consultado"
+      "database_queried": "Banco de dados consultado",
+      "ai_workspace_created": "Espaço de trabalho de IA criado",
+      "ai_workspace_started": "Espaço de trabalho de IA iniciado",
+      "ai_workspace_stopped": "Espaço de trabalho de IA parado",
+      "ai_workspace_removed": "Espaço de trabalho de IA removido",
+      "ai_workspace_committed": "Commit criado em um espaço de trabalho de IA",
+      "ai_workspace_pushed": "Branch de um espaço de trabalho de IA enviado",
+      "ai_preset_added": "Predefinição de IA adicionada",
+      "ai_preset_changed": "Predefinição de IA alterada",
+      "ai_preset_deleted": "Predefinição de IA excluída",
+      "ai_credential_changed": "Credenciais de IA alteradas",
+      "ai_action_applied": "Ação proposta aplicada",
+      "mcp_token_created": "Token MCP criado",
+      "mcp_token_revoked": "Token MCP revogado"
     },
     "detail": {
       "target": "para {{target}}",
@@ -356,6 +369,60 @@
       "none": "Nenhuma tentativa de invasão nas últimas 24 horas."
     }
   },
+  "analysis": {
+    "analyze": "Analisar",
+    "running": "Analisando…",
+    "failed": "A análise falhou. Tente novamente.",
+    "noCause": "Nenhuma causa encontrada nos dados enviados.",
+    "budget": "O orçamento de tokens acabou. As análises automáticas estão pausadas.",
+    "tokens_one": "{{count, number}} token",
+    "tokens_other": "{{count, number}} tokens",
+    "confidence": {
+      "low": "Confiança baixa",
+      "medium": "Confiança média",
+      "high": "Confiança alta"
+    },
+    "evidence": "Evidências",
+    "steps": "Próximos passos",
+    "sent": "Ver o que foi enviado",
+    "up": "Útil",
+    "down": "Não foi útil",
+    "context": "Contexto",
+    "commitsSince": "Commits desde a última implantação bem-sucedida",
+    "metrics": "Métricas do servidor",
+    "actions": {
+      "title": "Ações propostas",
+      "apply": "Aplicar",
+      "confirm": "{{action}}?",
+      "kind": {
+        "start_container": "Iniciar {{target}}",
+        "restart_container": "Reiniciar {{target}}",
+        "redeploy": "Reimplantar a versão atual",
+        "rollback": "Voltar para {{target}}",
+        "prune_images": "$t(containers.prune.open)",
+        "backup": "$t(backups.backUpNow)",
+        "vulnerability_scan": "Procurar vulnerabilidades no servidor",
+        "security_check": "Executar as verificações de segurança",
+        "ban_address": "$t(security.bans.banNamed)"
+      },
+      "body": {
+        "start_container": "<b>{{target}}</b> é iniciado. Pare-o na página do servidor para desfazer.",
+        "restart_container": "$t(containers.confirm.restartBody)",
+        "redeploy": "Executa de novo os comandos de implantação do projeto na versão atual.",
+        "rollback": "Muda o projeto para <b>{{target}}</b> e o implanta. Implante a versão mais recente para desfazer.",
+        "prune_images": "$t(containers.prune.body)",
+        "backup": "Faz agora o backup da pasta e dos volumes do projeto.",
+        "vulnerability_scan": "Procura vulnerabilidades conhecidas no sistema, nas imagens e nos projetos do servidor.",
+        "security_check": "Verifica agora o firewall, o SSH, as portas abertas e as atualizações do servidor.",
+        "ban_address": "Cada servidor descarta o tráfego de <b>{{target}}</b>. Remova o banimento na página Segurança para desfazer."
+      },
+      "outcome": {
+        "checking": "Aplicada. Aguardando o fim do alerta.",
+        "ended": "Aplicada. O alerta terminou depois.",
+        "open": "Aplicada. O alerta continua aberto."
+      }
+    }
+  },
   "alerts": {
     "title": "Alertas abertos",
     "openCount_one": "{{count}} alerta aberto",
@@ -413,7 +480,7 @@
     "open": "Abrir",
     "removeTitle": "Remover o projeto {{name}}?",
     "removeBody": "Remove <b>{{name}}</b> do hinoko com os domínios, as implantações e o histórico de backups dele.",
-    "removeHint": "Os arquivos dele e os arquivos de backup continuam no servidor.",
+    "removeHint": "Os arquivos dele e os arquivos de backup continuam no servidor. Os espaços de trabalho de IA dele são excluídos com os arquivos.",
     "noCommit": "Nenhum commit ainda",
     "detached": "HEAD desanexado",
     "plainFolder": "Pasta sem git",
@@ -484,6 +551,8 @@
     "close": "Fechar o terminal e encerrar o shell",
     "reconnect": "Reconectar",
     "shortcuts": "Selecione o texto e use {{copy}} para copiar · {{paste}} para colar",
+    "workspaceTitle": "{{session}} · {{workspace}} em {{name}}",
+    "inWorkspace": "A sessão continua depois de fechar o terminal.",
     "ended": {
       "exited": "O shell foi encerrado.",
       "exitedWithCode": "O shell foi encerrado com o código {{code}}.",
@@ -561,7 +630,9 @@
       "output": "Tokens recebidos por análise",
       "used": "Usados: {{today}} tokens hoje, {{month}} neste mês.",
       "tested": "{{model}} respondeu em {{seconds}} s.",
-      "testFailed": "O teste falhou. Verifique a URL, o modelo e a chave."
+      "testFailed": "O teste falhou. Verifique a URL, o modelo e a chave.",
+      "pseudonymize": "Substituir os endereços dos visitantes por pseudônimos",
+      "excluded": "Projetos excluídos das análises"
     },
     "channels": {
       "title": "Canais de notificação",
@@ -764,7 +835,7 @@
     "rotateVpn": "Também substitui as chaves VPN dele.",
     "removeTitle": "Remover o servidor {{name}}?",
     "removeBody": "Remove <b>{{name}}</b> do hinoko com as métricas e os projetos dele, e desconecta o agente.",
-    "removeHint": "Nada muda no servidor. O agente continua rodando lá. Para pará-lo:"
+    "removeHint": "Os espaços de trabalho de IA dele são excluídos com os arquivos. O agente continua rodando lá. Para pará-lo:"
   },
   "serverSecurity": {
     "title": "Verificações de segurança",
@@ -1018,12 +1089,31 @@
     }
   },
   "errors": {
+    "ai_off": "A análise com IA está desligada. Ligue-a em Configurações e tente novamente.",
+    "ai_excluded": "Este projeto está excluído das análises.",
+    "ai_running": "Já há uma análise em andamento. Aguarde até que ela termine.",
+    "ai_action_expired": "O alerta terminou. Esta ação não pode mais ser aplicada.",
+    "ai_action_applied": "Esta ação já foi aplicada.",
+    "ai_action_stale": "O alvo desta ação mudou. Analise o alerta de novo.",
+    "ai_failed": "Não é possível ler a chave de API salva. Salve-a novamente.",
+    "ai_unsupported": "Este tipo de alerta não pode ser analisado. Escolha outro alerta.",
+    "ai_not_configured": "A análise por IA precisa de uma URL e de um modelo. Salve-os e ative-a.",
+    "deployment_not_failed": "Esta implantação não falhou. Escolha uma implantação que falhou.",
+    "too_many_mcp_tokens": "Esta conta tem 20 tokens. Revogue um e tente de novo.",
     "databases_off": "Os bancos de dados estão desativados no agente deste servidor.",
     "databases_busy": "Este servidor já está lendo vários bancos de dados. Tente novamente em instantes.",
     "database_not_found": "Este banco de dados ou tabela não existe mais.",
     "query_timed_out": "A consulta durou mais de 15 segundos e foi interrompida.",
     "query_failed": "O banco de dados recusou a consulta.",
     "database_unavailable": "Não é possível acessar o banco de dados. Verifique o contêiner dele e tente novamente.",
+    "database_reader_failed": "A conta somente leitura hinoko_reader falhou. Informe um usuário que só leia e tente novamente.",
+    "database_stopped": "O contêiner do banco de dados está parado. Inicie-o e tente novamente.",
+    "database_login_missing": "Nenhum login está salvo para este banco de dados. Informe um usuário e uma senha e tente novamente.",
+    "database_login_refused": "O banco de dados recusou o login salvo. Informe o usuário e a senha novamente.",
+    "empty_query": "A consulta está vazia. Digite uma consulta e execute-a.",
+    "query_too_long": "A consulta tem mais de 64 KiB. Encurte-a e execute-a novamente.",
+    "invalid_password": "A senha tem mais de 1024 bytes. Informe uma mais curta.",
+    "database_reader_required": "Para este usuário, as consultas rodam só como hinoko_reader. Informe um usuário que possa criar usuários, como o root.",
     "server_offline": "O servidor está offline. Inicie o agente dele e tente novamente.",
     "security_unsupported": "O agente deste servidor é antigo demais para verificar a segurança. Atualize-o primeiro.",
     "scanner_unsupported": "O agente deste servidor é antigo demais para buscar vulnerabilidades. Atualize-o primeiro.",
@@ -1121,7 +1211,36 @@
     "invalid_channel_token": "Informe o token como recebido, sem espaços.",
     "invalid_chat_id": "Informe o ID numérico do chat, ou @nome para um canal público.",
     "invalid_ai_url": "Informe uma URL completa com http:// ou https://, sem usuário nem #.",
-    "invalid_ai_key": "Informe a chave de API como recebida, sem espaços."
+    "invalid_ai_key": "Informe a chave de API como recebida, sem espaços.",
+    "invalid_ai_model": "Informe um nome de modelo de até 200 caracteres, sem caracteres de controle.",
+    "invalid_ai_limits": "Um limite está fora do intervalo. Informe um valor dentro do intervalo permitido.",
+    "invalid_ai_language": "Este idioma não é oferecido para as análises. Escolha outro.",
+    "invalid_limits": "$t(errors.invalid_ai_limits)",
+    "invalid_author": "Informe um nome de autor e um e-mail de até 200 caracteres, sem < nem >.",
+    "invalid_message": "Informe uma mensagem de commit de até 10.000 bytes, sem caractere nulo.",
+    "too_many_workspaces": "Este servidor já roda tantos espaços de trabalho de IA quanto permite. Pare um primeiro.",
+    "workspaces_unavailable": "$t(aiWorkspaces.unavailable)",
+    "workspace_exists": "Este projeto já tem um espaço de trabalho com esse nome. Escolha outro.",
+    "workspace_not_yours": "Este espaço de trabalho usa a assinatura de outra conta.",
+    "workspace_stopped": "O espaço de trabalho está parado. Inicie-o e tente de novo.",
+    "workspace_creating": "O espaço de trabalho ainda está sendo criado. Aguarde e tente novamente.",
+    "workspace_failed": "Não foi possível criar o espaço de trabalho. Remova-o e crie-o novamente.",
+    "workspace_missing": "O espaço de trabalho não está mais no servidor. Remova-o.",
+    "nothing_to_commit": "Não há nada para fazer commit.",
+    "push_rejected": "A branch remota tem commits novos. Traga-os antes no shell.",
+    "preset_not_found": "Esta predefinição não existe mais. Escolha outra.",
+    "builtin_preset": "Uma predefinição integrada não pode ser alterada. Adicione uma predefinição sua.",
+    "invalid_image": "Digite uma imagem sem espaços, como ghcr.io/org/image:tag.",
+    "invalid_command": "Digite o comando em uma linha, com até 1.000 caracteres.",
+    "invalid_variable": "Digite nomes de variáveis como OPENAI_API_KEY, sem o prefixo HINOKO_.",
+    "invalid_state_dir": "Digite até 16 pastas do home, como .claude.",
+    "invalid_secret": "Cole o segredo como foi dado, sem espaços.",
+    "invalid_key": "Cole a chave privada inteira, com as linhas BEGIN e END.",
+    "invalid_username": "Digite um nome de usuário sem espaços, : ou @.",
+    "too_many_keys": "Um espaço de trabalho tem no máximo 24 chaves de API. Remova uma primeiro.",
+    "author_required": "Sua conta não tem e-mail para os commits. Adicione um no seu perfil antes.",
+    "invalid_base": "Digite um nome de branch sem espaços.",
+    "no_remote": "$t(aiWorkspaces.noRemote)"
   },
   "addServer": {
     "nameHint": "O nome exibido no hinoko. Você pode renomear o servidor depois.",
@@ -1350,6 +1469,12 @@
       "refresh": "token de atualização",
       "revoke": "Revogar"
     }
+  },
+  "mcp": {
+    "title": "Clientes de IA",
+    "hint": "Clientes de IA leem o hinoko via MCP com estes tokens e as permissões da sua conta.",
+    "allHint": "Os tokens de clientes de IA de todas as contas. Cada conta cria os seus no próprio perfil.",
+    "empty": "Nenhum token. Crie um para cada cliente de IA."
   },
   "twoFactor": {
     "title": "Autenticação em duas etapas",
@@ -1755,10 +1880,12 @@
     "empty": "Nenhum banco de dados encontrado nos contêineres ou na pasta deste projeto.",
     "browse": "Explorar",
     "forgetLogin": "Esquecer login",
+    "userInvalid": "Digite um nome de usuário de 1 a 256 bytes.",
     "status": {
       "stopped": "$t(containers.status.exited)",
       "login": "Login necessário",
-      "failed": "Indisponível"
+      "failed": "Indisponível",
+      "reader": "Falha na conta somente leitura"
     },
     "database": "Banco de dados",
     "tables": "Tabelas",
@@ -2022,5 +2149,73 @@
     "publishedContainer": "Roteado para a porta {{port}} de <b>{{service}}</b> pelo <a>proxy reverso</a> do servidor.",
     "publishedRedirect": "Redirecionado para <b>{{to}}</b> pelo <a>proxy reverso</a> do servidor.",
     "notPublished": "Não roteado pelo <a>proxy reverso</a> do servidor. {{reason}}"
+  },
+  "aiWorkspaces": {
+    "title": "Agente de IA",
+    "shell": "Shell",
+    "new": "Novo espaço de trabalho",
+    "empty": "Nenhum espaço de trabalho de IA. Crie um para rodar um agente de IA em um clone do projeto.",
+    "noRemote": "Este projeto não tem um repositório remoto para clonar.",
+    "unavailable": "O agente deste servidor não suporta espaços de trabalho de IA. Atualize-o e mantenha os terminais dele ativados.",
+    "creating": "Criando",
+    "subscription": "assinatura de {{owner}}",
+    "createFailed": "Não foi possível criar o espaço de trabalho. Remova-o e tente de novo.",
+    "changes": "Alterações",
+    "keys": "Chaves de API",
+    "pushAccess": "Acesso de push",
+    "create": "Criar",
+    "nameHint": "A branch dele é ai/{{name}}.",
+    "nameInvalid": "Use até 64 letras, dígitos, pontos, hifens ou sublinhados.",
+    "badRemote": "A URL do repositório remoto contém credenciais ou não é uma URL git. Corrija-a no servidor primeiro.",
+    "base": "Branch de origem",
+    "basePlaceholder": "A branch padrão do remoto",
+    "useTokens": "Usar meus tokens de assinatura",
+    "noTokens": "Adicione primeiro seus tokens de assinatura no <a>seu perfil</a>.",
+    "dockerSocket": "Dar a ele o socket do Docker",
+    "dockerSocketHint": "O agente de IA passa a ter acesso root ao servidor.",
+    "notPushed": "Ainda não enviado",
+    "ahead_one": "{{count}} commit para enviar",
+    "ahead_other": "{{count}} commits para enviar",
+    "upToDate": "Em dia com {{upstream}}",
+    "noChanges": "Nenhuma alteração desde o último commit.",
+    "truncated": "A lista ou o diff foi cortado no limite de tamanho.",
+    "message": "Mensagem do commit",
+    "commit": "Fazer commit",
+    "push": "Enviar {{branch}}",
+    "keysApply": "Uma alteração vale a partir do próximo início do espaço de trabalho.",
+    "removeTitle": "Remover o espaço de trabalho {{name}}?",
+    "removeBody": "Remove <b>{{name}}</b> e o contêiner dele do hinoko. Os arquivos ficam no servidor.",
+    "deleteTitle": "Excluir o espaço de trabalho {{name}}?",
+    "deleteBody": "Exclui <b>{{name}}</b> com o contêiner e os arquivos dele. O trabalho não enviado se perde de vez.",
+    "deleteFiles": "Excluir também os arquivos dele no servidor",
+    "pushHint": "Restrinja-o a este repositório.",
+    "pushNone": "Nenhum acesso de push salvo.",
+    "saved": "Salvo em {{date}}",
+    "kind": {
+      "token": "Token",
+      "ssh_key": "Chave de deploy"
+    },
+    "presets": {
+      "title": "Predefinições de agente de IA",
+      "hint": "Os agentes de IA que um espaço de trabalho pode rodar.",
+      "builtin": "Integrada",
+      "add": "Adicionar uma predefinição",
+      "editTitle": "Editar a predefinição {{name}}",
+      "command": "Comando",
+      "image": "Imagem",
+      "imageHint": "Deixe vazio para a imagem harness do hinoko.",
+      "keyVars": "Variáveis das chaves de API",
+      "tokenVars": "Variáveis dos tokens de assinatura",
+      "stateDirs": "Pastas do home a manter",
+      "deleteTitle": "Excluir a predefinição {{name}}?",
+      "deleteBody": "Exclui <b>{{name}}</b> de vez. Os espaços de trabalho criados com ela mantêm as configurações."
+    },
+    "tokens": {
+      "title": "Tokens de assinatura de IA",
+      "hint": "Só os espaços de trabalho que você cria com sua assinatura os recebem.",
+      "empty": "Nenhum token salvo.",
+      "variable": "Variável",
+      "tooMany": "Uma conta tem no máximo 8 tokens de assinatura. Remova um primeiro."
+    }
   }
 }
