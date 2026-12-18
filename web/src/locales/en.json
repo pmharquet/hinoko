@@ -1113,7 +1113,7 @@
     "empty_query": "The query is empty. Enter a query, then run it.",
     "query_too_long": "The query is over 64 KiB. Shorten it, then run it again.",
     "invalid_password": "The password is over 1024 bytes. Enter a shorter one.",
-    "database_reader_required": "On MariaDB, queries run only as hinoko_reader. Enter a user that may create users, such as root.",
+    "database_reader_required": "For this user, queries run only as hinoko_reader. Enter a user that may create users, such as root.",
     "server_offline": "The server is offline. Start its agent, then try again.",
     "security_unsupported": "This server’s agent is too old to check its security. Update it first.",
     "scanner_unsupported": "This server’s agent is too old to scan for vulnerabilities. Update it first.",

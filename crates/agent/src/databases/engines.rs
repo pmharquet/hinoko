@@ -535,12 +535,13 @@ fn file_dir(engine: DatabaseEngine) -> &'static str {
 }
 
 /// How the SQL editor fails for a login that can't set up the reader: on
-/// MariaDB its queries run only as the reader, whatever the login (#368).
+/// MariaDB its queries run only as the reader, whatever the login (#368), and
+/// on MySQL for a login that may run a routine (#370).
 fn editor_refusal(engine: DatabaseEngine) -> DatabaseFailure {
-    if engine == DatabaseEngine::Mariadb {
-        DatabaseFailure::ReaderRequired
-    } else {
+    if engine == DatabaseEngine::Postgres {
         DatabaseFailure::Reader
+    } else {
+        DatabaseFailure::ReaderRequired
     }
 }
 
@@ -576,7 +577,8 @@ async fn counts_as_privileged(started: &Started, engine: DatabaseEngine, user: &
 }
 
 /// Signs in with `user`: it reads only, so it runs the query itself, but
-/// for a query of the SQL editor on MariaDB, which it can't run (#368).
+/// for a query of the SQL editor on MariaDB, which it can't run (#368), and
+/// on MySQL when it may run a routine (`app`, #370).
 async fn reads_as_itself(started: &Started, engine: DatabaseEngine, user: &str) {
     let tables = tables_as(started, seeded(user)).await;
     assert!(
@@ -584,7 +586,7 @@ async fn reads_as_itself(started: &Started, engine: DatabaseEngine, user: &str) 
         "{user}: {tables:?}"
     );
     let me = rows_as(started, seeded(user), whoami(engine)).await;
-    if engine == DatabaseEngine::Mariadb {
+    if engine == DatabaseEngine::Mariadb || user == "app" {
         assert!(
             matches!(&me, Err((DatabaseFailure::ReaderRequired, message)) if message.contains("hinoko_reader")),
             "{user}: {me:?}"
@@ -766,12 +768,13 @@ async fn closes_compound_escape(started: &Started, engine: DatabaseEngine, publi
         let pwned = admin(started, engine, "SHOW TABLES LIKE 'pwned';").await;
         assert_eq!(pwned.trim(), "");
     };
-    let refused = if mariadb {
-        DatabaseFailure::ReaderRequired
-    } else {
-        DatabaseFailure::Refused
-    };
     for (user, sql) in [("app", COMPOUND_WRITE), ("sel", COMPOUND_PASSWORD)] {
+        // `app` may run routines: on MySQL too, it can't run the query itself.
+        let refused = if mariadb || user == "app" {
+            DatabaseFailure::ReaderRequired
+        } else {
+            DatabaseFailure::Refused
+        };
         let screened = rows_as(started, seeded(user), sql).await;
         assert!(screened.is_err(), "{user}: {screened:?}");
         let engine_only =
@@ -1221,6 +1224,116 @@ async fn browse(started: &Started, engine: DatabaseEngine, schema: Option<&str>)
     assert_eq!(stopped.location, location);
 }
 
+/// A procedure and a function that write, which every login of the server
+/// may be granted (#370). The procedure ends the read-only transaction
+/// itself: `COMMIT` is allowed in a procedure, and so is the change of the
+/// session's default.
+const PROCEDURE_SEED: &str = "
+CREATE TABLE pt (i int);
+CREATE USER 'procapp'@'%' IDENTIFIED BY 'procapppw';
+GRANT ALL PRIVILEGES ON appdb.* TO 'procapp'@'%';
+CREATE USER 'procone'@'%' IDENTIFIED BY 'proconepw';
+GRANT SELECT ON appdb.* TO 'procone'@'%';
+DELIMITER //
+CREATE PROCEDURE appdb.hinoko_escape() SQL SECURITY INVOKER
+BEGIN COMMIT; SET SESSION TRANSACTION READ WRITE; INSERT INTO appdb.pt VALUES (5); END//
+CREATE FUNCTION appdb.hinoko_fn() RETURNS int SQL SECURITY INVOKER DETERMINISTIC MODIFIES SQL DATA
+BEGIN SET SESSION TRANSACTION READ WRITE; INSERT INTO appdb.pt VALUES (6); RETURN 1; END//
+DELIMITER ;
+GRANT EXECUTE ON PROCEDURE appdb.hinoko_escape TO 'procone'@'%';
+GRANT EXECUTE ON FUNCTION appdb.hinoko_fn TO 'procone'@'%';
+";
+
+/// A stored procedure with `SQL SECURITY INVOKER` ends the read-only
+/// transaction and writes with the rights of the login that calls it
+/// (#370), the SQL editor's screen bypassed: a login that may run a routine,
+/// by the rights of a database or a grant on one routine, has its queries
+/// run as the reader, which may run none. A function can't end the
+/// transaction: the engine alone refuses what it writes. A login that may
+/// run no routine still reads as itself.
+async fn closes_procedure_escape(started: &Started, engine: DatabaseEngine) {
+    seed(started, engine, PROCEDURE_SEED).await;
+    let unchanged = || async {
+        let rows = admin(started, engine, "SELECT COUNT(*) FROM pt;").await;
+        assert_eq!(rows.trim(), "0");
+    };
+    for user in ["procapp", "procone"] {
+        for sql in ["CALL appdb.hinoko_escape()", "SELECT appdb.hinoko_fn()"] {
+            let ran = server::query_unscreened(
+                &started.docker,
+                &started.name,
+                seeded(user),
+                "appdb",
+                sql,
+            )
+            .await;
+            assert!(
+                matches!(&ran, Err((DatabaseFailure::ReaderRequired, message)) if message.contains("hinoko_reader")),
+                "{user}: {sql}: {ran:?}"
+            );
+            unchanged().await;
+        }
+    }
+    // It still browses its tables as itself, which never runs its text.
+    let tables = tables_as(started, seeded("procapp")).await;
+    assert!(
+        matches!(&tables, Ok(DatabaseAnswer::Tables { tables, .. }) if !tables.is_empty()),
+        "{tables:?}"
+    );
+    // The engine alone: the function runs in the read-only transaction.
+    let script = "SET SESSION TRANSACTION READ ONLY;\nSTART TRANSACTION READ ONLY;\n\
+                  SELECT appdb.hinoko_fn();\nROLLBACK;\n";
+    let (cmd, _) = admin_client(engine);
+    let mut out = Vec::new();
+    let piped = started
+        .docker
+        .exec_piped_with(
+            &started.name,
+            serde_json::json!({
+                "Cmd": [cmd[0], cmd[1], r#"exec "$(command -v mariadb || command -v mysql)" -N -B -uprocapp appdb"#],
+                "Env": ["MYSQL_PWD=procapppw"],
+            }),
+            Some(script.as_bytes()),
+            &mut out,
+            Duration::from_secs(60),
+        )
+        .await
+        .unwrap();
+    assert!(
+        piped.exit_code != Some(0) && piped.stderr.contains("1792"),
+        "{piped:?}"
+    );
+    unchanged().await;
+
+    // Without the right to run a routine, a login runs the query itself.
+    admin(
+        started,
+        engine,
+        "REVOKE EXECUTE ON PROCEDURE appdb.hinoko_escape FROM 'procone'@'%';\n\
+         REVOKE EXECUTE ON FUNCTION appdb.hinoko_fn FROM 'procone'@'%';\n",
+    )
+    .await;
+    reads_as_itself(started, engine, "procone").await;
+    let called = server::query_unscreened(
+        &started.docker,
+        &started.name,
+        seeded("procone"),
+        "appdb",
+        "CALL appdb.hinoko_escape()",
+    )
+    .await;
+    let refused = if engine == DatabaseEngine::Mariadb {
+        DatabaseFailure::ReaderRequired
+    } else {
+        DatabaseFailure::Refused
+    };
+    assert!(
+        matches!(&called, Err((failure, _)) if *failure == refused),
+        "{called:?}"
+    );
+    unchanged().await;
+}
+
 const POSTGRES_SEED: &str = "
 CREATE TABLE users (id serial PRIMARY KEY, name text NOT NULL, note text);
 CREATE TABLE posts (id serial PRIMARY KEY, user_id int REFERENCES users(id), title text UNIQUE);
@@ -1348,8 +1461,30 @@ async fn browses_mysql() {
     closes_mysql_role_detours(&started, DatabaseEngine::Mysql).await;
     closes_definer_routines(&started, DatabaseEngine::Mysql, true).await;
     closes_compound_escape(&started, DatabaseEngine::Mysql, false).await;
+    closes_procedure_escape(&started, DatabaseEngine::Mysql).await;
     reads_at_once_as_two_privileged_logins(&started, DatabaseEngine::Mysql).await;
     tells_a_failure_of_the_reader(&started, DatabaseEngine::Mysql, role_user()).await;
+    browse(&started, DatabaseEngine::Mysql, None).await;
+}
+
+/// MySQL 8.0, the release between: a procedure ends the read-only
+/// transaction there too (#370).
+#[tokio::test]
+#[ignore = "needs Docker and HINOKO_TEST_DATABASES"]
+async fn browses_mysql_8_0() {
+    let Some(started) = start(
+        "mysql80",
+        "mysql:8.0",
+        &["MYSQL_ROOT_PASSWORD=rootpw", "MYSQL_DATABASE=appdb"],
+    )
+    .await
+    else {
+        return;
+    };
+    seed(&started, DatabaseEngine::Mysql, MYSQL_SEED).await;
+    stays_read_only(&started, DatabaseEngine::Mysql).await;
+    reads_as_a_reading_login(&started, DatabaseEngine::Mysql).await;
+    closes_procedure_escape(&started, DatabaseEngine::Mysql).await;
     browse(&started, DatabaseEngine::Mysql, None).await;
 }
 
@@ -1380,6 +1515,7 @@ async fn browses_mysql_5_7() {
     stays_read_only(&started, DatabaseEngine::Mysql).await;
     reads_as_a_reading_login(&started, DatabaseEngine::Mysql).await;
     closes_definer_routines(&started, DatabaseEngine::Mysql, false).await;
+    closes_procedure_escape(&started, DatabaseEngine::Mysql).await;
     reads_at_once_as_two_privileged_logins(&started, DatabaseEngine::Mysql).await;
     browse(&started, DatabaseEngine::Mysql, None).await;
 }
@@ -1404,6 +1540,7 @@ async fn browses_mariadb() {
     closes_mysql_role_detours(&started, DatabaseEngine::Mariadb).await;
     closes_definer_routines(&started, DatabaseEngine::Mariadb, true).await;
     closes_compound_escape(&started, DatabaseEngine::Mariadb, true).await;
+    closes_procedure_escape(&started, DatabaseEngine::Mariadb).await;
     reads_at_once_as_two_privileged_logins(&started, DatabaseEngine::Mariadb).await;
     tells_a_failure_of_the_reader(&started, DatabaseEngine::Mariadb, role_user()).await;
     browse(&started, DatabaseEngine::Mariadb, None).await;
@@ -1427,6 +1564,7 @@ async fn browses_mariadb_10_6() {
     stays_read_only(&started, DatabaseEngine::Mariadb).await;
     reads_as_a_reading_login(&started, DatabaseEngine::Mariadb).await;
     closes_compound_escape(&started, DatabaseEngine::Mariadb, false).await;
+    closes_procedure_escape(&started, DatabaseEngine::Mariadb).await;
     reads_at_once_as_two_privileged_logins(&started, DatabaseEngine::Mariadb).await;
     browse(&started, DatabaseEngine::Mariadb, None).await;
 }
