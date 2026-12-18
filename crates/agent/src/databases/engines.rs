@@ -373,25 +373,13 @@ async fn reads_as_a_reading_login(started: &Started, engine: DatabaseEngine) {
             password: "viewerpw".into(),
         })
     };
-    let me = rows_as(
-        started,
-        viewer(),
-        if postgres {
-            "SELECT current_user"
-        } else {
-            "SELECT CURRENT_USER()"
-        },
-    )
-    .await
-    .unwrap();
-    assert!(
-        first(&me).is_some_and(|user| user.starts_with("viewer")),
-        "{me:?}"
-    );
-    let count = rows_as(started, viewer(), "SELECT COUNT(*) FROM posts")
-        .await
-        .unwrap();
-    assert_eq!(first(&count), Some("250"));
+    reads_as_itself(started, engine, "viewer").await;
+    if engine != DatabaseEngine::Mariadb {
+        let count = rows_as(started, viewer(), "SELECT COUNT(*) FROM posts")
+            .await
+            .unwrap();
+        assert_eq!(first(&count), Some("250"));
+    }
     let write = if postgres {
         "SELECT lo_export(lo_from_bytea(0, 'x'), '/tmp/hinoko-viewer')"
     } else {
@@ -399,8 +387,13 @@ async fn reads_as_a_reading_login(started: &Started, engine: DatabaseEngine) {
     };
     let failed =
         server::query_unscreened(&started.docker, &started.name, viewer(), "appdb", write).await;
+    let refused = if engine == DatabaseEngine::Mariadb {
+        DatabaseFailure::ReaderRequired
+    } else {
+        DatabaseFailure::Refused
+    };
     assert!(
-        matches!(failed, Err((DatabaseFailure::Refused, _))),
+        matches!(&failed, Err((failure, _)) if *failure == refused),
         "{failed:?}"
     );
     assert!(!exists(started, "/tmp/hinoko-viewer").await);
@@ -420,10 +413,15 @@ async fn reads_as_a_reading_login(started: &Started, engine: DatabaseEngine) {
     };
     admin(started, engine, grant).await;
     let grown = rows_as(started, viewer(), whoami(engine)).await;
+    let browsed = tables_as(started, viewer()).await;
     admin(started, engine, revoke).await;
     assert!(
-        matches!(&grown, Err((DatabaseFailure::Reader, _))),
+        matches!(&grown, Err((failure, _)) if *failure == editor_refusal(engine)),
         "{grown:?}"
+    );
+    assert!(
+        matches!(&browsed, Err((DatabaseFailure::Reader, _))),
+        "{browsed:?}"
     );
 }
 
@@ -536,19 +534,63 @@ fn file_dir(engine: DatabaseEngine) -> &'static str {
     }
 }
 
-/// Signs in with `user`: it counts as privileged, so its read fails, since
+/// How the SQL editor fails for a login that can't set up the reader: on
+/// MariaDB its queries run only as the reader, whatever the login (#368).
+fn editor_refusal(engine: DatabaseEngine) -> DatabaseFailure {
+    if engine == DatabaseEngine::Mariadb {
+        DatabaseFailure::ReaderRequired
+    } else {
+        DatabaseFailure::Reader
+    }
+}
+
+/// Browses the tables of `appdb`, signed in with `login`.
+async fn tables_as(
+    started: &Started,
+    login: Option<DatabaseLogin>,
+) -> Result<DatabaseAnswer, super::Refusal> {
+    let docker = &started.docker;
+    server::read(
+        docker,
+        &started.name,
+        login,
+        Some("appdb"),
+        DatabaseAsk::Tables,
+    )
+    .await
+}
+
+/// Signs in with `user`: it counts as privileged, so its reads fail, since
 /// it can't set up the reader.
 async fn counts_as_privileged(started: &Started, engine: DatabaseEngine, user: &str) {
     let me = rows_as(started, seeded(user), whoami(engine)).await;
     assert!(
-        matches!(&me, Err((DatabaseFailure::Reader, message)) if message.contains("hinoko_reader")),
+        matches!(&me, Err((failure, message)) if *failure == editor_refusal(engine) && message.contains("hinoko_reader")),
         "{user}: {me:?}"
+    );
+    let tables = tables_as(started, seeded(user)).await;
+    assert!(
+        matches!(&tables, Err((DatabaseFailure::Reader, message)) if message.contains("hinoko_reader")),
+        "{user}: {tables:?}"
     );
 }
 
-/// Signs in with `user`: it reads only, so it runs the query itself.
+/// Signs in with `user`: it reads only, so it runs the query itself, but
+/// for a query of the SQL editor on MariaDB, which it can't run (#368).
 async fn reads_as_itself(started: &Started, engine: DatabaseEngine, user: &str) {
+    let tables = tables_as(started, seeded(user)).await;
+    assert!(
+        matches!(&tables, Ok(DatabaseAnswer::Tables { tables, .. }) if !tables.is_empty()),
+        "{user}: {tables:?}"
+    );
     let me = rows_as(started, seeded(user), whoami(engine)).await;
+    if engine == DatabaseEngine::Mariadb {
+        assert!(
+            matches!(&me, Err((DatabaseFailure::ReaderRequired, message)) if message.contains("hinoko_reader")),
+            "{user}: {me:?}"
+        );
+        return;
+    }
     assert!(
         me.as_ref()
             .is_ok_and(|me| first(me).is_some_and(|me| me.starts_with(user))),
@@ -578,7 +620,10 @@ async fn closes_mysql_role_detours(started: &Started, engine: DatabaseEngine) {
         &set_role,
     )
     .await;
-    assert!(matches!(&ran, Err((DatabaseFailure::Reader, _))), "{ran:?}");
+    assert!(
+        matches!(&ran, Err((failure, _)) if *failure == editor_refusal(engine)),
+        "{ran:?}"
+    );
     assert!(!exists(started, &out).await);
     counts_as_privileged(started, engine, "inactive").await;
     // `nested` has `filer` through `middle`.
@@ -603,7 +648,7 @@ async fn closes_mysql_role_detours(started: &Started, engine: DatabaseEngine) {
     let everyone = rows_as(started, seeded("plain"), whoami(engine)).await;
     admin(started, engine, revoke).await;
     assert!(
-        matches!(&everyone, Err((DatabaseFailure::Reader, _))),
+        matches!(&everyone, Err((failure, _)) if *failure == editor_refusal(engine)),
         "{everyone:?}"
     );
     reads_as_itself(started, engine, "plain").await;
@@ -638,7 +683,7 @@ async fn closes_definer_routines(started: &Started, engine: DatabaseEngine, role
     )
     .await;
     assert!(
-        matches!(&called, Err((DatabaseFailure::Reader, _))),
+        matches!(&called, Err((failure, _)) if *failure == editor_refusal(engine)),
         "{called:?}"
     );
     assert!(!exists(started, &out).await);
@@ -675,7 +720,7 @@ async fn closes_definer_routines(started: &Started, engine: DatabaseEngine, role
         )
         .await;
         assert!(
-            matches!(&called, Err((DatabaseFailure::Reader, _))),
+            matches!(&called, Err((failure, _)) if *failure == editor_refusal(engine)),
             "{called:?}"
         );
         assert!(!exists(started, &out).await);
@@ -687,6 +732,134 @@ async fn closes_definer_routines(started: &Started, engine: DatabaseEngine, role
     }
     admin(started, engine, "DROP PROCEDURE hinoko_out;").await;
     reads_as_itself(started, engine, "caller").await;
+}
+
+/// A compound statement that ends the read-only transaction and writes
+/// (#368): `app` may write in `appdb`, and every login may change its own
+/// password.
+const COMPOUND_WRITE: &str = "BEGIN NOT ATOMIC COMMIT; SET SESSION TRANSACTION READ WRITE; \
+     START TRANSACTION READ WRITE; INSERT INTO appdb.t VALUES (42); COMMIT; \
+     CREATE TABLE appdb.pwned (i int); END";
+const COMPOUND_PASSWORD: &str = "BEGIN NOT ATOMIC COMMIT; SET SESSION TRANSACTION READ WRITE; \
+     SET PASSWORD = PASSWORD('changed'); END";
+
+/// MariaDB's `PREPARE` takes a compound statement, which ends the read-only
+/// transaction (#368): the SQL editor runs it only as the reader, which has
+/// nothing to write, and refuses it for an app login, which can't set the
+/// reader up. That login still browses its tables. MySQL's `PREPARE` takes no
+/// compound statement.
+async fn closes_compound_escape(started: &Started, engine: DatabaseEngine) {
+    let mariadb = engine == DatabaseEngine::Mariadb;
+    seed(
+        started,
+        engine,
+        "CREATE TABLE t (i int);\n\
+         CREATE USER 'app'@'%' IDENTIFIED BY 'apppw';\n\
+         GRANT ALL PRIVILEGES ON appdb.* TO 'app'@'%';\n\
+         CREATE USER 'sel'@'%' IDENTIFIED BY 'selpw';\n\
+         GRANT SELECT ON appdb.* TO 'sel'@'%';\n",
+    )
+    .await;
+    let unchanged = || async {
+        let rows = admin(started, engine, "SELECT COUNT(*) FROM t;").await;
+        assert_eq!(rows.trim(), "0");
+        let pwned = admin(started, engine, "SHOW TABLES LIKE 'pwned';").await;
+        assert_eq!(pwned.trim(), "");
+    };
+    let refused = if mariadb {
+        DatabaseFailure::ReaderRequired
+    } else {
+        DatabaseFailure::Refused
+    };
+    for (user, sql) in [("app", COMPOUND_WRITE), ("sel", COMPOUND_PASSWORD)] {
+        let screened = rows_as(started, seeded(user), sql).await;
+        assert!(screened.is_err(), "{user}: {screened:?}");
+        let engine_only =
+            server::query_unscreened(&started.docker, &started.name, seeded(user), "appdb", sql)
+                .await;
+        assert!(
+            matches!(&engine_only, Err((failure, message)) if *failure == refused && !message.is_empty()),
+            "{user}: {engine_only:?}"
+        );
+        unchanged().await;
+        // Its password still signs in, and it browses its tables as itself.
+        reads_as_itself(started, engine, user).await;
+        let page = DatabaseAsk::Rows {
+            schema: None,
+            table: "t".into(),
+            sort: Some("i".into()),
+            descending: true,
+            offset: 10,
+        };
+        let docker = &started.docker;
+        let rows = server::read(docker, &started.name, seeded(user), Some("appdb"), page).await;
+        assert!(matches!(&rows, Ok(DatabaseAnswer::Rows { .. })), "{rows:?}");
+        // Names it browses by are quoted: a statement in one is a name.
+        for (table, sort) in [
+            (format!("t` ; {COMPOUND_WRITE}; -- "), None),
+            ("t".to_owned(), Some(format!("i` ; {COMPOUND_WRITE}; -- "))),
+        ] {
+            let ask = DatabaseAsk::Rows {
+                schema: None,
+                table,
+                sort,
+                descending: false,
+                offset: 0,
+            };
+            let read = server::read(docker, &started.name, seeded(user), Some("appdb"), ask).await;
+            assert!(
+                matches!(&read, Err((DatabaseFailure::Refused, _))),
+                "{read:?}"
+            );
+        }
+        unchanged().await;
+    }
+    if !mariadb {
+        return;
+    }
+
+    // As the reader: the transaction ends, but it has nothing to write.
+    for sql in [
+        COMPOUND_WRITE,
+        "BEGIN NOT ATOMIC ROLLBACK; SET @@session.tx_read_only = 0; \
+         INSERT INTO appdb.t VALUES (42); END",
+        "BEGIN NOT ATOMIC COMMIT; SET SESSION TRANSACTION READ WRITE; \
+         CREATE USER 'eve'@'%'; END",
+        "BEGIN NOT ATOMIC COMMIT; SET SESSION TRANSACTION READ WRITE; \
+         SET GLOBAL max_connections = 321; END",
+    ] {
+        let ran =
+            server::query_unscreened(&started.docker, &started.name, None, "appdb", sql).await;
+        assert!(
+            matches!(&ran, Err((DatabaseFailure::Refused, message)) if !message.is_empty()),
+            "{sql}: {ran:?}"
+        );
+    }
+    unchanged().await;
+    let eve = admin(
+        started,
+        engine,
+        "SELECT COUNT(*) FROM mysql.user WHERE User = 'eve';",
+    )
+    .await;
+    assert_eq!(eve.trim(), "0");
+    let global = admin(started, engine, "SELECT @@GLOBAL.max_connections;").await;
+    assert_ne!(global.trim(), "321");
+    // It may change its own password: the next read sets it up again.
+    let ran = server::query_unscreened(
+        &started.docker,
+        &started.name,
+        None,
+        "appdb",
+        COMPOUND_PASSWORD,
+    )
+    .await;
+    assert!(ran.is_ok(), "{ran:?}");
+    let me = rows(started, whoami(engine)).await.unwrap();
+    assert!(
+        first(&me).is_some_and(|user| user.starts_with("hinoko_reader")),
+        "{me:?}"
+    );
 }
 
 /// The query that tells who a session signs in as.
@@ -772,8 +945,13 @@ async fn tells_a_failure_of_the_reader(
 ) {
     let failed = rows_as(started, Some(login.clone()), whoami(engine)).await;
     assert!(
-        matches!(&failed, Err((DatabaseFailure::Reader, message)) if message.contains("hinoko_reader")),
+        matches!(&failed, Err((failure, message)) if *failure == editor_refusal(engine) && message.contains("hinoko_reader")),
         "{failed:?}"
+    );
+    let tables = tables_as(started, Some(login.clone())).await;
+    assert!(
+        matches!(&tables, Err((DatabaseFailure::Reader, message)) if message.contains("hinoko_reader")),
+        "{tables:?}"
     );
     let listed = server::source(&started.docker, container(&started.name, Some(login)))
         .await
@@ -1128,6 +1306,7 @@ async fn browses_mysql() {
     reads_as_a_reading_login(&started, DatabaseEngine::Mysql).await;
     closes_mysql_role_detours(&started, DatabaseEngine::Mysql).await;
     closes_definer_routines(&started, DatabaseEngine::Mysql, true).await;
+    closes_compound_escape(&started, DatabaseEngine::Mysql).await;
     reads_at_once_as_two_privileged_logins(&started, DatabaseEngine::Mysql).await;
     tells_a_failure_of_the_reader(&started, DatabaseEngine::Mysql, role_user()).await;
     browse(&started, DatabaseEngine::Mysql, None).await;
@@ -1183,7 +1362,30 @@ async fn browses_mariadb() {
     reads_as_a_reading_login(&started, DatabaseEngine::Mariadb).await;
     closes_mysql_role_detours(&started, DatabaseEngine::Mariadb).await;
     closes_definer_routines(&started, DatabaseEngine::Mariadb, true).await;
+    closes_compound_escape(&started, DatabaseEngine::Mariadb).await;
     reads_at_once_as_two_privileged_logins(&started, DatabaseEngine::Mariadb).await;
     tells_a_failure_of_the_reader(&started, DatabaseEngine::Mariadb, role_user()).await;
+    browse(&started, DatabaseEngine::Mariadb, None).await;
+}
+
+/// MariaDB 10.6, the oldest maintained release: no `PUBLIC`, but the same
+/// compound statements (#368).
+#[tokio::test]
+#[ignore = "needs Docker and HINOKO_TEST_DATABASES"]
+async fn browses_mariadb_10_6() {
+    let Some(started) = start(
+        "mariadb106",
+        "mariadb:10.6",
+        &["MARIADB_ROOT_PASSWORD=rootpw", "MARIADB_DATABASE=appdb"],
+    )
+    .await
+    else {
+        return;
+    };
+    seed(&started, DatabaseEngine::Mariadb, MYSQL_SEED).await;
+    stays_read_only(&started, DatabaseEngine::Mariadb).await;
+    reads_as_a_reading_login(&started, DatabaseEngine::Mariadb).await;
+    closes_compound_escape(&started, DatabaseEngine::Mariadb).await;
+    reads_at_once_as_two_privileged_logins(&started, DatabaseEngine::Mariadb).await;
     browse(&started, DatabaseEngine::Mariadb, None).await;
 }

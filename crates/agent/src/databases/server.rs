@@ -5,7 +5,8 @@
 //! A statement goes to the engine as one value, never spliced into the
 //! script: PostgreSQL gets it in a setting a `DO` block opens a cursor on
 //! (`OPEN … FOR EXECUTE` takes one query and nothing else), MySQL in a
-//! variable it prepares (`PREPARE` takes one statement). Both run in a
+//! variable it prepares (`PREPARE` takes one statement, or on MariaDB one
+//! compound statement, see below). Both run in a
 //! read-only transaction, with a statement timeout, then roll back.
 //!
 //! A read-only transaction only covers the data of its session: a
@@ -24,8 +25,12 @@
 //! up. A login that already reads only is used as it is, and checked again
 //! at every read, since its rights may grow. A privileged login never runs a
 //! query itself: when the reader can't be set up, the read fails.
-//! PostgreSQL checks it again in the session that runs the query. The SQL
-//! editor's queries are also screened (`screen`).
+//! PostgreSQL checks it again in the session that runs the query. On
+//! MariaDB, `PREPARE` also takes a compound statement, which can end the
+//! read-only transaction: the SQL editor's queries run only as the reader
+//! there, and fail when the login can't set it up. Browsing runs only
+//! statements the agent writes, with quoted names. The SQL editor's queries
+//! are also screened (`screen`).
 //!
 //! The reader reads every table of PostgreSQL, the catalogs that hold the
 //! passwords of foreign servers and subscriptions included, and `dblink`
@@ -868,7 +873,11 @@ pub(super) async fn forget_login(container: &str, user: &str) {
 
 /// Runs `sql` on the server, in `database` (its default one when none): at
 /// most `limit` rows. A login that can do more than read runs it as the
-/// reader. A query of the SQL editor (`editor`) has more checks.
+/// reader. A query of the SQL editor (`editor`) has more checks: on MariaDB
+/// it runs as the reader whatever the login, since a compound statement
+/// (`BEGIN NOT ATOMIC COMMIT; SET SESSION TRANSACTION READ WRITE; …`) ends
+/// the read-only transaction and writes with the rights of whoever signed
+/// in. The reader has nothing to write.
 async fn run(
     docker: &Docker,
     server: &Server,
@@ -888,6 +897,7 @@ async fn run(
     } else {
         mysql_script(server.engine, sql, limit)
     };
+    let reader_only = editor && server.engine == DatabaseEngine::Mariadb;
     let reader = reader_of(&server.container);
     let mut again = false;
     loop {
@@ -898,12 +908,24 @@ async fn run(
             drop(known);
             // A login that reads only runs the query itself. It is checked
             // at every read, since its rights may grow.
-            if !can_do_more(docker, server, login, database).await? {
+            if !reader_only && !can_do_more(docker, server, login, database).await? {
                 return exec(docker, server, login, database, &script, None, limit).await;
             }
             let mut held = reader.write().await;
             if !held.set_up.contains(&login.user) {
-                if !set_up(docker, server, login, database, &held.password).await? {
+                let ready = set_up(docker, server, login, database, &held.password)
+                    .await
+                    .map_err(|failure| match failure {
+                        (DatabaseFailure::Reader, message) if reader_only => (
+                            DatabaseFailure::ReaderRequired,
+                            format!(
+                                "the SQL editor of MariaDB runs queries only as {READER}: {message}"
+                            ),
+                        ),
+                        failure => failure,
+                    })?;
+                // Only PostgreSQL finds a login that reads only after all.
+                if !ready {
                     drop(held);
                     return exec(docker, server, login, database, &script, None, limit).await;
                 }

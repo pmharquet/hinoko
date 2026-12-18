@@ -1113,6 +1113,7 @@
     "empty_query": "Die Abfrage ist leer. Gib eine Abfrage ein und führe sie aus.",
     "query_too_long": "Die Abfrage ist größer als 64 KiB. Kürze sie und führe sie erneut aus.",
     "invalid_password": "Das Passwort ist länger als 1024 Bytes. Gib ein kürzeres ein.",
+    "database_reader_required": "Unter MariaDB laufen Abfragen nur als hinoko_reader. Gib einen Benutzer ein, der Benutzer anlegen darf, etwa root.",
     "server_offline": "Der Server ist offline. Starte seinen Agent und versuche es dann erneut.",
     "security_unsupported": "Der Agent dieses Servers ist zu alt, um die Sicherheit zu prüfen. Aktualisiere ihn zuerst.",
     "scanner_unsupported": "Der Agent dieses Servers ist zu alt, um nach Schwachstellen zu suchen. Aktualisiere ihn zuerst.",
