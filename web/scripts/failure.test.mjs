@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { failure } from '../src/lib/failure.ts'
 
@@ -28,4 +28,26 @@ test('anything else gets the generic message, its own words in the details only'
     const messages = JSON.parse(readFileSync(new URL(`../src/locales/${locale}.json`, import.meta.url), 'utf8'))
     assert.doesNotMatch(messages.errors.generic, /\{\{/, locale)
   }
+})
+
+test('every code the hub sends for databases, workspaces and AI has a message', () => {
+  const root = new URL('../../crates/hub/src/', import.meta.url)
+  const files = []
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = new URL(entry.name + (entry.isDirectory() ? '/' : ''), dir)
+      if (entry.isDirectory()) walk(path)
+      else if (entry.name.endsWith('.rs') && !/tests?\.rs$/.test(entry.name)) files.push(path)
+    }
+  }
+  walk(new URL('workspaces/', root))
+  walk(new URL('ai/', root))
+  files.push(new URL('databases.rs', root))
+  const sent = new Set()
+  for (const file of files) {
+    const text = readFileSync(file, 'utf8').split('#[cfg(test)]')[0]
+    for (const m of text.matchAll(/StatusCode::[A-Z_]+,\s*"([a-z][a-z_]+)"|\binvalid\("([a-z][a-z_]+)"\)/g)) sent.add(m[1] ?? m[2])
+  }
+  assert.ok(sent.has('workspace_creating') && sent.has('database_stopped'), 'the scan finds the codes')
+  assert.deepEqual([...sent].filter((code) => !Object.hasOwn(en.errors, code)), [])
 })
