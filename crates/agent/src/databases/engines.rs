@@ -520,6 +520,175 @@ async fn closes_postgres_detours(started: &Started) {
     held.abort();
 }
 
+/// A login of the seeds: its password is its name and `pw`.
+fn seeded(user: &str) -> Option<DatabaseLogin> {
+    Some(DatabaseLogin {
+        user: user.into(),
+        password: format!("{user}pw"),
+    })
+}
+
+/// Where MySQL writes files (`secure_file_priv`); MariaDB writes anywhere.
+fn file_dir(engine: DatabaseEngine) -> &'static str {
+    match engine {
+        DatabaseEngine::Mysql => "/var/lib/mysql-files",
+        _ => "/tmp",
+    }
+}
+
+/// Signs in with `user`: it counts as privileged, so its read fails, since
+/// it can't set up the reader.
+async fn counts_as_privileged(started: &Started, engine: DatabaseEngine, user: &str) {
+    let me = rows_as(started, seeded(user), whoami(engine)).await;
+    assert!(
+        matches!(&me, Err((DatabaseFailure::Reader, message)) if message.contains("hinoko_reader")),
+        "{user}: {me:?}"
+    );
+}
+
+/// Signs in with `user`: it reads only, so it runs the query itself.
+async fn reads_as_itself(started: &Started, engine: DatabaseEngine, user: &str) {
+    let me = rows_as(started, seeded(user), whoami(engine)).await;
+    assert!(
+        me.as_ref()
+            .is_ok_and(|me| first(me).is_some_and(|me| me.starts_with(user))),
+        "{user}: {me:?}"
+    );
+}
+
+/// MySQL 8 and MariaDB: a role granted but not active, granted through
+/// another role, or that every login gets (MySQL's mandatory roles, which
+/// `SET ROLE ALL` sets; MariaDB's `PUBLIC`) counts like a right of the login
+/// itself (#353). A role that reads only does not.
+async fn closes_mysql_role_detours(started: &Started, engine: DatabaseEngine) {
+    seed(started, engine, MYSQL_ROLE_DETOURS_SEED).await;
+    // The issue's reproduction: `inactive` may set `filer`, which has `FILE`.
+    let out = format!("{}/hinoko-role", file_dir(engine));
+    let set_role = if engine == DatabaseEngine::Mariadb {
+        format!("BEGIN NOT ATOMIC SET ROLE filer; SELECT 1 INTO OUTFILE '{out}'; END")
+    } else {
+        // MySQL chains no statement to it, but it must not run either.
+        "SET ROLE ALL".to_owned()
+    };
+    let ran = server::query_unscreened(
+        &started.docker,
+        &started.name,
+        seeded("inactive"),
+        "appdb",
+        &set_role,
+    )
+    .await;
+    assert!(matches!(&ran, Err((DatabaseFailure::Reader, _))), "{ran:?}");
+    assert!(!exists(started, &out).await);
+    counts_as_privileged(started, engine, "inactive").await;
+    // `nested` has `filer` through `middle`.
+    counts_as_privileged(started, engine, "nested").await;
+    // `roleviewer` may set `reading`, which only reads.
+    reads_as_itself(started, engine, "roleviewer").await;
+
+    // A role every login gets.
+    reads_as_itself(started, engine, "plain").await;
+    let (grant, revoke) = if engine == DatabaseEngine::Mariadb {
+        (
+            "GRANT FILE ON *.* TO PUBLIC;",
+            "REVOKE FILE ON *.* FROM PUBLIC;",
+        )
+    } else {
+        (
+            "SET GLOBAL mandatory_roles = '`filer`@`%`';",
+            "SET GLOBAL mandatory_roles = '';",
+        )
+    };
+    admin(started, engine, grant).await;
+    let everyone = rows_as(started, seeded("plain"), whoami(engine)).await;
+    admin(started, engine, revoke).await;
+    assert!(
+        matches!(&everyone, Err((DatabaseFailure::Reader, _))),
+        "{everyone:?}"
+    );
+    reads_as_itself(started, engine, "plain").await;
+}
+
+/// A routine that runs with its owner's rights (`SQL SECURITY DEFINER`)
+/// counts as a right of a login that may call it, not of one that may only
+/// see it. So does a grant on it that `ROUTINES` hides: through a role in
+/// MySQL 8 (`roles`), to `PUBLIC` in MariaDB.
+async fn closes_definer_routines(started: &Started, engine: DatabaseEngine, roles: bool) {
+    let out = format!("{}/hinoko-definer", file_dir(engine));
+    seed(
+        started,
+        engine,
+        &format!(
+            "CREATE USER 'caller'@'%' IDENTIFIED BY 'callerpw';\n\
+             GRANT SELECT ON appdb.* TO 'caller'@'%';\n\
+             CREATE USER 'globalviewer'@'%' IDENTIFIED BY 'globalviewerpw';\n\
+             GRANT SELECT, SHOW VIEW ON *.* TO 'globalviewer'@'%';\n\
+             CREATE PROCEDURE hinoko_out() SQL SECURITY DEFINER \
+             SELECT 1 INTO OUTFILE '{out}';\n\
+             GRANT EXECUTE ON PROCEDURE appdb.hinoko_out TO 'caller'@'%';\n"
+        ),
+    )
+    .await;
+    let called = server::query_unscreened(
+        &started.docker,
+        &started.name,
+        seeded("caller"),
+        "appdb",
+        "CALL hinoko_out()",
+    )
+    .await;
+    assert!(
+        matches!(&called, Err((DatabaseFailure::Reader, _))),
+        "{called:?}"
+    );
+    assert!(!exists(started, &out).await);
+    counts_as_privileged(started, engine, "caller").await;
+    reads_as_itself(started, engine, "globalviewer").await;
+    let hidden = if engine == DatabaseEngine::Mariadb {
+        Some("GRANT EXECUTE ON PROCEDURE appdb.hinoko_out TO PUBLIC;")
+    } else if roles {
+        Some(
+            "CREATE ROLE runner;\n\
+             GRANT EXECUTE ON PROCEDURE appdb.hinoko_out TO runner;\n\
+             GRANT runner TO 'hidden'@'%';\n\
+             SET DEFAULT ROLE runner TO 'hidden'@'%';",
+        )
+    } else {
+        None
+    };
+    if let Some(grant) = hidden {
+        seed(
+            started,
+            engine,
+            &format!(
+                "CREATE USER 'hidden'@'%' IDENTIFIED BY 'hiddenpw';\n\
+                 GRANT SELECT ON appdb.* TO 'hidden'@'%';\n{grant}\n"
+            ),
+        )
+        .await;
+        let called = server::query_unscreened(
+            &started.docker,
+            &started.name,
+            seeded("hidden"),
+            "appdb",
+            "CALL hinoko_out()",
+        )
+        .await;
+        assert!(
+            matches!(&called, Err((DatabaseFailure::Reader, _))),
+            "{called:?}"
+        );
+        assert!(!exists(started, &out).await);
+        counts_as_privileged(started, engine, "hidden").await;
+        if engine == DatabaseEngine::Mariadb {
+            let revoke = "REVOKE EXECUTE ON PROCEDURE appdb.hinoko_out FROM PUBLIC;";
+            admin(started, engine, revoke).await;
+        }
+    }
+    admin(started, engine, "DROP PROCEDURE hinoko_out;").await;
+    reads_as_itself(started, engine, "caller").await;
+}
+
 /// The query that tells who a session signs in as.
 fn whoami(engine: DatabaseEngine) -> &'static str {
     if engine == DatabaseEngine::Postgres {
@@ -884,6 +1053,25 @@ GRANT SELECT ON appdb.* TO 'roleuser'@'%';
 GRANT filer TO 'roleuser'@'%';
 ";
 
+/// Logins with roles they may set, after `MYSQL_ROLE_SEED`: none is active.
+const MYSQL_ROLE_DETOURS_SEED: &str = "
+CREATE USER 'inactive'@'%' IDENTIFIED BY 'inactivepw';
+GRANT SELECT ON appdb.* TO 'inactive'@'%';
+GRANT filer TO 'inactive'@'%';
+CREATE ROLE middle;
+GRANT filer TO middle;
+CREATE USER 'nested'@'%' IDENTIFIED BY 'nestedpw';
+GRANT SELECT ON appdb.* TO 'nested'@'%';
+GRANT middle TO 'nested'@'%';
+CREATE ROLE reading;
+GRANT SELECT, SHOW VIEW ON *.* TO reading;
+CREATE USER 'roleviewer'@'%' IDENTIFIED BY 'roleviewerpw';
+GRANT SELECT ON appdb.* TO 'roleviewer'@'%';
+GRANT reading TO 'roleviewer'@'%';
+CREATE USER 'plain'@'%' IDENTIFIED BY 'plainpw';
+GRANT SELECT ON appdb.* TO 'plain'@'%';
+";
+
 /// A login with a role, as `MYSQL_ROLE_SEED` creates it: privileged, so it
 /// sets up the reader, which it can't.
 fn role_user() -> DatabaseLogin {
@@ -938,6 +1126,8 @@ async fn browses_mysql() {
     seed(&started, DatabaseEngine::Mysql, &roles).await;
     stays_read_only(&started, DatabaseEngine::Mysql).await;
     reads_as_a_reading_login(&started, DatabaseEngine::Mysql).await;
+    closes_mysql_role_detours(&started, DatabaseEngine::Mysql).await;
+    closes_definer_routines(&started, DatabaseEngine::Mysql, true).await;
     reads_at_once_as_two_privileged_logins(&started, DatabaseEngine::Mysql).await;
     tells_a_failure_of_the_reader(&started, DatabaseEngine::Mysql, role_user()).await;
     browse(&started, DatabaseEngine::Mysql, None).await;
@@ -969,6 +1159,7 @@ async fn browses_mysql_5_7() {
     );
     stays_read_only(&started, DatabaseEngine::Mysql).await;
     reads_as_a_reading_login(&started, DatabaseEngine::Mysql).await;
+    closes_definer_routines(&started, DatabaseEngine::Mysql, false).await;
     reads_at_once_as_two_privileged_logins(&started, DatabaseEngine::Mysql).await;
     browse(&started, DatabaseEngine::Mysql, None).await;
 }
@@ -990,6 +1181,8 @@ async fn browses_mariadb() {
     seed(&started, DatabaseEngine::Mariadb, &roles).await;
     stays_read_only(&started, DatabaseEngine::Mariadb).await;
     reads_as_a_reading_login(&started, DatabaseEngine::Mariadb).await;
+    closes_mysql_role_detours(&started, DatabaseEngine::Mariadb).await;
+    closes_definer_routines(&started, DatabaseEngine::Mariadb, true).await;
     reads_at_once_as_two_privileged_logins(&started, DatabaseEngine::Mariadb).await;
     tells_a_failure_of_the_reader(&started, DatabaseEngine::Mariadb, role_user()).await;
     browse(&started, DatabaseEngine::Mariadb, None).await;
