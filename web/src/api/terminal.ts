@@ -1,13 +1,18 @@
 import { useAuth } from './auth'
 import { useServers } from './hub'
-import type { TerminalCommand } from './types'
+import type { TerminalCommand, WorkspaceSession } from './types'
 
-/** WebSocket address of a new terminal on the server, or in one of its containers, `cols` × `rows` characters. */
-export function terminalUrl(serverId: string, cols: number, rows: number, container?: string) {
+/**
+ * WebSocket address of a new terminal on the server, in one of its containers,
+ * or attached to an AI workspace's session, `cols` × `rows` characters.
+ */
+export function terminalUrl(serverId: string, cols: number, rows: number, container?: string, workspace?: { id: string; session: WorkspaceSession }) {
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
   const params = new URLSearchParams({ cols: String(cols), rows: String(rows) })
   if (container) params.set('container', container)
-  return `${scheme}://${location.host}/api/servers/${serverId}/terminal?${params}`
+  if (workspace) params.set('session', workspace.session)
+  const path = workspace ? `workspaces/${workspace.id}` : `servers/${serverId}`
+  return `${scheme}://${location.host}/api/${path}/terminal?${params}`
 }
 
 /** A text message of the terminal's WebSocket; keystrokes go as binary messages. */

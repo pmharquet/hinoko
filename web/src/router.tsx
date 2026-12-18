@@ -6,6 +6,7 @@ import { PlaceholderPage } from './pages/PlaceholderPage'
 
 // Each page is its own chunk, fetched when the route is first opened (or previewed on hover).
 const ActivityPage = lazyRouteComponent(() => import('./pages/ActivityPage'), 'ActivityPage')
+const AlertPage = lazyRouteComponent(() => import('./pages/AlertPage'), 'AlertPage')
 const AttacksPage = lazyRouteComponent(() => import('./pages/AttacksPage'), 'AttacksPage')
 const BackupsPage = lazyRouteComponent(() => import('./pages/BackupsPage'), 'BackupsPage')
 const DeploymentsPage = lazyRouteComponent(() => import('./pages/DeploymentsPage'), 'DeploymentsPage')
@@ -156,6 +157,15 @@ const backupsRoute = createRoute({
   component: BackupsPage,
 })
 
+const alertRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'alertes/$alertId',
+  component: function AlertRoute() {
+    const { alertId } = alertRoute.useParams()
+    return <AlertPage key={alertId} id={alertId} />
+  },
+})
+
 const sectionRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '$section',
@@ -182,6 +192,7 @@ export const router = createRouter({
     networkRoute,
     attacksRoute,
     activityRoute,
+    alertRoute,
     backupsRoute,
     settingsRoute,
     sectionRoute,

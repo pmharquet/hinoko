@@ -7,6 +7,7 @@ import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { MAX_INPUT, terminalCommand, terminalUrl } from '../api/terminal'
 import type { ServerSummary, TerminalEnd, TerminalEvent } from '../api/types'
+import type { WorkspaceTarget } from './openTerminal'
 import { isApple } from '../lib/platform'
 import { SECONDARY } from '../lib/styles'
 import { TONE_HEX } from '../lib/tones'
@@ -79,8 +80,21 @@ function clipboardKeys(term: Terminal) {
   }
 }
 
-/** A root shell on the server, or a shell in one of its containers, in a large panel; closing it ends the shell. */
-export default function TerminalPanel({ server, container, onClose }: { server: ServerSummary; container?: string; onClose: () => void }) {
+/**
+ * A root shell on the server, or a shell in one of its containers, in a large panel; closing it ends the shell.
+ * On an AI workspace's session, closing it only detaches: the session keeps running.
+ */
+export default function TerminalPanel({
+  server,
+  container,
+  workspace,
+  onClose,
+}: {
+  server: ServerSummary
+  container?: string
+  workspace?: WorkspaceTarget
+  onClose: () => void
+}) {
   useScrollLock(true)
   const { t } = useTranslation()
   const titleId = useId()
@@ -156,7 +170,7 @@ export default function TerminalPanel({ server, container, onClose }: { server: 
     ]
     // Not right away: React's development double mount would open a shell for nothing.
     const timer = setTimeout(() => {
-      const ws = new WebSocket(terminalUrl(server.id, term.cols, term.rows, container))
+      const ws = new WebSocket(terminalUrl(server.id, term.cols, term.rows, container, workspace))
       socket = ws
       ws.binaryType = 'arraybuffer'
       ws.onopen = () => setPhase({ kind: 'open' })
@@ -183,7 +197,7 @@ export default function TerminalPanel({ server, container, onClose }: { server: 
         socket.close()
       }
     }
-  }, [term, server.id, container, attempt])
+  }, [term, server.id, container, workspace, attempt])
 
   const reconnect = () => {
     term?.reset()
@@ -211,13 +225,21 @@ export default function TerminalPanel({ server, container, onClose }: { server: 
         <div className="flex items-center gap-3 border-b border-line px-4 py-[11px]">
           <SquareTerminal className="size-4 shrink-0 text-muted" strokeWidth={1.5} />
           <h2 id={titleId} className="min-w-0 flex-1 truncate text-[13px] font-medium">
-            {container ? t('terminal.containerTitle', { container, name: server.name }) : t('terminal.title', { name: server.name })}
+            {workspace
+              ? t('terminal.workspaceTitle', {
+                  session: workspace.session === 'agent' ? t('aiWorkspaces.title') : t('aiWorkspaces.shell'),
+                  workspace: workspace.name,
+                  name: server.name,
+                })
+              : container
+                ? t('terminal.containerTitle', { container, name: server.name })
+                : t('terminal.title', { name: server.name })}
           </h2>
           {phase.kind === 'connecting' && <span className="shrink-0 text-[11.5px] text-muted">{t('terminal.connecting')}</span>}
           <button
             type="button"
-            aria-label={t('terminal.close')}
-            title={t('terminal.close')}
+            aria-label={workspace ? t('common.close') : t('terminal.close')}
+            title={workspace ? t('common.close') : t('terminal.close')}
             onClick={onClose}
             className="-mr-1 grid size-7 shrink-0 place-items-center rounded-md text-muted hover:text-fg"
           >
@@ -244,7 +266,7 @@ export default function TerminalPanel({ server, container, onClose }: { server: 
         </div>
 
         <div className="flex items-center gap-4 border-t border-line bg-[#110f14] px-4 py-2 text-[11px] text-muted">
-          <span className="min-w-0 flex-1 truncate">{container ? t('terminal.inContainer') : t('terminal.root')}</span>
+          <span className="min-w-0 flex-1 truncate">{workspace ? t('terminal.inWorkspace') : container ? t('terminal.inContainer') : t('terminal.root')}</span>
           <span className="shrink-0 max-sm:hidden">{t('terminal.shortcuts', { copy: COPY, paste: PASTE })}</span>
         </div>
       </div>

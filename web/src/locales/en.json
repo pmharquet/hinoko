@@ -255,7 +255,21 @@
       "address_unbanned": "Ban lifted",
       "ban_allowlist_changed": "Never-banned addresses changed",
       "vulnerability_dismissed": "Vulnerability dismissed",
-      "vulnerability_reopened": "Vulnerability reopened"
+      "vulnerability_reopened": "Vulnerability reopened",
+      "database_queried": "Database queried",
+      "ai_workspace_created": "AI workspace created",
+      "ai_workspace_started": "AI workspace started",
+      "ai_workspace_stopped": "AI workspace stopped",
+      "ai_workspace_removed": "AI workspace removed",
+      "ai_workspace_committed": "Commit made in an AI workspace",
+      "ai_workspace_pushed": "AI workspace branch pushed",
+      "ai_preset_added": "AI preset added",
+      "ai_preset_changed": "AI preset changed",
+      "ai_preset_deleted": "AI preset deleted",
+      "ai_credential_changed": "AI credentials changed",
+      "ai_action_applied": "Proposed action applied",
+      "mcp_token_created": "MCP token created",
+      "mcp_token_revoked": "MCP token revoked"
     },
     "detail": {
       "target": "to {{target}}",
@@ -355,6 +369,60 @@
       "none": "No attempt to get in during the last 24 hours."
     }
   },
+  "analysis": {
+    "analyze": "Analyze",
+    "running": "Analyzing…",
+    "failed": "The analysis failed. Try again.",
+    "noCause": "No cause found in the data sent.",
+    "budget": "The token budget is used up. Automatic analyses are paused.",
+    "tokens_one": "{{count, number}} token",
+    "tokens_other": "{{count, number}} tokens",
+    "confidence": {
+      "low": "Low confidence",
+      "medium": "Medium confidence",
+      "high": "High confidence"
+    },
+    "evidence": "Evidence",
+    "steps": "Next steps",
+    "sent": "See what was sent",
+    "up": "Helpful",
+    "down": "Not helpful",
+    "context": "Context",
+    "commitsSince": "Commits since the last successful deployment",
+    "metrics": "Server metrics",
+    "actions": {
+      "title": "Proposed actions",
+      "apply": "Apply",
+      "confirm": "{{action}}?",
+      "kind": {
+        "start_container": "Start {{target}}",
+        "restart_container": "Restart {{target}}",
+        "redeploy": "Redeploy the current version",
+        "rollback": "Go back to {{target}}",
+        "prune_images": "$t(containers.prune.open)",
+        "backup": "$t(backups.backUpNow)",
+        "vulnerability_scan": "Scan the server for vulnerabilities",
+        "security_check": "Run the security checklist",
+        "ban_address": "$t(security.bans.banNamed)"
+      },
+      "body": {
+        "start_container": "<b>{{target}}</b> starts. Stop it from the server’s page to undo it.",
+        "restart_container": "$t(containers.confirm.restartBody)",
+        "redeploy": "Runs the project’s deployment commands again on its current version.",
+        "rollback": "Switches the project to <b>{{target}}</b> and deploys it. Deploy the newer release to undo it.",
+        "prune_images": "$t(containers.prune.body)",
+        "backup": "Backs up the project’s folder and volumes now.",
+        "vulnerability_scan": "Scans the server’s system, images and projects for known vulnerabilities.",
+        "security_check": "Checks the server’s firewall, SSH, open ports and updates now.",
+        "ban_address": "Every server drops the traffic of <b>{{target}}</b>. Lift the ban on the Security page to undo it."
+      },
+      "outcome": {
+        "checking": "Applied. Waiting for the alert to end.",
+        "ended": "Applied. The alert ended after it.",
+        "open": "Applied. The alert is still open."
+      }
+    }
+  },
   "alerts": {
     "title": "Open alerts",
     "openCount_one": "{{count}} open alert",
@@ -412,7 +480,7 @@
     "open": "Open",
     "removeTitle": "Remove the {{name}} project?",
     "removeBody": "Removes <b>{{name}}</b> from hinoko with its domains, deployments and backup history.",
-    "removeHint": "Its files and backup archives stay on the server.",
+    "removeHint": "Its files and backup archives stay on the server. Its AI workspaces are deleted with their files.",
     "noCommit": "No commits yet",
     "detached": "Detached HEAD",
     "plainFolder": "Folder without git",
@@ -483,6 +551,8 @@
     "close": "Close the terminal and end its shell",
     "reconnect": "Reconnect",
     "shortcuts": "Select text, then {{copy}} to copy · {{paste}} to paste",
+    "workspaceTitle": "{{session}} · {{workspace}} on {{name}}",
+    "inWorkspace": "The session keeps running after you close the terminal.",
     "ended": {
       "exited": "The shell exited.",
       "exitedWithCode": "The shell exited with code {{code}}.",
@@ -546,6 +616,23 @@
       "scan": "Days without a successful vulnerability scan before an alert",
       "off": "$t(security.hardening.off)",
       "range": "Enter a whole number from {{min}} to {{max}}."
+    },
+    "ai": {
+      "title": "AI analysis",
+      "hint": "Explains alerts with a model you choose. Nothing is sent while it’s off.",
+      "url": "Base URL",
+      "model": "Model",
+      "key": "API key",
+      "auto": "Analyzed automatically",
+      "day": "Tokens per day",
+      "month": "Tokens per month",
+      "input": "Tokens sent per analysis",
+      "output": "Tokens received per analysis",
+      "used": "Used: {{today}} tokens today, {{month}} this month.",
+      "tested": "{{model}} answered in {{seconds}} s.",
+      "testFailed": "The test failed. Check the URL, the model and the key.",
+      "pseudonymize": "Replace visitor addresses with pseudonyms",
+      "excluded": "Projects left out of analyses"
     },
     "channels": {
       "title": "Notification channels",
@@ -748,7 +835,7 @@
     "rotateVpn": "Replaces its VPN keys too.",
     "removeTitle": "Remove the {{name}} server?",
     "removeBody": "Removes <b>{{name}}</b> from hinoko with its metrics and projects, and disconnects its agent.",
-    "removeHint": "Nothing changes on the server. The agent keeps running there. To stop it:"
+    "removeHint": "Its AI workspaces are deleted with their files. The agent keeps running there. To stop it:"
   },
   "serverSecurity": {
     "title": "Security checklist",
@@ -1002,6 +1089,31 @@
     }
   },
   "errors": {
+    "ai_off": "The AI analysis is off. Turn it on in Settings, then try again.",
+    "ai_excluded": "This project is left out of analyses.",
+    "ai_running": "An analysis is already running. Wait for it to end.",
+    "ai_action_expired": "The alert ended. This action can’t be applied anymore.",
+    "ai_action_applied": "This action was applied already.",
+    "ai_action_stale": "The target of this action changed. Analyze the alert again.",
+    "ai_failed": "The saved API key can’t be read. Save it again.",
+    "ai_unsupported": "This kind of alert can’t be analyzed. Pick another alert.",
+    "ai_not_configured": "The AI analysis needs a URL and a model. Save them, then turn it on.",
+    "deployment_not_failed": "This deployment didn’t fail. Pick a failed deployment.",
+    "too_many_mcp_tokens": "This account has 20 tokens. Revoke one, then try again.",
+    "databases_off": "Databases are turned off on this server’s agent.",
+    "databases_busy": "This server is already reading several databases. Try again in a moment.",
+    "database_not_found": "This database or table no longer exists.",
+    "query_timed_out": "The query ran for more than 15 seconds and was stopped.",
+    "query_failed": "The database refused the query.",
+    "database_unavailable": "The database can’t be reached. Check its container, then try again.",
+    "database_reader_failed": "The read-only account hinoko_reader failed. Enter a user that only reads, then try again.",
+    "database_stopped": "The database container is stopped. Start it, then try again.",
+    "database_login_missing": "No sign-in is saved for this database. Enter a user and password, then try again.",
+    "database_login_refused": "The database refused the saved sign-in. Enter the user and password again.",
+    "empty_query": "The query is empty. Enter a query, then run it.",
+    "query_too_long": "The query is over 64 KiB. Shorten it, then run it again.",
+    "invalid_password": "The password is over 1024 bytes. Enter a shorter one.",
+    "database_reader_required": "For this user, queries run only as hinoko_reader. Enter a user that may create users, such as root.",
     "server_offline": "The server is offline. Start its agent, then try again.",
     "security_unsupported": "This server’s agent is too old to check its security. Update it first.",
     "scanner_unsupported": "This server’s agent is too old to scan for vulnerabilities. Update it first.",
@@ -1097,7 +1209,38 @@
     "invalid_channel_name": "$t(errors.invalid_server_name)",
     "invalid_channel_url": "Enter a full http:// or https:// URL. For ntfy, end it with the topic.",
     "invalid_channel_token": "Enter the token as given, without spaces.",
-    "invalid_chat_id": "Enter the chat’s numeric ID, or @name for a public channel."
+    "invalid_chat_id": "Enter the chat’s numeric ID, or @name for a public channel.",
+    "invalid_ai_url": "Enter a full http:// or https:// URL without a user name or #.",
+    "invalid_ai_key": "Enter the API key as given, without spaces.",
+    "invalid_ai_model": "Enter a model name of up to 200 characters, without control characters.",
+    "invalid_ai_limits": "A limit is out of range. Enter a value within the allowed range.",
+    "invalid_ai_language": "This language isn’t offered for analyses. Pick another one.",
+    "invalid_limits": "$t(errors.invalid_ai_limits)",
+    "invalid_author": "Enter an author name and an email of up to 200 characters, without < or >.",
+    "invalid_message": "Enter a commit message of up to 10,000 bytes, without a null character.",
+    "too_many_workspaces": "This server runs as many AI workspaces as it allows. Stop one first.",
+    "workspaces_unavailable": "$t(aiWorkspaces.unavailable)",
+    "workspace_exists": "This project already has a workspace with this name. Choose another one.",
+    "workspace_not_yours": "This workspace uses another account’s subscription.",
+    "workspace_stopped": "The workspace is stopped. Start it, then try again.",
+    "workspace_creating": "The workspace is still being created. Wait for it, then try again.",
+    "workspace_failed": "The workspace couldn’t be created. Remove it, then create it again.",
+    "workspace_missing": "The workspace is gone from the server. Remove it.",
+    "nothing_to_commit": "There’s nothing to commit.",
+    "push_rejected": "The remote branch has new commits. Pull them in the shell first.",
+    "preset_not_found": "This preset no longer exists. Pick another one.",
+    "builtin_preset": "A built-in preset can’t be changed. Add a preset of your own.",
+    "invalid_image": "Enter an image without spaces, such as ghcr.io/org/image:tag.",
+    "invalid_command": "Enter the command on one line, up to 1,000 characters.",
+    "invalid_variable": "Enter variable names such as OPENAI_API_KEY, not starting with HINOKO_.",
+    "invalid_state_dir": "Enter up to 16 folders of the home, such as .claude.",
+    "invalid_secret": "Paste the secret as given, without spaces.",
+    "invalid_key": "Paste the whole private key, BEGIN and END lines included.",
+    "invalid_username": "Enter a username without spaces, : or @.",
+    "too_many_keys": "A workspace holds 24 API keys at most. Remove one first.",
+    "author_required": "Your account has no email for the commits. Add one to your profile first.",
+    "invalid_base": "Enter a branch name without spaces.",
+    "no_remote": "$t(aiWorkspaces.noRemote)"
   },
   "addServer": {
     "nameHint": "The name shown in hinoko. You can rename the server later.",
@@ -1326,6 +1469,12 @@
       "refresh": "refresh token",
       "revoke": "Revoke"
     }
+  },
+  "mcp": {
+    "title": "AI clients",
+    "hint": "AI clients read hinoko over MCP with these tokens and your account’s rights.",
+    "allHint": "Every account’s AI client tokens. Each account creates its own on its profile.",
+    "empty": "No token. Create one for each AI client."
   },
   "twoFactor": {
     "title": "Two-factor authentication",
@@ -1726,6 +1875,29 @@
       "nothing": "There were no unused images. No space was freed."
     }
   },
+  "databases": {
+    "title": "Databases",
+    "empty": "No database found in this project’s containers or folder.",
+    "browse": "Browse",
+    "forgetLogin": "Forget sign-in",
+    "userInvalid": "Enter a user name of 1 to 256 bytes.",
+    "status": {
+      "stopped": "$t(containers.status.exited)",
+      "login": "Sign-in needed",
+      "failed": "Unavailable",
+      "reader": "Read-only account failed"
+    },
+    "database": "Database",
+    "tables": "Tables",
+    "rows": "Rows",
+    "structure": "Structure",
+    "query": "Query",
+    "run": "Run",
+    "noRows": "No rows.",
+    "previous": "Previous page",
+    "next": "Next page",
+    "cut": "The result is cut at the size limit."
+  },
   "logs": {
     "pickServer": "Pick a server",
     "pickContainer": "Pick a container",
@@ -1977,5 +2149,73 @@
     "publishedContainer": "Routed to port {{port}} of <b>{{service}}</b> by the server’s <a>reverse proxy</a>.",
     "publishedRedirect": "Redirected to <b>{{to}}</b> by the server’s <a>reverse proxy</a>.",
     "notPublished": "Not routed by the server’s <a>reverse proxy</a>. {{reason}}"
+  },
+  "aiWorkspaces": {
+    "title": "AI agent",
+    "shell": "Shell",
+    "new": "New workspace",
+    "empty": "No AI workspaces. Create one to run an AI agent on a clone of the project.",
+    "noRemote": "This project has no remote to clone.",
+    "unavailable": "This server’s agent doesn’t run AI workspaces. Update it and keep its terminals on.",
+    "creating": "Creating",
+    "subscription": "subscription of {{owner}}",
+    "createFailed": "The workspace couldn’t be created. Remove it, then try again.",
+    "changes": "Changes",
+    "keys": "API keys",
+    "pushAccess": "Push access",
+    "create": "Create",
+    "nameHint": "Its branch is ai/{{name}}.",
+    "nameInvalid": "Use up to 64 letters, digits, dots, dashes or underscores.",
+    "badRemote": "The project’s remote URL holds credentials or isn’t a git URL. Fix it on the server first.",
+    "base": "Base branch",
+    "basePlaceholder": "The remote’s default branch",
+    "useTokens": "Use my subscription tokens",
+    "noTokens": "Add your subscription tokens to <a>your profile</a> first.",
+    "dockerSocket": "Give it the Docker socket",
+    "dockerSocketHint": "The AI agent then has root access on the server.",
+    "notPushed": "Not pushed yet",
+    "ahead_one": "{{count}} commit to push",
+    "ahead_other": "{{count}} commits to push",
+    "upToDate": "Up to date with {{upstream}}",
+    "noChanges": "No changes since the last commit.",
+    "truncated": "The list or the diff is cut at its size limit.",
+    "message": "Commit message",
+    "commit": "Commit",
+    "push": "Push {{branch}}",
+    "keysApply": "A change applies at the workspace’s next start.",
+    "removeTitle": "Remove the workspace {{name}}?",
+    "removeBody": "Removes <b>{{name}}</b> and its container from hinoko. Its files stay on the server.",
+    "deleteTitle": "Delete the workspace {{name}}?",
+    "deleteBody": "Deletes <b>{{name}}</b> with its container and files. Unpushed work is lost for good.",
+    "deleteFiles": "Delete its files on the server too",
+    "pushHint": "Scope it to this repository.",
+    "pushNone": "No push access saved.",
+    "saved": "Saved {{date}}",
+    "kind": {
+      "token": "Token",
+      "ssh_key": "Deploy key"
+    },
+    "presets": {
+      "title": "AI agent presets",
+      "hint": "The AI agents a workspace can run.",
+      "builtin": "Built in",
+      "add": "Add a preset",
+      "editTitle": "Edit the preset {{name}}",
+      "command": "Command",
+      "image": "Image",
+      "imageHint": "Leave empty for the hinoko harness image.",
+      "keyVars": "API key variables",
+      "tokenVars": "Subscription token variables",
+      "stateDirs": "Home folders to keep",
+      "deleteTitle": "Delete the preset {{name}}?",
+      "deleteBody": "Deletes <b>{{name}}</b> for good. Workspaces made from it keep its settings."
+    },
+    "tokens": {
+      "title": "AI subscription tokens",
+      "hint": "Only the workspaces you create with your subscription get them.",
+      "empty": "No tokens saved.",
+      "variable": "Variable",
+      "tooMany": "An account holds 8 subscription tokens at most. Remove one first."
+    }
   }
 }

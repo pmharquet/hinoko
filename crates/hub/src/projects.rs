@@ -300,8 +300,10 @@ async fn remove(
         .user(user.id);
     activity::record(&state, entry).await;
     refresh_watch(&state, server_id).await;
-    // Its domains went with it, and their routes.
+    // Its domains went with it, and their routes; its AI workspaces too,
+    // whose containers and folders the agent removes.
     crate::proxy::sync(&state, server_id, false).await;
+    crate::workspaces::sync_in_background(&state, server_id);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -543,6 +545,7 @@ fn agent_error(code: AgentError, message: String) -> ApiError {
     let (status, code) = match code {
         AgentError::NotFound => (StatusCode::NOT_FOUND, "not_found"),
         AgentError::NoScanner => (StatusCode::CONFLICT, "scanner_missing"),
+        AgentError::DatabasesOff => (StatusCode::CONFLICT, "databases_off"),
         AgentError::NotADirectory => (StatusCode::BAD_REQUEST, "not_a_directory"),
         AgentError::PermissionDenied => (StatusCode::FORBIDDEN, "permission_denied"),
         AgentError::AlreadyExists => (StatusCode::CONFLICT, "path_exists"),
@@ -561,6 +564,12 @@ fn agent_error(code: AgentError, message: String) -> ApiError {
         }
         AgentError::Busy => (StatusCode::TOO_MANY_REQUESTS, "too_many_logs"),
         AgentError::ContainerRunning => (StatusCode::CONFLICT, "container_running"),
+        AgentError::NoWorkspace => (StatusCode::NOT_FOUND, "workspace_missing"),
+        AgentError::WorkspaceStopped => (StatusCode::CONFLICT, "workspace_stopped"),
+        AgentError::NothingToCommit => (StatusCode::CONFLICT, "nothing_to_commit"),
+        AgentError::PushRejected => {
+            return ApiError::code(StatusCode::CONFLICT, "push_rejected").with_detail(message);
+        }
         AgentError::Other => {
             tracing::warn!(%message, "agent request failed");
             (StatusCode::BAD_GATEWAY, "agent_failed")
@@ -753,7 +762,7 @@ fn folder_json(folder: Option<&FolderInfo>) -> Option<String> {
     folder.and_then(|f| serde_json::to_string(f).ok())
 }
 
-async fn list_projects(db: &PgPool) -> sqlx::Result<Vec<ProjectSummary>> {
+pub(crate) async fn list_projects(db: &PgPool) -> sqlx::Result<Vec<ProjectSummary>> {
     let rows: Vec<ProjectRow> = sqlx::query_as(select!("ORDER BY lower(name), id"))
         .fetch_all(db)
         .await?;
@@ -1119,6 +1128,8 @@ pub(crate) mod tests {
             network_on_demand: false,
             bans: false,
             terminal: true,
+            workspaces: false,
+            databases: None,
         };
         crate::db::upsert_server(db, "web", &hello).await.unwrap()
     }

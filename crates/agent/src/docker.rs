@@ -503,13 +503,30 @@ impl Docker {
         R: AsyncRead + Unpin + Send,
         W: AsyncWrite + Unpin + Send,
     {
-        let config = serde_json::json!({
-            "AttachStdin": stdin.is_some(),
-            "AttachStdout": true,
-            "AttachStderr": true,
-            "Tty": false,
-            "Cmd": cmd,
-        });
+        let config = serde_json::json!({ "Cmd": cmd });
+        self.exec_piped_with(container, config, stdin, stdout, timeout)
+            .await
+    }
+
+    /// Runs a process in the running `container` like `exec_piped`, as
+    /// `config` says (`Cmd`, and `User`, `Env` or `WorkingDir` when given):
+    /// its input, output and terminal are set here.
+    pub async fn exec_piped_with<R, W>(
+        &self,
+        container: &str,
+        mut config: serde_json::Value,
+        stdin: Option<R>,
+        stdout: &mut W,
+        timeout: Duration,
+    ) -> Result<Piped, Failure>
+    where
+        R: AsyncRead + Unpin + Send,
+        W: AsyncWrite + Unpin + Send,
+    {
+        config["AttachStdin"] = stdin.is_some().into();
+        config["AttachStdout"] = true.into();
+        config["AttachStderr"] = true.into();
+        config["Tty"] = false.into();
         let exec = self.create_exec(container, &config).await?;
         let io = self
             .hijack(&exec, &serde_json::json!({"Detach": false, "Tty": false}))
@@ -550,6 +567,58 @@ impl Docker {
         })
     }
 
+    /// The containers with the label `label` (`key=value`), stopped ones
+    /// included: their id, labels, and whether they run.
+    pub async fn labelled(&self, label: &str) -> Result<Vec<Labelled>, Failure> {
+        let filters = serde_json::json!({ "label": [label] });
+        let path = format!(
+            "/containers/json?all=1&filters={}",
+            escape(&filters.to_string())
+        );
+        let summaries: Vec<Summary> = self.json(&path).await?;
+        Ok(summaries
+            .into_iter()
+            .map(|s| Labelled {
+                running: s.state == "running",
+                labels: s.labels.unwrap_or_default(),
+                id: s.id,
+            })
+            .collect())
+    }
+
+    /// Creates the network `name` from `config` (`POST /networks/create`,
+    /// its `Name` set here) unless one of that name is there.
+    pub async fn ensure_network(
+        &self,
+        name: &str,
+        mut config: serde_json::Value,
+    ) -> Result<(), Failure> {
+        let path = format!("/networks/{}", escape(name));
+        match self.call(Method::GET, &path, ANSWER_TIMEOUT).await {
+            Ok(_) => return Ok(()),
+            Err(Failure {
+                code: AgentError::NotFound,
+                ..
+            }) => {}
+            Err(failure) => return Err(failure),
+        }
+        config["Name"] = name.into();
+        match self
+            .call_json(
+                Method::POST,
+                "/networks/create",
+                Some(&config),
+                ANSWER_TIMEOUT,
+            )
+            .await
+        {
+            Ok(_) => Ok(()),
+            // Made meanwhile by another request.
+            Err(failure) if failure.message.starts_with("409") => Ok(()),
+            Err(failure) => Err(failure),
+        }
+    }
+
     /// Whether Docker answers.
     pub async fn ping(&self) -> Result<(), Failure> {
         self.call(Method::GET, "/_ping", ANSWER_TIMEOUT)
@@ -569,6 +638,23 @@ impl Docker {
                 mounts: inspect.mounts,
                 log: inspect.host_config.log_config,
                 id: inspect.id,
+            })),
+            Err(Failure {
+                code: AgentError::NotFound,
+                ..
+            }) => Ok(None),
+            Err(failure) => Err(failure),
+        }
+    }
+
+    /// A container's state, image and environment, to reach the database it
+    /// runs; none when there is no such container.
+    pub async fn environment(&self, container: &str) -> Result<Option<Environment>, Failure> {
+        match self.inspect(container).await {
+            Ok(inspect) => Ok(Some(Environment {
+                state: container_state(&inspect.state.status),
+                image: inspect.config.image,
+                env: inspect.config.env.unwrap_or_default(),
             })),
             Err(Failure {
                 code: AgentError::NotFound,
@@ -876,6 +962,14 @@ impl EventDecoder {
     fn next(&mut self) -> Option<Event> {
         self.ready.pop_front()
     }
+}
+
+/// A container listed by `Docker::labelled`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Labelled {
+    pub id: String,
+    pub labels: HashMap<String, String>,
+    pub running: bool,
 }
 
 /// The connection of an attached exec: its terminal, both ways.
@@ -1404,6 +1498,9 @@ struct Summary {
     labels: Option<HashMap<String, String>>,
     #[serde(default)]
     host_config: Option<SummaryHostConfig>,
+    /// `running`, `exited`…
+    #[serde(default)]
+    state: String,
 }
 
 #[derive(Deserialize)]
@@ -1630,6 +1727,16 @@ pub struct Details {
     pub log: LogConfig,
 }
 
+/// A container, as far as reaching the database it runs needs. Its
+/// environment holds secrets: never logged.
+pub struct Environment {
+    pub state: ContainerState,
+    /// Its image as it was named to create it.
+    pub image: String,
+    /// `NAME=value`.
+    pub env: Vec<String>,
+}
+
 /// How Docker keeps a container's output (`HostConfig.LogConfig`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
@@ -1690,6 +1797,7 @@ struct Health {
 struct InspectConfig {
     image: String,
     tty: bool,
+    env: Option<Vec<String>>,
     labels: Option<HashMap<String, String>>,
     exposed_ports: Option<HashMap<String, serde_json::Value>>,
 }

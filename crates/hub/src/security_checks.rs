@@ -33,15 +33,26 @@ async fn get_one(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ServerSecurity>, ApiError> {
-    if !server_exists(&state.db, id).await? {
-        return Err(ApiError::not_found());
+    checklist(&state, id)
+        .await?
+        .map(Json)
+        .ok_or_else(ApiError::not_found)
+}
+
+/// The server's checklist as last checked; `None` without such a server.
+pub(crate) async fn checklist(
+    state: &AppState,
+    server_id: Uuid,
+) -> sqlx::Result<Option<ServerSecurity>> {
+    if !server_exists(&state.db, server_id).await? {
+        return Ok(None);
     }
-    let report = stored(&state.db, id).await?;
-    Ok(Json(view(&state, id, report).await?))
+    let report = stored(&state.db, server_id).await?;
+    view(state, server_id, report).await.map(Some)
 }
 
 /// Has the server's agent check now, and answers the new checklist.
-async fn check_now(
+pub(crate) async fn check_now(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ServerSecurity>, ApiError> {

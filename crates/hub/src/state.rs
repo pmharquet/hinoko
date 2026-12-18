@@ -84,6 +84,8 @@ pub struct AppState {
     /// The hub offers terminals (`HINOKO_TERMINAL`): the API refuses them
     /// otherwise.
     pub terminal: bool,
+    /// The AI workspaces being made or with a terminal open, and their limits.
+    pub workspaces: Arc<crate::workspaces::Live>,
 }
 
 impl AppState {
@@ -119,6 +121,7 @@ impl AppState {
             revocations: Arc::default(),
             bans: Arc::default(),
             terminal: true,
+            workspaces: Arc::default(),
         }
     }
 
@@ -151,6 +154,11 @@ impl AppState {
         self
     }
 
+    pub fn with_workspaces(mut self, workspaces: crate::workspaces::Live) -> Self {
+        self.workspaces = Arc::new(workspaces);
+        self
+    }
+
     pub fn with_trust_proxy(mut self, trust_proxy: bool) -> Self {
         self.trust_proxy = trust_proxy;
         self
@@ -162,10 +170,12 @@ impl AppState {
     }
 
     /// Adds what the database does not know: the state of the server's tunnel,
-    /// and whether its agent opens terminals.
+    /// and whether its agent opens terminals and runs AI workspaces.
     pub fn with_tunnel(&self, mut server: ServerSummary) -> ServerSummary {
         server.tunnel_up = self.vpn.as_ref().and_then(|v| v.tunnel_up(&server.name));
-        server.terminal = !self.proxies.capabilities(server.id).terminal_off;
+        let can = self.proxies.capabilities(server.id);
+        server.terminal = !can.terminal_off;
+        server.workspaces = can.workspaces;
         server
     }
 

@@ -68,6 +68,7 @@ impl ServerRow {
             latest,
             tunnel_up: None,
             terminal: true,
+            workspaces: false,
         }
     }
 }

@@ -1,0 +1,13 @@
+#!/bin/sh
+# ssh for git in the harness image: with the deploy key hinoko passes in
+# HINOKO_GIT_SSH_KEY when there is one, and never another key of the server.
+# A host met for the first time is trusted, and remembered.
+set -eu
+if [ -n "${HINOKO_GIT_SSH_KEY:-}" ]; then
+	mkdir -p "$HOME/.ssh"
+	chmod 700 "$HOME/.ssh"
+	key="$HOME/.ssh/hinoko_deploy_key"
+	(umask 077 && printf '%s\n' "$HINOKO_GIT_SSH_KEY" >"$key.new" && mv -f "$key.new" "$key")
+	exec ssh -i "$key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new "$@"
+fi
+exec ssh -o StrictHostKeyChecking=accept-new "$@"

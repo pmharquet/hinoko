@@ -1,7 +1,8 @@
 //! Requests the hub sends to other services (an app's back-channel logout, a
 //! notification channel): one `POST` over HTTP or HTTPS, and the status of
-//! the answer. Redirects are not followed. And downloads (`download`), such
-//! as the GeoIP databases, which follow a few redirects.
+//! the answer. Redirects are not followed. A `POST` that reads the answer's
+//! body too (`post_reading`), for the AI provider. And downloads
+//! (`download`), such as the GeoIP databases, which follow a few redirects.
 
 use std::sync::{Arc, OnceLock};
 
@@ -87,6 +88,129 @@ where
         .ok_or_else(|| anyhow::anyhow!("no HTTP answer"))
 }
 
+/// The answer to a request: its status and its body.
+#[derive(Debug)]
+pub struct Reply {
+    pub status: u16,
+    pub body: Vec<u8>,
+}
+
+/// Posts `body` to `url` with these extra headers, and reads the answer, its
+/// body up to `most` bytes: a longer one fails. Connecting fails after
+/// `connect_within`. No other timeout: the caller sets one. Redirects are
+/// not followed.
+pub async fn post_reading(
+    url: &Url,
+    content_type: &str,
+    headers: &[(&str, &str)],
+    body: Vec<u8>,
+    most: usize,
+    connect_within: std::time::Duration,
+) -> anyhow::Result<Reply> {
+    let host = url
+        .host_str()
+        .ok_or_else(|| anyhow::anyhow!("no host in the URL"))?
+        .to_owned();
+    let port = url
+        .port_or_known_default()
+        .ok_or_else(|| anyhow::anyhow!("no port for the URL"))?;
+    let bare = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_owned();
+    let tcp = tokio::time::timeout(connect_within, TcpStream::connect((bare.as_str(), port)))
+        .await
+        .map_err(|_| {
+            anyhow::anyhow!(
+                "no connection to {host}:{port} within {} s",
+                connect_within.as_secs()
+            )
+        })??;
+    let post = Post {
+        url,
+        content_type,
+        headers,
+        body,
+        most,
+    };
+    match url.scheme() {
+        "https" => {
+            let name = ServerName::try_from(bare)?;
+            let tls = TlsConnector::from(tls_config()).connect(name, tcp).await?;
+            post.over(tls).await
+        }
+        "http" => post.over(tcp).await,
+        other => anyhow::bail!("unsupported scheme {other}"),
+    }
+}
+
+/// A `POST` of [`post_reading`].
+struct Post<'a> {
+    url: &'a Url,
+    content_type: &'a str,
+    headers: &'a [(&'a str, &'a str)],
+    body: Vec<u8>,
+    most: usize,
+}
+
+impl Post<'_> {
+    async fn over<S>(self, stream: S) -> anyhow::Result<Reply>
+    where
+        S: AsyncReadExt + AsyncWriteExt + Unpin + Send + 'static,
+    {
+        use http_body_util::{BodyExt, Full};
+        use hyper::{Request, body::Bytes, header};
+
+        let (mut sender, connection) =
+            hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(stream)).await?;
+        let connection = tokio::spawn(connection);
+        let mut request = Request::post(target(self.url))
+            .header(header::HOST, authority(self.url))
+            .header(header::USER_AGENT, "hinoko")
+            .header(header::CONTENT_TYPE, self.content_type);
+        for (name, value) in self.headers {
+            request = request.header(*name, *value);
+        }
+        let request = request.body(Full::new(Bytes::from(self.body)))?;
+        let response = sender.send_request(request).await;
+        let read = async {
+            let response = response?;
+            let status = response.status().as_u16();
+            let mut body = response.into_body();
+            let mut read = Vec::new();
+            while let Some(frame) = body.frame().await {
+                let Ok(data) = frame?.into_data() else {
+                    continue;
+                };
+                if read.len() + data.len() > self.most {
+                    anyhow::bail!("the answer is larger than {} bytes", self.most);
+                }
+                read.extend_from_slice(&data);
+            }
+            Ok(Reply { status, body: read })
+        }
+        .await;
+        connection.abort();
+        read
+    }
+}
+
+/// The path and query a request line names.
+fn target(url: &Url) -> String {
+    match url.query() {
+        Some(query) => format!("{}?{query}", url.path()),
+        None => url.path().to_owned(),
+    }
+}
+
+/// The `Host` header: the host, and the port when the URL names one.
+fn authority(url: &Url) -> String {
+    match url.port() {
+        Some(port) => format!("{}:{port}", url.host_str().unwrap_or_default()),
+        None => url.host_str().unwrap_or_default().to_owned(),
+    }
+}
+
 /// What a download got.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Downloaded {
@@ -159,16 +283,8 @@ where
     let (mut sender, connection) =
         hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(stream)).await?;
     let connection = tokio::spawn(connection);
-    let target = match url.query() {
-        Some(query) => format!("{}?{query}", url.path()),
-        None => url.path().to_owned(),
-    };
-    let authority = match url.port() {
-        Some(port) => format!("{}:{port}", url.host_str().unwrap_or_default()),
-        None => url.host_str().unwrap_or_default().to_owned(),
-    };
-    let request = Request::get(target)
-        .header(header::HOST, authority)
+    let request = Request::get(target(url))
+        .header(header::HOST, authority(url))
         .header(header::USER_AGENT, "hinoko")
         .body(Empty::<Bytes>::new())?;
     let response = sender.send_request(request).await?;
@@ -284,6 +400,54 @@ mod tests {
         assert!(request.contains("\r\nContent-Length: 7\r\n"));
         assert!(request.contains("\r\nTitle: Disk\r\n"));
         assert!(request.ends_with("\r\n\r\n{\"a\":1}"));
+    }
+
+    /// A server answering every `POST` with `body`, chunked.
+    async fn answering(body: &'static str) -> Url {
+        let app = axum::Router::new().fallback(move || async move {
+            let chunks = body
+                .as_bytes()
+                .chunks(7)
+                .map(|c| Ok::<_, std::convert::Infallible>(axum::body::Bytes::copy_from_slice(c)));
+            axum::body::Body::from_stream(futures_util::stream::iter(chunks))
+        });
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = Url::parse(&format!("http://{}/v1/x", listener.local_addr().unwrap())).unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        url
+    }
+
+    #[tokio::test]
+    async fn reads_an_answer_up_to_its_limit() {
+        let url = answering("{\"choices\": [\"a long enough answer\"]}").await;
+        let within = std::time::Duration::from_secs(5);
+        let reply = post_reading(
+            &url,
+            "application/json",
+            &[("X-A", "1")],
+            b"{}".to_vec(),
+            100,
+            within,
+        )
+        .await
+        .unwrap();
+        assert_eq!(reply.status, 200);
+        assert_eq!(reply.body, b"{\"choices\": [\"a long enough answer\"]}");
+        let err = post_reading(&url, "application/json", &[], b"{}".to_vec(), 20, within)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("larger than 20 bytes"), "{err}");
+        let err = post_reading(
+            &url,
+            "text/plain",
+            &[("X-A", "a\r\nB: c")],
+            Vec::new(),
+            20,
+            within,
+        )
+        .await
+        .unwrap_err();
+        assert!(!err.to_string().is_empty());
     }
 
     #[test]

@@ -256,7 +256,7 @@ async fn list(
         q.before,
         limit,
         q.server,
-        q.project,
+        q.project.as_ref().map(std::slice::from_ref),
         kinds.as_deref(),
     )
     .await?;
@@ -365,13 +365,14 @@ fn split(subject: Option<&Subject>) -> (Option<Uuid>, Option<&str>) {
     )
 }
 
-/// The `limit` entries before `before`, newest first, matching the filters.
-async fn page(
+/// The `limit` entries before `before`, newest first, matching the filters:
+/// with `projects`, only the entries about one of them.
+pub(crate) async fn page(
     db: &PgPool,
     before: Option<i64>,
     limit: i64,
     server: Option<Uuid>,
-    project: Option<Uuid>,
+    projects: Option<&[Uuid]>,
     kinds: Option<&[String]>,
 ) -> sqlx::Result<ActivityPage> {
     let rows: Vec<Row> = sqlx::query_as(concat!(
@@ -381,14 +382,14 @@ async fn page(
         FROM activity
         WHERE ($1::bigint IS NULL OR id < $1)
           AND ($2::uuid IS NULL OR server_id = $2)
-          AND ($3::uuid IS NULL OR project_id = $3)
+          AND ($3::uuid[] IS NULL OR project_id = ANY($3))
           AND ($4::text[] IS NULL OR kind = ANY($4))
         ORDER BY id DESC
         LIMIT $5"
     ))
     .bind(before)
     .bind(server)
-    .bind(project)
+    .bind(projects)
     .bind(kinds)
     .bind(limit + 1)
     .fetch_all(db)
@@ -407,6 +408,39 @@ async fn page(
         entries,
         next_before,
     })
+}
+
+/// The newest `limit` entries about the server or the project between
+/// `from` and `until`, oldest first.
+pub(crate) async fn around(
+    db: &PgPool,
+    server: Option<Uuid>,
+    project: Option<Uuid>,
+    from: Timestamp,
+    until: Timestamp,
+    limit: usize,
+) -> sqlx::Result<Vec<ActivityEntry>> {
+    if server.is_none() && project.is_none() {
+        return Ok(Vec::new());
+    }
+    let mut rows: Vec<Row> = sqlx::query_as(concat!(
+        "SELECT ",
+        columns!(),
+        r"
+        FROM activity
+        WHERE (server_id = $1 OR project_id = $2) AND at >= $3 AND at < $4
+        ORDER BY id DESC
+        LIMIT $5"
+    ))
+    .bind(server)
+    .bind(project)
+    .bind(from)
+    .bind(until)
+    .bind(i64::try_from(limit).unwrap_or(i64::MAX))
+    .fetch_all(db)
+    .await?;
+    rows.reverse();
+    Ok(rows.into_iter().filter_map(Row::into_entry).collect())
 }
 
 #[cfg(test)]

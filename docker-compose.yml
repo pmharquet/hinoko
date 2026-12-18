@@ -24,7 +24,7 @@ services:
 
   hub:
     # The release of this checkout (see docker-compose.build.yml to build from source).
-    image: ghcr.io/pmharquet/hinoko-hub:v0.4.3
+    image: ghcr.io/pmharquet/hinoko-hub:v0.5.0
     restart: unless-stopped
     environment:
       DATABASE_URL: postgres://hinoko:${POSTGRES_PASSWORD:-hinoko}@db:5432/hinoko
@@ -52,6 +52,9 @@ services:
       HINOKO_EPSS_URL: ${HINOKO_EPSS_URL:-}
       HINOKO_EOL_URL: ${HINOKO_EOL_URL:-}
       HINOKO_TERMINAL: ${HINOKO_TERMINAL:-}
+      HINOKO_WORKSPACE_IDLE_MINUTES: ${HINOKO_WORKSPACE_IDLE_MINUTES:-}
+      HINOKO_WORKSPACE_IMAGE: ${HINOKO_WORKSPACE_IMAGE:-}
+      HINOKO_WORKSPACE_MAX_ACTIVE: ${HINOKO_WORKSPACE_MAX_ACTIVE:-}
       RUST_LOG: ${RUST_LOG:-info}
     volumes:
       - local:/run/hinoko-local:ro
@@ -65,7 +68,7 @@ services:
         condition: service_healthy
 
   agent:
-    image: ghcr.io/pmharquet/hinoko-agent:v0.4.3
+    image: ghcr.io/pmharquet/hinoko-agent:v0.5.0
     restart: unless-stopped
     environment:
       HINOKO_HUB_URL: ws://hub:8080/api/agent
@@ -83,7 +86,9 @@ services:
       HINOKO_PROXY_LOCAL_CA: ${HINOKO_PROXY_LOCAL_CA:-}
       HINOKO_INSTALL_DIR: ${HINOKO_INSTALL_DIR:-}
       HINOKO_DEPLOY_CHROOT: ${HINOKO_DEPLOY_CHROOT:-}
+      HINOKO_AGENT_DATABASES: ${HINOKO_AGENT_DATABASES:-}
       HINOKO_AGENT_TERMINAL: ${HINOKO_AGENT_TERMINAL:-}
+      HINOKO_WORKSPACE_DIR: ${HINOKO_WORKSPACE_DIR:-}
       RUST_LOG: ${RUST_LOG:-info}
     # See the host's processes and uptime rather than the container's.
     pid: host

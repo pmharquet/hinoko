@@ -104,7 +104,7 @@ async fn list(
     Ok(Json(server_containers(&state, server_id).await?))
 }
 
-async fn act(
+pub(crate) async fn act(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
     Path((server_id, container, action)): Path<(Uuid, String, ContainerAction)>,
@@ -206,7 +206,7 @@ async fn stats(
 }
 
 /// Deletes every image of the server that no container uses.
-async fn prune_images(
+pub(crate) async fn prune_images(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
     Path(server_id): Path<Uuid>,
@@ -233,9 +233,17 @@ async fn project_containers(
     let project = projects::get_project(&state.db, id)
         .await?
         .ok_or_else(ApiError::not_found)?;
-    let list = server_containers(&state, project.server_id).await?;
-    let own = own_compose(&state, &project);
-    Ok(Json(of_project(&project.path, own.as_deref(), list)))
+    Ok(Json(project_list(&state, &project).await?))
+}
+
+/// The containers of the project, from its server.
+pub(crate) async fn project_list(
+    state: &AppState,
+    project: &hinoko_protocol::ProjectSummary,
+) -> Result<ContainerList, ApiError> {
+    let list = server_containers(state, project.server_id).await?;
+    let own = own_compose(state, project);
+    Ok(of_project(&project.path, own.as_deref(), list))
 }
 
 /// Restarts every container of the project, all at once.
@@ -507,7 +515,10 @@ pub async fn of_server_or_none(state: &AppState, server_id: Uuid) -> Vec<Contain
 }
 
 /// The server's containers; none, and `docker: false`, without Docker there.
-async fn server_containers(state: &AppState, server_id: Uuid) -> Result<ContainerList, ApiError> {
+pub(crate) async fn server_containers(
+    state: &AppState,
+    server_id: Uuid,
+) -> Result<ContainerList, ApiError> {
     let link = projects::connected(state, server_id)?;
     match link
         .request(AgentRequest::Containers, REQUEST_TIMEOUT)
@@ -673,7 +684,7 @@ async fn end(mut socket: WebSocket, reason: LogsEnd) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use axum::response::IntoResponse;
     use hinoko_protocol::{ContainerState, HubMessage};
     use sqlx::PgPool;
@@ -702,7 +713,7 @@ mod tests {
 
     /// A state where server `server_id` has an agent answering with `answer`;
     /// the requests it got are sent to the returned receiver.
-    fn with_agent(
+    pub(crate) fn with_agent(
         db: PgPool,
         server_id: Uuid,
         answer: impl Fn(&AgentRequest) -> AgentReply + Send + 'static,
