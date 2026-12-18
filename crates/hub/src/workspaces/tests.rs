@@ -1019,6 +1019,20 @@ fn disconnect(hub: &Hub) {
 
 /// Connects an agent to `server_id` that answers with `answer`, and returns
 /// the requests it gets.
+/// Waits until every sync started in the background is done.
+async fn settled(live: &Live) {
+    use std::sync::atomic::Ordering;
+    loop {
+        let done = live.background_done.notified();
+        tokio::pin!(done);
+        done.as_mut().enable();
+        if live.background.load(Ordering::SeqCst) == 0 {
+            return;
+        }
+        done.await;
+    }
+}
+
 fn connect(
     hub: &Hub,
     server_id: Uuid,
@@ -1089,7 +1103,7 @@ async fn a_project_removed_offline_deletes_its_folders_when_the_agent_connects(d
     assert_eq!(status, StatusCode::NO_CONTENT);
     // The removal's own sync ends before the agent connects: it would
     // otherwise send the queued removals again.
-    hub.state.workspaces.settled().await;
+    settled(&hub.state.workspaces).await;
     let mut waiting = queued(&hub.db).await;
     waiting.sort();
     let mut expected = vec![(a, hub.server_id, true), (c, hub.server_id, true)];
@@ -1134,10 +1148,10 @@ async fn syncs_of_one_server_do_not_send_a_removal_twice(db: PgPool) {
         .ada("DELETE", &format!("/api/projects/{}", hub.project), None)
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    hub.state.workspaces.settled().await;
+    settled(&hub.state.workspaces).await;
     assert_eq!(queued(&hub.db).await.len(), 2);
     let mut seen = connect(&hub, hub.server_id, answer);
-    hub.state.workspaces.settled().await;
+    settled(&hub.state.workspaces).await;
     tokio::join!(
         sync(hub.state.clone(), hub.server_id),
         sync(hub.state.clone(), hub.server_id),
@@ -1178,7 +1192,7 @@ async fn a_workspace_removed_with_its_files_kept_keeps_them(db: PgPool) {
     assert_eq!(status, StatusCode::NO_CONTENT);
     // The removal's own sync ends before the agent connects: it would
     // otherwise send the queued removals again.
-    hub.state.workspaces.settled().await;
+    settled(&hub.state.workspaces).await;
     assert_eq!(queued(&hub.db).await, [(a, hub.server_id, false)]);
     let mut seen = connect(&hub, hub.server_id, answer);
     sync(hub.state.clone(), hub.server_id).await;
@@ -1280,7 +1294,7 @@ async fn a_workspace_deleted_while_being_made_is_removed_once_made(db: PgPool) {
     assert_eq!(status, StatusCode::NO_CONTENT);
     // The removal's own sync ends before the agent connects: it would
     // otherwise send the queued removals again.
-    hub.state.workspaces.settled().await;
+    settled(&hub.state.workspaces).await;
     let sent = until_keep_list(&mut seen).await;
     assert!(
         !sent

@@ -172,20 +172,6 @@ impl Live {
             .clone()
     }
 
-    /// Waits until every sync started with `sync_in_background` is done.
-    #[cfg(test)]
-    pub async fn settled(&self) {
-        loop {
-            let done = self.background_done.notified();
-            tokio::pin!(done);
-            done.as_mut().enable();
-            if self.background.load(std::sync::atomic::Ordering::SeqCst) == 0 {
-                return;
-            }
-            done.await;
-        }
-    }
-
     /// From `HINOKO_WORKSPACE_MAX_ACTIVE`, `HINOKO_WORKSPACE_IDLE_MINUTES`
     /// and `HINOKO_WORKSPACE_IMAGE`.
     pub fn from_env() -> anyhow::Result<Self> {
@@ -1368,7 +1354,7 @@ pub async fn sync(state: AppState, server_id: Uuid) {
     }
 }
 
-/// Starts `sync` in the background, counted so tests can wait for it.
+/// Starts `sync` in the background, counted so tests can wait for it (`tests::settled`).
 pub fn sync_in_background(state: &AppState, server_id: Uuid) {
     use std::sync::atomic::Ordering;
     struct Done(Arc<Live>);
