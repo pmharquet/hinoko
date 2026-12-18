@@ -201,6 +201,7 @@ fn failed(failure: DatabaseFailure, message: String) -> ApiError {
         DatabaseFailure::Refused => (StatusCode::UNPROCESSABLE_ENTITY, "query_failed"),
         DatabaseFailure::Unavailable => (StatusCode::BAD_GATEWAY, "database_unavailable"),
         DatabaseFailure::Reader => (StatusCode::BAD_GATEWAY, "database_reader_failed"),
+        DatabaseFailure::ReaderRequired => (StatusCode::CONFLICT, "database_reader_required"),
     };
     ApiError::code(status, code).with_detail(message)
 }
@@ -375,6 +376,9 @@ mod tests {
         );
         let reader = format!("{:?}", failed(DatabaseFailure::Reader, String::new()));
         assert!(reader.contains("database_reader_failed"), "{reader}");
+        let required = failed(DatabaseFailure::ReaderRequired, String::new());
+        assert!(format!("{required:?}").contains("database_reader_required"));
+        assert_eq!(status(required), StatusCode::CONFLICT);
     }
 
     #[test]
