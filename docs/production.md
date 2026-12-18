@@ -175,7 +175,7 @@ The **…** menu of a server's page:
 | --- | --- |
 | **Rename** | Changes the name in hinoko. Nothing changes on the server. |
 | **Replace token** | Cuts the agent off until it restarts with the new token. |
-| **Remove** | Removes the server from hinoko with its metrics and projects, and disconnects its agent. Nothing changes on the server. Run `docker rm -f hinoko-agent` there to stop the agent. |
+| **Remove** | Removes the server from hinoko with its metrics and projects, and disconnects its agent. Its [AI workspaces](#remove-or-delete-a-workspace) are deleted with their files. Nothing else changes on the server. Run `docker rm -f hinoko-agent` there to stop the agent. |
 
 From a shell, `token list`, `token revoke <server>` and `token rotate <server>` do the same. See [Tokens](configuration.md#tokens).
 
@@ -628,7 +628,7 @@ The server's agent then reports the project's branch, last commit, uncommitted c
 
 - A commit, checkout or fetch shows within 15 seconds.
 - A file edited on the server without git shows as an uncommitted change within 5 minutes.
-- Removing a project removes it from hinoko with its domains, deployments and backup history. Its files and backup archives stay on the server.
+- Removing a project removes it from hinoko with its domains, deployments and backup history. Its files and backup archives stay on the server. Its [AI workspaces](#remove-or-delete-a-workspace) are deleted with their files.
 
 ### Folders without git
 
@@ -981,9 +981,11 @@ What stays yours to check:
 
 #### Remove or delete a workspace
 
-- **Remove** takes the workspace and its container out of hinoko. Its files stay in `HINOKO_WORKSPACE_DIR` on the server, and hinoko no longer lists them. Delete them by hand when you don't need them. Removing a project or a server deletes the files of its workspaces, unless you removed them first.
+- **Remove** takes the workspace and its container out of hinoko. Its files stay in `HINOKO_WORKSPACE_DIR` on the server, and hinoko no longer lists them. Delete them by hand when you don't need them.
 - **Delete its files on the server too** removes the clone and the kept folders as well. Work that was not pushed is then lost for good. The server must be online. The workspace's own `ai/<name>` branch on the remote is never touched.
 - When the server is offline, **Remove** alone works. Its container goes when the agent connects again.
+- Removing a project or a server deletes its workspaces with their files, except those removed before. A server that is offline deletes them when its agent connects again. A server removed while offline deletes them once it is added again under the same name.
+- Files go only for a workspace hinoko deleted. A hub restored from an older backup, which doesn't know newer workspaces, leaves their files on the server.
 
 The activity journal records each workspace created, started, stopped, committed, pushed and removed, and each change of their credentials, by variable name only.
 
