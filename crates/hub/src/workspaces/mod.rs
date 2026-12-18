@@ -131,6 +131,11 @@ pub struct Live {
     pub image: String,
     terminals: Mutex<HashMap<Uuid, usize>>,
     creating: Mutex<HashSet<Uuid>>,
+    /// One lock per server: its syncs run one at a time.
+    syncing: Mutex<HashMap<Uuid, Arc<tokio::sync::Mutex<()>>>>,
+    /// The syncs started in the background and not finished yet.
+    background: std::sync::atomic::AtomicUsize,
+    background_done: tokio::sync::Notify,
 }
 
 impl Default for Live {
@@ -152,6 +157,32 @@ impl Live {
                 .unwrap_or_else(|| format!("{HARNESS_IMAGE}:v{}", env!("CARGO_PKG_VERSION"))),
             terminals: Mutex::default(),
             creating: Mutex::default(),
+            syncing: Mutex::default(),
+            background: Default::default(),
+            background_done: Default::default(),
+        }
+    }
+
+    fn sync_lock(&self, server_id: Uuid) -> Arc<tokio::sync::Mutex<()>> {
+        self.syncing
+            .lock()
+            .expect("workspace syncs lock poisoned")
+            .entry(server_id)
+            .or_default()
+            .clone()
+    }
+
+    /// Waits until every sync started with `sync_in_background` is done.
+    #[cfg(test)]
+    pub async fn settled(&self) {
+        loop {
+            let done = self.background_done.notified();
+            tokio::pin!(done);
+            done.as_mut().enable();
+            if self.background.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+                return;
+            }
+            done.await;
         }
     }
 
@@ -1314,6 +1345,12 @@ pub async fn clear(state: &AppState, server_id: Uuid) -> Vec<Uuid> {
 /// of the others, and takes in which of them run. Run when the agent
 /// connects, and when a project's workspaces went with it.
 pub async fn sync(state: AppState, server_id: Uuid) {
+    // One sync of a server at a time: two at once would both read the same
+    // queued removals and send each of them twice. The lock is held for the
+    // agent's answers only, each bounded by its timeout, and other servers
+    // have their own.
+    let lock = state.workspaces.sync_lock(server_id);
+    let _turn = lock.lock().await;
     if !state.proxies.capabilities(server_id).workspaces {
         return;
     }
@@ -1329,6 +1366,26 @@ pub async fn sync(state: AppState, server_id: Uuid) {
     if let Err(err) = sync_with(&state, &link, server_id).await {
         tracing::warn!(%err, %server_id, "cannot sync the server's workspaces");
     }
+}
+
+/// Starts `sync` in the background, counted so tests can wait for it.
+pub fn sync_in_background(state: &AppState, server_id: Uuid) {
+    use std::sync::atomic::Ordering;
+    struct Done(Arc<Live>);
+    impl Drop for Done {
+        fn drop(&mut self) {
+            if self.0.background.fetch_sub(1, Ordering::SeqCst) == 1 {
+                self.0.background_done.notify_waiters();
+            }
+        }
+    }
+    state.workspaces.background.fetch_add(1, Ordering::SeqCst);
+    let done = Done(state.workspaces.clone());
+    let state = state.clone();
+    tokio::spawn(async move {
+        let _done = done;
+        sync(state, server_id).await;
+    });
 }
 
 async fn sync_with(state: &AppState, link: &Arc<AgentLink>, server_id: Uuid) -> anyhow::Result<()> {

@@ -303,7 +303,7 @@ async fn remove(
     // Its domains went with it, and their routes; its AI workspaces too,
     // whose containers and folders the agent removes.
     crate::proxy::sync(&state, server_id, false).await;
-    tokio::spawn(crate::workspaces::sync(state.clone(), server_id));
+    crate::workspaces::sync_in_background(&state, server_id);
     Ok(StatusCode::NO_CONTENT)
 }
 
