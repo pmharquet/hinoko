@@ -711,15 +711,17 @@ pub enum AgentRequest {
     /// with `Workspace`.
     StopWorkspace { workspace: Uuid },
     /// Removes the workspace's container, and its folder when `delete_files`.
-    /// Answered with `Deleted`.
+    /// Answered with `Deleted`, also when there was nothing left. The only
+    /// request that deletes a workspace's folder: the hub sends one for each
+    /// workspace it deleted, when the agent connects if it was offline.
     RemoveWorkspace {
         workspace: Uuid,
         #[serde(default)]
         delete_files: bool,
     },
     /// The workspaces of the server, after removing the containers of those
-    /// not in `keep`, the hub's whole list. Their folders stay. Answered with
-    /// `Workspaces`.
+    /// not in `keep`, the hub's whole list. Their folders stay, whatever the
+    /// list leaves out. Answered with `Workspaces`.
     Workspaces { keep: Vec<Uuid> },
     /// `git status` of the workspace's clone; answered with `WorkspaceStatus`.
     WorkspaceStatus { workspace: Uuid },

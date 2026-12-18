@@ -92,7 +92,7 @@ async fn add(
         }
         Err(err) => {
             // No half-enrolled server: without its tunnel the token is useless.
-            let _ = forget(&state.db, name, None).await;
+            let _ = forget(&state.db, name, None, &[]).await;
             Err(ApiError::internal(err))
         }
     }
@@ -148,7 +148,9 @@ async fn rotate_pending(
 }
 
 /// Forgets the server: token, VPN peer, metrics and projects. Its agent is
-/// cut off within seconds; nothing is touched on the server itself.
+/// cut off within seconds. Its AI workspaces are deleted, folders included:
+/// first when it is online, else when it is added again under its name.
+/// Nothing else is touched on the server.
 async fn remove(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
@@ -157,7 +159,8 @@ async fn remove(
     let Some(name) = server_name(&state.db, id).await? else {
         return Err(ApiError::not_found());
     };
-    forget(&state.db, &name, Some(id)).await?;
+    let cleared = crate::workspaces::clear(&state, id).await;
+    forget(&state.db, &name, Some(id), &cleared).await?;
     state.publish(LiveEvent::ServerRemoved { server_id: id });
     let removed = Entry::new(ActivityKind::ServerRemoved)
         .server_named(id, &name)
@@ -173,7 +176,7 @@ async fn cancel_pending(
     if !is_pending(&state.db, &name).await? {
         return Err(ApiError::not_found());
     }
-    forget(&state.db, &name, None).await?;
+    forget(&state.db, &name, None, &[]).await?;
     state.publish(LiveEvent::ServersChanged);
     Ok(StatusCode::NO_CONTENT)
 }
@@ -344,8 +347,9 @@ fn unique_as_taken(err: sqlx::Error) -> ApiError {
 }
 
 /// Deletes the server's token and VPN peer and, with `id`, the server itself
-/// (its metrics and projects go with it).
-async fn forget(db: &PgPool, name: &str, id: Option<Uuid>) -> sqlx::Result<()> {
+/// (its metrics and projects go with it). Its AI workspaces' removals are
+/// queued, but those in `cleared`, done already.
+async fn forget(db: &PgPool, name: &str, id: Option<Uuid>, cleared: &[Uuid]) -> sqlx::Result<()> {
     let mut tx = db.begin().await?;
     sqlx::query("DELETE FROM server_tokens WHERE server_name = $1")
         .bind(name)
@@ -360,6 +364,7 @@ async fn forget(db: &PgPool, name: &str, id: Option<Uuid>) -> sqlx::Result<()> {
             .bind(id)
             .execute(&mut *tx)
             .await?;
+        crate::workspaces::forget_done(&mut *tx, cleared).await?;
     }
     tx.commit().await
 }
@@ -463,7 +468,7 @@ mod tests {
                 .unwrap();
         assert_eq!(token_of, "front");
 
-        forget(&db, "front", Some(id)).await.unwrap();
+        forget(&db, "front", Some(id), &[]).await.unwrap();
         assert!(server_name(&db, id).await.unwrap().is_none());
         // The name is free again.
         assert!(create_token(&db, "front", b"hash-4").await.unwrap());

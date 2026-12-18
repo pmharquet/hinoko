@@ -462,7 +462,7 @@
     "open": "打开",
     "removeTitle": "移除项目 {{name}}？",
     "removeBody": "将 <b>{{name}}</b> 连同其域名、部署和备份记录从 hinoko 移除。",
-    "removeHint": "其文件和备份归档仍保留在服务器上。",
+    "removeHint": "其文件和备份归档仍保留在服务器上。其 AI 工作区会连同文件一起删除。",
     "noCommit": "还没有提交",
     "detached": "分离的 HEAD",
     "plainFolder": "无 git 的文件夹",
@@ -815,7 +815,7 @@
     "rotateVpn": "同时替换它的 VPN 密钥。",
     "removeTitle": "移除服务器 {{name}}？",
     "removeBody": "从 hinoko 移除 <b>{{name}}</b> 及其指标和项目，并断开其 Agent 的连接。",
-    "removeHint": "服务器上不会有任何改动。Agent 仍会继续运行。如需停止它："
+    "removeHint": "其 AI 工作区会连同文件一起删除。Agent 仍会继续运行。如需停止它："
   },
   "serverSecurity": {
     "title": "安全检查",
