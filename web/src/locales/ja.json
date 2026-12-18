@@ -462,7 +462,7 @@
     "open": "開く",
     "removeTitle": "プロジェクト {{name}} を hinoko から削除しますか？",
     "removeBody": "<b>{{name}}</b> をドメイン、デプロイ、バックアップの履歴とともに hinoko から削除します。",
-    "removeHint": "ファイルとバックアップのアーカイブはサーバーに残ります。",
+    "removeHint": "ファイルとバックアップのアーカイブはサーバーに残ります。AI ワークスペースはファイルごと削除されます。",
     "noCommit": "コミットはまだありません",
     "detached": "デタッチされた HEAD",
     "plainFolder": "git なしのフォルダー",
@@ -815,7 +815,7 @@
     "rotateVpn": "VPN の鍵も置き換えます。",
     "removeTitle": "サーバー {{name}} を hinoko から削除しますか？",
     "removeBody": "<b>{{name}}</b> をメトリクスとプロジェクトごと hinoko から削除し、エージェントとの接続を切断します。",
-    "removeHint": "サーバー上では何も変わりません。エージェントも動き続けます。停止するには："
+    "removeHint": "AI ワークスペースはファイルごと削除されます。エージェントは動き続けます。停止するには："
   },
   "serverSecurity": {
     "title": "セキュリティチェック",
