@@ -291,6 +291,9 @@ pub enum DatabaseFailure {
     /// The read-only account a privileged login reads through
     /// (`hinoko_reader`) could not be set up, or could not sign in.
     Reader,
+    /// A query of the SQL editor on MariaDB runs only as `hinoko_reader`,
+    /// which the login could not set up.
+    ReaderRequired,
 }
 
 impl DatabaseFailure {
@@ -299,6 +302,7 @@ impl DatabaseFailure {
     pub fn fallback(self) -> Self {
         match self {
             Self::Reader => Self::Unavailable,
+            Self::ReaderRequired => Self::Refused,
             failure => failure,
         }
     }
@@ -445,6 +449,17 @@ mod tests {
         // A failure this hub doesn't know leaves the fallback.
         let newer = json.replace(r#""reader""#, r#""from_the_future""#);
         assert_eq!(failure(&newer), DatabaseFailure::Unavailable);
+        // The editor's refusal reaches older hubs as a refused query.
+        let required = serde_json::to_string(&DatabaseAnswer::failed(
+            DatabaseFailure::ReaderRequired,
+            "x".into(),
+        ))
+        .unwrap();
+        assert_eq!(
+            required,
+            r#"{"kind":"failed","failure":"refused","message":"x","exact":"reader_required"}"#
+        );
+        assert_eq!(failure(&required), DatabaseFailure::ReaderRequired);
         // A failure every hub knows goes as is, with nothing apart.
         let known = serde_json::to_string(&DatabaseAnswer::failed(
             DatabaseFailure::Refused,
