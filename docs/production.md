@@ -1703,6 +1703,8 @@ Tokens:
 - A request without a valid token, or sent from a web page of another site, gets no answer. The hub closes the connection.
 - Failed tokens count with the failed sign-ins of their address. After 10 in 15 minutes, the address gets no answer, even with a valid token, until the window ends.
 - Deleting an account deletes its tokens.
+- Changing your password, signing out your other sessions, or an administrator demoting an account or taking a project from it revokes the account's tokens, like its sessions and app tokens.
+- Creating or revoking a token appears in the activity journal, with the token's name and its account.
 
 ## Security checklist
 
@@ -1851,7 +1853,7 @@ The hub places each address in its country, its approximate city and its network
 - The hub downloads them into its volume, over 100 MB in all, at start and when DB-IP publishes the month's release.
 - It needs to reach `download.db-ip.com` over HTTPS.
 - Set `HINOKO_GEOIP=false` in `.env` to never download them. The page then lists addresses without their place.
-- To use a mirror or databases copied by hand, set `HINOKO_GEOIP_URL` or `HINOKO_GEOIP_DIR` in an [override file](configuration.md#in-an-override-file).
+- To use a mirror or databases copied by hand, set `HINOKO_GEOIP_URL` or `HINOKO_GEOIP_DIR` in [`.env`](configuration.md#in-env).
 
 **From hosting networks** is the share of attempts from the networks of hosting and cloud providers, known by their number or their name. Bots run there, rather than people.
 
