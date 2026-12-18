@@ -1183,6 +1183,117 @@ async fn a_restored_database_deletes_no_folder(db: PgPool) {
     );
 }
 
+/// The requests `seen` gets until a keep list, which ends a sync.
+async fn until_keep_list(seen: &mut mpsc::UnboundedReceiver<AgentRequest>) -> Vec<AgentRequest> {
+    let mut got = Vec::new();
+    while let Ok(Some(request)) = tokio::time::timeout(Duration::from_secs(5), seen.recv()).await {
+        let done = matches!(request, AgentRequest::Workspaces { .. });
+        got.push(request);
+        if done {
+            return got;
+        }
+    }
+    panic!("no keep list: {got:?}");
+}
+
+/// A workspace deleted while it is being made is removed once it is made,
+/// never before, which could reach the agent first and find nothing.
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_workspace_deleted_while_being_made_is_removed_once_made(db: PgPool) {
+    let mut hub = hub(db, 10).await;
+    // An agent that makes a workspace only when the test says so.
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let agent = Arc::new(AgentLink::new(tx));
+    hub.state.attach_agent(hub.server_id, agent.clone());
+    let (seen_tx, mut seen) = mpsc::unbounded_channel();
+    let (held_tx, mut held) = mpsc::unbounded_channel();
+    let link = agent.clone();
+    tokio::spawn(async move {
+        while let Some(message) = rx.recv().await {
+            if let hinoko_protocol::HubMessage::Request { id, request } = message {
+                let reply = answer(&request);
+                let creating = matches!(request, AgentRequest::CreateWorkspace { .. });
+                let _ = seen_tx.send(request);
+                if creating {
+                    let _ = held_tx.send((id, reply));
+                } else {
+                    link.resolve(id, reply);
+                }
+            }
+        }
+    });
+    let claude = hub.preset("claude_code").await;
+    let mut being_made = async |hub: &Hub, name: &str| {
+        let uri = format!("/api/projects/{}/workspaces", hub.project);
+        let (status, made) = hub
+            .ada(
+                "POST",
+                &uri,
+                Some(json!({ "name": name, "preset_id": claude })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{made}");
+        let held = held.recv().await.unwrap();
+        (Uuid::parse_str(made["id"].as_str().unwrap()).unwrap(), held)
+    };
+
+    // Its project removed: the removal waits until it is made.
+    let (a, (request, made)) = being_made(&hub, "a").await;
+    let (status, _) = hub
+        .ada("DELETE", &format!("/api/projects/{}", hub.project), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let sent = until_keep_list(&mut seen).await;
+    assert!(
+        !sent
+            .iter()
+            .any(|r| matches!(r, AgentRequest::RemoveWorkspace { .. })),
+        "{sent:?}"
+    );
+    assert_eq!(queued(&hub.db).await, [(a, hub.server_id, true)]);
+    agent.resolve(request, made);
+    // Then removed, before the keep list removes the same container.
+    let sent = until_keep_list(&mut seen).await;
+    assert!(
+        matches!(
+            sent.as_slice(),
+            [
+                AgentRequest::RemoveWorkspace { workspace, delete_files: true },
+                AgentRequest::Workspaces { .. },
+            ] if *workspace == a
+        ),
+        "{sent:?}"
+    );
+    assert_eq!(queued(&hub.db).await, []);
+
+    // Its server removed: the removal is sent without holding the server's
+    // up, and stays queued in case the agent never gets to it.
+    hub.project = project(
+        &hub.db,
+        hub.server_id,
+        "other",
+        Some("https://git.example.com/team/other.git"),
+    )
+    .await;
+    let (b, _) = being_made(&hub, "b").await;
+    let (status, _) = hub
+        .ada("DELETE", &format!("/api/servers/{}", hub.server_id), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(queued(&hub.db).await, [(b, hub.server_id, true)]);
+    let removal = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(AgentRequest::RemoveWorkspace { workspace, .. }) = seen.recv().await {
+                return workspace;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(removal, b);
+}
+
 /// Replaces the agent by one that answers a start as `start` says and
 /// every other request as usual.
 fn agent_starting(hub: &Hub, start: fn(&AgentLink, u64) -> bool) {

@@ -735,9 +735,20 @@ async fn create(
         .detail("branch", row.branch());
     activity::record(&state, created).await;
     let task_state = state.clone();
+    let server_id = project.server_id;
     tokio::spawn(async move {
         finish_create(&task_state, &link, id, spec).await;
         drop(creating);
+        // Deleted while it was being made: its removal waited until now.
+        let removed = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ai_workspace_deletions WHERE workspace_id = $1)",
+        )
+        .bind(id)
+        .fetch_one(&task_state.db)
+        .await;
+        if matches!(removed, Ok(true)) {
+            sync(task_state, server_id).await;
+        }
     });
     Ok((StatusCode::ACCEPTED, Json(row.api())))
 }
@@ -1239,6 +1250,12 @@ async fn deliver(state: &AppState, link: &AgentLink, server_id: Uuid) -> sqlx::R
     .bind(server_id)
     .fetch_all(&state.db)
     .await?;
+    // One still being made waits until it is made: sent before, its removal
+    // could reach the agent first and find nothing to delete.
+    let queued: Vec<_> = queued
+        .into_iter()
+        .filter(|(id, _)| !state.workspaces.is_creating(*id))
+        .collect();
     if queued.is_empty() {
         return Ok(());
     }
@@ -1273,6 +1290,22 @@ pub async fn clear(state: &AppState, server_id: Uuid) -> Vec<Uuid> {
             return Vec::new();
         }
     };
+    // One being made holds its lock on the agent until it is made, maybe an
+    // hour: the agent removes it then, while the server's removal goes on.
+    // It stays queued in case the agent never gets to it.
+    let (making, known): (Vec<Uuid>, Vec<Uuid>) = known
+        .into_iter()
+        .partition(|id| state.workspaces.is_creating(*id));
+    for id in making {
+        let link = link.clone();
+        tokio::spawn(async move {
+            let request = AgentRequest::RemoveWorkspace {
+                workspace: id,
+                delete_files: true,
+            };
+            let _ = link.request(request, REMOVE_TIMEOUT).await;
+        });
+    }
     take_down(&link, known.into_iter().map(|id| (id, true)).collect()).await
 }
 
