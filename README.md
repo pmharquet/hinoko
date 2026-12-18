@@ -49,7 +49,11 @@ Everything else is on the docs site: [pmharquet.github.io/hinoko](https://pmharq
 
 ## Contributing
 
-The dev stack runs in Docker with live reload. Start with [Development](docs/development.md).
+Read the [contributing guide](CONTRIBUTING.md). The dev stack runs in Docker with live reload. Start with [Development](docs/development.md). Everyone follows the [code of conduct](CODE_OF_CONDUCT.md).
+
+## Security
+
+Report a vulnerability privately, as [SECURITY.md](SECURITY.md) explains. Never report it in a public issue.
 
 ## License
 
