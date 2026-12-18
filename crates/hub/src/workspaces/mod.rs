@@ -1287,14 +1287,13 @@ pub async fn sync(state: AppState, server_id: Uuid) {
     let Some(link) = state.agent(server_id) else {
         return;
     };
-    let (delivered, synced) = tokio::join!(
-        deliver(&state, &link, server_id),
-        sync_with(&state, &link, server_id)
-    );
-    if let Err(err) = delivered {
+    // The removals first: the keep list removes the same containers, and
+    // Docker refuses to remove a container while another removal of it
+    // runs, which would leave the folder until the next connection.
+    if let Err(err) = deliver(&state, &link, server_id).await {
         tracing::warn!(%err, %server_id, "cannot remove the server's deleted workspaces");
     }
-    if let Err(err) = synced {
+    if let Err(err) = sync_with(&state, &link, server_id).await {
         tracing::warn!(%err, %server_id, "cannot sync the server's workspaces");
     }
 }
