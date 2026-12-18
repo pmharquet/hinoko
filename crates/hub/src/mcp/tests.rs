@@ -743,3 +743,206 @@ async fn answers_are_bounded_and_redacted(pool: PgPool) {
     .unwrap_err();
     assert!(refused.starts_with("Not found"));
 }
+
+/// The `(kind, token, owner, ended)` of every MCP token entry, oldest first.
+async fn token_entries(pool: &PgPool) -> Vec<(String, String, Option<String>, Option<String>)> {
+    sqlx::query_as(
+        "SELECT kind, details->>'token', details->>'owner', details->>'ended' FROM activity \
+         WHERE kind LIKE 'mcp_token_%' ORDER BY id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+async fn alive(hub: &Router, secret: &str) -> bool {
+    let ping = json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" });
+    !post(hub, Some(&format!("Bearer {secret}")), &ping)
+        .await
+        .unanswered
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn making_and_revoking_a_token_is_journaled(pool: PgPool) {
+    let hub = hub(&pool);
+    let admin = account(&pool, "ada", "admin", &[]).await;
+    let member = account(&pool, "bob", "member", &[]).await;
+    let (admin_cookie, member_cookie) = (cookie(&pool, admin).await, cookie(&pool, member).await);
+    token(&pool, &hub, member).await;
+    token(&pool, &hub, member).await;
+    let own = api(&hub, &member_cookie, "GET", "/api/me/mcp-tokens", None).await;
+    let ids: Vec<String> = own
+        .json()
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["id"].as_str().unwrap().to_owned())
+        .collect();
+    api(
+        &hub,
+        &member_cookie,
+        "DELETE",
+        &format!("/api/me/mcp-tokens/{}", ids[0]),
+        None,
+    )
+    .await;
+    api(
+        &hub,
+        &admin_cookie,
+        "DELETE",
+        &format!("/api/security/mcp-tokens/{}", ids[1]),
+        None,
+    )
+    .await;
+    // A token that is not there leaves nothing.
+    api(
+        &hub,
+        &admin_cookie,
+        "DELETE",
+        &format!("/api/security/mcp-tokens/{}", Uuid::new_v4()),
+        None,
+    )
+    .await;
+    let name = |kind: &str, owner: Option<&str>| {
+        (
+            kind.to_owned(),
+            "claude code".to_owned(),
+            owner.map(str::to_owned),
+            None,
+        )
+    };
+    assert_eq!(
+        token_entries(&pool).await,
+        [
+            name("mcp_token_created", None),
+            name("mcp_token_created", None),
+            name("mcp_token_revoked", Some("bob")),
+            name("mcp_token_revoked", Some("bob")),
+        ]
+    );
+    let who: Vec<Option<String>> = sqlx::query_scalar(
+        "SELECT username FROM activity WHERE kind = 'mcp_token_revoked' ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(who, [Some("bob".to_owned()), Some("ada".to_owned())]);
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_password_change_revokes_the_tokens(pool: PgPool) {
+    let hub = hub(&pool);
+    let member = account(&pool, "bob", "member", &[]).await;
+    let other = account(&pool, "cat", "member", &[]).await;
+    let (secret, kept) = (
+        token(&pool, &hub, member).await,
+        token(&pool, &hub, other).await,
+    );
+    let cookie = cookie(&pool, member).await;
+    let changed = api(
+        &hub,
+        &cookie,
+        "POST",
+        "/api/me/password",
+        Some(json!({ "current_password": PASSWORD, "new_password": "another long passphrase" })),
+    )
+    .await;
+    assert_eq!(changed.status, StatusCode::NO_CONTENT, "{}", changed.text);
+    assert!(!alive(&hub, &secret).await);
+    assert!(alive(&hub, &kept).await, "another account's token stays");
+    let ended = ("mcp_token_revoked".to_owned(), "claude code".to_owned());
+    let entries = token_entries(&pool).await;
+    let revoked: Vec<_> = entries.iter().filter(|e| e.0 == ended.0).collect();
+    assert_eq!(revoked.len(), 1);
+    assert_eq!(revoked[0].2.as_deref(), Some("bob"));
+    assert_eq!(revoked[0].3.as_deref(), Some("true"));
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn signing_out_the_other_sessions_revokes_the_tokens(pool: PgPool) {
+    let hub = hub(&pool);
+    let member = account(&pool, "bob", "member", &[]).await;
+    let secret = token(&pool, &hub, member).await;
+    let cookie = cookie(&pool, member).await;
+    // One session goes alone: the token stays.
+    let other = auth::create_session(&pool, member, None).await.unwrap();
+    let id: Uuid = sqlx::query_scalar("SELECT id FROM sessions WHERE token_hash = $1")
+        .bind(crate::tokens::hash(&other))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let one = api(
+        &hub,
+        &cookie,
+        "DELETE",
+        &format!("/api/me/sessions/{id}"),
+        None,
+    )
+    .await;
+    assert_eq!(one.status, StatusCode::NO_CONTENT);
+    assert!(alive(&hub, &secret).await);
+    let all = api(&hub, &cookie, "DELETE", "/api/me/sessions", None).await;
+    assert_eq!(all.status, StatusCode::NO_CONTENT);
+    assert!(!alive(&hub, &secret).await);
+    assert_eq!(token_entries(&pool).await.len(), 2);
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn taking_rights_away_revokes_the_tokens(pool: PgPool) {
+    let hub = hub(&pool);
+    let (shop, blog) = (project(&pool, "shop").await, project(&pool, "blog").await);
+    let admin = account(&pool, "ada", "admin", &[]).await;
+    let member = account(&pool, "bob", "member", &[shop, blog]).await;
+    let secret = token(&pool, &hub, member).await;
+    let cookie = cookie(&pool, admin).await;
+    let uri = format!("/api/users/{member}/access");
+    // A project given changes nothing.
+    let given = api(
+        &hub,
+        &cookie,
+        "PUT",
+        &uri,
+        Some(json!({ "role": "member", "projects": [shop, blog] })),
+    )
+    .await;
+    assert_eq!(given.status, StatusCode::OK, "{}", given.text);
+    assert!(alive(&hub, &secret).await);
+    // A project taken away ends the account's sessions and tokens.
+    let taken = api(
+        &hub,
+        &cookie,
+        "PUT",
+        &uri,
+        Some(json!({ "role": "member", "projects": [shop] })),
+    )
+    .await;
+    assert_eq!(taken.status, StatusCode::OK, "{}", taken.text);
+    assert!(!alive(&hub, &secret).await);
+    let entries = token_entries(&pool).await;
+    assert_eq!(entries.last().unwrap().0, "mcp_token_revoked");
+    assert_eq!(entries.last().unwrap().2.as_deref(), Some("bob"));
+    let by: Option<String> =
+        sqlx::query_scalar("SELECT username FROM activity WHERE kind = 'mcp_token_revoked'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(by.as_deref(), Some("ada"));
+
+    // A demotion does too.
+    let boss = account(&pool, "dan", "admin", &[]).await;
+    let secret = token(&pool, &hub, boss).await;
+    let demoted = api(
+        &hub,
+        &cookie,
+        "PUT",
+        &format!("/api/users/{boss}/access"),
+        Some(json!({ "role": "member", "projects": [] })),
+    )
+    .await;
+    assert_eq!(demoted.status, StatusCode::OK, "{}", demoted.text);
+    assert!(!alive(&hub, &secret).await);
+}

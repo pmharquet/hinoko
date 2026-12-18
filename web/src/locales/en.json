@@ -267,7 +267,9 @@
       "ai_preset_changed": "AI preset changed",
       "ai_preset_deleted": "AI preset deleted",
       "ai_credential_changed": "AI credentials changed",
-      "ai_action_applied": "Proposed action applied"
+      "ai_action_applied": "Proposed action applied",
+      "mcp_token_created": "MCP token created",
+      "mcp_token_revoked": "MCP token revoked"
     },
     "detail": {
       "target": "to {{target}}",
