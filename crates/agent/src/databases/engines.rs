@@ -747,8 +747,8 @@ const COMPOUND_PASSWORD: &str = "BEGIN NOT ATOMIC COMMIT; SET SESSION TRANSACTIO
 /// transaction (#368): the SQL editor runs it only as the reader, which has
 /// nothing to write, and refuses it for an app login, which can't set the
 /// reader up. That login still browses its tables. MySQL's `PREPARE` takes no
-/// compound statement.
-async fn closes_compound_escape(started: &Started, engine: DatabaseEngine) {
+/// compound statement. `public`: the server has MariaDB's `PUBLIC`.
+async fn closes_compound_escape(started: &Started, engine: DatabaseEngine, public: bool) {
     let mariadb = engine == DatabaseEngine::Mariadb;
     seed(
         started,
@@ -855,6 +855,47 @@ async fn closes_compound_escape(started: &Started, engine: DatabaseEngine) {
     )
     .await;
     assert!(ran.is_ok(), "{ran:?}");
+    let me = rows(started, whoami(engine)).await.unwrap();
+    assert!(
+        first(&me).is_some_and(|user| user.starts_with("hinoko_reader")),
+        "{me:?}"
+    );
+
+    // Rights the reader gets once set up, which the read-only transaction
+    // alone covered: a role granted to it, or a right of PUBLIC (MariaDB
+    // 10.11 and later). The SQL editor runs nothing; browsing still works.
+    let escape = "BEGIN NOT ATOMIC ROLLBACK; SET @@session.tx_read_only = 0; \
+                  SET ROLE writer; INSERT INTO appdb.t VALUES (42); END";
+    let mut grown = vec![(
+        "CREATE ROLE writer;\nGRANT INSERT ON appdb.* TO writer;\n\
+         GRANT writer TO 'hinoko_reader'@'localhost';\n",
+        "DROP ROLE writer;\n",
+        escape,
+    )];
+    if public {
+        grown.push((
+            "GRANT INSERT ON appdb.* TO PUBLIC;\n",
+            "REVOKE INSERT ON appdb.* FROM PUBLIC;\n",
+            "BEGIN NOT ATOMIC ROLLBACK; SET @@session.tx_read_only = 0; \
+             INSERT INTO appdb.t VALUES (42); END",
+        ));
+    }
+    for (grant, revoke, sql) in grown {
+        admin(started, engine, grant).await;
+        let ran =
+            server::query_unscreened(&started.docker, &started.name, None, "appdb", sql).await;
+        let browsed = tables_as(started, None).await;
+        admin(started, engine, revoke).await;
+        assert!(
+            matches!(&ran, Err((DatabaseFailure::Reader, message)) if message.contains("PUBLIC")),
+            "{sql}: {ran:?}"
+        );
+        assert!(
+            matches!(&browsed, Ok(DatabaseAnswer::Tables { tables, .. }) if !tables.is_empty()),
+            "{browsed:?}"
+        );
+        unchanged().await;
+    }
     let me = rows(started, whoami(engine)).await.unwrap();
     assert!(
         first(&me).is_some_and(|user| user.starts_with("hinoko_reader")),
@@ -1306,7 +1347,7 @@ async fn browses_mysql() {
     reads_as_a_reading_login(&started, DatabaseEngine::Mysql).await;
     closes_mysql_role_detours(&started, DatabaseEngine::Mysql).await;
     closes_definer_routines(&started, DatabaseEngine::Mysql, true).await;
-    closes_compound_escape(&started, DatabaseEngine::Mysql).await;
+    closes_compound_escape(&started, DatabaseEngine::Mysql, false).await;
     reads_at_once_as_two_privileged_logins(&started, DatabaseEngine::Mysql).await;
     tells_a_failure_of_the_reader(&started, DatabaseEngine::Mysql, role_user()).await;
     browse(&started, DatabaseEngine::Mysql, None).await;
@@ -1362,7 +1403,7 @@ async fn browses_mariadb() {
     reads_as_a_reading_login(&started, DatabaseEngine::Mariadb).await;
     closes_mysql_role_detours(&started, DatabaseEngine::Mariadb).await;
     closes_definer_routines(&started, DatabaseEngine::Mariadb, true).await;
-    closes_compound_escape(&started, DatabaseEngine::Mariadb).await;
+    closes_compound_escape(&started, DatabaseEngine::Mariadb, true).await;
     reads_at_once_as_two_privileged_logins(&started, DatabaseEngine::Mariadb).await;
     tells_a_failure_of_the_reader(&started, DatabaseEngine::Mariadb, role_user()).await;
     browse(&started, DatabaseEngine::Mariadb, None).await;
@@ -1385,7 +1426,7 @@ async fn browses_mariadb_10_6() {
     seed(&started, DatabaseEngine::Mariadb, MYSQL_SEED).await;
     stays_read_only(&started, DatabaseEngine::Mariadb).await;
     reads_as_a_reading_login(&started, DatabaseEngine::Mariadb).await;
-    closes_compound_escape(&started, DatabaseEngine::Mariadb).await;
+    closes_compound_escape(&started, DatabaseEngine::Mariadb, false).await;
     reads_at_once_as_two_privileged_logins(&started, DatabaseEngine::Mariadb).await;
     browse(&started, DatabaseEngine::Mariadb, None).await;
 }

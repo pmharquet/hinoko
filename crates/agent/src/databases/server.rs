@@ -28,7 +28,8 @@
 //! PostgreSQL checks it again in the session that runs the query. On
 //! MariaDB, `PREPARE` also takes a compound statement, which can end the
 //! read-only transaction: the SQL editor's queries run only as the reader
-//! there, and fail when the login can't set it up. Browsing runs only
+//! there, and fail when the login can't set it up, or when the reader may
+//! do more than read on anything (`PUBLIC`, a role). Browsing runs only
 //! statements the agent writes, with quoted names. The SQL editor's queries
 //! are also screened (`screen`).
 //!
@@ -877,7 +878,7 @@ pub(super) async fn forget_login(container: &str, user: &str) {
 /// it runs as the reader whatever the login, since a compound statement
 /// (`BEGIN NOT ATOMIC COMMIT; SET SESSION TRANSACTION READ WRITE; …`) ends
 /// the read-only transaction and writes with the rights of whoever signed
-/// in. The reader has nothing to write.
+/// in. The reader is checked to have nothing to write.
 async fn run(
     docker: &Docker,
     server: &Server,
@@ -940,7 +941,13 @@ async fn run(
             user: READER.into(),
             password: Some(held.password.clone()),
         };
-        let done = exec(docker, server, &as_reader, database, &script, None, limit).await;
+        let done = async {
+            if reader_only {
+                reader_reads_only(docker, server, &as_reader, database).await?;
+            }
+            exec(docker, server, &as_reader, database, &script, None, limit).await
+        }
+        .await;
         drop(held);
         match done {
             // The server was set up anew, or another client changed the
@@ -985,6 +992,32 @@ async fn can_do_more(
         // A role it can't set, or rights it can't read, count as privileged.
         Err((DatabaseFailure::Refused, _)) => Ok(true),
         Err(failure) => Err(failure),
+    }
+}
+
+/// Signs in as MariaDB's reader and fails unless it may only read, on
+/// anything, with no role. A compound statement ends its read-only
+/// transaction, so a right on one database would write: one granted to
+/// `PUBLIC`, or a role granted since the reader was set up (#368). Checked
+/// at every query of the SQL editor, since those rights may grow.
+async fn reader_reads_only(
+    docker: &Docker,
+    server: &Server,
+    as_reader: &Login,
+    database: Option<&str>,
+) -> Result<(), Refusal> {
+    let script = mysql_check_script();
+    let (out, _) = exec_output(docker, server, as_reader, database, &script, None).await?;
+    if mysql_rights(&out.data, out.full).reads_only_everywhere() {
+        Ok(())
+    } else {
+        Err((
+            DatabaseFailure::Reader,
+            format!(
+                "{READER} can do more than read, through a right granted to it or to PUBLIC, \
+                 or a role: the SQL editor of MariaDB runs no query"
+            ),
+        ))
     }
 }
 
@@ -1059,6 +1092,9 @@ struct Rights {
     execute: bool,
     /// MariaDB: the roles granted to the login itself.
     roles: Vec<String>,
+    /// A right beyond reading on a database, table, column or routine, or a
+    /// role granted, which a line of `SHOW GRANTS` gives.
+    beyond_reading_below: bool,
 }
 
 impl Rights {
@@ -1066,6 +1102,13 @@ impl Rights {
     /// a routine it may call that runs with another account's rights.
     fn can_do_more(&self) -> bool {
         self.beyond_reading || (self.definer_routines && self.execute)
+    }
+
+    /// Whether the account may only read, on anything, with no role: what
+    /// MariaDB's reader must be, since a compound statement ends its
+    /// read-only transaction (#368).
+    fn reads_only_everywhere(&self) -> bool {
+        !self.can_do_more() && !self.execute && !self.beyond_reading_below && self.roles.is_empty()
     }
 }
 
@@ -1102,6 +1145,7 @@ fn mysql_rights(output: &[u8], cut: bool) -> Rights {
             for row in &result.rows {
                 granted = true;
                 let line = row.first().cloned().flatten().unwrap_or_default();
+                rights.beyond_reading_below |= !grants_reading_only(&line);
                 let grant = grant(&line);
                 rights.beyond_reading |= grant.beyond_reading;
                 rights.execute |= grant.execute;
@@ -1163,31 +1207,85 @@ struct Grant {
 /// data, which the read-only transaction covers. A line it can't read
 /// counts as a right beyond reading.
 fn grant(line: &str) -> Grant {
-    let unknown = Grant {
-        beyond_reading: true,
-        execute: true,
-        routine: true,
-    };
+    match grant_line(line) {
+        GrantLine::Unknown => Grant {
+            beyond_reading: true,
+            execute: true,
+            routine: true,
+        },
+        GrantLine::Nothing | GrantLine::Role => Grant::default(),
+        GrantLine::Rights {
+            rights,
+            global,
+            routine,
+        } => {
+            let execute = rights
+                .iter()
+                .any(|r| matches!(r.as_str(), "EXECUTE" | "ALL" | "ALL PRIVILEGES"));
+            Grant {
+                beyond_reading: global
+                    && rights
+                        .iter()
+                        .any(|r| !MYSQL_READ_RIGHTS.contains(&r.as_str())),
+                execute,
+                routine: execute && routine,
+            }
+        }
+    }
+}
+
+/// Whether a line of `SHOW GRANTS` gives reading only, on whatever it
+/// names: what every line of MariaDB's reader must give, since a compound
+/// statement ends its read-only transaction (#368). A role granted, or a
+/// line it can't read, gives more.
+fn grants_reading_only(line: &str) -> bool {
+    match grant_line(line) {
+        GrantLine::Nothing => true,
+        GrantLine::Rights { rights, .. } => rights
+            .iter()
+            .all(|r| MYSQL_READ_RIGHTS.contains(&r.as_str())),
+        GrantLine::Unknown | GrantLine::Role => false,
+    }
+}
+
+/// A line of `SHOW GRANTS`, read.
+enum GrantLine {
+    /// Not a line it can read.
+    Unknown,
+    /// A partial revoke, or MariaDB's default role: no right.
+    Nothing,
+    /// `GRANT role TO account`.
+    Role,
+    /// Rights, upper case and without their columns, on `*.*` (`global`)
+    /// or on one routine (`routine`).
+    Rights {
+        rights: Vec<String>,
+        global: bool,
+        routine: bool,
+    },
+}
+
+fn grant_line(line: &str) -> GrantLine {
     let Some(words) = split_unquoted(line, char::is_whitespace) else {
-        return unknown;
+        return GrantLine::Unknown;
     };
     let words: Vec<&str> = words.into_iter().filter(|w| !w.is_empty()).collect();
     let is = |at: usize, word: &str| words.get(at).is_some_and(|w| w.eq_ignore_ascii_case(word));
     // Partial revokes take rights away; MariaDB tells the default role.
     if is(0, "REVOKE") || (is(0, "SET") && is(1, "DEFAULT") && is(2, "ROLE")) {
-        return Grant::default();
+        return GrantLine::Nothing;
     }
     let find = |word: &str| words.iter().position(|w| w.eq_ignore_ascii_case(word));
     let (true, Some(to)) = (is(0, "GRANT"), find("TO")) else {
-        return unknown;
+        return GrantLine::Unknown;
     };
     // `GRANT role TO account`: no `ON`.
     let Some(on) = find("ON").filter(|&on| on < to) else {
-        return Grant::default();
+        return GrantLine::Role;
     };
     let rights = words[1..on].join(" ");
     let Some(rights) = split_unquoted(&rights, |c| c == ',') else {
-        return unknown;
+        return GrantLine::Unknown;
     };
     // `SELECT (a, b)` names columns.
     let rights: Vec<String> = rights
@@ -1201,20 +1299,12 @@ fn grant(line: &str) -> Grant {
                 .to_ascii_uppercase()
         })
         .collect();
-    let global = words[on + 1..to] == ["*.*"];
-    let execute = rights
-        .iter()
-        .any(|r| matches!(r.as_str(), "EXECUTE" | "ALL" | "ALL PRIVILEGES"));
-    let routine = ["FUNCTION", "PROCEDURE", "PACKAGE"]
-        .iter()
-        .any(|kind| is(on + 1, kind));
-    Grant {
-        beyond_reading: global
-            && rights
-                .iter()
-                .any(|r| !MYSQL_READ_RIGHTS.contains(&r.as_str())),
-        execute,
-        routine: execute && routine,
+    GrantLine::Rights {
+        rights,
+        global: words[on + 1..to] == ["*.*"],
+        routine: ["FUNCTION", "PROCEDURE", "PACKAGE"]
+            .iter()
+            .any(|kind| is(on + 1, kind)),
     }
 }
 
@@ -2144,6 +2234,50 @@ mod tests {
             mysql_roles_script(&["a`b".into()]).lines().nth(1),
             Some("SET ROLE `a``b`;")
         );
+    }
+
+    #[test]
+    fn tells_whether_mariadb_reader_reads_only_everywhere() {
+        let own = "GRANT SELECT, SHOW VIEW ON *.* TO `hinoko_reader`@`localhost` \
+                   IDENTIFIED BY PASSWORD '*D02204823DE740CF8FE4A6C74FAEBFD57FEEA205'";
+        for lines in [
+            vec![own],
+            vec![own, "GRANT SELECT (`a`) ON `appdb`.`t` TO PUBLIC"],
+            vec![own, "GRANT USAGE ON *.* TO PUBLIC"],
+            vec![own, "SET DEFAULT ROLE NONE FOR `hinoko_reader`@`localhost`"],
+        ] {
+            let rights = mysql_rights(grants_xml("0", "1", "", "0", &lines).as_bytes(), false);
+            assert!(rights.reads_only_everywhere(), "{lines:?}: {rights:?}");
+        }
+        // A right below `*.*` that the read-only transaction alone covered.
+        for (lines, roles, count) in [
+            (vec![own, "GRANT INSERT ON `appdb`.* TO PUBLIC"], "", "0"),
+            (vec![own, "GRANT DELETE ON `appdb`.`t` TO PUBLIC"], "", "0"),
+            (
+                vec![own, "GRANT SELECT, UPDATE (`a`) ON `appdb`.`t` TO PUBLIC"],
+                "",
+                "0",
+            ),
+            (vec![own, "GRANT EXECUTE ON `appdb`.* TO PUBLIC"], "", "0"),
+            (
+                vec![own, "GRANT EXECUTE ON PROCEDURE `appdb`.`p` TO PUBLIC"],
+                "",
+                "0",
+            ),
+            (
+                vec![own, "GRANT `wr` TO `hinoko_reader`@`localhost`"],
+                "",
+                "0",
+            ),
+            (vec![own], "7772", "1"),
+            (vec![own, "GRANT FILE ON *.* TO PUBLIC"], "", "0"),
+            (vec![own, "GRANT SELECT ON `appdb.* TO PUBLIC"], "", "0"),
+        ] {
+            let rights = mysql_rights(grants_xml("0", "0", roles, count, &lines).as_bytes(), false);
+            assert!(!rights.reads_only_everywhere(), "{lines:?}: {rights:?}");
+        }
+        let cut = mysql_rights(grants_xml("0", "0", "", "0", &[own]).as_bytes(), true);
+        assert!(!cut.reads_only_everywhere());
     }
 
     #[test]
