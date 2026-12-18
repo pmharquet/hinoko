@@ -2098,6 +2098,12 @@ pub enum ActivityKind {
     /// `action` (an `AiAction`), `target` when it has one (a container, a
     /// version, an address), and `alert`, the kind of the alert it was for.
     AiActionApplied,
+    /// An MCP token of an account was created, or revoked (`token`: its name;
+    /// `owner`: its account; `ended`: `true` when revoked with the account's
+    /// sessions, by a password change, a sign-out of the others or rights
+    /// taken away).
+    McpTokenCreated,
+    McpTokenRevoked,
 }
 
 impl ActivityKind {
@@ -2189,6 +2195,8 @@ impl ActivityKind {
             Self::AiPresetDeleted => "ai_preset_deleted",
             Self::AiCredentialChanged => "ai_credential_changed",
             Self::AiActionApplied => "ai_action_applied",
+            Self::McpTokenCreated => "mcp_token_created",
+            Self::McpTokenRevoked => "mcp_token_revoked",
         }
     }
 }

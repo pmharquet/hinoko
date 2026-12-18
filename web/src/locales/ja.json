@@ -261,7 +261,9 @@
       "ai_preset_changed": "AI プリセットを変更",
       "ai_preset_deleted": "AI プリセットを削除",
       "ai_credential_changed": "AI の認証情報を変更",
-      "ai_action_applied": "提案されたアクションを適用"
+      "ai_action_applied": "提案されたアクションを適用",
+      "mcp_token_created": "MCP トークンを作成",
+      "mcp_token_revoked": "MCP トークンを失効"
     },
     "detail": {
       "target": "{{target}} へ",
