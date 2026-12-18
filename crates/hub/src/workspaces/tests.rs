@@ -1017,8 +1017,6 @@ fn disconnect(hub: &Hub) {
     link.close();
 }
 
-/// Connects an agent to `server_id` that answers with `answer`, and returns
-/// the requests it gets.
 /// Waits until every sync started in the background is done.
 async fn settled(live: &Live) {
     use std::sync::atomic::Ordering;
@@ -1033,6 +1031,8 @@ async fn settled(live: &Live) {
     }
 }
 
+/// Connects an agent to `server_id` that answers with `answer`, and returns
+/// the requests it gets.
 fn connect(
     hub: &Hub,
     server_id: Uuid,
