@@ -1,0 +1,15 @@
+Aider stops on every message when litellm has an exception it does not list,
+such as PermissionDeniedError, which its main branch lists since. Skip those
+exceptions: Aider then reports them like any other error.
+
+--- a/aider/exceptions.py
++++ b/aider/exceptions.py
+@@ -67,7 +67,7 @@
+             # `litellm.ErrorEventError` is an example of a regular class which just happens to end
+             # with `Error`.
+             if var.endswith("Error") and issubclass(getattr(litellm, var), BaseException):
+-                if var not in self.exception_info:
++                if var not in self.exception_info and strict:
+                     raise ValueError(f"{var} is in litellm but not in aider's exceptions list")
+ 
+         for var in self.exception_info:

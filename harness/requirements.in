@@ -1,4 +1,5 @@
 # Aider, for the harness image. requirements.txt pins it and its
-# dependencies with their hashes:
-#   uv pip compile --universal --python-version 3.12 --generate-hashes requirements.in -o requirements.txt
+# dependencies with their hashes. overrides.txt replaces the versions it pins
+# that have known vulnerabilities:
+#   uv pip compile --universal --python-version 3.12 --generate-hashes --exclude-newer "7 days" --override overrides.txt requirements.in -o requirements.txt
 aider-chat==0.86.2

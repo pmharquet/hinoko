@@ -163,10 +163,12 @@ RUN cd /opt/hinoko/cli \
     && echo "opencode $opencode_version" \
     && for bin in claude codex opencode; do ln -s "/opt/hinoko/cli/node_modules/.bin/$bin" "/usr/local/bin/$bin"; done
 # Aider, in a virtual environment of its own, every package checked against
-# its hash.
-COPY harness/requirements.txt /opt/hinoko/aider/requirements.txt
+# its hash. aider.patch lets it run with the patched litellm of
+# harness/overrides.txt: the build fails when it no longer applies.
+COPY harness/requirements.txt harness/aider.patch /opt/hinoko/aider/
 RUN python -m venv /opt/hinoko/aider \
     && /opt/hinoko/aider/bin/pip install --no-cache-dir --require-hashes --no-deps -r /opt/hinoko/aider/requirements.txt \
+    && git -C /opt/hinoko/aider/lib/python3.12/site-packages apply --verbose /opt/hinoko/aider/aider.patch \
     && ln -s /opt/hinoko/aider/bin/aider /usr/local/bin/aider
 COPY harness/gitconfig /etc/gitconfig
 COPY harness/tmux.conf /etc/tmux.conf
