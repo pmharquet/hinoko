@@ -160,6 +160,7 @@ async fn handle(
         };
         match serde_json::from_str::<AgentMessage>(&text) {
             Ok(AgentMessage::Metrics(sample)) => {
+                state.set_clock(server_id, sample.ts, Timestamp::now());
                 if let Err(err) = db::insert_sample(&state.db, server_id, &sample).await {
                     tracing::warn!(%err, "cannot store sample");
                     continue;
@@ -366,7 +367,9 @@ mod tests {
     use crate::{projects::tests::server, state::AppState};
     use axum::{Router, routing::get};
     use futures_util::SinkExt;
-    use hinoko_protocol::{AgentReply, AgentRequest, ScannerStatus, VulnerabilityScan};
+    use hinoko_protocol::{
+        AgentReply, AgentRequest, MetricSample, ScannerStatus, VulnerabilityScan,
+    };
     use sqlx::PgPool;
     use tokio_tungstenite::tungstenite::Message as Ws;
 
@@ -590,6 +593,27 @@ mod tests {
             "the connection is cut within a second"
         );
         wait_for("the agent to go offline", || !state.is_online(server_id)).await;
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn a_sample_tells_the_clock_of_its_server(db: PgPool) {
+        let server_id = server(&db).await;
+        let state = AppState::new(db, false);
+        let addr = serve(state.clone(), Duration::from_secs(60)).await;
+        let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/agent"))
+            .await
+            .unwrap();
+        socket.send(hello()).await.unwrap();
+        let sample = MetricSample {
+            ts: Timestamp::now() - time::Duration::minutes(10),
+            ..Default::default()
+        };
+        say(&mut socket, AgentMessage::Metrics(sample)).await;
+        wait_for("the sample", || !state.clocks_behind().0.is_empty()).await;
+        let (servers, behind) = state.clocks_behind();
+        assert_eq!(servers, [server_id]);
+        assert!((600.0..660.0).contains(&behind[0]), "{behind:?}");
     }
 
     #[sqlx::test]

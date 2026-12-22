@@ -652,23 +652,35 @@ impl Places {
 /// those of the last hour; `usual`: the hourly average of the 7 days before).
 /// An open alert stays as it is while the server is offline, and until it has
 /// reported over a whole hour again: the attempts it didn't tell are unknown.
+///
+/// The hour is the last one on the server's own clock, which dates its samples
+/// (`sampled`) and its attempts (`attacked`). An attempt ahead of the hub's
+/// clock is stored at the hub's time: a clock ahead moves only `sampled`.
 pub async fn spikes(state: &AppState, now: Timestamp) -> sqlx::Result<Vec<Condition>> {
-    let hour = time::Duration::hours(1);
-    // The usual stops at the first hour the last one touches.
-    let edge = (now - hour).unix_seconds().div_euclid(3600) * 3600;
-    let edge = Timestamp::from_unix_seconds(edge).unwrap_or(now - hour);
+    let (known, behind) = state.clocks_behind();
+    // The usual stops at the first hour the last one touches (`until`).
     let rows: Vec<(Uuid, String, i64, i64, i64)> = sqlx::query_as(
         "SELECT s.id, s.name, \
                 COALESCE((SELECT sum(count) FROM attack_events \
-                          WHERE server_id = s.id AND at > $1), 0)::int8, \
+                          WHERE server_id = s.id AND at > since.attacked), 0)::int8, \
                 COALESCE((SELECT sum(count) FROM attack_hourly \
-                          WHERE server_id = s.id AND hour >= $2 AND hour < $3), 0)::int8, \
-                (SELECT count(*) FROM metrics WHERE server_id = s.id AND ts > $1) \
-         FROM servers s",
+                          WHERE server_id = s.id AND hour < usual.until \
+                                AND hour >= usual.until - make_interval(secs => $2)), 0)::int8, \
+                (SELECT count(*) FROM metrics WHERE server_id = s.id AND ts > since.sampled) \
+         FROM servers s \
+         LEFT JOIN UNNEST($3::uuid[], $4::float8[]) AS clock (id, behind) ON clock.id = s.id \
+         CROSS JOIN LATERAL ( \
+             SELECT $1::timestamptz - make_interval(secs => COALESCE(behind, 0)) AS sampled, \
+                    $1::timestamptz - make_interval(secs => GREATEST(behind, 0)) AS attacked \
+         ) AS since \
+         CROSS JOIN LATERAL ( \
+             SELECT date_bin('1 hour', attacked, TIMESTAMPTZ '2000-01-01 00:00:00+00') AS until \
+         ) AS usual",
     )
-    .bind(now - hour)
-    .bind(edge - SPIKE_USUAL)
-    .bind(edge)
+    .bind(now - time::Duration::HOUR)
+    .bind(SPIKE_USUAL.as_seconds_f64())
+    .bind(known)
+    .bind(behind)
     .fetch_all(&state.db)
     .await?;
     let hours = SPIKE_USUAL.whole_hours() as f64;
@@ -1029,7 +1041,7 @@ mod tests {
     #[sqlx::test]
     #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn opens_an_alert_when_a_server_is_flooded(db: PgPool) {
-        let (state, web, now) = flooded(&db).await;
+        let (state, web, now) = flooded(&db, time::Duration::ZERO).await;
         let found = spikes(&state, now).await.unwrap();
         assert_eq!(found.len(), 1);
         assert!(found[0].opens);
@@ -1044,7 +1056,7 @@ mod tests {
     #[sqlx::test]
     #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn a_spike_is_not_over_while_the_server_is_away(db: PgPool) {
-        let (state, web, now) = flooded(&db).await;
+        let (state, web, now) = flooded(&db, time::Duration::ZERO).await;
         let after = |minutes| now + time::Duration::minutes(minutes);
         let kept = async |minutes| {
             let found = spikes(&state, after(minutes)).await.unwrap();
@@ -1064,23 +1076,46 @@ mod tests {
         assert!(spikes(&state, after(240)).await.unwrap().is_empty());
     }
 
-    /// A server connected for more than an hour, which got 250 attempts ten
-    /// minutes ago; and now.
-    async fn flooded(db: &PgPool) -> (AppState, Uuid, Timestamp) {
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn a_spike_ends_an_hour_later_whatever_the_clock_of_the_server(db: PgPool) {
+        // Behind the hub's clock, then ahead.
+        for behind in [30, -30].map(time::Duration::minutes) {
+            let (state, web, now) = flooded(&db, behind).await;
+            let after = |minutes| now + time::Duration::minutes(minutes);
+            let clock = |minutes| after(minutes) - behind;
+            let found = spikes(&state, now).await.unwrap();
+            assert_eq!(found[0].details["count"], "250", "{behind}");
+            // Connected for 40 minutes of the last hour, then all along.
+            report_samples(&db, web, clock(0), clock(35)).await;
+            let found = spikes(&state, after(55)).await.unwrap();
+            assert_eq!(found.len(), 1, "{behind}");
+            assert!(!found[0].opens && found[0].details.is_empty());
+            report_samples(&db, web, clock(35), clock(55)).await;
+            assert!(spikes(&state, after(55)).await.unwrap().is_empty());
+            sqlx::query("DELETE FROM servers")
+                .execute(&db)
+                .await
+                .unwrap();
+        }
+    }
+
+    /// A server whose clock is `behind` the hub's, connected for more than an
+    /// hour, which got 250 attempts ten minutes ago; and now.
+    async fn flooded(db: &PgPool, behind: time::Duration) -> (AppState, Uuid, Timestamp) {
         let state = AppState::new(db.clone(), false);
         let web = server(db).await;
         state.set_online(web, true);
         let now = Timestamp::now();
-        report_samples(db, web, now - time::Duration::minutes(70), now).await;
+        let clock = now - behind;
+        state.set_clock(web, clock, now);
+        report_samples(db, web, clock - time::Duration::minutes(70), clock).await;
+        let ago = time::Duration::minutes(10);
         let flood = vec![with(
-            event(
-                now - time::Duration::minutes(10),
-                AttackKind::SshPreauth,
-                "192.0.2.1",
-            ),
+            event(clock - ago, AttackKind::SshPreauth, "192.0.2.1"),
             |e| e.count = 250,
         )];
-        store(db, Some(web), &flood, now).await.unwrap();
+        store(db, Some(web), &flood, now - ago).await.unwrap();
         (state, web, now)
     }
 
