@@ -13,7 +13,7 @@ RUN npm ci
 COPY web/ ./
 RUN npm run build
 
-FROM rust:1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS chef
+FROM rust:1-slim-trixie@sha256:bdf548b9314415469f081d13981d641e7720fb716ca288af2006993cdf8fd819 AS chef
 RUN cargo install cargo-chef --version 0.1.78 --locked \
     && cargo install cargo-auditable --version 0.7.8 --locked
 WORKDIR /src
@@ -38,7 +38,7 @@ RUN mkdir /hub-data
 
 # Development images, used by docker-compose.dev.yml: `docker compose watch`
 # syncs source changes in, and cargo's target dir lives in a volume.
-FROM rust:1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS rust-dev
+FROM rust:1-slim-trixie@sha256:bdf548b9314415469f081d13981d641e7720fb716ca288af2006993cdf8fd819 AS rust-dev
 # git for the agent's projects (see the `agent` target); procps (top, ps) for
 # its terminals, which run in this container on the development stack.
 RUN apt-get update \
@@ -78,7 +78,7 @@ ENTRYPOINT ["/usr/local/bin/hinoko-hub"]
 # to drive its kernel WireGuard interface. It runs as root because `ip` drops
 # file capabilities for other users; the compose file grants it NET_ADMIN and
 # NET_BIND_SERVICE only.
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS hub-vpn
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS hub-vpn
 RUN apt-get update \
     && apt-get install -y --no-install-recommends iproute2 wireguard-tools \
     && rm -rf /var/lib/apt/lists/*
@@ -92,11 +92,15 @@ ENTRYPOINT ["/usr/local/bin/hinoko-hub"]
 # The agent runs as root to read the folders of the server's users. It runs
 # git as the owner of each repository, with the server's git, or with this one
 # when the server has none.
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS agent
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS agent
 # nftables: the agent runs this image's `nft` on the server's network to ban
 # addresses (crates/agent/src/firewall.rs).
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates git nftables openssh-client \
+# openssh-client: from Debian's backports, as in the `harness` target. The one
+# of trixie keeps flaws a git server can trigger (CVE-2026-60002).
+RUN echo 'deb http://deb.debian.org/debian trixie-backports main' > /etc/apt/sources.list.d/backports.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates git nftables \
+        openssh-client/trixie-backports \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=builder /src/target/release/hinoko-agent /usr/local/bin/hinoko-agent
 ENTRYPOINT ["/usr/local/bin/hinoko-agent"]
@@ -108,9 +112,9 @@ ENTRYPOINT ["/usr/local/bin/hinoko-agent"]
 # terminal. Every CLI is pinned (harness/package-lock.json,
 # harness/requirements.txt, the versions and checksums below) and none
 # updates itself: a new version comes with a new image.
-FROM node:22-trixie-slim@sha256:8aab0e10f343ab58893adc2250a47ec2bd1d3bf0d255e2d971a3045abbaea4e1 AS harness-node
+FROM node:22-trixie-slim@sha256:45721e27b64d8e502e2f73c1662ecc4ec1e21da6c750402cbff7b508b4e42298 AS harness-node
 
-FROM python:3.12-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS harness
+FROM python:3.12-slim-trixie@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14 AS harness
 ARG TARGETARCH
 # GitHub's CLI, and Goose, from their releases, checked against the digests
 # GitHub lists for them.
@@ -120,9 +124,10 @@ ARG GH_SHA256_ARM64=46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b73ed8a2f4466
 ARG GOOSE_VERSION=1.63.0
 ARG GOOSE_SHA256_AMD64=0d05907fc27413e74c9b1cde6d53a3756aeffac6f2ceca17eb161e7030a4ea6e
 ARG GOOSE_SHA256_ARM64=d60d2370e79d35cc60232c83f35f30a6e80798a9ba19a9f9f64f4c231225464c
-RUN apt-get update \
+RUN echo 'deb http://deb.debian.org/debian trixie-backports main' > /etc/apt/sources.list.d/backports.list \
+    && apt-get update \
     && apt-get install -y --no-install-recommends bzip2 ca-certificates curl docker-cli git jq less \
-        nano openssh-client procps ripgrep tmux unzip \
+        nano openssh-client/trixie-backports procps ripgrep tmux unzip \
     && rm -rf /var/lib/apt/lists/*
 RUN set -eu; \
     case "$TARGETARCH" in \
