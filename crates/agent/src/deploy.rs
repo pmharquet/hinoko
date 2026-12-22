@@ -6,8 +6,10 @@
 //! `HINOKO_DEPLOY_CHROOT=false` runs them in the agent's own system instead
 //! (the development stack, whose "server" is a bare volume).
 
+#[cfg(unix)]
+use std::collections::HashSet;
 use std::{
-    collections::HashSet,
+    collections::HashMap,
     path::{Path, PathBuf},
     process::Stdio,
     sync::Mutex,
@@ -59,31 +61,48 @@ struct Limits {
     drain: Duration,
 }
 
-/// The folders where a deployment's commands or a version switch run, across
-/// connections to the hub: both go on when the connection ends.
+/// The folders where a deployment's commands, a version switch or a restore
+/// run, across connections to the hub: all go on when the connection ends.
+/// Each with whether it is taken with all that is inside.
 #[derive(Default)]
-pub struct Deployments(Mutex<HashSet<PathBuf>>);
+pub struct Deployments(Mutex<HashMap<PathBuf, bool>>);
 
-/// The folder of a running deployment or version switch, free again when
-/// dropped.
+/// The folder of a running deployment, version switch or restore, free again
+/// when dropped.
 pub struct Claim<'a> {
     deployments: &'a Deployments,
     names: [PathBuf; 2],
 }
 
 impl Deployments {
-    /// Takes `dir`, a folder seen from the agent, unless a deployment or a
-    /// version switch runs there.
+    /// Takes `dir`, a folder seen from the agent, for a deployment or a
+    /// version switch, unless one runs there or a restore replaces it.
     pub fn claim(&self, dir: &Path) -> Result<Claim<'_>, Failure> {
+        self.take(dir, false)
+    }
+
+    /// Takes `dir` for a restore, which replaces it with all that is inside:
+    /// nothing may run there, in a folder inside it or in one it is part of.
+    pub fn claim_whole(&self, dir: &Path) -> Result<Claim<'_>, Failure> {
+        self.take(dir, true)
+    }
+
+    fn take(&self, dir: &Path, whole: bool) -> Result<Claim<'_>, Failure> {
         let names = names(dir);
         let mut running = self.0.lock().expect("deployments lock poisoned");
-        if names.iter().any(|name| running.contains(name)) {
+        let taken = names.iter().any(|name| {
+            running.iter().any(|(other, other_whole)| {
+                let nested = name.starts_with(other) || other.starts_with(name);
+                name == other || (nested && (whole || *other_whole))
+            })
+        });
+        if taken {
             return Err(Failure::new(
                 AgentError::DeployRunning,
-                "an earlier deployment or version switch still runs in this folder",
+                "an earlier deployment, version switch or restore still runs in this folder",
             ));
         }
-        running.extend(names.clone());
+        running.extend(names.clone().map(|name| (name, whole)));
         Ok(Claim {
             deployments: self,
             names,
@@ -545,6 +564,29 @@ mod tests {
         let message = panicked.unwrap_err();
         assert_eq!(message.downcast_ref(), Some(&"expected by the test"));
         assert!(!refused(&dir));
+    }
+
+    #[test]
+    fn a_restore_takes_what_is_inside_its_folder_too() {
+        let deployments = Deployments::default();
+        let [srv, app, api, other] = ["/srv", "/srv/app", "/srv/app/api", "/srv/app2"]
+            .map(|path| std::env::temp_dir().join(&path[1..]));
+        {
+            let _restore = deployments.claim_whole(&app).unwrap();
+            for dir in [&srv, &app, &api] {
+                assert!(deployments.claim(dir).is_err(), "{}", dir.display());
+                assert!(deployments.claim_whole(dir).is_err(), "{}", dir.display());
+            }
+            assert!(deployments.claim(&other).is_ok());
+            assert!(deployments.claim_whole(&other).is_ok());
+        }
+        for running in [&srv, &app, &api] {
+            let _deployment = deployments.claim(running).unwrap();
+            assert!(deployments.claim_whole(&app).is_err());
+        }
+        // Two deployments, one in a folder of the other's, still run together.
+        let _outer = deployments.claim(&app).unwrap();
+        assert!(deployments.claim(&api).is_ok());
     }
 
     #[cfg(unix)]

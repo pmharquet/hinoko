@@ -588,8 +588,8 @@ pub enum AgentRequest {
     },
     /// Runs `commands` one after the other in the folder at `path`, as root on
     /// the server, streaming their output as `DeployLog`; stops at the first
-    /// that fails. Refused with `AgentError::DeployRunning`, as is `Checkout`,
-    /// while an earlier deployment or version switch still runs in the folder.
+    /// that fails. Refused with `AgentError::DeployRunning`, as are `Checkout`
+    /// and `Restore`, while an earlier one of them still runs in the folder.
     Deploy {
         deployment: Uuid,
         path: String,
@@ -957,8 +957,8 @@ pub enum AgentError {
     /// `HINOKO_AGENT_DATABASES` turns databases off on the server. Older hubs
     /// get `PermissionDenied`.
     DatabasesOff,
-    /// An earlier deployment or version switch still runs in the folder. Older
-    /// hubs get `Other`.
+    /// An earlier deployment, version switch or restore still runs in the
+    /// folder. Older hubs get `Other`.
     DeployRunning,
     Other,
 }
@@ -1430,7 +1430,8 @@ pub enum DeploymentError {
     Interrupted,
     /// The agent could not run the commands (folder missing…).
     AgentFailed,
-    /// An earlier deployment or version switch still ran on the server.
+    /// An earlier deployment, version switch or restore still ran on the
+    /// server.
     DeployRunning,
 }
 
@@ -1508,6 +1509,9 @@ pub enum BackupError {
     Interrupted,
     /// The agent could not do it; `detail` says why.
     AgentFailed,
+    /// An earlier deployment, version switch or restore still ran on the
+    /// server.
+    DeployRunning,
 }
 
 /// What a running backup or restore is doing.
