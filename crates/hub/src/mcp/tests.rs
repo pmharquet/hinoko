@@ -15,9 +15,10 @@ use uuid::Uuid;
 
 use super::tools::{MAX_ANSWER, MAX_LIMIT};
 use crate::{
+    accounts::auth,
     activity::{self, Entry},
-    api, auth,
-    serve::Unanswered,
+    api,
+    http::serve::Unanswered,
     state::AppState,
 };
 
@@ -376,7 +377,7 @@ async fn a_bad_token_gets_no_answer(pool: PgPool) {
     let admin = account(&pool, "ada", "admin", &[]).await;
     let token = token(&pool, &hub, admin).await;
     let ping = json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" });
-    let wrong = crate::tokens::generate().unwrap();
+    let wrong = crate::agents::tokens::generate().unwrap();
     for authorization in [
         None,
         Some("Bearer nope".to_owned()),
@@ -458,12 +459,12 @@ async fn tokens_are_hashed_confirmed_and_managed(pool: PgPool) {
     assert_eq!(unnamed.json()["error"], "invalid_name");
 
     let secret = token(&pool, &hub, member).await;
-    assert!(crate::tokens::is_well_formed(&secret));
+    assert!(crate::agents::tokens::is_well_formed(&secret));
     let stored: Vec<u8> = sqlx::query_scalar("SELECT token_hash FROM mcp_tokens")
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(stored, crate::tokens::hash(&secret));
+    assert_eq!(stored, crate::agents::tokens::hash(&secret));
     let own = api(&hub, &member_cookie, "GET", "/api/me/mcp-tokens", None).await;
     assert_eq!(own.json()[0]["name"], "claude code");
     assert_eq!(own.json()[0]["username"], "bob");
@@ -870,7 +871,7 @@ async fn signing_out_the_other_sessions_revokes_the_tokens(pool: PgPool) {
     // One session goes alone: the token stays.
     let other = auth::create_session(&pool, member, None).await.unwrap();
     let id: Uuid = sqlx::query_scalar("SELECT id FROM sessions WHERE token_hash = $1")
-        .bind(crate::tokens::hash(&other))
+        .bind(crate::agents::tokens::hash(&other))
         .fetch_one(&pool)
         .await
         .unwrap();

@@ -19,12 +19,14 @@ use hinoko_protocol::{
 use uuid::Uuid;
 
 use crate::{
-    auth::{self, CurrentUser, PreferenceRow},
+    accounts::{
+        auth::{self, CurrentUser, PreferenceRow},
+        users,
+    },
     http::error::ApiError,
     mcp,
     oidc::logout::{self, Ended},
     state::AppState,
-    users,
 };
 
 /// Locales the web UI ships in (`web/src/i18n`).

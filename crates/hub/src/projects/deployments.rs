@@ -18,9 +18,9 @@ use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
 use crate::{
+    accounts::auth::CurrentUser,
     activity::{self, Entry},
     agents::{link::RequestError, reply::connected},
-    auth::CurrentUser,
     backups,
     http::error::ApiError,
     projects,

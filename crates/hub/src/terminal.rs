@@ -41,9 +41,9 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::{
+    accounts::auth::{self, CurrentUser},
     activity::{self, Entry as Activity},
     agents::link::AgentLink,
-    auth::{self, CurrentUser},
     http::error::ApiError,
     state::AppState,
 };

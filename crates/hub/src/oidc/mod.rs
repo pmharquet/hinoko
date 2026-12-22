@@ -75,7 +75,7 @@ fn random_secret() -> String {
 
 /// How secrets, codes and tokens are stored: they are random, a plain SHA-256 is enough.
 fn hash(secret: &str) -> Vec<u8> {
-    crate::auth::hash_token(secret)
+    crate::accounts::auth::hash_token(secret)
 }
 
 /// The known scopes among `requested` (space-separated), in a stable order.

@@ -666,7 +666,7 @@ fn answered(answer: &[u8], complete: bool) -> anyhow::Result<Answer> {
             .any(|coding| coding.trim().eq_ignore_ascii_case("chunked"))
     });
     let body = if chunked {
-        crate::cdn::dechunk(rest).ok_or_else(|| anyhow!("the answer is cut short"))?
+        crate::proxy::cdn::dechunk(rest).ok_or_else(|| anyhow!("the answer is cut short"))?
     } else if let Some(length) = header("content-length") {
         let length: usize = length.parse()?;
         rest.get(..length)

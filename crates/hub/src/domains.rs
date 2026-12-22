@@ -45,13 +45,12 @@ use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::{
+    accounts::auth::CurrentUser,
     activity::{self, Entry},
-    auth::CurrentUser,
     containers,
     domains::check::{covering_wildcard, evaluate, parse_list, validate, wildcard_base},
-    gate,
     http::error::ApiError,
-    proxy,
+    proxy::{self, gate},
     state::AppState,
 };
 
@@ -2640,7 +2639,9 @@ mod tests {
             workspaces: false,
             databases: None,
         };
-        crate::db::upsert_server(db, "db", &hello).await.unwrap()
+        crate::servers::db::upsert_server(db, "db", &hello)
+            .await
+            .unwrap()
     }
 
     #[sqlx::test]

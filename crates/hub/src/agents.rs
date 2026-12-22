@@ -31,17 +31,20 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::{
+    accounts::{
+        auth::{self, ClientAddr},
+        revocations::Credential,
+    },
     activity,
-    agents::link::AgentLink,
-    attacks,
-    auth::{self, ClientAddr},
-    backups, bans, containers, db, deployments, domains, gate, projects, proxy, resources,
-    revocations::Credential,
-    servers::checklist,
+    agents::{link::AgentLink, tokens::Grant},
+    backups, containers, domains,
+    projects::{self, deployments},
+    protection::{attacks, bans, vulnerabilities},
+    proxy::{self, gate},
+    servers::{checklist, db, resources, usage},
     state::AppState,
     terminal::FromAgent,
-    tokens::Grant,
-    usage, vulnerabilities, workspaces,
+    workspaces,
 };
 
 /// How long a connection may stay silent before the agent is taken offline.
@@ -578,7 +581,7 @@ mod tests {
     async fn a_revoked_token_cuts_its_agent_at_once(db: PgPool) {
         let server_id = server(&db).await;
         let state = AppState::new(db.clone(), false);
-        let _listener = crate::revocations::listen_through(&state.revocations, &db).await;
+        let _listener = crate::accounts::revocations::listen_through(&state.revocations, &db).await;
         let addr = serve(state.clone(), IDLE_LIMIT).await;
         let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/agent"))
             .await

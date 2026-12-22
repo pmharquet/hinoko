@@ -28,7 +28,7 @@ use super::{
     client::estimate_tokens,
     redact::{Pseudonyms, redact},
 };
-use crate::deployments::name;
+use crate::projects::deployments::name;
 
 /// Longest quote of an item kept as evidence, in characters.
 const QUOTE_CHARS: usize = 300;

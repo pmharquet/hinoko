@@ -29,10 +29,9 @@ use super::{
     random_secret,
 };
 use crate::{
+    accounts::{auth, users},
     activity::{self, Entry},
-    auth,
     state::AppState,
-    users,
 };
 
 /// Longest `state` and `nonce` passed through.
@@ -462,7 +461,7 @@ fn sign_in_first(headers: &HeaderMap, path: &str) -> Response {
          <title></title><script>{inline}</script>\
          <noscript><meta http-equiv=\"refresh\" content=\"0;url={target}\"></noscript>"
     );
-    let csp = crate::headers::csp_for_inline_script(&inline);
+    let csp = crate::http::headers::csp_for_inline_script(&inline);
     no_store(
         (
             [

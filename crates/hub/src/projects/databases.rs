@@ -26,13 +26,13 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    accounts::auth::CurrentUser,
     activity::{self, Entry},
     agents::{
         self,
         reply::{connected, unexpected},
     },
     ai::{context::clip, redact::redact},
-    auth::CurrentUser,
     containers,
     http::error::ApiError,
     projects,

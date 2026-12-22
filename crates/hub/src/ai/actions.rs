@@ -46,15 +46,14 @@ use super::{
     redact,
 };
 use crate::{
+    accounts::auth::{ClientAddr, CurrentUser},
     activity::{self, Entry},
-    alerts,
-    auth::{ClientAddr, CurrentUser},
-    backups, bans, containers, deployments,
+    alerts, backups, containers,
     http::error::ApiError,
-    projects,
+    projects::{self, deployments},
+    protection::{bans, vulnerabilities},
     servers::checklist,
     state::AppState,
-    vulnerabilities,
 };
 
 /// Proposals kept per analysis, and containers offered.

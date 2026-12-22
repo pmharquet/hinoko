@@ -23,7 +23,7 @@ use tokio::{
 use uuid::Uuid;
 
 use crate::{
-    auth::{self, CurrentUser},
+    accounts::auth::{self, CurrentUser},
     state::AppState,
 };
 
@@ -157,7 +157,7 @@ mod tests {
     use tower::ServiceExt;
 
     use super::*;
-    use crate::{api, auth};
+    use crate::{accounts::auth, api};
 
     type Client = WebSocketStream<MaybeTlsStream<TcpStream>>;
 

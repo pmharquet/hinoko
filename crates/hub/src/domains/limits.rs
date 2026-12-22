@@ -9,9 +9,9 @@ use axum::http::{HeaderMap, StatusCode};
 use hinoko_protocol::{DomainLimits, MAX_ALLOWED_ADDRESSES, MAX_REQUEST_MB};
 
 use crate::{
-    auth::{client_ip, request_host},
-    cdn::{self, Net},
+    accounts::auth::{client_ip, request_host},
     http::error::ApiError,
+    proxy::cdn::{self, Net},
 };
 
 /// Longest list of refused entries quoted back in an error's `detail`.

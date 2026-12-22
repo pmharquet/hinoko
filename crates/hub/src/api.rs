@@ -3,12 +3,18 @@
 use axum::{Router, middleware, routing::get};
 
 use crate::{
-    activity, agents, ai, alerts, attacks, auth, backups, bans, containers, databases, deployments,
-    domains, downloads, gate, live, mcp, me, notify, oidc, projects, proxy, resources, security,
-    servers::{self, checklist},
+    accounts::{auth, me, security, twofactor, users},
+    activity, agents, ai,
+    alerts::{self, notify},
+    backups::{self, downloads},
+    containers, domains, live, mcp, oidc,
+    projects::{self, databases, deployments},
+    protection::{attacks, bans, vulnerabilities},
+    proxy::{self, gate},
+    servers::{self, checklist, resources, usage},
     settings,
     state::AppState,
-    terminal, twofactor, usage, users, vpn, vulnerabilities, workspaces,
+    terminal, vpn, workspaces,
 };
 
 // What the tests below take from `super` beyond the router's own imports.

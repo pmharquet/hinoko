@@ -22,8 +22,10 @@ use super::{
     prompt::Subject,
 };
 use crate::{
-    alerts,
-    notify::{self, Change},
+    alerts::{
+        self,
+        notify::{self, Change},
+    },
     state::AppState,
 };
 

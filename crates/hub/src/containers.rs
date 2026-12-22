@@ -56,12 +56,12 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    accounts::auth::{self, CurrentUser},
     activity::{self, Entry},
     agents::{
         self,
         link::{AgentLink, LogFeed, RequestError},
     },
-    auth::{self, CurrentUser},
     http::error::ApiError,
     projects::{self, REQUEST_TIMEOUT},
     state::AppState,
@@ -1332,7 +1332,7 @@ pub(crate) mod tests {
     #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn a_followed_log_ends_with_its_session(db: PgPool) {
         let state = AppState::new(db.clone(), false);
-        let _listener = crate::revocations::listen_through(&state.revocations, &db).await;
+        let _listener = crate::accounts::revocations::listen_through(&state.revocations, &db).await;
         let (session, _) = signed_in(&db).await;
         let ended = auth::session_ended(&state, session);
         tokio::pin!(ended);

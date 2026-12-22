@@ -28,12 +28,12 @@ use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
 use crate::{
+    accounts::auth::CurrentUser,
     activity::{self, Entry},
     agents::{
         link::{AgentLink, RequestError},
         reply::{answer, connected, unexpected},
     },
-    auth::CurrentUser,
     backups,
     http::error::ApiError,
     state::AppState,
@@ -1083,7 +1083,9 @@ pub(crate) mod tests {
             workspaces: false,
             databases: None,
         };
-        crate::db::upsert_server(db, "web", &hello).await.unwrap()
+        crate::servers::db::upsert_server(db, "web", &hello)
+            .await
+            .unwrap()
     }
 
     fn repo(summary: &str, dirty: bool) -> RepoInfo {

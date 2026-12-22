@@ -5,7 +5,7 @@ use sqlx::PgPool;
 use time::{format_description::BorrowedFormatItem, macros::format_description};
 
 use crate::{
-    tokens,
+    agents::tokens,
     vpn::{self, store::PeerKind},
 };
 
@@ -174,7 +174,7 @@ pub async fn run_user(db: &PgPool, command: UserCommand) -> anyhow::Result<()> {
     if username.is_empty() {
         anyhow::bail!("the username must not be empty");
     }
-    match crate::twofactor::reset_by_username(db, username).await? {
+    match crate::accounts::twofactor::reset_by_username(db, username).await? {
         None => anyhow::bail!("no account named {username}"),
         Some(false) => println!("{username} has no two-factor authentication: nothing to reset."),
         Some(true) => println!(

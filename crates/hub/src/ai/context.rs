@@ -33,7 +33,7 @@ use super::redact::redact;
 use crate::{
     activity,
     agents::link::{AgentLink, LogFeed},
-    deployments::{TRUNCATED, parse},
+    projects::deployments::{TRUNCATED, parse},
     state::AppState,
 };
 

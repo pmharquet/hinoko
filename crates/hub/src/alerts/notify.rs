@@ -507,7 +507,7 @@ pub fn summary(alert: &Alert) -> String {
             None => format!("Far more attempts than usual to get into {server}"),
         },
         AlertKind::VulnerabilityExploited | AlertKind::VulnerabilityCritical => {
-            crate::vulnerabilities::summary(alert)
+            crate::protection::vulnerabilities::summary(alert)
         }
         AlertKind::ScanOverdue => match day(&alert.details, "last_success") {
             Some(date) => format!("No vulnerability scan of {server} succeeded since {date}"),
@@ -777,7 +777,8 @@ async fn deliver(
         .iter()
         .map(|(name, value)| (*name, value.as_str()))
         .collect();
-    let sent = crate::outbound::post(&request.url, request.content_type, &headers, &request.body);
+    let sent =
+        crate::http::outbound::post(&request.url, request.content_type, &headers, &request.body);
     match tokio::time::timeout(ATTEMPT_TIMEOUT, sent).await {
         Ok(Ok(status)) if (200..300).contains(&status) => Ok(()),
         Ok(Ok(status)) if status < 500 && status != 408 && status != 429 => {

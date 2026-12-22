@@ -39,7 +39,8 @@ use super::{
     prompt::{self, Item, Options, Prompt, Subject},
 };
 use crate::{
-    alerts, auth::CurrentUser, deployments::parse, http::error::ApiError, state::AppState,
+    accounts::auth::CurrentUser, alerts, http::error::ApiError, projects::deployments::parse,
+    state::AppState,
 };
 
 /// Longest cause, step or note kept, in characters, and how many of each.
@@ -194,7 +195,9 @@ async fn feedback(
     Path(id): Path<Uuid>,
     Json(body): Json<AiFeedbackUpdate>,
 ) -> Result<StatusCode, ApiError> {
-    let feedback = body.feedback.map(|f| crate::deployments::name(&f));
+    let feedback = body
+        .feedback
+        .map(|f| crate::projects::deployments::name(&f));
     let done = sqlx::query("UPDATE ai_analyses SET feedback = $2 WHERE id = $1")
         .bind(id)
         .bind(feedback)
@@ -412,7 +415,7 @@ pub(super) async fn finish(conn: &mut PgConnection, id: Uuid, asked: &Asked) -> 
         WHERE id = $1 AND status = 'running'",
     )
     .bind(id)
-    .bind(crate::deployments::name(&status))
+    .bind(crate::projects::deployments::name(&status))
     .bind(&asked.model)
     .bind(findings.map(sqlx::types::Json))
     .bind(error)

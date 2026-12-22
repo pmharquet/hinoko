@@ -29,12 +29,12 @@ use time::{format_description::BorrowedFormatItem, macros::format_description};
 use uuid::Uuid;
 
 use crate::{
+    accounts::auth::{self, CurrentUser},
     activity::{self, Entry},
     agents::{
         self,
         link::{AgentLink, RequestError},
     },
-    auth::{self, CurrentUser},
     backups,
     http::error::ApiError,
     projects,

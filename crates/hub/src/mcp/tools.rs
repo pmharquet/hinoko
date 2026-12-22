@@ -20,10 +20,11 @@ use crate::{
         context::{self, DEPLOYMENT_LINES, EVENTS, clip},
         redact::{Pseudonyms, redact},
     },
-    alerts, containers, db, deployments, projects,
-    servers::checklist,
+    alerts, containers,
+    projects::{self, deployments},
+    protection::vulnerabilities,
+    servers::{checklist, db},
     state::AppState,
-    vulnerabilities,
 };
 
 /// Longest answer, in bytes of JSON.

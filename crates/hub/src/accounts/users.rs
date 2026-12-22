@@ -24,8 +24,8 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
+    accounts::auth::{self, CurrentUser},
     activity::{self, Entry},
-    auth::{self, CurrentUser},
     http::error::ApiError,
     mcp,
     oidc::logout::{self, Ended},

@@ -16,8 +16,8 @@ use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
 use crate::{
+    accounts::auth::CurrentUser,
     activity::{self, Entry},
-    auth::CurrentUser,
     http::error::ApiError,
     state::AppState,
 };

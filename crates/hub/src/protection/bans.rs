@@ -57,13 +57,12 @@ use url::Url;
 use uuid::Uuid;
 
 use crate::{
+    accounts::auth::{self, ClientAddr, CurrentUser},
     activity::{self, Entry},
     agents::link::{AgentLink, RequestError},
-    auth::{self, ClientAddr, CurrentUser},
-    cdn,
     domains::limits,
     http::error::ApiError,
-    proxy,
+    proxy::{self, cdn},
     state::AppState,
     vpn::Vpn,
 };

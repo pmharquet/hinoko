@@ -22,11 +22,11 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    accounts::auth::CurrentUser,
     activity::{self, Entry},
-    auth::CurrentUser,
+    agents::tokens,
     http::error::ApiError,
     state::AppState,
-    tokens,
     vpn::{self, store::PeerKind},
 };
 

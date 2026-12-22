@@ -43,22 +43,17 @@ use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
 
 use crate::{
+    accounts::{auth, revocations},
+    alerts::notify,
     cli::{Cli, Command},
     config::{env_flag, env_or, env_switch, parse_public_url, secure_cookie},
+    http::{headers, serve, web},
     maintenance::prune_expired,
+    projects::deployments,
+    protection::{attacks, bans, geoip, vuln_feeds, vulnerabilities},
+    proxy::cdn,
     state::AppState,
 };
-
-// The grouped modules by their former names, which the paths of the crate still use.
-use accounts::{auth, me, revocations, security, totp, twofactor, users};
-use agents::tokens;
-use alerts::notify;
-use backups::downloads;
-use http::{headers, outbound, serve, web};
-use projects::{databases, deployments};
-use protection::{attacks, bans, geoip, vuln_feeds, vulnerabilities};
-use proxy::{cdn, gate};
-use servers::{db, forecast, resources, usage};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {

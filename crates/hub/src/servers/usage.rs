@@ -27,7 +27,7 @@ use sqlx::{FromRow, PgPool};
 use time::Duration;
 use uuid::Uuid;
 
-use crate::{db, http::error::ApiError, state::AppState};
+use crate::{http::error::ApiError, servers::db, state::AppState};
 
 /// Slots of a period when the web asks for none.
 const DEFAULT_BUCKETS: u32 = 60;

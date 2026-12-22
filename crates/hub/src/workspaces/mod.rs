@@ -49,13 +49,13 @@ use sqlx::{FromRow, PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
+    accounts::auth::{self, CurrentUser},
     activity::{self, Entry},
     agents::{
         self,
         link::{AgentLink, RequestError},
         reply::unexpected,
     },
-    auth::{self, CurrentUser},
     http::error::ApiError,
     projects,
     state::AppState,

@@ -47,13 +47,13 @@ use tokio::sync::Notify;
 use uuid::Uuid;
 
 use crate::{
+    accounts::auth::CurrentUser,
     activity::{self, Entry},
     agents,
     alerts::{self, Condition, Inputs},
-    auth::CurrentUser,
     http::error::ApiError,
+    protection::vuln_feeds::{self, Cycle},
     state::AppState,
-    vuln_feeds::{self, Cycle},
 };
 
 /// The hour of the nightly scans, in UTC.

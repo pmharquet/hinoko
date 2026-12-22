@@ -438,16 +438,20 @@ mod tests {
             .execute(&db)
             .await
             .unwrap();
-        crate::auth::create_session(&db, user, None).await.unwrap();
-        crate::auth::create_session(&db, user, None).await.unwrap();
+        crate::accounts::auth::create_session(&db, user, None)
+            .await
+            .unwrap();
+        crate::accounts::auth::create_session(&db, user, None)
+            .await
+            .unwrap();
         let sessions: Vec<Uuid> =
             sqlx::query_scalar("SELECT id FROM sessions WHERE user_id = $1 ORDER BY id")
                 .bind(user)
                 .fetch_all(&db)
                 .await
                 .unwrap();
-        let hash = crate::tokens::hash("hk_test");
-        let token = crate::tokens::create(&db, "web", &hash)
+        let hash = crate::agents::tokens::hash("hk_test");
+        let token = crate::agents::tokens::create(&db, "web", &hash)
             .await
             .unwrap()
             .unwrap();
@@ -469,7 +473,9 @@ mod tests {
             .execute(&db)
             .await
             .unwrap();
-        crate::tokens::authenticate(&db, "hk_test").await.unwrap();
+        crate::agents::tokens::authenticate(&db, "hk_test")
+            .await
+            .unwrap();
         sqlx::query("UPDATE server_tokens SET server_name = 'www' WHERE id = $1")
             .bind(token)
             .execute(&db)
@@ -507,12 +513,12 @@ mod tests {
         );
 
         // An agent token rotated, revoked, then deleted.
-        crate::tokens::rotate(&db, "www", &crate::tokens::hash("hk_other"))
+        crate::agents::tokens::rotate(&db, "www", &crate::agents::tokens::hash("hk_other"))
             .await
             .unwrap();
-        crate::tokens::revoke(&db, "www").await.unwrap();
+        crate::agents::tokens::revoke(&db, "www").await.unwrap();
         // Revoking it again changes nothing.
-        crate::tokens::revoke(&db, "www").await.unwrap();
+        crate::agents::tokens::revoke(&db, "www").await.unwrap();
         sqlx::query("DELETE FROM server_tokens WHERE id = $1")
             .bind(token)
             .execute(&db)

@@ -21,8 +21,8 @@ use super::{
     random_secret,
 };
 use crate::{
+    accounts::auth::CurrentUser,
     activity::{self, Entry},
-    auth::CurrentUser,
     http::error::ApiError,
     state::AppState,
 };

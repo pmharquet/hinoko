@@ -15,8 +15,8 @@ use hinoko_protocol::{
 use uuid::Uuid;
 
 use crate::{
+    accounts::auth::CurrentUser,
     activity::{self, Entry},
-    auth::CurrentUser,
     http::error::ApiError,
     oidc::logout::{self, Ended},
     state::AppState,
@@ -199,7 +199,7 @@ mod tests {
     use tower::ServiceExt;
 
     use super::*;
-    use crate::{api, auth};
+    use crate::{accounts::auth, api};
 
     fn hub(pool: &PgPool) -> Router {
         let state = AppState::new(pool.clone(), false);
@@ -370,10 +370,10 @@ mod tests {
         let hub = hub(&pool);
         let alice = create_user(&pool, "alice").await;
         let token = auth::create_session(&pool, alice, None).await.unwrap();
-        crate::tokens::create(&pool, "prod", &crate::tokens::hash("a"))
+        crate::agents::tokens::create(&pool, "prod", &crate::agents::tokens::hash("a"))
             .await
             .unwrap();
-        crate::tokens::rotate(&pool, "prod", &crate::tokens::hash("b"))
+        crate::agents::tokens::rotate(&pool, "prod", &crate::agents::tokens::hash("b"))
             .await
             .unwrap();
 

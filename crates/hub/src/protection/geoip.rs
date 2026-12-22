@@ -27,7 +27,7 @@ use serde::Deserialize;
 use time::Date;
 use url::Url;
 
-use crate::outbound::{self, Downloaded};
+use crate::http::outbound::{self, Downloaded};
 
 /// The city database: country, city and position.
 pub const CITY_FILE: &str = "dbip-city-lite.mmdb";

@@ -30,8 +30,8 @@ use tokio_rustls::TlsConnector;
 use uuid::Uuid;
 
 use crate::{
-    cdn,
     http::tls::{provider, roots},
+    proxy::cdn,
 };
 
 /// A certificate expiring within this many days needs attention.

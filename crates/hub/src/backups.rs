@@ -28,15 +28,17 @@ use time::{Time, UtcDateTime};
 use uuid::Uuid;
 
 use crate::{
+    accounts::auth::CurrentUser,
     activity::{self, Entry},
     agents::{
         link::{AgentLink, RequestError},
         reply::connected,
     },
-    auth::CurrentUser,
-    deployments::{self, name, parse},
     http::error::ApiError,
-    projects,
+    projects::{
+        self,
+        deployments::{self, name, parse},
+    },
     state::AppState,
 };
 

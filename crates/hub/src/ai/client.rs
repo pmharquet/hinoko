@@ -204,7 +204,7 @@ async fn exchange(provider: &Provider, ask: &Ask<'_>, estimated: u64) -> Result<
         .collect();
     let mut dialect = Dialect::FIRST;
     loop {
-        let reply = crate::outbound::post_reading(
+        let reply = crate::http::outbound::post_reading(
             &provider.endpoint,
             "application/json",
             &headers,
