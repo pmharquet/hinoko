@@ -595,8 +595,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// The process groups of commands. The `chroot` into `/` goes through the
-    /// same program as on a server, but needs no root.
+    /// The process groups of commands.
     #[cfg(target_os = "linux")]
     mod groups {
         use std::path::PathBuf;
@@ -607,6 +606,13 @@ mod tests {
         /// or until its output is closed.
         const BEAT: &str =
             "for i in $(seq 400); do sleep 0.05; echo beat; echo >> beats; done 2>/dev/null";
+
+        /// Where commands run: here and, as root, in a `chroot` too, as on a
+        /// server. CI runs these tests again as root, through `sudo`.
+        fn roots() -> impl Iterator<Item = Option<&'static Path>> {
+            let chroot = crate::git::is_root().then_some(Some(Path::new("/")));
+            std::iter::once(None).chain(chroot)
+        }
 
         fn folder() -> PathBuf {
             let dir = std::env::temp_dir().join(format!("hinoko-group-{}", Uuid::new_v4()));
@@ -678,7 +684,7 @@ mod tests {
                 drain: Duration::from_millis(200),
                 ..LIMITS
             };
-            for chroot in [None, Some(Path::new("/"))] {
+            for chroot in roots() {
                 let dir = folder();
                 let command = format!("({BEAT}) & echo started");
                 let (code, log) = run_command(chroot, limits, &dir, &command).await;
@@ -699,16 +705,18 @@ mod tests {
                 grace: Duration::from_millis(300),
                 ..LIMITS
             };
-            let dir = folder();
             // The shell ends when asked to, what it started does not.
             let command = format!("(trap '' TERM; {BEAT}) & trap 'echo asked; exit 0' TERM; wait");
-            let (code, log) = run_command(Some(Path::new("/")), limits, &dir, &command).await;
-            assert_eq!(code, None);
-            assert!(log.contains("asked\n"), "{log}");
-            assert!(log.ends_with("\n[stopped after 0 min]\n"), "{log}");
-            assert!(beats(&dir) > 0);
-            assert_nothing_runs(&dir).await;
-            let _ = std::fs::remove_dir_all(&dir);
+            for chroot in roots() {
+                let dir = folder();
+                let (code, log) = run_command(chroot, limits, &dir, &command).await;
+                assert_eq!(code, None);
+                assert!(log.contains("asked\n"), "{log}");
+                assert!(log.ends_with("\n[stopped after 0 min]\n"), "{log}");
+                assert!(beats(&dir) > 0);
+                assert_nothing_runs(&dir).await;
+                let _ = std::fs::remove_dir_all(&dir);
+            }
         }
 
         #[tokio::test]
