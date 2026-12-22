@@ -4,6 +4,7 @@
 //! or directly when the agent runs on the server.
 
 use std::{
+    io::Read,
     path::{Path, PathBuf},
     process::Stdio,
     time::Duration,
@@ -15,6 +16,13 @@ use crate::deploy;
 
 /// Symbolic links followed at most to resolve one path, as Linux does.
 const MAX_LINKS: usize = 40;
+
+/// The bytes read at most of the server's `os-release`, a few hundred on
+/// every system.
+const MAX_OS_RELEASE: u64 = 64 * 1024;
+
+/// The characters kept at most of the name of the server's system.
+const MAX_OS_NAME: usize = 100;
 
 /// Whether the agent sees only its own container: its root is `/` while it
 /// runs in a container (the server's root is not mounted).
@@ -65,6 +73,41 @@ fn under(root: &Path, parts: &[String]) -> PathBuf {
 /// The text of a file of the server; none when it cannot be read.
 pub fn read(root: &Path, path: &str) -> Option<String> {
     std::fs::read_to_string(resolve(root, path)?).ok()
+}
+
+/// The server's `/etc/os-release`, or the `/usr/lib/os-release` it stands
+/// for; none when neither can be read.
+pub fn os_release(root: &Path) -> Option<String> {
+    ["/etc/os-release", "/usr/lib/os-release"]
+        .into_iter()
+        .find_map(|path| {
+            let file = std::fs::File::open(resolve(root, path)?).ok()?;
+            let mut text = Vec::new();
+            file.take(MAX_OS_RELEASE).read_to_end(&mut text).ok()?;
+            Some(String::from_utf8_lossy(&text).into_owned())
+        })
+}
+
+/// The name of the server's system, such as "Ubuntu 26.04 LTS", on one short
+/// line whatever its `os-release` holds; none when it gives none.
+pub fn os_name(root: &Path) -> Option<String> {
+    let name: String = shell_value(&os_release(root)?, "PRETTY_NAME")?
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_OS_NAME)
+        .collect();
+    let name = name.trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+/// A `KEY=value` of a shell-style file, its quotes removed.
+pub fn shell_value(text: &str, key: &str) -> Option<String> {
+    text.lines().rev().find_map(|line| {
+        let line = line.trim();
+        let (k, v) = line.split_once('=')?;
+        (!line.starts_with('#') && k.trim() == key)
+            .then(|| v.trim().trim_matches(['"', '\'']).to_owned())
+    })
 }
 
 /// Whether a file or folder exists on the server.
@@ -241,6 +284,33 @@ mod tests {
         );
         assert!(exists(&root, "/etc/ssh"));
         assert!(!exists(&root, "/etc/nope"));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn names_the_system_of_the_server() {
+        let root = scratch("os-name");
+        std::fs::create_dir_all(root.join("etc")).unwrap();
+        std::fs::create_dir_all(root.join("usr/lib")).unwrap();
+        assert_eq!(os_name(&root), None);
+        std::fs::write(
+            root.join("usr/lib/os-release"),
+            "NAME=\"Ubuntu\"\nPRETTY_NAME=\"Ubuntu 26.04 LTS\"\nID=ubuntu\n",
+        )
+        .unwrap();
+        assert_eq!(os_name(&root).as_deref(), Some("Ubuntu 26.04 LTS"));
+        let etc = |text: &[u8]| std::fs::write(root.join("etc/os-release"), text).unwrap();
+        etc(b"PRETTY_NAME='Alpine Linux v3.23'\n");
+        assert_eq!(os_name(&root).as_deref(), Some("Alpine Linux v3.23"));
+        // Whatever the file holds, a short line of text.
+        etc(b"PRETTY_NAME=\"My\x1b[31m\0 \xff\rsystem\"\n");
+        assert_eq!(os_name(&root).as_deref(), Some("My[31m \u{fffd}system"));
+        etc(format!("PRETTY_NAME={}\n", "é".repeat(5000)).as_bytes());
+        assert_eq!(os_name(&root).unwrap(), "é".repeat(MAX_OS_NAME));
+        etc(b"PRETTY_NAME=\"\"\n");
+        assert_eq!(os_name(&root), None);
+        etc(&vec![b'#'; 200 * 1024]);
+        assert_eq!(os_release(&root).unwrap().len() as u64, MAX_OS_RELEASE);
         std::fs::remove_dir_all(&root).unwrap();
     }
 

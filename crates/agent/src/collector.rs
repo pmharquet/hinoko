@@ -10,7 +10,10 @@ use std::{
 use hinoko_protocol::{AgentHello, MetricSample, Timestamp};
 use sysinfo::{Disks, Networks, System};
 
-use crate::procfs::{self, CpuTimes};
+use crate::{
+    host,
+    procfs::{self, CpuTimes},
+};
 
 pub struct Collector {
     system: System,
@@ -39,13 +42,18 @@ impl Collector {
         })
     }
 
-    pub fn hello(&mut self, name: Option<String>) -> AgentHello {
+    /// What the agent says of the server when it connects. `root` is where the
+    /// server's root is mounted: in a container, `sysinfo` only knows the
+    /// system of the agent's image.
+    pub fn hello(&mut self, name: Option<String>, root: &Path) -> AgentHello {
         let hostname = System::host_name().unwrap_or_else(|_| "unknown".into());
         self.disks.refresh(true);
         AgentHello {
             name: name.unwrap_or_else(|| hostname.clone()),
             hostname,
-            os: System::long_os_version().unwrap_or_else(|_| std::env::consts::OS.into()),
+            os: host::os_name(root)
+                .or_else(|| System::long_os_version().ok())
+                .unwrap_or_else(|| std::env::consts::OS.into()),
             ip: local_ip(),
             cpu_cores: u32::try_from(self.system.cpus().len()).unwrap_or(u32::MAX),
             memory_total: self.system.total_memory(),
@@ -191,8 +199,19 @@ mod tests {
     #[test]
     fn samples_this_machine() {
         let mut c = Collector::new().unwrap();
-        let hello = c.hello(Some("test".into()));
+        let root = std::env::temp_dir().join(format!("hinoko-hello-{}", std::process::id()));
+        let hello = c.hello(Some("test".into()), &root);
         assert_eq!(hello.name, "test");
+        assert!(!hello.os.is_empty());
+        // The server's system rather than the agent's own.
+        std::fs::create_dir_all(root.join("etc")).unwrap();
+        std::fs::write(
+            root.join("etc/os-release"),
+            "PRETTY_NAME=\"Ubuntu 26.04 LTS\"\n",
+        )
+        .unwrap();
+        assert_eq!(c.hello(None, &root).os, "Ubuntu 26.04 LTS");
+        std::fs::remove_dir_all(&root).unwrap();
         assert!(hello.cpu_cores > 0);
         let s = c.sample();
         assert!((0.0..=100.0).contains(&s.cpu));
