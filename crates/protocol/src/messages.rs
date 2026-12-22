@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+#[cfg(doc)]
+use crate::TERMINAL_WINDOW;
 use crate::{
     AttackEvent, AutoRestart, BackupStep, BannedAddress, CheckoutTarget, CommitInfo,
     ContainerAction, ContainerInfo, ContainerStats, DatabaseAnswer, DatabaseAsk, DatabaseContainer,

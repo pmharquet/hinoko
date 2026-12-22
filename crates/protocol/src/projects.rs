@@ -5,6 +5,8 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::Timestamp;
+#[cfg(doc)]
+use crate::refs;
 
 /// Longest output of a deployment kept, in bytes: the hub stores none past
 /// it, and an agent stops sending it once past it.
