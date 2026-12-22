@@ -1,7 +1,13 @@
+//! The settings read from environment variables at startup.
+
+use std::env;
+
+use anyhow::{Context, bail};
+
 /// Boolean environment variable: unset or empty is false.
 /// Value of the variable `name`, or `default` when it is unset or empty: the
 /// compose file passes an empty value for a setting left out of `.env`.
-fn env_or(name: &str, default: &str) -> String {
+pub(super) fn env_or(name: &str, default: &str) -> String {
     setting(env::var(name).ok(), default)
 }
 
@@ -12,12 +18,12 @@ fn setting(value: Option<String>, default: &str) -> String {
         .unwrap_or_else(|| default.to_owned())
 }
 
-fn env_flag(name: &str) -> anyhow::Result<bool> {
+pub(super) fn env_flag(name: &str) -> anyhow::Result<bool> {
     parse_flag(name, &env::var(name).unwrap_or_default())
 }
 
 /// Value of the boolean variable `name`, which is on unless set to false.
-fn env_switch(name: &str) -> anyhow::Result<bool> {
+pub(super) fn env_switch(name: &str) -> anyhow::Result<bool> {
     parse_switch(name, &env::var(name).unwrap_or_default())
 }
 
@@ -83,6 +89,8 @@ pub(crate) fn parse_public_url(value: &str) -> anyhow::Result<Option<url::Url>> 
 
 #[cfg(test)]
 mod tests {
+    use super::{parse_public_url, parse_switch, secure_cookie, setting};
+
     #[test]
     fn a_switch_is_on_unless_set_to_false() {
         assert!(parse_switch("HINOKO_TERMINAL", "").unwrap());

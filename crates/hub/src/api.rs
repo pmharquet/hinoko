@@ -1,37 +1,23 @@
 //! REST routes under `/api`.
 
-use axum::{
-    Extension, Json, Router,
-    extract::{Path, Query, State},
-    http::{StatusCode, header},
-    middleware,
-    response::{IntoResponse, Response},
-    routing::get,
-};
-use hinoko_protocol::{
-    ActivityKind, MetricPoint, MetricRange, TunnelZones, TunnelZonesUpdate, VpnStatus,
-};
-use serde::Deserialize;
-use uuid::Uuid;
+use axum::{Router, middleware, routing::get};
 
 use crate::{
-    activity::{self, Entry},
-    agents, ai, alerts, attacks,
-    auth::{self, CurrentUser},
-    backups, bans, containers, databases, db, deployments, domain_history, domains, downloads,
-    gate, hub_backups, live, mcp, me, notify, oidc, projects, proxy, resources, security,
-    security_checks, servers, settings,
-    state::AppState,
-    terminal, twofactor, usage, users,
-    vpn::{
-        Vpn,
-        ca::{self, NoZones},
-        zones::{self, Zones, ZonesError},
-    },
-    vulnerabilities, workspaces,
+    activity, agents, ai, alerts, attacks, auth, backups, bans, containers, databases, deployments,
+    domain_history, domains, downloads, gate, hub_backups, live, mcp, me, notify, oidc, projects,
+    proxy, resources, security, security_checks, servers, settings, state::AppState, terminal,
+    twofactor, usage, users, vpn, vulnerabilities, workspaces,
 };
 
 pub use crate::http::error::ApiError;
+
+// What the tests below take from `super` beyond the router's own imports.
+#[cfg(test)]
+use crate::vpn::Vpn;
+#[cfg(test)]
+use axum::http::{StatusCode, header};
+#[cfg(test)]
+use uuid::Uuid;
 
 /// Everything but `/auth/*`, `/gate/authorize` and `/agent` requires a session.
 /// Every request but `GET` and `HEAD` must come from a page of the hub, or
@@ -45,7 +31,6 @@ pub fn router(state: AppState) -> Router<AppState> {
     let same_origin_writes =
         middleware::from_fn_with_state(state.clone(), auth::refuse_cross_origin_writes);
     let admin = Router::new()
-        .route("/servers/{id}/metrics", get(get_metrics))
         .route(
             "/live",
             get(live::connect).layer(middleware::from_fn_with_state(
@@ -53,9 +38,7 @@ pub fn router(state: AppState) -> Router<AppState> {
                 auth::require_same_origin,
             )),
         )
-        .route("/vpn", get(vpn_status))
-        .route("/vpn/ca.crt", get(vpn_root))
-        .route("/vpn/zones", get(get_zones).put(set_zones))
+        .merge(vpn::routes::router())
         .merge(activity::router())
         .merge(ai::router())
         .merge(alerts::router())

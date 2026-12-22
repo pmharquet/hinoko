@@ -1,4 +1,15 @@
-async fn prune_expired(state: AppState) {
+//! Deletes what the hub keeps past its retention, every hour.
+
+use std::time::Duration;
+
+use hinoko_protocol::Timestamp;
+
+use crate::{
+    activity, alerts, attacks, auth, db, domain_history, gate, resources, settings,
+    state::AppState, twofactor, usage,
+};
+
+pub(super) async fn prune_expired(state: AppState) {
     let mut tick = tokio::time::interval(Duration::from_secs(3_600));
     loop {
         tick.tick().await;

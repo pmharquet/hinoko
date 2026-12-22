@@ -9,14 +9,15 @@ pub mod usage;
 
 use axum::{
     Extension, Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     routing::{delete, get, post},
 };
 use hinoko_protocol::{
-    ActivityKind, LiveEvent, PendingServer, ServerCredentials, ServerName, ServerSummary,
-    Timestamp, VpnPeerConfig,
+    ActivityKind, LiveEvent, MetricPoint, MetricRange, PendingServer, ServerCredentials,
+    ServerName, ServerSummary, Timestamp, VpnPeerConfig,
 };
+use serde::Deserialize;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -42,6 +43,7 @@ pub fn router() -> Router<AppState> {
         )
         .route("/servers/{id}", get(get_one).patch(rename).delete(remove))
         .route("/servers/{id}/token", post(rotate))
+        .route("/servers/{id}/metrics", get(get_metrics))
 }
 
 // ---------------------------------------------------------------- routes

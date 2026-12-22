@@ -8,10 +8,12 @@ mod alerts;
 mod api;
 mod backups;
 mod cli;
+mod config;
 mod containers;
 mod domains;
 mod http;
 mod live;
+mod maintenance;
 mod mcp;
 mod oidc;
 mod projects;
@@ -33,16 +35,17 @@ use std::{
     time::Duration,
 };
 
-use anyhow::{Context, bail};
+use anyhow::Context;
 use axum::{Router, routing::get};
 use clap::Parser;
-use hinoko_protocol::Timestamp;
 use sqlx::postgres::PgPoolOptions;
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
 
 use crate::{
     cli::{Cli, Command},
+    config::{env_flag, env_or, env_switch, parse_public_url, secure_cookie},
+    maintenance::prune_expired,
     state::AppState,
 };
 
@@ -255,7 +258,7 @@ async fn shutdown_signal() {
 
 #[cfg(test)]
 mod tests {
-    use super::{AppState, app, parse_public_url, parse_switch, secure_cookie, setting};
+    use super::{AppState, app, parse_public_url};
 
     #[tokio::test]
     async fn every_route_of_the_hub_sends_the_security_headers() {

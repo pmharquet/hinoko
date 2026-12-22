@@ -1,3 +1,34 @@
+//! The tunnel in the API: its status, its root certificate and its zones.
+
+use axum::{
+    Extension, Json, Router,
+    extract::State,
+    http::{StatusCode, header},
+    response::{IntoResponse, Response},
+    routing::get,
+};
+use hinoko_protocol::{ActivityKind, TunnelZones, TunnelZonesUpdate, VpnStatus};
+
+use crate::{
+    activity::{self, Entry},
+    api::ApiError,
+    auth::CurrentUser,
+    proxy,
+    state::AppState,
+    vpn::{
+        Vpn,
+        ca::{self, NoZones},
+        zones::{self, Zones, ZonesError},
+    },
+};
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/vpn", get(vpn_status))
+        .route("/vpn/ca.crt", get(vpn_root))
+        .route("/vpn/zones", get(get_zones).put(set_zones))
+}
+
 async fn vpn_status(State(state): State<AppState>) -> Json<VpnStatus> {
     Json(Vpn::status(state.vpn.as_deref()))
 }
