@@ -193,8 +193,9 @@ pub fn scanner_reported(state: &AppState, server_id: Uuid, status: ScannerStatus
     }
 }
 
-/// The agent of `server_id` disconnected: nothing is known of its scanner,
-/// and the scan it was running is due again.
+/// The connection of the agent of `server_id` ended, or a newer one replaced
+/// it: nothing is known of its scanner, and the scan it was running is due
+/// again. Called before the newer one says how the scanner is.
 pub fn disconnected(state: &AppState, server_id: Uuid) {
     if state.scanners.gone(server_id) {
         state.publish(LiveEvent::VulnerabilitiesChanged);
