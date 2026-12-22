@@ -158,8 +158,7 @@ impl HostFiles {
         let at_boot = |service: &str| enabled(root, service);
         let persistent = at_boot("netfilter-persistent.service");
         Self {
-            os: host::read(root, "/etc/os-release")
-                .or_else(|| host::read(root, "/usr/lib/os-release")),
+            os: host::os_release(root),
             firewall: FirewallFiles {
                 ufw: host::read(root, "/etc/ufw/ufw.conf"),
                 ufw_defaults: host::read(root, "/etc/default/ufw"),
@@ -283,19 +282,9 @@ fn firewall(files: &FirewallFiles, debian: bool) -> SecurityCheck {
     }
 }
 
-/// A `KEY=value` of a shell-style file, its quotes removed.
-fn shell_value(text: &str, key: &str) -> Option<String> {
-    text.lines().rev().find_map(|line| {
-        let line = line.trim();
-        let (k, v) = line.split_once('=')?;
-        (!line.starts_with('#') && k.trim() == key)
-            .then(|| v.trim().trim_matches(['"', '\'']).to_owned())
-    })
-}
-
 /// `ENABLED=yes` in `/etc/ufw/ufw.conf`: `ufw enable` writes it, `ufw disable` turns it to `no`.
 fn ufw_enabled(conf: &str) -> bool {
-    shell_value(conf, "ENABLED").is_some_and(|v| v.eq_ignore_ascii_case("yes"))
+    host::shell_value(conf, "ENABLED").is_some_and(|v| v.eq_ignore_ascii_case("yes"))
 }
 
 /// What ufw drops, from `/etc/default/ufw`: `DEFAULT_INPUT_POLICY`, which
@@ -304,9 +293,9 @@ fn ufw_drops(defaults: Option<&str>) -> Drops {
     let Some(defaults) = defaults else {
         return Drops::default();
     };
-    let drops = shell_value(defaults, "DEFAULT_INPUT_POLICY")
+    let drops = host::shell_value(defaults, "DEFAULT_INPUT_POLICY")
         .is_some_and(|p| p.eq_ignore_ascii_case("DROP") || p.eq_ignore_ascii_case("REJECT"));
-    let ipv6 = shell_value(defaults, "IPV6").is_some_and(|v| v.eq_ignore_ascii_case("yes"));
+    let ipv6 = host::shell_value(defaults, "IPV6").is_some_and(|v| v.eq_ignore_ascii_case("yes"));
     Drops {
         v4: drops,
         v6: drops && ipv6,

@@ -283,7 +283,7 @@ async fn run(
     let hub = hub_address(ws.get_ref());
     let (mut tx, mut rx) = ws.split();
 
-    let mut hello = collector.hello(config.name.clone());
+    let mut hello = collector.hello(config.name.clone(), config.fs.root());
     hello.install_dir.clone_from(&config.install_dir);
     hello.compose_project.clone_from(&config.compose_project);
     hello.local_key.clone_from(&config.local_key);
