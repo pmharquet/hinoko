@@ -10,6 +10,8 @@
 //! The sign-in gate of its proxy asks questions of its own (`gate`), answered
 //! as they come.
 
+pub mod link;
+pub mod reply;
 pub mod tokens;
 
 use axum::{
