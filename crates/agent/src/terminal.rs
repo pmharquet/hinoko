@@ -149,11 +149,7 @@ struct Session {
 /// Whether this agent opens terminals: on unless `HINOKO_AGENT_TERMINAL` is
 /// `false`.
 pub fn enabled() -> bool {
-    parse_enabled(std::env::var(ENABLED_VAR).ok().as_deref())
-}
-
-fn parse_enabled(value: Option<&str>) -> bool {
-    !value.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false" | "no"))
+    crate::settings::is_on(ENABLED_VAR)
 }
 
 /// The terminals of one connection to the hub; dropping it closes them all.
@@ -710,16 +706,6 @@ async fn write_to_exec(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn terminals_are_on_unless_turned_off() {
-        assert!(parse_enabled(None));
-        assert!(parse_enabled(Some("")));
-        assert!(parse_enabled(Some("true")));
-        assert!(!parse_enabled(Some("false")));
-        assert!(!parse_enabled(Some(" False ")));
-        assert!(!parse_enabled(Some("0")));
-    }
 
     /// Each attach starts tmux's server without the marker before the
     /// client, which carries it: a server killed in the container comes back

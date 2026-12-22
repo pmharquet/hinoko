@@ -116,10 +116,7 @@ impl Output<'_> {
 
 /// Whether commands (and terminals) run in a chroot into the server's root.
 pub fn use_chroot(root: &Path) -> bool {
-    let wanted = std::env::var("HINOKO_DEPLOY_CHROOT")
-        .map(|v| !matches!(v.trim(), "0" | "false" | "no"))
-        .unwrap_or(true);
-    wanted && root != Path::new("/")
+    crate::settings::is_on("HINOKO_DEPLOY_CHROOT") && root != Path::new("/")
 }
 
 /// The agent's settings and credentials, kept from the commands and shells it runs.

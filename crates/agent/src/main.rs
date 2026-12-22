@@ -56,6 +56,7 @@ mod procfs;
 mod projects;
 mod proxy;
 mod security;
+mod settings;
 mod stack;
 mod terminal;
 mod upstreams;
@@ -186,8 +187,7 @@ async fn main() -> anyhow::Result<()> {
     };
     if config.terminal && cfg!(unix) {
         let firewall = config.firewall.clone();
-        let unguarded = env::var("HINOKO_WORKSPACE_FIREWALL")
-            .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false" | "no"));
+        let unguarded = !settings::is_on("HINOKO_WORKSPACE_FIREWALL");
         if unguarded {
             tracing::warn!(
                 "HINOKO_WORKSPACE_FIREWALL is false: AI workspaces can reach the cloud's metadata address"
