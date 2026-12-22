@@ -114,6 +114,10 @@ pub struct ScannedLocation {
     #[serde(default)]
     pub software: Vec<InstalledSoftware>,
     pub findings: Vec<VulnFinding>,
+    /// How many more findings the agent left out: a location keeps so many,
+    /// and a message holds so much. An older agent does not say.
+    #[serde(default)]
+    pub left_out: u32,
 }
 
 /// What a server's scanner found, sent by its agent once a scan ends
@@ -197,6 +201,9 @@ pub struct LocationVulnerabilities {
     /// Exploited ones first, then the most severe, then the likeliest to be
     /// exploited.
     pub vulnerabilities: Vec<Vulnerability>,
+    /// How many more the scan found, left out as the least severe; 0 from an
+    /// older agent, which does not say.
+    pub left_out: u32,
 }
 
 /// Software past its end of life: it gets no fixes anymore.

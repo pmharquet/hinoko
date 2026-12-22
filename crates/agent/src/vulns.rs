@@ -545,8 +545,8 @@ fn not_scanned(scanned_at: Timestamp, projects: &[ScanProject], error: &str) -> 
 
 /// Drops the least severe findings, across the locations, until the scan
 /// fits in `budget` bytes of JSON, those of `exploited` once no other is
-/// left; how many it dropped. Each location's findings are sorted, those
-/// dropped last first.
+/// left; how many it dropped, which each location counts too. Each
+/// location's findings are sorted, those dropped last first.
 fn fit(scan: &mut VulnerabilityScan, budget: usize, exploited: &HashSet<String>) -> usize {
     let mut size = json_len(scan);
     let mut dropped = 0;
@@ -569,6 +569,9 @@ fn fit(scan: &mut VulnerabilityScan, budget: usize, exploited: &HashSet<String>)
                     // With the comma before it, unless it was alone.
                     let comma = usize::from(!location.findings.is_empty());
                     size = size.saturating_sub(json_len(&finding) + comma);
+                    size -= json_len(&location.left_out);
+                    location.left_out = location.left_out.saturating_add(1);
+                    size += json_len(&location.left_out);
                     dropped += 1;
                     any = true;
                 }
@@ -596,6 +599,7 @@ fn failed(location: VulnLocation, error: &str) -> ScannedLocation {
         containers: Vec::new(),
         software: Vec::new(),
         findings: Vec::new(),
+        left_out: 0,
     }
 }
 
@@ -719,7 +723,10 @@ struct TrivyResult {
 /// result holds no more than twice what a location keeps, however many Trivy
 /// prints.
 #[derive(Debug, Default)]
-struct Vulnerabilities(Vec<TrivyVulnerability>);
+struct Vulnerabilities {
+    kept: Vec<TrivyVulnerability>,
+    left_out: usize,
+}
 
 impl<'de> Deserialize<'de> for Vulnerabilities {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -738,16 +745,17 @@ impl<'de> Deserialize<'de> for Vulnerabilities {
             ) -> Result<Self::Value, A::Error> {
                 let exploited = EXPLOITED.get();
                 let mut kept = Vec::new();
+                let mut left_out = 0;
                 while let Some(vuln) = seq.next_element::<TrivyVulnerability>()? {
                     if vuln.vulnerability_id.is_empty() {
                         continue;
                     }
                     kept.push(vuln);
                     if kept.len() >= 2 * MAX_FINDINGS {
-                        keep_first(&mut kept, &exploited);
+                        left_out += keep_first(&mut kept, &exploited);
                     }
                 }
-                Ok(Vulnerabilities(kept))
+                Ok(Vulnerabilities { kept, left_out })
             }
         }
 
@@ -761,8 +769,8 @@ fn fixable(version: &Option<String>) -> bool {
 }
 
 /// Keeps the first `MAX_FINDINGS` vulnerabilities, in the order of a
-/// location's findings.
-fn keep_first(vulns: &mut Vec<TrivyVulnerability>, exploited: &HashSet<String>) {
+/// location's findings; how many it left out.
+fn keep_first(vulns: &mut Vec<TrivyVulnerability>, exploited: &HashSet<String>) -> usize {
     let known = |v: &TrivyVulnerability| exploited.contains(&v.vulnerability_id);
     vulns.sort_by(|a, b| {
         known(b)
@@ -772,7 +780,9 @@ fn keep_first(vulns: &mut Vec<TrivyVulnerability>, exploited: &HashSet<String>) 
             .then_with(|| a.vulnerability_id.cmp(&b.vulnerability_id))
     });
     vulns.dedup();
+    let left_out = vulns.len().saturating_sub(MAX_FINDINGS);
     vulns.truncate(MAX_FINDINGS);
+    left_out
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -808,6 +818,7 @@ fn parse(
     let mut files = BTreeSet::new();
     let mut software = BTreeSet::new();
     let mut findings = Vec::new();
+    let mut left_out = 0;
     let os = report.metadata.os.as_ref();
     if let Some(os) = os
         && let Some(found) = os_software(&os.family, &os.name)
@@ -829,7 +840,9 @@ fn parse(
                 software.insert(found);
             }
         }
-        for vuln in result.vulnerabilities.unwrap_or_default().0 {
+        let vulnerabilities = result.vulnerabilities.unwrap_or_default();
+        left_out += vulnerabilities.left_out;
+        for vuln in vulnerabilities.kept {
             let file = if system {
                 None
             } else {
@@ -863,6 +876,7 @@ fn parse(
             .then_with(|| a.id.cmp(&b.id))
     });
     findings.dedup();
+    left_out += findings.len().saturating_sub(MAX_FINDINGS);
     findings.truncate(MAX_FINDINGS);
     let scanned = ScannedLocation {
         location,
@@ -874,6 +888,7 @@ fn parse(
         containers: Vec::new(),
         software: software.into_iter().collect(),
         findings,
+        left_out: u32::try_from(left_out).unwrap_or(u32::MAX),
     };
     Ok((scanned, report.trivy.and_then(|t| t.version)))
 }
@@ -1263,40 +1278,48 @@ mod tests {
             title: None,
             file: None,
         };
-        let scan = |locations: Vec<Vec<VulnFinding>>| VulnerabilityScan {
+        let scan = |locations: Vec<(Vec<VulnFinding>, u32)>| VulnerabilityScan {
             scanned_at: "2026-12-14T03:00:00Z".parse().unwrap(),
             scanner_version: None,
             images_error: None,
             locations: locations
                 .into_iter()
-                .map(|findings| ScannedLocation {
+                .map(|(findings, left_out)| ScannedLocation {
                     error: None,
                     findings,
+                    left_out,
                     ..failed(VulnLocation::Host, "")
                 })
                 .collect(),
         };
         let none = HashSet::new();
         let mut whole = scan(vec![
-            vec![
-                finding("CVE-1", VulnSeverity::Critical),
-                finding("CVE-2", VulnSeverity::Low),
-                finding("CVE-3", VulnSeverity::Low),
-            ],
-            vec![
-                finding("CVE-4", VulnSeverity::High),
-                finding("CVE-5", VulnSeverity::Medium),
-                finding("CVE-6", VulnSeverity::Unknown),
-            ],
-            vec![finding("CVE-7", VulnSeverity::Low)],
+            (
+                vec![
+                    finding("CVE-1", VulnSeverity::Critical),
+                    finding("CVE-2", VulnSeverity::Low),
+                    finding("CVE-3", VulnSeverity::Low),
+                ],
+                // Left out already, past what the location keeps.
+                8,
+            ),
+            (
+                vec![
+                    finding("CVE-4", VulnSeverity::High),
+                    finding("CVE-5", VulnSeverity::Medium),
+                    finding("CVE-6", VulnSeverity::Unknown),
+                ],
+                0,
+            ),
+            (vec![finding("CVE-7", VulnSeverity::Low)], 0),
         ]);
         let size = json_len(&whole);
         assert_eq!(fit(&mut whole, size, &none), 0);
         // The unknown and low ones go first, then the medium one.
         let fitted = scan(vec![
-            vec![finding("CVE-1", VulnSeverity::Critical)],
-            vec![finding("CVE-4", VulnSeverity::High)],
-            vec![],
+            (vec![finding("CVE-1", VulnSeverity::Critical)], 10),
+            (vec![finding("CVE-4", VulnSeverity::High)], 2),
+            (vec![], 1),
         ]);
         assert_eq!(fit(&mut whole, json_len(&fitted), &none), 5);
         assert_eq!(whole, fitted);
@@ -1304,25 +1327,31 @@ mod tests {
         // An exploited one goes after every other, whatever its severity.
         let exploited = HashSet::from(["CVE-2".to_owned(), "CVE-3".to_owned()]);
         let mut whole = scan(vec![
-            vec![
-                finding("CVE-2", VulnSeverity::Medium),
-                finding("CVE-3", VulnSeverity::Low),
-                finding("CVE-1", VulnSeverity::Critical),
-            ],
-            vec![finding("CVE-4", VulnSeverity::High)],
+            (
+                vec![
+                    finding("CVE-2", VulnSeverity::Medium),
+                    finding("CVE-3", VulnSeverity::Low),
+                    finding("CVE-1", VulnSeverity::Critical),
+                ],
+                0,
+            ),
+            (vec![finding("CVE-4", VulnSeverity::High)], 0),
         ]);
         let fitted = scan(vec![
-            vec![
-                finding("CVE-2", VulnSeverity::Medium),
-                finding("CVE-3", VulnSeverity::Low),
-            ],
-            vec![],
+            (
+                vec![
+                    finding("CVE-2", VulnSeverity::Medium),
+                    finding("CVE-3", VulnSeverity::Low),
+                ],
+                1,
+            ),
+            (vec![], 1),
         ]);
         assert_eq!(fit(&mut whole, json_len(&fitted), &exploited), 2);
         assert_eq!(whole, fitted);
         let fitted = scan(vec![
-            vec![finding("CVE-2", VulnSeverity::Medium)],
-            vec![],
+            (vec![finding("CVE-2", VulnSeverity::Medium)], 2),
+            (vec![], 1),
         ]);
         assert_eq!(fit(&mut whole, json_len(&fitted), &exploited), 1);
         assert_eq!(whole, fitted);
@@ -1637,6 +1666,7 @@ mod tests {
         let report = many_findings(3 * MAX_FINDINGS);
         let (host, _) = parse(&report[..], VulnLocation::Host, Exploited::default()).unwrap();
         assert_eq!(host.findings.len(), MAX_FINDINGS);
+        assert_eq!(host.left_out as usize, 2 * MAX_FINDINGS + 2);
         assert_eq!(host.findings[0].id, "CVE-2026-999999");
         assert_eq!(host.findings[0].severity, VulnSeverity::Critical);
         // Of one severity, a fix comes before the rest.
@@ -1654,6 +1684,7 @@ mod tests {
         let report = many_findings(3 * MAX_FINDINGS);
         let (host, _) = parse(&report[..], VulnLocation::Host, Arc::new(exploited)).unwrap();
         assert_eq!(host.findings.len(), MAX_FINDINGS);
+        assert_eq!(host.left_out as usize, 2 * MAX_FINDINGS + 2);
         let first: Vec<&str> = host.findings[..4].iter().map(|f| f.id.as_str()).collect();
         assert_eq!(
             first,
@@ -1686,5 +1717,6 @@ mod tests {
         drop(writer);
         let (host, _) = parser.await.unwrap().unwrap();
         assert_eq!(host.findings.len(), 12);
+        assert_eq!(host.left_out, 0);
     }
 }

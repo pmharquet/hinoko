@@ -4611,6 +4611,13 @@ mod tests {
             panic!("not a scan");
         };
         assert!(exploited.is_empty());
+
+        // An older agent does not say how many findings it left out.
+        let location: ScannedLocation = serde_json::from_value(serde_json::json!({
+            "location": {"kind": "host"}, "error": null, "os": null, "packages": 1, "findings": [],
+        }))
+        .unwrap();
+        assert_eq!(location.left_out, 0);
     }
 
     #[test]
