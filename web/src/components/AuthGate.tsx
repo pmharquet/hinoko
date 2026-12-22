@@ -32,7 +32,7 @@ export function AuthGate() {
   useEffect(() => {
     if (next) window.location.assign(next)
   }, [next])
-  if (isError) return <HubError onRetry={() => void refetch()} retrying={isFetching} />
+  if (isError && !data) return <HubError onRetry={() => void refetch()} retrying={isFetching} />
   if (!data || next) return <p className="px-4 py-10 text-muted sm:px-6 lg:px-9">{t('common.loading')}</p>
   if (data.kind === 'setup' || data.kind === 'anonymous') {
     return (
