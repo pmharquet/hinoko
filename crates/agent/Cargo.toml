@@ -9,7 +9,7 @@ anyhow = "1.0.105"
 bytes = "1.12.2"
 flate2 = "1.1.11"
 futures-util = "0.3.34"
-hinoko-protocol = { version = "0.5.0", path = "../protocol" }
+hinoko-protocol = { version = "0.5.1", path = "../protocol" }
 http-body-util = "0.1.5"
 # The Docker Engine API, over the server's unix socket; the proxy's sign-in
 # gate, on its own.
