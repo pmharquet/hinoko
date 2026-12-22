@@ -6,14 +6,14 @@
 # Base images are pinned by digest, which Dependabot moves weekly
 # (.github/dependabot.yml): a build always starts from the same images.
 
-FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS web
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS web
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
 RUN npm run build
 
-FROM rust:1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS chef
+FROM rust:1-slim-trixie@sha256:bdf548b9314415469f081d13981d641e7720fb716ca288af2006993cdf8fd819 AS chef
 RUN cargo install cargo-chef --version 0.1.78 --locked \
     && cargo install cargo-auditable --version 0.7.8 --locked
 WORKDIR /src
@@ -38,7 +38,7 @@ RUN mkdir /hub-data
 
 # Development images, used by docker-compose.dev.yml: `docker compose watch`
 # syncs source changes in, and cargo's target dir lives in a volume.
-FROM rust:1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS rust-dev
+FROM rust:1-slim-trixie@sha256:bdf548b9314415469f081d13981d641e7720fb716ca288af2006993cdf8fd819 AS rust-dev
 # git for the agent's projects (see the `agent` target); procps (top, ps) for
 # its terminals, which run in this container on the development stack.
 RUN apt-get update \
@@ -48,14 +48,14 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 
-FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS web-dev
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS web-dev
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
 
 # The docs site (site/), which reads README.md and docs/ from the folder above.
-FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS docs-dev
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS docs-dev
 WORKDIR /src/site
 COPY site/package.json site/package-lock.json ./
 RUN npm ci
@@ -108,7 +108,7 @@ ENTRYPOINT ["/usr/local/bin/hinoko-agent"]
 # terminal. Every CLI is pinned (harness/package-lock.json,
 # harness/requirements.txt, the versions and checksums below) and none
 # updates itself: a new version comes with a new image.
-FROM node:22-trixie-slim@sha256:8aab0e10f343ab58893adc2250a47ec2bd1d3bf0d255e2d971a3045abbaea4e1 AS harness-node
+FROM node:22-trixie-slim@sha256:45721e27b64d8e502e2f73c1662ecc4ec1e21da6c750402cbff7b508b4e42298 AS harness-node
 
 FROM python:3.12-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS harness
 ARG TARGETARCH
