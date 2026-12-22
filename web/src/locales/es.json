@@ -1144,7 +1144,7 @@
     "unknown_ref": "Esta rama o tag no está en el repositorio remoto. Elige otro.",
     "invalid_pattern": "Escribe un patrón como v*, sin espacios y de 100 caracteres como máximo.",
     "builtin_project": "El proyecto de hinoko no se puede quitar.",
-    "deploy_running": "Ya hay un despliegue o un cambio de versión de este proyecto en curso. Espera a que termine.",
+    "deploy_running": "$t(deploy.error.deploy_running)",
     "nothing_to_deploy": "Este proyecto no tiene comandos de despliegue. Añade uno y luego despliega.",
     "project_unavailable": "El proyecto no está listo en su servidor. Espera a que termine la clonación o comprueba que su carpeta existe.",
     "invalid_commands": "Escribe cada comando en una línea, de 2000 caracteres como máximo, y 30 comandos como máximo.",

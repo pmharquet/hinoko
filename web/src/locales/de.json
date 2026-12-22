@@ -1144,7 +1144,7 @@
     "unknown_ref": "Diesen Branch oder Tag gibt es im Remote-Repository nicht. Wähle einen anderen.",
     "invalid_pattern": "Gib ein Muster wie v* ein, ohne Leerzeichen und mit höchstens 100 Zeichen.",
     "builtin_project": "Das Projekt von hinoko selbst lässt sich nicht entfernen.",
-    "deploy_running": "Für dieses Projekt läuft bereits eine Bereitstellung oder ein Versionswechsel. Warte, bis der Vorgang abgeschlossen ist.",
+    "deploy_running": "$t(deploy.error.deploy_running)",
     "nothing_to_deploy": "Dieses Projekt hat keine Bereitstellungsbefehle. Füge einen hinzu und stelle dann bereit.",
     "project_unavailable": "Das Projekt ist auf seinem Server nicht bereit. Warte, bis das Klonen fertig ist, oder prüfe, ob sein Ordner existiert.",
     "invalid_commands": "Schreib jeden Befehl in eine Zeile mit höchstens 2.000 Zeichen, und höchstens 30 Befehle.",

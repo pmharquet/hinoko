@@ -1144,7 +1144,7 @@
     "unknown_ref": "This branch or tag isn’t on the remote repository. Pick another one.",
     "invalid_pattern": "Enter a pattern such as v*, without spaces and up to 100 characters.",
     "builtin_project": "hinoko’s own project can’t be removed.",
-    "deploy_running": "A deployment or version switch of this project is already running. Wait for it to end.",
+    "deploy_running": "$t(deploy.error.deploy_running)",
     "nothing_to_deploy": "This project has no deployment commands. Add one, then deploy.",
     "project_unavailable": "The project isn’t ready on its server. Wait for the clone to finish, or check that its folder exists.",
     "invalid_commands": "Keep each command on one line, up to 2,000 characters, and 30 commands at most.",

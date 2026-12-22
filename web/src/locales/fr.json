@@ -1144,7 +1144,7 @@
     "unknown_ref": "Cette branche ou ce tag n’est pas sur le dépôt distant. Choisis-en un autre.",
     "invalid_pattern": "Saisis un motif comme v*, sans espace et de 100 caractères au plus.",
     "builtin_project": "Le projet de hinoko lui-même ne peut pas être retiré.",
-    "deploy_running": "Un déploiement ou un changement de version de ce projet est déjà en cours. Attends qu’il se termine.",
+    "deploy_running": "$t(deploy.error.deploy_running)",
     "nothing_to_deploy": "Ce projet n’a pas de commandes de déploiement. Ajoutes-en une, puis déploie.",
     "project_unavailable": "Le projet n’est pas prêt sur son serveur. Attends la fin du clonage, ou vérifie que son dossier existe.",
     "invalid_commands": "Garde chaque commande sur une ligne, 2 000 caractères au plus, et 30 commandes au maximum.",
