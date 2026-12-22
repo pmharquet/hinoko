@@ -691,6 +691,11 @@ pub enum AgentRequest {
         projects: Vec<ScanProject>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         one_off: bool,
+        /// The vulnerabilities known to be exploited (CISA's catalog): the
+        /// agent leaves their findings out last. Empty from an older hub, or
+        /// one that has no catalog yet; an older agent ignores it.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        exploited: Vec<String>,
     },
     /// Makes the AI workspace `workspace`: its folder, its container, and the
     /// clone of `spec.url` on a new branch `spec.branch`, made in the
@@ -4568,6 +4573,7 @@ mod tests {
             serde_json::to_value(AgentRequest::ScanVulnerabilities {
                 projects: Vec::new(),
                 one_off,
+                exploited: Vec::new(),
             })
             .unwrap()
         };
@@ -4580,6 +4586,31 @@ mod tests {
             serde_json::from_value(older).unwrap(),
             AgentRequest::ScanVulnerabilities { one_off: false, .. }
         ));
+    }
+
+    #[test]
+    fn a_scan_says_what_is_exploited_only_when_it_is_known() {
+        let scan = |exploited: &[&str]| {
+            serde_json::to_value(AgentRequest::ScanVulnerabilities {
+                projects: Vec::new(),
+                one_off: false,
+                exploited: exploited.iter().map(|&id| id.into()).collect(),
+            })
+            .unwrap()
+        };
+        assert_eq!(
+            scan(&["CVE-2024-3094"])["exploited"],
+            serde_json::json!(["CVE-2024-3094"])
+        );
+        // Like the request of an older hub, which names none.
+        let unknown = scan(&[]);
+        assert!(unknown.get("exploited").is_none());
+        let AgentRequest::ScanVulnerabilities { exploited, .. } =
+            serde_json::from_value(unknown).unwrap()
+        else {
+            panic!("not a scan");
+        };
+        assert!(exploited.is_empty());
     }
 
     #[test]

@@ -71,6 +71,9 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(120);
 /// Largest file downloaded, once uncompressed.
 const MAX_DOWNLOAD: usize = 128 << 20;
 const MAX_REDIRECTS: usize = 5;
+/// Most exploited vulnerabilities named to an agent, well past what CISA's
+/// catalog holds.
+const MAX_EXPLOITED: i64 = 5_000;
 /// Longest error kept.
 const MAX_ERROR: usize = 300;
 
@@ -510,6 +513,15 @@ async fn store_eol(db: &PgPool, product: &str, cycles: &[Cycle]) -> sqlx::Result
     .execute(&mut *tx)
     .await?;
     tx.commit().await
+}
+
+/// The vulnerabilities of CISA's catalog, the latest added first; empty
+/// until it is downloaded.
+pub async fn exploited(db: &PgPool) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar("SELECT cve FROM kev_vulnerabilities ORDER BY added_on DESC, cve LIMIT $1")
+        .bind(MAX_EXPLOITED)
+        .fetch_all(db)
+        .await
 }
 
 /// Every release cycle kept, by product.

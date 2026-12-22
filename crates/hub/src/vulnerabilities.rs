@@ -237,7 +237,11 @@ async fn start_scan(state: &AppState, server_id: Uuid, one_off: bool) -> Result<
         .into_iter()
         .map(|(id, path)| ScanProject { id, path })
         .collect();
-    let request = AgentRequest::ScanVulnerabilities { projects, one_off };
+    let request = AgentRequest::ScanVulnerabilities {
+        projects,
+        one_off,
+        exploited: vuln_feeds::exploited(&state.db).await?,
+    };
     match link.request(request, START_TIMEOUT).await {
         // An older agent says `NotFound`.
         Ok(AgentReply::Error {
@@ -1868,10 +1872,16 @@ mod tests {
                 else {
                     panic!("no request");
                 };
-                let AgentRequest::ScanVulnerabilities { projects, one_off } = request else {
+                let AgentRequest::ScanVulnerabilities {
+                    projects,
+                    one_off,
+                    exploited,
+                } = request
+                else {
                     panic!("not a scan: {request:?}");
                 };
                 assert!(!one_off);
+                assert!(exploited.is_empty(), "no catalog yet");
                 link.resolve(id, AgentReply::ScanStarted);
                 (projects, sent)
             })
@@ -1896,7 +1906,15 @@ mod tests {
         assert!(state.scanners.requested_at(id).is_some());
 
         // No scanner, and an agent that scans in a temporary one: a one-off
-        // scan runs, without the scanner.
+        // scan runs, without the scanner. The catalog came meanwhile: the
+        // agent is told what is exploited.
+        sqlx::query(
+            "INSERT INTO kev_vulnerabilities (cve, name, added_on) \
+             VALUES ('CVE-2021-0001', 'old', '2021-11-03'), ('CVE-2024-3094', 'xz', '2024-04-01')",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
         state.scanners.set(id, Some(ScannerStatus::default()));
         proxy::announced(
             &state,
@@ -1917,9 +1935,13 @@ mod tests {
                 else {
                     panic!("no request");
                 };
-                let AgentRequest::ScanVulnerabilities { one_off, .. } = request else {
+                let AgentRequest::ScanVulnerabilities {
+                    one_off, exploited, ..
+                } = request
+                else {
                     panic!("not a scan: {request:?}");
                 };
+                assert_eq!(exploited, ["CVE-2024-3094", "CVE-2021-0001"]);
                 link.resolve(id, AgentReply::ScanStarted);
                 one_off
             })
