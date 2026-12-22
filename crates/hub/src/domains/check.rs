@@ -4,7 +4,7 @@
 
 use std::{
     net::{IpAddr, Ipv4Addr},
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -30,6 +30,8 @@ use tokio_rustls::TlsConnector;
 use uuid::Uuid;
 
 use crate::cdn;
+
+pub(crate) use crate::http::tls::{provider, roots};
 
 /// A certificate expiring within this many days needs attention.
 pub const EXPIRY_WARNING_DAYS: i64 = 14;

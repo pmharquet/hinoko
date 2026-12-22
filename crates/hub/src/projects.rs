@@ -18,7 +18,7 @@ use axum::{
     routing::get,
 };
 use hinoko_protocol::{
-    ActivityKind, AgentError, AgentReply, AgentRequest, CheckoutTarget, CloneProject, CommitInfo,
+    ActivityKind, AgentReply, AgentRequest, CheckoutTarget, CloneProject, CommitInfo,
     DeployCommands, DirListing, FolderInfo, HubMessage, LiveEvent, NewProject, ProjectKind,
     ProjectReport, ProjectState, ProjectSummary, ProjectTrack, RemoteRefs, RenameProject, RepoInfo,
     Timestamp, WatchedProject, paths,
@@ -34,6 +34,8 @@ use crate::{
     backups,
     state::{AgentLink, AppState, RequestError},
 };
+
+pub use crate::agents::reply::{answer, connected, unexpected};
 
 /// Longest wait for a quick request (listing, inspecting, log).
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -1031,7 +1033,7 @@ pub(crate) mod tests {
     use std::sync::{Arc, Mutex};
 
     use axum::response::IntoResponse;
-    use hinoko_protocol::AgentHello;
+    use hinoko_protocol::{AgentError, AgentHello};
 
     use super::*;
 

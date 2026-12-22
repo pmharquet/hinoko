@@ -1,3 +1,11 @@
+//! The error answer of the API.
+
+use axum::{
+    Json,
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
+
 /// An error answer: `{ "error": <message or code>, "detail"?: <text> }`.
 #[derive(Debug)]
 pub struct ApiError(StatusCode, String, Option<String>);

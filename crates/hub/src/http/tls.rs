@@ -1,3 +1,9 @@
+//! The TLS settings the hub's clients share.
+
+use std::sync::{Arc, OnceLock};
+
+use rustls::RootCertStore;
+
 /// The `ring` crypto: `aws-lc-rs`, which rustls prefers, needs a C toolchain.
 #[allow(deprecated)] // only its lack of post-quantum key exchange, which a status probe does not need
 pub(crate) fn provider() -> Arc<rustls::crypto::CryptoProvider> {

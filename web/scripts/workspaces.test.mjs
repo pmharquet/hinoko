@@ -83,9 +83,9 @@ const NOT_IN_ERRORS = [
 
 test('has a message for each error code of the hub’s AI workspace routes', () => {
   const codes = new Set()
-  for (const file of ['mod.rs', 'presets.rs', 'credentials.rs', '../projects.rs']) {
+  for (const file of ['mod.rs', 'presets.rs', 'credentials.rs', '../agents/reply.rs']) {
     const source = readFileSync(new URL(`../../crates/hub/src/workspaces/${file}`, import.meta.url), 'utf8')
-    const scope = file === '../projects.rs' ? source.slice(source.indexOf('fn agent_error'), source.indexOf('pub fn unexpected')) : source
+    const scope = file === '../agents/reply.rs' ? source.slice(source.indexOf('fn agent_error'), source.indexOf('pub fn unexpected')) : source
     for (const [, code] of scope.matchAll(/(?:invalid\(|StatusCode::[A-Z_]+,\s*)"([a-z_]+)"/g)) codes.add(code)
   }
   assert.ok(codes.has('workspaces_unavailable') && codes.has('push_rejected'), 'the hub’s codes are read')

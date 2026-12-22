@@ -1,3 +1,20 @@
+//! The hub's side of one agent connection.
+
+use std::{
+    collections::HashMap,
+    sync::{
+        Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
+};
+
+use hinoko_protocol::{AgentReply, AgentRequest, HubMessage, LogLine, LogsEnd, MAX_LOG_STREAMS};
+use tokio::sync::{
+    mpsc::{self, error::TrySendError},
+    oneshot, watch,
+};
+
 /// A request sent to an agent, whose reply is still to come; none when the
 /// connection was already gone.
 pub struct SentRequest {

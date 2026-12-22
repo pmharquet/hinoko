@@ -31,6 +31,8 @@ use crate::{
     vulnerabilities, workspaces,
 };
 
+pub use crate::http::error::ApiError;
+
 /// Everything but `/auth/*`, `/gate/authorize` and `/agent` requires a session.
 /// Every request but `GET` and `HEAD` must come from a page of the hub, or
 /// from no web page at all (see [`auth::cross_origin_write`]).

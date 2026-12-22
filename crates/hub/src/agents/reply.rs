@@ -1,3 +1,14 @@
+//! The API's answers to what an agent replies, or fails to reply.
+
+use axum::http::StatusCode;
+use hinoko_protocol::{AgentError, AgentReply};
+use uuid::Uuid;
+
+use crate::{
+    api::ApiError,
+    state::{AgentLink, AppState, RequestError},
+};
+
 pub fn connected(state: &AppState, server_id: Uuid) -> Result<std::sync::Arc<AgentLink>, ApiError> {
     state
         .agent(server_id)
@@ -60,6 +71,11 @@ pub fn unexpected(reply: AgentReply) -> ApiError {
 
 #[cfg(test)]
 mod tests {
+    use axum::response::IntoResponse;
+
+    use super::*;
+    use crate::projects::tests::code;
+
     #[tokio::test]
     async fn a_repository_others_can_change_has_its_own_error() {
         let refused = |code| {
