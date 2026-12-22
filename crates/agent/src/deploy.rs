@@ -57,45 +57,36 @@ struct Limits {
     drain: Duration,
 }
 
-/// The folders where a deployment runs, across connections to the hub: its
-/// commands go on when the connection ends.
+/// The folders where a deployment's commands or a version switch run, across
+/// connections to the hub: both go on when the connection ends.
 #[derive(Default)]
 pub struct Deployments(Mutex<HashSet<PathBuf>>);
 
-/// The folder of a running deployment, free again when dropped.
-struct Claim<'a> {
+/// The folder of a running deployment or version switch, free again when
+/// dropped.
+pub struct Claim<'a> {
     deployments: &'a Deployments,
     names: [PathBuf; 2],
 }
 
 impl Deployments {
-    /// Takes `dir`, a folder seen from the agent, unless a deployment runs there.
-    fn claim(&self, dir: &Path) -> Result<Claim<'_>, Failure> {
+    /// Takes `dir`, a folder seen from the agent, unless a deployment or a
+    /// version switch runs there.
+    pub fn claim(&self, dir: &Path) -> Result<Claim<'_>, Failure> {
         let names = names(dir);
         let mut running = self.0.lock().expect("deployments lock poisoned");
-        refuse_among(&running, &names)?;
+        if names.iter().any(|name| running.contains(name)) {
+            return Err(Failure::new(
+                AgentError::DeployRunning,
+                "an earlier deployment or version switch still runs in this folder",
+            ));
+        }
         running.extend(names.clone());
         Ok(Claim {
             deployments: self,
             names,
         })
     }
-
-    /// Refuses `dir`, a folder seen from the agent, while a deployment runs there.
-    pub fn refuse_running(&self, dir: &Path) -> Result<(), Failure> {
-        let running = self.0.lock().expect("deployments lock poisoned");
-        refuse_among(&running, &names(dir))
-    }
-}
-
-fn refuse_among(running: &HashSet<PathBuf>, names: &[PathBuf]) -> Result<(), Failure> {
-    if names.iter().any(|name| running.contains(name)) {
-        return Err(Failure::new(
-            AgentError::DeployRunning,
-            "an earlier deployment still runs in this folder",
-        ));
-    }
-    Ok(())
 }
 
 impl Drop for Claim<'_> {
@@ -515,9 +506,8 @@ mod tests {
         let dir = std::env::temp_dir();
         let deployments = Deployments::default();
         let refused = |dir: &Path| {
-            let code = |failure: Failure| failure.code == AgentError::DeployRunning;
-            deployments.claim(dir).is_err_and(code)
-                && deployments.refuse_running(dir).is_err_and(code)
+            let claim = deployments.claim(dir);
+            claim.is_err_and(|failure| failure.code == AgentError::DeployRunning)
         };
         let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _claim = deployments.claim(&dir);
@@ -557,7 +547,7 @@ mod tests {
             }
         };
         let started = async || {
-            while deployments.refuse_running(&root.join("current")).is_ok() {
+            while deployments.claim(&root.join("current")).is_ok() {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         };

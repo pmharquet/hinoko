@@ -1109,7 +1109,7 @@
     "unknown_ref": "远程仓库中没有此分支或标签。请选择其他的。",
     "invalid_pattern": "请输入类似 v* 的模式，不含空格，最多 100 个字符。",
     "builtin_project": "hinoko 自身的项目无法移除。",
-    "deploy_running": "此项目已有部署正在进行。请等待其完成。",
+    "deploy_running": "此项目已有部署或版本切换正在进行。请等待其完成。",
     "nothing_to_deploy": "此项目没有部署命令。请先添加一条，再进行部署。",
     "project_unavailable": "项目在其服务器上尚未就绪。请等待克隆完成，或检查其文件夹是否存在。",
     "invalid_commands": "每条命令写在一行内，最多 2000 个字符，最多 30 条命令。",
@@ -1311,7 +1311,7 @@
       "timed_out": "服务器未能及时完成。",
       "interrupted": "因 Hub 重启而中断。",
       "agent_failed": "Agent 无法执行这些命令。请在服务器上查看它的日志。",
-      "deploy_running": "服务器上仍有先前的部署在运行。请等待其完成，然后重试。"
+      "deploy_running": "服务器上仍有先前的部署或版本切换在运行。请等待其完成，然后重试。"
     },
     "openProject": "打开 {{name}}",
     "noneAnywhere": "还没有部署记录。请在项目页面进行部署。",

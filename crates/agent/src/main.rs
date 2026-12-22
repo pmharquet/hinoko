@@ -144,7 +144,8 @@ struct Config {
     databases_on: bool,
     /// The reads of databases running, across connections.
     databases: Arc<Databases>,
-    /// The folders where a deployment runs, across connections.
+    /// The folders where a deployment or a version switch runs, across
+    /// connections.
     deployments: Arc<Deployments>,
 }
 
