@@ -86,6 +86,7 @@ The agent maintains this list itself; it does not wait to be asked.
 - Never edit a migration once it is on `dev`: add a new one. Keep migration files LF. Why: sqlx checksums the file bytes, so an edited or CRLF copy makes the hub refuse to start on an existing database.
 - Give every new `AgentError` code a fallback that older hubs know (`AgentError::fallback`), and send every reply with `AgentMessage::reply`. Why: a hub drops a whole agent message whose code it doesn't know, and the request only times out. (#259)
 - When a protocol type the web imports is added, renamed or removed, update `web/src/api/types/index.ts` by hand (sorted, case-insensitive) and delete the generated file of a removed type. Why: ts-rs writes the type files but neither the index nor the removal of stale files. (#79)
+- Put the tests of a Rust file `x.rs` in `x/tests.rs` once they pass 300 lines, declared by `#[cfg(test)] mod tests;` at the end of `x.rs`. Why: tests were half of the longest files and hid the code they check. (#422)
 
 ### CI
 
