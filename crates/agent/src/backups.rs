@@ -34,6 +34,7 @@ use uuid::Uuid;
 
 use crate::{
     compose::{self, Compose, Volume},
+    deploy::Deployments,
     docker::{Docker, Piped},
     files::{Failure, HostFs},
 };
@@ -177,9 +178,12 @@ pub async fn backup(
 }
 
 /// Puts the folder at `path` back as it is in `archive`; with `stack`, also the
-/// volumes, the folder's running containers stopped for the swap.
+/// volumes, the folder's running containers stopped for the swap. Refused
+/// while a deployment, a version switch or another restore runs in the folder,
+/// in one inside it or in one around it.
 pub async fn restore(
     fs: &HostFs,
+    deployments: &Deployments,
     id: Uuid,
     path: &str,
     archive: &str,
@@ -200,6 +204,8 @@ pub async fn restore(
             "the backup folder is inside the project folder",
         ));
     }
+    // Held until the restore ends, whether or not the hub still waits for it.
+    let _claim = deployments.claim_whole(&target)?;
     let manifest = {
         let file = file.clone();
         tokio::task::spawn_blocking(move || read_manifest(&file))
@@ -1254,6 +1260,7 @@ mod tests {
         let (out, _rx) = tokio::sync::mpsc::unbounded_channel();
         let reply = restore(
             &server.fs,
+            &Deployments::default(),
             Uuid::new_v4(),
             "/srv/app",
             &archive,
@@ -1290,6 +1297,7 @@ mod tests {
         let (out, _rx) = tokio::sync::mpsc::unbounded_channel();
         restore(
             &server.fs,
+            &Deployments::default(),
             Uuid::new_v4(),
             "/srv/app",
             &archive,
@@ -1302,6 +1310,55 @@ mod tests {
             fs::read_to_string(server.path("/srv/app/a.txt")).unwrap(),
             "a"
         );
+    }
+
+    #[tokio::test]
+    async fn a_restore_holds_its_folder_until_it_ends() {
+        let server = Server::new();
+        server.write("/srv/app/a.txt", "before");
+        let (archive, _, _) = back_up(&server, "/srv/app").await;
+        server.write("/srv/app/a.txt", "after");
+        let app = server.fs.resolve("/srv/app").unwrap();
+        let deployments = Deployments::default();
+        let (out, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let restore = || {
+            restore(
+                &server.fs,
+                &deployments,
+                Uuid::nil(),
+                "/srv/app",
+                &archive,
+                false,
+                &out,
+            )
+        };
+        let read = || fs::read_to_string(app.join("a.txt")).unwrap();
+
+        // The commands of a deployment the hub lost still run there.
+        {
+            let _deployment = deployments.claim(&app).unwrap();
+            let refused = restore().await.unwrap_err();
+            assert_eq!(refused.code, AgentError::DeployRunning);
+        }
+        assert_eq!(read(), "after");
+
+        // Nothing starts there from its first step to its last.
+        let mut running = std::pin::pin!(restore());
+        let mut checks = 0;
+        let reply = loop {
+            tokio::select! {
+                biased;
+                reply = &mut running => break reply.unwrap(),
+                () = tokio::task::yield_now() => {
+                    let refused = deployments.claim(&app).err().expect("the folder is held");
+                    assert_eq!(refused.code, AgentError::DeployRunning);
+                    checks += 1;
+                }
+            }
+        };
+        assert!(matches!(reply, AgentReply::Restored) && checks > 0);
+        assert_eq!(read(), "before");
+        assert!(deployments.claim(&app).is_ok());
     }
 
     #[tokio::test]
@@ -1330,7 +1387,17 @@ mod tests {
 
         // The backup folder would go away with the folder: refused.
         let (out, _rx) = tokio::sync::mpsc::unbounded_channel();
-        let refused = restore(&server.fs, Uuid::nil(), "/var", &archive, false, &out).await;
+        let deployments = Deployments::default();
+        let refused = restore(
+            &server.fs,
+            &deployments,
+            Uuid::nil(),
+            "/var",
+            &archive,
+            false,
+            &out,
+        )
+        .await;
         assert!(matches!(
             refused,
             Err(Failure {
@@ -1447,7 +1514,17 @@ mod tests {
     ) -> Result<AgentReply, Failure> {
         let archive = forge(server, entries);
         let (out, _rx) = tokio::sync::mpsc::unbounded_channel();
-        restore(&server.fs, Uuid::nil(), "/srv/app", &archive, false, &out).await
+        let deployments = Deployments::default();
+        restore(
+            &server.fs,
+            &deployments,
+            Uuid::nil(),
+            "/srv/app",
+            &archive,
+            false,
+            &out,
+        )
+        .await
     }
 
     #[tokio::test]

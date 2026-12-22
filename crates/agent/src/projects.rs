@@ -113,7 +113,7 @@ pub async fn answer(
             path,
             archive,
             stack,
-        } => backups::restore(fs, backup, &path, &archive, stack, out).await,
+        } => backups::restore(fs, deployments, backup, &path, &archive, stack, out).await,
         AgentRequest::DeleteBackup { archive } => backups::delete(fs, &archive),
         AgentRequest::ReadBackup {
             archive,
