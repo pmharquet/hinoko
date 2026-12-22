@@ -87,14 +87,18 @@ export function Particles({ className }: { className?: string }) {
     const uResolution = gl.getUniformLocation(program, 'u_resolution')
     const uTime = gl.getUniformLocation(program, 'u_time')
 
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    // Without a GPU (virtual machine, remote desktop) the processor draws, and an animation keeps it from the rest of the page.
+    const info = gl.getExtension('WEBGL_debug_renderer_info')
+    const renderer = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER))
+    const software = /swiftshader|llvmpipe|softpipe|basic render/i.test(renderer)
+    const still = software || window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const start = performance.now()
     let frame = 0
 
     const draw = (now: number) => {
       gl.uniform1f(uTime, (now - start) / 1000)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
-      if (!reduced) frame = requestAnimationFrame(draw)
+      if (!still) frame = requestAnimationFrame(draw)
     }
 
     // Rendered at CSS-pixel resolution, like the mock-up, whatever the DPR.
@@ -103,12 +107,15 @@ export function Particles({ className }: { className?: string }) {
       canvas.height = Math.max(1, canvas.clientHeight)
       gl.viewport(0, 0, canvas.width, canvas.height)
       gl.uniform2f(uResolution, canvas.width, canvas.height)
-      if (reduced) draw(start)
+      if (still) draw(start)
     }
     const observer = new ResizeObserver(resize)
+    // Calls `resize` at once, which is enough for a still image.
     observer.observe(canvas)
-    resize()
-    frame = requestAnimationFrame(draw)
+    if (!still) {
+      resize()
+      frame = requestAnimationFrame(draw)
+    }
 
     return () => {
       cancelAnimationFrame(frame)
