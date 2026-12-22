@@ -17,14 +17,6 @@ use crate::{
     terminal, vpn, workspaces,
 };
 
-// What the tests below take from `super` beyond the router's own imports.
-#[cfg(test)]
-use crate::vpn::Vpn;
-#[cfg(test)]
-use axum::http::{StatusCode, header};
-#[cfg(test)]
-use uuid::Uuid;
-
 /// Everything but `/auth/*`, `/gate/authorize` and `/agent` requires a session.
 /// Every request but `GET` and `HEAD` must come from a page of the hub, or
 /// from no web page at all (see [`auth::cross_origin_write`]).
@@ -96,12 +88,17 @@ pub fn router(state: AppState) -> Router<AppState> {
 mod tests {
     use std::sync::Arc;
 
-    use axum::{body::Body, http::Request};
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode, header},
+    };
     use serde_json::{Value, json};
     use sqlx::PgPool;
     use tower::ServiceExt;
+    use uuid::Uuid;
 
     use super::*;
+    use crate::vpn::Vpn;
 
     /// A state whose pool never connects: enough for requests rejected before any query.
     fn app() -> Router {
