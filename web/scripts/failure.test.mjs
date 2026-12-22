@@ -42,7 +42,7 @@ test('every code the hub sends for databases, workspaces and AI has a message', 
   }
   walk(new URL('workspaces/', root))
   walk(new URL('ai/', root))
-  files.push(new URL('databases.rs', root))
+  files.push(new URL('projects/databases.rs', root))
   const sent = new Set()
   for (const file of files) {
     const text = readFileSync(file, 'utf8').split('#[cfg(test)]')[0]

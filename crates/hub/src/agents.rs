@@ -10,6 +10,8 @@
 //! The sign-in gate of its proxy asks questions of its own (`gate`), answered
 //! as they come.
 
+pub mod tokens;
+
 use axum::{
     Extension,
     extract::{
@@ -34,7 +36,7 @@ use crate::{
     security_checks,
     state::{AgentLink, AppState},
     terminal::FromAgent,
-    tokens::{self, Grant},
+    tokens::Grant,
     usage, vulnerabilities, workspaces,
 };
 

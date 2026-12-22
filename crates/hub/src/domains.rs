@@ -13,6 +13,12 @@
 //! since a certificate gets closer to its expiry on its own. So are overlaps:
 //! a wildcard and a name it covers, across every project.
 
+pub mod check;
+pub mod headers;
+pub mod history;
+pub mod limits;
+pub mod redirect;
+
 use std::{
     collections::{BTreeMap, HashMap},
     net::IpAddr,

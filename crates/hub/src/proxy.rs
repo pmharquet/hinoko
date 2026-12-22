@@ -43,6 +43,9 @@
 //! send its requests to port 0: `ProxyPublication::RedirectUnsupported`, its
 //! name is closed like that of a domain with limits it cannot apply.
 
+pub mod cdn;
+pub mod gate;
+
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -67,10 +70,10 @@ use crate::{
     activity::{self, Entry},
     api::ApiError,
     auth::CurrentUser,
-    bans, cdn,
+    bans,
     domain_check::wildcard_base,
     domains,
-    gate::{self, RouteGates},
+    gate::RouteGates,
     state::{AgentLink, AppState, RequestError},
     vpn::{ca, relay::Target},
 };

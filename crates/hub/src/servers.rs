@@ -1,6 +1,12 @@
 //! Servers as the web UI manages them: list, add (issue a token), rename,
 //! replace the token, remove. The CLI (`token …`) does the same from a shell.
 
+pub mod checklist;
+pub mod db;
+pub mod forecast;
+pub mod resources;
+pub mod usage;
+
 use axum::{
     Extension, Json, Router,
     extract::{Path, State},
@@ -18,7 +24,6 @@ use crate::{
     activity::{self, Entry},
     api::ApiError,
     auth::CurrentUser,
-    db,
     state::AppState,
     tokens,
     vpn::{self, store::PeerKind},
