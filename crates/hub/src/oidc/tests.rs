@@ -1,5 +1,5 @@
 //! The provider end to end, through the hub's router. These tests need
-//! Postgres: see `me.rs`.
+//! Postgres: see `accounts/me.rs`.
 
 use axum::{
     Router,

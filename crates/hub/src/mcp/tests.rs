@@ -1,6 +1,6 @@
 //! The MCP server through the hub's router: the protocol, the tokens, what
 //! each account reaches, and the bounds of the answers. Most need Postgres:
-//! see `me.rs`.
+//! see `accounts/me.rs`.
 
 use axum::{
     Router,

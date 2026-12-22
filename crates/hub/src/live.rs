@@ -422,7 +422,7 @@ mod tests {
         assert!(sent < 300, "{sent} events sent");
     }
 
-    /// Needs Postgres: see `me.rs`.
+    /// Needs Postgres: see `accounts/me.rs`.
     #[sqlx::test]
     #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn refuses_upgrades_from_other_origins(pool: PgPool) {

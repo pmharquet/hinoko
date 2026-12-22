@@ -212,7 +212,7 @@ Good to know:
 
 | Path | Contents |
 | --- | --- |
-| `crates/hub` | Axum server: REST API, WebSockets, auth, metrics storage, CLI, VPN |
+| `crates/hub` | Axum server: REST API, WebSockets, auth, metrics storage, CLI, VPN. Modules are grouped by domain in folders of `src/`: `accounts/`, `agents/`, `ai/`, `alerts/`, `backups/`, `domains/`, `http/`, `mcp/`, `oidc/`, `projects/`, `protection/`, `proxy/`, `servers/`, `vpn/`, `workspaces/`. |
 | `crates/hub/migrations` | SQLx migrations, applied at start. Never edit one that is applied. |
 | `crates/agent` | Collects facts and metrics with sysinfo and streams them to the hub. Browses folders and runs git for projects. |
 | `crates/protocol` | Types shared by the hub and the agent, exported to TypeScript with ts-rs |

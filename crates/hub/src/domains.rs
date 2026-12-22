@@ -7,7 +7,7 @@
 //! server runs hinoko's reverse proxy, the domain is routed there (see
 //! `proxy`): every change that can alter its routes pushes them again.
 //!
-//! Each domain is checked (DNS, HTTPS, certificate: see `domain_check`) every
+//! Each domain is checked (DNS, HTTPS, certificate: see `check`) every
 //! `CHECK_EVERY` by the hub itself, and on demand. The last result is stored
 //! with the domain; what it means (status, problems) is worked out when read,
 //! since a certificate gets closer to its expiry on its own. So are overlaps:
