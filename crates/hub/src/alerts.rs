@@ -28,10 +28,12 @@ use uuid::Uuid;
 
 use crate::{
     activity::{self, Entry},
-    db, domain_history, domains,
+    db, domains,
     http::error::ApiError,
     notify::Change,
-    resources, security_checks, settings,
+    resources,
+    servers::checklist,
+    settings,
     state::AppState,
     vulnerabilities,
 };
@@ -417,7 +419,7 @@ async fn evaluate(state: &AppState, inputs: &Inputs) -> Vec<(AlertKind, Option<V
         };
     let since = inputs.now - time::Duration::minutes(ERROR_WINDOW_MINUTES);
     let errors = logged(
-        domain_history::errors_since(&state.db, since).await,
+        domains::history::errors_since(&state.db, since).await,
         "the domains' traffic",
     );
     vec![
@@ -442,7 +444,7 @@ async fn evaluate(state: &AppState, inputs: &Inputs) -> Vec<(AlertKind, Option<V
         (
             AlertKind::SecurityCheckFailed,
             logged(
-                security_checks::failed_checks(&state.db).await,
+                checklist::failed_checks(&state.db).await,
                 "the security checklists",
             ),
         ),

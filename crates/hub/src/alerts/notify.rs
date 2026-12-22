@@ -477,7 +477,7 @@ pub fn summary(alert: &Alert) -> String {
             }
             None => format!("Domain {domain} answers many requests with a server error"),
         },
-        AlertKind::SecurityCheckFailed => crate::security_checks::failure_summary(
+        AlertKind::SecurityCheckFailed => crate::servers::checklist::failure_summary(
             alert
                 .details
                 .get("check")

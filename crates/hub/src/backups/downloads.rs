@@ -37,7 +37,7 @@ use crate::{
     auth::{self, CurrentUser},
     backups,
     http::error::ApiError,
-    hub_backups, projects,
+    projects,
     state::AppState,
 };
 
@@ -159,7 +159,7 @@ async fn hub_link(
     Json(body): Json<BackupDownload>,
 ) -> Result<Json<DownloadLink>, ApiError> {
     auth::confirm_password(&state, &user, body.password).await?;
-    let backup = hub_backups::get_backup(&state.db, id)
+    let backup = backups::hub::get_backup(&state.db, id)
         .await?
         .ok_or_else(ApiError::not_found)?;
     let (BackupStatus::Succeeded, Some(archive), Some(server_id)) =

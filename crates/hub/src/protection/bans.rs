@@ -60,7 +60,8 @@ use crate::{
     activity::{self, Entry},
     agents::link::{AgentLink, RequestError},
     auth::{self, ClientAddr, CurrentUser},
-    cdn, domain_limits,
+    cdn,
+    domains::limits,
     http::error::ApiError,
     proxy,
     state::AppState,
@@ -132,7 +133,7 @@ impl Net {
     /// `203.0.113.7`, `203.0.113.0/24`, `2001:db8::/32`; an IPv4 address
     /// mapped in IPv6 is the IPv4 one. None for anything else.
     pub fn parse(text: &str) -> Option<Self> {
-        let normalized = domain_limits::normalize(text.trim())?;
+        let normalized = limits::normalize(text.trim())?;
         let (addr, prefix) = match normalized.split_once('/') {
             Some((addr, prefix)) => (addr.parse().ok()?, prefix.parse().ok()?),
             None => {
@@ -908,7 +909,7 @@ async fn lift(
 }
 
 /// The allowlist as it is stored: blank entries skipped, each address or
-/// range once, written by `domain_limits::normalize`, in order. Every entry
+/// range once, written by `limits::normalize`, in order. Every entry
 /// that is neither an IP nor a CIDR range is named in one refusal.
 fn validate_allowlist(body: &BanAllowlist) -> Result<Vec<String>, ApiError> {
     let mut entries: Vec<String> = Vec::new();
@@ -919,7 +920,7 @@ fn validate_allowlist(body: &BanAllowlist) -> Result<Vec<String>, ApiError> {
         .map(|e| e.trim())
         .filter(|e| !e.is_empty())
     {
-        match domain_limits::normalize(entry) {
+        match limits::normalize(entry) {
             Some(net) if !entries.contains(&net) => entries.push(net),
             Some(_) => {}
             None => invalid.push(entry),

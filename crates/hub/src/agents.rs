@@ -35,9 +35,9 @@ use crate::{
     agents::link::AgentLink,
     attacks,
     auth::{self, ClientAddr},
-    backups, bans, containers, db, deployments, domain_history, gate, projects, proxy, resources,
+    backups, bans, containers, db, deployments, domains, gate, projects, proxy, resources,
     revocations::Credential,
-    security_checks,
+    servers::checklist,
     state::AppState,
     terminal::FromAgent,
     tokens::Grant,
@@ -179,7 +179,7 @@ async fn handle(
             }
             Ok(AgentMessage::Network(facts)) => state.set_network(server_id, facts),
             Ok(AgentMessage::Security(report)) => {
-                if let Err(err) = security_checks::reported(&state, server_id, report).await {
+                if let Err(err) = checklist::reported(&state, server_id, report).await {
                     tracing::warn!(%err, "cannot store the security checklist");
                 }
             }
@@ -247,7 +247,7 @@ async fn handle(
             }
             Ok(AgentMessage::ProxyTraffic { minute, routes }) => {
                 if let Err(err) =
-                    domain_history::store_traffic(&state.db, server_id, minute, &routes).await
+                    domains::history::store_traffic(&state.db, server_id, minute, &routes).await
                 {
                     tracing::warn!(%err, "cannot store the proxy's traffic");
                 }

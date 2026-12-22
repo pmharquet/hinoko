@@ -4,9 +4,11 @@ use axum::{Router, middleware, routing::get};
 
 use crate::{
     activity, agents, ai, alerts, attacks, auth, backups, bans, containers, databases, deployments,
-    domain_history, domains, downloads, gate, hub_backups, live, mcp, me, notify, oidc, projects,
-    proxy, resources, security, security_checks, servers, settings, state::AppState, terminal,
-    twofactor, usage, users, vpn, vulnerabilities, workspaces,
+    domains, downloads, gate, live, mcp, me, notify, oidc, projects, proxy, resources, security,
+    servers::{self, checklist},
+    settings,
+    state::AppState,
+    terminal, twofactor, usage, users, vpn, vulnerabilities, workspaces,
 };
 
 // What the tests below take from `super` beyond the router's own imports.
@@ -47,17 +49,17 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(projects::router())
         .merge(deployments::router())
         .merge(backups::router())
-        .merge(hub_backups::router())
+        .merge(backups::hub::router())
         .merge(downloads::router())
         .merge(servers::router())
-        .merge(security_checks::router())
+        .merge(checklist::router())
         .merge(vulnerabilities::router())
         .merge(resources::router())
         .merge(usage::router())
         .merge(containers::router(state.clone()))
         .merge(databases::router())
         .merge(domains::router())
-        .merge(domain_history::router())
+        .merge(domains::history::router())
         .merge(proxy::router())
         .merge(gate::router())
         .merge(settings::router())

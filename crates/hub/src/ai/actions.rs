@@ -51,7 +51,8 @@ use crate::{
     auth::{ClientAddr, CurrentUser},
     backups, bans, containers, deployments,
     http::error::ApiError,
-    projects, security_checks,
+    projects,
+    servers::checklist,
     state::AppState,
     vulnerabilities,
 };
@@ -665,7 +666,7 @@ async fn run(
             let _ = vulnerabilities::scan_now(state(), Json(body)).await?;
         }
         AiAction::SecurityCheck => {
-            let _ = security_checks::check_now(state(), Path(server?)).await?;
+            let _ = checklist::check_now(state(), Path(server?)).await?;
         }
         AiAction::BanAddress => {
             // As long as the automatic rule bans for.

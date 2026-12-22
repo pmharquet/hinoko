@@ -53,16 +53,12 @@ use crate::{
 use accounts::{auth, me, revocations, security, totp, twofactor, users};
 use agents::tokens;
 use alerts::notify;
-use backups::{downloads, hub as hub_backups};
-use domains::{
-    check as domain_check, headers as domain_headers, history as domain_history,
-    limits as domain_limits, redirect as domain_redirect,
-};
+use backups::downloads;
 use http::{headers, outbound, serve, web};
 use projects::{databases, deployments};
 use protection::{attacks, bans, geoip, vuln_feeds, vulnerabilities};
 use proxy::{cdn, gate};
-use servers::{checklist as security_checks, db, forecast, resources, usage};
+use servers::{db, forecast, resources, usage};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -122,7 +118,7 @@ async fn main() -> anyhow::Result<()> {
     backups::interrupt_running(&pool)
         .await
         .context("cannot close interrupted backups")?;
-    hub_backups::interrupt_running(&pool)
+    backups::hub::interrupt_running(&pool)
         .await
         .context("cannot close interrupted hub backups")?;
     ai::analysis::interrupt_running(&pool)
@@ -184,7 +180,7 @@ async fn main() -> anyhow::Result<()> {
         tokio::spawn(vpn::publish_tunnel_changes(vpn.clone(), state.clone()));
     }
     tokio::spawn(backups::run_scheduler(state.clone()));
-    tokio::spawn(hub_backups::run_scheduler(state.clone()));
+    tokio::spawn(backups::hub::run_scheduler(state.clone()));
     tokio::spawn(cdn::maintain(state.clone()));
     tokio::spawn(domains::run_checks(state.clone()));
     tokio::spawn(oidc::maintain(state.clone()));

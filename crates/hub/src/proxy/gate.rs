@@ -56,8 +56,10 @@ use uuid::Uuid;
 use crate::{
     activity::{self, Entry},
     auth::{self, CurrentUser},
-    domain_check::{Reach, covering_wildcard, normalize_hostname},
-    domains,
+    domains::{
+        self,
+        check::{Reach, covering_wildcard, normalize_hostname},
+    },
     http::error::ApiError,
     proxy::{self, Capabilities},
     state::AppState,

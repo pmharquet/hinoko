@@ -9,7 +9,7 @@ use hinoko_protocol::{DomainRedirect, MAX_REDIRECT_LEN};
 use url::{Host, Url};
 
 use crate::{
-    domain_check::{normalize_hostname, wildcard_base},
+    domains::check::{normalize_hostname, wildcard_base},
     http::error::ApiError,
 };
 
