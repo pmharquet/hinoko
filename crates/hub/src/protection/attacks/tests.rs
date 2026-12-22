@@ -1,0 +1,453 @@
+use std::path::PathBuf;
+
+use axum::{body::Body, http::Request};
+use tower::ServiceExt;
+
+use super::*;
+
+fn event(at: Timestamp, kind: AttackKind, address: &str) -> AttackEvent {
+    AttackEvent {
+        at,
+        kind,
+        address: address.into(),
+        username: None,
+        path: None,
+        host: None,
+        count: 1,
+    }
+}
+
+fn with(mut event: AttackEvent, change: impl FnOnce(&mut AttackEvent)) -> AttackEvent {
+    change(&mut event);
+    event
+}
+
+#[test]
+fn keeps_only_what_each_source_can_see() {
+    let now = Timestamp::now();
+    let server = Some(Uuid::new_v4());
+    let events = vec![
+        event(now, AttackKind::SshPassword, " ::ffff:203.0.113.7 "),
+        event(now, AttackKind::HubSignIn, "203.0.113.7"),
+        event(now, AttackKind::SshPreauth, "not an address"),
+        with(event(now, AttackKind::SshPreauth, "2001:db8::1"), |e| {
+            e.count = 0
+        }),
+        with(
+            event(
+                now + time::Duration::days(1),
+                AttackKind::HttpScanner,
+                "2001:DB8::2",
+            ),
+            |e| {
+                e.path = Some(format!("/{}", "a".repeat(400)));
+                e.host = Some("Shop.Example.com".into());
+            },
+        ),
+    ];
+    let stored = checked(server, &events, now);
+    assert_eq!(stored.len(), 2);
+    assert_eq!(stored[0].address, "203.0.113.7");
+    assert_eq!(stored[1].address, "2001:db8::2");
+    assert_eq!(stored[1].at, now);
+    assert_eq!(
+        stored[1].path.as_ref().unwrap().chars().count(),
+        MAX_ATTACK_PATH
+    );
+    assert_eq!(stored[1].host.as_deref(), Some("shop.example.com"));
+    // The hub tells only its own kinds.
+    let stored = checked(None, &events, now);
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].kind, AttackKind::HubSignIn);
+}
+
+#[test]
+fn counts_the_hubs_alike_attempts_as_one() {
+    let attacks = Attacks::default();
+    let address: IpAddr = "::ffff:198.51.100.4".parse().unwrap();
+    for _ in 0..3 {
+        attacks.record(AttackKind::HubSignIn, address, Some(" admin "));
+    }
+    attacks.record(AttackKind::HubSignIn, address, Some("root"));
+    attacks.record(AttackKind::TunnelClosed, address, None);
+    let mut events = attacks.take();
+    events.sort_by_key(|e| (e.kind, e.username.clone()));
+    let summary: Vec<(AttackKind, Option<&str>, u32)> = events
+        .iter()
+        .map(|e| (e.kind, e.username.as_deref(), e.count))
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            (AttackKind::HubSignIn, Some("admin"), 3),
+            (AttackKind::HubSignIn, Some("root"), 1),
+            (AttackKind::TunnelClosed, None, 1),
+        ]
+    );
+    assert!(events.iter().all(|e| e.address == "198.51.100.4"));
+    assert!(attacks.take().is_empty());
+}
+
+#[test]
+fn draws_whole_bars_up_to_now() {
+    let at = |text: &str| text.parse::<Timestamp>().unwrap();
+    let now = at("2026-12-14T10:42:00Z");
+    assert_eq!(
+        period(AttackRange::Day, now),
+        (at("2026-12-13T11:00:00Z"), 24)
+    );
+    assert_eq!(
+        period(AttackRange::Week, now),
+        (at("2026-12-07T12:00:00Z"), 28)
+    );
+    assert_eq!(
+        period(AttackRange::Month, now),
+        (at("2026-11-15T00:00:00Z"), 30)
+    );
+}
+
+#[test]
+fn opens_on_a_spike_and_holds_above_half() {
+    let id = Uuid::new_v4();
+    let told = |count, usual| spike(id, "web".into(), count, usual, true);
+    // Quiet servers: the floor.
+    assert!(told(99, 0.0).is_none());
+    let holding = told(150, 0.0).unwrap();
+    assert!(!holding.opens);
+    assert_eq!(holding.details["count"], "150");
+    let open = told(200, 10.4).unwrap();
+    assert!(open.opens);
+    assert_eq!(open.details["count"], "200");
+    assert_eq!(open.details["usual"], "10");
+    // Busy servers: five times the usual.
+    assert!(!told(400, 100.0).unwrap().opens);
+    assert!(told(500, 100.0).unwrap().opens);
+    assert!(told(240, 100.0).is_none());
+}
+
+#[test]
+fn a_server_that_did_not_report_all_along_resolves_no_spike() {
+    let id = Uuid::new_v4();
+    let untold = |count| spike(id, "web".into(), count, 0.0, false).unwrap();
+    // It got at least that many: an alert opens, and an open one stays
+    // with what it last said.
+    assert!(untold(200).opens);
+    assert_eq!(untold(200).details["count"], "200");
+    for count in [0, 99, 150] {
+        let kept = untold(count);
+        assert_eq!((kept.kind, kept.subject_id), (AlertKind::AttackSpike, id));
+        assert!(!kept.opens && kept.details.is_empty());
+    }
+}
+
+async fn server(db: &PgPool) -> Uuid {
+    crate::projects::tests::server(db).await
+}
+
+fn geoip_fixture(name: &str) -> (GeoIp, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("hinoko-attacks-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    crate::protection::geoip::fixture::write(&dir, 1_793_577_600);
+    let geoip = GeoIp::new(Some(dir.clone()), None);
+    geoip.load();
+    (geoip, dir)
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn counts_ranks_and_places_the_attempts(db: PgPool) {
+    let web = server(&db).await;
+    let now = Timestamp::now();
+    let ago = |minutes| now - time::Duration::minutes(minutes);
+    let paris = "203.0.113.7";
+    let amsterdam = "198.51.100.4";
+    let agent = vec![
+        with(event(ago(5), AttackKind::SshInvalidUser, paris), |e| {
+            e.username = Some("admin".into());
+            e.count = 3;
+        }),
+        with(event(ago(4), AttackKind::SshPassword, paris), |e| {
+            e.username = Some("root".into());
+        }),
+        with(event(ago(90), AttackKind::SshInvalidUser, amsterdam), |e| {
+            e.username = Some("admin".into());
+            e.count = 4;
+        }),
+        with(event(ago(3), AttackKind::HttpScanner, amsterdam), |e| {
+            e.path = Some("/.env".into());
+            e.host = Some("shop.example.com".into());
+            e.count = 2;
+        }),
+        // Closed before any password: the username, when the log names one.
+        with(event(ago(2), AttackKind::SshPreauth, "192.0.2.1"), |e| {
+            e.username = Some("root".into());
+        }),
+        // Older than the day: in the week only.
+        event(
+            now - time::Duration::days(2),
+            AttackKind::SshPreauth,
+            "192.0.2.9",
+        ),
+    ];
+    store(&db, Some(web), &agent, now).await.unwrap();
+    // Told again later: the hours add up.
+    let again = vec![with(event(ago(1), AttackKind::SshPassword, paris), |e| {
+        e.username = Some("root".into());
+    })];
+    store(&db, Some(web), &again, now).await.unwrap();
+    let hub = vec![with(event(ago(1), AttackKind::HubSignIn, amsterdam), |e| {
+        e.username = Some("admin".into());
+    })];
+    store(&db, None, &hub, now).await.unwrap();
+
+    let (geoip, dir) = geoip_fixture("report");
+    let report = build(&db, &geoip, AttackRange::Day, None, now)
+        .await
+        .unwrap();
+    assert_eq!(report.total, 13);
+    assert_eq!(report.addresses, 3);
+    assert_eq!(report.timeline.len(), 24);
+    let sum = |b: &AttackBucket| b.ssh + b.http + b.hub;
+    assert_eq!(report.timeline.iter().map(sum).sum::<u64>(), 13);
+    assert_eq!(report.timeline.iter().map(|b| b.hub).sum::<u64>(), 1);
+    assert_eq!(
+        report.kinds[0],
+        AttackKindCount {
+            kind: AttackKind::SshInvalidUser,
+            count: 7
+        }
+    );
+    let top = &report.top_addresses[0];
+    assert_eq!((top.address.as_str(), top.count), (amsterdam, 7));
+    assert_eq!(
+        top.kinds,
+        [
+            AttackKind::SshInvalidUser,
+            AttackKind::HttpScanner,
+            AttackKind::HubSignIn
+        ]
+    );
+    let place = top.place.as_ref().unwrap();
+    assert_eq!(place.city.as_deref(), Some("Amsterdam"));
+    assert!(place.hosting);
+    assert_eq!(
+        report
+            .top_usernames
+            .iter()
+            .map(|t| (t.value.as_str(), t.count))
+            .collect::<Vec<_>>(),
+        [("admin", 8), ("root", 3)]
+    );
+    assert_eq!(report.top_paths[0].value, "/.env");
+    let countries: Vec<(&str, u64)> = report
+        .countries
+        .iter()
+        .map(|c| (c.code.as_str(), c.count))
+        .collect();
+    assert_eq!(countries, [("NL", 7), ("FR", 5)]);
+    let latitude = report.countries[1].latitude.unwrap();
+    assert!((latitude - 48.85).abs() < 1e-4, "{latitude}");
+    assert_eq!(report.top_networks[0].asn, 14061);
+    // 7 from DigitalOcean of the 12 whose network is known.
+    let hosting = report.hosting_percent.unwrap();
+    assert!((hosting - 58.33).abs() < 0.01, "{hosting}");
+
+    // One server: the hub's own left out.
+    let one = build(&db, &geoip, AttackRange::Week, Some(web), now)
+        .await
+        .unwrap();
+    assert_eq!(one.total, 13);
+    assert_eq!(one.addresses, 4);
+    assert_eq!(one.timeline.len(), 28);
+    assert_eq!(one.timeline.iter().map(|b| b.hub).sum::<u64>(), 0);
+
+    // Without the databases: nothing placed.
+    let blind = build(&db, &GeoIp::none(), AttackRange::Day, None, now)
+        .await
+        .unwrap();
+    assert!(blind.countries.is_empty() && blind.top_networks.is_empty());
+    assert_eq!(blind.hosting_percent, None);
+    assert_eq!(blind.top_addresses[0].place, None);
+    drop(geoip);
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    // Pruned: the raw ones after a few days, the counts with the metrics.
+    let deleted = prune(
+        &db,
+        now - time::Duration::days(1),
+        now - time::Duration::days(30),
+    )
+    .await
+    .unwrap();
+    assert_eq!(deleted, 1);
+    let deleted = prune(&db, now, now + time::Duration::hours(1))
+        .await
+        .unwrap();
+    assert!(deleted > 0);
+    let report = build(&db, &GeoIp::none(), AttackRange::Month, None, now)
+        .await
+        .unwrap();
+    assert_eq!(report.total, 0);
+    assert!(report.top_addresses.is_empty() && report.top_usernames.is_empty());
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn writes_every_attempt_of_the_hub_past_a_batch(db: PgPool) {
+    // A scan from more addresses than one batch, within one write.
+    let attacks = Attacks::default();
+    let many = MAX_ATTACK_EVENTS + 500;
+    for i in 0..many {
+        let [high, low] = u16::try_from(i).unwrap().to_be_bytes();
+        let address = IpAddr::from([198, 18, high, low]);
+        attacks.record(AttackKind::TunnelClosed, address, None);
+    }
+    flush(&db, &attacks).await;
+    let (rows, attempts): (i64, i64) = sqlx::query_as(
+        "SELECT count(*), sum(count)::int8 FROM attack_events WHERE server_id IS NULL",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!((rows, attempts), (many as i64, many as i64));
+    assert!(attacks.take().is_empty());
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn opens_an_alert_when_a_server_is_flooded(db: PgPool) {
+    let (state, web, now) = flooded(&db, time::Duration::ZERO).await;
+    let found = spikes(&state, now).await.unwrap();
+    assert_eq!(found.len(), 1);
+    assert!(found[0].opens);
+    assert_eq!(found[0].details["count"], "250");
+    assert_eq!(found[0].details["usual"], "0");
+    // An hour later, over.
+    let later = now + time::Duration::minutes(55);
+    report_samples(&db, web, now, later).await;
+    assert!(spikes(&state, later).await.unwrap().is_empty());
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_spike_is_not_over_while_the_server_is_away(db: PgPool) {
+    let (state, web, now) = flooded(&db, time::Duration::ZERO).await;
+    let after = |minutes| now + time::Duration::minutes(minutes);
+    let kept = async |minutes| {
+        let found = spikes(&state, after(minutes)).await.unwrap();
+        assert_eq!(found.len(), 1, "{minutes} minutes later");
+        assert_eq!(found[0].subject_id, web);
+        assert!(!found[0].opens && found[0].details.is_empty());
+    };
+    // Its agent stops: no attempt comes in, whatever happens there.
+    state.set_online(web, false);
+    kept(55).await;
+    kept(180).await;
+    // Back: only half of the last hour is known, then all of it.
+    state.set_online(web, true);
+    report_samples(&db, web, after(180), after(210)).await;
+    kept(210).await;
+    report_samples(&db, web, after(210), after(240)).await;
+    assert!(spikes(&state, after(240)).await.unwrap().is_empty());
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_spike_ends_an_hour_later_whatever_the_clock_of_the_server(db: PgPool) {
+    // Behind the hub's clock, then ahead.
+    for behind in [30, -30].map(time::Duration::minutes) {
+        let (state, web, now) = flooded(&db, behind).await;
+        let after = |minutes| now + time::Duration::minutes(minutes);
+        let clock = |minutes| after(minutes) - behind;
+        let found = spikes(&state, now).await.unwrap();
+        assert_eq!(found[0].details["count"], "250", "{behind}");
+        // Connected for 40 minutes of the last hour, then all along.
+        report_samples(&db, web, clock(0), clock(35)).await;
+        let found = spikes(&state, after(55)).await.unwrap();
+        assert_eq!(found.len(), 1, "{behind}");
+        assert!(!found[0].opens && found[0].details.is_empty());
+        report_samples(&db, web, clock(35), clock(55)).await;
+        assert!(spikes(&state, after(55)).await.unwrap().is_empty());
+        sqlx::query("DELETE FROM servers")
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+}
+
+/// A server whose clock is `behind` the hub's, connected for more than an
+/// hour, which got 250 attempts ten minutes ago; and now.
+async fn flooded(db: &PgPool, behind: time::Duration) -> (AppState, Uuid, Timestamp) {
+    let state = AppState::new(db.clone(), false);
+    let web = server(db).await;
+    state.set_online(web, true);
+    let now = Timestamp::now();
+    let clock = now - behind;
+    state.set_clock(web, clock, now);
+    report_samples(db, web, clock - time::Duration::minutes(70), clock).await;
+    let ago = time::Duration::minutes(10);
+    let flood = vec![with(
+        event(clock - ago, AttackKind::SshPreauth, "192.0.2.1"),
+        |e| e.count = 250,
+    )];
+    store(db, Some(web), &flood, now - ago).await.unwrap();
+    (state, web, now)
+}
+
+/// What the server's agent sends while connected between two times.
+async fn report_samples(db: &PgPool, server: Uuid, from: Timestamp, to: Timestamp) {
+    sqlx::query(
+            "INSERT INTO metrics (server_id, ts, cpu, mem_used, disk_used, net_rx, net_tx, uptime_secs) \
+             SELECT $1, ts, 0, 0, 0, 0, 0, 0 \
+             FROM generate_series($2::timestamptz, $3, make_interval(secs => $4)) AS ts \
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(server)
+        .bind(from)
+        .bind(to)
+        .bind(SAMPLE_INTERVAL_SECS as f64)
+        .execute(db)
+        .await
+        .unwrap();
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn serves_the_report_to_administrators(db: PgPool) {
+    let state = AppState::new(db.clone(), false);
+    let web = server(&db).await;
+    state.attacks.set_ssh(web, SshLog::Journal);
+    let call = |uri: String| {
+        let app = router().with_state(state.clone());
+        async move {
+            let res = app
+                .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            let status = res.status();
+            let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            (
+                status,
+                serde_json::from_slice::<serde_json::Value>(&bytes).unwrap_or_default(),
+            )
+        }
+    };
+    let (status, body) = call("/attacks".into()).await;
+    assert_eq!(status, axum::http::StatusCode::OK);
+    assert_eq!(body["range"], "24h");
+    assert_eq!(body["total"], 0);
+    assert_eq!(body["geoip"]["cities"], false);
+    // Offline: where it reads from is not told.
+    assert_eq!(body["servers"][0]["ssh"], serde_json::Value::Null);
+    assert_eq!(body["servers"][0]["access_log"], false);
+    state.set_online(web, true);
+    let (_, body) = call(format!("/attacks?range=7d&server={web}")).await;
+    assert_eq!(body["range"], "7d");
+    assert_eq!(body["servers"][0]["ssh"]["kind"], "journal");
+    let (status, _) = call(format!("/attacks?server={}", Uuid::new_v4())).await;
+    assert_eq!(status, axum::http::StatusCode::NOT_FOUND);
+    let (status, _) = call("/attacks?range=1y".into()).await;
+    assert_eq!(status, axum::http::StatusCode::BAD_REQUEST);
+}
