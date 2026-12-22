@@ -7,6 +7,7 @@ import type { BackupFrequency, BackupScheduleUpdate, HubBackupSchedule, ProjectS
 import { Dialog } from '../components/Dialog'
 import { DocsLink } from '../components/DocsLink'
 import { Dropdown } from '../components/Dropdown'
+import { LoadState } from '../components/LoadState'
 import { Panel } from '../components/Panel'
 import { useApiError } from '../lib/apiError'
 import { backupBlock, isRunning } from '../lib/backup'
@@ -29,9 +30,9 @@ export function BackupPanel({
   onConfirmed?: () => void
 }) {
   const { t } = useTranslation()
-  const { data: all } = useBackups()
-  const { data: schedules } = useBackupSchedules()
-  const backups = all?.filter((b) => b.project_id === project.id)
+  const backupsQuery = useBackups()
+  const schedulesQuery = useBackupSchedules()
+  const backups = backupsQuery.data?.filter((b) => b.project_id === project.id)
   const busy = !!backups?.some(isRunning)
   const blocked = backupBlock(project, server, busy)
   const [confirming, setConfirming] = useState(false)
@@ -44,7 +45,7 @@ export function BackupPanel({
     setConfirming(false)
     if (confirmOnMount) onConfirmed?.()
   }
-  const schedule = schedules?.find((s) => s.project_id === project.id)
+  const schedule = schedulesQuery.data?.find((s) => s.project_id === project.id)
   const save = useSetBackupSchedule(project.id)
 
   return (
@@ -63,10 +64,18 @@ export function BackupPanel({
           {busy ? t('backups.running') : t('backups.backUpNow')}
         </button>
       </div>
-      <Panel className="px-5 py-4">{schedules ? <ScheduleEditor key={JSON.stringify(schedule)} schedule={schedule} save={save} /> : <p className="text-muted">{t('common.loading')}</p>}</Panel>
+      <Panel className="px-5 py-4">
+        {schedulesQuery.data ? <ScheduleEditor key={JSON.stringify(schedule)} schedule={schedule} save={save} /> : <LoadState query={schedulesQuery} />}
+      </Panel>
       <div className="flex flex-col gap-3">
         <h3 className="text-[12px] text-muted uppercase">{t('backups.history')}</h3>
-        <BackupList project={project} server={server} backups={backups} />
+        {backups ? (
+          <BackupList project={project} server={server} backups={backups} />
+        ) : (
+          <Panel>
+            <LoadState query={backupsQuery} className="px-5 py-4" />
+          </Panel>
+        )}
       </div>
       {(confirming || asked) && <BackUpDialog project={project} server={server} onClose={close} />}
     </section>

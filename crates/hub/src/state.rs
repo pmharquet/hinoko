@@ -36,6 +36,9 @@ pub struct AppState {
     pub agents: Arc<RwLock<HashMap<Uuid, Arc<AgentLink>>>>,
     /// What each agent last reported about its server's network.
     pub network: Arc<RwLock<HashMap<Uuid, ServerNetwork>>>,
+    /// How far each server's clock is behind the hub's (negative: ahead), when
+    /// its last sample came in.
+    pub clocks: Arc<RwLock<HashMap<Uuid, time::Duration>>>,
     /// The terminals browsers have open on the servers.
     pub terminals: Arc<Terminals>,
     /// The embedded WireGuard interface, when VPN mode is on.
@@ -101,6 +104,7 @@ impl AppState {
             online: Arc::default(),
             agents: Arc::default(),
             network: Arc::default(),
+            clocks: Arc::default(),
             terminals: Arc::default(),
             vpn: None,
             password_hashing: Arc::default(),
@@ -204,11 +208,15 @@ impl AppState {
             .cloned()
     }
 
-    pub fn attach_agent(&self, server_id: Uuid, link: Arc<AgentLink>) {
+    /// Makes `link` the connection of the server's agent. Returns whether it
+    /// replaced one that did not end yet: `detach_agent` won't tell when that
+    /// one does.
+    pub fn attach_agent(&self, server_id: Uuid, link: Arc<AgentLink>) -> bool {
         self.agents
             .write()
             .expect("agents lock poisoned")
-            .insert(server_id, link);
+            .insert(server_id, link)
+            .is_some()
     }
 
     /// Forgets `link`, unless a newer connection of the same server replaced it.
@@ -278,6 +286,25 @@ impl AppState {
             .collect();
         all.sort_by_key(|n| n.server_id);
         all
+    }
+
+    /// A sample of `server_id`, dated `ts` by its clock, came in at `now`.
+    pub fn set_clock(&self, server_id: Uuid, ts: Timestamp, now: Timestamp) {
+        self.clocks
+            .write()
+            .expect("clocks lock poisoned")
+            .insert(server_id, now - ts);
+    }
+
+    /// The servers whose clock is known, and how many seconds each one is
+    /// behind the hub's.
+    pub fn clocks_behind(&self) -> (Vec<Uuid>, Vec<f64>) {
+        self.clocks
+            .read()
+            .expect("clocks lock poisoned")
+            .iter()
+            .map(|(id, behind)| (*id, behind.as_seconds_f64()))
+            .unzip()
     }
 
     /// Sends a live event; having no subscriber is not an error.

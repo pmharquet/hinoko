@@ -390,6 +390,7 @@ function LocationPanel({
             </p>
           ))}
           {location.vulnerabilities.length > 0 && <p className="text-[11.5px] text-muted">{t(`vulnerabilities.fix.${kind}`)}</p>}
+          {location.left_out > 0 && <p className="text-[11.5px] text-muted">{t('vulnerabilities.location.leftOut', { count: location.left_out })}</p>}
         </div>
       </div>
       {location.error && (
@@ -415,7 +416,8 @@ function LocationPanel({
           )}
         </ul>
       ) : (
-        !location.error && (
+        !location.error &&
+        (location.vulnerabilities.length > 0 || location.left_out === 0) && (
           <p className="border-t border-line px-5 py-3 text-[12px] text-muted">
             {t(location.vulnerabilities.length > 0 ? 'vulnerabilities.noneFiltered' : 'vulnerabilities.none')}
           </p>

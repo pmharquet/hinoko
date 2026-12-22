@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 use crate::{
     backups,
+    deploy::Deployments,
     files::{Failure, HostFs, is_repo},
     git, stack,
 };
@@ -46,6 +47,7 @@ const FETCHES_AT_ONCE: usize = 4;
 pub async fn answer(
     fs: &HostFs,
     watchlist: &Watchlist,
+    deployments: &Deployments,
     out: &mpsc::UnboundedSender<AgentMessage>,
     request: AgentRequest,
 ) -> AgentReply {
@@ -111,7 +113,7 @@ pub async fn answer(
             path,
             archive,
             stack,
-        } => backups::restore(fs, backup, &path, &archive, stack, out).await,
+        } => backups::restore(fs, deployments, backup, &path, &archive, stack, out).await,
         AgentRequest::DeleteBackup { archive } => backups::delete(fs, &archive),
         AgentRequest::ReadBackup {
             archive,
@@ -123,8 +125,13 @@ pub async fn answer(
             project,
             target,
             track,
-        } => match fs.resolve(&path) {
-            Ok(dir) => match git::checkout(fs, &dir, &target).await {
+        } => match fs
+            .resolve(&path)
+            // Held until the reply: the files would change under the commands
+            // of a deployment, or under another switch.
+            .and_then(|dir| Ok((deployments.claim(&dir)?, dir)))
+        {
+            Ok((_claim, dir)) => match git::checkout(fs, &dir, &target).await {
                 Ok(()) => {
                     // The checkout fetched first.
                     watchlist.fetched(project, None);
@@ -600,9 +607,11 @@ async fn read_repo(
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    use hinoko_protocol::CheckoutTarget;
     use tokio::sync::Semaphore;
 
     use super::*;
+    use crate::deploy;
 
     fn git_init(dir: &Path) {
         sh(dir, &["init", "--quiet"]);
@@ -1181,6 +1190,69 @@ mod tests {
         let (_, _, ran) = scan_at(&watchlist, &fs, &projects, &mut scans, at(75, settled)).await;
         assert_eq!(ran, 0);
 
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn a_version_switch_holds_its_folder_until_it_ends() {
+        let root = temp_root("switch");
+        let (origin, app) = (root.join("origin"), root.join("app"));
+        std::fs::create_dir_all(&origin).unwrap();
+        git_init(&origin);
+        sh(
+            &origin,
+            &["commit", "--quiet", "--allow-empty", "-m", "one"],
+        );
+        sh(&origin, &["tag", "v1"]);
+        sh(&root, &["clone", "--quiet", "origin", "app"]);
+        // Its remote answers a fetch once the file `go` is there.
+        let slow = ": > ../fetching; until [ -e ../go ]; do sleep 0.05; done; git upload-pack";
+        sh(&app, &["config", "remote.origin.uploadpack", slow]);
+
+        let fs = HostFs::new(root.clone());
+        let (watchlist, deployments) = (Watchlist::default(), Deployments::default());
+        let (out, _reports) = mpsc::unbounded_channel();
+        let (log, _output) = mpsc::channel(deploy::OUTPUT_QUEUE);
+        let switch = || {
+            let request = AgentRequest::Checkout {
+                path: "/app".into(),
+                project: Uuid::nil(),
+                target: CheckoutTarget::Tag { name: "v1".into() },
+                track: ProjectTrack::Branch,
+            };
+            answer(&fs, &watchlist, &deployments, &out, request)
+        };
+        let commands = ["true".to_owned()];
+        let (first, refused) = tokio::join!(switch(), async {
+            tokio::time::timeout(Duration::from_secs(30), async {
+                while !root.join("fetching").exists() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("the switch fetches");
+            let refused = [
+                switch().await,
+                deploy::answer(&fs, &deployments, Uuid::nil(), "/app", &commands, &log).await,
+            ];
+            std::fs::write(root.join("go"), "").unwrap();
+            refused
+        });
+        for reply in refused {
+            let AgentReply::Error { code, .. } = reply else {
+                panic!("not refused: {reply:?}");
+            };
+            assert_eq!(code, AgentError::DeployRunning);
+        }
+        // Free again once answered: the deployment that asked for the switch
+        // runs its commands next.
+        assert!(deployments.claim(&app).is_ok());
+        for reply in [first, switch().await] {
+            let AgentReply::Repo { repo: Some(repo) } = reply else {
+                panic!("not switched: {reply:?}");
+            };
+            assert_eq!(repo.tag.as_deref(), Some("v1"));
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 

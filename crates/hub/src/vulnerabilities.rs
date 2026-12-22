@@ -4,7 +4,8 @@
 //! Agents say whether their server's scanner runs (`AgentMessage::Scanner`).
 //! The hub asks each one with a scanner to scan once it runs, then every
 //! night from `NIGHTLY_HOUR` (UTC), or as soon as it comes back when it
-//! missed one. An agent sends what a scan found once it ends
+//! missed one, or disconnected during it (`MAX_LOST` times in a row at most).
+//! An agent sends what a scan found once it ends
 //! (`AgentMessage::Vulnerabilities`), which replaces the server's last scan;
 //! a location it could not scan keeps what the last scan found there.
 //! A location with a vulnerability in CISA's catalog of exploited ones, or a
@@ -61,6 +62,9 @@ const NIGHTLY_HOUR: Time = time::macros::time!(3:00);
 const SCHEDULE_EVERY: Duration = Duration::from_secs(10 * 60);
 /// Longest an agent takes to say a scan started.
 const START_TIMEOUT: Duration = Duration::from_secs(30);
+/// Scans in a row the agent may disconnect from before the next one waits
+/// for the night: the scan itself may be what brings the agent down.
+const MAX_LOST: u32 = 3;
 /// Most locations kept of a scan, and findings of a location.
 const MAX_LOCATIONS: usize = 1_000;
 const MAX_FINDINGS: usize = 5_000;
@@ -107,6 +111,9 @@ pub struct Scanners {
 struct Runtime {
     status: Option<ScannerStatus>,
     requested_at: Option<Timestamp>,
+    /// Scans asked in a row whose findings never came: the agent
+    /// disconnected first.
+    lost: u32,
 }
 
 impl Scanners {
@@ -133,6 +140,27 @@ impl Scanners {
 
     fn requested_at(&self, server_id: Uuid) -> Option<Timestamp> {
         self.with(server_id, |r| r.requested_at)
+    }
+
+    /// The agent disconnected: nothing is known of its scanner. A scan it was
+    /// running is forgotten, so that it is asked again once the agent is back,
+    /// unless `MAX_LOST` were lost in a row. Whether something was known.
+    fn gone(&self, server_id: Uuid) -> bool {
+        self.with(server_id, |r| {
+            let status = r.status.take();
+            if status.is_some_and(|s| s.scanning) && r.requested_at.is_some() {
+                r.lost = r.lost.saturating_add(1);
+                if r.lost < MAX_LOST {
+                    r.requested_at = None;
+                }
+            }
+            status.is_some()
+        })
+    }
+
+    /// The agent sent what a scan found.
+    fn answered(&self, server_id: Uuid) {
+        self.with(server_id, |r| r.lost = 0);
     }
 
     /// The servers whose scanner runs and does not scan now.
@@ -165,9 +193,11 @@ pub fn scanner_reported(state: &AppState, server_id: Uuid, status: ScannerStatus
     }
 }
 
-/// The agent of `server_id` disconnected: nothing is known of its scanner.
+/// The connection of the agent of `server_id` ended, or a newer one replaced
+/// it: nothing is known of its scanner, and the scan it was running is due
+/// again. Called before the newer one says how the scanner is.
 pub fn disconnected(state: &AppState, server_id: Uuid) {
-    if state.scanners.set(server_id, None) {
+    if state.scanners.gone(server_id) {
         state.publish(LiveEvent::VulnerabilitiesChanged);
     }
 }
@@ -237,7 +267,11 @@ async fn start_scan(state: &AppState, server_id: Uuid, one_off: bool) -> Result<
         .into_iter()
         .map(|(id, path)| ScanProject { id, path })
         .collect();
-    let request = AgentRequest::ScanVulnerabilities { projects, one_off };
+    let request = AgentRequest::ScanVulnerabilities {
+        projects,
+        one_off,
+        exploited: vuln_feeds::exploited(&state.db).await?,
+    };
     match link.request(request, START_TIMEOUT).await {
         // An older agent says `NotFound`.
         Ok(AgentReply::Error {
@@ -394,6 +428,7 @@ pub async fn read_overview(state: &AppState, today: Date) -> sqlx::Result<Vulner
                 containers: row.containers,
                 end_of_life: past_end_of_life(&software, row.os_end_of_life, &cycles, today),
                 vulnerabilities,
+                left_out: u32::try_from(row.left_out).unwrap_or(0),
             });
     }
     let servers = servers
@@ -464,6 +499,7 @@ fn past_end_of_life(
 /// Keeps what the agent of `server_id` found, replacing its last scan, and
 /// tells the web clients. A scan older than the one kept changes nothing.
 pub async fn scanned(state: &AppState, server_id: Uuid, scan: VulnerabilityScan) {
+    state.scanners.answered(server_id);
     match store(&state.db, server_id, scan).await {
         Ok(true) => {
             state.scanners.stored.notify_one();
@@ -594,6 +630,7 @@ fn failed(location: VulnLocation, error: &str) -> ScannedLocation {
         containers: Vec::new(),
         software: Vec::new(),
         findings: Vec::new(),
+        left_out: 0,
     }
 }
 
@@ -607,7 +644,7 @@ async fn keep_earlier(
     sqlx::query(
         "UPDATE vulnerability_locations n \
          SET os = p.os, os_end_of_life = p.os_end_of_life, packages = p.packages, \
-             files = p.files, software = p.software, \
+             files = p.files, software = p.software, left_out = p.left_out, \
              containers = CASE WHEN cardinality(n.containers) = 0 THEN p.containers \
                                ELSE n.containers END \
          FROM vulnerability_locations p WHERE n.id = $1 AND p.id = $2",
@@ -650,11 +687,13 @@ async fn store_location(
             version: clip(&s.version),
         })
         .collect();
+    let findings = &location.findings[..location.findings.len().min(MAX_FINDINGS)];
+    let left_out = location.left_out as usize + location.findings.len() - findings.len();
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO vulnerability_locations \
              (server_id, kind, image, project_id, error, os, os_end_of_life, packages, files, \
-              containers, software) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id",
+              containers, software, left_out) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id",
     )
     .bind(server_id)
     .bind(kind)
@@ -667,9 +706,9 @@ async fn store_location(
     .bind(&files)
     .bind(&containers)
     .bind(Jsonb(&software))
+    .bind(i32::try_from(left_out).unwrap_or(i32::MAX))
     .fetch_one(&mut **tx)
     .await?;
-    let findings = &location.findings[..location.findings.len().min(MAX_FINDINGS)];
     if findings.is_empty() {
         return Ok(id);
     }
@@ -711,6 +750,7 @@ struct LocationRow {
     files: Vec<String>,
     containers: Vec<String>,
     software: Jsonb<Vec<InstalledSoftware>>,
+    left_out: i32,
 }
 
 impl LocationRow {
@@ -735,7 +775,7 @@ fn location_of(kind: &str, image: Option<&str>, project_id: Option<Uuid>) -> Opt
 async fn location_rows(db: &PgPool) -> sqlx::Result<Vec<LocationRow>> {
     sqlx::query_as(
         "SELECT id, server_id, kind, image, project_id, error, os, os_end_of_life, packages, \
-                files, containers, software \
+                files, containers, software, left_out \
          FROM vulnerability_locations ORDER BY server_id, id",
     )
     .fetch_all(db)
@@ -1273,6 +1313,52 @@ mod tests {
         ));
     }
 
+    const IDLE: ScannerStatus = ScannerStatus {
+        available: true,
+        scanning: false,
+    };
+    const SCANNING: ScannerStatus = ScannerStatus {
+        available: true,
+        scanning: true,
+    };
+
+    #[test]
+    fn forgets_a_scan_lost_to_a_disconnection_but_not_forever() {
+        let scanners = Scanners::default();
+        let id = Uuid::new_v4();
+        let asked = at("2026-12-14T03:00:00Z");
+        let ask = || {
+            scanners.requested(id, asked);
+            scanners.set(id, Some(SCANNING));
+        };
+        for _ in 1..MAX_LOST {
+            ask();
+            assert!(scanners.gone(id));
+            assert_eq!(scanners.status(id), None);
+            assert_eq!(scanners.requested_at(id), None);
+            // Its agent is back, scanning still or not: nothing more is lost.
+            scanners.set(id, Some(SCANNING));
+            assert!(scanners.gone(id));
+        }
+        // One too many: this one counts, so the next waits for the night.
+        ask();
+        scanners.gone(id);
+        assert_eq!(scanners.requested_at(id), Some(asked));
+
+        // A scan that comes through ends the row.
+        scanners.answered(id);
+        ask();
+        scanners.gone(id);
+        assert_eq!(scanners.requested_at(id), None);
+
+        // A scan that ended keeps its request.
+        ask();
+        scanners.set(id, Some(IDLE));
+        scanners.gone(id);
+        assert_eq!(scanners.requested_at(id), Some(asked));
+        assert!(!scanners.gone(id), "nothing was known");
+    }
+
     fn cycle(cycle: &str, ends_on: Option<&str>, ended: bool) -> Cycle {
         Cycle {
             cycle: cycle.into(),
@@ -1453,6 +1539,7 @@ mod tests {
             containers: vec!["web-1".into()],
             software: vec![software("php", "7.4.33")],
             findings,
+            left_out: 12,
         }
     }
 
@@ -1558,6 +1645,7 @@ mod tests {
         let host = &server.locations[0];
         assert_eq!(host.location, VulnLocation::Host);
         assert_eq!(host.packages, 120);
+        assert_eq!(host.left_out, 12);
         assert_eq!(host.containers, vec!["web-1".to_owned()]);
         // Exploited first, then by severity.
         let ids: Vec<&str> = host.vulnerabilities.iter().map(|v| v.id.as_str()).collect();
@@ -1742,6 +1830,7 @@ mod tests {
             assert_eq!(host.error.as_deref(), Some("cannot download the database"));
             assert_eq!(host.os.as_deref(), Some("debian 12.5"));
             assert_eq!(host.packages, 120);
+            assert_eq!(host.left_out, 12);
             let ids: Vec<&str> = host.vulnerabilities.iter().map(|v| v.id.as_str()).collect();
             assert_eq!(ids, ["CVE-2024-3094"]);
             let image = &locations[1];
@@ -1868,10 +1957,16 @@ mod tests {
                 else {
                     panic!("no request");
                 };
-                let AgentRequest::ScanVulnerabilities { projects, one_off } = request else {
+                let AgentRequest::ScanVulnerabilities {
+                    projects,
+                    one_off,
+                    exploited,
+                } = request
+                else {
                     panic!("not a scan: {request:?}");
                 };
                 assert!(!one_off);
+                assert!(exploited.is_empty(), "no catalog yet");
                 link.resolve(id, AgentReply::ScanStarted);
                 (projects, sent)
             })
@@ -1896,7 +1991,15 @@ mod tests {
         assert!(state.scanners.requested_at(id).is_some());
 
         // No scanner, and an agent that scans in a temporary one: a one-off
-        // scan runs, without the scanner.
+        // scan runs, without the scanner. The catalog came meanwhile: the
+        // agent is told what is exploited.
+        sqlx::query(
+            "INSERT INTO kev_vulnerabilities (cve, name, added_on) \
+             VALUES ('CVE-2021-0001', 'old', '2021-11-03'), ('CVE-2024-3094', 'xz', '2024-04-01')",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
         state.scanners.set(id, Some(ScannerStatus::default()));
         proxy::announced(
             &state,
@@ -1917,9 +2020,13 @@ mod tests {
                 else {
                     panic!("no request");
                 };
-                let AgentRequest::ScanVulnerabilities { one_off, .. } = request else {
+                let AgentRequest::ScanVulnerabilities {
+                    one_off, exploited, ..
+                } = request
+                else {
                     panic!("not a scan: {request:?}");
                 };
+                assert_eq!(exploited, ["CVE-2024-3094", "CVE-2021-0001"]);
                 link.resolve(id, AgentReply::ScanStarted);
                 one_off
             })
@@ -1942,6 +2049,72 @@ mod tests {
                 scanning: true
             })
         );
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn a_scan_lost_to_a_disconnection_is_asked_again(db: PgPool) {
+        let state = AppState::new(db.clone(), false);
+        let id = server(&db).await;
+        let found = |scanned_at| VulnerabilityScan {
+            scanned_at,
+            scanner_version: None,
+            locations: vec![located(VulnLocation::Host, Vec::new())],
+            images_error: None,
+        };
+        let earlier = Timestamp::now() - time::Duration::days(2);
+        scanned(&state, id, found(earlier)).await;
+        sqlx::query("UPDATE vulnerability_scans SET received_at = received_at - INTERVAL '2 days'")
+            .execute(&db)
+            .await
+            .unwrap();
+        let last = async || -> (Timestamp, Timestamp) {
+            sqlx::query_as("SELECT scanned_at, received_at FROM vulnerability_scans")
+                .fetch_one(&db)
+                .await
+                .unwrap()
+        };
+        let before = last().await;
+
+        // An agent that starts every scan asked.
+        let (tx, mut sent) = tokio::sync::mpsc::unbounded_channel();
+        let link = std::sync::Arc::new(crate::state::AgentLink::new(tx));
+        state.attach_agent(id, link.clone());
+        proxy::announced(
+            &state,
+            id,
+            proxy::Capabilities {
+                vulnerabilities: true,
+                ..proxy::Capabilities::default()
+            },
+        );
+        tokio::spawn(async move {
+            while let Some(message) = sent.recv().await {
+                if let hinoko_protocol::HubMessage::Request { id, .. } = message {
+                    link.resolve(id, AgentReply::ScanStarted);
+                }
+            }
+        });
+        // Whether the agent is asked to scan once it says its scanner is idle.
+        let asked = async || {
+            state.scanners.set(id, Some(IDLE));
+            scan_if_due(&state, id).await;
+            state.scanners.status(id) == Some(SCANNING)
+        };
+        for _ in 0..MAX_LOST {
+            assert!(asked().await);
+            assert!(!asked().await, "one at a time");
+            state.scanners.set(id, Some(SCANNING));
+            disconnected(&state, id);
+        }
+        assert!(!asked().await, "left for the next night");
+        assert_eq!(last().await, before, "the last scan keeps its dates");
+
+        // A scan that comes through is not asked again, disconnected or not.
+        scanned(&state, id, found(Timestamp::now())).await;
+        state.scanners.set(id, Some(SCANNING));
+        disconnected(&state, id);
+        assert!(!asked().await);
     }
 
     fn overdue_inputs(scan_overdue_days: Option<u32>) -> Inputs {

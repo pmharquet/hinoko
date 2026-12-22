@@ -6,6 +6,7 @@ import { useServers } from '../api/hub'
 import type { HubBackupSummary, ServerSummary } from '../api/types'
 import { Dialog } from '../components/Dialog'
 import { DocsLink } from '../components/DocsLink'
+import { LoadState } from '../components/LoadState'
 import { Panel } from '../components/Panel'
 import { StatusPill, type Tone } from '../components/StatusPill'
 import { useApiError } from '../lib/apiError'
@@ -23,8 +24,10 @@ export function HubBackups() {
   const format = useFormat()
   const now = useNow(30_000)
   const scheduleText = useScheduleText()
-  const { data: backups } = useHubBackups()
-  const { data: schedule } = useHubBackupSchedule()
+  const backupsQuery = useHubBackups()
+  const scheduleQuery = useHubBackupSchedule()
+  const backups = backupsQuery.data
+  const schedule = scheduleQuery.data
   const { data: servers = [] } = useServers()
   const save = useSetHubBackupSchedule()
   const [confirming, setConfirming] = useState(false)
@@ -45,7 +48,7 @@ export function HubBackups() {
           <span className="text-[11.5px] text-muted">
             {[
               server?.name,
-              scheduleText(schedule),
+              schedule && scheduleText(schedule),
               kept.length > 0 ? t('backups.total', { count: kept.length, size: format.bytes(total) }) : null,
               last ? t('backups.last', { ago: format.ago(last.started_at, now) }) : null,
             ]
@@ -59,11 +62,11 @@ export function HubBackups() {
         </button>
       </div>
       <Panel className="px-5 py-4">
-        {schedule ? <ScheduleEditor key={JSON.stringify(schedule)} schedule={schedule} save={save} /> : <p className="text-muted">{t('common.loading')}</p>}
+        {schedule ? <ScheduleEditor key={JSON.stringify(schedule)} schedule={schedule} save={save} /> : <LoadState query={scheduleQuery} />}
       </Panel>
       <Panel>
         {!backups ? (
-          <p className="px-5 py-4 text-muted">{t('common.loading')}</p>
+          <LoadState query={backupsQuery} className="px-5 py-4" />
         ) : backups.length === 0 ? (
           <p className="px-5 py-4 text-muted">{t('backups.none')}</p>
         ) : (

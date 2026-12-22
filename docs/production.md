@@ -731,8 +731,10 @@ How they run:
 - One after the other, in the project folder, as root on the server. The agent `chroot`s into the server's root it has mounted, so `docker compose` and the rest are the server's own, with its paths.
 - Names resolve with the server's `/etc/resolv.conf`. When it names a resolver on loopback, such as systemd-resolved's `127.0.0.53`, the agent answers on that address inside its container and passes the queries to Docker's resolver. git and ssh get the same.
 - In a login shell, with root's usual environment. Its profile applies, such as the `~/.cargo/bin` rustup adds.
-- The first command that fails stops the deployment. A command fails with a non-zero exit code, or after 30 minutes without finishing.
-- One deployment runs at a time per project.
+- The first command that fails stops the deployment. A command fails with a non-zero exit code, or after 30 minutes without finishing. At that limit, everything it started is stopped, except a daemon or a process started with `setsid`.
+- A command ends with its shell. A process it leaves in the background, such as `./app &`, keeps running, and its later output is not kept. It ends with the agent's container, such as when the agent is updated.
+- One deployment or version switch runs at a time per project.
+- When the hub loses its connection to the server, or restarts, the deployment is marked failed. Its version switch or its commands go on without their output. Until they end, the server's agent refuses to deploy the project again, to switch its version or to restore one of its backups.
 
 The log:
 
@@ -780,8 +782,9 @@ Automatic backups:
 
 Limits:
 
-- One backup or restore runs at a time per project. Deploying waits for a restore to end.
-- A backup or restore cut short by the server going offline or the hub restarting is marked failed.
+- One backup or restore runs at a time per project. Deploying the project or switching its version waits for a restore to end.
+- A backup or restore cut short by the server going offline or the hub restarting is marked failed. It goes on if the server's agent still runs. Until a restore ends, the agent refuses to deploy the project, to switch its version or to restore it again.
+- A restore replaces the whole folder. The agent also refuses it while a project in a folder inside it, or around it, is deployed or restored.
 
 To download a backup, use the download button beside it and type your password again. The hub streams the archive from the server's agent through a link that works once, for a minute. The activity journal records the download.
 
@@ -1475,6 +1478,7 @@ Disk filling up, out-of-memory kills, CPU taken by the host and attack spikes ha
 **Scan overdue** watches every server, those with a permanent scanner too: there it shows that the nightly scans stopped. A scan succeeds when its scan of the system packages does. Servers that were there before this alert existed count from when the hub was updated. To stop it for one server, uncheck its reminder on the **Vulnerabilities** page. Its open alert resolves. Checked again, it counts from then.
 
 - After a hub restart, offline alerts wait for the threshold again before opening. Alerts open before the restart stay open.
+- **Disk almost full**, **Disk filling up**, **CPU taken by the host**, **Server errors**, **Certificate expiring** and **Attack spike** alerts stay open while their data is missing, such as when the server goes offline. An attack spike can resolve once the server has reported for an hour again.
 - Removing a server, project or domain resolves its alerts at the next check.
 - Resolved alerts are kept as long as the activity journal.
 
@@ -1952,7 +1956,8 @@ The agent finds the scanner within a minute. It is the `scanner` service of hino
 Scans:
 
 - The agent scans once the scanner runs, then every night from 03:00 UTC. When it missed a night, it scans as soon as the server is back.
-- **Scan now** on the page scans at once.
+- When the agent stops during one of these scans, the scan starts again once the agent is back. After three cut short in a row, the next one waits for the night.
+- **Scan now** on the page scans at once. Start it again when the agent stops before it ends.
 - A location whose scan fails shows the error and keeps the results of the scan before. Its alerts stay open.
 - The agent runs `trivy` in the scanner's container, one location after the other, so every scan stays within its CPU and memory limits. Nothing listens there.
 
@@ -2002,8 +2007,10 @@ A failed download keeps the previous one, and the hub tries again an hour later.
 Filter by severity, by location, by server or by project. Keep only the exploited ones, or those with a fix. A location is the system, an image or a project.
 
 - Each location lists its vulnerabilities, the exploited ones first, then the most severe.
-- A scan too large to send at once leaves out its least severe findings.
-- A location keeps its 5,000 most severe findings. Of one severity, those with a fix come first.
+- A location keeps 5,000 findings: the exploited ones first, then the most severe. Of one severity, those with a fix come first.
+- A scan too large to send at once leaves out its least severe findings, the exploited ones last.
+- A location with findings left out shows how many. An older agent does not count them.
+- The hub downloads CISA's catalog after its first scan. That scan keeps the most severe findings only, exploited or not.
 
 | Column | Meaning |
 | --- | --- |

@@ -10,6 +10,7 @@ import { useSetCommands } from '../api/projects'
 import type { DeploymentSummary, ProjectSummary, ServerSummary } from '../api/types'
 import { Dialog } from '../components/Dialog'
 import { DocsLink } from '../components/DocsLink'
+import { LoadState } from '../components/LoadState'
 import { Panel } from '../components/Panel'
 import { StatusPill } from '../components/StatusPill'
 import { useApiError } from '../lib/apiError'
@@ -33,7 +34,8 @@ export function DeployPanel({
   onConfirmed?: () => void
 }) {
   const { t } = useTranslation()
-  const { data: deployments } = useDeployments(project.id)
+  const query = useDeployments(project.id)
+  const deployments = query.data
   const running = deployments?.find((d) => d.status === 'running')
   const blocked = deployBlock(project, server, !!running)
   const [confirming, setConfirming] = useState(false)
@@ -67,7 +69,7 @@ export function DeployPanel({
       <Panel className="flex flex-col gap-4 px-5 py-4">
         <Commands project={project} server={server} />
       </Panel>
-      <History project={project} deployments={deployments} />
+      <History project={project} query={query} />
       {(confirming || asked) && <DeployDialog project={project} server={server} onClose={close} />}
     </section>
   )
@@ -278,8 +280,9 @@ function toRows(commands: string[]): Row[] {
   }))
 }
 
-function History({ project, deployments }: { project: ProjectSummary; deployments?: DeploymentSummary[] }) {
+function History({ project, query }: { project: ProjectSummary; query: ReturnType<typeof useDeployments> }) {
   const { t } = useTranslation()
+  const deployments = query.data
   const [shown, toggle] = useOpenDeployment(deployments)
 
   return (
@@ -287,7 +290,7 @@ function History({ project, deployments }: { project: ProjectSummary; deployment
       <h3 className="text-[12px] text-muted uppercase">{t('deploy.history')}</h3>
       <Panel>
         {!deployments ? (
-          <p className="px-5 py-4 text-muted">{t('common.loading')}</p>
+          <LoadState query={query} className="px-5 py-4" />
         ) : deployments.length === 0 ? (
           <p className="px-5 py-4 text-muted">{project.commands.length ? t('deploy.noDeployment') : t('deploy.noCommandsYet')}</p>
         ) : (

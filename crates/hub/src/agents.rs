@@ -89,7 +89,12 @@ async fn handle(
     let (outgoing_tx, mut outgoing) = mpsc::unbounded_channel::<HubMessage>();
     let link = Arc::new(AgentLink::new(outgoing_tx));
     proxy::announced(&state, server_id, can);
-    state.attach_agent(server_id, link.clone());
+    if state.attach_agent(server_id, link.clone()) {
+        // The replaced connection may end up to `IDLE_LIMIT` later, and
+        // changes nothing then: a scan lost with it is forgotten now, before
+        // this connection says how the scanner is.
+        vulnerabilities::disconnected(&state, server_id);
+    }
     state.set_online(server_id, true);
     state.set_own_compose(server_id, compose_project);
     if let Some(path) = install_dir {
@@ -155,6 +160,7 @@ async fn handle(
         };
         match serde_json::from_str::<AgentMessage>(&text) {
             Ok(AgentMessage::Metrics(sample)) => {
+                state.set_clock(server_id, sample.ts, Timestamp::now());
                 if let Err(err) = db::insert_sample(&state.db, server_id, &sample).await {
                     tracing::warn!(%err, "cannot store sample");
                     continue;
@@ -282,6 +288,9 @@ async fn handle(
         tracing::info!(%server_id, "replaced agent connection ended");
         return;
     }
+    // Before any await, during which a newer connection could say how the
+    // scanner is: this would erase it.
+    vulnerabilities::disconnected(&state, server_id);
     state.set_online(server_id, false);
     if let Err(err) = db::touch_last_seen(&state.db, server_id).await {
         tracing::warn!(%err, "cannot date the agent's disconnection");
@@ -289,7 +298,6 @@ async fn handle(
     state.publish(LiveEvent::ServerOffline { server_id });
     proxy::disconnected(&state, server_id).await;
     bans::disconnected(&state, server_id);
-    vulnerabilities::disconnected(&state, server_id);
     activity::server_disconnected(&state, server_id);
     tracing::info!(%server_id, "agent disconnected");
 }
@@ -359,6 +367,9 @@ mod tests {
     use crate::{projects::tests::server, state::AppState};
     use axum::{Router, routing::get};
     use futures_util::SinkExt;
+    use hinoko_protocol::{
+        AgentReply, AgentRequest, MetricSample, ScannerStatus, VulnerabilityScan,
+    };
     use sqlx::PgPool;
     use tokio_tungstenite::tungstenite::Message as Ws;
 
@@ -464,6 +475,98 @@ mod tests {
         assert!(state.agent(server_id).is_some(), "B stays attached");
     }
 
+    type Socket = tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >;
+
+    /// Connects an agent that can scan.
+    async fn scanning_agent(url: &str) -> Socket {
+        let (mut socket, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+        let mut hello: serde_json::Value =
+            serde_json::from_str(hello().to_text().unwrap()).unwrap();
+        hello["vulnerabilities"] = true.into();
+        socket.send(Ws::text(hello.to_string())).await.unwrap();
+        socket
+    }
+
+    async fn say(socket: &mut Socket, message: AgentMessage) {
+        let json = serde_json::to_string(&message).unwrap();
+        socket.send(Ws::text(json)).await.unwrap();
+    }
+
+    async fn say_scanner(socket: &mut Socket, scanning: bool) {
+        let status = ScannerStatus {
+            available: true,
+            scanning,
+        };
+        say(socket, AgentMessage::Scanner(status)).await;
+    }
+
+    /// The next scan the hub asks for within `limit`.
+    async fn scan_asked(socket: &mut Socket, limit: Duration) -> Option<u64> {
+        tokio::time::timeout(limit, async {
+            while let Some(Ok(message)) = socket.next().await {
+                let Ws::Text(text) = message else { continue };
+                if let Ok(HubMessage::Request {
+                    id,
+                    request: AgentRequest::ScanVulnerabilities { .. },
+                }) = serde_json::from_str(&text)
+                {
+                    return Some(id);
+                }
+            }
+            None
+        })
+        .await
+        .unwrap_or(None)
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn a_scan_lost_with_a_replaced_connection_is_asked_again(db: PgPool) {
+        const SOON: Duration = Duration::from_secs(10);
+        let server_id = server(&db).await;
+        let state = AppState::new(db, false);
+        // The replaced connections stay open, silent, for the whole test.
+        let addr = serve(state.clone(), Duration::from_secs(600)).await;
+        let url = format!("ws://{addr}/agent");
+        let scanning = || state.scanners.status(server_id).is_some_and(|s| s.scanning);
+
+        let mut a = scanning_agent(&url).await;
+        say_scanner(&mut a, false).await;
+        let id = scan_asked(&mut a, SOON).await.expect("a first scan");
+        say(&mut a, AgentMessage::reply(id, AgentReply::ScanStarted)).await;
+        wait_for("A to scan", scanning).await;
+
+        // The server restarts during the scan, and the hub sees nothing of it.
+        let mut b = scanning_agent(&url).await;
+        say_scanner(&mut b, false).await;
+        let id = scan_asked(&mut b, SOON).await.expect("the lost scan again");
+        say(&mut b, AgentMessage::reply(id, AgentReply::ScanStarted)).await;
+        wait_for("B to scan", scanning).await;
+
+        // The agent only changes connection: it goes on with its scan, says
+        // so, then sends what it found. Nothing is asked twice.
+        let mut c = scanning_agent(&url).await;
+        say_scanner(&mut c, true).await;
+        let scan = VulnerabilityScan {
+            scanned_at: Timestamp::now(),
+            scanner_version: None,
+            locations: Vec::new(),
+            images_error: None,
+        };
+        say(&mut c, AgentMessage::Vulnerabilities(scan)).await;
+        say_scanner(&mut c, false).await;
+        assert_eq!(scan_asked(&mut c, Duration::from_secs(1)).await, None);
+        assert_eq!(
+            state.scanners.status(server_id),
+            Some(ScannerStatus {
+                available: true,
+                scanning: false
+            })
+        );
+    }
+
     #[sqlx::test]
     #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn a_revoked_token_cuts_its_agent_at_once(db: PgPool) {
@@ -490,6 +593,27 @@ mod tests {
             "the connection is cut within a second"
         );
         wait_for("the agent to go offline", || !state.is_online(server_id)).await;
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn a_sample_tells_the_clock_of_its_server(db: PgPool) {
+        let server_id = server(&db).await;
+        let state = AppState::new(db, false);
+        let addr = serve(state.clone(), Duration::from_secs(60)).await;
+        let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/agent"))
+            .await
+            .unwrap();
+        socket.send(hello()).await.unwrap();
+        let sample = MetricSample {
+            ts: Timestamp::now() - time::Duration::minutes(10),
+            ..Default::default()
+        };
+        say(&mut socket, AgentMessage::Metrics(sample)).await;
+        wait_for("the sample", || !state.clocks_behind().0.is_empty()).await;
+        let (servers, behind) = state.clocks_behind();
+        assert_eq!(servers, [server_id]);
+        assert!((600.0..660.0).contains(&behind[0]), "{behind:?}");
     }
 
     #[sqlx::test]

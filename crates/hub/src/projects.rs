@@ -28,6 +28,7 @@ use crate::{
     activity::{self, Entry},
     api::ApiError,
     auth::CurrentUser,
+    backups,
     state::{AgentLink, AppState, RequestError},
 };
 
@@ -410,6 +411,9 @@ async fn checkout(
     Json(target): Json<CheckoutTarget>,
 ) -> Result<Json<ProjectSummary>, ApiError> {
     let project = git_project(&state.db, id).await?;
+    if backups::restoring(&state.db, id).await? {
+        return Err(ApiError::code(StatusCode::CONFLICT, "restore_running"));
+    }
     let (CheckoutTarget::Branch { name: to } | CheckoutTarget::Tag { name: to }) = &target;
     let to = to.clone();
     let from = version_label(project.repo.as_ref());
@@ -564,6 +568,7 @@ fn agent_error(code: AgentError, message: String) -> ApiError {
         }
         AgentError::Busy => (StatusCode::TOO_MANY_REQUESTS, "too_many_logs"),
         AgentError::ContainerRunning => (StatusCode::CONFLICT, "container_running"),
+        AgentError::DeployRunning => (StatusCode::CONFLICT, "deploy_running"),
         AgentError::NoWorkspace => (StatusCode::NOT_FOUND, "workspace_missing"),
         AgentError::WorkspaceStopped => (StatusCode::CONFLICT, "workspace_stopped"),
         AgentError::NothingToCommit => (StatusCode::CONFLICT, "nothing_to_commit"),
@@ -1619,6 +1624,60 @@ pub(crate) mod tests {
             (ProjectState::Cloning, "/srv/app")
         );
         assert_eq!(projects().await.unwrap(), 1);
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn switches_no_version_during_a_restore(db: PgPool) {
+        let server_id = server(&db).await;
+        let main = repo("init", false);
+        let app = insert_project(
+            &db,
+            server_id,
+            "app",
+            "/srv/app",
+            ProjectState::Ready,
+            Some(&main),
+        )
+        .await
+        .unwrap();
+        let (state, seen) = with_agent(&db, server_id, true, |request| match request {
+            AgentRequest::Checkout { .. } => Some(AgentReply::Repo {
+                repo: Some(repo("next", false)),
+            }),
+            _ => None,
+        })
+        .await;
+        let switch = || {
+            let target = CheckoutTarget::Branch {
+                name: "next".into(),
+            };
+            checkout(
+                State(state.clone()),
+                Extension(user()),
+                Path(app.id),
+                Json(target),
+            )
+        };
+
+        sqlx::query(
+            "INSERT INTO backups (id, project_id, status, trigger, restore_status) \
+             VALUES ($1, $2, 'succeeded', 'manual', 'running')",
+        )
+        .bind(Uuid::new_v4())
+        .bind(app.id)
+        .execute(&db)
+        .await
+        .unwrap();
+        assert_eq!(code(switch().await.unwrap_err()).await, "restore_running");
+        assert!(seen.lock().unwrap().is_empty(), "{seen:?}");
+
+        sqlx::query("UPDATE backups SET restore_status = 'succeeded'")
+            .execute(&db)
+            .await
+            .unwrap();
+        let Json(switched) = switch().await.unwrap();
+        assert_eq!(switched.repo.unwrap().head.unwrap().summary, "next");
     }
 
     fn folder(stack: &str) -> FolderInfo {

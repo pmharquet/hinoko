@@ -13,6 +13,8 @@ import { ProjectsSection } from '../overview/ProjectsSection'
 import { ResourceChart } from '../overview/ResourceChart'
 import { ServerCard } from '../overview/ServerCard'
 import { HubError } from '../components/HubError'
+import { LoadState } from '../components/LoadState'
+import { Panel } from '../components/Panel'
 import { PixelFlame } from '../components/PixelFlame'
 import { Rise } from '../components/Rise'
 import { VpnIndicator } from '../components/VpnBadge'
@@ -20,7 +22,8 @@ import { VpnIndicator } from '../components/VpnBadge'
 export function OverviewPage() {
   const { t } = useTranslation()
   const { data: servers, isPending, isError, isFetching, refetch } = useServers()
-  const { data: alerts = [] } = useAlerts()
+  const alertsQuery = useAlerts()
+  const alerts = alertsQuery.data
   const [selectedId, setSelectedId] = useState<string>()
 
   // A failed refresh keeps the last known servers on screen.
@@ -48,9 +51,16 @@ export function OverviewPage() {
     <div className="flex flex-col gap-6 px-4 pt-7 pb-6 sm:px-6 lg:px-9 lg:pt-9">
       {heading}
 
-      {alerts.length > 0 && (
+      {(alerts ? alerts.length > 0 : alertsQuery.isError) && (
         <Rise index={1}>
-          <AlertsBand alerts={alerts} />
+          {alerts ? (
+            <AlertsBand alerts={alerts} />
+          ) : (
+            <Panel className="flex flex-col gap-3 px-5 py-4">
+              <h2 className="text-[14px] font-medium">{t('alerts.title')}</h2>
+              <LoadState query={alertsQuery} />
+            </Panel>
+          )}
         </Rise>
       )}
       <Rise index={1}>

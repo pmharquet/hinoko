@@ -1035,6 +1035,8 @@
       "removedProject": "Projet retiré",
       "packages_one": "{{count}} paquet",
       "packages_other": "{{count}} paquets",
+      "leftOut_one": "{{count}} vulnérabilité moins grave n’est pas affichée.",
+      "leftOut_other": "{{count}} vulnérabilités moins graves ne sont pas affichées.",
       "usedBy": "utilisée par {{containers}}",
       "endOfLife": "{{software}} est en fin de vie.",
       "endOfLifeSince": "{{software}} est en fin de vie depuis le {{date}}.",
@@ -1142,7 +1144,7 @@
     "unknown_ref": "Cette branche ou ce tag n’est pas sur le dépôt distant. Choisis-en un autre.",
     "invalid_pattern": "Saisis un motif comme v*, sans espace et de 100 caractères au plus.",
     "builtin_project": "Le projet de hinoko lui-même ne peut pas être retiré.",
-    "deploy_running": "Un déploiement de ce projet est déjà en cours. Attends qu’il se termine.",
+    "deploy_running": "$t(deploy.error.deploy_running)",
     "nothing_to_deploy": "Ce projet n’a pas de commandes de déploiement. Ajoutes-en une, puis déploie.",
     "project_unavailable": "Le projet n’est pas prêt sur son serveur. Attends la fin du clonage, ou vérifie que son dossier existe.",
     "invalid_commands": "Garde chaque commande sur une ligne, 2 000 caractères au plus, et 30 commandes au maximum.",
@@ -1347,7 +1349,8 @@
       "server_offline": "Le serveur s’est déconnecté.",
       "timed_out": "Le serveur n’a pas terminé à temps.",
       "interrupted": "Interrompu au redémarrage du hub.",
-      "agent_failed": "L’agent n’a pas pu lancer les commandes. Consulte ses logs sur le serveur."
+      "agent_failed": "L’agent n’a pas pu lancer les commandes. Consulte ses logs sur le serveur.",
+      "deploy_running": "Un déploiement, un changement de version ou une restauration est encore en cours sur le serveur. Attends la fin, puis réessaie."
     },
     "openProject": "Ouvrir {{name}}",
     "noneAnywhere": "Aucun déploiement pour l’instant. Déploie un projet depuis sa page.",
@@ -1985,7 +1988,8 @@
       "server_offline": "$t(deploy.error.server_offline)",
       "timed_out": "$t(deploy.error.timed_out)",
       "interrupted": "Interrompue au redémarrage du hub.",
-      "agent_failed": "L’agent n’a pas pu aller au bout. Consulte ses logs sur le serveur."
+      "agent_failed": "L’agent n’a pas pu aller au bout. Consulte ses logs sur le serveur.",
+      "deploy_running": "$t(deploy.error.deploy_running)"
     },
     "blocked": {
       "notReady": "$t(errors.project_unavailable)",

@@ -7,6 +7,7 @@ import { AlertRow } from '../alerts/AlertRow'
 import { useMarkActivitySeen, useRecentActivity, useUnreadActivity } from '../api/activity'
 import { useAlerts } from '../api/alerts'
 import { useNow } from '../lib/useNow'
+import { LoadState } from './LoadState'
 
 /** Entries listed in the popover. */
 const SHOWN = 8
@@ -17,8 +18,9 @@ export function NotificationsBell() {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const { data: unread = 0 } = useUnreadActivity()
-  const { data } = useRecentActivity(SHOWN)
-  const { data: alerts = [] } = useAlerts()
+  const recent = useRecentActivity(SHOWN)
+  const alertsQuery = useAlerts()
+  const alerts = alertsQuery.data
   const markSeen = useMarkActivitySeen()
   const now = useNow(30_000)
 
@@ -35,7 +37,7 @@ export function NotificationsBell() {
     }
   }, [open])
 
-  const entries = data?.entries ?? []
+  const entries = recent.data?.entries
   return (
     <div ref={root} className="relative ml-2 sm:ml-4">
       <button
@@ -68,19 +70,25 @@ export function NotificationsBell() {
             </button>
           </div>
           <div className="min-h-0 overflow-y-auto px-4 py-4">
-            {alerts.length > 0 && (
+            {(alerts ? alerts.length > 0 : alertsQuery.isError) && (
               <section aria-labelledby="bell-alerts" className="mb-4 flex flex-col gap-3 border-b border-line pb-4">
                 <h3 id="bell-alerts" className="text-[11px] font-medium text-muted">
-                  {t('alerts.openCount', { count: alerts.length })}
+                  {alerts ? t('alerts.openCount', { count: alerts.length }) : t('alerts.title')}
                 </h3>
-                <ul className="flex flex-col gap-4">
-                  {alerts.map((a) => (
-                    <AlertRow key={a.id} alert={a} now={now} onNavigate={() => setOpen(false)} />
-                  ))}
-                </ul>
+                {alerts ? (
+                  <ul className="flex flex-col gap-4">
+                    {alerts.map((a) => (
+                      <AlertRow key={a.id} alert={a} now={now} onNavigate={() => setOpen(false)} />
+                    ))}
+                  </ul>
+                ) : (
+                  <LoadState query={alertsQuery} />
+                )}
               </section>
             )}
-            {entries.length === 0 ? (
+            {!entries ? (
+              <LoadState query={recent} />
+            ) : entries.length === 0 ? (
               <p className="text-muted">{t('activity.empty')}</p>
             ) : (
               <ol className="flex flex-col gap-4">
