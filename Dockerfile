@@ -95,8 +95,12 @@ ENTRYPOINT ["/usr/local/bin/hinoko-hub"]
 FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS agent
 # nftables: the agent runs this image's `nft` on the server's network to ban
 # addresses (crates/agent/src/firewall.rs).
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates git nftables openssh-client \
+# openssh-client: from Debian's backports, as in the `harness` target. The one
+# of trixie keeps flaws a git server can trigger (CVE-2026-60002).
+RUN echo 'deb http://deb.debian.org/debian trixie-backports main' > /etc/apt/sources.list.d/backports.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates git nftables \
+        openssh-client/trixie-backports \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=builder /src/target/release/hinoko-agent /usr/local/bin/hinoko-agent
 ENTRYPOINT ["/usr/local/bin/hinoko-agent"]
@@ -120,9 +124,10 @@ ARG GH_SHA256_ARM64=46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b73ed8a2f4466
 ARG GOOSE_VERSION=1.63.0
 ARG GOOSE_SHA256_AMD64=0d05907fc27413e74c9b1cde6d53a3756aeffac6f2ceca17eb161e7030a4ea6e
 ARG GOOSE_SHA256_ARM64=d60d2370e79d35cc60232c83f35f30a6e80798a9ba19a9f9f64f4c231225464c
-RUN apt-get update \
+RUN echo 'deb http://deb.debian.org/debian trixie-backports main' > /etc/apt/sources.list.d/backports.list \
+    && apt-get update \
     && apt-get install -y --no-install-recommends bzip2 ca-certificates curl docker-cli git jq less \
-        nano openssh-client procps ripgrep tmux unzip \
+        nano openssh-client/trixie-backports procps ripgrep tmux unzip \
     && rm -rf /var/lib/apt/lists/*
 RUN set -eu; \
     case "$TARGETARCH" in \
