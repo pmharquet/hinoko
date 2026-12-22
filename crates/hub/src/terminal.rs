@@ -42,9 +42,10 @@ use uuid::Uuid;
 
 use crate::{
     activity::{self, Entry as Activity},
-    api::ApiError,
+    agents::link::AgentLink,
     auth::{self, CurrentUser},
-    state::{AgentLink, AppState},
+    http::error::ApiError,
+    state::AppState,
 };
 
 /// Terminals open at once on one server.

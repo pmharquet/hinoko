@@ -19,11 +19,12 @@ use uuid::Uuid;
 
 use crate::{
     activity::{self, Entry},
-    api::ApiError,
+    agents::{link::RequestError, reply::connected},
     auth::CurrentUser,
     backups,
-    projects::{self, connected},
-    state::{AppState, RequestError},
+    http::error::ApiError,
+    projects,
+    state::AppState,
 };
 
 /// Deployments kept per project, newest first.
@@ -532,7 +533,7 @@ mod tests {
     use hinoko_protocol::{HubMessage, ProjectState};
 
     use super::*;
-    use crate::state::AgentLink;
+    use crate::agents::link::AgentLink;
 
     async fn project(db: &PgPool) -> (Uuid, Uuid) {
         let server_id = projects::tests::server(db).await;

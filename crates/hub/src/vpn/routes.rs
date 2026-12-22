@@ -11,8 +11,8 @@ use hinoko_protocol::{ActivityKind, TunnelZones, TunnelZonesUpdate, VpnStatus};
 
 use crate::{
     activity::{self, Entry},
-    api::ApiError,
     auth::CurrentUser,
+    http::error::ApiError,
     proxy,
     state::AppState,
     vpn::{

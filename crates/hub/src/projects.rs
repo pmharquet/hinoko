@@ -29,13 +29,15 @@ use uuid::Uuid;
 
 use crate::{
     activity::{self, Entry},
-    api::ApiError,
+    agents::{
+        link::{AgentLink, RequestError},
+        reply::{answer, connected, unexpected},
+    },
     auth::CurrentUser,
     backups,
-    state::{AgentLink, AppState, RequestError},
+    http::error::ApiError,
+    state::AppState,
 };
-
-pub use crate::agents::reply::{answer, connected, unexpected};
 
 /// Longest wait for a quick request (listing, inspecting, log).
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);

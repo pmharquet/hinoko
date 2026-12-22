@@ -28,9 +28,9 @@ use uuid::Uuid;
 
 use crate::{
     alerts::Condition,
-    api::ApiError,
     db,
     forecast::{self, Trend},
+    http::error::ApiError,
     state::AppState,
 };
 

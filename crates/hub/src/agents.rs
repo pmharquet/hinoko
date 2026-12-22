@@ -31,12 +31,14 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::{
-    activity, attacks,
+    activity,
+    agents::link::AgentLink,
+    attacks,
     auth::{self, ClientAddr},
     backups, bans, containers, db, deployments, domain_history, gate, projects, proxy, resources,
     revocations::Credential,
     security_checks,
-    state::{AgentLink, AppState},
+    state::AppState,
     terminal::FromAgent,
     tokens::Grant,
     usage, vulnerabilities, workspaces,

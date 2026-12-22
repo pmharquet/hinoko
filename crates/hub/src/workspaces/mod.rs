@@ -50,10 +50,15 @@ use uuid::Uuid;
 
 use crate::{
     activity::{self, Entry},
-    api::ApiError,
+    agents::{
+        self,
+        link::{AgentLink, RequestError},
+        reply::unexpected,
+    },
     auth::{self, CurrentUser},
-    projects::{self, unexpected},
-    state::{AgentLink, AppState, RequestError},
+    http::error::ApiError,
+    projects,
+    state::AppState,
     terminal,
 };
 
@@ -575,7 +580,7 @@ fn check_made(row: &Row) -> Result<(), ApiError> {
 
 /// The connection to the server's agent, when it runs workspaces.
 fn agent_for(state: &AppState, server_id: Uuid) -> Result<Arc<AgentLink>, ApiError> {
-    let link = projects::connected(state, server_id)?;
+    let link = agents::reply::connected(state, server_id)?;
     if !state.proxies.capabilities(server_id).workspaces {
         return Err(ApiError::code(
             StatusCode::CONFLICT,
@@ -590,7 +595,7 @@ async fn ask(
     request: AgentRequest,
     timeout: Duration,
 ) -> Result<AgentReply, ApiError> {
-    projects::answer(link.request(request, timeout).await)
+    agents::reply::answer(link.request(request, timeout).await)
 }
 
 // ---------------------------------------------------------------- spec
@@ -867,7 +872,7 @@ async fn start(
         let reply = link.request(request, START_TIMEOUT).await;
         // The agent's own answer is final: it did not start it.
         unsure = !matches!(reply, Ok(AgentReply::Error { .. }));
-        match projects::answer(reply)? {
+        match agents::reply::answer(reply)? {
             AgentReply::Workspace { workspace } => Ok(workspace.running),
             other => Err(unexpected(other)),
         }
@@ -967,7 +972,7 @@ async fn remove(
                     },
                 ) => {}
                 other => {
-                    projects::answer(other)?;
+                    agents::reply::answer(other)?;
                 }
             }
             true

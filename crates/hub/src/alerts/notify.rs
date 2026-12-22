@@ -36,7 +36,7 @@ use uuid::Uuid;
 
 use crate::{
     alerts,
-    api::ApiError,
+    http::error::ApiError,
     secrets::{self, Column, Unreadable},
     state::AppState,
 };

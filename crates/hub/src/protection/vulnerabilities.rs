@@ -48,10 +48,10 @@ use uuid::Uuid;
 
 use crate::{
     activity::{self, Entry},
+    agents,
     alerts::{self, Condition, Inputs},
-    api::ApiError,
     auth::CurrentUser,
-    projects,
+    http::error::ApiError,
     state::AppState,
     vuln_feeds::{self, Cycle},
 };
@@ -252,7 +252,7 @@ fn due(last: Option<Timestamp>, now: Timestamp) -> bool {
 /// Asks the server's agent to scan its system, images and projects; in a
 /// temporary scanner when none runs and `one_off`, if its agent can.
 async fn start_scan(state: &AppState, server_id: Uuid, one_off: bool) -> Result<(), ApiError> {
-    let link = projects::connected(state, server_id)?;
+    let link = agents::reply::connected(state, server_id)?;
     let capabilities = state.proxies.capabilities(server_id);
     if !capabilities.vulnerabilities {
         return Err(ApiError::code(StatusCode::CONFLICT, "scanner_unsupported"));
@@ -281,7 +281,7 @@ async fn start_scan(state: &AppState, server_id: Uuid, one_off: bool) -> Result<
             disconnected_scanner(state, server_id);
             Err(ApiError::code(StatusCode::CONFLICT, "scanner_missing"))
         }
-        result => match projects::answer(result)? {
+        result => match agents::reply::answer(result)? {
             AgentReply::ScanStarted => {
                 // Only a scan that started counts: a refused one leaves the
                 // next one due, as soon as the scanner runs.
@@ -301,7 +301,7 @@ async fn start_scan(state: &AppState, server_id: Uuid, one_off: bool) -> Result<
                 }
                 Ok(())
             }
-            other => Err(projects::unexpected(other)),
+            other => Err(agents::reply::unexpected(other)),
         },
     }
 }
@@ -1902,7 +1902,7 @@ mod tests {
 
         // An agent that cannot scan.
         let (tx, mut sent) = tokio::sync::mpsc::unbounded_channel();
-        let link = std::sync::Arc::new(crate::state::AgentLink::new(tx));
+        let link = std::sync::Arc::new(crate::agents::link::AgentLink::new(tx));
         state.attach_agent(id, link.clone());
         proxy::announced(&state, id, proxy::Capabilities::default());
         let res = app.clone().oneshot(post(id)).await.unwrap();
@@ -2078,7 +2078,7 @@ mod tests {
 
         // An agent that starts every scan asked.
         let (tx, mut sent) = tokio::sync::mpsc::unbounded_channel();
-        let link = std::sync::Arc::new(crate::state::AgentLink::new(tx));
+        let link = std::sync::Arc::new(crate::agents::link::AgentLink::new(tx));
         state.attach_agent(id, link.clone());
         proxy::announced(
             &state,

@@ -18,8 +18,8 @@ use uuid::Uuid;
 
 use crate::{
     activity::{self, Entry},
-    api::ApiError,
     auth::{self, CurrentUser},
+    http::error::ApiError,
     state::AppState,
 };
 

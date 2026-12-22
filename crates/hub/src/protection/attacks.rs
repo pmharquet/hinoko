@@ -36,9 +36,9 @@ use uuid::Uuid;
 
 use crate::{
     alerts::Condition,
-    api::ApiError,
     auth::truncate,
     geoip::{self, GeoIp},
+    http::error::ApiError,
     state::AppState,
 };
 

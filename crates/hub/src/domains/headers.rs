@@ -7,7 +7,7 @@
 use axum::http::StatusCode;
 use hinoko_protocol::{GATE_USER_HEADER, MAX_RESPONSE_HEADERS, ResponseHeader};
 
-use crate::api::ApiError;
+use crate::http::error::ApiError;
 
 /// Longest header name, in bytes.
 const MAX_NAME_LEN: usize = 64;

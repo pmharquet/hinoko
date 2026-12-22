@@ -41,7 +41,7 @@ use uuid::Uuid;
 
 use crate::{
     activity::{self, Entry},
-    api::ApiError,
+    http::error::ApiError,
     oidc::logout::{self, Ended},
     revocations::{Credential, Standing},
     state::AppState,

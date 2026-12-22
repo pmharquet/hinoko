@@ -28,8 +28,8 @@ use uuid::Uuid;
 
 use crate::{
     activity::{self, Entry},
-    api::ApiError,
     db, domain_history, domains,
+    http::error::ApiError,
     notify::Change,
     resources, security_checks, settings,
     state::AppState,

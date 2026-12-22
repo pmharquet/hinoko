@@ -68,13 +68,14 @@ use uuid::Uuid;
 
 use crate::{
     activity::{self, Entry},
-    api::ApiError,
+    agents::link::{AgentLink, RequestError},
     auth::CurrentUser,
     bans,
     domain_check::wildcard_base,
     domains,
     gate::RouteGates,
-    state::{AgentLink, AppState, RequestError},
+    http::error::ApiError,
+    state::AppState,
     vpn::{ca, relay::Target},
 };
 

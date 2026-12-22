@@ -29,9 +29,10 @@ use tokio::{
 use tokio_rustls::TlsConnector;
 use uuid::Uuid;
 
-use crate::cdn;
-
-pub(crate) use crate::http::tls::{provider, roots};
+use crate::{
+    cdn,
+    http::tls::{provider, roots},
+};
 
 /// A certificate expiring within this many days needs attention.
 pub const EXPIRY_WARNING_DAYS: i64 = 14;

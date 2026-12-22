@@ -22,8 +22,8 @@ use super::{
 };
 use crate::{
     activity::{self, Entry},
-    api::ApiError,
     auth::CurrentUser,
+    http::error::ApiError,
     state::AppState,
 };
 

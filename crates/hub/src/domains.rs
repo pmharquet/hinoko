@@ -46,11 +46,12 @@ use uuid::Uuid;
 
 use crate::{
     activity::{self, Entry},
-    api::ApiError,
     auth::CurrentUser,
     containers,
     domain_check::{self, covering_wildcard, evaluate, parse_list, validate, wildcard_base},
-    domain_headers, domain_history, domain_limits, domain_redirect, gate, proxy,
+    domain_headers, domain_history, domain_limits, domain_redirect, gate,
+    http::error::ApiError,
+    proxy,
     state::AppState,
 };
 
@@ -1480,7 +1481,7 @@ mod tests {
             .unwrap();
         let state = AppState::new(db.clone(), false);
         let (tx, mut agent) = tokio::sync::mpsc::unbounded_channel();
-        state.attach_agent(server_id, Arc::new(crate::state::AgentLink::new(tx)));
+        state.attach_agent(server_id, Arc::new(crate::agents::link::AgentLink::new(tx)));
         let id_of = |hostname: &'static str| {
             let db = db.clone();
             async move {
@@ -1724,7 +1725,7 @@ mod tests {
             ..proxy::Capabilities::default()
         };
         proxy::announced(&state, server_id, can);
-        state.attach_agent(server_id, Arc::new(crate::state::AgentLink::new(tx)));
+        state.attach_agent(server_id, Arc::new(crate::agents::link::AgentLink::new(tx)));
 
         let added = add(
             State(state.clone()),
@@ -1885,7 +1886,7 @@ mod tests {
             ..proxy::Capabilities::default()
         };
         proxy::announced(&state, server_id, can);
-        state.attach_agent(server_id, Arc::new(crate::state::AgentLink::new(tx)));
+        state.attach_agent(server_id, Arc::new(crate::agents::link::AgentLink::new(tx)));
         let adding = |names: &str, redirect: Option<DomainRedirect>| {
             add(
                 State(state.clone()),
@@ -2087,7 +2088,10 @@ mod tests {
         let agent = |on_demand: bool| {
             let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
             let id = Uuid::new_v4();
-            state.attach_agent(id, std::sync::Arc::new(crate::state::AgentLink::new(tx)));
+            state.attach_agent(
+                id,
+                std::sync::Arc::new(crate::agents::link::AgentLink::new(tx)),
+            );
             let can = proxy::Capabilities {
                 network_on_demand: on_demand,
                 ..proxy::Capabilities::default()

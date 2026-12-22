@@ -48,9 +48,10 @@ use super::{
 use crate::{
     activity::{self, Entry},
     alerts,
-    api::ApiError,
     auth::{ClientAddr, CurrentUser},
-    backups, bans, containers, deployments, projects, security_checks,
+    backups, bans, containers, deployments,
+    http::error::ApiError,
+    projects, security_checks,
     state::AppState,
     vulnerabilities,
 };

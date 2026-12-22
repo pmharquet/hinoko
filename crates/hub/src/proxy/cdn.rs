@@ -363,10 +363,10 @@ fn tls_config() -> Arc<ClientConfig> {
     static CONFIG: OnceLock<Arc<ClientConfig>> = OnceLock::new();
     CONFIG
         .get_or_init(|| {
-            let config = ClientConfig::builder_with_provider(crate::domain_check::provider())
+            let config = ClientConfig::builder_with_provider(crate::http::tls::provider())
                 .with_safe_default_protocol_versions()
                 .expect("ring supports the default protocol versions")
-                .with_root_certificates(crate::domain_check::roots())
+                .with_root_certificates(crate::http::tls::roots())
                 .with_no_client_auth();
             Arc::new(config)
         })

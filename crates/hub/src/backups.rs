@@ -29,11 +29,15 @@ use uuid::Uuid;
 
 use crate::{
     activity::{self, Entry},
-    api::ApiError,
+    agents::{
+        link::{AgentLink, RequestError},
+        reply::connected,
+    },
     auth::CurrentUser,
     deployments::{self, name, parse},
-    projects::{self, connected},
-    state::{AgentLink, AppState, RequestError},
+    http::error::ApiError,
+    projects,
+    state::AppState,
 };
 
 /// Longest wait for a backup or a restore.

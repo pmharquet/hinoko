@@ -10,9 +10,9 @@ use sqlx::PgPool;
 
 use crate::{
     activity::{self, Entry},
-    api::ApiError,
     auth::CurrentUser,
     db,
+    http::error::ApiError,
     state::AppState,
 };
 

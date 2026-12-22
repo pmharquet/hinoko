@@ -9,8 +9,8 @@ use hinoko_protocol::{DomainRedirect, MAX_REDIRECT_LEN};
 use url::{Host, Url};
 
 use crate::{
-    api::ApiError,
     domain_check::{normalize_hostname, wildcard_base},
+    http::error::ApiError,
 };
 
 /// The redirect as it is stored: `to` an HTTPS URL to a public domain name,

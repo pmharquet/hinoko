@@ -38,7 +38,9 @@ use super::{
     json,
     prompt::{self, Item, Options, Prompt, Subject},
 };
-use crate::{alerts, api::ApiError, auth::CurrentUser, deployments::parse, state::AppState};
+use crate::{
+    alerts, auth::CurrentUser, deployments::parse, http::error::ApiError, state::AppState,
+};
 
 /// Longest cause, step or note kept, in characters, and how many of each.
 const CAUSE_CHARS: usize = 1_000;

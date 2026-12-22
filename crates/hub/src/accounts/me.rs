@@ -19,8 +19,8 @@ use hinoko_protocol::{
 use uuid::Uuid;
 
 use crate::{
-    api::ApiError,
     auth::{self, CurrentUser, PreferenceRow},
+    http::error::ApiError,
     mcp,
     oidc::logout::{self, Ended},
     state::AppState,

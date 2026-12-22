@@ -58,10 +58,12 @@ use uuid::Uuid;
 
 use crate::{
     activity::{self, Entry},
-    api::ApiError,
+    agents::link::{AgentLink, RequestError},
     auth::{self, ClientAddr, CurrentUser},
-    cdn, domain_limits, proxy,
-    state::{AgentLink, AppState, RequestError},
+    cdn, domain_limits,
+    http::error::ApiError,
+    proxy,
+    state::AppState,
     vpn::Vpn,
 };
 

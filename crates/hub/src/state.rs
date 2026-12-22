@@ -8,9 +8,7 @@ use sqlx::PgPool;
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
-use crate::{live::LiveMessage, terminal::Terminals, vpn::Vpn};
-
-pub use crate::agents::link::{AgentLink, LogFeed, RequestError};
+use crate::{agents::link::AgentLink, live::LiveMessage, terminal::Terminals, vpn::Vpn};
 
 #[derive(Clone)]
 pub struct AppState {

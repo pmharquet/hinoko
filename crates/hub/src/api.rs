@@ -9,8 +9,6 @@ use crate::{
     twofactor, usage, users, vpn, vulnerabilities, workspaces,
 };
 
-pub use crate::http::error::ApiError;
-
 // What the tests below take from `super` beyond the router's own imports.
 #[cfg(test)]
 use crate::vpn::Vpn;

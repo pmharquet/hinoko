@@ -23,8 +23,8 @@ use uuid::Uuid;
 
 use crate::{
     activity::{self, Entry},
-    api::ApiError,
     auth::CurrentUser,
+    http::error::ApiError,
     state::AppState,
     tokens,
     vpn::{self, store::PeerKind},

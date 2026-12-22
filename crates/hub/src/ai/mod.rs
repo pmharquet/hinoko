@@ -30,7 +30,7 @@ use url::Url;
 use uuid::Uuid;
 
 use crate::{
-    api::ApiError,
+    http::error::ApiError,
     secrets::{self, Column},
     state::AppState,
 };

@@ -48,8 +48,8 @@ use uuid::Uuid;
 
 use crate::{
     activity::{self, Entry},
-    api::ApiError,
     auth::{self, ClientAddr, CurrentUser, Factor, PreferenceRow},
+    http::error::ApiError,
     secrets::{self, Column},
     state::AppState,
     totp,
