@@ -459,7 +459,7 @@ async fn evaluate(state: &AppState, inputs: &Inputs) -> Vec<(AlertKind, Option<V
         (
             AlertKind::CpuSteal,
             logged(
-                resources::cpu_stolen(&state.db, inputs.now).await,
+                resources::cpu_stolen(state, inputs.now).await,
                 "the CPU steal",
             ),
         ),

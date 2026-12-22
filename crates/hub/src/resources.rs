@@ -42,8 +42,10 @@ const MOST_KILLS: i64 = 50;
 const TREND_KEPT: Duration = Duration::minutes(15);
 /// A disk full within this opens an alert…
 const FILLING_OPENS: Duration = Duration::days(7);
-/// …which holds until it is full later than this.
+/// …which holds until it is full later than this…
 const FILLING_HOLDS: Duration = Duration::days(8);
+/// …as told by a server whose last sample is not older than this.
+const FILLING_FRESH: Duration = Duration::hours(1);
 /// An out-of-memory kill keeps its alert open this long.
 const OOM_WINDOW: Duration = Duration::hours(1);
 /// The CPU time stolen is averaged over this long…
@@ -284,6 +286,8 @@ fn detail(mut condition: Condition, key: &str, value: impl ToString) -> Conditio
 /// Servers whose disk is full within `FILLING_OPENS` at its trend (`days`:
 /// the days left, rounded, at least 1). An open alert holds until
 /// `FILLING_HOLDS`, and while there are too few samples to draw the trend.
+/// So it does while none comes in: the trend of the old ones changes as they
+/// leave the window, which says nothing of the disk.
 pub async fn disks_filling(
     state: &AppState,
     servers: &[ServerSummary],
@@ -291,7 +295,9 @@ pub async fn disks_filling(
 ) -> sqlx::Result<Vec<Condition>> {
     let mut found = Vec::new();
     for server in servers {
-        let forecast = if server.disk_total > 0 {
+        let sample = server.latest.as_ref().filter(|_| server.online);
+        let fresh = sample.is_some_and(|s| now - s.ts < FILLING_FRESH);
+        let forecast = if fresh && server.disk_total > 0 {
             forecast_of(state, server, now).await?
         } else {
             DiskForecast::TooEarly
@@ -365,8 +371,9 @@ pub async fn oom_kills(db: &PgPool, now: Timestamp) -> sqlx::Result<Vec<Conditio
 
 /// Servers whose hypervisor took more than `STEAL_OPENS` percent of their
 /// CPU time on average over `STEAL_WINDOW` (`percent`, a whole number).
-/// An open alert holds above `STEAL_HOLDS`, and below `STEAL_SAMPLES` samples.
-pub async fn cpu_stolen(db: &PgPool, now: Timestamp) -> sqlx::Result<Vec<Condition>> {
+/// An open alert holds above `STEAL_HOLDS`, below `STEAL_SAMPLES` samples, and
+/// while the server is offline: the average changes as samples get too old.
+pub async fn cpu_stolen(state: &AppState, now: Timestamp) -> sqlx::Result<Vec<Condition>> {
     let rows: Vec<(Uuid, String, Option<f64>, i64)> = sqlx::query_as(
         "SELECT s.id, s.name, m.steal, m.samples FROM servers s \
          CROSS JOIN LATERAL ( \
@@ -375,11 +382,13 @@ pub async fn cpu_stolen(db: &PgPool, now: Timestamp) -> sqlx::Result<Vec<Conditi
          ) m",
     )
     .bind(now - STEAL_WINDOW)
-    .fetch_all(db)
+    .fetch_all(&state.db)
     .await?;
     Ok(rows
         .into_iter()
-        .filter_map(|(id, name, steal, samples)| stolen(id, name, steal, samples))
+        .filter_map(|(id, name, steal, samples)| {
+            stolen(id, name, steal.filter(|_| state.is_online(id)), samples)
+        })
         .collect())
 }
 
@@ -601,8 +610,55 @@ mod tests {
 
     #[sqlx::test]
     #[ignore = "needs Postgres (DATABASE_URL)"]
-    async fn steal_is_averaged_over_the_window(db: PgPool) {
+    async fn a_filling_disk_is_not_told_steady_by_samples_getting_old(db: PgPool) {
+        let state = AppState::new(db.clone(), false);
         let id = named_server(&db).await;
+        sqlx::query("UPDATE servers SET disk_total = 100000000000 WHERE id = $1")
+            .bind(id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let now = Timestamp::now();
+        // Every hour for a week: 5 GB a day up to 85 GB, then flat for 2 days.
+        for hour in 0..=(7 * 24) {
+            let sample = MetricSample {
+                ts: now - Duration::hours(7 * 24 - hour),
+                disk_used: 60_000_000_000 + hour.min(5 * 24).cast_unsigned() * 5_000_000_000 / 24,
+                ..MetricSample::default()
+            };
+            db::insert_sample(&db, id, &sample).await.unwrap();
+        }
+        let found = async |online, now| {
+            let server = db::get_server(&db, id, online).await.unwrap().unwrap();
+            disks_filling(&state, &[server], now).await.unwrap()
+        };
+        assert!(found(true, now).await[0].opens);
+
+        // Gone, then back without a sample yet: the growth leaves the window
+        // day after day, the last samples are flat.
+        for (online, days) in [(false, 1), (false, 4), (false, 5), (true, 5)] {
+            let kept = found(online, now + Duration::days(days)).await;
+            assert_eq!(kept.len(), 1, "{days} days after, online: {online}");
+            assert!(!kept[0].opens && kept[0].details.is_empty());
+        }
+
+        // Its first sample tells that the disk stopped filling up.
+        let back = now + Duration::days(5);
+        let sample = MetricSample {
+            ts: back,
+            disk_used: 85_000_000_000,
+            ..MetricSample::default()
+        };
+        db::insert_sample(&db, id, &sample).await.unwrap();
+        assert!(found(true, back).await.is_empty());
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn steal_is_averaged_over_the_window(db: PgPool) {
+        let state = AppState::new(db.clone(), false);
+        let id = named_server(&db).await;
+        state.set_online(id, true);
         let now = Timestamp::now();
         let samples = STEAL_WINDOW.whole_seconds() / SAMPLE_INTERVAL_SECS.cast_signed();
         for i in 0..samples {
@@ -613,13 +669,17 @@ mod tests {
             };
             db::insert_sample(&db, id, &sample).await.unwrap();
         }
-        let found = cpu_stolen(&db, now).await.unwrap();
+        let found = cpu_stolen(&state, now).await.unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].details["percent"], "15");
 
-        // Its agent stopped: nothing says the CPU time is back.
-        for gone in [Duration::minutes(10), Duration::hours(1)] {
-            let found = cpu_stolen(&db, now + gone).await.unwrap();
+        // Its agent stopped: nothing says the CPU time is back, with half of
+        // the window's samples left or none.
+        state.set_online(id, false);
+        for gone in [5, 10, 60] {
+            let found = cpu_stolen(&state, now + Duration::minutes(gone))
+                .await
+                .unwrap();
             assert_eq!(found.len(), 1);
             assert_eq!(found[0].subject_id, id);
             assert!(!found[0].opens && found[0].details.is_empty());
