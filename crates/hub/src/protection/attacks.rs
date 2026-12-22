@@ -35,10 +35,10 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    accounts::auth::truncate,
     alerts::Condition,
-    api::ApiError,
-    auth::truncate,
-    geoip::{self, GeoIp},
+    http::error::ApiError,
+    protection::geoip::{self, GeoIp},
     state::AppState,
 };
 
@@ -872,7 +872,7 @@ mod tests {
         let dir =
             std::env::temp_dir().join(format!("hinoko-attacks-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        crate::geoip::fixture::write(&dir, 1_793_577_600);
+        crate::protection::geoip::fixture::write(&dir, 1_793_577_600);
         let geoip = GeoIp::new(Some(dir.clone()), None);
         geoip.load();
         (geoip, dir)

@@ -41,10 +41,11 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::{
+    accounts::auth::{self, CurrentUser},
     activity::{self, Entry as Activity},
-    api::ApiError,
-    auth::{self, CurrentUser},
-    state::{AgentLink, AppState},
+    agents::link::AgentLink,
+    http::error::ApiError,
+    state::AppState,
 };
 
 /// Terminals open at once on one server.

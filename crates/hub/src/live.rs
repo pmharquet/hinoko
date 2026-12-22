@@ -23,7 +23,7 @@ use tokio::{
 use uuid::Uuid;
 
 use crate::{
-    auth::{self, CurrentUser},
+    accounts::auth::{self, CurrentUser},
     state::AppState,
 };
 
@@ -157,7 +157,7 @@ mod tests {
     use tower::ServiceExt;
 
     use super::*;
-    use crate::{api, auth};
+    use crate::{accounts::auth, api};
 
     type Client = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -422,7 +422,7 @@ mod tests {
         assert!(sent < 300, "{sent} events sent");
     }
 
-    /// Needs Postgres: see `me.rs`.
+    /// Needs Postgres: see `accounts/me.rs`.
     #[sqlx::test]
     #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn refuses_upgrades_from_other_origins(pool: PgPool) {

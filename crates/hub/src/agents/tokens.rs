@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::revocations::Standing;
+use crate::accounts::revocations::Standing;
 
 const PREFIX: &str = "hk_";
 const RANDOM_BYTES: usize = 32;

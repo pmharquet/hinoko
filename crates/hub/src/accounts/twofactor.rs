@@ -47,12 +47,14 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    accounts::{
+        auth::{self, ClientAddr, CurrentUser, Factor, PreferenceRow},
+        totp,
+    },
     activity::{self, Entry},
-    api::ApiError,
-    auth::{self, ClientAddr, CurrentUser, Factor, PreferenceRow},
+    http::error::ApiError,
     secrets::{self, Column},
     state::AppState,
-    totp,
 };
 
 pub const PENDING_COOKIE: &str = "hinoko_2fa";

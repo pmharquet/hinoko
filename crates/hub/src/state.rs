@@ -8,9 +8,7 @@ use sqlx::PgPool;
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
-use crate::{live::LiveMessage, terminal::Terminals, vpn::Vpn};
-
-pub use crate::agents::link::{AgentLink, LogFeed, RequestError};
+use crate::{agents::link::AgentLink, live::LiveMessage, terminal::Terminals, vpn::Vpn};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -35,13 +33,13 @@ pub struct AppState {
     /// The embedded WireGuard interface, when VPN mode is on.
     pub vpn: Option<Arc<Vpn>>,
     /// The Argon2 computations running at once, capped.
-    pub password_hashing: Arc<crate::auth::PasswordHashing>,
+    pub password_hashing: Arc<crate::accounts::auth::PasswordHashing>,
     /// Wrong passwords on sensitive account actions (password change, deletion).
-    pub password_throttle: Arc<crate::auth::PasswordThrottle>,
+    pub password_throttle: Arc<crate::accounts::auth::PasswordThrottle>,
     /// Failed sign-ins per client address.
-    pub sign_in_throttle: Arc<crate::auth::SignInThrottle>,
+    pub sign_in_throttle: Arc<crate::accounts::auth::SignInThrottle>,
     /// The token creating the first account asks for, while none exists.
-    pub setup_token: Arc<crate::auth::SetupToken>,
+    pub setup_token: Arc<crate::accounts::auth::SetupToken>,
     /// A reverse proxy in front of the hub sets `X-Forwarded-For`: the client
     /// address is read from it rather than from the TCP peer.
     pub trust_proxy: bool,
@@ -55,26 +53,26 @@ pub struct AppState {
     /// Automatic container restarts told in the activity journal.
     pub restarts: Arc<crate::containers::RestartJournal>,
     /// The trend of each server's disk, for its forecast.
-    pub trends: Arc<crate::resources::Trends>,
+    pub trends: Arc<crate::servers::resources::Trends>,
     /// The reverse proxy of each connected server: what was sent, what its
     /// agent said.
     pub proxies: Arc<crate::proxy::Proxies>,
     /// The hub's public base URL (`HINOKO_PUBLIC_URL`): scheme, host and port.
     pub public_url: Option<url::Url>,
     /// The backup download links given and not followed yet.
-    pub downloads: Arc<crate::downloads::Downloads>,
+    pub downloads: Arc<crate::backups::downloads::Downloads>,
     /// Where each agent reads SSH attempts from, and the hub's own attempts
     /// not written yet.
-    pub attacks: Arc<crate::attacks::Attacks>,
+    pub attacks: Arc<crate::protection::attacks::Attacks>,
     /// The offline databases that place addresses.
-    pub geoip: Arc<crate::geoip::GeoIp>,
+    pub geoip: Arc<crate::protection::geoip::GeoIp>,
     /// What each connected agent says of its vulnerability scanner.
-    pub scanners: Arc<crate::vulnerabilities::Scanners>,
+    pub scanners: Arc<crate::protection::vulnerabilities::Scanners>,
     /// The sessions and agent tokens that ended, told to the connections
     /// standing on them.
-    pub revocations: Arc<crate::revocations::Revocations>,
+    pub revocations: Arc<crate::accounts::revocations::Revocations>,
     /// What each connected server's firewall holds of the bans.
-    pub bans: Arc<crate::bans::Bans>,
+    pub bans: Arc<crate::protection::bans::Bans>,
     /// The hub offers terminals (`HINOKO_TERMINAL`): the API refuses them
     /// otherwise.
     pub terminal: bool,
@@ -88,7 +86,7 @@ impl AppState {
         Self {
             db,
             secure_cookie,
-            dummy_hash: crate::auth::hash_password("hinoko-dummy-password")
+            dummy_hash: crate::accounts::auth::hash_password("hinoko-dummy-password")
                 .expect("argon2 hashing failed")
                 .into(),
             live,
@@ -111,7 +109,7 @@ impl AppState {
             public_url: None,
             downloads: Arc::default(),
             attacks: Arc::default(),
-            geoip: Arc::new(crate::geoip::GeoIp::none()),
+            geoip: Arc::new(crate::protection::geoip::GeoIp::none()),
             scanners: Arc::default(),
             revocations: Arc::default(),
             bans: Arc::default(),
@@ -120,7 +118,7 @@ impl AppState {
         }
     }
 
-    pub fn with_geoip(mut self, geoip: Arc<crate::geoip::GeoIp>) -> Self {
+    pub fn with_geoip(mut self, geoip: Arc<crate::protection::geoip::GeoIp>) -> Self {
         self.geoip = geoip;
         self
     }

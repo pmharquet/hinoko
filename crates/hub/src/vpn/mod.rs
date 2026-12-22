@@ -427,14 +427,14 @@ pub struct TunnelOnly {
     inner: TcpListener,
     config: Arc<Config>,
     /// Where the connections closed are told.
-    attacks: Arc<crate::attacks::Attacks>,
+    attacks: Arc<crate::protection::attacks::Attacks>,
 }
 
 impl TunnelOnly {
     pub fn new(
         inner: TcpListener,
         config: Arc<Config>,
-        attacks: Arc<crate::attacks::Attacks>,
+        attacks: Arc<crate::protection::attacks::Attacks>,
     ) -> Self {
         Self {
             inner,

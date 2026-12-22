@@ -7,7 +7,7 @@
 //! server runs hinoko's reverse proxy, the domain is routed there (see
 //! `proxy`): every change that can alter its routes pushes them again.
 //!
-//! Each domain is checked (DNS, HTTPS, certificate: see `domain_check`) every
+//! Each domain is checked (DNS, HTTPS, certificate: see `check`) every
 //! `CHECK_EVERY` by the hub itself, and on demand. The last result is stored
 //! with the domain; what it means (status, problems) is worked out when read,
 //! since a certificate gets closer to its expiry on its own. So are overlaps:
@@ -45,12 +45,12 @@ use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::{
+    accounts::auth::CurrentUser,
     activity::{self, Entry},
-    api::ApiError,
-    auth::CurrentUser,
     containers,
-    domain_check::{self, covering_wildcard, evaluate, parse_list, validate, wildcard_base},
-    domain_headers, domain_history, domain_limits, domain_redirect, gate, proxy,
+    domains::check::{covering_wildcard, evaluate, parse_list, validate, wildcard_base},
+    http::error::ApiError,
+    proxy::{self, gate},
     state::AppState,
 };
 
@@ -142,11 +142,9 @@ async fn add(
     }
     let lead = Lead::of(body.port, body.container, body.redirect)?;
     if let Some(redirect) = lead.redirect()
-        && let Some(name) = names
-            .iter()
-            .find(|n| domain_redirect::leads_back(redirect, n))
+        && let Some(name) = names.iter().find(|n| redirect::leads_back(redirect, n))
     {
-        return Err(domain_redirect::loop_refused(name));
+        return Err(redirect::loop_refused(name));
     }
     let server_id = server_of(&state.db, project_id)
         .await?
@@ -233,8 +231,8 @@ async fn set_port(
         let current = target(&state.db, id)
             .await?
             .ok_or_else(ApiError::not_found)?;
-        if domain_redirect::leads_back(redirect, &current.hostname) {
-            return Err(domain_redirect::loop_refused(&current.hostname));
+        if redirect::leads_back(redirect, &current.hostname) {
+            return Err(redirect::loop_refused(&current.hostname));
         }
     }
     let before = endpoints(&state.db).await?;
@@ -277,7 +275,7 @@ pub(crate) async fn set_headers(
     Path(id): Path<Uuid>,
     Json(body): Json<DomainHeaders>,
 ) -> Result<Json<DomainSummary>, ApiError> {
-    let headers = domain_headers::validate(&body.headers)?;
+    let headers = self::headers::validate(&body.headers)?;
     let (old, server_id) = change_headers(&state.db, id, &headers)
         .await?
         .ok_or_else(ApiError::not_found)?;
@@ -341,7 +339,7 @@ pub(crate) async fn set_limits(
     Path(id): Path<Uuid>,
     Json(body): Json<DomainLimits>,
 ) -> Result<Json<DomainSummary>, ApiError> {
-    let limits = domain_limits::validate(&body)?;
+    let limits = limits::validate(&body)?;
     let (old, server_id) = change_limits(&state.db, id, &limits)
         .await?
         .ok_or_else(ApiError::not_found)?;
@@ -374,7 +372,7 @@ pub(crate) async fn set_limits(
 
 /// Whether the allowed addresses typed would refuse the one who asks, so the
 /// web can warn before saving. It says so only when the hub can tell the
-/// address the proxy checks (see `domain_limits::checked_address`), and
+/// address the proxy checks (see `limits::checked_address`), and
 /// answers nothing otherwise. Nothing is stored.
 async fn limits_lockout(
     State(state): State<AppState>,
@@ -391,10 +389,9 @@ async fn limits_lockout(
             .check
             .as_ref()
             .is_some_and(|check| check.cdn.is_none() && check.dns_error.is_none());
-    let address =
-        domain_limits::checked_address(&domain.hostname, direct, &headers, state.trust_proxy);
+    let address = limits::checked_address(&domain.hostname, direct, &headers, state.trust_proxy);
     Ok(Json(LimitsLockout {
-        refused: domain_limits::lockout(&body.allowed, address).map(|ip| ip.to_string()),
+        refused: limits::lockout(&body.allowed, address).map(|ip| ip.to_string()),
     }))
 }
 
@@ -460,9 +457,7 @@ impl Lead {
                 valid_port(Some(container.port))?;
                 Ok(Self::Container(container))
             }
-            (None, None, Some(redirect)) => {
-                Ok(Self::Redirect(domain_redirect::validate(&redirect)?))
-            }
+            (None, None, Some(redirect)) => Ok(Self::Redirect(redirect::validate(&redirect)?)),
             _ => Err(ApiError::code(StatusCode::BAD_REQUEST, "invalid_target")),
         }
     }
@@ -541,7 +536,7 @@ async fn run_check(state: &AppState, id: Uuid, target: &Target) -> Result<Domain
         && before.as_ref().is_some_and(|d| {
             !d.limits.allowed.is_empty() && d.proxy == Some(ProxyPublication::Published)
         });
-    let mut result = domain_check::check(&target.hostname, &addresses, reach, limited).await;
+    let mut result = check::check(&target.hostname, &addresses, reach, limited).await;
     if let Some(port) = target.port() {
         result.port = Some(port_check(state, target.server_id, port).await);
     }
@@ -550,7 +545,7 @@ async fn run_check(state: &AppState, id: Uuid, target: &Target) -> Result<Domain
         .ok_or_else(ApiError::not_found)?;
     let latency = result.https.as_ref().and_then(|h| h.latency_ms);
     if let Err(err) =
-        domain_history::record_check(&state.db, id, result.checked_at, domain.status, latency).await
+        self::history::record_check(&state.db, id, result.checked_at, domain.status, latency).await
     {
         tracing::warn!(%err, domain = %target.hostname, "cannot keep the check in the history");
     }
@@ -582,12 +577,12 @@ async fn port_check(state: &AppState, server_id: Uuid, port: u16) -> PortCheck {
         .get(&server_id)
         .map(|n| n.facts.listening.clone());
     let containers = containers::of_server_or_none(state, server_id).await;
-    let publisher = domain_check::publisher(port, &containers);
+    let publisher = check::publisher(port, &containers);
     let project = match publisher {
         Some(container) => containers::project_of(state, server_id, container).await,
         None => None,
     };
-    domain_check::port_check(port, listening.as_deref(), publisher, project)
+    check::port_check(port, listening.as_deref(), publisher, project)
 }
 
 /// What a check changed that the journal tells: a domain going down or coming
@@ -1480,7 +1475,7 @@ mod tests {
             .unwrap();
         let state = AppState::new(db.clone(), false);
         let (tx, mut agent) = tokio::sync::mpsc::unbounded_channel();
-        state.attach_agent(server_id, Arc::new(crate::state::AgentLink::new(tx)));
+        state.attach_agent(server_id, Arc::new(crate::agents::link::AgentLink::new(tx)));
         let id_of = |hostname: &'static str| {
             let db = db.clone();
             async move {
@@ -1724,7 +1719,7 @@ mod tests {
             ..proxy::Capabilities::default()
         };
         proxy::announced(&state, server_id, can);
-        state.attach_agent(server_id, Arc::new(crate::state::AgentLink::new(tx)));
+        state.attach_agent(server_id, Arc::new(crate::agents::link::AgentLink::new(tx)));
 
         let added = add(
             State(state.clone()),
@@ -1885,7 +1880,7 @@ mod tests {
             ..proxy::Capabilities::default()
         };
         proxy::announced(&state, server_id, can);
-        state.attach_agent(server_id, Arc::new(crate::state::AgentLink::new(tx)));
+        state.attach_agent(server_id, Arc::new(crate::agents::link::AgentLink::new(tx)));
         let adding = |names: &str, redirect: Option<DomainRedirect>| {
             add(
                 State(state.clone()),
@@ -2087,7 +2082,10 @@ mod tests {
         let agent = |on_demand: bool| {
             let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
             let id = Uuid::new_v4();
-            state.attach_agent(id, std::sync::Arc::new(crate::state::AgentLink::new(tx)));
+            state.attach_agent(
+                id,
+                std::sync::Arc::new(crate::agents::link::AgentLink::new(tx)),
+            );
             let can = proxy::Capabilities {
                 network_on_demand: on_demand,
                 ..proxy::Capabilities::default()
@@ -2641,7 +2639,9 @@ mod tests {
             workspaces: false,
             databases: None,
         };
-        crate::db::upsert_server(db, "db", &hello).await.unwrap()
+        crate::servers::db::upsert_server(db, "db", &hello)
+            .await
+            .unwrap()
     }
 
     #[sqlx::test]
@@ -2742,12 +2742,7 @@ mod tests {
         let id = insert(&db, hexyl, "exemple.com").await.unwrap();
         change_port(&db, id, Some(8080)).await.unwrap().unwrap();
         let mut found = check();
-        found.port = Some(domain_check::port_check(
-            8080,
-            None,
-            Some(&container),
-            owner,
-        ));
+        found.port = Some(check::port_check(8080, None, Some(&container), owner));
         let saved = save_check(&db, id, &found).await.unwrap().unwrap();
         assert_eq!(saved.status, DomainStatus::Attention);
         assert_eq!(saved.problems, [DomainProblem::PortOtherProject]);

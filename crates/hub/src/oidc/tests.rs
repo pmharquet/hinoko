@@ -1,5 +1,5 @@
 //! The provider end to end, through the hub's router. These tests need
-//! Postgres: see `me.rs`.
+//! Postgres: see `accounts/me.rs`.
 
 use axum::{
     Router,
@@ -19,7 +19,7 @@ use url::Url;
 use uuid::Uuid;
 
 use super::keys;
-use crate::{api, auth, state::AppState};
+use crate::{accounts::auth, api, state::AppState};
 
 const ISSUER: &str = "https://hinoko.example.com";
 const REDIRECT: &str = "https://app.example.com/callback";
@@ -803,7 +803,7 @@ async fn sends_anonymous_browsers_to_the_sign_in_page(pool: PgPool) {
         .and_then(|rest| rest.split("</script>").next())
         .unwrap();
     assert!(
-        csp.contains(&crate::headers::csp_for_inline_script(script)),
+        csp.contains(&crate::http::headers::csp_for_inline_script(script)),
         "{csp}"
     );
     assert!(csp.contains("frame-ancestors 'none'"));

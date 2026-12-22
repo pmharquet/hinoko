@@ -32,8 +32,9 @@ use uuid::Uuid;
 use super::redact::redact;
 use crate::{
     activity,
-    deployments::{TRUNCATED, parse},
-    state::{AgentLink, AppState, LogFeed},
+    agents::link::{AgentLink, LogFeed},
+    projects::deployments::{TRUNCATED, parse},
+    state::AppState,
 };
 
 /// Lines kept of each container's log, and containers whose log is kept.

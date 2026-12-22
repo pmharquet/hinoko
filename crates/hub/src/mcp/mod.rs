@@ -39,12 +39,14 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    accounts::{
+        auth::{self, ClientAddr, MAX_SIGN_IN_FAILURES},
+        users,
+    },
     activity::{self, Entry},
     ai,
-    auth::{self, ClientAddr, MAX_SIGN_IN_FAILURES},
-    serve::unanswered,
+    http::serve::unanswered,
     state::AppState,
-    users,
 };
 use tokens::Account;
 pub use tokens::{admin_router, own_router};
@@ -128,7 +130,7 @@ async fn authenticate(
     let token = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
-        .and_then(crate::tokens::from_bearer);
+        .and_then(crate::agents::tokens::from_bearer);
     let found = match token {
         Some(token) => tokens::authenticate(&state.db, token)
             .await

@@ -56,11 +56,15 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    accounts::auth::{self, CurrentUser},
     activity::{self, Entry},
-    api::ApiError,
-    auth::{self, CurrentUser},
+    agents::{
+        self,
+        link::{AgentLink, LogFeed, RequestError},
+    },
+    http::error::ApiError,
     projects::{self, REQUEST_TIMEOUT},
-    state::{AgentLink, AppState, LogFeed, RequestError},
+    state::AppState,
 };
 
 /// Longest wait for a start, stop or restart: a bit more than the agent's own.
@@ -110,7 +114,7 @@ pub(crate) async fn act(
     Path((server_id, container, action)): Path<(Uuid, String, ContainerAction)>,
 ) -> Result<Json<ContainerInfo>, ApiError> {
     let container = valid_container(container)?;
-    let link = projects::connected(&state, server_id)?;
+    let link = agents::reply::connected(&state, server_id)?;
     let container = run(&link, container, action).await?;
     let kind = match action {
         ContainerAction::Start => ActivityKind::ContainerStarted,
@@ -170,9 +174,9 @@ async fn remove(
             code: AgentError::ContainerRunning,
             ..
         }) => return Err(ApiError::code(StatusCode::CONFLICT, "container_running")),
-        result => match projects::answer(result)? {
+        result => match agents::reply::answer(result)? {
             AgentReply::Deleted => {}
-            other => return Err(projects::unexpected(other)),
+            other => return Err(agents::reply::unexpected(other)),
         },
     }
     let project = project_of(&state, server_id, &container).await;
@@ -198,9 +202,9 @@ async fn stats(
             code: AgentError::NoDocker,
             ..
         }) => Ok(Json(Vec::new())),
-        result => match projects::answer(result)? {
+        result => match agents::reply::answer(result)? {
             AgentReply::ContainerStats { stats } => Ok(Json(stats)),
-            other => Err(projects::unexpected(other)),
+            other => Err(agents::reply::unexpected(other)),
         },
     }
 }
@@ -213,9 +217,9 @@ pub(crate) async fn prune_images(
 ) -> Result<Json<PrunedImages>, ApiError> {
     let link = with_tools(&state, server_id)?;
     let reply = link.request(AgentRequest::PruneImages, PRUNE_TIMEOUT).await;
-    let pruned = match projects::answer(reply)? {
+    let pruned = match agents::reply::answer(reply)? {
         AgentReply::ImagesPruned { pruned } => pruned,
-        other => return Err(projects::unexpected(other)),
+        other => return Err(agents::reply::unexpected(other)),
     };
     let entry = Entry::new(ActivityKind::ImagesPruned)
         .server(server_id)
@@ -265,7 +269,7 @@ async fn restart_project(
     if own.is_empty() {
         return Err(ApiError::code(StatusCode::CONFLICT, "no_containers"));
     }
-    let link = projects::connected(&state, project.server_id)?;
+    let link = agents::reply::connected(&state, project.server_id)?;
     let restarts = own
         .into_iter()
         .map(|c| run(&link, c.id, ContainerAction::Restart));
@@ -477,7 +481,7 @@ fn with_project(entry: Entry, project: Option<Uuid>) -> Entry {
 /// The server's agent, when it measures, deletes and prunes
 /// (`AgentHello::container_tools`).
 fn with_tools(state: &AppState, server_id: Uuid) -> Result<Arc<AgentLink>, ApiError> {
-    let link = projects::connected(state, server_id)?;
+    let link = agents::reply::connected(state, server_id)?;
     if state.proxies.capabilities(server_id).container_tools {
         Ok(link)
     } else {
@@ -519,7 +523,7 @@ pub(crate) async fn server_containers(
     state: &AppState,
     server_id: Uuid,
 ) -> Result<ContainerList, ApiError> {
-    let link = projects::connected(state, server_id)?;
+    let link = agents::reply::connected(state, server_id)?;
     match link
         .request(AgentRequest::Containers, REQUEST_TIMEOUT)
         .await
@@ -536,14 +540,14 @@ pub(crate) async fn server_containers(
                 own_compose: None,
             })
         }
-        result => match projects::answer(result)? {
+        result => match agents::reply::answer(result)? {
             AgentReply::Containers { containers, live } => Ok(ContainerList {
                 docker: true,
                 containers,
                 live,
                 own_compose: state.own_compose(server_id),
             }),
-            other => Err(projects::unexpected(other)),
+            other => Err(agents::reply::unexpected(other)),
         },
     }
 }
@@ -560,9 +564,9 @@ async fn run(
             code: AgentError::NotFound,
             ..
         }) => Err(ApiError::code(StatusCode::NOT_FOUND, "container_not_found")),
-        result => match projects::answer(result)? {
+        result => match agents::reply::answer(result)? {
             AgentReply::Container { container } => Ok(container),
-            other => Err(projects::unexpected(other)),
+            other => Err(agents::reply::unexpected(other)),
         },
     }
 }
@@ -1328,7 +1332,7 @@ pub(crate) mod tests {
     #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn a_followed_log_ends_with_its_session(db: PgPool) {
         let state = AppState::new(db.clone(), false);
-        let _listener = crate::revocations::listen_through(&state.revocations, &db).await;
+        let _listener = crate::accounts::revocations::listen_through(&state.revocations, &db).await;
         let (session, _) = signed_in(&db).await;
         let ended = auth::session_ended(&state, session);
         tokio::pin!(ended);

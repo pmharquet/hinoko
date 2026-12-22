@@ -10,9 +10,9 @@ use axum::{
 use hinoko_protocol::{ActivityKind, TunnelZones, TunnelZonesUpdate, VpnStatus};
 
 use crate::{
+    accounts::auth::CurrentUser,
     activity::{self, Entry},
-    api::ApiError,
-    auth::CurrentUser,
+    http::error::ApiError,
     proxy,
     state::AppState,
     vpn::{

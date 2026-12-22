@@ -5,8 +5,13 @@ use std::time::Duration;
 use hinoko_protocol::Timestamp;
 
 use crate::{
-    activity, alerts, attacks, auth, db, domain_history, gate, resources, settings,
-    state::AppState, twofactor, usage,
+    accounts::{auth, twofactor},
+    activity, alerts, domains,
+    protection::attacks,
+    proxy::gate,
+    servers::{db, resources, usage},
+    settings,
+    state::AppState,
 };
 
 pub(super) async fn prune_expired(state: AppState) {
@@ -32,7 +37,7 @@ pub(super) async fn prune_expired(state: AppState) {
                     Ok(_) => {}
                     Err(err) => tracing::warn!(%err, "container usage pruning failed"),
                 }
-                match domain_history::prune(&state.db, Timestamp::now() - keep).await {
+                match domains::history::prune(&state.db, Timestamp::now() - keep).await {
                     Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old domain history"),
                     Ok(_) => {}
                     Err(err) => tracing::warn!(%err, "domain history pruning failed"),

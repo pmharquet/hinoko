@@ -28,12 +28,18 @@ use time::{Time, UtcDateTime};
 use uuid::Uuid;
 
 use crate::{
+    accounts::auth::CurrentUser,
     activity::{self, Entry},
-    api::ApiError,
-    auth::CurrentUser,
-    deployments::{self, name, parse},
-    projects::{self, connected},
-    state::{AgentLink, AppState, RequestError},
+    agents::{
+        link::{AgentLink, RequestError},
+        reply::connected,
+    },
+    http::error::ApiError,
+    projects::{
+        self,
+        deployments::{self, name, parse},
+    },
+    state::AppState,
 };
 
 /// Longest wait for a backup or a restore.

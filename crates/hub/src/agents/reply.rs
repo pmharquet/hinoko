@@ -5,8 +5,9 @@ use hinoko_protocol::{AgentError, AgentReply};
 use uuid::Uuid;
 
 use crate::{
-    api::ApiError,
-    state::{AgentLink, AppState, RequestError},
+    agents::link::{AgentLink, RequestError},
+    http::error::ApiError,
+    state::AppState,
 };
 
 pub fn connected(state: &AppState, server_id: Uuid) -> Result<std::sync::Arc<AgentLink>, ApiError> {

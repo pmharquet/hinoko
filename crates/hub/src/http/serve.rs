@@ -28,7 +28,7 @@ use tokio::sync::watch;
 use tower::ServiceExt;
 use url::Host;
 
-use crate::auth::{ClientAddr, request_host};
+use crate::accounts::auth::{ClientAddr, request_host};
 
 /// The hosts a request may name when the hub has a public URL.
 #[derive(Debug, Clone)]

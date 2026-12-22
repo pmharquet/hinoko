@@ -23,7 +23,7 @@ use serde::Deserialize;
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use crate::{api::ApiError, domains, projects, state::AppState};
+use crate::{agents, domains, http::error::ApiError, state::AppState};
 
 /// Slots of a period by default, and at most.
 const DEFAULT_BUCKETS: u32 = 72;
@@ -119,17 +119,17 @@ async fn top(
             top: None,
         }));
     }
-    let link = projects::connected(&state, server_id)?;
+    let link = agents::reply::connected(&state, server_id)?;
     if !state.proxies.capabilities(server_id).traffic {
         return Err(ApiError::code(StatusCode::CONFLICT, "agent_outdated"));
     }
     let request = AgentRequest::ProxyTop { hostname };
-    match projects::answer(link.request(request, TOP_TIMEOUT).await)? {
+    match agents::reply::answer(link.request(request, TOP_TIMEOUT).await)? {
         AgentReply::ProxyTop { top } => Ok(Json(DomainTop {
             access_log: true,
             top: Some(top),
         })),
-        other => Err(projects::unexpected(other)),
+        other => Err(agents::reply::unexpected(other)),
     }
 }
 
@@ -697,7 +697,7 @@ mod tests {
         assert_eq!(body["stopped_since"], serde_json::Value::Null);
         let (tx, _agent) = tokio::sync::mpsc::unbounded_channel();
         proxy::announced(&state, server_id, proxy::Capabilities::default());
-        state.attach_agent(server_id, Arc::new(crate::state::AgentLink::new(tx)));
+        state.attach_agent(server_id, Arc::new(crate::agents::link::AgentLink::new(tx)));
         assert_eq!(get(&state, &uri).await.1["counting"], "agent_outdated");
 
         // The top paths need the access log, then an agent that reads it.

@@ -8,7 +8,7 @@
 //! An account is an administrator or a member ([`AccountRole`]). Members reach
 //! only their own account (`/api/me`): every other route of the API is behind
 //! [`require_admin`]. They sign in to the projects an administrator chose
-//! (see [`crate::users::may_sign_in_to`]).
+//! (see [`crate::accounts::users::may_sign_in_to`]).
 
 use std::{
     collections::HashMap,
@@ -40,10 +40,10 @@ use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::{
+    accounts::revocations::{Credential, Standing},
     activity::{self, Entry},
-    api::ApiError,
+    http::error::ApiError,
     oidc::logout::{self, Ended},
-    revocations::{Credential, Standing},
     state::AppState,
 };
 
@@ -862,7 +862,7 @@ impl Drop for SignInAttempt<'_> {
     }
 }
 
-/// The TCP peer of a connection, set on each request by [`crate::serve`].
+/// The TCP peer of a connection, set on each request by [`crate::http::serve`].
 #[derive(Debug, Clone, Copy)]
 pub struct ClientAddr(pub SocketAddr);
 
@@ -1247,7 +1247,7 @@ async fn login(
     let success = ok && row.is_some();
     // A second factor still to give: the sign-in is not over, no session yet.
     let second_step = match &row {
-        Some(row) if ok => crate::twofactor::challenge(&state, row.id).await?,
+        Some(row) if ok => crate::accounts::twofactor::challenge(&state, row.id).await?,
         _ => None,
     };
     if second_step.is_none() {

@@ -28,12 +28,13 @@ use uuid::Uuid;
 
 use crate::{
     activity::{self, Entry},
-    api::ApiError,
-    db, domain_history, domains,
-    notify::Change,
-    resources, security_checks, settings,
+    alerts::notify::Change,
+    domains,
+    http::error::ApiError,
+    protection::vulnerabilities,
+    servers::{checklist, db, resources},
+    settings,
     state::AppState,
-    vulnerabilities,
 };
 
 macro_rules! alert_columns {
@@ -364,7 +365,7 @@ async fn backups_late(db: &PgPool, now: Timestamp) -> sqlx::Result<Vec<Condition
     Ok(rows
         .into_iter()
         .filter_map(|r| {
-            let frequency: BackupFrequency = crate::deployments::parse(&r.frequency)?;
+            let frequency: BackupFrequency = crate::projects::deployments::parse(&r.frequency)?;
             let interval = match frequency {
                 BackupFrequency::Off => return None,
                 BackupFrequency::Daily => time::Duration::days(1),
@@ -417,7 +418,7 @@ async fn evaluate(state: &AppState, inputs: &Inputs) -> Vec<(AlertKind, Option<V
         };
     let since = inputs.now - time::Duration::minutes(ERROR_WINDOW_MINUTES);
     let errors = logged(
-        domain_history::errors_since(&state.db, since).await,
+        domains::history::errors_since(&state.db, since).await,
         "the domains' traffic",
     );
     vec![
@@ -442,7 +443,7 @@ async fn evaluate(state: &AppState, inputs: &Inputs) -> Vec<(AlertKind, Option<V
         (
             AlertKind::SecurityCheckFailed,
             logged(
-                security_checks::failed_checks(&state.db).await,
+                checklist::failed_checks(&state.db).await,
                 "the security checklists",
             ),
         ),
@@ -486,7 +487,7 @@ async fn evaluate(state: &AppState, inputs: &Inputs) -> Vec<(AlertKind, Option<V
         (
             AlertKind::AttackSpike,
             logged(
-                crate::attacks::spikes(state, inputs.now).await,
+                crate::protection::attacks::spikes(state, inputs.now).await,
                 "the attacks",
             ),
         ),
@@ -773,7 +774,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        notify::tests::{Mock, alert as some_alert},
+        alerts::notify::tests::{Mock, alert as some_alert},
         secrets::{self, Column},
     };
 
@@ -1524,13 +1525,13 @@ mod tests {
     #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn prunes_alerts_resolved_long_ago(db: PgPool) {
         let alert = some_alert(AlertKind::ServerOffline);
-        crate::notify::tests::insert_alert(&db, &alert).await;
+        crate::alerts::notify::tests::insert_alert(&db, &alert).await;
         sqlx::query("UPDATE alerts SET resolved_at = now() - interval '100 days'")
             .execute(&db)
             .await
             .unwrap();
         let open = some_alert(AlertKind::DiskFull);
-        crate::notify::tests::insert_alert(&db, &open).await;
+        crate::alerts::notify::tests::insert_alert(&db, &open).await;
         assert_eq!(
             prune(&db, Timestamp::now() - Span::days(90)).await.unwrap(),
             1

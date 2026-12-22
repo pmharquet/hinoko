@@ -28,14 +28,16 @@ use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
 use crate::{
+    accounts::auth::CurrentUser,
     activity::{self, Entry},
-    api::ApiError,
-    auth::CurrentUser,
+    agents::{
+        link::{AgentLink, RequestError},
+        reply::{answer, connected, unexpected},
+    },
     backups,
-    state::{AgentLink, AppState, RequestError},
+    http::error::ApiError,
+    state::AppState,
 };
-
-pub use crate::agents::reply::{answer, connected, unexpected};
 
 /// Longest wait for a quick request (listing, inspecting, log).
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -1081,7 +1083,9 @@ pub(crate) mod tests {
             workspaces: false,
             databases: None,
         };
-        crate::db::upsert_server(db, "web", &hello).await.unwrap()
+        crate::servers::db::upsert_server(db, "web", &hello)
+            .await
+            .unwrap()
     }
 
     fn repo(summary: &str, dirty: bool) -> RepoInfo {

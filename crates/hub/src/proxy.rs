@@ -67,14 +67,14 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    accounts::auth::CurrentUser,
     activity::{self, Entry},
-    api::ApiError,
-    auth::CurrentUser,
-    bans,
-    domain_check::wildcard_base,
-    domains,
-    gate::RouteGates,
-    state::{AgentLink, AppState, RequestError},
+    agents::link::{AgentLink, RequestError},
+    domains::{self, check::wildcard_base},
+    http::error::ApiError,
+    protection::bans,
+    proxy::gate::RouteGates,
+    state::AppState,
     vpn::{ca, relay::Target},
 };
 

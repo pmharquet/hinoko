@@ -666,7 +666,7 @@ fn answered(answer: &[u8], complete: bool) -> anyhow::Result<Answer> {
             .any(|coding| coding.trim().eq_ignore_ascii_case("chunked"))
     });
     let body = if chunked {
-        crate::cdn::dechunk(rest).ok_or_else(|| anyhow!("the answer is cut short"))?
+        crate::proxy::cdn::dechunk(rest).ok_or_else(|| anyhow!("the answer is cut short"))?
     } else if let Some(length) = header("content-length") {
         let length: usize = length.parse()?;
         rest.get(..length)
@@ -684,10 +684,10 @@ fn tls_config() -> Arc<ClientConfig> {
     static CONFIG: OnceLock<Arc<ClientConfig>> = OnceLock::new();
     CONFIG
         .get_or_init(|| {
-            let config = ClientConfig::builder_with_provider(crate::domain_check::provider())
+            let config = ClientConfig::builder_with_provider(crate::http::tls::provider())
                 .with_safe_default_protocol_versions()
                 .expect("ring supports the default protocol versions")
-                .with_root_certificates(crate::domain_check::roots())
+                .with_root_certificates(crate::http::tls::roots())
                 .with_no_client_auth();
             Arc::new(config)
         })

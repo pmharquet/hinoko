@@ -26,12 +26,16 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    accounts::auth::CurrentUser,
     activity::{self, Entry},
+    agents::{
+        self,
+        reply::{connected, unexpected},
+    },
     ai::{context::clip, redact::redact},
-    api::ApiError,
-    auth::CurrentUser,
     containers,
-    projects::{self, connected, unexpected},
+    http::error::ApiError,
+    projects,
     secrets::{self, Column},
     state::AppState,
 };
@@ -117,7 +121,7 @@ async fn ask(
             StatusCode::TOO_MANY_REQUESTS,
             "databases_busy",
         )),
-        reply => projects::answer(reply),
+        reply => agents::reply::answer(reply),
     }
 }
 

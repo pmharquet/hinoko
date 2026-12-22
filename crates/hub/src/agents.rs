@@ -31,15 +31,20 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::{
-    activity, attacks,
-    auth::{self, ClientAddr},
-    backups, bans, containers, db, deployments, domain_history, gate, projects, proxy, resources,
-    revocations::Credential,
-    security_checks,
-    state::{AgentLink, AppState},
+    accounts::{
+        auth::{self, ClientAddr},
+        revocations::Credential,
+    },
+    activity,
+    agents::{link::AgentLink, tokens::Grant},
+    backups, containers, domains,
+    projects::{self, deployments},
+    protection::{attacks, bans, vulnerabilities},
+    proxy::{self, gate},
+    servers::{checklist, db, resources, usage},
+    state::AppState,
     terminal::FromAgent,
-    tokens::Grant,
-    usage, vulnerabilities, workspaces,
+    workspaces,
 };
 
 /// How long a connection may stay silent before the agent is taken offline.
@@ -177,7 +182,7 @@ async fn handle(
             }
             Ok(AgentMessage::Network(facts)) => state.set_network(server_id, facts),
             Ok(AgentMessage::Security(report)) => {
-                if let Err(err) = security_checks::reported(&state, server_id, report).await {
+                if let Err(err) = checklist::reported(&state, server_id, report).await {
                     tracing::warn!(%err, "cannot store the security checklist");
                 }
             }
@@ -245,7 +250,7 @@ async fn handle(
             }
             Ok(AgentMessage::ProxyTraffic { minute, routes }) => {
                 if let Err(err) =
-                    domain_history::store_traffic(&state.db, server_id, minute, &routes).await
+                    domains::history::store_traffic(&state.db, server_id, minute, &routes).await
                 {
                     tracing::warn!(%err, "cannot store the proxy's traffic");
                 }
@@ -576,7 +581,7 @@ mod tests {
     async fn a_revoked_token_cuts_its_agent_at_once(db: PgPool) {
         let server_id = server(&db).await;
         let state = AppState::new(db.clone(), false);
-        let _listener = crate::revocations::listen_through(&state.revocations, &db).await;
+        let _listener = crate::accounts::revocations::listen_through(&state.revocations, &db).await;
         let addr = serve(state.clone(), IDLE_LIMIT).await;
         let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/agent"))
             .await

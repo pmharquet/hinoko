@@ -6,7 +6,7 @@
 
 use sqlx::PgExecutor;
 
-use crate::domain_check::normalize_hostname;
+use crate::domains::check::normalize_hostname;
 
 /// The most zones a root carries.
 pub const MAX_ZONES: usize = 20;

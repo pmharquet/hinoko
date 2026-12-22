@@ -3,7 +3,7 @@
 //! see and revoke every account's on the sign-in page
 //! (`/api/security/mcp-tokens`).
 //!
-//! A token is made like an agent's ([`crate::tokens`]): 32 random bytes,
+//! A token is made like an agent's ([`crate::agents::tokens`]): 32 random bytes,
 //! shown once, and only its SHA-256 kept.
 
 use axum::{
@@ -17,9 +17,9 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
+    accounts::auth::{self, CurrentUser},
     activity::{self, Entry},
-    api::ApiError,
-    auth::{self, CurrentUser},
+    http::error::ApiError,
     state::AppState,
 };
 
@@ -54,7 +54,7 @@ pub(super) async fn authenticate(db: &PgPool, token: &str) -> sqlx::Result<Optio
         "SELECT t.id, u.id, u.role FROM mcp_tokens t JOIN users u ON u.id = t.user_id \
          WHERE t.token_hash = $1",
     )
-    .bind(crate::tokens::hash(token))
+    .bind(crate::agents::tokens::hash(token))
     .fetch_optional(db)
     .await?;
     let Some((id, user, role)) = row else {
@@ -131,7 +131,7 @@ async fn create(
 ) -> Result<(StatusCode, Json<McpTokenSecret>), ApiError> {
     let name = valid_name(&body.name)?;
     auth::confirm_password(&state, &user, body.password).await?;
-    let secret = crate::tokens::generate().map_err(ApiError::internal)?;
+    let secret = crate::agents::tokens::generate().map_err(ApiError::internal)?;
     let mut tx = state.db.begin().await?;
     // One account's tokens are counted one creation at a time.
     sqlx::query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE")
@@ -152,7 +152,7 @@ async fn create(
     .bind(Uuid::new_v4())
     .bind(user.id)
     .bind(name)
-    .bind(crate::tokens::hash(&secret))
+    .bind(crate::agents::tokens::hash(&secret))
     .fetch_one(&mut *tx)
     .await?;
     tx.commit().await?;

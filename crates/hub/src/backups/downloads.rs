@@ -29,11 +29,16 @@ use time::{format_description::BorrowedFormatItem, macros::format_description};
 use uuid::Uuid;
 
 use crate::{
+    accounts::auth::{self, CurrentUser},
     activity::{self, Entry},
-    api::ApiError,
-    auth::{self, CurrentUser},
-    backups, hub_backups, projects,
-    state::{AgentLink, AppState, RequestError},
+    agents::{
+        self,
+        link::{AgentLink, RequestError},
+    },
+    backups,
+    http::error::ApiError,
+    projects,
+    state::AppState,
 };
 
 /// How long a download link stays valid.
@@ -154,7 +159,7 @@ async fn hub_link(
     Json(body): Json<BackupDownload>,
 ) -> Result<Json<DownloadLink>, ApiError> {
     auth::confirm_password(&state, &user, body.password).await?;
-    let backup = hub_backups::get_backup(&state.db, id)
+    let backup = backups::hub::get_backup(&state.db, id)
         .await?
         .ok_or_else(ApiError::not_found)?;
     let (BackupStatus::Succeeded, Some(archive), Some(server_id)) =
@@ -179,7 +184,7 @@ async fn hub_link(
 
 /// A link for `ticket`, once its server can send the file.
 fn link(state: &AppState, ticket: Ticket) -> Result<Json<DownloadLink>, ApiError> {
-    projects::connected(state, ticket.server_id)?;
+    agents::reply::connected(state, ticket.server_id)?;
     if !state.proxies.capabilities(ticket.server_id).backup_files {
         return Err(ApiError::code(StatusCode::CONFLICT, "agent_outdated"));
     }
@@ -199,7 +204,7 @@ async fn download(
         .downloads
         .take(&token, user.id)
         .ok_or_else(ApiError::not_found)?;
-    let link = projects::connected(&state, ticket.server_id)?;
+    let link = agents::reply::connected(&state, ticket.server_id)?;
     // The first chunk before answering: a file gone is an error, not a broken download.
     let (first, size) = read(&link, &ticket.archive, 0)
         .await

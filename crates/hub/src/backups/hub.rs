@@ -23,14 +23,14 @@ use sqlx::{FromRow, PgPool, postgres::PgConnectOptions};
 use uuid::Uuid;
 
 use crate::{
+    accounts::auth::CurrentUser,
     activity::{self, Entry},
-    api::ApiError,
-    auth::CurrentUser,
     backups::{
         self, Deletion, FAILED_KEPT, Failure, MAX_KEEP, Plan, RUN_TIMEOUT, SCHEDULER_EVERY, clip,
         next_run, request_error,
     },
-    deployments::{name, parse},
+    http::error::ApiError,
+    projects::deployments::{name, parse},
     state::AppState,
 };
 
@@ -548,7 +548,7 @@ mod tests {
     use tokio::sync::mpsc;
 
     use super::*;
-    use crate::{proxy, state::AgentLink};
+    use crate::{agents::link::AgentLink, proxy};
 
     fn at(text: &str) -> Timestamp {
         text.parse().unwrap()

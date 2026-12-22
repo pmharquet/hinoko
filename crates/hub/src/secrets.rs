@@ -687,7 +687,10 @@ pub(crate) mod tests {
     #[sqlx::test]
     #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn encrypts_what_an_older_hub_stored_in_clear(db: PgPool) {
-        use crate::{totp, twofactor, vpn};
+        use crate::{
+            accounts::{totp, twofactor},
+            vpn,
+        };
 
         // What a hub without encryption stored.
         let wireguard = vpn::keys::generate().unwrap().private;

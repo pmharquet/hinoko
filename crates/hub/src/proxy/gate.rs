@@ -54,14 +54,18 @@ use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
 use crate::{
+    accounts::{
+        auth::{self, CurrentUser},
+        users,
+    },
     activity::{self, Entry},
-    api::ApiError,
-    auth::{self, CurrentUser},
-    domain_check::{Reach, covering_wildcard, normalize_hostname},
-    domains,
+    domains::{
+        self,
+        check::{Reach, covering_wildcard, normalize_hostname},
+    },
+    http::error::ApiError,
     proxy::{self, Capabilities},
     state::AppState,
-    users,
     vpn::zones::{self, Zones},
 };
 

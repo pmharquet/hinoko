@@ -20,7 +20,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{PgPool, types::Json as Jsonb};
 use uuid::Uuid;
 
-use crate::{alerts::Condition, api::ApiError, projects, state::AppState};
+use crate::{agents, alerts::Condition, http::error::ApiError, state::AppState};
 
 /// Longest an agent takes to check when asked: `apt-get` can be slow.
 const CHECK_TIMEOUT: Duration = Duration::from_secs(180);
@@ -59,13 +59,13 @@ pub(crate) async fn check_now(
     if !server_exists(&state.db, id).await? {
         return Err(ApiError::not_found());
     }
-    let link = projects::connected(&state, id)?;
+    let link = agents::reply::connected(&state, id)?;
     if !state.proxies.capabilities(id).security {
         return Err(ApiError::code(StatusCode::CONFLICT, "security_unsupported"));
     }
-    match projects::answer(link.request(AgentRequest::Security, CHECK_TIMEOUT).await)? {
+    match agents::reply::answer(link.request(AgentRequest::Security, CHECK_TIMEOUT).await)? {
         AgentReply::Security { report } => Ok(Json(reported(&state, id, report).await?)),
-        other => Err(projects::unexpected(other)),
+        other => Err(agents::reply::unexpected(other)),
     }
 }
 

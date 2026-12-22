@@ -3,21 +3,19 @@
 use axum::{Router, middleware, routing::get};
 
 use crate::{
-    activity, agents, ai, alerts, attacks, auth, backups, bans, containers, databases, deployments,
-    domain_history, domains, downloads, gate, hub_backups, live, mcp, me, notify, oidc, projects,
-    proxy, resources, security, security_checks, servers, settings, state::AppState, terminal,
-    twofactor, usage, users, vpn, vulnerabilities, workspaces,
+    accounts::{auth, me, security, twofactor, users},
+    activity, agents, ai,
+    alerts::{self, notify},
+    backups::{self, downloads},
+    containers, domains, live, mcp, oidc,
+    projects::{self, databases, deployments},
+    protection::{attacks, bans, vulnerabilities},
+    proxy::{self, gate},
+    servers::{self, checklist, resources, usage},
+    settings,
+    state::AppState,
+    terminal, vpn, workspaces,
 };
-
-pub use crate::http::error::ApiError;
-
-// What the tests below take from `super` beyond the router's own imports.
-#[cfg(test)]
-use crate::vpn::Vpn;
-#[cfg(test)]
-use axum::http::{StatusCode, header};
-#[cfg(test)]
-use uuid::Uuid;
 
 /// Everything but `/auth/*`, `/gate/authorize` and `/agent` requires a session.
 /// Every request but `GET` and `HEAD` must come from a page of the hub, or
@@ -49,17 +47,17 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(projects::router())
         .merge(deployments::router())
         .merge(backups::router())
-        .merge(hub_backups::router())
+        .merge(backups::hub::router())
         .merge(downloads::router())
         .merge(servers::router())
-        .merge(security_checks::router())
+        .merge(checklist::router())
         .merge(vulnerabilities::router())
         .merge(resources::router())
         .merge(usage::router())
         .merge(containers::router(state.clone()))
         .merge(databases::router())
         .merge(domains::router())
-        .merge(domain_history::router())
+        .merge(domains::history::router())
         .merge(proxy::router())
         .merge(gate::router())
         .merge(settings::router())
@@ -90,12 +88,17 @@ pub fn router(state: AppState) -> Router<AppState> {
 mod tests {
     use std::sync::Arc;
 
-    use axum::{body::Body, http::Request};
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode, header},
+    };
     use serde_json::{Value, json};
     use sqlx::PgPool;
     use tower::ServiceExt;
+    use uuid::Uuid;
 
     use super::*;
+    use crate::vpn::Vpn;
 
     /// A state whose pool never connects: enough for requests rejected before any query.
     fn app() -> Router {
