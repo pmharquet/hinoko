@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { WatchedServers, isLiveKey, lastSync } from '../src/lib/live.ts'
 
@@ -75,4 +76,42 @@ test('asks again after a cut for what live events keep up to date', () => {
     ['me', 'sessions'],
   ]
   for (const key of notLive) assert.equal(isLiveKey(key), false, JSON.stringify(key))
+})
+
+/** The caches each live event changes (`useLiveUpdates`), by their keys. */
+const CHANGED_BY = {
+  metrics: [['servers']],
+  server_online: [['servers'], ['servers', 'pending'], ['containers', 'server', 's1']],
+  server_offline: [['servers']],
+  server_removed: [['servers'], ['projects'], ['domains']],
+  servers_changed: [['servers'], ['servers', 'pending']],
+  project_updated: [['projects']],
+  project_removed: [['projects'], ['domains']],
+  deployment_updated: [['projects', 'p1', 'deployments'], ['deployments', 'latest']],
+  deployment_log: [['deployments', 'd1', 'log']],
+  domain_updated: [['domains']],
+  domain_removed: [['domains']],
+  activity: [['activity', 'recent', 5], ['activity', 'unread']],
+  backup_updated: [['backups']],
+  backup_removed: [['backups']],
+  // Only in the cache: asking again would blank it.
+  backup_progress: [],
+  backup_schedule_updated: [['backups', 'schedules']],
+  hub_backup_updated: [['hub-backups']],
+  hub_backup_removed: [['hub-backups']],
+  hub_backup_schedule_updated: [['hub-backups', 'schedule']],
+  proxy_updated: [['proxy', 's1']],
+  containers_changed: [['containers', 'server', 's1'], ['containers', 'project', 'p1']],
+  alert_updated: [['alerts']],
+  security_updated: [['server-security', 's1']],
+  vulnerabilities_changed: [['vulnerabilities']],
+}
+
+test('asks again after a cut for the caches of every live event', () => {
+  const events = readFileSync(new URL('../src/api/types/LiveEvent.ts', import.meta.url), 'utf8')
+  const types = [...events.matchAll(/"type": "(\w+)"/g)].map(([, type]) => type)
+  assert.deepEqual(Object.keys(CHANGED_BY).sort(), types.sort(), 'every live event names the caches it changes')
+  for (const [event, keys] of Object.entries(CHANGED_BY)) {
+    for (const key of keys) assert.equal(isLiveKey(key), true, `${event}: ${JSON.stringify(key)}`)
+  }
 })

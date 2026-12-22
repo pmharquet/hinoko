@@ -10,9 +10,9 @@ use axum::{
     routing::{get, post},
 };
 use hinoko_protocol::{
-    ActivityKind, AgentReply, AgentRequest, CheckoutTarget, DeploymentError, DeploymentLog,
-    DeploymentStatus, DeploymentSummary, LiveEvent, MAX_DEPLOYMENT_LOG, ProjectKind, ProjectReport,
-    ProjectState, ProjectSummary, StartDeployment, Timestamp,
+    ActivityKind, AgentError, AgentReply, AgentRequest, CheckoutTarget, DeploymentError,
+    DeploymentLog, DeploymentStatus, DeploymentSummary, LiveEvent, MAX_DEPLOYMENT_LOG, ProjectKind,
+    ProjectReport, ProjectState, ProjectSummary, StartDeployment, Timestamp,
 };
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
@@ -237,9 +237,9 @@ async fn steps(
                 };
                 projects::apply_reports(state, project.server_id, vec![report]).await;
             }
-            Ok(AgentReply::Error { message, .. }) => {
+            Ok(AgentReply::Error { code, message }) => {
                 append(state, project.server_id, id, &format!("{message}\n")).await;
-                return Outcome::failed(DeploymentError::CheckoutFailed);
+                return Outcome::failed(refusal(code, DeploymentError::CheckoutFailed));
             }
             Ok(_) => return Outcome::failed(DeploymentError::AgentFailed),
             Err(err) => return Outcome::failed(request_error(err)),
@@ -265,9 +265,9 @@ async fn steps(
             failed_command: Some(failure.command),
             exit_code: failure.exit_code,
         },
-        Ok(AgentReply::Error { message, .. }) => {
+        Ok(AgentReply::Error { code, message }) => {
             append(state, project.server_id, id, &format!("{message}\n")).await;
-            Outcome::failed(DeploymentError::AgentFailed)
+            Outcome::failed(refusal(code, DeploymentError::AgentFailed))
         }
         Ok(_) => Outcome::failed(DeploymentError::AgentFailed),
         Err(err) => Outcome::failed(request_error(err)),
@@ -288,6 +288,15 @@ impl Outcome {
 fn deploy_timeout(commands: u32) -> Duration {
     // Mirrors the agent's limit per command (30 min).
     Duration::from_secs(30 * 60) * commands + Duration::from_secs(60)
+}
+
+/// What the agent's `code` ends a deployment with: `step`, the error of the
+/// step it refused, unless it has its own.
+fn refusal(code: AgentError, step: DeploymentError) -> DeploymentError {
+    match code {
+        AgentError::DeployRunning => DeploymentError::DeployRunning,
+        _ => step,
+    }
 }
 
 fn request_error(err: RequestError) -> DeploymentError {
@@ -518,9 +527,12 @@ async fn finish(
 
 #[cfg(test)]
 mod tests {
-    use hinoko_protocol::ProjectState;
+    use std::sync::Arc;
+
+    use hinoko_protocol::{HubMessage, ProjectState};
 
     use super::*;
+    use crate::state::AgentLink;
 
     async fn project(db: &PgPool) -> (Uuid, Uuid) {
         let server_id = projects::tests::server(db).await;
@@ -762,6 +774,49 @@ mod tests {
         // Its commands alone get as far as its server, offline here.
         let offline = deploy(None).await.unwrap_err();
         assert_eq!(projects::tests::code(offline).await, "server_offline");
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn says_when_an_earlier_deployment_still_runs(db: PgPool) {
+        let (project_id, user_id) = project(&db).await;
+        sqlx::query("UPDATE projects SET deploy_commands = '{ls}' WHERE id = $1")
+            .bind(project_id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let project = projects::get_project(&db, project_id)
+            .await
+            .unwrap()
+            .unwrap();
+        let state = AppState::new(db.clone(), false);
+        // An agent whose folder is taken: it refuses to switch and to deploy.
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let link = Arc::new(AgentLink::new(tx));
+        state.attach_agent(project.server_id, link.clone());
+        tokio::spawn(async move {
+            while let Some(HubMessage::Request { id, .. }) = rx.recv().await {
+                let refused = AgentReply::Error {
+                    code: AgentError::DeployRunning,
+                    message: "still runs".into(),
+                };
+                link.resolve(id, refused);
+            }
+        });
+        let deployment = insert(&db, project_id, None, user_id)
+            .await
+            .unwrap()
+            .unwrap();
+        for target in [Some(CheckoutTarget::Tag { name: "v1".into() }), None] {
+            let outcome = steps(&state, &project, target, deployment.id).await;
+            assert_eq!(outcome.error, Some(DeploymentError::DeployRunning));
+        }
+        let log: String = sqlx::query_scalar("SELECT log FROM deployments WHERE id = $1")
+            .bind(deployment.id)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(log, "$ git checkout v1\nstill runs\nstill runs\n");
     }
 
     #[test]

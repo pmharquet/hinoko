@@ -2,7 +2,8 @@ name: Dependencies
 
 # Checks the Rust dependencies with cargo-deny against deny.toml (RustSec
 # advisories, licenses and sources), and the web's with `npm audit` against
-# web/audit-ignore.json. Runs on every pull request, and every Monday on
+# web/audit-ignore.json, and the harness's Python lock against
+# harness/overrides.txt. Runs on every pull request, and every Monday on
 # `dev`. A new advisory can concern a package nobody changed.
 on:
   pull_request:
@@ -45,6 +46,16 @@ jobs:
         with:
           node-version: "22"
       - run: npm run check:audit
+
+  # Dependabot compiles requirements.txt again on an update, and could leave
+  # out the patched versions overrides.txt sets.
+  harness-lock:
+    name: Harness lock
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Check that the lock follows the overrides
+        run: python3 .github/scripts/check-harness-lock.py
 
   # Tags can be moved: actions are pinned by commit SHA and base images by
   # digest, both kept up to date by Dependabot (.github/dependabot.yml).

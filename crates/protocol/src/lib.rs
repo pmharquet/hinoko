@@ -588,7 +588,8 @@ pub enum AgentRequest {
     },
     /// Runs `commands` one after the other in the folder at `path`, as root on
     /// the server, streaming their output as `DeployLog`; stops at the first
-    /// that fails.
+    /// that fails. Refused with `AgentError::DeployRunning`, as is `Checkout`,
+    /// while an earlier deployment or version switch still runs in the folder.
     Deploy {
         deployment: Uuid,
         path: String,
@@ -691,6 +692,11 @@ pub enum AgentRequest {
         projects: Vec<ScanProject>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         one_off: bool,
+        /// The vulnerabilities known to be exploited (CISA's catalog): the
+        /// agent leaves their findings out last. Empty from an older hub, or
+        /// one that has no catalog yet; an older agent ignores it.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        exploited: Vec<String>,
     },
     /// Makes the AI workspace `workspace`: its folder, its container, and the
     /// clone of `spec.url` on a new branch `spec.branch`, made in the
@@ -951,6 +957,9 @@ pub enum AgentError {
     /// `HINOKO_AGENT_DATABASES` turns databases off on the server. Older hubs
     /// get `PermissionDenied`.
     DatabasesOff,
+    /// An earlier deployment or version switch still runs in the folder. Older
+    /// hubs get `Other`.
+    DeployRunning,
     Other,
 }
 
@@ -964,6 +973,7 @@ impl AgentError {
             Self::WorkspaceStopped => Self::Docker,
             Self::NothingToCommit | Self::PushRejected => Self::Git,
             Self::DatabasesOff => Self::PermissionDenied,
+            Self::DeployRunning => Self::Other,
             code => code,
         }
     }
@@ -1420,6 +1430,8 @@ pub enum DeploymentError {
     Interrupted,
     /// The agent could not run the commands (folder missing…).
     AgentFailed,
+    /// An earlier deployment or version switch still ran on the server.
+    DeployRunning,
 }
 
 /// One run of a project's deployment.
@@ -4501,12 +4513,13 @@ mod tests {
         ));
         assert!(missing.contains(r#""code":"not_found""#));
         assert_eq!(read(&missing), AgentError::NoScanner);
-        // The codes of AI workspaces.
+        // The codes of AI workspaces and deployments.
         for (code, older) in [
             (AgentError::NoWorkspace, "not_found"),
             (AgentError::WorkspaceStopped, "docker"),
             (AgentError::NothingToCommit, "git"),
             (AgentError::PushRejected, "git"),
+            (AgentError::DeployRunning, "other"),
         ] {
             let json = serde_json_like(&AgentMessage::reply(
                 6,
@@ -4568,6 +4581,7 @@ mod tests {
             serde_json::to_value(AgentRequest::ScanVulnerabilities {
                 projects: Vec::new(),
                 one_off,
+                exploited: Vec::new(),
             })
             .unwrap()
         };
@@ -4580,6 +4594,38 @@ mod tests {
             serde_json::from_value(older).unwrap(),
             AgentRequest::ScanVulnerabilities { one_off: false, .. }
         ));
+    }
+
+    #[test]
+    fn a_scan_says_what_is_exploited_only_when_it_is_known() {
+        let scan = |exploited: &[&str]| {
+            serde_json::to_value(AgentRequest::ScanVulnerabilities {
+                projects: Vec::new(),
+                one_off: false,
+                exploited: exploited.iter().map(|&id| id.into()).collect(),
+            })
+            .unwrap()
+        };
+        assert_eq!(
+            scan(&["CVE-2024-3094"])["exploited"],
+            serde_json::json!(["CVE-2024-3094"])
+        );
+        // Like the request of an older hub, which names none.
+        let unknown = scan(&[]);
+        assert!(unknown.get("exploited").is_none());
+        let AgentRequest::ScanVulnerabilities { exploited, .. } =
+            serde_json::from_value(unknown).unwrap()
+        else {
+            panic!("not a scan");
+        };
+        assert!(exploited.is_empty());
+
+        // An older agent does not say how many findings it left out.
+        let location: ScannedLocation = serde_json::from_value(serde_json::json!({
+            "location": {"kind": "host"}, "error": null, "os": null, "packages": 1, "findings": [],
+        }))
+        .unwrap();
+        assert_eq!(location.left_out, 0);
     }
 
     #[test]

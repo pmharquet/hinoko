@@ -81,9 +81,7 @@ pub struct Firewall {
 
 impl Firewall {
     pub fn new(docker: Docker, fs: HostFs) -> Self {
-        let enabled = std::env::var(ENABLED_VAR)
-            .map(|v| !matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false" | "no"))
-            .unwrap_or(true);
+        let enabled = crate::settings::is_on(ENABLED_VAR);
         if !enabled {
             tracing::info!(
                 var = ENABLED_VAR,

@@ -56,6 +56,7 @@ mod procfs;
 mod projects;
 mod proxy;
 mod security;
+mod settings;
 mod stack;
 mod terminal;
 mod upstreams;
@@ -85,6 +86,7 @@ use crate::{
     collector::Collector,
     containers::{ContainerWatch, LogStreams, Measures},
     databases::Databases,
+    deploy::Deployments,
     docker::Docker,
     files::HostFs,
     firewall::Firewall,
@@ -142,6 +144,9 @@ struct Config {
     databases_on: bool,
     /// The reads of databases running, across connections.
     databases: Arc<Databases>,
+    /// The folders where a deployment or a version switch runs, across
+    /// connections.
+    deployments: Arc<Deployments>,
 }
 
 #[tokio::main]
@@ -183,11 +188,11 @@ async fn main() -> anyhow::Result<()> {
         workspaces: None,
         databases_on: databases::enabled(),
         databases: Arc::new(Databases::new(databases::enabled())),
+        deployments: Arc::default(),
     };
     if config.terminal && cfg!(unix) {
         let firewall = config.firewall.clone();
-        let unguarded = env::var("HINOKO_WORKSPACE_FIREWALL")
-            .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false" | "no"));
+        let unguarded = !settings::is_on("HINOKO_WORKSPACE_FIREWALL");
         if unguarded {
             tracing::warn!(
                 "HINOKO_WORKSPACE_FIREWALL is false: AI workspaces can reach the cloud's metadata address"
@@ -430,8 +435,9 @@ async fn run(
                     }
                     Ok(HubMessage::Request { id, request: AgentRequest::Deploy { deployment, path, commands } }) => {
                         let (fs, out) = (config.fs.clone(), deploy_out.clone());
+                        let deployments = config.deployments.clone();
                         tokio::spawn(async move {
-                            let reply = deploy::answer(&fs, deployment, &path, &commands, &out).await;
+                            let reply = deploy::answer(&fs, &deployments, deployment, &path, &commands, &out).await;
                             let _ = out.send(AgentMessage::reply(id, reply)).await;
                         });
                     }
@@ -446,6 +452,7 @@ async fn run(
                         let proxy = config.proxy.clone();
                         let workspaces = config.workspaces.clone();
                         let databases = config.databases.clone();
+                        let deployments = config.deployments.clone();
                         tokio::spawn(async move {
                             let reply = match request {
                                 AgentRequest::Security => AgentReply::Security {
@@ -459,8 +466,8 @@ async fn run(
                                 AgentRequest::ContainerStats => containers::stats(&docker, &watch, &measures).await,
                                 AgentRequest::RemoveContainer { container } => containers::delete(&docker, &container).await,
                                 AgentRequest::PruneImages => containers::prune_images(&docker).await,
-                                AgentRequest::ScanVulnerabilities { projects, one_off } => {
-                                    scanner.start(projects, one_off).await
+                                AgentRequest::ScanVulnerabilities { projects, one_off, exploited } => {
+                                    scanner.start(projects, one_off, exploited).await
                                 }
                                 AgentRequest::DumpHub { backup, service, user, database } => {
                                     backups::dump_hub(&fs, &docker, own.as_deref(), backup, &service, &user, &database).await
@@ -491,7 +498,7 @@ async fn run(
                                     let read = databases::Read { path, location, login, database, ask };
                                     databases.read(&fs, &docker, read).await
                                 }
-                                request => projects::answer(&fs, &watchlist, &out, request).await,
+                                request => projects::answer(&fs, &watchlist, &deployments, &out, request).await,
                             };
                             let _ = out.send(AgentMessage::reply(id, reply));
                         });

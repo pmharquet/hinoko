@@ -20,4 +20,9 @@ end_of_life: Array<EndOfLife>,
  * Exploited ones first, then the most severe, then the likeliest to be
  * exploited.
  */
-vulnerabilities: Array<Vulnerability>, };
+vulnerabilities: Array<Vulnerability>, 
+/**
+ * How many more the scan found, left out as the least severe; 0 from an
+ * older agent, which does not say.
+ */
+left_out: number, };

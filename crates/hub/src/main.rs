@@ -114,9 +114,6 @@ async fn main() -> anyhow::Result<()> {
         .context("migrations failed")?;
     // Before anything reads or writes a secret, the CLI's commands included.
     secrets::init(&pool).await?;
-    deployments::interrupt_running(&pool)
-        .await
-        .context("cannot close interrupted deployments")?;
 
     match cli.command {
         Some(Command::Token(command)) => {
@@ -131,7 +128,10 @@ async fn main() -> anyhow::Result<()> {
         None => {}
     }
 
-    // Only when serving: a CLI command run beside a live hub must not end its backups.
+    // Only when serving: a CLI command run beside a live hub must not end what it runs.
+    deployments::interrupt_running(&pool)
+        .await
+        .context("cannot close interrupted deployments")?;
     backups::interrupt_running(&pool)
         .await
         .context("cannot close interrupted backups")?;

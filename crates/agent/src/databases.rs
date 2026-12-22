@@ -57,11 +57,7 @@ const MAX_MESSAGE: usize = 4 << 10;
 /// Whether this agent browses databases: on unless `HINOKO_AGENT_DATABASES`
 /// is `false`.
 pub fn enabled() -> bool {
-    parse_enabled(std::env::var(ENABLED_VAR).ok().as_deref())
-}
-
-fn parse_enabled(value: Option<&str>) -> bool {
-    !value.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false" | "no"))
+    crate::settings::is_on(ENABLED_VAR)
 }
 
 /// Why a read failed, and what the engine or Docker said.
@@ -293,16 +289,6 @@ fn text(cell: Option<&Option<String>>) -> Option<String> {
 mod tests {
     use super::*;
     use hinoko_protocol::MAX_CELL;
-
-    #[test]
-    fn databases_are_on_unless_turned_off() {
-        assert!(parse_enabled(None));
-        assert!(parse_enabled(Some("true")));
-        assert!(parse_enabled(Some("")));
-        for off in ["false", "FALSE", " no ", "0"] {
-            assert!(!parse_enabled(Some(off)), "{off}");
-        }
-    }
 
     #[tokio::test]
     async fn refuses_every_request_when_turned_off() {
