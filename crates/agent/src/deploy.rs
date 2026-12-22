@@ -24,6 +24,8 @@ use tokio::{
 use uuid::Uuid;
 
 use crate::files::{Failure, HostFs};
+#[cfg(unix)]
+use crate::procfs;
 
 /// What the hub's deployments run with.
 const LIMITS: Limits = Limits {
@@ -206,29 +208,45 @@ pub fn is_secret(name: &str) -> bool {
     name.starts_with("HINOKO_") || name == "DATABASE_URL"
 }
 
-/// A command's shell. It leads a process group, which what it starts belongs
-/// to: all of it is killed when this is dropped before the shell has ended.
+/// A command's shell. It leads a session, which what it starts belongs to: all
+/// of it is killed when this is dropped before the shell has ended. Its process
+/// group alone would leave out what makes one of its own, such as `timeout`.
 struct Shell(Child);
 
 impl Shell {
-    /// Asks the whole group to end, then kills what is left after `grace`.
+    /// Asks the whole session to end, then kills what is left after `grace`.
     async fn stop(&mut self, grace: Duration) {
         self.signal(false);
-        // The shell is not waited for meanwhile, even when it ends: the group
+        // The shell is not waited for meanwhile, even when it ends: the session
         // keeps its id until then.
         tokio::time::sleep(grace).await;
         self.signal(true);
         let _ = self.0.wait().await;
     }
 
-    /// Asks the group to end, or kills it. Nothing once the shell was waited
-    /// for: what it left in the background goes on.
+    /// Asks every process group of the session to end, or kills them. Nothing
+    /// once the shell was waited for: what it left in the background goes on.
     fn signal(&mut self, kill: bool) {
         #[cfg(unix)]
-        if let Some(group) = self.0.id().and_then(|id| i32::try_from(id).ok()) {
+        if let Some(session) = self.0.id().and_then(|id| i32::try_from(id).ok()) {
             let signal = if kill { libc::SIGKILL } else { libc::SIGTERM };
-            // SAFETY: `killpg` only sends a signal, to the shell's own group.
-            unsafe { libc::killpg(group, signal) };
+            let mut reached = HashSet::new();
+            loop {
+                let mut groups = procfs::groups(Path::new(procfs::PROC), session);
+                // The shell's own, where there is no `/proc` to read.
+                groups.insert(session);
+                groups.retain(|group| reached.insert(*group));
+                for group in &groups {
+                    // SAFETY: `killpg` only sends a signal, to a group of the
+                    // shell's own session.
+                    unsafe { libc::killpg(*group, signal) };
+                }
+                // Killed until no group is left that was made meanwhile. Asked
+                // once: what cleans up may start others, which are to be left.
+                if groups.is_empty() || !kill {
+                    break;
+                }
+            }
         }
         #[cfg(not(unix))]
         if kill {
@@ -276,8 +294,15 @@ async fn run_one(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    // SAFETY: between the fork and the exec, only `setsid` and the read of its
+    // error run, which are both allowed there.
     #[cfg(unix)]
-    cmd.process_group(0);
+    unsafe {
+        cmd.pre_exec(|| match libc::setsid() {
+            -1 => Err(std::io::Error::last_os_error()),
+            _ => Ok(()),
+        });
+    }
     let mut child = cmd
         .spawn()
         .map_err(|e| Failure::new(AgentError::Other, format!("cannot run the command: {e}")))?;
@@ -585,9 +610,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// The process groups of commands.
+    /// What commands start, and what ends with them.
     #[cfg(target_os = "linux")]
-    mod groups {
+    mod sessions {
         use std::path::PathBuf;
 
         use super::*;
@@ -596,6 +621,16 @@ mod tests {
         /// or until its output is closed.
         const BEAT: &str =
             "for i in $(seq 400); do sleep 0.05; echo beat; echo >> beats; done 2>/dev/null";
+
+        /// Beats in the background after `setup`, twice: in the command's folder
+        /// `plain`, and in `timed` under `timeout`, which moves what it runs to
+        /// a process group of its own.
+        fn beat_twice(setup: &str) -> String {
+            format!(
+                "mkdir plain timed; (cd plain; {setup} {BEAT}) & \
+                 (cd timed; exec timeout 20 sh -c '{setup} {BEAT}') &"
+            )
+        }
 
         /// Where commands run: here and, as root, in a `chroot` too, as on a
         /// server. CI runs these tests again as root, through `sudo`.
@@ -696,15 +731,18 @@ mod tests {
                 ..LIMITS
             };
             // The shell ends when asked to, what it started does not.
-            let command = format!("(trap '' TERM; {BEAT}) & trap 'echo asked; exit 0' TERM; wait");
+            let started = beat_twice("trap \"\" TERM;");
+            let command = format!("{started} trap 'echo asked; exit 0' TERM; wait");
             for chroot in roots() {
                 let dir = folder();
                 let (code, log) = run_command(chroot, limits, &dir, &command).await;
                 assert_eq!(code, None);
                 assert!(log.contains("asked\n"), "{log}");
                 assert!(log.ends_with("\n[stopped after 0 min]\n"), "{log}");
-                assert!(beats(&dir) > 0);
-                assert_nothing_runs(&dir).await;
+                for name in ["plain", "timed"] {
+                    assert!(beats(&dir.join(name)) > 0, "{name}");
+                    assert_nothing_runs(&dir.join(name)).await;
+                }
                 let _ = std::fs::remove_dir_all(&dir);
             }
         }
@@ -714,12 +752,18 @@ mod tests {
             let dir = folder();
             let folder = dir.clone();
             let command = tokio::spawn(async move {
-                run_command(None, LIMITS, &folder, &format!("({BEAT}) & wait")).await
+                let command = format!("{} wait", beat_twice(""));
+                run_command(None, LIMITS, &folder, &command).await
             });
-            wait_for_a_beat(&dir).await;
+            let folders = ["plain", "timed"].map(|name| dir.join(name));
+            for folder in &folders {
+                wait_for_a_beat(folder).await;
+            }
             command.abort();
             assert!(command.await.unwrap_err().is_cancelled());
-            assert_nothing_runs(&dir).await;
+            for folder in &folders {
+                assert_nothing_runs(folder).await;
+            }
             let _ = std::fs::remove_dir_all(&dir);
         }
 

@@ -89,8 +89,8 @@ jobs:
           bin=$(cargo test --workspace --no-run --message-format=json |
             jq -r 'select(.reason == "compiler-artifact" and .target.name == "hinoko-agent" and .profile.test) | .executable')
           sudo "$bin" --exact \
-            deploy::tests::groups::a_command_ends_with_its_shell_and_spares_the_background \
-            deploy::tests::groups::a_command_past_its_limit_ends_with_all_it_started \
+            deploy::tests::sessions::a_command_ends_with_its_shell_and_spares_the_background \
+            deploy::tests::sessions::a_command_past_its_limit_ends_with_all_it_started \
             git::tests::runs_git_as_root_only_on_root_s_repositories \
             git::tests::runs_git_as_a_user_only_where_no_other_can_change_it \
             git::tests::clones_only_where_no_other_user_can_change_the_folder \

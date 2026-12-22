@@ -1,12 +1,15 @@
-//! The kernel's figures under `/proc` that `sysinfo` does not give: the load
-//! average, the CPU time stolen by the hypervisor or spent waiting for the
-//! disk, the swap, and how many processes it killed for lack of memory.
+//! What `sysinfo` does not give of the kernel's `/proc`: the load average, the
+//! CPU time stolen by the hypervisor or spent waiting for the disk, the swap,
+//! how many processes it killed for lack of memory, and the process groups of
+//! a session.
 //!
-//! These files tell about the whole server, whatever the process namespace,
-//! so the agent's own `/proc` holds them. Each reader takes the folder, so
-//! tests use files of their own, and gives none where a file is missing (not
-//! Linux) or reads otherwise.
+//! The figures tell about the whole server, whatever the process namespace,
+//! so the agent's own `/proc` holds them, as it holds the processes the agent
+//! starts. Each reader takes the folder, so tests use files of their own, and
+//! gives none where a file is missing (not Linux) or reads otherwise.
 
+#[cfg(any(unix, test))]
+use std::collections::HashSet;
 use std::path::Path;
 
 /// Where the kernel's figures are read.
@@ -52,6 +55,32 @@ pub fn oom_kills(proc: &Path) -> Option<u64> {
         .trim()
         .parse()
         .ok()
+}
+
+/// The process groups of `session`, from the `stat` of each process.
+#[cfg(any(unix, test))]
+pub fn groups(proc: &Path, session: i32) -> HashSet<i32> {
+    let Ok(entries) = std::fs::read_dir(proc) else {
+        return HashSet::new();
+    };
+    entries
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().parse::<u32>().is_ok())
+        // A process may have ended since. Its name is any bytes, not always UTF-8.
+        .filter_map(|entry| std::fs::read(entry.path().join("stat")).ok())
+        .filter_map(|stat| group_in(&String::from_utf8_lossy(&stat), session))
+        .collect()
+}
+
+/// The process group in a process's `stat`, when the process is in `session`.
+#[cfg(any(unix, test))]
+fn group_in(stat: &str, session: i32) -> Option<i32> {
+    // `pid (name) state ppid pgrp session …`: the name may hold `)` and spaces.
+    let (_, fields) = stat.rsplit_once(')')?;
+    let mut ids = fields.split_whitespace().skip(2).map(str::parse::<i32>);
+    let (group, of) = (ids.next()?.ok()?, ids.next()?.ok()?);
+    // Signalling the group 0 or 1 would reach the agent itself or everything.
+    (of == session && group > 1).then_some(group)
 }
 
 /// The time all CPUs spent in each state since the server started, in ticks
@@ -156,6 +185,31 @@ mod tests {
         // Before Linux 4.13.
         std::fs::write(proc.join("vmstat"), "nr_free_pages 51234\n").unwrap();
         assert_eq!(oom_kills(&proc), None);
+    }
+
+    #[test]
+    fn finds_the_process_groups_of_a_session() {
+        let proc = scratch("groups", &[("stat", "cpu  7 7 7 7 7 7 7 7\n")]);
+        let stats: [(&str, &[u8]); 7] = [
+            ("7", b"7 (sh) S 1 7 7 0 -1 4194560 0"),
+            ("8", b"8 (sleep) S 7 7 7 0 -1 4194560 0"),
+            // `timeout` and what it runs, whose name looks like fields and is
+            // cut in the middle of a character.
+            ("9", b"9 (timeout) S 7 9 7 0 -1 4194560 0"),
+            ("10", b"10 (a) S 1 5 5 (\xc3) R 9 9 7 0 -1 4194560 0"),
+            // Another session, the agent's own processes, and a cut read.
+            ("11", b"11 (daemon) S 1 11 11 0 -1 4194560 0"),
+            ("12", b"12 (agent) S 0 0 7 0 -1 4194560 0"),
+            ("13", b"13 (gone) S 7 13"),
+        ];
+        for (pid, stat) in stats {
+            std::fs::create_dir(proc.join(pid)).unwrap();
+            std::fs::write(proc.join(pid).join("stat"), stat).unwrap();
+        }
+        assert_eq!(groups(&proc, 7), HashSet::from([7, 9]));
+        assert_eq!(groups(&proc, 11), HashSet::from([11]));
+        assert_eq!(groups(&proc, 5), HashSet::new());
+        assert_eq!(groups(&proc.join("missing"), 7), HashSet::new());
     }
 
     #[test]
