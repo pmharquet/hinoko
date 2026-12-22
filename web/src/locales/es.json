@@ -1144,7 +1144,7 @@
     "unknown_ref": "Esta rama o tag no está en el repositorio remoto. Elige otro.",
     "invalid_pattern": "Escribe un patrón como v*, sin espacios y de 100 caracteres como máximo.",
     "builtin_project": "El proyecto de hinoko no se puede quitar.",
-    "deploy_running": "Ya hay un despliegue de este proyecto en curso. Espera a que termine.",
+    "deploy_running": "Ya hay un despliegue o un cambio de versión de este proyecto en curso. Espera a que termine.",
     "nothing_to_deploy": "Este proyecto no tiene comandos de despliegue. Añade uno y luego despliega.",
     "project_unavailable": "El proyecto no está listo en su servidor. Espera a que termine la clonación o comprueba que su carpeta existe.",
     "invalid_commands": "Escribe cada comando en una línea, de 2000 caracteres como máximo, y 30 comandos como máximo.",
@@ -1349,7 +1349,8 @@
       "server_offline": "El servidor se desconectó.",
       "timed_out": "El servidor no terminó a tiempo.",
       "interrupted": "Interrumpido al reiniciarse el hub.",
-      "agent_failed": "El agente no pudo ejecutar los comandos. Revisa sus logs en el servidor."
+      "agent_failed": "El agente no pudo ejecutar los comandos. Revisa sus logs en el servidor.",
+      "deploy_running": "Un despliegue o un cambio de versión anterior sigue en curso en el servidor. Espera a que termine y vuelve a intentarlo."
     },
     "openProject": "Abrir {{name}}",
     "noneAnywhere": "Aún no hay despliegues. Despliega un proyecto desde su página.",

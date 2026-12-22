@@ -3,4 +3,4 @@
 /**
  * Why a deployment failed.
  */
-export type DeploymentError = "checkout_failed" | "command_failed" | "server_offline" | "timed_out" | "interrupted" | "agent_failed";
+export type DeploymentError = "checkout_failed" | "command_failed" | "server_offline" | "timed_out" | "interrupted" | "agent_failed" | "deploy_running";

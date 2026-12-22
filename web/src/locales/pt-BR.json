@@ -1144,7 +1144,7 @@
     "unknown_ref": "Esta branch ou tag não está no repositório remoto. Escolha outra.",
     "invalid_pattern": "Digite um padrão como v*, sem espaços e com até 100 caracteres.",
     "builtin_project": "O projeto do próprio hinoko não pode ser removido.",
-    "deploy_running": "Já há uma implantação deste projeto em andamento. Espere ela terminar.",
+    "deploy_running": "Já há uma implantação ou mudança de versão deste projeto em andamento. Espere ela terminar.",
     "nothing_to_deploy": "Este projeto não tem comandos de implantação. Adicione um e depois implante.",
     "project_unavailable": "O projeto não está pronto no servidor. Aguarde o fim da clonagem ou verifique se a pasta dele existe.",
     "invalid_commands": "Escreva cada comando em uma linha, com até 2.000 caracteres, e no máximo 30 comandos.",
@@ -1349,7 +1349,8 @@
       "server_offline": "O servidor ficou offline.",
       "timed_out": "O servidor não terminou a tempo.",
       "interrupted": "Interrompida quando o hub reiniciou.",
-      "agent_failed": "O agente não conseguiu executar os comandos. Confira os logs dele no servidor."
+      "agent_failed": "O agente não conseguiu executar os comandos. Confira os logs dele no servidor.",
+      "deploy_running": "Uma implantação ou mudança de versão anterior ainda está em andamento no servidor. Espere ela terminar e tente de novo."
     },
     "openProject": "Abrir {{name}}",
     "noneAnywhere": "Nenhuma implantação ainda. Implante um projeto pela página dele.",
