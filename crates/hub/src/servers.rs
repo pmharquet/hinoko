@@ -186,6 +186,24 @@ async fn cancel_pending(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Deserialize)]
+struct MetricsQuery {
+    range: Option<MetricRange>,
+    buckets: Option<u32>,
+}
+
+async fn get_metrics(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Query(q): Query<MetricsQuery>,
+) -> Result<Json<Vec<MetricPoint>>, ApiError> {
+    let range = q.range.unwrap_or(MetricRange::Day);
+    let buckets = q.buckets.unwrap_or(72).clamp(1, 500);
+    Ok(Json(
+        db::metric_points(&state.db, id, range, buckets).await?,
+    ))
+}
+
 // ---------------------------------------------------------------- helpers
 
 fn valid_name(name: &str) -> Result<&str, ApiError> {
