@@ -1035,6 +1035,8 @@
       "removedProject": "Entferntes Projekt",
       "packages_one": "{{count}} Paket",
       "packages_other": "{{count}} Pakete",
+      "leftOut_one": "{{count}} weniger schwere Schwachstelle ist nicht aufgeführt.",
+      "leftOut_other": "{{count}} weniger schwere Schwachstellen sind nicht aufgeführt.",
       "usedBy": "genutzt von {{containers}}",
       "endOfLife": "{{software}} wird nicht mehr unterstützt.",
       "endOfLifeSince": "{{software}} wird seit dem {{date}} nicht mehr unterstützt.",

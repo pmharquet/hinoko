@@ -1002,6 +1002,7 @@
       "host": "系统软件包",
       "removedProject": "已移除的项目",
       "packages_other": "{{count}} 个软件包",
+      "leftOut_other": "另有 {{count}} 个严重程度较低的漏洞未列出。",
       "usedBy": "由 {{containers}} 使用",
       "endOfLife": "{{software}} 已停止支持。",
       "endOfLifeSince": "{{software}} 已于 {{date}} 停止支持。",

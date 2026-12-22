@@ -267,7 +267,11 @@ async fn start_scan(state: &AppState, server_id: Uuid, one_off: bool) -> Result<
         .into_iter()
         .map(|(id, path)| ScanProject { id, path })
         .collect();
-    let request = AgentRequest::ScanVulnerabilities { projects, one_off };
+    let request = AgentRequest::ScanVulnerabilities {
+        projects,
+        one_off,
+        exploited: vuln_feeds::exploited(&state.db).await?,
+    };
     match link.request(request, START_TIMEOUT).await {
         // An older agent says `NotFound`.
         Ok(AgentReply::Error {
@@ -424,6 +428,7 @@ pub async fn read_overview(state: &AppState, today: Date) -> sqlx::Result<Vulner
                 containers: row.containers,
                 end_of_life: past_end_of_life(&software, row.os_end_of_life, &cycles, today),
                 vulnerabilities,
+                left_out: u32::try_from(row.left_out).unwrap_or(0),
             });
     }
     let servers = servers
@@ -625,6 +630,7 @@ fn failed(location: VulnLocation, error: &str) -> ScannedLocation {
         containers: Vec::new(),
         software: Vec::new(),
         findings: Vec::new(),
+        left_out: 0,
     }
 }
 
@@ -638,7 +644,7 @@ async fn keep_earlier(
     sqlx::query(
         "UPDATE vulnerability_locations n \
          SET os = p.os, os_end_of_life = p.os_end_of_life, packages = p.packages, \
-             files = p.files, software = p.software, \
+             files = p.files, software = p.software, left_out = p.left_out, \
              containers = CASE WHEN cardinality(n.containers) = 0 THEN p.containers \
                                ELSE n.containers END \
          FROM vulnerability_locations p WHERE n.id = $1 AND p.id = $2",
@@ -681,11 +687,13 @@ async fn store_location(
             version: clip(&s.version),
         })
         .collect();
+    let findings = &location.findings[..location.findings.len().min(MAX_FINDINGS)];
+    let left_out = location.left_out as usize + location.findings.len() - findings.len();
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO vulnerability_locations \
              (server_id, kind, image, project_id, error, os, os_end_of_life, packages, files, \
-              containers, software) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id",
+              containers, software, left_out) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id",
     )
     .bind(server_id)
     .bind(kind)
@@ -698,9 +706,9 @@ async fn store_location(
     .bind(&files)
     .bind(&containers)
     .bind(Jsonb(&software))
+    .bind(i32::try_from(left_out).unwrap_or(i32::MAX))
     .fetch_one(&mut **tx)
     .await?;
-    let findings = &location.findings[..location.findings.len().min(MAX_FINDINGS)];
     if findings.is_empty() {
         return Ok(id);
     }
@@ -742,6 +750,7 @@ struct LocationRow {
     files: Vec<String>,
     containers: Vec<String>,
     software: Jsonb<Vec<InstalledSoftware>>,
+    left_out: i32,
 }
 
 impl LocationRow {
@@ -766,7 +775,7 @@ fn location_of(kind: &str, image: Option<&str>, project_id: Option<Uuid>) -> Opt
 async fn location_rows(db: &PgPool) -> sqlx::Result<Vec<LocationRow>> {
     sqlx::query_as(
         "SELECT id, server_id, kind, image, project_id, error, os, os_end_of_life, packages, \
-                files, containers, software \
+                files, containers, software, left_out \
          FROM vulnerability_locations ORDER BY server_id, id",
     )
     .fetch_all(db)
@@ -1530,6 +1539,7 @@ mod tests {
             containers: vec!["web-1".into()],
             software: vec![software("php", "7.4.33")],
             findings,
+            left_out: 12,
         }
     }
 
@@ -1635,6 +1645,7 @@ mod tests {
         let host = &server.locations[0];
         assert_eq!(host.location, VulnLocation::Host);
         assert_eq!(host.packages, 120);
+        assert_eq!(host.left_out, 12);
         assert_eq!(host.containers, vec!["web-1".to_owned()]);
         // Exploited first, then by severity.
         let ids: Vec<&str> = host.vulnerabilities.iter().map(|v| v.id.as_str()).collect();
@@ -1819,6 +1830,7 @@ mod tests {
             assert_eq!(host.error.as_deref(), Some("cannot download the database"));
             assert_eq!(host.os.as_deref(), Some("debian 12.5"));
             assert_eq!(host.packages, 120);
+            assert_eq!(host.left_out, 12);
             let ids: Vec<&str> = host.vulnerabilities.iter().map(|v| v.id.as_str()).collect();
             assert_eq!(ids, ["CVE-2024-3094"]);
             let image = &locations[1];
@@ -1945,10 +1957,16 @@ mod tests {
                 else {
                     panic!("no request");
                 };
-                let AgentRequest::ScanVulnerabilities { projects, one_off } = request else {
+                let AgentRequest::ScanVulnerabilities {
+                    projects,
+                    one_off,
+                    exploited,
+                } = request
+                else {
                     panic!("not a scan: {request:?}");
                 };
                 assert!(!one_off);
+                assert!(exploited.is_empty(), "no catalog yet");
                 link.resolve(id, AgentReply::ScanStarted);
                 (projects, sent)
             })
@@ -1973,7 +1991,15 @@ mod tests {
         assert!(state.scanners.requested_at(id).is_some());
 
         // No scanner, and an agent that scans in a temporary one: a one-off
-        // scan runs, without the scanner.
+        // scan runs, without the scanner. The catalog came meanwhile: the
+        // agent is told what is exploited.
+        sqlx::query(
+            "INSERT INTO kev_vulnerabilities (cve, name, added_on) \
+             VALUES ('CVE-2021-0001', 'old', '2021-11-03'), ('CVE-2024-3094', 'xz', '2024-04-01')",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
         state.scanners.set(id, Some(ScannerStatus::default()));
         proxy::announced(
             &state,
@@ -1994,9 +2020,13 @@ mod tests {
                 else {
                     panic!("no request");
                 };
-                let AgentRequest::ScanVulnerabilities { one_off, .. } = request else {
+                let AgentRequest::ScanVulnerabilities {
+                    one_off, exploited, ..
+                } = request
+                else {
                     panic!("not a scan: {request:?}");
                 };
+                assert_eq!(exploited, ["CVE-2024-3094", "CVE-2021-0001"]);
                 link.resolve(id, AgentReply::ScanStarted);
                 one_off
             })

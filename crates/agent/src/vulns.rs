@@ -18,7 +18,7 @@
 //! findings wait for the next connection when the hub is gone meanwhile.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, HashSet},
     io,
     pin::Pin,
     sync::{
@@ -70,7 +70,8 @@ const LOCATION_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const MAX_OUTPUT: usize = 1 << 30;
 /// Bytes of the report in flight between Trivy and its reader.
 const PIPE_BUFFER: usize = 1 << 16;
-/// Most findings kept for one location, the most severe first.
+/// Most findings kept for one location: the exploited vulnerabilities, then
+/// the most severe.
 const MAX_FINDINGS: usize = 5_000;
 /// Longest vulnerability title kept, in characters.
 const MAX_TITLE: usize = 200;
@@ -105,6 +106,15 @@ const HOST_SKIPPED: &[&str] = &[
     "var/log",
     "var/tmp",
 ];
+
+/// The vulnerabilities the hub knows to be exploited: left out last.
+type Exploited = Arc<HashSet<String>>;
+
+tokio::task_local! {
+    /// Those of the report being read, for the list that leaves findings out
+    /// as it reads them: `serde` hands it nothing else.
+    static EXPLOITED: Exploited;
+}
 
 /// The server's scanner, across connections.
 pub struct Scanner {
@@ -154,8 +164,13 @@ impl Scanner {
     }
 
     /// Starts a scan, unless one runs already: in the scanner, or else in a
-    /// temporary one when `one_off`.
-    pub async fn start(self: &Arc<Self>, projects: Vec<ScanProject>, one_off: bool) -> AgentReply {
+    /// temporary one when `one_off`. What `exploited` names is left out last.
+    pub async fn start(
+        self: &Arc<Self>,
+        projects: Vec<ScanProject>,
+        one_off: bool,
+        exploited: Vec<String>,
+    ) -> AgentReply {
         let container = self.container().await;
         if container.is_none() && !one_off {
             return AgentReply::Error {
@@ -172,11 +187,12 @@ impl Scanner {
         self.changed.notify_one();
         let scanner = self.clone();
         tokio::spawn(async move {
+            let exploited: Exploited = Arc::new(exploited.into_iter().collect());
             let mut scan = match container {
-                Some(container) => scanner.scan(&container, &projects).await,
-                None => scanner.scan_once(&projects).await,
+                Some(container) => scanner.scan(&container, &projects, &exploited).await,
+                None => scanner.scan_once(&projects, &exploited).await,
             };
-            let dropped = fit(&mut scan, MAX_MESSAGE);
+            let dropped = fit(&mut scan, MAX_MESSAGE, &exploited);
             if dropped > 0 {
                 tracing::warn!(dropped, "too many findings: the least severe are left out");
             }
@@ -235,11 +251,15 @@ impl Scanner {
     }
 
     /// Scans in a temporary scanner, then removes it.
-    async fn scan_once(&self, projects: &[ScanProject]) -> VulnerabilityScan {
+    async fn scan_once(
+        &self,
+        projects: &[ScanProject],
+        exploited: &Exploited,
+    ) -> VulnerabilityScan {
         let scanned_at = Timestamp::now();
         tracing::info!("one-off vulnerability scan: starting a temporary scanner");
         let scan = match self.start_once().await {
-            Ok(id) => self.scan(&id, projects).await,
+            Ok(id) => self.scan(&id, projects, exploited).await,
             Err(failure) => {
                 tracing::warn!(message = %failure.message, "cannot start the temporary scanner");
                 not_scanned(scanned_at, projects, &failure.message)
@@ -285,7 +305,12 @@ impl Scanner {
     }
 
     /// Scans every location, one after the other.
-    async fn scan(&self, container: &str, projects: &[ScanProject]) -> VulnerabilityScan {
+    async fn scan(
+        &self,
+        container: &str,
+        projects: &[ScanProject],
+        exploited: &Exploited,
+    ) -> VulnerabilityScan {
         let scanned_at = Timestamp::now();
         let mut version = None;
         let mut locations = Vec::new();
@@ -302,8 +327,14 @@ impl Scanner {
         }
         host.push(SCANNER_ROOT.to_owned());
         locations.push(
-            self.location(container, VulnLocation::Host, &host, &mut version)
-                .await,
+            self.location(
+                container,
+                VulnLocation::Host,
+                &host,
+                exploited,
+                &mut version,
+            )
+            .await,
         );
 
         match self.docker.images_in_use().await {
@@ -319,7 +350,7 @@ impl Scanner {
                         image: image.clone(),
                     };
                     let mut scanned = self
-                        .location(container, location, &args, &mut version)
+                        .location(container, location, &args, exploited, &mut version)
                         .await;
                     scanned.containers = containers;
                     scanned.software.extend(image_software(&image));
@@ -351,7 +382,7 @@ impl Scanner {
                 format!("{SCANNER_ROOT}{path}"),
             ];
             locations.push(
-                self.location(container, location, &args, &mut version)
+                self.location(container, location, &args, exploited, &mut version)
                     .await,
             );
         }
@@ -369,6 +400,7 @@ impl Scanner {
         container: &str,
         location: VulnLocation,
         args: &[String],
+        exploited: &Exploited,
         version: &mut Option<String>,
     ) -> ScannedLocation {
         let (command, target) = args.split_at(1);
@@ -391,8 +423,13 @@ impl Scanner {
         let (writer, reader) = tokio::io::duplex(PIPE_BUFFER);
         let runtime = tokio::runtime::Handle::current();
         let reading = location.clone();
+        let exploited = exploited.clone();
         let parser = tokio::task::spawn_blocking(move || {
-            parse(io::BufReader::new(Blocking { reader, runtime }), reading)
+            parse(
+                io::BufReader::new(Blocking { reader, runtime }),
+                reading,
+                exploited,
+            )
         });
         let mut out = Capped::new(writer, MAX_OUTPUT);
         let ran = self
@@ -507,12 +544,16 @@ fn not_scanned(scanned_at: Timestamp, projects: &[ScanProject], error: &str) -> 
 }
 
 /// Drops the least severe findings, across the locations, until the scan
-/// fits in `budget` bytes of JSON; how many it dropped. Each location's
-/// findings are sorted, the most severe first.
-fn fit(scan: &mut VulnerabilityScan, budget: usize) -> usize {
+/// fits in `budget` bytes of JSON, those of `exploited` once no other is
+/// left; how many it dropped, which each location counts too. Each
+/// location's findings are sorted, those dropped last first.
+fn fit(scan: &mut VulnerabilityScan, budget: usize, exploited: &HashSet<String>) -> usize {
     let mut size = json_len(scan);
     let mut dropped = 0;
-    for severity in VulnSeverity::ALL {
+    let order = [false, true]
+        .into_iter()
+        .flat_map(|known| VulnSeverity::ALL.map(|severity| (known, severity)));
+    for (known, severity) in order {
         loop {
             let mut any = false;
             for location in &mut scan.locations {
@@ -522,12 +563,15 @@ fn fit(scan: &mut VulnerabilityScan, budget: usize) -> usize {
                 if location
                     .findings
                     .last()
-                    .is_some_and(|f| f.severity == severity)
+                    .is_some_and(|f| f.severity == severity && exploited.contains(&f.id) == known)
                     && let Some(finding) = location.findings.pop()
                 {
                     // With the comma before it, unless it was alone.
                     let comma = usize::from(!location.findings.is_empty());
                     size = size.saturating_sub(json_len(&finding) + comma);
+                    size -= json_len(&location.left_out);
+                    location.left_out = location.left_out.saturating_add(1);
+                    size += json_len(&location.left_out);
                     dropped += 1;
                     any = true;
                 }
@@ -555,6 +599,7 @@ fn failed(location: VulnLocation, error: &str) -> ScannedLocation {
         containers: Vec::new(),
         software: Vec::new(),
         findings: Vec::new(),
+        left_out: 0,
     }
 }
 
@@ -674,10 +719,14 @@ struct TrivyResult {
     vulnerabilities: Option<Vulnerabilities>,
 }
 
-/// A result's vulnerabilities, the most severe kept as they are read: a
-/// result holds no more than a location keeps, however many Trivy prints.
+/// A result's vulnerabilities, those to keep picked as they are read: a
+/// result holds no more than twice what a location keeps, however many Trivy
+/// prints.
 #[derive(Debug, Default)]
-struct Vulnerabilities(Vec<TrivyVulnerability>);
+struct Vulnerabilities {
+    kept: Vec<TrivyVulnerability>,
+    left_out: usize,
+}
 
 impl<'de> Deserialize<'de> for Vulnerabilities {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -694,17 +743,19 @@ impl<'de> Deserialize<'de> for Vulnerabilities {
                 self,
                 mut seq: A,
             ) -> Result<Self::Value, A::Error> {
+                let exploited = EXPLOITED.get();
                 let mut kept = Vec::new();
+                let mut left_out = 0;
                 while let Some(vuln) = seq.next_element::<TrivyVulnerability>()? {
                     if vuln.vulnerability_id.is_empty() {
                         continue;
                     }
                     kept.push(vuln);
                     if kept.len() >= 2 * MAX_FINDINGS {
-                        keep_most_severe(&mut kept);
+                        left_out += keep_first(&mut kept, &exploited);
                     }
                 }
-                Ok(Vulnerabilities(kept))
+                Ok(Vulnerabilities { kept, left_out })
             }
         }
 
@@ -717,17 +768,21 @@ fn fixable(version: &Option<String>) -> bool {
     version.as_deref().is_some_and(|v| !v.trim().is_empty())
 }
 
-/// Keeps the `MAX_FINDINGS` most severe vulnerabilities, in the order of a
-/// location's findings.
-fn keep_most_severe(vulns: &mut Vec<TrivyVulnerability>) {
+/// Keeps the first `MAX_FINDINGS` vulnerabilities, in the order of a
+/// location's findings; how many it left out.
+fn keep_first(vulns: &mut Vec<TrivyVulnerability>, exploited: &HashSet<String>) -> usize {
+    let known = |v: &TrivyVulnerability| exploited.contains(&v.vulnerability_id);
     vulns.sort_by(|a, b| {
-        severity(&b.severity)
-            .cmp(&severity(&a.severity))
+        known(b)
+            .cmp(&known(a))
+            .then_with(|| severity(&b.severity).cmp(&severity(&a.severity)))
             .then_with(|| fixable(&b.fixed_version).cmp(&fixable(&a.fixed_version)))
             .then_with(|| a.vulnerability_id.cmp(&b.vulnerability_id))
     });
     vulns.dedup();
+    let left_out = vulns.len().saturating_sub(MAX_FINDINGS);
     vulns.truncate(MAX_FINDINGS);
+    left_out
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -755,12 +810,15 @@ struct TrivyVulnerability {
 fn parse(
     json: impl io::Read,
     location: VulnLocation,
+    exploited: Exploited,
 ) -> Result<(ScannedLocation, Option<String>), serde_json::Error> {
-    let report: Report = serde_json::from_reader(json)?;
+    let report: Report =
+        EXPLOITED.sync_scope(exploited.clone(), || serde_json::from_reader(json))?;
     let mut packages = 0u32;
     let mut files = BTreeSet::new();
     let mut software = BTreeSet::new();
     let mut findings = Vec::new();
+    let mut left_out = 0;
     let os = report.metadata.os.as_ref();
     if let Some(os) = os
         && let Some(found) = os_software(&os.family, &os.name)
@@ -782,7 +840,9 @@ fn parse(
                 software.insert(found);
             }
         }
-        for vuln in result.vulnerabilities.unwrap_or_default().0 {
+        let vulnerabilities = result.vulnerabilities.unwrap_or_default();
+        left_out += vulnerabilities.left_out;
+        for vuln in vulnerabilities.kept {
             let file = if system {
                 None
             } else {
@@ -804,15 +864,19 @@ fn parse(
             });
         }
     }
-    // The most severe first and, of one severity, those with a fix: a
-    // location past `MAX_FINDINGS` leaves out what can't be fixed yet.
+    // The exploited ones first, then the most severe and, of one severity,
+    // those with a fix: a location past `MAX_FINDINGS` leaves out what can't
+    // be fixed yet.
     findings.sort_by(|a, b| {
-        b.severity
-            .cmp(&a.severity)
+        exploited
+            .contains(&b.id)
+            .cmp(&exploited.contains(&a.id))
+            .then_with(|| b.severity.cmp(&a.severity))
             .then_with(|| b.fixed.is_some().cmp(&a.fixed.is_some()))
             .then_with(|| a.id.cmp(&b.id))
     });
     findings.dedup();
+    left_out += findings.len().saturating_sub(MAX_FINDINGS);
     findings.truncate(MAX_FINDINGS);
     let scanned = ScannedLocation {
         location,
@@ -824,6 +888,7 @@ fn parse(
         containers: Vec::new(),
         software: software.into_iter().collect(),
         findings,
+        left_out: u32::try_from(left_out).unwrap_or(u32::MAX),
     };
     Ok((scanned, report.trivy.and_then(|t| t.version)))
 }
@@ -965,6 +1030,7 @@ mod tests {
         parse(
             include_str!("../fixtures/trivy-host.json").as_bytes(),
             VulnLocation::Host,
+            Exploited::default(),
         )
         .unwrap()
         .0
@@ -975,6 +1041,7 @@ mod tests {
         let (host, version) = parse(
             include_str!("../fixtures/trivy-host.json").as_bytes(),
             VulnLocation::Host,
+            Exploited::default(),
         )
         .unwrap();
         assert_eq!(version.as_deref(), Some("0.77.0"));
@@ -1046,6 +1113,7 @@ mod tests {
         let (scanned, _) = parse(
             include_str!("../fixtures/trivy-image.json").as_bytes(),
             image.clone(),
+            Exploited::default(),
         )
         .unwrap();
         assert_eq!(scanned.location, image);
@@ -1081,6 +1149,7 @@ mod tests {
         let (scanned, _) = parse(
             include_str!("../fixtures/trivy-project.json").as_bytes(),
             project,
+            Exploited::default(),
         )
         .unwrap();
         assert_eq!(scanned.os, None);
@@ -1109,12 +1178,13 @@ mod tests {
         let (scanned, version) = parse(
             &br#"{"SchemaVersion":2,"Trivy":{"Version":"0.77.0"},"ArtifactName":"/host/srv/empty","Results":null}"#[..],
             VulnLocation::Host,
+            Exploited::default(),
         )
         .unwrap();
         assert_eq!(version.as_deref(), Some("0.77.0"));
         assert_eq!(scanned.packages, 0);
         assert!(scanned.findings.is_empty());
-        assert!(parse(&b"not json"[..], VulnLocation::Host).is_err());
+        assert!(parse(&b"not json"[..], VulnLocation::Host, Exploited::default()).is_err());
     }
 
     #[test]
@@ -1208,41 +1278,82 @@ mod tests {
             title: None,
             file: None,
         };
-        let scan = |locations: Vec<Vec<VulnFinding>>| VulnerabilityScan {
+        let scan = |locations: Vec<(Vec<VulnFinding>, u32)>| VulnerabilityScan {
             scanned_at: "2026-12-14T03:00:00Z".parse().unwrap(),
             scanner_version: None,
             images_error: None,
             locations: locations
                 .into_iter()
-                .map(|findings| ScannedLocation {
+                .map(|(findings, left_out)| ScannedLocation {
                     error: None,
                     findings,
+                    left_out,
                     ..failed(VulnLocation::Host, "")
                 })
                 .collect(),
         };
+        let none = HashSet::new();
         let mut whole = scan(vec![
-            vec![
-                finding("CVE-1", VulnSeverity::Critical),
-                finding("CVE-2", VulnSeverity::Low),
-                finding("CVE-3", VulnSeverity::Low),
-            ],
-            vec![
-                finding("CVE-4", VulnSeverity::High),
-                finding("CVE-5", VulnSeverity::Medium),
-                finding("CVE-6", VulnSeverity::Unknown),
-            ],
-            vec![finding("CVE-7", VulnSeverity::Low)],
+            (
+                vec![
+                    finding("CVE-1", VulnSeverity::Critical),
+                    finding("CVE-2", VulnSeverity::Low),
+                    finding("CVE-3", VulnSeverity::Low),
+                ],
+                // Left out already, past what the location keeps.
+                8,
+            ),
+            (
+                vec![
+                    finding("CVE-4", VulnSeverity::High),
+                    finding("CVE-5", VulnSeverity::Medium),
+                    finding("CVE-6", VulnSeverity::Unknown),
+                ],
+                0,
+            ),
+            (vec![finding("CVE-7", VulnSeverity::Low)], 0),
         ]);
         let size = json_len(&whole);
-        assert_eq!(fit(&mut whole, size), 0);
+        assert_eq!(fit(&mut whole, size, &none), 0);
         // The unknown and low ones go first, then the medium one.
         let fitted = scan(vec![
-            vec![finding("CVE-1", VulnSeverity::Critical)],
-            vec![finding("CVE-4", VulnSeverity::High)],
-            vec![],
+            (vec![finding("CVE-1", VulnSeverity::Critical)], 10),
+            (vec![finding("CVE-4", VulnSeverity::High)], 2),
+            (vec![], 1),
         ]);
-        assert_eq!(fit(&mut whole, json_len(&fitted)), 5);
+        assert_eq!(fit(&mut whole, json_len(&fitted), &none), 5);
+        assert_eq!(whole, fitted);
+
+        // An exploited one goes after every other, whatever its severity.
+        let exploited = HashSet::from(["CVE-2".to_owned(), "CVE-3".to_owned()]);
+        let mut whole = scan(vec![
+            (
+                vec![
+                    finding("CVE-2", VulnSeverity::Medium),
+                    finding("CVE-3", VulnSeverity::Low),
+                    finding("CVE-1", VulnSeverity::Critical),
+                ],
+                0,
+            ),
+            (vec![finding("CVE-4", VulnSeverity::High)], 0),
+        ]);
+        let fitted = scan(vec![
+            (
+                vec![
+                    finding("CVE-2", VulnSeverity::Medium),
+                    finding("CVE-3", VulnSeverity::Low),
+                ],
+                1,
+            ),
+            (vec![], 1),
+        ]);
+        assert_eq!(fit(&mut whole, json_len(&fitted), &exploited), 2);
+        assert_eq!(whole, fitted);
+        let fitted = scan(vec![
+            (vec![finding("CVE-2", VulnSeverity::Medium)], 2),
+            (vec![], 1),
+        ]);
+        assert_eq!(fit(&mut whole, json_len(&fitted), &exploited), 1);
         assert_eq!(whole, fitted);
     }
 
@@ -1415,7 +1526,7 @@ mod tests {
     async fn a_one_off_scan_removes_its_scanner_after_it() {
         let (docker, fake) = fake::docker(fake::Fake::default());
         let scanner = Scanner::new(docker, None);
-        let scan = scanner.scan_once(&[]).await;
+        let scan = scanner.scan_once(&[], &Exploited::default()).await;
         // Trivy could not run: the location failed, the scanner is gone.
         assert!(scan.locations[0].error.is_some());
         assert!(fake.once.lock().unwrap().is_none());
@@ -1440,7 +1551,7 @@ mod tests {
             id: uuid::Uuid::nil(),
             path: "/srv/app".into(),
         };
-        let scan = scanner.scan_once(&[project]).await;
+        let scan = scanner.scan_once(&[project], &Exploited::default()).await;
         assert!(scan.images_error.is_some());
         assert_eq!(scan.locations.len(), 2);
         assert!(fake.once.lock().unwrap().is_none());
@@ -1463,7 +1574,7 @@ mod tests {
         let (docker, fake) = fake::docker(someone_else);
         let scanner = Scanner::new(docker, None);
         scanner.clean_up().await;
-        let scan = scanner.scan_once(&[]).await;
+        let scan = scanner.scan_once(&[], &Exploited::default()).await;
         assert!(scan.images_error.is_some());
         assert!(
             !fake
@@ -1480,7 +1591,7 @@ mod tests {
     async fn scans_without_a_scanner_only_when_one_off() {
         let (docker, fake) = fake::docker(fake::Fake::default());
         let scanner = Arc::new(Scanner::new(docker, None));
-        let refused = scanner.start(Vec::new(), false).await;
+        let refused = scanner.start(Vec::new(), false, Vec::new()).await;
         assert!(matches!(
             refused,
             AgentReply::Error {
@@ -1490,7 +1601,7 @@ mod tests {
         ));
         assert!(fake.once.lock().unwrap().is_none());
         assert!(matches!(
-            scanner.start(Vec::new(), true).await,
+            scanner.start(Vec::new(), true, Vec::new()).await,
             AgentReply::ScanStarted
         ));
         assert!(scanner.scanning.load(Ordering::SeqCst));
@@ -1553,14 +1664,38 @@ mod tests {
     #[test]
     fn keeps_the_most_severe_findings_of_a_large_report() {
         let report = many_findings(3 * MAX_FINDINGS);
-        let (host, _) = parse(&report[..], VulnLocation::Host).unwrap();
+        let (host, _) = parse(&report[..], VulnLocation::Host, Exploited::default()).unwrap();
         assert_eq!(host.findings.len(), MAX_FINDINGS);
+        assert_eq!(host.left_out as usize, 2 * MAX_FINDINGS + 2);
         assert_eq!(host.findings[0].id, "CVE-2026-999999");
         assert_eq!(host.findings[0].severity, VulnSeverity::Critical);
         // Of one severity, a fix comes before the rest.
         assert_eq!(host.findings[1].id, "CVE-2026-999998");
         assert_eq!(host.findings[2].id, "CVE-2026-000000");
         assert_eq!(host.os.as_deref(), Some("ubuntu 26.04"));
+    }
+
+    #[test]
+    fn keeps_the_exploited_findings_of_a_large_report() {
+        // One the first cut would leave out, and one read after it.
+        let ids = [MAX_FINDINGS + 1, 3 * MAX_FINDINGS - 1].map(|n| format!("CVE-2026-{n:06}"));
+        let mut exploited = HashSet::from(ids.clone());
+        exploited.insert("CVE-2020-0001".to_owned());
+        let report = many_findings(3 * MAX_FINDINGS);
+        let (host, _) = parse(&report[..], VulnLocation::Host, Arc::new(exploited)).unwrap();
+        assert_eq!(host.findings.len(), MAX_FINDINGS);
+        assert_eq!(host.left_out as usize, 2 * MAX_FINDINGS + 2);
+        let first: Vec<&str> = host.findings[..4].iter().map(|f| f.id.as_str()).collect();
+        assert_eq!(
+            first,
+            [
+                ids[0].as_str(),
+                ids[1].as_str(),
+                "CVE-2026-999999",
+                "CVE-2026-999998"
+            ]
+        );
+        assert_eq!(host.findings[0].severity, VulnSeverity::Low);
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1572,6 +1707,7 @@ mod tests {
             parse(
                 io::BufReader::new(Blocking { reader, runtime }),
                 VulnLocation::Host,
+                Exploited::default(),
             )
         });
         let mut out = Capped::new(&mut writer, report.len());
@@ -1581,5 +1717,6 @@ mod tests {
         drop(writer);
         let (host, _) = parser.await.unwrap().unwrap();
         assert_eq!(host.findings.len(), 12);
+        assert_eq!(host.left_out, 0);
     }
 }

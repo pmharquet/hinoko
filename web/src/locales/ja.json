@@ -1002,6 +1002,7 @@
       "host": "システムパッケージ",
       "removedProject": "hinoko から削除されたプロジェクト",
       "packages_other": "{{count}} パッケージ",
+      "leftOut_other": "深刻度の低い脆弱性 {{count}} 件は表示していません。",
       "usedBy": "{{containers}} が使用",
       "endOfLife": "{{software}} はサポートが終了しています。",
       "endOfLifeSince": "{{software}} は {{date}} にサポートが終了しました。",
