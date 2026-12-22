@@ -1952,8 +1952,8 @@ The agent finds the scanner within a minute. It is the `scanner` service of hino
 Scans:
 
 - The agent scans once the scanner runs, then every night from 03:00 UTC. When it missed a night, it scans as soon as the server is back.
-- A scan cut short because the agent stopped starts again when the agent is back. After three cut short in a row, the next one waits for the night.
-- **Scan now** on the page scans at once.
+- When the agent stops during one of these scans, the scan starts again once the agent is back. After three cut short in a row, the next one waits for the night.
+- **Scan now** on the page scans at once. Start it again when the agent stops before it ends.
 - A location whose scan fails shows the error and keeps the results of the scan before. Its alerts stay open.
 - The agent runs `trivy` in the scanner's container, one location after the other, so every scan stays within its CPU and memory limits. Nothing listens there.
 
