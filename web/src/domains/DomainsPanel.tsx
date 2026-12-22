@@ -7,6 +7,7 @@ import { useProjects } from '../api/projects'
 import type { DomainRefusal, DomainRefusalReason, DomainSummary, ProjectSummary, ServerSummary } from '../api/types'
 import { Dialog } from '../components/Dialog'
 import { DocsLink } from '../components/DocsLink'
+import { LoadState } from '../components/LoadState'
 import { Panel } from '../components/Panel'
 import { StatusPill } from '../components/StatusPill'
 import { useApiError } from '../lib/apiError'
@@ -23,8 +24,8 @@ import { HeadersChip, HeadersIgnored } from './ResponseHeaders'
 /** The addresses a project is reached at: add several, remove, choose the primary one and each one's port, check again. */
 export function DomainsPanel({ project, server }: { project: ProjectSummary; server: ServerSummary | undefined }) {
   const { t } = useTranslation()
-  const { data: all, isPending } = useDomains()
-  const domains = all?.filter((d) => d.project_id === project.id) ?? []
+  const query = useDomains()
+  const domains = query.data?.filter((d) => d.project_id === project.id)
   // The ports the project's containers publish, and its services, suggested as targets.
   const { data: containers } = useProjectContainers(project.id, !!server?.online && project.state !== 'cloning')
   const ports = publishedPorts(containers?.containers)
@@ -34,8 +35,8 @@ export function DomainsPanel({ project, server }: { project: ProjectSummary; ser
     <section className="flex flex-col gap-4">
       <h2 className="text-[14px] font-medium">{t('domains.title')}</h2>
       <Panel className="flex flex-col">
-        {isPending ? (
-          <p className="px-5 py-4 text-muted">{t('common.loading')}</p>
+        {!domains ? (
+          <LoadState query={query} className="px-5 py-4" />
         ) : domains.length === 0 ? (
           <p className="px-5 py-4 text-muted">{t('domains.none')}</p>
         ) : (
