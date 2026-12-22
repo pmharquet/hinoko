@@ -253,6 +253,7 @@ async fn steal_is_averaged_over_the_window(db: PgPool) {
     let id = named_server(&db).await;
     state.set_online(id, true);
     let now = Timestamp::now();
+    state.set_clock(id, now, now);
     let samples = STEAL_WINDOW.whole_seconds() / SAMPLE_INTERVAL_SECS.cast_signed();
     for i in 0..samples {
         let sample = MetricSample {
@@ -276,5 +277,71 @@ async fn steal_is_averaged_over_the_window(db: PgPool) {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].subject_id, id);
         assert!(!found[0].opens && found[0].details.is_empty());
+    }
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn steal_is_read_whatever_the_clock_of_the_server(db: PgPool) {
+    // On time, behind the hub's clock, then ahead.
+    for behind in [0, 10, -10].map(Duration::minutes) {
+        let state = AppState::new(db.clone(), false);
+        let id = named_server(&db).await;
+        state.set_online(id, true);
+        let now = Timestamp::now();
+        let clock = now - behind;
+        state.set_clock(id, clock, now);
+        report_steal(&db, id, clock - STEAL_WINDOW, 0.0).await;
+        report_steal(&db, id, clock, 15.5).await;
+        let found = cpu_stolen(&state, now).await.unwrap();
+        assert_eq!(found.len(), 1, "behind by {behind}");
+        assert!(found[0].opens, "behind by {behind}");
+        assert_eq!(found[0].details["percent"], "15", "behind by {behind}");
+
+        // The host gives the CPU time back.
+        report_steal(&db, id, clock + STEAL_WINDOW, 0.0).await;
+        let found = cpu_stolen(&state, now + STEAL_WINDOW).await.unwrap();
+        assert!(found.is_empty(), "behind by {behind}");
+        sqlx::query("DELETE FROM servers")
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn steal_is_unknown_until_the_server_tells_its_clock(db: PgPool) {
+    // The hub just restarted: the agent is back, without a sample yet.
+    let state = AppState::new(db.clone(), false);
+    let id = named_server(&db).await;
+    state.set_online(id, true);
+    let now = Timestamp::now();
+    // An hour ahead: on the hub's clock, the quiet hour before would count
+    // in the last 15 minutes and resolve an open alert.
+    let clock = now + Duration::HOUR;
+    for ago in 1..=4 {
+        report_steal(&db, id, clock - STEAL_WINDOW * ago, 0.0).await;
+    }
+    report_steal(&db, id, clock, 20.0).await;
+    let found = cpu_stolen(&state, now).await.unwrap();
+    assert_eq!(found.len(), 1);
+    assert!(!found[0].opens && found[0].details.is_empty());
+
+    state.set_clock(id, clock, now);
+    assert!(cpu_stolen(&state, now).await.unwrap()[0].opens);
+}
+
+/// What the server's agent sends in the `STEAL_WINDOW` that ends at `to`,
+/// `percent` of its CPU time stolen.
+async fn report_steal(db: &PgPool, server_id: Uuid, to: Timestamp, percent: f32) {
+    let step = SAMPLE_INTERVAL_SECS.cast_signed();
+    for i in 0..STEAL_WINDOW.whole_seconds() / step {
+        let sample = MetricSample {
+            ts: to - Duration::seconds(i * step),
+            steal: Some(percent),
+            ..MetricSample::default()
+        };
+        db::insert_sample(db, server_id, &sample).await.unwrap();
     }
 }
