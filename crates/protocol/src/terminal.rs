@@ -1,3 +1,8 @@
+//! Wire types of the terminals.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
 /// Output messages of a terminal the agent sends ahead of the hub's
 /// `TerminalAck`s: once that many wait, it stops reading the shell's output,
 /// so a flood or a slow browser holds the shell back instead of filling memory.

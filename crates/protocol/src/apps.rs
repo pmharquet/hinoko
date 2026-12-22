@@ -1,3 +1,12 @@
+//! Wire types of the apps that sign in with hinoko (OpenID Connect) and of the
+//! MCP tokens.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::Timestamp;
+
 /// An app that signs in with hinoko accounts: an OpenID Connect client, in
 /// `GET /api/oidc/apps`. Its id is its client id.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

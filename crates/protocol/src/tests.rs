@@ -1,3 +1,6 @@
+use serde::Serialize;
+use uuid::Uuid;
+
 use super::*;
 
 #[test]

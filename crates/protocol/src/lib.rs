@@ -3,30 +3,60 @@
 //! TypeScript bindings are generated into `web/src/api/types` by
 //! `cargo test -p hinoko-protocol`.
 
-use serde::{Deserialize, Serialize};
-use ts_rs::TS;
-use uuid::Uuid;
+use serde::Deserialize;
 
+mod accounts;
+mod activity;
 pub mod ai;
+mod alerts;
+mod apps;
 pub mod attacks;
+mod backups;
 pub mod bans;
+mod containers;
 pub mod databases;
+mod domains;
+mod gate;
+mod live;
+mod messages;
+mod network;
 pub mod paths;
+mod projects;
+mod proxy;
 pub mod refs;
 pub mod resources;
 pub mod security;
+mod servers;
+mod settings;
+mod terminal;
 mod timestamp;
 pub mod two_factor;
 pub mod usage;
 pub mod vulnerabilities;
 pub mod workspaces;
 
+pub use accounts::*;
+pub use activity::*;
 pub use ai::*;
+pub use alerts::*;
+pub use apps::*;
 pub use attacks::*;
+pub use backups::*;
 pub use bans::*;
+pub use containers::*;
 pub use databases::*;
+pub use domains::*;
+pub use gate::*;
+pub use live::*;
+pub use messages::*;
+pub use network::*;
+pub use projects::*;
+pub use proxy::*;
 pub use resources::*;
 pub use security::*;
+pub use servers::*;
+pub use settings::*;
+pub use terminal::*;
 pub use timestamp::*;
 pub use two_factor::*;
 pub use usage::*;
@@ -46,3 +76,6 @@ where
 {
     Option::<T>::deserialize(deserializer).map(Some)
 }
+
+#[cfg(test)]
+mod tests;

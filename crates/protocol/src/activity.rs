@@ -1,3 +1,11 @@
+//! Wire types of the activity journal.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::Timestamp;
+
 /// What happened, in the activity journal. Features add their own kinds here
 /// (and one entry in `web/src/activity/kinds.ts` for how to show them).
 ///

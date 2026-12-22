@@ -1,3 +1,11 @@
+//! Wire types of the projects, their repositories and their deployments.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::Timestamp;
+
 /// Longest output of a deployment kept, in bytes: the hub stores none past
 /// it, and an agent stops sending it once past it.
 pub const MAX_DEPLOYMENT_LOG: usize = 512 * 1024;

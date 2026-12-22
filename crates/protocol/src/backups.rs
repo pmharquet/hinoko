@@ -1,3 +1,11 @@
+//! Wire types of the backups of the projects and of the hub.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::Timestamp;
+
 /// Where a backup, or a restore, stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]

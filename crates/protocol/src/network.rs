@@ -1,3 +1,11 @@
+//! Wire types of a server's network: its interfaces and listening ports.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::Timestamp;
+
 /// A server's network, as its agent sees the host.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]

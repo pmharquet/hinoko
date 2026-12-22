@@ -1,3 +1,20 @@
+//! Messages the hub and the agents exchange over the agent's WebSocket.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::{
+    AttackEvent, AutoRestart, BackupStep, BannedAddress, CheckoutTarget, CommitInfo,
+    ContainerAction, ContainerInfo, ContainerStats, DatabaseAnswer, DatabaseAsk, DatabaseContainer,
+    DatabaseLocation, DatabaseLogin, DatabaseSource, DirListing, DiskReport, FirewallStatus,
+    FolderInfo, FolderOnly, GateAnswer, GateQuery, LogLine, LogsEnd, MetricSample, NetworkFacts,
+    OomKill, ProjectDiskReport, ProjectReport, ProjectTrack, ProxyConfig, ProxyStatus,
+    PrunedImages, RemoteRefs, RepoInfo, RouteTraffic, ScanProject, ScannerStatus, SecurityReport,
+    SshLog, Timestamp, TrafficTop, UsageReport, VulnerabilityScan, WatchedProject, WorkspaceDiff,
+    WorkspaceInfo, WorkspaceSession, WorkspaceSpec, WorkspaceStatus, enabled,
+};
+
 /// Static facts an agent reports once, right after connecting.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]

@@ -1,3 +1,11 @@
+//! Wire types of the servers, their metrics and their VPN tunnel.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::{Timestamp, enabled};
+
 /// Interval between two metric samples sent by an agent, in seconds.
 pub const SAMPLE_INTERVAL_SECS: u64 = 5;
 

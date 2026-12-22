@@ -1,3 +1,11 @@
+//! Wire types of the projects' domains: their settings, checks and history.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::{ProxyPublication, Timestamp, TrafficTop};
+
 /// Body of `POST /api/projects/{id}/domains`: added all together, or none.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]

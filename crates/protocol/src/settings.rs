@@ -1,3 +1,11 @@
+//! Wire types of the hub's settings.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::present;
+
 /// Answer of `GET /api/security/hardening`: how the hub is configured.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]

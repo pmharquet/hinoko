@@ -1,3 +1,11 @@
+//! Wire types of the sign-in gate of protected domains, and its fixed names.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::Timestamp;
+
 /// What the sign-in gate of a server's reverse proxy asks the hub about a
 /// visitor of a protected domain (`ProxyRoute::gate`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

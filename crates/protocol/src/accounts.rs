@@ -1,3 +1,12 @@
+//! Wire types of the accounts: sign-in and its journal, sessions, preferences,
+//! and what an administrator manages.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::{SignInStep, Timestamp, enabled, present};
+
 /// The signed-in user, as shown by the web UI.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]

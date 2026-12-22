@@ -1,3 +1,10 @@
+//! Wire types of a server's Docker containers and their logs.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+use crate::Timestamp;
+
 /// Most container logs followed at once on one server.
 pub const MAX_LOG_STREAMS: usize = 16;
 

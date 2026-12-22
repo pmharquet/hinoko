@@ -1,3 +1,15 @@
+//! Wire types of `/api/live`, the WebSocket of the web client.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::{
+    ActivityEntry, Alert, BackupSchedule, BackupStep, BackupSummary, DeploymentSummary,
+    DomainSummary, HubBackupSchedule, HubBackupSummary, MetricSample, ProjectSummary,
+    ProxyOverview, ServerSecurity, ServerSummary,
+};
+
 /// Events the hub pushes to web clients over `/api/live`.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]

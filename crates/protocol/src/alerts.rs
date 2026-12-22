@@ -1,3 +1,11 @@
+//! Wire types of the alerts and the channels that notify them.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::Timestamp;
+
 /// How serious an alert is, from the least: a notification channel gets the
 /// alerts from its minimum severity up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]

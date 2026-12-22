@@ -1,3 +1,14 @@
+//! Wire types of the servers' reverse proxy: its config, its state and what it
+//! served.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::{
+    BannedAddress, DomainContainer, DomainLimits, DomainRedirect, ResponseHeader, Timestamp,
+};
+
 /// Whether a server's reverse proxy serves a domain, or why not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
