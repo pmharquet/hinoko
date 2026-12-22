@@ -80,6 +80,19 @@ test('a project opened offline', async ({ page, context }, info) => {
   await expect(retry).toHaveCount(0)
 })
 
+test('a page opened while the session cannot be checked', async ({ page }) => {
+  // No check left on its way: the page opened next would not send its own.
+  await page.goto('/projets', { waitUntil: 'networkidle' })
+  await expect(page.locator('main')).toBeVisible()
+
+  await page.route(/\/api\/auth\/status$/, (route) => route.fulfill({ status: 500, json: {} }))
+  const failed = page.waitForResponse((response) => response.url().endsWith('/api/auth/status') && response.status() === 500)
+  await page.locator('a[href="/activite"]').first().click()
+  await failed
+  await page.waitForTimeout(200)
+  await expect(page.locator('main')).toBeVisible()
+})
+
 test('the bell with failed requests', async ({ page }, info) => {
   const { common, shell } = JSON.parse(readFileSync(new URL(`../src/locales/${language(info)}.json`, import.meta.url), 'utf8'))
   await page.route(/\/api\/(alerts|activity\?.*)$/, (route) => route.fulfill({ status: 500, json: {} }))
