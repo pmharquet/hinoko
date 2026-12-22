@@ -604,6 +604,24 @@ struct Runtime {
     /// Since when the agent cannot read the proxy's counters, while so
     /// (`AgentMessage::ProxyCounting`).
     traffic_stopped: Option<Timestamp>,
+    /// Since when, without a break, its agent says that it runs and reads its
+    /// counters.
+    counting_since: Option<Timestamp>,
+}
+
+impl Runtime {
+    /// After news from the agent at `now`.
+    fn note_counting(&mut self, now: Timestamp) {
+        let runs = self
+            .status
+            .as_ref()
+            .is_some_and(|s| s.state == ProxyState::Running);
+        self.counting_since = if runs && self.traffic_stopped.is_none() {
+            self.counting_since.or(Some(now))
+        } else {
+            None
+        };
+    }
 }
 
 impl Proxies {
@@ -664,7 +682,19 @@ impl Proxies {
 
     /// The agent said whether it can read its proxy's counters.
     pub fn counting(&self, server_id: Uuid, stopped_since: Option<Timestamp>) {
-        self.with(server_id, |r| r.traffic_stopped = stopped_since);
+        self.with(server_id, |r| {
+            r.traffic_stopped = stopped_since;
+            r.note_counting(Timestamp::now());
+        });
+    }
+
+    /// Whether the server's agent has counted what its proxy serves since
+    /// `since` without a break: a domain without traffic then had no request.
+    pub fn counted_since(&self, server_id: Uuid, since: Timestamp) -> bool {
+        let servers = self.servers.lock().expect("proxies lock poisoned");
+        let counting = servers.get(&server_id).and_then(|r| r.counting_since);
+        drop(servers);
+        self.capabilities(server_id).traffic && counting.is_some_and(|at| at <= since)
     }
 
     /// Keeps what the agent said, unless it already said something newer.
@@ -676,6 +706,7 @@ impl Proxies {
             }
             r.seq = seq;
             r.status = Some(status);
+            r.note_counting(Timestamp::now());
             true
         })
     }
@@ -1528,16 +1559,53 @@ mod tests {
         assert_eq!(proxies.traffic_stopped(id), None);
     }
 
-    #[test]
-    fn keeps_the_newest_status() {
-        let proxies = Proxies::default();
-        let id = Uuid::new_v4();
-        let status = |state| ProxyStatus {
+    fn status(state: ProxyState) -> ProxyStatus {
+        ProxyStatus {
             state,
             error: None,
             image: None,
             containers: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn tells_since_when_a_running_proxy_is_counted() {
+        let proxies = Proxies::default();
+        let id = Uuid::new_v4();
+        let counted = || proxies.counted_since(id, Timestamp::now());
+        let can = |traffic| Capabilities {
+            traffic,
+            ..Capabilities::default()
         };
+        proxies.set_capabilities(id, Some(can(true)));
+        assert!(!counted(), "connected, its proxy still unknown");
+        let before = Timestamp::now() - time::Duration::seconds(1);
+        proxies.report(id, 1, status(ProxyState::Running));
+        assert!(counted());
+        assert!(!proxies.counted_since(id, before), "not for so long");
+
+        // Its counters cannot be read, then can again.
+        proxies.counting(id, Some(before));
+        assert!(!counted());
+        proxies.counting(id, None);
+        assert!(counted());
+        assert!(!proxies.counted_since(id, before));
+
+        proxies.report(id, 2, status(ProxyState::Failed));
+        assert!(!counted(), "it does not run");
+        proxies.report(id, 3, status(ProxyState::Running));
+        assert!(counted());
+        proxies.set_capabilities(id, Some(can(false)));
+        assert!(!counted(), "an agent too old to count");
+        proxies.set_capabilities(id, Some(can(true)));
+        proxies.forget(id);
+        assert!(!counted(), "disconnected");
+    }
+
+    #[test]
+    fn keeps_the_newest_status() {
+        let proxies = Proxies::default();
+        let id = Uuid::new_v4();
         assert!(proxies.report(id, 2, status(ProxyState::Running)));
         assert!(
             !proxies.report(id, 1, status(ProxyState::Failed)),

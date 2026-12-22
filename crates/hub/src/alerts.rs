@@ -19,7 +19,7 @@ use std::{
 use axum::{Json, Router, extract::State, routing::get};
 use hinoko_protocol::{
     ActivityKind, Alert, AlertKind, AlertSeverity, AlertThresholds, BackupFrequency, DomainProblem,
-    DomainStatus, DomainSummary, LiveEvent, ServerSummary, Timestamp,
+    DomainStatus, DomainSummary, LiveEvent, ProxyPublication, ServerSummary, Timestamp,
 };
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
@@ -74,6 +74,7 @@ pub struct Condition {
     pub server: Option<(Uuid, String)>,
     pub project: Option<(Uuid, String)>,
     pub domain: Option<(Uuid, String)>,
+    /// None: an open alert keeps those it has.
     pub details: BTreeMap<String, String>,
     /// Whether it opens an alert. When false, it only keeps an open one: the
     /// hub cannot tell yet whether the condition started, or the condition is
@@ -118,6 +119,16 @@ impl Condition {
         }
     }
 
+    /// Its data is missing, so the hub cannot tell whether it holds: an open
+    /// alert stays as it is until it can, and none opens.
+    pub fn unknown(self) -> Self {
+        Self {
+            details: BTreeMap::new(),
+            opens: false,
+            ..self
+        }
+    }
+
     fn detail(mut self, key: &str, value: impl ToString) -> Self {
         self.details.insert(key.to_owned(), value.to_string());
         self
@@ -157,21 +168,21 @@ fn servers_offline(servers: &[ServerSummary], inputs: &Inputs) -> Vec<Condition>
 }
 
 /// Servers whose disk, as last reported, is fuller than the threshold. An
-/// open alert holds until the disk falls `DISK_MARGIN` points below it.
+/// open alert holds until the disk falls `DISK_MARGIN` points below it, and
+/// while no report is left (the metrics of a server gone for long are pruned).
 fn disks_full(servers: &[ServerSummary], inputs: &Inputs) -> Vec<Condition> {
     let threshold = f64::from(inputs.thresholds.disk_percent);
     servers
         .iter()
         .filter_map(|s| {
-            let used = s.latest.as_ref()?.disk_used;
-            if s.disk_total == 0 {
-                return None;
-            }
-            let percent = used as f64 * 100.0 / s.disk_total as f64;
+            let condition = Condition::of_server(AlertKind::DiskFull, s);
+            let Some(sample) = s.latest.as_ref().filter(|_| s.disk_total > 0) else {
+                return Some(condition.unknown());
+            };
+            let percent = sample.disk_used as f64 * 100.0 / s.disk_total as f64;
             (percent > threshold - DISK_MARGIN).then(|| Condition {
                 opens: percent > threshold,
-                ..Condition::of_server(AlertKind::DiskFull, s)
-                    .detail("percent", format!("{:.0}", percent.floor()))
+                ..condition.detail("percent", format!("{:.0}", percent.floor()))
             })
         })
         .collect()
@@ -208,7 +219,8 @@ fn domains_down(
         .collect()
 }
 
-/// Domains whose certificate, or the origin's behind a CDN, expires soon.
+/// Domains whose certificate, or the origin's behind a CDN, expires soon. An
+/// open alert holds while the last check got no certificate (no connection).
 fn certificates_expiring(
     domains: &[DomainSummary],
     projects: &HashMap<Uuid, ProjectNames>,
@@ -216,21 +228,21 @@ fn certificates_expiring(
     domains
         .iter()
         .filter_map(|d| {
-            let check = d.check.as_ref()?;
-            let edge = check
-                .certificate
+            let edge = d.check.as_ref().and_then(|c| c.certificate.as_ref());
+            let origin = d
+                .check
                 .as_ref()
-                .filter(|_| d.problems.contains(&DomainProblem::CertExpiring));
-            let origin = check
-                .origin
-                .as_ref()
-                .and_then(|o| o.certificate.as_ref())
-                .filter(|_| d.problems.contains(&DomainProblem::OriginCertExpiring));
-            let expires_at = edge.into_iter().chain(origin).map(|c| c.not_after).min()?;
-            Some(
-                Condition::of_domain(AlertKind::CertExpiring, d, projects.get(&d.project_id))
-                    .detail("expires_at", timestamp(expires_at)),
-            )
+                .and_then(|c| c.origin.as_ref()?.certificate.as_ref());
+            let expiring = [
+                edge.filter(|_| d.problems.contains(&DomainProblem::CertExpiring)),
+                origin.filter(|_| d.problems.contains(&DomainProblem::OriginCertExpiring)),
+            ];
+            let condition =
+                Condition::of_domain(AlertKind::CertExpiring, d, projects.get(&d.project_id));
+            match expiring.into_iter().flatten().map(|c| c.not_after).min() {
+                Some(at) => Some(condition.detail("expires_at", timestamp(at))),
+                None => edge.is_none().then(|| condition.unknown()),
+            }
         })
         .collect()
 }
@@ -238,28 +250,38 @@ fn certificates_expiring(
 /// Domains that answered more than the threshold's share of their requests
 /// with a server error (5xx) over the last `ERROR_WINDOW_MINUTES`, from what
 /// their proxy counted (`errors`: domain, requests, errors). Below
-/// `ERROR_MIN_REQUESTS`, it only keeps an open alert.
+/// `ERROR_MIN_REQUESTS`, it only keeps an open alert. So does a domain that
+/// its proxy serves but did not count all along (`counted`, by server): the
+/// agent is away or just back, or cannot read the proxy's counters.
 fn domains_erroring(
     domains: &[DomainSummary],
     projects: &HashMap<Uuid, ProjectNames>,
     errors: &[(Uuid, u64, u64)],
+    counted: impl Fn(Uuid) -> bool,
     inputs: &Inputs,
 ) -> Vec<Condition> {
     let threshold = u64::from(inputs.thresholds.error_percent);
-    let counted: HashMap<Uuid, (u64, u64)> = errors
+    let served: HashMap<Uuid, (u64, u64)> = errors
         .iter()
         .map(|&(id, requests, errors)| (id, (requests, errors)))
         .collect();
     domains
         .iter()
         .filter_map(|d| {
-            let &(requests, errors) = counted.get(&d.id)?;
-            let above = requests > 0 && errors.saturating_mul(100) > threshold * requests;
-            above.then(|| Condition {
-                opens: requests >= ERROR_MIN_REQUESTS,
-                ..Condition::of_domain(AlertKind::DomainErrors, d, projects.get(&d.project_id))
-                    .detail("percent", percent_up(errors, requests))
-            })
+            let project = projects.get(&d.project_id);
+            let condition = Condition::of_domain(AlertKind::DomainErrors, d, project);
+            let (requests, errors) = served.get(&d.id).copied().unwrap_or_default();
+            let enough = requests >= ERROR_MIN_REQUESTS;
+            if errors.saturating_mul(100) > threshold * requests {
+                return Some(Condition {
+                    opens: enough,
+                    ..condition.detail("percent", percent_up(errors, requests))
+                });
+            }
+            let told = enough
+                || d.proxy != Some(ProxyPublication::Published)
+                || project.is_none_or(|p| counted(p.server_id));
+            (!told).then(|| condition.unknown())
         })
         .collect()
 }
@@ -447,7 +469,10 @@ async fn evaluate(state: &AppState, inputs: &Inputs) -> Vec<(AlertKind, Option<V
                 .as_deref()
                 .zip(projects.as_ref())
                 .zip(errors.as_deref())
-                .map(|((d, p), e)| domains_erroring(d, p, e, inputs)),
+                .map(|((d, p), e)| {
+                    let counted = |server_id| state.proxies.counted_since(server_id, since);
+                    domains_erroring(d, p, e, counted, inputs)
+                }),
         ),
         (AlertKind::VulnerabilityExploited, exploited),
         (AlertKind::VulnerabilityCritical, critical),
@@ -523,7 +548,9 @@ pub async fn reconcile(
                     open_alert(state, &condition).await?;
                 }
                 None => {}
-                Some(row) if row.details.0 != condition.details => {
+                Some(row)
+                    if !condition.details.is_empty() && row.details.0 != condition.details =>
+                {
                     update_details(state, row.id, &condition.details).await?;
                 }
                 Some(_) => {}
@@ -823,13 +850,16 @@ mod tests {
             server("hovering", true, "2026-12-14T10:00:00Z", Some(900)),
         ];
         let found = disks_full(&servers, &inputs("2026-12-14T10:00:00Z"));
-        assert_eq!(found.len(), 2);
+        assert_eq!(found.len(), 3);
         assert_eq!(found[0].subject_id, servers[1].id);
         assert_eq!(found[0].details["percent"], "93");
         assert!(found[0].opens);
+        // No sample to tell from: keeps an open alert as it is.
+        assert_eq!(found[1].subject_id, servers[2].id);
+        assert!(!found[1].opens && found[1].details.is_empty());
         // At the threshold, within the margin: keeps an open alert only.
-        assert_eq!(found[1].subject_id, servers[3].id);
-        assert!(!found[1].opens);
+        assert_eq!(found[2].subject_id, servers[3].id);
+        assert!(!found[2].opens);
     }
 
     fn certificate(not_after: &str) -> CertificateInfo {
@@ -934,13 +964,65 @@ mod tests {
     }
 
     #[test]
-    fn a_domain_answering_server_errors_above_the_threshold_opens_an_alert() {
-        let project = ProjectNames {
+    fn a_check_without_a_certificate_keeps_an_expiring_one_s_alert() {
+        let mut unread = domain(
+            Uuid::new_v4(),
+            DomainStatus::Down,
+            vec![DomainProblem::ConnectTimeout],
+        );
+        unread.check.as_mut().unwrap().certificate = None;
+        let renewed = domain(unread.project_id, DomainStatus::Ok, vec![]);
+        let found = certificates_expiring(&[unread.clone(), renewed], &HashMap::new());
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].subject_id, unread.id);
+        assert!(!found[0].opens && found[0].details.is_empty());
+    }
+
+    fn shop() -> ProjectNames {
+        ProjectNames {
             id: Uuid::new_v4(),
             name: "shop".into(),
             server_id: Uuid::new_v4(),
             server: "web".into(),
+        }
+    }
+
+    #[test]
+    fn a_domain_its_proxy_did_not_count_keeps_an_open_alert() {
+        let project = shop();
+        let projects = HashMap::from([(project.id, project.clone())]);
+        let published = |proxy| DomainSummary {
+            proxy,
+            ..domain(project.id, DomainStatus::Ok, vec![])
         };
+        let domains = [
+            published(Some(ProxyPublication::Published)),
+            published(Some(ProxyPublication::Published)),
+            published(Some(ProxyPublication::Published)),
+            // The proxy was turned off, or serves it no more: nothing to wait for.
+            published(None),
+            published(Some(ProxyPublication::NoPort)),
+        ];
+        // domains[0] served nothing.
+        let errors = [
+            // The last requests before the agent went away: too few to tell.
+            (domains[1].id, 3, 0),
+            // Enough to tell it is fine.
+            (domains[2].id, 20, 0),
+        ];
+        let now = inputs("2026-12-14T10:00:00Z");
+        let away = domains_erroring(&domains, &projects, &errors, |_| false, &now);
+        let kept: Vec<_> = away.iter().map(|c| c.subject_id).collect();
+        assert_eq!(kept, [domains[0].id, domains[1].id]);
+        assert!(away.iter().all(|c| !c.opens && c.details.is_empty()));
+
+        let counted = |server_id| server_id == project.server_id;
+        assert!(domains_erroring(&domains, &projects, &errors, counted, &now).is_empty());
+    }
+
+    #[test]
+    fn a_domain_answering_server_errors_above_the_threshold_opens_an_alert() {
+        let project = shop();
         let projects = HashMap::from([(project.id, project.clone())]);
         let domains: Vec<DomainSummary> = (0..5)
             .map(|_| domain(project.id, DomainStatus::Ok, vec![]))
@@ -960,6 +1042,7 @@ mod tests {
             &domains,
             &projects,
             &errors,
+            |_| true,
             &inputs("2026-12-14T10:00:00Z"),
         );
         assert_eq!(found.len(), 2);
@@ -1154,11 +1237,35 @@ mod tests {
         );
         assert_eq!(journal(&db).await, ["alert_opened"]);
 
+        // Nothing to tell from: it stays, with what it last said.
+        let stolen = condition(AlertKind::CpuSteal, still).detail("percent", 23);
+        for steal in [stolen.clone(), stolen.unknown()] {
+            reconcile(&state, vec![(AlertKind::CpuSteal, Some(vec![steal]))])
+                .await
+                .unwrap();
+        }
+        assert_eq!(
+            rows(&db).await[1],
+            ("cpu_steal".into(), true, json!({"percent": "23"}))
+        );
+        reconcile(&state, vec![(AlertKind::CpuSteal, Some(vec![]))])
+            .await
+            .unwrap();
+        assert!(!rows(&db).await[1].1);
+
         // The server is back: resolved.
         reconcile(&state, vec![(AlertKind::ServerOffline, Some(vec![]))])
             .await
             .unwrap();
-        assert_eq!(journal(&db).await, ["alert_opened", "alert_resolved"]);
+        assert_eq!(
+            journal(&db).await,
+            [
+                "alert_opened",
+                "alert_opened",
+                "alert_resolved",
+                "alert_resolved"
+            ]
+        );
     }
 
     #[sqlx::test]
@@ -1367,6 +1474,7 @@ mod tests {
         let holding: Vec<_> = found
             .into_iter()
             .flat_map(|(_, c)| c.expect("every rule could tell"))
+            .filter(|c| c.opens)
             .map(|c| c.kind)
             .collect();
         assert_eq!(

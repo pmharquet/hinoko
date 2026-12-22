@@ -282,20 +282,28 @@ fn detail(mut condition: Condition, key: &str, value: impl ToString) -> Conditio
 }
 
 /// Servers whose disk is full within `FILLING_OPENS` at its trend (`days`:
-/// the days left, rounded, at least 1). An open alert holds until `FILLING_HOLDS`.
+/// the days left, rounded, at least 1). An open alert holds until
+/// `FILLING_HOLDS`, and while there are too few samples to draw the trend.
 pub async fn disks_filling(
     state: &AppState,
     servers: &[ServerSummary],
     now: Timestamp,
 ) -> sqlx::Result<Vec<Condition>> {
     let mut found = Vec::new();
-    for server in servers.iter().filter(|s| s.disk_total > 0) {
-        let DiskForecast::Filling { full_at, .. } = forecast_of(state, server, now).await? else {
-            continue;
+    for server in servers {
+        let forecast = if server.disk_total > 0 {
+            forecast_of(state, server, now).await?
+        } else {
+            DiskForecast::TooEarly
         };
-        if let Some(condition) = filling(server, full_at - now) {
-            found.push(condition);
-        }
+        found.extend(match forecast {
+            DiskForecast::Filling { full_at, .. } => filling(server, full_at - now),
+            DiskForecast::Steady => None,
+            DiskForecast::TooEarly => {
+                let name = server.name.clone();
+                Some(of_server(AlertKind::DiskFilling, server.id, name).unknown())
+            }
+        });
     }
     Ok(found)
 }
@@ -357,7 +365,7 @@ pub async fn oom_kills(db: &PgPool, now: Timestamp) -> sqlx::Result<Vec<Conditio
 
 /// Servers whose hypervisor took more than `STEAL_OPENS` percent of their
 /// CPU time on average over `STEAL_WINDOW` (`percent`, a whole number).
-/// An open alert holds above `STEAL_HOLDS`.
+/// An open alert holds above `STEAL_HOLDS`, and below `STEAL_SAMPLES` samples.
 pub async fn cpu_stolen(db: &PgPool, now: Timestamp) -> sqlx::Result<Vec<Condition>> {
     let rows: Vec<(Uuid, String, Option<f64>, i64)> = sqlx::query_as(
         "SELECT s.id, s.name, m.steal, m.samples FROM servers s \
@@ -371,21 +379,18 @@ pub async fn cpu_stolen(db: &PgPool, now: Timestamp) -> sqlx::Result<Vec<Conditi
     .await?;
     Ok(rows
         .into_iter()
-        .filter_map(|(id, name, steal, samples)| stolen(id, name, steal?, samples))
+        .filter_map(|(id, name, steal, samples)| stolen(id, name, steal, samples))
         .collect())
 }
 
-fn stolen(server_id: Uuid, name: String, steal: f64, samples: i64) -> Option<Condition> {
-    if samples < STEAL_SAMPLES || steal <= STEAL_HOLDS {
-        return None;
-    }
-    Some(Condition {
+fn stolen(server_id: Uuid, name: String, steal: Option<f64>, samples: i64) -> Option<Condition> {
+    let condition = of_server(AlertKind::CpuSteal, server_id, name);
+    let Some(steal) = steal.filter(|_| samples >= STEAL_SAMPLES) else {
+        return Some(condition.unknown());
+    };
+    (steal > STEAL_HOLDS).then(|| Condition {
         opens: steal > STEAL_OPENS,
-        ..detail(
-            of_server(AlertKind::CpuSteal, server_id, name),
-            "percent",
-            format!("{:.0}", steal.floor()),
-        )
+        ..detail(condition, "percent", format!("{:.0}", steal.floor()))
     })
 }
 
@@ -439,14 +444,23 @@ mod tests {
     fn steal_opens_when_sustained() {
         let id = Uuid::new_v4();
         let full = STEAL_SAMPLES * 2;
-        let high = stolen(id, "a".into(), 23.7, full).unwrap();
+        let steal = |percent, samples| stolen(id, "a".into(), percent, samples);
+        let high = steal(Some(23.7), full).unwrap();
         assert!(high.opens);
         assert_eq!(high.details["percent"], "23");
         // Above the level that holds an alert, below the one that opens it.
-        assert!(!stolen(id, "a".into(), 7.0, full).unwrap().opens);
-        assert!(stolen(id, "a".into(), 4.0, full).is_none());
-        // Too few samples: a server just connected.
-        assert!(stolen(id, "a".into(), 50.0, STEAL_SAMPLES - 1).is_none());
+        assert!(!steal(Some(7.0), full).unwrap().opens);
+        assert!(steal(Some(4.0), full).is_none());
+        // Too few samples, from a server just connected or gone: an open
+        // alert stays as it is, whatever they say.
+        for (percent, samples) in [
+            (Some(50.0), STEAL_SAMPLES - 1),
+            (Some(0.0), STEAL_SAMPLES - 1),
+            (None, 0),
+        ] {
+            let unknown = steal(percent, samples).unwrap();
+            assert!(!unknown.opens && unknown.details.is_empty());
+        }
     }
 
     async fn named_server(db: &PgPool) -> Uuid {
@@ -574,6 +588,15 @@ mod tests {
         assert_eq!(conditions.len(), 1);
         assert!(conditions[0].opens);
         assert_eq!(conditions[0].details["days"], "5");
+
+        // Gone for a week: no sample left to draw the trend from.
+        let server = db::get_server(&db, id, false).await.unwrap().unwrap();
+        let conditions = disks_filling(&state, &[server], now + Duration::days(8))
+            .await
+            .unwrap();
+        assert_eq!(conditions.len(), 1);
+        assert_eq!(conditions[0].subject_id, id);
+        assert!(!conditions[0].opens && conditions[0].details.is_empty());
     }
 
     #[sqlx::test]
@@ -593,5 +616,13 @@ mod tests {
         let found = cpu_stolen(&db, now).await.unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].details["percent"], "15");
+
+        // Its agent stopped: nothing says the CPU time is back.
+        for gone in [Duration::minutes(10), Duration::hours(1)] {
+            let found = cpu_stolen(&db, now + gone).await.unwrap();
+            assert_eq!(found.len(), 1);
+            assert_eq!(found[0].subject_id, id);
+            assert!(!found[0].opens && found[0].details.is_empty());
+        }
     }
 }
