@@ -484,7 +484,7 @@ async fn evaluate(state: &AppState, inputs: &Inputs) -> Vec<(AlertKind, Option<V
         (
             AlertKind::AttackSpike,
             logged(
-                crate::attacks::spikes(&state.db, inputs.now).await,
+                crate::attacks::spikes(state, inputs.now).await,
                 "the attacks",
             ),
         ),

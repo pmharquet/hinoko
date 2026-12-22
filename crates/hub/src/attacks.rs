@@ -28,7 +28,7 @@ use hinoko_protocol::{
     AlertKind, AttackAddress, AttackBucket, AttackCountry, AttackEvent, AttackKind,
     AttackKindCount, AttackNetwork, AttackPlace, AttackRange, AttackReport, AttackServer,
     AttackSource, AttackTarget, MAX_ATTACK_EVENTS, MAX_ATTACK_HOST, MAX_ATTACK_PATH,
-    MAX_ATTACK_USERNAME, SshLog, Timestamp,
+    MAX_ATTACK_USERNAME, SAMPLE_INTERVAL_SECS, SshLog, Timestamp,
 };
 use serde::Deserialize;
 use sqlx::PgPool;
@@ -57,8 +57,12 @@ const SPIKE_FLOOR: i64 = 200;
 /// …and from this many times its usual hourly attempts…
 const SPIKE_FACTOR: f64 = 5.0;
 /// …averaged over this long before the last hour. An open alert holds above
-/// half of what opens it.
+/// half of what opens it…
 const SPIKE_USUAL: time::Duration = time::Duration::days(7);
+/// …and until the server reported over the last hour: at least this many
+/// samples, 9 in 10 of what it holds, so that its agent may restart.
+const SPIKE_SAMPLES: i64 =
+    time::Duration::HOUR.whole_seconds() / SAMPLE_INTERVAL_SECS.cast_signed() * 9 / 10;
 
 pub fn router() -> Router<AppState> {
     Router::new().route("/attacks", get(report))
@@ -646,41 +650,49 @@ impl Places {
 
 /// Servers getting far more attempts in the last hour than usual (`count`:
 /// those of the last hour; `usual`: the hourly average of the 7 days before).
-pub async fn spikes(db: &PgPool, now: Timestamp) -> sqlx::Result<Vec<Condition>> {
+/// An open alert stays as it is while the server is offline, and until it has
+/// reported over a whole hour again: the attempts it didn't tell are unknown.
+pub async fn spikes(state: &AppState, now: Timestamp) -> sqlx::Result<Vec<Condition>> {
     let hour = time::Duration::hours(1);
     // The usual stops at the first hour the last one touches.
     let edge = (now - hour).unix_seconds().div_euclid(3600) * 3600;
     let edge = Timestamp::from_unix_seconds(edge).unwrap_or(now - hour);
-    let rows: Vec<(Uuid, String, i64, i64)> = sqlx::query_as(
+    let rows: Vec<(Uuid, String, i64, i64, i64)> = sqlx::query_as(
         "SELECT s.id, s.name, \
                 COALESCE((SELECT sum(count) FROM attack_events \
                           WHERE server_id = s.id AND at > $1), 0)::int8, \
                 COALESCE((SELECT sum(count) FROM attack_hourly \
-                          WHERE server_id = s.id AND hour >= $2 AND hour < $3), 0)::int8 \
+                          WHERE server_id = s.id AND hour >= $2 AND hour < $3), 0)::int8, \
+                (SELECT count(*) FROM metrics WHERE server_id = s.id AND ts > $1) \
          FROM servers s",
     )
     .bind(now - hour)
     .bind(edge - SPIKE_USUAL)
     .bind(edge)
-    .fetch_all(db)
+    .fetch_all(&state.db)
     .await?;
     let hours = SPIKE_USUAL.whole_hours() as f64;
     Ok(rows
         .into_iter()
-        .filter_map(|(id, name, count, usual)| spike(id, name, count, usual as f64 / hours))
+        .filter_map(|(id, name, count, usual, samples)| {
+            let told = samples >= SPIKE_SAMPLES && state.is_online(id);
+            spike(id, name, count, usual as f64 / hours, told)
+        })
         .collect())
 }
 
-fn spike(server_id: Uuid, name: String, count: i64, usual: f64) -> Option<Condition> {
+/// `told`: the server reported over the whole hour. Otherwise `count` is only
+/// the least it got, enough to open an alert but not to resolve one.
+fn spike(server_id: Uuid, name: String, count: i64, usual: f64, told: bool) -> Option<Condition> {
     let opens = (SPIKE_FACTOR * usual).max(SPIKE_FLOOR as f64);
     let count = count as f64;
-    if count < opens / 2.0 {
+    if told && count < opens / 2.0 {
         return None;
     }
     let mut details = BTreeMap::new();
     details.insert("count".to_owned(), format!("{count:.0}"));
     details.insert("usual".to_owned(), format!("{:.0}", usual.round()));
-    Some(Condition {
+    let condition = Condition {
         kind: AlertKind::AttackSpike,
         subject_id: server_id,
         server: Some((server_id, name)),
@@ -688,6 +700,11 @@ fn spike(server_id: Uuid, name: String, count: i64, usual: f64) -> Option<Condit
         domain: None,
         details,
         opens: count >= opens,
+    };
+    Some(if told || condition.opens {
+        condition
+    } else {
+        condition.unknown()
     })
 }
 
@@ -804,18 +821,35 @@ mod tests {
     #[test]
     fn opens_on_a_spike_and_holds_above_half() {
         let id = Uuid::new_v4();
+        let told = |count, usual| spike(id, "web".into(), count, usual, true);
         // Quiet servers: the floor.
-        assert!(spike(id, "web".into(), 99, 0.0).is_none());
-        let holding = spike(id, "web".into(), 150, 0.0).unwrap();
+        assert!(told(99, 0.0).is_none());
+        let holding = told(150, 0.0).unwrap();
         assert!(!holding.opens);
-        let open = spike(id, "web".into(), 200, 10.4).unwrap();
+        assert_eq!(holding.details["count"], "150");
+        let open = told(200, 10.4).unwrap();
         assert!(open.opens);
         assert_eq!(open.details["count"], "200");
         assert_eq!(open.details["usual"], "10");
         // Busy servers: five times the usual.
-        assert!(!spike(id, "web".into(), 400, 100.0).unwrap().opens);
-        assert!(spike(id, "web".into(), 500, 100.0).unwrap().opens);
-        assert!(spike(id, "web".into(), 240, 100.0).is_none());
+        assert!(!told(400, 100.0).unwrap().opens);
+        assert!(told(500, 100.0).unwrap().opens);
+        assert!(told(240, 100.0).is_none());
+    }
+
+    #[test]
+    fn a_server_that_did_not_report_all_along_resolves_no_spike() {
+        let id = Uuid::new_v4();
+        let untold = |count| spike(id, "web".into(), count, 0.0, false).unwrap();
+        // It got at least that many: an alert opens, and an open one stays
+        // with what it last said.
+        assert!(untold(200).opens);
+        assert_eq!(untold(200).details["count"], "200");
+        for count in [0, 99, 150] {
+            let kept = untold(count);
+            assert_eq!((kept.kind, kept.subject_id), (AlertKind::AttackSpike, id));
+            assert!(!kept.opens && kept.details.is_empty());
+        }
     }
 
     async fn server(db: &PgPool) -> Uuid {
@@ -995,8 +1029,49 @@ mod tests {
     #[sqlx::test]
     #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn opens_an_alert_when_a_server_is_flooded(db: PgPool) {
-        let web = server(&db).await;
+        let (state, web, now) = flooded(&db).await;
+        let found = spikes(&state, now).await.unwrap();
+        assert_eq!(found.len(), 1);
+        assert!(found[0].opens);
+        assert_eq!(found[0].details["count"], "250");
+        assert_eq!(found[0].details["usual"], "0");
+        // An hour later, over.
+        let later = now + time::Duration::minutes(55);
+        report_samples(&db, web, now, later).await;
+        assert!(spikes(&state, later).await.unwrap().is_empty());
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn a_spike_is_not_over_while_the_server_is_away(db: PgPool) {
+        let (state, web, now) = flooded(&db).await;
+        let after = |minutes| now + time::Duration::minutes(minutes);
+        let kept = async |minutes| {
+            let found = spikes(&state, after(minutes)).await.unwrap();
+            assert_eq!(found.len(), 1, "{minutes} minutes later");
+            assert_eq!(found[0].subject_id, web);
+            assert!(!found[0].opens && found[0].details.is_empty());
+        };
+        // Its agent stops: no attempt comes in, whatever happens there.
+        state.set_online(web, false);
+        kept(55).await;
+        kept(180).await;
+        // Back: only half of the last hour is known, then all of it.
+        state.set_online(web, true);
+        report_samples(&db, web, after(180), after(210)).await;
+        kept(210).await;
+        report_samples(&db, web, after(210), after(240)).await;
+        assert!(spikes(&state, after(240)).await.unwrap().is_empty());
+    }
+
+    /// A server connected for more than an hour, which got 250 attempts ten
+    /// minutes ago; and now.
+    async fn flooded(db: &PgPool) -> (AppState, Uuid, Timestamp) {
+        let state = AppState::new(db.clone(), false);
+        let web = server(db).await;
+        state.set_online(web, true);
         let now = Timestamp::now();
+        report_samples(db, web, now - time::Duration::minutes(70), now).await;
         let flood = vec![with(
             event(
                 now - time::Duration::minutes(10),
@@ -1005,19 +1080,25 @@ mod tests {
             ),
             |e| e.count = 250,
         )];
-        store(&db, Some(web), &flood, now).await.unwrap();
-        let found = spikes(&db, now).await.unwrap();
-        assert_eq!(found.len(), 1);
-        assert!(found[0].opens);
-        assert_eq!(found[0].details["count"], "250");
-        assert_eq!(found[0].details["usual"], "0");
-        // An hour later, over.
-        assert!(
-            spikes(&db, now + time::Duration::minutes(55))
-                .await
-                .unwrap()
-                .is_empty()
-        );
+        store(db, Some(web), &flood, now).await.unwrap();
+        (state, web, now)
+    }
+
+    /// What the server's agent sends while connected between two times.
+    async fn report_samples(db: &PgPool, server: Uuid, from: Timestamp, to: Timestamp) {
+        sqlx::query(
+            "INSERT INTO metrics (server_id, ts, cpu, mem_used, disk_used, net_rx, net_tx, uptime_secs) \
+             SELECT $1, ts, 0, 0, 0, 0, 0, 0 \
+             FROM generate_series($2::timestamptz, $3, make_interval(secs => $4)) AS ts \
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(server)
+        .bind(from)
+        .bind(to)
+        .bind(SAMPLE_INTERVAL_SECS as f64)
+        .execute(db)
+        .await
+        .unwrap();
     }
 
     #[sqlx::test]

@@ -1477,7 +1477,7 @@ Disk filling up, out-of-memory kills, CPU taken by the host and attack spikes ha
 **Scan overdue** watches every server, those with a permanent scanner too: there it shows that the nightly scans stopped. A scan succeeds when its scan of the system packages does. Servers that were there before this alert existed count from when the hub was updated. To stop it for one server, uncheck its reminder on the **Vulnerabilities** page. Its open alert resolves. Checked again, it counts from then.
 
 - After a hub restart, offline alerts wait for the threshold again before opening. Alerts open before the restart stay open.
-- **Disk almost full**, **Disk filling up**, **CPU taken by the host**, **Server errors** and **Certificate expiring** alerts stay open while their data is missing, such as when the server goes offline.
+- **Disk almost full**, **Disk filling up**, **CPU taken by the host**, **Server errors**, **Certificate expiring** and **Attack spike** alerts stay open while their data is missing, such as when the server goes offline. An attack spike can resolve once the server has reported for an hour again.
 - Removing a server, project or domain resolves its alerts at the next check.
 - Resolved alerts are kept as long as the activity journal.
 
