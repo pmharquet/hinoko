@@ -6,6 +6,9 @@
 //! through requests over its WebSocket (`AgentLink::request`). A plain folder,
 //! without git, has no versions: the git routes refuse it.
 
+pub mod databases;
+pub mod deployments;
+
 use std::time::Duration;
 
 use axum::{

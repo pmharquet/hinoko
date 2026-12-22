@@ -7,6 +7,9 @@
 //! cut short by the agent disconnecting fails, and so does one the hub was
 //! running when it stopped.
 
+pub mod downloads;
+pub mod hub;
+
 use std::time::Duration;
 
 use axum::{

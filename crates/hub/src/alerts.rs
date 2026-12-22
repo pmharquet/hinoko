@@ -11,6 +11,8 @@
 //! severity, a function returning the conditions that hold, one line in
 //! [`evaluate`], and its messages (`notify::summary`, `web/src/alerts/kinds.ts`).
 
+pub mod notify;
+
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     time::Duration,
@@ -28,7 +30,7 @@ use crate::{
     activity::{self, Entry},
     api::ApiError,
     db, domain_history, domains,
-    notify::{self, Change},
+    notify::Change,
     resources, security_checks, settings,
     state::AppState,
     vulnerabilities,

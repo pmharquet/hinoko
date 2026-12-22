@@ -1,59 +1,28 @@
 //! hinoko hub: stores what agents report and serves the API and the web UI.
 
+mod accounts;
 mod activity;
 mod agents;
 mod ai;
 mod alerts;
 mod api;
-mod attacks;
-mod auth;
 mod backups;
-mod bans;
-mod cdn;
 mod cli;
 mod containers;
-mod databases;
-mod db;
-mod deployments;
-mod domain_check;
-mod domain_headers;
-mod domain_history;
-mod domain_limits;
-mod domain_redirect;
 mod domains;
-mod downloads;
-mod forecast;
-mod gate;
-mod geoip;
-mod headers;
-mod hub_backups;
+mod http;
 mod live;
 mod mcp;
-mod me;
-mod notify;
 mod oidc;
-mod outbound;
 mod projects;
+mod protection;
 mod proxy;
-mod resources;
-mod revocations;
 mod secrets;
-mod security;
-mod security_checks;
-mod serve;
 mod servers;
 mod settings;
 mod state;
 mod terminal;
-mod tokens;
-mod totp;
-mod twofactor;
-mod usage;
-mod users;
 mod vpn;
-mod vuln_feeds;
-mod vulnerabilities;
-mod web;
 mod workspaces;
 
 use std::{
@@ -76,6 +45,21 @@ use crate::{
     cli::{Cli, Command},
     state::AppState,
 };
+
+// The grouped modules by their former names, which the paths of the crate still use.
+use accounts::{auth, me, revocations, security, totp, twofactor, users};
+use agents::tokens;
+use alerts::notify;
+use backups::{downloads, hub as hub_backups};
+use domains::{
+    check as domain_check, headers as domain_headers, history as domain_history,
+    limits as domain_limits, redirect as domain_redirect,
+};
+use http::{headers, outbound, serve, web};
+use projects::{databases, deployments};
+use protection::{attacks, bans, geoip, vuln_feeds, vulnerabilities};
+use proxy::{cdn, gate};
+use servers::{checklist as security_checks, db, forecast, resources, usage};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {

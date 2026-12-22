@@ -703,9 +703,9 @@ pub(crate) mod tests {
 
     use super::*;
 
-    pub(crate) const KEV: &str = include_str!("../fixtures/kev.json");
-    pub(crate) const EPSS: &str = include_str!("../fixtures/epss.csv");
-    pub(crate) const PHP: &str = include_str!("../fixtures/eol-php.json");
+    pub(crate) const KEV: &str = include_str!("../../fixtures/kev.json");
+    pub(crate) const EPSS: &str = include_str!("../../fixtures/epss.csv");
+    pub(crate) const PHP: &str = include_str!("../../fixtures/eol-php.json");
 
     #[test]
     fn follows_no_redirect_from_https_down_to_http() {
