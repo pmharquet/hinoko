@@ -603,12 +603,6 @@ fn parse_status(buf: &[u8]) -> Option<u16> {
         .filter(|c| (100..600).contains(c))
 }
 
-/// The `ring` crypto: `aws-lc-rs`, which rustls prefers, needs a C toolchain.
-#[allow(deprecated)] // only its lack of post-quantum key exchange, which a status probe does not need
-pub(crate) fn provider() -> Arc<rustls::crypto::CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
-}
-
 /// The tunnel's root alone (PEM): what its devices trust for its names.
 fn tunnel_roots(root: &str) -> Arc<RootCertStore> {
     let mut store = RootCertStore::empty();
@@ -620,17 +614,6 @@ fn tunnel_roots(root: &str) -> Arc<RootCertStore> {
         // Unreadable: the public roots, which vouch for none of its names.
         roots()
     }
-}
-
-pub(crate) fn roots() -> Arc<RootCertStore> {
-    static ROOTS: OnceLock<Arc<RootCertStore>> = OnceLock::new();
-    ROOTS
-        .get_or_init(|| {
-            Arc::new(RootCertStore {
-                roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-            })
-        })
-        .clone()
 }
 
 /// A client that completes the handshake with any certificate, to be able to
