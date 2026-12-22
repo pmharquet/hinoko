@@ -58,6 +58,28 @@ for (const { path, requests, parts } of PARTS) {
   })
 }
 
+test('a project opened offline', async ({ page, context }, info) => {
+  const { common } = JSON.parse(readFileSync(new URL(`../src/locales/${language(info)}.json`, import.meta.url), 'utf8'))
+  const { path, requests, parts } = PARTS[2]
+  const retry = page.locator('main').getByRole('button', { name: common.retry, exact: true })
+
+  // The page's code is loaded, its data is not, then it is left inside the app.
+  await page.route(requests, (route) => route.fulfill({ status: 500, json: {} }))
+  await page.goto(path.replace('<id>', await firstProject(page)))
+  await expect(retry).toHaveCount(parts)
+  await page.locator('a[href="/"]').first().click()
+  await expect(page).toHaveURL('/')
+
+  await context.setOffline(true)
+  await page.unroute(requests)
+  await page.goBack()
+  await expect(retry).toHaveCount(parts)
+
+  // The data comes with the network.
+  await context.setOffline(false)
+  await expect(retry).toHaveCount(0)
+})
+
 test('the bell with failed requests', async ({ page }, info) => {
   const { common, shell } = JSON.parse(readFileSync(new URL(`../src/locales/${language(info)}.json`, import.meta.url), 'utf8'))
   await page.route(/\/api\/(alerts|activity\?.*)$/, (route) => route.fulfill({ status: 500, json: {} }))
