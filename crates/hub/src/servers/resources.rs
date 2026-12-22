@@ -375,15 +375,23 @@ pub async fn oom_kills(db: &PgPool, now: Timestamp) -> sqlx::Result<Vec<Conditio
 /// CPU time on average over `STEAL_WINDOW` (`percent`, a whole number).
 /// An open alert holds above `STEAL_HOLDS`, below `STEAL_SAMPLES` samples, and
 /// while the server is offline: the average changes as samples get too old.
+///
+/// The window is the last one on the server's own clock, which dates its
+/// samples. Until its first sample tells that clock, none is read.
 pub async fn cpu_stolen(state: &AppState, now: Timestamp) -> sqlx::Result<Vec<Condition>> {
+    let (known, behind) = state.clocks_behind();
     let rows: Vec<(Uuid, String, Option<f64>, i64)> = sqlx::query_as(
         "SELECT s.id, s.name, m.steal, m.samples FROM servers s \
+         LEFT JOIN UNNEST($2::uuid[], $3::float8[]) AS clock (id, behind) ON clock.id = s.id \
          CROSS JOIN LATERAL ( \
              SELECT avg(steal)::float8 AS steal, count(steal) AS samples \
-             FROM metrics WHERE server_id = s.id AND ts >= $1 \
+             FROM metrics WHERE server_id = s.id \
+                 AND ts >= $1::timestamptz - make_interval(secs => clock.behind) \
          ) m",
     )
     .bind(now - STEAL_WINDOW)
+    .bind(known)
+    .bind(behind)
     .fetch_all(&state.db)
     .await?;
     Ok(rows
