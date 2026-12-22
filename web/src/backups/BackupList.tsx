@@ -14,14 +14,12 @@ import { useNow } from '../lib/useNow'
 import { DownloadDialog } from './DownloadDialog'
 
 /** A project's backups, newest first, each with its restore and delete actions. */
-export function BackupList({ project, server, backups }: { project: ProjectSummary; server: ServerSummary | undefined; backups: BackupSummary[] | undefined }) {
+export function BackupList({ project, server, backups }: { project: ProjectSummary; server: ServerSummary | undefined; backups: BackupSummary[] }) {
   const { t } = useTranslation()
-  const busy = !!backups?.some(isRunning)
+  const busy = backups.some(isRunning)
   return (
     <Panel>
-      {!backups ? (
-        <p className="px-5 py-4 text-muted">{t('common.loading')}</p>
-      ) : backups.length === 0 ? (
+      {backups.length === 0 ? (
         <p className="px-5 py-4 text-muted">{t('backups.none')}</p>
       ) : (
         <ol className="flex flex-col">
