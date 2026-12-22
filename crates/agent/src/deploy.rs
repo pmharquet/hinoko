@@ -6,7 +6,13 @@
 //! `HINOKO_DEPLOY_CHROOT=false` runs them in the agent's own system instead
 //! (the development stack, whose "server" is a bare volume).
 
-use std::{path::Path, process::Stdio, time::Duration};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+    process::Stdio,
+    sync::Mutex,
+    time::Duration,
+};
 
 use hinoko_protocol::{AgentError, AgentMessage, AgentReply, CommandFailure, MAX_DEPLOYMENT_LOG};
 use tokio::{
@@ -51,15 +57,77 @@ struct Limits {
     drain: Duration,
 }
 
+/// The folders where a deployment runs, across connections to the hub: its
+/// commands go on when the connection ends.
+#[derive(Default)]
+pub struct Deployments(Mutex<HashSet<PathBuf>>);
+
+/// The folder of a running deployment, free again when dropped.
+struct Claim<'a> {
+    deployments: &'a Deployments,
+    names: [PathBuf; 2],
+}
+
+impl Deployments {
+    /// Takes `dir`, a folder seen from the agent, unless a deployment runs there.
+    fn claim(&self, dir: &Path) -> Result<Claim<'_>, Failure> {
+        let names = names(dir);
+        let mut running = self.0.lock().expect("deployments lock poisoned");
+        refuse_among(&running, &names)?;
+        running.extend(names.clone());
+        Ok(Claim {
+            deployments: self,
+            names,
+        })
+    }
+
+    /// Refuses `dir`, a folder seen from the agent, while a deployment runs there.
+    pub fn refuse_running(&self, dir: &Path) -> Result<(), Failure> {
+        let running = self.0.lock().expect("deployments lock poisoned");
+        refuse_among(&running, &names(dir))
+    }
+}
+
+fn refuse_among(running: &HashSet<PathBuf>, names: &[PathBuf]) -> Result<(), Failure> {
+    if names.iter().any(|name| running.contains(name)) {
+        return Err(Failure::new(
+            AgentError::DeployRunning,
+            "an earlier deployment still runs in this folder",
+        ));
+    }
+    Ok(())
+}
+
+impl Drop for Claim<'_> {
+    fn drop(&mut self) {
+        let mut running = self
+            .deployments
+            .0
+            .lock()
+            .expect("deployments lock poisoned");
+        for name in &self.names {
+            running.remove(name);
+        }
+    }
+}
+
+/// `dir` with its links followed, one name for every spelling of a folder, and
+/// as asked, which stays the same when a command changes one of the links.
+fn names(dir: &Path) -> [PathBuf; 2] {
+    let real = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_owned());
+    [real, dir.to_owned()]
+}
+
 /// The hub's `Deploy` request: runs the commands, its output sent on `out`.
 pub async fn answer(
     fs: &HostFs,
+    deployments: &Deployments,
     deployment: Uuid,
     path: &str,
     commands: &[String],
     out: &mpsc::Sender<AgentMessage>,
 ) -> AgentReply {
-    run(fs, LIMITS, deployment, path, commands, out)
+    run(fs, deployments, LIMITS, deployment, path, commands, out)
         .await
         .map_or_else(
             |Failure { code, message }| AgentReply::Error { code, message },
@@ -69,6 +137,7 @@ pub async fn answer(
 
 async fn run(
     fs: &HostFs,
+    deployments: &Deployments,
     limits: Limits,
     deployment: Uuid,
     path: &str,
@@ -84,6 +153,7 @@ async fn run(
     }
     // An AI agent writes there: nothing runs there as root.
     crate::workspaces::refuse_inside(fs, &dir)?;
+    let _claim = deployments.claim(&dir)?;
     let mut output = Output {
         deployment,
         out,
@@ -384,7 +454,8 @@ mod tests {
         let deploy = tokio::spawn(async move {
             let dir = std::env::temp_dir();
             let dir = dir.to_str().unwrap();
-            run(&fs, LIMITS, Uuid::nil(), dir, &commands, &out).await
+            let deployments = Deployments::default();
+            run(&fs, &deployments, LIMITS, Uuid::nil(), dir, &commands, &out).await
         });
         tokio::time::sleep(Duration::from_millis(500)).await;
         assert!(!deploy.is_finished(), "the command did not wait");
@@ -409,9 +480,18 @@ mod tests {
         let (out, mut rx) = mpsc::channel(OUTPUT_QUEUE);
         let commands = ["echo one", "pwd; echo two >&2", "exit 3", "echo never"].map(String::from);
         let path = dir.to_str().unwrap();
-        let failed = run(&fs, LIMITS, Uuid::nil(), path, &commands, &out)
-            .await
-            .unwrap();
+        let deployments = Deployments::default();
+        let failed = run(
+            &fs,
+            &deployments,
+            LIMITS,
+            Uuid::nil(),
+            path,
+            &commands,
+            &out,
+        )
+        .await
+        .unwrap();
         assert_eq!(
             failed,
             Some(CommandFailure {
@@ -428,6 +508,91 @@ mod tests {
         assert!(log.contains(dir.to_str().unwrap()) && log.contains("two\n"));
         assert!(log.ends_with("$ exit 3\n") && !log.contains("never"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_folder_is_free_again_even_after_a_panic() {
+        let dir = std::env::temp_dir();
+        let deployments = Deployments::default();
+        let refused = |dir: &Path| {
+            let code = |failure: Failure| failure.code == AgentError::DeployRunning;
+            deployments.claim(dir).is_err_and(code)
+                && deployments.refuse_running(dir).is_err_and(code)
+        };
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _claim = deployments.claim(&dir);
+            assert!(refused(&dir));
+            // Another spelling, and another folder.
+            assert!(refused(&dir.join(".")));
+            assert!(!refused(&dir.join("other")));
+            panic!("expected by the test");
+        }));
+        let message = panicked.unwrap_err();
+        assert_eq!(message.downcast_ref(), Some(&"expected by the test"));
+        assert!(!refused(&dir));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn one_deployment_runs_in_a_folder_whatever_ends_it() {
+        use std::os::unix::fs::symlink;
+        let root = std::env::temp_dir().join(format!("hinoko-claim-{}", Uuid::new_v4()));
+        for name in ["one", "two"] {
+            std::fs::create_dir_all(root.join(name)).unwrap();
+        }
+        symlink("one", root.join("current")).unwrap();
+        let deployments = std::sync::Arc::new(Deployments::default());
+        // The connection that asked is gone: nothing reads the output.
+        let deploy = |name: &str, limits: Limits, command: &str| {
+            let deployments = deployments.clone();
+            let (dir, commands) = (root.join(name), [command.to_owned()]);
+            async move {
+                let (out, _) = mpsc::channel(OUTPUT_QUEUE);
+                let fs = HostFs::new("/".into());
+                let dir = dir.to_str().unwrap();
+                run(&fs, &deployments, limits, Uuid::nil(), dir, &commands, &out)
+                    .await
+                    .map(|failed| failed.map(|failure| failure.exit_code))
+                    .map_err(|failure| failure.code)
+            }
+        };
+        let started = async || {
+            while deployments.refuse_running(&root.join("current")).is_ok() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+
+        // The first one switches the link it was asked through.
+        let switch = "ln -sfn two ../current; until [ -e go ]; do sleep 0.05; done";
+        let first = tokio::spawn(deploy("current", LIMITS, switch));
+        started().await;
+        while std::fs::read_link(root.join("current")).unwrap() != Path::new("two") {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        for name in ["current", "one"] {
+            let second = deploy(name, LIMITS, "true").await;
+            assert_eq!(second, Err(AgentError::DeployRunning), "{name}");
+        }
+        assert_eq!(deploy("two", LIMITS, "true").await, Ok(None));
+        std::fs::write(root.join("one/go"), "").unwrap();
+        assert_eq!(first.await.unwrap(), Ok(None));
+
+        // Free again, after a failure, a command stopped, and a dropped one.
+        let failed = deploy("current", LIMITS, "exit 3").await;
+        assert_eq!(failed, Ok(Some(Some(3))));
+        let short = Limits {
+            command: Duration::from_millis(100),
+            grace: Duration::from_millis(50),
+            ..LIMITS
+        };
+        let stopped = deploy("current", short, "sleep 20").await;
+        assert_eq!(stopped, Ok(Some(None)));
+        let dropped = tokio::spawn(deploy("current", LIMITS, "sleep 20"));
+        started().await;
+        dropped.abort();
+        assert!(dropped.await.unwrap_err().is_cancelled());
+        assert_eq!(deploy("current", LIMITS, "true").await, Ok(None));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// The process groups of commands. The `chroot` into `/` goes through the

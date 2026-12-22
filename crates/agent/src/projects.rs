@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 use crate::{
     backups,
+    deploy::Deployments,
     files::{Failure, HostFs, is_repo},
     git, stack,
 };
@@ -46,6 +47,7 @@ const FETCHES_AT_ONCE: usize = 4;
 pub async fn answer(
     fs: &HostFs,
     watchlist: &Watchlist,
+    deployments: &Deployments,
     out: &mpsc::UnboundedSender<AgentMessage>,
     request: AgentRequest,
 ) -> AgentReply {
@@ -123,7 +125,11 @@ pub async fn answer(
             project,
             target,
             track,
-        } => match fs.resolve(&path) {
+        } => match fs
+            .resolve(&path)
+            // The files of its commands would change while they run.
+            .and_then(|dir| deployments.refuse_running(&dir).map(|()| dir))
+        {
             Ok(dir) => match git::checkout(fs, &dir, &target).await {
                 Ok(()) => {
                     // The checkout fetched first.

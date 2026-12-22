@@ -588,7 +588,8 @@ pub enum AgentRequest {
     },
     /// Runs `commands` one after the other in the folder at `path`, as root on
     /// the server, streaming their output as `DeployLog`; stops at the first
-    /// that fails.
+    /// that fails. Refused with `AgentError::DeployRunning`, as is `Checkout`,
+    /// while an earlier deployment still runs in the folder.
     Deploy {
         deployment: Uuid,
         path: String,
@@ -951,6 +952,8 @@ pub enum AgentError {
     /// `HINOKO_AGENT_DATABASES` turns databases off on the server. Older hubs
     /// get `PermissionDenied`.
     DatabasesOff,
+    /// An earlier deployment still runs in the folder. Older hubs get `Other`.
+    DeployRunning,
     Other,
 }
 
@@ -964,6 +967,7 @@ impl AgentError {
             Self::WorkspaceStopped => Self::Docker,
             Self::NothingToCommit | Self::PushRejected => Self::Git,
             Self::DatabasesOff => Self::PermissionDenied,
+            Self::DeployRunning => Self::Other,
             code => code,
         }
     }
@@ -1420,6 +1424,8 @@ pub enum DeploymentError {
     Interrupted,
     /// The agent could not run the commands (folder missing…).
     AgentFailed,
+    /// The commands of an earlier deployment still ran on the server.
+    DeployRunning,
 }
 
 /// One run of a project's deployment.
@@ -4501,12 +4507,13 @@ mod tests {
         ));
         assert!(missing.contains(r#""code":"not_found""#));
         assert_eq!(read(&missing), AgentError::NoScanner);
-        // The codes of AI workspaces.
+        // The codes of AI workspaces and deployments.
         for (code, older) in [
             (AgentError::NoWorkspace, "not_found"),
             (AgentError::WorkspaceStopped, "docker"),
             (AgentError::NothingToCommit, "git"),
             (AgentError::PushRejected, "git"),
+            (AgentError::DeployRunning, "other"),
         ] {
             let json = serde_json_like(&AgentMessage::reply(
                 6,

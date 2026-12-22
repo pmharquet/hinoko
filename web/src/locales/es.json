@@ -1347,7 +1347,8 @@
       "server_offline": "El servidor se desconectó.",
       "timed_out": "El servidor no terminó a tiempo.",
       "interrupted": "Interrumpido al reiniciarse el hub.",
-      "agent_failed": "El agente no pudo ejecutar los comandos. Revisa sus logs en el servidor."
+      "agent_failed": "El agente no pudo ejecutar los comandos. Revisa sus logs en el servidor.",
+      "deploy_running": "Un despliegue anterior sigue en curso en el servidor. Espera a que termine y vuelve a intentarlo."
     },
     "openProject": "Abrir {{name}}",
     "noneAnywhere": "Aún no hay despliegues. Despliega un proyecto desde su página.",

@@ -1347,7 +1347,8 @@
       "server_offline": "Der Server ist offline gegangen.",
       "timed_out": "Der Server ist nicht rechtzeitig fertig geworden.",
       "interrupted": "Beim Neustart des Hubs unterbrochen.",
-      "agent_failed": "Der Agent konnte die Befehle nicht ausführen. Prüfe seine Logs auf dem Server."
+      "agent_failed": "Der Agent konnte die Befehle nicht ausführen. Prüfe seine Logs auf dem Server.",
+      "deploy_running": "Eine frühere Bereitstellung läuft noch auf dem Server. Warte, bis sie abgeschlossen ist, und versuche es dann erneut."
     },
     "openProject": "{{name}} öffnen",
     "noneAnywhere": "Noch keine Bereitstellung. Stelle ein Projekt auf seiner Seite bereit.",

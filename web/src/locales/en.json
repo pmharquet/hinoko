@@ -1347,7 +1347,8 @@
       "server_offline": "The server went offline.",
       "timed_out": "The server didn’t finish in time.",
       "interrupted": "Interrupted when the hub restarted.",
-      "agent_failed": "The agent couldn’t run the commands. Check its logs on the server."
+      "agent_failed": "The agent couldn’t run the commands. Check its logs on the server.",
+      "deploy_running": "An earlier deployment still runs on the server. Wait for it to end, then try again."
     },
     "openProject": "Open {{name}}",
     "noneAnywhere": "No deployment yet. Deploy a project from its page.",

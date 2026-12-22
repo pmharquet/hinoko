@@ -1310,7 +1310,8 @@
       "server_offline": "服务器已离线。",
       "timed_out": "服务器未能及时完成。",
       "interrupted": "因 Hub 重启而中断。",
-      "agent_failed": "Agent 无法执行这些命令。请在服务器上查看它的日志。"
+      "agent_failed": "Agent 无法执行这些命令。请在服务器上查看它的日志。",
+      "deploy_running": "服务器上仍有先前的部署在运行。请等待其完成，然后重试。"
     },
     "openProject": "打开 {{name}}",
     "noneAnywhere": "还没有部署记录。请在项目页面进行部署。",

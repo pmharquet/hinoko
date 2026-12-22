@@ -1347,7 +1347,8 @@
       "server_offline": "O servidor ficou offline.",
       "timed_out": "O servidor não terminou a tempo.",
       "interrupted": "Interrompida quando o hub reiniciou.",
-      "agent_failed": "O agente não conseguiu executar os comandos. Confira os logs dele no servidor."
+      "agent_failed": "O agente não conseguiu executar os comandos. Confira os logs dele no servidor.",
+      "deploy_running": "Uma implantação anterior ainda está em andamento no servidor. Espere ela terminar e tente de novo."
     },
     "openProject": "Abrir {{name}}",
     "noneAnywhere": "Nenhuma implantação ainda. Implante um projeto pela página dele.",
