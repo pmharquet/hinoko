@@ -1350,7 +1350,7 @@
       "timed_out": "Der Server ist nicht rechtzeitig fertig geworden.",
       "interrupted": "Beim Neustart des Hubs unterbrochen.",
       "agent_failed": "Der Agent konnte die Befehle nicht ausführen. Prüfe seine Logs auf dem Server.",
-      "deploy_running": "Eine frühere Bereitstellung oder ein früherer Versionswechsel läuft noch auf dem Server. Warte, bis der Vorgang abgeschlossen ist, und versuche es dann erneut."
+      "deploy_running": "Auf dem Server läuft noch eine Bereitstellung, ein Versionswechsel oder eine Wiederherstellung. Warte, bis der Vorgang abgeschlossen ist, und versuche es dann erneut."
     },
     "openProject": "{{name}} öffnen",
     "noneAnywhere": "Noch keine Bereitstellung. Stelle ein Projekt auf seiner Seite bereit.",
@@ -1988,7 +1988,8 @@
       "server_offline": "$t(deploy.error.server_offline)",
       "timed_out": "$t(deploy.error.timed_out)",
       "interrupted": "Beim Neustart des Hubs unterbrochen.",
-      "agent_failed": "Der Agent konnte es nicht abschließen. Prüfe seine Logs auf dem Server."
+      "agent_failed": "Der Agent konnte es nicht abschließen. Prüfe seine Logs auf dem Server.",
+      "deploy_running": "$t(deploy.error.deploy_running)"
     },
     "blocked": {
       "notReady": "$t(errors.project_unavailable)",

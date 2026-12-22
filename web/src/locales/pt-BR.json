@@ -1350,7 +1350,7 @@
       "timed_out": "O servidor não terminou a tempo.",
       "interrupted": "Interrompida quando o hub reiniciou.",
       "agent_failed": "O agente não conseguiu executar os comandos. Confira os logs dele no servidor.",
-      "deploy_running": "Uma implantação ou mudança de versão anterior ainda está em andamento no servidor. Espere ela terminar e tente de novo."
+      "deploy_running": "Uma implantação, mudança de versão ou restauração anterior ainda está em andamento no servidor. Espere ela terminar e tente de novo."
     },
     "openProject": "Abrir {{name}}",
     "noneAnywhere": "Nenhuma implantação ainda. Implante um projeto pela página dele.",
@@ -1988,7 +1988,8 @@
       "server_offline": "$t(deploy.error.server_offline)",
       "timed_out": "$t(deploy.error.timed_out)",
       "interrupted": "Interrompido quando o hub reiniciou.",
-      "agent_failed": "O agente não conseguiu concluir. Confira os logs dele no servidor."
+      "agent_failed": "O agente não conseguiu concluir. Confira os logs dele no servidor.",
+      "deploy_running": "$t(deploy.error.deploy_running)"
     },
     "blocked": {
       "notReady": "$t(errors.project_unavailable)",

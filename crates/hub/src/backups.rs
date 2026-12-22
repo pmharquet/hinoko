@@ -363,7 +363,13 @@ async fn put_back(
     };
     match link.request(request, RUN_TIMEOUT).await {
         Ok(AgentReply::Restored) => Ok(()),
-        Ok(AgentReply::Error { message, .. }) => Err((BackupError::AgentFailed, Some(message))),
+        Ok(AgentReply::Error { code, message }) => {
+            let error = match code {
+                AgentError::DeployRunning => BackupError::DeployRunning,
+                _ => BackupError::AgentFailed,
+            };
+            Err((error, Some(message)))
+        }
         Ok(_) => Err((BackupError::AgentFailed, None)),
         Err(err) => Err((request_error(err), None)),
     }
@@ -1181,6 +1187,45 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(count, FAILED_KEPT);
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn says_when_a_deployment_still_runs(db: PgPool) {
+        let (project_id, server_id, user_id) = project(&db).await;
+        let backup = insert(&db, project_id, BackupTrigger::Manual, None)
+            .await
+            .unwrap()
+            .unwrap();
+        let archived = archived("/var/backups/hinoko/x/1.tar.gz");
+        let backup = finish(&db, backup.id, &archived).await.unwrap().unwrap();
+        let project = projects::get_project(&db, project_id)
+            .await
+            .unwrap()
+            .unwrap();
+        let state = AppState::new(db.clone(), false);
+        // An agent whose folder is taken by a deployment the hub lost.
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let link = Arc::new(AgentLink::new(tx));
+        state.attach_agent(server_id, link.clone());
+        tokio::spawn(async move {
+            while let Some(HubMessage::Request { id, .. }) = rx.recv().await {
+                let refused = AgentReply::Error {
+                    code: AgentError::DeployRunning,
+                    message: "still runs".into(),
+                };
+                link.resolve(id, refused);
+            }
+        });
+        let Marked::Done(backup) = start_restore(&db, backup.id, user_id).await.unwrap() else {
+            panic!("the restore did not start");
+        };
+        run_restore(state, project, *backup.clone(), user_id).await;
+        let backup = get_backup(&db, backup.id).await.unwrap().unwrap();
+        let restore = backup.restore.unwrap();
+        assert_eq!(restore.status, BackupStatus::Failed);
+        assert_eq!(restore.error, Some(BackupError::DeployRunning));
+        assert_eq!(restore.detail.as_deref(), Some("still runs"));
     }
 
     /// An agent that backs up and deletes on request; records what it deleted.

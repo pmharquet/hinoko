@@ -1350,7 +1350,7 @@
       "timed_out": "El servidor no terminó a tiempo.",
       "interrupted": "Interrumpido al reiniciarse el hub.",
       "agent_failed": "El agente no pudo ejecutar los comandos. Revisa sus logs en el servidor.",
-      "deploy_running": "Un despliegue o un cambio de versión anterior sigue en curso en el servidor. Espera a que termine y vuelve a intentarlo."
+      "deploy_running": "Un despliegue, un cambio de versión o una restauración anterior sigue en curso en el servidor. Espera a que termine y vuelve a intentarlo."
     },
     "openProject": "Abrir {{name}}",
     "noneAnywhere": "Aún no hay despliegues. Despliega un proyecto desde su página.",
@@ -1988,7 +1988,8 @@
       "server_offline": "$t(deploy.error.server_offline)",
       "timed_out": "$t(deploy.error.timed_out)",
       "interrupted": "Interrumpida al reiniciarse el hub.",
-      "agent_failed": "El agente no pudo terminar. Revisa sus logs en el servidor."
+      "agent_failed": "El agente no pudo terminar. Revisa sus logs en el servidor.",
+      "deploy_running": "$t(deploy.error.deploy_running)"
     },
     "blocked": {
       "notReady": "$t(errors.project_unavailable)",

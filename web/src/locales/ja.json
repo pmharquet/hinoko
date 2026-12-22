@@ -1312,7 +1312,7 @@
       "timed_out": "サーバーの処理が時間内に終わりませんでした。",
       "interrupted": "ハブの再起動で中断されました。",
       "agent_failed": "エージェントがコマンドを実行できませんでした。サーバーでエージェントのログを確認してください。",
-      "deploy_running": "以前のデプロイまたはバージョンの切り替えがサーバーでまだ実行中です。完了してから、もう一度お試しください。"
+      "deploy_running": "以前のデプロイ、バージョンの切り替え、または復元がサーバーでまだ実行中です。完了してから、もう一度お試しください。"
     },
     "openProject": "{{name}} を開く",
     "noneAnywhere": "まだデプロイはありません。プロジェクトのページからデプロイしてください。",
@@ -1933,7 +1933,8 @@
       "server_offline": "$t(deploy.error.server_offline)",
       "timed_out": "$t(deploy.error.timed_out)",
       "interrupted": "ハブの再起動で中断されました。",
-      "agent_failed": "エージェントが完了できませんでした。サーバーでエージェントのログを確認してください。"
+      "agent_failed": "エージェントが完了できませんでした。サーバーでエージェントのログを確認してください。",
+      "deploy_running": "$t(deploy.error.deploy_running)"
     },
     "blocked": {
       "notReady": "$t(errors.project_unavailable)",

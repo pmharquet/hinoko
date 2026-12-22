@@ -1312,7 +1312,7 @@
       "timed_out": "服务器未能及时完成。",
       "interrupted": "因 Hub 重启而中断。",
       "agent_failed": "Agent 无法执行这些命令。请在服务器上查看它的日志。",
-      "deploy_running": "服务器上仍有先前的部署或版本切换在运行。请等待其完成，然后重试。"
+      "deploy_running": "服务器上仍有先前的部署、版本切换或恢复在运行。请等待其完成，然后重试。"
     },
     "openProject": "打开 {{name}}",
     "noneAnywhere": "还没有部署记录。请在项目页面进行部署。",
@@ -1933,7 +1933,8 @@
       "server_offline": "$t(deploy.error.server_offline)",
       "timed_out": "$t(deploy.error.timed_out)",
       "interrupted": "因 Hub 重启而中断。",
-      "agent_failed": "Agent 未能完成。请在服务器上查看它的日志。"
+      "agent_failed": "Agent 未能完成。请在服务器上查看它的日志。",
+      "deploy_running": "$t(deploy.error.deploy_running)"
     },
     "blocked": {
       "notReady": "$t(errors.project_unavailable)",

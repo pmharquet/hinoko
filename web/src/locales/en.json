@@ -1350,7 +1350,7 @@
       "timed_out": "The server didn’t finish in time.",
       "interrupted": "Interrupted when the hub restarted.",
       "agent_failed": "The agent couldn’t run the commands. Check its logs on the server.",
-      "deploy_running": "An earlier deployment or version switch still runs on the server. Wait for it to end, then try again."
+      "deploy_running": "An earlier deployment, version switch or restore still runs on the server. Wait for it to end, then try again."
     },
     "openProject": "Open {{name}}",
     "noneAnywhere": "No deployment yet. Deploy a project from its page.",
@@ -1988,7 +1988,8 @@
       "server_offline": "$t(deploy.error.server_offline)",
       "timed_out": "$t(deploy.error.timed_out)",
       "interrupted": "Interrupted when the hub restarted.",
-      "agent_failed": "The agent couldn’t finish. Check its logs on the server."
+      "agent_failed": "The agent couldn’t finish. Check its logs on the server.",
+      "deploy_running": "$t(deploy.error.deploy_running)"
     },
     "blocked": {
       "notReady": "$t(errors.project_unavailable)",
