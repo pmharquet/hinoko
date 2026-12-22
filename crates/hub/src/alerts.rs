@@ -220,7 +220,10 @@ fn domains_down(
 }
 
 /// Domains whose certificate, or the origin's behind a CDN, expires soon. An
-/// open alert holds while the last check got no certificate (no connection).
+/// open alert holds while the last check got no certificate (no connection),
+/// or none from an origin that the CDN cannot reach either. While the CDN
+/// serves, an origin that lets nobody else in never shows its certificate:
+/// the alert would not end.
 fn certificates_expiring(
     domains: &[DomainSummary],
     projects: &HashMap<Uuid, ProjectNames>,
@@ -237,11 +240,13 @@ fn certificates_expiring(
                 edge.filter(|_| d.problems.contains(&DomainProblem::CertExpiring)),
                 origin.filter(|_| d.problems.contains(&DomainProblem::OriginCertExpiring)),
             ];
+            let unread = edge.is_none()
+                || origin.is_none() && d.problems.contains(&DomainProblem::OriginUnreachable);
             let condition =
                 Condition::of_domain(AlertKind::CertExpiring, d, projects.get(&d.project_id));
             match expiring.into_iter().flatten().map(|c| c.not_after).min() {
                 Some(at) => Some(condition.detail("expires_at", timestamp(at))),
-                None => edge.is_none().then(|| condition.unknown()),
+                None => unread.then(|| condition.unknown()),
             }
         })
         .collect()
@@ -975,6 +980,36 @@ mod tests {
         let found = certificates_expiring(&[unread.clone(), renewed], &HashMap::new());
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].subject_id, unread.id);
+        assert!(!found[0].opens && found[0].details.is_empty());
+    }
+
+    #[test]
+    fn an_origin_without_a_certificate_keeps_its_alert_unless_the_cdn_serves() {
+        let project = Uuid::new_v4();
+        let unread = |status, problems| {
+            let mut domain = domain(project, status, problems);
+            let check = domain.check.as_mut().unwrap();
+            check.origin.as_mut().unwrap().certificate = None;
+            domain
+        };
+        let domains = [
+            // The server is down: the CDN shows its own certificate, and a 52x.
+            unread(
+                DomainStatus::Down,
+                vec![DomainProblem::ServerError, DomainProblem::OriginUnreachable],
+            ),
+            // A firewall that lets only the CDN in: no later check tells more.
+            unread(DomainStatus::Attention, vec![DomainProblem::OriginBlocked]),
+            // Its certificate was read and is fine, then the request failed.
+            domain(
+                project,
+                DomainStatus::Down,
+                vec![DomainProblem::OriginUnreachable],
+            ),
+        ];
+        let found = certificates_expiring(&domains, &HashMap::new());
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].subject_id, domains[0].id);
         assert!(!found[0].opens && found[0].details.is_empty());
     }
 
