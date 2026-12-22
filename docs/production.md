@@ -2002,8 +2002,10 @@ A failed download keeps the previous one, and the hub tries again an hour later.
 Filter by severity, by location, by server or by project. Keep only the exploited ones, or those with a fix. A location is the system, an image or a project.
 
 - Each location lists its vulnerabilities, the exploited ones first, then the most severe.
-- A scan too large to send at once leaves out its least severe findings.
-- A location keeps its 5,000 most severe findings. Of one severity, those with a fix come first.
+- A location keeps 5,000 findings: the exploited ones first, then the most severe. Of one severity, those with a fix come first.
+- A scan too large to send at once leaves out its least severe findings, the exploited ones last.
+- A location with findings left out shows how many. An older agent does not count them.
+- The hub downloads CISA's catalog after its first scan. That scan keeps the most severe findings only, exploited or not.
 
 | Column | Meaning |
 | --- | --- |

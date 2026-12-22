@@ -1035,6 +1035,8 @@
       "removedProject": "Removed project",
       "packages_one": "{{count}} package",
       "packages_other": "{{count}} packages",
+      "leftOut_one": "{{count}} less severe vulnerability is not listed.",
+      "leftOut_other": "{{count}} less severe vulnerabilities are not listed.",
       "usedBy": "used by {{containers}}",
       "endOfLife": "{{software}} is past its end of life.",
       "endOfLifeSince": "{{software}} reached its end of life on {{date}}.",
