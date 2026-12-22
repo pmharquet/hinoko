@@ -627,6 +627,7 @@ pub(crate) mod tests {
     }
 
     #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn refuses_a_wrong_or_missing_key(db: PgPool) {
         let key = prepare(&db, &source(&test_key_text())).await.unwrap();
         // The same key again: fine.
@@ -684,6 +685,7 @@ pub(crate) mod tests {
     }
 
     #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn encrypts_what_an_older_hub_stored_in_clear(db: PgPool) {
         use crate::{totp, twofactor, vpn};
 
@@ -806,6 +808,7 @@ pub(crate) mod tests {
     }
 
     #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn makes_the_key_file_on_first_start_and_reads_it_after(db: PgPool) {
         let dir = std::env::temp_dir().join(format!("hinoko-{}", uuid::Uuid::new_v4()));
         let file = dir.join("secret.key");
