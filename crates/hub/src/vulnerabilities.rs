@@ -4,7 +4,8 @@
 //! Agents say whether their server's scanner runs (`AgentMessage::Scanner`).
 //! The hub asks each one with a scanner to scan once it runs, then every
 //! night from `NIGHTLY_HOUR` (UTC), or as soon as it comes back when it
-//! missed one. An agent sends what a scan found once it ends
+//! missed one, or disconnected during it (`MAX_LOST` times in a row at most).
+//! An agent sends what a scan found once it ends
 //! (`AgentMessage::Vulnerabilities`), which replaces the server's last scan;
 //! a location it could not scan keeps what the last scan found there.
 //! A location with a vulnerability in CISA's catalog of exploited ones, or a
@@ -61,6 +62,9 @@ const NIGHTLY_HOUR: Time = time::macros::time!(3:00);
 const SCHEDULE_EVERY: Duration = Duration::from_secs(10 * 60);
 /// Longest an agent takes to say a scan started.
 const START_TIMEOUT: Duration = Duration::from_secs(30);
+/// Scans in a row the agent may disconnect from before the next one waits
+/// for the night: the scan itself may be what brings the agent down.
+const MAX_LOST: u32 = 3;
 /// Most locations kept of a scan, and findings of a location.
 const MAX_LOCATIONS: usize = 1_000;
 const MAX_FINDINGS: usize = 5_000;
@@ -107,6 +111,9 @@ pub struct Scanners {
 struct Runtime {
     status: Option<ScannerStatus>,
     requested_at: Option<Timestamp>,
+    /// Scans asked in a row whose findings never came: the agent
+    /// disconnected first.
+    lost: u32,
 }
 
 impl Scanners {
@@ -133,6 +140,27 @@ impl Scanners {
 
     fn requested_at(&self, server_id: Uuid) -> Option<Timestamp> {
         self.with(server_id, |r| r.requested_at)
+    }
+
+    /// The agent disconnected: nothing is known of its scanner. A scan it was
+    /// running is forgotten, so that it is asked again once the agent is back,
+    /// unless `MAX_LOST` were lost in a row. Whether something was known.
+    fn gone(&self, server_id: Uuid) -> bool {
+        self.with(server_id, |r| {
+            let status = r.status.take();
+            if status.is_some_and(|s| s.scanning) && r.requested_at.is_some() {
+                r.lost = r.lost.saturating_add(1);
+                if r.lost < MAX_LOST {
+                    r.requested_at = None;
+                }
+            }
+            status.is_some()
+        })
+    }
+
+    /// The agent sent what a scan found.
+    fn answered(&self, server_id: Uuid) {
+        self.with(server_id, |r| r.lost = 0);
     }
 
     /// The servers whose scanner runs and does not scan now.
@@ -165,9 +193,10 @@ pub fn scanner_reported(state: &AppState, server_id: Uuid, status: ScannerStatus
     }
 }
 
-/// The agent of `server_id` disconnected: nothing is known of its scanner.
+/// The agent of `server_id` disconnected: nothing is known of its scanner,
+/// and the scan it was running is due again.
 pub fn disconnected(state: &AppState, server_id: Uuid) {
-    if state.scanners.set(server_id, None) {
+    if state.scanners.gone(server_id) {
         state.publish(LiveEvent::VulnerabilitiesChanged);
     }
 }
@@ -464,6 +493,7 @@ fn past_end_of_life(
 /// Keeps what the agent of `server_id` found, replacing its last scan, and
 /// tells the web clients. A scan older than the one kept changes nothing.
 pub async fn scanned(state: &AppState, server_id: Uuid, scan: VulnerabilityScan) {
+    state.scanners.answered(server_id);
     match store(&state.db, server_id, scan).await {
         Ok(true) => {
             state.scanners.stored.notify_one();
@@ -1273,6 +1303,52 @@ mod tests {
         ));
     }
 
+    const IDLE: ScannerStatus = ScannerStatus {
+        available: true,
+        scanning: false,
+    };
+    const SCANNING: ScannerStatus = ScannerStatus {
+        available: true,
+        scanning: true,
+    };
+
+    #[test]
+    fn forgets_a_scan_lost_to_a_disconnection_but_not_forever() {
+        let scanners = Scanners::default();
+        let id = Uuid::new_v4();
+        let asked = at("2026-12-14T03:00:00Z");
+        let ask = || {
+            scanners.requested(id, asked);
+            scanners.set(id, Some(SCANNING));
+        };
+        for _ in 1..MAX_LOST {
+            ask();
+            assert!(scanners.gone(id));
+            assert_eq!(scanners.status(id), None);
+            assert_eq!(scanners.requested_at(id), None);
+            // Its agent is back, scanning still or not: nothing more is lost.
+            scanners.set(id, Some(SCANNING));
+            assert!(scanners.gone(id));
+        }
+        // One too many: this one counts, so the next waits for the night.
+        ask();
+        scanners.gone(id);
+        assert_eq!(scanners.requested_at(id), Some(asked));
+
+        // A scan that comes through ends the row.
+        scanners.answered(id);
+        ask();
+        scanners.gone(id);
+        assert_eq!(scanners.requested_at(id), None);
+
+        // A scan that ended keeps its request.
+        ask();
+        scanners.set(id, Some(IDLE));
+        scanners.gone(id);
+        assert_eq!(scanners.requested_at(id), Some(asked));
+        assert!(!scanners.gone(id), "nothing was known");
+    }
+
     fn cycle(cycle: &str, ends_on: Option<&str>, ended: bool) -> Cycle {
         Cycle {
             cycle: cycle.into(),
@@ -1942,6 +2018,72 @@ mod tests {
                 scanning: true
             })
         );
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn a_scan_lost_to_a_disconnection_is_asked_again(db: PgPool) {
+        let state = AppState::new(db.clone(), false);
+        let id = server(&db).await;
+        let found = |scanned_at| VulnerabilityScan {
+            scanned_at,
+            scanner_version: None,
+            locations: vec![located(VulnLocation::Host, Vec::new())],
+            images_error: None,
+        };
+        let earlier = Timestamp::now() - time::Duration::days(2);
+        scanned(&state, id, found(earlier)).await;
+        sqlx::query("UPDATE vulnerability_scans SET received_at = received_at - INTERVAL '2 days'")
+            .execute(&db)
+            .await
+            .unwrap();
+        let last = async || -> (Timestamp, Timestamp) {
+            sqlx::query_as("SELECT scanned_at, received_at FROM vulnerability_scans")
+                .fetch_one(&db)
+                .await
+                .unwrap()
+        };
+        let before = last().await;
+
+        // An agent that starts every scan asked.
+        let (tx, mut sent) = tokio::sync::mpsc::unbounded_channel();
+        let link = std::sync::Arc::new(crate::state::AgentLink::new(tx));
+        state.attach_agent(id, link.clone());
+        proxy::announced(
+            &state,
+            id,
+            proxy::Capabilities {
+                vulnerabilities: true,
+                ..proxy::Capabilities::default()
+            },
+        );
+        tokio::spawn(async move {
+            while let Some(message) = sent.recv().await {
+                if let hinoko_protocol::HubMessage::Request { id, .. } = message {
+                    link.resolve(id, AgentReply::ScanStarted);
+                }
+            }
+        });
+        // Whether the agent is asked to scan once it says its scanner is idle.
+        let asked = async || {
+            state.scanners.set(id, Some(IDLE));
+            scan_if_due(&state, id).await;
+            state.scanners.status(id) == Some(SCANNING)
+        };
+        for _ in 0..MAX_LOST {
+            assert!(asked().await);
+            assert!(!asked().await, "one at a time");
+            state.scanners.set(id, Some(SCANNING));
+            disconnected(&state, id);
+        }
+        assert!(!asked().await, "left for the next night");
+        assert_eq!(last().await, before, "the last scan keeps its dates");
+
+        // A scan that comes through is not asked again, disconnected or not.
+        scanned(&state, id, found(Timestamp::now())).await;
+        state.scanners.set(id, Some(SCANNING));
+        disconnected(&state, id);
+        assert!(!asked().await);
     }
 
     fn overdue_inputs(scan_overdue_days: Option<u32>) -> Inputs {
