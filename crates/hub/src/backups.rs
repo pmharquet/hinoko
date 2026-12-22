@@ -657,7 +657,8 @@ fn busy(backup: &BackupSummary) -> bool {
             .is_some_and(|r| r.status == BackupStatus::Running)
 }
 
-/// Whether a restore of the project is running: deploying meanwhile is refused.
+/// Whether a restore of the project is running: deploying it or switching its
+/// version meanwhile is refused.
 pub async fn restoring(db: &PgPool, project_id: Uuid) -> sqlx::Result<bool> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM backups WHERE project_id = $1 AND restore_status = 'running')",

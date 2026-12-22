@@ -782,8 +782,8 @@ Automatic backups:
 
 Limits:
 
-- One backup or restore runs at a time per project. Deploying waits for a restore to end.
-- A backup or restore cut short by the server going offline or the hub restarting is marked failed. It goes on if the server's agent still runs. Until a restore ends, the agent refuses to deploy the project or to restore it again.
+- One backup or restore runs at a time per project. Deploying the project or switching its version waits for a restore to end.
+- A backup or restore cut short by the server going offline or the hub restarting is marked failed. It goes on if the server's agent still runs. Until a restore ends, the agent refuses to deploy the project, to switch its version or to restore it again.
 - A restore replaces the whole folder. The agent also refuses it while a project in a folder inside it, or around it, is deployed or restored.
 
 To download a backup, use the download button beside it and type your password again. The hub streams the archive from the server's agent through a link that works once, for a minute. The activity journal records the download.
