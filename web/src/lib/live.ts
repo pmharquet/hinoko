@@ -1,7 +1,19 @@
 import type { LiveCommand, ServerSummary } from '../api/types'
 
 /** The caches live events keep up to date, by the first part of their key. */
-const LIVE_ROOTS = new Set<unknown>(['servers', 'domains', 'containers', 'deployments', 'activity', 'backups', 'proxy', 'alerts', 'server-security'])
+const LIVE_ROOTS = new Set<unknown>([
+  'servers',
+  'domains',
+  'containers',
+  'deployments',
+  'activity',
+  'backups',
+  'hub-backups',
+  'proxy',
+  'alerts',
+  'server-security',
+  'vulnerabilities',
+])
 
 /**
  * Whether live events keep the cache under this key up to date, so that it is asked again after the stream was cut.
