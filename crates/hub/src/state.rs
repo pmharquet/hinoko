@@ -204,11 +204,15 @@ impl AppState {
             .cloned()
     }
 
-    pub fn attach_agent(&self, server_id: Uuid, link: Arc<AgentLink>) {
+    /// Makes `link` the connection of the server's agent. Returns whether it
+    /// replaced one that did not end yet: `detach_agent` won't tell when that
+    /// one does.
+    pub fn attach_agent(&self, server_id: Uuid, link: Arc<AgentLink>) -> bool {
         self.agents
             .write()
             .expect("agents lock poisoned")
-            .insert(server_id, link);
+            .insert(server_id, link)
+            .is_some()
     }
 
     /// Forgets `link`, unless a newer connection of the same server replaced it.
