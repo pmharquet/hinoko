@@ -253,10 +253,12 @@ fn checked(server_id: Option<Uuid>, events: &[AttackEvent]) -> Vec<Stored> {
 ///
 /// They all move back by the same time, so they keep their spacing, on which
 /// the automatic bans rest: by how far the clock is ahead, or further when that
-/// leaves some ahead. Those were dated before the clock was set back, nobody
-/// knows how long ago: the last one is then dated `now`. The others may have
-/// been dated by the same clock, so moving only those ahead would land them on
-/// the others. The attempts made since the clock was set look older.
+/// leaves some ahead of the server's clock. Those were dated before the clock
+/// was set back, nobody knows how long ago: the last one is then dated `now`,
+/// or what the server's clock says at `now` when it is behind, as the rule
+/// reads it on that clock. The others may have been dated by the same clock, so
+/// moving only those ahead would land them on the others. The attempts made
+/// since the clock was set look older.
 ///
 /// None moves further back than 1970, as Postgres holds no date before 4713 BC.
 /// A later limit, such as how long attempts are kept, would bring together
@@ -265,7 +267,8 @@ fn on_hub_clock(stored: &mut [Stored], behind: time::Duration, now: Timestamp) {
     let Some(newest) = stored.iter().map(|a| a.at).max() else {
         return;
     };
-    let back = (newest - now).max(-behind);
+    let late = behind.max(time::Duration::ZERO);
+    let back = (newest - now + late).max(-behind);
     if back <= time::Duration::ZERO {
         return;
     }
