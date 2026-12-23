@@ -1934,7 +1934,8 @@
       "timed_out": "$t(deploy.error.timed_out)",
       "interrupted": "ハブの再起動で中断されました。",
       "agent_failed": "エージェントが完了できませんでした。サーバーでエージェントのログを確認してください。",
-      "deploy_running": "$t(deploy.error.deploy_running)"
+      "deploy_running": "$t(deploy.error.deploy_running)",
+      "backup_running": "サーバー上のバックアップが、このフォルダーまたはそのボリュームをまだ読み取っています。完了してから、もう一度お試しください。"
     },
     "blocked": {
       "notReady": "$t(errors.project_unavailable)",

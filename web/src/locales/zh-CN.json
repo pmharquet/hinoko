@@ -1934,7 +1934,8 @@
       "timed_out": "$t(deploy.error.timed_out)",
       "interrupted": "因 Hub 重启而中断。",
       "agent_failed": "Agent 未能完成。请在服务器上查看它的日志。",
-      "deploy_running": "$t(deploy.error.deploy_running)"
+      "deploy_running": "$t(deploy.error.deploy_running)",
+      "backup_running": "服务器上仍有备份正在读取此文件夹或其某个卷。请等待其完成，然后重试。"
     },
     "blocked": {
       "notReady": "$t(errors.project_unavailable)",

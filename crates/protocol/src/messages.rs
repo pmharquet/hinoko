@@ -410,7 +410,8 @@ pub enum AgentRequest {
     /// Archives the folder at `path` into the agent's backup folder, with the
     /// named volumes of its Compose project when `stack` is set and Docker is
     /// there; reports progress as `BackupProgress`. Refused with
-    /// `AgentError::DeployRunning` while a restore replaces the folder.
+    /// `AgentError::DeployRunning` while a restore replaces the folder or one
+    /// of the volumes.
     Backup {
         backup: Uuid,
         project: Uuid,
@@ -418,7 +419,8 @@ pub enum AgentRequest {
         stack: bool,
     },
     /// Puts the folder at `path` back as it is in `archive`. With `stack`, also
-    /// its volumes, the folder's running containers stopped meanwhile.
+    /// its volumes, the folder's running containers stopped meanwhile. Refused
+    /// with `AgentError::BackupRunning` while a backup reads one of them.
     Restore {
         backup: Uuid,
         path: String,
@@ -773,6 +775,9 @@ pub enum AgentError {
     /// An earlier deployment, version switch or restore still runs in the
     /// folder. Older hubs get `Other`.
     DeployRunning,
+    /// A backup still reads the folder or one of the volumes a restore would
+    /// replace. Older hubs get `Other`.
+    BackupRunning,
     Other,
 }
 
@@ -786,7 +791,7 @@ impl AgentError {
             Self::WorkspaceStopped => Self::Docker,
             Self::NothingToCommit | Self::PushRejected => Self::Git,
             Self::DatabasesOff => Self::PermissionDenied,
-            Self::DeployRunning => Self::Other,
+            Self::DeployRunning | Self::BackupRunning => Self::Other,
             code => code,
         }
     }

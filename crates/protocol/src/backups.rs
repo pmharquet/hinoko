@@ -54,6 +54,9 @@ pub enum BackupError {
     /// An earlier deployment, version switch or restore still ran on the
     /// server.
     DeployRunning,
+    /// A backup, of another project perhaps, still read what the restore would
+    /// replace.
+    BackupRunning,
 }
 
 /// What a running backup or restore is doing.
