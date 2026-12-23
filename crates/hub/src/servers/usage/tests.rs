@@ -534,6 +534,31 @@ async fn the_current_use_is_read_whatever_the_clock_of_the_server(db: PgPool) {
 
 #[sqlx::test]
 #[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_report_stored_ahead_of_the_hub_is_not_the_current_use(db: PgPool) {
+    let state = AppState::new(db.clone(), false);
+    let server_id = crate::projects::tests::server(&db).await;
+    let now = Timestamp::now();
+    state.set_clock(server_id, now, now);
+    let last = now - Duration::minutes(1);
+    // The clock was a year ahead, before it was set right.
+    for (at, cpu) in [(now + Duration::days(365), 90.0), (last, 10.0)] {
+        let report = UsageReport {
+            at,
+            containers: vec![container("stray", None, cpu, None)],
+        };
+        reported(&state, server_id, report).await.unwrap();
+    }
+    let query = UsageQuery {
+        range: None,
+        buckets: None,
+    };
+    let answer = server_usage(State(state), Path(server_id), Query(query)).await;
+    let at = answer.unwrap().0.current_at.unwrap();
+    assert_eq!(at.unix_seconds(), last.unix_seconds());
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
 async fn a_clock_past_the_last_date_still_shows_the_usage(db: PgPool) {
     let state = AppState::new(db.clone(), false);
     let server_id = crate::projects::tests::server(&db).await;

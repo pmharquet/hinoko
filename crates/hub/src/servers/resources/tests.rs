@@ -540,6 +540,46 @@ async fn steal_is_unknown_until_the_server_tells_its_clock(db: PgPool) {
     assert!(cpu_stolen(&state, now).await.unwrap()[0].opens);
 }
 
+/// A server whose clock was ahead, set right since: what it sent meanwhile was
+/// stored as it was dated.
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn samples_stored_ahead_of_the_hub_change_nothing(db: PgPool) {
+    let state = AppState::new(db.clone(), false);
+    let id = named_server(&db).await;
+    state.set_online(id, true);
+    let now = Timestamp::now();
+    state.set_clock(id, now, now);
+    // 5 days left, and a fifth of the CPU time taken.
+    report_disk(&db, id, now, 2_000_000_000).await;
+    let step = SAMPLE_INTERVAL_SECS.cast_signed();
+    for i in 1..STEAL_WINDOW.whole_seconds() / step {
+        let sample = MetricSample {
+            ts: now - Duration::seconds(i * step),
+            steal: Some(20.0),
+            disk_used: 90_000_000_000,
+            ..MetricSample::default()
+        };
+        db::insert_sample(&db, id, &sample).await.unwrap();
+    }
+    // An empty disk and a quiet CPU.
+    report_steal(&db, id, now + Duration::days(365), 0.0).await;
+    report_steal(&db, id, LAST_SECOND.parse().unwrap(), 0.0).await;
+
+    let server = db::get_server(&db, id, true).await.unwrap().unwrap();
+    assert_eq!(server.latest.as_ref().unwrap().disk_used, 90_000_000_000);
+    let points = db::metric_points(&db, id, hinoko_protocol::MetricRange::Hour, 1)
+        .await
+        .unwrap();
+    assert_eq!(points.len(), 1);
+    let filling = disks_filling(&state, &[server], now).await.unwrap();
+    assert!(filling[0].opens);
+    assert_eq!(filling[0].details["days"], "5");
+    let stolen = cpu_stolen(&state, now).await.unwrap();
+    assert_eq!(stolen.len(), 1);
+    assert_eq!(stolen[0].details["percent"], "20");
+}
+
 /// What the server's agent sends in the `STEAL_WINDOW` that ends at `to`,
 /// `percent` of its CPU time stolen.
 async fn report_steal(db: &PgPool, server_id: Uuid, to: Timestamp, percent: f32) {

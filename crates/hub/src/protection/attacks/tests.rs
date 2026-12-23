@@ -421,6 +421,22 @@ async fn a_spike_is_unknown_until_the_server_tells_its_clock(db: PgPool) {
     );
 }
 
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn samples_stored_ahead_of_the_hub_end_no_spike(db: PgPool) {
+    let (state, web, now) = flooded(&db, time::Duration::ZERO).await;
+    assert!(spikes(&state, now).await.unwrap()[0].opens);
+    // Its clock was a year ahead for two hours; since it is right, the agent
+    // was connected for ten minutes.
+    let ahead = now + time::Duration::days(365);
+    report_samples(&db, web, ahead - time::Duration::hours(2), ahead).await;
+    let after = |minutes| now + time::Duration::minutes(minutes);
+    report_samples(&db, web, after(80), after(90)).await;
+    let found = spikes(&state, after(90)).await.unwrap();
+    assert_eq!(found.len(), 1);
+    assert!(!found[0].opens && found[0].details.is_empty());
+}
+
 /// A server whose clock is `behind` the hub's, connected for more than an
 /// hour, which got 250 attempts ten minutes ago; and now.
 async fn flooded(db: &PgPool, behind: time::Duration) -> (AppState, Uuid, Timestamp) {
