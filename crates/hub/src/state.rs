@@ -370,7 +370,10 @@ mod clock_tests {
         state.set_clock(id, now - hour, now);
         assert_eq!(dates(), [at - hour; 3], "behind");
         state.set_clock(id, now + hour, now);
-        assert_eq!(dates(), [at + hour, at + hour, at], "ahead");
+        // Which date its samples are kept with, the agent's socket tells
+        // (`agents::tests::a_servers_charts_end_with_what_it_just_told`).
+        let [server, _, attempt] = dates();
+        assert_eq!([server, attempt], [at + hour, at], "ahead");
         // Past the last date a `Timestamp` holds.
         state.set_clock(id, "9999-12-31T23:59:59Z".parse().unwrap(), at - hour);
         assert_eq!(dates(), [at; 3]);
