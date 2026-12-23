@@ -284,9 +284,9 @@ async fn a_filling_disk_is_not_told_steady_by_samples_getting_old(db: PgPool) {
         .execute(&db)
         .await
         .unwrap();
-    let now = Timestamp::now();
+    let now = Timestamp::now() - Duration::days(5);
     state.set_clock(id, now, now);
-    // Every hour for a week: 5 GB a day up to 85 GB, then flat for 2 days.
+    // Every hour for a week, 5 days ago: 5 GB a day up to 85 GB, then flat for 2 days.
     for hour in 0..=(7 * 24) {
         let sample = MetricSample {
             ts: now - Duration::hours(7 * 24 - hour),
@@ -326,15 +326,15 @@ async fn a_disk_is_read_whatever_the_clock_of_the_server(db: PgPool) {
     let mut seen = Vec::new();
     // On time, behind the hub's clock (even by more than the trend looks
     // back), then ahead.
-    let gaps = [0, 90, 8 * 24 * 60, -90];
+    let gaps = [0, 90, 8 * 24 * 60, -90, -365 * 24 * 60];
     for behind in gaps {
         let state = AppState::new(db.clone(), false);
         let id = named_server(&db).await;
         let now = Timestamp::now();
         let clock = now - Duration::minutes(behind);
         state.set_clock(id, clock, now);
-        // 5 days left.
-        report_disk(&db, id, clock, 2_000_000_000).await;
+        // 5 days left. The samples of a server ahead are kept at the hub's time.
+        report_disk(&db, id, clock.min(now), 2_000_000_000).await;
         let opens = async |minutes| {
             let server = db::get_server(&db, id, true).await.unwrap().unwrap();
             let found = disks_filling(&state, &[server], now + Duration::minutes(minutes)).await;
@@ -363,7 +363,7 @@ async fn a_disk_is_unknown_until_the_server_tells_its_clock(db: PgPool) {
             let id = named_server(&db).await;
             let now = Timestamp::now();
             let clock = now - Duration::minutes(behind);
-            report_disk(&db, id, clock, per_day).await;
+            report_disk(&db, id, clock.min(now), per_day).await;
             // The hub restarted with an alert open: the agent is back, without
             // a sample yet.
             let state = AppState::new(db.clone(), false);
@@ -404,21 +404,6 @@ async fn a_disk_is_unknown_until_the_server_tells_its_clock(db: PgPool) {
 /// is past what a `Timestamp` holds.
 const LAST_SECOND: &str = "9999-12-31T23:59:59Z";
 
-#[tokio::test]
-async fn a_clock_past_the_last_date_leaves_a_disk_unknown() {
-    let db = PgPool::connect_lazy("postgres://invalid@127.0.0.1:1/none").unwrap();
-    let state = AppState::new(db, false);
-    let mut server = server(1, 2);
-    let ts = LAST_SECOND.parse().unwrap();
-    server.latest.as_mut().unwrap().ts = ts;
-    let now = Timestamp::now();
-    state.set_clock(server.id, ts, now);
-    let later = now + Duration::seconds(30);
-    let found = disks_filling(&state, &[server], later).await.unwrap();
-    assert_eq!(found.len(), 1);
-    assert!(!found[0].opens && found[0].details.is_empty());
-}
-
 #[sqlx::test]
 #[ignore = "needs Postgres (DATABASE_URL)"]
 async fn a_clock_past_the_last_date_still_draws_the_forecast(db: PgPool) {
@@ -434,6 +419,8 @@ async fn a_clock_past_the_last_date_still_draws_the_forecast(db: PgPool) {
     let server = db::get_server(&db, id, true).await.unwrap().unwrap();
     let forecast = forecast_of(&state, &server, now).await.unwrap();
     assert!(matches!(forecast, DiskForecast::Filling { .. }));
+    let found = disks_filling(&state, &[server], now).await.unwrap();
+    assert!(found[0].opens);
 }
 
 /// What the server's agent sends in the 3 days that end at `to`, its disk of
@@ -492,22 +479,24 @@ async fn steal_is_averaged_over_the_window(db: PgPool) {
 #[ignore = "needs Postgres (DATABASE_URL)"]
 async fn steal_is_read_whatever_the_clock_of_the_server(db: PgPool) {
     // On time, behind the hub's clock, then ahead.
-    for behind in [0, 10, -10].map(Duration::minutes) {
+    for behind in [0, 10, -10, -365 * 24 * 60].map(Duration::minutes) {
         let state = AppState::new(db.clone(), false);
         let id = named_server(&db).await;
         state.set_online(id, true);
         let now = Timestamp::now();
         let clock = now - behind;
         state.set_clock(id, clock, now);
-        report_steal(&db, id, clock - STEAL_WINDOW, 0.0).await;
-        report_steal(&db, id, clock, 15.5).await;
+        // The samples of a server ahead are kept at the hub's time.
+        let last = clock.min(now);
+        report_steal(&db, id, last - STEAL_WINDOW, 0.0).await;
+        report_steal(&db, id, last, 15.5).await;
         let found = cpu_stolen(&state, now).await.unwrap();
         assert_eq!(found.len(), 1, "behind by {behind}");
         assert!(found[0].opens, "behind by {behind}");
         assert_eq!(found[0].details["percent"], "15", "behind by {behind}");
 
         // The host gives the CPU time back.
-        report_steal(&db, id, clock + STEAL_WINDOW, 0.0).await;
+        report_steal(&db, id, last + STEAL_WINDOW, 0.0).await;
         let found = cpu_stolen(&state, now + STEAL_WINDOW).await.unwrap();
         assert!(found.is_empty(), "behind by {behind}");
         sqlx::query("DELETE FROM servers")
@@ -525,19 +514,58 @@ async fn steal_is_unknown_until_the_server_tells_its_clock(db: PgPool) {
     let id = named_server(&db).await;
     state.set_online(id, true);
     let now = Timestamp::now();
-    // An hour ahead: on the hub's clock, the quiet hour before would count
-    // in the last 15 minutes and resolve an open alert.
-    let clock = now + Duration::HOUR;
-    for ago in 1..=4 {
-        report_steal(&db, id, clock - STEAL_WINDOW * ago, 0.0).await;
-    }
-    report_steal(&db, id, clock, 20.0).await;
+    // Quarter an hour behind: on the hub's clock, its last 15 minutes hold
+    // what it sent before its clock was set back, which was quiet, and would
+    // resolve an open alert.
+    let clock = now - STEAL_WINDOW;
+    report_steal(&db, id, now, 0.0).await;
+    report_steal(&db, id, clock, 60.0).await;
     let found = cpu_stolen(&state, now).await.unwrap();
     assert_eq!(found.len(), 1);
     assert!(!found[0].opens && found[0].details.is_empty());
 
     state.set_clock(id, clock, now);
     assert!(cpu_stolen(&state, now).await.unwrap()[0].opens);
+}
+
+/// A server whose clock was ahead, set right since: what it sent meanwhile was
+/// stored as it was dated.
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn samples_stored_ahead_of_the_hub_change_nothing(db: PgPool) {
+    let state = AppState::new(db.clone(), false);
+    let id = named_server(&db).await;
+    state.set_online(id, true);
+    let now = Timestamp::now();
+    state.set_clock(id, now, now);
+    // 5 days left, and a fifth of the CPU time taken.
+    report_disk(&db, id, now, 2_000_000_000).await;
+    let step = SAMPLE_INTERVAL_SECS.cast_signed();
+    for i in 1..STEAL_WINDOW.whole_seconds() / step {
+        let sample = MetricSample {
+            ts: now - Duration::seconds(i * step),
+            steal: Some(20.0),
+            disk_used: 90_000_000_000,
+            ..MetricSample::default()
+        };
+        db::insert_sample(&db, id, &sample).await.unwrap();
+    }
+    // An empty disk and a quiet CPU.
+    report_steal(&db, id, now + Duration::days(365), 0.0).await;
+    report_steal(&db, id, LAST_SECOND.parse().unwrap(), 0.0).await;
+
+    let server = db::get_server(&db, id, true).await.unwrap().unwrap();
+    assert_eq!(server.latest.as_ref().unwrap().disk_used, 90_000_000_000);
+    let points = db::metric_points(&db, id, hinoko_protocol::MetricRange::Hour, 1)
+        .await
+        .unwrap();
+    assert_eq!(points.len(), 1);
+    let filling = disks_filling(&state, &[server], now).await.unwrap();
+    assert!(filling[0].opens);
+    assert_eq!(filling[0].details["days"], "5");
+    let stolen = cpu_stolen(&state, now).await.unwrap();
+    assert_eq!(stolen.len(), 1);
+    assert_eq!(stolen[0].details["percent"], "20");
 }
 
 /// What the server's agent sends in the `STEAL_WINDOW` that ends at `to`,

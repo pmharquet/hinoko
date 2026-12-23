@@ -252,9 +252,11 @@ struct UsageQuery {
     buckets: Option<u32>,
 }
 
-/// A period ending now, cut in equal slots.
+/// A period ending now, cut in equal slots. What is dated past its end was
+/// stored so by a former version, and is left out.
 struct Period {
     since: Timestamp,
+    now: Timestamp,
     /// Length of a slot, in seconds.
     step: f64,
 }
@@ -272,6 +274,7 @@ impl Period {
         let step = span as f64 / f64::from(buckets.max(1));
         Self {
             since: now - Duration::seconds(span),
+            now,
             step,
         }
     }
@@ -382,13 +385,15 @@ async fn server_usage(
     let points = points(&layout, &slots, &totals);
 
     // The server's clock dates its reports. While it is unknown, the hub's does.
-    let clock = state.server_time(id, now).unwrap_or(now);
-    let current_at: Option<Timestamp> =
-        sqlx::query_scalar("SELECT max(ts) FROM usage_reports WHERE server_id = $1 AND ts >= $2")
-            .bind(id)
-            .bind(clock - CURRENT_WITHIN)
-            .fetch_one(&state.db)
-            .await?;
+    let clock = state.sample_time(id, now).unwrap_or(now);
+    let current_at: Option<Timestamp> = sqlx::query_scalar(
+        "SELECT max(ts) FROM usage_reports WHERE server_id = $1 AND ts >= $2 AND ts <= $3",
+    )
+    .bind(id)
+    .bind(clock - CURRENT_WITHIN)
+    .bind(now)
+    .fetch_one(&state.db)
+    .await?;
     let current = match current_at {
         Some(at) => {
             let containers = containers_at(&state.db, id, at).await?;
@@ -444,7 +449,7 @@ async fn group_slots(
         WITH reports AS (
             SELECT date_bin(make_interval(secs => $2), ts, $3) AS bucket, count(*)::float8 AS n
             FROM usage_reports
-            WHERE server_id = $1 AND ts >= $3
+            WHERE server_id = $1 AND ts >= $3 AND ts <= $4
             GROUP BY bucket
         )
         SELECT r.bucket, c.project_id,
@@ -452,7 +457,7 @@ async fn group_slots(
                coalesce(sum(c.memory), 0)::float8 / r.n AS memory
         FROM reports r
         LEFT JOIN container_usage c
-               ON c.server_id = $1 AND c.ts >= $3
+               ON c.server_id = $1 AND c.ts >= $3 AND c.ts <= $4
               AND date_bin(make_interval(secs => $2), c.ts, $3) = r.bucket
         GROUP BY r.bucket, c.project_id, r.n
         ORDER BY r.bucket
@@ -461,6 +466,7 @@ async fn group_slots(
     .bind(server_id)
     .bind(period.step)
     .bind(period.since)
+    .bind(period.now)
     .fetch_all(db)
     .await
 }
@@ -483,13 +489,14 @@ async fn server_slots(
                avg(cpu)::float8 AS cpu, avg(mem_used)::float8 AS memory,
                avg(net_rx)::float8 AS net_rx, avg(net_tx)::float8 AS net_tx
         FROM metrics
-        WHERE server_id = $1 AND ts >= $3
+        WHERE server_id = $1 AND ts >= $3 AND ts <= $4
         GROUP BY bucket
         ",
     )
     .bind(server_id)
     .bind(period.step)
     .bind(period.since)
+    .bind(period.now)
     .fetch_all(db)
     .await?;
     Ok(rows.into_iter().map(|r| (r.bucket, r.totals)).collect())
@@ -697,7 +704,7 @@ async fn project_usage(
         WITH reports AS (
             SELECT date_bin(make_interval(secs => $3), ts, $4) AS bucket, count(*)::float8 AS n
             FROM usage_reports
-            WHERE server_id = $2 AND ts >= $4
+            WHERE server_id = $2 AND ts >= $4 AND ts <= $5
             GROUP BY bucket
         )
         SELECT r.bucket, c.container,
@@ -707,7 +714,7 @@ async fn project_usage(
                bool_and(c.net_rx IS NULL) AS shared
         FROM reports r
         LEFT JOIN container_usage c
-               ON c.server_id = $2 AND c.ts >= $4 AND c.project_id = $1
+               ON c.server_id = $2 AND c.ts >= $4 AND c.ts <= $5 AND c.project_id = $1
               AND date_bin(make_interval(secs => $3), c.ts, $4) = r.bucket
         GROUP BY r.bucket, c.container, r.n
         ORDER BY r.bucket
@@ -717,6 +724,7 @@ async fn project_usage(
     .bind(server_id)
     .bind(period.step)
     .bind(period.since)
+    .bind(period.now)
     .fetch_all(&state.db)
     .await?;
     Ok(Json(by_container(id, &slots)))

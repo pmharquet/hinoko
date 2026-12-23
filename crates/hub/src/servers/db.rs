@@ -6,6 +6,8 @@ use hinoko_protocol::{
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
+use crate::state::AppState;
+
 #[derive(FromRow)]
 struct ServerRow {
     id: Uuid,
@@ -81,6 +83,8 @@ fn to_i64(v: u64) -> i64 {
     i64::try_from(v).unwrap_or(i64::MAX)
 }
 
+/// The servers with their latest sample, `$1` being the hub's time: a sample
+/// dated ahead of it was stored so by a former version, and is left out.
 macro_rules! server_select {
     () => {
         r"
@@ -90,7 +94,7 @@ macro_rules! server_select {
            m.load1, m.load5, m.load15, m.steal, m.iowait, m.swap_used, m.swap_total
     FROM servers s
     LEFT JOIN LATERAL (
-        SELECT * FROM metrics WHERE server_id = s.id ORDER BY ts DESC LIMIT 1
+        SELECT * FROM metrics WHERE server_id = s.id AND ts <= $1 ORDER BY ts DESC LIMIT 1
     ) m ON true
 "
     };
@@ -101,6 +105,7 @@ pub async fn list_servers(
     is_online: impl Fn(Uuid) -> bool,
 ) -> sqlx::Result<Vec<ServerSummary>> {
     let rows: Vec<ServerRow> = sqlx::query_as(concat!(server_select!(), " ORDER BY s.name"))
+        .bind(Timestamp::now())
         .fetch_all(db)
         .await?;
     Ok(rows
@@ -117,7 +122,8 @@ pub async fn get_server(
     id: Uuid,
     online: bool,
 ) -> sqlx::Result<Option<ServerSummary>> {
-    let row: Option<ServerRow> = sqlx::query_as(concat!(server_select!(), " WHERE s.id = $1"))
+    let row: Option<ServerRow> = sqlx::query_as(concat!(server_select!(), " WHERE s.id = $2"))
+        .bind(Timestamp::now())
         .bind(id)
         .fetch_optional(db)
         .await?;
@@ -212,7 +218,8 @@ pub async fn metric_points(
 ) -> sqlx::Result<Vec<MetricPoint>> {
     let span = range.seconds();
     let step = (span as f64 / f64::from(buckets.max(1))).max(1.0);
-    let since = Timestamp::now() - time::Duration::seconds(span);
+    let now = Timestamp::now();
+    let since = now - time::Duration::seconds(span);
     #[derive(FromRow)]
     struct Row {
         bucket: Timestamp,
@@ -234,7 +241,7 @@ pub async fn metric_points(
                avg(iowait)::float8 AS iowait,
                avg(swap_used::float8 * 100 / NULLIF(swap_total, 0)) AS swap
         FROM metrics
-        WHERE server_id = $1 AND ts >= $3
+        WHERE server_id = $1 AND ts >= $3 AND ts <= $4
         GROUP BY bucket
         ORDER BY bucket
         ",
@@ -242,6 +249,7 @@ pub async fn metric_points(
     .bind(server_id)
     .bind(step)
     .bind(since)
+    .bind(now)
     .fetch_all(db)
     .await?;
     Ok(rows
@@ -266,6 +274,47 @@ pub async fn prune_metrics(db: &PgPool, before: Timestamp) -> sqlx::Result<u64> 
         .execute(db)
         .await?;
     Ok(res.rows_affected())
+}
+
+/// Deletes the samples and usage reports dated ahead of both the hub's clock
+/// and their server's, stored by a former version before that clock was set
+/// back: `prune_metrics` would keep them until their date is old.
+///
+/// The hub's clock alone tells nothing: a machine that starts before its clock
+/// is set would delete the last samples of every server. Nor does the gap last
+/// known of a server that left: the hub's clock may have stepped back since. So
+/// nothing goes but for the connected servers that told a sample.
+pub async fn prune_ahead(state: &AppState, now: Timestamp) -> sqlx::Result<u64> {
+    let (known, behind) = state.clocks_behind();
+    let connected: Vec<bool> = known.iter().map(|id| state.is_online(*id)).collect();
+    let deleted: i64 = sqlx::query_scalar(
+        r"
+        WITH clock AS (
+            SELECT id, $3::timestamptz + make_interval(secs => GREATEST(-behind, 0)) AS until
+            FROM UNNEST($1::uuid[], $2::float8[], $4::bool[]) AS c (id, behind, connected)
+            WHERE connected
+        ), samples AS (
+            DELETE FROM metrics m USING clock c
+            WHERE m.server_id = c.id AND m.ts > c.until RETURNING 1
+        ), reports AS (
+            DELETE FROM usage_reports r USING clock c
+            WHERE r.server_id = c.id AND r.ts > c.until RETURNING 1
+        ), containers AS (
+            DELETE FROM container_usage u USING clock c
+            WHERE u.server_id = c.id AND u.ts > c.until RETURNING 1
+        )
+        SELECT (SELECT count(*) FROM samples) + (SELECT count(*) FROM reports)
+             + (SELECT count(*) FROM containers)
+        ",
+    )
+    .bind(known)
+    .bind(behind)
+    // Leaves alone what comes in meanwhile.
+    .bind(now + time::Duration::MINUTE)
+    .bind(connected)
+    .fetch_one(&state.db)
+    .await?;
+    Ok(deleted.cast_unsigned())
 }
 
 #[cfg(test)]
@@ -330,7 +379,7 @@ mod tests {
     #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn keeps_the_pressure_figures_and_charts_them(db: PgPool) {
         let id = crate::projects::tests::server(&db).await;
-        let now = Timestamp::now();
+        let now = Timestamp::now() - time::Duration::seconds(5);
         insert_sample(&db, id, &sample(now - time::Duration::seconds(10)))
             .await
             .unwrap();
@@ -402,6 +451,64 @@ mod tests {
             .unwrap();
         assert_eq!(count(&db, id).await, 1);
         assert_eq!(last_seen(&db, id).await, before);
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn prunes_what_is_ahead_of_the_hub_and_of_its_server(db: PgPool) {
+        let state = AppState::new(db.clone(), false);
+        let now = Timestamp::now();
+        let hours = time::Duration::hours;
+        let dates = [hours(-2), hours(0), hours(2), hours(24 * 365)];
+        let mut left = Vec::new();
+        // Behind the hub's clock, on time, ahead by 3 hours, not known yet, and
+        // on time when it was last connected.
+        for (behind, online) in [
+            (Some(3), true),
+            (Some(0), true),
+            (Some(-3), true),
+            (None, true),
+            (Some(0), false),
+        ] {
+            let id = crate::projects::tests::server(&db).await;
+            state.set_online(id, online);
+            if let Some(behind) = behind {
+                state.set_clock(id, now - hours(behind), now);
+            }
+            for ahead in dates {
+                insert_sample(&db, id, &sample(now + ahead)).await.unwrap();
+                for table in [
+                    "INSERT INTO usage_reports (server_id, ts) VALUES ($1, $2)",
+                    "INSERT INTO container_usage (server_id, ts, container, cpu, memory, \
+                                                  block_read, block_write) \
+                     VALUES ($1, $2, 'web', 0, 0, 0, 0)",
+                ] {
+                    let insert = sqlx::query(table).bind(id).bind(now + ahead);
+                    insert.execute(&db).await.unwrap();
+                }
+            }
+            let deleted = prune_ahead(&state, now).await.unwrap();
+            let reports: i64 = sqlx::query_scalar("SELECT count(*) FROM usage_reports")
+                .fetch_one(&db)
+                .await
+                .unwrap();
+            left.push((behind, online, count(&db, id).await, reports, deleted));
+            sqlx::query("DELETE FROM servers")
+                .execute(&db)
+                .await
+                .unwrap();
+        }
+        assert_eq!(
+            left,
+            [
+                (Some(3), true, 2, 2, 6),
+                (Some(0), true, 2, 2, 6),
+                (Some(-3), true, 3, 3, 3),
+                (None, true, 4, 4, 0),
+                (Some(0), false, 4, 4, 0)
+            ],
+            "(hours behind, connected, samples left, reports left, rows deleted)"
+        );
     }
 
     #[sqlx::test]

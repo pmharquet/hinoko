@@ -508,7 +508,8 @@ async fn the_current_use_is_read_whatever_the_clock_of_the_server(db: PgPool) {
         state.set_clock(server_id, clock, now);
         let shown = async |minutes_ago| {
             let report = UsageReport {
-                at: clock - Duration::minutes(minutes_ago),
+                // At the hub's time when the server is ahead.
+                at: clock.min(now) - Duration::minutes(minutes_ago),
                 containers: vec![container("stray", None, 10.0, None)],
             };
             reported(&state, server_id, report).await.unwrap();
@@ -530,6 +531,81 @@ async fn the_current_use_is_read_whatever_the_clock_of_the_server(db: PgPool) {
         [0, 10, -10].map(|behind| (behind, false, true)),
         "(behind, 5 minutes after the last report, 1 minute after)"
     );
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_report_stored_ahead_of_the_hub_is_not_the_current_use(db: PgPool) {
+    let state = AppState::new(db.clone(), false);
+    let server_id = crate::projects::tests::server(&db).await;
+    let now = Timestamp::now();
+    state.set_clock(server_id, now, now);
+    let last = now - Duration::minutes(1);
+    // The clock was a year ahead, before it was set right.
+    for (at, cpu) in [(now + Duration::days(365), 90.0), (last, 10.0)] {
+        let report = UsageReport {
+            at,
+            containers: vec![container("stray", None, cpu, None)],
+        };
+        reported(&state, server_id, report).await.unwrap();
+    }
+    let query = UsageQuery {
+        range: None,
+        buckets: None,
+    };
+    let answer = server_usage(State(state), Path(server_id), Query(query)).await;
+    let at = answer.unwrap().0.current_at.unwrap();
+    assert_eq!(at.unix_seconds(), last.unix_seconds());
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn the_charts_leave_out_what_is_stored_ahead_of_the_hub(db: PgPool) {
+    let state = AppState::new(db.clone(), false);
+    // 2 cores.
+    let server_id = crate::projects::tests::server(&db).await;
+    let shop = project(&db, server_id, "shop", "/srv/shop").await;
+    let now = Timestamp::now();
+    let ahead = now + Duration::days(365);
+    // Its clock stays a year ahead: the pruning keeps what a former version
+    // stored at that date.
+    state.set_clock(server_id, ahead, now);
+    for (at, name, cpu) in [
+        (ahead, "shop-old-1", 90.0),
+        (now - Duration::minutes(1), "shop-web-1", 10.0),
+    ] {
+        sample(&db, server_id, at, cpu, 8_000).await;
+        let report = UsageReport {
+            at,
+            containers: vec![container(name, Some("/srv/shop"), cpu, None)],
+        };
+        reported(&state, server_id, report).await.unwrap();
+    }
+    let query = || UsageQuery {
+        range: None,
+        buckets: None,
+    };
+
+    let answer = server_usage(State(state.clone()), Path(server_id), Query(query())).await;
+    let cpu: Vec<_> = answer
+        .unwrap()
+        .0
+        .points
+        .into_iter()
+        .map(|p| p.cpu)
+        .collect();
+    assert_eq!(cpu, [[5.0, 0.0, 5.0]], "shop, other, system");
+
+    let answer = project_usage(State(state), Path(shop), Query(query())).await;
+    let usage = answer.unwrap().0;
+    assert_eq!(usage.containers, ["shop-web-1"]);
+    let cpu: Vec<_> = usage.points.into_iter().map(|p| p.cpu).collect();
+    assert_eq!(cpu, [[5.0]]);
+
+    let period = Period::new(&query(), Timestamp::now());
+    let slots = server_slots(&db, server_id, &period).await.unwrap();
+    let cpu: Vec<_> = slots.into_values().map(|t| t.cpu).collect();
+    assert_eq!(cpu, [Some(10.0)]);
 }
 
 #[sqlx::test]
