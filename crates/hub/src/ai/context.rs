@@ -181,9 +181,13 @@ pub async fn capture(state: &AppState, scope: &Scope) -> IncidentContext {
     };
     let db = &state.db;
     let until = scope.at + AFTER;
+    // What the server's agent dates is read on its clock.
+    let told_until = scope
+        .server_id
+        .map_or(until, |id| state.server_date(id, until));
     if let Some(server_id) = scope.server_id {
-        context.metrics = logged(metrics(db, server_id, scope).await, "metrics");
-        context.oom_kills = logged(oom_kills(db, server_id, until).await, "kills");
+        context.metrics = logged(metrics(state, server_id, scope).await, "metrics");
+        context.oom_kills = logged(oom_kills(db, server_id, told_until).await, "kills");
     }
     context.events = logged(
         activity::around(
@@ -201,7 +205,7 @@ pub async fn capture(state: &AppState, scope: &Scope) -> IncidentContext {
     .map(redacted_entry)
     .collect();
     if let Some(domain_id) = scope.domain_id.filter(|_| scope.of_domain()) {
-        context.traffic = logged(traffic(db, domain_id, until).await, "traffic");
+        context.traffic = logged(traffic(db, domain_id, told_until).await, "traffic");
         context.checks = logged(checks(db, domain_id, until).await, "checks");
     }
     if let Some(id) = scope.deployment_id.filter(|_| scope.deploying()) {
@@ -572,7 +576,11 @@ pub async fn deployment(db: &PgPool, id: Uuid) -> sqlx::Result<Option<ContextDep
 
 /// The server's metrics in slots, oldest first: until it went offline for
 /// that alert, over a week for a disk filling up.
-async fn metrics(db: &PgPool, server_id: Uuid, scope: &Scope) -> sqlx::Result<Vec<ContextMetric>> {
+async fn metrics(
+    state: &AppState,
+    server_id: Uuid,
+    scope: &Scope,
+) -> sqlx::Result<Vec<ContextMetric>> {
     let until = match scope.kind {
         Some(AlertKind::ServerOffline) => scope
             .details
@@ -581,6 +589,7 @@ async fn metrics(db: &PgPool, server_id: Uuid, scope: &Scope) -> sqlx::Result<Ve
             .unwrap_or(scope.at),
         _ => scope.at,
     } + AFTER;
+    let until = state.sample_date(server_id, until);
     let (span, slots) = match scope.kind {
         Some(AlertKind::DiskFilling) => (TREND_SPAN, TREND_SLOTS),
         _ => (METRICS_SPAN, METRICS_SLOTS),
@@ -614,7 +623,7 @@ async fn metrics(db: &PgPool, server_id: Uuid, scope: &Scope) -> sqlx::Result<Ve
     .bind(until - span)
     .bind(until)
     .bind(slot)
-    .fetch_all(db)
+    .fetch_all(&state.db)
     .await?;
     let tenth = |v: f32| (v * 10.0).round() / 10.0;
     Ok(rows
@@ -780,6 +789,84 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(others, 1);
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn holds_what_came_before_the_alert_whatever_the_clock(db: PgPool) {
+        use crate::domains::history::{
+            store_traffic,
+            tests::{domain, served},
+        };
+        let state = AppState::new(db.clone(), false);
+        let (domain_id, server_id) = domain(&db, "shop.example.com").await;
+        let minutes = time::Duration::minutes;
+        let mut seen = Vec::new();
+        // On time, behind the hub's clock, then ahead.
+        for behind in [0, 90, -90] {
+            let now = Timestamp::now();
+            let clock = now - minutes(behind);
+            state.set_clock(server_id, clock, now);
+            // As the hub keeps the samples of a server ahead.
+            let sampled = state.sample_date(server_id, now);
+            // In the hour before the alert, then hours before it.
+            for ago in [3, 200] {
+                let sample = hinoko_protocol::MetricSample {
+                    ts: sampled - minutes(ago),
+                    ..Default::default()
+                };
+                crate::servers::db::insert_sample(&db, server_id, &sample)
+                    .await
+                    .unwrap();
+                let kill = hinoko_protocol::OomKill {
+                    at: clock - minutes(ago),
+                    process: None,
+                    pid: None,
+                    container: None,
+                };
+                crate::servers::resources::oom_killed(&db, server_id, &[kill])
+                    .await
+                    .unwrap();
+                let routes = [served("shop.example.com", 1, 0, 1.0)];
+                store_traffic(&db, server_id, clock - minutes(ago), &routes)
+                    .await
+                    .unwrap();
+            }
+            let mut scope = Scope {
+                kind: Some(AlertKind::DomainErrors),
+                at: now,
+                server_id: Some(server_id),
+                project_id: None,
+                domain_id: Some(domain_id),
+                deployment_id: None,
+                details: BTreeMap::new(),
+            };
+            let context = capture(&state, &scope).await;
+            let counts = [
+                context.metrics.len(),
+                context.oom_kills.len(),
+                context.traffic.len(),
+            ];
+            // A server gone since is told by the hub's date.
+            scope.kind = Some(AlertKind::ServerOffline);
+            scope.at = now + minutes(120);
+            let gone = crate::alerts::timestamp(now);
+            scope.details.insert("last_seen".to_owned(), gone);
+            let before = capture(&state, &scope).await.metrics.len();
+            seen.push((behind, counts, before));
+            for table in [
+                "DELETE FROM metrics",
+                "DELETE FROM oom_kills",
+                "DELETE FROM domain_traffic",
+            ] {
+                sqlx::query(table).execute(&db).await.unwrap();
+            }
+        }
+        assert_eq!(
+            seen,
+            [0, 90, -90].map(|behind| (behind, [1, 1, 1], 1)),
+            "(minutes behind, metrics, kills and traffic, metrics before it went)"
+        );
     }
 
     /// A made-up GitHub token, put together here and never written whole.

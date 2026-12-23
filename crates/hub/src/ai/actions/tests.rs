@@ -610,6 +610,42 @@ async fn applies_a_proposal_once_on_an_administrators_click(db: PgPool) {
 
 #[sqlx::test]
 #[ignore = "needs Postgres (DATABASE_URL)"]
+async fn the_attackers_are_read_on_the_clock_of_the_server(db: PgPool) {
+    let state = AppState::new(db.clone(), false);
+    let alert = stored_alert(&db, AlertKind::DomainErrors).await;
+    let server_id = alert.server_id.unwrap();
+    let mut seen = Vec::new();
+    // On time, then behind the hub's clock. The attempts of a server ahead are
+    // kept at the hub's time.
+    for behind in [0, 5, -5] {
+        let now = alert.opened_at;
+        state.set_clock(server_id, now - time::Duration::hours(behind), now);
+        let clock = now - time::Duration::hours(behind.max(0));
+        for (address, hours_ago) in [("203.0.113.9", 0), ("192.0.2.44", 4)] {
+            sqlx::query(
+                "INSERT INTO attack_hourly (hour, server_id, kind, address, count, last_seen) \
+                 VALUES (date_trunc('hour', $2), $1, 'web_probe', $3, 40, $2)",
+            )
+            .bind(server_id)
+            .bind(clock - time::Duration::hours(hours_ago))
+            .bind(address)
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+        let found = attackers(&state, &alert).await.unwrap();
+        seen.push((behind, found));
+        sqlx::query("DELETE FROM attack_hourly")
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+    let only = || HashSet::from(["203.0.113.9".parse::<IpAddr>().unwrap()]);
+    assert_eq!(seen, [0, 5, -5].map(|behind| (behind, only())));
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
 async fn only_an_administrator_applies_a_proposal(db: PgPool) {
     let state = AppState::new(db.clone(), false);
     let member = user(&db, "bob", "member").await;
