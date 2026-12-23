@@ -255,6 +255,18 @@ async fn server(db: &PgPool) -> Uuid {
     crate::projects::tests::server(db).await
 }
 
+/// A server of that name.
+async fn named(db: &PgPool, name: &str) -> Uuid {
+    let id = server(db).await;
+    sqlx::query("UPDATE servers SET name = $2 WHERE id = $1")
+        .bind(id)
+        .bind(name)
+        .execute(db)
+        .await
+        .unwrap();
+    id
+}
+
 fn geoip_fixture(name: &str) -> (GeoIp, PathBuf) {
     let dir = std::env::temp_dir().join(format!("hinoko-attacks-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -312,7 +324,7 @@ async fn counts_ranks_and_places_the_attempts(db: PgPool) {
     store(&db, None, &hub, now).await.unwrap();
 
     let (geoip, dir) = geoip_fixture("report");
-    let report = build(&db, &geoip, AttackRange::Day, None, now)
+    let report = build(&db, &geoip, AttackRange::Day, None, now, &Clocks::default())
         .await
         .unwrap();
     assert_eq!(report.total, 13);
@@ -364,18 +376,32 @@ async fn counts_ranks_and_places_the_attempts(db: PgPool) {
     assert!((hosting - 58.33).abs() < 0.01, "{hosting}");
 
     // One server: the hub's own left out.
-    let one = build(&db, &geoip, AttackRange::Week, Some(web), now)
-        .await
-        .unwrap();
+    let one = build(
+        &db,
+        &geoip,
+        AttackRange::Week,
+        Some(web),
+        now,
+        &Clocks::default(),
+    )
+    .await
+    .unwrap();
     assert_eq!(one.total, 13);
     assert_eq!(one.addresses, 4);
     assert_eq!(one.timeline.len(), 28);
     assert_eq!(one.timeline.iter().map(|b| b.hub).sum::<u64>(), 0);
 
     // Without the databases: nothing placed.
-    let blind = build(&db, &GeoIp::none(), AttackRange::Day, None, now)
-        .await
-        .unwrap();
+    let blind = build(
+        &db,
+        &GeoIp::none(),
+        AttackRange::Day,
+        None,
+        now,
+        &Clocks::default(),
+    )
+    .await
+    .unwrap();
     assert!(blind.countries.is_empty() && blind.top_networks.is_empty());
     assert_eq!(blind.hosting_percent, None);
     assert_eq!(blind.top_addresses[0].place, None);
@@ -395,11 +421,160 @@ async fn counts_ranks_and_places_the_attempts(db: PgPool) {
         .await
         .unwrap();
     assert!(deleted > 0);
-    let report = build(&db, &GeoIp::none(), AttackRange::Month, None, now)
-        .await
-        .unwrap();
+    let report = build(
+        &db,
+        &GeoIp::none(),
+        AttackRange::Month,
+        None,
+        now,
+        &Clocks::default(),
+    )
+    .await
+    .unwrap();
     assert_eq!(report.total, 0);
     assert!(report.top_addresses.is_empty() && report.top_usernames.is_empty());
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_report_reads_each_server_on_its_own_clock(db: PgPool) {
+    let minutes = time::Duration::minutes;
+    let attempts = |at: &[Timestamp]| -> Vec<AttackEvent> {
+        at.iter()
+            .map(|at| event(*at, AttackKind::SshPreauth, "192.0.2.1"))
+            .collect()
+    };
+    let bars = |report: &AttackReport| -> Vec<u64> {
+        let sum = |b: &AttackBucket| b.ssh + b.http + b.hub;
+        report.timeline.iter().map(sum).collect()
+    };
+    let geoip = GeoIp::none();
+    let now: Timestamp = "2026-12-14T10:42:00Z".parse().unwrap();
+    // Just now, an hour ago, and in the first bar of the day.
+    let ago = [0, 60, 23 * 60].map(minutes);
+    let mut clocks = Clocks::default();
+    for behind in [0, 40, 5 * 60, 24 * 60, -5 * 60].map(minutes) {
+        let id = named(&db, &behind.to_string()).await;
+        // The attempts of a server ahead are kept at the hub's time.
+        let clock = now - behind.max(time::Duration::ZERO);
+        store(&db, Some(id), &attempts(&ago.map(|ago| clock - ago)), now)
+            .await
+            .unwrap();
+        // Alone, it has the bars of a server on time, at the times it told.
+        let day = AttackRange::Day;
+        let one = build(&db, &geoip, day, Some(id), clock, &Clocks::default())
+            .await
+            .unwrap();
+        assert_eq!(one.total, 3, "{behind}");
+        assert_eq!(one.timeline[0].ts, period(day, clock).0);
+        let drawn = bars(&one);
+        assert_eq!((drawn[0], drawn[22], drawn[23]), (1, 1, 1), "{behind}");
+        clocks.0.push(id);
+        clocks.1.push(behind.as_seconds_f64());
+    }
+    // The hub's own.
+    let mut hub = attempts(&[now]);
+    hub[0].kind = AttackKind::HubSignIn;
+    store(&db, None, &hub, now).await.unwrap();
+
+    // Together, on the hub's clock. The hours of the server 40 minutes behind
+    // move by one, but not past the last bar.
+    let all = build(&db, &geoip, AttackRange::Day, None, now, &clocks)
+        .await
+        .unwrap();
+    assert_eq!((all.total, all.top_addresses[0].count), (16, 16));
+    assert_eq!(all.timeline[23].ts, "2026-12-14T10:00:00Z".parse().unwrap());
+    let drawn = bars(&all);
+    assert_eq!(
+        (drawn[0], drawn[1], drawn[22], drawn[23]),
+        (4, 1, 4, 7),
+        "{drawn:?}"
+    );
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn the_days_of_a_server_behind_stay_apart(db: PgPool) {
+    // Half an hour into the day, a server an hour behind is still in the last one.
+    let now: Timestamp = "2026-12-14T00:30:00Z".parse().unwrap();
+    let web = server(&db).await;
+    let told = ["2026-12-13T23:20:00Z", "2026-12-13T12:00:00Z"]
+        .map(|at| event(at.parse().unwrap(), AttackKind::SshPreauth, "192.0.2.1"));
+    store(&db, Some(web), &told, now).await.unwrap();
+    let clocks = (vec![web], vec![3600.0]);
+    let month = AttackRange::Month;
+    let report = build(&db, &GeoIp::none(), month, None, now, &clocks)
+        .await
+        .unwrap();
+    let days: Vec<u64> = report.timeline[27..].iter().map(|b| b.ssh).collect();
+    assert_eq!(days, [0, 1, 1]);
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn the_attacks_page_holds_the_whole_day_of_a_server_behind(db: PgPool) {
+    let state = AppState::new(db.clone(), false);
+    let web = server(&db).await;
+    let now = Timestamp::now();
+    let clock = now - time::Duration::hours(5);
+    state.set_clock(web, clock, now);
+    let told = [10, 22 * 60 + 30].map(|ago| {
+        let at = clock - time::Duration::minutes(ago);
+        with(event(at, AttackKind::SshPassword, "192.0.2.1"), |e| {
+            e.username = Some("root".into());
+        })
+    });
+    store(&db, Some(web), &told, now).await.unwrap();
+    for server in [None, Some(web)] {
+        let query = Query(ReportQuery {
+            range: None,
+            server,
+        });
+        let report = report(State(state.clone()), query).await.unwrap().0;
+        let drawn: u64 = report.timeline.iter().map(|b| b.ssh).sum();
+        assert_eq!((report.total, drawn), (2, 2), "{server:?}");
+        assert_eq!(report.top_usernames[0].count, 2, "{server:?}");
+    }
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_report_leaves_out_what_a_server_dated_past_its_present(db: PgPool) {
+    let state = AppState::new(db.clone(), false);
+    let web = server(&db).await;
+    let now: Timestamp = "2026-12-14T10:42:00Z".parse().unwrap();
+    // On time for 40 hours, an attempt an hour, each from its own address.
+    let told: Vec<_> = (0..40)
+        .map(|ago| {
+            let at = now - time::Duration::hours(ago);
+            let address = format!("192.0.2.{}", ago + 1);
+            with(event(at, AttackKind::SshPassword, &address), |e| {
+                e.username = Some("root".into());
+            })
+        })
+        .collect();
+    store(&db, Some(web), &told, now).await.unwrap();
+    // Then its clock is set back, by as much as a year.
+    for (hours, bar) in [(0, 1), (5, 1), (365 * 24, 0)] {
+        state.set_clock(web, now - time::Duration::hours(hours), now);
+        for (server, now, clocks) in [
+            (None, now, state.clocks_behind()),
+            (Some(web), state.attempt_date(web, now), Clocks::default()),
+        ] {
+            let day = AttackRange::Day;
+            let report = build(&db, &GeoIp::none(), day, server, now, &clocks)
+                .await
+                .unwrap();
+            let drawn: Vec<u64> = report.timeline.iter().map(|b| b.ssh).collect();
+            assert_eq!(drawn, [bar; 24], "{hours} {server:?}");
+            let root = report.top_usernames.first().map_or(0, |u| u.count);
+            assert_eq!(
+                (report.total, u64::from(report.addresses), root),
+                (24 * bar, 24 * bar, 24 * bar),
+                "{hours} {server:?}"
+            );
+        }
+    }
 }
 
 #[sqlx::test]

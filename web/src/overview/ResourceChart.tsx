@@ -30,7 +30,8 @@ export function ResourceChart({ server }: { server: ServerSummary }) {
   const format = useFormat()
   const [range, setRange] = useState<MetricRange>('24h')
   const [series, setSeries] = useState<Series>('cpu')
-  const { data: points = [] } = useMetrics(server, range, BUCKETS)
+  const { data } = useMetrics(server, range, BUCKETS)
+  const points = data?.points ?? []
 
   const netMax = Math.max(...points.map((p) => p.net), 1)
   const cores = Math.max(server.cpu_cores, 1)
@@ -59,7 +60,7 @@ export function ResourceChart({ server }: { server: ServerSummary }) {
         ? t(series === 'swap' && server.latest?.swap_total === 0 ? 'chart.noSwap' : 'chart.notCollected')
         : undefined
   // The whole period is always drawn; slots without data show as stubs.
-  const slots = toSlots(points, range, BUCKETS)
+  const slots = toSlots(points, range, BUCKETS, data?.until)
   const highlightFrom = slots.length - Math.round(slots.length / 6)
   const label = (ts: number) => format.clock(new Date(ts).toISOString(), range === '7d')
   const ticks = Array.from({ length: TICKS }, (_, i) => slots[Math.round((i * (slots.length - 1)) / (TICKS - 1))].ts)

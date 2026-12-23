@@ -390,7 +390,7 @@ mod tests {
     use futures_util::SinkExt;
     use hinoko_protocol::{
         AgentReply, AgentRequest, AttackEvent, AttackKind, MetricSample, ScannerStatus,
-        VulnerabilityScan,
+        UsageReport, VulnerabilityScan,
     };
     use sqlx::PgPool;
     use tokio_tungstenite::tungstenite::Message as Ws;
@@ -895,6 +895,73 @@ mod tests {
             seen,
             cases.map(|(ahead, _, behind)| (ahead, behind, 5, 0)),
             "(ahead, then behind, attempts in the last 10 minutes, bans)"
+        );
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn a_servers_charts_end_with_what_it_just_told(db: PgPool) {
+        use tower::ServiceExt;
+        let server_id = server(&db).await;
+        let state = AppState::new(db.clone(), false);
+        let addr = serve(state.clone(), Duration::from_secs(60)).await;
+        let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/agent"))
+            .await
+            .unwrap();
+        socket.send(hello()).await.unwrap();
+        let mut seen = Vec::new();
+        // On time, behind the hub's clock, then ahead.
+        for behind in [0, 90, -90] {
+            let ts = Timestamp::now() - time::Duration::minutes(behind);
+            let sample = MetricSample {
+                ts,
+                ..Default::default()
+            };
+            say(&mut socket, AgentMessage::Metrics(sample)).await;
+            let report = UsageReport {
+                at: ts,
+                containers: Vec::new(),
+            };
+            say(&mut socket, AgentMessage::Usage(report)).await;
+            let mut reports = 0;
+            while reports == 0 {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                reports = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM usage_reports")
+                    .fetch_one(&db)
+                    .await
+                    .unwrap();
+            }
+            for chart in ["metrics", "usage"] {
+                let uri = format!("/servers/{server_id}/{chart}?range=1h&buckets=12");
+                let app = crate::servers::router().merge(usage::router());
+                let request = axum::http::Request::get(uri).body(axum::body::Body::empty());
+                let answer = app
+                    .with_state(state.clone())
+                    .oneshot(request.unwrap())
+                    .await
+                    .unwrap();
+                let body = axum::body::to_bytes(answer.into_body(), usize::MAX).await;
+                let body: serde_json::Value = serde_json::from_slice(&body.unwrap()).unwrap();
+                let at = |date: &serde_json::Value| -> Timestamp {
+                    date.as_str().unwrap().parse().unwrap()
+                };
+                let points = body["points"].as_array().unwrap();
+                let left = points.first().map(|p| at(&body["until"]) - at(&p["ts"]));
+                // Drawn from the start of the last slot, 5 minutes long.
+                let last =
+                    left.is_some_and(|left| left.is_positive() && left.whole_seconds() <= 5 * 60);
+                seen.push((chart, behind, points.len(), last));
+            }
+            for table in ["DELETE FROM metrics", "DELETE FROM usage_reports"] {
+                sqlx::query(table).execute(&db).await.unwrap();
+            }
+        }
+        assert_eq!(
+            seen,
+            [0, 90, -90]
+                .map(|behind| [("metrics", behind, 1, true), ("usage", behind, 1, true)])
+                .concat(),
+            "(chart, minutes behind, points, in the last slot)"
         );
     }
 

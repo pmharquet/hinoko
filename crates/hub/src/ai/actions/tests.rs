@@ -2,8 +2,8 @@ use std::{collections::BTreeMap, net::SocketAddr};
 
 use axum::body::Body;
 use hinoko_protocol::{
-    AccountRole, AiSettings, ContextContainer, ContextDeployment, ContextLog, DeploymentStatus,
-    LogLine, LogSource, Preferences,
+    AccountRole, AiSettings, AttackEvent, AttackKind, ContextContainer, ContextDeployment,
+    ContextLog, DeploymentStatus, LogLine, LogSource, Preferences,
 };
 use serde_json::json;
 use tower::ServiceExt;
@@ -606,6 +606,56 @@ async fn applies_a_proposal_once_on_an_administrators_click(db: PgPool) {
     assert_eq!(runs.len(), 1);
     assert_eq!(runs[0].outcome, AiActionOutcome::Ended);
     assert_eq!(bans(&db).await, ["203.0.113.9"]);
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn the_attackers_are_read_on_the_clock_of_the_server(db: PgPool) {
+    use crate::protection::attacks;
+    let state = AppState::new(db.clone(), false);
+    let alert = stored_alert(&db, AlertKind::DomainErrors).await;
+    let server_id = alert.server_id.unwrap();
+    let hours = time::Duration::hours;
+    let now = alert.opened_at;
+    let mut seen = Vec::new();
+    // How far the server's clock is behind when it dates its attempts, then
+    // when the alert opens: on time, behind, ahead, then set back.
+    for (dated, behind) in [(0, 0), (5, 5), (-5, -5), (0, 5), (0, 24), (0, 365 * 24)] {
+        // Made, and told, that many hours before the alert. The hub was away
+        // when the last one was made.
+        for (address, made, told) in [
+            ("203.0.113.9", 0, 0),
+            ("192.0.2.44", 4, 4),
+            ("192.0.2.45", 23, 23),
+            ("192.0.2.46", 4, 0),
+        ] {
+            let attempt = AttackEvent {
+                at: now - hours(made) - hours(dated),
+                kind: AttackKind::SshPassword,
+                address: address.into(),
+                username: None,
+                path: None,
+                host: None,
+                count: 1,
+            };
+            // Dated ahead, it is kept at the time it was told.
+            if dated < 0 && made != told {
+                continue;
+            }
+            attacks::store(&db, Some(server_id), &[attempt], now - hours(told))
+                .await
+                .unwrap();
+        }
+        state.set_clock(server_id, now - hours(behind), now);
+        seen.push((dated, behind, attackers(&state, &alert).await.unwrap()));
+        for table in ["DELETE FROM attack_hourly", "DELETE FROM attack_events"] {
+            sqlx::query(table).execute(&db).await.unwrap();
+        }
+    }
+    let only = HashSet::from(["203.0.113.9".parse::<IpAddr>().unwrap()]);
+    for (dated, behind, found) in seen {
+        assert_eq!(found, only, "{dated} then {behind} hours behind");
+    }
 }
 
 #[sqlx::test]

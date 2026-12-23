@@ -162,6 +162,52 @@ async fn kills_are_read_whatever_the_clock_of_the_server(db: PgPool) {
 
 #[sqlx::test]
 #[ignore = "needs Postgres (DATABASE_URL)"]
+async fn kills_are_listed_for_a_week_on_the_clock_of_the_server(db: PgPool) {
+    let state = AppState::new(db.clone(), false);
+    let mut seen = Vec::new();
+    // On time, behind the hub's clock, then ahead.
+    for behind in [0, 90, -90] {
+        let id = named_server(&db).await;
+        let now = Timestamp::now();
+        let clock = now - Duration::minutes(behind);
+        state.set_clock(id, clock, now);
+        let week = |minutes| clock - KILLS_LISTED + Duration::minutes(minutes);
+        let kills = [
+            kill(week(-30), Some("too old"), None),
+            kill(week(30), Some("java"), None),
+        ];
+        oom_killed(&db, id, &kills).await.unwrap();
+        let answer = get_one(State(state.clone()), Path(id)).await.unwrap();
+        let listed = answer.0.oom_kills.into_iter().map(|k| k.process.unwrap());
+        seen.push((behind, listed.collect::<Vec<_>>()));
+        sqlx::query("DELETE FROM servers")
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        seen,
+        [0, 90, -90].map(|behind| (behind, vec!["java".to_owned()])),
+        "(minutes behind, kills listed)"
+    );
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn the_last_kill_stays_listed_once_the_clock_is_set_back(db: PgPool) {
+    let state = AppState::new(db.clone(), false);
+    let id = named_server(&db).await;
+    let now = Timestamp::now();
+    // Dated by a clock 5 hours ahead, before it was set right.
+    let kills = [kill(now + Duration::hours(5), Some("java"), None)];
+    oom_killed(&db, id, &kills).await.unwrap();
+    state.set_clock(id, now, now);
+    let answer = get_one(State(state), Path(id)).await.unwrap();
+    assert_eq!(answer.0.oom_kills.len(), 1);
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
 async fn kills_are_unknown_until_the_server_tells_its_clock(db: PgPool) {
     let mut seen = Vec::new();
     for behind in [90, -90] {
@@ -556,9 +602,15 @@ async fn samples_stored_ahead_of_the_hub_change_nothing(db: PgPool) {
 
     let server = db::get_server(&db, id, true).await.unwrap().unwrap();
     assert_eq!(server.latest.as_ref().unwrap().disk_used, 90_000_000_000);
-    let points = db::metric_points(&db, id, hinoko_protocol::MetricRange::Hour, 1)
-        .await
-        .unwrap();
+    let points = db::metric_points(
+        &db,
+        id,
+        hinoko_protocol::MetricRange::Hour,
+        1,
+        Timestamp::now(),
+    )
+    .await
+    .unwrap();
     assert_eq!(points.len(), 1);
     let filling = disks_filling(&state, &[server], now).await.unwrap();
     assert!(filling[0].opens);

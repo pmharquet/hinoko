@@ -26,10 +26,11 @@ interface Card {
 export function MetricCards({ server }: { server: ServerSummary }) {
   const { t } = useTranslation()
   const format = useFormat()
-  const { data: points = [] } = useMetrics(server, '1h', HISTORY_BUCKETS)
+  const { data } = useMetrics(server, '1h', HISTORY_BUCKETS)
+  const points = data?.points ?? []
   useLiveMetrics(server.id)
   const s = server.latest
-  const slots = toSlots(points, '1h', HISTORY_BUCKETS)
+  const slots = toSlots(points, '1h', HISTORY_BUCKETS, data?.until)
   const series = (f: (p: MetricPoint) => number) => slots.map((s) => (s.point ? f(s.point) : null))
   const cpuAvg = points.length ? points.reduce((sum, p) => sum + p.cpu, 0) / points.length : 0
 

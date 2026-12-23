@@ -252,11 +252,11 @@ struct UsageQuery {
     buckets: Option<u32>,
 }
 
-/// A period ending now, cut in equal slots. What is dated past its end was
-/// stored so by a former version, and is left out.
+/// A period ending now, cut in equal slots, on the clock that dates the
+/// reports (`AppState::sample_date`). What is dated past its end is left out.
 struct Period {
     since: Timestamp,
-    now: Timestamp,
+    until: Timestamp,
     /// Length of a slot, in seconds.
     step: f64,
 }
@@ -274,7 +274,7 @@ impl Period {
         let step = span as f64 / f64::from(buckets.max(1));
         Self {
             since: now - Duration::seconds(span),
-            now,
+            until: now,
             step,
         }
     }
@@ -371,7 +371,7 @@ async fn server_usage(
         return Err(ApiError::not_found());
     };
     let now = Timestamp::now();
-    let period = Period::new(&query, now);
+    let period = Period::new(&query, state.sample_date(id, now));
     let projects: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT id, name FROM projects WHERE server_id = $1 ORDER BY lower(name), id",
     )
@@ -431,6 +431,7 @@ async fn server_usage(
     Ok(Json(ServerUsage {
         server_id: id,
         groups,
+        until: period.until,
         points,
         current_at,
         disk_checked_at,
@@ -466,7 +467,7 @@ async fn group_slots(
     .bind(server_id)
     .bind(period.step)
     .bind(period.since)
-    .bind(period.now)
+    .bind(period.until)
     .fetch_all(db)
     .await
 }
@@ -496,7 +497,7 @@ async fn server_slots(
     .bind(server_id)
     .bind(period.step)
     .bind(period.since)
-    .bind(period.now)
+    .bind(period.until)
     .fetch_all(db)
     .await?;
     Ok(rows.into_iter().map(|r| (r.bucket, r.totals)).collect())
@@ -698,7 +699,7 @@ async fn project_usage(
     let Some(server_id) = server_id else {
         return Err(ApiError::not_found());
     };
-    let period = Period::new(&query, Timestamp::now());
+    let period = Period::new(&query, state.sample_date(server_id, Timestamp::now()));
     let slots: Vec<ContainerSlot> = sqlx::query_as(
         r"
         WITH reports AS (
@@ -724,14 +725,14 @@ async fn project_usage(
     .bind(server_id)
     .bind(period.step)
     .bind(period.since)
-    .bind(period.now)
+    .bind(period.until)
     .fetch_all(&state.db)
     .await?;
-    Ok(Json(by_container(id, &slots)))
+    Ok(Json(by_container(id, period.until, &slots)))
 }
 
 /// The project's use by container, slot by slot.
-fn by_container(project_id: Uuid, slots: &[ContainerSlot]) -> ProjectUsage {
+fn by_container(project_id: Uuid, until: Timestamp, slots: &[ContainerSlot]) -> ProjectUsage {
     let containers: Vec<String> = slots
         .iter()
         .filter_map(|s| s.container.clone())
@@ -773,6 +774,7 @@ fn by_container(project_id: Uuid, slots: &[ContainerSlot]) -> ProjectUsage {
         project_id,
         containers,
         shared_network,
+        until,
         points: points.into_values().collect(),
     }
 }

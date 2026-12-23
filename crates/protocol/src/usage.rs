@@ -91,6 +91,8 @@ pub struct ServerUsage {
     pub server_id: Uuid,
     /// The server's projects by name, then the other containers, then the system.
     pub groups: Vec<UsageGroup>,
+    /// End of the period, on the clock that dates the points: the server's.
+    pub until: Timestamp,
     /// The period's averages, oldest first: only the slots with a report.
     pub points: Vec<UsagePoint>,
     /// When the containers were last measured; none when not within the
@@ -192,6 +194,8 @@ pub struct ProjectUsage {
     pub containers: Vec<String>,
     /// Those without a network of their own, whose traffic is not counted.
     pub shared_network: Vec<String>,
+    /// End of the period, on the clock that dates the points: the server's.
+    pub until: Timestamp,
     /// The period's averages, oldest first: only the slots with a report.
     pub points: Vec<ContainerPoint>,
 }
