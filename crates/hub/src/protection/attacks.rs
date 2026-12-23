@@ -231,8 +231,8 @@ fn checked(server_id: Option<Uuid>, events: &[AttackEvent], now: Timestamp) -> V
         .collect()
 }
 
-/// Keeps the attempts `server_id`'s agent told (none: the hub's own), and
-/// counts them in the hourly tables.
+/// Keeps the attempts `server_id`'s agent told (none: the hub's own) at `now`,
+/// and counts them in the hourly tables.
 pub async fn store(
     db: &PgPool,
     server_id: Option<Uuid>,
@@ -266,9 +266,10 @@ pub async fn store(
 
     let mut tx = db.begin().await?;
     sqlx::query(
-        "INSERT INTO attack_events (server_id, at, kind, address, username, path, host, count) \
-         SELECT $1, * FROM UNNEST($2::timestamptz[], $3::text[], $4::text[], $5::text[], \
-                                  $6::text[], $7::text[], $8::int4[])",
+        "INSERT INTO attack_events (server_id, told_at, at, kind, address, username, path, host, \
+                                    count) \
+         SELECT $1, $9, * FROM UNNEST($2::timestamptz[], $3::text[], $4::text[], $5::text[], \
+                                      $6::text[], $7::text[], $8::int4[])",
     )
     .bind(server_id)
     .bind(&at)
@@ -278,6 +279,7 @@ pub async fn store(
     .bind(&path)
     .bind(&host)
     .bind(&count)
+    .bind(now)
     .execute(&mut *tx)
     .await?;
     sqlx::query(

@@ -34,6 +34,7 @@
 
 mod attacks;
 mod backups;
+mod bans;
 mod collector;
 mod compose;
 mod containers;
@@ -427,11 +428,13 @@ async fn run(
                     Ok(HubMessage::Watch { projects }) => watchlist.replace(projects).await,
                     Ok(HubMessage::Request { id, request: AgentRequest::Proxy { mut config } }) => {
                         firewall::spare_hub(&mut config.banned, hub);
+                        bans::received(&mut config.banned);
                         let _ = proxy_requests.send((id, config));
                     }
-                    Ok(HubMessage::Request { id, request: AgentRequest::Bans { mut bans } }) => {
-                        firewall::spare_hub(&mut bans, hub);
-                        let _ = firewall_requests.send((id, bans));
+                    Ok(HubMessage::Request { id, request: AgentRequest::Bans { bans: mut banned } }) => {
+                        firewall::spare_hub(&mut banned, hub);
+                        bans::received(&mut banned);
+                        let _ = firewall_requests.send((id, banned));
                     }
                     Ok(HubMessage::Request { id, request: AgentRequest::Deploy { deployment, path, commands } }) => {
                         let (fs, out) = (config.fs.clone(), deploy_out.clone());

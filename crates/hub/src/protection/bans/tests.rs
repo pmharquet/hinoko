@@ -4,11 +4,13 @@ use axum::{
     body::Body,
     http::{Request, header},
 };
+use hinoko_protocol::{AttackEvent, AttackKind, HubMessage};
 use serde_json::{Value, json};
+use tokio::sync::mpsc;
 use tower::ServiceExt;
 
 use super::*;
-use crate::api;
+use crate::{api, protection::attacks};
 
 fn ip(text: &str) -> IpAddr {
     text.parse().unwrap()
@@ -845,4 +847,239 @@ async fn the_rule_never_bans_protected_addresses(pool: PgPool) {
     assert_eq!(addresses(&pool).await.unwrap(), ["203.0.113.7"]);
     // Spared again on the next pass.
     assert!(ban_automatically(&state).await.unwrap().is_empty());
+}
+
+/// A server named `name`.
+async fn server(pool: &PgPool, name: &str) -> Uuid {
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO servers (id, name, hostname, os, ip, cpu_cores, memory_total, disk_total, \
+             agent_version, last_seen) VALUES ($1, $2, $2, 'Linux', NULL, 1, 1, 1, '0.3.0', now())",
+    )
+    .bind(id)
+    .bind(name)
+    .execute(pool)
+    .await
+    .unwrap();
+    id
+}
+
+const fn minutes(count: i64) -> time::Duration {
+    time::Duration::minutes(count)
+}
+
+/// `count` attempts of `address` made `ago` on `server`, whose clock is
+/// `behind` the hub's, told as they were made.
+async fn told(
+    pool: &PgPool,
+    server: Uuid,
+    behind: time::Duration,
+    address: &str,
+    count: u32,
+    ago: time::Duration,
+) {
+    let made = Timestamp::now() - ago;
+    let event = AttackEvent {
+        at: made - behind,
+        kind: AttackKind::SshPassword,
+        address: address.into(),
+        username: None,
+        path: None,
+        host: None,
+        count,
+    };
+    attacks::store(pool, Some(server), &[event], made)
+        .await
+        .unwrap();
+}
+
+/// How far a server's clock is behind the hub's in the tests below: behind,
+/// further than the rule's longest window, ahead, on time.
+const CLOCKS: [time::Duration; 4] = [minutes(15), minutes(2_000), minutes(-15), minutes(0)];
+
+/// Ten attempts in ten minutes ban an address, the same ones on every server.
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn the_rule_counts_attempts_on_the_clock_of_each_server(pool: PgPool) {
+    let state = AppState::new(pool.clone(), false);
+    for (i, behind) in CLOCKS.into_iter().enumerate() {
+        let web = server(&pool, &format!("web-{i}")).await;
+        let now = Timestamp::now();
+        state.set_clock(web, now - behind, now);
+        let address = |n| format!("203.0.113.{}", 10 * i + n);
+        // Within the window, at both ends of it.
+        told(&pool, web, behind, &address(1), 5, minutes(9)).await;
+        told(&pool, web, behind, &address(1), 5, minutes(0)).await;
+        // Before it, and half before it.
+        told(&pool, web, behind, &address(2), 50, minutes(11)).await;
+        told(&pool, web, behind, &address(3), 6, minutes(11)).await;
+        told(&pool, web, behind, &address(3), 6, minutes(1)).await;
+        // One short.
+        told(&pool, web, behind, &address(4), 9, minutes(1)).await;
+        // Never banned, whatever the clock.
+        told(&pool, web, behind, "10.0.0.5", 50, minutes(1)).await;
+        let found = ban_automatically(&state).await.unwrap();
+        assert_eq!(banned(&found), [(address(1).as_str(), 10)], "{behind}");
+    }
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn the_rule_adds_up_an_address_over_servers_with_different_clocks(pool: PgPool) {
+    let state = AppState::new(pool.clone(), false);
+    for (i, behind) in CLOCKS.into_iter().enumerate() {
+        let web = server(&pool, &format!("web-{i}")).await;
+        let now = Timestamp::now();
+        state.set_clock(web, now - behind, now);
+        told(&pool, web, behind, "203.0.113.7", 2, minutes(3)).await;
+        told(&pool, web, behind, "203.0.113.7", 50, minutes(12)).await;
+    }
+    // And on the hub, whose clock is the reference.
+    attempts(&pool, "203.0.113.7", 1, 3).await;
+    assert!(ban_automatically(&state).await.unwrap().is_empty());
+    attempts(&pool, "203.0.113.7", 1, 3).await;
+    let found = ban_automatically(&state).await.unwrap();
+    assert_eq!(banned(&found), [("203.0.113.7", 10)]);
+}
+
+/// The hub just started: until a server's first sample, only what is surely
+/// within the window counts. Then the attempts told meanwhile do.
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn the_rule_waits_for_a_clock_it_does_not_know(pool: PgPool) {
+    let state = AppState::new(pool.clone(), false);
+    for (i, behind) in CLOCKS.into_iter().enumerate() {
+        let web = server(&pool, &format!("web-{i}")).await;
+        let address = |n| format!("203.0.113.{}", 10 * i + n);
+        told(&pool, web, behind, &address(1), 10, minutes(2)).await;
+        told(&pool, web, behind, &address(2), 50, minutes(11)).await;
+        let known = address(1);
+        let wanted = [(known.as_str(), 10)];
+        let found = ban_automatically(&state).await.unwrap();
+        let (before, after) = if behind > minutes(0) {
+            (&wanted[..0], &wanted[..])
+        } else {
+            (&wanted[..], &wanted[..0])
+        };
+        assert_eq!(banned(&found), before, "{behind}");
+        let now = Timestamp::now();
+        state.set_clock(web, now - behind, now);
+        let found = ban_automatically(&state).await.unwrap();
+        assert_eq!(banned(&found), after, "{behind}");
+    }
+}
+
+/// A lifted address is banned again for its attempts since the lift only.
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn the_attempts_before_a_lift_never_count_again(pool: PgPool) {
+    let state = AppState::new(pool.clone(), false);
+    for (i, behind) in CLOCKS.into_iter().enumerate() {
+        let web = server(&pool, &format!("web-{i}")).await;
+        let now = Timestamp::now();
+        state.set_clock(web, now - behind, now);
+        let address = format!("203.0.113.{i}");
+        told(&pool, web, behind, &address, 30, minutes(5)).await;
+        // Lifted three minutes ago.
+        sqlx::query("INSERT INTO auto_ban_since VALUES ($1, now() - interval '3 minutes')")
+            .bind(&address)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(
+            ban_automatically(&state).await.unwrap().is_empty(),
+            "{behind}"
+        );
+        told(&pool, web, behind, &address, 10, minutes(1)).await;
+        let found = ban_automatically(&state).await.unwrap();
+        assert_eq!(banned(&found), [(address.as_str(), 10)], "{behind}");
+    }
+}
+
+/// A clock that jumps back brings no attempt back: neither those before the
+/// window, nor those before a lift.
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_clock_that_jumps_counts_no_old_attempt(pool: PgPool) {
+    let state = AppState::new(pool.clone(), false);
+    let web = server(&pool, "web-01").await;
+    let clock = |behind| {
+        let now = Timestamp::now();
+        state.set_clock(web, now - behind, now);
+    };
+    clock(minutes(0));
+    told(&pool, web, minutes(0), "203.0.113.7", 50, minutes(30)).await;
+    told(&pool, web, minutes(0), "203.0.113.7", 6, minutes(5)).await;
+    told(&pool, web, minutes(0), "203.0.113.8", 50, minutes(5)).await;
+    sqlx::query("INSERT INTO auto_ban_since VALUES ('203.0.113.8', now() - interval '3 minutes')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(ban_automatically(&state).await.unwrap().is_empty());
+    // Started again ten hours behind, or with a clock that was never set.
+    for behind in [minutes(600), minutes(30 * 365 * 24 * 60)] {
+        clock(behind);
+        assert!(
+            ban_automatically(&state).await.unwrap().is_empty(),
+            "{behind}"
+        );
+    }
+    // The attempts since count, with those of the window.
+    let behind = minutes(600);
+    clock(behind);
+    told(&pool, web, behind, "203.0.113.7", 4, minutes(1)).await;
+    told(&pool, web, behind, "203.0.113.8", 10, minutes(1)).await;
+    let found = ban_automatically(&state).await.unwrap();
+    assert_eq!(banned(&found), [("203.0.113.7", 10), ("203.0.113.8", 10)]);
+}
+
+/// The agents count the time a ban has left; the page shows its end on the
+/// hub's clock.
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn every_server_gets_the_same_time_left(pool: PgPool) {
+    let (state, hub) = hub(&pool);
+    let me = "198.51.100.20";
+    let token = admin(&pool, Some(me)).await;
+    let mut agents = Vec::new();
+    // The last one has told no sample yet.
+    for (i, behind) in CLOCKS.into_iter().map(Some).chain([None]).enumerate() {
+        let web = server(&pool, &format!("web-{i}")).await;
+        if let Some(behind) = behind {
+            let now = Timestamp::now();
+            state.set_clock(web, now - behind, now);
+        }
+        let (tx, agent) = mpsc::unbounded_channel();
+        state.attach_agent(web, Arc::new(AgentLink::new(tx)));
+        let can = proxy::Capabilities {
+            bans: true,
+            ..proxy::Capabilities::default()
+        };
+        proxy::announced(&state, web, can);
+        agents.push(agent);
+    }
+    let new = json!({ "address": "203.0.113.7", "minutes": 60 });
+    let (status, _) = call(&hub, "POST", "/api/bans", &token, Some(me), Some(new)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, overview) = call(&hub, "GET", "/api/bans", &token, Some(me), None).await;
+    let shown: Timestamp = overview["bans"][0]["until"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    for (i, agent) in agents.iter_mut().enumerate() {
+        let bans = std::iter::from_fn(|| agent.try_recv().ok())
+            .find_map(|message| match message {
+                HubMessage::Request {
+                    request: AgentRequest::Bans { bans },
+                    ..
+                } => Some(bans),
+                _ => None,
+            })
+            .expect("the bans");
+        let left = bans[0].left_ms.expect("the time left");
+        assert!((3_540_000..=3_600_000).contains(&left), "web-{i}: {left}");
+        // What an older agent reads.
+        assert_eq!(bans[0].until, shown);
+    }
 }

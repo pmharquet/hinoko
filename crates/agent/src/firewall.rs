@@ -3,7 +3,8 @@
 //! `inet hinoko`.
 //!
 //! The table holds a set of addresses per family, each address with its own
-//! timeout: the kernel forgets a ban at its end, without the agent. Two
+//! timeout, whatever the server's clock says (see `bans`): the kernel
+//! forgets a ban at its end, without the agent. Two
 //! chains drop the packets of those addresses: `input`, for SSH and every
 //! service of the server, and `forward`, for what Docker's published ports
 //! send on to containers once Docker translated their address (where its
@@ -33,6 +34,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use crate::{
+    bans,
     docker::Docker,
     files::HostFs,
     install,
@@ -121,25 +123,25 @@ impl Firewall {
         }
     }
 
-    /// Makes the firewall drop `bans` and no other address: how it is then.
+    /// Makes the firewall drop `banned` and no other address: how it is then.
     /// Turned off, it drops none.
-    async fn apply(&self, bans: &[BannedAddress]) -> FirewallStatus {
+    async fn apply(&self, banned: &[BannedAddress]) -> FirewallStatus {
         let _busy = self.busy.lock().await;
         let dir = self.fs.root().join(DATA_DIR);
         let file = dir.join(RULES);
-        let bans = if self.enabled { bans } else { &[] };
+        let banned = if self.enabled { banned } else { &[] };
         // Never written: no table to take away, and no container to run.
-        if bans.is_empty() && !file.exists() {
+        if banned.is_empty() && !file.exists() {
             return self.state();
         }
-        let rules = ruleset(bans, Timestamp::now());
+        let rules = ruleset(banned, bans::now());
         if let Err(err) = write_rules(&dir, &file, &rules) {
             return failed(format!("{}: {err}", file.display()));
         }
         match self.run_nft(RULES).await {
             Ok(()) => {
-                tracing::info!(bans = bans.len(), "firewall applied");
-                if bans.is_empty() {
+                tracing::info!(bans = banned.len(), "firewall applied");
+                if banned.is_empty() {
                     let _ = std::fs::remove_file(&file);
                 }
                 self.state()
@@ -328,7 +330,7 @@ fn group(ip: IpAddr) -> IpAddr {
 }
 
 /// The rules making the table drop the packets of `bans` and nothing else,
-/// each address until its end, as of `now`: the table replaced whole, or
+/// each address until its end, as of `now` on the clock of `bans`: the table replaced whole, or
 /// deleted without bans. Those already ended, and anything but an address
 /// (the hub sends none), are left out.
 pub fn ruleset(bans: &[BannedAddress], now: Timestamp) -> String {
@@ -397,6 +399,7 @@ mod tests {
         BannedAddress {
             address: address.into(),
             until: now + time::Duration::minutes(minutes),
+            left_ms: None,
         }
     }
 

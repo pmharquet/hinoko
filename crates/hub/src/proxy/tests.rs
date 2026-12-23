@@ -328,6 +328,7 @@ fn gives_banned_addresses_no_answer_with_cloudflare_trusted_to_name_them() {
     let ban = BannedAddress {
         address: "203.0.113.7".into(),
         until: "2026-12-14T10:00:00Z".parse().unwrap(),
+        left_ms: Some(60_000),
     };
     let mut config = desired(&overview(true), &gates);
     assert!(config.banned.is_empty() && config.trusted_proxies.is_empty());
@@ -869,6 +870,57 @@ async fn the_access_log_is_sent_live_and_journaled(db: PgPool) {
 
 async fn overview_of(state: &AppState, server_id: Uuid) -> ProxyOverview {
     overview(state, server_id).await.unwrap().unwrap()
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_ban_goes_out_once_with_the_time_it_has_left(db: PgPool) {
+    let server_id = server(&db).await;
+    project_with(&db, server_id, "/srv/a", &[("app.example.com", Some(8080))]).await;
+    let state = AppState::new(db.clone(), false);
+    let (tx, mut agent) = mpsc::unbounded_channel();
+    state.attach_agent(server_id, Arc::new(AgentLink::new(tx)));
+    let can = Capabilities {
+        bans: true,
+        ..Capabilities::default()
+    };
+    connected(&state, server_id, can).await;
+    next_config(&mut agent).unwrap();
+    switch(&state, server_id, true).await;
+    next_config(&mut agent).unwrap();
+    // The server's clock is wrong: it changes nothing to what is sent.
+    let now = Timestamp::now();
+    state.set_clock(server_id, now - time::Duration::hours(3), now);
+    let ban = async |minutes: i32| {
+        sqlx::query(
+            "INSERT INTO bans (address, until) \
+             VALUES ('203.0.113.7', now() + make_interval(mins => $1)) \
+             ON CONFLICT (address) DO UPDATE SET until = EXCLUDED.until",
+        )
+        .bind(minutes)
+        .execute(&db)
+        .await
+        .unwrap();
+        sync(&state, server_id, false).await.unwrap();
+    };
+    ban(60).await;
+    let (_, config) = next_config(&mut agent).unwrap();
+    let left = config.banned[0].left_ms.expect("the time left");
+    assert!((3_540_000..=3_600_000).contains(&left), "{left}");
+
+    // Less time left is no change: Caddy isn't loaded again for it.
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    sync(&state, server_id, false).await.unwrap();
+    assert!(next_config(&mut agent).is_none());
+    // Asked for anyway, it says the time left then.
+    sync(&state, server_id, true).await.unwrap();
+    let (_, config) = next_config(&mut agent).unwrap();
+    assert!(config.banned[0].left_ms.unwrap() < left);
+    // Another end is a change.
+    ban(120).await;
+    let (_, config) = next_config(&mut agent).unwrap();
+    let left = config.banned[0].left_ms.expect("the time left");
+    assert!((7_140_000..=7_200_000).contains(&left), "{left}");
 }
 
 #[sqlx::test]

@@ -756,6 +756,7 @@ fn bans_are_sent_to_agents_that_apply_them_and_older_peers_still_read() {
         banned: vec![BannedAddress {
             address: "203.0.113.7".into(),
             until: "2026-12-14T10:00:00Z".parse().unwrap(),
+            left_ms: None,
         }],
         ..ProxyConfig::default()
     };
@@ -778,6 +779,7 @@ fn bans_are_sent_to_agents_that_apply_them_and_older_peers_still_read() {
             bans: vec![BannedAddress {
                 address: "2001:db8::7".into(),
                 until: "2026-12-15T10:00:00Z".parse().unwrap(),
+                left_ms: Some(3_600_000),
             }],
         },
     };
@@ -788,10 +790,37 @@ fn bans_are_sent_to_agents_that_apply_them_and_older_peers_still_read() {
             "id": 9,
             "request": {
                 "kind": "bans",
-                "bans": [{ "address": "2001:db8::7", "until": "2026-12-15T10:00:00Z" }],
+                "bans": [{
+                    "address": "2001:db8::7",
+                    "until": "2026-12-15T10:00:00Z",
+                    "left_ms": 3_600_000,
+                }],
             },
         })
     );
+    // An older agent reads the end alone, and an older hub sends no more.
+    #[derive(serde::Deserialize)]
+    struct Older {
+        address: String,
+        until: Timestamp,
+    }
+    let HubMessage::Request {
+        request: AgentRequest::Bans { bans },
+        ..
+    } = request
+    else {
+        panic!("the bans");
+    };
+    let sent = serde_json::to_string(&bans[0]).unwrap();
+    let older: Older = serde_json::from_str(&sent).unwrap();
+    assert_eq!(
+        (older.address, older.until),
+        (bans[0].address.clone(), bans[0].until)
+    );
+    let older: BannedAddress =
+        serde_json::from_str(r#"{"address":"2001:db8::7","until":"2026-12-15T10:00:00Z"}"#)
+            .unwrap();
+    assert_eq!(older.left_ms, None);
     let reply = AgentMessage::reply(
         9,
         AgentReply::Bans {

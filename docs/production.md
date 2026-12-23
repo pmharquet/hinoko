@@ -1883,6 +1883,7 @@ Each agent gets the whole list when it connects and on every change.
 - Its server's firewall drops every packet from a banned address, on every port: SSH, the reverse proxy and the ports Docker publishes.
 - The agent keeps its own nftables table, `inet hinoko`. Its chains run on `input` and `forward` before the other rules, those of `ufw` and Docker included. The rest of the firewall stays as it is.
 - Each address leaves the table at the end of its ban, even while the agent is stopped or the hub is unreachable.
+- A ban ends at the same time on every server, even when a server's clock is wrong. An agent of v0.5.1 or older ends it on its server's clock.
 - Its [reverse proxy](#reverse-proxy) closes new connections from them without an answer. A WebSocket they already hold stays open for up to 24 hours after the ban, then closes. With the firewall on and no CDN in front, the drop cuts it at once.
 - Behind Cloudflare, the proxy reads the visitor's address in `CF-Connecting-IP`, from Cloudflare's ranges only, as for [Access limits](#access-limits). There the firewall only sees Cloudflare's edge, which is never banned.
 - While the agent can't reach the hub, it takes ended bans out of the proxy itself, within 2 minutes of their end.
@@ -1918,6 +1919,7 @@ The hub bans an address on its own after too many attempts within a window. By d
 
 - **Automatic bans**, on the **Security** page, turns the rule off or sets its attempts, from 1 to 10,000, its window, from 1 minute to 24 hours, and the duration of its bans.
 - The rule counts the attempts of the [attacks page](#attacks), on every server and the hub, every 10 seconds.
+- A server whose clock is behind the hub's has its attempts counted like the others. After the hub starts, they count from the server's first metrics, a few seconds after its agent connects.
 - It never bans the addresses the hub never bans, listed above, and stops at 5000 addresses banned.
 - An address's attempts count from the start of its last ban, or from its lift. A lifted address is banned again only for new attempts.
 - A ban in force keeps its end and its author.

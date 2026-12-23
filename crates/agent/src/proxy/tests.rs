@@ -939,12 +939,13 @@ fn banned(address: &str, until: Timestamp) -> BannedAddress {
     BannedAddress {
         address: address.into(),
         until,
+        left_ms: None,
     }
 }
 
 #[test]
 fn gives_banned_addresses_no_answer_ahead_of_every_route() {
-    let later = Timestamp::now() + time::Duration::hours(1);
+    let later = bans::now() + time::Duration::hours(1);
     let config = ProxyConfig {
         enabled: true,
         routes: vec![route("app.example.com", 8080), route("*.example.org", 8081)],
@@ -953,7 +954,7 @@ fn gives_banned_addresses_no_answer_ahead_of_every_route() {
             banned("203.0.113.7", later),
             banned("::ffff:198.51.100.9", later),
             // Ended: no answer is refused any more.
-            banned("203.0.113.8", Timestamp::now() - time::Duration::seconds(1)),
+            banned("203.0.113.8", bans::now() - time::Duration::seconds(1)),
             // Never from the hub: only addresses reach the matcher.
             banned("{env.HOME}", later),
             banned("203.0.113.0/24", later),

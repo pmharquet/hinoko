@@ -144,7 +144,7 @@ pub struct ProxyConfig {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub traffic: bool,
     /// Banned addresses: the proxy gives them no answer, on every name,
-    /// until each ban's end, even while its agent is away from the hub.
+    /// until each ban's end (`BannedAddress::left_ms`), even while its agent is away from the hub.
     /// Behind Cloudflare (`trusted_proxies`), the visitor its edge names.
     /// Sent only to an agent that announces `AgentHello::bans`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

@@ -25,12 +25,19 @@ pub const MAX_AUTO_BAN_ATTEMPTS: u32 = 10_000;
 /// Longest window the automatic rule counts attempts in, in minutes: a day.
 pub const MAX_AUTO_BAN_WINDOW_MINUTES: u32 = 24 * 60;
 
-/// An address banned until `until`, as an agent applies it.
+/// A banned address, as an agent applies it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BannedAddress {
     /// One IPv4 or IPv6 address, as the hub writes it.
     pub address: String,
+    /// The end of the ban on the hub's clock. An agent that doesn't know
+    /// `left_ms` compares it with its server's.
     pub until: Timestamp,
+    /// How long the ban still lasts, in milliseconds, when the hub sends it:
+    /// what the agent counts down, whatever its server's clock says. None
+    /// from an older hub.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left_ms: Option<u64>,
 }
 
 /// How a server's firewall holds the bans, as its agent said.
