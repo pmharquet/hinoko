@@ -10,7 +10,7 @@
 //! ([`tools`]).
 //!
 //! A request without a valid token gets no answer: its connection is closed
-//! ([`serve::unanswered`]). Failed tokens count with the failed sign-ins of
+//! ([`unanswered`]). Failed tokens count with the failed sign-ins of
 //! their address, reserved before the check ([`auth::SignInThrottle`]).
 //!
 //! The server keeps no session and opens no stream: each `POST` holds one

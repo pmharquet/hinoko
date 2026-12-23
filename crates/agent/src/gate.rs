@@ -1,6 +1,7 @@
 //! The sign-in gate of the reverse proxy: Caddy asks it about each request
-//! for a protected domain (see `proxy::caddy_config`), on a unix socket in
-//! the proxy's folder that root alone can open (`gate/gate.sock`, mode 0600).
+//! for a protected domain (see `proxy::config::caddy_config`), on a unix
+//! socket in the proxy's folder that root alone can open (`gate/gate.sock`,
+//! mode 0600).
 //!
 //! - `GET /check`, for each request (Caddy's `forward_auth`): 200 with
 //!   `X-Hinoko-User` for a visitor whose gate cookie the hub knows, or for a

@@ -4,7 +4,6 @@ use std::env;
 
 use anyhow::{Context, bail};
 
-/// Boolean environment variable: unset or empty is false.
 /// Value of the variable `name`, or `default` when it is unset or empty: the
 /// compose file passes an empty value for a setting left out of `.env`.
 pub(super) fn env_or(name: &str, default: &str) -> String {
@@ -18,6 +17,7 @@ fn setting(value: Option<String>, default: &str) -> String {
         .unwrap_or_else(|| default.to_owned())
 }
 
+/// Boolean environment variable: unset or empty is false.
 pub(super) fn env_flag(name: &str) -> anyhow::Result<bool> {
     parse_flag(name, &env::var(name).unwrap_or_default())
 }
