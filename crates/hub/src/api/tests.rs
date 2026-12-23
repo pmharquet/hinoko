@@ -21,21 +21,27 @@ fn app() -> Router {
         .with_state(state)
 }
 
-async fn status_of(method: &str, uri: &str) -> StatusCode {
-    status_with(method, uri, &[]).await
+async fn status_of(hub: &Router, method: &str, uri: &str) -> StatusCode {
+    status_with(hub, method, uri, &[]).await
 }
 
-async fn status_with(method: &str, uri: &str, headers: &[(&str, &str)]) -> StatusCode {
+async fn status_with(
+    hub: &Router,
+    method: &str,
+    uri: &str,
+    headers: &[(&str, &str)],
+) -> StatusCode {
     let mut req = Request::builder().method(method).uri(uri);
     for (name, value) in headers {
         req = req.header(*name, *value);
     }
     let req = req.body(Body::empty()).unwrap();
-    app().oneshot(req).await.unwrap().status()
+    hub.clone().oneshot(req).await.unwrap().status()
 }
 
 #[tokio::test]
 async fn cross_origin_writes_are_refused() {
+    let hub = app();
     let host = ("host", "hinoko.example.com");
     for (method, uri) in [
         ("POST", "/api/auth/setup"),
@@ -50,30 +56,40 @@ async fn cross_origin_writes_are_refused() {
         ("PUT", "/api/vpn/zones"),
     ] {
         for origin in ["https://evil.test", "https://app.example.com", "null"] {
-            let status = status_with(method, uri, &[("origin", origin), host]).await;
+            let status = status_with(&hub, method, uri, &[("origin", origin), host]).await;
             assert_eq!(
                 status,
                 StatusCode::FORBIDDEN,
                 "{method} {uri} from {origin}"
             );
         }
-        let status = status_with(method, uri, &[("sec-fetch-site", "same-site"), host]).await;
+        let status = status_with(&hub, method, uri, &[("sec-fetch-site", "same-site"), host]).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri} same-site");
         // From a page of the hub, or no page: on to the route.
         let ours = [("origin", "https://hinoko.example.com"), host];
-        assert_ne!(status_with(method, uri, &ours).await, StatusCode::FORBIDDEN);
         assert_ne!(
-            status_with(method, uri, &[host]).await,
+            status_with(&hub, method, uri, &ours).await,
+            StatusCode::FORBIDDEN
+        );
+        assert_ne!(
+            status_with(&hub, method, uri, &[host]).await,
             StatusCode::FORBIDDEN
         );
     }
     // Reading stays possible: the session middleware answers.
-    let status = status_with("GET", "/api/me", &[("origin", "https://evil.test"), host]).await;
+    let status = status_with(
+        &hub,
+        "GET",
+        "/api/me",
+        &[("origin", "https://evil.test"), host],
+    )
+    .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
 async fn data_routes_require_a_session() {
+    let hub = app();
     for uri in [
         "/api/servers",
         "/api/servers/00000000-0000-4000-8000-000000000001",
@@ -147,7 +163,7 @@ async fn data_routes_require_a_session() {
         "/api/projects/1/push-credential",
     ] {
         assert_eq!(
-            status_of("GET", uri).await,
+            status_of(&hub, "GET", uri).await,
             StatusCode::UNAUTHORIZED,
             "{uri}"
         );
@@ -156,6 +172,7 @@ async fn data_routes_require_a_session() {
 
 #[tokio::test]
 async fn account_actions_require_a_session() {
+    let hub = app();
     for (method, uri) in [
         ("PATCH", "/api/me"),
         ("DELETE", "/api/me"),
@@ -340,7 +357,7 @@ async fn account_actions_require_a_session() {
         ("DELETE", "/api/projects/1/push-credential"),
     ] {
         assert_eq!(
-            status_of(method, uri).await,
+            status_of(&hub, method, uri).await,
             StatusCode::UNAUTHORIZED,
             "{method} {uri}"
         );
@@ -349,8 +366,9 @@ async fn account_actions_require_a_session() {
 
 #[tokio::test]
 async fn agent_endpoint_keeps_its_own_auth() {
+    let hub = app();
     // Not behind the session middleware: it is routed and does its own bearer check.
-    let status = status_of("GET", "/api/agent").await;
+    let status = status_of(&hub, "GET", "/api/agent").await;
     assert_ne!(status, StatusCode::NOT_FOUND);
 }
 
