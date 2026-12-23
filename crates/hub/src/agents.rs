@@ -885,10 +885,11 @@ mod tests {
             .unwrap();
             let banned = bans::ban_automatically(&state).await.unwrap().len();
             seen.push((ahead, behind, lately, banned));
-            sqlx::query("DELETE FROM metrics")
-                .execute(&db)
-                .await
-                .unwrap();
+            // The next case is the same server: these attempts, told just now,
+            // would be read on its clock.
+            for query in ["DELETE FROM metrics", "DELETE FROM attack_events"] {
+                sqlx::query(query).execute(&db).await.unwrap();
+            }
         }
         assert_eq!(
             seen,
