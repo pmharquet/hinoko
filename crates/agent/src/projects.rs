@@ -107,7 +107,7 @@ pub async fn answer(
             project,
             path,
             stack,
-        } => backups::backup(fs, backup, project, &path, stack, out).await,
+        } => backups::backup(fs, deployments, backup, project, &path, stack, out).await,
         AgentRequest::Restore {
             backup,
             path,

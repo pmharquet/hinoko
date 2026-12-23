@@ -64,9 +64,17 @@ fn contents(dir: &Path) -> Vec<(String, String)> {
 async fn back_up(server: &Server, path: &str) -> (String, u64, FolderOnly) {
     let (out, _rx) = tokio::sync::mpsc::unbounded_channel();
     let project = Uuid::new_v4();
-    match backup(&server.fs, Uuid::new_v4(), project, path, false, &out)
-        .await
-        .unwrap()
+    match backup(
+        &server.fs,
+        &Deployments::default(),
+        Uuid::new_v4(),
+        project,
+        path,
+        false,
+        &out,
+    )
+    .await
+    .unwrap()
     {
         AgentReply::BackedUp {
             archive,
@@ -209,15 +217,93 @@ async fn a_restore_holds_its_folder_until_it_ends() {
 }
 
 #[tokio::test]
+async fn refuses_a_backup_while_a_restore_replaces_its_folder() {
+    let server = Server::new();
+    server.write("/srv/app/a.txt", "before");
+    server.write("/srv/app/api/b.txt", "b");
+    server.write("/srv/other/c.txt", "c");
+    let (archive, _, _) = back_up(&server, "/srv/app").await;
+    let deployments = Deployments::default();
+    let (out, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let project = Uuid::new_v4();
+    let back_up = |path: &'static str| {
+        backup(
+            &server.fs,
+            &deployments,
+            Uuid::new_v4(),
+            project,
+            path,
+            false,
+            &out,
+        )
+    };
+
+    // From the restore's first step to its last, the folder away or not.
+    {
+        let mut running = std::pin::pin!(restore(
+            &server.fs,
+            &deployments,
+            Uuid::nil(),
+            "/srv/app",
+            &archive,
+            false,
+            &out,
+        ));
+        let mut checks = 0;
+        let reply = loop {
+            tokio::select! {
+                biased;
+                reply = &mut running => break reply.unwrap(),
+                () = tokio::task::yield_now() => {
+                    let refused = back_up("/srv/app").await.unwrap_err();
+                    assert_eq!(refused.code, AgentError::DeployRunning);
+                    checks += 1;
+                }
+            }
+        };
+        assert!(matches!(reply, AgentReply::Restored) && checks > 0);
+    }
+    back_up("/srv/app").await.unwrap();
+
+    // So are the folders around it and inside it, but no other one.
+    let app = server.fs.resolve("/srv/app").unwrap();
+    {
+        let _restore = deployments.claim_whole(&app).unwrap();
+        fs::rename(&app, server.path("/srv/away")).unwrap();
+        for path in ["/srv", "/srv/app", "/srv/app/api"] {
+            let refused = back_up(path).await.unwrap_err();
+            assert_eq!(refused.code, AgentError::DeployRunning, "{path}");
+        }
+        fs::rename(server.path("/srv/away"), &app).unwrap();
+        back_up("/srv/other").await.unwrap();
+    }
+
+    // A deployment refuses no backup.
+    let _deployment = deployments.claim(&app).unwrap();
+    for path in ["/srv", "/srv/app", "/srv/app/api"] {
+        back_up(path).await.unwrap();
+    }
+}
+
+#[tokio::test]
 async fn reports_progress_and_skips_its_own_folder() {
     let server = Server::new();
     // A project holding the backup folder: it is not archived into itself.
     server.write("/var/data.txt", "0123456789");
     server.write("/var/backups/hinoko/old/x.tar.gz", "old backup");
     let (out, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    let reply = backup(&server.fs, Uuid::nil(), Uuid::nil(), "/var", false, &out)
-        .await
-        .unwrap();
+    let deployments = Deployments::default();
+    let reply = backup(
+        &server.fs,
+        &deployments,
+        Uuid::nil(),
+        Uuid::nil(),
+        "/var",
+        false,
+        &out,
+    )
+    .await
+    .unwrap();
     let AgentReply::BackedUp { archive, .. } = reply else {
         panic!("not backed up")
     };
@@ -234,7 +320,6 @@ async fn reports_progress_and_skips_its_own_folder() {
 
     // The backup folder would go away with the folder: refused.
     let (out, _rx) = tokio::sync::mpsc::unbounded_channel();
-    let deployments = Deployments::default();
     let refused = restore(
         &server.fs,
         &deployments,
@@ -262,6 +347,7 @@ async fn stops_when_the_hub_is_gone() {
     drop(rx);
     let result = backup(
         &server.fs,
+        &Deployments::default(),
         Uuid::nil(),
         Uuid::nil(),
         "/srv/app",
@@ -283,6 +369,7 @@ async fn stops_when_the_hub_is_gone() {
     let (out, _rx) = tokio::sync::mpsc::unbounded_channel();
     backup(
         &server.fs,
+        &Deployments::default(),
         Uuid::new_v4(),
         Uuid::nil(),
         "/srv/app",

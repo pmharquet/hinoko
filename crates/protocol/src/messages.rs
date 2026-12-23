@@ -409,7 +409,8 @@ pub enum AgentRequest {
     },
     /// Archives the folder at `path` into the agent's backup folder, with the
     /// named volumes of its Compose project when `stack` is set and Docker is
-    /// there; reports progress as `BackupProgress`.
+    /// there; reports progress as `BackupProgress`. Refused with
+    /// `AgentError::DeployRunning` while a restore replaces the folder.
     Backup {
         backup: Uuid,
         project: Uuid,
