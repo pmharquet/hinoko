@@ -248,27 +248,30 @@ fn checked(server_id: Option<Uuid>, events: &[AttackEvent]) -> Vec<Stored> {
 }
 
 /// Puts on the hub's clock, at `now`, attempts dated by a clock ahead of it;
-/// `behind` is how far it is behind, negative when ahead. They keep their
-/// spacing, on which the automatic bans rest. One dated by a clock behind
-/// keeps its date, which is read on that clock (`AppState::dates_behind`).
+/// `behind` is how far it is behind, negative when ahead. One dated by a clock
+/// behind keeps its date, which is read on that clock (`AppState::dates_behind`).
 ///
-/// Those still ahead were dated before the clock was set back, nobody knows
-/// how long ago: they move together, the last one at `now`, never piled up
-/// there. None moves further back than `RAW_KEPT`.
+/// They all move back by the same time, so they keep their spacing, on which
+/// the automatic bans rest: by how far the clock is ahead, or further when that
+/// leaves some ahead. Those were dated before the clock was set back, nobody
+/// knows how long ago: the last one is then dated `now`. The others may have
+/// been dated by the same clock, so moving only those ahead would land them on
+/// the others. The attempts made since the clock was set look older.
+///
+/// None moves further back than 1970, as Postgres holds no date before 4713 BC.
+/// A later limit, such as how long attempts are kept, would bring together
+/// those older than it; `prune` deletes them anyway.
 fn on_hub_clock(stored: &mut [Stored], behind: time::Duration, now: Timestamp) {
-    let oldest = now - RAW_KEPT;
-    let earlier =
-        |at: Timestamp, by: time::Duration| at.checked_add(-by).map_or(oldest, |at| at.max(oldest));
-    if behind < time::Duration::ZERO {
-        for attempt in &mut *stored {
-            attempt.at = earlier(attempt.at, -behind);
-        }
-    }
-    let Some(left) = stored.iter().map(|a| a.at - now).max() else {
+    let Some(newest) = stored.iter().map(|a| a.at).max() else {
         return;
     };
-    for attempt in stored.iter_mut().filter(|a| a.at > now) {
-        attempt.at = earlier(attempt.at, left);
+    let back = (newest - now).max(-behind);
+    if back <= time::Duration::ZERO {
+        return;
+    }
+    for Stored { at, .. } in stored {
+        let oldest = Timestamp::UNIX_EPOCH.min(*at);
+        *at = at.checked_add(-back).map_or(oldest, |at| at.max(oldest));
     }
 }
 
