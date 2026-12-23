@@ -54,49 +54,97 @@ fn keeps_only_what_each_source_can_see() {
     assert_eq!(stored[0].kind, AttackKind::HubSignIn);
 }
 
+const fn minutes(count: i64) -> time::Duration {
+    time::Duration::minutes(count)
+}
+
+/// How long before `now` attempts dated `dates` are kept, once the hub knows
+/// their clock is `behind` its own.
+fn ago(behind: time::Duration, now: Timestamp, dates: &[Timestamp]) -> Vec<time::Duration> {
+    let events: Vec<_> = dates
+        .iter()
+        .map(|at| event(*at, AttackKind::SshPassword, "203.0.113.7"))
+        .collect();
+    let mut stored = checked(Some(Uuid::nil()), &events);
+    on_hub_clock(&mut stored, behind, now);
+    stored.iter().map(|a| now - a.at).collect()
+}
+
+const YEAR: time::Duration = time::Duration::days(365);
+
+fn last_date() -> Timestamp {
+    "9999-12-31T23:59:59Z".parse().unwrap()
+}
+
 #[test]
 fn attempts_keep_their_spacing_on_the_hubs_clock() {
     let now = Timestamp::now();
-    let minutes = time::Duration::minutes;
-    let year = time::Duration::days(365);
-    let last: Timestamp = "9999-12-31T23:59:59Z".parse().unwrap();
-    // How long ago attempts dated `dates` were, by a clock `behind` the hub's.
-    let ago = |behind, dates: &[Timestamp]| -> Vec<time::Duration> {
-        let events: Vec<_> = dates
-            .iter()
-            .map(|at| event(*at, AttackKind::SshPassword, "203.0.113.7"))
-            .collect();
-        let mut stored = checked(Some(Uuid::nil()), &events);
-        on_hub_clock(&mut stored, behind, now);
-        stored.iter().map(|a| now - a.at).collect()
-    };
     let spaced = [minutes(50), minutes(5), minutes(0)];
     // On time, and ahead by minutes, a year, or as far as a date goes.
-    for gap in [minutes(0), minutes(20), year, last - now] {
+    for gap in [minutes(0), minutes(20), YEAR, last_date() - now] {
         let dates = spaced.map(|ago| now + gap - ago);
-        assert_eq!(ago(-gap, &dates), spaced, "{gap} ahead");
+        assert_eq!(ago(-gap, now, &dates), spaced, "{gap} ahead");
     }
     // Behind: read on that clock, so left as they are.
     let dates = spaced.map(|ago| now - minutes(15) - ago);
     assert_eq!(
-        ago(minutes(15), &dates),
+        ago(minutes(15), now, &dates),
         spaced.map(|ago| ago + minutes(15))
     );
-    // Dated before the clock was set back, with one since: not piled up.
-    let mut dates = spaced.map(|ago| now + year - ago).to_vec();
-    dates.push(now - minutes(2));
-    assert_eq!(
-        ago(minutes(0), &dates),
-        [minutes(50), minutes(5), minutes(0), minutes(2)]
-    );
-    // Dated before the clock went ahead: no older than what is kept, which
-    // Postgres can hold too.
-    assert_eq!(
-        ago(now - last, &[now - minutes(5), last]),
-        [RAW_KEPT, minutes(0)]
-    );
-    assert_eq!(ago(minutes(0), &[now, last]), [minutes(0), minutes(0)]);
-    assert_eq!(ago(minutes(0), &[now + minutes(1), last])[0], RAW_KEPT);
+}
+
+/// The clock was set back before the agent was back: some of the attempts it
+/// dated are ahead of the hub, the others are not, and none lands on another.
+#[test]
+fn attempts_dated_before_a_clock_was_set_back_keep_their_spacing() {
+    let now = Timestamp::now();
+    for (gap, away) in [(minutes(30), 60), (minutes(60), 120)] {
+        let made: Vec<_> = (0..=away / 2).map(|n| minutes(2 * n)).collect();
+        let dates: Vec<_> = made.iter().map(|ago| now + gap - *ago).collect();
+        // Set right, or still a minute ahead.
+        for behind in [minutes(0), minutes(-1)] {
+            assert_eq!(ago(behind, now, &dates), made, "{gap} ahead");
+        }
+    }
+}
+
+#[test]
+fn attempts_days_old_are_never_brought_together() {
+    let now = Timestamp::now();
+    let days = [4, 5, 6].map(time::Duration::days);
+    let gaps = [time::Duration::milliseconds(20), minutes(60), YEAR];
+    let seen = gaps.map(|gap| ago(-gap, now, &days.map(|ago| now + gap - ago)));
+    assert_eq!(seen, gaps.map(|_| days.to_vec()));
+}
+
+/// Dated before the clock went ahead as far as a date goes: moved as far back
+/// as 1970, never to a later date than their own.
+#[test]
+fn attempts_move_back_to_a_date_postgres_holds() {
+    let now = Timestamp::now();
+    let first: Timestamp = "0000-01-01T00:00:00Z".parse().unwrap();
+    for behind in [minutes(0), now - last_date()] {
+        assert_eq!(
+            ago(behind, now, &[first, now, last_date()]),
+            [now - first, now - Timestamp::UNIX_EPOCH, minutes(0)]
+        );
+    }
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn stores_attempts_of_any_date(db: PgPool) {
+    let web = server(&db).await;
+    let now = Timestamp::now();
+    let first = "0000-01-01T00:00:00Z".parse().unwrap();
+    let events = [first, now, last_date()].map(|at| event(at, AttackKind::SshPassword, "::1"));
+    store(&db, Some(web), &events, now).await.unwrap();
+    let kept: Vec<Timestamp> = sqlx::query_scalar("SELECT at FROM attack_events ORDER BY at")
+        .fetch_all(&db)
+        .await
+        .unwrap();
+    assert_eq!(kept[..2], [first, Timestamp::UNIX_EPOCH]);
+    assert!((now - kept[2]).abs() < time::Duration::SECOND);
 }
 
 #[test]

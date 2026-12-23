@@ -836,6 +836,58 @@ mod tests {
         );
     }
 
+    /// The clock is set right before the agent is back: some of the attempts it
+    /// dated ahead are in the hub's past by then.
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn a_clock_set_right_while_the_hub_was_away_bans_nobody(db: PgPool) {
+        let mut seen = Vec::new();
+        for (ahead, away) in [(minutes(30), 60), (minutes(60), 120)] {
+            let state = AppState::new(db.clone(), false);
+            let server_id = server(&db).await;
+            let now = Timestamp::now();
+            state.set_clock(server_id, now + ahead, now);
+            let address = format!("203.0.113.{away}");
+            // One every 2 minutes, each with its own username.
+            let events = (0..=away / 2)
+                .rev()
+                .map(|n| AttackEvent {
+                    at: now + ahead - minutes(2 * n),
+                    kind: AttackKind::SshPassword,
+                    address: address.clone(),
+                    username: Some(format!("user{n}")),
+                    path: None,
+                    host: None,
+                    count: 1,
+                })
+                .collect();
+            let mut socket = connected(&state).await;
+            say(&mut socket, AgentMessage::Attacks { events }).await;
+            sampled(&mut socket, Timestamp::now(), 1).await;
+            assert_eq!(kept(&db, 1).await.len(), 1, "{ahead} ahead");
+
+            let lately: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM attack_events \
+                 WHERE address = $1 AND at > now() - INTERVAL '10 minutes'",
+            )
+            .bind(&address)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+            let banned = bans::ban_automatically(&state).await.unwrap().len();
+            seen.push((ahead, lately, banned));
+            sqlx::query("DELETE FROM metrics")
+                .execute(&db)
+                .await
+                .unwrap();
+        }
+        assert_eq!(
+            seen,
+            [(minutes(30), 5, 0), (minutes(60), 5, 0)],
+            "(ahead, attempts in the last 10 minutes, bans)"
+        );
+    }
+
     #[sqlx::test]
     #[ignore = "needs Postgres (DATABASE_URL)"]
     async fn an_agent_that_keeps_talking_stays_online(db: PgPool) {

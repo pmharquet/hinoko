@@ -457,9 +457,17 @@ mod tests {
         let hours = time::Duration::hours;
         let dates = [hours(-2), hours(0), hours(2), hours(24 * 365)];
         let mut left = Vec::new();
-        // Behind the hub's clock, on time, ahead by 3 hours, not known yet.
-        for behind in [Some(3), Some(0), Some(-3), None] {
+        // Behind the hub's clock, on time, ahead by 3 hours, not known yet, and
+        // on time when it was last connected.
+        for (behind, online) in [
+            (Some(3), true),
+            (Some(0), true),
+            (Some(-3), true),
+            (None, true),
+            (Some(0), false),
+        ] {
             let id = crate::projects::tests::server(&db).await;
+            state.set_online(id, online);
             if let Some(behind) = behind {
                 state.set_clock(id, now - hours(behind), now);
             }
@@ -480,7 +488,7 @@ mod tests {
                 .fetch_one(&db)
                 .await
                 .unwrap();
-            left.push((behind, count(&db, id).await, reports, deleted));
+            left.push((behind, online, count(&db, id).await, reports, deleted));
             sqlx::query("DELETE FROM servers")
                 .execute(&db)
                 .await
@@ -489,12 +497,13 @@ mod tests {
         assert_eq!(
             left,
             [
-                (Some(3), 2, 2, 6),
-                (Some(0), 2, 2, 6),
-                (Some(-3), 3, 3, 3),
-                (None, 4, 4, 0)
+                (Some(3), true, 2, 2, 6),
+                (Some(0), true, 2, 2, 6),
+                (Some(-3), true, 3, 3, 3),
+                (None, true, 4, 4, 0),
+                (Some(0), false, 4, 4, 0)
             ],
-            "(hours behind, samples left, reports left, rows deleted)"
+            "(hours behind, connected, samples left, reports left, rows deleted)"
         );
     }
 
