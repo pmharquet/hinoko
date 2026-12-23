@@ -359,7 +359,7 @@ async fn a_spike_ends_an_hour_later_whatever_the_clock_of_the_server(db: PgPool)
     for behind in [30, -30].map(time::Duration::minutes) {
         let (state, web, now) = flooded(&db, behind).await;
         let after = |minutes| now + time::Duration::minutes(minutes);
-        let clock = |minutes| after(minutes) - behind;
+        let clock = |minutes| kept(after(minutes), behind);
         let found = spikes(&state, now).await.unwrap();
         assert_eq!(found[0].details["count"], "250", "{behind}");
         // Connected for 40 minutes of the last hour, then all along.
@@ -383,7 +383,7 @@ async fn a_spike_is_unknown_until_the_server_tells_its_clock(db: PgPool) {
     for behind in [30, -30].map(time::Duration::minutes) {
         let (state, web, now) = flooded(&db, behind).await;
         let after = |minutes| now + time::Duration::minutes(minutes);
-        let clock = |minutes| after(minutes) - behind;
+        let clock = |minutes| kept(after(minutes), behind);
         let found = spikes(&state, now).await.unwrap();
         assert_eq!(
             open_after(&state, AlertKind::AttackSpike, found).await,
@@ -401,7 +401,7 @@ async fn a_spike_is_unknown_until_the_server_tells_its_clock(db: PgPool) {
             seen.push((behind.whole_minutes(), minutes, opens, kept));
         }
 
-        state.set_clock(web, clock(55), after(55));
+        state.set_clock(web, after(55) - behind, after(55));
         report_samples(&db, web, clock(35), clock(55)).await;
         assert!(spikes(&state, after(55)).await.unwrap().is_empty());
         sqlx::query("DELETE FROM servers")
@@ -446,7 +446,8 @@ async fn flooded(db: &PgPool, behind: time::Duration) -> (AppState, Uuid, Timest
     let now = Timestamp::now();
     let clock = now - behind;
     state.set_clock(web, clock, now);
-    report_samples(db, web, clock - time::Duration::minutes(70), clock).await;
+    let last = kept(now, behind);
+    report_samples(db, web, last - time::Duration::minutes(70), last).await;
     let ago = time::Duration::minutes(10);
     let flood = vec![with(
         event(clock - ago, AttackKind::SshPreauth, "192.0.2.1"),
@@ -454,6 +455,12 @@ async fn flooded(db: &PgPool, behind: time::Duration) -> (AppState, Uuid, Timest
     )];
     store(db, Some(web), &flood, now - ago).await.unwrap();
     (state, web, now)
+}
+
+/// The date a sample that comes in at `now` is kept with, from a server whose
+/// clock is `behind` the hub's.
+fn kept(now: Timestamp, behind: time::Duration) -> Timestamp {
+    now - behind.max(time::Duration::ZERO)
 }
 
 /// What the server's agent sends while connected between two times.

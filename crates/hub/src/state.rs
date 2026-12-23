@@ -285,12 +285,21 @@ impl AppState {
             .insert(server_id, now - ts);
     }
 
-    /// What the server's clock says when the hub's says `now`; none until its
-    /// first sample since the hub started. None either past the last date a
-    /// `Timestamp` holds: the agent dates its samples as it likes.
-    pub fn server_time(&self, server_id: Uuid, now: Timestamp) -> Option<Timestamp> {
+    /// How far the server's clock is behind the hub's, negative when it is
+    /// ahead; none until its first sample since the hub started.
+    pub fn clock_behind(&self, server_id: Uuid) -> Option<time::Duration> {
         let clocks = self.clocks.read().expect("clocks lock poisoned");
-        now.checked_add(-*clocks.get(&server_id)?)
+        clocks.get(&server_id).copied()
+    }
+
+    /// The date a sample or a usage report of the server is kept with when it
+    /// comes in at `now`: what the server's clock says, or `now` when it is
+    /// ahead. None until its first sample since the hub started, nor before
+    /// the first date a `Timestamp` holds: the agent dates its samples as it
+    /// likes.
+    pub fn sample_time(&self, server_id: Uuid, now: Timestamp) -> Option<Timestamp> {
+        let behind = self.clock_behind(server_id)?;
+        now.checked_add(-behind.max(time::Duration::ZERO))
     }
 
     /// The servers whose clock is known, and how many seconds each one is
@@ -302,6 +311,16 @@ impl AppState {
             .iter()
             .map(|(id, behind)| (*id, behind.as_seconds_f64()))
             .unzip()
+    }
+
+    /// The same for what is kept at the hub's time at the latest (samples,
+    /// usage reports, attempts to get in): a server ahead counts as on time.
+    pub fn dates_behind(&self) -> (Vec<Uuid>, Vec<f64>) {
+        let (servers, mut behind) = self.clocks_behind();
+        for gap in &mut behind {
+            *gap = gap.max(0.0);
+        }
+        (servers, behind)
     }
 
     /// Sends a live event; having no subscriber is not an error.

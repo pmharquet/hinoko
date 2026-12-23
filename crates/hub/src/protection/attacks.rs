@@ -656,35 +656,35 @@ impl Places {
 /// reported over a whole hour again: the attempts it didn't tell are unknown.
 ///
 /// The hour is the last one on the server's own clock, which dates its samples
-/// (`sampled`) and its attempts (`attacked`). An attempt ahead of the hub's
-/// clock is stored at the hub's time: a clock ahead moves only `sampled`. Until
-/// the server's first sample tells that clock, neither is read.
+/// and its attempts, or on the hub's for a server ahead
+/// (`AppState::dates_behind`). Until the server's first sample tells that
+/// clock, neither is read.
 pub async fn spikes(state: &AppState, now: Timestamp) -> sqlx::Result<Vec<Condition>> {
-    let (known, behind) = state.clocks_behind();
+    let (known, behind) = state.dates_behind();
     // The usual stops at the first hour the last one touches (`until`).
     let rows: Vec<(Uuid, String, i64, i64, i64)> = sqlx::query_as(
         "SELECT s.id, s.name, \
                 COALESCE((SELECT sum(count) FROM attack_events \
-                          WHERE server_id = s.id AND at > since.attacked), 0)::int8, \
+                          WHERE server_id = s.id AND at > last_hour.since), 0)::int8, \
                 COALESCE((SELECT sum(count) FROM attack_hourly \
                           WHERE server_id = s.id AND hour < usual.until \
                                 AND hour >= usual.until - make_interval(secs => $2)), 0)::int8, \
-                (SELECT count(*) FROM metrics WHERE server_id = s.id AND ts > since.sampled) \
+                (SELECT count(*) FROM metrics \
+                 WHERE server_id = s.id AND ts > last_hour.since AND ts <= $5) \
          FROM servers s \
          LEFT JOIN UNNEST($3::uuid[], $4::float8[]) AS clock (id, behind) ON clock.id = s.id \
          CROSS JOIN LATERAL ( \
-             SELECT $1::timestamptz - make_interval(secs => behind) AS sampled, \
-                    CASE WHEN behind < 0 THEN $1::timestamptz \
-                         ELSE $1::timestamptz - make_interval(secs => behind) END AS attacked \
-         ) AS since \
+             SELECT $1::timestamptz - make_interval(secs => behind) AS since \
+         ) AS last_hour \
          CROSS JOIN LATERAL ( \
-             SELECT date_bin('1 hour', attacked, TIMESTAMPTZ '2000-01-01 00:00:00+00') AS until \
+             SELECT date_bin('1 hour', since, TIMESTAMPTZ '2000-01-01 00:00:00+00') AS until \
          ) AS usual",
     )
     .bind(now - time::Duration::HOUR)
     .bind(SPIKE_USUAL.as_seconds_f64())
     .bind(known)
     .bind(behind)
+    .bind(now)
     .fetch_all(&state.db)
     .await?;
     let hours = SPIKE_USUAL.whole_hours() as f64;

@@ -168,8 +168,12 @@ async fn handle(
             Ok(_) => continue,
         };
         match serde_json::from_str::<AgentMessage>(&text) {
-            Ok(AgentMessage::Metrics(sample)) => {
-                state.set_clock(server_id, sample.ts, Timestamp::now());
+            Ok(AgentMessage::Metrics(mut sample)) => {
+                let now = Timestamp::now();
+                state.set_clock(server_id, sample.ts, now);
+                // Kept as if its clock was right when it is ahead: dated
+                // ahead, it would stay the latest one until its date passes.
+                sample.ts = sample.ts.min(now);
                 if let Err(err) = db::insert_sample(&state.db, server_id, &sample).await {
                     tracing::warn!(%err, "cannot store sample");
                     continue;
@@ -201,7 +205,9 @@ async fn handle(
             Ok(AgentMessage::AttackSources { ssh }) => {
                 state.attacks.set_ssh(server_id, ssh);
             }
-            Ok(AgentMessage::Usage(report)) => {
+            Ok(AgentMessage::Usage(mut report)) => {
+                // Like the samples, which it is read with.
+                report.at = report.at.min(Timestamp::now());
                 if let Err(err) = usage::reported(&state, server_id, report).await {
                     tracing::warn!(%err, "cannot store the containers' usage");
                 }

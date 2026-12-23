@@ -508,7 +508,8 @@ async fn the_current_use_is_read_whatever_the_clock_of_the_server(db: PgPool) {
         state.set_clock(server_id, clock, now);
         let shown = async |minutes_ago| {
             let report = UsageReport {
-                at: clock - Duration::minutes(minutes_ago),
+                // At the hub's time when the server is ahead.
+                at: clock.min(now) - Duration::minutes(minutes_ago),
                 containers: vec![container("stray", None, 10.0, None)],
             };
             reported(&state, server_id, report).await.unwrap();
