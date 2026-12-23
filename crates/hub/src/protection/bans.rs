@@ -33,7 +33,8 @@
 //! (`attack_events`, see `attacks`), through the same protection, cap and
 //! journal, with no account. An address's attempts count from the start or
 //! the lift of its last ban on (`auto_ban_since`): those it was banned for
-//! don't ban it again.
+//! don't ban it again. Both start on the clock of the server that dated the
+//! attempts (`AppState::clocks_behind`).
 
 use std::{
     collections::HashMap,
@@ -608,17 +609,36 @@ pub async fn automatic(state: AppState) {
 /// attempts within its window and is not banned yet, unless it can't be
 /// banned ([`Protected`]) or `MAX_BANS` are; nothing while the rule is off.
 /// Journals each ban and sends the new list to the servers.
+///
+/// A server behind the hub's clock dates its attempts too early: its window
+/// starts as much earlier. The attempts of one ahead are stored at the hub's
+/// time at the latest: its window does not move. Until a server's first sample
+/// since the hub started, its clock is unknown and its window does not move
+/// either: behind, its attempts then look older than they are, so none counts
+/// that is out of the window, and the others count once the sample is there.
 pub async fn ban_automatically(state: &AppState) -> sqlx::Result<Vec<Banned>> {
     let rule = rule(&state.db).await?;
     if !rule.enabled {
         return Ok(Vec::new());
     }
     let to_i32 = |value: u32| i32::try_from(value).unwrap_or(i32::MAX);
+    let (known, mut behind) = state.clocks_behind();
+    for gap in &mut behind {
+        *gap = gap.max(0.0);
+    }
+    // Bounds what is read of the attempts, by their index.
+    let most_behind = behind.iter().copied().fold(0.0, f64::max);
     let found: Vec<(String, i64)> = sqlx::query_as(
         "SELECT e.address, sum(e.count)::int8 FROM attack_events e \
          LEFT JOIN auto_ban_since s ON s.address = e.address \
-         WHERE e.at > now() - make_interval(mins => $1) \
-           AND (s.since IS NULL OR e.at > s.since) \
+         LEFT JOIN UNNEST($4::uuid[], $5::float8[]) AS clock (id, behind) \
+                ON clock.id = e.server_id \
+         CROSS JOIN LATERAL ( \
+             SELECT make_interval(secs => COALESCE(clock.behind, 0)) AS behind \
+         ) AS gap \
+         WHERE e.at > now() - make_interval(mins => $1) - make_interval(secs => $6) \
+           AND e.at > now() - make_interval(mins => $1) - gap.behind \
+           AND (s.since IS NULL OR e.at > s.since - gap.behind) \
            AND NOT EXISTS (SELECT 1 FROM bans b WHERE b.address = e.address AND b.until > now()) \
          GROUP BY e.address HAVING sum(e.count) >= $2 \
          ORDER BY 2 DESC, 1 LIMIT $3",
@@ -626,6 +646,9 @@ pub async fn ban_automatically(state: &AppState) -> sqlx::Result<Vec<Banned>> {
     .bind(to_i32(rule.window_minutes))
     .bind(i64::from(rule.attempts))
     .bind(i64::try_from(MAX_BANS).unwrap_or(i64::MAX))
+    .bind(known)
+    .bind(behind)
+    .bind(most_behind)
     .fetch_all(&state.db)
     .await?;
     // Addresses off the internet first: they need no lookup.
