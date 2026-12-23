@@ -412,10 +412,13 @@ fn period(range: AttackRange, now: Timestamp) -> (Timestamp, i64) {
 /// the clock a report is drawn on (`AppState::clocks_behind`).
 type Clocks = (Vec<Uuid>, Vec<f64>);
 
-/// What a report counts in an hourly table: from `$1` on, on the server `$2`
-/// (none: everywhere), the hours of each server of `$3` moved by the `$4`
+/// What a report counts in an hourly table: from `$1` to `$5`, on the server
+/// `$2` (none: everywhere), the hours of each server of `$3` moved by the `$4`
 /// seconds it is behind (`gap.behind`). The counts are by the hour, so they
 /// move by whole hours. A server ahead has its attempts at the hub's time.
+///
+/// What a server dated past its own present, before its clock was set back, is
+/// left out: nobody knows how long ago that was.
 macro_rules! counted {
     ($table:literal) => {
         concat!(
@@ -428,6 +431,7 @@ macro_rules! counted {
                          AS behind \
               ) AS gap \
               WHERE a.hour + gap.behind >= $1 AND ($2::uuid IS NULL OR a.server_id = $2) \
+                AND a.hour <= $5 - make_interval(secs => GREATEST(clock.behind, 0)) \
                 AND a.hour >= $1 - (SELECT make_interval( \
                         hours => round(GREATEST(max(behind), 0) / 3600)::int \
                     ) FROM UNNEST($4::float8[]) AS clock (behind))"
@@ -448,9 +452,10 @@ async fn build(
     let (since, bars) = period(range, now);
     let bucket_hours = i32::try_from(range.bucket_hours()).unwrap_or(1);
 
-    // The timeline and the kinds.
+    // The timeline and the kinds. An hour moved up to the next one may start
+    // after `now`: it belongs to the last bar.
     let rows: Vec<(Timestamp, String, i64)> = sqlx::query_as(concat!(
-        "SELECT date_bin(make_interval(hours => $5), LEAST(a.hour + gap.behind, $6), \
+        "SELECT date_bin(make_interval(hours => $6), LEAST(a.hour + gap.behind, $5), \
                          TIMESTAMPTZ '2000-01-01 00:00:00+00'), \
                 kind, sum(count)::int8",
         counted!("attack_hourly"),
@@ -460,8 +465,8 @@ async fn build(
     .bind(server)
     .bind(&clocks.0)
     .bind(&clocks.1)
-    .bind(bucket_hours)
     .bind(now)
+    .bind(bucket_hours)
     .fetch_all(db)
     .await?;
     let step = time::Duration::hours(range.bucket_hours());
@@ -504,12 +509,13 @@ async fn build(
         "SELECT address, sum(count)::int8 AS count, max(last_seen) AS last_seen, \
                 array_agg(DISTINCT kind ORDER BY kind) AS kinds, count(*) OVER () AS addresses",
         counted!("attack_hourly"),
-        " GROUP BY address ORDER BY 2 DESC, address LIMIT $5",
+        " GROUP BY address ORDER BY 2 DESC, address LIMIT $6",
     ))
     .bind(since)
     .bind(server)
     .bind(&clocks.0)
     .bind(&clocks.1)
+    .bind(now)
     .bind(MOST_PLACED)
     .fetch_all(db)
     .await?;
@@ -554,17 +560,17 @@ async fn build(
         top_networks: places.networks(),
         hosting_percent: status.networks.then(|| places.hosting_percent()).flatten(),
         top_addresses,
-        top_usernames: targets(db, since, server, clocks, &USERNAME_KINDS).await?,
-        top_paths: targets(db, since, server, clocks, &PATH_KINDS).await?,
+        top_usernames: targets(db, (since, now), server, clocks, &USERNAME_KINDS).await?,
+        top_paths: targets(db, (since, now), server, clocks, &PATH_KINDS).await?,
         geoip: status,
         servers: Vec::new(),
     })
 }
 
-/// The usernames or the paths most tried since `since`.
+/// The usernames or the paths most tried between `since` and `now`.
 async fn targets(
     db: &PgPool,
-    since: Timestamp,
+    (since, now): (Timestamp, Timestamp),
     server: Option<Uuid>,
     clocks: &Clocks,
     kinds: &[AttackKind],
@@ -573,12 +579,13 @@ async fn targets(
     let rows: Vec<(String, i64)> = sqlx::query_as(concat!(
         "SELECT target, sum(count)::int8",
         counted!("attack_targets_hourly"),
-        " AND kind = ANY($5) GROUP BY target ORDER BY 2 DESC, target LIMIT $6",
+        " AND kind = ANY($6) GROUP BY target ORDER BY 2 DESC, target LIMIT $7",
     ))
     .bind(since)
     .bind(server)
     .bind(&clocks.0)
     .bind(&clocks.1)
+    .bind(now)
     .bind(&kinds)
     .bind(TOP as i64)
     .fetch_all(db)
