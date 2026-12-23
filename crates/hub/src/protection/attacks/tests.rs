@@ -101,9 +101,16 @@ fn attempts_dated_before_a_clock_was_set_back_keep_their_spacing() {
     for (gap, away) in [(minutes(30), 60), (minutes(60), 120)] {
         let made: Vec<_> = (0..=away / 2).map(|n| minutes(2 * n)).collect();
         let dates: Vec<_> = made.iter().map(|ago| now + gap - *ago).collect();
-        // Set right, or still a minute ahead.
-        for behind in [minutes(0), minutes(-1)] {
-            assert_eq!(ago(behind, now, &dates), made, "{gap} ahead");
+        // Set right, still a minute ahead, or behind: the last attempt is then
+        // at the server's own time, as its dates are read on its clock.
+        for behind in [-1, 0, 1, 15].map(minutes) {
+            let late = behind.max(minutes(0));
+            let wanted: Vec<_> = made.iter().map(|ago| *ago + late).collect();
+            assert_eq!(
+                ago(behind, now, &dates),
+                wanted,
+                "{gap} ahead, then {behind} behind"
+            );
         }
     }
 }
