@@ -783,8 +783,9 @@ Automatic backups:
 Limits:
 
 - One backup or restore runs at a time per project. Deploying the project or switching its version waits for a restore to end.
-- A backup or restore cut short by the server going offline or the hub restarting is marked failed. It goes on if the server's agent still runs. Until a restore ends, the agent refuses to deploy the project, to switch its version or to restore it again.
-- A restore replaces the whole folder. The agent also refuses it while a project in a folder inside it, or around it, is deployed or restored.
+- A backup or restore cut short by the server going offline or the hub restarting is marked failed. It goes on if the server's agent still runs. Until a restore ends, the agent refuses to deploy the project, to switch its version, to back it up or to restore it again.
+- A restore replaces the whole folder. The agent also refuses it while a project in a folder inside it, or around it, is deployed or restored. It refuses to back up such a project until the restore ends.
+- An automatic backup the agent refuses is marked failed and deletes no older one. The next one runs on schedule.
 
 To download a backup, use the download button beside it and type your password again. The hub streams the archive from the server's agent through a link that works once, for a minute. The activity journal records the download.
 
@@ -1479,6 +1480,7 @@ Disk filling up, out-of-memory kills, CPU taken by the host and attack spikes ha
 
 - After a hub restart, offline alerts wait for the threshold again before opening. Alerts open before the restart stay open.
 - **Disk almost full**, **Disk filling up**, **CPU taken by the host**, **Server errors**, **Certificate expiring** and **Attack spike** alerts stay open while their data is missing, such as when the server goes offline. An attack spike can resolve once the server has reported for an hour again.
+- After a hub restart, an open **Out-of-memory kill** alert cannot resolve until its server sends metrics again.
 - Removing a server, project or domain resolves its alerts at the next check.
 - Resolved alerts are kept as long as the activity journal.
 
@@ -1882,6 +1884,7 @@ Each agent gets the whole list when it connects and on every change.
 - Its server's firewall drops every packet from a banned address, on every port: SSH, the reverse proxy and the ports Docker publishes.
 - The agent keeps its own nftables table, `inet hinoko`. Its chains run on `input` and `forward` before the other rules, those of `ufw` and Docker included. The rest of the firewall stays as it is.
 - Each address leaves the table at the end of its ban, even while the agent is stopped or the hub is unreachable.
+- A ban ends at the same time on every server, even when a server's clock is wrong. An agent of v0.5.1 or older ends it on its server's clock.
 - Its [reverse proxy](#reverse-proxy) closes new connections from them without an answer. A WebSocket they already hold stays open for up to 24 hours after the ban, then closes. With the firewall on and no CDN in front, the drop cuts it at once.
 - Behind Cloudflare, the proxy reads the visitor's address in `CF-Connecting-IP`, from Cloudflare's ranges only, as for [Access limits](#access-limits). There the firewall only sees Cloudflare's edge, which is never banned.
 - While the agent can't reach the hub, it takes ended bans out of the proxy itself, within 2 minutes of their end.
@@ -1917,6 +1920,7 @@ The hub bans an address on its own after too many attempts within a window. By d
 
 - **Automatic bans**, on the **Security** page, turns the rule off or sets its attempts, from 1 to 10,000, its window, from 1 minute to 24 hours, and the duration of its bans.
 - The rule counts the attempts of the [attacks page](#attacks), on every server and the hub, every 10 seconds.
+- A server whose clock is behind the hub's has its attempts counted like the others. After the hub starts, they count from the server's first metrics, a few seconds after its agent connects.
 - It never bans the addresses the hub never bans, listed above, and stops at 5000 addresses banned.
 - An address's attempts count from the start of its last ban, or from its lift. A lifted address is banned again only for new attempts.
 - A ban in force keeps its end and its author.

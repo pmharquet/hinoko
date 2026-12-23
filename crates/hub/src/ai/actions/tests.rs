@@ -620,7 +620,7 @@ async fn only_an_administrator_applies_a_proposal(db: PgPool) {
         vec![proposal(AiAction::BanAddress, Some("203.0.113.9"))],
     )
     .await;
-    let token = crate::auth::create_session(&db, member, None)
+    let token = crate::accounts::auth::create_session(&db, member, None)
         .await
         .unwrap();
     let hub = Router::new()
@@ -629,7 +629,7 @@ async fn only_an_administrator_applies_a_proposal(db: PgPool) {
     let request = axum::http::Request::post(format!("/api/ai/analyses/{id}/actions/0"))
         .header(
             axum::http::header::COOKIE,
-            format!("{}={token}", crate::auth::COOKIE_NAME),
+            format!("{}={token}", crate::accounts::auth::COOKIE_NAME),
         )
         .body(Body::empty())
         .unwrap();

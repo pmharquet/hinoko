@@ -37,7 +37,7 @@ use serde::Deserialize;
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use crate::{api::ApiError, auth::CurrentUser, state::AppState};
+use crate::{accounts::auth::CurrentUser, http::error::ApiError, state::AppState};
 
 /// How long entries are kept.
 pub const RETENTION: time::Duration = time::Duration::days(90);

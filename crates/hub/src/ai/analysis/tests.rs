@@ -647,8 +647,8 @@ async fn analyzes_an_alert_on_demand_and_never_touches_it(db: PgPool) {
 #[sqlx::test]
 #[ignore = "needs Postgres (DATABASE_URL)"]
 async fn closes_the_analyses_the_hub_left_running(db: PgPool) {
-    let alert = crate::notify::tests::alert(AlertKind::DiskFull);
-    crate::notify::tests::insert_alert(&db, &alert).await;
+    let alert = crate::alerts::notify::tests::alert(AlertKind::DiskFull);
+    crate::alerts::notify::tests::insert_alert(&db, &alert).await;
     let id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ai_analyses (id, alert_id, status, language) VALUES ($1, $2, 'running', 'en')",

@@ -9,10 +9,10 @@ use hinoko_protocol::{
 use sqlx::PgPool;
 
 use crate::{
+    accounts::auth::CurrentUser,
     activity::{self, Entry},
-    api::ApiError,
-    auth::CurrentUser,
-    db,
+    http::error::ApiError,
+    servers::db,
     state::AppState,
 };
 
@@ -135,7 +135,7 @@ async fn update_settings(
     let thresholds = update.alerts.map(validate_thresholds).transpose()?;
 
     if let Some(required) = update.require_two_factor {
-        crate::twofactor::set_required(&state, &user, required).await?;
+        crate::accounts::twofactor::set_required(&state, &user, required).await?;
     }
     let before = load(&state.db).await?.workspace_name;
     let mut tx = state.db.begin().await?;

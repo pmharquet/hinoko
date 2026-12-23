@@ -1,59 +1,30 @@
 //! hinoko hub: stores what agents report and serves the API and the web UI.
 
+mod accounts;
 mod activity;
 mod agents;
 mod ai;
 mod alerts;
 mod api;
-mod attacks;
-mod auth;
 mod backups;
-mod bans;
-mod cdn;
 mod cli;
+mod config;
 mod containers;
-mod databases;
-mod db;
-mod deployments;
-mod domain_check;
-mod domain_headers;
-mod domain_history;
-mod domain_limits;
-mod domain_redirect;
 mod domains;
-mod downloads;
-mod forecast;
-mod gate;
-mod geoip;
-mod headers;
-mod hub_backups;
+mod http;
 mod live;
+mod maintenance;
 mod mcp;
-mod me;
-mod notify;
 mod oidc;
-mod outbound;
 mod projects;
+mod protection;
 mod proxy;
-mod resources;
-mod revocations;
 mod secrets;
-mod security;
-mod security_checks;
-mod serve;
 mod servers;
 mod settings;
 mod state;
 mod terminal;
-mod tokens;
-mod totp;
-mod twofactor;
-mod usage;
-mod users;
 mod vpn;
-mod vuln_feeds;
-mod vulnerabilities;
-mod web;
 mod workspaces;
 
 use std::{
@@ -64,16 +35,23 @@ use std::{
     time::Duration,
 };
 
-use anyhow::{Context, bail};
+use anyhow::Context;
 use axum::{Router, routing::get};
 use clap::Parser;
-use hinoko_protocol::Timestamp;
 use sqlx::postgres::PgPoolOptions;
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
 
 use crate::{
+    accounts::{auth, revocations},
+    alerts::notify,
     cli::{Cli, Command},
+    config::{env_flag, env_or, env_switch, parse_public_url, secure_cookie},
+    http::{headers, serve, web},
+    maintenance::prune_expired,
+    projects::deployments,
+    protection::{attacks, bans, geoip, vuln_feeds, vulnerabilities},
+    proxy::cdn,
     state::AppState,
 };
 
@@ -135,7 +113,7 @@ async fn main() -> anyhow::Result<()> {
     backups::interrupt_running(&pool)
         .await
         .context("cannot close interrupted backups")?;
-    hub_backups::interrupt_running(&pool)
+    backups::hub::interrupt_running(&pool)
         .await
         .context("cannot close interrupted hub backups")?;
     ai::analysis::interrupt_running(&pool)
@@ -197,7 +175,7 @@ async fn main() -> anyhow::Result<()> {
         tokio::spawn(vpn::publish_tunnel_changes(vpn.clone(), state.clone()));
     }
     tokio::spawn(backups::run_scheduler(state.clone()));
-    tokio::spawn(hub_backups::run_scheduler(state.clone()));
+    tokio::spawn(backups::hub::run_scheduler(state.clone()));
     tokio::spawn(cdn::maintain(state.clone()));
     tokio::spawn(domains::run_checks(state.clone()));
     tokio::spawn(oidc::maintain(state.clone()));
@@ -250,157 +228,6 @@ fn app(state: AppState, web_dir: &Path) -> Router {
         .with_state(state)
 }
 
-/// Boolean environment variable: unset or empty is false.
-/// Value of the variable `name`, or `default` when it is unset or empty: the
-/// compose file passes an empty value for a setting left out of `.env`.
-fn env_or(name: &str, default: &str) -> String {
-    setting(env::var(name).ok(), default)
-}
-
-fn setting(value: Option<String>, default: &str) -> String {
-    value
-        .map(|v| v.trim().to_owned())
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| default.to_owned())
-}
-
-fn env_flag(name: &str) -> anyhow::Result<bool> {
-    parse_flag(name, &env::var(name).unwrap_or_default())
-}
-
-/// Value of the boolean variable `name`, which is on unless set to false.
-fn env_switch(name: &str) -> anyhow::Result<bool> {
-    parse_switch(name, &env::var(name).unwrap_or_default())
-}
-
-/// Like `parse_flag`, but empty is true.
-pub(crate) fn parse_switch(name: &str, value: &str) -> anyhow::Result<bool> {
-    if value.trim().is_empty() {
-        return Ok(true);
-    }
-    parse_flag(name, value)
-}
-
-/// Value of the boolean variable `name`: empty is false.
-pub(crate) fn parse_flag(name: &str, value: &str) -> anyhow::Result<bool> {
-    match value.trim().to_ascii_lowercase().as_str() {
-        "" | "0" | "false" => Ok(false),
-        "1" | "true" => Ok(true),
-        other => bail!("{name} must be true or false, got {other:?}"),
-    }
-}
-
-/// Whether the session cookie gets the `Secure` flag: `HINOKO_SECURE_COOKIE`
-/// when set, else whether the public URL is `https`.
-pub(crate) fn secure_cookie(value: &str, public_url: Option<&url::Url>) -> anyhow::Result<bool> {
-    let https = public_url.is_some_and(|url| url.scheme() == "https");
-    if value.trim().is_empty() {
-        return Ok(https);
-    }
-    let secure = parse_flag("HINOKO_SECURE_COOKIE", value)?;
-    if https && !secure {
-        tracing::warn!(
-            "HINOKO_SECURE_COOKIE=false with an https HINOKO_PUBLIC_URL: the session cookie is \
-             also sent over plain HTTP; leave HINOKO_SECURE_COOKIE empty to have it follow the URL"
-        );
-    }
-    Ok(secure)
-}
-
-/// `HINOKO_PUBLIC_URL`, the hub's public base URL: `http` or `https`, a host
-/// and an optional port, nothing else. Empty is none.
-pub(crate) fn parse_public_url(value: &str) -> anyhow::Result<Option<url::Url>> {
-    let value = value.trim();
-    if value.is_empty() {
-        return Ok(None);
-    }
-    let url = url::Url::parse(value)
-        .with_context(|| format!("HINOKO_PUBLIC_URL is not a valid URL: {value:?}"))?;
-    if !matches!(url.scheme(), "http" | "https")
-        || url.host().is_none()
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.path() != "/"
-        || value.ends_with('/')
-        || url.query().is_some()
-        || url.fragment().is_some()
-    {
-        bail!(
-            "HINOKO_PUBLIC_URL must be the hub's base URL, such as https://hinoko.example.com \
-             (scheme, host and port only, no trailing slash), got {value:?}"
-        );
-    }
-    Ok(Some(url))
-}
-
-async fn prune_expired(state: AppState) {
-    let mut tick = tokio::time::interval(Duration::from_secs(3_600));
-    loop {
-        tick.tick().await;
-        // The period is a setting, read at each pass.
-        match settings::load(&state.db).await {
-            Ok(settings) => {
-                let keep = time::Duration::days(i64::from(settings.metrics_retention_days));
-                match db::prune_metrics(&state.db, Timestamp::now() - keep).await {
-                    Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old metrics"),
-                    Ok(_) => {}
-                    Err(err) => tracing::warn!(%err, "metrics pruning failed"),
-                }
-                match resources::prune_kills(&state.db, Timestamp::now() - keep).await {
-                    Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old out-of-memory kills"),
-                    Ok(_) => {}
-                    Err(err) => tracing::warn!(%err, "out-of-memory kills pruning failed"),
-                }
-                match usage::prune(&state.db, Timestamp::now() - keep).await {
-                    Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old container usage"),
-                    Ok(_) => {}
-                    Err(err) => tracing::warn!(%err, "container usage pruning failed"),
-                }
-                match domain_history::prune(&state.db, Timestamp::now() - keep).await {
-                    Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old domain history"),
-                    Ok(_) => {}
-                    Err(err) => tracing::warn!(%err, "domain history pruning failed"),
-                }
-                let now = Timestamp::now();
-                match attacks::prune(&state.db, now - attacks::RAW_KEPT, now - keep).await {
-                    Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old attacks"),
-                    Ok(_) => {}
-                    Err(err) => tracing::warn!(%err, "attacks pruning failed"),
-                }
-            }
-            Err(err) => tracing::warn!(%err, "reading the settings failed"),
-        }
-        match activity::prune(&state.db, Timestamp::now() - activity::RETENTION).await {
-            Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old activity"),
-            Ok(_) => {}
-            Err(err) => tracing::warn!(%err, "activity pruning failed"),
-        }
-        match alerts::prune(&state.db, Timestamp::now() - activity::RETENTION).await {
-            Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old alerts"),
-            Ok(_) => {}
-            Err(err) => tracing::warn!(%err, "alert pruning failed"),
-        }
-        match auth::prune_sessions(&state, Timestamp::now()).await {
-            Ok(n) if n > 0 => tracing::info!(rows = n, "pruned expired sessions"),
-            Ok(_) => {}
-            Err(err) => tracing::warn!(%err, "session pruning failed"),
-        }
-        match twofactor::prune_pending(&state.db, Timestamp::now()).await {
-            Ok(n) if n > 0 => tracing::info!(rows = n, "pruned expired pending sign-ins"),
-            Ok(_) => {}
-            Err(err) => tracing::warn!(%err, "pending sign-in pruning failed"),
-        }
-        match auth::prune_sign_ins(&state.db, Timestamp::now()).await {
-            Ok(n) if n > 0 => tracing::info!(rows = n, "pruned old sign-in attempts"),
-            Ok(_) => {}
-            Err(err) => tracing::warn!(%err, "sign-in journal pruning failed"),
-        }
-        if let Err(err) = gate::prune(&state.db).await {
-            tracing::warn!(%err, "gate pruning failed");
-        }
-    }
-}
-
 async fn shutdown_signal() {
     let ctrl_c = async {
         tokio::signal::ctrl_c().await.ok();
@@ -422,28 +249,7 @@ async fn shutdown_signal() {
 
 #[cfg(test)]
 mod tests {
-    use super::{AppState, app, parse_public_url, parse_switch, secure_cookie, setting};
-
-    #[test]
-    fn a_switch_is_on_unless_set_to_false() {
-        assert!(parse_switch("HINOKO_TERMINAL", "").unwrap());
-        assert!(parse_switch("HINOKO_TERMINAL", " true ").unwrap());
-        assert!(!parse_switch("HINOKO_TERMINAL", "false").unwrap());
-        assert!(!parse_switch("HINOKO_TERMINAL", "0").unwrap());
-        assert!(parse_switch("HINOKO_TERMINAL", "maybe").is_err());
-    }
-
-    #[test]
-    fn an_empty_setting_keeps_its_default() {
-        assert_eq!(setting(None, "0.0.0.0:8080"), "0.0.0.0:8080");
-        assert_eq!(setting(Some(String::new()), "0.0.0.0:8080"), "0.0.0.0:8080");
-        assert_eq!(setting(Some("  ".into()), "web/dist"), "web/dist");
-        assert_eq!(setting(Some(" /srv/web ".into()), "web/dist"), "/srv/web");
-        assert_eq!(
-            setting(Some("127.0.0.1:9".into()), "0.0.0.0:8080"),
-            "127.0.0.1:9"
-        );
-    }
+    use super::{AppState, app, parse_public_url};
 
     #[tokio::test]
     async fn every_route_of_the_hub_sends_the_security_headers() {
@@ -479,47 +285,6 @@ mod tests {
             ] {
                 assert!(h.contains_key(name), "{path} has no {name}");
             }
-        }
-    }
-
-    #[test]
-    fn the_session_cookie_follows_an_https_public_url() {
-        let https = parse_public_url("https://hinoko.example.com").unwrap();
-        let http = parse_public_url("http://10.73.0.1:8080").unwrap();
-        // Nothing set: on with an https public URL only.
-        assert!(secure_cookie("", https.as_ref()).unwrap());
-        assert!(secure_cookie(" ", https.as_ref()).unwrap());
-        assert!(!secure_cookie("", http.as_ref()).unwrap());
-        assert!(!secure_cookie("", None).unwrap());
-        // HINOKO_SECURE_COOKIE wins when set.
-        assert!(secure_cookie("true", None).unwrap());
-        assert!(secure_cookie("true", http.as_ref()).unwrap());
-        assert!(!secure_cookie("false", https.as_ref()).unwrap());
-        assert!(secure_cookie("maybe", https.as_ref()).is_err());
-    }
-
-    #[test]
-    fn reads_the_public_url() {
-        assert!(parse_public_url("").unwrap().is_none());
-        assert!(parse_public_url("  ").unwrap().is_none());
-        let url = parse_public_url("https://hinoko.example.com")
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            url.origin().ascii_serialization(),
-            "https://hinoko.example.com"
-        );
-        let url = parse_public_url("http://10.73.0.1:8080").unwrap().unwrap();
-        assert_eq!(url.origin().ascii_serialization(), "http://10.73.0.1:8080");
-        for wrong in [
-            "hinoko.example.com",
-            "ftp://hinoko.example.com",
-            "https://hinoko.example.com/",
-            "https://hinoko.example.com/hinoko",
-            "https://hinoko.example.com?a=b",
-            "https://user:pass@hinoko.example.com",
-        ] {
-            assert!(parse_public_url(wrong).is_err(), "{wrong}");
         }
     }
 }

@@ -216,7 +216,7 @@ async fn deliver(uri: &str, token: &str, delays: &[Duration]) -> anyhow::Result<
 /// One `POST` with a form body; the status of the answer. Redirects are not
 /// followed: the logout URI is registered as it is.
 async fn post(url: &Url, body: &str) -> anyhow::Result<u16> {
-    crate::outbound::post(
+    crate::http::outbound::post(
         url,
         "application/x-www-form-urlencoded",
         &[("Cache-Control", "no-store")],

@@ -14,14 +14,17 @@ use uuid::Uuid;
 
 use super::{INVALID_PARAMS, Reach, tokens::Account};
 use crate::{
-    activity, ai,
+    activity,
     ai::{
+        self,
         context::{self, DEPLOYMENT_LINES, EVENTS, clip},
         redact::{Pseudonyms, redact},
     },
-    alerts, containers, db, deployments, projects, security_checks,
+    alerts, containers,
+    projects::{self, deployments},
+    protection::vulnerabilities,
+    servers::{checklist, db},
     state::AppState,
-    vulnerabilities,
 };
 
 /// Longest answer, in bytes of JSON.
@@ -403,7 +406,7 @@ struct ServerArgs {
 }
 
 async fn security_checklist(state: &AppState, args: ServerArgs, scrub: &mut Scrub) -> Answer {
-    let checklist = security_checks::checklist(state, args.server_id)
+    let checklist = checklist::checklist(state, args.server_id)
         .await
         .map_err(database)?
         .ok_or(NOT_FOUND)?;

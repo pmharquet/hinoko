@@ -46,13 +46,14 @@ use super::{
     redact,
 };
 use crate::{
+    accounts::auth::{ClientAddr, CurrentUser},
     activity::{self, Entry},
-    alerts,
-    api::ApiError,
-    auth::{ClientAddr, CurrentUser},
-    backups, bans, containers, deployments, projects, security_checks,
+    alerts, backups, containers,
+    http::error::ApiError,
+    projects::{self, deployments},
+    protection::{bans, vulnerabilities},
+    servers::checklist,
     state::AppState,
-    vulnerabilities,
 };
 
 /// Proposals kept per analysis, and containers offered.
@@ -664,7 +665,7 @@ async fn run(
             let _ = vulnerabilities::scan_now(state(), Json(body)).await?;
         }
         AiAction::SecurityCheck => {
-            let _ = security_checks::check_now(state(), Path(server?)).await?;
+            let _ = checklist::check_now(state(), Path(server?)).await?;
         }
         AiAction::BanAddress => {
             // As long as the automatic rule bans for.

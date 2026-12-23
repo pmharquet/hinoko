@@ -10,10 +10,9 @@ use sqlx::PgPool;
 
 use super::*;
 use crate::{
+    accounts::auth::CurrentUser,
     ai::client::tests::{MockProvider, completion},
-    alerts::Condition,
-    auth::CurrentUser,
-    notify::tests::Mock,
+    alerts::{Condition, notify::tests::Mock},
     secrets::{self, Column},
 };
 
@@ -234,7 +233,7 @@ async fn events(db: &PgPool, alert_id: Uuid) -> Vec<String> {
 /// Sends every delivery due, until none is left.
 async fn flush(state: &AppState) {
     for _ in 0..10 {
-        if crate::notify::send_due(state, crate::notify::TELEGRAM_API)
+        if crate::alerts::notify::send_due(state, crate::alerts::notify::TELEGRAM_API)
             .await
             .unwrap()
             == 0
@@ -586,7 +585,8 @@ async fn never_delays_an_alert_or_its_notification(db: PgPool) {
     let setup = setup(&db, &never_answers().await).await;
     let hook = Mock::start().await;
     channel(&db, &format!("{}/hook", hook.base)).await;
-    let send = || crate::notify::send_due(&setup.state, crate::notify::TELEGRAM_API);
+    let send =
+        || crate::alerts::notify::send_due(&setup.state, crate::alerts::notify::TELEGRAM_API);
 
     let deployment = failed_deployment(&db, setup.project_id, "Building shop").await;
     setup
@@ -642,20 +642,20 @@ fn analyzes_automatically_what_the_settings_ask_for() {
         pseudonymize_ips: false,
         excluded_projects: Vec::new(),
     };
-    let mut alert = crate::notify::tests::alert(AlertKind::DeploymentFailed);
+    let mut alert = crate::alerts::notify::tests::alert(AlertKind::DeploymentFailed);
     alert.project_id = Some(Uuid::new_v4());
     assert!(wanted(&settings, &alert));
     // Not a kind the hub keeps a context for.
     assert!(!wanted(
         &settings,
-        &crate::notify::tests::alert(AlertKind::CertExpiring)
+        &crate::alerts::notify::tests::alert(AlertKind::CertExpiring)
     ));
     // Below the severity set, or none set.
     settings.auto_min_severity = Some(AlertSeverity::Critical);
     assert!(!wanted(&settings, &alert));
     assert!(wanted(
         &settings,
-        &crate::notify::tests::alert(AlertKind::ServerOffline)
+        &crate::alerts::notify::tests::alert(AlertKind::ServerOffline)
     ));
     settings.auto_min_severity = None;
     assert!(!wanted(&settings, &alert));

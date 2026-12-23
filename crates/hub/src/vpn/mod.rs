@@ -17,6 +17,7 @@ pub mod dns;
 pub mod keys;
 pub mod net;
 pub mod relay;
+pub mod routes;
 pub mod store;
 pub mod wg;
 pub mod zones;
@@ -79,7 +80,7 @@ impl Config {
         http_port: u16,
         var: impl Fn(&str) -> Option<String>,
     ) -> anyhow::Result<Option<Self>> {
-        let flag = |name: &str| crate::parse_flag(name, &var(name).unwrap_or_default());
+        let flag = |name: &str| crate::config::parse_flag(name, &var(name).unwrap_or_default());
         let only = flag("HINOKO_VPN_ONLY")?;
         if !flag("HINOKO_VPN")? {
             if only {
@@ -426,14 +427,14 @@ pub struct TunnelOnly {
     inner: TcpListener,
     config: Arc<Config>,
     /// Where the connections closed are told.
-    attacks: Arc<crate::attacks::Attacks>,
+    attacks: Arc<crate::protection::attacks::Attacks>,
 }
 
 impl TunnelOnly {
     pub fn new(
         inner: TcpListener,
         config: Arc<Config>,
-        attacks: Arc<crate::attacks::Attacks>,
+        attacks: Arc<crate::protection::attacks::Attacks>,
     ) -> Self {
         Self {
             inner,

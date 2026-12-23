@@ -1,26 +1,32 @@
 //! Servers as the web UI manages them: list, add (issue a token), rename,
 //! replace the token, remove. The CLI (`token …`) does the same from a shell.
 
+pub mod checklist;
+pub mod db;
+pub mod forecast;
+pub mod resources;
+pub mod usage;
+
 use axum::{
     Extension, Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     routing::{delete, get, post},
 };
 use hinoko_protocol::{
-    ActivityKind, LiveEvent, PendingServer, ServerCredentials, ServerName, ServerSummary,
-    Timestamp, VpnPeerConfig,
+    ActivityKind, LiveEvent, MetricPoint, MetricRange, PendingServer, ServerCredentials,
+    ServerName, ServerSummary, Timestamp, VpnPeerConfig,
 };
+use serde::Deserialize;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    accounts::auth::CurrentUser,
     activity::{self, Entry},
-    api::ApiError,
-    auth::CurrentUser,
-    db,
+    agents::tokens,
+    http::error::ApiError,
     state::AppState,
-    tokens,
     vpn::{self, store::PeerKind},
 };
 
@@ -37,6 +43,7 @@ pub fn router() -> Router<AppState> {
         )
         .route("/servers/{id}", get(get_one).patch(rename).delete(remove))
         .route("/servers/{id}/token", post(rotate))
+        .route("/servers/{id}/metrics", get(get_metrics))
 }
 
 // ---------------------------------------------------------------- routes
@@ -179,6 +186,24 @@ async fn cancel_pending(
     forget(&state.db, &name, None, &[]).await?;
     state.publish(LiveEvent::ServersChanged);
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct MetricsQuery {
+    range: Option<MetricRange>,
+    buckets: Option<u32>,
+}
+
+async fn get_metrics(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Query(q): Query<MetricsQuery>,
+) -> Result<Json<Vec<MetricPoint>>, ApiError> {
+    let range = q.range.unwrap_or(MetricRange::Day);
+    let buckets = q.buckets.unwrap_or(72).clamp(1, 500);
+    Ok(Json(
+        db::metric_points(&state.db, id, range, buckets).await?,
+    ))
 }
 
 // ---------------------------------------------------------------- helpers
