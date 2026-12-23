@@ -271,12 +271,14 @@ fn a_domain_its_proxy_did_not_count_keeps_an_open_alert() {
         published(None),
         published(Some(ProxyPublication::NoPort)),
     ];
-    // domains[0] served nothing.
     let errors = [
+        (domains[0].id, 0, 0),
         // The last requests before the agent went away: too few to tell.
         (domains[1].id, 3, 0),
         // Enough to tell it is fine.
         (domains[2].id, 20, 0),
+        (domains[3].id, 0, 0),
+        (domains[4].id, 0, 0),
     ];
     let now = inputs("2026-12-14T10:00:00Z");
     let away = domains_erroring(&domains, &projects, &errors, |_| false, &now);
@@ -304,7 +306,8 @@ fn a_domain_answering_server_errors_above_the_threshold_opens_an_alert() {
         (domains[2].id, 10, 5),
         // No error.
         (domains[3].id, 500, 0),
-        // domains[4] served nothing.
+        // No request.
+        (domains[4].id, 0, 0),
     ];
     let found = domains_erroring(
         &domains,
