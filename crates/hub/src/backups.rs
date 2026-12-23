@@ -382,6 +382,7 @@ async fn put_back(
 fn agent_error(code: AgentError) -> BackupError {
     match code {
         AgentError::DeployRunning => BackupError::DeployRunning,
+        AgentError::BackupRunning => BackupError::BackupRunning,
         _ => BackupError::AgentFailed,
     }
 }

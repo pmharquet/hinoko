@@ -276,6 +276,7 @@ fn new_error_codes_reach_older_hubs_as_their_fallback() {
         (AgentError::NothingToCommit, "git"),
         (AgentError::PushRejected, "git"),
         (AgentError::DeployRunning, "other"),
+        (AgentError::BackupRunning, "other"),
     ] {
         let json = serde_json_like(&AgentMessage::reply(
             6,

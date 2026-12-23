@@ -278,7 +278,7 @@ async fn forgets_old_failures(db: PgPool) {
 
 #[sqlx::test]
 #[ignore = "needs Postgres (DATABASE_URL)"]
-async fn says_when_a_deployment_still_runs(db: PgPool) {
+async fn says_what_holds_a_restore_back(db: PgPool) {
     let (project_id, server_id, user_id) = project(&db).await;
     let backup = insert(&db, project_id, BackupTrigger::Manual, None)
         .await
@@ -290,22 +290,27 @@ async fn says_when_a_deployment_still_runs(db: PgPool) {
         .await
         .unwrap()
         .unwrap();
-    let state = AppState::new(db.clone(), false);
-    refusing_agent(&state, server_id);
-    let Marked::Done(backup) = start_restore(&db, backup.id, user_id).await.unwrap() else {
-        panic!("the restore did not start");
-    };
-    run_restore(state, project, *backup.clone(), user_id).await;
-    let backup = get_backup(&db, backup.id).await.unwrap().unwrap();
-    let restore = backup.restore.unwrap();
-    assert_eq!(restore.status, BackupStatus::Failed);
-    assert_eq!(restore.error, Some(BackupError::DeployRunning));
-    assert_eq!(restore.detail.as_deref(), Some("still runs"));
+    for (code, error) in [
+        (AgentError::DeployRunning, BackupError::DeployRunning),
+        (AgentError::BackupRunning, BackupError::BackupRunning),
+    ] {
+        let state = AppState::new(db.clone(), false);
+        refusing_agent(&state, server_id, code);
+        let Marked::Done(backup) = start_restore(&db, backup.id, user_id).await.unwrap() else {
+            panic!("the restore did not start");
+        };
+        run_restore(state, project.clone(), *backup.clone(), user_id).await;
+        let backup = get_backup(&db, backup.id).await.unwrap().unwrap();
+        let restore = backup.restore.unwrap();
+        assert_eq!(restore.status, BackupStatus::Failed);
+        assert_eq!(restore.error, Some(error));
+        assert_eq!(restore.detail.as_deref(), Some("still runs"));
+    }
 }
 
-/// An agent whose folder is taken by a deployment or a restore the hub lost;
+/// An agent that refuses with `code`, its folder taken by a task of its own;
 /// counts the archives it was asked to delete.
-fn refusing_agent(state: &AppState, server_id: Uuid) -> Arc<AtomicUsize> {
+fn refusing_agent(state: &AppState, server_id: Uuid, code: AgentError) -> Arc<AtomicUsize> {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let link = Arc::new(AgentLink::new(tx));
     state.attach_agent(server_id, link.clone());
@@ -317,7 +322,7 @@ fn refusing_agent(state: &AppState, server_id: Uuid) -> Arc<AtomicUsize> {
                 seen.fetch_add(1, Ordering::Relaxed);
             }
             let refused = AgentReply::Error {
-                code: AgentError::DeployRunning,
+                code,
                 message: "still runs".into(),
             };
             link.resolve(id, refused);
@@ -331,7 +336,7 @@ fn refusing_agent(state: &AppState, server_id: Uuid) -> Arc<AtomicUsize> {
 async fn a_backup_refused_during_a_lost_restore_deletes_no_older_one(db: PgPool) {
     let (project_id, server_id, _) = project(&db).await;
     let state = AppState::new(db.clone(), false);
-    let deletions = refusing_agent(&state, server_id);
+    let deletions = refusing_agent(&state, server_id, AgentError::DeployRunning);
     let daily = plan(BackupFrequency::Daily, 3 * 60, 0);
     let due = at("2026-12-12T03:00:00Z");
     save_schedule(&db, project_id, &daily, 1, Some(due))

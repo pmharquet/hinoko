@@ -150,6 +150,83 @@ fn a_restore_takes_what_is_inside_its_folder_too() {
     assert!(deployments.claim(&api).is_ok());
 }
 
+#[test]
+fn a_backup_and_a_restore_never_share_a_folder() {
+    let deployments = Deployments::default();
+    let [srv, app, api, other] = ["/srv", "/srv/app", "/srv/app/api", "/srv/app2"]
+        .map(|path| std::env::temp_dir().join(&path[1..]));
+    let code = |claim: Result<Claim, Failure>| claim.err().map(|failure| failure.code);
+    for read in [&srv, &app, &api] {
+        let backup = deployments.claim_read(read).unwrap();
+        let refused = code(deployments.claim_whole(&app));
+        assert_eq!(refused, Some(AgentError::BackupRunning));
+        // Only a restore is: not a deployment, nor another backup, whose end
+        // leaves the first one's hold.
+        for dir in [&srv, &app, &api] {
+            assert_eq!(code(deployments.claim(dir)), None);
+            assert_eq!(code(deployments.claim_read(dir)), None);
+        }
+        let refused = code(deployments.claim_whole(&app));
+        assert_eq!(refused, Some(AgentError::BackupRunning));
+        drop(backup);
+        let _restore = deployments.claim_whole(&app).unwrap();
+        let refused = code(deployments.claim_read(read));
+        assert_eq!(refused, Some(AgentError::DeployRunning));
+    }
+    let _backup = deployments.claim_read(&other).unwrap();
+    assert_eq!(code(deployments.claim_whole(&app)), None);
+}
+
+#[test]
+fn a_backup_and_a_restore_never_share_a_volume() {
+    let deployments = Deployments::default();
+    let [a, b, data, db] = ["a/app", "b/app", "docker", "docker/app_db/_data"]
+        .map(|path| std::env::temp_dir().join(path));
+    let code = |added: Result<(), Failure>| added.err().map(|failure| failure.code);
+    let backup = deployments.claim_read(&a).unwrap();
+    backup.add_volumes(["app_cache", "app_db"]).unwrap();
+    backup.add_folders([db.as_path()]).unwrap();
+    {
+        // A restore of another folder, by the volume's name, then by its folder.
+        let restore = deployments.claim_whole(&b).unwrap();
+        let refused = code(restore.add_volumes(["app_new", "app_db"]));
+        assert_eq!(refused, Some(AgentError::BackupRunning));
+        let refused = code(restore.add_folders([db.as_path()]));
+        assert_eq!(refused, Some(AgentError::BackupRunning));
+        // Nothing was taken of what was refused.
+        assert_eq!(code(backup.add_volumes(["app_new"])), None);
+    }
+    let refused = deployments.claim_whole(&data).err().unwrap();
+    assert_eq!(refused.code, AgentError::BackupRunning);
+    drop(backup);
+
+    // The other way round, from a project around its own volume.
+    let restore = deployments.claim_whole(&data).unwrap();
+    restore.add_volumes(["app_db"]).unwrap();
+    restore.add_folders([db.as_path()]).unwrap();
+    let backup = deployments.claim_read(&a).unwrap();
+    let refused = code(backup.add_volumes(["app_db"]));
+    assert_eq!(refused, Some(AgentError::DeployRunning));
+    drop(restore);
+    assert_eq!(code(backup.add_volumes(["app_db"])), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_that_is_gone_is_known_through_the_links_above_it() {
+    let root = std::env::temp_dir().join(format!("hinoko-claim-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(root.join("data")).unwrap();
+    std::os::unix::fs::symlink("data", root.join("link")).unwrap();
+    let deployments = Deployments::default();
+    let backup = deployments.claim_read(&root.join("data")).unwrap();
+    let refused = deployments.claim_whole(&root.join("link/app")).err();
+    assert_eq!(refused.unwrap().code, AgentError::BackupRunning);
+    drop(backup);
+    let _restore = deployments.claim_whole(&root.join("link/app")).unwrap();
+    assert!(deployments.claim_read(&root.join("data")).is_err());
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
 #[tokio::test]
 async fn backups_are_let_in_again_whatever_ends_a_restore() {
     let dir = std::env::temp_dir();
@@ -167,7 +244,7 @@ async fn backups_are_let_in_again_whatever_ends_a_restore() {
             }
         });
         holds.await.unwrap();
-        let refused = deployments.refuse_restoring(&dir).unwrap_err();
+        let refused = deployments.claim_read(&dir).err().unwrap();
         assert_eq!(refused.code, AgentError::DeployRunning);
         if panics {
             end.send(()).unwrap();
@@ -175,7 +252,7 @@ async fn backups_are_let_in_again_whatever_ends_a_restore() {
             restore.abort();
         }
         assert_eq!(restore.await.unwrap_err().is_panic(), panics);
-        assert!(deployments.refuse_restoring(&dir).is_ok());
+        assert!(deployments.claim_read(&dir).is_ok());
     }
 }
 
