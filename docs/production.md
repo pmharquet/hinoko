@@ -1480,6 +1480,7 @@ Disk filling up, out-of-memory kills, CPU taken by the host and attack spikes ha
 
 - After a hub restart, offline alerts wait for the threshold again before opening. Alerts open before the restart stay open.
 - **Disk almost full**, **Disk filling up**, **CPU taken by the host**, **Server errors**, **Certificate expiring** and **Attack spike** alerts stay open while their data is missing, such as when the server goes offline. An attack spike can resolve once the server has reported for an hour again.
+- After a hub restart, an open **Out-of-memory kill** alert cannot resolve until its server sends metrics again.
 - Removing a server, project or domain resolves its alerts at the next check.
 - Resolved alerts are kept as long as the activity journal.
 
