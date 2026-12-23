@@ -418,7 +418,7 @@ async fn evaluate(state: &AppState, inputs: &Inputs) -> Vec<(AlertKind, Option<V
         };
     let since = inputs.now - time::Duration::minutes(ERROR_WINDOW_MINUTES);
     let errors = logged(
-        domains::history::errors_since(&state.db, since).await,
+        domains::history::errors_since(state, since).await,
         "the domains' traffic",
     );
     vec![
@@ -460,7 +460,7 @@ async fn evaluate(state: &AppState, inputs: &Inputs) -> Vec<(AlertKind, Option<V
         (
             AlertKind::OomKill,
             logged(
-                resources::oom_kills(&state.db, inputs.now).await,
+                resources::oom_kills(state, inputs.now).await,
                 "the out-of-memory kills",
             ),
         ),

@@ -279,13 +279,16 @@ async fn traffic_points(
 
 /// The requests and server errors (5xx) of each domain that served any
 /// since `since`.
-pub async fn errors_since(db: &PgPool, since: Timestamp) -> sqlx::Result<Vec<(Uuid, u64, u64)>> {
+pub async fn errors_since(
+    state: &AppState,
+    since: Timestamp,
+) -> sqlx::Result<Vec<(Uuid, u64, u64)>> {
     let rows: Vec<(Uuid, i64, i64)> = sqlx::query_as(
         "SELECT domain_id, sum(requests)::int8, sum(status_5xx)::int8 FROM domain_traffic \
          WHERE minute >= $1 GROUP BY domain_id",
     )
     .bind(since)
-    .fetch_all(db)
+    .fetch_all(&state.db)
     .await?;
     Ok(rows
         .into_iter()

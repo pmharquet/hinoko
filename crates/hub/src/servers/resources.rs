@@ -334,7 +334,7 @@ fn filling(server: &ServerSummary, left: Duration) -> Option<Condition> {
 /// Servers whose kernel killed a process for lack of memory within
 /// `OOM_WINDOW`: how many (`count`), and the last one (`at`, its `process`
 /// and `container` when known).
-pub async fn oom_kills(db: &PgPool, now: Timestamp) -> sqlx::Result<Vec<Condition>> {
+pub async fn oom_kills(state: &AppState, now: Timestamp) -> sqlx::Result<Vec<Condition>> {
     #[derive(FromRow)]
     struct Row {
         server_id: Uuid,
@@ -352,7 +352,7 @@ pub async fn oom_kills(db: &PgPool, now: Timestamp) -> sqlx::Result<Vec<Conditio
          ORDER BY k.server_id, k.at DESC, k.id DESC",
     )
     .bind(now - OOM_WINDOW)
-    .fetch_all(db)
+    .fetch_all(&state.db)
     .await?;
     Ok(rows
         .into_iter()

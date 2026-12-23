@@ -81,6 +81,7 @@ fn kill(at: Timestamp, process: Option<&str>, container: Option<&str>) -> OomKil
 #[sqlx::test]
 #[ignore = "needs Postgres (DATABASE_URL)"]
 async fn kills_are_listed_and_open_an_alert_for_an_hour(db: PgPool) {
+    let state = AppState::new(db.clone(), false);
     let id = named_server(&db).await;
     let now = Timestamp::now();
     let kills = [
@@ -101,7 +102,7 @@ async fn kills_are_listed_and_open_an_alert_for_an_hour(db: PgPool) {
     assert_eq!(listed[0].pid, Some(4242));
     assert_eq!(listed[2].process.as_deref(), Some("java"));
 
-    let found = oom_kills(&db, now).await.unwrap();
+    let found = oom_kills(&state, now).await.unwrap();
     assert_eq!(found.len(), 1);
     let condition = &found[0];
     assert_eq!(condition.subject_id, id);
@@ -111,7 +112,7 @@ async fn kills_are_listed_and_open_an_alert_for_an_hour(db: PgPool) {
 
     // An hour after the last one, the alert resolves.
     assert!(
-        oom_kills(&db, now + Duration::minutes(66))
+        oom_kills(&state, now + Duration::minutes(66))
             .await
             .unwrap()
             .is_empty()
