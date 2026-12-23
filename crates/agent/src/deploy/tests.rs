@@ -150,6 +150,35 @@ fn a_restore_takes_what_is_inside_its_folder_too() {
     assert!(deployments.claim(&api).is_ok());
 }
 
+#[tokio::test]
+async fn backups_are_let_in_again_whatever_ends_a_restore() {
+    let dir = std::env::temp_dir();
+    let deployments = std::sync::Arc::new(Deployments::default());
+    for panics in [false, true] {
+        let (started, holds) = tokio::sync::oneshot::channel();
+        let (end, ended) = tokio::sync::oneshot::channel::<()>();
+        let restore = tokio::spawn({
+            let (deployments, dir) = (deployments.clone(), dir.clone());
+            async move {
+                let _claim = deployments.claim_whole(&dir).unwrap();
+                started.send(()).unwrap();
+                let _ = ended.await;
+                panic!("expected by the test");
+            }
+        });
+        holds.await.unwrap();
+        let refused = deployments.refuse_restoring(&dir).unwrap_err();
+        assert_eq!(refused.code, AgentError::DeployRunning);
+        if panics {
+            end.send(()).unwrap();
+        } else {
+            restore.abort();
+        }
+        assert_eq!(restore.await.unwrap_err().is_panic(), panics);
+        assert!(deployments.refuse_restoring(&dir).is_ok());
+    }
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn one_deployment_runs_in_a_folder_whatever_ends_it() {

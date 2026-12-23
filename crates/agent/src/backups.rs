@@ -87,9 +87,11 @@ pub fn backup_root() -> String {
 }
 
 /// Archives the folder at `path` (with its stack's volumes when `stack` is
-/// set) into `<backup root>/<project>/`.
+/// set) into `<backup root>/<project>/`. Refused while a restore, which the hub
+/// may have lost, replaces the folder, one inside it or one around it.
 pub async fn backup(
     fs: &HostFs,
+    deployments: &Deployments,
     id: Uuid,
     project: Uuid,
     path: &str,
@@ -97,6 +99,8 @@ pub async fn backup(
     out: &UnboundedSender<AgentMessage>,
 ) -> Result<AgentReply, Failure> {
     let dir = fs.resolve(path)?;
+    // First: a restore takes the folder away for a moment.
+    deployments.refuse_restoring(&dir)?;
     if !dir.is_dir() {
         return Err(Failure::new(
             AgentError::NotFound,

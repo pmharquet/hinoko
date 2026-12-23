@@ -1,4 +1,7 @@
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicUsize, Ordering},
+};
 
 use hinoko_protocol::HubMessage;
 use tokio::sync::mpsc;
@@ -288,19 +291,7 @@ async fn says_when_a_deployment_still_runs(db: PgPool) {
         .unwrap()
         .unwrap();
     let state = AppState::new(db.clone(), false);
-    // An agent whose folder is taken by a deployment the hub lost.
-    let (tx, mut rx) = mpsc::unbounded_channel();
-    let link = Arc::new(AgentLink::new(tx));
-    state.attach_agent(server_id, link.clone());
-    tokio::spawn(async move {
-        while let Some(HubMessage::Request { id, .. }) = rx.recv().await {
-            let refused = AgentReply::Error {
-                code: AgentError::DeployRunning,
-                message: "still runs".into(),
-            };
-            link.resolve(id, refused);
-        }
-    });
+    refusing_agent(&state, server_id);
     let Marked::Done(backup) = start_restore(&db, backup.id, user_id).await.unwrap() else {
         panic!("the restore did not start");
     };
@@ -310,6 +301,89 @@ async fn says_when_a_deployment_still_runs(db: PgPool) {
     assert_eq!(restore.status, BackupStatus::Failed);
     assert_eq!(restore.error, Some(BackupError::DeployRunning));
     assert_eq!(restore.detail.as_deref(), Some("still runs"));
+}
+
+/// An agent whose folder is taken by a deployment or a restore the hub lost;
+/// counts the archives it was asked to delete.
+fn refusing_agent(state: &AppState, server_id: Uuid) -> Arc<AtomicUsize> {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let link = Arc::new(AgentLink::new(tx));
+    state.attach_agent(server_id, link.clone());
+    let deletions = Arc::new(AtomicUsize::new(0));
+    let seen = deletions.clone();
+    tokio::spawn(async move {
+        while let Some(HubMessage::Request { id, request }) = rx.recv().await {
+            if matches!(request, AgentRequest::DeleteBackup { .. }) {
+                seen.fetch_add(1, Ordering::Relaxed);
+            }
+            let refused = AgentReply::Error {
+                code: AgentError::DeployRunning,
+                message: "still runs".into(),
+            };
+            link.resolve(id, refused);
+        }
+    });
+    deletions
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_backup_refused_during_a_lost_restore_deletes_no_older_one(db: PgPool) {
+    let (project_id, server_id, _) = project(&db).await;
+    let state = AppState::new(db.clone(), false);
+    let deletions = refusing_agent(&state, server_id);
+    let daily = plan(BackupFrequency::Daily, 3 * 60, 0);
+    let due = at("2026-12-12T03:00:00Z");
+    save_schedule(&db, project_id, &daily, 1, Some(due))
+        .await
+        .unwrap();
+    // More than the one kept: a scheduled backup that succeeds deletes one.
+    for n in 1..=2 {
+        let kept = insert(&db, project_id, BackupTrigger::Scheduled, None)
+            .await
+            .unwrap()
+            .unwrap();
+        let archived = archived(&format!("/var/backups/hinoko/p/{n}.tar.gz"));
+        finish(&db, kept.id, &archived).await.unwrap();
+    }
+
+    run_due(&state, due).await.unwrap();
+    wait_until_idle(&db).await;
+    let manual = insert(&db, project_id, BackupTrigger::Manual, None)
+        .await
+        .unwrap()
+        .unwrap();
+    let project = projects::get_project(&db, project_id)
+        .await
+        .unwrap()
+        .unwrap();
+    run(state, project, manual.id, None).await;
+
+    let ended: Vec<(String, String, Option<String>, Option<String>)> =
+        sqlx::query_as("SELECT trigger, status, error, detail FROM backups ORDER BY started_at")
+            .fetch_all(&db)
+            .await
+            .unwrap();
+    let row = |trigger: &str, status: &str, error: Option<&str>, detail: Option<&str>| {
+        let [error, detail] = [error, detail].map(|text| text.map(str::to_owned));
+        (trigger.to_owned(), status.to_owned(), error, detail)
+    };
+    let refused = |trigger| {
+        let (error, detail) = (Some("deploy_running"), Some("still runs"));
+        row(trigger, "failed", error, detail)
+    };
+    let kept = row("scheduled", "succeeded", None, None);
+    assert_eq!(
+        ended,
+        [kept.clone(), kept, refused("scheduled"), refused("manual")]
+    );
+    assert_eq!(deletions.load(Ordering::Relaxed), 0);
+    // The next one runs on schedule.
+    let next: Option<Timestamp> = sqlx::query_scalar("SELECT due_at FROM backup_schedules")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(next, Some(at("2026-12-13T03:00:00Z")));
 }
 
 /// An agent that backs up and deletes on request; records what it deleted.

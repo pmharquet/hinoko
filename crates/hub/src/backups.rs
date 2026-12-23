@@ -316,7 +316,7 @@ async fn take(state: &AppState, project: &ProjectSummary, id: Uuid) -> Result<Ar
             folder_only,
             detail,
         }),
-        Ok(AgentReply::Error { message, .. }) => Err((BackupError::AgentFailed, Some(message))),
+        Ok(AgentReply::Error { code, message }) => Err((agent_error(code), Some(message))),
         Ok(_) => Err((BackupError::AgentFailed, None)),
         Err(err) => Err((request_error(err), None)),
     }
@@ -372,15 +372,17 @@ async fn put_back(
     };
     match link.request(request, RUN_TIMEOUT).await {
         Ok(AgentReply::Restored) => Ok(()),
-        Ok(AgentReply::Error { code, message }) => {
-            let error = match code {
-                AgentError::DeployRunning => BackupError::DeployRunning,
-                _ => BackupError::AgentFailed,
-            };
-            Err((error, Some(message)))
-        }
+        Ok(AgentReply::Error { code, message }) => Err((agent_error(code), Some(message))),
         Ok(_) => Err((BackupError::AgentFailed, None)),
         Err(err) => Err((request_error(err), None)),
+    }
+}
+
+/// Why the agent refused or failed a backup or a restore.
+fn agent_error(code: AgentError) -> BackupError {
+    match code {
+        AgentError::DeployRunning => BackupError::DeployRunning,
+        _ => BackupError::AgentFailed,
     }
 }
 

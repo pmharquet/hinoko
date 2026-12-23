@@ -87,13 +87,30 @@ impl Deployments {
         self.take(dir, true)
     }
 
+    /// Refuses a backup of `dir` while a restore replaces it, a folder inside
+    /// it or one it is part of. A deployment or a version switch refuses none,
+    /// and a backup takes nothing: it only reads.
+    pub fn refuse_restoring(&self, dir: &Path) -> Result<(), Failure> {
+        let names = names(dir);
+        let running = self.0.lock().expect("deployments lock poisoned");
+        let restoring = running
+            .iter()
+            .any(|(other, whole)| *whole && names.iter().any(|name| nested(name, other)));
+        if restoring {
+            return Err(Failure::new(
+                AgentError::DeployRunning,
+                "an earlier restore still replaces this folder, one inside it or one around it",
+            ));
+        }
+        Ok(())
+    }
+
     fn take(&self, dir: &Path, whole: bool) -> Result<Claim<'_>, Failure> {
         let names = names(dir);
         let mut running = self.0.lock().expect("deployments lock poisoned");
         let taken = names.iter().any(|name| {
             running.iter().any(|(other, other_whole)| {
-                let nested = name.starts_with(other) || other.starts_with(name);
-                name == other || (nested && (whole || *other_whole))
+                name == other || (nested(name, other) && (whole || *other_whole))
             })
         });
         if taken {
@@ -121,6 +138,11 @@ impl Drop for Claim<'_> {
             running.remove(name);
         }
     }
+}
+
+/// Whether one of the two folders is the other, or inside it.
+fn nested(one: &Path, other: &Path) -> bool {
+    one.starts_with(other) || other.starts_with(one)
 }
 
 /// `dir` with its links followed, one name for every spelling of a folder, and
