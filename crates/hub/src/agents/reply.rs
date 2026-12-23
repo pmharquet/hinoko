@@ -52,6 +52,7 @@ fn agent_error(code: AgentError, message: String) -> ApiError {
         AgentError::Busy => (StatusCode::TOO_MANY_REQUESTS, "too_many_logs"),
         AgentError::ContainerRunning => (StatusCode::CONFLICT, "container_running"),
         AgentError::DeployRunning => (StatusCode::CONFLICT, "deploy_running"),
+        AgentError::BackupRunning => (StatusCode::CONFLICT, "backup_running"),
         AgentError::NoWorkspace => (StatusCode::NOT_FOUND, "workspace_missing"),
         AgentError::WorkspaceStopped => (StatusCode::CONFLICT, "workspace_stopped"),
         AgentError::NothingToCommit => (StatusCode::CONFLICT, "nothing_to_commit"),
