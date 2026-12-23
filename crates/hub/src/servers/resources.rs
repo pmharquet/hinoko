@@ -255,10 +255,10 @@ async fn forecast_of(
     let trend = match state.trends.kept(server.id, now) {
         Some(trend) => trend,
         None => {
-            let behind = state.clock_behind(server.id);
-            let until = now - behind.unwrap_or_default();
+            let clock = state.server_time(server.id, now);
+            let until = clock.unwrap_or(now);
             let trend = forecast::trend(&disk_use(&state.db, server.id, until).await?);
-            if behind.is_some() {
+            if clock.is_some() {
                 state.trends.keep(server.id, now, trend);
             }
             trend
@@ -306,8 +306,8 @@ pub async fn disks_filling(
     for server in servers {
         let sample = server.latest.as_ref().filter(|_| server.online);
         let fresh = sample
-            .zip(state.clock_behind(server.id))
-            .is_some_and(|(s, behind)| now - behind - s.ts < FILLING_FRESH);
+            .zip(state.server_time(server.id, now))
+            .is_some_and(|(s, clock)| clock - s.ts < FILLING_FRESH);
         let forecast = if fresh && server.disk_total > 0 {
             forecast_of(state, server, now).await?
         } else {
