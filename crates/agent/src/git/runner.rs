@@ -10,7 +10,10 @@ use std::{
 use hinoko_protocol::AgentError;
 use tokio::process::Command;
 
-use super::{COMMAND_TIMEOUT, Hold, Pinned, SSH_COMMAND, is_root, read_passwd};
+use super::{
+    COMMAND_TIMEOUT, SSH_COMMAND,
+    owner::{Hold, Pinned, is_root, read_passwd},
+};
 use crate::{
     deploy,
     files::{Failure, HostFs},

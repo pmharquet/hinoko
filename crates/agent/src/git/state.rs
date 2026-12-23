@@ -390,7 +390,7 @@ fn state_dir(fs: &HostFs, root: &Path, base: &Path, named: &str) -> Option<PathB
 
 /// The text of a small regular file, without its line end. Never waits on a
 /// pipe or a device put in its place.
-fn read_pointer(path: &Path) -> std::io::Result<String> {
+pub(super) fn read_pointer(path: &Path) -> std::io::Result<String> {
     use std::io::{Error, ErrorKind, Read};
 
     let refused = || Error::new(ErrorKind::InvalidData, "not a small regular file");
