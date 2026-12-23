@@ -1920,7 +1920,7 @@ The hub bans an address on its own after too many attempts within a window. By d
 
 - **Automatic bans**, on the **Security** page, turns the rule off or sets its attempts, from 1 to 10,000, its window, from 1 minute to 24 hours, and the duration of its bans.
 - The rule counts the attempts of the [attacks page](#attacks), on every server and the hub, every 10 seconds.
-- A server whose clock is behind the hub's has its attempts counted like the others. After the hub starts, they count from the server's first metrics, a few seconds after its agent connects.
+- A server whose clock is behind the hub's, or ahead of it, has its attempts counted like the others. Those made while its agent could not reach the hub keep the time they were made at. All count from the server's first metrics, a few seconds after its agent connects.
 - It never bans the addresses the hub never bans, listed above, and stops at 5000 addresses banned.
 - An address's attempts count from the start of its last ban, or from its lift. A lifted address is banned again only for new attempts.
 - A ban in force keeps its end and its author.

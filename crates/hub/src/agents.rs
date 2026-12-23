@@ -134,6 +134,8 @@ async fn handle(
     let idle = tokio::time::sleep(idle_limit);
     tokio::pin!(idle);
     let mut heard = false;
+    // Whether this connection told the server's clock, with a first sample.
+    let mut clock_told = false;
     loop {
         // Reset once the message is handled: a slow handler must not eat the limit.
         if std::mem::take(&mut heard) {
@@ -174,6 +176,11 @@ async fn handle(
                 // Kept as if its clock was right when it is ahead: dated
                 // ahead, it would stay the latest one until its date passes.
                 sample.ts = sample.ts.min(now);
+                if !std::mem::replace(&mut clock_told, true)
+                    && let Err(err) = attacks::clock_told(&state, server_id, now).await
+                {
+                    tracing::warn!(%err, "cannot store the attacks");
+                }
                 if let Err(err) = db::insert_sample(&state.db, server_id, &sample).await {
                     tracing::warn!(%err, "cannot store sample");
                     continue;
@@ -197,8 +204,12 @@ async fn handle(
             }
             Ok(AgentMessage::Attacks { events }) => {
                 tracing::debug!(%server_id, count = events.len(), "attacks");
+                if !clock_told {
+                    state.attacks.hold(server_id, &events);
+                    continue;
+                }
                 let now = Timestamp::now();
-                if let Err(err) = attacks::store(&state.db, Some(server_id), &events, now).await {
+                if let Err(err) = attacks::told(&state, server_id, &events, now).await {
                     tracing::warn!(%err, "cannot store the attacks");
                 }
             }

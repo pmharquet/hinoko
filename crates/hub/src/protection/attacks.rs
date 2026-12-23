@@ -85,11 +85,13 @@ const PATH_KINDS: [AttackKind; 3] = [
 // ---------------------------------------------------------------- what the hub keeps in memory
 
 /// What the hub keeps in memory about attacks: where each agent reads its
-/// SSH attempts from, and the hub's own attempts not written yet.
+/// SSH attempts from, the hub's own attempts not written yet, and those of the
+/// agents whose clock is not known yet.
 #[derive(Default)]
 pub struct Attacks {
     ssh: RwLock<HashMap<Uuid, SshLog>>,
     pending: Mutex<HashMap<Alike, AttackEvent>>,
+    undated: Mutex<HashMap<Uuid, Vec<Stored>>>,
 }
 
 /// What makes the hub's attempts alike: kind, address, username.
@@ -120,6 +122,21 @@ impl Attacks {
             .expect("attacks lock poisoned")
             .get(&server_id)
             .cloned()
+    }
+
+    /// Holds the attempts an agent just connected told before its first
+    /// sample, 5 seconds later, for `clock_told`: it first tells those it kept
+    /// while the hub was away, and nothing says when they were made until its
+    /// clock is known. The last clock the hub knew may have been set since.
+    /// Past `MOST_PENDING`, they are dropped.
+    pub fn hold(&self, server_id: Uuid, events: &[AttackEvent]) {
+        let mut undated = self.undated.lock().expect("attacks lock poisoned");
+        let held = undated.entry(server_id).or_default();
+        held.extend(checked(Some(server_id), events));
+        if held.len() > MOST_PENDING {
+            tracing::warn!(%server_id, "too many attempts before the first sample: some are dropped");
+            held.truncate(MOST_PENDING);
+        }
     }
 
     /// An attempt on the hub itself, written with the next batch; alike ones
@@ -204,7 +221,7 @@ struct Stored {
 /// What `server_id`'s agent (none: the hub) told, checked: an attempt of a
 /// kind its source cannot see, without a valid address or count, is
 /// dropped; past `MAX_ATTACK_EVENTS`, the rest too.
-fn checked(server_id: Option<Uuid>, events: &[AttackEvent], now: Timestamp) -> Vec<Stored> {
+fn checked(server_id: Option<Uuid>, events: &[AttackEvent]) -> Vec<Stored> {
     let text = |value: &Option<String>, most: usize| {
         value
             .as_deref()
@@ -218,8 +235,7 @@ fn checked(server_id: Option<Uuid>, events: &[AttackEvent], now: Timestamp) -> V
         .filter_map(|e| {
             let address = canonical(e.address.trim().parse().ok()?).to_string();
             Some(Stored {
-                // Ahead of the hub's clock: dated now, in the last bar.
-                at: e.at.min(now),
+                at: e.at,
                 kind: e.kind,
                 address,
                 username: text(&e.username, MAX_ATTACK_USERNAME),
@@ -231,15 +247,84 @@ fn checked(server_id: Option<Uuid>, events: &[AttackEvent], now: Timestamp) -> V
         .collect()
 }
 
+/// Puts on the hub's clock, at `now`, attempts dated by a clock ahead of it;
+/// `behind` is how far it is behind, negative when ahead. They keep their
+/// spacing, on which the automatic bans rest. One dated by a clock behind
+/// keeps its date, which is read on that clock (`AppState::dates_behind`).
+///
+/// Those still ahead were dated before the clock was set back, nobody knows
+/// how long ago: they move together, the last one at `now`, never piled up
+/// there. None moves further back than `RAW_KEPT`.
+fn on_hub_clock(stored: &mut [Stored], behind: time::Duration, now: Timestamp) {
+    let oldest = now - RAW_KEPT;
+    let earlier =
+        |at: Timestamp, by: time::Duration| at.checked_add(-by).map_or(oldest, |at| at.max(oldest));
+    if behind < time::Duration::ZERO {
+        for attempt in &mut *stored {
+            attempt.at = earlier(attempt.at, -behind);
+        }
+    }
+    let Some(left) = stored.iter().map(|a| a.at - now).max() else {
+        return;
+    };
+    for attempt in stored.iter_mut().filter(|a| a.at > now) {
+        attempt.at = earlier(attempt.at, left);
+    }
+}
+
+/// Keeps the attempts the agent of `server_id` told at `now`, its clock known.
+pub async fn told(
+    state: &AppState,
+    server_id: Uuid,
+    events: &[AttackEvent],
+    now: Timestamp,
+) -> sqlx::Result<()> {
+    keep(state, server_id, checked(Some(server_id), events), now).await
+}
+
+/// Keeps the attempts held until the server's clock was known (`Attacks::hold`).
+pub async fn clock_told(state: &AppState, server_id: Uuid, now: Timestamp) -> sqlx::Result<()> {
+    let held = {
+        let mut undated = state.attacks.undated.lock().expect("attacks lock poisoned");
+        undated.remove(&server_id).unwrap_or_default()
+    };
+    keep(state, server_id, held, now).await
+}
+
+async fn keep(
+    state: &AppState,
+    server_id: Uuid,
+    mut stored: Vec<Stored>,
+    now: Timestamp,
+) -> sqlx::Result<()> {
+    let behind = state.clock_behind(server_id).unwrap_or_default();
+    on_hub_clock(&mut stored, behind, now);
+    for chunk in stored.chunks(MAX_ATTACK_EVENTS) {
+        write(&state.db, Some(server_id), chunk, now).await?;
+    }
+    Ok(())
+}
+
 /// Keeps the attempts `server_id`'s agent told (none: the hub's own) at `now`,
-/// and counts them in the hourly tables.
+/// dated by a clock that is not ahead.
 pub async fn store(
     db: &PgPool,
     server_id: Option<Uuid>,
     events: &[AttackEvent],
     now: Timestamp,
 ) -> sqlx::Result<()> {
-    let stored = checked(server_id, events, now);
+    let mut stored = checked(server_id, events);
+    on_hub_clock(&mut stored, time::Duration::ZERO, now);
+    write(db, server_id, &stored, now).await
+}
+
+/// Writes the attempts told at `now`, and counts them in the hourly tables.
+async fn write(
+    db: &PgPool,
+    server_id: Option<Uuid>,
+    stored: &[Stored],
+    now: Timestamp,
+) -> sqlx::Result<()> {
     if stored.is_empty() {
         return Ok(());
     }

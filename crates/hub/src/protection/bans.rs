@@ -34,7 +34,7 @@
 //! journal, with no account. An address's attempts count from the start or
 //! the lift of its last ban on (`auto_ban_since`): those it was banned for
 //! don't ban it again. Both start on the clock of the server that dated the
-//! attempts (`AppState::clocks_behind`).
+//! attempts (`AppState::dates_behind`).
 
 use std::{
     collections::HashMap,
@@ -611,11 +611,12 @@ pub async fn automatic(state: AppState) {
 /// Journals each ban and sends the new list to the servers.
 ///
 /// A server behind the hub's clock dates its attempts too early: its window
-/// starts as much earlier. The attempts of one ahead are stored at the hub's
-/// time at the latest: its window does not move. Until a server's first sample
-/// since the hub started, its clock is unknown and its window does not move
-/// either: behind, its attempts then look older than they are, so none counts
-/// that is out of the window, and the others count once the sample is there.
+/// starts as much earlier. The attempts of one ahead are stored on the hub's
+/// clock (`attacks::told`): its window does not move. Until a server's first
+/// sample since the hub started, its clock is unknown and its window does not
+/// move either: behind, its attempts then look older than they are, so none
+/// counts that is out of the window, and the others count once the sample is
+/// there.
 ///
 /// A clock that jumps back moves the window over attempts dated before the
 /// jump: those the hub was told (`told_at`) before the window, or before the
@@ -626,10 +627,7 @@ pub async fn ban_automatically(state: &AppState) -> sqlx::Result<Vec<Banned>> {
         return Ok(Vec::new());
     }
     let to_i32 = |value: u32| i32::try_from(value).unwrap_or(i32::MAX);
-    let (known, mut behind) = state.clocks_behind();
-    for gap in &mut behind {
-        *gap = gap.max(0.0);
-    }
+    let (known, behind) = state.dates_behind();
     // Bounds what is read of the attempts, by their index.
     let most_behind = behind.iter().copied().fold(0.0, f64::max);
     let found: Vec<(String, i64)> = sqlx::query_as(

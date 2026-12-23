@@ -34,32 +34,87 @@ fn keeps_only_what_each_source_can_see() {
         with(event(now, AttackKind::SshPreauth, "2001:db8::1"), |e| {
             e.count = 0
         }),
-        with(
-            event(
-                now + time::Duration::days(1),
-                AttackKind::HttpScanner,
-                "2001:DB8::2",
-            ),
-            |e| {
-                e.path = Some(format!("/{}", "a".repeat(400)));
-                e.host = Some("Shop.Example.com".into());
-            },
-        ),
+        with(event(now, AttackKind::HttpScanner, "2001:DB8::2"), |e| {
+            e.path = Some(format!("/{}", "a".repeat(400)));
+            e.host = Some("Shop.Example.com".into());
+        }),
     ];
-    let stored = checked(server, &events, now);
+    let stored = checked(server, &events);
     assert_eq!(stored.len(), 2);
     assert_eq!(stored[0].address, "203.0.113.7");
     assert_eq!(stored[1].address, "2001:db8::2");
-    assert_eq!(stored[1].at, now);
     assert_eq!(
         stored[1].path.as_ref().unwrap().chars().count(),
         MAX_ATTACK_PATH
     );
     assert_eq!(stored[1].host.as_deref(), Some("shop.example.com"));
     // The hub tells only its own kinds.
-    let stored = checked(None, &events, now);
+    let stored = checked(None, &events);
     assert_eq!(stored.len(), 1);
     assert_eq!(stored[0].kind, AttackKind::HubSignIn);
+}
+
+#[test]
+fn attempts_keep_their_spacing_on_the_hubs_clock() {
+    let now = Timestamp::now();
+    let minutes = time::Duration::minutes;
+    let year = time::Duration::days(365);
+    let last: Timestamp = "9999-12-31T23:59:59Z".parse().unwrap();
+    // How long ago attempts dated `dates` were, by a clock `behind` the hub's.
+    let ago = |behind, dates: &[Timestamp]| -> Vec<time::Duration> {
+        let events: Vec<_> = dates
+            .iter()
+            .map(|at| event(*at, AttackKind::SshPassword, "203.0.113.7"))
+            .collect();
+        let mut stored = checked(Some(Uuid::nil()), &events);
+        on_hub_clock(&mut stored, behind, now);
+        stored.iter().map(|a| now - a.at).collect()
+    };
+    let spaced = [minutes(50), minutes(5), minutes(0)];
+    // On time, and ahead by minutes, a year, or as far as a date goes.
+    for gap in [minutes(0), minutes(20), year, last - now] {
+        let dates = spaced.map(|ago| now + gap - ago);
+        assert_eq!(ago(-gap, &dates), spaced, "{gap} ahead");
+    }
+    // Behind: read on that clock, so left as they are.
+    let dates = spaced.map(|ago| now - minutes(15) - ago);
+    assert_eq!(
+        ago(minutes(15), &dates),
+        spaced.map(|ago| ago + minutes(15))
+    );
+    // Dated before the clock was set back, with one since: not piled up.
+    let mut dates = spaced.map(|ago| now + year - ago).to_vec();
+    dates.push(now - minutes(2));
+    assert_eq!(
+        ago(minutes(0), &dates),
+        [minutes(50), minutes(5), minutes(0), minutes(2)]
+    );
+    // Dated before the clock went ahead: no older than what is kept, which
+    // Postgres can hold too.
+    assert_eq!(
+        ago(now - last, &[now - minutes(5), last]),
+        [RAW_KEPT, minutes(0)]
+    );
+    assert_eq!(ago(minutes(0), &[now, last]), [minutes(0), minutes(0)]);
+    assert_eq!(ago(minutes(0), &[now + minutes(1), last])[0], RAW_KEPT);
+}
+
+#[test]
+fn holds_the_attempts_of_a_server_until_its_clock_is_told() {
+    let attacks = Attacks::default();
+    let (web, db) = (Uuid::new_v4(), Uuid::new_v4());
+    let batch = vec![event(Timestamp::now(), AttackKind::SshPassword, "203.0.113.7"); 3];
+    attacks.hold(web, &batch);
+    attacks.hold(web, &batch);
+    attacks.hold(db, &batch);
+    let held = |server| attacks.undated.lock().unwrap().get(&server).map(Vec::len);
+    assert_eq!((held(web), held(db)), (Some(6), Some(3)));
+    // An agent that never samples fills no more than this.
+    let batch = vec![batch[0].clone(); MAX_ATTACK_EVENTS];
+    for _ in 0..=MOST_PENDING / MAX_ATTACK_EVENTS {
+        attacks.hold(web, &batch);
+    }
+    assert_eq!(held(web), Some(MOST_PENDING));
 }
 
 #[test]
