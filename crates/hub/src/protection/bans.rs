@@ -5,10 +5,11 @@
 //! (`AgentHello::bans`) applies them: its firewall drops their packets, on
 //! every port (`AgentRequest::Bans`), and its reverse proxy gives them no
 //! answer (`ProxyConfig::banned`, see `proxy`). The hub sends the whole list
-//! to an agent when it connects and whenever the list changes. A ban that
-//! ended is deleted within `EXPIRE_EVERY`, and the servers get the list
-//! without it; their firewalls already forgot it, at its end, connected to
-//! the hub or not.
+//! to an agent when it connects and whenever the list changes, with the time
+//! each ban has left: its end is on the hub's clock, and a server's may be far
+//! from it. A ban that ended is deleted within `EXPIRE_EVERY`, and the servers
+//! get the list without it; their firewalls already forgot it, at its end,
+//! connected to the hub or not.
 //!
 //! Some addresses are never banned ([`Protection`]): those that are not on
 //! the internet (private, loopback, link-local…); the tunnel's, the networks
@@ -342,19 +343,21 @@ async fn resolve(hosts: &[(String, u16)]) -> Vec<IpAddr> {
 
 // ------------------------------------------------------------------ storage
 
-/// The bans in force, those ending soonest first: what the firewalls and
-/// the reverse proxies get.
+/// The bans in force, those ending soonest first, with the time each has
+/// left: what the firewalls and the reverse proxies get.
 pub async fn active(db: &PgPool) -> sqlx::Result<Vec<BannedAddress>> {
-    let rows: Vec<(String, Timestamp)> =
-        sqlx::query_as("SELECT address, until FROM bans WHERE until > now() ORDER BY until")
-            .fetch_all(db)
-            .await?;
+    let rows: Vec<(String, Timestamp, i64)> = sqlx::query_as(
+        "SELECT address, until, ceil(extract(epoch FROM until - now()) * 1000)::int8 \
+         FROM bans WHERE until > now() ORDER BY until",
+    )
+    .fetch_all(db)
+    .await?;
     Ok(rows
         .into_iter()
-        .map(|(address, until)| BannedAddress {
+        .map(|(address, until, left)| BannedAddress {
             address,
             until,
-            left_ms: None,
+            left_ms: u64::try_from(left).ok(),
         })
         .collect())
 }

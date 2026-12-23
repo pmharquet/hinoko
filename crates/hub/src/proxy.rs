@@ -453,6 +453,16 @@ fn with_bans(config: &mut ProxyConfig, banned: Vec<BannedAddress>) {
     config.banned = banned;
 }
 
+/// `config` as compared with the last one sent: the time its bans have left
+/// goes down on its own, and the agent counts it down itself.
+fn without_time_left(config: &ProxyConfig) -> ProxyConfig {
+    let mut config = config.clone();
+    for ban in &mut config.banned {
+        ban.left_ms = None;
+    }
+    config
+}
+
 /// The names the proxy serves inside the tunnel.
 fn tunnel_names(config: &ProxyConfig) -> Vec<String> {
     config
@@ -597,7 +607,7 @@ pub struct Capabilities {
 
 #[derive(Debug, Default)]
 struct Runtime {
-    /// The last state sent to the agent.
+    /// The last state sent to the agent, `without_time_left`.
     sent: Option<ProxyConfig>,
     /// Requests sent and not answered yet.
     pending: u32,
@@ -804,11 +814,12 @@ async fn send(
     }
     with_tunnel(state, server_id, &gates, &mut config).await;
     let sent = state.agent(server_id).and_then(|link| {
+        let settled = without_time_left(&config);
         let changed = state.proxies.with(server_id, |r| {
-            if !force && r.sent.as_ref() == Some(&config) {
+            if !force && r.sent.as_ref() == Some(&settled) {
                 return false;
             }
-            r.sent = Some(config.clone());
+            r.sent = Some(settled);
             r.pending += 1;
             true
         });
