@@ -165,26 +165,24 @@ async fn kills_are_read_whatever_the_clock_of_the_server(db: PgPool) {
 async fn kills_are_unknown_until_the_server_tells_its_clock(db: PgPool) {
     let mut seen = Vec::new();
     for behind in [90, -90] {
-        let state = AppState::new(db.clone(), false);
         let id = named_server(&db).await;
         let now = Timestamp::now();
         let clock = now - Duration::minutes(behind);
-        state.set_clock(id, clock, now);
-        let kills = [kill(clock - Duration::minutes(5), Some("java"), None)];
+        let kills = [kill(clock - Duration::minutes(5), None, None)];
         oom_killed(&db, id, &kills).await.unwrap();
-        let found = oom_kills(&state, now).await.unwrap();
-        assert_eq!(open_after(&state, AlertKind::OomKill, found).await, [id]);
-
-        // The hub restarts: the agent is back, without a sample yet.
+        // The hub restarted with an alert open: the agent is back, without a
+        // sample yet.
         let state = AppState::new(db.clone(), false);
+        let open = vec![of_server(AlertKind::OomKill, id, "web".into())];
+        open_after(&state, AlertKind::OomKill, open).await;
         let found = oom_kills(&state, now).await.unwrap();
         let opens = found.iter().any(|c| c.opens);
         let kept = open_after(&state, AlertKind::OomKill, found).await == [id];
-        seen.push((behind, opens, kept));
-
+        // Its first sample, an hour later.
         let later = now + Duration::HOUR;
         state.set_clock(id, later - Duration::minutes(behind), later);
-        assert!(oom_kills(&state, later).await.unwrap().is_empty());
+        let found = oom_kills(&state, later).await.unwrap();
+        seen.push((behind, opens, kept, found.len()));
         sqlx::query("DELETE FROM servers")
             .execute(&db)
             .await
@@ -196,8 +194,8 @@ async fn kills_are_unknown_until_the_server_tells_its_clock(db: PgPool) {
     }
     assert_eq!(
         seen,
-        [(90, false, true), (-90, false, true)],
-        "(behind, opens an alert, keeps the open one)"
+        [90, -90].map(|behind| (behind, false, true, 0)),
+        "(behind, opens an alert, keeps the open one, found once told)"
     );
 }
 
@@ -366,11 +364,11 @@ async fn a_disk_is_unknown_until_the_server_tells_its_clock(db: PgPool) {
             let now = Timestamp::now();
             let clock = now - Duration::minutes(behind);
             report_disk(&db, id, clock, per_day).await;
+            // The hub restarted with an alert open: the agent is back, without
+            // a sample yet.
             let state = AppState::new(db.clone(), false);
             let open = vec![of_server(AlertKind::DiskFilling, id, "web".into())];
-            assert_eq!(open_after(&state, AlertKind::DiskFilling, open).await, [id]);
-
-            // The hub just restarted: the agent is back, without a sample yet.
+            open_after(&state, AlertKind::DiskFilling, open).await;
             let found = async || {
                 let server = db::get_server(&db, id, true).await.unwrap().unwrap();
                 disks_filling(&state, &[server], now).await.unwrap()
@@ -378,10 +376,8 @@ async fn a_disk_is_unknown_until_the_server_tells_its_clock(db: PgPool) {
             let unknown = found().await;
             let opens = unknown.iter().any(|c| c.opens);
             let kept = open_after(&state, AlertKind::DiskFilling, unknown).await == [id];
-            seen.push((behind, per_day, opens, kept));
-
             state.set_clock(id, clock, now);
-            assert_eq!(found().await.len(), usize::from(per_day > 0));
+            seen.push((behind, per_day, opens, kept, found().await.len()));
             sqlx::query("DELETE FROM servers")
                 .execute(&db)
                 .await
@@ -394,9 +390,13 @@ async fn a_disk_is_unknown_until_the_server_tells_its_clock(db: PgPool) {
     }
     assert_eq!(
         seen,
-        [(90, 0), (90, 2_000_000_000), (-90, 0), (-90, 2_000_000_000)]
-            .map(|(behind, per_day)| (behind, per_day, false, true)),
-        "(behind, bytes a day, opens an alert, keeps the open one)"
+        [
+            (90, 0, false, true, 0),
+            (90, 2_000_000_000, false, true, 1),
+            (-90, 0, false, true, 0),
+            (-90, 2_000_000_000, false, true, 1),
+        ],
+        "(behind, bytes a day, opens an alert, keeps the open one, found once told)"
     );
 }
 

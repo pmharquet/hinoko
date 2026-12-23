@@ -669,23 +669,19 @@ async fn server_errors_are_read_whatever_the_clock_of_the_server(db: PgPool) {
 async fn server_errors_are_unknown_until_the_server_tells_its_clock(db: PgPool) {
     let mut seen = Vec::new();
     for behind in [6, -6] {
-        let (state, web, shop, now) = failing(&db, Span::minutes(behind)).await;
-        let found = erroring(&state, now).await;
-        assert_eq!(
-            open_after(&state, AlertKind::DomainErrors, found).await,
-            [shop]
-        );
-
-        // The hub restarts: the agent is back, without a sample yet.
+        let (_, web, shop, now) = failing(&db, Span::minutes(behind)).await;
+        // The hub restarted with an alert open: the agent is back, without a
+        // sample yet.
         let state = AppState::new(db.clone(), false);
+        let open = vec![condition(AlertKind::DomainErrors, shop)];
+        open_after(&state, AlertKind::DomainErrors, open).await;
         let found = erroring(&state, now).await;
         let opens = found.iter().any(|c| c.opens);
         let kept = open_after(&state, AlertKind::DomainErrors, found).await == [shop];
-        seen.push((behind, opens, kept));
-
+        // Its first sample, once the errors are over.
         let later = now + Span::minutes(5);
         state.set_clock(web, later - Span::minutes(behind), later);
-        assert!(erroring(&state, later).await.is_empty());
+        seen.push((behind, opens, kept, erroring(&state, later).await.len()));
         sqlx::query("DELETE FROM servers")
             .execute(&db)
             .await
@@ -697,8 +693,8 @@ async fn server_errors_are_unknown_until_the_server_tells_its_clock(db: PgPool) 
     }
     assert_eq!(
         seen,
-        [(6, false, true), (-6, false, true)],
-        "(behind, opens an alert, keeps the open one)"
+        [6, -6].map(|behind| (behind, false, true, 0)),
+        "(behind, opens an alert, keeps the open one, found once told)"
     );
 }
 
