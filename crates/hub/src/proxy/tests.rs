@@ -328,6 +328,7 @@ fn gives_banned_addresses_no_answer_with_cloudflare_trusted_to_name_them() {
     let ban = BannedAddress {
         address: "203.0.113.7".into(),
         until: "2026-12-14T10:00:00Z".parse().unwrap(),
+        left_ms: Some(60_000),
     };
     let mut config = desired(&overview(true), &gates);
     assert!(config.banned.is_empty() && config.trusted_proxies.is_empty());

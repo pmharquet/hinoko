@@ -43,7 +43,7 @@
 //!
 //! A banned address (`ProxyConfig::banned`) gets no answer at all, on any
 //! name, ahead of every route; behind Cloudflare, the visitor its edge names.
-//! Until the ban's end: while the agent is away from the hub, it loads Caddy
+//! Until the ban's end (see `bans`): while the agent is away from the hub, it loads Caddy
 //! again without the bans that ended (`lift_ended_bans`).
 //!
 //! A route that redirects (`ProxyRoute::redirect`) answers every request with
@@ -73,6 +73,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use crate::{
+    bans,
     docker::{Details, Docker, Mount},
     files::{Failure, HostFs},
     gate::{self, Gate},
@@ -256,7 +257,7 @@ impl Proxy {
             tick.tick().await;
             let _busy = self.busy.lock().await;
             let wanted = self.wanted.lock().expect("proxy lock poisoned").clone();
-            let ended_by = Timestamp::now() - ENDED_BANS_EVERY;
+            let ended_by = bans::now() - ENDED_BANS_EVERY;
             let Some(config) = without_ended_bans(wanted, ended_by) else {
                 continue;
             };
@@ -881,7 +882,7 @@ fn caddy_for(config: &ProxyConfig, upstreams: &Upstreams, local_ca: bool) -> Val
     if local_ca {
         use_local_ca(&mut caddy);
     }
-    refuse_banned(&mut caddy, &config.banned, Timestamp::now());
+    refuse_banned(&mut caddy, &config.banned, bans::now());
     caddy
 }
 
@@ -894,10 +895,10 @@ fn without_ended_bans(wanted: Option<ProxyConfig>, ended_by: Timestamp) -> Optio
     (config.banned.len() < before).then_some(config)
 }
 
-/// Gives the banned addresses no answer until their end, as of `now`, on
-/// both servers and every name, ahead of any route. Behind Cloudflare
-/// (`trust_cdn`), the client is the visitor its edge names. Only addresses
-/// get into the matcher.
+/// Gives the banned addresses no answer until their end, as of `now` on the
+/// clock of `bans`, on both servers and every name, ahead of any route. Behind
+/// Cloudflare (`trust_cdn`), the client is the visitor its edge names. Only
+/// addresses get into the matcher.
 fn refuse_banned(caddy: &mut Value, banned: &[BannedAddress], now: Timestamp) {
     let ranges: Vec<String> = banned
         .iter()

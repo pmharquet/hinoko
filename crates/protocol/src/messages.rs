@@ -488,7 +488,7 @@ pub enum AgentRequest {
     /// `AgentHello::traffic`.
     ProxyTop { hostname: String },
     /// Makes the server's firewall drop the packets of `bans`, each until
-    /// its end, and of no other address: the whole list each time. Applied
+    /// its end (`BannedAddress::left_ms`), and of no other address: the whole list each time. Applied
     /// in the order sent; answered with `AgentReply::Bans`. Only for an agent
     /// that announces `AgentHello::bans`.
     Bans { bans: Vec<BannedAddress> },

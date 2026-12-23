@@ -351,7 +351,11 @@ pub async fn active(db: &PgPool) -> sqlx::Result<Vec<BannedAddress>> {
             .await?;
     Ok(rows
         .into_iter()
-        .map(|(address, until)| BannedAddress { address, until })
+        .map(|(address, until)| BannedAddress {
+            address,
+            until,
+            left_ms: None,
+        })
         .collect())
 }
 
