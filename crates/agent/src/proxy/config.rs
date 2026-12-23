@@ -18,9 +18,6 @@ const NO_CERTIFICATE_TAG: &str = "hinoko-none";
 /// through it.
 const CDN_CLIENT_HEADER: &str = "CF-Connecting-IP";
 
-/// Caddy's configuration: see the module's comment. `routes` come in the
-/// order they are matched, exact names first; those to a container go where
-/// `upstreams` says.
 /// Caddy's configuration for what the hub asked: `caddy_config` with the
 /// routes to containers sent to `upstreams`, the access log when it is on,
 /// the requests counted by name when the hub asks for the traffic, and
@@ -164,6 +161,9 @@ pub(super) fn stream_close_delay() -> String {
     format!("{}s", STREAM_CLOSE_DELAY.whole_seconds())
 }
 
+/// Caddy's configuration: see the module's comment. `routes` come in the
+/// order they are matched, exact names first; those to a container go where
+/// `upstreams` says.
 pub fn caddy_config(
     routes: &[ProxyRoute],
     tunnel: Option<&ProxyTunnel>,
