@@ -285,6 +285,13 @@ impl AppState {
             .insert(server_id, now - ts);
     }
 
+    /// How far the server's clock is behind the hub's; none until its first
+    /// sample since the hub started.
+    pub fn clock_behind(&self, server_id: Uuid) -> Option<time::Duration> {
+        let clocks = self.clocks.read().expect("clocks lock poisoned");
+        clocks.get(&server_id).copied()
+    }
+
     /// The servers whose clock is known, and how many seconds each one is
     /// behind the hub's.
     pub fn clocks_behind(&self) -> (Vec<Uuid>, Vec<f64>) {

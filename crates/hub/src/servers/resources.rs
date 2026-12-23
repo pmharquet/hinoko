@@ -223,13 +223,14 @@ impl Trends {
     }
 }
 
-/// The disk use of the server over `forecast::LOOK_BACK`, an hourly average.
+/// The disk use of the server over the `forecast::LOOK_BACK` that ends at
+/// `until`, on its own clock: an hourly average.
 async fn disk_use(
     db: &PgPool,
     server_id: Uuid,
-    now: Timestamp,
+    until: Timestamp,
 ) -> sqlx::Result<Vec<(Timestamp, f64)>> {
-    let since = now - forecast::LOOK_BACK;
+    let since = until - forecast::LOOK_BACK;
     sqlx::query_as(
         "SELECT date_bin('1 hour', ts, $2) AS hour, avg(disk_used)::float8 \
          FROM metrics WHERE server_id = $1 AND ts >= $2 \
@@ -241,7 +242,8 @@ async fn disk_use(
     .await
 }
 
-/// When the server's disk is full, from what it holds now.
+/// When the server's disk is full, from what it holds now. A trend drawn
+/// before the server told its clock is not kept: no alert reads it.
 async fn forecast_of(
     state: &AppState,
     server: &ServerSummary,
@@ -253,8 +255,12 @@ async fn forecast_of(
     let trend = match state.trends.kept(server.id, now) {
         Some(trend) => trend,
         None => {
-            let trend = forecast::trend(&disk_use(&state.db, server.id, now).await?);
-            state.trends.keep(server.id, now, trend);
+            let behind = state.clock_behind(server.id);
+            let until = now - behind.unwrap_or_default();
+            let trend = forecast::trend(&disk_use(&state.db, server.id, until).await?);
+            if behind.is_some() {
+                state.trends.keep(server.id, now, trend);
+            }
             trend
         }
     };
@@ -289,7 +295,8 @@ fn detail(mut condition: Condition, key: &str, value: impl ToString) -> Conditio
 /// the days left, rounded, at least 1). An open alert holds until
 /// `FILLING_HOLDS`, and while there are too few samples to draw the trend.
 /// So it does while none comes in: the trend of the old ones changes as they
-/// leave the window, which says nothing of the disk.
+/// leave the window, which says nothing of the disk. How old a sample is, its
+/// server's own clock tells: until it does, no sample counts as recent.
 pub async fn disks_filling(
     state: &AppState,
     servers: &[ServerSummary],
@@ -298,7 +305,9 @@ pub async fn disks_filling(
     let mut found = Vec::new();
     for server in servers {
         let sample = server.latest.as_ref().filter(|_| server.online);
-        let fresh = sample.is_some_and(|s| now - s.ts < FILLING_FRESH);
+        let fresh = sample
+            .zip(state.clock_behind(server.id))
+            .is_some_and(|(s, behind)| now - behind - s.ts < FILLING_FRESH);
         let forecast = if fresh && server.disk_total > 0 {
             forecast_of(state, server, now).await?
         } else {
@@ -334,36 +343,49 @@ fn filling(server: &ServerSummary, left: Duration) -> Option<Condition> {
 /// Servers whose kernel killed a process for lack of memory within
 /// `OOM_WINDOW`: how many (`count`), and the last one (`at`, its `process`
 /// and `container` when known).
+///
+/// The window is the last one on the server's own clock, which dates its
+/// kills. Until its first sample tells that clock, an open alert holds.
 pub async fn oom_kills(state: &AppState, now: Timestamp) -> sqlx::Result<Vec<Condition>> {
     #[derive(FromRow)]
     struct Row {
         server_id: Uuid,
         name: String,
         count: i64,
-        #[sqlx(flatten)]
-        last: KillRow,
+        /// When the last one was; none while the server's clock is unknown.
+        at: Option<Timestamp>,
+        process: Option<String>,
+        container: Option<String>,
     }
+    let (known, behind) = state.clocks_behind();
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT DISTINCT ON (k.server_id) k.server_id, s.name, \
-                count(*) OVER (PARTITION BY k.server_id) AS count, \
-                k.at, k.process, k.pid, k.container \
-         FROM oom_kills k JOIN servers s ON s.id = k.server_id \
-         WHERE k.at >= $1 \
-         ORDER BY k.server_id, k.at DESC, k.id DESC",
+        "SELECT DISTINCT ON (s.id) s.id AS server_id, s.name, \
+                count(k.id) OVER (PARTITION BY s.id) AS count, k.at, k.process, k.container \
+         FROM servers s \
+         LEFT JOIN UNNEST($2::uuid[], $3::float8[]) AS clock (id, behind) ON clock.id = s.id \
+         LEFT JOIN oom_kills k ON k.server_id = s.id \
+             AND k.at >= $1::timestamptz - make_interval(secs => clock.behind) \
+         WHERE k.id IS NOT NULL OR clock.behind IS NULL \
+         ORDER BY s.id, k.at DESC, k.id DESC",
     )
     .bind(now - OOM_WINDOW)
+    .bind(known)
+    .bind(behind)
     .fetch_all(&state.db)
     .await?;
     Ok(rows
         .into_iter()
         .map(|r| {
             let mut condition = of_server(AlertKind::OomKill, r.server_id, r.name);
+            let Some(at) = r.at else {
+                return condition.unknown();
+            };
             condition = detail(condition, "count", r.count);
-            condition = detail(condition, "at", crate::alerts::timestamp(r.last.at));
-            if let Some(process) = r.last.process {
+            condition = detail(condition, "at", crate::alerts::timestamp(at));
+            if let Some(process) = r.process {
                 condition = detail(condition, "process", process);
             }
-            if let Some(container) = r.last.container {
+            if let Some(container) = r.container {
                 condition = detail(condition, "container", container);
             }
             condition
