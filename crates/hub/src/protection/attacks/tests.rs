@@ -34,32 +34,142 @@ fn keeps_only_what_each_source_can_see() {
         with(event(now, AttackKind::SshPreauth, "2001:db8::1"), |e| {
             e.count = 0
         }),
-        with(
-            event(
-                now + time::Duration::days(1),
-                AttackKind::HttpScanner,
-                "2001:DB8::2",
-            ),
-            |e| {
-                e.path = Some(format!("/{}", "a".repeat(400)));
-                e.host = Some("Shop.Example.com".into());
-            },
-        ),
+        with(event(now, AttackKind::HttpScanner, "2001:DB8::2"), |e| {
+            e.path = Some(format!("/{}", "a".repeat(400)));
+            e.host = Some("Shop.Example.com".into());
+        }),
     ];
-    let stored = checked(server, &events, now);
+    let stored = checked(server, &events);
     assert_eq!(stored.len(), 2);
     assert_eq!(stored[0].address, "203.0.113.7");
     assert_eq!(stored[1].address, "2001:db8::2");
-    assert_eq!(stored[1].at, now);
     assert_eq!(
         stored[1].path.as_ref().unwrap().chars().count(),
         MAX_ATTACK_PATH
     );
     assert_eq!(stored[1].host.as_deref(), Some("shop.example.com"));
     // The hub tells only its own kinds.
-    let stored = checked(None, &events, now);
+    let stored = checked(None, &events);
     assert_eq!(stored.len(), 1);
     assert_eq!(stored[0].kind, AttackKind::HubSignIn);
+}
+
+const fn minutes(count: i64) -> time::Duration {
+    time::Duration::minutes(count)
+}
+
+/// How long before `now` attempts dated `dates` are kept, once the hub knows
+/// their clock is `behind` its own.
+fn ago(behind: time::Duration, now: Timestamp, dates: &[Timestamp]) -> Vec<time::Duration> {
+    let events: Vec<_> = dates
+        .iter()
+        .map(|at| event(*at, AttackKind::SshPassword, "203.0.113.7"))
+        .collect();
+    let mut stored = checked(Some(Uuid::nil()), &events);
+    on_hub_clock(&mut stored, behind, now);
+    stored.iter().map(|a| now - a.at).collect()
+}
+
+const YEAR: time::Duration = time::Duration::days(365);
+
+fn last_date() -> Timestamp {
+    "9999-12-31T23:59:59Z".parse().unwrap()
+}
+
+#[test]
+fn attempts_keep_their_spacing_on_the_hubs_clock() {
+    let now = Timestamp::now();
+    let spaced = [minutes(50), minutes(5), minutes(0)];
+    // On time, and ahead by minutes, a year, or as far as a date goes.
+    for gap in [minutes(0), minutes(20), YEAR, last_date() - now] {
+        let dates = spaced.map(|ago| now + gap - ago);
+        assert_eq!(ago(-gap, now, &dates), spaced, "{gap} ahead");
+    }
+    // Behind: read on that clock, so left as they are.
+    let dates = spaced.map(|ago| now - minutes(15) - ago);
+    assert_eq!(
+        ago(minutes(15), now, &dates),
+        spaced.map(|ago| ago + minutes(15))
+    );
+}
+
+/// The clock was set back before the agent was back: some of the attempts it
+/// dated are ahead of the hub, the others are not, and none lands on another.
+#[test]
+fn attempts_dated_before_a_clock_was_set_back_keep_their_spacing() {
+    let now = Timestamp::now();
+    for (gap, away) in [(minutes(30), 60), (minutes(60), 120)] {
+        let made: Vec<_> = (0..=away / 2).map(|n| minutes(2 * n)).collect();
+        let dates: Vec<_> = made.iter().map(|ago| now + gap - *ago).collect();
+        // Set right, still a minute ahead, or behind: the last attempt is then
+        // at the server's own time, as its dates are read on its clock.
+        for behind in [-1, 0, 1, 15].map(minutes) {
+            let late = behind.max(minutes(0));
+            let wanted: Vec<_> = made.iter().map(|ago| *ago + late).collect();
+            assert_eq!(
+                ago(behind, now, &dates),
+                wanted,
+                "{gap} ahead, then {behind} behind"
+            );
+        }
+    }
+}
+
+#[test]
+fn attempts_days_old_are_never_brought_together() {
+    let now = Timestamp::now();
+    let days = [4, 5, 6].map(time::Duration::days);
+    let gaps = [time::Duration::milliseconds(20), minutes(60), YEAR];
+    let seen = gaps.map(|gap| ago(-gap, now, &days.map(|ago| now + gap - ago)));
+    assert_eq!(seen, gaps.map(|_| days.to_vec()));
+}
+
+/// Dated before the clock went ahead as far as a date goes: moved as far back
+/// as 1970, never to a later date than their own.
+#[test]
+fn attempts_move_back_to_a_date_postgres_holds() {
+    let now = Timestamp::now();
+    let first: Timestamp = "0000-01-01T00:00:00Z".parse().unwrap();
+    for behind in [minutes(0), now - last_date()] {
+        assert_eq!(
+            ago(behind, now, &[first, now, last_date()]),
+            [now - first, now - Timestamp::UNIX_EPOCH, minutes(0)]
+        );
+    }
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn stores_attempts_of_any_date(db: PgPool) {
+    let web = server(&db).await;
+    let now = Timestamp::now();
+    let first = "0000-01-01T00:00:00Z".parse().unwrap();
+    let events = [first, now, last_date()].map(|at| event(at, AttackKind::SshPassword, "::1"));
+    store(&db, Some(web), &events, now).await.unwrap();
+    let kept: Vec<Timestamp> = sqlx::query_scalar("SELECT at FROM attack_events ORDER BY at")
+        .fetch_all(&db)
+        .await
+        .unwrap();
+    assert_eq!(kept[..2], [first, Timestamp::UNIX_EPOCH]);
+    assert!((now - kept[2]).abs() < time::Duration::SECOND);
+}
+
+#[test]
+fn holds_the_attempts_of_a_server_until_its_clock_is_told() {
+    let attacks = Attacks::default();
+    let (web, db) = (Uuid::new_v4(), Uuid::new_v4());
+    let batch = vec![event(Timestamp::now(), AttackKind::SshPassword, "203.0.113.7"); 3];
+    attacks.hold(web, &batch);
+    attacks.hold(web, &batch);
+    attacks.hold(db, &batch);
+    let held = |server| attacks.undated.lock().unwrap().get(&server).map(Vec::len);
+    assert_eq!((held(web), held(db)), (Some(6), Some(3)));
+    // An agent that never samples fills no more than this.
+    let batch = vec![batch[0].clone(); MAX_ATTACK_EVENTS];
+    for _ in 0..=MOST_PENDING / MAX_ATTACK_EVENTS {
+        attacks.hold(web, &batch);
+    }
+    assert_eq!(held(web), Some(MOST_PENDING));
 }
 
 #[test]
@@ -534,7 +644,7 @@ async fn a_spike_ends_an_hour_later_whatever_the_clock_of_the_server(db: PgPool)
     for behind in [30, -30].map(time::Duration::minutes) {
         let (state, web, now) = flooded(&db, behind).await;
         let after = |minutes| now + time::Duration::minutes(minutes);
-        let clock = |minutes| after(minutes) - behind;
+        let clock = |minutes| kept(after(minutes), behind);
         let found = spikes(&state, now).await.unwrap();
         assert_eq!(found[0].details["count"], "250", "{behind}");
         // Connected for 40 minutes of the last hour, then all along.
@@ -558,7 +668,7 @@ async fn a_spike_is_unknown_until_the_server_tells_its_clock(db: PgPool) {
     for behind in [30, -30].map(time::Duration::minutes) {
         let (state, web, now) = flooded(&db, behind).await;
         let after = |minutes| now + time::Duration::minutes(minutes);
-        let clock = |minutes| after(minutes) - behind;
+        let clock = |minutes| kept(after(minutes), behind);
         let found = spikes(&state, now).await.unwrap();
         assert_eq!(
             open_after(&state, AlertKind::AttackSpike, found).await,
@@ -576,7 +686,7 @@ async fn a_spike_is_unknown_until_the_server_tells_its_clock(db: PgPool) {
             seen.push((behind.whole_minutes(), minutes, opens, kept));
         }
 
-        state.set_clock(web, clock(55), after(55));
+        state.set_clock(web, after(55) - behind, after(55));
         report_samples(&db, web, clock(35), clock(55)).await;
         assert!(spikes(&state, after(55)).await.unwrap().is_empty());
         sqlx::query("DELETE FROM servers")
@@ -596,6 +706,22 @@ async fn a_spike_is_unknown_until_the_server_tells_its_clock(db: PgPool) {
     );
 }
 
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn samples_stored_ahead_of_the_hub_end_no_spike(db: PgPool) {
+    let (state, web, now) = flooded(&db, time::Duration::ZERO).await;
+    assert!(spikes(&state, now).await.unwrap()[0].opens);
+    // Its clock was a year ahead for two hours; since it is right, the agent
+    // was connected for ten minutes.
+    let ahead = now + time::Duration::days(365);
+    report_samples(&db, web, ahead - time::Duration::hours(2), ahead).await;
+    let after = |minutes| now + time::Duration::minutes(minutes);
+    report_samples(&db, web, after(80), after(90)).await;
+    let found = spikes(&state, after(90)).await.unwrap();
+    assert_eq!(found.len(), 1);
+    assert!(!found[0].opens && found[0].details.is_empty());
+}
+
 /// A server whose clock is `behind` the hub's, connected for more than an
 /// hour, which got 250 attempts ten minutes ago; and now.
 async fn flooded(db: &PgPool, behind: time::Duration) -> (AppState, Uuid, Timestamp) {
@@ -605,7 +731,8 @@ async fn flooded(db: &PgPool, behind: time::Duration) -> (AppState, Uuid, Timest
     let now = Timestamp::now();
     let clock = now - behind;
     state.set_clock(web, clock, now);
-    report_samples(db, web, clock - time::Duration::minutes(70), clock).await;
+    let last = kept(now, behind);
+    report_samples(db, web, last - time::Duration::minutes(70), last).await;
     let ago = time::Duration::minutes(10);
     let flood = vec![with(
         event(clock - ago, AttackKind::SshPreauth, "192.0.2.1"),
@@ -613,6 +740,12 @@ async fn flooded(db: &PgPool, behind: time::Duration) -> (AppState, Uuid, Timest
     )];
     store(db, Some(web), &flood, now - ago).await.unwrap();
     (state, web, now)
+}
+
+/// The date a sample that comes in at `now` is kept with, from a server whose
+/// clock is `behind` the hub's.
+fn kept(now: Timestamp, behind: time::Duration) -> Timestamp {
+    now - behind.max(time::Duration::ZERO)
 }
 
 /// What the server's agent sends while connected between two times.

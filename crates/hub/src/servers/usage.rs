@@ -253,7 +253,7 @@ struct UsageQuery {
 }
 
 /// A period ending now, cut in equal slots, on the clock that dates the
-/// reports (`AppState::sample_date`).
+/// reports (`AppState::sample_date`). What is dated past its end is left out.
 struct Period {
     since: Timestamp,
     until: Timestamp,
@@ -385,13 +385,15 @@ async fn server_usage(
     let points = points(&layout, &slots, &totals);
 
     // The server's clock dates its reports. While it is unknown, the hub's does.
-    let clock = state.server_time(id, now).unwrap_or(now);
-    let current_at: Option<Timestamp> =
-        sqlx::query_scalar("SELECT max(ts) FROM usage_reports WHERE server_id = $1 AND ts >= $2")
-            .bind(id)
-            .bind(clock - CURRENT_WITHIN)
-            .fetch_one(&state.db)
-            .await?;
+    let clock = state.sample_time(id, now).unwrap_or(now);
+    let current_at: Option<Timestamp> = sqlx::query_scalar(
+        "SELECT max(ts) FROM usage_reports WHERE server_id = $1 AND ts >= $2 AND ts <= $3",
+    )
+    .bind(id)
+    .bind(clock - CURRENT_WITHIN)
+    .bind(now)
+    .fetch_one(&state.db)
+    .await?;
     let current = match current_at {
         Some(at) => {
             let containers = containers_at(&state.db, id, at).await?;
