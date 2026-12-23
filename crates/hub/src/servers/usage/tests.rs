@@ -494,3 +494,62 @@ async fn stores_the_reports_and_answers_by_project(db: PgPool) {
     let missing = project_usage(State(state), Path(shop), Query(query(MetricRange::Day))).await;
     assert!(missing.is_err());
 }
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn the_current_use_is_read_whatever_the_clock_of_the_server(db: PgPool) {
+    let mut seen = Vec::new();
+    // On time, behind the hub's clock, then ahead.
+    for behind in [0, 10, -10] {
+        let state = AppState::new(db.clone(), false);
+        let server_id = crate::projects::tests::server(&db).await;
+        let now = Timestamp::now();
+        let clock = now - Duration::minutes(behind);
+        state.set_clock(server_id, clock, now);
+        let shown = async |minutes_ago| {
+            let report = UsageReport {
+                at: clock - Duration::minutes(minutes_ago),
+                containers: vec![container("stray", None, 10.0, None)],
+            };
+            reported(&state, server_id, report).await.unwrap();
+            let query = UsageQuery {
+                range: None,
+                buckets: None,
+            };
+            let answer = server_usage(State(state.clone()), Path(server_id), Query(query)).await;
+            answer.unwrap().0.current_at.is_some()
+        };
+        seen.push((behind, shown(5).await, shown(1).await));
+        sqlx::query("DELETE FROM servers")
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        seen,
+        [0, 10, -10].map(|behind| (behind, false, true)),
+        "(behind, 5 minutes after the last report, 1 minute after)"
+    );
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_clock_past_the_last_date_still_shows_the_usage(db: PgPool) {
+    let state = AppState::new(db.clone(), false);
+    let server_id = crate::projects::tests::server(&db).await;
+    let now = Timestamp::now();
+    // Dated the last second a sample can be, 30 seconds ago.
+    let ts = "9999-12-31T23:59:59Z".parse().unwrap();
+    state.set_clock(server_id, ts, now - Duration::seconds(30));
+    let report = UsageReport {
+        at: now,
+        containers: vec![container("stray", None, 10.0, None)],
+    };
+    reported(&state, server_id, report).await.unwrap();
+    let query = UsageQuery {
+        range: None,
+        buckets: None,
+    };
+    let answer = server_usage(State(state), Path(server_id), Query(query)).await;
+    assert!(answer.unwrap().0.current_at.is_some());
+}

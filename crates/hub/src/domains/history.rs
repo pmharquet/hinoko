@@ -277,15 +277,29 @@ async fn traffic_points(
         .collect())
 }
 
-/// The requests and server errors (5xx) of each domain that served any
-/// since `since`.
-pub async fn errors_since(db: &PgPool, since: Timestamp) -> sqlx::Result<Vec<(Uuid, u64, u64)>> {
+/// The requests and server errors (5xx) of each domain since `since`, read on
+/// its server's own clock, which dates the minutes. A domain whose server's
+/// clock is unknown is left out.
+pub async fn errors_since(
+    state: &AppState,
+    since: Timestamp,
+) -> sqlx::Result<Vec<(Uuid, u64, u64)>> {
+    let (known, behind) = state.clocks_behind();
     let rows: Vec<(Uuid, i64, i64)> = sqlx::query_as(
-        "SELECT domain_id, sum(requests)::int8, sum(status_5xx)::int8 FROM domain_traffic \
-         WHERE minute >= $1 GROUP BY domain_id",
+        "SELECT d.id, t.requests, t.errors \
+         FROM domains d JOIN projects p ON p.id = d.project_id \
+         JOIN UNNEST($2::uuid[], $3::float8[]) AS clock (id, behind) ON clock.id = p.server_id \
+         CROSS JOIN LATERAL ( \
+             SELECT COALESCE(sum(requests), 0)::int8 AS requests, \
+                    COALESCE(sum(status_5xx), 0)::int8 AS errors \
+             FROM domain_traffic WHERE domain_id = d.id \
+                 AND minute >= $1::timestamptz - make_interval(secs => clock.behind) \
+         ) t",
     )
     .bind(since)
-    .fetch_all(db)
+    .bind(known)
+    .bind(behind)
+    .fetch_all(&state.db)
     .await?;
     Ok(rows
         .into_iter()
@@ -409,4 +423,4 @@ pub async fn prune(db: &PgPool, before: Timestamp) -> sqlx::Result<u64> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

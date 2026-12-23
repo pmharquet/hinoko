@@ -260,7 +260,8 @@ fn certificates_expiring(
 /// their proxy counted (`errors`: domain, requests, errors). Below
 /// `ERROR_MIN_REQUESTS`, it only keeps an open alert. So does a domain that
 /// its proxy serves but did not count all along (`counted`, by server): the
-/// agent is away or just back, or cannot read the proxy's counters.
+/// agent is away or just back, or cannot read the proxy's counters. So does
+/// one missing from `errors`: its server has not told its clock yet.
 fn domains_erroring(
     domains: &[DomainSummary],
     projects: &HashMap<Uuid, ProjectNames>,
@@ -278,7 +279,9 @@ fn domains_erroring(
         .filter_map(|d| {
             let project = projects.get(&d.project_id);
             let condition = Condition::of_domain(AlertKind::DomainErrors, d, project);
-            let (requests, errors) = served.get(&d.id).copied().unwrap_or_default();
+            let Some(&(requests, errors)) = served.get(&d.id) else {
+                return Some(condition.unknown());
+            };
             let enough = requests >= ERROR_MIN_REQUESTS;
             if errors.saturating_mul(100) > threshold * requests {
                 return Some(Condition {
@@ -418,7 +421,7 @@ async fn evaluate(state: &AppState, inputs: &Inputs) -> Vec<(AlertKind, Option<V
         };
     let since = inputs.now - time::Duration::minutes(ERROR_WINDOW_MINUTES);
     let errors = logged(
-        domains::history::errors_since(&state.db, since).await,
+        domains::history::errors_since(state, since).await,
         "the domains' traffic",
     );
     vec![
@@ -460,7 +463,7 @@ async fn evaluate(state: &AppState, inputs: &Inputs) -> Vec<(AlertKind, Option<V
         (
             AlertKind::OomKill,
             logged(
-                resources::oom_kills(&state.db, inputs.now).await,
+                resources::oom_kills(state, inputs.now).await,
                 "the out-of-memory kills",
             ),
         ),
@@ -767,4 +770,4 @@ pub(crate) async fn get_alert(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Aler
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

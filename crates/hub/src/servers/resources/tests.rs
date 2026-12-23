@@ -1,6 +1,7 @@
 use hinoko_protocol::MetricSample;
 
 use super::*;
+use crate::alerts::tests::open_after;
 
 fn server(disk_used: u64, disk_total: u64) -> ServerSummary {
     ServerSummary {
@@ -81,8 +82,10 @@ fn kill(at: Timestamp, process: Option<&str>, container: Option<&str>) -> OomKil
 #[sqlx::test]
 #[ignore = "needs Postgres (DATABASE_URL)"]
 async fn kills_are_listed_and_open_an_alert_for_an_hour(db: PgPool) {
+    let state = AppState::new(db.clone(), false);
     let id = named_server(&db).await;
     let now = Timestamp::now();
+    state.set_clock(id, now, now);
     let kills = [
         kill(now - Duration::hours(3), Some("java"), None),
         kill(now - Duration::minutes(20), None, Some("shop-web-1")),
@@ -101,7 +104,7 @@ async fn kills_are_listed_and_open_an_alert_for_an_hour(db: PgPool) {
     assert_eq!(listed[0].pid, Some(4242));
     assert_eq!(listed[2].process.as_deref(), Some("java"));
 
-    let found = oom_kills(&db, now).await.unwrap();
+    let found = oom_kills(&state, now).await.unwrap();
     assert_eq!(found.len(), 1);
     let condition = &found[0];
     assert_eq!(condition.subject_id, id);
@@ -111,7 +114,7 @@ async fn kills_are_listed_and_open_an_alert_for_an_hour(db: PgPool) {
 
     // An hour after the last one, the alert resolves.
     assert!(
-        oom_kills(&db, now + Duration::minutes(66))
+        oom_kills(&state, now + Duration::minutes(66))
             .await
             .unwrap()
             .is_empty()
@@ -124,6 +127,75 @@ async fn kills_are_listed_and_open_an_alert_for_an_hour(db: PgPool) {
             .unwrap()
             .len(),
         2
+    );
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn kills_are_read_whatever_the_clock_of_the_server(db: PgPool) {
+    let mut seen = Vec::new();
+    // On time, behind the hub's clock, then ahead.
+    for behind in [0, 90, -90] {
+        let state = AppState::new(db.clone(), false);
+        let id = named_server(&db).await;
+        let now = Timestamp::now();
+        let clock = now - Duration::minutes(behind);
+        state.set_clock(id, clock, now);
+        let kills = [kill(clock - Duration::minutes(5), None, None)];
+        oom_killed(&db, id, &kills).await.unwrap();
+        let opens = async |minutes| {
+            let found = oom_kills(&state, now + Duration::minutes(minutes)).await;
+            found.unwrap().iter().any(|c| c.opens)
+        };
+        seen.push((behind, opens(0).await, opens(50).await, opens(60).await));
+        sqlx::query("DELETE FROM servers")
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        seen,
+        [0, 90, -90].map(|behind| (behind, true, true, false)),
+        "(behind, now, 50 minutes later, an hour later)"
+    );
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn kills_are_unknown_until_the_server_tells_its_clock(db: PgPool) {
+    let mut seen = Vec::new();
+    for behind in [90, -90] {
+        let id = named_server(&db).await;
+        let now = Timestamp::now();
+        let clock = now - Duration::minutes(behind);
+        let kills = [kill(clock - Duration::minutes(5), None, None)];
+        oom_killed(&db, id, &kills).await.unwrap();
+        // The hub restarted with an alert open: the agent is back, without a
+        // sample yet.
+        let state = AppState::new(db.clone(), false);
+        let open = vec![of_server(AlertKind::OomKill, id, "web".into())];
+        open_after(&state, AlertKind::OomKill, open).await;
+        let found = oom_kills(&state, now).await.unwrap();
+        let opens = found.iter().any(|c| c.opens);
+        let kept = open_after(&state, AlertKind::OomKill, found).await == [id];
+        // Its first sample, an hour later.
+        let later = now + Duration::HOUR;
+        state.set_clock(id, later - Duration::minutes(behind), later);
+        let found = oom_kills(&state, later).await.unwrap();
+        seen.push((behind, opens, kept, found.len()));
+        sqlx::query("DELETE FROM servers")
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM alerts")
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        seen,
+        [90, -90].map(|behind| (behind, false, true, 0)),
+        "(behind, opens an alert, keeps the open one, found once told)"
     );
 }
 
@@ -165,6 +237,7 @@ async fn forecasts_from_a_week_of_samples(db: PgPool) {
         .await
         .unwrap();
     let now = Timestamp::now();
+    state.set_clock(id, now, now);
     // Every 10 minutes for 3 days, 2 GB a day up to 90 GB.
     for step in 0..=(3 * 24 * 6) {
         let at = now - Duration::minutes(10 * (3 * 24 * 6 - step));
@@ -212,6 +285,7 @@ async fn a_filling_disk_is_not_told_steady_by_samples_getting_old(db: PgPool) {
         .await
         .unwrap();
     let now = Timestamp::now();
+    state.set_clock(id, now, now);
     // Every hour for a week: 5 GB a day up to 85 GB, then flat for 2 days.
     for hour in 0..=(7 * 24) {
         let sample = MetricSample {
@@ -244,6 +318,140 @@ async fn a_filling_disk_is_not_told_steady_by_samples_getting_old(db: PgPool) {
     };
     db::insert_sample(&db, id, &sample).await.unwrap();
     assert!(found(true, back).await.is_empty());
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_disk_is_read_whatever_the_clock_of_the_server(db: PgPool) {
+    let mut seen = Vec::new();
+    // On time, behind the hub's clock (even by more than the trend looks
+    // back), then ahead.
+    let gaps = [0, 90, 8 * 24 * 60, -90];
+    for behind in gaps {
+        let state = AppState::new(db.clone(), false);
+        let id = named_server(&db).await;
+        let now = Timestamp::now();
+        let clock = now - Duration::minutes(behind);
+        state.set_clock(id, clock, now);
+        // 5 days left.
+        report_disk(&db, id, clock, 2_000_000_000).await;
+        let opens = async |minutes| {
+            let server = db::get_server(&db, id, true).await.unwrap().unwrap();
+            let found = disks_filling(&state, &[server], now + Duration::minutes(minutes)).await;
+            found.unwrap()[0].opens
+        };
+        // Then no sample for more than an hour.
+        seen.push((behind, opens(0).await, opens(50).await, opens(70).await));
+        sqlx::query("DELETE FROM servers")
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        seen,
+        gaps.map(|behind| (behind, true, true, false)),
+        "(behind, now, 50 minutes later, 70 minutes later)"
+    );
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_disk_is_unknown_until_the_server_tells_its_clock(db: PgPool) {
+    let mut seen = Vec::new();
+    for behind in [90, -90] {
+        for per_day in [0, 2_000_000_000] {
+            let id = named_server(&db).await;
+            let now = Timestamp::now();
+            let clock = now - Duration::minutes(behind);
+            report_disk(&db, id, clock, per_day).await;
+            // The hub restarted with an alert open: the agent is back, without
+            // a sample yet.
+            let state = AppState::new(db.clone(), false);
+            let open = vec![of_server(AlertKind::DiskFilling, id, "web".into())];
+            open_after(&state, AlertKind::DiskFilling, open).await;
+            let found = async || {
+                let server = db::get_server(&db, id, true).await.unwrap().unwrap();
+                disks_filling(&state, &[server], now).await.unwrap()
+            };
+            let unknown = found().await;
+            let opens = unknown.iter().any(|c| c.opens);
+            let kept = open_after(&state, AlertKind::DiskFilling, unknown).await == [id];
+            state.set_clock(id, clock, now);
+            seen.push((behind, per_day, opens, kept, found().await.len()));
+            sqlx::query("DELETE FROM servers")
+                .execute(&db)
+                .await
+                .unwrap();
+            sqlx::query("DELETE FROM alerts")
+                .execute(&db)
+                .await
+                .unwrap();
+        }
+    }
+    assert_eq!(
+        seen,
+        [
+            (90, 0, false, true, 0),
+            (90, 2_000_000_000, false, true, 1),
+            (-90, 0, false, true, 0),
+            (-90, 2_000_000_000, false, true, 1),
+        ],
+        "(behind, bytes a day, opens an alert, keeps the open one, found once told)"
+    );
+}
+
+/// The last second a sample can be dated: 30 seconds later, its server's clock
+/// is past what a `Timestamp` holds.
+const LAST_SECOND: &str = "9999-12-31T23:59:59Z";
+
+#[tokio::test]
+async fn a_clock_past_the_last_date_leaves_a_disk_unknown() {
+    let db = PgPool::connect_lazy("postgres://invalid@127.0.0.1:1/none").unwrap();
+    let state = AppState::new(db, false);
+    let mut server = server(1, 2);
+    let ts = LAST_SECOND.parse().unwrap();
+    server.latest.as_mut().unwrap().ts = ts;
+    let now = Timestamp::now();
+    state.set_clock(server.id, ts, now);
+    let later = now + Duration::seconds(30);
+    let found = disks_filling(&state, &[server], later).await.unwrap();
+    assert_eq!(found.len(), 1);
+    assert!(!found[0].opens && found[0].details.is_empty());
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_clock_past_the_last_date_still_draws_the_forecast(db: PgPool) {
+    let state = AppState::new(db.clone(), false);
+    let id = named_server(&db).await;
+    let now = Timestamp::now();
+    report_disk(&db, id, now, 2_000_000_000).await;
+    state.set_clock(
+        id,
+        LAST_SECOND.parse().unwrap(),
+        now - Duration::seconds(30),
+    );
+    let server = db::get_server(&db, id, true).await.unwrap().unwrap();
+    let forecast = forecast_of(&state, &server, now).await.unwrap();
+    assert!(matches!(forecast, DiskForecast::Filling { .. }));
+}
+
+/// What the server's agent sends in the 3 days that end at `to`, its disk of
+/// 100 GB filling by `per_day` bytes up to 90 GB.
+async fn report_disk(db: &PgPool, server_id: Uuid, to: Timestamp, per_day: u64) {
+    sqlx::query("UPDATE servers SET disk_total = 100000000000 WHERE id = $1")
+        .bind(server_id)
+        .execute(db)
+        .await
+        .unwrap();
+    for hour in 0..=(3 * 24) {
+        let sample = MetricSample {
+            ts: to - Duration::hours(hour),
+            disk_used: 90_000_000_000 - hour.cast_unsigned() * per_day / 24,
+            ..MetricSample::default()
+        };
+        db::insert_sample(db, server_id, &sample).await.unwrap();
+    }
 }
 
 #[sqlx::test]

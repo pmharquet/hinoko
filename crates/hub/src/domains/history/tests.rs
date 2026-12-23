@@ -147,8 +147,10 @@ async fn keeps_the_traffic_of_the_servers_own_domains_by_minute(db: PgPool) {
 #[sqlx::test]
 #[ignore = "needs Postgres (DATABASE_URL)"]
 async fn adds_up_the_minutes_into_slots(db: PgPool) {
+    let state = AppState::new(db.clone(), false);
     let (shop, server_id) = domain(&db, "shop.example.com").await;
     let now = Timestamp::now();
+    state.set_clock(server_id, now, now);
     for (minutes_ago, requests, p95) in [(3, 10, 100.0), (2, 30, 20.0), (90, 5, 1.0)] {
         store_traffic(
             &db,
@@ -171,7 +173,7 @@ async fn adds_up_the_minutes_into_slots(db: PgPool) {
     assert!((p.latency_p95_ms.unwrap() - 40.0).abs() < 1e-9);
     assert!((p.latency_p50_ms.unwrap() - 20.0).abs() < 1e-9);
 
-    let errors = errors_since(&db, now - Span::minutes(5)).await.unwrap();
+    let errors = errors_since(&state, now - Span::minutes(5)).await.unwrap();
     assert_eq!(errors, [(shop, 40, 2)]);
 }
 

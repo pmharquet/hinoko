@@ -655,7 +655,8 @@ impl Places {
 ///
 /// The hour is the last one on the server's own clock, which dates its samples
 /// (`sampled`) and its attempts (`attacked`). An attempt ahead of the hub's
-/// clock is stored at the hub's time: a clock ahead moves only `sampled`.
+/// clock is stored at the hub's time: a clock ahead moves only `sampled`. Until
+/// the server's first sample tells that clock, neither is read.
 pub async fn spikes(state: &AppState, now: Timestamp) -> sqlx::Result<Vec<Condition>> {
     let (known, behind) = state.clocks_behind();
     // The usual stops at the first hour the last one touches (`until`).
@@ -670,8 +671,9 @@ pub async fn spikes(state: &AppState, now: Timestamp) -> sqlx::Result<Vec<Condit
          FROM servers s \
          LEFT JOIN UNNEST($3::uuid[], $4::float8[]) AS clock (id, behind) ON clock.id = s.id \
          CROSS JOIN LATERAL ( \
-             SELECT $1::timestamptz - make_interval(secs => COALESCE(behind, 0)) AS sampled, \
-                    $1::timestamptz - make_interval(secs => GREATEST(behind, 0)) AS attacked \
+             SELECT $1::timestamptz - make_interval(secs => behind) AS sampled, \
+                    CASE WHEN behind < 0 THEN $1::timestamptz \
+                         ELSE $1::timestamptz - make_interval(secs => behind) END AS attacked \
          ) AS since \
          CROSS JOIN LATERAL ( \
              SELECT date_bin('1 hour', attacked, TIMESTAMPTZ '2000-01-01 00:00:00+00') AS until \

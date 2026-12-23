@@ -285,6 +285,14 @@ impl AppState {
             .insert(server_id, now - ts);
     }
 
+    /// What the server's clock says when the hub's says `now`; none until its
+    /// first sample since the hub started. None either past the last date a
+    /// `Timestamp` holds: the agent dates its samples as it likes.
+    pub fn server_time(&self, server_id: Uuid, now: Timestamp) -> Option<Timestamp> {
+        let clocks = self.clocks.read().expect("clocks lock poisoned");
+        now.checked_add(-*clocks.get(&server_id)?)
+    }
+
     /// The servers whose clock is known, and how many seconds each one is
     /// behind the hub's.
     pub fn clocks_behind(&self) -> (Vec<Uuid>, Vec<f64>) {
