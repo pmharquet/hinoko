@@ -281,15 +281,18 @@ pub async fn prune_metrics(db: &PgPool, before: Timestamp) -> sqlx::Result<u64> 
 /// back: `prune_metrics` would keep them until their date is old.
 ///
 /// The hub's clock alone tells nothing: a machine that starts before its clock
-/// is set would delete the last samples of every server. So nothing goes for a
-/// server that told no sample since the hub started.
+/// is set would delete the last samples of every server. Nor does the gap last
+/// known of a server that left: the hub's clock may have stepped back since. So
+/// nothing goes but for the connected servers that told a sample.
 pub async fn prune_ahead(state: &AppState, now: Timestamp) -> sqlx::Result<u64> {
     let (known, behind) = state.clocks_behind();
+    let connected: Vec<bool> = known.iter().map(|id| state.is_online(*id)).collect();
     let deleted: i64 = sqlx::query_scalar(
         r"
         WITH clock AS (
             SELECT id, $3::timestamptz + make_interval(secs => GREATEST(-behind, 0)) AS until
-            FROM UNNEST($1::uuid[], $2::float8[]) AS c (id, behind)
+            FROM UNNEST($1::uuid[], $2::float8[], $4::bool[]) AS c (id, behind, connected)
+            WHERE connected
         ), samples AS (
             DELETE FROM metrics m USING clock c
             WHERE m.server_id = c.id AND m.ts > c.until RETURNING 1
@@ -308,6 +311,7 @@ pub async fn prune_ahead(state: &AppState, now: Timestamp) -> sqlx::Result<u64> 
     .bind(behind)
     // Leaves alone what comes in meanwhile.
     .bind(now + time::Duration::MINUTE)
+    .bind(connected)
     .fetch_one(&state.db)
     .await?;
     Ok(deleted.cast_unsigned())
