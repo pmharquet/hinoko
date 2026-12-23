@@ -194,18 +194,31 @@ async fn previous_release(
 }
 
 /// The addresses the alert's server counted as attacking it, from an hour
-/// before the alert opened, on the clock that dates them. An address written in a log line may be anyone's,
+/// before the alert opened. An address written in a log line may be anyone's,
 /// the attacker's choice included: these are the ones the agent saw connect.
+///
+/// The hourly counts are read from the hub's time: no attempt is dated after
+/// the hub was told, so they hold none told earlier. They miss those of a
+/// server behind, found among the attempts as told (kept `attacks::RAW_KEPT`)
+/// on its own clock. A clock set back moves that start over older attempts:
+/// the hub was told them before the hour (`told_at`), or they are dated past
+/// the server's present.
 async fn attackers(state: &AppState, alert: &Alert) -> sqlx::Result<HashSet<IpAddr>> {
     let Some(server_id) = alert.server_id else {
         return Ok(HashSet::new());
     };
     let found: Vec<String> = sqlx::query_scalar(
-        "SELECT DISTINCT address FROM attack_hourly \
-         WHERE server_id = $1 AND hour >= $2 - INTERVAL '2 hours'",
+        "SELECT address FROM attack_hourly \
+         WHERE server_id = $1 AND hour >= $2 - INTERVAL '2 hours' \
+         UNION \
+         SELECT address FROM attack_events \
+         WHERE server_id = $1 AND at BETWEEN $3 - INTERVAL '1 hour' AND $4 \
+           AND COALESCE(told_at, at) >= $2 - INTERVAL '1 hour'",
     )
     .bind(server_id)
+    .bind(alert.opened_at)
     .bind(state.attempt_date(server_id, alert.opened_at))
+    .bind(state.attempt_date(server_id, Timestamp::now()))
     .fetch_all(&state.db)
     .await?;
     Ok(found
