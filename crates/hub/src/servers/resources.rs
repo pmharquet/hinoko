@@ -176,6 +176,9 @@ impl From<KillRow> for OomKill {
 }
 
 /// The kills on the server since `since` on its own clock, the newest first.
+///
+/// Those dated past its present are listed too: they are the last ones of a
+/// server whose clock was just set back.
 async fn kills_since(db: &PgPool, server_id: Uuid, since: Timestamp) -> sqlx::Result<Vec<OomKill>> {
     let rows: Vec<KillRow> = sqlx::query_as(
         "SELECT at, process, pid, container FROM oom_kills \

@@ -194,6 +194,20 @@ async fn kills_are_listed_for_a_week_on_the_clock_of_the_server(db: PgPool) {
 
 #[sqlx::test]
 #[ignore = "needs Postgres (DATABASE_URL)"]
+async fn the_last_kill_stays_listed_once_the_clock_is_set_back(db: PgPool) {
+    let state = AppState::new(db.clone(), false);
+    let id = named_server(&db).await;
+    let now = Timestamp::now();
+    // Dated by a clock 5 hours ahead, before it was set right.
+    let kills = [kill(now + Duration::hours(5), Some("java"), None)];
+    oom_killed(&db, id, &kills).await.unwrap();
+    state.set_clock(id, now, now);
+    let answer = get_one(State(state), Path(id)).await.unwrap();
+    assert_eq!(answer.0.oom_kills.len(), 1);
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
 async fn kills_are_unknown_until_the_server_tells_its_clock(db: PgPool) {
     let mut seen = Vec::new();
     for behind in [90, -90] {
