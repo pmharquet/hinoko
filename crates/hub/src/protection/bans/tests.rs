@@ -996,6 +996,43 @@ async fn the_attempts_before_a_lift_never_count_again(pool: PgPool) {
     }
 }
 
+/// A clock that jumps back brings no attempt back: neither those before the
+/// window, nor those before a lift.
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_clock_that_jumps_counts_no_old_attempt(pool: PgPool) {
+    let state = AppState::new(pool.clone(), false);
+    let web = server(&pool, "web-01").await;
+    let clock = |behind| {
+        let now = Timestamp::now();
+        state.set_clock(web, now - behind, now);
+    };
+    clock(minutes(0));
+    told(&pool, web, minutes(0), "203.0.113.7", 50, minutes(30)).await;
+    told(&pool, web, minutes(0), "203.0.113.7", 6, minutes(5)).await;
+    told(&pool, web, minutes(0), "203.0.113.8", 50, minutes(5)).await;
+    sqlx::query("INSERT INTO auto_ban_since VALUES ('203.0.113.8', now() - interval '3 minutes')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(ban_automatically(&state).await.unwrap().is_empty());
+    // Started again ten hours behind, or with a clock that was never set.
+    for behind in [minutes(600), minutes(30 * 365 * 24 * 60)] {
+        clock(behind);
+        assert!(
+            ban_automatically(&state).await.unwrap().is_empty(),
+            "{behind}"
+        );
+    }
+    // The attempts since count, with those of the window.
+    let behind = minutes(600);
+    clock(behind);
+    told(&pool, web, behind, "203.0.113.7", 4, minutes(1)).await;
+    told(&pool, web, behind, "203.0.113.8", 10, minutes(1)).await;
+    let found = ban_automatically(&state).await.unwrap();
+    assert_eq!(banned(&found), [("203.0.113.7", 10), ("203.0.113.8", 10)]);
+}
+
 /// The agents count the time a ban has left; the page shows its end on the
 /// hub's clock.
 #[sqlx::test]
