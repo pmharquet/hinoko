@@ -150,6 +150,7 @@ async fn adds_up_the_minutes_into_slots(db: PgPool) {
     let state = AppState::new(db.clone(), false);
     let (shop, server_id) = domain(&db, "shop.example.com").await;
     let now = Timestamp::now();
+    state.set_clock(server_id, now, now);
     for (minutes_ago, requests, p95) in [(3, 10, 100.0), (2, 30, 20.0), (90, 5, 1.0)] {
         store_traffic(
             &db,

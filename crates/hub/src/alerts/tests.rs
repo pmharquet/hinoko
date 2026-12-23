@@ -5,6 +5,10 @@ use time::Duration as Span;
 use super::*;
 use crate::{
     alerts::notify::tests::{Mock, alert as some_alert},
+    domains::history::{
+        store_traffic,
+        tests::{domain as routed, served},
+    },
     secrets::{self, Column},
 };
 
@@ -589,6 +593,110 @@ async fn the_unique_index_keeps_one_open_alert(db: PgPool) {
     assert!(resolve_alert(&state, id).await.unwrap().is_some());
     assert!(resolve_alert(&state, id).await.unwrap().is_none());
     assert_eq!(journal(&db).await.len(), 2);
+}
+
+/// Applies what a rule found; the subjects of the alerts of its kind open then.
+pub(crate) async fn open_after(
+    state: &AppState,
+    kind: AlertKind,
+    found: Vec<Condition>,
+) -> Vec<Uuid> {
+    reconcile(state, vec![(kind, Some(found))]).await.unwrap();
+    let open = open_rows(&state.db).await.unwrap().into_iter();
+    open.filter(|row| row.kind == kind.as_str())
+        .map(|row| row.subject_id)
+        .collect()
+}
+
+/// What the server errors rule finds at `now`.
+async fn erroring(state: &AppState, now: Timestamp) -> Vec<Condition> {
+    let inputs = Inputs {
+        now,
+        ..inputs("2026-12-14T10:00:00Z")
+    };
+    let found = evaluate(state, &inputs).await;
+    let of_kind = found
+        .into_iter()
+        .find(|(k, _)| *k == AlertKind::DomainErrors);
+    of_kind.unwrap().1.unwrap()
+}
+
+/// A domain of a server whose clock is `behind` the hub's, which answered an
+/// error to 10 requests of 40 a minute ago; and now.
+async fn failing(db: &PgPool, behind: Span) -> (AppState, Uuid, Uuid, Timestamp) {
+    let state = AppState::new(db.clone(), false);
+    let (shop, web) = routed(db, "shop.example.com").await;
+    let now = Timestamp::now();
+    let clock = now - behind;
+    state.set_clock(web, clock, now);
+    let routes = [served("shop.example.com", 40, 10, 1.0)];
+    store_traffic(db, web, clock - Span::MINUTE, &routes)
+        .await
+        .unwrap();
+    (state, web, shop, now)
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn server_errors_are_read_whatever_the_clock_of_the_server(db: PgPool) {
+    let mut seen = Vec::new();
+    // On time, behind the hub's clock, then ahead.
+    for behind in [0, 6, -6] {
+        let (state, _, _, now) = failing(&db, Span::minutes(behind)).await;
+        let opens = async |minutes| {
+            let found = erroring(&state, now + Span::minutes(minutes)).await;
+            found.iter().any(|c| c.opens)
+        };
+        seen.push((behind, opens(0).await, opens(2).await, opens(5).await));
+        sqlx::query("DELETE FROM servers")
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+    // It opens, holds, and is over once the errors are 5 minutes old.
+    assert_eq!(
+        seen,
+        [0, 6, -6].map(|behind| (behind, true, true, false)),
+        "(behind, now, 2 minutes later, 5 minutes later)"
+    );
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn server_errors_are_unknown_until_the_server_tells_its_clock(db: PgPool) {
+    let mut seen = Vec::new();
+    for behind in [6, -6] {
+        let (state, web, shop, now) = failing(&db, Span::minutes(behind)).await;
+        let found = erroring(&state, now).await;
+        assert_eq!(
+            open_after(&state, AlertKind::DomainErrors, found).await,
+            [shop]
+        );
+
+        // The hub restarts: the agent is back, without a sample yet.
+        let state = AppState::new(db.clone(), false);
+        let found = erroring(&state, now).await;
+        let opens = found.iter().any(|c| c.opens);
+        let kept = open_after(&state, AlertKind::DomainErrors, found).await == [shop];
+        seen.push((behind, opens, kept));
+
+        let later = now + Span::minutes(5);
+        state.set_clock(web, later - Span::minutes(behind), later);
+        assert!(erroring(&state, later).await.is_empty());
+        sqlx::query("DELETE FROM servers")
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM alerts")
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        seen,
+        [(6, false, true), (-6, false, true)],
+        "(behind, opens an alert, keeps the open one)"
+    );
 }
 
 /// A project of server `web`, named `shop`.

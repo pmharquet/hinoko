@@ -4,6 +4,7 @@ use axum::{body::Body, http::Request};
 use tower::ServiceExt;
 
 use super::*;
+use crate::alerts::tests::open_after;
 
 fn event(at: Timestamp, kind: AttackKind, address: &str) -> AttackEvent {
     AttackEvent {
@@ -373,6 +374,51 @@ async fn a_spike_ends_an_hour_later_whatever_the_clock_of_the_server(db: PgPool)
             .await
             .unwrap();
     }
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_spike_is_unknown_until_the_server_tells_its_clock(db: PgPool) {
+    let mut seen = Vec::new();
+    for behind in [30, -30].map(time::Duration::minutes) {
+        let (state, web, now) = flooded(&db, behind).await;
+        let after = |minutes| now + time::Duration::minutes(minutes);
+        let clock = |minutes| after(minutes) - behind;
+        let found = spikes(&state, now).await.unwrap();
+        assert_eq!(
+            open_after(&state, AlertKind::AttackSpike, found).await,
+            [web]
+        );
+        report_samples(&db, web, clock(0), clock(35)).await;
+
+        // The hub restarts: the agent is back, without a sample yet.
+        let state = AppState::new(db.clone(), false);
+        state.set_online(web, true);
+        for minutes in [0, 55] {
+            let found = spikes(&state, after(minutes)).await.unwrap();
+            let opens = found.iter().any(|c| c.opens);
+            let kept = open_after(&state, AlertKind::AttackSpike, found).await == [web];
+            seen.push((behind.whole_minutes(), minutes, opens, kept));
+        }
+
+        state.set_clock(web, clock(55), after(55));
+        report_samples(&db, web, clock(35), clock(55)).await;
+        assert!(spikes(&state, after(55)).await.unwrap().is_empty());
+        sqlx::query("DELETE FROM servers")
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM alerts")
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        seen,
+        [(30, 0), (30, 55), (-30, 0), (-30, 55)]
+            .map(|(behind, minutes)| (behind, minutes, false, true)),
+        "(behind, minutes later, opens an alert, keeps the open one)"
+    );
 }
 
 /// A server whose clock is `behind` the hub's, connected for more than an

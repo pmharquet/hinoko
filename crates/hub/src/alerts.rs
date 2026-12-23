@@ -767,4 +767,4 @@ pub(crate) async fn get_alert(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Aler
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
