@@ -560,6 +560,56 @@ async fn a_report_stored_ahead_of_the_hub_is_not_the_current_use(db: PgPool) {
 
 #[sqlx::test]
 #[ignore = "needs Postgres (DATABASE_URL)"]
+async fn the_charts_leave_out_what_is_stored_ahead_of_the_hub(db: PgPool) {
+    let state = AppState::new(db.clone(), false);
+    // 2 cores.
+    let server_id = crate::projects::tests::server(&db).await;
+    let shop = project(&db, server_id, "shop", "/srv/shop").await;
+    let now = Timestamp::now();
+    let ahead = now + Duration::days(365);
+    // Its clock stays a year ahead: the pruning keeps what a former version
+    // stored at that date.
+    state.set_clock(server_id, ahead, now);
+    for (at, name, cpu) in [
+        (ahead, "shop-old-1", 90.0),
+        (now - Duration::minutes(1), "shop-web-1", 10.0),
+    ] {
+        sample(&db, server_id, at, cpu, 8_000).await;
+        let report = UsageReport {
+            at,
+            containers: vec![container(name, Some("/srv/shop"), cpu, None)],
+        };
+        reported(&state, server_id, report).await.unwrap();
+    }
+    let query = || UsageQuery {
+        range: None,
+        buckets: None,
+    };
+
+    let answer = server_usage(State(state.clone()), Path(server_id), Query(query())).await;
+    let cpu: Vec<_> = answer
+        .unwrap()
+        .0
+        .points
+        .into_iter()
+        .map(|p| p.cpu)
+        .collect();
+    assert_eq!(cpu, [[5.0, 0.0, 5.0]], "shop, other, system");
+
+    let answer = project_usage(State(state), Path(shop), Query(query())).await;
+    let usage = answer.unwrap().0;
+    assert_eq!(usage.containers, ["shop-web-1"]);
+    let cpu: Vec<_> = usage.points.into_iter().map(|p| p.cpu).collect();
+    assert_eq!(cpu, [[5.0]]);
+
+    let period = Period::new(&query(), Timestamp::now());
+    let slots = server_slots(&db, server_id, &period).await.unwrap();
+    let cpu: Vec<_> = slots.into_values().map(|t| t.cpu).collect();
+    assert_eq!(cpu, [Some(10.0)]);
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
 async fn a_clock_past_the_last_date_still_shows_the_usage(db: PgPool) {
     let state = AppState::new(db.clone(), false);
     let server_id = crate::projects::tests::server(&db).await;
