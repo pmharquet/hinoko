@@ -276,36 +276,31 @@ fn on_hub_clock(stored: &mut [Stored], behind: time::Duration, now: Timestamp) {
 }
 
 /// Keeps the attempts the agent of `server_id` told at `now`, its clock known.
-pub async fn told(
-    state: &AppState,
-    server_id: Uuid,
-    events: &[AttackEvent],
-    now: Timestamp,
-) -> sqlx::Result<()> {
-    keep(state, server_id, checked(Some(server_id), events), now).await
+pub async fn told(state: &AppState, server_id: Uuid, events: &[AttackEvent], now: Timestamp) {
+    keep(state, server_id, checked(Some(server_id), events), now).await;
 }
 
 /// Keeps the attempts held until the server's clock was known (`Attacks::hold`).
-pub async fn clock_told(state: &AppState, server_id: Uuid, now: Timestamp) -> sqlx::Result<()> {
+pub async fn clock_told(state: &AppState, server_id: Uuid, now: Timestamp) {
     let held = {
         let mut undated = state.attacks.undated.lock().expect("attacks lock poisoned");
         undated.remove(&server_id).unwrap_or_default()
     };
-    keep(state, server_id, held, now).await
+    keep(state, server_id, held, now).await;
 }
 
-async fn keep(
-    state: &AppState,
-    server_id: Uuid,
-    mut stored: Vec<Stored>,
-    now: Timestamp,
-) -> sqlx::Result<()> {
+/// Writes what an agent told; what the database refuses is lost, and logged.
+async fn keep(state: &AppState, server_id: Uuid, mut stored: Vec<Stored>, now: Timestamp) {
     let behind = state.clock_behind(server_id).unwrap_or_default();
     on_hub_clock(&mut stored, behind, now);
+    let mut lost = stored.len();
     for chunk in stored.chunks(MAX_ATTACK_EVENTS) {
-        write(&state.db, Some(server_id), chunk, now).await?;
+        if let Err(err) = write(&state.db, Some(server_id), chunk, now).await {
+            tracing::warn!(%err, %server_id, lost, "cannot store the attacks");
+            return;
+        }
+        lost -= chunk.len();
     }
-    Ok(())
 }
 
 /// Keeps the attempts `server_id`'s agent told (none: the hub's own) at `now`,

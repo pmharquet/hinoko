@@ -176,10 +176,8 @@ async fn handle(
                 // Kept as if its clock was right when it is ahead: dated
                 // ahead, it would stay the latest one until its date passes.
                 sample.ts = sample.ts.min(now);
-                if !std::mem::replace(&mut clock_told, true)
-                    && let Err(err) = attacks::clock_told(&state, server_id, now).await
-                {
-                    tracing::warn!(%err, "cannot store the attacks");
+                if !std::mem::replace(&mut clock_told, true) {
+                    attacks::clock_told(&state, server_id, now).await;
                 }
                 if let Err(err) = db::insert_sample(&state.db, server_id, &sample).await {
                     tracing::warn!(%err, "cannot store sample");
@@ -208,10 +206,7 @@ async fn handle(
                     state.attacks.hold(server_id, &events);
                     continue;
                 }
-                let now = Timestamp::now();
-                if let Err(err) = attacks::told(&state, server_id, &events, now).await {
-                    tracing::warn!(%err, "cannot store the attacks");
-                }
+                attacks::told(&state, server_id, &events, Timestamp::now()).await;
             }
             Ok(AgentMessage::AttackSources { ssh }) => {
                 state.attacks.set_ssh(server_id, ssh);
