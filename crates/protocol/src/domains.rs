@@ -405,6 +405,9 @@ pub struct DomainHistory {
     pub counting: TrafficCounting,
     /// Since when nothing is counted, while `counting` is `Stopped`.
     pub stopped_since: Option<Timestamp>,
+    /// End of the traffic's period, on the clock that dates it: the server's.
+    /// The hub dates the checks.
+    pub traffic_until: Timestamp,
     /// The slots with traffic, oldest first; a slot without is left out.
     pub traffic: Vec<TrafficPoint>,
     /// The slots with checks, oldest first; a slot without is left out.

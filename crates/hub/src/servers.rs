@@ -14,7 +14,7 @@ use axum::{
     routing::{delete, get, post},
 };
 use hinoko_protocol::{
-    ActivityKind, LiveEvent, MetricPoint, MetricRange, PendingServer, ServerCredentials,
+    ActivityKind, LiveEvent, MetricHistory, MetricRange, PendingServer, ServerCredentials,
     ServerName, ServerSummary, Timestamp, VpnPeerConfig,
 };
 use serde::Deserialize;
@@ -198,12 +198,14 @@ async fn get_metrics(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
     Query(q): Query<MetricsQuery>,
-) -> Result<Json<Vec<MetricPoint>>, ApiError> {
+) -> Result<Json<MetricHistory>, ApiError> {
     let range = q.range.unwrap_or(MetricRange::Day);
     let buckets = q.buckets.unwrap_or(72).clamp(1, 500);
-    Ok(Json(
-        db::metric_points(&state.db, id, range, buckets).await?,
-    ))
+    let until = state.sample_date(id, Timestamp::now());
+    Ok(Json(MetricHistory {
+        until,
+        points: db::metric_points(&state.db, id, range, buckets, until).await?,
+    }))
 }
 
 // ---------------------------------------------------------------- helpers
@@ -430,6 +432,46 @@ mod tests {
             valid_name(&"é".repeat(MAX_NAME)).unwrap().chars().count(),
             MAX_NAME
         );
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_server_behind_has_all_its_points(db: PgPool) {
+        let state = AppState::new(db.clone(), false);
+        let minutes = time::Duration::minutes;
+        let mut seen = Vec::new();
+        for behind in [0, 90] {
+            let id = crate::projects::tests::server(&db).await;
+            let now = Timestamp::now();
+            let clock = now - minutes(behind);
+            state.set_clock(id, clock, now);
+            let mut told: Vec<_> = (0..12).map(|i| clock - minutes(2 + 5 * i)).collect();
+            if behind > 0 {
+                // Before the clock was set back.
+                told.push(now);
+            }
+            for ts in told {
+                let sample = hinoko_protocol::MetricSample {
+                    ts,
+                    ..Default::default()
+                };
+                db::insert_sample(&db, id, &sample).await.unwrap();
+            }
+            let query = MetricsQuery {
+                range: Some(MetricRange::Hour),
+                buckets: Some(12),
+            };
+            let history = get_metrics(State(state.clone()), Path(id), Query(query))
+                .await
+                .unwrap();
+            assert!((history.until - clock).abs() < minutes(1));
+            seen.push((behind, history.points.len()));
+            sqlx::query("DELETE FROM servers")
+                .execute(&db)
+                .await
+                .unwrap();
+        }
+        assert_eq!(seen, [(0, 12), (90, 12)], "(minutes behind, points)");
     }
 
     #[sqlx::test]

@@ -162,6 +162,38 @@ async fn kills_are_read_whatever_the_clock_of_the_server(db: PgPool) {
 
 #[sqlx::test]
 #[ignore = "needs Postgres (DATABASE_URL)"]
+async fn kills_are_listed_for_a_week_on_the_clock_of_the_server(db: PgPool) {
+    let state = AppState::new(db.clone(), false);
+    let mut seen = Vec::new();
+    // On time, behind the hub's clock, then ahead.
+    for behind in [0, 90, -90] {
+        let id = named_server(&db).await;
+        let now = Timestamp::now();
+        let clock = now - Duration::minutes(behind);
+        state.set_clock(id, clock, now);
+        let week = |minutes| clock - KILLS_LISTED + Duration::minutes(minutes);
+        let kills = [
+            kill(week(-30), Some("too old"), None),
+            kill(week(30), Some("java"), None),
+        ];
+        oom_killed(&db, id, &kills).await.unwrap();
+        let answer = get_one(State(state.clone()), Path(id)).await.unwrap();
+        let listed = answer.0.oom_kills.into_iter().map(|k| k.process.unwrap());
+        seen.push((behind, listed.collect::<Vec<_>>()));
+        sqlx::query("DELETE FROM servers")
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        seen,
+        [0, 90, -90].map(|behind| (behind, vec!["java".to_owned()])),
+        "(minutes behind, kills listed)"
+    );
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
 async fn kills_are_unknown_until_the_server_tells_its_clock(db: PgPool) {
     let mut seen = Vec::new();
     for behind in [90, -90] {

@@ -30,7 +30,7 @@ export function ProjectUsagePanel({ project, server }: { project: ProjectSummary
   const containers = data?.containers ?? []
   const colors = colorsOf(containers)
   const series: Series[] = containers.map((name, i) => ({ key: name, name, color: colors[i] }))
-  const slots = toSlots(points, range, buckets)
+  const slots = toSlots(points, range, buckets, data?.until)
   const stacks = slots.map((s) => ({ ts: s.ts, values: s.point ? s.point[measure] : null }))
   const highest = Math.max(0, ...points.map((p) => p[measure].reduce((sum, v) => sum + v, 0)))
   // CPU in shares of the server, up to all of it; memory up to the server's.

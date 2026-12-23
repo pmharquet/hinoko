@@ -130,6 +130,16 @@ pub struct VpnPeerConfig {
     pub endpoint_missing: bool,
 }
 
+/// A server's metrics over a period, for its charts.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/api/types/")]
+pub struct MetricHistory {
+    /// End of the period, on the clock that dates the points: the server's.
+    pub until: Timestamp,
+    /// Oldest first: only the slots with a sample.
+    pub points: Vec<MetricPoint>,
+}
+
 /// One bucket of aggregated metrics, used by charts.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/api/types/")]

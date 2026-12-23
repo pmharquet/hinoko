@@ -263,6 +263,7 @@ fn a_projects_use_comes_by_container() {
     };
     let usage = by_container(
         project,
+        at(6),
         &[
             slot(at(0), Some("web"), 1.0, Some(false)),
             slot(at(0), Some("cron"), 2.0, Some(true)),
@@ -529,6 +530,64 @@ async fn the_current_use_is_read_whatever_the_clock_of_the_server(db: PgPool) {
         seen,
         [0, 10, -10].map(|behind| (behind, false, true)),
         "(behind, 5 minutes after the last report, 1 minute after)"
+    );
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_server_behind_has_all_its_points(db: PgPool) {
+    let state = AppState::new(db.clone(), false);
+    let mut seen = Vec::new();
+    for behind in [0, 90] {
+        let server_id = crate::projects::tests::server(&db).await;
+        let shop = project(&db, server_id, "shop", "/srv/shop").await;
+        let now = Timestamp::now();
+        let clock = now - Duration::minutes(behind);
+        state.set_clock(server_id, clock, now);
+        let mut told: Vec<_> = (0..12)
+            .map(|i| clock - Duration::minutes(2 + 5 * i))
+            .collect();
+        if behind > 0 {
+            // Before the clock was set back.
+            told.push(now);
+        }
+        for at in told {
+            sample(&db, server_id, at, 50.0, 4_000).await;
+            let containers = vec![container("web", Some("/srv/shop"), 10.0, None)];
+            reported(&state, server_id, UsageReport { at, containers })
+                .await
+                .unwrap();
+        }
+        let query = || {
+            Query(UsageQuery {
+                range: Some(MetricRange::Hour),
+                buckets: None,
+            })
+        };
+        let server = server_usage(State(state.clone()), Path(server_id), query())
+            .await
+            .unwrap();
+        // Each slot has the server's own figures too.
+        let whole = server
+            .points
+            .iter()
+            .all(|p| p.cpu.iter().sum::<f64>() > 40.0);
+        let project = project_usage(State(state.clone()), Path(shop), query())
+            .await
+            .unwrap();
+        for until in [server.until, project.until] {
+            assert!((until - clock).abs() < Duration::minutes(1), "{until}");
+        }
+        seen.push((behind, server.points.len(), whole, project.points.len()));
+        sqlx::query("DELETE FROM servers")
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        seen,
+        [(0, 12, true, 12), (90, 12, true, 12)],
+        "(minutes behind, points of the server, whole, points of the project)"
     );
 }
 

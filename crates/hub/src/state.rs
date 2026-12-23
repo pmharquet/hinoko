@@ -277,6 +277,26 @@ impl AppState {
         all
     }
 
+    /// The hub's time `at` on the server's own clock, which dates the kills and
+    /// the traffic its agent tells; `at` itself while that clock is unknown, or
+    /// past the last date a `Timestamp` holds.
+    pub fn server_date(&self, server_id: Uuid, at: Timestamp) -> Timestamp {
+        let clocks = self.clocks.read().expect("clocks lock poisoned");
+        let behind = clocks.get(&server_id).copied().unwrap_or_default();
+        at.checked_add(-behind).unwrap_or(at)
+    }
+
+    /// The same as its samples and usage reports are dated.
+    pub fn sample_date(&self, server_id: Uuid, at: Timestamp) -> Timestamp {
+        self.server_time(server_id, at).unwrap_or(at)
+    }
+
+    /// The same as the attempts to get in are dated: at the hub's time at the
+    /// latest, so a server ahead counts as on time.
+    pub fn attempt_date(&self, server_id: Uuid, at: Timestamp) -> Timestamp {
+        self.server_date(server_id, at).min(at)
+    }
+
     /// A sample of `server_id`, dated `ts` by its clock, came in at `now`.
     pub fn set_clock(&self, server_id: Uuid, ts: Timestamp, now: Timestamp) {
         self.clocks
@@ -325,6 +345,36 @@ fn key_matches(file: &std::path::Path, key: &str) -> bool {
         let written = written.trim();
         !written.is_empty() && written == key.trim()
     })
+}
+
+#[cfg(test)]
+mod clock_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn reads_the_hubs_time_on_the_clock_of_a_server() {
+        let db = PgPool::connect_lazy("postgres://invalid@127.0.0.1:1/none").unwrap();
+        let state = AppState::new(db, false);
+        let id = Uuid::new_v4();
+        let now = Timestamp::now();
+        let at = now - time::Duration::hours(3);
+        let dates = || {
+            [
+                state.server_date(id, at),
+                state.sample_date(id, at),
+                state.attempt_date(id, at),
+            ]
+        };
+        assert_eq!(dates(), [at; 3], "unknown");
+        let hour = time::Duration::HOUR;
+        state.set_clock(id, now - hour, now);
+        assert_eq!(dates(), [at - hour; 3], "behind");
+        state.set_clock(id, now + hour, now);
+        assert_eq!(dates(), [at + hour, at + hour, at], "ahead");
+        // Past the last date a `Timestamp` holds.
+        state.set_clock(id, "9999-12-31T23:59:59Z".parse().unwrap(), at - hour);
+        assert_eq!(dates(), [at; 3]);
+    }
 }
 
 #[cfg(test)]

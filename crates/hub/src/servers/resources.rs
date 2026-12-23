@@ -75,7 +75,7 @@ async fn get_one(
         server_id: id,
         disk: stored_disk(&state.db, id).await?,
         forecast: forecast_of(&state, &server, now).await?,
-        oom_kills: kills_since(&state.db, id, now - KILLS_LISTED).await?,
+        oom_kills: kills_since(&state.db, id, state.server_date(id, now) - KILLS_LISTED).await?,
     }))
 }
 
@@ -175,7 +175,7 @@ impl From<KillRow> for OomKill {
     }
 }
 
-/// The kills on the server since `since`, the newest first.
+/// The kills on the server since `since` on its own clock, the newest first.
 async fn kills_since(db: &PgPool, server_id: Uuid, since: Timestamp) -> sqlx::Result<Vec<OomKill>> {
     let rows: Vec<KillRow> = sqlx::query_as(
         "SELECT at, process, pid, container FROM oom_kills \

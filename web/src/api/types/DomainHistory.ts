@@ -19,6 +19,11 @@ counting: TrafficCounting,
  */
 stopped_since: string | null, 
 /**
+ * End of the traffic's period, on the clock that dates it: the server's.
+ * The hub dates the checks.
+ */
+traffic_until: string, 
+/**
  * The slots with traffic, oldest first; a slot without is left out.
  */
 traffic: Array<TrafficPoint>, 

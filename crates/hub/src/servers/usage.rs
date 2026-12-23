@@ -252,9 +252,11 @@ struct UsageQuery {
     buckets: Option<u32>,
 }
 
-/// A period ending now, cut in equal slots.
+/// A period ending now, cut in equal slots, on the clock that dates the
+/// reports (`AppState::sample_date`).
 struct Period {
     since: Timestamp,
+    until: Timestamp,
     /// Length of a slot, in seconds.
     step: f64,
 }
@@ -272,6 +274,7 @@ impl Period {
         let step = span as f64 / f64::from(buckets.max(1));
         Self {
             since: now - Duration::seconds(span),
+            until: now,
             step,
         }
     }
@@ -368,7 +371,7 @@ async fn server_usage(
         return Err(ApiError::not_found());
     };
     let now = Timestamp::now();
-    let period = Period::new(&query, now);
+    let period = Period::new(&query, state.sample_date(id, now));
     let projects: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT id, name FROM projects WHERE server_id = $1 ORDER BY lower(name), id",
     )
@@ -426,6 +429,7 @@ async fn server_usage(
     Ok(Json(ServerUsage {
         server_id: id,
         groups,
+        until: period.until,
         points,
         current_at,
         disk_checked_at,
@@ -444,7 +448,7 @@ async fn group_slots(
         WITH reports AS (
             SELECT date_bin(make_interval(secs => $2), ts, $3) AS bucket, count(*)::float8 AS n
             FROM usage_reports
-            WHERE server_id = $1 AND ts >= $3
+            WHERE server_id = $1 AND ts >= $3 AND ts <= $4
             GROUP BY bucket
         )
         SELECT r.bucket, c.project_id,
@@ -452,7 +456,7 @@ async fn group_slots(
                coalesce(sum(c.memory), 0)::float8 / r.n AS memory
         FROM reports r
         LEFT JOIN container_usage c
-               ON c.server_id = $1 AND c.ts >= $3
+               ON c.server_id = $1 AND c.ts >= $3 AND c.ts <= $4
               AND date_bin(make_interval(secs => $2), c.ts, $3) = r.bucket
         GROUP BY r.bucket, c.project_id, r.n
         ORDER BY r.bucket
@@ -461,6 +465,7 @@ async fn group_slots(
     .bind(server_id)
     .bind(period.step)
     .bind(period.since)
+    .bind(period.until)
     .fetch_all(db)
     .await
 }
@@ -483,13 +488,14 @@ async fn server_slots(
                avg(cpu)::float8 AS cpu, avg(mem_used)::float8 AS memory,
                avg(net_rx)::float8 AS net_rx, avg(net_tx)::float8 AS net_tx
         FROM metrics
-        WHERE server_id = $1 AND ts >= $3
+        WHERE server_id = $1 AND ts >= $3 AND ts <= $4
         GROUP BY bucket
         ",
     )
     .bind(server_id)
     .bind(period.step)
     .bind(period.since)
+    .bind(period.until)
     .fetch_all(db)
     .await?;
     Ok(rows.into_iter().map(|r| (r.bucket, r.totals)).collect())
@@ -691,13 +697,13 @@ async fn project_usage(
     let Some(server_id) = server_id else {
         return Err(ApiError::not_found());
     };
-    let period = Period::new(&query, Timestamp::now());
+    let period = Period::new(&query, state.sample_date(server_id, Timestamp::now()));
     let slots: Vec<ContainerSlot> = sqlx::query_as(
         r"
         WITH reports AS (
             SELECT date_bin(make_interval(secs => $3), ts, $4) AS bucket, count(*)::float8 AS n
             FROM usage_reports
-            WHERE server_id = $2 AND ts >= $4
+            WHERE server_id = $2 AND ts >= $4 AND ts <= $5
             GROUP BY bucket
         )
         SELECT r.bucket, c.container,
@@ -707,7 +713,7 @@ async fn project_usage(
                bool_and(c.net_rx IS NULL) AS shared
         FROM reports r
         LEFT JOIN container_usage c
-               ON c.server_id = $2 AND c.ts >= $4 AND c.project_id = $1
+               ON c.server_id = $2 AND c.ts >= $4 AND c.ts <= $5 AND c.project_id = $1
               AND date_bin(make_interval(secs => $3), c.ts, $4) = r.bucket
         GROUP BY r.bucket, c.container, r.n
         ORDER BY r.bucket
@@ -717,13 +723,14 @@ async fn project_usage(
     .bind(server_id)
     .bind(period.step)
     .bind(period.since)
+    .bind(period.until)
     .fetch_all(&state.db)
     .await?;
-    Ok(Json(by_container(id, &slots)))
+    Ok(Json(by_container(id, period.until, &slots)))
 }
 
 /// The project's use by container, slot by slot.
-fn by_container(project_id: Uuid, slots: &[ContainerSlot]) -> ProjectUsage {
+fn by_container(project_id: Uuid, until: Timestamp, slots: &[ContainerSlot]) -> ProjectUsage {
     let containers: Vec<String> = slots
         .iter()
         .filter_map(|s| s.container.clone())
@@ -765,6 +772,7 @@ fn by_container(project_id: Uuid, slots: &[ContainerSlot]) -> ProjectUsage {
         project_id,
         containers,
         shared_network,
+        until,
         points: points.into_values().collect(),
     }
 }

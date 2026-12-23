@@ -203,16 +203,18 @@ pub async fn touch_last_seen(db: &PgPool, server_id: Uuid) -> sqlx::Result<()> {
     Ok(())
 }
 
-/// Averages metrics of the last `range` into `buckets` equal slots.
+/// Averages metrics of the last `range` into `buckets` equal slots, `now`
+/// being the date of a sample that comes in now (`AppState::sample_date`).
 pub async fn metric_points(
     db: &PgPool,
     server_id: Uuid,
     range: MetricRange,
     buckets: u32,
+    now: Timestamp,
 ) -> sqlx::Result<Vec<MetricPoint>> {
     let span = range.seconds();
     let step = (span as f64 / f64::from(buckets.max(1))).max(1.0);
-    let since = Timestamp::now() - time::Duration::seconds(span);
+    let since = now - time::Duration::seconds(span);
     #[derive(FromRow)]
     struct Row {
         bucket: Timestamp,
@@ -234,7 +236,7 @@ pub async fn metric_points(
                avg(iowait)::float8 AS iowait,
                avg(swap_used::float8 * 100 / NULLIF(swap_total, 0)) AS swap
         FROM metrics
-        WHERE server_id = $1 AND ts >= $3
+        WHERE server_id = $1 AND ts >= $3 AND ts <= $4
         GROUP BY bucket
         ORDER BY bucket
         ",
@@ -242,6 +244,7 @@ pub async fn metric_points(
     .bind(server_id)
     .bind(step)
     .bind(since)
+    .bind(now)
     .fetch_all(db)
     .await?;
     Ok(rows
@@ -351,7 +354,9 @@ mod tests {
         let latest = server.latest.unwrap();
         assert_eq!(latest.load1, None, "the latest sample is the older agent's");
 
-        let points = metric_points(&db, id, MetricRange::Hour, 1).await.unwrap();
+        let points = metric_points(&db, id, MetricRange::Hour, 1, Timestamp::now())
+            .await
+            .unwrap();
         assert_eq!(points.len(), 1);
         let point = &points[0];
         // Averages leave out the samples without them.
@@ -383,7 +388,9 @@ mod tests {
             ..sample(Timestamp::now())
         };
         insert_sample(&db, id, &no_swap).await.unwrap();
-        let points = metric_points(&db, id, MetricRange::Hour, 1).await.unwrap();
+        let points = metric_points(&db, id, MetricRange::Hour, 1, Timestamp::now())
+            .await
+            .unwrap();
         assert_eq!(points[0].swap, None);
     }
 
