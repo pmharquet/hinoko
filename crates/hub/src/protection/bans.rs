@@ -616,6 +616,10 @@ pub async fn automatic(state: AppState) {
 /// since the hub started, its clock is unknown and its window does not move
 /// either: behind, its attempts then look older than they are, so none counts
 /// that is out of the window, and the others count once the sample is there.
+///
+/// A clock that jumps back moves the window over attempts dated before the
+/// jump: those the hub was told (`told_at`) before the window, or before the
+/// start or the lift of the last ban, never count.
 pub async fn ban_automatically(state: &AppState) -> sqlx::Result<Vec<Banned>> {
     let rule = rule(&state.db).await?;
     if !rule.enabled {
@@ -638,7 +642,9 @@ pub async fn ban_automatically(state: &AppState) -> sqlx::Result<Vec<Banned>> {
          ) AS gap \
          WHERE e.at > now() - make_interval(mins => $1) - make_interval(secs => $6) \
            AND e.at > now() - make_interval(mins => $1) - gap.behind \
-           AND (s.since IS NULL OR e.at > s.since - gap.behind) \
+           AND COALESCE(e.told_at, e.at) > now() - make_interval(mins => $1) \
+           AND (s.since IS NULL OR (e.at > s.since - gap.behind \
+                                    AND COALESCE(e.told_at, e.at) > s.since)) \
            AND NOT EXISTS (SELECT 1 FROM bans b WHERE b.address = e.address AND b.until > now()) \
          GROUP BY e.address HAVING sum(e.count) >= $2 \
          ORDER BY 2 DESC, 1 LIMIT $3",
