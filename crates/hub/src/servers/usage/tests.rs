@@ -531,3 +531,25 @@ async fn the_current_use_is_read_whatever_the_clock_of_the_server(db: PgPool) {
         "(behind, 5 minutes after the last report, 1 minute after)"
     );
 }
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_clock_past_the_last_date_still_shows_the_usage(db: PgPool) {
+    let state = AppState::new(db.clone(), false);
+    let server_id = crate::projects::tests::server(&db).await;
+    let now = Timestamp::now();
+    // Dated the last second a sample can be, 30 seconds ago.
+    let ts = "9999-12-31T23:59:59Z".parse().unwrap();
+    state.set_clock(server_id, ts, now - Duration::seconds(30));
+    let report = UsageReport {
+        at: now,
+        containers: vec![container("stray", None, 10.0, None)],
+    };
+    reported(&state, server_id, report).await.unwrap();
+    let query = UsageQuery {
+        range: None,
+        buckets: None,
+    };
+    let answer = server_usage(State(state), Path(server_id), Query(query)).await;
+    assert!(answer.unwrap().0.current_at.is_some());
+}

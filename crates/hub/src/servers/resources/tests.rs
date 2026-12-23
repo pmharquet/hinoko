@@ -400,6 +400,42 @@ async fn a_disk_is_unknown_until_the_server_tells_its_clock(db: PgPool) {
     );
 }
 
+/// The last second a sample can be dated: 30 seconds later, its server's clock
+/// is past what a `Timestamp` holds.
+const LAST_SECOND: &str = "9999-12-31T23:59:59Z";
+
+#[tokio::test]
+async fn a_clock_past_the_last_date_leaves_a_disk_unknown() {
+    let db = PgPool::connect_lazy("postgres://invalid@127.0.0.1:1/none").unwrap();
+    let state = AppState::new(db, false);
+    let mut server = server(1, 2);
+    let ts = LAST_SECOND.parse().unwrap();
+    server.latest.as_mut().unwrap().ts = ts;
+    let now = Timestamp::now();
+    state.set_clock(server.id, ts, now);
+    let later = now + Duration::seconds(30);
+    let found = disks_filling(&state, &[server], later).await.unwrap();
+    assert_eq!(found.len(), 1);
+    assert!(!found[0].opens && found[0].details.is_empty());
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_clock_past_the_last_date_still_draws_the_forecast(db: PgPool) {
+    let state = AppState::new(db.clone(), false);
+    let id = named_server(&db).await;
+    let now = Timestamp::now();
+    report_disk(&db, id, now, 2_000_000_000).await;
+    state.set_clock(
+        id,
+        LAST_SECOND.parse().unwrap(),
+        now - Duration::seconds(30),
+    );
+    let server = db::get_server(&db, id, true).await.unwrap().unwrap();
+    let forecast = forecast_of(&state, &server, now).await.unwrap();
+    assert!(matches!(forecast, DiskForecast::Filling { .. }));
+}
+
 /// What the server's agent sends in the 3 days that end at `to`, its disk of
 /// 100 GB filling by `per_day` bytes up to 90 GB.
 async fn report_disk(db: &PgPool, server_id: Uuid, to: Timestamp, per_day: u64) {
