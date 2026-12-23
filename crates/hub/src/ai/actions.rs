@@ -196,17 +196,30 @@ async fn previous_release(
 /// The addresses the alert's server counted as attacking it, from an hour
 /// before the alert opened. An address written in a log line may be anyone's,
 /// the attacker's choice included: these are the ones the agent saw connect.
-async fn attackers(db: &PgPool, alert: &Alert) -> sqlx::Result<HashSet<IpAddr>> {
+///
+/// The hourly counts are read from the hub's time: no attempt is dated after
+/// the hub was told, so they hold none told earlier. They miss those of a
+/// server behind, found among the attempts as told (kept `attacks::RAW_KEPT`)
+/// on its own clock. A clock set back moves that start over older attempts:
+/// the hub was told them before the hour (`told_at`), or they are dated past
+/// the server's present.
+async fn attackers(state: &AppState, alert: &Alert) -> sqlx::Result<HashSet<IpAddr>> {
     let Some(server_id) = alert.server_id else {
         return Ok(HashSet::new());
     };
     let found: Vec<String> = sqlx::query_scalar(
-        "SELECT DISTINCT address FROM attack_hourly \
-         WHERE server_id = $1 AND hour >= $2 - INTERVAL '2 hours'",
+        "SELECT address FROM attack_hourly \
+         WHERE server_id = $1 AND hour >= $2 - INTERVAL '2 hours' \
+         UNION \
+         SELECT address FROM attack_events \
+         WHERE server_id = $1 AND at BETWEEN $3 - INTERVAL '1 hour' AND $4 \
+           AND COALESCE(told_at, at) >= $2 - INTERVAL '1 hour'",
     )
     .bind(server_id)
     .bind(alert.opened_at)
-    .fetch_all(db)
+    .bind(state.attempt_date(server_id, alert.opened_at))
+    .bind(state.attempt_date(server_id, Timestamp::now()))
+    .fetch_all(&state.db)
     .await?;
     Ok(found
         .iter()
@@ -232,7 +245,7 @@ pub async fn offer(
         None => Facts::default(),
     };
     if allowed(alert.kind, AiAction::BanAddress) {
-        facts.attackers = attackers(&state.db, alert).await.unwrap_or_else(|err| {
+        facts.attackers = attackers(state, alert).await.unwrap_or_else(|err| {
             tracing::warn!(%err, "cannot read the attacks on an alert's server");
             HashSet::new()
         });
@@ -608,9 +621,7 @@ async fn check(state: &AppState, alert: &Alert, proposal: &AiProposal) -> Result
         AiAction::BanAddress => match proposal.target.as_deref().map(str::parse::<IpAddr>) {
             Some(Ok(ip))
                 if !bans::is_reserved(ip)
-                    && attackers(&state.db, alert)
-                        .await?
-                        .contains(&ip.to_canonical()) =>
+                    && attackers(state, alert).await?.contains(&ip.to_canonical()) =>
             {
                 Ok(())
             }

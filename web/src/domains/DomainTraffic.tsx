@@ -72,7 +72,7 @@ export function DomainTraffic({ domain, serverId }: { domain: DomainSummary; ser
           {note && <p className={`text-[11.5px] ${counting === 'stopped' ? 'text-surveiller' : 'text-muted'}`}>{note}</p>}
           <Totals traffic={data.traffic} uptime={data.uptime} format={format} />
           <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
-            <TrafficCharts points={data.traffic} range={range} label={label} />
+            <TrafficCharts points={data.traffic} until={data.traffic_until} range={range} label={label} />
             <ChecksChart points={data.checks} range={range} label={label} />
           </div>
           {(counting === 'counting' || counting === 'stopped') && <TopLists domain={domain} serverId={serverId} />}
@@ -160,10 +160,10 @@ function Chart({ title, legend, bars, label, empty }: { title: string; legend: {
 }
 
 /** Requests by status class, response time and bandwidth, slot by slot. */
-function TrafficCharts({ points, range, label }: { points: TrafficPoint[]; range: MetricRange; label: (ts: number) => string }) {
+function TrafficCharts({ points, until, range, label }: { points: TrafficPoint[]; until: string; range: MetricRange; label: (ts: number) => string }) {
   const { t } = useTranslation()
   const format = useFormat()
-  const slots = toSlots(points, range, BUCKETS[range])
+  const slots = toSlots(points, range, BUCKETS[range], until)
   const empty = points.length === 0 ? t('domainTraffic.noTraffic') : null
   const bars = (parts: (p: TrafficPoint) => number[], colors: string[], detail: (p: TrafficPoint) => string) =>
     slots.map(({ ts, point }: Slot<TrafficPoint>) => ({

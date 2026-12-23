@@ -63,7 +63,7 @@ export function ProjectUsage({ server }: { server: ServerSummary }) {
         </Panel>
       ) : (
         <>
-          <UsageChart server={server} range={range} points={data.points} named={named} />
+          <UsageChart server={server} range={range} until={data.until} points={data.points} named={named} />
           <div className="grid grid-cols-1 items-start gap-[14px] lg:grid-cols-2">
             <MemoryShare server={server} named={named} current={!!data.current_at} />
             <DiskShare server={server} named={named} checkedAt={data.disk_checked_at} />
@@ -77,12 +77,12 @@ export function ProjectUsage({ server }: { server: ServerSummary }) {
 
 const keyOf = (group: UsageGroupKind) => (group.kind === 'project' ? group.id : group.kind)
 
-function UsageChart({ server, range, points, named }: { server: ServerSummary; range: MetricRange; points: UsagePoint[]; named: Named[] }) {
+function UsageChart({ server, range, until, points, named }: { server: ServerSummary; range: MetricRange; until: string; points: UsagePoint[]; named: Named[] }) {
   const { t } = useTranslation()
   const format = useFormat()
   const [measure, setMeasure] = useState<Measure>('cpu')
   const buckets = USAGE_BUCKETS[range]
-  const slots = toSlots(points, range, buckets)
+  const slots = toSlots(points, range, buckets, until)
   const stacks = slots.map((s) => ({ ts: s.ts, values: s.point ? s.point[measure] : null }))
   // Only the groups that used something in the period, in their order.
   const shown = named.filter((_, i) => points.some((p) => p[measure][i] > 0))

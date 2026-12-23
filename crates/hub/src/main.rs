@@ -10,6 +10,7 @@ mod backups;
 mod cli;
 mod config;
 mod containers;
+mod database;
 mod domains;
 mod http;
 mod live;
@@ -32,13 +33,11 @@ use std::{
     net::SocketAddr,
     path::{Path, PathBuf},
     sync::Arc,
-    time::Duration,
 };
 
 use anyhow::Context;
 use axum::{Router, routing::get};
 use clap::Parser;
-use sqlx::postgres::PgPoolOptions;
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
 
@@ -80,10 +79,7 @@ async fn main() -> anyhow::Result<()> {
     let vpn_config = vpn::Config::from_env(bind.port())?;
     let workspaces = workspaces::Live::from_env()?;
 
-    let pool = PgPoolOptions::new()
-        .max_connections(10)
-        .acquire_timeout(Duration::from_secs(10))
-        .connect(&database_url)
+    let pool = database::connect(&database_url)
         .await
         .context("cannot connect to Postgres")?;
     sqlx::migrate!()

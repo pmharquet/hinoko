@@ -286,6 +286,112 @@ async fn refuses_a_backup_while_a_restore_replaces_its_folder() {
 }
 
 #[tokio::test]
+async fn refuses_a_restore_of_what_a_backup_reads() {
+    let server = Server::new();
+    server.write("/srv/app/a.txt", "before");
+    let (archive, _, _) = back_up(&server, "/srv/app").await;
+    server.write("/srv/app/a.txt", "after");
+    let deployments = Deployments::default();
+    let (out, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let id = Uuid::new_v4();
+    for path in ["/srv", "/srv/app"] {
+        let running = backup(&server.fs, &deployments, id, id, path, false, &out);
+        let mut running = std::pin::pin!(running);
+        let mut refusals = 0;
+        let reply = loop {
+            tokio::select! {
+                biased;
+                reply = &mut running => break reply.unwrap(),
+                () = tokio::task::yield_now() => {
+                    let app = "/srv/app/";
+                    let restore = restore(&server.fs, &deployments, id, app, &archive, false, &out);
+                    // Let in once the files are read, just before the backup ends.
+                    if let Err(refused) = restore.await {
+                        assert_eq!(refused.code, AgentError::BackupRunning);
+                        refusals += 1;
+                    }
+                }
+            }
+        };
+        assert!(matches!(reply, AgentReply::BackedUp { .. }) && refusals > 0);
+    }
+}
+
+/// A backup whose task was dropped still reads the files on its own thread.
+#[tokio::test]
+async fn a_backup_holds_its_folder_as_long_as_it_reads() {
+    let server = Server::new();
+    server.write("/srv/app/a.txt", "a");
+    let big = File::create(server.path("/srv/app/big.bin")).unwrap();
+    big.set_len(64 << 20).unwrap();
+    let app = server.fs.resolve("/srv/app").unwrap();
+    let deployments = Deployments::default();
+    let (out, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let task = tokio::spawn({
+        let (fs, deployments) = (server.fs.clone(), deployments.clone());
+        async move {
+            let id = Uuid::nil();
+            backup(&fs, &deployments, id, id, "/srv/app", false, &out).await
+        }
+    });
+    rx.recv().await.expect("the backup reads");
+    task.abort();
+    let _ = task.await;
+    while let Err(refused) = deployments.claim_whole(&app) {
+        assert_eq!(refused.code, AgentError::BackupRunning);
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let written: Vec<_> = fs::read_dir(server.path(&format!("{DEFAULT_DIR}/{}", Uuid::nil())))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert!(
+        matches!(&written[..], [name] if name.ends_with(ARCHIVE_EXTENSION)),
+        "{written:?}"
+    );
+}
+
+/// Two Compose projects of the same name share their volumes.
+#[tokio::test]
+async fn refuses_a_restore_of_a_volume_a_backup_reads() {
+    let server = Server::new();
+    server.write("/srv/b/app/keep.txt", "kept");
+    let volume = Volume {
+        name: "app_db".into(),
+        labels: std::collections::BTreeMap::new(),
+        mountpoint: "/var/lib/docker/volumes/app_db/_data".into(),
+    };
+    let archive = forge_with(&server, vec![volume.clone()], &[]);
+    let deployments = Deployments::default();
+    let (out, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let code = async |path, stack| {
+        let id = Uuid::nil();
+        restore(&server.fs, &deployments, id, path, &archive, stack, &out)
+            .await
+            .err()
+            .map(|refused| refused.code)
+    };
+
+    let a = server.fs.resolve("/srv/a/app").unwrap();
+    let backup = deployments.claim_read(&a).unwrap();
+    backup.add_volumes(["app_db"]).unwrap();
+    volume_folders(&server.fs, &backup, std::slice::from_ref(&volume)).unwrap();
+    // Before the volume is looked for in Docker, or created: there is none here.
+    let refused = code("/srv/b/app", true).await;
+    assert_eq!(refused, Some(AgentError::BackupRunning));
+    // A project around the volume's folder.
+    let refused = code("/var/lib/docker", false).await;
+    assert_eq!(refused, Some(AgentError::BackupRunning));
+    drop(backup);
+    assert_eq!(code("/srv/b/app", true).await, Some(AgentError::Other));
+    let kept = fs::read_to_string(server.path("/srv/b/app/keep.txt")).unwrap();
+    assert_eq!(kept, "kept");
+    // Nothing stays held after a restore that failed.
+    let again = deployments.claim_read(&a).unwrap();
+    again.add_volumes(["app_db"]).unwrap();
+}
+
+#[tokio::test]
 async fn reports_progress_and_skips_its_own_folder() {
     let server = Server::new();
     // A project holding the backup folder: it is not archived into itself.
@@ -398,6 +504,15 @@ fn archive_names(file: &Path) -> Vec<String> {
 /// Writes an archive made of `entries` (name, type, data or link target)
 /// where a backup of `/srv/app` would be.
 fn forge(server: &Server, entries: &[(&str, EntryType, &str)]) -> String {
+    forge_with(server, Vec::new(), entries)
+}
+
+/// `forge`, of a backup that holds `volumes`.
+fn forge_with(
+    server: &Server,
+    volumes: Vec<Volume>,
+    entries: &[(&str, EntryType, &str)],
+) -> String {
     let archive = format!("{DEFAULT_DIR}/{}/forged.tar.gz", Uuid::nil());
     let file = server.fs.resolve(&archive).unwrap();
     fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -411,7 +526,7 @@ fn forge(server: &Server, entries: &[(&str, EntryType, &str)]) -> String {
         created_at: String::new(),
         bytes: 0,
         compose_project: None,
-        volumes: Vec::new(),
+        volumes,
     })
     .unwrap();
     let mut header = Header::new_gnu();

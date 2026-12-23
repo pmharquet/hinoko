@@ -75,7 +75,7 @@ async fn get_one(
         server_id: id,
         disk: stored_disk(&state.db, id).await?,
         forecast: forecast_of(&state, &server, now).await?,
-        oom_kills: kills_since(&state.db, id, now - KILLS_LISTED).await?,
+        oom_kills: kills_since(&state.db, id, state.server_date(id, now) - KILLS_LISTED).await?,
     }))
 }
 
@@ -175,7 +175,10 @@ impl From<KillRow> for OomKill {
     }
 }
 
-/// The kills on the server since `since`, the newest first.
+/// The kills on the server since `since` on its own clock, the newest first.
+///
+/// Those dated past its present are listed too: they are the last ones of a
+/// server whose clock was just set back.
 async fn kills_since(db: &PgPool, server_id: Uuid, since: Timestamp) -> sqlx::Result<Vec<OomKill>> {
     let rows: Vec<KillRow> = sqlx::query_as(
         "SELECT at, process, pid, container FROM oom_kills \
@@ -223,21 +226,23 @@ impl Trends {
     }
 }
 
-/// The disk use of the server over the `forecast::LOOK_BACK` that ends at
-/// `until`, on its own clock: an hourly average.
+/// The disk use of the server since the `forecast::LOOK_BACK` before `until`,
+/// on its own clock, but not what is dated ahead of `now`: an hourly average.
 async fn disk_use(
     db: &PgPool,
     server_id: Uuid,
     until: Timestamp,
+    now: Timestamp,
 ) -> sqlx::Result<Vec<(Timestamp, f64)>> {
     let since = until - forecast::LOOK_BACK;
     sqlx::query_as(
         "SELECT date_bin('1 hour', ts, $2) AS hour, avg(disk_used)::float8 \
-         FROM metrics WHERE server_id = $1 AND ts >= $2 \
+         FROM metrics WHERE server_id = $1 AND ts >= $2 AND ts <= $3 \
          GROUP BY hour ORDER BY hour",
     )
     .bind(server_id)
     .bind(since)
+    .bind(now)
     .fetch_all(db)
     .await
 }
@@ -255,9 +260,9 @@ async fn forecast_of(
     let trend = match state.trends.kept(server.id, now) {
         Some(trend) => trend,
         None => {
-            let clock = state.server_time(server.id, now);
+            let clock = state.sample_time(server.id, now);
             let until = clock.unwrap_or(now);
-            let trend = forecast::trend(&disk_use(&state.db, server.id, until).await?);
+            let trend = forecast::trend(&disk_use(&state.db, server.id, until, now).await?);
             if clock.is_some() {
                 state.trends.keep(server.id, now, trend);
             }
@@ -295,8 +300,9 @@ fn detail(mut condition: Condition, key: &str, value: impl ToString) -> Conditio
 /// the days left, rounded, at least 1). An open alert holds until
 /// `FILLING_HOLDS`, and while there are too few samples to draw the trend.
 /// So it does while none comes in: the trend of the old ones changes as they
-/// leave the window, which says nothing of the disk. How old a sample is, its
-/// server's own clock tells: until it does, no sample counts as recent.
+/// leave the window, which says nothing of the disk. How old a sample is, the
+/// clock that dates it tells (`AppState::sample_time`): until it is known, no
+/// sample counts as recent.
 pub async fn disks_filling(
     state: &AppState,
     servers: &[ServerSummary],
@@ -306,7 +312,7 @@ pub async fn disks_filling(
     for server in servers {
         let sample = server.latest.as_ref().filter(|_| server.online);
         let fresh = sample
-            .zip(state.server_time(server.id, now))
+            .zip(state.sample_time(server.id, now))
             .is_some_and(|(s, clock)| clock - s.ts < FILLING_FRESH);
         let forecast = if fresh && server.disk_total > 0 {
             forecast_of(state, server, now).await?
@@ -399,21 +405,23 @@ pub async fn oom_kills(state: &AppState, now: Timestamp) -> sqlx::Result<Vec<Con
 /// while the server is offline: the average changes as samples get too old.
 ///
 /// The window is the last one on the server's own clock, which dates its
-/// samples. Until its first sample tells that clock, none is read.
+/// samples, or on the hub's for a server ahead (`AppState::dates_behind`).
+/// Until its first sample tells that clock, none is read.
 pub async fn cpu_stolen(state: &AppState, now: Timestamp) -> sqlx::Result<Vec<Condition>> {
-    let (known, behind) = state.clocks_behind();
+    let (known, behind) = state.dates_behind();
     let rows: Vec<(Uuid, String, Option<f64>, i64)> = sqlx::query_as(
         "SELECT s.id, s.name, m.steal, m.samples FROM servers s \
          LEFT JOIN UNNEST($2::uuid[], $3::float8[]) AS clock (id, behind) ON clock.id = s.id \
          CROSS JOIN LATERAL ( \
              SELECT avg(steal)::float8 AS steal, count(steal) AS samples \
-             FROM metrics WHERE server_id = s.id \
+             FROM metrics WHERE server_id = s.id AND ts <= $4 \
                  AND ts >= $1::timestamptz - make_interval(secs => clock.behind) \
          ) m",
     )
     .bind(now - STEAL_WINDOW)
     .bind(known)
     .bind(behind)
+    .bind(now)
     .fetch_all(&state.db)
     .await?;
     Ok(rows

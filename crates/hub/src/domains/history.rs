@@ -67,10 +67,13 @@ async fn history(
         state.agent(server_id).is_some() && !state.proxies.capabilities(server_id).traffic;
     let stopped_since = state.proxies.traffic_stopped(server_id);
     let counting = counting(published, outdated, stopped_since.is_some());
+    // The agent dates the traffic, the hub the checks.
+    let traffic_until = state.server_date(server_id, now);
     Ok(Json(DomainHistory {
         counting,
         stopped_since: stopped_since.filter(|_| counting == TrafficCounting::Stopped),
-        traffic: traffic_points(&state.db, id, range, buckets, now).await?,
+        traffic_until,
+        traffic: traffic_points(&state.db, id, range, buckets, traffic_until).await?,
         checks: check_points(&state.db, id, range, check_buckets(range, buckets), now).await?,
         uptime: uptime(&state.db, id, now).await?,
     }))
@@ -228,7 +231,8 @@ fn period(range: MetricRange, buckets: u32, now: Timestamp) -> (Timestamp, f64) 
     (now - time::Duration::seconds(span), step)
 }
 
-/// Adds up the minutes of the period into slots; the percentiles of a slot
+/// Adds up the minutes of the period, which ends at `now` on the server's
+/// clock (`AppState::server_date`), into slots; the percentiles of a slot
 /// are those of its minutes, weighted by their requests.
 async fn traffic_points(
     db: &PgPool,
@@ -250,7 +254,7 @@ async fn traffic_points(
                    AS latency_p95_ms,
                sum(bytes_in)::int8 AS bytes_in, sum(bytes_out)::int8 AS bytes_out
         FROM domain_traffic
-        WHERE domain_id = $1 AND minute >= $3
+        WHERE domain_id = $1 AND minute >= $3 AND minute <= $4
         GROUP BY bucket
         ORDER BY bucket
         ",
@@ -258,6 +262,7 @@ async fn traffic_points(
     .bind(domain_id)
     .bind(step)
     .bind(since)
+    .bind(now)
     .fetch_all(db)
     .await?;
     Ok(rows

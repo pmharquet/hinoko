@@ -19,6 +19,7 @@ use std::{
     fs::{self, File},
     io::{self, BufReader, BufWriter, ErrorKind, Read, Seek, SeekFrom, Write},
     path::{Component, Path, PathBuf},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -34,7 +35,7 @@ use uuid::Uuid;
 
 use crate::{
     compose::{self, Compose, Volume},
-    deploy::Deployments,
+    deploy::{Claim, Deployments},
     docker::{Docker, Piped},
     files::{Failure, HostFs},
 };
@@ -88,7 +89,8 @@ pub fn backup_root() -> String {
 
 /// Archives the folder at `path` (with its stack's volumes when `stack` is
 /// set) into `<backup root>/<project>/`. Refused while a restore, which the hub
-/// may have lost, replaces the folder, one inside it or one around it.
+/// may have lost, replaces the folder, one inside it, one around it or one of
+/// the volumes.
 pub async fn backup(
     fs: &HostFs,
     deployments: &Deployments,
@@ -100,7 +102,7 @@ pub async fn backup(
 ) -> Result<AgentReply, Failure> {
     let dir = fs.resolve(path)?;
     // First: a restore takes the folder away for a moment.
-    deployments.refuse_restoring(&dir)?;
+    let claim = deployments.claim_read(&dir)?;
     if !dir.is_dir() {
         return Err(Failure::new(
             AgentError::NotFound,
@@ -145,11 +147,9 @@ pub async fn backup(
         name: PathBuf::from(FOLDER),
         dir,
     }];
-    for volume in &volumes {
-        sources.push(Source {
-            name: Path::new(VOLUMES).join(&volume.name),
-            dir: fs.resolve(&volume.mountpoint)?,
-        });
+    claim.add_volumes(volumes.iter().map(|v| v.name.as_str()))?;
+    for (name, dir) in volume_folders(fs, &claim, &volumes)? {
+        sources.push(Source { name, dir });
     }
     let names = volumes.iter().map(|v| v.name.clone()).collect();
     let mut manifest = Manifest {
@@ -165,6 +165,8 @@ pub async fn backup(
     let skip = fs.resolve(&root)?;
     let out = out.clone();
     let size = tokio::task::spawn_blocking(move || {
+        // Held as long as the files are read, whether or not anyone waits.
+        let _claim = claim;
         manifest.bytes = sources.iter().map(|s| tree_size(&s.dir, &skip)).sum();
         let mut progress = Progress::new(out, id, manifest.bytes);
         write_archive(&file, &manifest, &sources, &skip, &mut progress)
@@ -183,8 +185,8 @@ pub async fn backup(
 
 /// Puts the folder at `path` back as it is in `archive`; with `stack`, also the
 /// volumes, the folder's running containers stopped for the swap. Refused
-/// while a deployment, a version switch or another restore runs in the folder,
-/// in one inside it or in one around it.
+/// while a deployment, a version switch, a backup or another restore runs in
+/// the folder, in one inside it or in one around it, or on one of the volumes.
 pub async fn restore(
     fs: &HostFs,
     deployments: &Deployments,
@@ -209,7 +211,7 @@ pub async fn restore(
         ));
     }
     // Held until the restore ends, whether or not the hub still waits for it.
-    let _claim = deployments.claim_whole(&target)?;
+    let claim = Arc::new(deployments.claim_whole(&target)?);
     let manifest = {
         let file = file.clone();
         tokio::task::spawn_blocking(move || read_manifest(&file))
@@ -218,6 +220,11 @@ pub async fn restore(
             .map_err(|e| failed(&format!("cannot read {archive}"), e))?
     };
 
+    if stack {
+        // By name first: a volume that is gone is created below, for a backup
+        // of another project to find.
+        claim.add_volumes(manifest.volumes.iter().map(|v| v.name.as_str()))?;
+    }
     let docker = if stack {
         Compose::connect(fs).await
     } else {
@@ -234,20 +241,23 @@ pub async fn restore(
                 "Docker can't be reached on the server",
             ));
         };
+        let mut volumes = Vec::new();
         for volume in &manifest.volumes {
             let found = docker
                 .volume_or_create(volume)
                 .await
                 .map_err(|e| failed(&format!("cannot prepare volume {}", volume.name), e))?;
-            targets.push(Target {
-                name: Path::new(VOLUMES).join(&volume.name),
-                dir: fs.resolve(&found.mountpoint)?,
-            });
+            volumes.push(found);
+        }
+        for (name, dir) in volume_folders(fs, &claim, &volumes)? {
+            targets.push(Target { name, dir });
         }
     }
 
     let progress = Progress::new(out.clone(), id, manifest.bytes);
+    let held = claim.clone();
     let (staged, mut progress) = tokio::task::spawn_blocking(move || {
+        let _held = held;
         let mut progress = progress;
         extract(&file, &targets, &mut progress).map(|staged| (staged, progress))
     })
@@ -278,9 +288,13 @@ pub async fn restore(
         stopped = running;
     }
     progress.step(BackupStep::Replacing);
-    let swapped = tokio::task::spawn_blocking(move || swap_all(&staged))
-        .await
-        .map_err(|e| failed("the restore stopped", e));
+    let held = claim.clone();
+    let swapped = tokio::task::spawn_blocking(move || {
+        let _held = held;
+        swap_all(&staged)
+    })
+    .await
+    .map_err(|e| failed("the restore stopped", e));
     let started = match &docker {
         Some(docker) if !stopped.is_empty() => {
             progress.step(BackupStep::Starting);
@@ -304,6 +318,24 @@ pub async fn restore(
         )
     })?;
     Ok(AgentReply::Restored)
+}
+
+/// The name in the archive and the folder of each of `volumes`, taken by
+/// `claim`: another project may be the folder, hold it or be inside it.
+fn volume_folders(
+    fs: &HostFs,
+    claim: &Claim,
+    volumes: &[Volume],
+) -> Result<Vec<(PathBuf, PathBuf)>, Failure> {
+    let folders = volumes
+        .iter()
+        .map(|v| {
+            let name = Path::new(VOLUMES).join(&v.name);
+            Ok((name, fs.resolve(&v.mountpoint)?))
+        })
+        .collect::<Result<Vec<_>, Failure>>()?;
+    claim.add_folders(folders.iter().map(|(_, dir)| dir.as_path()))?;
+    Ok(folders)
 }
 
 /// Deletes `archive`, and its project's backup folder once empty.

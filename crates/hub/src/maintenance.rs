@@ -18,6 +18,11 @@ pub(super) async fn prune_expired(state: AppState) {
     let mut tick = tokio::time::interval(Duration::from_secs(3_600));
     loop {
         tick.tick().await;
+        match db::prune_ahead(&state, Timestamp::now()).await {
+            Ok(n) if n > 0 => tracing::info!(rows = n, "pruned metrics dated ahead"),
+            Ok(_) => {}
+            Err(err) => tracing::warn!(%err, "pruning of the metrics dated ahead failed"),
+        }
         // The period is a setting, read at each pass.
         match settings::load(&state.db).await {
             Ok(settings) => {

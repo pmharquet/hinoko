@@ -85,11 +85,13 @@ const PATH_KINDS: [AttackKind; 3] = [
 // ---------------------------------------------------------------- what the hub keeps in memory
 
 /// What the hub keeps in memory about attacks: where each agent reads its
-/// SSH attempts from, and the hub's own attempts not written yet.
+/// SSH attempts from, the hub's own attempts not written yet, and those of the
+/// agents whose clock is not known yet.
 #[derive(Default)]
 pub struct Attacks {
     ssh: RwLock<HashMap<Uuid, SshLog>>,
     pending: Mutex<HashMap<Alike, AttackEvent>>,
+    undated: Mutex<HashMap<Uuid, Vec<Stored>>>,
 }
 
 /// What makes the hub's attempts alike: kind, address, username.
@@ -120,6 +122,21 @@ impl Attacks {
             .expect("attacks lock poisoned")
             .get(&server_id)
             .cloned()
+    }
+
+    /// Holds the attempts an agent just connected told before its first
+    /// sample, 5 seconds later, for `clock_told`: it first tells those it kept
+    /// while the hub was away, and nothing says when they were made until its
+    /// clock is known. The last clock the hub knew may have been set since.
+    /// Past `MOST_PENDING`, they are dropped.
+    pub fn hold(&self, server_id: Uuid, events: &[AttackEvent]) {
+        let mut undated = self.undated.lock().expect("attacks lock poisoned");
+        let held = undated.entry(server_id).or_default();
+        held.extend(checked(Some(server_id), events));
+        if held.len() > MOST_PENDING {
+            tracing::warn!(%server_id, "too many attempts before the first sample: some are dropped");
+            held.truncate(MOST_PENDING);
+        }
     }
 
     /// An attempt on the hub itself, written with the next batch; alike ones
@@ -204,7 +221,7 @@ struct Stored {
 /// What `server_id`'s agent (none: the hub) told, checked: an attempt of a
 /// kind its source cannot see, without a valid address or count, is
 /// dropped; past `MAX_ATTACK_EVENTS`, the rest too.
-fn checked(server_id: Option<Uuid>, events: &[AttackEvent], now: Timestamp) -> Vec<Stored> {
+fn checked(server_id: Option<Uuid>, events: &[AttackEvent]) -> Vec<Stored> {
     let text = |value: &Option<String>, most: usize| {
         value
             .as_deref()
@@ -218,8 +235,7 @@ fn checked(server_id: Option<Uuid>, events: &[AttackEvent], now: Timestamp) -> V
         .filter_map(|e| {
             let address = canonical(e.address.trim().parse().ok()?).to_string();
             Some(Stored {
-                // Ahead of the hub's clock: dated now, in the last bar.
-                at: e.at.min(now),
+                at: e.at,
                 kind: e.kind,
                 address,
                 username: text(&e.username, MAX_ATTACK_USERNAME),
@@ -231,15 +247,85 @@ fn checked(server_id: Option<Uuid>, events: &[AttackEvent], now: Timestamp) -> V
         .collect()
 }
 
+/// Puts on the hub's clock, at `now`, attempts dated by a clock ahead of it;
+/// `behind` is how far it is behind, negative when ahead. One dated by a clock
+/// behind keeps its date, which is read on that clock (`AppState::dates_behind`).
+///
+/// They all move back by the same time, so they keep their spacing, on which
+/// the automatic bans rest: by how far the clock is ahead, or further when that
+/// leaves some ahead of the server's clock. Those were dated before the clock
+/// was set back, nobody knows how long ago: the last one is then dated `now`,
+/// or what the server's clock says at `now` when it is behind, as the rule
+/// reads it on that clock. The others may have been dated by the same clock, so
+/// moving only those ahead would land them on the others. The attempts made
+/// since the clock was set look older.
+///
+/// None moves further back than 1970, as Postgres holds no date before 4713 BC.
+/// A later limit, such as how long attempts are kept, would bring together
+/// those older than it; `prune` deletes them anyway.
+fn on_hub_clock(stored: &mut [Stored], behind: time::Duration, now: Timestamp) {
+    let Some(newest) = stored.iter().map(|a| a.at).max() else {
+        return;
+    };
+    let late = behind.max(time::Duration::ZERO);
+    let back = (newest - now + late).max(-behind);
+    if back <= time::Duration::ZERO {
+        return;
+    }
+    for Stored { at, .. } in stored {
+        let oldest = Timestamp::UNIX_EPOCH.min(*at);
+        *at = at.checked_add(-back).map_or(oldest, |at| at.max(oldest));
+    }
+}
+
+/// Keeps the attempts the agent of `server_id` told at `now`, its clock known.
+pub async fn told(state: &AppState, server_id: Uuid, events: &[AttackEvent], now: Timestamp) {
+    keep(state, server_id, checked(Some(server_id), events), now).await;
+}
+
+/// Keeps the attempts held until the server's clock was known (`Attacks::hold`).
+pub async fn clock_told(state: &AppState, server_id: Uuid, now: Timestamp) {
+    let held = {
+        let mut undated = state.attacks.undated.lock().expect("attacks lock poisoned");
+        undated.remove(&server_id).unwrap_or_default()
+    };
+    keep(state, server_id, held, now).await;
+}
+
+/// Writes what an agent told; what the database refuses is lost, and logged.
+async fn keep(state: &AppState, server_id: Uuid, mut stored: Vec<Stored>, now: Timestamp) {
+    let behind = state.clock_behind(server_id).unwrap_or_default();
+    on_hub_clock(&mut stored, behind, now);
+    let mut lost = stored.len();
+    for chunk in stored.chunks(MAX_ATTACK_EVENTS) {
+        if let Err(err) = write(&state.db, Some(server_id), chunk, now).await {
+            tracing::warn!(%err, %server_id, lost, "cannot store the attacks");
+            return;
+        }
+        lost -= chunk.len();
+    }
+}
+
 /// Keeps the attempts `server_id`'s agent told (none: the hub's own) at `now`,
-/// and counts them in the hourly tables.
+/// dated by a clock that is not ahead.
 pub async fn store(
     db: &PgPool,
     server_id: Option<Uuid>,
     events: &[AttackEvent],
     now: Timestamp,
 ) -> sqlx::Result<()> {
-    let stored = checked(server_id, events, now);
+    let mut stored = checked(server_id, events);
+    on_hub_clock(&mut stored, time::Duration::ZERO, now);
+    write(db, server_id, &stored, now).await
+}
+
+/// Writes the attempts told at `now`, and counts them in the hourly tables.
+async fn write(
+    db: &PgPool,
+    server_id: Option<Uuid>,
+    stored: &[Stored],
+    now: Timestamp,
+) -> sqlx::Result<()> {
     if stored.is_empty() {
         return Ok(());
     }
@@ -365,14 +451,13 @@ async fn report(
     if query.server.is_some() && servers.is_empty() {
         return Err(ApiError::not_found());
     }
-    let mut report = build(
-        &state.db,
-        &state.geoip,
-        range,
-        query.server,
-        Timestamp::now(),
-    )
-    .await?;
+    let now = Timestamp::now();
+    // One server is read on its own clock; several, each moved to the hub's.
+    let (now, clocks) = match query.server {
+        Some(id) => (state.attempt_date(id, now), Clocks::default()),
+        None => (now, state.clocks_behind()),
+    };
+    let mut report = build(&state.db, &state.geoip, range, query.server, now, &clocks).await?;
     report.servers = servers;
     Ok(Json(report))
 }
@@ -409,6 +494,37 @@ fn period(range: AttackRange, now: Timestamp) -> (Timestamp, i64) {
     (first, bars)
 }
 
+/// The servers whose clock is known, and how many seconds each one is behind
+/// the clock a report is drawn on (`AppState::clocks_behind`).
+type Clocks = (Vec<Uuid>, Vec<f64>);
+
+/// What a report counts in an hourly table: from `$1` to `$5`, on the server
+/// `$2` (none: everywhere), the hours of each server of `$3` moved by the `$4`
+/// seconds it is behind (`gap.behind`). The counts are by the hour, so they
+/// move by whole hours. A server ahead has its attempts at the hub's time.
+///
+/// What a server dated past its own present, before its clock was set back, is
+/// left out: nobody knows how long ago that was.
+macro_rules! counted {
+    ($table:literal) => {
+        concat!(
+            " FROM ",
+            $table,
+            " a LEFT JOIN UNNEST($3::uuid[], $4::float8[]) AS clock (id, behind) \
+                ON clock.id = a.server_id \
+              CROSS JOIN LATERAL ( \
+                  SELECT make_interval(hours => round(GREATEST(clock.behind, 0) / 3600)::int) \
+                         AS behind \
+              ) AS gap \
+              WHERE a.hour + gap.behind >= $1 AND ($2::uuid IS NULL OR a.server_id = $2) \
+                AND a.hour <= $5 - make_interval(secs => GREATEST(clock.behind, 0)) \
+                AND a.hour >= $1 - (SELECT make_interval( \
+                        hours => round(GREATEST(max(behind), 0) / 3600)::int \
+                    ) FROM UNNEST($4::float8[]) AS clock (behind))"
+        )
+    };
+}
+
 /// The report of `range` drawn at `now`, on `server` (none: everywhere),
 /// without its servers.
 async fn build(
@@ -417,19 +533,25 @@ async fn build(
     range: AttackRange,
     server: Option<Uuid>,
     now: Timestamp,
+    clocks: &Clocks,
 ) -> sqlx::Result<AttackReport> {
     let (since, bars) = period(range, now);
     let bucket_hours = i32::try_from(range.bucket_hours()).unwrap_or(1);
 
-    // The timeline and the kinds.
-    let rows: Vec<(Timestamp, String, i64)> = sqlx::query_as(
-        "SELECT date_bin(make_interval(hours => $3), hour, TIMESTAMPTZ '2000-01-01 00:00:00+00'), \
-                kind, sum(count)::int8 \
-         FROM attack_hourly WHERE hour >= $1 AND ($2::uuid IS NULL OR server_id = $2) \
-         GROUP BY 1, 2",
-    )
+    // The timeline and the kinds. An hour moved up to the next one may start
+    // after `now`: it belongs to the last bar.
+    let rows: Vec<(Timestamp, String, i64)> = sqlx::query_as(concat!(
+        "SELECT date_bin(make_interval(hours => $6), LEAST(a.hour + gap.behind, $5), \
+                         TIMESTAMPTZ '2000-01-01 00:00:00+00'), \
+                kind, sum(count)::int8",
+        counted!("attack_hourly"),
+        " GROUP BY 1, 2",
+    ))
     .bind(since)
     .bind(server)
+    .bind(&clocks.0)
+    .bind(&clocks.1)
+    .bind(now)
     .bind(bucket_hours)
     .fetch_all(db)
     .await?;
@@ -469,14 +591,17 @@ async fn build(
     kinds.sort_by_key(|k| std::cmp::Reverse(k.count));
 
     // The addresses, the most active first.
-    let rows: Vec<AddressRow> = sqlx::query_as(
+    let rows: Vec<AddressRow> = sqlx::query_as(concat!(
         "SELECT address, sum(count)::int8 AS count, max(last_seen) AS last_seen, \
-                array_agg(DISTINCT kind ORDER BY kind) AS kinds, count(*) OVER () AS addresses \
-         FROM attack_hourly WHERE hour >= $1 AND ($2::uuid IS NULL OR server_id = $2) \
-         GROUP BY address ORDER BY 2 DESC, address LIMIT $3",
-    )
+                array_agg(DISTINCT kind ORDER BY kind) AS kinds, count(*) OVER () AS addresses",
+        counted!("attack_hourly"),
+        " GROUP BY address ORDER BY 2 DESC, address LIMIT $6",
+    ))
     .bind(since)
     .bind(server)
+    .bind(&clocks.0)
+    .bind(&clocks.1)
+    .bind(now)
     .bind(MOST_PLACED)
     .fetch_all(db)
     .await?;
@@ -521,28 +646,32 @@ async fn build(
         top_networks: places.networks(),
         hosting_percent: status.networks.then(|| places.hosting_percent()).flatten(),
         top_addresses,
-        top_usernames: targets(db, since, server, &USERNAME_KINDS).await?,
-        top_paths: targets(db, since, server, &PATH_KINDS).await?,
+        top_usernames: targets(db, (since, now), server, clocks, &USERNAME_KINDS).await?,
+        top_paths: targets(db, (since, now), server, clocks, &PATH_KINDS).await?,
         geoip: status,
         servers: Vec::new(),
     })
 }
 
-/// The usernames or the paths most tried since `since`.
+/// The usernames or the paths most tried between `since` and `now`.
 async fn targets(
     db: &PgPool,
-    since: Timestamp,
+    (since, now): (Timestamp, Timestamp),
     server: Option<Uuid>,
+    clocks: &Clocks,
     kinds: &[AttackKind],
 ) -> sqlx::Result<Vec<AttackTarget>> {
     let kinds: Vec<&str> = kinds.iter().map(|k| k.as_str()).collect();
-    let rows: Vec<(String, i64)> = sqlx::query_as(
-        "SELECT target, sum(count)::int8 FROM attack_targets_hourly \
-         WHERE hour >= $1 AND ($2::uuid IS NULL OR server_id = $2) AND kind = ANY($3) \
-         GROUP BY target ORDER BY 2 DESC, target LIMIT $4",
-    )
+    let rows: Vec<(String, i64)> = sqlx::query_as(concat!(
+        "SELECT target, sum(count)::int8",
+        counted!("attack_targets_hourly"),
+        " AND kind = ANY($6) GROUP BY target ORDER BY 2 DESC, target LIMIT $7",
+    ))
     .bind(since)
     .bind(server)
+    .bind(&clocks.0)
+    .bind(&clocks.1)
+    .bind(now)
     .bind(&kinds)
     .bind(TOP as i64)
     .fetch_all(db)
@@ -656,35 +785,35 @@ impl Places {
 /// reported over a whole hour again: the attempts it didn't tell are unknown.
 ///
 /// The hour is the last one on the server's own clock, which dates its samples
-/// (`sampled`) and its attempts (`attacked`). An attempt ahead of the hub's
-/// clock is stored at the hub's time: a clock ahead moves only `sampled`. Until
-/// the server's first sample tells that clock, neither is read.
+/// and its attempts, or on the hub's for a server ahead
+/// (`AppState::dates_behind`). Until the server's first sample tells that
+/// clock, neither is read.
 pub async fn spikes(state: &AppState, now: Timestamp) -> sqlx::Result<Vec<Condition>> {
-    let (known, behind) = state.clocks_behind();
+    let (known, behind) = state.dates_behind();
     // The usual stops at the first hour the last one touches (`until`).
     let rows: Vec<(Uuid, String, i64, i64, i64)> = sqlx::query_as(
         "SELECT s.id, s.name, \
                 COALESCE((SELECT sum(count) FROM attack_events \
-                          WHERE server_id = s.id AND at > since.attacked), 0)::int8, \
+                          WHERE server_id = s.id AND at > last_hour.since), 0)::int8, \
                 COALESCE((SELECT sum(count) FROM attack_hourly \
                           WHERE server_id = s.id AND hour < usual.until \
                                 AND hour >= usual.until - make_interval(secs => $2)), 0)::int8, \
-                (SELECT count(*) FROM metrics WHERE server_id = s.id AND ts > since.sampled) \
+                (SELECT count(*) FROM metrics \
+                 WHERE server_id = s.id AND ts > last_hour.since AND ts <= $5) \
          FROM servers s \
          LEFT JOIN UNNEST($3::uuid[], $4::float8[]) AS clock (id, behind) ON clock.id = s.id \
          CROSS JOIN LATERAL ( \
-             SELECT $1::timestamptz - make_interval(secs => behind) AS sampled, \
-                    CASE WHEN behind < 0 THEN $1::timestamptz \
-                         ELSE $1::timestamptz - make_interval(secs => behind) END AS attacked \
-         ) AS since \
+             SELECT $1::timestamptz - make_interval(secs => behind) AS since \
+         ) AS last_hour \
          CROSS JOIN LATERAL ( \
-             SELECT date_bin('1 hour', attacked, TIMESTAMPTZ '2000-01-01 00:00:00+00') AS until \
+             SELECT date_bin('1 hour', since, TIMESTAMPTZ '2000-01-01 00:00:00+00') AS until \
          ) AS usual",
     )
     .bind(now - time::Duration::HOUR)
     .bind(SPIKE_USUAL.as_seconds_f64())
     .bind(known)
     .bind(behind)
+    .bind(now)
     .fetch_all(&state.db)
     .await?;
     let hours = SPIKE_USUAL.whole_hours() as f64;

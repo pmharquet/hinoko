@@ -3,4 +3,4 @@
 /**
  * Why a backup or a restore failed.
  */
-export type BackupError = "server_offline" | "timed_out" | "interrupted" | "agent_failed" | "deploy_running";
+export type BackupError = "server_offline" | "timed_out" | "interrupted" | "agent_failed" | "deploy_running" | "backup_running";

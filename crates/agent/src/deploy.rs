@@ -9,10 +9,9 @@
 #[cfg(unix)]
 use std::collections::HashSet;
 use std::{
-    collections::HashMap,
     path::{Path, PathBuf},
     process::Stdio,
-    sync::Mutex,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -61,82 +60,137 @@ struct Limits {
     drain: Duration,
 }
 
-/// The folders where a deployment's commands, a version switch or a restore
-/// run, across connections to the hub: all go on when the connection ends.
-/// Each with whether it is taken with all that is inside.
-#[derive(Default)]
-pub struct Deployments(Mutex<HashMap<PathBuf, bool>>);
+/// What the running deployments, version switches, backups and restores hold on
+/// the server, across connections to the hub: all go on when the connection
+/// ends.
+#[derive(Clone, Default)]
+pub struct Deployments(Arc<Mutex<Vec<Held>>>);
 
-/// The folder of a running deployment, version switch or restore, free again
-/// when dropped.
-pub struct Claim<'a> {
-    deployments: &'a Deployments,
-    names: [PathBuf; 2],
+/// What a running task holds, free again when dropped. Taken before anything is
+/// read or written, and refused rather than waited for: two tasks never wait
+/// for each other.
+pub struct Claim {
+    running: Arc<Mutex<Vec<Held>>>,
+    id: Uuid,
+    hold: Hold,
+}
+
+/// A place a claim holds.
+struct Held {
+    claim: Uuid,
+    place: Place,
+    hold: Hold,
+}
+
+#[derive(PartialEq, Eq)]
+enum Place {
+    /// A folder seen from the agent.
+    Folder(PathBuf),
+    /// A Docker volume by its name, which it has before it is created.
+    Volume(String),
+}
+
+/// What a claim lets others do in its folders.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Hold {
+    /// A deployment or a version switch: one at a time in a folder.
+    Runs,
+    /// A backup: anything but a restore goes on meanwhile.
+    Reads,
+    /// A restore, which replaces its folders with all that is inside: nothing
+    /// else there, in a folder inside them or in one they are part of.
+    Replaces,
 }
 
 impl Deployments {
     /// Takes `dir`, a folder seen from the agent, for a deployment or a
     /// version switch, unless one runs there or a restore replaces it.
-    pub fn claim(&self, dir: &Path) -> Result<Claim<'_>, Failure> {
-        self.take(dir, false)
+    pub fn claim(&self, dir: &Path) -> Result<Claim, Failure> {
+        self.take(dir, Hold::Runs)
     }
 
-    /// Takes `dir` for a restore, which replaces it with all that is inside:
-    /// nothing may run there, in a folder inside it or in one it is part of.
-    pub fn claim_whole(&self, dir: &Path) -> Result<Claim<'_>, Failure> {
-        self.take(dir, true)
+    /// Takes `dir` for a backup, unless a restore replaces it, a folder inside
+    /// it or one it is part of.
+    pub fn claim_read(&self, dir: &Path) -> Result<Claim, Failure> {
+        self.take(dir, Hold::Reads)
     }
 
-    /// Refuses a backup of `dir` while a restore replaces it, a folder inside
-    /// it or one it is part of. A deployment or a version switch refuses none,
-    /// and a backup takes nothing: it only reads.
-    pub fn refuse_restoring(&self, dir: &Path) -> Result<(), Failure> {
-        let names = names(dir);
-        let running = self.0.lock().expect("deployments lock poisoned");
-        let restoring = running
-            .iter()
-            .any(|(other, whole)| *whole && names.iter().any(|name| nested(name, other)));
-        if restoring {
-            return Err(Failure::new(
-                AgentError::DeployRunning,
-                "an earlier restore still replaces this folder, one inside it or one around it",
-            ));
-        }
-        Ok(())
+    /// Takes `dir` for a restore, unless anything runs there, in a folder
+    /// inside it or in one it is part of.
+    pub fn claim_whole(&self, dir: &Path) -> Result<Claim, Failure> {
+        self.take(dir, Hold::Replaces)
     }
 
-    fn take(&self, dir: &Path, whole: bool) -> Result<Claim<'_>, Failure> {
-        let names = names(dir);
-        let mut running = self.0.lock().expect("deployments lock poisoned");
-        let taken = names.iter().any(|name| {
-            running.iter().any(|(other, other_whole)| {
-                name == other || (nested(name, other) && (whole || *other_whole))
-            })
-        });
-        if taken {
-            return Err(Failure::new(
-                AgentError::DeployRunning,
-                "an earlier deployment, version switch or restore still runs in this folder",
-            ));
-        }
-        running.extend(names.clone().map(|name| (name, whole)));
-        Ok(Claim {
-            deployments: self,
-            names,
-        })
+    fn take(&self, dir: &Path, hold: Hold) -> Result<Claim, Failure> {
+        let claim = Claim {
+            running: self.0.clone(),
+            id: Uuid::new_v4(),
+            hold,
+        };
+        claim.add_folders([dir])?;
+        Ok(claim)
     }
 }
 
-impl Drop for Claim<'_> {
-    fn drop(&mut self) {
-        let mut running = self
-            .deployments
-            .0
-            .lock()
-            .expect("deployments lock poisoned");
-        for name in &self.names {
-            running.remove(name);
+impl Claim {
+    /// Takes `dirs` too, all or none, on the same terms.
+    pub fn add_folders<'a>(&self, dirs: impl IntoIterator<Item = &'a Path>) -> Result<(), Failure> {
+        self.add(dirs.into_iter().flat_map(names).map(Place::Folder))
+    }
+
+    /// Takes the Docker volumes `names` too, all or none, on the same terms.
+    pub fn add_volumes<'a>(&self, names: impl IntoIterator<Item = &'a str>) -> Result<(), Failure> {
+        self.add(names.into_iter().map(|name| Place::Volume(name.to_owned())))
+    }
+
+    fn add(&self, places: impl Iterator<Item = Place>) -> Result<(), Failure> {
+        let places: Vec<Place> = places.collect();
+        let mut running = self.running.lock().expect("deployments lock poisoned");
+        let blocking = running.iter().find(|held| {
+            held.claim != self.id
+                && places
+                    .iter()
+                    .any(|place| collide((place, self.hold), (&held.place, held.hold)))
+        });
+        if let Some(held) = blocking {
+            return Err(match held.hold {
+                Hold::Reads => Failure::new(
+                    AgentError::BackupRunning,
+                    "a backup still reads this folder, one inside it, one around it or one of its volumes",
+                ),
+                Hold::Runs | Hold::Replaces => Failure::new(
+                    AgentError::DeployRunning,
+                    "an earlier deployment, version switch or restore still runs in this folder or on one of its volumes",
+                ),
+            });
         }
+        running.extend(places.into_iter().map(|place| Held {
+            claim: self.id,
+            place,
+            hold: self.hold,
+        }));
+        Ok(())
+    }
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        self.running
+            .lock()
+            .expect("deployments lock poisoned")
+            .retain(|held| held.claim != self.id);
+    }
+}
+
+/// Whether two tasks can't hold these places together.
+fn collide((one, hold): (&Place, Hold), (other, other_hold): (&Place, Hold)) -> bool {
+    match (hold, other_hold) {
+        (Hold::Replaces, _) | (_, Hold::Replaces) => match (one, other) {
+            (Place::Folder(one), Place::Folder(other)) => nested(one, other),
+            _ => one == other,
+        },
+        (Hold::Runs, Hold::Runs) => one == other,
+        _ => false,
     }
 }
 
@@ -148,8 +202,12 @@ fn nested(one: &Path, other: &Path) -> bool {
 /// `dir` with its links followed, one name for every spelling of a folder, and
 /// as asked, which stays the same when a command changes one of the links.
 fn names(dir: &Path) -> [PathBuf; 2] {
-    let real = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_owned());
-    [real, dir.to_owned()]
+    // The folder itself may be gone, which a restore puts back.
+    let real = dir.ancestors().find_map(|above| {
+        let real = std::fs::canonicalize(above).ok()?;
+        Some(real.join(dir.strip_prefix(above).ok()?))
+    });
+    [real.unwrap_or_else(|| dir.to_owned()), dir.to_owned()]
 }
 
 /// The hub's `Deploy` request: runs the commands, its output sent on `out`.

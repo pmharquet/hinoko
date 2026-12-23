@@ -209,8 +209,7 @@ impl AppState {
     }
 
     /// Forgets `link`, unless a newer connection of the same server replaced it.
-    /// Returns whether `link` was still the attached one: false when a newer
-    /// connection of the same server has replaced it.
+    /// Returns whether `link` was still the attached one.
     pub fn detach_agent(&self, server_id: Uuid, link: &Arc<AgentLink>) -> bool {
         let mut agents = self.agents.write().expect("agents lock poisoned");
         if agents.get(&server_id).is_some_and(|l| Arc::ptr_eq(l, link)) {
@@ -277,6 +276,25 @@ impl AppState {
         all
     }
 
+    /// The hub's time `at` on the server's own clock, which dates the kills and
+    /// the traffic its agent tells; `at` itself while that clock is unknown, or
+    /// past the last date a `Timestamp` holds.
+    pub fn server_date(&self, server_id: Uuid, at: Timestamp) -> Timestamp {
+        let behind = self.clock_behind(server_id).unwrap_or_default();
+        at.checked_add(-behind).unwrap_or(at)
+    }
+
+    /// The same as its samples and usage reports are dated.
+    pub fn sample_date(&self, server_id: Uuid, at: Timestamp) -> Timestamp {
+        self.sample_time(server_id, at).unwrap_or(at)
+    }
+
+    /// The same as the attempts to get in are dated: at the hub's time at the
+    /// latest, so a server ahead counts as on time.
+    pub fn attempt_date(&self, server_id: Uuid, at: Timestamp) -> Timestamp {
+        self.server_date(server_id, at).min(at)
+    }
+
     /// A sample of `server_id`, dated `ts` by its clock, came in at `now`.
     pub fn set_clock(&self, server_id: Uuid, ts: Timestamp, now: Timestamp) {
         self.clocks
@@ -285,12 +303,21 @@ impl AppState {
             .insert(server_id, now - ts);
     }
 
-    /// What the server's clock says when the hub's says `now`; none until its
-    /// first sample since the hub started. None either past the last date a
-    /// `Timestamp` holds: the agent dates its samples as it likes.
-    pub fn server_time(&self, server_id: Uuid, now: Timestamp) -> Option<Timestamp> {
+    /// How far the server's clock is behind the hub's, negative when it is
+    /// ahead; none until its first sample since the hub started.
+    pub fn clock_behind(&self, server_id: Uuid) -> Option<time::Duration> {
         let clocks = self.clocks.read().expect("clocks lock poisoned");
-        now.checked_add(-*clocks.get(&server_id)?)
+        clocks.get(&server_id).copied()
+    }
+
+    /// The date a sample or a usage report of the server is kept with when it
+    /// comes in at `now`: what the server's clock says, or `now` when it is
+    /// ahead. None until its first sample since the hub started, nor before
+    /// the first date a `Timestamp` holds: the agent dates its samples as it
+    /// likes.
+    pub fn sample_time(&self, server_id: Uuid, now: Timestamp) -> Option<Timestamp> {
+        let behind = self.clock_behind(server_id)?;
+        now.checked_add(-behind.max(time::Duration::ZERO))
     }
 
     /// The servers whose clock is known, and how many seconds each one is
@@ -302,6 +329,16 @@ impl AppState {
             .iter()
             .map(|(id, behind)| (*id, behind.as_seconds_f64()))
             .unzip()
+    }
+
+    /// The same for what is kept at the hub's time at the latest (samples,
+    /// usage reports, attempts to get in): a server ahead counts as on time.
+    pub fn dates_behind(&self) -> (Vec<Uuid>, Vec<f64>) {
+        let (servers, mut behind) = self.clocks_behind();
+        for gap in &mut behind {
+            *gap = gap.max(0.0);
+        }
+        (servers, behind)
     }
 
     /// Sends a live event; having no subscriber is not an error.
@@ -325,6 +362,39 @@ fn key_matches(file: &std::path::Path, key: &str) -> bool {
         let written = written.trim();
         !written.is_empty() && written == key.trim()
     })
+}
+
+#[cfg(test)]
+mod clock_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn reads_the_hubs_time_on_the_clock_of_a_server() {
+        let db = PgPool::connect_lazy("postgres://invalid@127.0.0.1:1/none").unwrap();
+        let state = AppState::new(db, false);
+        let id = Uuid::new_v4();
+        let now = Timestamp::now();
+        let at = now - time::Duration::hours(3);
+        let dates = || {
+            [
+                state.server_date(id, at),
+                state.sample_date(id, at),
+                state.attempt_date(id, at),
+            ]
+        };
+        assert_eq!(dates(), [at; 3], "unknown");
+        let hour = time::Duration::HOUR;
+        state.set_clock(id, now - hour, now);
+        assert_eq!(dates(), [at - hour; 3], "behind");
+        state.set_clock(id, now + hour, now);
+        // Which date its samples are kept with, the agent's socket tells
+        // (`agents::tests::a_servers_charts_end_with_what_it_just_told`).
+        let [server, _, attempt] = dates();
+        assert_eq!([server, attempt], [at + hour, at], "ahead");
+        // Past the last date a `Timestamp` holds.
+        state.set_clock(id, "9999-12-31T23:59:59Z".parse().unwrap(), at - hour);
+        assert_eq!(dates(), [at; 3]);
+    }
 }
 
 #[cfg(test)]

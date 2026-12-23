@@ -394,7 +394,8 @@ async fn server_metrics(state: &AppState, args: MetricsArgs, scrub: &mut Scrub) 
     }
     let range = args.range.unwrap_or(MetricRange::Day);
     let points = args.points.unwrap_or(DEFAULT_POINTS).clamp(1, MAX_POINTS);
-    let metrics = db::metric_points(&state.db, args.server_id, range, points)
+    let now = state.sample_date(args.server_id, Timestamp::now());
+    let metrics = db::metric_points(&state.db, args.server_id, range, points, now)
         .await
         .map_err(database)?;
     Ok(scrub.of(json!({ "server_id": args.server_id, "range": range, "points": metrics })))

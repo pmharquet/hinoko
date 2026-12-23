@@ -17,6 +17,7 @@ This guide installs hinoko on a Linux server, such as a VPS, and puts it behind 
 - The hub serves the web UI, the API and the agent endpoint on port `8080`.
 - Every other server runs only the agent container. The agent opens a WebSocket connection to the hub, so a monitored server needs no inbound port.
 - The hub keeps 8 days of metrics.
+- At start, the hub waits up to a minute for Postgres to answer. A wrong password or an unknown database stops it at once.
 - The hub applies its database migrations at start. An update is a pull of the new images and a restart.
 
 Pick one way to expose the hub:
@@ -785,6 +786,7 @@ Limits:
 - One backup or restore runs at a time per project. Deploying the project or switching its version waits for a restore to end.
 - A backup or restore cut short by the server going offline or the hub restarting is marked failed. It goes on if the server's agent still runs. Until a restore ends, the agent refuses to deploy the project, to switch its version, to back it up or to restore it again.
 - A restore replaces the whole folder. The agent also refuses it while a project in a folder inside it, or around it, is deployed or restored. It refuses to back up such a project until the restore ends.
+- A restore and a backup never share files. The agent refuses a restore while a backup, of any project, reads its folder, one inside it, one around it or one of the Docker volumes to put back. It refuses a backup while a restore replaces one of its volumes. Two Compose projects of the same name share their volumes.
 - An automatic backup the agent refuses is marked failed and deletes no older one. The next one runs on schedule.
 
 To download a backup, use the download button beside it and type your password again. The hub streams the archive from the server's agent through a link that works once, for a minute. The activity journal records the download.
@@ -1920,7 +1922,7 @@ The hub bans an address on its own after too many attempts within a window. By d
 
 - **Automatic bans**, on the **Security** page, turns the rule off or sets its attempts, from 1 to 10,000, its window, from 1 minute to 24 hours, and the duration of its bans.
 - The rule counts the attempts of the [attacks page](#attacks), on every server and the hub, every 10 seconds.
-- A server whose clock is behind the hub's has its attempts counted like the others. After the hub starts, they count from the server's first metrics, a few seconds after its agent connects.
+- A server whose clock is behind the hub's, or ahead of it, has its attempts counted like the others. Those made while its agent could not reach the hub keep the time they were made at. All count from the server's first metrics, a few seconds after its agent connects.
 - It never bans the addresses the hub never bans, listed above, and stops at 5000 addresses banned.
 - An address's attempts count from the start of its last ban, or from its lift. A lifted address is banned again only for new attempts.
 - A ban in force keeps its end and its author.

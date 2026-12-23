@@ -230,6 +230,48 @@ async fn get(state: &AppState, uri: &str) -> (StatusCode, serde_json::Value) {
 
 #[sqlx::test]
 #[ignore = "needs Postgres (DATABASE_URL)"]
+async fn the_traffic_is_read_whatever_the_clock_of_the_server(db: PgPool) {
+    let state = AppState::new(db.clone(), false);
+    let (shop, server_id) = domain(&db, "shop.example.com").await;
+    let mut seen = Vec::new();
+    // On time, behind the hub's clock, then ahead.
+    for behind in [0, 90, -90] {
+        let now = Timestamp::now();
+        let clock = now - Span::minutes(behind);
+        state.set_clock(server_id, clock, now);
+        let mut minutes: Vec<_> = (1..=30).map(|ago| clock - Span::minutes(ago)).collect();
+        // Out of the last hour on that clock: too old, or ahead of it.
+        minutes.push(clock - Span::minutes(62));
+        minutes.push(clock + Span::minutes(2));
+        for minute in minutes {
+            let routes = [served("shop.example.com", 1, 0, 1.0)];
+            store_traffic(&db, server_id, minute, &routes)
+                .await
+                .unwrap();
+        }
+        // The hub dates the checks.
+        record_check(&db, shop, now, DomainStatus::Ok, None)
+            .await
+            .unwrap();
+        let uri = format!("/domains/{shop}/history?range=1h&buckets=60");
+        let (_, body) = get(&state, &uri).await;
+        let until = at(body["traffic_until"].as_str().unwrap());
+        let ends = (until - clock).abs() < Span::minutes(1);
+        let count = |part: &str| body[part].as_array().unwrap().len();
+        seen.push((behind, count("traffic"), ends, count("checks")));
+        for table in ["DELETE FROM domain_traffic", "DELETE FROM domain_checks"] {
+            sqlx::query(table).execute(&db).await.unwrap();
+        }
+    }
+    assert_eq!(
+        seen,
+        [0, 90, -90].map(|behind| (behind, 30, true, 1)),
+        "(minutes behind, slots of traffic, ends on its clock, slots of checks)"
+    );
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
 async fn answers_the_history_and_why_traffic_is_not_counted(db: PgPool) {
     let state = AppState::new(db.clone(), false);
     let (shop, server_id) = domain(&db, "shop.example.com").await;

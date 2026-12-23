@@ -1989,7 +1989,8 @@
       "timed_out": "$t(deploy.error.timed_out)",
       "interrupted": "Interrumpida al reiniciarse el hub.",
       "agent_failed": "El agente no pudo terminar. Revisa sus logs en el servidor.",
-      "deploy_running": "$t(deploy.error.deploy_running)"
+      "deploy_running": "$t(deploy.error.deploy_running)",
+      "backup_running": "Una copia de seguridad en el servidor aún está leyendo esta carpeta o uno de sus volúmenes. Espera a que termine y vuelve a intentarlo."
     },
     "blocked": {
       "notReady": "$t(errors.project_unavailable)",

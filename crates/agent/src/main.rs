@@ -145,9 +145,9 @@ struct Config {
     databases_on: bool,
     /// The reads of databases running, across connections.
     databases: Arc<Databases>,
-    /// The folders where a deployment or a version switch runs, across
-    /// connections.
-    deployments: Arc<Deployments>,
+    /// What the running deployments, version switches, backups and restores
+    /// hold, across connections.
+    deployments: Deployments,
 }
 
 #[tokio::main]
@@ -189,7 +189,7 @@ async fn main() -> anyhow::Result<()> {
         workspaces: None,
         databases_on: databases::enabled(),
         databases: Arc::new(Databases::new(databases::enabled())),
-        deployments: Arc::default(),
+        deployments: Deployments::default(),
     };
     if config.terminal && cfg!(unix) {
         let firewall = config.firewall.clone();

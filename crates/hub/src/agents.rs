@@ -134,6 +134,8 @@ async fn handle(
     let idle = tokio::time::sleep(idle_limit);
     tokio::pin!(idle);
     let mut heard = false;
+    // Whether this connection told the server's clock, with a first sample.
+    let mut clock_told = false;
     loop {
         // Reset once the message is handled: a slow handler must not eat the limit.
         if std::mem::take(&mut heard) {
@@ -168,8 +170,15 @@ async fn handle(
             Ok(_) => continue,
         };
         match serde_json::from_str::<AgentMessage>(&text) {
-            Ok(AgentMessage::Metrics(sample)) => {
-                state.set_clock(server_id, sample.ts, Timestamp::now());
+            Ok(AgentMessage::Metrics(mut sample)) => {
+                let now = Timestamp::now();
+                state.set_clock(server_id, sample.ts, now);
+                // Kept as if its clock was right when it is ahead: dated
+                // ahead, it would stay the latest one until its date passes.
+                sample.ts = sample.ts.min(now);
+                if !std::mem::replace(&mut clock_told, true) {
+                    attacks::clock_told(&state, server_id, now).await;
+                }
                 if let Err(err) = db::insert_sample(&state.db, server_id, &sample).await {
                     tracing::warn!(%err, "cannot store sample");
                     continue;
@@ -193,15 +202,18 @@ async fn handle(
             }
             Ok(AgentMessage::Attacks { events }) => {
                 tracing::debug!(%server_id, count = events.len(), "attacks");
-                let now = Timestamp::now();
-                if let Err(err) = attacks::store(&state.db, Some(server_id), &events, now).await {
-                    tracing::warn!(%err, "cannot store the attacks");
+                if !clock_told {
+                    state.attacks.hold(server_id, &events);
+                    continue;
                 }
+                attacks::told(&state, server_id, &events, Timestamp::now()).await;
             }
             Ok(AgentMessage::AttackSources { ssh }) => {
                 state.attacks.set_ssh(server_id, ssh);
             }
-            Ok(AgentMessage::Usage(report)) => {
+            Ok(AgentMessage::Usage(mut report)) => {
+                // Like the samples, which it is read with.
+                report.at = report.at.min(Timestamp::now());
                 if let Err(err) = usage::reported(&state, server_id, report).await {
                     tracing::warn!(%err, "cannot store the containers' usage");
                 }
@@ -377,7 +389,8 @@ mod tests {
     use axum::{Router, routing::get};
     use futures_util::SinkExt;
     use hinoko_protocol::{
-        AgentReply, AgentRequest, MetricSample, ScannerStatus, VulnerabilityScan,
+        AgentReply, AgentRequest, AttackEvent, AttackKind, MetricSample, ScannerStatus,
+        UsageReport, VulnerabilityScan,
     };
     use sqlx::PgPool;
     use tokio_tungstenite::tungstenite::Message as Ws;
@@ -623,6 +636,333 @@ mod tests {
         let (servers, behind) = state.clocks_behind();
         assert_eq!(servers, [server_id]);
         assert!((600.0..660.0).contains(&behind[0]), "{behind:?}");
+    }
+
+    const fn minutes(count: i64) -> time::Duration {
+        time::Duration::minutes(count)
+    }
+
+    const ON_TIME: time::Duration = minutes(0);
+    const HOUR_AHEAD: time::Duration = minutes(-60);
+    const YEAR_AHEAD: time::Duration = time::Duration::days(-365);
+    /// Further ahead than a `Timestamp` goes.
+    const FURTHEST: time::Duration = time::Duration::days(-365 * 9_000);
+
+    /// What a clock `behind` the hub's says at `now`: at most the last second
+    /// a `Timestamp` holds.
+    fn clock(now: Timestamp, behind: time::Duration) -> Timestamp {
+        now.checked_add(-behind)
+            .unwrap_or_else(|| "9999-12-31T23:59:59Z".parse().unwrap())
+    }
+
+    /// An agent of "web", connected to a hub that just started.
+    async fn connected(state: &AppState) -> Socket {
+        let addr = serve(state.clone(), Duration::from_secs(60)).await;
+        let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/agent"))
+            .await
+            .unwrap();
+        socket.send(hello()).await.unwrap();
+        socket
+    }
+
+    async fn sampled(socket: &mut Socket, ts: Timestamp, disk_used: u64) {
+        let sample = MetricSample {
+            ts,
+            disk_used,
+            ..Default::default()
+        };
+        say(socket, AgentMessage::Metrics(sample)).await;
+    }
+
+    /// The samples kept (`ts`, `disk_used`), the oldest first, once there are
+    /// `count` of them or after 5 seconds.
+    async fn kept(db: &PgPool, count: usize) -> Vec<(Timestamp, i64)> {
+        let mut rows = Vec::new();
+        for _ in 0..100 {
+            rows = sqlx::query_as("SELECT ts, disk_used FROM metrics ORDER BY ts")
+                .fetch_all(db)
+                .await
+                .unwrap();
+            if rows.len() >= count {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        rows
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn a_sample_dated_ahead_is_kept_at_the_time_it_came_in(db: PgPool) {
+        let server_id = server(&db).await;
+        let state = AppState::new(db.clone(), false);
+        let mut live = state.live.subscribe();
+        let mut socket = connected(&state).await;
+        let mut seen = Vec::new();
+        let gaps = [minutes(15), ON_TIME, minutes(-15), YEAR_AHEAD, FURTHEST];
+        for behind in gaps {
+            // Two samples, dated the same by the clock that can't go further.
+            let mut told = Vec::new();
+            for disk in [1, 2] {
+                let now = Timestamp::now();
+                let ts = clock(now, behind);
+                sampled(&mut socket, ts, disk).await;
+                told.push(ts);
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            let rows = kept(&db, 2).await;
+            let now = Timestamp::now();
+            let in_order = rows.iter().map(|r| r.1).eq([1, 2]);
+            // Its own date when it is not ahead.
+            let dated = rows.iter().zip(&told).all(|((ts, _), told)| {
+                let wanted = if behind < ON_TIME { now } else { *told };
+                *ts <= now && (wanted - *ts).abs() < time::Duration::seconds(6)
+            });
+            // The gap is the one the agent told, not the one of the date kept.
+            let gap = state.clocks_behind().1[0] - (now - told[1]).as_seconds_f64();
+
+            // The clock is set right.
+            sampled(&mut socket, Timestamp::now(), 3).await;
+            kept(&db, 3).await;
+            let latest = db::get_server(&db, server_id, true).await.unwrap().unwrap();
+            let latest = latest.latest.unwrap().disk_used;
+            seen.push((behind, in_order, dated, gap.abs() < 6.0, latest));
+            sqlx::query("DELETE FROM metrics")
+                .execute(&db)
+                .await
+                .unwrap();
+        }
+        assert_eq!(
+            seen,
+            gaps.map(|behind| (behind, true, true, true, 3)),
+            "(behind, both kept in order, dated right, gap told, latest once set right)"
+        );
+        // The browsers get the date kept.
+        let now = Timestamp::now();
+        while let Ok(message) = live.try_recv() {
+            if let LiveEvent::Metrics { sample, .. } = &message.event {
+                assert!(sample.ts <= now, "{}", sample.ts);
+            }
+        }
+    }
+
+    /// Ten attempts in ten minutes ban an address. The agent tells what it kept
+    /// as soon as it is back, before its first sample.
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn attempts_kept_while_the_hub_was_away_keep_their_spacing(db: PgPool) {
+        // What the hub knew of the clock (none: it restarted), the clock that
+        // dated the attempts, and the one that dates the first sample.
+        let cases = [
+            ("on time", Some(ON_TIME), ON_TIME, ON_TIME),
+            ("behind", Some(minutes(15)), minutes(15), minutes(15)),
+            ("ahead by an hour", Some(HOUR_AHEAD), HOUR_AHEAD, HOUR_AHEAD),
+            ("ahead by a year", Some(YEAR_AHEAD), YEAR_AHEAD, YEAR_AHEAD),
+            ("ahead as far as can be", Some(FURTHEST), FURTHEST, FURTHEST),
+            ("unknown, on time", None, ON_TIME, ON_TIME),
+            ("unknown, behind", None, minutes(15), minutes(15)),
+            ("unknown, ahead by an hour", None, HOUR_AHEAD, HOUR_AHEAD),
+            ("unknown, ahead by a year", None, YEAR_AHEAD, YEAR_AHEAD),
+            ("unknown, ahead as far as can be", None, FURTHEST, FURTHEST),
+            ("put ahead meanwhile", Some(ON_TIME), HOUR_AHEAD, HOUR_AHEAD),
+            ("set right meanwhile", Some(HOUR_AHEAD), ON_TIME, ON_TIME),
+            ("set right after the attempts", None, YEAR_AHEAD, ON_TIME),
+        ];
+        let mut seen = Vec::new();
+        for (i, (case, known, dated, told)) in cases.into_iter().enumerate() {
+            let state = AppState::new(db.clone(), false);
+            let server_id = server(&db).await;
+            let now = Timestamp::now();
+            if let Some(behind) = known {
+                state.set_clock(server_id, clock(now, behind), now);
+            }
+            let slow = format!("203.0.113.{}", 2 * i);
+            let burst = format!("203.0.113.{}", 2 * i + 1);
+            let made = |ago: time::Duration, address: &str| AttackEvent {
+                at: clock(now, dated) - ago,
+                kind: AttackKind::SshPassword,
+                address: address.to_owned(),
+                username: None,
+                path: None,
+                host: None,
+                count: 1,
+            };
+            // Ten in 45 minutes, and ten in 5.
+            let mut events: Vec<_> = (0..10)
+                .flat_map(|n| {
+                    [
+                        made(minutes(5) * n, &slow),
+                        made(minutes(1) * n / 2, &burst),
+                    ]
+                })
+                .collect();
+            events.sort_by_key(|e| e.at);
+            let mut socket = connected(&state).await;
+            say(&mut socket, AgentMessage::Attacks { events }).await;
+            sampled(&mut socket, clock(now, told), 1).await;
+            assert_eq!(kept(&db, 1).await.len(), 1, "{case}");
+
+            let mut stored: Vec<Timestamp> = sqlx::query_scalar(
+                "SELECT at FROM attack_events WHERE address = $1 ORDER BY at DESC",
+            )
+            .bind(&slow)
+            .fetch_all(&db)
+            .await
+            .unwrap();
+            // On the hub's clock, but for a server behind.
+            for at in &mut stored {
+                *at += dated.max(ON_TIME);
+            }
+            let spaced = (0..10)
+                .zip(&stored)
+                .all(|(n, at)| (now - minutes(5 * n) - *at).abs() < time::Duration::seconds(5));
+            let banned = bans::ban_automatically(&state).await.unwrap();
+            let banned: Vec<_> = banned.into_iter().map(|b| b.address).collect();
+            seen.push((case, stored.len(), spaced, banned == [burst]));
+            sqlx::query("DELETE FROM metrics")
+                .execute(&db)
+                .await
+                .unwrap();
+        }
+        assert_eq!(
+            seen,
+            cases.map(|(case, ..)| (case, 10, true, true)),
+            "(clock, attempts, at the time they were made, only the burst banned)"
+        );
+    }
+
+    /// The clock is set right, or behind the hub's, before the agent is back:
+    /// some of the attempts it dated ahead are in the hub's past by then.
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn a_clock_set_right_while_the_hub_was_away_bans_nobody(db: PgPool) {
+        let mut seen = Vec::new();
+        // How far ahead the clock was, how many minutes the agent was away, and
+        // how far behind the clock is set.
+        let cases = [
+            (minutes(30), 60, ON_TIME),
+            (minutes(60), 120, ON_TIME),
+            (minutes(60), 130, minutes(15)),
+        ];
+        for (ahead, away, behind) in cases {
+            let state = AppState::new(db.clone(), false);
+            let server_id = server(&db).await;
+            let now = Timestamp::now();
+            state.set_clock(server_id, now + ahead, now);
+            let address = format!("203.0.113.{away}");
+            // One every 2 minutes, each with its own username.
+            let events = (0..=away / 2)
+                .rev()
+                .map(|n| AttackEvent {
+                    at: now + ahead - minutes(2 * n),
+                    kind: AttackKind::SshPassword,
+                    address: address.clone(),
+                    username: Some(format!("user{n}")),
+                    path: None,
+                    host: None,
+                    count: 1,
+                })
+                .collect();
+            let mut socket = connected(&state).await;
+            say(&mut socket, AgentMessage::Attacks { events }).await;
+            sampled(&mut socket, clock(Timestamp::now(), behind), 1).await;
+            assert_eq!(
+                kept(&db, 1).await.len(),
+                1,
+                "{ahead} ahead, then {behind} behind"
+            );
+
+            // On the server's clock, as the rule counts them.
+            let lately: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM attack_events \
+                 WHERE address = $1 AND at > now() - INTERVAL '10 minutes' \
+                                             - make_interval(secs => $2)",
+            )
+            .bind(&address)
+            .bind(behind.as_seconds_f64())
+            .fetch_one(&db)
+            .await
+            .unwrap();
+            let banned = bans::ban_automatically(&state).await.unwrap().len();
+            seen.push((ahead, behind, lately, banned));
+            // The next case is the same server: these attempts, told just now,
+            // would be read on its clock.
+            for query in ["DELETE FROM metrics", "DELETE FROM attack_events"] {
+                sqlx::query(query).execute(&db).await.unwrap();
+            }
+        }
+        assert_eq!(
+            seen,
+            cases.map(|(ahead, _, behind)| (ahead, behind, 5, 0)),
+            "(ahead, then behind, attempts in the last 10 minutes, bans)"
+        );
+    }
+
+    #[sqlx::test]
+    #[ignore = "needs Postgres (DATABASE_URL)"]
+    async fn a_servers_charts_end_with_what_it_just_told(db: PgPool) {
+        use tower::ServiceExt;
+        let server_id = server(&db).await;
+        let state = AppState::new(db.clone(), false);
+        let addr = serve(state.clone(), Duration::from_secs(60)).await;
+        let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/agent"))
+            .await
+            .unwrap();
+        socket.send(hello()).await.unwrap();
+        let mut seen = Vec::new();
+        // On time, behind the hub's clock, then ahead.
+        for behind in [0, 90, -90] {
+            let ts = Timestamp::now() - time::Duration::minutes(behind);
+            let sample = MetricSample {
+                ts,
+                ..Default::default()
+            };
+            say(&mut socket, AgentMessage::Metrics(sample)).await;
+            let report = UsageReport {
+                at: ts,
+                containers: Vec::new(),
+            };
+            say(&mut socket, AgentMessage::Usage(report)).await;
+            let mut reports = 0;
+            while reports == 0 {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                reports = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM usage_reports")
+                    .fetch_one(&db)
+                    .await
+                    .unwrap();
+            }
+            for chart in ["metrics", "usage"] {
+                let uri = format!("/servers/{server_id}/{chart}?range=1h&buckets=12");
+                let app = crate::servers::router().merge(usage::router());
+                let request = axum::http::Request::get(uri).body(axum::body::Body::empty());
+                let answer = app
+                    .with_state(state.clone())
+                    .oneshot(request.unwrap())
+                    .await
+                    .unwrap();
+                let body = axum::body::to_bytes(answer.into_body(), usize::MAX).await;
+                let body: serde_json::Value = serde_json::from_slice(&body.unwrap()).unwrap();
+                let at = |date: &serde_json::Value| -> Timestamp {
+                    date.as_str().unwrap().parse().unwrap()
+                };
+                let points = body["points"].as_array().unwrap();
+                let left = points.first().map(|p| at(&body["until"]) - at(&p["ts"]));
+                // Drawn from the start of the last slot, 5 minutes long.
+                let last =
+                    left.is_some_and(|left| left.is_positive() && left.whole_seconds() <= 5 * 60);
+                seen.push((chart, behind, points.len(), last));
+            }
+            for table in ["DELETE FROM metrics", "DELETE FROM usage_reports"] {
+                sqlx::query(table).execute(&db).await.unwrap();
+            }
+        }
+        assert_eq!(
+            seen,
+            [0, 90, -90]
+                .map(|behind| [("metrics", behind, 1, true), ("usage", behind, 1, true)])
+                .concat(),
+            "(chart, minutes behind, points, in the last slot)"
+        );
     }
 
     #[sqlx::test]

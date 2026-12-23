@@ -11,7 +11,7 @@ import { domainsKey, upsertDomain } from './domains'
 import { projectsKey } from './projects'
 import { proxyKey } from './proxy'
 import { serverSecurityKey } from './serverSecurity'
-import type { DeploymentLog, DomainSummary, LiveCommand, LiveEvent, MetricPoint, MetricRange, ProjectSummary, ProxyOverview, ServerSecurity, ServerSummary } from './types'
+import type { DeploymentLog, DomainSummary, LiveCommand, LiveEvent, MetricHistory, MetricRange, ProjectSummary, ProxyOverview, ServerSecurity, ServerSummary } from './types'
 import { vulnerabilitiesKey } from './vulnerabilities'
 
 async function getJson<T>(path: string): Promise<T> {
@@ -43,7 +43,7 @@ export function useMetrics(server: ServerSummary | undefined, range: MetricRange
   return useQuery({
     queryKey: ['metrics', server?.id, range, buckets],
     enabled: server !== undefined,
-    queryFn: () => getJson<MetricPoint[]>(`/api/servers/${server!.id}/metrics?range=${range}&buckets=${buckets}`),
+    queryFn: () => getJson<MetricHistory>(`/api/servers/${server!.id}/metrics?range=${range}&buckets=${buckets}`),
     refetchInterval: 60_000,
     placeholderData: (previous) => previous,
   })

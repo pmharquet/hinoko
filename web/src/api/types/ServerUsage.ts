@@ -12,6 +12,10 @@ export type ServerUsage = { server_id: string,
  */
 groups: Array<UsageGroup>, 
 /**
+ * End of the period, on the clock that dates the points: the server's.
+ */
+until: string, 
+/**
  * The period's averages, oldest first: only the slots with a report.
  */
 points: Array<UsagePoint>, 
