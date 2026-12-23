@@ -429,6 +429,46 @@ async fn the_attacks_page_holds_the_whole_day_of_a_server_behind(db: PgPool) {
 
 #[sqlx::test]
 #[ignore = "needs Postgres (DATABASE_URL)"]
+async fn a_report_leaves_out_what_a_server_dated_past_its_present(db: PgPool) {
+    let state = AppState::new(db.clone(), false);
+    let web = server(&db).await;
+    let now: Timestamp = "2026-12-14T10:42:00Z".parse().unwrap();
+    // On time for 40 hours, an attempt an hour, each from its own address.
+    let told: Vec<_> = (0..40)
+        .map(|ago| {
+            let at = now - time::Duration::hours(ago);
+            let address = format!("192.0.2.{}", ago + 1);
+            with(event(at, AttackKind::SshPassword, &address), |e| {
+                e.username = Some("root".into());
+            })
+        })
+        .collect();
+    store(&db, Some(web), &told, now).await.unwrap();
+    // Then its clock is set back, by as much as a year.
+    for (hours, bar) in [(0, 1), (5, 1), (365 * 24, 0)] {
+        state.set_clock(web, now - time::Duration::hours(hours), now);
+        for (server, now, clocks) in [
+            (None, now, state.clocks_behind()),
+            (Some(web), state.attempt_date(web, now), Clocks::default()),
+        ] {
+            let day = AttackRange::Day;
+            let report = build(&db, &GeoIp::none(), day, server, now, &clocks)
+                .await
+                .unwrap();
+            let drawn: Vec<u64> = report.timeline.iter().map(|b| b.ssh).collect();
+            assert_eq!(drawn, [bar; 24], "{hours} {server:?}");
+            let root = report.top_usernames.first().map_or(0, |u| u.count);
+            assert_eq!(
+                (report.total, u64::from(report.addresses), root),
+                (24 * bar, 24 * bar, 24 * bar),
+                "{hours} {server:?}"
+            );
+        }
+    }
+}
+
+#[sqlx::test]
+#[ignore = "needs Postgres (DATABASE_URL)"]
 async fn writes_every_attempt_of_the_hub_past_a_batch(db: PgPool) {
     // A scan from more addresses than one batch, within one write.
     let attacks = Attacks::default();
