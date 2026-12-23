@@ -464,14 +464,18 @@ mod tests {
             let history = get_metrics(State(state.clone()), Path(id), Query(query))
                 .await
                 .unwrap();
-            assert!((history.until - clock).abs() < minutes(1));
-            seen.push((behind, history.points.len()));
+            let ends = (history.until - clock).abs() < minutes(1);
+            seen.push((behind, history.points.len(), ends));
             sqlx::query("DELETE FROM servers")
                 .execute(&db)
                 .await
                 .unwrap();
         }
-        assert_eq!(seen, [(0, 12), (90, 12)], "(minutes behind, points)");
+        assert_eq!(
+            seen,
+            [(0, 12, true), (90, 12, true)],
+            "(minutes behind, points, ends on its clock)"
+        );
     }
 
     #[sqlx::test]

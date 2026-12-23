@@ -575,10 +575,11 @@ async fn a_server_behind_has_all_its_points(db: PgPool) {
         let project = project_usage(State(state.clone()), Path(shop), query())
             .await
             .unwrap();
-        for until in [server.until, project.until] {
-            assert!((until - clock).abs() < Duration::minutes(1), "{until}");
-        }
-        seen.push((behind, server.points.len(), whole, project.points.len()));
+        let ends = [server.until, project.until]
+            .iter()
+            .all(|until| (*until - clock).abs() < Duration::minutes(1));
+        let points = [server.points.len(), project.points.len()];
+        seen.push((behind, points, whole, ends));
         sqlx::query("DELETE FROM servers")
             .execute(&db)
             .await
@@ -586,8 +587,8 @@ async fn a_server_behind_has_all_its_points(db: PgPool) {
     }
     assert_eq!(
         seen,
-        [(0, 12, true, 12), (90, 12, true, 12)],
-        "(minutes behind, points of the server, whole, points of the project)"
+        [0, 90].map(|behind| (behind, [12, 12], true, true)),
+        "(minutes behind, points of the server and the project, whole, end on its clock)"
     );
 }
 

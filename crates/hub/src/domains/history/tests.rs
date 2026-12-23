@@ -256,17 +256,17 @@ async fn the_traffic_is_read_whatever_the_clock_of_the_server(db: PgPool) {
         let uri = format!("/domains/{shop}/history?range=1h&buckets=60");
         let (_, body) = get(&state, &uri).await;
         let until = at(body["traffic_until"].as_str().unwrap());
-        assert!((until - clock).abs() < Span::minutes(1), "{until}");
+        let ends = (until - clock).abs() < Span::minutes(1);
         let count = |part: &str| body[part].as_array().unwrap().len();
-        seen.push((behind, count("traffic"), count("checks")));
+        seen.push((behind, count("traffic"), ends, count("checks")));
         for table in ["DELETE FROM domain_traffic", "DELETE FROM domain_checks"] {
             sqlx::query(table).execute(&db).await.unwrap();
         }
     }
     assert_eq!(
         seen,
-        [0, 90, -90].map(|behind| (behind, 30, 1)),
-        "(minutes behind, slots of traffic, of checks)"
+        [0, 90, -90].map(|behind| (behind, 30, true, 1)),
+        "(minutes behind, slots of traffic, ends on its clock, slots of checks)"
     );
 }
 

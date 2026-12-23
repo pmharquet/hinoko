@@ -807,8 +807,11 @@ mod tests {
             let now = Timestamp::now();
             let clock = now - minutes(behind);
             state.set_clock(server_id, clock, now);
-            // As the hub keeps the samples of a server ahead.
-            let sampled = state.sample_date(server_id, now);
+            // The hub chooses the date it keeps the samples of a server ahead with.
+            let sampled = match behind {
+                ..0 => state.sample_date(server_id, now),
+                _ => clock,
+            };
             // In the hour before the alert, then hours before it.
             for ago in [3, 200] {
                 let sample = hinoko_protocol::MetricSample {
