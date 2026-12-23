@@ -381,10 +381,12 @@ async fn server_usage(
     let totals = server_slots(&state.db, id, &period).await?;
     let points = points(&layout, &slots, &totals);
 
+    // The server's clock dates its reports. While it is unknown, the hub's does.
+    let clock = now - state.clock_behind(id).unwrap_or_default();
     let current_at: Option<Timestamp> =
         sqlx::query_scalar("SELECT max(ts) FROM usage_reports WHERE server_id = $1 AND ts >= $2")
             .bind(id)
-            .bind(now - CURRENT_WITHIN)
+            .bind(clock - CURRENT_WITHIN)
             .fetch_one(&state.db)
             .await?;
     let current = match current_at {
