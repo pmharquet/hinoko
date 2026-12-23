@@ -17,6 +17,7 @@ This guide installs hinoko on a Linux server, such as a VPS, and puts it behind 
 - The hub serves the web UI, the API and the agent endpoint on port `8080`.
 - Every other server runs only the agent container. The agent opens a WebSocket connection to the hub, so a monitored server needs no inbound port.
 - The hub keeps 8 days of metrics.
+- At start, the hub waits up to a minute for Postgres to answer. A wrong password or an unknown database stops it at once.
 - The hub applies its database migrations at start. An update is a pull of the new images and a restart.
 
 Pick one way to expose the hub:
