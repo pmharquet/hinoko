@@ -13,7 +13,7 @@ RUN npm ci
 COPY web/ ./
 RUN npm run build
 
-FROM rust:1-slim-trixie@sha256:bdf548b9314415469f081d13981d641e7720fb716ca288af2006993cdf8fd819 AS chef
+FROM rust:1-slim-trixie@sha256:ad7ede69a91f2774ba938f9beeb7971568f056854f269b7be7b27cfb4d72062e AS chef
 RUN cargo install cargo-chef --version 0.1.78 --locked \
     && cargo install cargo-auditable --version 0.7.8 --locked
 WORKDIR /src
@@ -38,7 +38,7 @@ RUN mkdir /hub-data
 
 # Development images, used by docker-compose.dev.yml: `docker compose watch`
 # syncs source changes in, and cargo's target dir lives in a volume.
-FROM rust:1-slim-trixie@sha256:bdf548b9314415469f081d13981d641e7720fb716ca288af2006993cdf8fd819 AS rust-dev
+FROM rust:1-slim-trixie@sha256:ad7ede69a91f2774ba938f9beeb7971568f056854f269b7be7b27cfb4d72062e AS rust-dev
 # git for the agent's projects (see the `agent` target); procps (top, ps) for
 # its terminals, which run in this container on the development stack.
 RUN apt-get update \
@@ -114,7 +114,7 @@ ENTRYPOINT ["/usr/local/bin/hinoko-agent"]
 # updates itself: a new version comes with a new image.
 FROM node:22-trixie-slim@sha256:45721e27b64d8e502e2f73c1662ecc4ec1e21da6c750402cbff7b508b4e42298 AS harness-node
 
-FROM python:3.12-slim-trixie@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14 AS harness
+FROM python:3.12-slim-trixie@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS harness
 ARG TARGETARCH
 # GitHub's CLI, and Goose, from their releases, checked against the digests
 # GitHub lists for them.
